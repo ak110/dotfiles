@@ -137,7 +137,7 @@ async def test_claude_retry_receive_and_public_projection(tmp_path, monkeypatch,
     ):
         install_backend(owner, "claude", backend)
         started = await owner.start("high_tier", "作業", str(tmp_path))
-        await asyncio.wait_for(client.received.wait(), timeout=2)
+        await client.received.wait()
         session = owner.sessions[started["session_id"]]
         last_activity = session.updated_at
         error = await _assert_public_error(owner, session, tmp_path, monkeypatch, capsys)

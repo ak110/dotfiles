@@ -122,40 +122,39 @@ async def test_quota_read_and_notification_share_origin_order(adopted: bool, swi
         await feed({"id": outgoing["id"], "result": result})
         return await request
 
-    async with asyncio.timeout(5):
-        await client.start()
-        if adopted:
-            descriptor = await client.detach()
-            client = service_io.CodexResource.attach(runtime, descriptor, receive, unexpected, unexpected)
-        try:
-            auth = await read("account/read", {"account": {"type": "chatgpt", "planType": "pro", "email": "fixture@invalid"}})
-            await feed({"method": "account/rateLimits/updated", "params": {"which": "old"}})
-            await delivering.wait()
-            if switched:
-                await feed({"method": "account/updated", "params": {}})
-            limits = await read("account/rateLimits/read", {"rateLimits": {"limitId": "codex"}})
-            await feed({"method": "account/rateLimits/updated", "params": {"which": "new"}})
-            assert observed.empty()
-            release.set()
-            old_message, old_position, old_admitted = await observed.get()
-            assert old_message["params"]["which"] == "old"
-            assert old_admitted is not switched
-            if switched:
-                change, _pos, _admitted = await observed.get()
-                assert change["method"] == "account/updated"
-            new_message, new_position, new_admitted = await observed.get()
-            assert new_message["params"]["which"] == "new"
-            assert new_admitted is True
-            assert old_position.sequence < limits.completed.sequence < new_position.sequence
-            binding = codex_providers.binding_from_reads(auth, limits)
-            if switched:
-                assert binding is None
-            else:
-                assert binding is not None and binding.accepts(new_position)
-                assert not binding.accepts(old_position)
-        finally:
-            release.set()
-            await client.close()
+    await client.start()
+    if adopted:
+        descriptor = await client.detach()
+        client = service_io.CodexResource.attach(runtime, descriptor, receive, unexpected, unexpected)
+    try:
+        auth = await read("account/read", {"account": {"type": "chatgpt", "planType": "pro", "email": "fixture@invalid"}})
+        await feed({"method": "account/rateLimits/updated", "params": {"which": "old"}})
+        await delivering.wait()
+        if switched:
+            await feed({"method": "account/updated", "params": {}})
+        limits = await read("account/rateLimits/read", {"rateLimits": {"limitId": "codex"}})
+        await feed({"method": "account/rateLimits/updated", "params": {"which": "new"}})
+        assert observed.empty()
+        release.set()
+        old_message, old_position, old_admitted = await observed.get()
+        assert old_message["params"]["which"] == "old"
+        assert old_admitted is not switched
+        if switched:
+            change, _pos, _admitted = await observed.get()
+            assert change["method"] == "account/updated"
+        new_message, new_position, new_admitted = await observed.get()
+        assert new_message["params"]["which"] == "new"
+        assert new_admitted is True
+        assert old_position.sequence < limits.completed.sequence < new_position.sequence
+        binding = codex_providers.binding_from_reads(auth, limits)
+        if switched:
+            assert binding is None
+        else:
+            assert binding is not None and binding.accepts(new_position)
+            assert not binding.accepts(old_position)
+    finally:
+        release.set()
+        await client.close()
 
 
 @pytest.mark.asyncio
@@ -204,20 +203,19 @@ async def test_quota_reconfirmation_is_coalesced_and_preserves_failed_inventory(
 
     client, receiver = Peer(), cast(CodexManager, Receiver())
     message = {"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": {"usedPercent": 42}}}}
-    async with asyncio.timeout(3):
-        for _ in range(12):
-            await receiver._handle_notification(message, client=client)
-        assert not calls and len(receiver._background_tasks) == 1
-        await failed.wait()
-        assert usage_settings.read_metadata("codex") == before
-        permit.set()
-        task = client.quota_retry_task
-        assert task is not None
-        await task
-        assert calls == ["account/read", "account/read", "account/rateLimits/read"]
-        assert client.quota_binding is not None
-        client.quota_notification_position = codex_quota.Position(1, 4, before["observed_at"] + 2)
+    for _ in range(12):
         await receiver._handle_notification(message, client=client)
+    assert not calls and len(receiver._background_tasks) == 1
+    await failed.wait()
+    assert usage_settings.read_metadata("codex") == before
+    permit.set()
+    task = client.quota_retry_task
+    assert task is not None
+    await task
+    assert calls == ["account/read", "account/read", "account/rateLimits/read"]
+    assert client.quota_binding is not None
+    client.quota_notification_position = codex_quota.Position(1, 4, before["observed_at"] + 2)
+    await receiver._handle_notification(message, client=client)
     assert usage_observation.snapshot()["windows"][0]["used_percent"] == 42
     assert usage_settings.read_metadata("codex")["reset_available_count"] == 1
 

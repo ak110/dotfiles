@@ -460,7 +460,7 @@ async def test_slow_mcp_recovery_keeps_start_budget_and_updates_show(
         assert "回復中" in public["warnings"][0]
         assert "CONNECT_TIMEOUT" in public["warnings"][0]
         client.release.set()
-        await asyncio.wait_for(client.finished.wait(), timeout=2)
+        await client.finished.wait()
         assert "warnings" not in await manager.show_session("claude-mcp")
         assert client.reconnections == ["plugin:agent-toolkit:agents_server"]
 

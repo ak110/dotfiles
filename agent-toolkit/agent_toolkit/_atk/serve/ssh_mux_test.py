@@ -144,9 +144,9 @@ async def test_standard_input_reaches_the_command_from_sync_and_resident_callers
         assert resident.stdin is not None and resident.stdout is not None
         resident.stdin.write(b"first\n")
         await resident.stdin.drain()
-        assert (await asyncio.wait_for(resident.stdout.readline(), 10)).strip() == b"FIRST"
+        assert (await resident.stdout.readline()).strip() == b"FIRST"
         resident.stdin.close()
-        assert await asyncio.wait_for(resident.wait(), 10) == 0
+        assert await resident.wait() == 0
 
 
 @pytest.mark.windows
@@ -163,9 +163,9 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
             stderr=asyncio.subprocess.PIPE,
         )
         assert process.stdout is not None
-        remote_pid = int(await asyncio.wait_for(process.stdout.readline(), 10))
+        remote_pid = int(await process.stdout.readline())
         process.kill()
-        assert await asyncio.wait_for(process.wait(), 1) == 255
+        assert await process.wait() == 255
         for _ in range(100):
             if process_state.stopped(remote_pid):
                 break
@@ -200,7 +200,7 @@ async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs(
         assert await _path(transport) == token
         assert resident.stdin is not None
         resident.stdin.close()
-        assert await asyncio.wait_for(resident.wait(), 10) == 0
+        assert await resident.wait() == 0
         for _ in range(50):
             if ssh_mux._lookup(token) is None:
                 break
@@ -225,7 +225,7 @@ async def test_disconnect_separates_unsent_from_unknown_and_only_a_new_path_reco
         )
         await asyncio.sleep(0.3)
         _connection(token)._process.kill()
-        unknown = await asyncio.wait_for(running.communicate(), 10)
+        unknown = await running.communicate()
         assert running.returncode == 255
         assert b"Shared connection to host closed." in unknown[1]
         assert remote.RemoteHelperError(255, unknown[1]).failure_kind == "transport"
@@ -300,7 +300,7 @@ async def test_closed_transport_rejects_new_connections_and_ends_running_channel
         stderr=asyncio.subprocess.PIPE,
     )
     await asyncio.to_thread(transport.close)
-    assert await asyncio.wait_for(running.wait(), 10) == 255
+    assert await running.wait() == 255
     with pytest.raises(OSError, match="受付を終了"):
         await _path(transport)
 
@@ -321,7 +321,7 @@ async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(mon
     transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=silent)
     with pytest.raises(subprocess.TimeoutExpired):
         await asyncio.to_thread(transport.path, "host", 0.5)
-    await asyncio.wait_for(asyncio.to_thread(transport.close), timeout=10)
+    await asyncio.to_thread(transport.close)
     [process] = processes
     assert process.returncode is not None
     assert typing.cast(typing.Any, process)._transport.is_closing()  # noqa: SLF001

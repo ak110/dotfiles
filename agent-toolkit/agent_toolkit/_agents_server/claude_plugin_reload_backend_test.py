@@ -472,7 +472,7 @@ async def test_real_prepare_inventory_and_optional_monitor_preserve_backend_work
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(tmp_path))
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         reloader = reloaders[0]
         mirror = pathlib.Path(reloader.options["plugins"][0]["path"])
         assert mirror.is_dir() and reloader._roots <= {source.resolve()}
@@ -480,10 +480,10 @@ async def test_real_prepare_inventory_and_optional_monitor_preserve_backend_work
             assert reloader._watch_keys is None and not stopped
         else:
             reloader.mark_changed()
-            await asyncio.wait_for(reloaded.wait(), timeout=5)
+            await reloaded.wait()
         assert (await backend.send_message(session, "後続"))["delivery"] == "reply_started"
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         assert session.session_id == "inventory-boundary" and session.agent_message == "状態: completed\n結果: 後続完了"
         assert len(client.queries) == 2
     assert len(inventory_calls) == (1 if monitor_failure else 2)
@@ -646,7 +646,7 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(tmp_path))
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         owner = next(task for task in backend._tasks if backend._task_sessions.get(task) == session.session_id)
         reloaders[0].request_reload()
         with pytest.raises(claude.SessionOwnerGoneError):

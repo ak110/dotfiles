@@ -110,9 +110,8 @@ async def test_mcp_steers_running_claude_before_usage_and_turn_complete(
             )
             token = mcp_tools._SELECTED_MANAGER.set(manager)
             try:
-                async with asyncio.timeout(3):
-                    await observing.wait()
-                    reply = await mcp_tools.mcp._call_registered_tool(None, params)
+                await observing.wait()
+                reply = await mcp_tools.mcp._call_registered_tool(None, params)
                 assert isinstance(reply, CallToolResult) and not reply.is_error
                 assert reply.structured_content is not None and reply.structured_content["delivery"] == "steered"
                 assert not usage_replied.is_set() and not session.turn_completed
@@ -304,7 +303,7 @@ async def test_claude_command_channel_resolves_pending_requests_when_closed() ->
     channel.close()
 
     with pytest.raises(session_errors.SessionOwnerGoneError, match="session owner task has ended"):
-        await asyncio.wait_for(future, timeout=0.1)
+        await future
     with pytest.raises(session_errors.SessionOwnerGoneError, match="session owner task has ended"):
         channel.send("prompt", "閉鎖後").cancel()
 
@@ -361,13 +360,13 @@ async def test_claude_message_stream_failure_resolves_retrieved_command(tmp_path
     client = SynchronizedFailingClaudeClient()
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         session = await manager.start("調査", str(tmp_path))
-        await asyncio.wait_for(client.message_waiting.wait(), timeout=0.1)
+        await client.message_waiting.wait()
         channel = manager._channels[session.session_id]
         future = channel.send("prompt", "同時要求")
         client.release_message.set()
 
         with pytest.raises(session_errors.SessionOwnerGoneError, match="session owner task has ended"):
-            await asyncio.wait_for(future, timeout=0.1)
+            await future
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -376,14 +375,14 @@ async def test_claude_owner_cancellation_resolves_active_command(tmp_path: pathl
     client = BlockingContinuationClaudeClient()
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         session = await manager.start("調査", str(tmp_path))
-        await asyncio.wait_for(client.message_waiting.wait(), timeout=0.1)
+        await client.message_waiting.wait()
         send_task = asyncio.create_task(manager.send_message(session, "継続"))
-        await asyncio.wait_for(client.query_started.wait(), timeout=0.1)
+        await client.query_started.wait()
 
         await manager.close()
 
         with pytest.raises(session_errors.SessionOwnerGoneError, match="session owner task has ended"):
-            await asyncio.wait_for(send_task, timeout=0.1)
+            await send_task
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

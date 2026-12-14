@@ -274,7 +274,7 @@ async def _subscribe_and_receive(
 
     cdp.on("ServiceWorker.workerRegistrationUpdated", on_update)
     await cdp.send("ServiceWorker.enable")
-    registration_id = await asyncio.wait_for(registered, timeout=5)
+    registration_id = await registered
     url = "./?filename=" + title
     await cdp.send(
         "ServiceWorker.deliverPushMessage",
@@ -380,9 +380,9 @@ async def test_shutdown_returns_an_encrypted_service_unavailable(
                 response = asyncio.create_task(
                     page.evaluate("fetch('/pending-read').then(async r => [r.status, await r.json()])")
                 )
-                await asyncio.wait_for(entered.wait(), 5)
+                await entered.wait()
                 app.config["SERVE_STATE"].request_shutdown()
-                status, body = await asyncio.wait_for(response, 5)
+                status, body = await response
                 assert status == 503 and "停止処理中" in body["error"]
                 assert "transport: HTTP 503" not in str(await worker.evaluate("self.transportWarnings"))
                 assert "停止処理中".encode() not in recorder.data

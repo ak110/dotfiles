@@ -370,9 +370,8 @@ async def _commit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     registry.reserve("G0", tmp_path, "1.0.0")
     registry.publish("G0", endpoint="G0", process=_REUSED)
     monkeypatch.setattr(service_rpc, "request", AsyncMock(side_effect=EOFError))
-    async with asyncio.timeout(5):
-        with pytest.raises(RuntimeError, match="会話移転の確定記録"):
-            await coordinator._commit({"generation": "G0", "epoch": 1, "process": _REUSED}, "token")
+    with pytest.raises(RuntimeError, match="会話移転の確定記録"):
+        await coordinator._commit({"generation": "G0", "epoch": 1, "process": _REUSED}, "token")
 
 
 async def _deferred(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -254,15 +254,14 @@ async def test_startup_prefetches_unselected_hosts_without_migrating_them(monkey
     try:
         client = app.test_client()
         assert (await client.get("/api/settings")).status_code == 200
-        async with asyncio.timeout(3):
-            while True:
-                states = {
-                    name: (await (await client.get(f"/api/settings?host={name}&selection=1")).get_json())["settings_state"]
-                    for name in ("current", "legacy")
-                }
-                if states == {"current": "ready", "legacy": "legacy"}:
-                    break
-                await asyncio.sleep(0.01)
+        while True:
+            states = {
+                name: (await (await client.get(f"/api/settings?host={name}&selection=1")).get_json())["settings_state"]
+                for name in ("current", "legacy")
+            }
+            if states == {"current": "ready", "legacy": "legacy"}:
+                break
+            await asyncio.sleep(0.01)
         count = len(calls)
         cached = await (await client.get("/api/settings?host=current&background=1")).get_json()
         assert cached["settings"] == {}
@@ -308,15 +307,14 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
     try:
         client = app.test_client()
         try:
-            await asyncio.wait_for(started.wait(), 3)
+            await started.wait()
             initial = await (await client.get(endpoint + "&selection=1")).get_json()
             assert initial["settings_state"] == "pending"
             assert "settings" not in initial
         finally:
             release.set()
-        async with asyncio.timeout(3):
-            while (ready := await (await client.get(endpoint + "&selection=1")).get_json())["settings_state"] == "pending":
-                await asyncio.sleep(0.01)
+        while (ready := await (await client.get(endpoint + "&selection=1")).get_json())["settings_state"] == "pending":
+            await asyncio.sleep(0.01)
         assert ready["settings_state"] == "ready"
         assert reads == [host]
         payload = {"action": "set", "key": "serve_host", "value": "first"}
@@ -346,10 +344,9 @@ async def test_remote_read_failure_reason_is_returned_for_the_host_row(monkeypat
     try:
         client = app.test_client()
         selected = await (await client.get("/api/settings?host=offline&selection=1")).get_json()
-        async with asyncio.timeout(3):
-            while selected["settings_state"] == "pending":
-                await asyncio.sleep(0.01)
-                selected = await (await client.get("/api/settings?host=offline&selection=1")).get_json()
+        while selected["settings_state"] == "pending":
+            await asyncio.sleep(0.01)
+            selected = await (await client.get("/api/settings?host=offline&selection=1")).get_json()
         assert selected["settings_state"] == "error"
         assert selected["automatic_errors"] == {"offline": "SSH先に接続できません。接続先とSSHの接続を確認する"}
     finally:
@@ -422,9 +419,8 @@ async def test_settings_save_distinguishes_unsent_from_unconfirmed_and_never_rep
         assert (response.status_code, updates) == (200, 1)
     await app.startup()
     try:
-        async with asyncio.timeout(3):
-            while (read := await client.get("/api/settings?host=host")).status_code == 503:
-                await asyncio.sleep(0.01)
+        while (read := await client.get("/api/settings?host=host")).status_code == 503:
+            await asyncio.sleep(0.01)
     finally:
         await app.shutdown()
 

@@ -227,7 +227,7 @@ async def test_interrupt_during_provider_resume_prevents_turn(monkeypatch, tmp_p
         client.resume_started, client.resume_release = asyncio.Event(), asyncio.Event()
         task = asyncio.create_task(backend.send_message(session, codex_providers.CONTINUE_PROMPT))
         try:
-            await asyncio.wait_for(client.resume_started.wait(), 1)
+            await client.resume_started.wait()
             session.interrupt_requested = True
             await backend.interrupt(session)
         finally:

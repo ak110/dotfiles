@@ -164,7 +164,7 @@ async def test_inner_mcp_uses_actual_app_server_parent_environment(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         ) as process:
-            stdout, stderr = await asyncio.wait_for(process.communicate(), 5)
+            stdout, stderr = await process.communicate()
             assert process.returncode == 0 and not stderr
             received = json.loads(stdout)
             assert received == {

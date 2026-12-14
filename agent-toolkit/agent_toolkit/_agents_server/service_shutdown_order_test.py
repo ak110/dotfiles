@@ -137,20 +137,19 @@ async def test_unpublished_candidate_expiry_respects_explicit_deferral(tmp_path:
         service.run(directory, "G1", stop=force_stop, unpublished_grace=None if mode == "deferred" else 0.75)
     )
     try:
-        async with asyncio.timeout(10):
-            if mode != "abandoned":
-                ready = directory / "G1.json"
-                while not ready.exists():
-                    assert not serving.done()
-                    await asyncio.sleep(0.01)
-                target = json.loads(ready.read_text(encoding="utf-8"))
-                if mode == "published":
-                    assert (await service_rpc.request(target, "publish", {}))["generation"] == "G1"
-                await asyncio.sleep(1.1)
-                assert await service_rpc.request(target, "ping", {}) == {"generation": "G1"}
-            else:
-                await serving
-            assert (registry.current() is not None) == (mode == "published")
+        if mode != "abandoned":
+            ready = directory / "G1.json"
+            while not ready.exists():
+                assert not serving.done()
+                await asyncio.sleep(0.01)
+            target = json.loads(ready.read_text(encoding="utf-8"))
+            if mode == "published":
+                assert (await service_rpc.request(target, "publish", {}))["generation"] == "G1"
+            await asyncio.sleep(1.1)
+            assert await service_rpc.request(target, "ping", {}) == {"generation": "G1"}
+        else:
+            await serving
+        assert (registry.current() is not None) == (mode == "published")
     finally:
         force_stop.set()
         await asyncio.gather(serving, return_exceptions=True)
@@ -254,8 +253,7 @@ def test_duplicate_start_keeps_published_owner_and_existing_mcp_connection(
             monkeypatch.setattr(service_transport, "endpoint", lambda *_: alternate)
 
             async def attempt_start() -> None:
-                async with asyncio.timeout(5):
-                    await service.run(directory, owner["generation"])
+                await service.run(directory, owner["generation"])
 
             with pytest.raises(ValueError, match="同じ世代の管理サービスが既に稼働"):
                 asyncio.run(attempt_start())

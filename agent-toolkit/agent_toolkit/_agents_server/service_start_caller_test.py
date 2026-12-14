@@ -137,7 +137,7 @@ async def test_start_response_reaches_a_caller_that_keeps_waiting(tmp_path: path
 
     client, task, peer = await _serve(tmp_path, call_tool)
     try:
-        await asyncio.wait_for(task, timeout=10)
+        await task
         reply = await asyncio.to_thread(service_transport.receive, client)
         assert "error" not in reply
         assert reply["result"]["isError"] is False

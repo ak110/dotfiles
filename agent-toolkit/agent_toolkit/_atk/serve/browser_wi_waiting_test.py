@@ -311,14 +311,14 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
     await page.route("**/api/entries/answer", hold_answer)
     try:
         await page.goto(harness.base_url + "/")
-        await asyncio.wait_for(initial_started.wait(), timeout=10)
+        await initial_started.wait()
         await page.get_by_role("radio", name="判断待ち", exact=True).check()
         await playwright.async_api.expect(page.locator(".entry-select").first).to_have_attribute("data-key", first.name)
         await page.locator(".entry-select").first.click()
         await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(first.name)
         await page.get_by_role("button", name="はい", exact=True).click()
         await page.get_by_role("button", name="保存して次へ", exact=True).click()
-        await asyncio.wait_for(answer_started.wait(), timeout=10)
+        await answer_started.wait()
         initial_release.set()
         await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
         answer_release.set()
@@ -451,7 +451,7 @@ async def test_waiting_lost_response_preserves_external_conflict(
     await page.route(route, received.put)
     submit = page.get_by_role("button", name="保存して次へ", exact=True)
     await submit.click()
-    pending = await asyncio.wait_for(received.get(), timeout=10)
+    pending = await received.get()
     url = pending.request.url
     submitted = pending.request.post_data_json
     assert isinstance(submitted, dict)

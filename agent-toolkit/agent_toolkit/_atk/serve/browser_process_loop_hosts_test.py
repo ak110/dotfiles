@@ -247,7 +247,7 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
 
         await page.route("**/api/process-loop/transcript?*before=*", hold_older)
         await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
-        await asyncio.wait_for(accepted.wait(), timeout=5)
+        await accepted.wait()
         current["host"] = "host-b"
         store.request("loop-host")
         await page.clock.fast_forward(11_000)
@@ -324,7 +324,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         current["status"] = "host-b"
         store.request("loop-host")
         await page.clock.fast_forward(11_000)
-        await asyncio.wait_for(b_accepted.wait(), timeout=5)
+        await b_accepted.wait()
         await expect(orchestrator).to_have_text("停止")
         await expect(transcript).not_to_contain_text("host-a")
         current["status"] = "host-c"

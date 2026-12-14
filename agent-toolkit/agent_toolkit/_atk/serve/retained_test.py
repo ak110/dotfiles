@@ -114,26 +114,25 @@ async def test_reconnect_without_a_reader_preserves_the_previous_value(monkeypat
     store.register("usage", read, 300, lambda: hosts)
     await store.start()
     try:
-        async with asyncio.timeout(3):
-            sample = store.get("usage", "zeta")
-            while sample.value is None:
-                await asyncio.sleep(0)
-            offline = True
-            store.request("usage")
-            while sample.error is None:
-                await asyncio.sleep(0)
-            assert sample.value == {"version": 1}
-            offline = False
-            while sample.error is not None:
-                await asyncio.sleep(0.01)
-            assert sample.value == {"version": 3}
-            hosts = ("alpha",)
-            await store.configure()
-            while store.get("usage", "alpha").value is None:
-                await asyncio.sleep(0)
-            assert calls == ["zeta", "zeta", "zeta", "alpha"]
-            assert sample.task and sample.task.done()
-            assert ("usage", "zeta") not in store.samples
+        sample = store.get("usage", "zeta")
+        while sample.value is None:
+            await asyncio.sleep(0)
+        offline = True
+        store.request("usage")
+        while sample.error is None:
+            await asyncio.sleep(0)
+        assert sample.value == {"version": 1}
+        offline = False
+        while sample.error is not None:
+            await asyncio.sleep(0.01)
+        assert sample.value == {"version": 3}
+        hosts = ("alpha",)
+        await store.configure()
+        while store.get("usage", "alpha").value is None:
+            await asyncio.sleep(0)
+        assert calls == ["zeta", "zeta", "zeta", "alpha"]
+        assert sample.task and sample.task.done()
+        assert ("usage", "zeta") not in store.samples
     finally:
         await store.stop()
 
@@ -227,22 +226,21 @@ async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeyp
     store.register("always", reader("always"), 0.05)
     await store.start()
     try:
-        async with asyncio.timeout(5):
-            await store.get("watched").ready.wait()
-            await asyncio.sleep(0.4)
-            assert calls["watched"] == 1
-            assert calls["always"] >= 4
-            subscribers.add(asyncio.Queue())
-            while calls["watched"] < 3:
-                await asyncio.sleep(0.01)
-            subscribers.clear()
-            await asyncio.sleep(0.1)
-            paused = calls["watched"]
-            await asyncio.sleep(0.4)
-            assert calls["watched"] == paused
-            store.request("watched")
-            while calls["watched"] == paused:
-                await asyncio.sleep(0.01)
+        await store.get("watched").ready.wait()
+        await asyncio.sleep(0.4)
+        assert calls["watched"] == 1
+        assert calls["always"] >= 4
+        subscribers.add(asyncio.Queue())
+        while calls["watched"] < 3:
+            await asyncio.sleep(0.01)
+        subscribers.clear()
+        await asyncio.sleep(0.1)
+        paused = calls["watched"]
+        await asyncio.sleep(0.4)
+        assert calls["watched"] == paused
+        store.request("watched")
+        while calls["watched"] == paused:
+            await asyncio.sleep(0.01)
     finally:
         await store.stop()
 

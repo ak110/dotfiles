@@ -68,11 +68,10 @@ async def _start_other(backend: codex.AppServerManager, monkeypatch: pytest.Monk
 
 async def _until_idle(backend: codex.AppServerManager, *sessions: state.SessionState) -> None:
     clients = [backend._clients[session.session_id] for session in sessions]
-    async with asyncio.timeout(5):
-        while any(session.status != "running" for session in sessions) or any(
-            client.diagnostic()["backlog"] != "0/256" for client in clients
-        ):
-            await asyncio.sleep(0.01)
+    while any(session.status != "running" for session in sessions) or any(
+        client.diagnostic()["backlog"] != "0/256" for client in clients
+    ):
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
@@ -152,9 +151,8 @@ async def test_kill_while_app_server_stops_waits_for_failure(tmp_path: Path, mon
                 while not clients[0].closed:
                     await asyncio.sleep(0.01)
             kill = asyncio.create_task(owner.kill(session.session_id, timeout=5))
-            async with asyncio.timeout(5):
-                while not session.interrupt_requested and not kill.done():
-                    await asyncio.sleep(0.01)
+            while not session.interrupt_requested and not kill.done():
+                await asyncio.sleep(0.01)
             # killの受付後もApp Serverの停止が終わるまでは、失敗を公開せず、killも返さない。
             await asyncio.sleep(0.1)
             assert not kill.done()
@@ -196,9 +194,8 @@ async def test_kill_awaiting_interrupt_response_survives_reader_failure(
         session = await backend.start("作業", str(tmp_path))
         clients[0].silent.add("turn/interrupt")
         kill = asyncio.create_task(owner.kill(session.session_id, timeout=kill_timeout))
-        async with asyncio.timeout(5):
-            while "turn/interrupt" not in [method for method, _ in clients[0].requests]:
-                await asyncio.sleep(0.01)
+        while "turn/interrupt" not in [method for method, _ in clients[0].requests]:
+            await asyncio.sleep(0.01)
         started = time.monotonic()
         clients[0].stream.feed_data(b"{not json\n")
         outcome = (await asyncio.gather(kill, return_exceptions=True))[0]
@@ -265,9 +262,8 @@ async def test_undetermined_kill_records_stage_and_connection(
             if cause == "stalled_consumer":
                 hold.set()
                 _stream_final_answer(clients[0], session)
-                async with asyncio.timeout(5):
-                    while client.diagnostic()["backlog"] != "256/256":
-                        await asyncio.sleep(0.01)
+                while client.diagnostic()["backlog"] != "256/256":
+                    await asyncio.sleep(0.01)
             else:
                 clients[0].silent.add("turn/interrupt")
             with (

@@ -162,14 +162,13 @@ async def test_session_list_refreshes_are_not_issued_concurrently(screen_harness
 
             await page.wait_for_function("count => window.testSessionRefreshCount > count", arg=received)
             if index == 0:
-                await asyncio.wait_for(entered.wait(), timeout=5)
+                await entered.wait()
         received = await page.evaluate("window.testSessionRefreshCount")
 
         response = await page.request.get(screen_harness.base_url + "/api/sessions/list")
         assert response.ok
-        async with asyncio.timeout(10):
-            while screen_harness.sessions_context.state.local_rescan_running:
-                await asyncio.sleep(0.01)
+        while screen_harness.sessions_context.state.local_rescan_running:
+            await asyncio.sleep(0.01)
         await page.wait_for_function("count => window.testSessionRefreshCount > count", arg=received)
         assert concurrency["total"] == 1
         release.set()

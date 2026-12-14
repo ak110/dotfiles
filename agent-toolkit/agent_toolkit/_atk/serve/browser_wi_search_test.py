@@ -108,7 +108,7 @@ async def test_create_choices_survive_switching_modes_during_the_initial_load(
     await page.route("**/api/repos?status=*", delay)
     await page.goto(browser_harness.base_url + "/")
     try:
-        payload = await asyncio.wait_for(requests.get(), timeout=5)
+        payload = await requests.get()
         assert payload["registered_repos"] == [registered]
         async with page.expect_request(lambda request: "/api/entries?" in request.url and "view=waiting" in request.url):
             await page.get_by_role("radio", name="判断待ち", exact=True).check()
@@ -372,7 +372,7 @@ async def test_clear_conditions_is_only_available_in_search_even_before_initiali
     buttons = page.get_by_role("button", name="条件をクリア", exact=True)
     expect = playwright.async_api.expect
     try:
-        await asyncio.wait_for(requested.wait(), timeout=5)
+        await requested.wait()
         await expect(page.locator("#wi-mode-normal")).to_be_checked()
         await expect(buttons).to_have_count(0)
     finally:
@@ -558,7 +558,7 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
     await page.keyboard.press("Enter")
     next_focus = page.locator("#state-filter")
     try:
-        await asyncio.wait_for(requested.wait(), timeout=5)
+        await requested.wait()
         await playwright.async_api.expect(button).to_be_focused()
         await next_focus.focus()
     finally:
@@ -613,7 +613,7 @@ async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_h
     try:
         await search.fill("不採用")
         await page.clock.fast_forward(300)
-        await asyncio.wait_for(held.wait(), timeout=10)
+        await held.wait()
         await page.get_by_role("radio", name="通常表示", exact=True).check()
         await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
         release.set()

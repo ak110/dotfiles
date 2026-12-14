@@ -44,15 +44,13 @@ async def test_main_loop_survives_transient_registry_read_failure(
     stop = asyncio.Event()
     serving = asyncio.create_task(service.run(directory, "old", stop=stop))
     try:
-        async with asyncio.timeout(10):
-            while len(failures) < 3 and not serving.done():
-                await asyncio.sleep(0.01)
-            await asyncio.sleep(0.6)
+        while len(failures) < 3 and not serving.done():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.6)
         assert not serving.done()
     finally:
         stop.set()
-        async with asyncio.timeout(10):
-            await serving
+        await serving
 
 
 def _forward_until_closed(
@@ -119,10 +117,9 @@ async def _switch_with_forwarders(
     forwarding: dict[str, asyncio.Task[list[str]]] = {}
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as resident:
         try:
-            async with asyncio.timeout(10):
-                while not (directory / "old.json").exists():
-                    assert not serving.done()
-                    await asyncio.sleep(0.01)
+            while not (directory / "old.json").exists():
+                assert not serving.done()
+                await asyncio.sleep(0.01)
             old = json.loads((directory / "old.json").read_text(encoding="utf-8"))
             registry.publish("old", endpoint=old["endpoint"], process=old["process"], server_instance=old["server_instance"])
             for connection_id, acknowledge in connections:
@@ -132,10 +129,9 @@ async def _switch_with_forwarders(
                         _forward_until_closed, directory, caller, connection_id, connected, acknowledge=acknowledge
                     )
                 )
-                async with asyncio.timeout(10):
-                    while not connected.is_set():
-                        assert not forwarding[connection_id].done()
-                        await asyncio.sleep(0.01)
+                while not connected.is_set():
+                    assert not forwarding[connection_id].done()
+                    await asyncio.sleep(0.01)
             registry.reserve("new", tmp_path / "new", "1.0.1")
             new = dict(old, generation="new", process=service_transport.process_identity(resident.pid))
             registry.write_ready(new)

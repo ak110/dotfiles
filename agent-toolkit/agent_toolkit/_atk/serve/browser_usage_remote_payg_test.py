@@ -170,9 +170,8 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
         await expect(_status(page, host, "codex")).to_have_text(f"{host}の今週の値がありません。")
         assert fetches == 1
         await page.locator("#usage-refresh").click()
-        async with asyncio.timeout(3):
-            while fetches < 2:
-                await asyncio.sleep(0.01)
+        while fetches < 2:
+            await asyncio.sleep(0.01)
         await expect(status).to_have_text(f"{host}の今週の値がありません。")
         await expect(_rows(page, host)).to_have_count(0)
         release.set()

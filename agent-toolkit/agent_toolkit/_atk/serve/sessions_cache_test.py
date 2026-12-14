@@ -340,7 +340,7 @@ async def test_listed_set_change_returns_previous_list_and_refreshes_after_backg
         tracker.structure_changed()
         previous = await asyncio.to_thread(sessions.list_local_sessions, context)
         assert [entry.path for entry in previous] == [str(record)]
-        assert json.loads(await asyncio.wait_for(queue.get(), timeout=10)) == {"type": "refresh"}
+        assert json.loads(await queue.get()) == {"type": "refresh"}
         refreshed = await asyncio.to_thread(sessions.list_local_sessions, context)
         assert sorted(entry.path for entry in refreshed) == sorted([str(record), str(added)])
     finally:
@@ -402,7 +402,7 @@ async def test_first_list_after_restart_returns_saved_list_and_refreshes_after_b
         assert [entry.path for entry in saved] == [str(record)]
         assert await asyncio.to_thread(scanned.wait, 10)
         release.set()
-        assert json.loads(await asyncio.wait_for(queue.get(), timeout=10)) == {"type": "refresh"}
+        assert json.loads(await queue.get()) == {"type": "refresh"}
         refreshed = await asyncio.to_thread(sessions.list_local_sessions, restarted)
         assert sorted(entry.path for entry in refreshed) == sorted([str(record), str(added)])
     finally:

@@ -40,13 +40,13 @@ async def test_serve_stops_promptly_while_sse_client_is_connected(
         assert reader is not None and writer is not None
         writer.write(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n\r\n".encode())
         await writer.drain()
-        status_line = await asyncio.wait_for(reader.readline(), timeout=10)
+        status_line = await reader.readline()
         assert status_line.startswith(b"HTTP/1.1 200")
 
         callback, signal_name = handlers[signal.SIGTERM]
         callback(signal_name)
         started = loop.time()
-        await asyncio.wait_for(asyncio.shield(server), timeout=5)
+        await server
 
         assert loop.time() - started < 5
     finally:

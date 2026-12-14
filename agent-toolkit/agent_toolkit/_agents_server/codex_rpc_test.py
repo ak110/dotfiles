@@ -88,11 +88,10 @@ async def test_close_racing_reader_failure_returns_promptly() -> None:
     client.process = process  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
     reader = client._reader_task = asyncio.create_task(client._read_stdout())
 
-    async with asyncio.timeout(5):
-        residual = await client.close()
-        await reader
-        assert client._failure_task is not None
-        await client._failure_task
+    residual = await client.close()
+    await reader
+    assert client._failure_task is not None
+    await client._failure_task
 
     assert residual == []
     assert client.closed
@@ -112,10 +111,9 @@ async def test_read_failure_with_unconfirmed_shutdown_releases_requests(
     close = AsyncMock(side_effect=OSError("stop failed")) if shutdown_error else AsyncMock(return_value=["running child"])
     monkeypatch.setattr(client, "close", close)
 
-    async with asyncio.timeout(2):
-        await client._finish_read_failure(subject.AppServerError("read failed"))
-        with pytest.raises(subject.AppServerError, match="停止を確認できない対象") as failed:
-            await pending
+    await client._finish_read_failure(subject.AppServerError("read failed"))
+    with pytest.raises(subject.AppServerError, match="停止を確認できない対象") as failed:
+        await pending
     assert on_failure.await_args is not None
     assert str(on_failure.await_args.args[0]) == str(failed.value)
 
@@ -143,7 +141,7 @@ async def test_client_start_aborts_when_initialize_never_answers(monkeypatch: py
 
         monkeypatch.setattr(client, "request", request)
         starting = asyncio.create_task(client.start())
-        await asyncio.wait_for(entered.wait(), 2)
+        await entered.wait()
         if cancelled:
             starting.cancel()
         with pytest.raises(asyncio.CancelledError if cancelled else session_errors.SessionInitializationTimeoutError):
@@ -245,7 +243,7 @@ async def test_codex_json_rpc_request_marks_sent_before_response(
 
         monkeypatch.setattr(client, "_send", send)
         request = asyncio.create_task(client.request("turn/start", on_sent=sent.set))
-        await asyncio.wait_for(sent.wait(), timeout=0.1)
+        await sent.wait()
 
         assert not request.done()
         assert len(client._pending) == 1

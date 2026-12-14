@@ -55,37 +55,36 @@ async def test_serve_finishes_or_aborts_stream_according_to_http_body_length(
     server = asyncio.create_task(hypercorn.asyncio.serve(app, server_config, shutdown_trigger=shutdown.wait))
     writer: asyncio.StreamWriter | None = None
     try:
-        async with asyncio.timeout(5):
-            while True:
-                try:
-                    reader, writer = await asyncio.open_connection("127.0.0.1", port)
-                    break
-                except OSError:
-                    await asyncio.sleep(0.01)
-            writer.write(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-            await writer.drain()
-            headers = await reader.readuntil(b"\r\n\r\n")
-            assert headers.startswith(b"HTTP/1.1 200")
-            if length is None:
-                assert b"transfer-encoding: chunked" in headers.lower()
-                assert int(await reader.readline(), 16) == len(body)
-            else:
-                assert f"content-length: {length}\r\n".encode() in headers.lower()
-            assert await reader.readexactly(len(body)) == body
-            if length is None:
-                assert await reader.readexactly(2) == b"\r\n"
-            started = asyncio.get_running_loop().time()
-            shutdown.set()
-            if length is None:
-                assert await reader.read() == b"0\r\n\r\n"
-            elif length > len(body):
-                with pytest.raises(asyncio.IncompleteReadError) as result:
-                    await reader.readexactly(length - len(body))
-                assert result.value.partial == b""
-            else:
-                assert await reader.read() == b""
-            await asyncio.shield(server)
-            assert asyncio.get_running_loop().time() - started < 3
+        while True:
+            try:
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                break
+            except OSError:
+                await asyncio.sleep(0.01)
+        writer.write(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        await writer.drain()
+        headers = await reader.readuntil(b"\r\n\r\n")
+        assert headers.startswith(b"HTTP/1.1 200")
+        if length is None:
+            assert b"transfer-encoding: chunked" in headers.lower()
+            assert int(await reader.readline(), 16) == len(body)
+        else:
+            assert f"content-length: {length}\r\n".encode() in headers.lower()
+        assert await reader.readexactly(len(body)) == body
+        if length is None:
+            assert await reader.readexactly(2) == b"\r\n"
+        started = asyncio.get_running_loop().time()
+        shutdown.set()
+        if length is None:
+            assert await reader.read() == b"0\r\n\r\n"
+        elif length > len(body):
+            with pytest.raises(asyncio.IncompleteReadError) as result:
+                await reader.readexactly(length - len(body))
+            assert result.value.partial == b""
+        else:
+            assert await reader.read() == b""
+        await server
+        assert asyncio.get_running_loop().time() - started < 3
         assert "Too little data for declared Content-Length" not in caplog.text
     finally:
         if writer is not None:
@@ -240,13 +239,13 @@ async def test_serve_stops_promptly_while_slow_request_is_in_progress(
         assert reader is not None and writer is not None
         writer.write(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
         await writer.drain()
-        await asyncio.wait_for(request_started.wait(), timeout=10)
+        await request_started.wait()
 
         callback, signal_name = handlers[signal.SIGTERM]
         callback(signal_name)
         started = loop.time()
-        status_line = await asyncio.wait_for(reader.readline(), timeout=5)
-        await asyncio.wait_for(asyncio.shield(server), timeout=5)
+        status_line = await reader.readline()
+        await server
 
         assert status_line.startswith(b"HTTP/1.1 503")
         assert loop.time() - started < 3

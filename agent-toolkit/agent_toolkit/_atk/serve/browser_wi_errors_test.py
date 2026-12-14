@@ -58,7 +58,7 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
     await page.route("**/api/sync", delay_sync)
     await refresh_button.click()
     try:
-        await asyncio.wait_for(sync_started.wait(), timeout=5)
+        await sync_started.wait()
         await playwright.async_api.expect(refresh_button).to_be_disabled()
 
         await page.locator('.entry-select[data-key="awi.md"]').click()

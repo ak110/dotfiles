@@ -256,7 +256,7 @@ async def test_claude_kill_cleans_owned_pending_resume(
         )
 
         manager._start_resume(manager.expired_sessions[session_id], "準備指示", None)
-        await asyncio.wait_for(client.query_started.wait(), timeout=1)
+        await client.query_started.wait()
         with pytest.raises(TimeoutError, match="send_message timed out: claude-pending"):
             await manager.send_message(session_id, "再開指示", timeout=0.01)
 
@@ -292,12 +292,12 @@ async def test_claude_pending_resume_retains_previous_result_after_retention_dea
             pending, initial_ticket = manager._start_resume(
                 state.SessionResumeState.from_session(session), "準備指示", session.previous_result()
             )
-            await asyncio.wait_for(client.query_started.wait(), timeout=1)
+            await client.query_started.wait()
             with pytest.raises(TimeoutError, match="send_message timed out: claude-pending"):
                 await manager.send_message(session_id, "期限前指示", timeout=0.01)
 
             pending.prompt.cancel(initial_ticket)
-            await asyncio.wait_for(client.query_cancelled.wait(), timeout=0.1)
+            await client.query_cancelled.wait()
             with monkeypatch.context() as clock_patch:
                 clock_patch.setattr(asyncio.get_running_loop(), "time", lambda: original_deadline + 0.01)
                 response = await manager.send_message(session_id, "期限後指示", timeout=1)

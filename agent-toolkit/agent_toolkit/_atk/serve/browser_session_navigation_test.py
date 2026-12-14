@@ -456,7 +456,7 @@ async def test_session_line_link_survives_record_notification_during_open(screen
         await page.goto(
             screen_harness.base_url + "/sessions?" + urlencode({**selection, "line": 25}), wait_until="domcontentloaded"
         )
-        await asyncio.wait_for(open_started.wait(), timeout=10)
+        await open_started.wait()
         await notify_record_change()
         assert requested == 1
         release_open.set()

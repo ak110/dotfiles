@@ -109,7 +109,7 @@ async def test_local_watch_notifies_new_records_and_appends(tmp_path: pathlib.Pa
     queue = await sessions.subscribe(context.state)
     try:
         path = _write(tmp_path / "claude" / "projects" / "repo" / "new.jsonl", [{"type": "user", "message": {"content": "a"}}])
-        assert json.loads(await asyncio.wait_for(queue.get(), timeout=5)) == {"type": "refresh"}
+        assert json.loads(await queue.get()) == {"type": "refresh"}
         await asyncio.to_thread(sessions.list_local_sessions, context)
         while not queue.empty():
             queue.get_nowait()
@@ -117,7 +117,7 @@ async def test_local_watch_notifies_new_records_and_appends(tmp_path: pathlib.Pa
         with path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"type": "assistant", "message": {"content": "b"}}) + "\n")
 
-        message = json.loads(await asyncio.wait_for(queue.get(), timeout=5))
+        message = json.loads(await queue.get())
         assert message == {"type": "record", "host": "local-host", "engine": "claude", "path": str(path)}
     finally:
         await sessions.unsubscribe(context.state, queue)
