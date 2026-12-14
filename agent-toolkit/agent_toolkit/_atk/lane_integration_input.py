@@ -13,6 +13,7 @@ from agent_toolkit._atk import lane_integration_steps, lane_plan_save, plans_sav
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common import display_time
+lazy from agent_toolkit._atk import lane_publication
 
 
 def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -296,6 +297,11 @@ def _restore_finalization_wis(
         return manifest
     added = names - old_rows.keys()
     if not added <= expected or any(new_rows[name]["commands"] for name in names - retained):
+        return manifest
+    # 承認HEADに実装commitを含む延期の候補を足した入力は、前回の未送信の統合へ追加統合する。  pyfltr: allow-comment
+    if added and lane_publication.observed_deferred_wis(
+        {"wis": [new_rows[name] for name in added]}, expected, pathlib.Path(record["worktree"]), reviewed
+    ):
         return manifest
     restored = {**manifest, "wis": old["wis"]}
     if "processed_wis" in old:
