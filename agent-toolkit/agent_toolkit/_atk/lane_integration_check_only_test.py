@@ -197,7 +197,8 @@ def test_check_only_reports_target_not_contained(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
-    head = _commit(worktree, f"実装\n\nWI: {_WI}")
+    # pyfltr: allow-comment `commands: []`の行のtrailerは延期の再開記録を求めるため、統合先の包含だけを見る試験では付けない。
+    head = _commit(worktree, "実装")
     (repo / "other").write_text("統合先の前進\n", encoding="utf-8")
     git_repository.commit_all(repo, "統合先の前進")
 

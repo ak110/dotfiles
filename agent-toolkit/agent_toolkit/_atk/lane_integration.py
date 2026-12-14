@@ -11,9 +11,9 @@ import typing
 import yaml
 
 from agent_toolkit._atk import lane_activity as _lane_activity
+from agent_toolkit._atk import lane_deferred, lane_publication, plans_wi_review, selection_validation
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
-from agent_toolkit._atk import lane_publication, plans_wi_review, selection_validation
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
@@ -117,19 +117,51 @@ def _missing_trailers(
     reviewed: str,
     target_head: str,
     adoptions: set[str],
-) -> None:
-    """採用するWIと延期WIの`WI:` trailerが統合範囲にあるかを、公開前検査と同じWI集合で確かめる。  pyfltr: allow-comment"""
+) -> list[str]:
+    """採用するWIと延期WIの`WI:` trailerが統合範囲にあるかを、公開前検査と同じWI集合で確かめる。
+
+    統合範囲にtrailerを持つ`commands: []`の行のWIは、報告の受理と同じ延期WIの条件でも照合する。
+    割当・manifest・他のレーンの割当のどれにも無いWIのtrailerは、公開前検査が止める前の警告として返す。
+    CI修正を先に統合してから失敗のAWIを割当へ足す正規の手順があるため、拒否はしない。  pyfltr: allow-comment
+    """
     assigned = set(_lane_records.allocation(record)["lane_wis"])
     published = lane_publication.published_head(worktree, record["base_branch"])
-    required = adoptions | lane_publication.integrating_deferred_wis(
+    required = adoptions | lane_deferred.integrating_deferred_wis(
         manifest, assigned, worktree, target_head, reviewed, published
     )
-    if missing := sorted(required - _wi_trailers(worktree, reviewed, target_head)):
+    present = _wi_trailers(worktree, reviewed, target_head)
+    if missing := sorted(required - present):
         raise ValueError(
             f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
             "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
             "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
         )
+    if problems := lane_deferred.integrating_deferred_problems(manifest, assigned, worktree, target_head, reviewed, published):
+        raise ValueError(
+            "\n".join((lane_deferred.DEFERRED_PROBLEMS_REASON, *(f"- {line}" for line in problems)))
+            + f"\n次の操作: {lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION}。"
+            "統合の前は、実装commitに承認HEADまでの未公開のcommitを書いて保存し、同じlane integrateを再実行する"
+        )
+    if unknown := sorted(present - assigned - {row["name"] for row in manifest["wis"]} - _other_lane_wis(record)):
+        return [
+            f"統合範囲に、このレーンの割当にも他のレーンの割当にも無いWIのtrailerがある: {', '.join(unknown)}。"
+            "公開前検査は公開差分の別WIとして止めるため、公開までに`atk lane create`でそのWIを割当へ足す"
+        ]
+    return []
+
+
+def _other_lane_wis(record: dict[str, typing.Any]) -> set[str]:
+    """同じリポジトリ・統合先の他のレーンの割当のWIを返す。読めない登録は数えない。  pyfltr: allow-comment"""
+    result: set[str] = set()
+    directory = _lane_records.record_directory(record["common_dir"], record["base_branch"])
+    for path in directory.glob("*.json") if directory.is_dir() else []:
+        try:
+            other = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, UnicodeError, ValueError:
+            continue
+        if isinstance(other, dict) and other.get("lane") != record["lane"] and isinstance(other.get("wis"), list):
+            result.update(wi for wi in other["wis"] if isinstance(wi, str))
+    return result
 
 
 _SKIPPED_REVIEWED_IN_TARGET = "レビュー済みHEADは統合先へ統合済みのため、manifestのverificationを実行しなかった"
@@ -219,9 +251,10 @@ def _check_input(
     contained = True
     project: list[list[str]] = []
     publication = {"status": "not_applicable", "reason": "マージなし"}
+    notices: list[str] = []
     if not args.no_merge:
         try:
-            _missing_trailers(record, manifest, worktree, reviewed, target_head, adoptions)
+            notices = _missing_trailers(record, manifest, worktree, reviewed, target_head, adoptions)
         except ValueError as error:
             if force:
                 warnings.append(f"{error}（--forceにより続行した）")
@@ -248,6 +281,8 @@ def _check_input(
             else "入力検査に合格したが、承認するHEADが統合先の現在HEADを含まない。統合先をmergeした候補で再検査する"
         ),
     }
+    if notices:
+        result["warnings"] = notices
     if warnings:
         result["bypass_warnings"] = warnings
         result["bypass_reason"] = (getattr(args, "reason", None) or "").strip() or None
@@ -315,6 +350,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
         force = bool(getattr(args, "force", False))
         force_reason = (getattr(args, "reason", None) or "").strip() or None
         bypass_warnings: list[str] = []
+        notices: list[str] = []
         excluded: frozenset[str] = frozenset([*callers, *(args.writer_session or []), *_lane_activity.caller_chain()])
         # 稼働中の担当は統合の時点の状態なので、入力だけを確かめる事前の検査では数えない。  pyfltr: allow-comment
         writers = () if check_only else _lane_activity.unowned_writers(tuple(dict.fromkeys((change_tree, worktree))), excluded)
@@ -475,7 +511,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             target_head = _lane_records.git(target, "rev-parse", "HEAD")
             if not args.no_merge:
                 try:
-                    _missing_trailers(record, manifest, worktree, effective_old_head, target_head, adoptions)
+                    notices = _missing_trailers(record, manifest, worktree, effective_old_head, target_head, adoptions)
                 except ValueError as error:
                     if force:
                         bypass_warnings.append(f"{error}（--forceにより続行した）")
@@ -728,6 +764,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             _lane_records.allocation(record)
             _lane_records.save(path, record)
         output = dict(state, record_path=str(path))
+        if notices:
+            output["warnings"] = notices
         if bypass_warnings:
             output["bypass_warnings"] = bypass_warnings
             output["bypass_reason"] = force_reason
