@@ -741,7 +741,7 @@ REPOSITORY_SCOPE_LABELS = {
     "shared": "共有",
     "no-origin": "この端末だけ（originが無いため共有しない）",
     "no-shared": "この端末だけ（共有先のprivate-notesが無い端末）",
-    "pending": "この端末だけ（共有設定へ移す前の登録。次の実行で移す）",
+    "pending": "この端末だけ（共有設定へ移す前の登録）",
 }
 
 
