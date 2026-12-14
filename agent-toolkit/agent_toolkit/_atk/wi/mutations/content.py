@@ -369,7 +369,7 @@ def _cmd_edit(
             entry_type = parsed_edited[0].get("type") if parsed_edited is not None else None
             if parsed_edited is not None:
                 metadata, body = parsed_edited
-                if is_uwi and not _uwi_scan.is_uwi_answered(original):
+                if is_uwi and not _uwi_scan.is_thread_text(original) and not _uwi_scan.is_uwi_answered(original):
                     question = body.rpartition(f"\n{_uwi.ANSWER_HEADING}")[0] or body
                     _uwi_body.require_question_grounds(
                         question, source=metadata.get("source"), question_type=metadata.get("question_type"), metadata=metadata

@@ -10,9 +10,8 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk.wi import background_sync, uwi_thread
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
-from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes
@@ -23,7 +22,7 @@ from agent_toolkit._testing.git_fakes import fake_git_worktree_remote_response a
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_git, _prepare_notes
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_message
 from agent_toolkit._testing.wi_entry_files import write_awi
 from agent_toolkit._testing.wi_sync_workers import _sync_workers as _sync_workers
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
@@ -123,7 +122,7 @@ def test_run_skill_invalid_guard_preserves_other_wi(host: str, source: str, kind
     notes = git_repository.init_repository(pathlib.Path.home() / "private-notes", commit_message="initial")
     assert add_module.add_entries(
         notes,
-        messages=["# 報告: 対照\n" if kind == "report" else f"# 表示順を決める\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
+        messages=["# 報告: 対照\n" if kind == "report" else question_message("表示順を決めますか？", ("はい", "いいえ"))],
         target_repo=f"{host}/owner/repo",
         source=source,
         now=_FIXED_DT,
@@ -484,9 +483,11 @@ def test_add_entries_accepts_plain_uwi_body(tmp_path: pathlib.Path, monkeypatch:
         question_type="yes-no",
     )
     content = (notes / "2024" / "01" / generated[0]).read_text(encoding="utf-8")
-    assert content.count(uwi_module.ANSWER_MARKER) == 1
-    assert content.count(f"\n{uwi_module.ANSWER_HEADING}\n") == 1
-    assert content.count(f"\n{uwi_module.QUESTION_HEADING}\n") == 1
+    assert content.count(uwi_thread.POST_MARKER_PREFIX) == 1
+    assert content.count(uwi_thread.THREAD_END_MARKER) == 1
+    thread = uwi_thread.parse(uwi_thread.body_of(content))
+    assert thread.title == "どちらの案を採用しますか？判定根拠は次のとおり。"
+    assert [choice.label for choice in thread.posts[0].choices] == list(uwi_thread.YES_NO_CHOICES)
 
 
 def test_add_entries_uses_frontmatter_target_repo_when_omitted(
@@ -555,9 +556,9 @@ def test_validate_rejects_unresolvable_frontmatter_target_repo_in_one_failure(tm
 @pytest.mark.parametrize(
     ("question_type", "choices", "expected"),
     [
-        ("unknown", None, "`--question-type=choice --choices <A,B,C>`"),
-        ("free-form", None, "`--question-type=choice --choices <A,B,C>`"),
-        ("choice", None, "`--choices`"),
+        ("unknown", None, "`--question-file`"),
+        ("free-form", None, "`--question-file`"),
+        ("choice", None, "choicesへ"),
     ],
 )
 def test_validate_uwi_question_type_errors_name_accepted_values(

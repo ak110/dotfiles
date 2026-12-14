@@ -8,12 +8,13 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import entries, uwi_scan
+from agent_toolkit._atk.wi import entries, frontmatter, uwi_scan, uwi_thread
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks import termination_evidence
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.termination_evidence_support import isolated_session as isolated_session
 from agent_toolkit._testing.termination_evidence_support import public_decision, stop_payload, supply_commit
+from agent_toolkit._testing.wi_bodies import question_json
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
@@ -36,23 +37,23 @@ def test_monthly_waiting_uwi_public_command(
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "evidence-test")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    body = tmp_path / "question.md"
+    body = tmp_path / "question.json"
     body.write_text(
-        "今回の変更を公開してよいか。\n\n"
-        "## 判断材料\n\n"
-        "ユーザーにしか決められない点: 今回の変更を外部に公開するか。\n"
-        "エージェントが代われない理由: [出所: なし] 公開の許可はユーザーから得る必要がある。\n"
-        "確かめ方: 不要（公開の可否を決める判断で、環境の状態を確かめずに答えられる）\n",
+        question_json(
+            "今回の変更を公開してよいか。",
+            ("はい", "いいえ"),
+            reason="[出所: なし] 公開の許可はユーザーから得る必要がある。",
+            verification="不要（公開の可否を決める判断で、環境の状態を確かめずに答えられる）",
+        ),
         encoding="utf-8",
     )
     _run_wi(
         capsys,
         "add",
         "--type=uwi",
-        "--question-type=yes-no",
         "--source=agent",
         f"--target-repo={repo_id}",
-        "--body-file",
+        "--question-file",
         str(body),
     )
     paths: list[pathlib.Path] = list(entries.iter_entry_paths(notes))
@@ -78,7 +79,10 @@ def test_monthly_waiting_uwi_public_command(
         assert scanned.complete
         assert scanned.entries == [uwi_scan.ActiveUwi(question.name, False, "evidence-test")]
     original = question.read_text(encoding="utf-8")
-    question.write_text(original + "\n公開してよい。\n", encoding="utf-8")
+    metadata, thread_body = frontmatter.parse_frontmatter(original) or ({}, "")
+    thread = uwi_thread.parse(thread_body)
+    answered = thread.with_posts([*thread.posts, uwi_thread.user_post("公開してよい。")])
+    question.write_text(frontmatter.serialize_frontmatter(metadata, answered.render()), encoding="utf-8")
     assert public_decision(tmp_path, document)[0] != 0
     assert [
         work_id for work_id, _ in termination_evidence.pending_work(json.loads(stop_payload(tmp_path, "回答を受け取った。")))

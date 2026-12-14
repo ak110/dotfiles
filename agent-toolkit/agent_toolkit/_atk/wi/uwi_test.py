@@ -8,14 +8,40 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
+from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS, question_json
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit._testing.wi_uwi_support import _body_file_args, _invoke_uwi_add, _make_uwi_add_fake
 from agent_toolkit._testing.wi_uwi_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _FIXED_DT, _FIXED_TIMESTAMP, _setup_notes, _write_uwi_file
+
+
+def _single_question(content: str) -> uwi_thread.Post:
+    """新規のUWIが、問いの投稿1件だけを持つスレッド形式で保存されたことを確かめ、その投稿を返す。  pyfltr: allow-comment"""
+    parsed = frontmatter.parse_frontmatter(content)
+    assert parsed is not None
+    thread = uwi_thread.parse(parsed[1])
+    assert len(thread.posts) == 1
+    assert thread.posts[0].kind == uwi_thread.KIND_QUESTION
+    assert uwi_module.ANSWER_MARKER not in content
+    assert uwi_module.QUESTION_HEADING not in content
+    return thread.posts[0]
+
+
+def _invoke_question_add(tmp_path: pathlib.Path, *args: str, question: str) -> SystemExit:
+    """質問の入力（JSON）を`--question-file`で渡して`atk wi add`を実行する。  pyfltr: allow-comment"""
+    question_file = tmp_path / "question.json"
+    question_file.write_text(question, encoding="utf-8")
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(
+            ["wi", "add", "--type=uwi", *args, "--question-file", str(question_file)],
+            home=tmp_path,
+            now=_FIXED_DT,
+        )
+    return exc_info.value
 
 
 def test_flat_uwi_operations_are_public(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -36,10 +62,9 @@ def test_flat_uwi_operations_are_public(tmp_path: pathlib.Path, monkeypatch: pyt
     content = _fixed_path(notes, generated[0]).read_text(encoding="utf-8")
     assert "type: uwi" in content
     assert "question_type: yes-no" in content
-    assert "ユーザーはこの行以降に回答を追記する" in content
-    assert content.count(uwi_module.QUESTION_HEADING) == 1
-    assert content.count(uwi_module.ANSWER_HEADING) == 1
-    assert content.count(uwi_module.ANSWER_MARKER) == 1
+    post = _single_question(content)
+    assert post.question == "この方針を採用しますか？"
+    assert [choice.label for choice in post.choices] == ["はい", "いいえ"]
 
 
 @pytest.mark.parametrize(
@@ -71,7 +96,7 @@ def test_public_uwi_add_self_containment_warning(
     assert ("「載せる情報」" in stderr) is warned
     saved = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md").read_text(encoding="utf-8")
     assert body in saved
-    assert saved.count(uwi_module.ANSWER_MARKER) == 1
+    assert _single_question(saved).question == body
 
 
 class TestUwiAdd:
@@ -96,12 +121,20 @@ class TestUwiAdd:
         question = f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
 
         assert _invoke_uwi_add(tmp_path, str(myrepo), body=prefix + question + suffix).code == 0
-        path = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md")
-        content = path.read_text(encoding="utf-8")
-        expected_body = f"## 質問\n\n{question}\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\n"
-        assert content.split("---\n", 2)[2].lstrip("\n") == expected_body
+        added = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md")
+        post = _single_question(added.read_text(encoding="utf-8"))
+        assert post.question == "この方針を採用しますか？"
+        assert post.body == f"## 判断材料\n\n{UWI_DECISION_FIELDS}".strip("\n")
         assert "警告" not in capsys.readouterr().err
 
+        # スレッド形式は本文の編集で投稿を書き換えないため、編集の受理は旧形式の保存済みUWIで確かめる。  # pyfltr: allow-comment
+        expected_body = f"## 質問\n\n{question}\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\n"
+        path = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-002.md")
+        path.write_text(
+            "---\ntarget_repo: github.com/example/myrepo\ntype: uwi\nstate: inbox\nquestion_type: yes-no\n---\n\n"
+            + expected_body,
+            encoding="utf-8",
+        )
         edited_question = question.replace("この方針", "更新した方針")
         with pytest.raises(SystemExit) as edited:
             atk.main(
@@ -178,8 +211,7 @@ class TestUwiAdd:
         assert "scope: theme1" in content
         assert "question_type: yes-no" in content
         assert "created:" not in content.split("---\n\n", 1)[0]
-        assert "## 質問\n\n未確認の挙動" in content
-        assert "## 回答" in content
+        assert _single_question(content).question == "未確認の挙動"
 
     def test_choice_requires_choices(
         self,
@@ -187,23 +219,19 @@ class TestUwiAdd:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        _setup_notes(tmp_path)
+        notes = _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
+        monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
 
-        def fake_run(cmd: list[str], *_a: object, **kw: object) -> subprocess.CompletedProcess[Any]:
-            if cmd[:5] == ["git", "-C", str(myrepo), "remote", "get-url"]:
-                stdout: Any = "https://github.com/example/myrepo.git\n" if kw.get("text") else b""
-                return subprocess.CompletedProcess(cmd, returncode=0, stdout=stdout, stderr="" if kw.get("text") else b"")
-            empty: Any = "" if kw.get("text") else b""
-            return subprocess.CompletedProcess(cmd, returncode=0, stdout=empty, stderr=empty)
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-
-        assert _invoke_uwi_add(tmp_path, str(myrepo), "--question-type", "choice", body="q").code == 2
-        captured = capsys.readouterr()
-        assert "使い方: atk wi add" in captured.err
-        assert "--choices を指定してください" in captured.err
+        assert _invoke_uwi_add(tmp_path, str(myrepo), "--question-type", "choice", body="q").code == 1
+        assert "質問には選択肢が2つ以上必要です" in capsys.readouterr().err
+        assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+        assert (
+            _invoke_question_add(tmp_path, str(myrepo), question=question_json("どちらにしますか？", choices=("A",))).code == 1
+        )
+        assert "質問には選択肢が2つ以上必要です" in capsys.readouterr().err
+        assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
     def test_add_without_question_mark_warns(
         self,
@@ -257,20 +285,19 @@ class TestUwiAdd:
         myrepo.mkdir()
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
 
-        result = _invoke_uwi_add(
+        result = _invoke_question_add(
             tmp_path,
             str(myrepo),
-            "--question-type",
-            "choice",
-            "--choices",
-            "A,B",
-            body="実施報告のみで疑問文を含まない選択式本文。判定根拠は既存実装の挙動確認結果であり、"
-            "選択肢は採用と却下の二択とし、トレードオフとして実装コストと品質維持の"
-            "バランスを考慮した経緯を踏まえて判断してほしい。",
+            question=question_json(
+                "実施報告のみで疑問文を含まない選択式本文。",
+                body="判定根拠は既存実装の挙動確認結果であり、"
+                "選択肢は採用と却下の二択とし、トレードオフとして実装コストと品質維持の"
+                "バランスを考慮した経緯を踏まえて判断してほしい。",
+            ),
         )
         assert result.code == 0
         stderr = capsys.readouterr().err
-        assert "冒頭（最初のH2見出しより前）に問い（疑問文）が無い" in stderr
+        assert "問いが疑問文になっていない" in stderr
 
     @pytest.mark.parametrize(
         ("question_type", "choices", "body", "warned"),
@@ -284,7 +311,7 @@ class TestUwiAdd:
                     "## 判断材料\n\n- 所要時間の差は未計測です。",
                     False,
                 )
-                for kind, extra in (("yes-no", ()), ("post-approval", ()), ("choice", ("--choices", "変える,変えない")))
+                for kind, extra in (("yes-no", ()), ("post-approval", ()), ("choice", ("変える", "変えない")))
             ),
             (
                 "yes-no",
@@ -294,7 +321,7 @@ class TestUwiAdd:
             ),
             (
                 "choice",
-                ("--choices", "A,B"),
+                ("A", "B"),
                 "この方針で回答してもらえますか（既存の判断を保つ場合はBを選ぶ）\n\n## 判断材料\n\n- 既存の判断の記録がある。",
                 False,
             ),
@@ -316,11 +343,16 @@ class TestUwiAdd:
         myrepo.mkdir()
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
 
-        result = _invoke_uwi_add(tmp_path, str(myrepo), "--question-type", question_type, *choices, body=body)
+        if choices:
+            # 選択肢のある問いは質問の入力（JSON）で渡し、本文の冒頭の段落を問いにする。  # pyfltr: allow-comment
+            lead, _, rest = body.partition("\n\n")
+            result = _invoke_question_add(tmp_path, str(myrepo), question=question_json(lead, choices=choices, body=rest))
+        else:
+            result = _invoke_uwi_add(tmp_path, str(myrepo), "--question-type", question_type, body=body)
         assert result.code == 0
         stderr = capsys.readouterr().err
 
-        assert ("問い（疑問文）が" in stderr) is warned, stderr
+        assert ("問いが疑問文になっていない" in stderr) is warned, stderr
 
 
 class TestUwiAddEditorBeforePull:
@@ -380,8 +412,9 @@ class TestUwiAddEditorBeforePull:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """--question-type=choiceで--choices未指定の場合、pullを呼ばずexit 2で失敗する。"""
+        """--question-type=choiceで選択肢が2つ未満の場合、pullを呼ばず選択肢の不足で失敗する。  pyfltr: allow-comment"""
         _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
@@ -396,13 +429,17 @@ class TestUwiAddEditorBeforePull:
                     "https://github.com/example/myrepo.git\n" if kw.get("text") else b"https://github.com/example/myrepo.git\n"
                 )
                 return subprocess.CompletedProcess(cmd, returncode=0, stdout=stdout, stderr=empty)
+            if cmd == ["git", "-C", str(myrepo), "rev-parse", "--verify", "HEAD^{commit}"]:
+                head: Any = f"{_FIXED_HEAD_COMMIT}\n" if kw.get("text") else f"{_FIXED_HEAD_COMMIT}\n".encode()
+                return subprocess.CompletedProcess(cmd, returncode=0, stdout=head, stderr=empty)
             if cmd[0] == "git":
                 git_cmds.append(list(cmd))
             return subprocess.CompletedProcess(cmd, returncode=0, stdout=empty, stderr=empty)
 
         monkeypatch.setattr(subprocess, "run", fake_run)
 
-        assert _invoke_uwi_add(tmp_path, str(myrepo), "--question-type", "choice", body="q").code == 2
+        assert _invoke_uwi_add(tmp_path, str(myrepo), "--question-type", "choice", body="q").code == 1
+        assert "質問には選択肢が2つ以上必要です" in capsys.readouterr().err
         assert not any(c[:2] in (["git", "fetch"], ["git", "merge"], ["git", "rebase"]) for c in git_cmds)
 
 
@@ -417,14 +454,14 @@ class TestUwiAddSourceOption:
         myrepo.mkdir()
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
 
-        result = _invoke_uwi_add(
+        result = _invoke_question_add(
             tmp_path,
             str(myrepo),
             "--scope",
             "hold",
             "--source",
             "session-hold",
-            body=f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}",
+            question=question_json("この方針を採用しますか？"),
         )
         assert result.code == 0
 

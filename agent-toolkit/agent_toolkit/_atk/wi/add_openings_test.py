@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._atk.wi import add_reports
+from agent_toolkit._atk.wi import add_reports, uwi_thread
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
@@ -95,7 +95,9 @@ def test_dry_run_opening_preserves_raw_input(
     args = _cmd_add_args(tmp_path, "", entry_type=entry_type, dry_run=True)
     expected = "# 質問の表題\n\n問いと理由。  \n推奨回答は了承。\n\n```text\n## 引用\n```\n\n\n".replace("\n", newline)
     rest = f"## 判断材料\n\n{UWI_DECISION_FIELDS}\n" if entry_type == "uwi" else "## 反映内容と反映先\n対象\n"
-    raw = "---\nsource: test\n---\n\n".replace("\n", newline) + expected + rest.replace("\n", newline)
+    # エージェントの質問はJSONで受けるため、Markdownを受けるユーザー自身の質問で確かめる。  pyfltr: allow-comment
+    header = "---\ncustom_key: 値\n---\n\n" if entry_type == "uwi" else "---\nsource: test\n---\n\n"
+    raw = header.replace("\n", newline) + expected + rest.replace("\n", newline)
     sources = [tmp_path / "body.md", tmp_path / "other.md"]
     for source in sources:
         source.write_bytes(raw.encode())
@@ -167,9 +169,18 @@ def test_wrapped_uwi_preview_matches_saved_question(tmp_path, monkeypatch, capsy
     with pytest.raises(SystemExit) as save:
         atk.main(argv, home=tmp_path)
     assert save.value.code == 0, capsys.readouterr().err
-    expected_question = "## 質問\n\n" + opening
-    saved = [path for path in notes.rglob("*.md") if expected_question in path.read_text(encoding="utf-8")]
-    assert len(saved) == 1
+    if operation == "edit":
+        expected_question = "## 質問\n\n" + opening
+        saved = [path for path in notes.rglob("*.md") if expected_question in path.read_text(encoding="utf-8")]
+        assert len(saved) == 1
+        return
+    # 新しいUWIはスレッド形式で保存し、冒頭の1行目を表題、残りを1件目の投稿にする。  pyfltr: allow-comment
+    threads = [uwi_thread.parse_or_none(uwi_thread.body_of(path.read_text(encoding="utf-8"))) for path in notes.rglob("*.md")]
+    saved_threads = [thread for thread in threads if thread is not None]
+    assert len(saved_threads) == 1
+    title, rest = opening.split("\n\n", 1)
+    assert saved_threads[0].title == title
+    assert saved_threads[0].posts[0].body.startswith(rest.rstrip("\n"))
 
 
 @pytest.mark.parametrize("mode", ["dry-run", "save"])

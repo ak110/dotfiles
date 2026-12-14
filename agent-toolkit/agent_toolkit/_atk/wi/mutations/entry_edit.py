@@ -5,9 +5,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
@@ -20,6 +21,8 @@ from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
+from agent_toolkit._atk.wi import uwi_body as _uwi_body
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import (
     WI_EDITABLE_STATES,
     WI_TYPE_UWI,
@@ -279,6 +282,9 @@ def edit_entry_content(
 
     directory = private_notes / state
 
+    def transform(previous: str, updated: str) -> str:
+        return content_transformer(previous, _normalize_thread_file_edit(previous, updated))
+
     def validate(previous: str, updated: str) -> None:
         _require_unchanged_draft_retry_fingerprint(previous, updated)
         if check_request_body and previous != updated:
@@ -294,7 +300,7 @@ def edit_entry_content(
         expected_content=expected_content,
         commit_message="chore: edit wi item",
         content_validator=validate,
-        content_transformer=content_transformer,
+        content_transformer=transform,
         finalized_content=finalized_content,
     )
 
@@ -330,6 +336,131 @@ def append_entry_content(
     )
 
 
+def normalize_thread_edit(
+    stored_data: Mapping[str, object],
+    updated_data: Mapping[str, object],
+    stored_body: str,
+    edited_body: str,
+) -> str:
+    """スレッド形式のUWIの本文の編集を検査し、保存する本文を返す。
+
+    画面の保存API、エディターでの`atk wi edit`、`atk wi edit --body-file`の全てがこの関数を通り、同じ規則で受理・
+    正規化・拒否する（入口ごとに検査を持つと食い違いが残ったため、2026-12-14の実行レビュー）。
+    投稿の並びは`atk wi reply`とユーザーの回答だけで積む。本文を書き換えられるのは、エージェントの投稿の前の
+    ユーザー自身の質問と、1件目の後に投稿のない報告・事後承認の、表題と1件目の本文だけである。
+    `edited_body`が空か保存済みと同じならfrontmatterだけの編集とし、保存済みの本文を返す。
+    pyfltr: allow-comment
+    """
+    if updated_data.get("question_type") != stored_data.get("question_type"):
+        raise WebInputError("スレッド形式のUWIの回答形式は変えられない", next_action="question_typeを保存済みの値に戻す")
+    if "choices" in updated_data and "choices" not in stored_data:
+        raise WebInputError("スレッド形式のUWIの選択肢はfrontmatterに書かない", next_action="frontmatterからchoicesを除く")
+    if not edited_body.strip() or edited_body.strip() == stored_body.strip():
+        return stored_body
+    try:
+        stored = _uwi_thread.parse(stored_body)
+    except _uwi_thread.ThreadFormatError as error:
+        raise WebInputError(
+            f"保存済みのやりとりを解析できないため本文を編集できない: {error}",
+            next_action=(
+                "frontmatterだけを編集する。補足は回答欄（`atk wi answer`）から送る。エージェントは`atk wi reply`で投稿する"
+            ),
+        ) from error
+    own_question = _require_first_post_editable(stored, stored_data)
+    if _uwi_thread.is_thread(edited_body):
+        try:
+            edited = _uwi_thread.parse(edited_body)
+        except _uwi_thread.ThreadFormatError as error:
+            raise WebInputError(
+                f"やりとりの形が崩れている: {error}",
+                next_action="表題の行と投稿の区切りの行（`<!-- atk-uwi-` で始まる行）を保存済みのまま残し、"
+                "表題と1件目の本文だけを直して保存し直す",
+            ) from error
+        if edited == stored:
+            return stored_body
+        title, first = _edited_first_post(stored, edited, own_question=own_question)
+    elif own_question:
+        raise WebInputError(
+            "自分で作った質問は投稿の区切りの行を残して直す",
+            next_action="投稿の区切りの行（`<!-- atk-uwi-` で始まる行）を保存済みのまま残し、表題と1件目の本文だけを直す",
+        )
+    else:
+        replaced = _uwi_thread.new_report_thread(edited_body)
+        title, first = replaced.title, dataclasses.replace(stored.posts[0], body=replaced.posts[0].body)
+    title = title.strip()
+    if not title:
+        raise WebInputError("表題が空です", next_action="1行目の`# `の後に表題を書く")
+    _uwi_thread.reject_reserved_markup(first.body, what="1件目の本文")
+    if own_question:
+        if stored.posts[0].question == stored.title:
+            # 表題と同じだった問いは表題に合わせる。  pyfltr: allow-comment
+            first = dataclasses.replace(first, question=title)
+    else:
+        document = f"# {title}\n\n{first.body.strip()}\n"
+        question_type = stored_data.get("question_type")
+        if question_type == _constants.QUESTION_TYPE_REPORT:
+            _add_validation.validate_report_body(document, stored_data.get("choices"))
+        elif not _uwi_body.is_work_report(document, question_type=question_type, metadata=stored_data):
+            raise WebInputError("報告の表題は`# 報告: `で始める", next_action="1行目を`# 報告: <要点>`にして保存し直す")
+    return dataclasses.replace(stored, title=title, posts=(first, *stored.posts[1:])).render()
+
+
+def _require_first_post_editable(stored: _uwi_thread.Thread, stored_data: Mapping[str, object]) -> bool:
+    """表題と1件目を書き換えられるやりとりかを確かめる。ユーザー自身の質問なら真、報告なら偽を返す。  pyfltr: allow-comment"""
+    if stored.own_question_editable():
+        return True
+    question_type = stored_data.get("question_type")
+    document = _uwi_thread.first_post_document(stored)
+    if len(stored.posts) == 1 and _uwi_body.is_report_entry(document, question_type=question_type, metadata=stored_data):
+        return False
+    if stored.posts[0].author == _uwi_thread.AUTHOR_USER:
+        raise WebInputError(
+            "自分で作った質問は、エージェントの投稿の後は書き換えられない",
+            next_action="補足や訂正は回答欄（`atk wi answer`）から新しい投稿として送る",
+        )
+    raise WebInputError(
+        "本文を直せるのは、返事のない報告と自分の質問だけ",
+        next_action="補足や訂正は回答欄（`atk wi answer`）から送る。エージェントは`atk wi reply`で投稿する",
+    )
+
+
+def _edited_first_post(
+    stored: _uwi_thread.Thread, edited: _uwi_thread.Thread, *, own_question: bool
+) -> tuple[str, _uwi_thread.Post]:
+    """投稿の区切りを保った編集から、新しい表題と1件目を取り出す。他の変更は拒否する。
+
+    ユーザー自身の質問だけは問いも直せる。idと時刻、他の投稿、終わりの標識の後ろは保存済みのまま保つ。
+    pyfltr: allow-comment
+    """
+    first, new_first = stored.posts[0], edited.posts[0]
+    editable = {"body": "", "question": None} if own_question else {"body": ""}
+    if (
+        [post.id for post in edited.posts] != [post.id for post in stored.posts]
+        or edited.posts[1:] != stored.posts[1:]
+        or edited.tail.strip() != stored.tail.strip()
+        or dataclasses.replace(new_first, **editable) != dataclasses.replace(first, **editable)
+    ):
+        raise WebInputError(
+            "書き換えられるのは表題と1件目の本文だけ",
+            next_action="投稿の区切りの行と他の投稿を保存済みのままにして保存し直す",
+        )
+    return edited.title, new_first
+
+
+def _normalize_thread_file_edit(previous: str, updated: str) -> str:
+    """ファイル全体の編集（画面の保存、エディター）を`normalize_thread_edit`へ通す。  pyfltr: allow-comment"""
+    stored = _frontmatter.parse_frontmatter(previous)
+    edited = _frontmatter.parse_frontmatter(updated)
+    if stored is None or edited is None or not _uwi_thread.is_thread(stored[1]):
+        return updated
+    if _constants.normalized_wi_type(stored[0].get("type")) != WI_TYPE_UWI:
+        return updated
+    body = normalize_thread_edit(stored[0], edited[0], stored[1], edited[1].strip("\n"))
+    if body.strip() == edited[1].strip():
+        return updated
+    return _frontmatter.serialize_frontmatter(edited[0], body)
+
+
 def _strip_trailing_blank_lines(body: str) -> str:
     lines = body.split("\n")
     while lines and not lines[-1].strip():
@@ -347,7 +478,12 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
     stored_data, stored_body = parsed
     entry_type = _wi_entries.entry_type_of(path, original)
     assert entry_type is not None
-    message_frontmatter, message_body = _add.parse_entry_message(message, entry_type=entry_type)
+    message_frontmatter, message_body = _add.parse_entry_message(message, entry_type=entry_type, check_thread=False)
+    if entry_type == WI_TYPE_UWI and _uwi_thread.is_thread(message_body) and not _uwi_thread.is_thread(stored_body):
+        raise WebInputError(
+            f"旧形式のUWIの本文には投稿の区切りの行を書けない: {path.name}",
+            next_action="`<!-- atk-uwi-` で始まる行を除き、質問の本文だけを書いて`atk wi edit --body-file`で保存し直す",
+        )
     normalized_message_body = message_body.strip("\n")
 
     requested_type = message_frontmatter.get("type")
@@ -421,6 +557,11 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
     if entry_type != WI_TYPE_UWI:
         return _frontmatter.serialize_frontmatter(
             updated_data, "\n" + _strip_trailing_blank_lines(normalized_message_body) + "\n"
+        )
+
+    if _uwi_thread.is_thread(stored_body):
+        return _frontmatter.serialize_frontmatter(
+            updated_data, normalize_thread_edit(stored_data, updated_data, stored_body, normalized_message_body)
         )
 
     question_type = updated_data.get("question_type")

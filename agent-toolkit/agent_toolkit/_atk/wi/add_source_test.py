@@ -4,18 +4,37 @@
 
 import pathlib
 import subprocess
+from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import filters, frontmatter, uwi_scan
+from agent_toolkit._atk.wi import filters, frontmatter, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._common import session_state, uwi_watch
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
+
+
+def _question_args(tmp_path: pathlib.Path, *questions: str, source: str | None = None) -> list[str]:
+    """質問の入力（JSON）を書き、`atk wi add --question-file`の引数を返す。  pyfltr: allow-comment"""
+    argv = ["wi", "add", "--target-repo", "github.com/example/repo", "--type", "uwi"]
+    for index, question in enumerate(questions):
+        path = tmp_path / f"question-{index}.json"
+        path.write_text(question, encoding="utf-8")
+        argv.extend(("--question-file", str(path)))
+    if source is not None:
+        argv.extend(("--source", source))
+    return argv
+
+
+def _run_public_question(tmp_path: pathlib.Path, *questions: str, source: str | None = None) -> None:
+    with pytest.raises(SystemExit) as finished:
+        atk.main(_question_args(tmp_path, *questions, source=source), home=tmp_path, now=_FIXED_DT)
+    assert finished.value.code == 0
 
 
 @pytest.mark.windows
@@ -207,10 +226,12 @@ def test_public_add_validates_effective_source(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("AI_AGENT", "1")
-    body = _AGENT_AWI_BODY if entry_type == "awi" else f"変更を承認するか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-    message = f"---\nsource: {body_source}\n---\n\n{body}" if body_source is not None else body
-    args = _cmd_add_args(tmp_path, message, source=cli_source, entry_type=entry_type)
-    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    if entry_type == "awi":
+        message = f"---\nsource: {body_source}\n---\n\n{_AGENT_AWI_BODY}" if body_source is not None else _AGENT_AWI_BODY
+        _run_public_add(_cmd_add_args(tmp_path, message, source=cli_source, entry_type=entry_type), notes, _FIXED_DT, tmp_path)
+    else:
+        extra: dict[str, Any] = {"frontmatter": {"source": body_source}} if body_source is not None else {}
+        _run_public_question(tmp_path, question_json("変更を承認するか？", **extra), source=cli_source)
     error = capsys.readouterr().err
     assert ("agentとして保存する" in error) is not accepted
     (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
@@ -226,12 +247,19 @@ def test_public_add_normalizes_human_source_in_multiple_inputs(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("AI_AGENT", "1")
-    body = _AGENT_AWI_BODY if entry_type == "awi" else f"変更を承認するか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-    args = _cmd_add_args(tmp_path, body, source="agent", entry_type=entry_type)
-    second = tmp_path / "human.md"
-    second.write_text(f"---\nsource: human\n---\n\n{body}", encoding="utf-8")
-    args.body_file.append(str(second))
-    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    if entry_type == "awi":
+        args = _cmd_add_args(tmp_path, _AGENT_AWI_BODY, source="agent", entry_type=entry_type)
+        second = tmp_path / "human.md"
+        second.write_text(f"---\nsource: human\n---\n\n{_AGENT_AWI_BODY}", encoding="utf-8")
+        args.body_file.append(str(second))
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    else:
+        _run_public_question(
+            tmp_path,
+            question_json("変更を承認するか？"),
+            question_json("変更を承認するか？", frontmatter={"source": "human"}),
+            source="agent",
+        )
     saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     assert len(saved) == 2
     assert all("source: agent" in path.read_text(encoding="utf-8") for path in saved)
@@ -290,12 +318,7 @@ def test_cmd_add_accepts_uwi_without_awi_sections(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
 
-    _run_public_add(
-        _cmd_add_args(tmp_path, f"質問本文\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", source="test", entry_type=WI_TYPE_UWI),
-        notes,
-        _FIXED_DT,
-        tmp_path,
-    )
+    _run_public_question(tmp_path, question_json("質問本文"), source="test")
 
     assert len(list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))) == 1
 
@@ -311,14 +334,14 @@ def test_cmd_add_report_is_saved_without_waiting_for_answer(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "report-session")
-    body = (
-        "# 報告: WI投入受付の結果\n\n処理結果を1件保存した。"
-        if question_type == "report"
-        else f"どちらの表示名を使いますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-    )
-    args = _cmd_add_args(tmp_path, body, source="process-wi", entry_type=WI_TYPE_UWI)
-    args.question_type = question_type
-    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    if question_type == "report":
+        args = _cmd_add_args(
+            tmp_path, "# 報告: WI投入受付の結果\n\n処理結果を1件保存した。", source="process-wi", entry_type=WI_TYPE_UWI
+        )
+        args.question_type = question_type
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    else:
+        _run_public_question(tmp_path, question_json("どちらの表示名を使いますか？", ("はい", "いいえ")), source="process-wi")
 
     saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     assert len(saved) == 1
@@ -328,9 +351,10 @@ def test_cmd_add_report_is_saved_without_waiting_for_answer(
     assert parsed[0]["state"] == "inbox"
     assert "choices" not in parsed[0]
     assert ("1件を報告として保存した" in capsys.readouterr().out) == report
-    assert bool(uwi_watch.awaiting(session_state.read_state("report-session"))) != report
+    # 報告への返信も通知するため報告も監視対象に入り、回答待ちになるのは問いだけである。  # pyfltr: allow-comment
+    assert uwi_watch.awaiting(session_state.read_state("report-session")) == [saved[0].name]
     text = saved[0].read_text(encoding="utf-8")
-    assert ("## 回答" in text) != report
+    assert uwi_thread.parse(uwi_thread.body_of(text)).awaiting_answer() != report
     assert uwi_scan.answer_label(text) == ("report" if report else "unanswered")
     assert filters.answered_matches(WI_TYPE_UWI, text, ["no"]) != report
 

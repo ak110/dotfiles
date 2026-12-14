@@ -4,6 +4,7 @@ import argparse
 import datetime
 import pathlib
 import shlex
+import sys
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
@@ -68,6 +69,9 @@ def _bulk_transition(
     commit = getattr(args, "commit", None)
     skip_push = getattr(args, "skip_push", False)
     cooldown = _cooldown(args)
+    if getattr(args, "reply", None) is not None:
+        _outcome.report_failure("--replyは--allと併用できない", next_action="閉じる一言は対象のUWIを個別に指定して書く")
+        sys.exit(2)
     local_worktree = (
         candidate_local_worktree(_single_target_repo(args.target_repo)) if action == "adopt" or commit is not None else None
     )
@@ -124,6 +128,10 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> No
         field = _wi_show.user_field_location(text, kind)
         if field is not None:
             section, line = field
+            if section == _wi_show.THREAD_USER_FIELD:
+                command = shlex.join(["atk", "wi", "show", filename, "--section", "回答"])
+                print(f"記入欄: {filename} {section} あり 開始行: {line}（保存本文上の1始まり） 読取: {command}")
+                continue
             command = shlex.join(["atk", "wi", "show", filename, "--section", section])
             print(f"記入欄: {filename} ## {section} あり 開始行: {line}（保存本文上の1始まり） 読取: {command}")
 
@@ -153,6 +161,7 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
         skip_push=args.skip_push,
         inbox_with_commit=inbox_with_commit,
         answer_dispositions=getattr(args, "answer_dispositions", None),
+        closing_reply=getattr(args, "reply", None),
         force_lease_reason=getattr(args, "force_lease", None),
     )
     _warn_skipped_processing(inbox_with_commit)
@@ -186,6 +195,7 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         local_worktree=local_worktree,
         skip_push=args.skip_push,
         answer_dispositions=getattr(args, "answer_dispositions", None),
+        closing_reply=getattr(args, "reply", None),
         force_lease_reason=getattr(args, "force_lease", None),
     )
     _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")

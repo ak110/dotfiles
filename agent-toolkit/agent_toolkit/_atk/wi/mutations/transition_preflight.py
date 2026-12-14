@@ -50,7 +50,9 @@ def answer_disposition_notes(
     required = {}
     for path in paths:
         text = path.read_text(encoding="utf-8")
-        if _wi_entries.entry_type_of(path, text) == WI_TYPE_UWI and uwi_scan.answer_label(text) == "answered":
+        if _wi_entries.entry_type_of(path, text) == WI_TYPE_UWI and (
+            uwi_scan.has_user_post(text) if uwi_scan.is_thread_text(text) else uwi_scan.answer_label(text) == "answered"
+        ):
             required[path.name] = path
     try:
         values = {} if raw is None else json.loads(raw)

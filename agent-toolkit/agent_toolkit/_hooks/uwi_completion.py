@@ -97,9 +97,9 @@ def _adopt_scan_state(session_id: str, state: dict) -> list[str]:
     return adopted if update_state(session_id, _adopt) else []
 
 
-def _discard(session_id: str, finished: list[str], answered: dict[str, list[str]]) -> bool:
+def _discard(session_id: str, finished: list[str], answered: dict[str, list[str]], keys: list[str]) -> bool:
     def _update(current: dict) -> dict:
-        _uwi_answers.record_settled(current, finished, answered)
+        _uwi_answers.record_settled(current, finished, answered, keys)
         baseline = _baseline(current)
         if baseline is not None:
             for target_repo, filenames in answered.items():
@@ -123,8 +123,8 @@ def build_notice(session_id: str) -> str | None:
     if root is None:
         return None
 
-    finished, answered = _uwi_answers.find_settled(root, awaiting)
-    if not finished or not _discard(session_id, finished, answered) or not answered:
+    finished, answered, keys = _uwi_answers.find_settled(root, awaiting, state)
+    if not (finished or keys) or not _discard(session_id, finished, answered, keys) or not answered:
         return None
 
     return notice_render.uwi_answered(answered=answered)

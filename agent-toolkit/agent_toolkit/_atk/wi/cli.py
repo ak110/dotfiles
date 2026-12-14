@@ -30,6 +30,7 @@ lazy from agent_toolkit._atk.wi import repo as _wi_repo
 lazy from agent_toolkit._atk.wi import show as _show
 lazy from agent_toolkit._atk.wi import sync as _wi_sync
 lazy from agent_toolkit._atk.wi import uwi as _uwi
+lazy from agent_toolkit._atk.wi import uwi_reply as _uwi_reply
 lazy from agent_toolkit._atk.wi import wait as _wait
 lazy from agent_toolkit._atk.wi.mutations import content as _mutation_content
 lazy from agent_toolkit._atk.wi.mutations import dependencies as _mutation_dependencies
@@ -206,6 +207,20 @@ def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser
         )
 
 
+def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """閉じる一言のファイルを状態変更より前にUTF-8として解決する。  pyfltr: allow-comment"""
+    reply_file = getattr(args, "reply_file", None)
+    if reply_file is None:
+        return
+    try:
+        args.reply = reply_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        parser.error(
+            f"--reply-fileをUTF-8として読み込めません: {reply_file}: {error}。"
+            "対象ファイルの存在・読取権限・UTF-8の文字コードを確認し、修正後に同じコマンドを再実行してください"
+        )
+
+
 def _validate_add_args(args: argparse.Namespace) -> None:
     """`atk wi add`の`--batch`併用制約を検証し、種別を指定しない場合の値を確定する。
 
@@ -235,7 +250,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
                 ("--type", args.type),
                 ("--scope", args.scope),
                 ("--question-type", args.question_type),
-                ("--choices", args.choices),
+                ("--question-file", getattr(args, "question_file", None)),
                 ("--depends-on", args.depends_on),
                 ("--cooldown-until", args.cooldown_until),
                 ("--cooldown-reason", args.cooldown_reason),
@@ -286,6 +301,7 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     _normalize_source_filter(args)
     _resolve_wi_target_repo(args, parser)
     _resolve_note_file(args, parser)
+    _resolve_reply_file(args, parser)
     _reject_note_placeholders(args, parser)
 
 
@@ -310,30 +326,32 @@ def _reject_note_placeholders(args: argparse.Namespace, parser: argparse.Argumen
 
 
 def _validate_uwi_add_args(args: argparse.Namespace) -> None:
+    question_files = getattr(args, "question_file", None)
     if args.type != _wi_constants.WI_TYPE_UWI:
         uwi_only = [
             name
             for name, value in (
                 ("--scope", args.scope),
                 ("--question-type", args.question_type),
-                ("--choices", args.choices),
+                ("--question-file", question_files),
             )
             if value is not None
         ]
         if uwi_only:
             args.subparser.error(f"{'・'.join(uwi_only)}は--type=uwiでのみ指定できます。")
         return
+    if question_files:
+        return
     if args.question_type not in _wi_constants.NEW_QUESTION_TYPES:
         _outcome.report_failure(
             f"--type=uwiの--question-typeが不正か未指定のため保存しなかった（指定値: {args.question_type}）",
             next_action=(
-                "問いごとに個別のUWIとし、選択肢から選ぶ問いは`--question-type=choice --choices A,B,C`、"
-                "2択の可否を問う問いは`--question-type=yes-no`で投入する。選択肢に無い回答は回答欄で受け取る"
+                "質問は`--question-file`のJSONで問いと選択肢を渡して投入する。"
+                "報告は`--question-type=post-approval`（作業完了の報告）か`--question-type=report`（回答を求めない通知）と"
+                "`--body-file`で投入する"
             ),
         )
         sys.exit(2)
-    if args.question_type == _wi_constants.QUESTION_TYPE_CHOICE and not args.choices:
-        args.subparser.error("--question-type=choice のときは --choices を指定してください。")
 
 
 def validate_args(args: argparse.Namespace) -> None:
@@ -415,6 +433,7 @@ def dispatch(
         "set-dependencies": lambda: _mutation_dependencies.cmd_set_dependencies(args, private_notes),
         "grep": lambda: _grep.cmd_grep(args, private_notes),
         "answer": lambda: _uwi.cmd_answer(args, private_notes),
+        "reply": lambda: _uwi_reply.cmd_reply(args, private_notes),
         "commit": lambda: _mutation_targets.cmd_commit(private_notes),
         "pull": lambda: _pull_command(private_notes),
         "check-alerts": lambda: _process_loop_alerts.cmd_check_alerts(args, private_notes, now),
@@ -431,6 +450,7 @@ def dispatch(
             "reject",
             "rm",
             "set-dependencies",
+            "reply",
         }
         or sub in {"edit", "answer"}
         and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))

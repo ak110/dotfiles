@@ -13,8 +13,9 @@ import filelock
 from agent_toolkit._atk.loop import message_box, retention
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.wi import uwi_answers
-from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted
+from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.session_state import read_state
 
 
 class Inbox(Audits):
@@ -103,22 +104,24 @@ class Inbox(Audits):
                 st.pending.append(item)
             st.ingested = entry["seq"]
         claimed = self._claim_messages(now)
-        finished, answered = self._settled_uwis()
+        finished, answered, keys = self._settled_uwis()
         for target_repo, filenames in sorted(answered.items()):
             for filename in filenames:
-                st.pending.append({"id": f"uwi-{filename}", "uwi_answered": filename, "target_repo": target_repo})
+                key = next((key for key in keys if key.partition("#")[0] == filename), filename)
+                st.pending.append({"id": f"uwi-{key}", "uwi_answered": filename, "target_repo": target_repo})
         if entries or claimed or answered:
             self._save()
         # 起こしの項目を保存してから待機記録を外す。  # pyfltr: allow-comment
-        if finished:
-            uwi_answers.forget(st.supervisor_id, finished, answered)
+        if finished or keys:
+            uwi_answers.forget(st.supervisor_id, finished, answered, keys)
 
-    def _settled_uwis(self) -> tuple[list[str], dict[str, list[str]]]:
+    def _settled_uwis(self) -> tuple[list[str], dict[str, list[str]], list[str]]:
         """hookが働かないスーパーバイザーの会話で投入したUWIの回答と終了を調べる。  pyfltr: allow-comment"""
         if self.box is None:
-            return [], {}
-        awaiting = uwi_answers.awaiting(self.state.supervisor_id)
-        return uwi_answers.find_settled(self.box, awaiting) if awaiting else ([], {})
+            return [], {}, []
+        state = read_state(self.state.supervisor_id)
+        awaiting = uwi_watch.awaiting(state)
+        return uwi_answers.find_settled(self.box, awaiting, state) if awaiting else ([], {}, [])
 
     def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None:
         """起動の結果が確定する前に取り込んだ`session_id`の行を担当の項目から除き、turn終了の行があれば返す。

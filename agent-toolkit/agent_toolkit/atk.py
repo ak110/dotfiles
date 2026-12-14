@@ -76,7 +76,7 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
         "--source",
         "--scope",
         "--question-type",
-        "--choices",
+        "--question-file",
         "--target-repo",
         "--depends-on",
         "--cooldown-until",

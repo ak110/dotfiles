@@ -147,8 +147,25 @@ def _save_start(
     ready_by_target: dict[str, list[str]] | None,
 ) -> None:
     digest = save(directory / "baseline.json", entries)
+    # スレッド形式は、開始時に未処理のユーザー投稿がある項目だけを処理待ちの基準に残し、  pyfltr: allow-comment
+    # その投稿を届け済みとして控える。  pyfltr: allow-comment
+    # 後の投稿（聞き直しへの回答、閉じた後の返信）は控えにない鍵として1回ずつ届く。  pyfltr: allow-comment
+    pending_at_start = sorted(
+        token
+        for entry in entries
+        if entry[4] == WI_TYPE_UWI
+        and uwi_scan.is_thread_text(entry[2])
+        and (token := uwi_scan.pending_delivery_key(entry[0].name, entry[2])) is not None
+    )
     unanswered = identifiers(
-        entry for entry in entries if entry[4] == WI_TYPE_UWI and uwi_scan.answer_label(entry[2]) == "unanswered"
+        entry
+        for entry in entries
+        if entry[4] == WI_TYPE_UWI
+        and (
+            uwi_scan.answer_label(entry[2]) == "unanswered"
+            if not uwi_scan.is_thread_text(entry[2])
+            else uwi_scan.pending_delivery_key(entry[0].name, entry[2]) is None
+        )
     )
     targets, configured_ids = configured_start()
     source = {
@@ -157,6 +174,7 @@ def _save_start(
         "notes": str(private_notes.resolve()),
         "digest": digest,
         "unanswered": sorted(unanswered),
+        "pending_at_start": pending_at_start,
         **({"ready": ready_by_target, "ready_checked_at": time.time()} if ready_by_target is not None else {}),
     }
     atomic_write(directory / "source.json", json.dumps(source, ensure_ascii=False).encode())
@@ -263,6 +281,7 @@ def progress_sources(session_id: str) -> dict:
             "notes": source["notes"],
             "digest": source["digest"],
             "unanswered": source["unanswered"],
+            "pending_at_start": source.get("pending_at_start", []),
             "ready_checked_at": source.get("ready_checked_at"),
             "ready": ready.get(json.dumps([repo, branch])) if isinstance(ready, dict) else None,
         }

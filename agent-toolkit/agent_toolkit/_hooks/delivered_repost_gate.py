@@ -13,11 +13,13 @@ lazy import os
 
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._hooks import notice
+lazy from agent_toolkit._atk.wi import uwi_scan
 lazy from agent_toolkit._common import session_state, transcript, uwi_watch
 lazy from agent_toolkit._common.claude_turn import human_prompt, input_text
 lazy from agent_toolkit._common.completion_exit import send_attempts, ui_receipt
 lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
+lazy from agent_toolkit._common.wi_layout import entry_path
 lazy from agent_toolkit._hooks import agent_id, tool_input
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -260,6 +262,27 @@ def _unconfirmed_scope_attempt(entries: list[dict]) -> str | None:
     return first_failure if failed else None
 
 
+def _awaits_answer(filenames: list[str]) -> bool:
+    """監視中のUWIに回答待ちがあるかを返す。報告だけを監視している会話を回答待ちと案内しない。
+
+    読めない項目は回答待ちとして扱い、案内を落とさない。
+    pyfltr: allow-comment
+    """
+    if not filenames:
+        return False
+    root = uwi_scan.private_notes_root()
+    if root is None:
+        return True
+    for filename in filenames:
+        try:
+            text = entry_path(root, filename).read_text(encoding="utf-8")
+        except OSError, UnicodeError, ValueError:
+            return True
+        if not uwi_scan.is_report(text) and not uwi_scan.is_uwi_answered(text):
+            return True
+    return False
+
+
 def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     path = payload.get("transcript_path")
     tool_use_id = payload.get("tool_use_id")
@@ -277,7 +300,7 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
         return None
     turn = _progress_turn(path, session_id)
     if payload.get("tool_name") in tool_input.CLAUDE_EDIT_TOOLS and (attempt := _unconfirmed_scope_attempt(turn)) is not None:
-        pending_uwi = uwi_watch.awaiting(session_state.read_state(session_id))
+        pending_uwi = _awaits_answer(uwi_watch.awaiting(session_state.read_state(session_id)))
         item = SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI if pending_uwi else SCOPE_DELIVERY_UNCONFIRMED
         item = item._replace(body=f"{item.body} 対象の送信: {attempt!r}。")
         return _delivery_notice(item, subject="unconfirmed-scope-before-edit", repeat_identity=attempt) or None
