@@ -17,7 +17,12 @@ from agent_toolkit._atk import lane_integration_input, lane_records, lane_report
 from agent_toolkit._atk.lane_published_part import PublishedPart
 from agent_toolkit._atk.outcome import report_failure
 from agent_toolkit._atk.wi import entries, observation_record
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_STATE_ADOPTED, WI_STATE_PROCESSING
+from agent_toolkit._atk.wi.constants import (
+    OBSERVATION_ONLY_RESUME_LINE,
+    WI_STATE_ADOPTED,
+    WI_STATE_PROCESSING,
+    WI_STATE_REJECTED,
+)
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
@@ -258,7 +263,8 @@ def observed_deferred_wis(
     """最新の観測再開記録の実装commitが承認HEADに含まれる延期の候補を、WI名から（状態、実装commit）で返す。
 
     割当内で`commands: []`の行、同じリポジトリのAWIで、最新の観測再開記録が反映後の観測だけを残すWIを対象とし、
-    状態は問わない（`processing`でない候補を統合前に拒否するため）。原本の無いWIは含めない。  pyfltr: allow-comment
+    採用・不採用で終えたWIを除き、状態は問わない（`processing`でない候補を統合前に拒否するため）。
+    原本の無いWIは含めない。  pyfltr: allow-comment
     """
     rows = {row["name"]: row for row in manifest["wis"] if row["name"] in assigned and not row["commands"]}
     notes = locations.private_notes_root()
@@ -270,7 +276,8 @@ def observed_deferred_wis(
     repository = git_remote.resolve_repo_identifier(str(tree))
     result = {}
     for path, repo, text, state, kind in found:
-        if repo != repository or kind != "awi":
+        # 採用・不採用で終えたWIは延期にならないため、候補に含めない。  pyfltr: allow-comment
+        if repo != repository or kind != "awi" or state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             continue
         commit = _observed_commit(text)
         if commit is None or not _OID.fullmatch(commit):
