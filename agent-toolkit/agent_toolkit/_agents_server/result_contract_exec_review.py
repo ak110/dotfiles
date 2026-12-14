@@ -25,6 +25,8 @@ _NO_DOCUMENTS = "文章成果物なし"
 READER_EXAMPLES = (
     '読者別探索: {"files":{"<相対パス>":{"sessions":["<ID>"]}},"external":{}}',
     '読者別探索: {"files":{"<相対パス>":{"omission":"再点検対象なし"}},"external":{}}',
+    '読者別探索: {"files":{"<相対パス>":{"direct":[{"読者像":"<読者像>","判定":"<判定>",'
+    '"根拠":"<根拠>","証拠":"<証拠の絶対パス>"}]}},"external":{}}',
     "読者別探索: 文章成果物なし",
 )
 RECURRENCE_EXAMPLES = (

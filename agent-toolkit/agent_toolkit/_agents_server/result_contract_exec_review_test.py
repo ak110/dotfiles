@@ -136,6 +136,19 @@ def test_rejection_names_the_source_the_value_and_the_accepted_form(tmp_path, re
     assert _reason(tmp_path, _message(_OMITTED, "確認済み（/scan.md）")) is None
 
 
+def test_empty_sessions_rejection_shows_the_direct_form_that_is_accepted(tmp_path):
+    """空の`sessions`だけの申告の拒否文に`direct`の例が出て、その例どおりに書き直すと受理される。  pyfltr: allow-comment
+
+    2026-12-15、例に`direct`が無く、直接確認した担当が空の`sessions`の返却を2回続けた事象の回帰を防ぐ。
+    """
+    reason = _reason(tmp_path, _message('{"files":{"a.md":{"sessions":[]}},"external":{}}', "確認済み（/scan.md）"))
+    assert reason is not None
+    example = next(e for e in result_contract_exec_review.READER_EXAMPLES if '"direct"' in e)
+    assert example in reason
+    rewritten = example.partition(": ")[2].replace("<相対パス>", "a.md").replace("<証拠の絶対パス>", "/結果.md")
+    assert _reason(tmp_path, _message(rewritten, "確認済み（/scan.md）")) is None
+
+
 def test_accepted_examples_match_the_role_document(tmp_path):
     role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "exec-review").read_text(encoding="utf-8")
     examples = (*result_contract_exec_review.READER_EXAMPLES, *result_contract_exec_review.RECURRENCE_EXAMPLES)
