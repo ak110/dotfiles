@@ -70,6 +70,12 @@ MUTANTS = (
         "性質8: 読めない記録を不在とみなして起動した",
     ),
     Mutant(
+        f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
+        "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
+        "receive-ignores-redirect",
+        "性質1: 再接続先 []",
+    ),
+    Mutant(
         f"{_SERVER}/service_update_interleaving_test.py",
         "AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT",
         "freeze-without-waiting",
