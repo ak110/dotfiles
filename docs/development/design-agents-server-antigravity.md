@@ -6,7 +6,8 @@
 
 委譲起動は改変しない`agy acp`へ標準入出力のJSON-RPCで接続する。
 サブスクリプションでの起動では、環境からAPIキーを除く。
-配分がGemini系のAPI接続を選んだ場合だけ、セッションの`--settings`で`modelProvider`に`gemini`を指定し、子プロセスの`GEMINI_API_KEY`へ対応するキーを渡す。
+Gemini系のAPI接続で起動する場合（配分が選んだ場合と、サブスクリプションの枯渇で特典へ切り替える場合）だけ、子プロセスの`GEMINI_API_KEY`へ対応するキーを渡し、ACPの`initialize`の後に`authenticate`で`gemini-api-key`を選ぶ。
+`agy acp`は`--settings`を受け付けず、渡すとinitializeの前に使い方を出して終了するためである（20261215-075835-001.md）。
 登録簿の`gemini_connection`で特典（`credits`）と従量課金（`payg`）を区別する。
 特典は同一ホストで子プロセスが終わるまで排他し、従量課金は起動前に週予算へ仮計上する。
 同じモデルの使用量を記録から読めないか単価表にないときは、従量課金で起動しない。

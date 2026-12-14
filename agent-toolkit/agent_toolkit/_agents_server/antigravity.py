@@ -106,6 +106,7 @@ class AntigravityManager(CliTurnManager):
         self._rules: dict[str, str] = {}
         self._new_text: set[str] = set()
         self._held_replies: dict[str, list[str]] = {}
+        self._api_key_processes: set[asyncio.subprocess.Process] = set()
         self.before_held_reply: Callable[[SessionState], Awaitable[None]] | None = None
 
     @staticmethod
@@ -150,7 +151,9 @@ class AntigravityManager(CliTurnManager):
             rules = await run_file_operation(_user_rules)
             digest = hashlib.sha256(rules.encode()).hexdigest()
             system = f"{self.system_prompt(launch_kind)}\n\n{rules}" if conversation_id is None else ""
-            name = await acp.open(cwd, conversation_id, system, model, effort)
+            api_key = process in self._api_key_processes
+            self._api_key_processes.discard(process)
+            name = await acp.open(cwd, conversation_id, system, model, effort, api_key=api_key)
             self._acp[name] = acp
             if conversation_id is not None and self._rules.get(name) != digest:
                 prompt = f"{rules}\n\n{prompt}" if rules else prompt
@@ -164,6 +167,9 @@ class AntigravityManager(CliTurnManager):
             self._new_text.discard(acp.session_id)
             acp.turn_done.set()
             await acp.close_input()
+
+    def use_api_key(self, process: asyncio.subprocess.Process) -> None:
+        self._api_key_processes.add(process)
 
     async def prepare_active_reply(self, session: SessionState) -> None:
         del session

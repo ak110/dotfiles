@@ -219,6 +219,38 @@ async def test_open_distinguishes_model_rejection_from_mode_rejection() -> None:
     assert not isinstance(raised.value, antigravity_acp.AutoModeRejected)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("offered", [True, False])
+async def test_open_selects_gemini_api_key_through_acp_authentication(offered: bool) -> None:
+    process = _FakeAcpProcess("auto", None)
+    write = process.write
+
+    def write_with_methods(data: bytes) -> None:
+        if json.loads(data)["method"] == "initialize":
+            methods = [{"id": "oauth-personal"}] + ([{"id": "gemini-api-key"}] if offered else [])
+            process.requests.append(("initialize", json.loads(data)["params"]))
+            response = {
+                "jsonrpc": "2.0",
+                "id": json.loads(data)["id"],
+                "result": {"protocolVersion": 1, "authMethods": methods},
+            }
+            process.stdout.feed_data((json.dumps(response) + "\n").encode())
+        else:
+            write(data)
+
+    process.write = write_with_methods  # type: ignore[method-assign]
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    if offered:
+        await acp.open(".", None, "規範", None, None, api_key=True)
+        methods = [method for method, _params in process.requests]
+        assert methods[:3] == ["initialize", "authenticate", "session/new"]
+        assert process.requests[1][1] == {"methodId": "gemini-api-key"}
+    else:
+        with pytest.raises(session_errors.DelegateBackendError, match="Gemini API key"):
+            await acp.open(".", None, "規範", None, None, api_key=True)
+        assert [method for method, _params in process.requests] == ["initialize"]
+
+
 @pytest.mark.parametrize(
     ("reason", "message", "expected_status"),
     [

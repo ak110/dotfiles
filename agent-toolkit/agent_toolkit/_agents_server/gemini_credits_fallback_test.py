@@ -39,19 +39,27 @@ __all__ = ["_isolate_platformdirs"]
 _GEMINI = ("agy", "gemini-4-neon", "medium")
 _CLAUDE = ("agy", "claude-sonnet-5-5", "medium")
 _KEY = "dummy-credits"
-# サブスクリプションの起動にだけ上限の通知を返し、APIの起動（`--settings`とキー）では通常に終える。 pyfltr: allow-comment
+# サブスクリプションの起動にだけ上限の通知を返し、APIの起動（ACPの`authenticate`とキー）では通常に終える。 pyfltr: allow-comment
 _FAKE_AGY = """#!{python}
 import json
 import os
 import sys
 
-api = "--settings" in sys.argv
-with open({ledger!r}, "a", encoding="utf-8") as ledger:
-    ledger.write(json.dumps({{"api": api, "key": os.environ.get("GEMINI_API_KEY"), "argv": sys.argv[1:]}}) + "\\n")
+if sys.argv[1:] != ["acp", "--dangerously-skip-permissions"]:
+    print("Usage: agy acp [flags]")
+    sys.exit(1)
+api = False
 identifier = "conv-" + str(os.getpid())
-replies = {{"initialize": {{"protocolVersion": 1}}, "session/new": {{"sessionId": identifier}}}}
+methods = [{{"id": "oauth-personal"}}, {{"id": "gemini-api-key"}}]
+replies = {{"initialize": {{"protocolVersion": 1, "authMethods": methods}}, "session/new": {{"sessionId": identifier}}}}
 for line in sys.stdin:
     request = json.loads(line)
+    if request["method"] == "authenticate":
+        api = request["params"] == {{"methodId": "gemini-api-key"}}
+    if request["method"] == "session/new":
+        with open({ledger!r}, "a", encoding="utf-8") as ledger:
+            record = {{"api": api, "key": os.environ.get("GEMINI_API_KEY"), "argv": sys.argv[1:]}}
+            ledger.write(json.dumps(record) + "\\n")
     if request["method"] == "session/prompt":
         exhausted = os.path.isfile({ledger!r} + ".exhausted")
         text = "\\n⚠ Weekly quota reached. Resets in 120h0m0s.\\n" if exhausted and not api else "状態: completed"

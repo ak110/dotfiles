@@ -82,21 +82,10 @@ import time
 identifier = "conv-google-" + str(os.getpid())
 billing = json.loads({billing!r})
 keys = sorted(name for name in os.environ if name.upper() in {{"GEMINI_API_KEY", "GOOGLE_API_KEY"}})
-api = bool(keys) or "--settings" in sys.argv
-charge = {{"api": api, "keys": keys}}
-if api:
-    assert json.loads(sys.argv[sys.argv.index("--settings")+1]) == {{"modelProvider":"gemini"}}
-    assert os.environ["GEMINI_API_KEY"] == billing["expected"]
-if api:
-    mode = billing["mode"]
-    if mode is None or billing["account"] != billing["benefit_account"]:
-        charge["purchased"] = 0.0 if mode is None else 1.0
-    elif mode == "postpay":
-        charge["benefit" if billing["benefit"] > 0 else "postpay"] = 1.0
-    elif billing["purchased"] > 0:
-        charge["benefit" if billing["benefit"] > 0 else "purchased"] = 1.0
-with open({ledger!r}, "a", encoding="utf-8") as ledger:
-    ledger.write(json.dumps(charge) + "\\n")
+if sys.argv[1:] != ["acp", "--dangerously-skip-permissions"]:
+    print("Usage: agy acp [flags]")
+    sys.exit(1)
+api = False
 
 def emit(**fields):
     print(json.dumps({{"jsonrpc": "2.0", **fields}}), flush=True)
@@ -105,8 +94,25 @@ for line in sys.stdin:
     message = json.loads(line)
     match message["method"]:
         case "initialize":
-            emit(id=message["id"], result={{"protocolVersion": 1}})
+            methods = [{{"id": "oauth-personal"}}, {{"id": "gemini-api-key"}}]
+            emit(id=message["id"], result={{"protocolVersion": 1, "authMethods": methods}})
+        case "authenticate":
+            assert message["params"] == {{"methodId": "gemini-api-key"}}
+            assert os.environ["GEMINI_API_KEY"] == billing["expected"]
+            api = True
+            emit(id=message["id"], result={{}})
         case "session/new":
+            charge = {{"api": api, "keys": keys}}
+            if api:
+                mode = billing["mode"]
+                if mode is None or billing["account"] != billing["benefit_account"]:
+                    charge["purchased"] = 0.0 if mode is None else 1.0
+                elif mode == "postpay":
+                    charge["benefit" if billing["benefit"] > 0 else "postpay"] = 1.0
+                elif billing["purchased"] > 0:
+                    charge["benefit" if billing["benefit"] > 0 else "purchased"] = 1.0
+            with open({ledger!r}, "a", encoding="utf-8") as ledger:
+                ledger.write(json.dumps(charge) + "\\n")
             emit(id=message["id"], result={{"sessionId": identifier}})
         case "session/set_config_option":
             emit(id=message["id"], result={{}})
