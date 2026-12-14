@@ -253,8 +253,16 @@ class AntigravityManager(CliTurnManager):
                 del queue[: len(prompts)]
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as error:  # noqa: BLE001  # 呼出元へ返せないため、未配送をsessionのerrorで示す
             self.LOG.exception("預かった追送で次のturnを開始できない: session_id=%s", session_id)
+            undelivered = len(self._held_replies.get(session_id, ()))
+            session.error = {
+                **(session.error or {}),
+                "heldRepliesNotDelivered": undelivered,
+                "message": f"預かった追送{undelivered}件で次のturnを開始できず、配送していない: {error}",
+                "nextAction": "`atk agents wait`で先行turnの結果を受け取り、預けた追送を同じ本文で再送する",
+            }
+            session.touch()
         finally:
             self._held_replies.pop(session_id, None)
             await self._notify_waiters()

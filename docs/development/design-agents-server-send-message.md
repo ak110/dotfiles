@@ -20,6 +20,8 @@ ACPには実行中のturnへ指示を足す手段がなく（agy 1.5.30の`initi
 以前は追送のたびに`session/cancel`で先行turnを取り消しており、オーケストレーターの追送ごとにレーン担当の計画・実装が途中で失われた（20261214-040635-005.md）。
 預かった追送は、先行turnの終了（`end_turn`・失敗・`kill`による中断）の後に受付順で1つの次のturnとして渡し、その直前に先行turnの結果を`atk agents wait`で受け取れるよう保持する。
 実行中turnを止めたい委譲元は`kill`で中断する。
+次のturnを開始できなければ、預かった件数と再送の案内をsessionの`error`に残す（`show`で読める）。
+委譲元が`stop`で破棄したsessionの預かりは、未回収の結果と同じく捨てる。
 
 `send_message(session_id, prompt, timeout=270)`は実行中turnへ追加指示を送り、終了済みturnでは結果回収を前提にせず同じsessionでreplyを開始する。
 timeoutは継続要求の配送結果が確定するまでの待機上限であり、`turn_control_lock`の取得を含む操作全体を覆う一方、委譲先の応答生成の完了は待たない。

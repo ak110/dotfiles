@@ -661,6 +661,30 @@ async def test_reply_to_a_running_turn_is_held_until_the_turn_ends(tmp_path, mon
 
 
 @pytest.mark.asyncio
+async def test_held_reply_that_cannot_start_is_reported_on_the_session(tmp_path, monkeypatch):
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    log, gate = tmp_path / "requests.jsonl", tmp_path / "finish"
+    _record_acp_requests(fake, log, gate)
+    async with antigravity.AntigravityManager() as backend:
+
+        async def refuse(_session: shared_state.SessionState, _prompt: str) -> dict[str, Any]:
+            raise RuntimeError("起動できない")
+
+        session = await backend.start("長い作業", str(tmp_path))
+        async with asyncio.timeout(10):
+            while not session.model_output_observed:
+                await asyncio.sleep(0.01)
+            assert (await backend.send_message(session, "追送"))["delivery"] == "queued"
+            monkeypatch.setattr(backend, "_send_now", refuse)
+            gate.touch()
+            while not (isinstance(session.error, dict) and "heldRepliesNotDelivered" in session.error):
+                await asyncio.sleep(0.01)
+    assert session.error["heldRepliesNotDelivered"] == 1
+    assert "再送" in session.error["nextAction"]
+    assert session.turn_seq == 1 and session.status == "completed"
+
+
+@pytest.mark.asyncio
 async def test_kill_ends_the_running_turn_and_the_held_reply_starts_next(tmp_path, monkeypatch):
     fake = _install_fake_agy(tmp_path, monkeypatch)
     log = tmp_path / "requests.jsonl"
