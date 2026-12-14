@@ -314,6 +314,7 @@ _FIXED_TERMINAL_WIDTH = 200
 class _StubPluginReloader:
     updated = False
     pending = False
+    wants_reload = staticmethod(lambda _session: False)
 
     def __init__(self, options: dict[str, Any], _loop: asyncio.AbstractEventLoop) -> None:
         plugins = options.setdefault("plugins", [{"type": "local", "path": str(claude.plugin_roots.SERVER_PLUGIN_ROOT)}])

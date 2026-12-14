@@ -20,7 +20,10 @@
   xdistを使わず少数の試験専用の枠（ホスト全体で1つ）で動く。
 - 少数ファイルの静的検査: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で、作業ディレクトリ内の通常ファイル8件以下を対象にする。
   `--commands`のすべてを`--short-static`へも並べる。
-  dotfilesで指定するツールは`ruff-check`と`file-lines`とする（`textlint`は枠外で実行できない）。
+  dotfilesで指定するツールは`ruff-format`、`ruff-check`、`file-lines`、`claude-plugin-validate`とする。
+  `ruff-format`は`--no-fix`でも整形を書き込むため、変更したPythonファイルの整形もこの形で行う。
+  `claude-plugin-validate`は変更した`plugin.json`か`marketplace.json`を渡す。
+  `textlint`と`markdownlint`は枠外で動かないため、文書の検査は通常の枠を使う。
   `file-lines`は全体を読む`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`には使わない。
   成功記録を他の工程へ渡すときは、作業ツリーの環境のpyfltr（`.venv/bin/pyfltr`など）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
   少数ファイルでの起動例は本書「操作例1」にある。
@@ -38,7 +41,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 1. 対象を`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」で確定する。
    `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は、同じ仮想環境のパスでは直列に、並行するなら別のパスで実行する。
 2. レーンや統合前の自動修正は、変更したファイルと、そのファイルに必要な整形ツールを明示して実行する。
-   例: Pythonファイルの整形は`uv run --frozen pyfltr run --no-always-targets --commands=ruff-format <変更したPythonファイル...>`を使う。
+   例: Pythonファイルの整形は本書「短い検証を共有枠の外で進める」の形で`--commands=ruff-format --short-static=ruff-format`を指定する。
    ファイル名が得られなければ実行しない。
    整形設定を変更した場合など、全体への適用が必要なときだけ`make format`を使う。
    対象と設定だけを調べるなら`--plan`を使う。
@@ -111,6 +114,7 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
+| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査と横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、commitの後に1回だけ、自分の統合時検証と重ねずに実行する |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
