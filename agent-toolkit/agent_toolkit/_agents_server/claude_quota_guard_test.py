@@ -941,3 +941,29 @@ async def test_pace_exempt_orchestrator_start_submit_requery_creates_one_session
         assert len(claude_backend.start_calls) == 1
         assert len(manager.sessions) == 1
         await requests.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("percent", [60.0, 100.0])
+async def test_allocation_review_launch_skips_only_the_pace_guard(tmp_path, monkeypatch, percent):
+    from agent_toolkit._agents_server import mcp_tools, plugin_root, session_errors
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "sonnet", "medium")]
+    )
+    _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=4 * 86400)
+    document = plugin_root.SERVER_PLUGIN_ROOT / "skills/delegate/roles/allocation-review.subagent.md"
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        arguments = {"cwd": str(tmp_path), "subagent_md_path": "allocation-review", "whole_contract_path": str(document)}
+        if percent < 100:
+            started = await mcp_tools.start(**arguments)
+            assert manager.sessions[started["session_id"]].engine == "claude"
+        else:
+            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+                await mcp_tools.start(**arguments)
+        # 同じ工程名でも見直し以外の起動はペース保護のまま止まる。  pyfltr: allow-comment
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            await manager.start("review_fast", "作業", str(tmp_path))
+        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)

@@ -64,7 +64,7 @@ HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaita
 )
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
 SUPERVISOR_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("SUPERVISOR_LAUNCH", default=False)
-"""オーケストレーターの起動要求の間だけ真にし、Claude週次枠のペース保護を上限到達に狭める。  pyfltr: allow-comment"""
+"""オーケストレーターと期間配分の見直しの起動の間だけ真にし、Claude週次枠の保護を上限到達に狭める。  pyfltr: allow-comment"""
 PAYG_ONLY_ENGINES: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("PAYG_ONLY_ENGINES", default=frozenset())
 """この起動で、サブスクリプションとAPIクレジットを試さず、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
 

@@ -345,6 +345,7 @@ def register_session_tools(
                         _excluded_engine_candidates, resolved_type, excluded_engines or ()
                     ),
                     startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
+                    supervisor_launch=role in launch_requests.PACE_EXEMPT_TASK_ROLES,
                 )
                 ci_fix = document.name == "exec.subagent.md" and params.get("担当種別") == "CI修正担当"
                 requested_head = (extra_params or {}).get("対象HEAD", "").strip()

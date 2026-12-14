@@ -155,3 +155,23 @@ def test_reject_missing_limits(tmp_path):
     with pytest.raises(ValueError, match="配分のJSON"):
         usage_control.review("commit", path)
     assert usage_control.local_store().snapshot().last_decision is None
+
+
+@pytest.mark.asyncio
+async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
+    from mcp.types import CallToolResult, TextContent
+
+    caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": str(uuid.uuid4()), "HOME": str(tmp_path)}, tmp_path)
+    requests = []
+
+    async def dispatch(_context, request):
+        requests.append(request)
+        return CallToolResult(
+            content=[TextContent(type="text", text="起動できる候補がない:\n  claude: Claude週次枠の保護（閾値=50%）")],
+            is_error=True,
+        )
+
+    with runtime_environment.bind(caller):
+        reason = await allocation_review._run(dispatch)  # noqa: SLF001
+    assert [request.name for request in requests] == ["start"]
+    assert reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
