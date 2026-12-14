@@ -335,6 +335,9 @@ def _throughput(
             row["ready"] is True and row["kind"] == "awi" and row["state"] == "inbox" and not row.get("merge_branch")
             for row in queue
         ),
+        "ready_regular_with_processing": None
+        if queue is None
+        else sum(row["ready"] is True and row["kind"] == "awi" and not row.get("merge_branch") for row in queue),
     }
 
 
@@ -454,7 +457,7 @@ def lane_wi_names() -> frozenset[str] | None:
 
 
 def throughput(operations: wi_operations.Operations, now: float, *, judged: bool = False) -> dict[str, Any]:
-    """直近30分と3時間の採用件数（全体とマージ用AWIを除く値）と、着手できる通常のAWIの件数を数える。
+    """直近30分と3時間の採用件数（全体とマージ用AWIを除く値）と、着手できる通常のAWIの件数（未着手の`ready_regular`と処理中を含む`ready_regular_with_processing`）を数える。
 
     process-loop画面と、オーケストレーター・監査役が読む`atk wi process-loop status`が同じ定義で数えるため1か所に置く。
     処理量の目標はマージ用AWIを除いた採用件数で比べる。`judged`では積み残しと判定（`verdict`）も返す。
@@ -484,7 +487,9 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
     history = _history(operations.private_notes, now)
     observation_history = _history(operations.private_notes, now, observations=True)
     added = None if history is None else list(history[0].values())
+    # readyは処理中の項目も数え、ready_inboxは新しいレーンへ割り当てられる未着手の項目だけを数える。  pyfltr: allow-comment
     ready = None if queue is None else sum(row["ready"] is True for row in queue)
+    ready_inbox = None if queue is None else sum(row["ready"] is True and row["state"] == "inbox" for row in queue)
     unanswered = None if queue is None else sum(row["answered"] is False for row in queue)
     waiting = None if observation_history is None else list(observation_history[1].values())
     merge: Counter[str] = Counter()
@@ -525,7 +530,9 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
             for window, counted in zip((INTERVAL, WINDOW), counts["windows"], strict=True)
         ],
         "ready": ready,
+        "ready_inbox": ready_inbox,
         "ready_regular": counts["ready_regular"],
+        "ready_regular_with_processing": counts["ready_regular_with_processing"],
         "merge": None if queue is None else {key: merge[key] for key in ("ready", "hold", "processing")},
         "lanes": None if lane_ids is None else len(lane_ids),
         "lane_wis": None if split is None else sorted((size for size, integration in split if not integration), reverse=True),

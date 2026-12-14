@@ -342,12 +342,12 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
 
 
 @pytest.mark.parametrize(
-    ("rows", "ready", "regular", "ready_merge"),
+    ("rows", "ready", "regular", "ready_merge", "ready_inbox", "regular_with_processing"),
     [
-        (None, None, None, None),
-        ([], 0, 0, 0),
-        ([("processing", True, False)], 1, 0, 0),
-        ([("processing", True, False), ("inbox", True, False)], 2, 1, 0),
+        (None, None, None, None, None, None),
+        ([], 0, 0, 0, 0, 0),
+        ([("processing", True, False)], 1, 0, 0, 0, 1),
+        ([("processing", True, False), ("inbox", True, False)], 2, 1, 0, 1, 2),
         (
             [
                 ("processing", True, False),
@@ -358,6 +358,8 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
             3,
             1,
             1,
+            2,
+            2,
         ),
     ],
 )
@@ -369,6 +371,8 @@ def test_status_counts_only_unstarted_ready_regular_wis(
     ready: int | None,
     regular: int | None,
     ready_merge: int | None,
+    ready_inbox: int | None,
+    regular_with_processing: int | None,
 ) -> None:
     queue = (
         None
@@ -393,12 +397,16 @@ def test_status_counts_only_unstarted_ready_regular_wis(
     now = 1796562000
 
     loop_cli.print_throughput(tmp_path, now)
-    text = "未確認" if regular is None else f"{regular}件"
-    assert f"着手できる通常のAWI: {text}" in capsys.readouterr().out
+    unstarted = "未確認" if regular is None else f"{regular}件"
+    started = "未確認" if regular_with_processing is None else f"{regular_with_processing}件"
+    assert (
+        f"着手できる通常のAWI: 未着手（inbox） {unstarted}、処理中（processing）を含めると {started}" in capsys.readouterr().out
+    )
 
     loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None))
     result = json.loads(capsys.readouterr().out)
     assert (result["ready"], result["ready_regular"]) == (ready, regular)
+    assert (result["ready_inbox"], result["ready_regular_with_processing"]) == (ready_inbox, regular_with_processing)
     assert result["merge"] == (None if ready_merge is None else {"ready": ready_merge, "processing": 0, "hold": 0})
     assert [window["adopted_regular"] for window in result["windows"]] == [0, 0]
 
