@@ -589,3 +589,24 @@ def test_adopted_wi_with_resume_record_is_not_a_deferred_candidate(flow: _Flow) 
     manifest = _manifest(flow, [{"name": deferred, "commands": []}, *idle], processed_wis=[])
     code, checked, err = _integrate(flow, lane, head, manifest, "--restart-review", "--check-only")
     assert code == 0 and checked["passed"], err
+
+
+@pytest.mark.cpu_limit(3.0, reason="実装が統合先に入った後にinboxへ戻したAWIを割当に残し、次の統合前照合を正規CLIで確かめる。")
+def test_inbox_wi_whose_resume_commit_is_in_target_is_not_a_deferred_candidate(flow: _Flow) -> None:
+    deferred, lane, initial, _ = _deferred_lane(flow)
+    idle = [row for row in json.loads(initial.read_text(encoding="utf-8"))["wis"] if row["name"] != deferred]
+    fixed = _add_trailer(lane, deferred)
+    _observation_resume(flow, deferred, fixed)
+    rows = [{"name": deferred, "commands": [_adopt(flow, deferred, fixed)]}, *idle]
+    code, result, err = _integrate(flow, lane, fixed, _manifest(flow, rows, processed_wis=[deferred]))
+    assert code == 0 and result["phase"] == "finalized", err
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", result["integrated_head"])
+    # pyfltr: allow-comment 冷却待ちでinboxへ戻した実装済みのWIと同じ形にする（観測の再開記録の実装commitは公開済み）。
+    flow.ok("wi", "return-to-inbox", "--state", "adopted", deferred, "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    worktree = pathlib.Path(lane["worktree"])
+    git_repository.run_git(worktree, "commit", "--allow-empty", "--quiet", "-m", "fix: 別の修正")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    manifest = _manifest(flow, [{"name": deferred, "commands": []}, *idle], processed_wis=[])
+    code, checked, err = _integrate(flow, lane, head, manifest, "--restart-review", "--check-only")
+    assert code == 0 and checked["passed"], err

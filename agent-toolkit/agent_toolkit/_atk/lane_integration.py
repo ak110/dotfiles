@@ -120,7 +120,10 @@ def _missing_trailers(
 ) -> None:
     """採用するWIと延期WIの`WI:` trailerが統合範囲にあるかを、公開前検査と同じWI集合で確かめる。  pyfltr: allow-comment"""
     assigned = set(_lane_records.allocation(record)["lane_wis"])
-    required = adoptions | lane_publication.integrating_deferred_wis(manifest, assigned, worktree, target_head, reviewed)
+    published = lane_publication.published_head(worktree, record["base_branch"])
+    required = adoptions | lane_publication.integrating_deferred_wis(
+        manifest, assigned, worktree, target_head, reviewed, published
+    )
     if missing := sorted(required - _wi_trailers(worktree, reviewed, target_head)):
         raise ValueError(
             f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"

@@ -290,18 +290,29 @@ def observed_deferred_wis(
 
 
 def integrating_deferred_wis(
-    manifest: dict[str, Any], assigned: Container[str], tree: pathlib.Path, target_head: str, reviewed: str
+    manifest: dict[str, Any],
+    assigned: Container[str],
+    tree: pathlib.Path,
+    target_head: str,
+    reviewed: str,
+    published: str | None,
 ) -> set[str]:
     """統合前に、実装commitが承認HEADの統合範囲（統合先HEAD..承認HEAD）にある延期WIを返す。
 
     統合の時点では統合報告が無いため、WIの現在の原本で`deferred_commit`と同じ条件を判定する。
-    延期の候補が`processing`でなければ、統合後の報告（`deferred_commit`）で拒否される前に、ここで拒否する。
+    未公開の延期の候補が`processing`でなければ、統合後の報告（`deferred_commit`）で拒否される前に、ここで拒否する。
+    実装commitが公開済み（`published`は統合先branchの取得済み追跡refの先端）の候補は、冷却待ちでinboxへ戻した実装済みのWIなど
+    今回の公開の延期ではないため、状態を問わない。未送信の前回分へ追加統合する延期は統合先にあっても未公開のため、拒否の対象に残す。
     原本の無いWIは延期WIと確定できないため含めない。  pyfltr: allow-comment
     """
-    candidates = observed_deferred_wis(manifest, assigned, tree, reviewed)
+    candidates = {
+        name: (state, commit)
+        for name, (state, commit) in observed_deferred_wis(manifest, assigned, tree, reviewed).items()
+        if published is None or not lane_records.is_ancestor(tree, commit, published)
+    }
     if idle := sorted(f"{name}（状態 {state}）" for name, (state, _) in candidates.items() if state != WI_STATE_PROCESSING):
         raise ValueError(
-            "反映後の観測の再開記録を持ち、実装commitが承認HEADに含まれる延期の候補がprocessingでない: "
+            "反映後の観測の再開記録を持ち、実装commitが承認HEADに含まれ未公開の延期の候補がprocessingでない: "
             + "、".join(idle)
             + "。延期として統合するなら`atk wi start-processing <ファイル名>`でprocessingにしてから"
             "同じlane integrateを再実行する。"
@@ -712,6 +723,14 @@ def require_previous_publication(record: dict[str, Any], *, remaining_wis: Seque
     if remaining_wis is not None and all(row["name"] in remaining_wis for row in saved["manifest"]["wis"]):
         return
     require_published(record["lane"], pathlib.Path(saved["target"]), saved["branch"], state["integrated_head"])
+
+
+def published_head(work: pathlib.Path, branch: str) -> str | None:
+    """統合先branchの取得済み追跡refの先端を返す。追跡refが無ければNoneを返す。  pyfltr: allow-comment"""
+    result = git_command.run(
+        ["rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}^{{commit}}"], work, capture_output=True, check=False
+    )
+    return (result.stdout.decode("utf-8").strip() or None) if result.returncode == 0 else None
 
 
 def require_published(lane: str, work: pathlib.Path, branch: str, head: str) -> None:
