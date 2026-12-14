@@ -203,7 +203,7 @@ def test_repository_migration_cli_edit_list_start_and_show(
     source = entry_path(notes, filename)
     source.write_text(body, encoding="utf-8")
     git_repository.init_repository(notes, commit_message="旧住所の要求")
-    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", str(tmp_path / "host-path-without-git"))  # pylint: disable=protected-access  # noqa: SLF001
+    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", str(tmp_path / "host-path-without-git"))  # noqa: SLF001
     child_env = {**os.environ, "AGENT_TOOLKIT_PRIVATE_NOTES": str(notes)}
 
     def cli(*args: str) -> subprocess.CompletedProcess[str]:

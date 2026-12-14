@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
 import os
 import pathlib
 
@@ -41,7 +39,7 @@ class TestPrivateNotesAutoCreate:
     def test_ensure_environment_initializes_local_repo(self, tmp_path: pathlib.Path) -> None:
         home = tmp_path / "home"
         home.mkdir()
-        root = _wi_sync.ensure_environment(home)  # pylint: disable=protected-access  # noqa: SLF001
+        root = _wi_sync.ensure_environment(home)  # noqa: SLF001
         assert root == tmp_path / "data" / "private-notes"
         assert (root / ".git").is_dir()
         assert not (root / ".agent-toolkit-local-only").exists()
@@ -83,10 +81,10 @@ class TestPrivateNotesAutoCreate:
     def test_ensure_environment_is_idempotent(self, tmp_path: pathlib.Path) -> None:
         home = tmp_path / "home"
         home.mkdir()
-        first = _wi_sync.ensure_environment(home)  # pylint: disable=protected-access  # noqa: SLF001
+        first = _wi_sync.ensure_environment(home)  # noqa: SLF001
         marker = first / "sentinel.txt"
         marker.write_text("kept", encoding="utf-8")
-        second = _wi_sync.ensure_environment(home)  # pylint: disable=protected-access  # noqa: SLF001
+        second = _wi_sync.ensure_environment(home)  # noqa: SLF001
         assert second == first
         assert marker.read_text(encoding="utf-8") == "kept"
 
@@ -102,7 +100,7 @@ class TestPrivateNotesAutoCreate:
         lock.parent.mkdir(parents=True)
         lock.touch()
 
-        assert _wi_sync.ensure_environment(home) == root  # pylint: disable=protected-access  # noqa: SLF001
+        assert _wi_sync.ensure_environment(home) == root  # noqa: SLF001
         exclude = (root / ".git" / "info" / "exclude").read_text(encoding="utf-8")
         assert exclude.splitlines().count(_file_lock.PLAN_LOCK_IGNORE_PATTERN) == 1
         assert not (root / ".gitignore").exists()
@@ -121,7 +119,7 @@ class TestPrivateNotesAutoCreate:
             encoding="utf-8",
         )
 
-        assert _wi_sync.ensure_environment(home) == root  # pylint: disable=protected-access  # noqa: SLF001
+        assert _wi_sync.ensure_environment(home) == root  # noqa: SLF001
         assert git_repository.git_output(root, "rev-parse", "HEAD") == original_head
         assert (root / ".gitignore").read_text(encoding="utf-8") == (
             f"tracked\nuser-change\n{_file_lock.PLAN_LOCK_IGNORE_PATTERN}\n"
@@ -153,7 +151,7 @@ class TestMigrateLegacyLayout:
             },
         )
 
-        assert _wi_sync.ensure_environment(tmp_path) == root  # pylint: disable=protected-access  # noqa: SLF001
+        assert _wi_sync.ensure_environment(tmp_path) == root  # noqa: SLF001
 
         assert not (root / "feedback").exists()
         assert not (root / "tbd").exists()
@@ -177,10 +175,10 @@ class TestMigrateLegacyLayout:
     def test_is_noop_after_migration(self, tmp_path: pathlib.Path) -> None:
         root = tmp_path / "private-notes"
         _init_legacy_repo(root, {"feedback/inbox/20260101-000000-001.md": _LEGACY_AWI})
-        _wi_sync.ensure_environment(tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+        _wi_sync.ensure_environment(tmp_path)  # noqa: SLF001
         head = git_repository.git_output(root, "rev-parse", "HEAD")
 
-        _wi_sync.ensure_environment(tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+        _wi_sync.ensure_environment(tmp_path)  # noqa: SLF001
 
         assert git_repository.git_output(root, "rev-parse", "HEAD") == head
 
@@ -210,7 +208,7 @@ class TestMigrateLegacyLayout:
         (root / "feedback" / "inbox").mkdir(parents=True)
         head = git_repository.git_output(root, "rev-parse", "HEAD")
 
-        _wi_sync.ensure_environment(tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+        _wi_sync.ensure_environment(tmp_path)  # noqa: SLF001
 
         assert not (root / "feedback").exists()
         assert git_repository.git_output(root, "rev-parse", "HEAD") == head
@@ -229,7 +227,7 @@ class TestMigrateLegacyLayout:
         )
 
         with pytest.raises(SystemExit) as excinfo:
-            _wi_sync.ensure_environment(tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+            _wi_sync.ensure_environment(tmp_path)  # noqa: SLF001
 
         assert excinfo.value.code == 2
         assert "frontmatterが不正" in capsys.readouterr().err
@@ -247,7 +245,7 @@ class TestMigrateLegacyLayout:
         )
 
         with pytest.raises(SystemExit) as excinfo:
-            _wi_sync.ensure_environment(tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+            _wi_sync.ensure_environment(tmp_path)  # noqa: SLF001
 
         assert excinfo.value.code == 2
         assert "移行先が既に存在" in capsys.readouterr().err

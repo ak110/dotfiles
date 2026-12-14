@@ -18,8 +18,6 @@ from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._common import file_lock, process_tree
 from agent_toolkit._common.next_action import ActionableError
 
-# pylint: disable=protected-access
-
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 

@@ -15,8 +15,6 @@ import pytest
 from agent_toolkit._testing import cpu_accounting, pytest_cpu_budget, pytest_plugin
 from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 
-# pylint: disable=protected-access
-
 
 @pytest.mark.windows
 @pytest.mark.parametrize("workers", [0, 2])

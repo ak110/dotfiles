@@ -1,7 +1,4 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """install_codex_pluginsのhooksの試験。"""
-
-# pylint: disable=protected-access
 
 import json
 import os
@@ -43,9 +40,7 @@ for line in sys.stdin:
 
     def popen(_argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
 
-        process = real_popen(  # pylint: disable=consider-using-with
-            [sys.executable, "-c", child_code, str(int(respond))], **kwargs
-        )
+        process = real_popen([sys.executable, "-c", child_code, str(int(respond))], **kwargs)
         children.append(process)
         return process
 
@@ -62,7 +57,7 @@ def test_hooks_list_reports_unreclaimed_app_server_instead_of_unavailable(monkey
     real_popen = subprocess.Popen
 
     def popen(_argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
-        return real_popen([sys.executable, "-c", "import sys; sys.stdin.read()"], **kwargs)  # pylint: disable=consider-using-with
+        return real_popen([sys.executable, "-c", "import sys; sys.stdin.read()"], **kwargs)
 
     def stop_root_only(process: subprocess.Popen[str], **_kwargs: Any) -> tuple[list[str], list[object]]:
 
@@ -175,7 +170,7 @@ def test_hook_wrapper_forwards_event_and_exit(plugin_env: Path, monkeypatch: pyt
     root = source.parent.parent
     wrapper = source
     if placement != "bundled":
-        wrapper = install_codex_plugins._hook_bin() / "atk-hook"  # pylint: disable=protected-access
+        wrapper = install_codex_plugins._hook_bin() / "atk-hook"
         shutil.copyfile(source, wrapper)
         root = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
         if placement == "installed-new":

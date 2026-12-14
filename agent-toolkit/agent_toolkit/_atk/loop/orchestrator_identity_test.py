@@ -40,7 +40,7 @@ def test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath(tmp_path: 
     caller["CLAUDE_CODE_SESSION_ID"] = "orchestrator-1"
     selected = plugin_environment.project_environment(children.PLUGIN_ROOT, caller)
     python = dependency_only_python.create(selected)
-    (selected / plugin_environment._READY_FILE).write_text("ready\n", encoding="utf-8")  # noqa: SLF001  # pylint: disable=protected-access
+    (selected / plugin_environment._READY_FILE).write_text("ready\n", encoding="utf-8")  # noqa: SLF001
     work = tmp_path / "work"
     work.mkdir()
 

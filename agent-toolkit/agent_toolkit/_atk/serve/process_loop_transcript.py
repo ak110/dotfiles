@@ -171,17 +171,17 @@ def register(
 ) -> None:
     # SSH先のヘルパーはページの読み取りだけを使い、quartを持たない。  pyfltr: allow-comment
     # 画面の部品は遠隔の読み取りを経て本モジュールへ戻るため、登録のときに読む。  pyfltr: allow-comment
-    import quart  # pylint: disable=import-outside-toplevel
+    import quart
 
-    from agent_toolkit._atk.serve import loop_observations, process_loop_remote  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.serve.shell_routes import (  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import loop_observations, process_loop_remote
+    from agent_toolkit._atk.serve.shell_routes import (
         json_no_store,
         no_store,
         render_index,
         safe_base_path,
         with_assistant_html,
     )
-    from agent_toolkit._atk.serve.wi_operations import MARKDOWN, WebApiInputError  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve.wi_operations import MARKDOWN, WebApiInputError
 
     store = loop_observations.register(app, context, directory)
     loop_observations.register_history(store, context)

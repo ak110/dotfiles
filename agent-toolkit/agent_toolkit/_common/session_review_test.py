@@ -508,7 +508,7 @@ def test_reported_failure_becomes_collectable_only_after_pending_is_cleared(tmp_
 
 
 def test_corrupt_manifest_preserves_new_and_legacy_review_logs():
-    from agent_toolkit._common import state_paths  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import state_paths  # noqa: PLC0415
 
     log_dir = state_paths.state_dir() / "run-skill"
     log_dir.mkdir(parents=True)
@@ -529,7 +529,7 @@ def test_complete_checks_full_record_even_when_analysis_excludes_fork_context(tm
     lines = ['{"type":"session_meta"}', '{"type":"event_msg","payload":{"type":"user_message","message":"継承"}}']
     lines.append('{"type":"event_msg","payload":{"type":"user_message","message":"分岐後"}}')
     transcript.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    loaded = session_family._load_records_checked(str(transcript))  # pylint: disable=protected-access
+    loaded = session_family._load_records_checked(str(transcript))
     assert loaded.records is not None
     meta, inherited, branch = loaded.records
     collected = types.SimpleNamespace(
@@ -556,7 +556,7 @@ def test_complete_does_not_accept_unverified_codex_relocation(tmp_path, monkeypa
     original = codex / "archived_sessions" / name
     original.parent.mkdir(parents=True)
     _transcript(original, "承認済みの範囲")
-    loaded = session_family._load_records_checked(str(original))  # pylint: disable=protected-access
+    loaded = session_family._load_records_checked(str(original))
     collected = types.SimpleNamespace(records=loaded.records, fork_context=(), record_id=f"codex:{thread}", path=original)
     scope = tmp_path / "scope.json"
     session_review.write(scope, session_review.scope_records([collected]))
@@ -586,7 +586,7 @@ def test_complete_checks_same_name_in_both_codex_roots(tmp_path, monkeypatch, sa
     original = codex / "sessions/2026/11/11" / name
     original.parent.mkdir(parents=True)
     _transcript(original, "準備済みの範囲")
-    loaded = session_family._load_records_checked(str(original))  # pylint: disable=protected-access
+    loaded = session_family._load_records_checked(str(original))
     record_id = f"codex:{thread}"
     collected = types.SimpleNamespace(records=loaded.records, fork_context=(), record_id=record_id, path=original)
     scope = tmp_path / "scope.json"

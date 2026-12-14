@@ -69,7 +69,7 @@ async def test_recovery_rechecks_user_revision_and_interruption(tmp_path: pathli
                 )
             elif event != "none":
                 # IPC待機中の入力時機を固定し、実プロセスの起動を網羅ケースへ重ねない。
-                bridge._from_client({"method": event, "params": {"threadId": "thread"}})  # pylint: disable=protected-access
+                bridge._from_client({"method": event, "params": {"threadId": "thread"}})
         responses.append({"id": message["id"], "result": result})
 
     async def receive(**_kwargs: Any) -> dict[str, Any]:
@@ -81,7 +81,7 @@ async def test_recovery_rechecks_user_revision_and_interruption(tmp_path: pathli
     back.send = AsyncMock(side_effect=send)
     back.receive = AsyncMock(side_effect=receive)
 
-    await bridge._recover(front, back)  # pylint: disable=protected-access
+    await bridge._recover(front, back)
     assert [message["method"] for message in sent] == [
         "initialize",
         "initialized",
@@ -133,12 +133,12 @@ async def test_mcp_rpc_failure_reloads_only_a_failed_connection(tmp_path: pathli
             front,
             back,
             codex_bridge.DeferredMcpEvent({"result": {"isError": True}}, codex_bridge.McpTarget("other-thread", "probe")),
-        )  # pylint: disable=protected-access
+        )
         await bridge._recover_mcp(
             front,
             back,
             codex_bridge.DeferredMcpEvent({"result": {"isError": True}}, codex_bridge.McpTarget("thread", "probe")),
-        )  # pylint: disable=protected-access
+        )
     assert [call.args[2:] for call in request.await_args_list] == [
         ("mcpServerStatus/list", {"threadId": "thread", "serverName": "probe"}),
         *(
@@ -152,8 +152,8 @@ async def test_mcp_rpc_failure_reloads_only_a_failed_connection(tmp_path: pathli
 @pytest.mark.asyncio
 async def test_internal_rpc_forwards_and_consumes_an_inflight_tool_response(tmp_path: pathlib.Path) -> None:
     bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path)
-    bridge._pending_methods[8] = "mcpServer/tool/call"  # pylint: disable=protected-access
-    bridge._pending_mcp[8] = codex_bridge.McpTarget("thread", "probe")  # pylint: disable=protected-access
+    bridge._pending_methods[8] = "mcpServer/tool/call"
+    bridge._pending_mcp[8] = codex_bridge.McpTarget("thread", "probe")
     front = Mock(spec=codex_transport.RpcChannel)
     front.send = AsyncMock()
     back = Mock(spec=codex_transport.RpcChannel)
@@ -163,20 +163,20 @@ async def test_internal_rpc_forwards_and_consumes_an_inflight_tool_response(tmp_
         back.receive = AsyncMock(side_effect=[response, {"id": message["id"], "result": {"data": []}}])
 
     back.send = AsyncMock(side_effect=send)
-    assert await bridge._request(front, back, "mcpServerStatus/list", {}) == {"data": []}  # pylint: disable=protected-access
+    assert await bridge._request(front, back, "mcpServerStatus/list", {}) == {"data": []}
     front.send.assert_awaited_once_with(response)
-    assert not bridge._pending_methods  # pylint: disable=protected-access
-    assert not bridge._pending_mcp  # pylint: disable=protected-access
-    assert bridge._deferred_mcp.popleft() == codex_bridge.DeferredMcpEvent(response, codex_bridge.McpTarget("thread", "probe"))  # pylint: disable=protected-access
+    assert not bridge._pending_methods
+    assert not bridge._pending_mcp
+    assert bridge._deferred_mcp.popleft() == codex_bridge.DeferredMcpEvent(response, codex_bridge.McpTarget("thread", "probe"))
 
 
 def test_unknown_rpc_passes_through_and_envelope_rejects_conflicting_response(tmp_path: pathlib.Path) -> None:
     bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path)
     unknown = {"id": "u-1", "method": "experimental/customRpc", "params": {"extra": [1, 2]}, "customField": True}
-    assert bridge._from_client(unknown) == unknown  # pylint: disable=protected-access
+    assert bridge._from_client(unknown) == unknown
 
-    envelope = codex_transport._Envelope.model_validate(unknown)  # pylint: disable=protected-access
+    envelope = codex_transport._Envelope.model_validate(unknown)
     assert envelope.model_dump(exclude_unset=True) == unknown
 
     with pytest.raises(ValueError, match="resultとerrorが同時"):
-        codex_transport._Envelope.model_validate({"id": 1, "result": {}, "error": {"code": -1}})  # pylint: disable=protected-access
+        codex_transport._Envelope.model_validate({"id": 1, "result": {}, "error": {"code": -1}})

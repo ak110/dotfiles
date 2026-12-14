@@ -1,5 +1,3 @@
-# pylint: disable=protected-access  # 内部ヘルパー関数の単体テスト目的で `_` プレフィックス関数へアクセスする
-
 import io
 import json
 import os

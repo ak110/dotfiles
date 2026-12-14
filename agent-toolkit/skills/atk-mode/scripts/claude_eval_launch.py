@@ -117,7 +117,7 @@ def check(
     root = area.resolve()
     rows: list[dict[str, object]] = []
     problems: list[str] = []
-    import pwd  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import pwd  # noqa: PLC0415
 
     login_home = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
     if login_home.is_relative_to(root):

@@ -174,7 +174,7 @@ def dispatch(args: argparse.Namespace) -> int:
         args.isolated_private_notes = record.isolated_private_notes
         args.batch_manifest, args.resume_record = record.input.batch_manifest, record
         if args.batch_manifest is not None or scope in session_review.WEEKLY_SCOPES:
-            from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+            from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415
 
             return run_skill_batch.dispatch(args, _dispatch_once)
         return _dispatch_once(args)
@@ -190,7 +190,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 next_action="観測にはbatch・週次モードを使わないスキルを指定する",
             )
             return 2
-        from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415
 
         return run_skill_batch.dispatch(args, _dispatch_once)
     return _dispatch_once(args)
@@ -683,7 +683,7 @@ def _resolve_repo_root(path: pathlib.Path) -> pathlib.Path:
 
 def _lock_path(repo_root: pathlib.Path, skill: str, *, target_repo: str | None = None) -> pathlib.Path:
     """対象リポジトリとスキルの組ごとのロックファイルのパスを、ロックファイルのディレクトリ配下に返す。"""
-    from agent_toolkit._git import remote  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._git import remote  # noqa: PLC0415
 
     target = target_repo or remote.resolve_repo_identifier(str(repo_root)) or str(repo_root)
     digest = hashlib.sha256(f"{target}\0{skill}".encode()).hexdigest()[:16]

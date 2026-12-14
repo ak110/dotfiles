@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """WIのlisting: outputのテスト。"""
 
 import json

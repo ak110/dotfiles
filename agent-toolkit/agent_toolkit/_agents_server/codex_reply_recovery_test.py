@@ -15,8 +15,6 @@ from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
-# pylint: disable=protected-access
-
 pytestmark = [
     pytest.mark.usefixtures("agents_server_isolation", "codex_stable_plugin_roots", "own_process_tree"),
     pytest.mark.asyncio,

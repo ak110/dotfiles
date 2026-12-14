@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """待機CLIの中断時診断を検証する。"""
 
 import json

@@ -32,10 +32,6 @@ def parse_margin_percent(value: str) -> float:
     return margin
 
 
-def threshold_percent(margin: str) -> float:
-    return 100 - parse_margin_percent(margin)
-
-
 DECAY_END_FRACTION = 0.9
 WEEK_SECONDS = 7 * 86400.0
 

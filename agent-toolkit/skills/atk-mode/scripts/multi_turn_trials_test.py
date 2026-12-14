@@ -666,7 +666,7 @@ def test_run_preparation_failure_launches_nothing_and_appends_no_record(
 def test_run_quota_block_launches_nothing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415
 
     spec = importlib.util.spec_from_file_location("multi_turn_trials_under_test", SCRIPT)
     assert spec is not None and spec.loader is not None

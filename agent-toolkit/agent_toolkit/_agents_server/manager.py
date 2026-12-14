@@ -78,7 +78,7 @@ class _InterruptBeforeDelivery(ActionableError):
     delivery_class = delivery_class.RESENDABLE
 
 
-class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
+class AgentsServerManager(manager_start.ManagerStart):
     _close_task: asyncio.Task[None] | None = None
     _delivery_store: delivery_records.DeliveryRecords | None = None
 

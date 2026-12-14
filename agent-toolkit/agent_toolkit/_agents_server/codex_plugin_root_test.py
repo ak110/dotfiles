@@ -19,7 +19,6 @@ from agent_toolkit._common import state_paths
 from agent_toolkit._testing.codex_plugin_support import _lease_plugin_source, _make_plugin_root
 
 # backendの内部境界を直接検証する。
-# pylint: disable=protected-access
 
 pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
 

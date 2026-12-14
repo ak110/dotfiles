@@ -126,7 +126,7 @@ def test_observe_and_prediction_work_does_not_scan_dense_history(tmp_path, monke
     for stamp, used, active in ((19997, 90, 1), (19998, 91, 2), (19999, 92, 3)):
         subject.observe([replace(base, observed_at=stamp, used_percent=used)], setting_signature="s", active_seconds=active)
     steps = 0
-    database = subject._database  # pylint: disable=protected-access
+    database = subject._database
 
     def progress():
         nonlocal steps

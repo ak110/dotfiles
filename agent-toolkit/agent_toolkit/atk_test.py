@@ -70,11 +70,11 @@ def test_worker_retains_deletion_diagnostics_after_a_noop(tmp_path: pathlib.Path
     monkeypatch.setattr(_sweep, "sweep_managed_temp", lambda **_kwargs: next(results))
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
 
-    _auto_sweep._run_worker()  # pylint: disable=protected-access
+    _auto_sweep._run_worker()
     log = _sweep.paths.state_root() / ".sweep/last-auto-sweep.log"
     report = log.read_text(encoding="utf-8")
     assert "persistent deletion failure" in report and "次の操作:" in report
-    _auto_sweep._run_worker()  # pylint: disable=protected-access
+    _auto_sweep._run_worker()
     assert log.read_text(encoding="utf-8") == report
 
 
@@ -149,18 +149,18 @@ def test_cli_exits_quietly_when_stdout_pipe_is_closed_early(
 
 def test_child_config_env_derives_values_from_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(
-        _config._MUTABLE_KEY_DEFAULTS,  # pylint: disable=protected-access  # noqa: SLF001
+        _config._MUTABLE_KEY_DEFAULTS,  # noqa: SLF001
         "future_stage_model",
         "claude:opus/medium",
     )
     env = _child_config_env()
     assert set(env) == {
         f"AGENT_TOOLKIT_CONFIG_{key.upper()}"
-        for key in _config._MUTABLE_KEY_DEFAULTS  # pylint: disable=protected-access  # noqa: SLF001
+        for key in _config._MUTABLE_KEY_DEFAULTS  # noqa: SLF001
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    for key in _config._MUTABLE_KEY_DEFAULTS:  # pylint: disable=protected-access  # noqa: SLF001
+    for key in _config._MUTABLE_KEY_DEFAULTS:  # noqa: SLF001
         _config.resolve_mutable_setting(key)
     candidates: list[tuple[str, str, str]] = []
     for name, value in env.items():
@@ -379,7 +379,7 @@ def test_wi_preview_keeps_pressure_cleanup_for_the_next_write(
     idle = _managed_temp.temp_root_path() / "idle-old"
     idle.mkdir(parents=True)
     now = datetime.datetime.now()
-    _sweep._save_sweep_time(_sweep.paths.state_root(), _sweep._now_ns(now))  # pylint: disable=protected-access
+    _sweep._save_sweep_time(_sweep.paths.state_root(), _sweep._now_ns(now))
     old = (now - datetime.timedelta(days=8)).timestamp()
     os.utime(idle, (old, old))
     monkeypatch.setattr(
@@ -424,7 +424,7 @@ def test_report_space_pressure_writes_top_reclaimed_to_stderr(capsys: pytest.Cap
         100 * gib, 5 * gib, 12 * gib, 7 * gib, (("pytest-old", 4 * gib), ("big-area", 3 * gib))
     )
 
-    _auto_sweep._report_space_pressure(pressure)  # pylint: disable=protected-access
+    _auto_sweep._report_space_pressure(pressure)
 
     output = capsys.readouterr()
     assert output.out == ""
@@ -442,7 +442,7 @@ def test_report_space_pressure_warns_with_free_and_total_when_still_low(
         100 * gib, 3 * gib, 3 * gib, 0, (), (("session-x/quality-experiment", 4 * gib, "保存資料"),)
     )
 
-    _auto_sweep._report_space_pressure(pressure)  # pylint: disable=protected-access
+    _auto_sweep._report_space_pressure(pressure)
 
     output = capsys.readouterr()
     assert output.out == ""
@@ -463,7 +463,7 @@ def test_first_write_does_not_wait_for_pressure_sweep(
     managed = _sweep.paths.temp_root()
     state = _sweep.paths.state_root()
     now = datetime.datetime.now().astimezone()
-    _sweep._save_sweep_time(state, _sweep._now_ns(now))  # pylint: disable=protected-access
+    _sweep._save_sweep_time(state, _sweep._now_ns(now))
     idle = managed / "idle-old"
     active = managed / "active-old"
     for area in (idle, active):

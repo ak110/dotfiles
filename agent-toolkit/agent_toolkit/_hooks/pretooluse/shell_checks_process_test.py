@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-# pylint: disable=protected-access
 """shell_checks_processの契約テスト。"""
 
 import json
@@ -163,13 +161,11 @@ class TestBashProcessKillByPattern:
                 required.update(re.findall(r"--?[\w-]+", declaration.group(1).replace("[no-]", "")))
         assert required
         # 公開Git仕様に対する判定集合の欠落を検出するため、定義を直接比較する。
-        # pylint: disable=protected-access
         supported = (
             shell_checks._GIT_GREP_VALUED_OPTIONS
             | shell_checks._GIT_GREP_PATTERN_OPTIONS
             | shell_checks._GIT_GREP_PATTERN_FILE_OPTIONS
         )
-        # pylint: enable=protected-access
         assert required <= supported
 
     @pytest.mark.parametrize(

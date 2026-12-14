@@ -74,9 +74,9 @@ for line in sys.stdin:
 
 @pytest.mark.asyncio
 async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    for name in mcp_environment._NON_INHERITABLE_NAMES:  # pylint: disable=protected-access
+    for name in mcp_environment._NON_INHERITABLE_NAMES:
         monkeypatch.setenv(name.upper(), "source-context")
-    mcp_tools._prepare_child_environment()  # pylint: disable=protected-access
+    mcp_tools._prepare_child_environment()
     captured: dict[str, str] = {}
     monkeypatch.setattr(antigravity, "_delegation_binary", lambda _environment: "agy")
 
@@ -88,7 +88,7 @@ async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytes
     async with antigravity.AntigravityManager(root_session_id="selected-owner") as backend:
         with pytest.raises(session_errors.DelegateBackendError, match="環境観測完了"):
             await backend.start("環境確認", str(tmp_path))
-        forbidden = mcp_environment._NON_INHERITABLE_NAMES - {  # pylint: disable=protected-access
+        forbidden = mcp_environment._NON_INHERITABLE_NAMES - {
             "ai_agent",
             "agent_toolkit_owner_session",
             "agent_toolkit_delegated_session",
@@ -342,7 +342,7 @@ while not (gates / str(os.getpid())).exists():
         source.replace(output_marker, indent(wait_for_registration, " " * 12) + output_marker),
         encoding="utf-8",
     )
-    original_attach = antigravity.AntigravityManager._attach_session  # pylint: disable=protected-access
+    original_attach = antigravity.AntigravityManager._attach_session
 
     async def attach_and_release(
         manager: antigravity.AntigravityManager,
@@ -582,7 +582,7 @@ async def test_kill_distinguishes_acp_cancel_delivery_from_terminal_result(tmp_p
         encoding="utf-8",
     )
     async with server_manager.AgentsServerManager() as manager:
-        backend = manager._backend("agy")  # pylint: disable=protected-access
+        backend = manager._backend("agy")
         session = await backend.start("中断する作業", str(tmp_path))
         async with asyncio.timeout(10):
             while not session.model_output_observed:
@@ -684,7 +684,7 @@ async def test_start_and_resume_deliver_public_wait_notice(
 
     Antigravityのイベント処理は子の起動結果を追跡集合へ登録しないため、自動再開の保証は配送しない。
     """
-    from agent_toolkit._common import host_homes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import host_homes  # noqa: PLC0415
 
     config = host_homes.claude_config_dir()
     (config / "rules").mkdir(parents=True, exist_ok=True)

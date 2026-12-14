@@ -66,8 +66,6 @@ from pytools._internal import (
     winutils,
 )
 
-# pylint: disable=protected-access
-
 _Simulation = Callable[[pytest.MonkeyPatch, Path], None]
 _PROGRAMMING_ERRORS = ("AttributeError", "TypeError", "KeyError", "NameError", "AssertionError", "StopIteration")
 

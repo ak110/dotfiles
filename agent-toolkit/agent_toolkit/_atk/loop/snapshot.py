@@ -38,7 +38,7 @@ def _history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str,
     """
     if not (notes / ".git").exists():
         return None
-    return process_loop_status._history(notes, now)  # pylint: disable=protected-access  # noqa: SLF001
+    return process_loop_status._history(notes, now)  # noqa: SLF001
 
 
 def _adoptions(
@@ -47,8 +47,8 @@ def _adoptions(
     """画面と同じ採用数を求める。配分用に読んだキューを着手可能件数のためだけに再走査しない。  pyfltr: allow-comment"""
     if history is None:
         return None
-    merges = process_loop_status._merge_names(wi_operations.Operations(notes))  # pylint: disable=protected-access  # noqa: SLF001
-    counts = process_loop_status._throughput(history, None, merges, now)  # pylint: disable=protected-access  # noqa: SLF001
+    merges = process_loop_status._merge_names(wi_operations.Operations(notes))  # noqa: SLF001
+    counts = process_loop_status._throughput(history, None, merges, now)  # noqa: SLF001
     short, long = counts["windows"]
     return {"30m": short, "3h": long}
 

@@ -622,7 +622,7 @@ _HANDOFF_SESSION: tuple[str | None] | None = None
 
 
 def capture_handoff_session() -> None:
-    global _HANDOFF_SESSION  # pylint: disable=global-statement
+    global _HANDOFF_SESSION
     if _HANDOFF_SESSION is None:
         _HANDOFF_SESSION = (
             shared_roots.resolve_root_session_id(os.environ) or delegated_session.current_conversation_session_id(os.environ),

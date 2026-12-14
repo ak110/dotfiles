@@ -23,7 +23,7 @@ def test_import_time_paths_point_to_collection_home(
     """
     collection_home = pathlib.Path(pytestconfig.option.basetemp) / "import-time-home"
     host_home = pathlib.Path(host_environ()["USERPROFILE" if sys.platform == "win32" else "HOME"])
-    update_log = post_apply._UPDATE_LOG_PATH  # noqa: SLF001  # pylint: disable=protected-access
+    update_log = post_apply._UPDATE_LOG_PATH  # noqa: SLF001
     for path in (claude_common.CLAUDE_HOME, claude_common.INSTALLED_PLUGINS_PATH, update_log, sync_report.REPORT_PATH):
         assert path.is_relative_to(collection_home), path
     assert host_home / ".claude" != claude_common.CLAUDE_HOME

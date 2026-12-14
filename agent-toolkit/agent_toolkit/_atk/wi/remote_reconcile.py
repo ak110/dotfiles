@@ -46,7 +46,7 @@ def match_hosts(owners: Iterable[str], remote_hosts: Iterable[str]) -> dict[str,
 
 def _default_runner(host: str, operation: str, timeout: int) -> subprocess.CompletedProcess[bytes]:
     # pyfltr: allow-comment 接続とWindowsでの非昇格の実行は、設定画面が他のホストのatkを操作する経路と同じものを使う。
-    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415
 
     return settings_routes.run_remote_atk(host, operation, timeout=timeout)
 

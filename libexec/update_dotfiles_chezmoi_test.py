@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import pathlib
 import subprocess
 import typing
@@ -8,9 +6,9 @@ import pytest
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
-    import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_process  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
 
 
 def _executable(directory: pathlib.Path, name: str) -> pathlib.Path:

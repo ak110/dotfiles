@@ -44,17 +44,17 @@ def _remote_stdout(stdin: bytes, output: bytes, result: dict[str, object]) -> by
 def test_ssh_operation_runs_on_a_mux_channel(monkeypatch: pytest.MonkeyPatch) -> None:
     channels = []
 
-    def run(command, *, input, timeout):  # noqa: A002  # pylint: disable=redefined-builtin
+    def run(command, *, input, timeout):  # noqa: A002
         channels.append((command, input, timeout))
         return subprocess.CompletedProcess(command, 0, b"{}", b"")
 
     monkeypatch.setattr(ssh_mux, "run", run)
     monkeypatch.setattr(settings_routes, "run_with_timeout", lambda *_args, **_kwargs: pytest.fail("直接のsshを起動した"))
-    assert settings_routes._ssh("host", "atk config update", {"action": "set"}).returncode == 0  # noqa: SLF001  # pylint: disable=protected-access
+    assert settings_routes._ssh("host", "atk config update", {"action": "set"}).returncode == 0  # noqa: SLF001
     [(command, packet, timeout)] = channels
     assert ssh_mux.route(command) == (_TOKEN, "host", "atk config update")
     assert json.loads(packet) == {"action": "set"}
-    assert 0 < timeout <= settings_routes._setting_timeout("atk config update", {"action": "set"})  # noqa: SLF001  # pylint: disable=protected-access
+    assert 0 < timeout <= settings_routes._setting_timeout("atk config update", {"action": "set"})  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -67,7 +67,7 @@ def test_unelevated_operation_keeps_the_ssh_unelevated_contract_on_a_mux_channel
     commands: list[list[str]] = []
     channels = []
 
-    def channel(command, *, input, timeout):  # noqa: A002  # pylint: disable=redefined-builtin
+    def channel(command, *, input, timeout):  # noqa: A002
         channels.append(timeout)
         assert ssh_mux.route(command) is not None
         assert command[-1].startswith("powershell -NoProfile -NonInteractive -EncodedCommand ")
@@ -76,7 +76,7 @@ def test_unelevated_operation_keeps_the_ssh_unelevated_contract_on_a_mux_channel
 
     monkeypatch.setattr(ssh_mux, "run", channel)
     monkeypatch.setattr(settings_routes, "run_with_timeout", _real_ssh_unelevated(commands))
-    completed = settings_routes._ssh_unelevated("windows-host", "atk config snapshot --read-only")  # noqa: SLF001  # pylint: disable=protected-access
+    completed = settings_routes._ssh_unelevated("windows-host", "atk config snapshot --read-only")  # noqa: SLF001
     assert completed.returncode == returncode
     assert completed.stdout == b'{"settings":{}}'
     assert stderr_part.encode() in completed.stderr
@@ -85,12 +85,12 @@ def test_unelevated_operation_keeps_the_ssh_unelevated_contract_on_a_mux_channel
 
 
 def test_unelevated_timeout_on_a_mux_channel_reports_the_same_unknown_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    def channel(command, *, input, timeout):  # noqa: A002, ARG001  # pylint: disable=redefined-builtin,unused-argument
+    def channel(command, *, input, timeout):  # noqa: A002, ARG001
         raise subprocess.TimeoutExpired(command, timeout)
 
     monkeypatch.setattr(ssh_mux, "run", channel)
     monkeypatch.setattr(settings_routes, "run_with_timeout", _real_ssh_unelevated([]))
-    completed = settings_routes._ssh_unelevated("windows-host", "atk config update", {"action": "set"})  # noqa: SLF001  # pylint: disable=protected-access
+    completed = settings_routes._ssh_unelevated("windows-host", "atk config update", {"action": "set"})  # noqa: SLF001
     assert completed.returncode == 124
     assert "実行結果は不明" in completed.stderr.decode("utf-8")
 
@@ -106,6 +106,6 @@ def test_old_ssh_unelevated_without_split_execution_falls_back_to_direct_ssh(mon
 
     monkeypatch.setattr(ssh_mux, "run", lambda *_args, **_kwargs: pytest.fail("集約した接続で実行した"))
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    assert settings_routes._ssh_unelevated("windows-host", "atk config snapshot --read-only").stdout == b"ok"  # noqa: SLF001  # pylint: disable=protected-access
+    assert settings_routes._ssh_unelevated("windows-host", "atk config snapshot --read-only").stdout == b"ok"  # noqa: SLF001
     assert commands[1][:2] == ["ssh-unelevated", "--timeout"]
     assert "--control-path" not in commands[1]

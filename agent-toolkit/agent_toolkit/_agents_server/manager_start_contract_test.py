@@ -369,7 +369,7 @@ async def _start_execute_task(cwd: pathlib.Path) -> dict[str, Any]:
 @pytest.mark.asyncio
 async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """全候補が型付きの事前判定で不成立のとき、候補ごとの理由と次の操作を公開startの失敗で返す。"""
-    monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")  # pylint: disable=protected-access
+    monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
@@ -380,7 +380,7 @@ async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatc
         monkeypatch.setattr(mcp_tools, "_MANAGER", current)
         with pytest.raises(session_errors.ActionableRuntimeError) as raised:
             await _start_execute_task(tmp_path)
-        message = agents_server_support._actionable_message(raised.value)  # pylint: disable=protected-access
+        message = agents_server_support._actionable_message(raised.value)
         assert "no available model candidates" in message
         assert message.count("candidateDependencyUnavailable") == 2
         assert all(model in message for model in ("gpt-6-sol", "test"))
@@ -419,7 +419,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Codexが利用上限で試す接続先を持たない起動は、次のengineの候補で起動し、除外の理由と解除予定を応答へ載せる。"""
-    monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")  # pylint: disable=protected-access
+    monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
@@ -641,7 +641,7 @@ async def test_nested_and_early_terminal_start_preserves_registration(
             assert (shared_layout.wait_targets_directory("root-session", file_name, tmp_path) / f"{session_id}.json").is_file()
 
             if not terminal_before_response:
-                agents_server_support._complete(current.sessions[session_id], message="起動後に終えた報告")  # pylint: disable=protected-access
+                agents_server_support._complete(current.sessions[session_id], message="起動後に終えた報告")
             with pytest.raises(status_file.ProjectionWriteError):
                 writer.flush()
             assert not writer.path.exists()
@@ -687,7 +687,7 @@ async def test_close_during_projection_failure_still_releases_writer(
             close_error = error
         finally:
             refusal.active = False
-        released = writer.schedule not in state._TOUCH_LISTENERS  # pylint: disable=protected-access
+        released = writer.schedule not in state._TOUCH_LISTENERS
         if close_error is not None or not released:
             await current.close()
         result = shared_layout.results_directory("root-session", tmp_path) / f"{started['session_id']}.json"

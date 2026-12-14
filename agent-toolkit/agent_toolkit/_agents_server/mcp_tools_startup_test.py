@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import json
 import logging
 import os
@@ -89,7 +88,7 @@ def test_main_persists_startup_and_exit_diagnostics(monkeypatch: pytest.MonkeyPa
     assert "agents_serverを起動します: mode=check-dependencies" in content
     assert "agents_serverが正常終了しました: mode=check-dependencies" in content
     handlers = logging.getLogger("agent-toolkit.agents-server").handlers
-    assert not any(isinstance(handler, logging_config._LogFileHandler) for handler in handlers)  # pylint: disable=protected-access  # noqa: SLF001
+    assert not any(isinstance(handler, logging_config._LogFileHandler) for handler in handlers)  # noqa: SLF001
 
 
 @pytest.mark.asyncio

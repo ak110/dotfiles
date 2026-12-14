@@ -217,7 +217,7 @@ async def check_model_override(
     ]
 
 
-class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
+class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
     async def _start_with_admission(
         self,
         model_type: str,

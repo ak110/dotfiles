@@ -29,8 +29,8 @@ def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
 
     2026-12-05のeuryaleで、受付先でない旧世代がSIGTERMを受けても終了せず、何を保持していたかも記録に無かった。
     """
-    state_root, environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001  # pylint: disable=protected-access
-    source, _retained, processes = service_shutdown_order_test._launchable_source(  # noqa: SLF001  # pylint: disable=protected-access
+    state_root, environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001
+    source, _retained, processes = service_shutdown_order_test._launchable_source(  # noqa: SLF001
         tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0"
     )
     with service_lifetime.guard(state_root):
@@ -38,7 +38,7 @@ def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
         with service_transport.connect(owner["endpoint"], owner["process"]) as peer:
             service_transport.send(peer, _hello(environment, tmp_path, "prune-test"))
             assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
-            service_shutdown_order_test._initialize_mcp(peer, "prune-test")  # noqa: SLF001  # pylint: disable=protected-access
+            service_shutdown_order_test._initialize_mcp(peer, "prune-test")  # noqa: SLF001
             with agents_generation_index.locked_index(directory) as data:
                 data["generations"][owner["generation"]].update(process=_DEAD)
             (directory / f"{owner['generation']}.json").unlink()
@@ -62,8 +62,8 @@ def service_forward_start(caller: Any, source: pathlib.Path) -> dict[str, Any]:
 
 @pytest.mark.timeout(30)
 def test_current_generation_refuses_retire_request(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    state_root, _environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001  # pylint: disable=protected-access
-    source, _retained, processes = service_shutdown_order_test._launchable_source(  # noqa: SLF001  # pylint: disable=protected-access
+    state_root, _environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001
+    source, _retained, processes = service_shutdown_order_test._launchable_source(  # noqa: SLF001
         tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0"
     )
     with service_lifetime.guard(state_root):
@@ -135,7 +135,7 @@ def test_old_version_without_retire_request_is_kept_without_signal(monkeypatch: 
     monkeypatch.setattr(service_rpc, "request_sync", unsupported)
     monkeypatch.setattr(os, "kill", lambda pid, signum: signals.append((pid, signum)))
 
-    reason = service_prune._request_shutdown({"generation": "G", "process": "4242:1", "endpoint": "unused"})  # noqa: SLF001  # pylint: disable=protected-access
+    reason = service_prune._request_shutdown({"generation": "G", "process": "4242:1", "endpoint": "unused"})  # noqa: SLF001
 
     assert isinstance(reason, str) and "旧版" in reason
     assert not signals

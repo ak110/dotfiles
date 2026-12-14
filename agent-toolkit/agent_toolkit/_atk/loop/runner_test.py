@@ -64,7 +64,7 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
             self.directory = directory
 
         def run(self) -> tuple[int, pathlib.Path | None]:
-            return 0, runner._ROOT  # pylint: disable=protected-access
+            return 0, runner._ROOT
 
     def fake_execv(path: str, argv: list[str]) -> None:
         calls.append((path, list(argv)))
@@ -80,7 +80,7 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     with pytest.raises(_Restarted):
         runner.run()
 
-    expected = runner.restart_argv(runner._ROOT, ["wi", "process-loop", "run"])  # pylint: disable=protected-access
+    expected = runner.restart_argv(runner._ROOT, ["wi", "process-loop", "run"])
     assert calls == [(expected[0], expected)]
     # 起動し直したスーパーバイザーは、前のプロセスがロックを手放すのを待ってから取る。  # pyfltr: allow-comment
     assert os.environ.pop(runner.RESTARTED_ENV) == "1"
@@ -374,7 +374,7 @@ def test_supervisor_stays_running_or_stops_on_request_while_foreign_acceptance_i
     monkeypatch.setattr(runner.children, "ensure_service", ensure)
     monkeypatch.setattr(runner.time, "monotonic", lambda: now)
     monkeypatch.setattr(runner.time, "sleep", sleep)
-    assert runner._Loop(directory, launched_code=True).run() == (0, None)  # pylint: disable=protected-access
+    assert runner._Loop(directory, launched_code=True).run() == (0, None)
     assert checks == ([0] if stop_early else [0, 4, 8])
     assert capsys.readouterr().out.count("受付を利用できないため、起動できるまで待つ") == 1
 
@@ -651,7 +651,7 @@ def _run_loop(
     monkeypatch.setattr(runner.signal, "signal", lambda number, handler: None)
     directory = tmp_path / "supervisor"
     directory.mkdir()
-    code, target = runner._Loop(directory, launched_code=launched_code).run()  # pylint: disable=protected-access
+    code, target = runner._Loop(directory, launched_code=launched_code).run()
     assert code == 0
     return target, supervisor.distributions
 

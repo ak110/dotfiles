@@ -600,7 +600,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def run(args: argparse.Namespace, *, home: pathlib.Path, now: float) -> int:
-    from agent_toolkit._common import private_notes  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import private_notes
 
     target = resolve_repo_id(args.target_repo) if args.target_repo else None
     report = collect(

@@ -21,7 +21,7 @@ def test_backends_pass_launch_kind_to_delegate_environment(
 ) -> None:
     """Claude backendは委譲先の環境へ起動区分を設定し、継承した値を上書きする。"""
     monkeypatch.setenv(_LAUNCH_KIND, "explore" if launch_kind == "delegate" else "delegate")
-    options = claude_backend._build_options(str(tmp_path), None, None, launch_kind=launch_kind)  # pylint: disable=protected-access
+    options = claude_backend._build_options(str(tmp_path), None, None, launch_kind=launch_kind)
     claude_settings.cleanup_settings(options)
     assert options.env[_LAUNCH_KIND] == launch_kind
     assert delegated_session.is_lightweight_delegated(options.env) is (launch_kind != "delegate")
@@ -51,7 +51,7 @@ async def test_codex_app_server_environment_carries_launch_kind(
     async with codex_backend.AppServerManager() as manager:
         with pytest.raises(codex_backend.AppServerError):
             if launch_kind is None:
-                await manager._ensure_client()  # pylint: disable=protected-access
+                await manager._ensure_client()
             else:
-                await manager._acquire_owned_client("session", launch_kind)  # pylint: disable=protected-access
+                await manager._acquire_owned_client("session", launch_kind)
         assert captured[0].get(_LAUNCH_KIND) == launch_kind

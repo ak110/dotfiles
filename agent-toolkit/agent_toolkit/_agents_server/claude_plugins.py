@@ -753,7 +753,7 @@ class ClaudePluginReloader:
             expected = await run_file_operation(self._expected_plugins)
             # SDK 0.2.177は専用public methodを持たない。private APIへの依存をここへ限定する。
             load_breakdown.request("reload", 1)
-            response = await client._query._send_control_request({"subtype": "reload_plugins"})  # pylint: disable=protected-access
+            response = await client._query._send_control_request({"subtype": "reload_plugins"})
             self._validate_response(response, expected)
         except BaseException:
             if self._mirror is not None:

@@ -295,7 +295,7 @@ def _external_references(path: pathlib.Path, owner: process_identity.ProcessIden
     resolved = path.resolve()
     own = _InvocationReferences()
     unresolved: list[tuple[int, lane_activity.Uncertainty]] = []
-    for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):  # pylint: disable=protected-access
+    for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):
         if observed.is_relative_to(resolved) and reason not in own:
             return reason
     return _uncertain_reference(unresolved, own, owner)

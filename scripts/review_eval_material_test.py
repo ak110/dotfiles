@@ -79,7 +79,7 @@ def test_prepare_body_review_requires_inputs_before_creating_worktree(tmp_path, 
 
 @pytest.mark.parametrize("cleanup_failure", [None, "start", "dirty"])
 def test_prepare_body_review_recovers_from_opening_write_failure(tmp_path, capsys, monkeypatch, cleanup_failure) -> None:
-    invoke = trial_worktree._git  # pylint: disable=protected-access
+    invoke = trial_worktree._git
 
     def git_with_cleanup_failure(repo, *args, **kwargs):
         if args[:2] == ("worktree", "remove") and cleanup_failure == "start":

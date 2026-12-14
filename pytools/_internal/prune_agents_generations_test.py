@@ -1,4 +1,3 @@
-# pylint: disable=protected-access  # 管理領域の位置と終了要求の送信先を隔離環境へ向ける。
 import logging
 import os
 from pathlib import Path

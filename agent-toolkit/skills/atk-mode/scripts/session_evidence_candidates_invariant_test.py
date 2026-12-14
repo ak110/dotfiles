@@ -26,7 +26,7 @@ def test_subagent_outputs_have_recognized_first_lines() -> None:
         assert match is not None, path
         first = match.group(1)
         assert (
-            first.startswith(evidence_candidates._RETURN_STATUS_PREFIXES)  # pylint: disable=protected-access
-            or first in evidence_candidates._DELEGATE_COMPLETION_VALUES  # pylint: disable=protected-access
+            first.startswith(evidence_candidates._RETURN_STATUS_PREFIXES)
+            or first in evidence_candidates._DELEGATE_COMPLETION_VALUES
             or first.startswith("判定:")
         ), (path, first)

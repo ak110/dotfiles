@@ -93,7 +93,7 @@ def test_server_start_failure_falls_back_once(tmp_path: pathlib.Path, monkeypatc
     )
     original_popen = subprocess.Popen
     server_start_attempts = 0
-    _fork_runner._terminate_server()  # noqa: SLF001 -- サーバーを起動する処理を確実に実行する  # pylint: disable=protected-access
+    _fork_runner._terminate_server()  # noqa: SLF001 -- サーバーを起動する処理を確実に実行する
     monkeypatch.setattr(_fork_runner, "_HAS_FORK", True)
 
     def fail_server_start(
@@ -202,7 +202,7 @@ def test_server_death_recovers_on_next_call(tmp_path: pathlib.Path) -> None:
 
     script = _write_script(tmp_path, "import sys\nsys.stdout.write(sys.stdin.read())\n")
     _fork_runner.run_script(script, input="first")
-    server = _fork_runner._SERVER  # noqa: SLF001 -- 障害系再現のため内部状態へアクセスする  # pylint: disable=protected-access
+    server = _fork_runner._SERVER  # noqa: SLF001 -- 障害系再現のため内部状態へアクセスする
     assert server is not None
     server.kill()
     server.wait()
@@ -213,7 +213,7 @@ def test_server_death_recovers_on_next_call(tmp_path: pathlib.Path) -> None:
     assert server.stdin.closed
     assert server.stdout is not None
     assert server.stdout.closed
-    assert _fork_runner._SERVER is not server  # noqa: SLF001  # pylint: disable=protected-access
+    assert _fork_runner._SERVER is not server  # noqa: SLF001
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fork-serverとsignal.SIGKILLを利用できないため")
@@ -240,17 +240,17 @@ def test_server_response_loss_does_not_execute_script_twice(tmp_path: pathlib.Pa
 def test_terminate_server_waits_and_closes_pipes(tmp_path: pathlib.Path) -> None:
     script = _write_script(tmp_path, "pass\n")
     _fork_runner.run_script(script)
-    server = _fork_runner._SERVER  # noqa: SLF001 -- 終了処理の観測に必要  # pylint: disable=protected-access
+    server = _fork_runner._SERVER  # noqa: SLF001 -- 終了処理の観測に必要
     assert server is not None
 
-    _fork_runner._terminate_server()  # noqa: SLF001  # pylint: disable=protected-access
+    _fork_runner._terminate_server()  # noqa: SLF001
 
     assert server.poll() is not None
     assert server.stdin is not None
     assert server.stdin.closed
     assert server.stdout is not None
     assert server.stdout.closed
-    assert _fork_runner._SERVER is None  # noqa: SLF001  # pylint: disable=protected-access
+    assert _fork_runner._SERVER is None  # noqa: SLF001
 
 
 @pytest.mark.parametrize("interruption", [KeyboardInterrupt, pytest.fail.Exception])
@@ -258,11 +258,11 @@ def test_terminate_server_waits_and_closes_pipes(tmp_path: pathlib.Path) -> None
 def test_interrupted_response_discards_server_before_the_next_request(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, interruption: type[BaseException]
 ) -> None:
-    _fork_runner._terminate_server()  # noqa: SLF001  # pylint: disable=protected-access
+    _fork_runner._terminate_server()  # noqa: SLF001
     ready = tmp_path / "request.ready"
     release = tmp_path / "request.release"
     script = _write_script(tmp_path, late_descendant.held_source(release))
-    server = _fork_runner._ensure_server()  # noqa: SLF001  # pylint: disable=protected-access
+    server = _fork_runner._ensure_server()  # noqa: SLF001
     assert server.stdout is not None
     children: list[psutil.Process] = []
 
@@ -280,7 +280,7 @@ def test_interrupted_response_discards_server_before_the_next_request(
     try:
         with pytest.raises(interruption):
             _fork_runner.run_script(script)
-        assert _fork_runner._SERVER is None  # noqa: SLF001  # pylint: disable=protected-access
+        assert _fork_runner._SERVER is None  # noqa: SLF001
         assert server.poll() is not None
         for child in children:
             with contextlib.suppress(psutil.NoSuchProcess):
@@ -295,4 +295,4 @@ def test_interrupted_response_discards_server_before_the_next_request(
         if server.poll() is None:
             failure = process_tree.stop_owned_process(server, context="interrupted fork-server test")
             assert failure is None, failure
-        _fork_runner._terminate_server()  # noqa: SLF001  # pylint: disable=protected-access
+        _fork_runner._terminate_server()  # noqa: SLF001

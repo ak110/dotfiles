@@ -1,5 +1,3 @@
-# pylint: disable=global-statement
-
 import contextlib
 import dataclasses
 import logging

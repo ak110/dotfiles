@@ -70,12 +70,12 @@ _EFFORT_RECEIVER: ProcessIdentity | None = None
 
 
 def declare_effort_receiver() -> None:
-    global _EFFORT_RECEIVER  # pylint: disable=global-statement
+    global _EFFORT_RECEIVER
     _EFFORT_RECEIVER = owner_process()
 
 
 def owner_process() -> ProcessIdentity | None:
-    global _OWNER_PROCESS  # pylint: disable=global-statement
+    global _OWNER_PROCESS
     if selected := registry_forwarding.identity():
         return selected.owner
     if _OWNER_PROCESS is None or _OWNER_PROCESS.pid != os.getpid():
@@ -87,7 +87,7 @@ _OWNER_SERVER_INSTANCE: str | None = None
 
 
 def set_owner_server_instance(instance_id: str | None) -> None:
-    global _OWNER_SERVER_INSTANCE  # pylint: disable=global-statement
+    global _OWNER_SERVER_INSTANCE
     _OWNER_SERVER_INSTANCE = instance_id
 
 
@@ -486,7 +486,7 @@ def release_refusal(
     if expected_owner is not None and expected_owner[1] != recorded_turn(payload):
         return "turn_changed"
     if orphaned:
-        from agent_toolkit._common import status_reader  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._common import status_reader
 
         if expected_owner is None or not status_reader.owner_processes_exited(session_id, resolution, state_root):
             return "owner_moved"

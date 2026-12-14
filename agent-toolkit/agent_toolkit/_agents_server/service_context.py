@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # Managerの起動・監視・終了を所有する協調役として、その内部操作を呼ぶ。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import copy
@@ -137,7 +136,7 @@ class ServiceManagers:
 
     async def release_by_owner(self, session_id: str) -> bool:
         release = self.owner_release
-        return release is not None and await release(session_id)  # pylint: disable=not-callable
+        return release is not None and await release(session_id)
 
     def holder(self, identifier: str) -> Conversation | None:
         return next(
@@ -159,7 +158,7 @@ class ServiceManagers:
         if parent is None or collect is None:
             return {"sessions": [], "unreachable": []}
 
-        return await collect(parent, include_terminated)  # pylint: disable=not-callable
+        return await collect(parent, include_terminated)
 
     async def logical_children(
         self, manager: object, listed: list[dict[str, Any]], *, include_terminated: bool
@@ -600,7 +599,7 @@ class ServiceManagers:
                 before_controls = self.before_controls
 
                 try:
-                    allow_resume = before_controls is None or await before_controls()  # pylint: disable=not-callable
+                    allow_resume = before_controls is None or await before_controls()
                 except Exception as error:  # noqa: BLE001  # 移行前処理の失敗を記録し、再開を見送る
                     # 世代移行の1件の失敗で全会話の状態保存まで毎巡止めない（2026-11-17に旧世代の
                     # 状態がrunningのまま固定された）。再開は移行の成否が確定するまで見送る。

@@ -71,7 +71,7 @@ class Observations:
             sample.task = asyncio.create_task(self._observe(kind, host, sample))
 
     async def replace_hosts(self, hosts: tuple[str, ...]) -> None:
-        from agent_toolkit._atk.serve import plans, sessions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk.serve import plans, sessions  # noqa: PLC0415
 
         records = self.app.config.get("SESSIONS_CONTEXT")
         documents = self.app.config.get("PLANS_CONTEXT")

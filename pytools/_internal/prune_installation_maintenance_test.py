@@ -1,5 +1,3 @@
-# pylint: disable=protected-access  # 対象分類・削除境界の内部関数を隔離環境で検証する。
-
 import json
 import logging
 import os
@@ -421,14 +419,13 @@ def test_maintenance_outlives_killing_job_of_its_launcher(tmp_path, monkeypatch,
 
                 def member(command: list[str]) -> subprocess.Popen[str]:
                     # 時間上限なし: Jobの終了で止まる所属プロセスであり、終了はfinallyで回収する。
-                    # pylint: disable-next=consider-using-with
                     process = subprocess.Popen(
                         command, stdout=subprocess.PIPE, text=True, creationflags=windows_job.CREATE_SUSPENDED
                     )
                     members.append(process)
                     # _handleはWindows版CPythonの属性であり、Linux上の型検査からは解決できない。
                     job.assign_suspended(
-                        int(typing.cast(typing.Any, process)._handle),  # pylint: disable=protected-access,no-member
+                        int(typing.cast(typing.Any, process)._handle),
                         process.pid,
                     )
                     return process

@@ -128,13 +128,13 @@ def in_service(pid: int) -> bool:
 def _state_directory() -> pathlib.Path:
     # スーパーバイザーの部品は設定のモジュールを読む。  # pyfltr: allow-comment
     # 設定の保存から呼ばれるときの循環を避けて、使うときだけ読む。  # pyfltr: allow-comment
-    from agent_toolkit._atk.loop import runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import runner  # noqa: PLC0415
 
     return runner.root()
 
 
 def _supervisor_pid() -> int | None:
-    from agent_toolkit._atk.loop import state_file  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import state_file  # noqa: PLC0415
 
     directory = _state_directory()
     if not state_file.is_running(directory):
@@ -151,7 +151,7 @@ def saving(value: str) -> Generator[Restore]:
     最後に成功した保存の値とサービスの状態をそろえる。別の保存が進行中なら待たずに`ActionableError`を送出する。
     返す操作は、設定の書き込みに失敗したときに呼出元がサービスを戻すために使う。  pyfltr: allow-comment
     """
-    global _deadline  # noqa: PLW0603  # pylint: disable=global-statement
+    global _deadline  # noqa: PLW0603
     lock_path = _state_directory().parent / "service.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+b") as handle:

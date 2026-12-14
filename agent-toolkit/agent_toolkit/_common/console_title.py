@@ -69,7 +69,7 @@ def _windows_kernel32() -> typing.Any:
 
     `ctypes.windll`はWindows専用属性のため`getattr`経由で取得して型解析を回避する。
     """
-    import ctypes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import ctypes  # noqa: PLC0415
 
     return getattr(ctypes, "windll").kernel32  # noqa: B009
 
@@ -85,7 +85,7 @@ def _windows_console_title(title: str) -> typing.Generator[None]:
 
     `ctypes.windll`はWindows専用属性のため`getattr`経由で取得して型解析を回避する。
     """
-    import ctypes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import ctypes  # noqa: PLC0415
 
     kernel32 = _windows_kernel32()
     buffer = ctypes.create_unicode_buffer(_WINDOWS_TITLE_BUFFER_LEN)

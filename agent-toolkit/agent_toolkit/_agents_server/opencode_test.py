@@ -75,8 +75,8 @@ def _install_cli(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pat
 
 async def _finished(manager: opencode.OpenCodeManager, session: SessionState) -> None:
     """backendの終了通知を、有限の待機で受け取る。"""
-    async with manager._condition:  # pylint: disable=protected-access
-        await asyncio.wait_for(manager._condition.wait_for(lambda: session.terminal), timeout=10)  # pylint: disable=protected-access
+    async with manager._condition:
+        await asyncio.wait_for(manager._condition.wait_for(lambda: session.terminal), timeout=10)
 
 
 @pytest.mark.asyncio
@@ -194,7 +194,7 @@ async def test_public_start_uses_configured_candidate_and_fallback(
             return session
 
     async with server_manager.AgentsServerManager(None) as current:
-        actual = opencode.OpenCodeManager(current.sessions, current._condition)  # pylint: disable=protected-access
+        actual = opencode.OpenCodeManager(current.sessions, current._condition)
         fallback = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "opencode", actual)
         agents_server_support.install_backend(current, "claude", fallback)

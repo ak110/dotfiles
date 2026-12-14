@@ -283,7 +283,7 @@ def assignment_wis(body: str) -> frozenset[str]:
     line = next(fields, "")
     names: set[str] = set()
     if line == "計画検査完了":
-        from agent_toolkit._atk import lane_report  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk import lane_report
 
         report = lane_report.returned_report(list(fields), "plan_ready")
         names.update(report.wis if report is not None else ())

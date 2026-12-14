@@ -336,7 +336,7 @@ class _Explorer:
         )
         node.world.held_wake_items = node.state.held_wake_items()
         # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
-        self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001  # pylint: disable=protected-access
+        self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
         outcome = self.supervisor.step(node.world.now, "gen")
         node.state = self.supervisor.state
         return outcome

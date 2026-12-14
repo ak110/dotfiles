@@ -139,7 +139,7 @@ def _call(target: str, message: _Message) -> dict[str, Any]:
     host = _routes(_hosts()).get(target)
     if not host:
         raise ValueError("共有先を照合できない")
-    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415
 
     return settings_routes.wallet_rpc(host, data)
 

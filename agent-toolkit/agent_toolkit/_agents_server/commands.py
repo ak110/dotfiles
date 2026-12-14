@@ -29,7 +29,7 @@ from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import delegated_session, effort_requests, session_registry, status_reader
+from agent_toolkit._common import delegated_session, effort_requests, session_registry
 from agent_toolkit._common.next_action import recover_from_failure, report, report_failure, with_next_action
 lazy from agent_toolkit._agents_server import delegation_ownership
 
@@ -465,8 +465,3 @@ def _show_session(session_id: str, root: str | None) -> dict[str, Any] | None:
     if selected is None and root is not None:
         selected = session_listing.retained_session(root, session_id)
     return selected if selected is not None else session_listing.registry_session(session_id, root)
-
-
-def _status_payload_is_current(payload: Any) -> bool:
-    """heartbeatを持つ状態が有効期限内であるかを返す。"""
-    return not isinstance(payload, dict) or status_reader.heartbeat_is_current(payload, status_reader.heartbeat_cutoff())

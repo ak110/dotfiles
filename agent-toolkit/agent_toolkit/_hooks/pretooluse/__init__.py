@@ -1,7 +1,7 @@
 """PreToolUse統合フックの責務別実装。"""
 
 
-def main(payload_text: str) -> int:  # pylint: disable=import-outside-toplevel
+def main(payload_text: str) -> int:
     # pyfltr: allow-comment サブモジュールの読み込みがdispatchまで巻き込む循環importにならないよう、関数内で読み込む。
     from agent_toolkit._hooks import notice_render, termination_evidence  # noqa: PLC0415
     from agent_toolkit._hooks.notice import formatter  # noqa: PLC0415

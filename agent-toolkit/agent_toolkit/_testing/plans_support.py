@@ -50,7 +50,7 @@ def _clone_notes(remote: pathlib.Path, clone: pathlib.Path) -> None:
 
 
 def _preserved_times(path: pathlib.Path) -> tuple[float | None, int]:
-    birth = _plan_file._creation_epoch(path)  # pylint: disable=protected-access
+    birth = _plan_file._creation_epoch(path)
     return birth, path.stat().st_mtime_ns
 
 
@@ -58,7 +58,7 @@ def _assert_preserved_times(path: pathlib.Path, expected: tuple[float | None, in
     birth, mtime_ns = expected
     assert path.stat().st_mtime_ns == mtime_ns
     if birth is not None:
-        assert _plan_file._creation_epoch(path) == birth  # pylint: disable=protected-access
+        assert _plan_file._creation_epoch(path) == birth
 
 
 def _set_stable_mtime(path: pathlib.Path) -> tuple[float | None, int]:
@@ -69,7 +69,7 @@ def _set_stable_mtime(path: pathlib.Path) -> tuple[float | None, int]:
 
 def _assert_preserved_birth(path: pathlib.Path, expected_birth: float | None) -> None:
     if expected_birth is not None:
-        assert _plan_file._creation_epoch(path) == expected_birth  # pylint: disable=protected-access
+        assert _plan_file._creation_epoch(path) == expected_birth
 
 
 def _create_saved_plan(notes: pathlib.Path, relative: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:

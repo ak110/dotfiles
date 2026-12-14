@@ -17,7 +17,7 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit._common import session_state
-from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from agent_toolkit._common.session_state import (  # noqa: E402
     STALE_STATE_MAX_AGE_SECONDS,
     clear_session_state,
     delete_state,

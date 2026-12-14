@@ -162,7 +162,7 @@ class TestRunShortcutCreation:
             setup_sendto_shortcuts,
             "_SHORTCUTS",
             [
-                setup_sendto_shortcuts._Shortcut(  # noqa: SLF001 # pylint: disable=protected-access  # グローバル定数の差し替えに必要
+                setup_sendto_shortcuts._Shortcut(  # noqa: SLF001  # グローバル定数の差し替えに必要
                     lnk_name="O'Tool.lnk",
                     target_relative=pathlib.PurePath("O'Dir") / "tool.exe",
                 ),
@@ -195,11 +195,11 @@ class TestRunShortcutCreation:
             setup_sendto_shortcuts,
             "_SHORTCUTS",
             [
-                setup_sendto_shortcuts._Shortcut(  # noqa: SLF001 # pylint: disable=protected-access  # グローバル定数の差し替えに必要
+                setup_sendto_shortcuts._Shortcut(  # noqa: SLF001  # グローバル定数の差し替えに必要
                     lnk_name="Tool1.lnk",
                     target_relative=pathlib.PurePath(".local") / "bin" / "tool1.exe",
                 ),
-                setup_sendto_shortcuts._Shortcut(  # noqa: SLF001 # pylint: disable=protected-access  # グローバル定数の差し替えに必要
+                setup_sendto_shortcuts._Shortcut(  # noqa: SLF001  # グローバル定数の差し替えに必要
                     lnk_name="Tool2.lnk",
                     target_relative=pathlib.PurePath(".local") / "bin" / "tool2.exe",
                 ),

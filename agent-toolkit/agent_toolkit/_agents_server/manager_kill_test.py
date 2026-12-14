@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import json
 import pathlib
@@ -411,12 +410,12 @@ async def test_expired_session_kill_returns_success_response(
 @pytest.mark.asyncio
 async def test_rejected_kill_keeps_session_in_owner_loss_recovery() -> None:
     async with _manager_with_fake("codex") as (manager, _backend):
-        manager._recovery_targets.add("thread-1")  # pylint: disable=protected-access
+        manager._recovery_targets.add("thread-1")
 
         with pytest.raises(ValueError, match="timeout must be non-negative"):
             await manager.kill("thread-1", timeout=-1)
 
-        assert "thread-1" in manager._recovery_targets  # pylint: disable=protected-access
+        assert "thread-1" in manager._recovery_targets
 
 
 @pytest.mark.asyncio
@@ -430,11 +429,11 @@ async def test_kill_during_recovery_interrupts_resumed_turn(tmp_path: pathlib.Pa
             return session
 
         attempt = asyncio.create_task(recover())
-        manager._recovery_targets.add("thread-1")  # pylint: disable=protected-access
-        manager._recovery_attempts["thread-1"] = attempt  # pylint: disable=protected-access
+        manager._recovery_targets.add("thread-1")
+        manager._recovery_attempts["thread-1"] = attempt
 
         response = await manager.kill("thread-1", timeout=0)
 
         assert response["kill_requested"] is True
         assert backend.interrupt_calls == 1
-        assert "thread-1" not in manager._recovery_targets  # pylint: disable=protected-access
+        assert "thread-1" not in manager._recovery_targets

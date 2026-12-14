@@ -4,8 +4,6 @@
 子のatkが通常領域の管理サービスへつながり、隔離領域の管理サービスが持つ同じ会話の状態に触れられず止まった。
 """
 
-# pylint: disable=protected-access
-
 from __future__ import annotations
 
 import asyncio

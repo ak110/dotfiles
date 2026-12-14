@@ -111,8 +111,8 @@ def assignment_status(*, processable_count: int | None, assigned: bool | None) -
 
 
 def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: float, revision: str | None = None) -> bool:
-    from agent_toolkit._atk.wi import observation_record  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._git import command as git  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import observation_record
+    from agent_toolkit._git import command as git
 
     modes = observation_record.latest_lines(body)
     if not modes or not path.is_relative_to(notes):
@@ -172,13 +172,13 @@ def transfers(
     targets: frozenset[str],
     now: float,
 ) -> tuple[str, ...]:
-    import json  # pylint: disable=import-outside-toplevel
-    from functools import partial  # pylint: disable=import-outside-toplevel
+    import json
+    from functools import partial
 
-    from agent_toolkit._agents_server import progress_evidence_lifecycle, progress_history  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._agents_server.shared_layout import valid_session_id  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import headings  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common.wi_layout import DATED_NAME  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import progress_evidence_lifecycle, progress_history
+    from agent_toolkit._agents_server.shared_layout import valid_session_id
+    from agent_toolkit._atk.wi import headings
+    from agent_toolkit._common.wi_layout import DATED_NAME
 
     contract = root / "work-contract.md"
     if not contract.is_file():
@@ -235,15 +235,15 @@ def time_overruns(
     waiting: frozenset[str] = frozenset(),
     completed: frozenset[str] = frozenset(),
 ) -> tuple[tuple[tuple[str, float, float, int, bool], ...], tuple[str, ...]] | None:
-    from functools import partial  # pylint: disable=import-outside-toplevel
-    from statistics import median  # pylint: disable=import-outside-toplevel
+    from functools import partial
+    from statistics import median
 
-    from agent_toolkit._agents_server.progress_history import (  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.progress_history import (
         checked,
         evidence_field,
         read_timestamp,
     )
-    from agent_toolkit._atk.wi import constants, headings  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import constants, headings
 
     if processing is None:
         return None
@@ -302,10 +302,10 @@ class ScopeEvidence:
 def observation_deadlines(
     scope: RepositorySnapshot, assigned: progress_evidence.Assignments, observations: frozenset[str], now: float
 ) -> tuple[frozenset[str], tuple[tuple[str, str], ...]]:
-    from functools import partial  # pylint: disable=import-outside-toplevel
+    from functools import partial
 
-    from agent_toolkit._agents_server import progress_history  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import constants, observation_record  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import progress_history
+    from agent_toolkit._atk.wi import constants, observation_record
 
     scheduled = set()
     problems = []
@@ -339,8 +339,8 @@ def inspect_scope(
     now: float,
     processing_times: Callable[[pathlib.Path, float, str], dict[str, float] | None],
 ) -> ScopeEvidence:
-    from agent_toolkit._agents_server import progress_evidence_lifecycle  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import constants, listing  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import progress_evidence_lifecycle
+    from agent_toolkit._atk.wi import constants, listing
 
     key = scope.repository.key
     selected = frozenset(name for target, name in assigned.observation_only if target == key)
@@ -420,7 +420,7 @@ def priority_publications(
     assigned: progress_evidence.Assignments,
     extra_selections: tuple[pathlib.Path, ...] = (),
 ) -> tuple[list[dict[str, str]], list[pathlib.Path]]:
-    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle
 
     selections: dict[tuple[str, str, str, str], set[tuple[str | None, tuple[pathlib.Path, str] | None]]] = {}
     unreadable = []
@@ -468,12 +468,12 @@ def collect_progress_findings(
     now: float,
     state: dict,
 ) -> tuple[dict[str, ProgressCategory], progress_evidence.Assignments, set[str], set[str], bool]:
-    from functools import cache, partial  # pylint: disable=import-outside-toplevel
+    from functools import cache, partial
 
-    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._agents_server.progress_history import processing_times  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import constants, observation_record, uwi_scan  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history
+    from agent_toolkit._agents_server.progress_history import processing_times
+    from agent_toolkit._atk.managed_temp import find_session_temp
+    from agent_toolkit._atk.wi import constants, observation_record, uwi_scan
 
     assigned = progress_evidence.assignments(session_id, progress, state, now)
     processing_times_at = cache(processing_times)

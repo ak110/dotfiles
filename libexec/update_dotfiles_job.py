@@ -24,9 +24,9 @@ from typing import Any, BinaryIO, cast
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT / "agent-toolkit"))
 
-from agent_toolkit._common import inherited_venv, private_directory  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-from update_stopped_services import resume as resume_stopped_services  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._common import inherited_venv, private_directory  # noqa: E402
+from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob  # noqa: E402
+from update_stopped_services import resume as resume_stopped_services  # noqa: E402
 
 _TIMEOUT = 7200
 _RETENTION = 7 * 24 * 60 * 60
@@ -97,7 +97,7 @@ def _sharing_violation(path: pathlib.Path) -> bool:
     """
     if sys.platform != "win32":
         return False
-    import _winapi  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error  # Windows専用
+    import _winapi  # noqa: PLC0415  # Windows専用
 
     try:
         # `open`の読取と同じGENERIC_READとFILE_SHARE_READ|FILE_SHARE_WRITEで、既存の名前を開く。
@@ -255,7 +255,7 @@ def _run_command(command: list[str], job: pathlib.Path, deadline: float, env: di
         completed = False
         try:
             if windows_job is not None:
-                handle = int(cast(Any, process)._handle)  # noqa: SLF001  # pylint: disable=protected-access
+                handle = int(cast(Any, process)._handle)  # noqa: SLF001
                 windows_job.assign_suspended(handle, process.pid)
             assert process.stdout is not None and process.stderr is not None
             for source, destination in ((process.stdout, sys.stdout), (process.stderr, sys.stderr)):
@@ -425,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"更新job: {identifier}\n保存先: {job}\n再取得: update-dotfiles job {identifier}", flush=True)
         with (job / "stdout.log").open("wb") as stdout, (job / "stderr.log").open("wb") as stderr:
             try:
-                worker = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with
+                worker = subprocess.Popen(  # noqa: S603
                     [sys.executable, str(pathlib.Path(__file__).resolve()), "--worker", identifier],
                     stdin=subprocess.DEVNULL,
                     stdout=stdout,

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # JSONの組み込み型と許可したSDK型だけを受理し、同名の派生型を混ぜない。
-# pylint: disable=unidiomatic-typecheck
 import asyncio
 import dataclasses
 import inspect
@@ -262,7 +261,7 @@ class DataclassCodec:
 
 
 def sdk_event_codec() -> DataclassCodec:
-    import claude_agent_sdk as sdk  # pylint: disable=import-outside-toplevel  # Claude接続時だけSDK型を読み込む。
+    import claude_agent_sdk as sdk
 
     names = (
         "AssistantMessage",

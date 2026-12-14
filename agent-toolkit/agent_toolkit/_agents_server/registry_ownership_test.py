@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 # テストでは共通監視と所有移管の内部境界を直接検証する。
-# pylint: disable=protected-access
 from agent_toolkit import atk
 from agent_toolkit._agents_server import (
     agents_wait,

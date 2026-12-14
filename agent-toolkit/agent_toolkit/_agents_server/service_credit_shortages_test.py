@@ -48,9 +48,9 @@ async def test_credit_shortage_reorders_public_starts_of_the_same_parent(
     new = _coordinator(old.directory, target)
     for coordinator in (old, new):
         monkeypatch.setattr(coordinator, "_current", lambda: target)
-        coordinator.projections._codec = service_state._StateCodec()  # pylint: disable=protected-access
+        coordinator.projections._codec = service_state._StateCodec()
     observations: list[tuple[bool, str | None]] = []
-    create_conversation = ServiceManagers._create_conversation  # pylint: disable=protected-access
+    create_conversation = ServiceManagers._create_conversation
 
     def client_factory(options: Any) -> FakeClaudeClient:
         observations.append((bool(options.env.get("ANTHROPIC_API_KEY")), options.resume))

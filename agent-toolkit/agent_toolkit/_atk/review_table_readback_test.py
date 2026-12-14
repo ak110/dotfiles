@@ -100,7 +100,7 @@ def test_add_saved_mismatch_guides_row_check_instead_of_respond(
     issue_file = tmp_path / "issue.md"
     issue_file.write_text(review_bodies.issue_body("修正が必要"), encoding="utf-8")
 
-    monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")  # pylint: disable=protected-access
+    monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")
 
     with pytest.raises(SystemExit) as exc_info:
         atk.main(
@@ -213,7 +213,7 @@ def test_saved_body_mismatch_names_show_and_operation_specific_fix(
     if operation == "respond":
         table.add(path, "1", _TRACK, "module.py:10", "指摘")
         table.record_decision(path, 1, repair_decision())
-    monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")  # pylint: disable=protected-access
+    monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")
 
     with pytest.raises(next_action.ActionableError, match="保存本文が送信元本文と一致しない") as exc_info:
         if operation == "add":

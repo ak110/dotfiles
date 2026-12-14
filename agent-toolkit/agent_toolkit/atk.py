@@ -13,7 +13,6 @@ from typing import Any
 from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 from agent_toolkit._common import storage_locations
 
-# pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import delivery_records as _delivery_records
@@ -34,7 +33,7 @@ lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
 lazy from agent_toolkit._atk import info as _info
 lazy from agent_toolkit._atk import lane as _lane
-lazy from agent_toolkit._atk import managed_temp as _managed_temp  # noqa: E402  # pylint: disable=ungrouped-imports
+lazy from agent_toolkit._atk import managed_temp as _managed_temp  # noqa: E402
 lazy from agent_toolkit._atk import operations as _operations
 lazy from agent_toolkit._atk import outcome as _outcome  # noqa: E402
 lazy from agent_toolkit._atk import output_file as _output_file  # noqa: E402
@@ -111,7 +110,6 @@ def _ops_parser(parser: argparse.ArgumentParser) -> None:
 
 
 # 関数の参照もlazy importを解決するため、属性へは呼び出し時に触れる。
-# pylint: disable=unnecessary-lambda
 _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None]], ...] = (
     ("ops", _ops_parser),
     ("info", lambda parser: _info.build_parser(parser)),
@@ -132,7 +130,6 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("trial-worktree", lambda parser: _trial_worktree.build_parser(parser)),
 )
 """トップレベルのサブコマンドと引数を登録する関数の対応。`review-table`・`review-audit`は自身でサブコマンドを登録する。"""
-# pylint: enable=unnecessary-lambda
 
 
 def _build_parser(command: str | None = None) -> argparse.ArgumentParser:
@@ -165,19 +162,6 @@ def _build_parser(command: str | None = None) -> argparse.ArgumentParser:
     return parser
 
 
-def format_command_help(command_path: tuple[str, ...]) -> str | None:
-    parser = _build_parser()
-    for name in command_path:
-        choices = next(
-            (action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction)),
-            None,
-        )
-        if choices is None or name not in choices:
-            return None
-        parser = choices[name]
-    return parser.format_help()
-
-
 def command_option_contract(command_path: tuple[str, ...]) -> tuple[frozenset[str], frozenset[str], tuple[str, ...]] | None:
     parser = _build_parser()
     for name in command_path:
@@ -199,19 +183,6 @@ def command_option_contract(command_path: tuple[str, ...]) -> tuple[frozenset[st
             metavar = action.metavar or action.dest.upper()
             positionals.append(" ".join(metavar) if isinstance(metavar, tuple) else str(metavar))
     return frozenset(flags), frozenset(valued), tuple(positionals)
-
-
-def format_command_contract(command_path: tuple[str, ...]) -> str | None:
-    contract = command_option_contract(command_path)
-    if contract is None:
-        return None
-    flags, valued, positionals = contract
-    fields = [
-        "値なし: " + (", ".join(sorted(flags)) or "なし"),
-        "値付き: " + (", ".join(sorted(valued)) or "なし"),
-        "位置引数: " + (", ".join(positionals) or "なし"),
-    ]
-    return " / ".join(fields)
 
 
 def _is_wi_draft_preview(args: argparse.Namespace) -> bool:
@@ -254,7 +225,6 @@ _OUTPUT_AS_FILE_CALLS = (
     _OutputAsFile(
         applies=lambda args: args.command == "review-audit" and args.review_audit_subcommand == "pending",
         # pendingの保存を使うときに監査moduleを読み込む。
-        # pylint: disable-next=unnecessary-lambda
         after_save=lambda path, _remaining: _review_audit.summarize_saved_pending(path),
         reason="監査担当へ生成元のJSONファイルを渡す。保存後は起動判断に必要な件数と取得状態だけを表示する",
     ),
@@ -274,7 +244,7 @@ _OUTPUT_AS_FILE_CALLS = (
             and args.script_name == "session-review-evidence"
             and "--user-events" in args.script_args
         ),
-        after_save=lambda path, remaining: _user_events_summary.summarize_saved_user_events(path, remaining),  # pylint: disable=unnecessary-lambda  # 保存対象だけ読み込む
+        after_save=lambda path, remaining: _user_events_summary.summarize_saved_user_events(path, remaining),
         reason="逐語引用の出所ファイルとしてWI投入担当へ渡す。保存後は上限内で発話の記録位置と本文の冒頭を表示する",
     ),
 )
@@ -295,14 +265,12 @@ class _Invocation:
 
 
 # parserと同じく、登録時の属性参照による一括読込を避ける。
-# pylint: disable=unnecessary-lambda
 _EARLY_COMMANDS: dict[str, Callable[[argparse.Namespace], int | None]] = {
     "ops": lambda args: _operations.dispatch(),
     "info": lambda args: _info.dispatch(args),
     "setup-project": lambda args: _setup_project.dispatch(args),
 }
 """managed-tempの掃引と`atk wi`の引数の確定より前に実行するサブコマンド。Noneを返すと終了コードを指定せず戻る。"""
-# pylint: enable=unnecessary-lambda
 
 
 def serve_agents_version() -> tuple[bool, str | None]:
@@ -410,7 +378,7 @@ def _main(
     _outcome.force_utf8_stdio()
     raw_argv = argv if argv is not None else sys.argv[1:]
     if not _output_capture_active and "_ARGCOMPLETE" not in os.environ:
-        from agent_toolkit._atk.loop import orchestrator_identity  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk.loop import orchestrator_identity  # noqa: PLC0415
 
         if (rerun_exit := orchestrator_identity.rerun_as_supervisor(raw_argv)) is not None:
             sys.exit(rerun_exit)
@@ -432,7 +400,7 @@ def _main(
     parser = _build_parser(None if "_ARGCOMPLETE" in os.environ else (raw_argv[0] if raw_argv else ""))
 
     if "_ARGCOMPLETE" in os.environ:
-        import argcomplete  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        import argcomplete  # noqa: PLC0415
 
         argcomplete.autocomplete(parser)
     raw_argv, repo_path_override = _extract_legacy_repo_path(raw_argv)

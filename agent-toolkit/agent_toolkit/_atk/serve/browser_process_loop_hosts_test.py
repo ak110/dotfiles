@@ -12,7 +12,7 @@ from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, r
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
     _hold_route,

@@ -178,9 +178,9 @@ class JsonRpcProcess:
                 **creation_options,
             )
             if self._job is not None:
-                transport = typing.cast(Any, self.process)._transport  # noqa: SLF001  # pylint: disable=protected-access
+                transport = typing.cast(Any, self.process)._transport  # noqa: SLF001
                 owned_process = transport.get_extra_info("subprocess")
-                handle = int(owned_process._handle)  # noqa: SLF001  # pylint: disable=protected-access
+                handle = int(owned_process._handle)  # noqa: SLF001
                 await run_file_operation(self._job.assign_suspended, handle, self.process.pid)
         except OSError as exc:
             await self.close()

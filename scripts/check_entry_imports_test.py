@@ -30,7 +30,7 @@ def _write_forward_tree(root: pathlib.Path, modules: dict[str, str], monkeypatch
     (package / "_agents_server/__init__.py").write_text("", encoding="utf-8")
     for name, body in modules.items():
         (package / "_agents_server" / f"{name}.py").write_text(body, encoding="utf-8")
-    entry = check_entry_imports._Entry(  # pylint: disable=protected-access
+    entry = check_entry_imports._Entry(
         "転送側",
         scripts=("agent-toolkit/scripts/launch.py", "agent-toolkit/agent_toolkit/agents_server_mcp.py"),
         modules=tuple(f"agent_toolkit._agents_server.{name}" for name in loaded),
@@ -147,7 +147,7 @@ def _write_package(root: pathlib.Path, modules: dict[str, str], monkeypatch: pyt
     for name, body in modules.items():
         (package / f"{name}.py").write_text(textwrap.dedent(body), encoding="utf-8")
     (root / "entry.lock").write_text(textwrap.dedent(lock), encoding="utf-8")
-    entry = check_entry_imports._Entry("パッケージ", paths=("src",), package="src/pkg", lock="entry.lock")  # pylint: disable=protected-access
+    entry = check_entry_imports._Entry("パッケージ", paths=("src",), package="src/pkg", lock="entry.lock")
     monkeypatch.setattr(check_entry_imports, "_ENTRIES", (entry,))
 
 
@@ -225,5 +225,5 @@ def test_lock_distributions_follow_project_extras_without_dev_dependencies(tmp_p
         ),
         encoding="utf-8",
     )
-    assert check_entry_imports._lock_distributions(lock, "project") == ["core", "engine", "web"]  # pylint: disable=protected-access
-    assert check_entry_imports._lock_distributions(lock, None) == ["core", "engine", "linter", "project", "web"]  # pylint: disable=protected-access
+    assert check_entry_imports._lock_distributions(lock, "project") == ["core", "engine", "web"]
+    assert check_entry_imports._lock_distributions(lock, None) == ["core", "engine", "linter", "project", "web"]

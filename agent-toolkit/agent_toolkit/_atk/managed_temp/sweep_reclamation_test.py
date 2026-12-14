@@ -124,7 +124,7 @@ def test_space_pressure_reclaims_oldest_unused_first_and_keeps_in_use(monkeypatc
     monkeypatch.setattr(resources, "process_references", lambda: [])
     monkeypatch.setattr(sweep, "_disk_usage", _FakeDisk(1000, 1700, paths.temp_root()))
 
-    tree_bytes = sweep._tree_bytes  # pylint: disable=protected-access
+    tree_bytes = sweep._tree_bytes
 
     def measure(path: pathlib.Path) -> int:
         assert path != newer, "先頭の回収で下限に戻るのに、残りの木を容量計測のため再走査した"
@@ -419,7 +419,7 @@ def test_pressure_reports_unremoved_cache_in_legacy_session(monkeypatch: pytest.
 def test_normal_free_space_does_not_reclaim_or_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     _first_sweep_done()
     kept = _area("recent-abc", days=3)
-    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 0, 500))  # pylint: disable=protected-access
+    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 0, 500))
     monkeypatch.setattr(sweep, "_inspect_tree", lambda *_args: pytest.fail("全走査をした"))
 
     result = managed_temp.sweep_managed_temp(now=_NOW)
@@ -434,7 +434,7 @@ def test_space_pressure_without_reclaimable_target_reports_low_space(monkeypatch
     in_use = _area("session-keep", days=3, files={"payload.txt": "x" * 300})
     monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda: ["keep"])
     monkeypatch.setattr(sweep.creation, "find_session_temp", lambda _identifier: in_use)
-    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 900, 50))  # pylint: disable=protected-access
+    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 900, 50))
     monkeypatch.setattr(sweep, "_inspect_tree", lambda *_args: pytest.fail("保護中の木を削除候補として走査した"))
     monkeypatch.setattr(sweep, "_tree_bytes", lambda *_args: pytest.fail("警告のために一時rootを再帰計測した"))
 
@@ -503,7 +503,7 @@ def test_pressure_retry_interval_keeps_free_checks(monkeypatch: pytest.MonkeyPat
 
     def usage(path: object, **_kwargs: typing.Any) -> typing.Any:
         observed.append(path)
-        return shutil._ntuple_diskusage(1000, 950, 50)  # pylint: disable=protected-access
+        return shutil._ntuple_diskusage(1000, 950, 50)
 
     monkeypatch.setattr(sweep, "_disk_usage", usage)
     first = managed_temp.sweep_managed_temp(now=_NOW)
@@ -522,14 +522,14 @@ def test_pressure_retry_interval_keeps_free_checks(monkeypatch: pytest.MonkeyPat
 def test_pressure_invalid_record_retries(monkeypatch: pytest.MonkeyPatch, record: str) -> None:
     _first_sweep_done()
     (paths.state_root() / ".sweep/last-pressure").write_text(record, encoding="ascii")
-    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 950, 50))  # pylint: disable=protected-access
+    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 950, 50))
     assert managed_temp.sweep_managed_temp(now=_NOW).pressure is not None
 
 
 def test_pressure_busy_lock_does_not_wait_or_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     """他の試行がロックを保持する間は待たず、共有領域の再帰走査を重ねない。"""
     _first_sweep_done()
-    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 950, 50))  # pylint: disable=protected-access
+    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 950, 50))
     monkeypatch.setattr(sweep, "_inspect_tree", lambda *_args: pytest.fail("並行走査した"))
     lock_path = paths.state_root() / ".sweep/pressure.lock"
     with lock_path.open("a+", encoding="utf-8") as locked:

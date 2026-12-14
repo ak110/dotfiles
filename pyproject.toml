@@ -239,8 +239,10 @@ lychee-exclude = [
 # 自作の例と説明は通常の検査へ渡し、原文の引用と検出用データは役割を区別して読む。
 extend-exclude = [
     "*/profile_ipy/*",
-    # agent-toolkit-codex/はGit追跡の有無を問わずagent-toolkit/から生成するため、生成元と重複検査しない。
+    # agent-toolkit-codex/・agent-toolkit-agy/・agent-basics-agy/はGit追跡の有無を問わず生成元から生成するため、生成元と重複検査しない。
     "agent-toolkit-codex/**",
+    "agent-toolkit-agy/**",
+    "agent-basics-agy/**",
     # Git管理外のプラグイン配布物（数十版・数十万ファイル）。gitignoreで最終的に外れるが、
     # pyfltrはexcludeだけで走査を枝刈りするため、ここで外さないと対象の展開に約1分半かかる（2026年12月11日に計測）。
     ".local-plugin-marketplace",

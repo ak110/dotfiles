@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import pathlib
 from types import SimpleNamespace
@@ -67,7 +66,7 @@ async def test_send_message_timeout_covers_resume(tmp_path: pathlib.Path) -> Non
         session.retention_deadline = asyncio.get_running_loop().time() - 1
         manager.sessions[session.session_id] = session
 
-        manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)  # pylint: disable=protected-access
+        manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)
         await asyncio.wait_for(backend.resume_started.wait(), timeout=1)
         with pytest.raises(TimeoutError, match="send_message timed out: claude-expired"):
             await manager.send_message(session.session_id, "追加指示", timeout=0.01)
@@ -94,7 +93,7 @@ async def test_kill_cancels_pending_resume_without_followup_message(
         session.retention_deadline = asyncio.get_running_loop().time() - 1
         manager.sessions[session.session_id] = session
 
-        manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)  # pylint: disable=protected-access
+        manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)
         await asyncio.wait_for(backend.resume_started.wait(), timeout=1)
         with pytest.raises(TimeoutError, match=f"send_message timed out: {session_id}"):
             await manager.send_message(session.session_id, "追加指示", timeout=0.01)
@@ -182,7 +181,7 @@ async def test_claude_resume_timeout_drops_prompt_without_duplicate_resume(
         try:
             if query_started_before_timeout:
                 resume_state = manager.expired_sessions[session_id]
-                pending, initial_ticket = manager._start_resume(resume_state, "準備指示", None)  # pylint: disable=protected-access
+                pending, initial_ticket = manager._start_resume(resume_state, "準備指示", None)
                 await asyncio.wait_for(client.query_started.wait(), timeout=1)
             else:
                 send_timeout_expired_only_by_connect = 10
@@ -256,7 +255,7 @@ async def test_claude_kill_cleans_owned_pending_resume(
             engine="claude",
         )
 
-        manager._start_resume(manager.expired_sessions[session_id], "準備指示", None)  # pylint: disable=protected-access
+        manager._start_resume(manager.expired_sessions[session_id], "準備指示", None)
         await asyncio.wait_for(client.query_started.wait(), timeout=1)
         with pytest.raises(TimeoutError, match="send_message timed out: claude-pending"):
             await manager.send_message(session_id, "再開指示", timeout=0.01)
@@ -290,7 +289,7 @@ async def test_claude_pending_resume_retains_previous_result_after_retention_dea
         manager.sessions[session_id] = session
 
         try:
-            pending, initial_ticket = manager._start_resume(  # pylint: disable=protected-access
+            pending, initial_ticket = manager._start_resume(
                 state.SessionResumeState.from_session(session), "準備指示", session.previous_result()
             )
             await asyncio.wait_for(client.query_started.wait(), timeout=1)

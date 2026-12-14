@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import api_credits, state_publication, turn_state
-from agent_toolkit._agents_server import state as contracts  # pylint: disable=cyclic-import
+from agent_toolkit._agents_server import state as contracts
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
 from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry, startup_features

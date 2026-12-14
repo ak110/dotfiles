@@ -1,6 +1,5 @@
 """報告未同期で失敗した振り返りbatchの診断を検証する。  pyfltr: allow-comment"""
 
-# pylint: disable=protected-access
 from __future__ import annotations
 
 import json

@@ -534,7 +534,7 @@ class TestWriteVersion:
         monkeypatch.setattr(bump, "_MARKETPLACE_MANIFEST", marketplace_manifest)
 
         with ExitStack() as rollback, pytest.raises(RuntimeError):
-            bump._write_version(  # pylint: disable=protected-access  # noqa: SLF001
+            bump._write_version(  # noqa: SLF001
                 rollback, bump.PluginTarget("agent-toolkit", plugin_manifest), "0.1.1"
             )
 
@@ -605,8 +605,8 @@ class TestBumpManifestPathsSsot:
         """`--plugin`省略時に更新するmanifestの集合が`_plan_format.BUMP_MANIFEST_PATHS`と一致する。"""
         target = bump.plugin_targets()[bump.DEFAULT_PLUGIN]
         bump_paths = {
-            target.manifest.relative_to(bump._REPO_ROOT).as_posix(),  # pylint: disable=protected-access  # noqa: SLF001
-            bump._MARKETPLACE_MANIFEST.relative_to(bump._REPO_ROOT).as_posix(),  # pylint: disable=protected-access  # noqa: SLF001
+            target.manifest.relative_to(bump._REPO_ROOT).as_posix(),  # noqa: SLF001
+            bump._MARKETPLACE_MANIFEST.relative_to(bump._REPO_ROOT).as_posix(),  # noqa: SLF001
         }
         assert bump_paths == set(_plan_format.BUMP_MANIFEST_PATHS)
 

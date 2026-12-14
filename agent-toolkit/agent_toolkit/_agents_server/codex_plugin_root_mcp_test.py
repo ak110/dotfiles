@@ -30,7 +30,6 @@ from agent_toolkit._testing.codex_plugin_support import (
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
 # backendの内部境界を直接検証する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 

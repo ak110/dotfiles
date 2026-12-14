@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
 from __future__ import annotations
 
 import json
@@ -333,7 +331,7 @@ def test_prepare_marks_candidate_locations_without_provenance(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     parent = _delegate_adhoc_session(tmp_path, monkeypatch)
-    original = prepare._read_jsonl  # pylint: disable=protected-access
+    original = prepare._read_jsonl
 
     def read_without_provenance(path: pathlib.Path) -> list[dict[str, Any]]:
         return [event for event in original(path) if event.get("kind") != "record-provenance"]

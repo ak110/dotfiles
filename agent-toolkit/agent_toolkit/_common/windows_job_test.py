@@ -95,11 +95,11 @@ def test_job_rejects_mismatched_handle_and_leaves_unrelated_process_alive(tmp_pa
                 try:
                     with pytest.raises(OSError, match="handleとPIDが一致"):
                         job.assign_suspended(
-                            int(cast(Any, unrelated)._handle),  # noqa: SLF001  # pylint: disable=protected-access,no-member
+                            int(cast(Any, unrelated)._handle),  # noqa: SLF001
                             root.pid,
                         )
                     job.assign_suspended(
-                        int(cast(Any, root)._handle),  # noqa: SLF001  # pylint: disable=protected-access,no-member
+                        int(cast(Any, root)._handle),  # noqa: SLF001
                         root.pid,
                     )
                     job.terminate()

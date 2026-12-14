@@ -185,6 +185,6 @@ class TestSelectSession:
 
 @pytest.mark.parametrize("obsolete", [["--resume", "session-a"], ["--auto-resume"]])
 def test_removed_resume_options_are_rejected(obsolete: list[str]) -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access
+    parser = atk._build_parser()
     with pytest.raises(SystemExit):
         parser.parse_args(["wi", "process-loop", *obsolete])

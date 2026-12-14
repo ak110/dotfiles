@@ -122,7 +122,7 @@ def test_pending_reports_zero_without_confusing_it_with_fetch_failure(
             return [[]]
         return {"data": {"repository": {"pullRequests": {"nodes": [], "pageInfo": {"hasNextPage": False}}}}}
 
-    monkeypatch.setattr(review_audit._json_command, "run", run)  # pylint: disable=protected-access
+    monkeypatch.setattr(review_audit._json_command, "run", run)
 
     assert _dispatch("pending", "owner/repo") == 0
     assert json.loads(capsys.readouterr().out) == {
@@ -146,9 +146,7 @@ def test_agent_pending_keeps_small_json_for_direct_handoff(
     saved.mkdir()
     monkeypatch.setattr(atk, "is_agent_environment", lambda: True)
     # 公開dispatchの生成元保存を、実一時領域と外部照会の境界だけ差し替えて検証する。
-    # pylint: disable-next=protected-access
     monkeypatch.setattr(atk._managed_temp, "create_output_temp", lambda _prefix: saved)
-    # pylint: disable-next=protected-access
     monkeypatch.setattr(review_audit._json_command, "run", run)
     assert _dispatch("pending", "owner/repo") == 0
     result = capsys.readouterr()
@@ -183,7 +181,7 @@ def test_pending_rejects_boolean_identifiers(
             return [[]]
         return {"data": {"repository": {"pullRequests": {"nodes": [pull_request], "pageInfo": {"hasNextPage": False}}}}}
 
-    monkeypatch.setattr(review_audit._json_command, "run", run)  # pylint: disable=protected-access
+    monkeypatch.setattr(review_audit._json_command, "run", run)
 
     assert _dispatch("pending", "owner/repo") == 1
     captured = capsys.readouterr()
@@ -239,7 +237,7 @@ def test_pending_paginates_and_excludes_recorded_reviews(
             return [[]]
         return responses.pop(0)
 
-    monkeypatch.setattr(review_audit._json_command, "run", run)  # pylint: disable=protected-access
+    monkeypatch.setattr(review_audit._json_command, "run", run)
 
     assert _dispatch("pending", "owner/repo") == 0
     assert json.loads(capsys.readouterr().out) == {
@@ -258,7 +256,7 @@ def test_pending_rejects_incomplete_pagination(monkeypatch: pytest.MonkeyPatch, 
             return [[]]
         return {"data": {"repository": {"pullRequests": {"nodes": [], "pageInfo": {"hasNextPage": True}}}}}
 
-    monkeypatch.setattr(review_audit._json_command, "run", run)  # pylint: disable=protected-access
+    monkeypatch.setattr(review_audit._json_command, "run", run)
 
     assert _dispatch("pending", "owner/repo") != 0
     captured = capsys.readouterr()
@@ -320,7 +318,7 @@ def test_pending_refetches_truncated_review_threads(
         commands.append(command)
         return responses.pop(0)
 
-    monkeypatch.setattr(review_audit._json_command, "run", run)  # pylint: disable=protected-access
+    monkeypatch.setattr(review_audit._json_command, "run", run)
 
     assert _dispatch("pending", "owner/repo") == 0
     assert json.loads(capsys.readouterr().out)["threads"] == [{"pr": 4}]
@@ -336,7 +334,7 @@ def test_pending_does_not_report_zero_after_gh_failure(
     def fail(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
         return subprocess.CompletedProcess(command, 1, stdout=b"", stderr=b"gh api failed")
 
-    monkeypatch.setattr(review_audit._json_command.subprocess, "run", fail)  # pylint: disable=protected-access
+    monkeypatch.setattr(review_audit._json_command.subprocess, "run", fail)
 
     assert _dispatch("pending", "owner/repo") != 0
     captured = capsys.readouterr()
@@ -369,7 +367,7 @@ def _fake_gh(monkeypatch: pytest.MonkeyPatch, responses: dict[str, tuple[int, st
         stderr = b"" if returncode == 0 else b"gh: HTTP error"
         return subprocess.CompletedProcess(command, returncode, stdout=stdout.encode(), stderr=stderr)
 
-    monkeypatch.setattr(review_audit._json_command.subprocess, "run", run)  # pylint: disable=protected-access
+    monkeypatch.setattr(review_audit._json_command.subprocess, "run", run)
     return calls
 
 
@@ -519,7 +517,7 @@ def test_pending_fails_when_dependabot_state_cannot_be_determined(
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(_EMPTY_PULL_REQUESTS).encode(), stderr=b"")
             raise subprocess.TimeoutExpired(command, 30.0)
 
-        monkeypatch.setattr(review_audit._json_command.subprocess, "run", timeout)  # pylint: disable=protected-access
+        monkeypatch.setattr(review_audit._json_command.subprocess, "run", timeout)
 
     assert _dispatch("pending", "owner/repo") != 0
 

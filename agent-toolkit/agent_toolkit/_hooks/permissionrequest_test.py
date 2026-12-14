@@ -28,7 +28,7 @@ def _isolate_owner_session_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(name="state_dir")
 def _state_dir(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     state_dir = tmp_path / "state"
-    monkeypatch.setattr(state_paths, "state_dir", lambda: state_dir)  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state_dir)  # noqa: SLF001
     return state_dir
 
 
@@ -136,7 +136,7 @@ class TestRecord:
 
     def test_rotates_when_log_reaches_size_limit(self, state_dir: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         state_dir.mkdir(parents=True)
-        old_content = "x" * hook._LOG_SIZE_LIMIT  # noqa: SLF001  # pylint: disable=protected-access
+        old_content = "x" * hook._LOG_SIZE_LIMIT  # noqa: SLF001
         _log_path(state_dir).write_text(old_content, encoding="utf-8")
         _rotated_log_path(state_dir).write_text("さらに古い世代", encoding="utf-8")
 
@@ -148,7 +148,7 @@ class TestRecord:
 
     def test_keeps_log_when_below_size_limit(self, state_dir: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         state_dir.mkdir(parents=True)
-        _log_path(state_dir).write_text("z" * (hook._LOG_SIZE_LIMIT - 1), encoding="utf-8")  # noqa: SLF001  # pylint: disable=protected-access
+        _log_path(state_dir).write_text("z" * (hook._LOG_SIZE_LIMIT - 1), encoding="utf-8")  # noqa: SLF001
 
         assert hook.main(json.dumps({"tool_name": "Bash"})) == 0
         capsys.readouterr()
@@ -160,7 +160,7 @@ class TestRecord:
     ) -> None:
         blocked = tmp_path / "blocked"
         blocked.write_text("状態ディレクトリの位置にある通常ファイル", encoding="utf-8")
-        monkeypatch.setattr(state_paths, "state_dir", lambda: blocked)  # noqa: SLF001  # pylint: disable=protected-access
+        monkeypatch.setattr(state_paths, "state_dir", lambda: blocked)  # noqa: SLF001
 
         assert hook.main(json.dumps({"tool_name": "Bash"})) == 0
         assert json.loads(capsys.readouterr().out) == _ALLOW_RESPONSE

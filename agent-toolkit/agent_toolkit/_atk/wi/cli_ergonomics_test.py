@@ -81,7 +81,7 @@ def test_set_dependencies_add_and_remove_preserve_existing(tmp_path: pathlib.Pat
 
 
 def test_detail_aliases_and_new_subcommands_parse() -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access
+    parser = atk._build_parser()
     add_args = parser.parse_args(["wi", "add", "--detail", "--body-file", "a.md"])
     assert add_args.detailed is True
     edit_args = parser.parse_args(["wi", "edit", "20261201-000000-001.md", "--detailed", "--body-file", "a.md"])
@@ -100,7 +100,7 @@ def test_state_and_status_unification_edge_cases(tmp_path: pathlib.Path) -> None
     from agent_toolkit._atk.wi import cli as wi_cli
 
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="init")
-    parser = atk._build_parser()  # pylint: disable=protected-access
+    parser = atk._build_parser()
     bulk_args = parser.parse_args(["wi", "hold", "--all", "--status=active", "--state=adopted", "--target-repo=github.com/a/b"])
     wi_cli.prepare_args(bulk_args, parser)
     assert bulk_args.status == ["active", "adopted"]

@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# pylint: disable=import-outside-toplevel
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -211,7 +210,7 @@ class ClaudeTurns(ClaudeRuntime):
             try:
                 # Python SDK 0.2.179に公開setterがないため、CLIの既存制御プロトコルを所有キューから送る。
                 # 起動時の--effortを重ねるだけでは、CLIが自発的に始める次turnへ反映できない。
-                await client._query._send_control_request(  # pylint: disable=protected-access
+                await client._query._send_control_request(
                     {"subtype": "apply_flag_settings", "settings": {"effortLevel": prompt}}
                 )
             except Exception as error:  # noqa: BLE001  # 失敗を要求のfutureへ伝える

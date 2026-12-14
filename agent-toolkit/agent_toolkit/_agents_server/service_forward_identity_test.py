@@ -11,7 +11,6 @@ import pytest
 from agent_toolkit._agents_server import service_forward
 
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
-# pylint: disable=protected-access
 
 
 _SETTLED = time.time() - 3600
@@ -176,12 +175,12 @@ def test_service_diagnostic_redacts_before_taking_tail(tmp_path: pathlib.Path) -
 def test_service_diagnostic_distinguishes_empty_log_from_empty_excerpt(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, content: str, expected: str
 ) -> None:
-    from agent_toolkit._common import diagnostic_redaction  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import diagnostic_redaction
 
     monkeypatch.setattr(diagnostic_redaction, "RETAINED_BYTES", 1000)
     (tmp_path / "G1.stderr.log").write_text(content, encoding="utf-8")
     error = RuntimeError("起動失敗")
-    service_forward._add_service_diagnostic(error, tmp_path, "G1")  # pylint: disable=protected-access
+    service_forward._add_service_diagnostic(error, tmp_path, "G1")
 
     note = getattr(error, "__notes__", [""])[0]
     assert expected in note

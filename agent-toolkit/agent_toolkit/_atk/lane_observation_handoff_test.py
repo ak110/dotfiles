@@ -97,7 +97,7 @@ def test_return_during_integration_warns_and_keeps_the_return(
     """統合中で登録を書けなくても差し戻しは成立したまま、発火元付きの警告で保持される理由を示す。  pyfltr: allow-comment"""
     path = _registered(monkeypatch, tmp_path, "lane-20261207-133253-001", [_DEFERRED])
     with lane_records.lane_locked(path):
-        wi_transitions._record_lane_returns([_DEFERRED])  # noqa: SLF001  # pylint: disable=protected-access
+        wi_transitions._record_lane_returns([_DEFERRED])  # noqa: SLF001
     error = capsys.readouterr().err
     assert "返却として残せなかった" in error
     assert 'source="lane-return-record"' in error

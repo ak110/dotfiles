@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-# pylint: disable=protected-access
 """shell_checks_windowsの契約テスト。"""
 
 import sys
@@ -29,7 +27,7 @@ class TestBashWindowsDriveLetterPath:
     )
     def test_warns_drive_letter_elements(self, monkeypatch: pytest.MonkeyPatch, command: str, expected_element: str):
         monkeypatch.setattr(sys, "platform", "win32")
-        notice = shell_checks._warn_windows_drive_letter_path(command, is_codex=False)  # pylint: disable=protected-access
+        notice = shell_checks._warn_windows_drive_letter_path(command, is_codex=False)
         assert notice is not None
         assert expected_element in notice
         assert "`/c/Users/...`" in notice
@@ -47,10 +45,10 @@ class TestBashWindowsDriveLetterPath:
     )
     def test_posix_or_unresolvable_forms_not_warned(self, monkeypatch: pytest.MonkeyPatch, command: str):
         monkeypatch.setattr(sys, "platform", "win32")
-        assert shell_checks._warn_windows_drive_letter_path(command, is_codex=False) is None  # pylint: disable=protected-access
+        assert shell_checks._warn_windows_drive_letter_path(command, is_codex=False) is None
 
     @pytest.mark.parametrize(("platform", "is_codex"), [("linux", False), ("win32", True)])
     def test_not_warned_outside_windows_or_for_codex(self, monkeypatch: pytest.MonkeyPatch, platform: str, is_codex: bool):
         monkeypatch.setattr(sys, "platform", platform)
         command = 'export PATH="C:/x/bin:$PATH"'
-        assert shell_checks._warn_windows_drive_letter_path(command, is_codex=is_codex) is None  # pylint: disable=protected-access
+        assert shell_checks._warn_windows_drive_letter_path(command, is_codex=is_codex) is None

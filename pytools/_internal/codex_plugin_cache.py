@@ -31,7 +31,7 @@ def valid_version_name(value: str) -> bool:
 
 
 def path_exists(path: Path) -> bool:
-    return path.exists() or path.is_symlink() or setup_codex_links._is_link_like(path)  # pylint: disable=protected-access
+    return path.exists() or path.is_symlink() or setup_codex_links._is_link_like(path)
 
 
 def is_link(path: Path) -> bool:

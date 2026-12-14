@@ -5,8 +5,6 @@
 失敗の`error`はagents_serverの生成コード（`quota_failure_samples`）で作る。
 """
 
-# pylint: disable=protected-access
-
 from __future__ import annotations
 
 import argparse
@@ -688,7 +686,7 @@ async def test_audit_runs_on_payg_while_claude_is_weekly_limited(
             session.agent_message = message
             session.record_turn_completed()
             session.touch()
-            await server._flush()  # noqa: SLF001  # pylint: disable=protected-access
+            await server._flush()  # noqa: SLF001
 
         await finish(auditor, "状態: completed\nオーケストレーターへの伝言:\n- 監査の指摘\n")
         await asyncio.to_thread(server.collect, auditor)

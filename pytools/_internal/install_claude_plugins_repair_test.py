@@ -7,10 +7,10 @@ from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
 from pytools._internal import common as _common
 
-from ._test_helpers import _dotfiles_root as _dotfiles_root  # pylint: disable=useless-import-alias
+from ._test_helpers import _dotfiles_root as _dotfiles_root
 from ._test_helpers import _FakeResult, command_matches, write_known_entry, write_settings_entry
-from ._test_helpers import _marketplace_paths as _marketplace_paths  # pylint: disable=useless-import-alias
-from ._test_helpers import _resolve_claude as _resolve_claude  # pylint: disable=useless-import-alias
+from ._test_helpers import _marketplace_paths as _marketplace_paths
+from ._test_helpers import _resolve_claude as _resolve_claude
 
 
 class TestRepairMarketplace:

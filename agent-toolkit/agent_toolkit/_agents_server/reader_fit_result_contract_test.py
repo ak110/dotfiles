@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from typing import Any
 
 # SDK入出力からManagerの状態通知までを通すため、内部の同期点を共有する。
-# pylint: disable=protected-access
 import claude_agent_sdk
 import pytest
 
@@ -92,7 +91,7 @@ async def test_reader_fit_requires_individual_completion(tmp_path, case):
         error = result["error"]
         assert isinstance(error, dict)
 
-        assert "resultContract" in error  # pylint: disable=unsupported-membership-test
+        assert "resultContract" in error
 
 
 @pytest.mark.parametrize("supplement", [None, "補足にある欄名は入力にしない。\n成果物: 対象外"])

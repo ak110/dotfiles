@@ -64,7 +64,7 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
 
     オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
     """
-    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
     counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now, judged=True)
     short, long = counts["windows"]
@@ -88,7 +88,7 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:
-    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
     now = time.time() if args.at is None else args.at
     data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
@@ -230,8 +230,8 @@ def _stopped_text() -> str:
     remote_hostsのホストをatk serveの画面と同じ判定で照会し、確かめた範囲を示す。
     起動の案内は、すべてのremote_hostsが応答して動いていなかったときだけ出す。
     """
-    from agent_toolkit._atk import config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.serve import process_loop_remote  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import config  # noqa: PLC0415
+    from agent_toolkit._atk.serve import process_loop_remote  # noqa: PLC0415
 
     local = f"このホスト（{lease.host_name()}）では停止"
     try:

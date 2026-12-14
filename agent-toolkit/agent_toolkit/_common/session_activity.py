@@ -404,42 +404,6 @@ def _linux_start_tick(pid: int) -> str | None:
     return stat[19]
 
 
-def claude_native_resume_blocker(session_id: str, config_dir: pathlib.Path) -> str | None:
-    """同じ会話の生存プロセスを確認する。形式不明な記録は例外で返す。  pyfltr: allow-comment"""
-    directory = config_dir / "sessions"
-    try:
-        paths = tuple(directory.iterdir())
-    except FileNotFoundError:
-        return None
-    for path in paths:
-        if path.suffix != ".json":
-            continue
-        if not path.stem.isascii() or not path.stem.isdecimal() or int(path.stem) <= 0:
-            raise ValueError(f"Claude稼働記録のファイル名が不正です: {path}")
-        pid = int(path.stem)
-        try:
-            record, recorded_id = _read_claude_native(path, pid)
-        except FileNotFoundError:
-            continue
-        if recorded_id != session_id:
-            continue
-        try:
-            process = psutil.Process(pid)
-            if process.status() in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
-                continue
-            start = _linux_start_tick(pid)
-        except psutil.NoSuchProcess, FileNotFoundError:
-            continue
-        if start is not None:
-            registered = record.get("procStart")
-            if not isinstance(registered, str) or not registered.isdecimal():
-                raise ValueError(f"Claude稼働記録の開始tickが不正です: {path}")
-            if registered != start:
-                continue
-        return f"PID {pid} が稼働中です（{path}）"
-    return None
-
-
 def _native_sessions(process: HostProcess) -> tuple[dict[str, dict[str, Any]], str | None]:
     found: dict[str, dict[str, Any]] = {}
     try:

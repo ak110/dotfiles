@@ -289,7 +289,7 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
     if fetch_if_stale:
         # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも  # pyfltr: allow-comment
         # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。  # pyfltr: allow-comment
-        from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
+        from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415
 
         background_sync.schedule_if_stale(root)
     return root.resolve() / SHARED_SETTINGS_FILENAME
@@ -785,16 +785,6 @@ def parse_remote_hosts(value: str) -> tuple[str, ...]:
     if not isinstance(hosts, list) or any(not isinstance(host, str) or not host.strip() for host in hosts):
         raise ValueError("空でないSSH接続先名のJSON文字列配列で指定する（空配列も可）")
     return tuple(hosts)
-
-
-def parse_string_list(value: str) -> tuple[str, ...]:
-    try:
-        items = json.loads(value)
-    except json.JSONDecodeError as error:
-        raise ValueError('空でない文字列のJSON配列で指定する（例: ["value"]、空配列も可）') from error
-    if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() for item in items):
-        raise ValueError("空でない文字列のJSON配列で指定する（空配列も可）")
-    return tuple(dict.fromkeys(item.strip() for item in items))
 
 
 def mutable_setting_default(key: str) -> str:

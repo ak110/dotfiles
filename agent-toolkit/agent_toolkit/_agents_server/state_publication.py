@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # SessionStateが所有する登録の差分と通知の状態を、このモジュールで更新する。
-# pylint: disable=protected-access
 import asyncio
 import json
 from collections.abc import Callable

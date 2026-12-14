@@ -40,7 +40,7 @@ def start_owned_process(
     pass_fds: Sequence[int] = (),
 ) -> subprocess.Popen[bytes]:
     """Windowsでは停止状態の子をJobへ所属させ、POSIXでは回収できる新しいプロセス群を起動する。"""
-    process = subprocess.Popen(  # pylint: disable=consider-using-with
+    process = subprocess.Popen(
         args,
         cwd=cwd,
         env=env,
@@ -55,7 +55,7 @@ def start_owned_process(
         return process
     try:
         owned: Any = process
-        job.assign_suspended(int(owned._handle), process.pid)  # pylint: disable=no-member,protected-access
+        job.assign_suspended(int(owned._handle), process.pid)
     except BaseException:
         try:
             try:
@@ -86,7 +86,7 @@ def start_independent_process(
     stderr: int | IO[bytes] | None = None,
 ) -> subprocess.Popen[bytes]:
     """所有元の終了から独立して起動し、離脱できなければJob所属を継承せず失敗を返す。"""
-    return subprocess.Popen(  # pylint: disable=consider-using-with
+    return subprocess.Popen(
         args,
         cwd=cwd,
         env=env,

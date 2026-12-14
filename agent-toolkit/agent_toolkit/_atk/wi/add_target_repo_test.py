@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access,subprocess-run-check
-
 import pathlib
 import subprocess
 from typing import Any
@@ -540,7 +536,7 @@ def test_validate_rejects_unresolvable_frontmatter_target_repo_in_one_failure(tm
     message = "---\ntarget_repo: not-a-repository\nsource: test\n---\n\n" + _AGENT_AWI_BODY
 
     with pytest.raises(WebInputError, match="target_repoを解決できません: not-a-repository") as error_info:
-        add_module._validate_add_entries(  # pylint: disable=protected-access
+        add_module._validate_add_entries(
             messages=[message],
             target_repo=None,
             entry_type="awi",
@@ -566,7 +562,7 @@ def test_validate_uwi_question_type_errors_name_accepted_values(
     _setup_notes(tmp_path)
 
     with pytest.raises(WebInputError) as error_info:
-        add_module._validate_add_entries(  # pylint: disable=protected-access
+        add_module._validate_add_entries(
             messages=["どちらを選びますか？"],
             target_repo="github.com/example/repo",
             entry_type=WI_TYPE_UWI,
@@ -583,7 +579,7 @@ def test_read_saved_entry_details_mismatch_guides_show_and_edit(tmp_path: pathli
     path.write_text("---\ntarget_repo: github.com/example/repo\ntype: awi\n---\n\n保存本文\n", encoding="utf-8")
 
     with pytest.raises(WebInputError, match="保存本文が送信元本文と一致しない") as error_info:
-        add_module.read_saved_entry_details(  # pylint: disable=protected-access
+        add_module.read_saved_entry_details(
             path, expected_body="---\ntarget_repo: github.com/example/repo\ntype: awi\n---\n\n送信本文\n"
         )
 
@@ -599,7 +595,7 @@ def test_editor_nonzero_exit_guides_body_file(
     del tmp_path
     monkeypatch.setenv("EDITOR", "false")
 
-    assert _wi_cli_input.collect_message_via_editor() is None  # pylint: disable=protected-access
+    assert _wi_cli_input.collect_message_via_editor() is None
 
     stderr = capsys.readouterr().err
     assert stderr.startswith("失敗: エディターが終了コード1で終了した\n次の操作: 本文は保存していない。")
@@ -709,7 +705,7 @@ def test_add_local_worktree_diagnoses_origin_instead_of_reasking_the_path(
     suggested = next_action.split("`")[1]
     assert suggested.startswith("git remote ") and suggested.endswith(" origin <URL>")
     assert str(worktree) not in suggested, "コマンドへパスを埋め込むとシェルごとの引用が要る"
-    subprocess.run(  # noqa: S603  # pylint: disable=subprocess-run-check
+    subprocess.run(  # noqa: S603
         suggested.replace("<URL>", "https://github.com/example/verify").split(), cwd=worktree, check=True
     )
 

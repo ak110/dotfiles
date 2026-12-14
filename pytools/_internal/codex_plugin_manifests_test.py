@@ -1,7 +1,4 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """codex_plugin_manifestsの基本動作の試験。"""
-
-# pylint: disable=protected-access
 
 import json
 import subprocess

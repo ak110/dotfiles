@@ -1,6 +1,5 @@
 """run-skillの実行中に保存する作業完了報告へ、`run_skill_report`の印を補う処理を検証する。  pyfltr: allow-comment"""
 
-# pylint: disable=protected-access
 import contextlib
 import datetime
 import os

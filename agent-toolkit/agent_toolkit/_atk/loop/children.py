@@ -36,7 +36,7 @@ _service_scope: str | None = None
 
 
 def pin_service_scope(scope: str) -> None:
-    global _service_scope  # noqa: PLW0603  # pylint: disable=global-statement
+    global _service_scope  # noqa: PLW0603
     _service_scope = scope
 
 
@@ -117,7 +117,7 @@ _server: AgentsServer | None = None
 
 @contextlib.contextmanager
 def bind_agents_server(server: AgentsServer) -> Generator[None]:
-    global _server  # noqa: PLW0603  # pylint: disable=global-statement
+    global _server  # noqa: PLW0603
     previous, _server = _server, server
     try:
         yield

@@ -20,7 +20,7 @@ _REAL_CODEX_PROCESSES = codex_processes.codex_processes
 
 _SESSION = codex_processes.CodexProcess(pid=4242, label="codex app-server", role="session")
 
-_REAL_HOOKS_LIST = install_codex_plugins._hooks_list  # pylint: disable=protected-access
+_REAL_HOOKS_LIST = install_codex_plugins._hooks_list
 
 _TOOLKIT_PREFIX = "agent-" + "toolkit"
 

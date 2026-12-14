@@ -17,13 +17,13 @@ logger = logging.getLogger(__name__)
 
 
 def import_winreg() -> typing.Any:
-    import importlib  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import importlib  # noqa: PLC0415
 
     return importlib.import_module("winreg")
 
 
 def import_msvcrt() -> typing.Any:
-    import importlib  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import importlib  # noqa: PLC0415
 
     return importlib.import_module("msvcrt")
 
@@ -84,7 +84,7 @@ def broadcast_environment_change() -> None:
     通知失敗は致命的でないため、例外は吸収してログ出力に留める。
     """
     try:
-        import ctypes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        import ctypes  # noqa: PLC0415
 
         hwnd_broadcast = 0xFFFF
         wm_settingchange = 0x001A
@@ -112,7 +112,7 @@ def _load_kernel32(ctypes_module: typing.Any) -> typing.Any:
 
 def set_link_times(path: str, timestamp: float) -> None:
     """Windowsのリンク自身の atime/mtime を設定する。"""
-    import ctypes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import ctypes  # noqa: PLC0415
 
     # Windows専用属性は、モジュールの方針に従って動的な型として扱う。
     windows_ctypes = typing.cast(typing.Any, ctypes)

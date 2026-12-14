@@ -75,9 +75,9 @@ _SELECTED_MANAGER: contextvars.ContextVar[AgentsServerManager | None] = contextv
 
 
 def _default_manager() -> AgentsServerManager:
-    global _MANAGER  # pylint: disable=global-statement
+    global _MANAGER
     if _MANAGER is None:
-        from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.manager import AgentsServerManager
 
         _MANAGER = AgentsServerManager()
     return _MANAGER
@@ -211,7 +211,7 @@ class _RequestManagers:
         self._locks: dict[str, asyncio.Lock] = {}
 
     async def get(self, identifier: str) -> AgentsServerManager:
-        from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.manager import AgentsServerManager
 
         async with self._locks.setdefault(identifier, asyncio.Lock()):
             if identifier not in self._managers:
@@ -319,7 +319,7 @@ mcp = AgentsServerMCP(
 start, send_message, collect_handoff, kill, stop_session, list_sessions, show_session = register_session_tools(
     # テストはリクエストを処理する前の例外を確かめるため、マネージャーの解決自体を差し替える。 pyfltr: allow-comment
     mcp,
-    lambda: _manager(),  # pylint: disable=unnecessary-lambda
+    lambda: _manager(),
     lambda: _SERVICE_MANAGERS,
 )
 register_start_request_tools(mcp)
@@ -624,7 +624,7 @@ def _prepare_child_environment() -> None:
     キーの削除を表現できない。Codex backendのApp Server子プロセスも本プロセスの環境を継承する。
     このため両方の処理を起動する本プロセスの環境を、起動時に1回だけ整える。
     """
-    from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import launch_requests
 
     launch_requests.capture_handoff_session()
     child_environment.prepare(os.environ)
@@ -641,7 +641,7 @@ def _configure_logging() -> pathlib.Path:
 
 def check_dependencies() -> int:
     """委譲先の環境を整え、Claude Agent SDKの依存を読み込んでoptionsを構築できることを確かめる。"""
-    from agent_toolkit._agents_server import claude as claude_backend  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import claude as claude_backend
 
     _prepare_child_environment()
     log_path = _configure_logging()

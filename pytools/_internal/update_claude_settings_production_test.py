@@ -1,7 +1,5 @@
 """update_claude_settingsのproductionの試験。"""
 
-# pylint: disable=protected-access
-
 import json
 import os
 import shlex
@@ -318,19 +316,11 @@ class TestManagedAutoModeAllowLabelFormat:
     def test_all_entries_match_labeled_format(self) -> None:
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
         allow = managed["autoMode"]["allow"]
-        unlabeled = [
-            item
-            for item in allow
-            if item != "$defaults" and not mod._LABELED_LIST_ITEM_PATTERN.match(item)  # pylint: disable=protected-access
-        ]
+        unlabeled = [item for item in allow if item != "$defaults" and not mod._LABELED_LIST_ITEM_PATTERN.match(item)]
         assert unlabeled == []
 
     def test_labels_are_unique(self) -> None:
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
         allow = managed["autoMode"]["allow"]
-        labels = [
-            match.group(1)
-            for item in allow
-            if (match := mod._LABELED_LIST_ITEM_PATTERN.match(item))  # pylint: disable=protected-access
-        ]
+        labels = [match.group(1) for item in allow if (match := mod._LABELED_LIST_ITEM_PATTERN.match(item))]
         assert len(labels) == len(set(labels))

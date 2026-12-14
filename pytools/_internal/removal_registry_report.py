@@ -15,7 +15,6 @@ from pytools._internal import update_claude_settings as ucs
 
 
 def tables() -> dict[str, list[removal_registry.HasRegistered]]:
-    # pylint: disable=protected-access
     return {
         "removed_paths._REMOVED_PATHS": [entry for entries in removed_paths._REMOVED_PATHS.values() for entry in entries],  # noqa: SLF001
         "removed_paths._REMOVED_PATHS_IF_CONTENT": [

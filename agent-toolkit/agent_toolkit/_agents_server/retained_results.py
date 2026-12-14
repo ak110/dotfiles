@@ -474,7 +474,7 @@ def _retire(queued: Queued, collector: str, *, deadline: float | None = None) ->
 
 
 def project_retained_result(payload: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:
-    from agent_toolkit._agents_server import handoff_next_action  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import handoff_next_action  # noqa: PLC0415
 
     session = payload.get("session")
     label = session.get("label") if isinstance(session, dict) else None

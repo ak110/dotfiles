@@ -40,7 +40,7 @@ def test_default_branch_ignores_other_ref_namespaces(tmp_path: Path, monkeypatch
         return original(command, cwd=repo, check=kwargs.pop("check", False), **kwargs)
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert releaser._get_default_branch() == "develop"  # noqa: SLF001  # pylint: disable=protected-access
+    assert releaser._get_default_branch() == "develop"  # noqa: SLF001
 
 
 class TestValidateReleaseWorkflow:

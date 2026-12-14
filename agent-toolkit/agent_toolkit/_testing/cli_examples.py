@@ -92,7 +92,7 @@ def validate_example(command: str, *, source: str, parsers: dict[str, argparse.A
         try:
             root = parsers.get("atk") if parsers is not None else None
             if root is None:
-                root = atk._build_parser()  # pylint: disable=protected-access
+                root = atk._build_parser()
                 if parsers is not None:
                     parsers["atk"] = root
             args = root.parse_args(argv[1:])

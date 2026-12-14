@@ -1,5 +1,3 @@
-# pylint: disable=protected-access  # 記録とロックの内部パスを隔離環境へ向ける。
-
 import os
 import subprocess
 import time

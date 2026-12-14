@@ -14,7 +14,7 @@ from agent_toolkit._testing import git_repository
 
 @pytest.fixture(autouse=True, name="scan_processes")
 def scan_processes_fixture(monkeypatch: pytest.MonkeyPatch):
-    original = lane_activity._external_process_paths  # pylint: disable=protected-access
+    original = lane_activity._external_process_paths
     monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
     return original
 

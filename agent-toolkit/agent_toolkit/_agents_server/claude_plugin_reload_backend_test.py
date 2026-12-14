@@ -27,7 +27,6 @@ from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import AssistantMessage, ManualObserver, QueueClaudeClient, ResultMessage
 
 # 所有loopと実helperの接続、およびSDK制御リクエストの故障境界を直接検証する。
-# pylint: disable=protected-access
 
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend")

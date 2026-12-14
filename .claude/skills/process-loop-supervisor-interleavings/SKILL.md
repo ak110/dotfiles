@@ -1,5 +1,5 @@
 ---
-verified-digest: b4e3ad71d4d6f4e94afcdc47aca3c3b618d4388ac81ee70877539f8d7ca9ff7b
+verified-digest: 11245d17d64f90aa290725f5536ece00c843e1bc931e6cd158a49437b214fe5c
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -106,17 +106,6 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
-
-2026年12月14日、監査役の最後の成功・連続失敗の件数と理由を状態へ足した後、Linuxで全範囲を実行した（6件、1,023秒）。
-新しい欄は`process-loop status`の表示だけに使い点検の判断に入らないため、`_fingerprint`から除いた。
-性質1〜11に違反はなかった。
-従量課金なし・ありの順に点検の回数を示す。
-
-- `short`: 2,585回・2,561回
-- `wide`: 204,611回・203,555回
-- `deep`: 811,414回・810,982回
-
-変異`launch-query-uncaught`と`stop-ignored`は今も検出された。
 
 2026年12月13日、起こしの配送IDに試行識別子を加えた後、Linuxで全範囲を実行した（6件、892秒）。
 性質1〜11に違反はなく、点検回数は下記の解除待ちの変更後と各範囲で一致した。

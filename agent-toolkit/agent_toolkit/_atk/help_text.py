@@ -741,8 +741,8 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
 
 
 def _configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
-    parser._positionals.title = "位置引数"  # pylint: disable=protected-access
-    parser._optionals.title = "オプション"  # pylint: disable=protected-access
+    parser._positionals.title = "位置引数"
+    parser._optionals.title = "オプション"
     parser.add_argument("-h", "--help", action="help", help="このヘルプを表示して終了する")
     return parser
 

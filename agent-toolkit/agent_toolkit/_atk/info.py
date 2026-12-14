@@ -39,7 +39,7 @@ def dispatch(args: argparse.Namespace) -> None:
     del args
     plugin_root = _PLUGIN_ROOT
     version = _plugin_version(plugin_root) or "不明"
-    config_file = _config_cmd._config_file_path()  # pylint: disable=protected-access
+    config_file = _config_cmd._config_file_path()
     print(f"作業ディレクトリ: {pathlib.Path.cwd()}")
     print(f"起動ファイル: {pathlib.Path(sys.argv[0]).resolve()}")
     print(f"plugin root: {plugin_root}")

@@ -55,9 +55,9 @@ async def test_send_message_timeout_waiting_for_slot_reports_not_delivered(
     state_root = tmp_path / "state"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "1")
-    async with agents_server_support._manager_with_fake("claude") as (manager, backend):  # pylint: disable=protected-access
+    async with agents_server_support._manager_with_fake("claude") as (manager, backend):
         session = server_manager.SessionState("completed-send", str(tmp_path), engine="claude")
-        agents_server_support._complete(session)  # pylint: disable=protected-access
+        agents_server_support._complete(session)
         manager.sessions[session.session_id] = session
         ticket = await admission.acquire("other", state_root=state_root)
         try:
@@ -77,8 +77,8 @@ async def test_send_message_timeout_waiting_for_slot_reports_not_delivered(
 
 
 def test_resume_wait_is_recorded_in_last_action() -> None:
-    from agent_toolkit._agents_server import manager_resume  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._agents_server.state import SessionState  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import manager_resume
+    from agent_toolkit._agents_server.state import SessionState
 
     session = SessionState.__new__(SessionState)
     session.last_action = ""
@@ -100,9 +100,9 @@ async def test_orchestrator_send_and_start_do_not_wait_for_full_slots(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", "claude:test/medium")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
     monkeypatch.setattr(admission, "POLL_SECONDS", 0.05)
-    async with agents_server_support._manager_with_fake("claude") as (manager, backend):  # pylint: disable=protected-access
+    async with agents_server_support._manager_with_fake("claude") as (manager, backend):
         session = server_manager.SessionState("orchestrator", str(tmp_path), engine="claude", model_type="orchestrate")
-        agents_server_support._complete(session)  # pylint: disable=protected-access
+        agents_server_support._complete(session)
         manager.sessions[session.session_id] = session
         held = await admission.acquire("other", state_root=state_root)
         queued = asyncio.create_task(admission.acquire("queued", state_root=state_root))
@@ -114,16 +114,12 @@ async def test_orchestrator_send_and_start_do_not_wait_for_full_slots(
             response = await manager.send_message(session.session_id, "起こし", timeout=5)
             assert response["delivery"] == "reply_started" and "admission_wait_seconds" not in response
             started = await asyncio.wait_for(
-                manager._start_with_admission(  # pylint: disable=protected-access
-                    "orchestrate", "起動", str(tmp_path), launch_kind="delegate", label=None
-                ),
+                manager._start_with_admission("orchestrate", "起動", str(tmp_path), launch_kind="delegate", label=None),
                 timeout=10,
             )
             assert "admission_wait_seconds" not in started
             ordinary = asyncio.create_task(
-                manager._start_with_admission(  # pylint: disable=protected-access
-                    "chores", "通常の委譲", str(tmp_path), launch_kind="delegate", label=None
-                )
+                manager._start_with_admission("chores", "通常の委譲", str(tmp_path), launch_kind="delegate", label=None)
             )
             await asyncio.sleep(0.5)
             assert not ordinary.done()

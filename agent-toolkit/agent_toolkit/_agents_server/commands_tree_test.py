@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import datetime
 import json
 import pathlib
@@ -51,11 +50,11 @@ def test_human_tree_keeps_session_id_and_shortens_description_on_narrow_terminal
         "started_at": "2026-09-13T00:00:00+00:00",
     }
 
-    output = commands._human_tree([("root-a", [session])], columns=100, now=now)  # pylint: disable=protected-access
+    output = commands._human_tree([("root-a", [session])], columns=100, now=now)
 
     line = output.splitlines()[1]
     assert "01a10606-6bb6-78e1-88cb-daaa70c15281" in line
-    assert commands._display_width(line) <= 100  # pylint: disable=protected-access
+    assert commands._display_width(line) <= 100
     assert "…" in line
     assert line.endswith("5m0s · running")
 
@@ -81,12 +80,12 @@ def test_human_tree_leaves_description_width_on_narrow_terminal() -> None:
         },
     ]
 
-    lines = commands._human_tree([("root-a", sessions)], columns=100, now=now).splitlines()  # pylint: disable=protected-access
+    lines = commands._human_tree([("root-a", sessions)], columns=100, now=now).splitlines()
 
     for line in lines[1:]:
-        assert commands._display_width(line) <= 100  # pylint: disable=protected-access
+        assert commands._display_width(line) <= 100
         description = line[line.index("Bash: ") : line.index("18m34s · running")].rstrip()
-        assert commands._display_width(description) >= commands._MIN_DESCRIPTION_WIDTH  # pylint: disable=protected-access
+        assert commands._display_width(description) >= commands._MIN_DESCRIPTION_WIDTH
 
 
 def test_human_tree_prefers_usage_limit_and_api_retry_over_progress() -> None:
@@ -122,7 +121,7 @@ def test_human_tree_prefers_usage_limit_and_api_retry_over_progress() -> None:
         {**base, "session_id": "normal", "started_at": "2026-09-13T00:00:02+00:00", "progress": "進捗"},
     ]
 
-    lines = commands._human_tree([("root-a", sessions)], columns=200, now=now).splitlines()  # pylint: disable=protected-access
+    lines = commands._human_tree([("root-a", sessions)], columns=200, now=now).splitlines()
 
     limit, retry, normal = (next(line for line in lines if session_id in line) for session_id in ("limit", "retry", "normal"))
     assert "利用上限の解除待ち five_hour" in limit
@@ -136,7 +135,7 @@ def test_human_tree_prefers_usage_limit_and_api_retry_over_progress() -> None:
 def test_human_tree_reports_empty_list() -> None:
     now = datetime.datetime(2026, 9, 13, tzinfo=datetime.UTC)
 
-    assert commands._human_tree([], columns=80, now=now) == "sessionはありません"  # pylint: disable=protected-access
+    assert commands._human_tree([], columns=80, now=now) == "sessionはありません"
 
 
 @pytest.mark.parametrize("include_terminated", [False, True])
@@ -172,7 +171,7 @@ def test_agents_list_watch_redraws_until_interrupted(
     with pytest.raises(SystemExit, match="0"):
         atk.main(argv)
 
-    frames = capsys.readouterr().out.split(commands._CLEAR_SCREEN)[1:]  # pylint: disable=protected-access
+    frames = capsys.readouterr().out.split(commands._CLEAR_SCREEN)[1:]
     assert intervals == [2.0, 2.0]
     assert len(frames) == 2
     assert "session-added" not in frames[0]
