@@ -29,7 +29,7 @@ def _attach_record(
         row["record_error"] = "このエンジンの記録はセッション画面で扱いません。"
         row["record_unsupported"] = True
     elif unavailable:
-        row["record_error"] = "記録の所在を確認できません。次の一覧取得で再確認します。"
+        row["record_error"] = "記録の所在を確認できません。"
     elif candidates:
         row["record_error"] = "同じIDの記録が複数あり、特定できません。"
 
