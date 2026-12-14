@@ -71,8 +71,7 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できないと�
   `launch.py`は標準ライブラリだけでプラグインのrootとデータ領域を解決し、準備済みの共有環境のPythonで対象を起動する。
 - 依存の準備は次のコマンドで行う。
   `uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py --prepare agent_toolkit/atk.py`
-  `--prepare`の後ろのtargetは、配布rootの中に起動対象が在ることを確かめるためだけの必須の引数である。
-  依存の宣言と固定内容（`launch.py`のインラインメタデータと`launch.py.lock`）、選んだPythonの実行ファイルのパス、OSとアーキテクチャの組み合わせが未準備のときに実行し、同じ組み合わせなら別の配布rootやworktreeでも準備済みの環境を共有する。
+  依存の宣言と固定内容、Python、OSとアーキテクチャの組み合わせが未準備のときに実行する。
   別のworktreeを指すときの`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（rootは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。
 - 登録済みの`skills/*/scripts/`のスクリプトは、`atk run-script`で同じ環境から実行する。
   SSH接続先で動く`atk_serve_*_remote_helper.py`だけは独立したPEP 723スクリプトとして起動するため、PEP 723の宣言を保つ。

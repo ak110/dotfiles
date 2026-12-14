@@ -243,59 +243,8 @@ class HoldingTurnStartClient(FakeCodexClient):
         raise AssertionError("保留中のturn/start応答が予期せず完了した")
 
 
-class NaturallyCompletingTurnStartClient(FakeCodexClient):
-    def __init__(self, backend: codex_backend.AppServerManager) -> None:
-        super().__init__()
-        self.backend = backend
-        self.turn_start_received = asyncio.Event()
-        self.active_turn = False
-        self.turn_id = "turn-natural"
-
-    async def request(
-        self,
-        method: str,
-        params: dict[str, Any] | None = None,
-        *,
-        on_sent: Callable[[], None] | None = None,
-    ) -> dict[str, Any]:
-        if method != "turn/start":
-            return await super().request(method, params, on_sent=on_sent)
-
-        params = params or {}
-        self.requests.append((method, params))
-        if on_sent is not None:
-            on_sent()
-        self.active_turn = True
-        self.turn_start_received.set()
-        await asyncio.Event().wait()
-        raise AssertionError("保留中のturn/start応答が予期せず完了した")
-
-    async def complete_turn(self, session_id: str) -> None:
-        await self.backend._handle_notification(
-            {
-                "method": "turn/started",
-                "params": {"threadId": session_id, "turn": {"id": self.turn_id}},
-            }
-        )
-        self.active_turn = False
-        await self.backend._handle_notification(
-            {
-                "method": "turn/completed",
-                "params": {
-                    "threadId": session_id,
-                    "turn": {
-                        "id": self.turn_id,
-                        "status": "completed",
-                        "error": None,
-                        "items": [{"type": "agentMessage", "id": "answer", "text": "状態: completed"}],
-                    },
-                },
-            }
-        )
-
-
 @contextlib.asynccontextmanager
-async def _pending_codex_manager[PendingCodexClient: (HoldingTurnStartClient, NaturallyCompletingTurnStartClient)](
+async def _pending_codex_manager[PendingCodexClient: HoldingTurnStartClient](
     monkeypatch: pytest.MonkeyPatch, client_type: type[PendingCodexClient]
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, codex_backend.AppServerManager, PendingCodexClient]]:
     """保留したturn/start応答を持つCodex再開テストの共通入力を作成する。"""
@@ -313,7 +262,7 @@ async def _pending_codex_manager[PendingCodexClient: (HoldingTurnStartClient, Na
 
 async def _start_blocked_codex_resume(
     manager: server_manager.AgentsServerManager,
-    client: HoldingTurnStartClient | NaturallyCompletingTurnStartClient,
+    client: HoldingTurnStartClient,
     session_id: str,
 ) -> None:
     """turn開始を確認した後、別の継続要求の短い期限切れを起こす。"""

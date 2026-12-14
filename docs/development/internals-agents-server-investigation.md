@@ -40,7 +40,7 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 | 記録 | 所在 | 読み取れる事実 |
 | --- | --- | --- |
 | `agents_server`の診断ログ | 診断ログのディレクトリ直下の`agents-server.log`と、存在するバックアップ（`agents-server.log.1`〜`agents-server.log.3`） | 起動ごとの`engine`、`launch_kind`、`model_type`、初期化の成否とリトライ、セッションの状態遷移、開始・終了時の稼働数とホストリソース |
-| 起動単位の終了診断 | 診断ログのディレクトリ直下の`agents-server-instances/<server_instance>.jsonl`。中断エラーを返す`show`・`atk agents show`・`atk agents wait`の`error.diagnostics.path`や`interrupted_turns[].diagnostics.path`が同じファイルを指す。参照元のセッション登録簿と終了結果が残っている間は保持される | 起動時の`pid`・`cwd`・親CLIの接続ログ候補（`parent_connection_log`）、所属ルートと書き込み主体、受信シグナル、標準入力の終端、プロセス停止により中断したセッションとターン、正常・例外終了の別、ランチャーが観測した終了コード・シグナル・標準エラー末尾。`diagnostics.status`の`incomplete`はサーバーとランチャーの双方が記録を完了できずに終了したことを示し、`not_collected`は記録を開始する前に中断したことを示す。所在を報告する前にクラッシュした起動ではこのファイルが作成されず、ランチャーが親CLIの接続ログに残す標準エラー1行のみが手がかりとなる。`parent_connection_log`が理由コード（`unsupported_parent`または`not_found`）を返す起動では親の接続ログを特定できない。転送側の要求単位の失敗と異常終了は、名前に`-forwarder-`を含むファイル（`writer`は`forwarder`）に残る |
+| 起動単位の終了診断 | 診断ログのディレクトリ直下の`agents-server-instances/<server_instance>.jsonl`。中断エラーを返す`show`・`atk agents show`・`atk agents wait`の`error.diagnostics.path`や`interrupted_turns[].diagnostics.path`が同じファイルを指す。参照元のセッション登録簿と終了結果が残っている間は保持される | 起動時の`pid`・`cwd`・親CLIの接続ログ候補（`parent_connection_log`）、所属ルートと書き込み主体、受信シグナル、標準入力の終端、プロセス停止により中断したセッションとターン、正常・例外終了の別、ランチャーが観測した終了コード・シグナル・標準エラー末尾。`diagnostics.status`の`incomplete`はサーバーとランチャーの双方が記録を完了できずに終了したことを示し、`not_collected`は記録を開始する前に中断したことを示す。所在を報告する前にクラッシュした起動ではこのファイルが作成されず、ランチャーが親CLIの接続ログに残す標準エラー1行のみが手がかりとなる。`parent_connection_log`が`path`でなく`reason`を返す起動では親の接続ログを特定できない。転送側の要求単位の失敗と異常終了は、名前に`-forwarder-`を含むファイル（`writer`は`forwarder`）に残る |
 | 委譲先CLIの診断ログ | 診断ログのディレクトリ直下の`delegate-debug`配下。名前はUTC時刻、セッション識別子、`launch_kind`をハイフンで連ねた`.log`（セッション識別子は初期化完了時に付与されるため、初期化に失敗した起動では含まれない）。世代保持の上限を超えたログは次回の起動時に自動削除される | SessionStartフックの完了、MCPサーバーへの接続、機能フラグの取得、skillsの送信、`[engine] turn 1 start`への到達、セッション間メッセージの保留状態 |
 | Claude Codeが委譲先ごとに残すMCPサーバー接続ログ | Claude CLIのキャッシュディレクトリ配下の`<作業ディレクトリのスラッグ>/mcp-logs-<サーバー名>/<起動時刻>.jsonl`（Windows環境のキャッシュパスは`%LOCALAPPDATA%\claude-cli-nodejs\Cache`） | 各MCPサーバーへの接続完了時刻と接続失敗の記録 |
 | 委譲先セッションのトランスクリプト | `~/.claude/projects/<作業ディレクトリのスラッグ>/<session識別子>.jsonl` | 委譲先が受信した指示と返した応答内容。初期化を完了しなかった委譲先はこのファイルを作成しないため、ファイルが存在しないこと自体が初期化未到達の証拠となる |
@@ -63,7 +63,6 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
    親側が終了を開始した直接の理由は親側の記録にのみ残るため、`parent_connection_log.path`の親CLI接続ログと終了イベント（`exited`・`signal_received`・`process_exited`）の時刻（`at`）を突き合わせる。
 
    `parent_connection_log`が`path`でなく`reason`を返す場合は、親接続ログの所在を特定できないため別の方法で親側の記録を確認する。
-   `unsupported_parent`は`CLAUDECODE`が`1`以外（親がClaude Code以外）、`not_found`はClaude CLIのキャッシュを解決できないか、該当スラッグ配下に起動時刻以前の`mcp-logs-*agents*server*`ログがないことを示す。
 
    保存場所の報告前にクラッシュした場合（依存解決失敗や起動直後のエラーなど）は、診断ファイルも登録簿の`server_instance`も作られない。
    ランチャーが標準エラーへ出す1行（診断ファイル未作成と推奨操作を含む）が親CLI接続ログに残る唯一の手掛かりとなる。
@@ -116,7 +115,6 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
   初回の非協力型旧stdioは自然終了まで旧接続を保持し、新しい通常MCP起動から共有serviceを使う。
   資源の定義と移譲は[管理サービス設計の「受付・状態writer・実行資源の移譲」](design-agents-server-service.md#受付状態writer実行資源の移譲)を参照する。
 - `start`ツールの応答に含まれる`persistence_warnings`は、セッション情報の永続化に失敗したことを示している。
-  セッション開始の成否は`status`および`excluded_candidates`も併せて確認し、すべての候補が除外されていた場合は返されたセッションを利用不能と判断する。
   正常に開始できたセッションであれば、同じ`session_id`を用いて`show`、`send_message`、`atk agents wait`を継続して実行し、保存失敗の原因は診断ログ側で確認する。
   保存失敗だけを理由に新しい委譲先を起動せず、同一セッションで処理を継続する。
 - Claudeの委譲先が実際に動作しているかの根拠は、診断ログ内の`engine`で確認する。

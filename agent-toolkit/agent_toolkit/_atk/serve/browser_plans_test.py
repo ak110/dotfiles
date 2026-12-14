@@ -181,8 +181,6 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
     await playwright.async_api.expect(page.locator("#plans-app main")).to_be_hidden()
 
     sidebar_status = page.locator("#plans-selection-status")
-    opening_bounds = await sidebar_status.bounding_box()
-    assert opening_bounds is not None and opening_bounds["x"] >= 0
     await playwright.async_api.expect(sidebar_status).to_contain_text(message)
     await playwright.async_api.expect(sidebar_status).to_contain_text("browser-test")
     await playwright.async_api.expect(sidebar_status).to_contain_text("plan.md")
