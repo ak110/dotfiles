@@ -102,14 +102,15 @@ async def _abandon(
         session_id=_SESSION, cwd=str(tmp_path), model="gpt-test", effort="high", engine="codex"
     )
     caller = asyncio.create_task(manager.send_message(_SESSION, "保存開始", delivery_id=_DELIVERY))
-    await asyncio.wait_for(client.reached.wait(), timeout=5)
+    reached = asyncio.ensure_future(client.reached.wait())
+    await asyncio.wait({caller, reached}, return_when=asyncio.FIRST_COMPLETED)
+    assert reached.done(), caller.result()
     caller.cancel()
     with pytest.raises(asyncio.CancelledError):
         await caller
     client.release.set()
-    async with asyncio.timeout(5):
-        while manager._deliveries().known(_SESSION, _DELIVERY) == "reserved":
-            await asyncio.sleep(0.01)
+    while manager._deliveries().known(_SESSION, _DELIVERY) == "reserved":
+        await asyncio.sleep(0.01)
     return manager
 
 
