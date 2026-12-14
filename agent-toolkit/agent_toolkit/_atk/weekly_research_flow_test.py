@@ -39,7 +39,7 @@ if typing.TYPE_CHECKING:
     import subprocess
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
 from agent_toolkit._common import private_notes, session_review, skill_modes
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_bodies
 
 _REPO = "github.com/test/package"
 _FULL_TEXT = "合成の投稿本文。この文は記録へ残してはならない長い本文の一部である。" * 10
@@ -147,17 +147,18 @@ def _flow(monkeypatch, tmp_path):
         lines += ["- Claude Code 2.3.0: " + ("採用候補（hook）" if state.proposals else "見送り（既存WI）")]
         body = "## 読んだ情報源\n\n" + "\n".join(lines) + "\n- web:hacker-news: read\n"
         if state.proposals:
-            message = (
-                f"# 外部情報の調査の提案\n\n{body}\n## 提案\n\n- P1: Claude Code 2.3.0のhookを使う\n\n"
-                "## 判断材料\n\n"
-                "ユーザーにしか決められない点: 提案を採用するか。\n"
-                "エージェントが代われない理由: [出所: なし] 改修の優先順位は利用方針によって変わる。\n"
-                "確かめ方: 不要（採否を決める判断で、環境の状態を確かめずに答えられる）\n"
+            message = wi_bodies.question_message(
+                "外部情報の調査の提案を採用しますか？",
+                ("推奨の提案を全て採用", "自由記入に書いた提案IDだけ採用", "全て見送る"),
+                title="外部情報の調査の提案",
+                reason="[出所: なし] 改修の優先順位は利用方針によって変わる。",
+                verification="不要（採否を決める判断で、環境の状態を確かめずに答えられる）",
+                body=f"{body}\n提案:\n\n- P1: Claude Code 2.3.0のhookを使う\n",
             )
-            question_type, choices = "choice", "推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る"
+            question_type = "choice"
         else:
             message = f"---\nrun_skill_report: true\n---\n\n# 報告: 外部情報の調査\n\n{body}\n提案は0件。\n"
-            question_type, choices = "post-approval", None
+            question_type = "post-approval"
         add.add_entries(
             private_notes.default_private_notes(),
             messages=[message],
@@ -166,7 +167,6 @@ def _flow(monkeypatch, tmp_path):
             entry_type="uwi",
             scope=session_review.RESEARCH_SCOPE,
             question_type=question_type,
-            choices=choices,
             now=datetime.datetime.now(datetime.UTC),
             storage=sync.Storage(local_only=True),
         )
