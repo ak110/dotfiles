@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from collections.abc import Mapping
 
 from agent_toolkit._common import process_tree
 
@@ -148,14 +149,40 @@ def _testscope_requirement(root: pathlib.Path) -> str:
     return next(item for item in groups["pytest-impact"] if item.startswith("testscope"))
 
 
-def with_testscope(root: pathlib.Path, *command: str) -> tuple[list[str], dict[str, str]]:
-    """選定と実行の起動形と環境を返す。testscopeを入れ、自動の選定は止める。  pyfltr: allow-comment
+def install_testscope(root: pathlib.Path, destination: pathlib.Path, *, base: Mapping[str, str] | None = None) -> pathlib.Path:
+    """testscopeだけを`destination`へ入れ、`with_testscope`へ渡す置き場所を返す。  pyfltr: allow-comment
 
-    testscopeはエージェントのpytestで選定を自動で始めるため、仮想環境へ入れずこの実行だけに加える。
-    CIはtestscopeを入れて記録を作るので、`importorskip("testscope")`を持つ試験も選ばれる。
-    実行側もtestscopeを入れないと、その試験が収集されず明示したnodeが`found no collectors`で失敗する。
+    依存のpytestはプロジェクトの環境にあるため`--no-deps`で本体だけを入れる。
     """
-    return ["uv", "run", "--frozen", "--with", _testscope_requirement(root), *command], {**os.environ, "TESTSCOPE": "off"}
+    completed = process_tree.run_with_timeout(
+        ["uv", "pip", "install", "--quiet", "--no-deps", "--target", str(destination), _testscope_requirement(root)],
+        cwd=root,
+        env=None if base is None else dict(base),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=_COMMAND_TIMEOUT,
+    )
+    if completed.returncode:
+        raise FullRunRequired(f"testscopeを入れられない（終了{completed.returncode}）: {completed.stderr.strip()}")
+    return destination
+
+
+def with_testscope(
+    site: pathlib.Path, *command: str, base: Mapping[str, str] | None = None
+) -> tuple[list[str], dict[str, str]]:
+    """選定と実行の起動形と環境を返す。testscopeの置き場所を足し、自動の選定は止める。  pyfltr: allow-comment
+
+    testscopeはエージェントのpytestで選定を自動で始めるため、仮想環境へ入れず`install_testscope`の置き場所を
+    `PYTHONPATH`の先頭へ足す。CIはtestscopeを入れて記録を作るので、`importorskip("testscope")`を持つ試験も選ばれる。
+    実行側もtestscopeを読めないと、その試験が収集されず明示したnodeが`found no collectors`で失敗する。
+    `uv run --with`の一時環境は`sys.executable`の隣のツールや開発用の依存を欠き、それらを使う試験が失敗するため使わない。
+    """
+    environ = dict(os.environ if base is None else base)
+    environ["PYTHONPATH"] = os.pathsep.join(item for item in (str(site), environ.get("PYTHONPATH", "")) if item)
+    environ["TESTSCOPE"] = "off"
+    return ["uv", "run", "--frozen", *command], environ
 
 
 def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) -> None:
@@ -190,8 +217,11 @@ def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) ->
     shutil.copyfile(directories[0] / "modes.json", destination / "modes.json")
 
 
-def select(root: pathlib.Path, records: pathlib.Path) -> list[str]:
-    """ジョブごとに分割の記録をまとめてCIと同じ選定を行い、選んだnodeを重複なく返す。  pyfltr: allow-comment"""
+def select(root: pathlib.Path, records: pathlib.Path, site: pathlib.Path) -> list[str]:
+    """ジョブごとに分割の記録をまとめてCIと同じ選定を行い、選んだnodeを重複なく返す。  pyfltr: allow-comment
+
+    前提を確かめた後に`site`へtestscopeを入れる。呼出元は同じ`site`を実行にも使う。
+    """
     files = ("map.json", "boundary.json", "modes.json")
     missing = [shard.artifact for shard in SHARDS if not all((records / shard.artifact / name).is_file() for name in files)]
     if missing:
@@ -199,7 +229,7 @@ def select(root: pathlib.Path, records: pathlib.Path) -> list[str]:
     scope = root / ".testscope"
     if scope.exists():
         raise FullRunRequired(f"作業ツリーに既存の{scope}がある。退避か削除をしてから再実行する")
-    python, env = with_testscope(root, "python")
+    python, env = with_testscope(install_testscope(root, site), "python")
     nodes: dict[str, None] = {}
     try:
         for job in dict.fromkeys(shard.job for shard in SHARDS):
@@ -251,7 +281,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"影響選択: develop CI run {run_id}（{sha}）の記録を取得（{time.monotonic() - started:.1f}秒）",
                     file=sys.stderr,
                 )
-            selected = select(root, records)
+            site = pathlib.Path(work) / "testscope"
+            selected = select(root, records, site)
         except FullRunRequired as error:
             print(f"影響選択: 全件が必要（{error}）\n{_NEXT_STEP}", file=sys.stderr)
             return FULL_RUN_EXIT
@@ -264,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         node_file = pathlib.Path(work) / "selected"
         node_file.write_text("".join(f"{node}\n" for node in selected), encoding="utf-8")
         junit = pathlib.Path(work) / "junit.xml"
-        pytest, env = with_testscope(root, "pytest", "--maxfail=0", f"--junitxml={junit}", f"@{node_file}")
+        pytest, env = with_testscope(site, "pytest", "--maxfail=0", f"--junitxml={junit}", f"@{node_file}")
         code = process_tree.run_with_timeout(pytest, cwd=root, env=env, check=False).returncode
         golden = ["uv", "run", "--frozen", "python", "scripts/golden_paths.py", "check-junit", str(junit)]
         golden_code = process_tree.run_with_timeout([*golden, "--selected", str(node_file)], cwd=root, check=False).returncode
