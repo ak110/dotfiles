@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import os
@@ -425,3 +426,84 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     write(paths[0], response("second-0"), stamp + 1)
     assert total() == pytest.approx(first * 3 / 2)
     assert read == [paths[0].resolve()]
+
+
+def _gemini_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, records: dict[str, list[dict]]) -> None:
+    monkeypatch.setattr(
+        payg_budget.session_record_paths,
+        "payg_record_paths",
+        lambda _engine: [(name, tmp_path / f"{name}.jsonl") for name in records],
+    )
+    monkeypatch.setattr(payg_budget, "_session_record_entries", lambda path, strict: records[path.stem])
+    monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda: tmp_path / "registry")
+
+
+_RESPONSE = {
+    "type": "agent_response",
+    "model": "gemini-4-neon",
+    "usage": {"input_tokens": 10, "output_tokens": 5},
+    "timestamp": "2026-12-14T01:00:00+00:00",
+}
+
+
+@pytest.mark.parametrize(
+    ("records", "reason"),
+    [
+        ({}, payg_budget.NO_GEMINI_RECORD),
+        ({"empty": [{"type": "user_input", "timestamp": "2026-12-14T01:00:00+00:00"}]}, payg_budget.NO_GEMINI_RECORD),
+        ({"broken": [{**_RESPONSE, "usage": {"input_tokens": "10"}}]}, "agyの記録に、使用量か単価を読めない応答があります。"),
+        ({"priced": [_RESPONSE]}, ""),
+    ],
+)
+def test_gemini_models_tells_no_record_from_unreadable_record(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, records: dict[str, list[dict]], reason: str
+) -> None:
+    _gemini_records(monkeypatch, tmp_path, records)
+    assert payg_budget.gemini_models()[1] == reason
+
+
+def _gemini_status(**changes: object) -> payg_budget.PaygBudgetStatus:
+    base = payg_budget.PaygBudgetStatus(
+        engine="gemini",
+        raw="0",
+        budget_usd=0.0,
+        unlimited=False,
+        used_usd=0.0,
+        week_start=datetime.datetime(2026, 12, 14, tzinfo=datetime.UTC),
+        allowed=False,
+        reason=payg_budget.NO_GEMINI_RECORD,
+    )
+    return dataclasses.replace(base, **changes)
+
+
+@pytest.mark.parametrize(
+    ("changes", "key_configured", "expected"),
+    [
+        # pyfltr: allow-comment 鍵なし・予算0のどちらかで実績が無ければ省き、記録が無いだけの理由は示さない。
+        ({}, True, {"omittable": True}),
+        ({"budget_usd": 10.0, "raw": "10"}, False, {"omittable": True}),
+        # pyfltr: allow-comment 鍵ありで有限の正額か無制限なら、未使用でも残す。
+        ({"budget_usd": 10.0, "raw": "10"}, True, {"omittable": False}),
+        ({"budget_usd": None, "unlimited": True, "raw": "unlimited"}, True, {"omittable": False}),
+        # pyfltr: allow-comment 表示が0になる小さな実績でも残す。
+        ({"used_usd": 0.0001}, False, {"omittable": False}),
+        # pyfltr: allow-comment 未使用を確定できない理由は示し、省かない。
+        ({"reason": "agyの使用量を取得できません。"}, False, {"reason": "agyの使用量を取得できません。", "omittable": False}),
+        (
+            {"reason": "Geminiのモデル単価がないため従量課金を使えません。"},
+            False,
+            {
+                "reason": "Geminiのモデル単価がないため従量課金を使えません。",
+                "omittable": False,
+            },
+        ),
+    ],
+)
+def test_gemini_display_fields(changes: dict, key_configured: bool, expected: dict) -> None:
+    assert payg_budget.display_fields(_gemini_status(**changes), key_configured=key_configured) == expected
+
+
+def test_display_fields_keep_other_engines_unchanged() -> None:
+    status = _gemini_status(engine="claude", reason="")
+    assert payg_budget.display_fields(status, key_configured=False) == {}
+    assert payg_budget.display_fields(_gemini_status(engine="codex", reason="失敗"), key_configured=False) == {"reason": "失敗"}
