@@ -165,6 +165,8 @@ CLIでは`atk config set gemini_credits_api_key <値>`で登録・更新し、`a
   週・5時間枠の上限見込みと到達は、Claude・Codexと同じ規則で表示する
 - 従量課金: Claude・Codex・Antigravity（Gemini API）の今週（月曜0時JST区切り）の推定使用額と週予算を、ホストごとに1行で表示する。
   行に含まれる全ホストで週予算と今週の使用額がともに0と確認できたときは、その行を表示しない。
+  Antigravity（Gemini API）は、今週の使用実績がないと確認でき、`gemini_payg_api_key`が未設定か週予算が0のホストを省く。
+  使用量の読み取りや取得に失敗したホスト、判定を返さない旧版のホストは省かず、理由を添えて表示する。
   全行が当てはまるときは従量課金の節も表示しない。
   ログイン名が同じでも自動では合算しない。
   `atk serve`のホストと`remote_hosts`に登録したホストのうち、製品ごとの設定（`claude_payg_account`・`codex_payg_account`・`gemini_payg_account`）に同じアカウント名を設定したホストを、予算判定と同じ条件の1行にまとめる（設定の手順は[複数端末で同じ従量課金アカウントを合算する](claude-code-connection-examples.md#複数端末で同じ従量課金アカウントを合算する)）。
