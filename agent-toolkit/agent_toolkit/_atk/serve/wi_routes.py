@@ -197,6 +197,10 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
     async def wi_reference_names() -> quart.Response:
         return quart.jsonify(names=await workers.run(ops.reference_names))
 
+    @app.get("/api/uwi-closing-notices")
+    async def uwi_closing_notices() -> quart.Response:
+        return quart.jsonify(entries=await workers.run(ops.closing_notices))
+
     @app.get("/api/entries")
     async def entries() -> quart.Response:
         allowed = {
@@ -469,8 +473,13 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             raise _wi_operations.WebApiInputError("filenameは文字列で指定してください")
         expected_content = _specified_string(data, "expected_content")
         state_name = _optional_string(data, "state")
-        if state_name is not None and state_name not in (*wi_constants.WI_PROCESSABLE_STATES, wi_constants.WI_STATE_HOLD):
-            raise _wi_operations.WebApiInputError("stateはinbox、processingまたはholdで指定してください")
+        if state_name is not None and state_name not in (
+            *wi_constants.WI_PROCESSABLE_STATES,
+            wi_constants.WI_STATE_HOLD,
+            wi_constants.WI_STATE_ADOPTED,
+            wi_constants.WI_STATE_REJECTED,
+        ):
+            raise _wi_operations.WebApiInputError("stateはinbox、processing、hold、adoptedまたはrejectedで指定してください")
         if state_name is None:
             changed = await workers.run(ops.answer_uwi, data["filename"], data["answer"], expected_content)
         else:

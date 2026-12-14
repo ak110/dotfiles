@@ -54,7 +54,7 @@ def _matches(
     matches = {
         (WI_TYPE_UWI, path.name)
         for path, _, body, _, kind in rows
-        if kind == WI_TYPE_UWI and path.name in names and uwi_scan.is_uwi_answered(body)
+        if kind == WI_TYPE_UWI and path.name in names and uwi_scan.has_pending_user_post(body)
     }
     if target_repo is not None:
         cache: dict[str, str | None] = {}

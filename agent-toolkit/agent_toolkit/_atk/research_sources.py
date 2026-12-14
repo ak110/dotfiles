@@ -66,9 +66,10 @@ Fetch = Callable[[str, dict[str, str]], tuple[int, bytes]]
 
 RESULT_UWI = {
     "with_proposals": (
-        "`atk wi add --type=uwi --question-type=choice --source=run-skill "
+        "`atk wi add --type=uwi --question-file <JSON> --source=run-skill "
         "--scope=<起動入力のaccepted_scopesの先頭>`で1件保存する。"
-        "`--choices`は「推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る」とする。"
+        "JSONのchoicesのlabelは「推奨の提案を全て採用」「自由記入に書いた提案IDだけ採用」「全て見送る」とし、"
+        "それぞれのdescriptionに選んだ結果を書く。提案の一覧はbodyに書く。"
     ),
     "proposal_fields": (
         "提案ごとに一意の提案ID（P1など）、出所（URLと投稿日時）、対象リポジトリ、何をどう変えるか、便益、推奨を書く。"
@@ -82,8 +83,7 @@ RESULT_UWI = {
         "「# 報告: 週次の外部情報の調査の結果（<実行日>、<対象リポジトリ名>）」と題する。"
         "表題直後に、週次の予定で`atk run-skill`が調べた範囲では改善提案がないことと理由を伝える。"
         "調べられなかった範囲、指針の更新だけを別に起票した場合の対応、追加の依頼の有無も区別して示す。"
-        "続けて「<実行日>の週次の外部情報の調査（<対象リポジトリ名>）の結果について、この対応で問題ありませんか？」と尋ね、"
-        "問題があれば回答欄に是正内容を書くよう案内する。読んだ情報源と件数は判断材料に書く。"
+        "固定の問いと選択肢は`atk`が付けるため本文に書かない。読んだ情報源と件数は見出しを付けずに後の段落に書く。"
     ),
     "common": (
         "改善提案の有無だけでUWIの種類を決める。指針更新は選択肢にせず、投入した回だけ「指針の更新: <投入したAWI名>」を書く。"
@@ -96,7 +96,8 @@ RESULT_UWI = {
         "X由来の内容はURL・投稿ID・日時・短い抜粋と改善案だけを書き、本文の全文を書かない。"
     ),
     "answer_handling": (
-        "UWI本文に次を書く: 回答の処理では、選ばれた提案ごとにfrontmatterへ`proposal_id: <weekly_slot>/<提案ID>`を書いたAWIを"
+        "UWIの背景（JSONのbody）に次を書く: 回答の処理では、選ばれた提案ごとに"
+        "frontmatterへ`proposal_id: <weekly_slot>/<提案ID>`を書いたAWIを"
         "対象のリポジトリへ登録し（同じ提案IDのAWIがあれば`atk wi add`が登録を省く）、"
         "選ばれた購読提案だけを `atk run-script research-sources -- --add-account=<アカウント>` などで反映する。"
         "削除は `--remove-account=<アカウント>`、検索語は `--add-query=<検索語>` または `--remove-query=<検索語>` とする。"

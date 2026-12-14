@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -452,7 +452,10 @@ def test_uwi_accepts_matching_metadata_and_rejects_conflicts(
             choices="第一案, 第二案",
         )
         [saved] = notes.rglob(filename)
-        assert "choices: 第一案,第二案" in saved.read_text(encoding="utf-8")
+        parsed = frontmatter.parse_frontmatter(saved.read_text(encoding="utf-8"))
+        assert parsed is not None and "choices" not in parsed[0]
+        (post,) = uwi_thread.parse(parsed[1]).posts
+        assert [choice.label for choice in post.choices] == ["第一案", "第二案"]
 
 
 def test_add_saved_details_are_read_while_repo_lock_is_held(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -51,7 +51,14 @@ def enabled_for(identity: str) -> bool:
 
 
 def idempotency_key(account: str, resets_at: int) -> str:
-    return str(uuid.uuid5(_KEY_NAMESPACE, f"{account}:{resets_at}"))
+    """同じ枯渇に対する消費を1回にする冪等キー。  pyfltr: allow-comment
+
+    同じ窓でも観測ごとにresetsAtが1秒ほど揺れるため、時間単位に丸めて端末や再試行の間で同じキーにする。
+    別の窓が同じ時間に収まるのは窓が1時間以内に切り替わる時だけで、週の枠では起きない。
+    丸めの境界（毎時30分）をまたぐ揺れだけは別のキーになるが、境界に当たる窓は約1800分の1で、
+    複数の端末が同じ枯渇へ同時に消費を送る時に限るため受け入れる。
+    """
+    return str(uuid.uuid5(_KEY_NAMESPACE, f"{account}:{round(resets_at / 3600)}"))
 
 
 def _weekly_reached(raw: dict[str, Any]) -> tuple[bool, codex_weekly.Weekly]:
@@ -97,31 +104,6 @@ def _available_credit(selected: codex_weekly.Weekly) -> tuple[int, str | None]:
     if not candidates:
         return 0, None
     return available, min(candidates)[1]
-
-
-def _planned(identity: str, selected: codex_weekly.Weekly, credit_id: str | None) -> bool:
-    from agent_toolkit._atk import usage_control
-
-    saved = usage_control.local_store().snapshot().current
-    review = saved.decision.reset_review if saved is not None and saved.decision.next_review_at > time.time() else None
-    # 使用の根拠はユーザーの許可で、判断が同じアカウントへ別の計画を示した時だけ止める。  pyfltr: allow-comment
-    if review is None or review.account != identity:
-        return True
-    if (
-        selected.window is None
-        or review.right != credit_id
-        or time.time() >= review.expires_at
-        or selected.window_id not in review.targets
-        or (selected.window_id, selected.window.resetsAt) not in review.window_ends
-    ):
-        return False
-    return any(
-        isinstance(item, dict)
-        and item.get("id") == credit_id
-        and type(item.get("expiresAt")) in (int, float)
-        and time.time() < item["expiresAt"] <= review.expires_at
-        for item in (selected.reset_credits or {}).get("credits") or ()
-    )
 
 
 async def _rpc(request: Request, method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -177,9 +159,10 @@ async def reset_if_exhausted(request: Request, *, verify_permission: bool = Fals
             current = await run_file_operation(usage_control.local_store().snapshot)
             if current.cutover is not None and (not guarded or raw.get("accountId") != identity):
                 return Result(False, diagnostic="リセット対象の接続世代とアカウントを確認できない")
-            permitted = await run_file_operation(enabled_for, identity)
-            if not permitted or not await run_file_operation(_planned, identity, selected, credit_id):
-                return Result(False, diagnostic="リセット権の使用許可または対象の判断を確認できない")
+            if not await run_file_operation(enabled_for, identity):
+                return Result(False, diagnostic="リセット権の使用許可を確認できない")
+            if await run_file_operation(usage_control.reset_held, identity, selected.window.resetsAt):
+                return Result(False, diagnostic="期間配分の判断がこの週窓のリセット権の温存を選んでいるため使わない")
             if _available_credit(selected) != (available, credit_id):
                 return Result(False, diagnostic="リセット権の期限または対象が変わった")
         params: dict[str, Any] = {"idempotencyKey": idempotency_key(identity, selected.window.resetsAt)}

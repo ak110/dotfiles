@@ -6,6 +6,7 @@ import pytest
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -239,9 +240,13 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     assert metadata["state"] == "inbox"
     assert metadata["target_repo"] == "github.com/example/repo"
     assert metadata["question_type"] == "choice"
-    assert metadata["choices"] == "第一,第二"
+    # 画面から作った質問はスレッド形式で保存し、選択肢は1件目の投稿（ユーザーの問い）が持つ。  pyfltr: allow-comment
+    assert "choices" not in metadata
     assert "source" not in metadata
-    assert body == ("\n## 質問\n\n質問の本文\n\n## 回答\n\n<!-- ユーザーはこの行以降に回答を追記する -->\n")
+    thread = uwi_thread.parse(body)
+    assert thread.title == "質問の本文"
+    assert (thread.posts[0].author, thread.posts[0].kind) == (uwi_thread.AUTHOR_USER, uwi_thread.KIND_QUESTION)
+    assert [choice.label for choice in thread.posts[0].choices] == ["第一", "第二"]
 
     await page.get_by_role("button", name="新規追加").click()
     await dialog.locator("#create-kind").select_option("uwi")

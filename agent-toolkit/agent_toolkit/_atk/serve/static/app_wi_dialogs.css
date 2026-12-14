@@ -455,3 +455,64 @@
   height: auto;
   max-height: calc(100svh - 2rem);
 }
+
+/* スレッド形式のUWIの会話。投稿者と時刻を見出しに置き、エージェントとユーザーの投稿を帯の色で区別する。 pyfltr: allow-comment */
+.uwi-thread {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uwi-post {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left: var(--space-1) solid var(--color-control-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+}
+
+.uwi-post-user {
+  border-left-color: var(--color-primary);
+  background: var(--color-primary-quiet);
+}
+
+.uwi-post-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0 0 var(--space-1);
+  color: var(--color-secondary-text);
+}
+
+.uwi-post-author {
+  color: var(--color-text);
+  font-weight: var(--weight-strong);
+}
+
+.uwi-post-question-text {
+  margin: var(--space-1) 0;
+  font-weight: var(--weight-strong);
+}
+
+.uwi-post-reason,
+.uwi-post-verification > p:first-child {
+  margin: 0 0 var(--space-1);
+  color: var(--color-secondary-text);
+}
+
+.uwi-post-choices {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+}
+
+.uwi-choice-label {
+  font-weight: var(--weight-strong);
+}
+
+.uwi-choice-description::before {
+  content: "：";
+}

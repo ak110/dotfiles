@@ -9,9 +9,10 @@ import types
 import pytest
 
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
+from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_message
 
 _REPO = "github.com/test/package"
 _STORAGE = sync.Storage(local_only=True)
@@ -32,7 +33,7 @@ def _save(
     body = (
         "# 報告: 処理結果\n\n2026-12-06のpackageの作業結果について、この対応で問題ありませんか？\n\n確認した。"
         if title
-        else f"# 表示順を決める\n\n表示順はこれでよいですか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+        else question_message("表示順はこれでよいですか？", tuple(POST_APPROVAL_CHOICES), title="表示順を決める")
     )
     return add.add_entries(
         notes if destination is None else destination,

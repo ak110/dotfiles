@@ -298,3 +298,37 @@ def test_late_delivery_keeps_the_newer_scan_cursor(tmp_path: pathlib.Path, monke
 
     monkeypatch.setattr(process_wi_notifications.queue_changes, "scan", unexpected_scan)
     assert process_wi_notifications.build_notice(_SESSION) is None
+
+
+def _save_thread(notes: pathlib.Path, number: int, thread: object) -> str:
+    from agent_toolkit._atk.wi import uwi_thread
+
+    assert isinstance(thread, uwi_thread.Thread)
+    name = f"20261101-000000-{number:03d}.md"
+    path = notes / "2026" / "11" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\ntype: uwi\nstate: inbox\ntarget_repo: {_REPO}\n---\n" + thread.render(), encoding="utf-8")
+    return name
+
+
+def test_thread_answered_before_start_is_not_new_but_later_posts_are(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_toolkit._atk.wi import uwi_thread
+
+    notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
+    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), None, None)
+    thread = uwi_thread.new_question_thread(question)
+    thread = thread.with_posts([*thread.posts, uwi_thread.user_post("A")])
+    name = _save_thread(notes, 7, thread)
+    _record_start(notes)
+    assert process_wi_notifications.build_notice(_SESSION) is None, "開始前に回答済みの投稿は新着にしない"
+    reask = uwi_thread.question_post(question)
+    thread = thread.with_posts([*thread.posts, reask, uwi_thread.user_post("B")])
+    _save_thread(notes, 7, thread)
+    _commit(notes)
+    payload = json.dumps({"session_id": _SESSION, "tool_name": "Read", "tool_input": {}, "tool_response": "本文"})
+    assert posttooluse.main(payload) == 0
+    notice = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert name in notice and "新たに回答されたUWI" in notice
+    assert process_wi_notifications.build_notice(_SESSION) is None, "同じ投稿は1回だけ届ける"

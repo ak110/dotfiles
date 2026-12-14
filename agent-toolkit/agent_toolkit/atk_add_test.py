@@ -357,8 +357,8 @@ class TestAddBatchOption:
             ["--source=session-review"],
             ["--scope=name"],
             ["--question-type=yes-no"],
-            ["--choices=A,B"],
-            ["--choices=A", "--choices=B,C"],
+            ["--question-file=q.json"],
+            ["--question-file=q1.json", "--question-file=q2.json"],
             ["--depends-on=other.md"],
         ],
     )

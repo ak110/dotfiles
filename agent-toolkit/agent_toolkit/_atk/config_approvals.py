@@ -199,7 +199,7 @@ def _cell(value: str) -> str:
 
 def render_message(request: dict[str, Any], *, command: str, reason: str) -> str:
     """承認のUWIの原稿を固定の雛形から組み立てる。エージェントが渡すのはコマンドと理由だけにする。  pyfltr: allow-comment"""
-    from agent_toolkit._atk.wi import frontmatter as _frontmatter
+    from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 
     tool_input = request["tool_input"]
     limit = operation_approvals.operation_limit(request)
@@ -211,19 +211,17 @@ def render_message(request: dict[str, Any], *, command: str, reason: str) -> str
     else:
         deadline = "なし（保存値として残る）"
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in _changes(tool_input))
-    body = f"""# モデル・接続設定の変更を許可するか: `{_cell(command.splitlines()[0])}`
+    background = f"""このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいかを尋ねます。
+「許可する」と答えると、エージェントが同じコマンドを{limit}回まで確認なしで実行します。
+値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直します。
 
-このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいか。
-「許可する」と答えると、エージェントが同じコマンドを{limit}回まで確認なしで実行する。
-値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直す。
-
-## 実行するコマンド
+実行するコマンド:
 
 ```sh
 {command}
 ```
 
-## 変わる設定
+変わる設定:
 
 | キー | 現在の実効値 | 変更後 |
 | --- | --- | --- |
@@ -231,25 +229,24 @@ def render_message(request: dict[str, Any], *, command: str, reason: str) -> str
 
 期限: {deadline}
 
-## 理由
+理由: {reason.strip()}
 
-{reason.strip()}
-
-## 判断材料
-
-ユーザーにしか決められない点: 上の表の変更内容と適用期間を受け入れるか。
-エージェントが代われない理由: [出所: なし] 変更を実行するエージェントは、自分の変更を承認できない。
-確かめ方: 不要（変更の可否を決める判断で、環境の状態を確かめずに答えられる）
-
-## 照合用の記録
-
-回答時に、この記録と実行するコマンドの中身が結び付けられる。
+回答時に、次の記録と実行するコマンドの中身が結び付けられます。
 
 ```json
 {operation_approvals.request_display(request)}
-```
-"""
-    return _frontmatter.serialize_frontmatter({"permission_request": json.dumps(request, ensure_ascii=False)}, body)
+```"""
+    question = _uwi_thread.QuestionInput(
+        question=f"モデル・接続設定の変更 `{_cell(command.splitlines()[0])}` を許可しますか？",
+        choices=(
+            _uwi_thread.Choice(ALLOW_CHOICE, f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"),
+            _uwi_thread.Choice(DENY_CHOICE, "エージェントは設定を変えずに作業を続けます。"),
+        ),
+        reason="[出所: なし] 変更を実行するエージェントは、自分の変更を承認できません。",
+        verification="不要（変更の可否を決める判断で、環境の状態を確かめずに答えられる）",
+        body=background,
+    )
+    return _uwi_thread.question_message(question, frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)})
 
 
 def build_parser(sub: argparse._SubParsersAction) -> None:
@@ -313,7 +310,6 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
             now=datetime.datetime.now(datetime.UTC),
             entry_type="uwi",
             question_type="choice",
-            choices=f"{ALLOW_CHOICE},{DENY_CHOICE}",
             storage=_wi_sync.DEFAULT_STORAGE,
             submitter_session=_wi_add.resolve_submitter_session(),
             diagnose_commit_identity=True,
@@ -340,9 +336,9 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
     from agent_toolkit._atk.wi import entries as _wi_entries
     from agent_toolkit._atk.wi import frontmatter as _frontmatter
     from agent_toolkit._atk.wi import sync as _wi_sync
+    from agent_toolkit._atk.wi import uwi_body as _uwi_body
     from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
     from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
-    from agent_toolkit._atk.wi.uwi import ANSWER_MARKER
 
     root = _uwi_scan.private_notes_root()
     if root is None:
@@ -350,17 +346,18 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
     try:
         for path, _repo, text, _state, _kind in list(_wi_entries.iter_entries(root, WI_ACTIVE_STATES, None, "uwi")):
             parsed = _frontmatter.parse_frontmatter(text)
-            if parsed is None or ANSWER_MARKER not in parsed[1]:
+            parts = _uwi_body.approval_parts(parsed[1]) if parsed is not None else None
+            if parsed is None or parts is None:
                 continue
             metadata, body = parsed
             saved = operation_approvals.parse_request(metadata.get("permission_request"))
             if saved is None or saved["tool_name"] != TOOL_NAME:
                 continue
             request = {**saved, "tool_input": tool_input}
-            question, answer = body.rsplit(ANSWER_MARKER, 1)
+            question, answer, choices = parts
             if operation_approvals.fingerprint(request) != operation_approvals.fingerprint(
                 saved
-            ) or not operation_approvals.matches(metadata, question, answer, request):
+            ) or not operation_approvals.matches(metadata, question, answer, request, choices=choices):
                 continue
             with _wi_sync.DEFAULT_STORAGE.mutation(root) as mutation:
                 latest = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
@@ -371,7 +368,7 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
                 ):
                     return None
                 metadata = latest[0]
-                if not operation_approvals.consume(metadata, question, answer, request):
+                if not operation_approvals.consume(metadata, question, answer, request, choices=choices):
                     return None
                 metadata["operation_approval_last_use"] = {
                     "at": datetime.datetime.now().astimezone().isoformat(),

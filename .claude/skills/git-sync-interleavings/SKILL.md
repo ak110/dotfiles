@@ -1,5 +1,5 @@
 ---
-verified-digest: 794cd5242aeb4b018187340d0ab21352826f1cd7be55636df63af9bbc82eb417
+verified-digest: a743312947e6e167d783825112ae74d43c0b7760dab9b9d90674b026895ac330
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -294,3 +294,6 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
   同期の排他とcommitの単位は変わらず、網羅検査の主体が呼ばない`transitions.py`の変更である。
   Linuxで`shared-clone`の17通りに違反はなかった。
   上限を超えた場合に先の項目も保存しないことは`waits_recheck_test.py`で別に確かめた。
+- 2026年12月14日、UWIのスレッド形式の取り込みで、`transitions.py`の採否の確定に閉じる一言の投稿の書き込みと報告の確認の拒否を、`transition_preflight.py`の回答の判定に会話形式の判定を足した。
+  閉じる一言は同じ変更の中で項目の本文へ書き、同期の排他とcommitの単位は変わらず、網羅検査の主体が呼ばない`transitions.py`の変更である。
+  developとのmergeの後の統合候補で、Linuxの`shared-clone`の17通りに違反はなく、補助試験と関連試験165件の成功（7件は網羅検査の変数がなくskip）を確かめた。

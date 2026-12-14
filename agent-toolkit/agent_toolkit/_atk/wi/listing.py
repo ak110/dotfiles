@@ -682,7 +682,7 @@ def _progress_rows(
         for entry in scope.entries
         if entry[3] in WI_PROCESSABLE_STATES
         and (entry[3] == WI_STATE_PROCESSING or entry[0].name in ready or entry[0].name in waiting)
-        and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(entry[2]))
+        and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.has_pending_user_post(entry[2]))
     ]
     new = {entry[0] for entry in _wi_snapshot.new_entries(candidates, baseline)} if baseline is not None else set()
     started = _lease.held(session_id, scope.private_notes) if new else {}

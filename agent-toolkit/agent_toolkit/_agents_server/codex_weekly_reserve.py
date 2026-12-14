@@ -7,6 +7,7 @@ from agent_toolkit._atk import codex_connection, config_resolution, usage_refres
 from agent_toolkit._atk.usage_limit_policy import should_wait
 from agent_toolkit._common import codex_models, codex_reserve, connection_limit, usage_settings
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._atk import usage_control
 
 NEXT_ACTION = (
     "Codexの委譲は週次枠のリセット後に再開する。急ぎの作業はClaudeなど別エンジンの候補で起動する。"
@@ -46,8 +47,14 @@ async def current() -> codex_reserve.Reserve | None:
 
 
 def _recoverable(limit: codex_reserve.Limit) -> bool:
-    """`codex_auto_reset`のリセット権で回復しうるかを返す。在庫が未観測なら回復しうるとする。  pyfltr: allow-comment"""
+    """`codex_auto_reset`のリセット権で回復しうるかを返す。在庫が未観測なら回復しうるとする。  pyfltr: allow-comment
+
+    期間配分の判断が今のアカウントの権利の温存を選んでいれば、起動しても使わないため回復しないとする。
+    """
     if not limit.weekly_only or not config_resolution.codex_auto_reset_enabled():
+        return False
+    current = config_resolution.current_account("codex")
+    if current is not None and usage_control.reset_held(current.removeprefix("codex:"), limit.resets_at):
         return False
     count = usage_settings.read_metadata("codex").get("reset_available_count")
     return not isinstance(count, (int, float)) or isinstance(count, bool) or count > 0

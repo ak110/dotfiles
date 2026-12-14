@@ -1,12 +1,13 @@
 import pathlib
 import subprocess
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -15,15 +16,13 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import (
     _add_body_input_args,
     _choice_argv,
-    _cmd_add_args,
     _patch_add_git,
     _patch_cmd_add_operations,
     _prepare_notes,
-    _run_public_add,
 )
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS as _AGENT_AWI_SECTIONS
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
@@ -172,7 +171,7 @@ def test_uwi_requires_question_type_and_rejects_free_form(
     assert exc_info.value.code == 2
     err = capsys.readouterr().err
     assert err.startswith("失敗: ")
-    assert "--question-type=choice --choices" in err
+    assert "--question-file" in err
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
@@ -187,7 +186,9 @@ def test_public_add_choice_variants(tmp_path: pathlib.Path, monkeypatch: pytest.
     saved = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
     parsed = frontmatter.parse_frontmatter(saved)
     assert parsed is not None
-    assert parsed[0]["choices"] == "A,B,C"
+    assert "choices" not in parsed[0]
+    (post,) = uwi_thread.parse(parsed[1]).posts
+    assert [choice.label for choice in post.choices] == ["A", "B", "C"]
 
 
 @pytest.mark.parametrize("choices", ["A", " , A, ", " , "])
@@ -211,36 +212,58 @@ def test_public_add_choice_requires_two_options(
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
+def _run_question_add(
+    tmp_path: pathlib.Path, *, dry_run: bool = False, question: str = "どの案を選びますか？", **fields: Any
+) -> None:
+    """sourceのある質問を`--question-file`で公開CLIから投入する。  pyfltr: allow-comment"""
+    path = tmp_path / "question.json"
+    path.write_text(question_json(question, **fields), encoding="utf-8")
+    argv = [
+        "wi",
+        "add",
+        "--target-repo",
+        "github.com/example/repo",
+        "--type=uwi",
+        "--source",
+        "test",
+        "--question-file",
+        str(path),
+    ]
+    if dry_run:
+        argv.append("--dry-run")
+    try:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    except SystemExit as error:
+        if error.code != 0:
+            raise
+
+
 @pytest.mark.parametrize("dry_run", [False, True])
 @pytest.mark.parametrize(
-    "message",
+    "fields",
     [
-        "Windowsで2つの検査が終了0で完走するかを確認してもらえますか？",
-        "管理者を追加しました。問題ありませんか？\n\n## 判断材料\n\nユーザーにしか決められない点: ",
-        f"選びますか？\n\n## 判断材料\n\n```text\n{UWI_DECISION_FIELDS}\n```",
-        f"選びますか？\n\n## 別の節\n\n{UWI_DECISION_FIELDS}",
+        {"question": "Windowsで2つの検査が終了0で完走するかを確認してもらえますか？", "reason": None, "verification": None},
+        {"question": "管理者を追加しました。問題ありませんか？", "reason": ""},
+        {"question": "選びますか？", "reason": "どちらも仕様を満たすため、選好を尋ねる。"},
+        {"question": "選びますか？", "reason": None, "body": "尋ねる理由: [出所: なし] 選好を尋ねる。"},
     ],
 )
-def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys, message, dry_run):
+def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys, fields, dry_run):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI, dry_run=dry_run)
 
     with pytest.raises(SystemExit) as failed:
-        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        _run_question_add(tmp_path, dry_run=dry_run, **fields)
 
     assert failed.value.code == 1
     diagnostic = capsys.readouterr().err
-    assert "ユーザーにしか決められない点:" in diagnostic
-    assert "エージェントが代われない理由:" in diagnostic
+    assert "尋ねる理由（reason）" in diagnostic
+    assert "出所の印" in diagnostic
     assert "確認要否の判定" in diagnostic
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
-_STATE_QUESTION_FIELDS = (
-    "ユーザーにしか決められない点: 仕事の環境のdotfilesの版（その環境での観測）。\n"
-    "エージェントが代われない理由: [出所: なし] 仕事の環境へはエージェントから接続できない。"
-)
+_STATE_QUESTION_REASON = "[出所: なし] 仕事の環境のdotfilesの版は、仕事の環境へエージェントから接続できないため確かめられない。"
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
@@ -248,31 +271,30 @@ def test_public_question_without_how_to_check_is_rejected_with_both_forms(tmp_pa
     """2026-12-08、状態を尋ねるUWIが確かめ方を書かずに保存され、ユーザーが確認手順を求めた。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    message = f"更新済みですか？\n\n## 判断材料\n\n{_STATE_QUESTION_FIELDS}"
-    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI, dry_run=dry_run)
 
     with pytest.raises(SystemExit) as failed:
-        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        _run_question_add(
+            tmp_path, dry_run=dry_run, question="更新済みですか？", reason=_STATE_QUESTION_REASON, verification=None
+        )
 
     assert failed.value.code == 1
     diagnostic = capsys.readouterr().err
-    assert "確かめ方:" in diagnostic and "ユーザーにしか決められない点:" not in diagnostic.split("次の操作")[0]
-    assert "そのまま貼り付けて実行できるコマンド" in diagnostic and "確かめ方: 不要（<理由>）" in diagnostic
+    assert "確かめ方（verification）" in diagnostic and "尋ねる理由" not in diagnostic.split("次の操作")[0]
+    assert "そのまま貼り付けて実行できるコマンド" in diagnostic and "`不要（<理由>）`" in diagnostic
     assert "ユーザーへ操作を依頼する場合" in diagnostic
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
 @pytest.mark.parametrize(
     "how_to_check",
-    ["確かめ方: 各環境で `atk --version` を実行し、2.352.0以降なら「はい」。", "確かめ方: 不要（選好を尋ねる問い）。"],
+    ["各環境で `atk --version` を実行し、2.352.0以降なら「はい」。", "不要（選好を尋ねる問い）。"],
 )
 def test_public_question_accepts_either_form_of_how_to_check(tmp_path, monkeypatch, how_to_check):
-    notes = _setup_notes(tmp_path)
+    _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    message = f"更新済みですか？\n\n## 判断材料\n\n{_STATE_QUESTION_FIELDS}\n{how_to_check}"
-    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI, dry_run=True)
-
-    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    _run_question_add(
+        tmp_path, dry_run=True, question="更新済みですか？", reason=_STATE_QUESTION_REASON, verification=how_to_check
+    )
 
 
 def test_uwi_choice_question_type_is_saved_with_choices(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -418,13 +440,10 @@ def test_public_add_rejects_technical_or_missing_origin(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     prefix = f"[出所: {source}] " if declared else ""
-    message = (
-        f"{question}\n\n## 判断材料\n\nユーザーにしか決められない点: {point}\n"
-        f"エージェントが代われない理由: {prefix}{reason}\n確かめ方: 不要（判断を尋ねるため）"
-    )
-    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI)
     with pytest.raises(SystemExit) as failed:
-        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        _run_question_add(
+            tmp_path, question=question, body=point, reason=f"{prefix}{reason}", verification="不要（判断を尋ねるため）"
+        )
     assert failed.value.code == 1
     assert "出所" in capsys.readouterr().err
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
@@ -441,10 +460,7 @@ def test_public_add_rejects_technical_or_missing_origin(
 def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, origin, reason):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    message = (
-        f"{question}\n\n## 判断材料\n\n- ユーザーにしか決められない点: {question}\n"
-        f"- エージェントが代われない理由: [出所: {origin}] {reason}\n- 確かめ方: 不要（ユーザーの判断か入力）"
+    _run_question_add(
+        tmp_path, question=question, reason=f"[出所: {origin}] {reason}", verification="不要（ユーザーの判断か入力）"
     )
-    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI)
-    _run_public_add(args, notes, _FIXED_DT, tmp_path)
     assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))

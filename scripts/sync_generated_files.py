@@ -55,6 +55,7 @@ RETURN_TARGETS = (
     ("usage-trial", "skills/delegate/roles/usage-trial.parent.md", "使い手の試行の返却契約", 2),
     ("process-loop-audit", "skills/delegate/roles/process-loop-audit.parent.md", "監査役の返却契約", 2),
     ("allocation-review", "skills/delegate/SKILL.md", "期間配分の見直し担当の返却契約", 3),
+    ("allocation-reset-check", "skills/delegate/SKILL.md", "リセット権の判断の確認担当の返却契約", 3),
 )
 
 

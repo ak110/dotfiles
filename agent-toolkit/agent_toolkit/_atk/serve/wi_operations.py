@@ -19,7 +19,7 @@ import markdown_it
 import mdit_py_plugins.footnote
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk.serve import entry_index, uwi_thread_view
 from agent_toolkit._atk.wi import add as awi_add
 from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
@@ -35,6 +35,7 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
 from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
+from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.formatters import uwi_question_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, unique_dated_entry_path
@@ -199,6 +200,7 @@ def _entry(
 ) -> dict[str, object]:
     report = kind == wi_constants.WI_TYPE_UWI and wi_uwi_scan.is_report(text)
     answered = wi_uwi_scan.is_uwi_answered(text) if kind == wi_constants.WI_TYPE_UWI and not report else None
+    thread = wi_uwi_thread.parse_or_none(body) if kind == wi_constants.WI_TYPE_UWI else None
     # 画面用の期限は着手可否判定と同じ適用条件で返す。保存値は詳細の`frontmatter_entries`が別に返す。
     cooldown = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
     merge_branch = wi_filters.merge_branch(kind, metadata)
@@ -216,6 +218,12 @@ def _entry(
         "target_repo": _json_compatible(metadata.get("target_repo")),
         "source": _json_compatible(metadata.get("source")),
         "summary": _summary(body, kind),
+        # スレッド形式のUWIでユーザーへ通知するエージェントの投稿（問いと、ユーザーの投稿の直後の投稿）。  pyfltr: allow-comment
+        **(
+            {"notify_posts": [post.id for post in thread.notifiable_agent_posts()], "first_post": thread.posts[0].id}
+            if thread is not None
+            else {}
+        ),
         "updated_at": updated_at
         if updated_at is not None
         else datetime.datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(),
@@ -584,6 +592,41 @@ class Operations:
     ) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
         return self._entries(filters)
 
+    def closing_notices(self, *, within: datetime.timedelta = datetime.timedelta(days=1)) -> list[dict[str, object]]:
+        """閉じたスレッド形式のUWIのうち、最後の投稿がユーザーの投稿の直後の閉じる一言である項目を返す。
+
+        閉じる一言は閉じた後にだけ現れ、未終了の項目の一覧に載らないため、通知の走査へ別に渡す。
+        読む本文を抑えるため、更新が`within`以内の項目に限る。
+        pyfltr: allow-comment
+        """
+        closed = {wi_constants.WI_STATE_ADOPTED, wi_constants.WI_STATE_REJECTED}
+        scanned, _warnings = self._entry_index.scan(closed)
+        cutoff = datetime.datetime.now().astimezone() - within
+        notices: list[dict[str, object]] = []
+        for indexed in scanned:
+            if indexed.kind != wi_constants.WI_TYPE_UWI or indexed.state not in closed:
+                continue
+            try:
+                if datetime.datetime.fromisoformat(indexed.updated_at) < cutoff:
+                    continue
+            except TypeError, ValueError:
+                continue
+            thread = wi_uwi_thread.parse_or_none(indexed.body)
+            if thread is None or thread.posts[-1].kind != wi_uwi_thread.KIND_CLOSING:
+                continue
+            if thread.posts[-1] not in thread.notifiable_agent_posts():
+                continue
+            notices.append(
+                {
+                    "kind": wi_constants.WI_TYPE_UWI,
+                    "state": indexed.state,
+                    "filename": indexed.path.name,
+                    "notify_posts": [thread.posts[-1].id],
+                    "first_post": thread.posts[0].id,
+                }
+            )
+        return notices
+
     def detail(self, state: str, filename: str) -> dict[str, object]:
         if state not in _ENTRY_STATES:
             raise WebApiInputError("stateが不正です")
@@ -636,11 +679,29 @@ class Operations:
                 if other_names_possible
                 else set()
             )
+            thread_fields = (
+                uwi_thread_view.detail_fields(
+                    body,
+                    MARKDOWN.render,
+                    closed=state in {wi_constants.WI_STATE_ADOPTED, wi_constants.WI_STATE_REJECTED},
+                )
+                if kind == wi_constants.WI_TYPE_UWI
+                else None
+            )
+            if thread_fields is not None:
+                thread_choices = thread_fields["choices"]
+                if question_type != wi_constants.QUESTION_TYPE_POST_APPROVAL:
+                    question_type = wi_constants.QUESTION_TYPE_CHOICE if thread_choices else question_type
+                choices = thread_choices if isinstance(thread_choices, list) else []
             return {
                 **detail_entry,
                 "referenced_wi_names": sorted(names),
                 "content": text,
-                "content_html": _render_content(display_text),
+                "content_html": (
+                    _render_frontmatter_table(metadata) + str(thread_fields["body_html"])
+                    if thread_fields is not None and "body_html" in thread_fields
+                    else _render_content(display_text)
+                ),
                 "body_html": _render_body(display_text),
                 "frontmatter_entries": (
                     _json_compatible_mapping_entries(metadata) if isinstance(metadata, collections.abc.Mapping) else []
@@ -650,6 +711,8 @@ class Operations:
                 "answer": _uwi_answer(text, kind or "unknown"),
                 "user_comment": extracted_comment,
                 "user_comment_editable": comment_editable,
+                "thread": False,
+                **(thread_fields or {}),
             }
         except FileNotFoundError as error:
             raise FileNotFoundError(filename) from error
@@ -871,6 +934,7 @@ class Operations:
             storage=self._storage,
             expected_content=expected_content,
             allow_clear=True,
+            edit_latest=True,
         )
 
     def transition(

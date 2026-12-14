@@ -14,6 +14,8 @@ from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     WI_STATE_ADOPTED,
@@ -29,6 +31,7 @@ from agent_toolkit._atk.wi.mutations.targets import (
     changed_components,
     commit_values_by_path,
 )
+from agent_toolkit._atk.wi.web_input import WebInputError
 
 
 @dataclasses.dataclass(frozen=True)
@@ -100,6 +103,7 @@ def _apply_transition(
     answer_notes: dict[pathlib.Path, str],
     lease: _lease.Owner | None,
     actor_is_agent: bool,
+    closing_reply: str | None = None,
 ) -> None:
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
@@ -115,6 +119,10 @@ def _apply_transition(
         return
     _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown, actor_is_agent=actor_is_agent)
     for path in paths:
+        if action in {"adopt", "reject"} and closing_reply is not None:
+            _frontmatter.write_entry_text(
+                path, _uwi_thread.add_closing_post(path.read_text(encoding="utf-8"), closing_reply, now=now)
+            )
         if action in {"adopt", "reject"}:
             _wi_entries.stamp_result(
                 path,
@@ -193,6 +201,27 @@ def _record_lane_returns(names: list[str]) -> None:
         )
 
 
+def _reject_report_with_pending_reply(paths: typing.Iterable[pathlib.Path]) -> None:
+    """ユーザーの確認で、エージェントが未処理の返信を持つスレッド形式の報告を閉じさせない。
+
+    閉じると返信がエージェントの処理候補から外れるため。エージェントが閉じる経路（`--reply`）は対象外。
+    pyfltr: allow-comment
+    """
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        body = _uwi_thread.body_of(text)
+        thread = _uwi_thread.parse_or_none(body) if _uwi_thread.is_thread(body) else None
+        if thread is None or not _uwi_scan.is_report(text) or not thread.pending_user_posts():
+            continue
+        raise WebInputError(
+            f"返信への返事を待っている報告は確認できない: {path.name}",
+            next_action=(
+                "エージェントの返事を待ってから確認する。返信を取り消して確認するときは、"
+                "`atk serve`の詳細で返信を空にして保存してから確認する"
+            ),
+        )
+
+
 def transition_entries(
     private_notes: pathlib.Path,
     *,
@@ -215,8 +244,16 @@ def transition_entries(
     answer_dispositions: str | None = None,
     user_instruction: bool = False,
     force_lease_reason: str | None = None,
+    closing_reply: str | None = None,
 ) -> list[str]:
+    """項目の状態を移す。
+
+    `closing_reply`は、閉じるスレッド形式のUWIへ残すユーザーへの最後の一言とする（adopt・rejectだけ）。
+    pyfltr: allow-comment
+    """
     cooldown = cooldown or Cooldown()
+    if closing_reply is not None and (action not in {"adopt", "reject"} or not closing_reply.strip()):
+        raise WebInputError("閉じる一言はadopt・rejectで空でない本文を指定する", next_action="--replyへユーザーへの一言を書く")
     normalized_force_lease: str | None = None
     if force_lease_reason is not None:
         normalized_force_lease = force_lease_reason.strip()
@@ -268,6 +305,11 @@ def transition_entries(
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
+        if action == "adopt" and not actor_is_agent:
+            _reject_report_with_pending_reply(paths)
+        if closing_reply is not None:
+            for path in paths:
+                _uwi_thread.add_closing_post(path.read_text(encoding="utf-8"), closing_reply)
         commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = (
             commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
             if action in {"adopt", "reject"}
@@ -291,6 +333,7 @@ def transition_entries(
             answer_notes=answer_notes,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
             actor_is_agent=actor_is_agent,
+            closing_reply=closing_reply,
         )
         for path in attachment_paths:
             path.unlink()

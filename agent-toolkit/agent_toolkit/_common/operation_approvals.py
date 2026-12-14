@@ -107,19 +107,34 @@ def _remaining(approval: dict[str, Any], limit: int) -> int | None:
     return remaining if remaining <= limit else None
 
 
-def bind_answer(metadata: dict[str, Any], question: str, answer: str) -> None:
+SUPERSEDED = "superseded"
+"""スレッド形式で、後の投稿か聞き直しにより外れた承認。同じ要求への後の許可で有効へ戻る。  pyfltr: allow-comment"""
+
+
+def bind_answer(metadata: dict[str, Any], question: str, answer: str, *, choices: list[str] | None = None) -> None:
+    """回答を許可の記録へ結び付ける。
+
+    `choices`は問いの選択肢で、省けばfrontmatterの`choices`を使う（スレッド形式のUWIは直近の問いの選択肢を渡す）。
+    スレッド形式（`choices`を渡す経路）では、別の投稿や聞き直しで外れた有効な承認を`superseded`とし、
+    同じ要求への後の許可で有効へ戻す（最新の投稿が有効）。消費済み・取消済みの状態と残り回数は引き継ぎ、復活させない。
+    旧形式は外れた承認を`revoked`とし、後の許可でも有効へ戻さない。
+    pyfltr: allow-comment
+    """
     previous = metadata.pop("operation_approval", None)
+    thread = choices is not None
 
     def invalidate() -> None:
         if isinstance(previous, dict):
-            metadata["operation_approval"] = {**previous, "state": "revoked"}
+            state = previous.get("state")
+            state = (SUPERSEDED if state == "approved" else state) if thread else "revoked"
+            metadata["operation_approval"] = {**previous, "state": state}
 
     request = parse_request(metadata.get("permission_request"))
     if request is None:
         invalidate()
         return
-    choices = metadata.get("choices")
-
+    if choices is None:
+        choices = metadata.get("choices")
     if isinstance(choices, str):
         choices = [choice.strip() for choice in choices.split(",")]
     if not isinstance(choices, list) or choices.count(request["allow_choice"]) != 1:
@@ -143,6 +158,8 @@ def bind_answer(metadata: dict[str, Any], question: str, answer: str) -> None:
 
     if isinstance(previous, dict) and previous.get("request_hash") == approval["request_hash"]:
         approval["state"] = previous.get("state", "invalid")
+        if thread and approval["state"] == SUPERSEDED:
+            approval["state"] = "approved"
         if limit is not None and limit > 1:
             remaining = _remaining(previous, limit)
             if remaining is not None:
@@ -152,9 +169,11 @@ def bind_answer(metadata: dict[str, Any], question: str, answer: str) -> None:
     metadata["operation_approval"] = approval
 
 
-def matches(metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any]) -> bool:
+def matches(
+    metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any], *, choices: list[str] | None = None
+) -> bool:
     candidate = dict(metadata)
-    bind_answer(candidate, question, answer)
+    bind_answer(candidate, question, answer, choices=choices)
     approval = candidate.get("operation_approval")
     limit = operation_limit(operation)
     return (
@@ -168,10 +187,12 @@ def matches(metadata: dict[str, Any], question: str, answer: str, operation: dic
     )
 
 
-def consume(metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any]) -> bool:
+def consume(
+    metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any], *, choices: list[str] | None = None
+) -> bool:
     """一致する許可を消費する。呼出側は同じ保存排他内で永続化する。"""
     limit = operation_limit(operation)
-    if limit is None or not matches(metadata, question, answer, operation):
+    if limit is None or not matches(metadata, question, answer, operation, choices=choices):
         return False
     approval = {**metadata["operation_approval"]}
     if limit > 1:

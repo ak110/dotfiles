@@ -47,7 +47,7 @@ async def test_add_choice_requires_two_options(tmp_path: pathlib.Path, monkeypat
     }
     rejected = await client.post("/api/entries", json=payload)
     assert rejected.status_code == 400
-    assert "2件以上" in (await rejected.get_json())["error"]
+    assert "2つ以上" in (await rejected.get_json())["error"]
     assert not list(tmp_path.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     accepted = await client.post("/api/entries", json={**payload, "choices": ["A", "B,C"]})
     assert accepted.status_code == 201

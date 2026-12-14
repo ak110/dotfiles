@@ -4,11 +4,11 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import add_cli, frontmatter
+from agent_toolkit._atk.wi import add_cli, frontmatter, uwi_thread
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
-from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES, WI_TYPE_UWI
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import (
     _cmd_add_args,
@@ -18,24 +18,27 @@ from agent_toolkit._testing.wi_add_support import (
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS as _AGENT_AWI_SECTIONS
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
 def test_public_add_post_approval_uses_fixed_choices(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    args = _cmd_add_args(
-        tmp_path, f"実施した対応で問題ありませんか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", source="test", entry_type="uwi"
-    )
-    args.question_type = "post-approval"
-    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    question = tmp_path / "question.json"
+    question.write_text(question_json("実施した対応で問題ありませんか？", ()), encoding="utf-8")
+    argv = ["wi", "add", "--target-repo", "github.com/example/repo", "--type=uwi", "--source=test"]
+    with pytest.raises(SystemExit) as finished:
+        atk.main([*argv, "--question-type=post-approval", "--question-file", str(question)], home=tmp_path, now=_FIXED_DT)
+    assert finished.value.code == 0
     paths = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     assert len(paths) == 1
     parsed = frontmatter.parse_frontmatter(paths[0].read_text(encoding="utf-8"))
     assert parsed is not None
     assert parsed[0]["question_type"] == "post-approval"
     assert "choices" not in parsed[0]
+    (post,) = uwi_thread.parse(parsed[1]).posts
+    assert tuple(choice.label for choice in post.choices) == POST_APPROVAL_CHOICES
 
 
 def test_add_dry_run_validates_without_side_effects(
@@ -78,8 +81,8 @@ def test_add_dry_run_rejects_invalid_input(
     with pytest.raises(SystemExit) as exc_info:
         _run_public_add(args, notes, _FIXED_DT, tmp_path)
 
-    assert exc_info.value.code == 2
-    assert "--question-type=choice のときは --choices" in capsys.readouterr().err
+    assert exc_info.value.code == 1
+    assert "質問には選択肢が2つ以上必要です" in capsys.readouterr().err
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 

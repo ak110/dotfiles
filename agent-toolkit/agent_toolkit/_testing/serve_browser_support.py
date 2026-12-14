@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import dataclasses
+import datetime
 import functools
 import json
 import os
@@ -25,12 +26,17 @@ from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import state_paths, windows_job
+from agent_toolkit._common import payg_budget, state_paths, windows_job
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
 _READ_RETRY_TIMEOUT_SEC = 10.0
+# pyfltr: allow-comment 画面試験で今週の始まりから経過した時間。
+# pyfltr: allow-comment 使用率と週の経過率の比較（見込み・帯）が実行の曜日で変わらないよう固定する。
+# pyfltr: allow-comment 30時間（経過率約17.9%）は使用率10%と20%の間で見込みの有無が分かれる位置で、
+# pyfltr: allow-comment 実時計に頼った判定を毎回失敗させて気付かせる。
+SCREEN_WEEK_ELAPSED = datetime.timedelta(hours=30)
 
 
 _SSH_GUARD_SCRIPT = """#!/bin/sh
@@ -402,6 +408,8 @@ async def _browser_fixture(
     browser_evidence_root: Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
     _isolate_screen_server(tmp_path, monkeypatch)
+    if request.node.get_closest_marker("real_payg_week") is None:
+        _fix_payg_week(monkeypatch)
     if os.name != "posix":
         pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
@@ -489,6 +497,23 @@ async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> 
     )
     assert default_prevented is not None, "Shiftクリックの観測ハンドラーへ到達しなかった"
     return bool(default_prevented)
+
+
+def _fix_payg_week(monkeypatch: pytest.MonkeyPatch) -> None:
+    """従量課金の週の境界を、現在時刻が週の始まりから`SCREEN_WEEK_ELAPSED`の位置になるようずらす。  pyfltr: allow-comment
+
+    週の長さは変えず境界だけを動かすため、引数の時刻から週を求める呼び出しも同じ境界を使う。
+    実際の月曜0時（日本時間）の境界が要る試験は`real_payg_week`のmarkerで選ぶ。
+    """
+    real = payg_budget.week_start_jst
+    now = datetime.datetime.now(tz=payg_budget.JST)
+    shift = now - real(now) - SCREEN_WEEK_ELAPSED
+
+    def week_start_jst(now: datetime.datetime | None = None) -> datetime.datetime:
+        current = datetime.datetime.now(tz=payg_budget.JST) if now is None else now.astimezone(payg_budget.JST)
+        return real(current - shift) + shift
+
+    monkeypatch.setattr(payg_budget, "week_start_jst", week_start_jst)
 
 
 def _isolate_process_loop_pressure(patch: pytest.MonkeyPatch) -> None:

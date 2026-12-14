@@ -282,6 +282,8 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
      不定期の回復があればすぐ見直す。
      付与は在庫だけに数え、行使は許可と対象が一致した場合に限る。
      実際の回復を確かめる。
+     リセット権を上限で使うか温存するかは、役割文書`allocation-review`の手順4の前提を踏まえて判断する。
+     週の期間ごとの最初の判断と、温存するかどうかを変えた判断は、agents_serverが別の会話の確認担当（`allocation-reset-check`）に確かめさせる。
    - Claudeはユーザーの手動利用、オーケストレーター、手戻りの減る重要工程に残す。
      初回は背景処理を控える。
      `demand.claude`の同曜日・同時間帯の上側の見積もりと直近1日の増減に予定を加味する。
@@ -1036,3 +1038,52 @@ agents_serverが委譲を受け付けたときだけ、`subagent_md_path`に`all
 根拠: <保存か所有の応答で確認した内容>
 ```
 <!-- return-contract:allocation-review:end -->
+
+## リセット権の判断の確認担当の起動
+
+```text
+起動対象: allocation-reset-check.subagent.md
+```
+
+### 確認担当の起動と検収
+
+期間配分の見直しの後、今のCodexアカウントの今の週の期間で、リセット権を使うか温存するかの選択がまだ確かめられていなければ、agents_serverが同じ見直しの続きで`subagent_md_path`に`allocation-reset-check`を指定して起動する。
+その見直しが判断を保存しなかった時は起動しない。
+期間ごとの最初の判断と、温存するかどうかが変わった判断が対象になる。
+追加の入力は渡さない。
+確認担当は判断を保つ時も直す時も保存し直す。
+agents_serverは、見直しの保存より後に保存があり、確認中にアカウントと週の期間が変わっていない時だけ、確かめ終えた選択として記録する。
+所有を得られない、判断が無い、保存を拒否された、起動に失敗した時は記録せず、元の判断のまま進めて次の見直しで確かめ直す。
+
+### 確認担当の入力
+
+<!-- input-contract:allocation-reset-check:start -->
+<!-- 生成元: skills/delegate/roles/allocation-reset-check.subagent.mdの入力と継続の宣言。手動編集しない。 -->
+入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
+役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
+起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
+通常起動の前に`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。
+`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
+`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
+全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。
+
+- 必須入力名: なし
+
+- 定型の継続指示（`send_message`）:
+  - この役割自身への定型の継続指示はない。
+  - 再依頼は`prompt`で送り、初回の入力を再掲しない。
+
+<!-- input-contract:allocation-reset-check:end -->
+
+<!-- return-contract:allocation-reset-check:start -->
+<!-- 生成元: skills/delegate/roles/allocation-reset-check.subagent.md「出力」。手動編集しない。 -->
+### リセット権の判断の確認担当の返却契約
+
+役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」）。
+
+```text
+状態: completed
+結果: <保ったか訂正したかと保存した判断の版、所有を得なかったこと、判断が無かったこと、または保存を拒否されたこと>
+根拠: <照らした観測と前提、保存か所有の応答で確認した内容>
+```
+<!-- return-contract:allocation-reset-check:end -->
