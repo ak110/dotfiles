@@ -2,7 +2,8 @@ import {orderedRepositories, BASE_PATH, formatDisplayTime, repositoryShortName, 
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
 // 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
-// 発話を読む妨げにならないよう既定で畳み、開いた時に起動するホストと対象リポジトリを読み直す。  // pyfltr: allow-comment
+// 発話を読む妨げにならないよう既定で畳む。起動するホストと対象リポジトリは画面を表示した時に先に読み、  // pyfltr: allow-comment
+// 開いた時は準備済みの候補を見せたまま読み直す。  // pyfltr: allow-comment
 const details = document.getElementById("process-loop-intervene");
 const form = document.getElementById("process-loop-intervene-form");
 const repositoryLabel = document.getElementById("process-loop-intervene-repo-label");
@@ -20,6 +21,8 @@ const RELEASE_COMMAND = "atk wi process-loop tell --release";
 let loading = 0;
 let sending = false;
 let launchable = false;
+// pyfltr: allow-comment 一度でも応答を得たか。得た後の読み直しは、候補を隠さず応答が届いた時に置き換える。
+let prepared = false;
 // pyfltr: allow-comment 結果の欄が示している伝言（ID、送信時に分かった届く範囲、確かめるボタン）。
 // pyfltr: allow-comment 照会の応答はこれと一致する時だけ反映し、後から送った伝言や起動の結果を古い応答で上書きしない。
 let shown = null;
@@ -61,17 +64,21 @@ function showResult(message, level, action = null) {
 
 async function loadTargets() {
   const current = ++loading;
-  setReason("起動するホストと対象リポジトリを確認しています…");
+  if (!prepared) setReason("起動するホストと対象リポジトリを確認しています…");
   let data;
   try {
     const response = await fetch(API, {cache: "no-store"});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     data = await response.json();
   } catch (error) {
-    if (current === loading) setReason(`起動できるかを確認できません（${error.message}）。「介入」を開き直すと再確認します。`);
+    if (current === loading) {
+      prepared = true;
+      setReason(`起動できるかを確認できません（${error.message}）。「介入」を開き直すと再確認します。`);
+    }
     return;
   }
   if (current !== loading) return;
+  prepared = true;
   const selected = repository.value;
   repository.replaceChildren(...orderedRepositories(data.targets, item => item.repo).map(target => new Option(repositoryShortName(target.repo, target.short_name), target.path)));
   if (data.targets.some(target => target.path === selected)) repository.value = selected;
@@ -238,6 +245,9 @@ async function send(event) {
 
 details.addEventListener("toggle", () => {
   if (details.open) void loadTargets();
+});
+document.addEventListener("atk-screen-change", event => {
+  if (event.detail === "process-loop") void loadTargets();
 });
 document.addEventListener("focusin", event => {
   if (details.open && !details.contains(event.target)) details.open = false;
