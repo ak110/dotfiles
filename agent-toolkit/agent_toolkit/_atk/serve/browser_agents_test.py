@@ -234,8 +234,9 @@ async def test_agent_remote_record_lookup_failure_preserves_agent_rows(
         await page.goto(f"http://127.0.0.1:{port}/agents")
         row = page.locator('[data-agent-id="remote-agent"]')
         await playwright.async_api.expect(row).to_be_visible()
-        await playwright.async_api.expect(row).to_contain_text("記録の所在を確認できません")
-        await playwright.async_api.expect(page.get_by_text("記録を開けない 1件", exact=True)).to_have_count(0)
+        # pyfltr: allow-comment 記録の探索の失敗は次の取得で自動で回復し、使う人が打てる手がないため、文も注意の塗りも出さない。
+        await playwright.async_api.expect(row).not_to_contain_text("記録")
+        await playwright.async_api.expect(row.locator(".agent-row[data-attention]")).to_have_count(0)
         await playwright.async_api.expect(row.get_by_role("link")).to_have_count(0)
 
 
@@ -380,7 +381,7 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
                                 "name": "記録を確認",
                                 "status": "failed",
                                 "result_available": True,
-                                "record_error": "記録の所在を確認できません。",
+                                "record_error": "同じIDの記録が複数あり、特定できません。",
                             },
                             {"id": "active", "name": "稼働中の委譲", "status": "running"},
                         ],
@@ -400,7 +401,7 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
             await expect(badge).to_be_visible()
             await expect(badge).to_be_in_viewport()
             await expect(row.locator(":scope[data-attention]")).to_have_count(int(identifier == "failed-record"))
-        await expect(page.get_by_text("記録の所在を確認できません。").first).to_be_visible()
+        await expect(page.get_by_text("同じIDの記録が複数あり、特定できません。").first).to_be_visible()
         await expect(page.locator('[data-agent-id="active"] > .agent-row .agent-status')).to_have_count(0)
 
 

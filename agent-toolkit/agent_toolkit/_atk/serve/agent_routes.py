@@ -18,8 +18,6 @@ def _attach_record(
     row: dict[str, typing.Any],
     records: dict[str, list[dict[str, str]]],
     host: str,
-    *,
-    unavailable: bool,
 ) -> None:
     engine = row.get("engine")
     candidates = [record for record in records.get(row["id"], []) if not engine or engine == record["engine"]]
@@ -28,8 +26,6 @@ def _attach_record(
     elif engine and engine not in {"claude", "codex"}:
         row["record_error"] = "このエンジンの記録はセッション画面で扱いません。"
         row["record_unsupported"] = True
-    elif unavailable:
-        row["record_error"] = "記録の所在を確認できません。"
     elif candidates:
         row["record_error"] = "同じIDの記録が複数あり、特定できません。"
 
@@ -60,7 +56,6 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
     titles = TitleCache()
 
     async def read_local(_host: str, *, terminated: bool = False) -> dict[str, typing.Any]:
-        unavailable = False
         roots = await asyncio.to_thread(listing or _empty_listing, terminated)
         try:
             watch = context.state.record_watch
@@ -73,8 +68,7 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             )
         except OSError:
             records = {}
-            unavailable = True
-        return {"roots": roots, "records": records, "unavailable": unavailable}
+        return {"roots": roots, "records": records}
 
     observations.register("local-agents", read_local, 10, watched_only=True)
 
@@ -101,7 +95,6 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             )
             roots = copy.deepcopy(payload["roots"])
             records = payload["records"]
-            unavailable = payload["unavailable"]
         else:
             op = "agents-list-all" if include_terminated == "1" else "agents-list"
             try:
@@ -125,7 +118,6 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             if failures.pop(host, None) is not None:
                 app.logger.info("エージェント一覧の取得が回復しました host=%s", host)
             raw_records = payload.get("records")
-            unavailable = not isinstance(raw_records, dict)
             records = (
                 {
                     ident: [
@@ -143,9 +135,9 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
                 else {}
             )
         for row in roots:
-            _attach_record(row, records, host or context.hostname, unavailable=unavailable)
+            _attach_record(row, records, host or context.hostname)
             for child in row["children"]:
-                _attach_record(child, records, host or context.hostname, unavailable=unavailable)
+                _attach_record(child, records, host or context.hostname)
         if host is None:
             await asyncio.to_thread(titles.attach, roots)
         return json_no_store({"roots": roots})
