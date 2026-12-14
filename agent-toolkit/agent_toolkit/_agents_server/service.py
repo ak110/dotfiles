@@ -436,7 +436,11 @@ async def run(
     try:
         process = service_transport.process_identity(os.getpid())
         workload = service_load.Recorder(directory, generation, process)
-        with registry_forwarding.bind(registry.forward), load_breakdown.CURRENT.set(workload.totals):
+        with (
+            registry_forwarding.bind(registry.forward),
+            load_breakdown.CURRENT.set(workload.totals),
+            load_breakdown.ThreadSampler(workload.totals),
+        ):
             async with ServiceManagers(state_root=directory.parent.parent, projections=projections) as managers:
                 mcp_tools._SERVICE_MANAGERS = managers
                 coordinator: ServiceCoordinator | None = None
