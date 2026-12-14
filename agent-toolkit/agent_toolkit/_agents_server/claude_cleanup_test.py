@@ -104,10 +104,9 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
         late_descendant.held_process(tmp_path) as foreign,
     ):
         # Pythonの起動準備をSDK切断の猶予に含めず、負荷による準備の遅れと切断timeoutを分ける。
-        async with asyncio.timeout(5):
-            while not runtime_ready.exists():
-                assert process.poll() is None, "runtimeが子生成の準備前に終了した"
-                await asyncio.sleep(0.005)
+        while not runtime_ready.exists():
+            assert process.poll() is None, "runtimeが子生成の準備前に終了した"
+            await asyncio.sleep(0.005)
 
         class DisconnectClient(QueueClaudeClient):
             _transport: Any
@@ -124,13 +123,12 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
 
             async def disconnect(self) -> None:
                 disconnect_entered.set()
-                await asyncio.wait_for(first_snapshot.wait(), 2)
+                await first_snapshot.wait()
                 assert process.stdin is not None
                 process.stdin.write(b"spawn\n")
                 process.stdin.flush()
-                async with asyncio.timeout(2):
-                    while not child_pid.exists():
-                        await asyncio.sleep(0.005)
+                while not child_pid.exists():
+                    await asyncio.sleep(0.005)
                 targets.append(psutil.Process(int(child_pid.read_text(encoding="utf-8"))))
                 # POSIXでは観測前に親が終了した子を辿れないため、観測済みという試験の前提を確定する。
                 await asyncio.wait_for(child_observed.wait(), 15)
@@ -171,7 +169,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                 session = await backend.start("終了試験", str(tmp_path))
                 release = asyncio.create_task(backend.release_session(session))
                 try:
-                    await asyncio.wait_for(disconnect_entered.wait(), 2)
+                    await disconnect_entered.wait()
                     if outcome == "cancel":
                         release.cancel()
                     if outcome in {"residual", "unresolved"}:

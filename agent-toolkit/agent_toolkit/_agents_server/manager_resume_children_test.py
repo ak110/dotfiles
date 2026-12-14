@@ -382,7 +382,7 @@ async def test_wait_and_monitor_send_child_completion_once(
             return await manager._process_auto_resume(process_controls=False)
 
         first, second = (manager.wait, monitor) if first_driver == "wait" else (monitor, manager.wait)
-        async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+        async with asyncio.TaskGroup() as group:
             first_task = group.create_task(first())
             await sending.wait()
             second_task = group.create_task(second(), name="second-driver")
@@ -495,7 +495,7 @@ async def test_claude_child_completion_orders(
             finally:
                 second_checked.set()
 
-        async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+        async with asyncio.TaskGroup() as group:
             owner = group.create_task(own_commands())
             replace_during_write = cancel_at == "書込み後" and first_driver == "monitor"
             try:

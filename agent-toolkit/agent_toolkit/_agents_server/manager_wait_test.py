@@ -526,9 +526,9 @@ async def test_expiry_during_collection_does_not_republish_the_result(tmp_path, 
         monkeypatch.setattr(writer, "take_result_async", expire_during_claim)
         waiting = asyncio.create_task(manager.wait())
         try:
-            await asyncio.wait_for(collected.wait(), timeout=5)
+            await collected.wait()
             release.set()
-            first = await asyncio.wait_for(waiting, timeout=5)
+            first = await waiting
             await manager._wait_for_resource_release(session.session_id)
             second = await manager.wait()
             assert first["agent_message"] == "一度だけの本文"

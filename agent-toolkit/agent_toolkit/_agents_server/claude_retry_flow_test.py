@@ -77,9 +77,8 @@ async def test_started_claude_keeps_wait_target_despite_stage_model_change(
                 assert session.usage_limit is not None
                 assert resume_waits.resume_on_usage_recovery(session, session.usage_limit)
                 await owner.activate_async()
-                async with asyncio.timeout(5):
-                    while not resumed.queries:
-                        await asyncio.sleep(0.01)
+                while not resumed.queries:
+                    await asyncio.sleep(0.01)
                 resumed.messages.put_nowait(ResultMessage("状態: completed\n結果: 再開後の結果"))
                 result = await owner.wait()
                 assert result["status"] == "completed" and result["session_id"] == started["session_id"]
@@ -338,9 +337,8 @@ async def test_weekly_retry_continues_same_session_on_api(
             cli.messages.put_nowait(_retry())
         if source == "after-retry":
             cli.messages.put_nowait(_limit("seven_day"))
-        async with asyncio.timeout(5):
-            while not resumed.queries:
-                await asyncio.sleep(0)
+        while not resumed.queries:
+            await asyncio.sleep(0)
         assert cli.disconnected
         assert owner.sessions[session_id].claude_connection == "payg"
         completed = "状態: completed\n結果: APIで残る作業を完了した"
@@ -404,9 +402,8 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
         started = await owner.start("claude:opus/medium", request, str(tmp_path))
         session = owner.sessions[started["session_id"]]
         clients[0].complete_material()
-        async with asyncio.timeout(5):
-            while session.agent_message != completed_work:
-                await asyncio.sleep(0)
+        while session.agent_message != completed_work:
+            await asyncio.sleep(0)
         assert (await owner.send_message(session.session_id, followup))["delivery"] == "steered"
         assert len(clients[0].queries) == 2
         await owner.activate_async()

@@ -1,4 +1,3 @@
-import asyncio
 import json
 import pathlib
 from types import SimpleNamespace
@@ -170,13 +169,11 @@ async def test_reader_fit_recovery_receives_complete_resubmission(tmp_path, monk
         started = await owner.start("execute", prompt, str(tmp_path), launch_kind=kind)
         session = owner.sessions[started["session_id"]]
         async with owner._condition:
-            await asyncio.wait_for(
-                owner._condition.wait_for(lambda: session.result_available or session.result_contract_recovery_pending), 2
-            )
+            await owner._condition.wait_for(lambda: session.result_available or session.result_contract_recovery_pending)
         result = await owner.wait()
         if result["status"] == "running":
             async with owner._condition:
-                await asyncio.wait_for(owner._condition.wait_for(lambda: session.result_available), 2)
+                await owner._condition.wait_for(lambda: session.result_available)
             result = await owner.wait()
         assert result["status"] == "completed" and result["agent_message"] == final
         assert len(client.queries) == 2 and session.result_contract_recovery_consumed

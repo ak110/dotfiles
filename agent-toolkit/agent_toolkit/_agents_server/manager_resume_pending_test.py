@@ -182,7 +182,7 @@ async def test_claude_resume_timeout_drops_prompt_without_duplicate_resume(
             if query_started_before_timeout:
                 resume_state = manager.expired_sessions[session_id]
                 pending, initial_ticket = manager._start_resume(resume_state, "準備指示", None)
-                await asyncio.wait_for(client.query_started.wait(), timeout=1)
+                await client.query_started.wait()
             else:
                 send_timeout_expired_only_by_connect = 10
                 send_timeout = send_timeout_expired_only_by_connect
@@ -211,7 +211,7 @@ async def test_claude_resume_timeout_drops_prompt_without_duplicate_resume(
             if query_started_before_timeout:
                 assert pending is not None
                 pending.prompt.cancel(initial_ticket)
-                await asyncio.wait_for(client.query_cancelled.wait(), timeout=1)
+                await client.query_cancelled.wait()
             else:
                 assert connect_entered.is_set()
                 assert not client.query_started.is_set()

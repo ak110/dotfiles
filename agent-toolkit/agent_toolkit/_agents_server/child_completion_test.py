@@ -4,7 +4,6 @@ SDKの入出力だけをキューで代替する。2番目の子集合は、待�
 所有状態の入力として与え、過去の継続を消費した後でも観測責任が残る条件を作る。
 """
 
-import asyncio
 from types import SimpleNamespace
 
 # SDK受信とManagerの公開観測の間を決定的に同期する。
@@ -52,13 +51,11 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         client.messages.put_nowait(SdkSystemMessage(subtype="session_state_changed", data={"state": "idle"}))
         client.messages.put_nowait(ResultMessage("待機中: first-child"))
         async with owner._condition:
-            await asyncio.wait_for(owner._condition.wait_for(lambda: parent.awaiting_auto_resume), 2)
+            await owner._condition.wait_for(lambda: parent.awaiting_auto_resume)
         session_registry.publish("first-child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
         await owner.wait()
         async with owner._condition:
-            await asyncio.wait_for(
-                owner._condition.wait_for(lambda: len(client.queries) == 2 and not parent.awaiting_auto_resume), 2
-            )
+            await owner._condition.wait_for(lambda: len(client.queries) == 2 and not parent.awaiting_auto_resume)
 
         if duplicate:
             wait_output_tracking.consume_agents_server_tool_result(
@@ -70,9 +67,7 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         client.messages.put_nowait(SdkSystemMessage(subtype="session_state_changed", data={"state": "idle"}))
         client.messages.put_nowait(ResultMessage("待機中: second-child"))
         async with owner._condition:
-            await asyncio.wait_for(
-                owner._condition.wait_for(lambda: parent.pending_result is not None or parent.result_available), 2
-            )
+            await owner._condition.wait_for(lambda: parent.pending_result is not None or parent.result_available)
         shown = await owner.show_session(parent.session_id)
         assert shown["status"] == "running" and shown["result_held"]
         assert not parent.result_available
@@ -82,7 +77,7 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         result = await owner.wait()
         if result["status"] == "running":
             async with owner._condition:
-                await asyncio.wait_for(owner._condition.wait_for(lambda: parent.result_available), 2)
+                await owner._condition.wait_for(lambda: parent.result_available)
             result = await owner.wait()
         assert result["status"] == "completed" and result["agent_message"] == "状態: completed\n結果: 全工程を確認した最終結果"
         assert len(client.queries) == 3

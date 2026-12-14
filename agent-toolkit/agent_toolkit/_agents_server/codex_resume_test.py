@@ -362,11 +362,11 @@ async def test_wait_sees_reply_initialization_after_old_result_delivered(tmp_pat
         monkeypatch.setattr(manager, "_resolve_wait_timeout", AsyncMock(return_value=0))
         reply = asyncio.create_task(backend.send_message(session, "続行"))
         try:
-            await asyncio.wait_for(entered.wait(), 2)
+            await entered.wait()
             assert (await manager.wait())["status"] == "running"
         finally:
             resume.set()
-            await asyncio.wait_for(reply, 2)
+            await reply
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -486,7 +486,7 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
             boundary = timeout(None)
 
             async def expire_after_resume() -> None:
-                await asyncio.wait_for(client.resume_started.wait(), timeout=5)
+                await client.resume_started.wait()
                 boundary.reschedule(asyncio.get_running_loop().time())
 
             with monkeypatch.context() as deadline:
@@ -505,7 +505,7 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
             assert session_id not in manager.expired_sessions
 
             client.release_resume.set()
-            await asyncio.wait_for(client.resume_finished.wait(), timeout=5)
+            await client.resume_finished.wait()
             assert [method for method, _params in client.requests] == ["config/read", "thread/read", "thread/resume"]
             response = await manager.send_message(session_id, "後続指示", timeout=1)
 

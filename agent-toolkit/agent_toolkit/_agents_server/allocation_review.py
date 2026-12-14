@@ -52,7 +52,7 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         reason = "見直し中に管理サービスが停止"
         try:
             reason = await _run(dispatch)
-        except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る応答本文は保存しない
+        except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る例外の本文は保存しない
             reason = f"見直しの起動または終了確認に失敗（{type(error).__name__}）"
         finally:
             await asyncio.to_thread(_finish, process, reason)

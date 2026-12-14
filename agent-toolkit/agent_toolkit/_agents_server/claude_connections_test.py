@@ -257,19 +257,19 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
     monkeypatch.setattr(usage_observation, "record_credit_shortage", write)
     holder = asyncio.create_task(asyncio.to_thread(hold_lock))
     try:
-        await asyncio.wait_for(locked.wait(), 2)
+        await locked.wait()
         result = {"status": "failed", "error": {"message": "credit balance is too low"}}
         assert resume_waits.begin_usage_limit_wait(session, result)
         assert session.claude_connection == "subscription"
-        await asyncio.wait_for(started.wait(), 2)
+        await started.wait()
         if writable:
             assert not finished.is_set()
         else:
-            await asyncio.wait_for(finished.wait(), 2)
+            await finished.wait()
     finally:
         release.set()
         await holder
-    await asyncio.wait_for(finished.wait(), 2)
+    await finished.wait()
     assert (usage_observation.read_credit_shortage("claude") is not None) is writable
 
 

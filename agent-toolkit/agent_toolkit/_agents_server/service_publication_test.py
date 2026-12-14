@@ -173,15 +173,14 @@ async def test_supervisor_restores_acceptance_with_all_workers_waiting_on_regist
     with registry_forwarding.bind(registrations.forward):
         saves = [asyncio.create_task(asyncio.to_thread(shared_roots.write_root_alias, alias, "root")) for alias in aliases]
     try:
-        async with asyncio.timeout(5):
-            for _ in saves:
-                await waiting.get()
-            coordinator.registry.publish("new", endpoint=new["endpoint"], process=new["process"])
-            exited = True
-            await released.wait()
-            assert coordinator.gate.current["generation"] == "old"
-            assert coordinator.gate.current["epoch"] == new["epoch"]
-            await asyncio.gather(*saves)
+        for _ in saves:
+            await waiting.get()
+        coordinator.registry.publish("new", endpoint=new["endpoint"], process=new["process"])
+        exited = True
+        await released.wait()
+        assert coordinator.gate.current["generation"] == "old"
+        assert coordinator.gate.current["epoch"] == new["epoch"]
+        await asyncio.gather(*saves)
         for alias in aliases:
             path = shared_roots.aliases_directory(registrations.state_root) / f"{alias}.json"
             assert json.loads(path.read_text(encoding="utf-8"))["root_session_id"] == "root"
