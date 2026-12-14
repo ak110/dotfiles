@@ -11,10 +11,11 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_rpc, codex_start, codex_weekly_reserve
+from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import candidate_exclusions, codex_connection, config
 from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing import limit_policies
-from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake, install_backend
+from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, _manager_with_fake, install_backend
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
     backend_with_client,
@@ -651,3 +652,77 @@ async def test_existing_thread_without_providers_preserves_rejection(monkeypatch
         assert session.codex_model_provider == "paid-b"
         assert not any(method in {"thread/start", "turn/start"} for method, _ in client.requests)
         assert not session.codex_provider_resume_pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("refresh failed: access_token=synthetic-token-value"), ValueError("no account")]
+)
+async def test_unconfirmed_auth_excludes_codex_so_the_next_engine_starts(tmp_path, provider_environment, failure):
+    """`account/read`が失敗し利用枠も読めない時は、Codexを除き次の候補へ進む例外で理由を返す。  pyfltr: allow-comment"""
+    del provider_environment
+
+    class Client(ProviderClient):
+        async def request(self, method, params=None, **kwargs):
+            if method == "account/read":
+                raise failure
+            return await super().request(method, params, **kwargs)
+
+    client = Client()
+    client.usage_error = True
+    with pytest.raises(codex.StartCandidateUnavailable) as raised:
+        await codex_providers.select(client.request, str(tmp_path))
+    assert raised.value.scope == "launch_engine"
+    assert "account/read" in raised.value.reason
+    assert type(failure).__name__ in raised.value.reason
+    assert "synthetic-token-value" not in raised.value.reason
+    assert raised.value.next_action and "codex login status" in raised.value.next_action
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
+async def test_stage_start_uses_claude_when_codex_auth_is_unconfirmed(monkeypatch, tmp_path, provider_environment):
+    """工程名の`start`は、Codexの認証を確かめられない時にClaudeで起動し、除外の理由に原因を残す。  pyfltr: allow-comment"""
+    del provider_environment
+    candidates = [("codex", "gpt-test", "medium"), ("claude", "sonnet[1m]", "medium")]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+
+    class Client(ProviderClient):
+        async def request(self, method, params=None, **kwargs):
+            if method == "account/read":
+                raise RuntimeError("refresh failed")
+            return await super().request(method, params, **kwargs)
+
+    client = Client()
+    client.usage_error = True
+
+    class CodexBackend(FakeBackend):
+        async def start(self, prompt, cwd, model, effort, **kwargs):
+            await codex_providers.select(client.request, cwd)
+            return await super().start(prompt, cwd, model, effort, **kwargs)
+
+    async with server_manager.AgentsServerManager() as manager:
+        install_backend(manager, "codex", CodexBackend(manager.sessions, "codex"))
+        install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
+        response = await manager.start("review", "確認", str(tmp_path))
+    assert response["engine"] == "claude"
+    excluded = response["excluded_candidates"][0]
+    assert excluded["engine"] == "codex"
+    assert "Codex認証" in excluded["reason"]
+    assert "account/read" in excluded["reason"]
+
+
+@pytest.mark.asyncio
+async def test_unreadable_provider_config_stays_an_error_without_switching(tmp_path, provider_environment):
+    """実効接続先設定を読めない欠陥は、次の候補へ切り替えずに設定の誤りとして返す。  pyfltr: allow-comment"""
+    del provider_environment
+
+    class Client(ProviderClient):
+        async def request(self, method, params=None, **kwargs):
+            if method == "config/read":
+                return {"config": None}
+            return await super().request(method, params, **kwargs)
+
+    with pytest.raises(ValueError, match="実効接続先設定") as raised:
+        await codex_providers.select(Client().request, str(tmp_path))
+    assert not isinstance(raised.value, codex.StartCandidateUnavailable)
