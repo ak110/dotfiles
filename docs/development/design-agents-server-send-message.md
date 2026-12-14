@@ -17,7 +17,7 @@ backendの開始成功は`reply_started`とし、開始不能と開始不確定�
 
 Antigravity（agy）の実行中turnへの追送は取り消さずに預かり、`queued`を返す。
 ACPには実行中のturnへ指示を足す手段がなく（agy 1.5.30の`initialize`の能力にも無い）、2本目の`session/prompt`は先行turnを置き換えるためである。
-以前は追送のたびに`session/cancel`で先行turnを取り消しており、統括の追送ごとにレーン担当の計画・実装が途中で失われた（20261214-040635-005.md）。
+以前は追送のたびに`session/cancel`で先行turnを取り消しており、オーケストレーターの追送ごとにレーン担当の計画・実装が途中で失われた（20261214-040635-005.md）。
 預かった追送は、先行turnの終了（`end_turn`・失敗・`kill`による中断）の後に受付順で1つの次のturnとして渡し、その直前に先行turnの結果を`atk agents wait`で受け取れるよう保持する。
 実行中turnを止めたい委譲元は`kill`で中断する。
 
