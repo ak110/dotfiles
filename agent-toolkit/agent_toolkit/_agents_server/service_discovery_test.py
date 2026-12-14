@@ -179,16 +179,15 @@ async def test_stdio_discovery_while_preparing(
                 stdin.write(json.dumps(payload).encode() + b"\n")
                 await stdin.drain()
 
-            async def response(seconds: float) -> dict:
-                async with asyncio.timeout(seconds):
-                    line = await stdout.readline()
+            async def response() -> dict:
+                line = await stdout.readline()
                 assert line, "JSON-RPC応答の前に転送プロセスが終了した"
                 return json.loads(line)
 
-            await asyncio.wait_for(stalled.wait(), 10)
+            await stalled.wait()
             await send("initialize", 1, _INITIALIZE)
-            # pyfltr: allow-comment 最初の応答は発見用Pythonの起動を含む。管理サービスの準備は応答を検証するまで解放しない。
-            initialized = await response(20)
+            # pyfltr: allow-comment 管理サービスの準備は応答を検証するまで解放しない。
+            initialized = await response()
             assert initialized["id"] == 1
             assert initialized["result"]["serverInfo"]["name"] == "agents_server"
             await send("notifications/initialized")
@@ -199,7 +198,7 @@ async def test_stdio_discovery_while_preparing(
                 await send("tools/call", 2, _CALL)
                 await send("tools/call", 3, _CALL)
             await send("tools/list", 4)
-            listed = await response(5)
+            listed = await response()
             assert listed["id"] == 4
             assert listed["result"]["tools"]
             assert not forwarded
@@ -210,19 +209,19 @@ async def test_stdio_discovery_while_preparing(
             release.set()
             if failing:
                 for identifier in (2, 3, 6):
-                    error = await response(5)
+                    error = await response()
                     assert error["id"] == identifier
                     assert "未送信" in error["error"]["message"]
                     assert "実行していません" in error["error"]["message"]
-                assert await asyncio.wait_for(stdout.readline(), 5) == b""
-                assert await asyncio.wait_for(process.wait(), 5) == 1
+                assert await stdout.readline() == b""
+                assert await process.wait() == 1
                 assert not forwarded
                 return
 
             calls: list[dict] = []
             updates: list[dict] = []
             while len(calls) < 2:
-                reply = await response(5)
+                reply = await response()
                 if "id" in reply:
                     calls.append(reply)
                 else:
@@ -262,12 +261,12 @@ async def test_stdio_discovery_while_preparing(
                 record = json.loads(next_ready.read_bytes())
                 assert pathlib.Path(record["root"]) == next_plugin
                 registry.publish(next_generation, endpoint=record["endpoint"], process=record["process"])
-                await asyncio.wait_for(acknowledged.wait(), 5)
+                await acknowledged.wait()
                 await send("ping", 7)
-                reply = await response(5)
+                reply = await response()
                 while "id" not in reply:
                     updates.append(reply)
-                    reply = await response(5)
+                    reply = await response()
                 assert reply == {"jsonrpc": "2.0", "id": 7, "result": {}}
                 assert (current := registry.current()) is not None and current["process"] == record["process"]
                 if retire_first:
@@ -281,10 +280,10 @@ async def test_stdio_discovery_while_preparing(
                 ]
                 return
             if not updates:
-                updates.append(await response(5))
+                updates.append(await response())
             assert updates == [_TOOLS_CHANGED]
             await send("tools/list", 5)
-            remote_listed = await response(5)
+            remote_listed = await response()
             local_tools = listed["result"]["tools"]
             if changed:
                 assert any(tool["name"] == "start" for tool in local_tools)

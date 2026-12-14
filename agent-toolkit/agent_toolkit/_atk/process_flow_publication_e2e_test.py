@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_publication, lane_report
+from agent_toolkit._atk import lane_published_part, lane_report
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
@@ -322,14 +322,14 @@ def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest
             assert verify(**invalid)[0] == 1
         plan = pathlib.Path(proof["plan"].partition(":")[2])
         original = plan.read_bytes()
-        check_history = lane_publication.PublishedPart.check_history
+        check_history = lane_published_part.PublishedPart.check_history
 
-        def replace_plan(part: lane_publication.PublishedPart, work: pathlib.Path, recorded: str) -> None:
+        def replace_plan(part: lane_published_part.PublishedPart, work: pathlib.Path, recorded: str) -> None:
             check_history(part, work, recorded)
             plan.write_bytes(original + b"changed")
 
         with monkeypatch.context() as patch:
-            patch.setattr(lane_publication.PublishedPart, "check_history", replace_plan)
+            patch.setattr(lane_published_part.PublishedPart, "check_history", replace_plan)
             assert verify()[0] == 1
         plan.write_bytes(original)
         reports = lane_report.reports_directory(pathlib.Path(primary[0]))

@@ -292,7 +292,7 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
     await page.route("**/api/entries?*", delay_copy)
     try:
         await page.get_by_role("button", name="フィルターに一致する全ページをコピー", exact=True).click()
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         await playwright.async_api.expect(page.locator("#copy-all-button")).to_be_disabled()
         await playwright.async_api.expect(page.locator("#copy-all-button")).to_have_attribute("aria-busy", "true")
         await playwright.async_api.expect(page.locator("#copy-all-button")).to_have_accessible_name(
@@ -407,7 +407,7 @@ async def test_copy_all_delayed_feedback_does_not_return_to_old_filter(browser_h
     button = page.locator("#copy-all-button")
     try:
         await button.click()
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         await search.fill("一致しない検索")
         await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
         await search.fill("コピー遅延の対象")

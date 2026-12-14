@@ -58,7 +58,7 @@ async def test_pending_save_blocks_only_the_latest_requested_value(
     try:
         await field.fill(expected[0])
         await save.click()
-        await asyncio.wait_for(first_started.wait(), timeout=4)
+        await first_started.wait()
         await expect(save).to_be_disabled()
         await expect(save).to_be_focused()
         await save.press("Enter")

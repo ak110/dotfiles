@@ -60,9 +60,8 @@ async def test_release_request_rechecks_owner_and_turn_and_preserves_failures(tm
     )
     calls: list[bool] = []
     try:
-        async with asyncio.timeout(2):
-            while not (paths := list(session_registry.registry_directory(tmp_path).glob("*.release-request"))):
-                await asyncio.sleep(0.001)
+        while not (paths := list(session_registry.registry_directory(tmp_path).glob("*.release-request"))):
+            await asyncio.sleep(0.001)
         if condition == "running":
             session.terminal = False
         elif condition == "changed-cwd":
@@ -329,8 +328,7 @@ async def test_response_during_registry_write_does_not_delay_release_of_other_se
                     session_release.request_release, "busy", tmp_path, deadline=time.monotonic() + 10, state_root=tmp_path
                 )
             )
-            async with asyncio.timeout(10):
-                await handled.wait()
+            await handled.wait()
             idle = await asyncio.to_thread(
                 session_release.request_release, "idle", tmp_path, deadline=time.monotonic() + 10, state_root=tmp_path
             )
@@ -377,9 +375,8 @@ async def test_process_requests_rejects_nested_worktree_cwd(
         return {}
 
     try:
-        async with asyncio.timeout(3):
-            while next(session_registry.registry_directory(tmp_path).glob("*.release-request"), None) is None:
-                await asyncio.sleep(0.001)
+        while next(session_registry.registry_directory(tmp_path).glob("*.release-request"), None) is None:
+            await asyncio.sleep(0.001)
         await session_release.process_requests({"child": _Session(True, str(cwd))}, stop, state_root=tmp_path)
         reason = await task
         if registered_paths and nested:

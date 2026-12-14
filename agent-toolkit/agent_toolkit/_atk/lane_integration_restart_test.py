@@ -39,7 +39,7 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected_second, lane_id="lane-02")
     assert code == 0, stderr
     first_tree, second_tree = (pathlib.Path(record["worktree"]) for record in (first, second))
-    _commit(first_tree, "first.txt", _WI)
+    wi_entry_files.append_observation_resume(notes, _WI, _commit(first_tree, "first.txt", _WI))
     second_head = _commit(second_tree, "second.txt", _OTHER)
     git_repository.run_git(first_tree, "merge", "--quiet", "--no-edit", second_head)
     composed = git_repository.git_output(first_tree, "rev-parse", "HEAD")
@@ -87,7 +87,8 @@ def _failed_merged_verification(
     _integration_selection(selected, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     base = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    _commit(worktree, "own", _WI)
+    # 処置済みでcommandsの無い行は延期になるため、統合の前に実装commitの再開記録を保存する。  pyfltr: allow-comment
+    wi_entry_files.append_observation_resume(tmp_path / "notes", _WI, _commit(worktree, "own", _WI))
     reviewed = _commit(worktree, "other", _OTHER)
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     git_repository.commit_all(repo, "先行統合")
@@ -115,6 +116,7 @@ def test_restart_review_accepts_candidate_without_previous_verified_head(
     worktree = pathlib.Path(record["worktree"])
     git_repository.run_git(worktree, "reset", "--quiet", "--hard", base)
     own = _commit(worktree, "own", _WI)
+    wi_entry_files.append_observation_resume(tmp_path / "notes", _WI, own)
     git_repository.run_git(worktree, "merge", "--quiet", "--no-edit", "main")
     reviewed = git_repository.git_output(worktree, "rev-parse", "HEAD")
 

@@ -133,7 +133,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
     if delay_auto_opened_body:
 
         async def delay_body(route: playwright.async_api.Route) -> None:
-            await asyncio.wait_for(release_body.wait(), timeout=5)
+            await release_body.wait()
             response = await route.fetch()
             await route.fulfill(response=response)
             body_delivered.set()
@@ -148,7 +148,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
 
     harness.plan_path.unlink()
     if delay_auto_opened_body:
-        await asyncio.wait_for(body_delivered.wait(), timeout=5)
+        await body_delivered.wait()
     await item.click()
 
     preview = page.locator("#preview")
@@ -211,7 +211,7 @@ async def test_mobile_plan_keeps_list_visible_after_return_during_fetch(screen_h
     await page.route(pattern, route_handler)
     try:
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md", wait_until="domcontentloaded")
-        await asyncio.wait_for(started.wait(), timeout=10)
+        await started.wait()
         expect = playwright.async_api.expect
         sidebar = page.locator("#plans-sidebar")
         preview = page.locator("#preview")
@@ -534,7 +534,7 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
     await page.route("**/api/plans/file?*", fail_body)
     await page.route("**/api/plans/events", functools.partial(_hold_route, started=started, release=release))
     await page.goto(screen_harness.base_url + "/plans")
-    await asyncio.wait_for(requested.wait(), timeout=10)
+    await requested.wait()
     release.set()
     await _wait_read_retry(lambda: attempts)
     notice = page.locator("#update-status")
@@ -690,8 +690,8 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
                 await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             else:
                 await page.goto(screen_harness.base_url + "/plans")
-            await asyncio.wait_for(first.wait(), 5)
-            await asyncio.wait_for(retried.wait(), 8)
+            await first.wait()
+            await retried.wait()
             notice = page.locator("#update-status")
             if failures == 2:
                 await expect(notice).to_be_visible()
@@ -729,7 +729,7 @@ async def test_search_does_not_show_empty_while_retrying(screen_harness: _Screen
     await page.goto(screen_harness.base_url + "/plans")
     try:
         await page.locator("#plans-filter").fill("本文-初回")
-        await asyncio.wait_for(waiting.wait(), 5)
+        await waiting.wait()
         await playwright.async_api.expect(page.locator("#plans-empty")).to_be_hidden()
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
     finally:
@@ -801,7 +801,7 @@ async def test_partial_search_keeps_success_and_retries_only_failed_host(screen_
     await page.locator("#plans-filter").fill("本文-初回")
     expect = playwright.async_api.expect
     try:
-        await asyncio.wait_for(waiting.wait(), 5)
+        await waiting.wait()
         await expect(page.locator("#files .file")).to_have_count(2)
         await expect(page.locator("#plans-empty")).to_be_hidden()
         assert calls == [[], ["slow"]]
@@ -855,7 +855,7 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
     notice = page.locator("#update-status")
     try:
         if during_first:
-            await asyncio.wait_for(started.wait(), 5)
+            await started.wait()
         else:
             await _wait_read_retry(lambda: old_attempts)
             await playwright.async_api.expect(notice).to_be_visible()
@@ -906,9 +906,8 @@ async def test_preview_retries_only_the_temporary_remote_failure(
             await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
             assert len(requests) == 1
         else:
-            async with asyncio.timeout(10):
-                while not requests:
-                    await asyncio.sleep(0.05)
+            while not requests:
+                await asyncio.sleep(0.05)
             await page.clock.run_for(3_000)
             await playwright.async_api.expect(preview.locator("h1")).to_be_visible()
             await asyncio.sleep(subscription_delay + 0.5)

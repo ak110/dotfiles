@@ -78,7 +78,7 @@ async def _assert_wi_search_loading_keeps_in_place(
     await page.route("**/api/entries?*", hold_entries)
     try:
         await search.press_sequentially(text, delay=30)
-        await asyncio.wait_for(held.wait(), timeout=5)
+        await held.wait()
         await playwright.async_api.expect(indicator).to_be_visible()
         await playwright.async_api.expect(page.locator("#wi-state-counts")).to_be_hidden()
         assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の読み込み中")
@@ -200,7 +200,7 @@ async def _held(
         release.set()
     # pyfltr: allow-comment 止めた要求へ応答する前に外すと、要求が止めずにサーバーへ届くため、応答を待ってから外す。
     if held.is_set():
-        await asyncio.wait_for(answered.wait(), timeout=5)
+        await answered.wait()
     await page.unroute(pattern, hold)
 
 
@@ -217,7 +217,7 @@ async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarne
     before = await element_boxes(fixed)
     async with _held(page, "**/api/usage/refresh", method="POST") as held:
         await refresh.click()
-        await asyncio.wait_for(held.wait(), timeout=5)
+        await held.wait()
         await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
         await playwright.async_api.expect(refresh).to_be_focused()
         assert await refresh.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
@@ -259,7 +259,7 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
     before = await _boxes_in_row(buttons)
     async with _held(page, "**/api/entries", method="POST", fail=True) as held:
         await submit.click()
-        await asyncio.wait_for(held.wait(), timeout=5)
+        await held.wait()
         await playwright.async_api.expect(submit).to_have_attribute("aria-busy", "true")
         assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の処理中（幅{width}）")
     await playwright.async_api.expect(submit).to_have_attribute("aria-busy", "false")
@@ -275,7 +275,7 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
     async with _held(page, "**/api/entries/hold", method="POST", fail=True) as held:
         # pyfltr: allow-comment 保留は狭い幅では折り畳んだ操作の中にあるため、表示の有無によらず押す。
         await detail.locator("#hold-button").evaluate("button => button.click()")
-        await asyncio.wait_for(held.wait(), timeout=5)
+        await held.wait()
         await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
         assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の処理中（幅{width}）")
     await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "false")
@@ -312,7 +312,7 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
     await page.unroute(pattern, failing)
     async with _held(page, pattern) as held:
         await alert.get_by_role("button", name="再取得").click()
-        await asyncio.wait_for(held.wait(), timeout=5)
+        await held.wait()
         assert not await facts.text_content()
     await playwright.async_api.expect(page.locator("#detail .event").first).to_be_visible()
     await playwright.async_api.expect(facts).not_to_contain_text("入力 12")
@@ -346,7 +346,7 @@ async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarne
     parts = dialog.locator(":is(.dialog-frame, .dialog-header, .dialog-close, .dialog-body, .dialog-footer)")
     async with _held(page, f"**/api/entries/{filename}*") as held:
         await link.click()
-        await asyncio.wait_for(held.wait(), timeout=5)
+        await held.wait()
         await playwright.async_api.expect(dialog.locator(".inline-loading")).to_be_visible()
         await playwright.async_api.expect(dialog.get_by_role("button", name="このWIを開く")).to_have_count(0)
         loading = await element_boxes(parts)

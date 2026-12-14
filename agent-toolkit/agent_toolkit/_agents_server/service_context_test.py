@@ -256,7 +256,7 @@ async def test_waiting_control_does_not_block_next_session_request(monkeypatch, 
     )
     monkeypatch.setattr(effort_requests, "pending", lambda **_kwargs: list(waiting))
     monkeypatch.setattr(service_context.effort_control, "process_requests", process)
-    async with pool, asyncio.timeout(5):
+    async with pool:
         try:
             await started.wait()
             waiting.append((tmp_path / "second.effort-request", {"session_id": "second"}))

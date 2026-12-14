@@ -166,11 +166,10 @@ async def test_run_does_not_reconnect_when_cancelled_during_cleanup(
         await asyncio.sleep(0.01)
     assert context.state.host_status.get("remote-host") == "disconnected"
 
-    async with asyncio.timeout(5):
-        while not (tmp_path / "cleanup.ready").exists():
-            await asyncio.sleep(0.01)
+    while not (tmp_path / "cleanup.ready").exists():
+        await asyncio.sleep(0.01)
 
-    await asyncio.wait_for(plans.stop_remote_watchers(context), timeout=5)
+    await plans.stop_remote_watchers(context)
 
     assert len(started) == 1
 

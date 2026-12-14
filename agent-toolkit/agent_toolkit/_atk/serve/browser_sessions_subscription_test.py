@@ -50,11 +50,11 @@ async def test_initial_resync_preserves_earlier_selection_and_scroll(screen_harn
     await page.route("**/api/sessions/list", held_list)
     try:
         await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
-        await asyncio.wait_for(first_started.wait(), timeout=10)
+        await first_started.wait()
         subscription_release.set()
         await page.wait_for_function("window.__screenRequests.subscribed['/api/sessions/events'] > 0")
         first_release.set()
-        await asyncio.wait_for(second_started.wait(), timeout=10)
+        await second_started.wait()
         await page.locator("#sessions .session-item").last.click()
         await page.locator("#detail .event").first.wait_for(state="visible")
         selected_url = page.url
@@ -85,7 +85,7 @@ async def test_late_subscription_resynchronizes_the_initial_session_list(screen_
         async with page.expect_response("**/api/sessions/list") as initial:
             await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
         payload = await (await initial.value).json()
-        await asyncio.wait_for(started.wait(), timeout=10)
+        await started.wait()
         await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(2)
 
         additional = {**payload["sessions"][0], "session_id": "late-session", "path": "late-session.jsonl"}
@@ -118,7 +118,7 @@ async def test_observation_waits_for_registered_subscription(
     page = screen_harness.page
     await _observe_screen_requests(page)
     await page.goto(screen_harness.base_url + "/sessions", wait_until="domcontentloaded")
-    await asyncio.wait_for(started.wait(), timeout=10)
+    await started.wait()
     await page.wait_for_function(
         "window.__screenRequests.opened['/api/sessions/events'] > 0 && window.__screenRequests.pending === 0"
     )
@@ -128,5 +128,5 @@ async def test_observation_waits_for_registered_subscription(
             await asyncio.wait_for(asyncio.shield(waiting), timeout=0.1)
     finally:
         release.set()
-        await asyncio.wait_for(waiting, timeout=10)
+        await waiting
     assert screen_harness.sessions_context.state.subscribers

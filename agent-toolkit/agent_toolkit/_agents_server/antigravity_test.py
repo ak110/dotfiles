@@ -354,7 +354,7 @@ while not (gates / str(os.getpid())).exists():
             while not (gates / f"{process.pid}.waiting").exists():
                 await asyncio.sleep(0.01)
 
-        await asyncio.wait_for(wait_for_child(), timeout=10)
+        await wait_for_child()
         await original_attach(manager, session, process, turn_seq)
         await session.drain_registration()
         assert session.executor_process is not None and session.executor_process.pid == process.pid

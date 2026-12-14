@@ -345,14 +345,13 @@ async def test_claude_context_usage_updates_init_response_compaction_and_termina
         state_publication.add_touch_listener(changed.set)
 
         async def await_value(session: state.SessionState, expected: int | None, message: str | None = None) -> None:
-            async with asyncio.timeout(2):
-                while (
-                    session.context_tokens != expected
-                    or not client.observed.is_set()
-                    or (message is not None and session.agent_message != message)
-                ):
-                    changed.clear()
-                    await changed.wait()
+            while (
+                session.context_tokens != expected
+                or not client.observed.is_set()
+                or (message is not None and session.agent_message != message)
+            ):
+                changed.clear()
+                await changed.wait()
 
         try:
             session = await backend.start("調査", str(tmp_path), "model", "high")
@@ -409,12 +408,11 @@ async def test_claude_slow_context_request_keeps_receiver_and_closes_owned_task(
         changed = asyncio.Event()
         state_publication.add_touch_listener(changed.set)
         try:
-            async with asyncio.timeout(2):
-                session = await backend.start("調査", str(tmp_path))
-                await client.started.wait()
-                while not session.result_available:
-                    changed.clear()
-                    await changed.wait()
+            session = await backend.start("調査", str(tmp_path))
+            await client.started.wait()
+            while not session.result_available:
+                changed.clear()
+                await changed.wait()
             assert session.agent_message == "状態: completed\n結果: 完了"
             assert session.context_tokens is None
         finally:

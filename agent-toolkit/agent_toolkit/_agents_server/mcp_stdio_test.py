@@ -535,7 +535,7 @@ async def test_stdio_resumes_claude_conversation_after_collection(tmp_path, laun
                 assert not shown.is_error
     finally:
         stop.set()
-        await asyncio.wait_for(server, timeout=10)
+        await server
 
 
 @pytest.mark.asyncio

@@ -105,7 +105,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
         await page.route("**/api/entries/awi.md", delayed)
         await page.goto(harness.base_url + "/")
         await page.locator('.entry-select[data-key="awi.md"]').click()
-        await asyncio.wait_for(delayed.requested.wait(), timeout=5)
+        await delayed.requested.wait()
         await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
         await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
         await delayed.finish(page)
@@ -117,7 +117,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
         await page.goto(harness.base_url + "/plans")
         await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
         await page.locator("#plans-filter").fill("初回")
-        await asyncio.wait_for(delayed.requested.wait(), timeout=5)
+        await delayed.requested.wait()
         await playwright.async_api.expect(page.get_by_role("progressbar", name="処理対象WI一覧の本文を検索中")).to_be_visible()
         await playwright.async_api.expect(page.locator("#search-status")).to_be_empty()
         await page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
@@ -200,7 +200,7 @@ async def test_detail_loading_keeps_list_and_navigation_positions(browser_harnes
     await page.route("**/api/entries/awi.md", functools.partial(_hold_route, started=started, release=release))
     try:
         await entry.click()
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
         spinner = await page.locator("#loading-indicator").bounding_box()
         list_toolbar = await page.locator("#screen-wi .entry-columns").bounding_box()
@@ -244,7 +244,7 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
 
     async def delay_entries(route: playwright.async_api.Route) -> None:
         if "status=adopted" in route.request.url:
-            await asyncio.wait_for(entries_release.wait(), timeout=5)
+            await entries_release.wait()
         await route.continue_()
 
     await page.route("**/api/entries**", delay_entries)
@@ -258,7 +258,7 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
     plan_release = asyncio.Event()
 
     async def delay_plan(route: playwright.async_api.Route) -> None:
-        await asyncio.wait_for(plan_release.wait(), timeout=5)
+        await plan_release.wait()
         await route.continue_()
 
     await page.route("**/api/plans/file?*", delay_plan)

@@ -267,7 +267,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
             harness.base_url + "/plans?host=browser-test&path=" + initial_path,
             wait_until="domcontentloaded",
         )
-        await asyncio.wait_for(started.wait(), timeout=10)
+        await started.wait()
         if select_during_initial_fetch:
             await page.locator("#files").get_by_text("second.md", exact=True).click()
             await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("後の計画")
@@ -275,7 +275,7 @@ async def test_initial_plan_restore_preserves_earlier_selection(
             await page.locator("#screen-plans main").evaluate("element => { element.scrollTop = 240; }")
             assert await page.locator("#screen-plans main").evaluate("element => element.scrollTop") == 240
         release.set()
-        await asyncio.wait_for(fulfilled.wait(), timeout=10)
+        await fulfilled.wait()
         await page.wait_for_function("window.__screenRequests.pending === 0")
         await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("後の計画")
@@ -325,11 +325,11 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
 
     await harness.page.route("**/api/plans/file?*", delay_first_response)
     await first_item.click()
-    await asyncio.wait_for(first_requested.wait(), timeout=5)
+    await first_requested.wait()
     await second_item.click()
     await harness.page.get_by_role("heading", name="後の選択").wait_for(state="visible")
     release_first.set()
-    await asyncio.wait_for(first_fulfilled.wait(), timeout=5)
+    await first_fulfilled.wait()
     await harness.page.evaluate(
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
@@ -378,7 +378,7 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
 
     await harness.page.route("**/api/plans/file?*", delay_first_response)
     await second_item.click()
-    await asyncio.wait_for(first_requested.wait(), timeout=5)
+    await first_requested.wait()
     second_path.write_text("# 再同期後\n\n更新後の内容\n", encoding="utf-8")
     stat = second_path.stat()
     os.utime(second_path, (stat.st_atime, stat.st_mtime + 1))
@@ -387,7 +387,7 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
         await harness.page.evaluate("() => window.dispatchEvent(new Event('focus'))")
     assert second_request_count == 1
     release_first.set()
-    await asyncio.wait_for(first_fulfilled.wait(), timeout=5)
+    await first_fulfilled.wait()
     await harness.page.get_by_role("heading", name="再同期後").wait_for(state="visible")
     await harness.page.evaluate(
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",

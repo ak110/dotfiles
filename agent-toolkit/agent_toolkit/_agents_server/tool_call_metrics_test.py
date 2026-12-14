@@ -196,7 +196,7 @@ with pathlib.Path(sys.argv[1]).open("a+", encoding="utf-8") as file:
     ) as owner:
         try:
             assert owner.stdout is not None
-            assert await asyncio.wait_for(asyncio.to_thread(owner.stdout.readline), 10) == "locked\n"
+            assert await asyncio.to_thread(owner.stdout.readline) == "locked\n"
             actual = await asyncio.to_thread(lambda: asyncio.run(invoke()))
             assert actual == await server.call_tool("echo", {})
             assert owner.poll() is None

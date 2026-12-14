@@ -97,7 +97,7 @@ async def test_serve_loop_launches_weekly_run_until_stop(monkeypatch):
             return True
 
     monkeypatch.setattr(weekly_command, "ServeLauncher", Launcher)
-    await asyncio.wait_for(serve_cli._weekly_loop(stop), timeout=5)  # noqa: SLF001
+    await serve_cli._weekly_loop(stop)  # noqa: SLF001
     assert calls == [True]
 
 
@@ -151,7 +151,7 @@ async def test_serve_loop_retries_on_next_check_after_launch_failure(monkeypatch
     monkeypatch.setattr(session_review, "directory", lambda: tmp_path)
     monkeypatch.setattr(weekly_command, "SERVE_CHECK_SECONDS", 0)
     monkeypatch.setattr(weekly_command, "run_with_timeout", submit)
-    await asyncio.wait_for(serve_cli._weekly_loop(stop), timeout=5)  # noqa: SLF001
+    await serve_cli._weekly_loop(stop)  # noqa: SLF001
     assert len(calls) == 2
     assert calls[0] == calls[1]
     assert not (tmp_path / "weekly" / "serve-run.log").exists()

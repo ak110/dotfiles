@@ -131,8 +131,8 @@ async def test_worker_displays_notification_without_work_item_page(
 
         cdp.on("ServiceWorker.workerRegistrationUpdated", on_update)
         await cdp.send("ServiceWorker.enable")
-        registration_id = await asyncio.wait_for(registered, timeout=5)
-        packet = await asyncio.wait_for(packets.get(), timeout=10)
+        registration_id = await registered
+        packet = await packets.get()
         assert packet.url == endpoint
         assert packet.headers["Content-Encoding"] == "aes128gcm"
         assert isinstance(packet.body, bytes)

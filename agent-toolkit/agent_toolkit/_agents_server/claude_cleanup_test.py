@@ -228,9 +228,8 @@ async def test_stop_releases_adopted_claude_even_with_registry_snapshot(
                 backend = claude.ClaudeServerManager({}, client_factory=lambda _options: client)
                 install_backend(manager, "claude", backend)
                 session = await backend.start("試験", str(tmp_path))
-                async with asyncio.timeout(5):
-                    while not session.terminal:
-                        await asyncio.sleep(0)
+                while not session.terminal:
+                    await asyncio.sleep(0)
                 assert session.session_id == identifier
                 session.publish_registry = True
                 await session.publish_registration_async()

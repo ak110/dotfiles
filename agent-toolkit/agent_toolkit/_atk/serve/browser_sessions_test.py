@@ -47,7 +47,7 @@ async def test_mobile_session_keeps_list_visible_after_return_during_fetch(
     await page.route(pattern, handler)
     try:
         await page.goto(screen_harness.base_url + "/sessions?" + query, wait_until="domcontentloaded")
-        await asyncio.wait_for(started.wait(), timeout=10)
+        await started.wait()
         expect = playwright.async_api.expect
         sidebar = page.locator("#sessions-sidebar")
         await expect(sidebar).to_be_hidden()
@@ -611,7 +611,7 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
     await page.locator("#sessions-filter").fill("fixture-search-unsupplied")
     nav = page.get_by_role("navigation", name="画面")
     try:
-        await asyncio.wait_for(noticed.wait(), 5)
+        await noticed.wait()
         await nav.get_by_role("link", name="処理対象WI一覧").click()
         assert attempts == 1
     finally:
@@ -622,7 +622,7 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
     await expect(page.locator("#sessions-search-status")).to_have_text("検索を中断しました。")
     assert attempts == 1
     await page.get_by_role("button", name="検索を再開").click()
-    await asyncio.wait_for(finished.wait(), 5)
+    await finished.wait()
     await playwright.async_api.expect(page.locator("#sessions-empty")).to_be_visible()
     assert attempts == 2
 

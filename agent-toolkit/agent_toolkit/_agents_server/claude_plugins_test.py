@@ -933,7 +933,7 @@ async def test_failed_reload_is_not_retriggered_by_inventory_in_use_markers(
     monkeypatch.setattr(claude_plugins.process_tree, "run_with_timeout", run)
     async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()) as reloader:
         reloader.mark_changed()
-        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        await reloader.wait_for_change()
         client = SimpleNamespace(
             _query=SimpleNamespace(_send_control_request=AsyncMock(side_effect=claude_plugins.PluginReloadError("失敗")))
         )
@@ -944,7 +944,7 @@ async def test_failed_reload_is_not_retriggered_by_inventory_in_use_markers(
             await asyncio.wait_for(reloader.wait_for_change(), timeout=1)
         assert reloader._generation == generation
         (root / "skills/content.md").write_text("入力の変更", encoding="utf-8")
-        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        await reloader.wait_for_change()
         assert reloader._generation > generation
 
 

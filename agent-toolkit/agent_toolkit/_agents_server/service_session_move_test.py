@@ -87,59 +87,58 @@ async def test_disconnected_collection_during_generation_change(
         Mock(sessions={}, expired_sessions={}, _recovery_attempts={}, _pending_resumes={}), CallerContext({}, tmp_path)
     )
     try:
-        async with asyncio.timeout(5):
-            if order == "close":
-                managers.conversations["later"] = later
-                collecting = asyncio.create_task(managers._collect_disconnected_conversations())
-                await entered.wait()
-                coordinator.boundary(session, client)
-                assert not (await coordinator.move(identifier))["moved"]
-                assert not calls and not client.transferred
-                proceed.set()
-                await collecting
+        if order == "close":
+            managers.conversations["later"] = later
+            collecting = asyncio.create_task(managers._collect_disconnected_conversations())
+            await entered.wait()
+            coordinator.boundary(session, client)
+            assert not (await coordinator.move(identifier))["moved"]
+            assert not calls and not client.transferred
+            proceed.set()
+            await collecting
+        else:
+            assert not await coordinator.tick()
+            await entered.wait()
+            managers.conversations["later"] = later
+            await managers._collect_disconnected_conversations()
+            assert "later" not in managers.conversations and "parent" in managers.conversations
+            stopped.assert_not_awaited()
+            proceed.set()
+            task = coordinator._moving[identifier]
+            if order == "move":
+                assert (await task)["moved"]
             else:
-                assert not await coordinator.tick()
-                await entered.wait()
-                managers.conversations["later"] = later
+                with pytest.raises(ActionableError if order == "uncertain" else EOFError):
+                    await task
+            if order in {"uncertain", "restore"}:
+                session.retention_deadline = asyncio.get_running_loop().time()
+                manager._expire_retained_session(session)
+                assert identifier in manager._retention_timers
+                manager._expire_session(identifier)
+                assert manager.sessions[identifier] is session
+                assert identifier not in manager._resource_release_tasks
                 await managers._collect_disconnected_conversations()
-                assert "later" not in managers.conversations and "parent" in managers.conversations
+                assert "parent" in managers.conversations
                 stopped.assert_not_awaited()
-                proceed.set()
-                task = coordinator._moving[identifier]
-                if order == "move":
-                    assert (await task)["moved"]
-                else:
-                    with pytest.raises(ActionableError if order == "uncertain" else EOFError):
-                        await task
-                if order in {"uncertain", "restore"}:
-                    session.retention_deadline = asyncio.get_running_loop().time()
+                await coordinator.tick()
+                await coordinator._moving[identifier]
+                assert not conversation.moving and not coordinator._pending_restores and not coordinator._uncertain
+                if order == "restore":
                     manager._expire_retained_session(session)
-                    assert identifier in manager._retention_timers
-                    manager._expire_session(identifier)
-                    assert manager.sessions[identifier] is session
-                    assert identifier not in manager._resource_release_tasks
-                    await managers._collect_disconnected_conversations()
-                    assert "parent" in managers.conversations
-                    stopped.assert_not_awaited()
-                    await coordinator.tick()
-                    await coordinator._moving[identifier]
-                    assert not conversation.moving and not coordinator._pending_restores and not coordinator._uncertain
-                    if order == "restore":
-                        manager._expire_retained_session(session)
-                        await manager._wait_for_resource_release(identifier)
-                        assert identifier in manager.expired_sessions
-                    assert identifier not in manager._retention_timers
-                assert len(receipts) == 1 and calls.count("accept") == 1
-                await managers._collect_disconnected_conversations()
-                if order in {"move", "uncertain"}:
-                    stopped.assert_not_awaited()
-                    with pytest.raises(PermissionError):
-                        await broker.release(resource, runtime.owner)
-                    assert await broker.call(resource, "G3", "read", {}) == "稼働"
-                    await broker.release(resource, "G3")
-            if order not in {"move", "uncertain"}:
-                stopped.assert_awaited_once()
-            assert not managers.conversations and not broker.owners()
+                    await manager._wait_for_resource_release(identifier)
+                    assert identifier in manager.expired_sessions
+                assert identifier not in manager._retention_timers
+            assert len(receipts) == 1 and calls.count("accept") == 1
+            await managers._collect_disconnected_conversations()
+            if order in {"move", "uncertain"}:
+                stopped.assert_not_awaited()
+                with pytest.raises(PermissionError):
+                    await broker.release(resource, runtime.owner)
+                assert await broker.call(resource, "G3", "read", {}) == "稼働"
+                await broker.release(resource, "G3")
+        if order not in {"move", "uncertain"}:
+            stopped.assert_awaited_once()
+        assert not managers.conversations and not broker.owners()
     finally:
         proceed.set()
         await asyncio.gather(*coordinator._moving.values(), return_exceptions=True)

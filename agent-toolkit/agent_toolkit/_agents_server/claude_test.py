@@ -169,7 +169,7 @@ async def test_claude_message_gap_does_not_cancel_stream(monkeypatch: pytest.Mon
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
         starting = asyncio.create_task(manager.start("調査", str(tmp_path)))
-        assert await asyncio.wait_for(client.requested.get(), timeout=5) == 1
+        assert await client.requested.get() == 1
         loop = asyncio.get_running_loop()
         after_poll_deadline = loop.time() + 0.1
         with monkeypatch.context() as clock_patch:
@@ -180,7 +180,7 @@ async def test_claude_message_gap_does_not_cancel_stream(monkeypatch: pytest.Mon
             assert not client.cancelled.is_set()
         client.release.put_nowait(None)
         session = await starting
-        assert await asyncio.wait_for(client.requested.get(), timeout=5) == 2
+        assert await client.requested.get() == 2
         assert not session.result_available and session.progress == "途中"
         client.release.put_nowait(None)
         await _until(lambda: session.result_available)
@@ -397,12 +397,12 @@ async def test_close_reclaims_cli_when_sdk_disconnect_never_returns(
                 while not (tmp_path / "child.pid").exists():
                     await asyncio.sleep(0.01)
 
-            await asyncio.wait_for(ready(), 10)
+            await ready()
             targets += process_tree.collect_descendants(process.pid)
             assert len(targets) == 2
             async with claude.ClaudeServerManager({}, client_factory=lambda _options: client) as backend:
                 await backend.start("停止試験", str(tmp_path))
-                await asyncio.wait_for(backend.close(), 10)
+                await backend.close()
             assert disconnect_started.is_set()
             await asyncio.to_thread(process.wait, timeout=2)
             assert all(

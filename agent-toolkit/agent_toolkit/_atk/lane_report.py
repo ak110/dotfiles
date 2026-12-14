@@ -546,16 +546,12 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         )
         return 1
     # 延期WIの照合は手動統合と関係なく担当が直せるため、`--force`でも降格しない。  pyfltr: allow-comment
-    from agent_toolkit._atk import lane_publication as _lane_publication
+    from agent_toolkit._atk import lane_deferred as _lane_deferred
 
-    if deferred := _lane_publication.reported_deferred_problems(record, report):
+    if deferred := _lane_deferred.reported_deferred_problems(record, report):
         outcome.report_failure(
-            "\n".join(("延期と報告したWIが、公開前検査と同じ延期WIの条件を満たさない", *(f"- {line}" for line in deferred))),
-            next_action=(
-                "process-wiの「反映後の観測と効果記録」の書式で、再開区分を「反映後の観測だけが残る」、"
-                "実装commitを報告の`outcome.deferred`のcommitとした`## 反映後の観測の再開記録`の原稿を作り、"
-                "`atk wi edit <AWI> --append --body-file <原稿>`で保存してから、同じ報告を同じコマンドで出し直す"
-            ),
+            "\n".join((_lane_deferred.DEFERRED_PROBLEMS_REASON, *(f"- {line}" for line in deferred))),
+            next_action=_lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION,
         )
         return 1
     if force and report.phase == "integrated":

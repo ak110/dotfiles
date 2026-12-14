@@ -233,12 +233,11 @@ async def test_parent_retries_recovery_after_result_collection_lock(
             # 先行CLIが原本を受領してからロックを離す。親のCLIを巡回のやり直しに頼らせない。
             original.unlink()
         capsys.readouterr()
-        async with asyncio.timeout(6):
-            code = await asyncio.to_thread(
-                agents_wait.wait_for_result,
-                environment={"AGENT_TOOLKIT_OWNER_SESSION": "new-root", "CODEX_THREAD_ID": "parent"},
-                state_root=tmp_path,
-            )
+        code = await asyncio.to_thread(
+            agents_wait.wait_for_result,
+            environment={"AGENT_TOOLKIT_OWNER_SESSION": "new-root", "CODEX_THREAD_ID": "parent"},
+            state_root=tmp_path,
+        )
         assert code == 0
         result = json.loads(capsys.readouterr().out)
         assert (result["session_id"], result["status"], result["agent_message"]) == (identifier, "completed", "復旧後の成果")

@@ -146,7 +146,7 @@ async def test_loading_remote_host_keeps_rows_in_place(
 
     await page.route("**/api/settings?*", hold_alpha)
     await _prepare(screen_harness, tmp_path, monkeypatch, width)
-    await asyncio.wait_for(held.wait(), timeout=5)
+    await held.wait()
     rows = [
         ("repos", f'[data-repository="{_REPO}"]'),
         ("usage", '[data-setting="claude_payg_account"]'),

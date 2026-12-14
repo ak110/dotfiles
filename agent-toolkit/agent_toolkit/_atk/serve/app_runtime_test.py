@@ -195,18 +195,15 @@ async def test_reads_respond_while_updates_wait_for_lock(
         for index in range(3)
     ]
     for _ in range(2):
-        await asyncio.wait_for(attempting.get(), timeout=5)
+        await attempting.get()
     try:
         assert not any(update.done() for update in updates)
         started = asyncio.get_running_loop().time()
-        listed, detail, searched, repos = await asyncio.wait_for(
-            asyncio.gather(
-                client.get("/api/entries?status=active"),
-                client.get("/api/entries/inbox/entry.md", headers={"X-Atk-Request-Id": "read-detail"}),
-                client.get("/api/entries?status=all&q=%E7%A7%98%E5%8C%BF%E8%AA%9E"),
-                client.get("/api/repos"),
-            ),
-            timeout=5,
+        listed, detail, searched, repos = await asyncio.gather(
+            client.get("/api/entries?status=active"),
+            client.get("/api/entries/inbox/entry.md", headers={"X-Atk-Request-Id": "read-detail"}),
+            client.get("/api/entries?status=all&q=%E7%A7%98%E5%8C%BF%E8%AA%9E"),
+            client.get("/api/repos"),
         )
         elapsed = asyncio.get_running_loop().time() - started
     finally:

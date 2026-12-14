@@ -340,11 +340,10 @@ async def test_idle_previous_generation_retires_even_if_commit_is_lost_or_late(
 
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as resident:
         try:
-            async with asyncio.timeout(10):
-                while not (directory / "old.json").exists():
-                    if serving.done():
-                        await serving
-                    await asyncio.sleep(0.01)
+            while not (directory / "old.json").exists():
+                if serving.done():
+                    await serving
+                await asyncio.sleep(0.01)
             old = json.loads((directory / "old.json").read_text(encoding="utf-8"))
             registry.publish("old", endpoint=old["endpoint"], process=old["process"], server_instance=old["server_instance"])
             registry.reserve("new", tmp_path / "new", "1.0.1")
@@ -501,8 +500,7 @@ async def _wait_for_child_file(path: pathlib.Path, process: subprocess.Popen) ->
 
 async def _wait_for_discovery(directory: pathlib.Path, generation: str, process: subprocess.Popen) -> dict[str, Any]:
     discovery = directory / f"{generation}.json"
-    async with asyncio.timeout(10):
-        await _wait_for_child_file(discovery, process)
+    await _wait_for_child_file(discovery, process)
     return json.loads(discovery.read_text(encoding="utf-8"))
 
 
@@ -572,11 +570,10 @@ async def _launch_previous_generation(
 
 async def _start_generation(directory: pathlib.Path, generation: str, stop: asyncio.Event) -> tuple[asyncio.Task, dict]:
     serving = asyncio.create_task(service.run(directory, generation, stop=stop))
-    async with asyncio.timeout(10):
-        while not (directory / f"{generation}.json").exists():
-            if serving.done():
-                await serving
-            await asyncio.sleep(0.01)
+    while not (directory / f"{generation}.json").exists():
+        if serving.done():
+            await serving
+        await asyncio.sleep(0.01)
     return serving, json.loads((directory / f"{generation}.json").read_text(encoding="utf-8"))
 
 

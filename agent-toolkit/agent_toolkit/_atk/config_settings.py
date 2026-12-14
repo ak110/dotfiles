@@ -289,7 +289,7 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
     if fetch_if_stale:
         # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも  # pyfltr: allow-comment
         # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。  # pyfltr: allow-comment
-        from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415
+        from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
 
         background_sync.schedule_if_stale(root)
     return root.resolve() / SHARED_SETTINGS_FILENAME
@@ -431,7 +431,7 @@ SETTING_CHOICES = {
 _SETTING_DESCRIPTIONS = {
     "ops_sources": "ログの観測元。読み取り専用のコマンドだけを登録し、引数や出力に秘匿値を含めない",
     "gemini_credits_api_key": env_values.GEMINI_NOTICE,
-    "gemini_payg_api_key": "agyの従量課金用キー。週予算の範囲で、使用量とモデル単価を確認できるときだけ使います。",
+    "gemini_payg_api_key": "agyの従量課金用キー",
     "gemini_payg_weekly_budget_usd": "Geminiの従量課金APIの週次上限（USD）",
     "gemini_payg_account": "同じ請求先の端末で同じ名前を指定すると、合計使用額を週次上限の最小値と比べます。",
     "execute_model": "実装を担当するモデル候補",
@@ -452,8 +452,7 @@ _SETTING_DESCRIPTIONS = {
         "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
     ),
     "codex_auto_reset": (
-        "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか"
-        "（trueの間は週次枠の取り置きで止めない。リセット権が無い時と、期間配分の見直しが温存を選んだ週の期間は上限の方針に従う）"
+        "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか（trueの間は週次枠の取り置きで止めない）"
     ),
     "account_settings": "アカウントごとの設定の表（Codexの自動リセット）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
@@ -474,7 +473,7 @@ _SETTING_DESCRIPTIONS = {
     ),
     "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
     "serve_encrypted_transport": (
-        "ブラウザーとの通信を、HTTPSに重ねてアプリケーション層でも暗号化するか（HTTPSと認証は置き換えない）。"
+        "ブラウザーとの通信を、HTTPSに重ねてアプリケーション層でも暗号化するか。"
         "HTTPSか127.0.0.1・localhostで開いた画面でだけ使える"
     ),
     "serve_installed": "この端末のatk serveを稼働バージョンの照合に含めるか",
@@ -742,7 +741,7 @@ REPOSITORY_SCOPE_LABELS = {
     "shared": "共有",
     "no-origin": "この端末だけ（originが無いため共有しない）",
     "no-shared": "この端末だけ（共有先のprivate-notesが無い端末）",
-    "pending": "この端末だけ（共有設定へ移す前の登録。次の実行で移す）",
+    "pending": "この端末だけ（共有設定へ移す前の登録）",
 }
 
 
@@ -785,6 +784,16 @@ def parse_remote_hosts(value: str) -> tuple[str, ...]:
     if not isinstance(hosts, list) or any(not isinstance(host, str) or not host.strip() for host in hosts):
         raise ValueError("空でないSSH接続先名のJSON文字列配列で指定する（空配列も可）")
     return tuple(hosts)
+
+
+def parse_string_list(value: str) -> tuple[str, ...]:
+    try:
+        items = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise ValueError('空でない文字列のJSON配列で指定する（例: ["value"]、空配列も可）') from error
+    if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() for item in items):
+        raise ValueError("空でない文字列のJSON配列で指定する（空配列も可）")
+    return tuple(dict.fromkeys(item.strip() for item in items))
 
 
 def mutable_setting_default(key: str) -> str:

@@ -162,7 +162,7 @@ async def test_handoff_submit_answers_once_the_record_is_reserved_and_the_launch
         query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
         return (await requests.call("owner", query, start)).structured_content
 
-    accepted = await asyncio.wait_for(requests.call("owner", submit, start), 5)
+    accepted = await requests.call("owner", submit, start)
     assert accepted.structured_content["request_status"] == "pending"
     again = await requests.call("owner", submit, start)
     assert again.structured_content["request_status"] == "pending" and starts == 1

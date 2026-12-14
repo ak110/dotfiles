@@ -134,10 +134,10 @@ async function launch() {
 function deliveryText(status) {
   const who = `${status.host ?? "ホスト不明"}のスーパーバイザー、${formatDisplayTime(status.at == null ? null : status.at * 1000)}`;
   if (status.state === "delivered") {
-    return `配達の印あり（${who}）。turnの区切りで届きます（処置は発話で確かめます）。`;
+    return `配達の印あり（${who}）。処置は発話で確かめます。`;
   }
   if (status.state === "withdrawn") return `取り下げ（${who}）。配達されません。`;
-  return "未配達（どのスーパーバイザーも配達の印をpushしていません）。";
+  return "未配達。";
 }
 
 // pyfltr: allow-comment 送信時に分かった届く範囲の注意。remoteが無いことは照会で変わらないため残し、
@@ -145,7 +145,7 @@ function deliveryText(status) {
 function reachNotes(entry, status) {
   if (!entry.hasRemote) return ["private-notesにremoteが無いため、serveのホストのスーパーバイザーにしか届きません。"];
   if (!entry.pushed && status.state === "undelivered") {
-    return ["private-notesへpushできていないため、他のホストのスーパーバイザーへはまだ届きません（次の同期でpushされます）。"];
+    return ["private-notesへpushできていないため、他のホストのスーパーバイザーへはまだ届きません。"];
   }
   return [];
 }

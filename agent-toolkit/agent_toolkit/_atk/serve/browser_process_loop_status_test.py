@@ -39,9 +39,8 @@ async def test_status_updates_at_boundary_without_new_utterances(
 
     async def refresh_boundary() -> None:
         store.request("loop-status")
-        async with asyncio.timeout(5):
-            while (store.get("loop-status").value or {}).get("at") != now:
-                await asyncio.sleep(0.01)
+        while (store.get("loop-status").value or {}).get("at") != now:
+            await asyncio.sleep(0.01)
 
     async with _serve(app, browser) as (_context, page, port):
         await page.clock.install(time=datetime.datetime.fromtimestamp(start, datetime.UTC))

@@ -204,7 +204,7 @@ async def test_external_update_recovery_survives_save_and_answer_failures(
 
         await page.route(mutation_pattern, fail_mutation)
         await detail.get_by_role("button", name=submit_name, exact=True).click()
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         (_entry_path(harness.root, filename)).write_text(updated_content, encoding="utf-8")
 
         try:

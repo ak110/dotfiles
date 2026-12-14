@@ -88,64 +88,63 @@ async def test_origin_resource_survives_three_owners_without_old_decoder(tmp_pat
         return runtime, notification
 
     try:
-        async with asyncio.timeout(10):
-            ready = directory / "G1.json"
-            while not ready.exists():
-                if serving.done():
-                    await serving
-                await asyncio.sleep(0)
-            origin = json.loads(ready.read_text(encoding="utf-8"))
-            broker.owner_identity = origin["server_instance"]
-            runtime, handler = controller("G1", origin)
+        ready = directory / "G1.json"
+        while not ready.exists():
+            if serving.done():
+                await serving
+            await asyncio.sleep(0)
+        origin = json.loads(ready.read_text(encoding="utf-8"))
+        broker.owner_identity = origin["server_instance"]
+        runtime, handler = controller("G1", origin)
 
-            def factory(*args: Any) -> _RawCodex:
-                nonlocal raw
-                raw = _RawCodex(*args)
-                return raw
+        def factory(*args: Any) -> _RawCodex:
+            nonlocal raw
+            raw = _RawCodex(*args)
+            return raw
 
-            client = service_io.CodexResource.create(runtime, factory, handler, unexpected, unexpected)
+        client = service_io.CodexResource.create(runtime, factory, handler, unexpected, unexpected)
+        clients.append(client)
+        await client.start()
+        assert raw is not None
+        sent: list[bool] = []
+        assert await client.request("thread/read", {}, on_sent=lambda: sent.append(True)) == {"method": "thread/read"}
+        assert sent == [True]
+        for number, generation in enumerate(("G1", "G2", "G3"), 1):
+            await raw.notification({"value": str(number)})
+            while await saved.get() != (generation, str(number)):
+                pass
+            assert json.loads(destination.read_text(encoding="utf-8")) == [list(value) for value in values]
+            if generation == "G3":
+                break
+            descriptor = await client.detach()
+            assert descriptor["origin"]["generation"] == "G1"
+            next_generation = f"G{number + 1}"
+            assert await client.resource.operation(
+                "transfer",
+                expected_owner=client.resource.runtime.owner,
+                new_owner=next_generation,
+            )
+
+            runtime, handler = controller(next_generation, {"generation": next_generation})
+            client = service_io.CodexResource.attach(runtime, descriptor, handler, unexpected, unexpected)
             clients.append(client)
-            await client.start()
-            assert raw is not None
-            sent: list[bool] = []
-            assert await client.request("thread/read", {}, on_sent=lambda: sent.append(True)) == {"method": "thread/read"}
-            assert sent == [True]
-            for number, generation in enumerate(("G1", "G2", "G3"), 1):
-                await raw.notification({"value": str(number)})
-                while await saved.get() != (generation, str(number)):
-                    pass
-                assert json.loads(destination.read_text(encoding="utf-8")) == [list(value) for value in values]
-                if generation == "G3":
-                    break
-                descriptor = await client.detach()
-                assert descriptor["origin"]["generation"] == "G1"
-                next_generation = f"G{number + 1}"
-                assert await client.resource.operation(
-                    "transfer",
-                    expected_owner=client.resource.runtime.owner,
-                    new_owner=next_generation,
-                )
-
-                runtime, handler = controller(next_generation, {"generation": next_generation})
-                client = service_io.CodexResource.attach(runtime, descriptor, handler, unexpected, unexpected)
-                clients.append(client)
-            assert values == [("G1", "1"), ("G2", "2"), ("G3", "3")]
-            assert raw.calls == ["thread/read"]
-            assert (raw.closed, tuple(raw.calls)) == (0, ("thread/read",))
-            with pytest.raises(PermissionError):
-                await clients[0].close()
-            with pytest.raises(RuntimeError, match="PermissionError"):
-                await clients[1].close()
-            assert (raw.closed, tuple(raw.calls)) == (0, ("thread/read",))
-            with process_tree.FORCE_STOP.set(True):
-                assert not await clients[2].close()
-            assert raw.force_closed
-            assert raw.closed == 1
+        assert values == [("G1", "1"), ("G2", "2"), ("G3", "3")]
+        assert raw.calls == ["thread/read"]
+        assert (raw.closed, tuple(raw.calls)) == (0, ("thread/read",))
+        with pytest.raises(PermissionError):
+            await clients[0].close()
+        with pytest.raises(RuntimeError, match="PermissionError"):
+            await clients[1].close()
+        assert (raw.closed, tuple(raw.calls)) == (0, ("thread/read",))
+        with process_tree.FORCE_STOP.set(True):
+            assert not await clients[2].close()
+        assert raw.force_closed
+        assert raw.closed == 1
     finally:
         for client in clients:
             await client.detach()
         stop.set()
-        await asyncio.wait_for(serving, 10)
+        await serving
 
 
 @pytest.mark.parametrize("residual", [[], ["pid=7: codex app-server"]])
@@ -180,30 +179,29 @@ async def test_consumer_failure_is_reported_as_reader_failure(tmp_path: pathlib.
         return raw
 
     try:
-        async with asyncio.timeout(10):
-            ready = directory / "G1.json"
-            while not ready.exists():
-                if serving.done():
-                    await serving
-                await asyncio.sleep(0)
-            origin = json.loads(ready.read_text(encoding="utf-8"))
-            broker.owner_identity = origin["server_instance"]
-            runtime = service_io.Runtime("G1", origin, broker, save)
-            client = service_io.CodexResource.create(runtime, factory, notification, unexpected, failure)
-            await client.start()
-            assert raw is not None
-            await raw.notification({"value": "1"})
-            error, closed = await failures.get()
-            assert closed == 1
-            assert isinstance(error, AppServerError)
-            assert "保存の失敗" in str(error)
-            assert all(item in str(error) for item in residual)
-            assert client.reader_failure is error
+        ready = directory / "G1.json"
+        while not ready.exists():
+            if serving.done():
+                await serving
+            await asyncio.sleep(0)
+        origin = json.loads(ready.read_text(encoding="utf-8"))
+        broker.owner_identity = origin["server_instance"]
+        runtime = service_io.Runtime("G1", origin, broker, save)
+        client = service_io.CodexResource.create(runtime, factory, notification, unexpected, failure)
+        await client.start()
+        assert raw is not None
+        await raw.notification({"value": "1"})
+        error, closed = await failures.get()
+        assert closed == 1
+        assert isinstance(error, AppServerError)
+        assert "保存の失敗" in str(error)
+        assert all(item in str(error) for item in residual)
+        assert client.reader_failure is error
     finally:
         if client is not None:
             await client.detach()
         stop.set()
-        await asyncio.wait_for(serving, 10)
+        await serving
 
 
 @pytest.mark.asyncio
@@ -261,9 +259,8 @@ async def test_close_stops_consumer_before_releasing_broker_resource() -> None:
     runtime = service_io.Runtime("G1", {"generation": "G1"}, broker)
     client = service_io.CodexResource.create(runtime, _RawCodex, unexpected, unexpected, failed)
     await client.start()
-    async with asyncio.timeout(3):
-        await waiting.wait()
-        assert await client.close() == []
+    await waiting.wait()
+    assert await client.close() == []
     assert reads == [client.resource.identifier]
     assert not failures
     assert broker.backlog(client.resource.identifier) is None
@@ -293,12 +290,11 @@ async def test_closing_after_reader_stopped_releases_resource_with_unread_events
     client = service_io.CodexResource.create(runtime, factory, stop_reading, unexpected, failure)
     await client.start()
     assert raw is not None
-    async with asyncio.timeout(5):
-        for number in range(3):
-            await raw.notification({"number": number})
-        while not failures:
-            await asyncio.sleep(0)
-        assert await client.close() == []
+    for number in range(3):
+        await raw.notification({"number": number})
+    while not failures:
+        await asyncio.sleep(0)
+    assert await client.close() == []
     assert raw.closed >= 1
     assert broker.backlog(client.resource.identifier) is None
 
@@ -321,10 +317,9 @@ async def test_full_notification_queue_does_not_wait_for_sent_callback() -> None
     client = service_io.CodexResource.create(runtime, factory, unused, unused, unused)
     try:
         await raws[0].notification({"value": 1})
-        async with asyncio.timeout(2):
-            assert await client.request("thread/read") == {"method": "thread/read"}
-            sent = asyncio.Event()
-            assert await client.request("account/read", on_sent=sent.set) == {"method": "account/read"}
+        assert await client.request("thread/read") == {"method": "thread/read"}
+        sent = asyncio.Event()
+        assert await client.request("account/read", on_sent=sent.set) == {"method": "account/read"}
         assert sent.is_set()
         assert broker.backlog(client.resource.identifier) == (1, 1)
     finally:

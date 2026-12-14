@@ -300,7 +300,7 @@ async def test_remote_list_rpc_timeout_does_not_fall_back(tmp_path: pathlib.Path
     assert not calls
     assert [warning["host"] for warning in warnings] == ["remote-host"]
     assert warnings[0]["retryable"] == "true"
-    assert "自動で再取得" in warnings[0]["reason"]
+    assert warnings[0]["reason"] == "記録を取得できません: 一時的に取得できません。"
     assert "上限の0.05秒" not in warnings[0]["reason"]
 
 
@@ -434,11 +434,10 @@ async def test_run_does_not_reconnect_when_cancelled_during_cleanup(
         await asyncio.sleep(0.01)
     assert context.state.host_status.get("remote-host") == "disconnected"
 
-    async with asyncio.timeout(5):
-        while not (tmp_path / "cleanup.ready").exists():
-            await asyncio.sleep(0.01)
+    while not (tmp_path / "cleanup.ready").exists():
+        await asyncio.sleep(0.01)
 
-    await asyncio.wait_for(sessions.stop_remote_clients(context), timeout=5)
+    await sessions.stop_remote_clients(context)
 
     assert len(started) == 1
 

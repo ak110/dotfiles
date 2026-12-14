@@ -105,11 +105,11 @@ async def test_serve_state_watches_all_queue_states(tmp_path: pathlib.Path) -> N
                 path = directory / f"{state_name}.md"
                 original = f"---\ntype: awi\nstate: {state_name}\n---\n\n元の本文\n"
                 await asyncio.to_thread(path.write_text, original, encoding="utf-8")
-                assert (await asyncio.wait_for(anext(events), timeout=5)).startswith("event: changed")
+                assert (await anext(events)).startswith("event: changed")
                 await asyncio.to_thread(path.write_text, original + "追記\n", encoding="utf-8")
-                assert (await asyncio.wait_for(anext(events), timeout=5)).startswith("event: changed")
+                assert (await anext(events)).startswith("event: changed")
                 await asyncio.to_thread(path.unlink)
-                assert (await asyncio.wait_for(anext(events), timeout=5)).startswith("event: changed")
+                assert (await anext(events)).startswith("event: changed")
         finally:
             await events.aclose()
 

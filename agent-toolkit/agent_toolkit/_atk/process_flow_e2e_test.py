@@ -20,6 +20,7 @@ import pytest
 
 from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._testing import git_repository, plan_fixture, wi_entry_files
+from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _advance_target as _advance_target
@@ -292,6 +293,8 @@ def test_integration_manifest_examples_from_help_are_accepted(flow: _Flow, examp
             return [concrete(item) for item in value]
         return _fill(value, values) if isinstance(value, str) else value
 
+    if example == "deferred":
+        _observation_resume(flow, first, head)
     manifest = flow.tmp / "integration.json"
     document = concrete(json.loads(examples[["saved-plan-and-adopt", "deferred"].index(example)]))
     manifest.write_text(json.dumps(document), encoding="utf-8")
@@ -308,6 +311,7 @@ def test_deferred_adopt_does_not_block_next_selection(flow: _Flow) -> None:
     head = _implement(flow, record, first)
     _review(flow, record, first)
     # 公開後の観測まで採否を延期する: 終了操作を持たず、処置済みとして統合する。  pyfltr: allow-comment
+    _observation_resume(flow, first, head)
     manifest = _manifest(flow, [{"name": first, "commands": []}], processed_wis=[first])
     code, result, err = _integrate(flow, record, head, manifest)
     assert code == 0 and result["phase"] == "finalized", err

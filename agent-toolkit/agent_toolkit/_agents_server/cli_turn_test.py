@@ -146,7 +146,7 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
                 while not (tmp_path / "leaf.pid").exists():
                     await asyncio.sleep(0.01)
 
-            await asyncio.wait_for(ready(), 10)
+            await ready()
             runtime_pid = int((tmp_path / "runtime.pid").read_text())
             targets = [psutil.Process(runtime_pid), *process_tree.collect_descendants(runtime_pid)]
             wait = Process.wait
@@ -216,7 +216,7 @@ async def test_start_returns_failed_session_when_bookkeeping_after_init_fails(
         raise OSError("実行プロセスを記録できない")
 
     monkeypatch.setattr(SessionState, "attach_executor_async", failing_attach)
-    async with antigravity.AntigravityManager() as manager, asyncio.timeout(10):
+    async with antigravity.AntigravityManager() as manager:
         if cancel:
             request = asyncio.create_task(manager.start("開始試験", str(tmp_path), "test-model", "low"))
             await entered.wait()

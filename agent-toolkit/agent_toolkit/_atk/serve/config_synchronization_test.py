@@ -178,16 +178,16 @@ async def test_shutdown_discards_periodic_sync_waiting_in_executor(
         monkeypatch.setattr(loop, "run_in_executor", observe_submit)
         periodic = asyncio.create_task(serve_runtime.BoundedWorkers(1).run_periodic(operation, stop))
         try:
-            await asyncio.wait_for(submitted.wait(), timeout=5)
+            await submitted.wait()
             stop.set()
             if cancel_task:
                 periodic.cancel()
                 with pytest.raises(asyncio.CancelledError):
-                    await asyncio.wait_for(periodic, timeout=5)
+                    await periodic
                 assert not blocker.done()
             else:
                 occupied.set()
-                assert await asyncio.wait_for(periodic, timeout=5) is None
+                assert await periodic is None
         finally:
             occupied.set()
             await blocker

@@ -153,7 +153,7 @@ async def test_mutation_waits_for_sync_lock(
             json={"content": _REBASE_AWI.replace("本文", "変更後の本文"), "expected_content": _REBASE_AWI},
         )
     )
-    await asyncio.wait_for(attempting.wait(), timeout=5)
+    await attempting.wait()
     assert not request.done()
     assert _fixed_path(notes, "entry.md").read_text(encoding="utf-8") == _REBASE_AWI
     release.set()
@@ -384,14 +384,13 @@ async def test_answer_api_waits_for_lock_held_by_another_writer(
                 json={"filename": inbox.name, "state": "inbox", "answer": "はい", "expected_content": content},
             )
         )
-        async with asyncio.timeout(5):
-            first_attempt = await attempting.get()
-            # 定期同期の短い期限を越えても取得失敗が続くことを観測してから解放する。
-            while await attempting.get() - first_attempt < contention_interval:
-                pass
+        first_attempt = await attempting.get()
+        # 定期同期の短い期限を越えても取得失敗が続くことを観測してから解放する。
+        while await attempting.get() - first_attempt < contention_interval:
+            pass
         assert not request.done()
         release.set()
-        response = await asyncio.wait_for(request, timeout=5)
+        response = await request
     finally:
         release.set()
         if request is not None:

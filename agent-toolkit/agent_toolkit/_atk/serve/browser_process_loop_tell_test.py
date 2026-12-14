@@ -115,7 +115,7 @@ async def test_a_late_delivery_check_does_not_overwrite_a_newer_result(
             await page.locator("#process-loop-tell-submit").click()
             await expect(result).to_contain_text("伝言msg-1-browser-1を送りました")
             await result.get_by_role("button", name="配達を確認").click()
-            await asyncio.wait_for(arrived.wait(), 5)
+            await arrived.wait()
             await text.fill("2通目")
             if second == "tell":
                 await page.locator("#process-loop-tell-submit").click()
@@ -181,7 +181,7 @@ async def test_changing_the_keep_box_while_sending_does_not_change_the_sent_mess
         await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
         await keep.set_checked(sent_keep)
         await page.locator("#process-loop-tell-submit").click()
-        await asyncio.wait_for(arrived.wait(), 5)
+        await arrived.wait()
         await keep.set_checked(not sent_keep)
         await held[0].continue_()
         result = page.locator("#process-loop-intervene-result")

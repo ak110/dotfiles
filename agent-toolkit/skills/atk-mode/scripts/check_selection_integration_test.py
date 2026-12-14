@@ -898,6 +898,7 @@ def test_finalized_lane_with_only_deferred_observation_is_reclaimed_after_handof
     lane = pathlib.Path(created["worktree"])
     (lane / "feature.txt").write_text("new", encoding="utf-8")
     head = git_repository.commit_all(lane, f"実装\n\nWI: {deferred}")
+    wi_entry_files.append_observation_resume(notes, deferred, head)
     manifest = tmp_path / "integration.json"
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="WIを保存")
     plan = notes / "plans" / "2026" / "10" / "23-0000_計画.md"

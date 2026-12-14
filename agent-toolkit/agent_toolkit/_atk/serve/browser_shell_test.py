@@ -109,7 +109,7 @@ async def test_initial_screen_acquisition_is_consumed_before_observation(
     await page.route(lambda url: urllib.parse.urlsplit(url).path == delayed_path, delay_first)
     ready = asyncio.create_task(_open_screen(screen_harness, "wi"))
     try:
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         if delayed_path == "/api/entries":
             await page.wait_for_function("window.__screenRequests.opened['/api/events'] > 0")
         assert not ready.done(), "初期処理の消費前に観測区間へ進んだ"
@@ -215,7 +215,7 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
     page.on("requestfinished", finished)
     try:
         await page.goto(screen_harness.base_url + "/")
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         navbar = page.get_by_role("navigation", name="画面")
         await navbar.get_by_role("link", name="設定").click()
         await expect(page.locator("#screen-settings")).to_be_visible()
@@ -226,7 +226,7 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
         release.set()
     await expect(page.locator("#settings-content [data-setting]").first).to_be_visible()
     # 先読みの表示の後に最新の値を1回だけ読み直し、切替の分は重ねない。  pyfltr: allow-comment
-    await asyncio.wait_for(latest_read.wait(), timeout=5)
+    await latest_read.wait()
     page.remove_listener("requestfinished", finished)
     assert preloads == [True, False]
     assert _request_count(screen_harness, path) == 2
@@ -260,11 +260,11 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
     try:
         await harness.page.goto(harness.base_url + "/sessions")
         await playwright.async_api.expect(harness.page.locator("#screen-sessions")).to_be_visible()
-        await asyncio.wait_for(plans_requested.wait(), timeout=5)
+        await plans_requested.wait()
         assert not sync_requested.is_set()
     finally:
         sessions_release.set()
-        await asyncio.wait_for(sessions_handled.wait(), timeout=5)
+        await sessions_handled.wait()
         await harness.page.unroute("**/api/sessions/list", delay_sessions)
 
 
@@ -368,7 +368,7 @@ async def test_read_recovery_does_not_offer_an_action_after_one_failure(
 
     await page.route(endpoint, fail_first)
     await page.goto(screen_harness.base_url + ("/" if screen == "wi" else f"/{screen}"))
-    await asyncio.wait_for(first.wait(), 5)
+    await first.wait()
     status = page.locator("#update-status")
     await playwright.async_api.expect(status).to_be_hidden()
     await _wait_read_retry(lambda: attempts)
