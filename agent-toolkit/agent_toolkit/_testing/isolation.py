@@ -109,6 +109,7 @@ def _isolation_set_names() -> frozenset[str]:
             auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV,
             background_sync.DISABLE_BACKGROUND_SYNC_ENV,
             usage_refresh.DISABLE_USAGE_REFRESH_ENV,
+            service_forward.READY_UNBOUNDED_ENV,
             session_activity.LAUNCHER_PID_ENV,
         }
     )
