@@ -1,5 +1,5 @@
 ---
-verified-digest: 5fa7e1a926d812dec13cb5a246d60393d1edf8aa939e4c68b76c878e87abb468
+verified-digest: e8e9480d16bc1e3a68bcd8d6af717ae89aab0a40b5a564a88fc1793fe9fba81e
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -7,7 +7,8 @@ description: >
   `forward`の再接続と接続前の再試行、`ensure_service`の予約・起動ロック・起動、
   `service_forward_link.py`の接続確立・終了）と、
   `service_generations.py`の`GenerationRegistry`の`reserve`・`publish`・`retire`の扱い、
-  `service_coordinator.py`の`ServiceCoordinator.tick`による同じ世代の受付の取り戻し（旧版の世代へ戻された受付を含む）を変える時と、
+  `service_coordinator.py`の`ServiceCoordinator.tick`による同じ世代の受付の取り戻し（旧版の世代へ戻された受付を含む）、
+  接続切替（redirect）のACKの後の`Forwarder.receive`の抜け方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
   退役した旧コードの再予約と、接続口を閉じた公開先からの復旧の失敗が起きないかを確かめる時に起動する。
 verifies:
@@ -30,7 +31,7 @@ verifies:
 cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ```
 
-- 8シナリオで合計252通りを列挙する。
+- 10シナリオで合計265通りを列挙する。
   このほか、別系統が先に公開された後の更新候補の再予約・公開の前後に、通常接続の索引予約を入れた4通りを検査する。
   この4通りは、再予約だけでは共有受付が変わらず、通常側の予約も受付を戻さないことを確かめる索引の検査で、MCPの接続を起動しない。
   同世代の再起動は、先発の終了と後処理の順序を保ち、後発の発見記録の書き込みを合流させる3通りも検査する。
@@ -52,9 +53,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | 転送プロセス | `forwarder.connect` | `service_transport.connect`（`forward`の接続と、`ensure_service`のping） |
 | 転送プロセス | `forwarder.startup-lock` | `ensure_service`の`startup.lock`の取得（`file_lock.acquire_lock`） |
 | 転送プロセス | `forwarder.process-exit` | 接続拒否後に、閉じた公開先の終了または別の世代の公開を待つ |
-| 転送プロセス | `forwarder.receive-eof` | 接続先が接続を閉じたことによる`bridge.receive`の終了 |
+| 転送プロセス | `forwarder.receive-eof` | 接続先が接続を閉じたことによる`bridge.receive`の終了と、切替（redirect）のACKの後に応答待ちが無く旧接続から抜ける`bridge.receive`の戻り |
 | 新世代B | `B.start`、`B.publish`、`B.close`、`B.exit` | 別の会話の起動による予約とready、`GenerationRegistry.publish`、`service.run`の受付終了とプロセス終了 |
-| 旧世代A | `A.close`、`A.retire`、`A.exit` | `service.run`の受付終了と接続の切断、`finally`の`GenerationRegistry.retire`、プロセス終了 |
+| 旧世代A | `A.redirect`、`A.close`、`A.retire`、`A.exit` | `service.run`の受付終了と接続の切断、`finally`の`GenerationRegistry.retire`、プロセス終了 |
 | 別の処理 | `holder.acquire`、`holder.release` | `startup.lock`の保持と解放 |
 | 別の読者 | `ready.deny`、`ready.allow` | readyの読み取りの拒否（Windowsの共有違反など）と解除。`GenerationRegistry.read_ready`が`PermissionError`を送出する |
 | 転送プロセス | `forwarder.ready-retry` | readyを読めなかった後の読み直し（`ensure_service`の待機） |
@@ -77,6 +78,11 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
     公開先の終了後、起動の前後にreadyを読めない。
     拒否は解除されるまで続くものとして、解除までの読み直しを1手順にまとめる。
     拒否が解除されない場合の期限切れと診断は`service_forward_startup_test.py`の単体の試験が確かめる。
+  - `redirect-open`: `B.start`、`B.publish`、`A.redirect`、`A.retire`。
+    旧世代Aが切替を送った後も接続を閉じない（更新前の旧世代や、別の接続の未ACKで退役できない場合。WI 20261213-144739-001）。
+  - `redirect-close`: `B.start`、`B.publish`、`A.redirect`、`A.close`、`A.retire`、`A.exit`。
+    切替の後に旧世代Aが接続を閉じる。
+    切替の後に応答待ちが残る場合と、送信先を失った間の要求の期限は`service_forward_redirect_test.py`の単体の試験が確かめる。
 - 前提:
   - 配布ルートRから計算するコード識別子はAである（`code_identity`を固定する）。
     Bの登録簿のrootはRで、Bの実際のコードは別の場所にある（同じバージョン番号でコードが異なる開発中の配布物と、WIの順序固定の再現と同じ形）。
@@ -98,7 +104,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 | 性質 | 破れたときの害 |
 | --- | --- |
-| 性質1（退役したコードを予約しない）: 受付先が公開済みで接続できる間、転送プロセスは代替サービスを起動しない。`switch`と`late-publish`では、Aを再予約せず（登録簿のAのepochがBを超えない）、再接続先と最後の受付先はBである | 退役した旧コードが稼働中の新世代から受付先を取り戻し、新旧の世代が並行して受け付ける |
+| 性質1（退役したコードを予約しない）: 受付先が公開済みで接続できる間、転送プロセスは代替サービスを起動しない。`switch`・`late-publish`・`redirect-open`・`redirect-close`では、Aを再予約せず（登録簿のAのepochがBを超えない）、再接続先と最後の受付先はBである | 退役した旧コードが稼働中の新世代から受付先を取り戻し、新旧の世代が並行して受け付ける |
 | 性質2（閉じた公開先からの復旧）: 受付先が接続口を閉じて終了した後は、転送プロセスは代替サービスを1回だけ起動し、その代替へ接続する | 公開先の終了で、その会話の`agents_server`のツールがすべて使えなくなる |
 | 性質1・2共通: 転送プロセスは終了コード0で終わる | 同上 |
 | 性質3（停止しない）: 転送プロセスが待つ出来事も、環境の次の出来事もない状態に至らない | 転送プロセスが応答を返さず止まる |
@@ -132,8 +138,10 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | `new-style-switch-shutdown` | 78 | すべて終了コード0、起動1回 |
 | `denied-shutdown` | 10 | すべて終了コード0、起動1回 |
 | `shutdown-denied` | 42 | すべて終了コード0、起動1回 |
+| `redirect-open` | 3 | すべて終了コード0、起動なし |
+| `redirect-close` | 10 | すべて終了コード0、起動なし |
 
-性質7の30通りはすべて、最後の点検で常駐の世代が受付先に戻り、退役の印がない（2026-12-10、合計49件の試験が成功）。
+性質7の30通りはすべて、最後の点検で常駐の世代が受付先に戻り、退役の印がない（2026-12-10、合計49件の試験が成功。2026-12-14に`redirect-open`・`redirect-close`を加えた後は合計53件が成功）。
 
 ## 検査が働く証拠
 
@@ -147,6 +155,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 - `denied-as-absent`: `GenerationRegistry.read_ready`を、`PermissionError`で記録なし（None）を返す版へ差し替える。
   期待する失敗は、`denied-shutdown`・`shutdown-denied`で性質8が破れることである。
   反例（`denied-shutdown`）: `ready.deny`、`A.close`、`forwarder.receive-eof`、`forwarder.connect`、`forwarder.startup-lock`の後、拒否中にAを起動した。
+- `receive-ignores-redirect`: 受信の代用を、切替を受けても旧接続が閉じるまで受信を続ける版（修正前の`Forwarder.receive`）にする。
+  期待する失敗は、`redirect-open`で性質1が破れること（再接続先が空のまま、ホストの入力終了まで新しい受付世代へつながらない）である。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
