@@ -133,7 +133,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
     if delay_auto_opened_body:
 
         async def delay_body(route: playwright.async_api.Route) -> None:
-            await asyncio.wait_for(release_body.wait(), timeout=5)
+            await release_body.wait()
             response = await route.fetch()
             await route.fulfill(response=response)
             body_delivered.set()

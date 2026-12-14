@@ -143,6 +143,7 @@ SCANS: dict[str, dict[str, Scan]] = {
     "agent-toolkit/storage_locations_invariant_test.py": {
         "source": _python(_TOOLKIT, excluded_directories=("_testing",)),
     },
+    "agent-toolkit/fixed_wait_limit_invariant_test.py": {"source": Scan((_TOOLKIT,), ("*_test.py",))},
     "agent-toolkit/subprocess_encoding_invariant_test.py": {
         "source": _python(_TOOLKIT, "agent-toolkit/scripts", "agent-toolkit/skills", excluded_directories=("tests",)),
     },

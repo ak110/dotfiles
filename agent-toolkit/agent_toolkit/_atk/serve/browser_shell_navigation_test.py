@@ -244,7 +244,7 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
 
     async def delay_entries(route: playwright.async_api.Route) -> None:
         if "status=adopted" in route.request.url:
-            await asyncio.wait_for(entries_release.wait(), timeout=5)
+            await entries_release.wait()
         await route.continue_()
 
     await page.route("**/api/entries**", delay_entries)
@@ -258,7 +258,7 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
     plan_release = asyncio.Event()
 
     async def delay_plan(route: playwright.async_api.Route) -> None:
-        await asyncio.wait_for(plan_release.wait(), timeout=5)
+        await plan_release.wait()
         await route.continue_()
 
     await page.route("**/api/plans/file?*", delay_plan)
