@@ -15,7 +15,7 @@ _REVIEW_HEAD = "レビューHEAD:"
 _START = "レビュー開始時点:"
 _OID = re.compile(r"[0-9a-f]{40}")
 _EXIT_CODE = re.compile(r"終了|exit|rc=", re.IGNORECASE)
-_ABSOLUTE_PATH = re.compile(r"(/[^\s（）()、,]+)")
+_ABSOLUTE_PATH = re.compile(r"(/[^\s（）()「」、。，,；;]+)")
 _DOCUMENT_SUFFIXES = ("*.md", "*.md.tmpl")
 _ORIGINAL = "正式原本:"
 _READER = "読者別探索:"

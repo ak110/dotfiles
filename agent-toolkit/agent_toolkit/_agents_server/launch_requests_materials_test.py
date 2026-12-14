@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server import launch_requests_materials, mcp_tools
 from agent_toolkit._agents_server.launch_requests_continuation import continuation_prompt
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _actionable_message, _observed_input_params
@@ -508,3 +508,14 @@ async def test_reader_git_materials_continuation_keeps_previous_scope(
 
     expected = scope if scope is not None else "前回の修正範囲の影響先を引き継ぐ"
     assert f"修正範囲: {expected}（比較元: {head}、対象コミット: {rereviewed}）" in followup.splitlines()
+
+
+@pytest.mark.parametrize("template", ["{path}。", "記録は{path}。次を見る", "「{path}」", "{path}，{path}"])
+def test_material_path_ends_before_japanese_punctuation(tmp_path: pathlib.Path, template: str) -> None:
+    """資料の値で絶対パスの直後に句点や鉤括弧が続いても、パスだけを読む。  pyfltr: allow-comment"""
+    material = tmp_path / "material.md"
+    material.write_text("本文\n", encoding="utf-8")
+
+    paths = launch_requests_materials._material_paths("成果物", template.format(path=material))  # noqa: SLF001
+
+    assert set(paths) == {material}

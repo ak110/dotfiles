@@ -69,7 +69,7 @@ def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -
         if pathlib.Path(value).is_absolute() and pathlib.Path(value).is_file():
             items = [value]
         else:
-            tokens = re.findall(r"`(/[^`]+)`|(/[^\s`、,;；（）()]+)", value)
+            tokens = re.findall(r"`(/[^`]+)`|(/[^\s`（）()「」、。，,；;]+)", value)
             items = [quoted or bare for quoted, bare in tokens]
     if not items:
         raise _material_error(name, "保存ファイルの絶対パスが無い")
