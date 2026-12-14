@@ -176,6 +176,15 @@ def test_recurrence_without_a_performed_search_is_rejected(tmp_path, recurrence,
     assert reason is not None and "再発防止観点" in reason and expected in reason
 
 
+@pytest.mark.parametrize(
+    "recurrence",
+    ["確認済み（/scan.md。終了コード1）", "確認済み: /scan.md。", "確認済み（「/scan.md」を参照）", "確認済み（/scan.md；rg）"],
+)
+def test_scan_record_path_ends_before_japanese_punctuation(tmp_path, recurrence):
+    """走査記録の絶対パスの直後に句点や鉤括弧が続いても、パスだけを読んで受理する。  pyfltr: allow-comment"""
+    assert _reason(tmp_path, _message(_SESSIONS, recurrence)) is None
+
+
 def test_scan_record_without_an_exit_code_is_rejected(tmp_path):
     (tmp_path / "empty-scan.md").write_text("観点の文書を探した。\n", encoding="utf-8")
     reason = _reason(tmp_path, _message(_SESSIONS, f"確認済み（{tmp_path / 'empty-scan.md'}）"))
