@@ -3,6 +3,7 @@ import base64
 import contextlib
 import json
 import pathlib
+import socket
 from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Any
 
@@ -16,11 +17,12 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _bind_target,
     _browser_app,
     _browser_fixture,
+    _held_port,
     _isolate_screen_server,
     _observe_screen_requests,
-    _reserve_port,
     _wait_for_server,
     _wait_screen_requests_consumed,
     _wait_wi_initial_load,
@@ -124,13 +126,13 @@ def _app(tmp_path: pathlib.Path, *, encrypted: bool) -> tuple[Any, _OuterRecorde
 
 
 @contextlib.asynccontextmanager
-async def _running(app: Any, port: int) -> AsyncGenerator[None]:
+async def _running(app: Any, held: socket.socket, port: int) -> AsyncGenerator[None]:
     shutdown = asyncio.Event()
 
     async def trigger() -> None:
         await shutdown.wait()
 
-    task = asyncio.create_task(app.run_task("127.0.0.1", port, shutdown_trigger=trigger))
+    task = asyncio.create_task(app.run_task(_bind_target(held), shutdown_trigger=trigger))
     try:
         await _wait_for_server(port)
         yield
@@ -185,58 +187,58 @@ async def test_encrypted_screens_and_updates_hide_contents(
     _write_entries(tmp_path)
     _write_marker(tmp_path)
     app, recorder = _app(tmp_path, encrypted=True)
-    port = _reserve_port()
-    base = f"http://127.0.0.1:{port}"
-    expect = playwright.async_api.expect
-    async with _running(app, port):
-        context = await browser.new_context(timezone_id="Asia/Tokyo")
-        try:
-            page = await context.new_page()
-            await _observe_screen_requests(page)
-            await page.goto(base + "/")
-            await _wait_controlled_by(page, _TRANSPORT_WORKER)
-            await _wait_marker(page)
+    with _held_port() as (held, port):
+        base = f"http://127.0.0.1:{port}"
+        expect = playwright.async_api.expect
+        async with _running(app, held, port):
+            context = await browser.new_context(timezone_id="Asia/Tokyo")
+            try:
+                page = await context.new_page()
+                await _observe_screen_requests(page)
+                await page.goto(base + "/")
+                await _wait_controlled_by(page, _TRANSPORT_WORKER)
+                await _wait_marker(page)
 
-            # 更新の操作: 保留して保存結果を確かめる。 pyfltr: allow-comment
-            await page.locator('.entry-select[data-key="marker.md"]').click()
-            async with page.expect_response("**/api/entries/hold") as held:
-                await page.locator("#detail-dialog #hold-button").click()
-            assert (await held.value).ok
-            entry = wi_entry_files.entry_path(tmp_path, "marker.md")
-            assert "state: hold" in entry.read_text(encoding="utf-8")
-            await page.keyboard.press("Escape")
+                # 更新の操作: 保留して保存結果を確かめる。 pyfltr: allow-comment
+                await page.locator('.entry-select[data-key="marker.md"]').click()
+                async with page.expect_response("**/api/entries/hold") as held:
+                    await page.locator("#detail-dialog #hold-button").click()
+                assert (await held.value).ok
+                entry = wi_entry_files.entry_path(tmp_path, "marker.md")
+                assert "state: hold" in entry.read_text(encoding="utf-8")
+                await page.keyboard.press("Escape")
 
-            # ページ側の経路（ロックで選ばれたタブのEventSource）: WIの更新通知で一覧へ新しい項目が出る。 pyfltr: allow-comment
-            wi_entry_files.write_uwi(tmp_path, "20261211-000000-001.md", state="inbox")
-            app.config["SERVE_STATE"].publish()
-            await expect(page.locator('.entry-select[data-key="20261211-000000-001.md"]')).to_be_visible()
-            for screen, stream in (("/plans", "/api/plans/events"), ("/sessions", "/api/sessions/events")):
-                await page.goto(base + screen)
-                await _wait_screen_requests_consumed(page, (stream,))
+                # ページ側の経路（ロックで選ばれたタブのEventSource）: WIの更新通知で一覧へ項目が出る。 pyfltr: allow-comment
+                wi_entry_files.write_uwi(tmp_path, "20261211-000000-001.md", state="inbox")
+                app.config["SERVE_STATE"].publish()
+                await expect(page.locator('.entry-select[data-key="20261211-000000-001.md"]')).to_be_visible()
+                for screen, stream in (("/plans", "/api/plans/events"), ("/sessions", "/api/sessions/events")):
+                    await page.goto(base + screen)
+                    await _wait_screen_requests_consumed(page, (stream,))
 
-            # SharedWorkerの経路: ロックを使えない画面はSharedWorkerで受ける。 pyfltr: allow-comment
-            # 先の画面のSSEと合わせるとHTTP/1.1の同時接続の上限に届くため、先の画面を閉じる。 pyfltr: allow-comment
-            await page.close()
-            shared = await context.new_page()
-            await _observe_screen_requests(shared)
-            await shared.add_init_script(_OBSERVE_SHARED_WORKER)
-            for screen, stream in (
-                ("/plans", "/api/plans/events"),
-                ("/sessions", "/api/sessions/events"),
-                ("/", "/api/events"),
-            ):
-                await shared.goto(base + screen)
-                await _wait_controlled_by(shared, _TRANSPORT_WORKER)
-                await shared.wait_for_function("stream => window.__workerSubscribed[stream] > 0", arg=stream)
-                assert await shared.evaluate("window.__workerUnsupported") is False
-            await _wait_marker(shared)
-            wi_entry_files.write_uwi(tmp_path, "20261211-000000-002.md", state="inbox")
-            app.config["SERVE_STATE"].publish()
-            await expect(shared.locator('.entry-select[data-key="20261211-000000-002.md"]')).to_be_visible()
-        finally:
-            await context.close()
-    _assert_marker_hidden(recorder)
-    assert ("POST", "/__transport?") in recorder.requests
+                # SharedWorkerの経路: ロックを使えない画面はSharedWorkerで受ける。 pyfltr: allow-comment
+                # 先の画面のSSEと合わせるとHTTP/1.1の同時接続の上限に届くため、先の画面を閉じる。 pyfltr: allow-comment
+                await page.close()
+                shared = await context.new_page()
+                await _observe_screen_requests(shared)
+                await shared.add_init_script(_OBSERVE_SHARED_WORKER)
+                for screen, stream in (
+                    ("/plans", "/api/plans/events"),
+                    ("/sessions", "/api/sessions/events"),
+                    ("/", "/api/events"),
+                ):
+                    await shared.goto(base + screen)
+                    await _wait_controlled_by(shared, _TRANSPORT_WORKER)
+                    await shared.wait_for_function("stream => window.__workerSubscribed[stream] > 0", arg=stream)
+                    assert await shared.evaluate("window.__workerUnsupported") is False
+                await _wait_marker(shared)
+                wi_entry_files.write_uwi(tmp_path, "20261211-000000-002.md", state="inbox")
+                app.config["SERVE_STATE"].publish()
+                await expect(shared.locator('.entry-select[data-key="20261211-000000-002.md"]')).to_be_visible()
+            finally:
+                await context.close()
+        _assert_marker_hidden(recorder)
+        assert ("POST", "/__transport?") in recorder.requests
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", name="push_browser")
@@ -307,43 +309,43 @@ async def test_switching_keeps_screen_and_web_push(
         return response
 
     monkeypatch.setattr(requests.Session, "send", receive)
-    port = _reserve_port()
-    base = f"http://127.0.0.1:{port}"
-    context = await push_browser.new_context(timezone_id="Asia/Tokyo")
-    try:
-        await context.grant_permissions(["notifications"], origin=base)
-        await context.add_init_script(_FAKE_PUSH)
-        for step, encrypted in enumerate((start_encrypted, not start_encrypted)):
-            app, recorder = _app(tmp_path, encrypted=encrypted)
-            async with _running(app, port):
-                page = await context.new_page()
-                await _observe_screen_requests(page)
-                await page.goto(base + "/")
-                worker = _TRANSPORT_WORKER if encrypted else _PUSH_WORKER
+    with _held_port() as (held, port):
+        base = f"http://127.0.0.1:{port}"
+        context = await push_browser.new_context(timezone_id="Asia/Tokyo")
+        try:
+            await context.grant_permissions(["notifications"], origin=base)
+            await context.add_init_script(_FAKE_PUSH)
+            for step, encrypted in enumerate((start_encrypted, not start_encrypted)):
+                app, recorder = _app(tmp_path, encrypted=encrypted)
+                async with _running(app, held, port):
+                    page = await context.new_page()
+                    await _observe_screen_requests(page)
+                    await page.goto(base + "/")
+                    worker = _TRANSPORT_WORKER if encrypted else _PUSH_WORKER
+                    if encrypted:
+                        await _wait_controlled_by(page, worker)
+                    await _wait_marker(page)
+                    # 無効へ戻した端末では、WI画面が暗号化のService Workerの登録を解除して読み直す。 pyfltr: allow-comment
+                    # 読み直した画面がPush用のService Workerを登録し直す（読み直した画面は制御されない）。 pyfltr: allow-comment
+                    await page.wait_for_function(
+                        """async ([script, controlled]) => {
+                          const registrations = await navigator.serviceWorker.getRegistrations();
+                          return registrations.length === 1 &&
+                            new URL(registrations[0].active?.scriptURL ?? '').pathname === script &&
+                            Boolean(navigator.serviceWorker.controller) === controlled;
+                        }""",
+                        arg=[worker, encrypted],
+                        timeout=15000,
+                    )
+                    await _subscribe_and_receive(context, page, base, worker, f"通知{step}")
+                    await page.close()
                 if encrypted:
-                    await _wait_controlled_by(page, worker)
-                await _wait_marker(page)
-                # 無効へ戻した端末では、WI画面が暗号化のService Workerの登録を解除して読み直す。 pyfltr: allow-comment
-                # 読み直した画面がPush用のService Workerを登録し直す（読み直した画面は制御されない）。 pyfltr: allow-comment
-                await page.wait_for_function(
-                    """async ([script, controlled]) => {
-                      const registrations = await navigator.serviceWorker.getRegistrations();
-                      return registrations.length === 1 &&
-                        new URL(registrations[0].active?.scriptURL ?? '').pathname === script &&
-                        Boolean(navigator.serviceWorker.controller) === controlled;
-                    }""",
-                    arg=[worker, encrypted],
-                    timeout=15000,
-                )
-                await _subscribe_and_receive(context, page, base, worker, f"通知{step}")
-                await page.close()
-            if encrypted:
-                _assert_marker_hidden(recorder)
-            elif step:
-                # 無効へ戻した直後は、残ったService Workerの暗号化した要求を同じ鍵で処理して画面を返す。 pyfltr: allow-comment
-                assert ("POST", "/__transport?") in recorder.requests
-    finally:
-        await context.close()
+                    _assert_marker_hidden(recorder)
+                elif step:
+                    # 無効へ戻した直後は、残ったService Workerの暗号化した要求を同じ鍵で処理する。 pyfltr: allow-comment
+                    assert ("POST", "/__transport?") in recorder.requests
+        finally:
+            await context.close()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -360,27 +362,29 @@ async def test_shutdown_returns_an_encrypted_service_unavailable(
         await asyncio.Event().wait()
         return ""
 
-    port = _reserve_port()
-    async with _running(app, port):
-        context = await browser.new_context()
-        try:
-            page = await context.new_page()
-            await _observe_screen_requests(page)
-            await page.goto(f"http://127.0.0.1:{port}/")
-            await _wait_controlled_by(page, _TRANSPORT_WORKER)
-            await _wait_wi_initial_load(page)
-            worker = context.service_workers[0]
-            await worker.evaluate("""() => {
-              self.transportWarnings = [];
-              const warn = console.warn;
-              console.warn = (...args) => { self.transportWarnings.push(args.map(String)); warn(...args); };
-            }""")
-            response = asyncio.create_task(page.evaluate("fetch('/pending-read').then(async r => [r.status, await r.json()])"))
-            await asyncio.wait_for(entered.wait(), 5)
-            app.config["SERVE_STATE"].request_shutdown()
-            status, body = await asyncio.wait_for(response, 5)
-            assert status == 503 and "停止処理中" in body["error"]
-            assert "transport: HTTP 503" not in str(await worker.evaluate("self.transportWarnings"))
-            assert "停止処理中".encode() not in recorder.data
-        finally:
-            await context.close()
+    with _held_port() as (held, port):
+        async with _running(app, held, port):
+            context = await browser.new_context()
+            try:
+                page = await context.new_page()
+                await _observe_screen_requests(page)
+                await page.goto(f"http://127.0.0.1:{port}/")
+                await _wait_controlled_by(page, _TRANSPORT_WORKER)
+                await _wait_wi_initial_load(page)
+                worker = context.service_workers[0]
+                await worker.evaluate("""() => {
+                  self.transportWarnings = [];
+                  const warn = console.warn;
+                  console.warn = (...args) => { self.transportWarnings.push(args.map(String)); warn(...args); };
+                }""")
+                response = asyncio.create_task(
+                    page.evaluate("fetch('/pending-read').then(async r => [r.status, await r.json()])")
+                )
+                await asyncio.wait_for(entered.wait(), 5)
+                app.config["SERVE_STATE"].request_shutdown()
+                status, body = await asyncio.wait_for(response, 5)
+                assert status == 503 and "停止処理中" in body["error"]
+                assert "transport: HTTP 503" not in str(await worker.evaluate("self.transportWarnings"))
+                assert "停止処理中".encode() not in recorder.data
+            finally:
+                await context.close()
