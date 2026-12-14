@@ -1,5 +1,5 @@
 ---
-verified-digest: 3cc261a218c2d01e681be4cb3af8ffcaaaa9205ca5f3f4b63f0568dbb8d25438
+verified-digest: e12ecf24477f30f24a125e3d1be07c856c0f139426c216945ff530aac5d689c6
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -50,6 +50,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 同日、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験36件も成功した。
 この2回は、2つの書込主体の待機と0件の診断の変更が回収のモデルに触れないことの回帰の確認であり、変更そのものはモデルの外である（「実装との対応」）。
 変更そのものは`_agents_server/wait_origins_test.py`と`_agents_server/process_loop_writer_test.py`が直接確かめる。
+2026年12月14日、旧名の結果を補う列挙を一覧が変わった時だけにする変更（`retained_results.LegacyScan`と`expose_legacy_slots`の戻り値）の後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
+旧名の補いはモデルの外で、`_agents_server/load_sampling_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 
