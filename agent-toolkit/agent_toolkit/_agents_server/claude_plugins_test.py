@@ -1,5 +1,4 @@
 # SDKの制御境界と監視資源の終了を直接検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import json

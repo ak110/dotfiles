@@ -248,7 +248,7 @@ class _Listener:
 
         POSIXのsocket listenerと同じく呼出側へ定期的に戻り、退出条件を再確認させる。
         """
-        import _winapi  # pylint: disable=import-error,import-outside-toplevel  # Windowsでだけ呼び出す標準API。
+        import _winapi
 
         native: Any = _winapi
 
@@ -331,7 +331,7 @@ class _Listener:
         with self.lock:
             self.closed = True
             if self.handle is not None and not self.accepting:
-                import _winapi  # pylint: disable=import-error,import-outside-toplevel  # Windowsでだけ呼び出す標準API。
+                import _winapi
 
                 native: Any = _winapi
                 if self.pending is not None:

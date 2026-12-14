@@ -14,7 +14,6 @@ from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
 # 公開start/waitを実行するため、実backendをテスト用RPCへ接続する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 

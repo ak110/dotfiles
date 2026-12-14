@@ -42,10 +42,6 @@ def _changed_paths(repository: pathlib.Path, base: str, target: str) -> list[str
     return sorted({path for path in paths if path})
 
 
-def changed_agent_doc_paths(repository: pathlib.Path, base: str, target: str) -> list[str]:
-    return [path for path in _changed_paths(repository, base, target) if is_agent_doc_target_file(path)]
-
-
 def _reader_paths(repository: pathlib.Path, base: str, target: str) -> list[tuple[str, str | None]]:
     changes = iter(_git_output(repository, "diff", "--name-status", "-M", "-z", base, target, "--").split("\0"))
     paths: list[tuple[str, str | None]] = []

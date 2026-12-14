@@ -12,7 +12,7 @@ def _execution_policy() -> str:
     """通常の設定はレジストリから読み、グループポリシーがある場合と設定がない場合はPowerShellに照会する。"""
     if sys.platform != "win32":
         return ""
-    import winreg  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+    import winreg  # noqa: PLC0415
 
     machine_user = (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER)
     for hive in machine_user:

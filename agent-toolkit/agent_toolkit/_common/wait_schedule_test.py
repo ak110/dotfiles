@@ -223,6 +223,6 @@ def test_1h_wait_timeout_below_host_limits() -> None:
     CLIの`atk agents wait`は外側の`timeout`を付けずに背景実行で待つため、上限が1800秒以上になると
     ホストが先に待機を打ち切り、終了コード3を受けて待機を再発行できない。3600秒以上ではキャッシュが満了してから戻る。
     """
-    limit = _wait_schedule._WAIT_TIMEOUT_FOR_1H_TTL  # pylint: disable=protected-access
+    limit = _wait_schedule._WAIT_TIMEOUT_FOR_1H_TTL
     assert limit < 1800.0
     assert limit < 3600.0

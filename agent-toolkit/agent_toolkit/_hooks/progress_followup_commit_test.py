@@ -189,7 +189,7 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
 
 def test_pin_survives_new_commit_between_revision_resolution_and_enumeration(progress_notes, monkeypatch):
     notes, _ = progress_notes
-    original = progress_source._entry_objects  # pylint: disable=protected-access
+    original = progress_source._entry_objects
     path = _write_awi_file(notes, _FIRST)
     first = git_repository.commit_all(notes, "初回")
     subsequent = None

@@ -19,7 +19,7 @@ def test_candidate_events_separates_escalations_from_unsuccessful_delegate_retur
         timeline_event("final-result", 60, "未解決の指摘数: 0\n続行できない理由: 認可範囲の外にある不良", record="agent-5"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert sorted(candidate["candidate_kind"] for candidate in candidates[:-1]) == ["delegate-return"] * 2 + ["escalation"] * 3
     assert candidates[-1]["included_locators"] == [
@@ -68,7 +68,7 @@ def test_candidate_events_excludes_delegate_returns_that_only_report_success() -
         ]
     )
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert sorted(candidate["text"] for candidate in candidates[:-1]) == sorted([*kept_texts, resumed_preface])
     assert candidates[-1]["excluded"] == {"delegated-record": 2, "normal-delegate-return": len(excluded_texts)}
@@ -101,7 +101,7 @@ def test_candidate_events_excludes_successful_shell_delegation_returns() -> None
     timeline.append(timeline_event("user", 1, "調査を依頼する", record="not-shell"))
     timeline.append(timeline_event("final-result", 5, returns["shell-ok-1"], record="not-shell"))
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     kept = sorted(locator["record"] for candidate in candidates[:-1] for locator in candidate["locators"])
     assert kept == ["not-shell", "shell-diagnostics", "shell-no-code", "shell-nonzero", "shell-unexpected", "shell-warning"]
@@ -127,21 +127,21 @@ def test_codex_project_instructions_do_not_change_delegation_kind_or_resume(inse
         timeline_event("final-result", 3, "- 終了コード: `0`\n- 警告: 0件", record=record),
     ]
 
-    shell_records, resumed_records = evidence_candidates._delegation_record_kinds(timeline)  # pylint: disable=protected-access
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    shell_records, resumed_records = evidence_candidates._delegation_record_kinds(timeline)
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert shell_records == {record}
     assert not resumed_records
     assert candidates[-1]["excluded"]["normal-delegate-return"] == 1
     assert all(candidate["candidate_kind"] != "delegate-return" for candidate in candidates[:-1])
     timeline.append(timeline_event("user", 4, "再開して確認する", record=record))
-    assert evidence_candidates._delegation_record_kinds(timeline) == ({record}, {record})  # pylint: disable=protected-access
+    assert evidence_candidates._delegation_record_kinds(timeline) == ({record}, {record})
 
 
 def test_shell_delegation_marker_matches_agents_server_prompt() -> None:
 
     prompt = tool_descriptions.shell_prompt("true", "終了コードを返す")
-    assert prompt.startswith(evidence_candidates._SHELL_DELEGATION_MARKER)  # pylint: disable=protected-access
+    assert prompt.startswith(evidence_candidates._SHELL_DELEGATION_MARKER)
 
 
 def test_candidate_events_includes_delegate_returns_without_status_line() -> None:
@@ -150,7 +150,7 @@ def test_candidate_events_includes_delegate_returns_without_status_line() -> Non
         timeline_event("final-result", 40, "対応を完了した。"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert [candidate["candidate_kind"] for candidate in candidates[:-1]] == ["delegate-return"]
     assert candidates[-1]["included_locators"] == [{"record": "agent-1", "line": 30}]
@@ -164,7 +164,7 @@ def test_candidate_events_aggregates_delegate_returns_sharing_a_reason() -> None
         timeline_event("final-result", 40, f"続行できない理由: {shared_prefix}入力の欠落", record="agent-3"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert sorted(candidate["count"] for candidate in candidates[:-1]) == [1, 2]
     assert candidates[-1]["count"] == 2
@@ -198,7 +198,7 @@ def test_candidate_keeps_improvement_in_every_normal_return(body: str, shell: bo
                 record="agent-case",
             ),
         )
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
     assert len(candidates[:-1]) == 1
     assert candidates[0]["candidate_kind"] == "delegate-return"
     assert candidates[0]["text"] == text

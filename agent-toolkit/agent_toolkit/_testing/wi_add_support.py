@@ -1,5 +1,3 @@
-# pylint: disable=protected-access,subprocess-run-check
-
 import argparse
 import contextlib
 import pathlib

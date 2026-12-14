@@ -102,7 +102,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
 
     assert second["plan_file"] == saved_relative.as_posix()
     assert not working.exists()
-    assert _atk_plans._read_checkout_record(pathlib.Path(name), directory=directory, home=home) is None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(name), directory=directory, home=home) is None
     assert git_repository.run_git(notes, "status", "--short").stdout == ""
     git_repository.run_git(clone, "pull", "--ff-only")
     assert (clone / directory / saved_relative).read_bytes() == saved.read_bytes()
@@ -182,7 +182,7 @@ def test_commit_ci_review_rejects_saved_change_after_checkout(tmp_path: pathlib.
 
     _assert_guides_series_head_name(exc_info.value.next_action)
     assert working.is_file()
-    assert _atk_plans._read_checkout_record(pathlib.Path(name)) is not None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(name)) is not None
 
 
 def test_commit_ci_review_accepts_checked_out_saved_forty_character_name(tmp_path: pathlib.Path) -> None:
@@ -204,7 +204,7 @@ def test_commit_ci_review_accepts_checked_out_saved_forty_character_name(tmp_pat
     assert result["plan_file"] == saved_relative.as_posix()
     assert saved.read_bytes() != b""
     assert not working.exists()
-    assert _atk_plans._read_checkout_record(pathlib.Path(name)) is None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(name)) is None
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

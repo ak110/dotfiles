@@ -11,17 +11,18 @@ from typing import Any, Self, cast
 import platformdirs
 import psutil
 import pytest
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_git  # noqa: E402
+    import update_dotfiles_process  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
 
-from pytools._internal import codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-from pytools._internal._test_helpers import redirect_sync_report  # noqa: E402  # pylint: disable=wrong-import-position
+    from pytools._internal import codex_processes  # noqa: E402
+    from pytools._internal._test_helpers import redirect_sync_report  # noqa: E402
 
-_REAL_UPDATE_GIT_WITH_RECOVERY = update_dotfiles_git.update_git_with_recovery  # pylint: disable=protected-access
+_REAL_UPDATE_GIT_WITH_RECOVERY = update_dotfiles_git.update_git_with_recovery
 
 _REAL_SUBPROCESS_RUN = subprocess.run
 _REAL_RUN_WITH_TIMEOUT = update_dotfiles.process_tree.run_with_timeout
@@ -32,7 +33,7 @@ def _run_with_test_double(*args: Any, **kwargs: Any) -> subprocess.CompletedProc
     return runner(*args, check=kwargs.pop("check", False), **kwargs)
 
 
-_REAL_PREPARE_AGENT_TOOLKIT_ENVIRONMENT = update_dotfiles._prepare_agent_toolkit_environment  # pylint: disable=protected-access
+_REAL_PREPARE_AGENT_TOOLKIT_ENVIRONMENT = update_dotfiles._prepare_agent_toolkit_environment
 
 _REPOSITORY_ATK_BIN = pathlib.Path(__file__).resolve().parents[1] / "agent-toolkit" / "scripts"
 
@@ -60,7 +61,7 @@ def _separate_git_recovery(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Pa
     monkeypatch.setattr(
         update_dotfiles_git,
         "update_git_with_recovery",
-        lambda step_no, total, timeout: update_dotfiles_process.run_git_pull(  # pylint: disable=protected-access
+        lambda step_no, total, timeout: update_dotfiles_process.run_git_pull(
             step_no, total, timeout=timeout, original_head="fixture-head"
         ),
     )
@@ -369,7 +370,7 @@ def _run_git_pull_in_pty(
         try:
             stdout, stderr = process.communicate(json.dumps({"timeout": timeout, "input_text": input_text}), timeout=30)
         except subprocess.TimeoutExpired:
-            update_dotfiles_process.kill_process_tree(process)  # pylint: disable=protected-access
+            update_dotfiles_process.kill_process_tree(process)
             stdout, stderr = process.communicate(timeout=5)
             pytest.fail(f"端末ランナーが30秒以内に終了しなかった: {stdout}\n{stderr}")
     assert process.returncode == 0, stderr

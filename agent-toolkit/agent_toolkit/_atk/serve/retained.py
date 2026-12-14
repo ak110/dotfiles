@@ -14,6 +14,7 @@ import quart
 from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC
 
 Reader = Callable[[str], Awaitable[dict[str, Any]]]
+_WATCH_CHECK_SECONDS = 1.0
 
 
 @dataclasses.dataclass
@@ -25,6 +26,7 @@ class Sample:
     ready: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     revision: int = 0
     failures: int = 0
+    refreshed_at: float | None = None
 
 
 class Observations:
@@ -34,14 +36,26 @@ class Observations:
         self.app = app
         self.sources: dict[str, tuple[Reader, float | None, Callable[[], tuple[str, ...]]]] = {}
         self.samples: dict[tuple[str, str], Sample] = {}
+        self.watched_only: set[str] = set()
         self.started = False
         app.before_serving(self.start)
         app.after_serving(self.stop)
 
     def register(
-        self, kind: str, read: Reader, interval: float | None, hosts: Callable[[], tuple[str, ...]] = lambda: ("",)
+        self,
+        kind: str,
+        read: Reader,
+        interval: float | None,
+        hosts: Callable[[], tuple[str, ...]] = lambda: ("",),
+        *,
+        watched_only: bool = False,
     ) -> None:
+        """`watched_only`の観測は、画面がイベントを購読していない間は間隔の読み直しを止める。  pyfltr: allow-comment"""
         self.sources[kind] = read, interval, hosts
+        if watched_only:
+            self.watched_only.add(kind)
+        else:
+            self.watched_only.discard(kind)
 
     async def start(self) -> None:
         self.started = True
@@ -71,7 +85,7 @@ class Observations:
             sample.task = asyncio.create_task(self._observe(kind, host, sample))
 
     async def replace_hosts(self, hosts: tuple[str, ...]) -> None:
-        from agent_toolkit._atk.serve import plans, sessions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk.serve import plans, sessions  # noqa: PLC0415
 
         records = self.app.config.get("SESSIONS_CONTEXT")
         documents = self.app.config.get("PLANS_CONTEXT")
@@ -114,6 +128,8 @@ class Observations:
         sample = self.samples.get((kind, ""))
         if sample is None or quart.request.headers.get("X-Atk-Preload") != "1":
             return await self.sources[kind][0]("")
+        if self._stale(kind, sample):
+            self.request(kind, "", invalidate=True)
         while not sample.ready.is_set():
             await sample.ready.wait()
         if sample.error is not None:
@@ -145,8 +161,35 @@ class Observations:
             else:
                 delay = backoff
                 backoff = min(BACKOFF_MAX_SEC, backoff * 2)
+            if kind in self.watched_only:
+                await self._pause_while_unwatched(sample, delay)
+                continue
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(sample.wake.wait(), delay)
+
+    def _watched(self) -> bool:
+        context = self.app.config.get("SESSIONS_CONTEXT")
+        return context is None or bool(context.state.subscribers)
+
+    def _stale(self, kind: str, sample: Sample) -> bool:
+        interval = self.sources[kind][1]
+        if kind not in self.watched_only or interval is None or sample.refreshed_at is None:
+            return False
+        return asyncio.get_running_loop().time() - sample.refreshed_at > interval * 2
+
+    async def _pause_while_unwatched(self, sample: Sample, delay: float | None) -> None:
+        """購読がない間は読み直さずに待ち、購読が戻るか要求で起こされたら次の読み直しへ進む。  pyfltr: allow-comment"""
+        loop = asyncio.get_running_loop()
+        end = None if delay is None else loop.time() + delay
+        unwatched = False
+        while not sample.wake.is_set():
+            if not self._watched():
+                unwatched = True
+            elif unwatched or (end is not None and loop.time() >= end):
+                return
+            step = _WATCH_CHECK_SECONDS if end is None or unwatched else min(_WATCH_CHECK_SECONDS, end - loop.time())
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(sample.wake.wait(), max(0.0, step))
 
     async def refresh(self, kind: str, host: str, sample: Sample) -> None:
         read = self.sources[kind][0]
@@ -165,6 +208,7 @@ class Observations:
             sample.value = value
             sample.error = None
             sample.failures = 0
+            sample.refreshed_at = asyncio.get_running_loop().time()
         sample.ready.set()
         if kind in {"local-usage", "antigravity"} or sample.failures == 3 or previous != (sample.value, str(sample.error)):
             await self.publish(kind, host)

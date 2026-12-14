@@ -502,7 +502,6 @@ def test_unreclaimed_timeout_is_failure_and_resume_reclaims_same_descendant(
         _resumed_code, _resumed_out, resumed_err = _run(["--resume", run_id], capsys)
 
         deadline = time.monotonic() + 10
-        # pylint: disable-next=protected-access
         while process_tree._holds_resources(grandchild):  # noqa: SLF001
             assert time.monotonic() < deadline, f"再開前の停止が残った孫を回収しなかった: {resumed_err}"
             time.sleep(0.05)

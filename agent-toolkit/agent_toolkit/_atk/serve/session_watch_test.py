@@ -458,7 +458,7 @@ def test_record_watch_orders_delivery_and_stop(
     assert activity == (["stop"] if stop_first else ["schedule", "unschedule", "stop"])
     assert not observer.is_alive()
     assert not observer.emitters
-    assert not watch._watches  # noqa: SLF001  # pylint: disable=protected-access
+    assert not watch._watches  # noqa: SLF001
 
 
 def test_summary_index_reuses_saved_results_after_restart(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

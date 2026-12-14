@@ -1,7 +1,5 @@
 """update_claude_settingsのremoved_itemsの試験。"""
 
-# pylint: disable=protected-access
-
 import json
 import logging
 from pathlib import Path
@@ -156,9 +154,7 @@ class TestStripRemovedListItems:
         managed_config_path.write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
         settings_path = tmp_path / "settings.json"
         old_rule_marker = next(
-            marker
-            for path, marker in removal_registry.values(mod._REMOVED_LIST_ITEM_SUBSTRINGS)  # pylint: disable=protected-access
-            if path == "autoMode.allow"
+            marker for path, marker in removal_registry.values(mod._REMOVED_LIST_ITEM_SUBSTRINGS) if path == "autoMode.allow"
         )
         settings_path.write_text(
             json.dumps(

@@ -208,7 +208,7 @@ def _wi_has_scope(
     return False
 
 
-def _check_human_action_table(  # pylint: disable=too-many-arguments
+def _check_human_action_table(
     table: MarkdownTable,
     materials: PlanMaterials | None,
     related_wi: frozenset[str],

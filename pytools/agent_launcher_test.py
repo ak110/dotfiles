@@ -18,7 +18,6 @@ from pytools import agent_launcher
 from pytools._internal import agent_launcher_arguments
 
 # 計画で指定された分岐条件を、外部プロセスを起動せず直接検証する。
-# pylint: disable=protected-access
 
 type Entrypoint = Callable[..., NoReturn]
 

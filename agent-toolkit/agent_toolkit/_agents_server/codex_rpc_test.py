@@ -22,7 +22,6 @@ from agent_toolkit._testing.codex_backend_support import _ChunkProcess, _Disconn
 from agent_toolkit._testing.isolation import restore_host_environment
 
 # backendの内部境界を直接検証する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 

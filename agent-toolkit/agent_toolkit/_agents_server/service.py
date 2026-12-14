@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # service内の協調役として、既存MCP定義とManagerの内部状態を一体で管理する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import dataclasses
@@ -91,8 +90,12 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
         self._state = state
         self._acknowledge = acknowledge
         self._workload = workload
+        self._ended = False
 
     async def receive(self) -> SessionMessage | Exception:
+        # pyfltr: allow-comment MCPの受信は終端の後も読み直すため、切替で終えた接続を再び読まない。
+        if self._ended:
+            raise anyio.EndOfStream
         while True:
             try:
                 payload = await self._peer.call(service_transport.receive)
@@ -104,6 +107,9 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
                 raise ValueError("未要求の接続切替ACKです")
             await self._acknowledge()
             self._state.redirect_acknowledged = True
+            if not self._state.pending:
+                self._ended = True
+                raise anyio.EndOfStream from None
         if "method" in payload and "id" in payload:
             self._state.pending.add(payload["id"])
         message = SessionMessage(_MESSAGE.validate_python(payload))
@@ -126,6 +132,8 @@ class _SendStream(ObjectSendStream[SessionMessage]):
             await self._peer.call(service_transport.send, payload)
             if "method" not in payload and "id" in payload:
                 self._state.pending.discard(payload["id"])
+                if self._state.redirect_acknowledged and not self._state.pending:
+                    await self._peer.close()
 
     async def redirect(self, target: dict) -> None:
         async with self._lock:
@@ -436,7 +444,11 @@ async def run(
     try:
         process = service_transport.process_identity(os.getpid())
         workload = service_load.Recorder(directory, generation, process)
-        with registry_forwarding.bind(registry.forward), load_breakdown.CURRENT.set(workload.totals):
+        with (
+            registry_forwarding.bind(registry.forward),
+            load_breakdown.CURRENT.set(workload.totals),
+            load_breakdown.ThreadSampler(workload.totals),
+        ):
             async with ServiceManagers(state_root=directory.parent.parent, projections=projections) as managers:
                 mcp_tools._SERVICE_MANAGERS = managers
                 coordinator: ServiceCoordinator | None = None

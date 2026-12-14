@@ -43,7 +43,7 @@ def _rejection(words: list[str]) -> str | None:
     output = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
         try:
-            atk._build_parser(path[0]).parse_args([*path, "--help"])  # noqa: SLF001  # pylint: disable=protected-access
+            atk._build_parser(path[0]).parse_args([*path, "--help"])  # noqa: SLF001
         except SystemExit as error:
             if error.code not in (0, None):
                 return "atk " + " ".join(words)

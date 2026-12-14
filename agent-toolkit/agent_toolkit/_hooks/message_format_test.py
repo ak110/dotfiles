@@ -122,10 +122,10 @@ def test_run_skill_generated_probe_and_goal_reach_shared_receiver(
             )
         return original([sys.executable, "-c", "print('OK')"], **kwargs)
 
-    monkeypatch.setattr(run_skill._orchestrator, "select_available", select)  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(run_skill._orchestrator, "select_available", select)  # noqa: SLF001
     monkeypatch.setattr(subprocess, "Popen", launch)
     log = io.StringIO()
-    result = run_skill._run_locked(  # noqa: SLF001  # pylint: disable=protected-access
+    result = run_skill._run_locked(  # noqa: SLF001
         argparse.Namespace(skill="agent-basics:search", args="対象", timeout=30),
         repo_root=tmp_path,
         candidates=[(engine, "model", "medium")],
@@ -183,11 +183,11 @@ async def test_start_followup_and_auto_resume_generated_deliveries_reach_shared_
             session.hold_result(turn_state.BackgroundWait(pending_result, None))
             if operation == "children":
                 session.terminal_child_session_ids.add("child-session")
-                await owner._advance_child_session_wait(session)  # noqa: SLF001  # pylint: disable=protected-access
+                await owner._advance_child_session_wait(session)  # noqa: SLF001
             elif operation == "overload":
-                await owner._resume_after_overload(session)  # noqa: SLF001  # pylint: disable=protected-access
+                await owner._resume_after_overload(session)  # noqa: SLF001
             else:
-                await owner._resume_after_usage_limit(session)  # noqa: SLF001  # pylint: disable=protected-access
+                await owner._resume_after_usage_limit(session)  # noqa: SLF001
         assert len(bodies) == 5
         for body in bodies:
             _assert_machine_boundary(body)

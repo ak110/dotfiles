@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-# pylint: disable=protected-access
 """rules_contextの契約テスト。"""
 
 from __future__ import annotations
@@ -17,6 +15,7 @@ from agent_toolkit._atk.loop import periodic, supervisor_lines
 from agent_toolkit._common import plugin_environment, usage_allocation, usage_observation
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import notice_render, notice_text, rules_context, rules_context_codex
+from agent_toolkit._testing.hook_input_contract import build_hook_input
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 from agent_toolkit._testing.rules_context_support import _output
 
@@ -43,12 +42,12 @@ def test_session_start_delivers_current_conversation_identity(
         transcript = str(tmp_path / f"{session}.jsonl")
         rules_context.main(
             json.dumps(
-                {
-                    "hook_event_name": "SessionStart",
-                    "source": source,
-                    "session_id": session,
-                    "transcript_path": transcript,
-                }
+                build_hook_input(
+                    "SessionStart",
+                    source=source,
+                    session_id=session,
+                    transcript_path=transcript,
+                )
             )
         )
         output = _output(capsys)
@@ -296,8 +295,8 @@ def test_session_start_guides_main_to_entry_with_one_line(
 def test_delegated_compaction_points_to_its_own_work_contract(
     agent_id: str | None, host: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_toolkit._agents_server import subagent_contract  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import work_contract  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import subagent_contract
+    from agent_toolkit._hooks import work_contract
 
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     session_id = f"own-contract-{host}-{agent_id}"

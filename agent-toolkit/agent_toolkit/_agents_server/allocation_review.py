@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from mcp.types import CallToolRequestParams, CallToolResult
+from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import plugin_root, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
@@ -17,6 +17,7 @@ lazy from agent_toolkit._atk import usage_control
 
 _ROLE = "allocation-review"
 _LOG = logging.getLogger(__name__)
+_REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
 
 
@@ -51,7 +52,7 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         reason = "見直し中に管理サービスが停止"
         try:
             reason = await _run(dispatch)
-        except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る応答本文は保存しない
+        except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る例外の本文は保存しない
             reason = f"見直しの起動または終了確認に失敗（{type(error).__name__}）"
         finally:
             await asyncio.to_thread(_finish, process, reason)
@@ -88,9 +89,17 @@ async def _run(dispatch: Dispatch) -> str:
         while True:
             result = await dispatch(None, request)
             if not isinstance(result, CallToolResult) or result.is_error:
-                return f"見直しの{request.name}要求が拒否された"
+                return f"見直しの{request.name}要求が拒否された{_rejection(result)}"
             details = result.structured_content or {}
             if details.get("status") in turn_state.TERMINAL_STATUSES:
                 return f"判断を保存せずに終了（{details['status']}）"
             request = CallToolRequestParams(name="show", arguments={"session_id": details["session_id"]})
             await asyncio.sleep(5)
+
+
+def _rejection(result: Any) -> str:
+    """拒否の診断本文（除外した候補とその理由）を失敗の理由へ添える。  pyfltr: allow-comment"""
+    if not isinstance(result, CallToolResult):
+        return ""
+    text = " ".join(" ".join(item.text.split()) for item in result.content if isinstance(item, TextContent)).strip()
+    return f": {text[:_REJECTION_LIMIT]}" if text else ""

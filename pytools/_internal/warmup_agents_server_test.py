@@ -492,7 +492,7 @@ class TestStartupOrder:
         monkeypatch.setattr(_warmup.plugin_warmup, "check_command", dependency)
         monkeypatch.setattr(_warmup, "_check_startup", startup)
 
-        outcomes = await _warmup._check_targets(commands)  # noqa: SLF001  # pylint: disable=protected-access
+        outcomes = await _warmup._check_targets(commands)  # noqa: SLF001
 
         assert [outcome[1].message for outcome in outcomes if isinstance(outcome, tuple) and outcome[1]] == [
             "checkoutを確認",

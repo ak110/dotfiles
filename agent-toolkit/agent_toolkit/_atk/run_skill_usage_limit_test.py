@@ -170,12 +170,12 @@ def test_alternative_connection_recheck_reports_resumed_after_wait(
     set_orchestrate_environment(monkeypatch, "claude:test-model/high")
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", "five_hour")
-    inherit = run_skill_execution._connection.Connection("inherit")  # pylint: disable=protected-access
+    inherit = run_skill_execution._connection.Connection("inherit")
     monkeypatch.setattr(
-        run_skill_execution._connection,  # pylint: disable=protected-access
+        run_skill_execution._connection,
         "candidates",
         lambda *_args, **_kwargs: claude_connection.Candidates(
-            (inherit, run_skill_execution._connection.Connection("payg")),  # pylint: disable=protected-access
+            (inherit, run_skill_execution._connection.Connection("payg")),
             role="orchestrate",
         ),
     )
@@ -189,7 +189,7 @@ def test_alternative_connection_recheck_reports_resumed_after_wait(
             context.record_wait(f"{orchestrator_name}:{model}/{effort}", limit, 5.0)
         return orchestrator_name, model, effort, None, inherit
 
-    monkeypatch.setattr(run_skill_execution._orchestrator, "select_available_with_provider", select)  # pylint: disable=protected-access
+    monkeypatch.setattr(run_skill_execution._orchestrator, "select_available_with_provider", select)
     events: list[str] = []
     real_run_locked = run_skill.run_locked
 

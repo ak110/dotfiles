@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=protected-access
 import os
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable

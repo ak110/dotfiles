@@ -32,7 +32,7 @@ _module = sys.modules.pop("sitecustomize", None)
 _saved = list(sys.path)
 sys.path[:] = [path for path in sys.path if os.path.abspath(path or ".") != _here]
 try:
-    import sitecustomize  # noqa: F401  # ty: ignore[import-not-found]  # pylint: disable=unused-import
+    import sitecustomize  # noqa: F401  # ty: ignore[import-not-found]
 except ImportError:
     if _module is not None:
         sys.modules["sitecustomize"] = _module

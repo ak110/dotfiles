@@ -788,7 +788,7 @@ def start_detached_post_apply(option: str) -> int:
     refused = False
     for index, options in enumerate(attempts):
         try:
-            process = subprocess.Popen(  # pylint: disable=consider-using-with
+            process = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,

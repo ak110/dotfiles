@@ -19,7 +19,6 @@ from agent_toolkit._common import plugin_environment, runtime_environment, windo
 from agent_toolkit._testing.service_stand_in import write_service_stand_in
 
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
-# pylint: disable=protected-access
 
 
 def test_service_launch_inherits_job_when_breakaway_is_denied(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
@@ -118,7 +117,7 @@ def test_relaunch_appends_to_generation_stderr(tmp_path: pathlib.Path, monkeypat
     record, _pings = _launched_service(directory, monkeypatch, slow_first_ping=False)
     log = directory / "G1.stderr.log"
     log.write_bytes(b"first launch\n")
-    initial_launch = service_forward._launch_service  # pylint: disable=protected-access
+    initial_launch = service_forward._launch_service
 
     def launch(*args: Any, **kwargs: Any) -> Any:
         kwargs["stderr"].write(b"next launch\n")
@@ -189,7 +188,7 @@ def test_ready_read_denial_after_launch_is_retried_until_readable(
     directory = _service_directory(tmp_path, monkeypatch)
     record, pings = _launched_service(directory, monkeypatch, slow_first_ping=False)
     launches: list[Any] = []
-    initial_launch = service_forward._launch_service  # pylint: disable=protected-access
+    initial_launch = service_forward._launch_service
     monkeypatch.setattr(
         service_forward, "_launch_service", lambda *args, **kwargs: launches.append(1) or initial_launch(*args, **kwargs)
     )
@@ -349,7 +348,7 @@ def test_restart_waits_while_previous_record_is_held_without_sharing(
     読者が閉じた後に、正しい世代で起動確認を終える。
     Pythonの`open`はCランタイム経由で開くため、共有違反は`errno.EACCES`になり`winerror`を持たない。
     """
-    import _winapi  # pylint: disable=import-error,import-outside-toplevel  # Windowsでだけ呼び出す標準API。
+    import _winapi
 
     native: Any = _winapi
     directory = tmp_path / "services" / "agents-server"

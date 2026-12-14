@@ -473,7 +473,7 @@ def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Pat
     候補が0件でも統合先全体の修正などに1本は使えるよう、下限を1とする。
     originからリポジトリを特定できないときは、そこを対象とするWIがないため候補0件と同じ1とする。 pyfltr: allow-comment
     """
-    from agent_toolkit._atk.wi import listing  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import listing  # noqa: PLC0415
 
     try:
         location = config_repositories.locate(repo)

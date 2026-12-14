@@ -98,7 +98,7 @@ def test_policy_matches_windows_powershell(monkeypatch: pytest.MonkeyPatch, rest
     )
     policy = expected.stdout.decode("ascii").strip().casefold()
     assert policy
-    assert windows_powershell._execution_policy().casefold() == policy  # pylint: disable=protected-access
+    assert windows_powershell._execution_policy().casefold() == policy
 
 
 @pytest.mark.windows

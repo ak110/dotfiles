@@ -11,11 +11,11 @@ import pytest
 
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import usage_observation, usage_settings
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -211,3 +211,47 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
         await expect(section).not_to_contain_text("次回リセット")
     else:
         await expect(section).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("case", ["all-unused", "one-used", "shared-failed", "legacy-peer"])
+async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarness, case: str) -> None:
+    """鍵なしか予算0で実績が無い端末のGemini APIの欄は省き、実績・失敗・旧版の端末は残す。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    week = datetime.datetime.now(datetime.UTC).isoformat()
+    unused = {"budget_usd": 0, "used_usd": 0, "unlimited": False, "account": "", "week_start": week, "omittable": True}
+    local = {"gemini": unused}
+    remote = {"stheno": {"gemini": unused}, "circe": {"gemini": unused}}
+    if case == "one-used":
+        remote["stheno"] = {"gemini": {**unused, "used_usd": 1.2, "omittable": False}}
+    if case == "shared-failed":
+        local = {"gemini": {**unused, "account": "team"}}
+        remote = {
+            "stheno": {"gemini": {**unused, "account": "team"}},
+            "circe": {"gemini": {**unused, "account": "team", "reason": "agyの使用量を取得できません。", "omittable": False}},
+        }
+    if case == "legacy-peer":
+        legacy = {key: value for key, value in unused.items() if key != "omittable"}
+        remote["circe"] = {"gemini": {**legacy, "reason": "agyの記録から単価のあるモデルの使用量を確認できません。"}}
+    await _route_payg(page, local, remote)
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    await expect(page.locator("#usage-refresh")).to_be_enabled()
+    gemini = page.locator('[data-payg-engine="gemini"]')
+    rows = gemini.locator(".payg-host-row")
+    if case == "all-unused":
+        await expect(rows).to_have_count(0)
+        await expect(gemini).to_be_hidden()
+        await expect(page.locator("#usage-payg")).not_to_contain_text("単価のあるモデルの使用量")
+    elif case == "one-used":
+        await expect(rows).to_have_count(1)
+        await expect(rows).to_contain_text("stheno")
+        await expect(rows).to_contain_text(re.compile(r"USD\s+1"))
+    elif case == "shared-failed":
+        # pyfltr: allow-comment 1端末が未使用を確定できなければ共有の行を残し、合計と失敗の理由を示す。
+        await expect(rows).to_have_count(1)
+        await expect(rows).to_contain_text("agyの使用量を取得できません。")
+    else:
+        await expect(rows).to_have_count(1)
+        await expect(rows).to_contain_text("circe")

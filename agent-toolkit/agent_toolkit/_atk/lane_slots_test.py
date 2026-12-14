@@ -98,7 +98,7 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     monkeypatch.setattr(lane_create, "_free_slot", racing_free_slot)
 
     def run(lane: str, session: str) -> None:
-        import argparse  # pylint: disable=import-outside-toplevel
+        import argparse
 
         args = argparse.Namespace(
             repo=repo,

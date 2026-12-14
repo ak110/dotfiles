@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import datetime
 import os
 import pathlib
@@ -16,7 +14,7 @@ from agent_toolkit._atk.wi import mutations as _atk_wi_mutations
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_sync_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.git_sync_support import (  # noqa: F401
     REAL_GIT_CPU,
     _agent_output_fixture,
     _remote_sync_fixture,

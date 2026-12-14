@@ -127,7 +127,6 @@ def test_log_excerpt_redacts_before_truncating_lines() -> None:
     token = "ghp_" + "A" * 40
     prefix = "x" * 280 + " https://"
     # 過去版にも同じ入力を渡すため、通知の取得方式に依存しない抜粋関数を検査する。
-    # pylint: disable-next=protected-access
     result = alerts._log_excerpt(f"{prefix}{token}@github.com/owner/repo\n正常な行\n")
     assert result == f"        {prefix}[REDACTED]@\n        正常な行"
 
@@ -137,7 +136,6 @@ def test_log_excerpt_redacts_multiline_key_outside_tail() -> None:
     key_type = "PRIVATE KEY"
     text = f"-----BEGIN {key_type}-----\n{body}-----END {key_type}-----\n正常な行"
 
-    # pylint: disable-next=protected-access
     assert alerts._log_excerpt(text) == "        [REDACTED]\n        正常な行"
 
 

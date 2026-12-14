@@ -127,6 +127,6 @@ def test_permission_failure_reason_names_owner(tmp_path: pathlib.Path) -> None:
     denied = tmp_path / "mariadb"
     denied.mkdir()
     metadata = denied.lstat()
-    reason = sweep._failure_reason(PermissionError(errno.EACCES, "Permission denied", str(denied)))  # pylint: disable=protected-access
+    reason = sweep._failure_reason(PermissionError(errno.EACCES, "Permission denied", str(denied)))
     assert f"(uid={metadata.st_uid}, gid={metadata.st_gid})" in reason
-    assert "uid=" not in sweep._failure_reason(OSError(errno.EIO, "I/O error", str(denied)))  # pylint: disable=protected-access
+    assert "uid=" not in sweep._failure_reason(OSError(errno.EIO, "I/O error", str(denied)))

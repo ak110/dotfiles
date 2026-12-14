@@ -345,7 +345,7 @@ def test_write_temporary_closes_fd_and_unlinks_temp_on_fdopen_error(
     monkeypatch.setattr(create_plan_files.os, "fdopen", _fail_fdopen)
 
     with pytest.raises(OSError, match="fdopen failed"):
-        create_plan_files._write_temporary(tmp_path, "14-0100_plan", ".md", b"# test\n")  # pylint: disable=protected-access
+        create_plan_files._write_temporary(tmp_path, "14-0100_plan", ".md", b"# test\n")
 
     assert len(closed) == 1
     assert list(tmp_path.iterdir()) == []

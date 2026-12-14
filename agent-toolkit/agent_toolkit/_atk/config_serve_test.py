@@ -20,7 +20,7 @@ __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 @pytest.mark.usefixtures("_isolate_serve_environment")
 def test_serve_settings_round_trip_through_public_cli_and_serve_resolution(tmp_path, capsys):
-    from agent_toolkit._atk.serve import config as serve_config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import config as serve_config  # noqa: PLC0415
 
     assert _main(tmp_path, "config", "show") == 0
     shown = capsys.readouterr().out

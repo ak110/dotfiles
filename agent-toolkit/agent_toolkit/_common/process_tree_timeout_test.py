@@ -262,7 +262,7 @@ def test_run_with_timeout_reclaims_output_holder_left_by_exited_root(tmp_path, m
     )
 
     class ExitedRootPopen(subprocess.Popen):
-        def communicate(self, input=None, timeout=None):  # pylint: disable=redefined-builtin
+        def communicate(self, input=None, timeout=None):
             if timeout is not None:
                 self.wait(timeout=30)
             return super().communicate(input, timeout=timeout)
@@ -336,7 +336,7 @@ def _observe_exited_parent_like_windows(monkeypatch: pytest.MonkeyPatch, pids: p
     Windowsは保持したhandleで終了後の起点の世代を確かめられ（PIDと起動時刻で識別する）、子の親PIDを書き換えない。
     POSIXでは親を失った子がinitへ付け替わって起点から辿れないため、`pids`に記録された起点と子の観測だけをWindowsにそろえる。
     """
-    parent_pids = process_scan._parent_pids  # pylint: disable=protected-access
+    parent_pids = process_scan._parent_pids
     retain = process_tree.ProcessIdentityPins.retain
 
     def recorded() -> tuple[int, int] | None:

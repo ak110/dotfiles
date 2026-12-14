@@ -1,5 +1,4 @@
 # 受理済みのturnが終わらない旧世代からの公開を、実プロセスの旧世代で検証する。  pyfltr: allow-comment
-# pylint: disable=protected-access
 
 import asyncio
 import contextlib

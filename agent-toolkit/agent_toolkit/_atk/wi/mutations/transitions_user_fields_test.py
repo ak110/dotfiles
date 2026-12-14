@@ -252,7 +252,7 @@ class TestEditNoChanges:
 
         git_calls: list[_GitCall] = []
 
-        def fake_run(cmd: list[str], *_args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:  # pylint: disable=unused-argument
+        def fake_run(cmd: list[str], *_args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
             if cmd[0] == "fake-editor":
                 return subprocess.CompletedProcess(cmd, returncode=0, stdout=b"", stderr=b"")
             git_calls.append({"cmd": list(cmd), "kwargs": dict(kwargs)})
@@ -420,7 +420,7 @@ def test_cli_edit_reports_body_mismatch_when_saved_body_is_altered(
     filename = "20260827-000000-001.md"
     _write_awi_file(notes, filename, body="編集前")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-    original_read = wi_add.read_saved_entry_details  # pylint: disable=protected-access  # noqa: SLF001
+    original_read = wi_add.read_saved_entry_details  # noqa: SLF001
     captured: dict[str, str] = {}
 
     def read_after_alteration(path: pathlib.Path, *, expected_body: str) -> dict[str, object | None]:
@@ -429,7 +429,7 @@ def test_cli_edit_reports_body_mismatch_when_saved_body_is_altered(
         return original_read(path, expected_body=expected_body)
 
     monkeypatch.setattr(
-        wi_add,  # pylint: disable=protected-access
+        wi_add,
         "read_saved_entry_details",
         read_after_alteration,
     )

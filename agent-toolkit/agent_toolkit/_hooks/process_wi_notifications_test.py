@@ -186,7 +186,7 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     original_popen = subprocess.Popen
 
     def observe(*args, **kwargs):
-        process = original_popen(*args, **kwargs)  # pylint: disable=consider-using-with
+        process = original_popen(*args, **kwargs)
         if args and background_sync.__name__ in args[0]:
             worker.append(process)
         return process

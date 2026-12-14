@@ -153,7 +153,7 @@ class Supervisor(Inbox):
             outcome = self._step(now, distribution)
             self._failure_ended(STEP)
             self._reconcile_failure_questions(now)
-        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # 常駐を終えないため
+        except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             traceback.print_exc()
             self.state = load(self.directory)
             self._failure_continues(

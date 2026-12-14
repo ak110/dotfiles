@@ -12,6 +12,7 @@ from agent_toolkit._hooks import agents_server_session_advisor, notice, notice_t
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.notice_render import git_bash_path, powershell_line_endings, unquoted_heredoc
 from agent_toolkit._hooks.pretooluse import dispatch, warning_context
+from agent_toolkit._testing.hook_input_contract import build_hook_input
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
@@ -39,13 +40,14 @@ def test_pretooluse_bounds_commit_warning(codex: bool, spill: pathlib.Path, monk
     monkeypatch.setattr(dispatch, "_git_commit_messages", lambda *_args, **_kwargs: messages)
     monkeypatch.setattr(dispatch.commit_hook_environment, "commit_hook_installed", lambda **_kwargs: False)
     monkeypatch.setattr(dispatch.repository_protection, "check", lambda *_args: None)
-    payload = {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": "git commit -m test"},
-        "session_id": _SESSION,
+    payload = build_hook_input(
+        "PreToolUse",
+        host="codex" if codex else "claude-code",
+        tool_name="Bash",
+        tool_input={"command": "git commit -m test"},
+        session_id=_SESSION,
         **({"turn_id": "turn"} if codex else {}),
-    }
+    )
     result = _run_hook_in_process("pretooluse", payload)
     assert result.returncode == 0 and not result.stderr
     response = json.loads(result.stdout)
@@ -64,11 +66,11 @@ def test_pretooluse_bounds_commit_warning(codex: bool, spill: pathlib.Path, monk
 def test_stop_bounds_completion_warning(condition: str, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pending = "未回収: " + ", ".join(f"agent-{index:032d}" for index in range(85))
     monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: pending)
-    payload = {
-        "hook_event_name": "Stop",
-        "session_id": _SESSION,
-        "last_assistant_message": "## 作業完了報告\n検証を終えた。",
-    }
+    payload = build_hook_input(
+        "Stop",
+        session_id=_SESSION,
+        last_assistant_message="## 作業完了報告\n検証を終えた。",
+    )
     result = _run_hook_in_process("stop", payload)
     assert result.returncode == 0 and not result.stderr
     response = json.loads(result.stdout)
@@ -200,38 +202,38 @@ def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_s
     [
         (
             "rules_context",
-            {"session_id": _SESSION, "hook_event_name": "SessionStart", "source": "startup"},
+            build_hook_input("SessionStart", session_id=_SESSION, source="startup"),
             2_000,
         ),
         (
             "user_prompt_submit",
-            {"session_id": _SESSION, "hook_event_name": "UserPromptSubmit", "prompt": "hello"},
+            build_hook_input("UserPromptSubmit", session_id=_SESSION, prompt="hello"),
             600,
         ),
         (
             "pretooluse",
-            {"session_id": _SESSION, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}},
+            build_hook_input("PreToolUse", session_id=_SESSION, tool_name="Bash", tool_input={"command": "ls"}),
             0,
         ),
         (
             "posttooluse",
-            {
-                "session_id": _SESSION,
-                "hook_event_name": "PostToolUse",
-                "tool_name": "Bash",
-                "tool_input": {"command": "ls"},
-                "tool_response": {"stdout": "a", "stderr": "", "interrupted": False},
-            },
+            build_hook_input(
+                "PostToolUse",
+                session_id=_SESSION,
+                tool_name="Bash",
+                tool_input={"command": "ls"},
+                tool_response={"stdout": "a", "stderr": "", "interrupted": False},
+            ),
             0,
         ),
         (
             "stop",
-            {
-                "session_id": _SESSION,
-                "hook_event_name": "Stop",
-                "last_assistant_message": "確認しました。",
-                "stop_hook_active": False,
-            },
+            build_hook_input(
+                "Stop",
+                session_id=_SESSION,
+                last_assistant_message="確認しました。",
+                stop_hook_active=False,
+            ),
             len('{"terminalSequence": "\\u0007"}'),
         ),
     ],

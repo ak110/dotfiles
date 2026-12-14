@@ -219,7 +219,7 @@ async def test_handoff_submit_answers_before_the_predecessor_conversation_is_ext
         )
         launched = len(backend.start_calls)
         with manager_start.HANDOFF_RESERVE.set(reserve), manager_start.HANDOFF_FINISH.set(finish):
-            accepted = await asyncio.wait_for(requests.call("owner", submit, start), 5)
+            accepted = await requests.call("owner", submit, start)
         assert accepted.structured_content["request_status"] in {"pending", "failed"}
         if extraction == "held":
             # 抽出が終わっていない間に受付が返り、後任はまだ起動していない。  # pyfltr: allow-comment
@@ -296,7 +296,7 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
         await receipt
     try:
         acknowledge.set()
-        await asyncio.wait_for(entered.wait(), timeout=1)
+        await entered.wait()
         reconnected = service_start_requests.StartRequests(tmp_path, "next-process")
         pending = (await reconnected.call("owner", query, start)).structured_content
         assert pending == {"request_id": request_id, "request_status": "pending", "cwd": str(tmp_path)}

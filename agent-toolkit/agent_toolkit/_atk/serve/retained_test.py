@@ -3,6 +3,7 @@
 import asyncio
 import json
 import pathlib
+import types
 import typing
 
 import pytest
@@ -200,5 +201,76 @@ async def test_initial_reads_share_inflight_local_samples(tmp_path: pathlib.Path
         assert (await response.get_json())["settings"]["number"] == 2
         assert (await client.get("/api/agents/list")).status_code == 200
         assert calls == {"settings": 2, "agents": 2}
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = quart.Quart(__name__)
+    subscribers: set[asyncio.Queue[str]] = set()
+    app.config["SESSIONS_CONTEXT"] = types.SimpleNamespace(
+        state=types.SimpleNamespace(subscribers=subscribers, lock=asyncio.Lock())
+    )
+    monkeypatch.setattr(retained, "_WATCH_CHECK_SECONDS", 0.01)
+    store = retained.for_app(app)
+    calls = {"watched": 0, "always": 0}
+
+    def reader(kind: str) -> retained.Reader:
+        async def read(_host: str) -> dict[str, typing.Any]:
+            calls[kind] += 1
+            return {"count": calls[kind]}
+
+        return read
+
+    store.register("watched", reader("watched"), 0.05, watched_only=True)
+    store.register("always", reader("always"), 0.05)
+    await store.start()
+    try:
+        async with asyncio.timeout(5):
+            await store.get("watched").ready.wait()
+            await asyncio.sleep(0.4)
+            assert calls["watched"] == 1
+            assert calls["always"] >= 4
+            subscribers.add(asyncio.Queue())
+            while calls["watched"] < 3:
+                await asyncio.sleep(0.01)
+            subscribers.clear()
+            await asyncio.sleep(0.1)
+            paused = calls["watched"]
+            await asyncio.sleep(0.4)
+            assert calls["watched"] == paused
+            store.request("watched")
+            while calls["watched"] == paused:
+                await asyncio.sleep(0.01)
+    finally:
+        await store.stop()
+
+
+@pytest.mark.asyncio
+async def test_preload_reads_again_when_the_unwatched_agents_sample_is_stale(tmp_path: pathlib.Path) -> None:
+    app = quart.Quart(__name__)
+    context = _context(tmp_path, remote_hosts=[])
+    app.config["SESSIONS_CONTEXT"] = context
+    store = retained.for_app(app)
+    calls = []
+
+    def listing(_terminated: bool) -> list[dict[str, typing.Any]]:
+        calls.append(1)
+        return []
+
+    agent_routes.register_agent_routes(app, context, listing)
+    await app.startup()
+    try:
+        async with asyncio.timeout(5):
+            await store.get("local-agents").ready.wait()
+        client = app.test_client()
+        assert (await client.get("/api/agents/list", headers={"X-Atk-Preload": "1"})).status_code == 200
+        assert len(calls) == 1
+        sample = store.get("local-agents")
+        assert sample.refreshed_at is not None
+        sample.refreshed_at -= 100
+        assert (await client.get("/api/agents/list", headers={"X-Atk-Preload": "1"})).status_code == 200
+        assert len(calls) == 2
     finally:
         await app.shutdown()

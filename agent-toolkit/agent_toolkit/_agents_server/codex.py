@@ -71,7 +71,7 @@ class AppServerManager(
     codex_start.CodexStartMixin,
     codex_replies.CodexRepliesMixin,
     codex_notifications.CodexNotificationsMixin,
-):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
+):
     """Codex App Serverと共有session状態を管理する。
 
     App Serverは委譲sessionごとに起動し、そのsessionの開始・継続・再開・中断を所有する接続へ送る。

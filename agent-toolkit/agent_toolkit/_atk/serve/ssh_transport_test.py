@@ -36,7 +36,7 @@ def test_transport_reuses_live_peer_and_separates_new_generation(
     monkeypatch.setattr(subprocess, "Popen", spawn)
     monkeypatch.setattr(pathlib.Path, "is_socket", lambda _path: True)
     monkeypatch.setattr(ssh_transport, "stop_process_tree", stopped.append)
-    transport = ssh_transport._Transport(tmp_path)  # pylint: disable=protected-access
+    transport = ssh_transport._Transport(tmp_path)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         paths = list(pool.map(lambda _: transport.path("first", 10), range(4)))
     assert len(set(paths)) == len(launched) == 1
@@ -70,7 +70,7 @@ def test_slow_peer_does_not_hold_up_a_different_peer(tmp_path: pathlib.Path, mon
             assert release.wait(5)
 
     monkeypatch.setattr(ssh_transport, "_wait_for_socket", wait_for_socket)
-    transport = ssh_transport._Transport(tmp_path)  # pylint: disable=protected-access
+    transport = ssh_transport._Transport(tmp_path)
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(transport.path, "slow", 10)
@@ -93,7 +93,7 @@ async def test_windows_client_registers_the_multiplexed_transport(monkeypatch: p
 
     async with app.app_context():
         assert ssh_transport.enabled()
-        assert isinstance(app.extensions[ssh_transport._APP_KEY], ssh_mux.MuxTransport)  # pylint: disable=protected-access
+        assert isinstance(app.extensions[ssh_transport._APP_KEY], ssh_mux.MuxTransport)
         assert ssh_transport.client_options(None) == ()
     await asyncio.to_thread(ssh_transport.close, app)
 

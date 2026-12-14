@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import dataclasses
 import json
@@ -453,16 +452,42 @@ async def test_send_message_timeout_reports_undetermined_delivery(
     client = BlockingContinuationClaudeClient()
     async with claude_manager(monkeypatch, client) as (manager, backend):
         session = await backend.start("調査", str(tmp_path))
-        await asyncio.wait_for(client.message_waiting.wait(), timeout=0.1)
+        await asyncio.wait_for(client.message_waiting.wait(), timeout=_SEND_HANG_GUARD)
 
-        with pytest.raises(TimeoutError, match="send_message timed out: claude-blocking; delivery is undetermined") as raised:
-            await manager.send_message(session.session_id, "継続", timeout=0.01)
+        with monkeypatch.context() as delayed:
+            expire = _expire_send_timeout_when(delayed, client.query_started)
+            try:
+                with pytest.raises(
+                    TimeoutError, match="send_message timed out: claude-blocking; delivery is undetermined"
+                ) as raised:
+                    await manager.send_message(session.session_id, "継続", timeout=_SEND_HANG_GUARD)
+            finally:
+                expire.cancel()
         assert "atk agents wait" in _actionable_message(raised.value)
         assert "`show`" in _actionable_message(raised.value)
         assert "未配送と確かめられた場合だけ" in _actionable_message(raised.value)
 
 
 _SEND_HANG_GUARD = 30.0
+
+
+def _expire_send_timeout_when(delayed: pytest.MonkeyPatch, started: asyncio.Event) -> asyncio.Task[None]:
+    """送信の開始を観測した時点で期限を今へ縮め、送信前の枠の待ちに依らず送信中の時間切れを起こす。  pyfltr: allow-comment"""
+    scopes: list[asyncio.Timeout] = []
+    original_timeout = asyncio.timeout
+
+    def recording_timeout(delay: float | None) -> asyncio.Timeout:
+        scope = original_timeout(delay)
+        if delay == _SEND_HANG_GUARD:
+            scopes.append(scope)
+        return scope
+
+    async def expire_when_started() -> None:
+        await started.wait()
+        scopes[-1].reschedule(asyncio.get_running_loop().time())
+
+    delayed.setattr(asyncio, "timeout", recording_timeout)
+    return asyncio.get_running_loop().create_task(expire_when_started())
 
 
 def _expire_send_timeout_after_delivery(delayed: pytest.MonkeyPatch, backend: FakeBackend, session: state.SessionState) -> None:

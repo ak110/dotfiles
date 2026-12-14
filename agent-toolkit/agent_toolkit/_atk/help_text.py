@@ -436,6 +436,8 @@ HELP["atk lane integrate"]["description"] += (
     "担当の追加・交代後は合意済み一覧を更新し、再開にも更新後の全要素を渡す。"
     "\n処置済みWI: manifestの任意のprocessed_wisへ、今回の統合で処置したWI名をwisの中から重複なく渡す。"
     "未着手のWIと部分統合後も処理を続けるWIは入れず、処置がなければ空配列とする。省略するとwisの全件を処置済みとする。"
+    "前回までの統合で処置済みのWIは入れず、wisにcommands: []で並べる（重ねた入力は拒否する）。"
+    "例外は同じ入力での再開と、統合先が前回の統合結果のままで未送信の前回分への追加統合だけとする。"
     "選定にはこの集合だけを統合済みと記録し、レーンの全WIが統合済みになったときだけレーンも統合済みとする。"
     "Git統合後と選定の記録後は変更できない。"
     "\n選定への追加: 受理済みの入力で同じ統合を再開するときは、同じレーンへ後から割り当てられたWIをmanifestへ足さず、"
@@ -741,8 +743,8 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
 
 
 def _configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
-    parser._positionals.title = "位置引数"  # pylint: disable=protected-access
-    parser._optionals.title = "オプション"  # pylint: disable=protected-access
+    parser._positionals.title = "位置引数"
+    parser._optionals.title = "オプション"
     parser.add_argument("-h", "--help", action="help", help="このヘルプを表示して終了する")
     return parser
 

@@ -12,20 +12,16 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit._testing import git_repository, wi_bodies  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit import atk  # noqa: E402
+from agent_toolkit._testing import git_repository, wi_bodies  # noqa: E402
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
-from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT  # noqa: E402  # pylint: disable=wrong-import-position
-
-# pylint: disable-next=wrong-import-position,import-error
+from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT  # noqa: E402
 from agent_toolkit._testing.git_fakes import (
     fake_git_worktree_remote_response as _fake_git_worktree_remote_response,  # noqa: E402
 )
-
-# pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit._testing.git_fakes import make_git_remote_fake as _make_git_remote_fake  # noqa: E402
-from agent_toolkit._testing.wi_entry_files import HELD_LEASE  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit.atk_test import (  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._testing.wi_entry_files import HELD_LEASE  # noqa: E402
+from agent_toolkit.atk_test import (  # noqa: E402
     _FIXED_DT,
     _FIXED_TIMESTAMP,
     _setup_notes,

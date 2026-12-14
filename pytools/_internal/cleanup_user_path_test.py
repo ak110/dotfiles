@@ -5,8 +5,6 @@
 レジストリ I/O は monkeypatch で `winutils` 関数を差し替え、Linux 上でも実行可能にする。
 """
 
-# pylint: disable=protected-access
-
 import itertools
 from pathlib import Path, PureWindowsPath
 
@@ -599,7 +597,7 @@ def test_registration_then_cleanup_is_fixed_point(monkeypatch: pytest.MonkeyPatc
         assert setup_bin_path.run().failure is None
         assert install_libarchive.run().failure is None
 
-        setup_mise.ensure_windows_user_path_has_shims()  # noqa: SLF001  # pylint: disable=protected-access
+        setup_mise.ensure_windows_user_path_has_shims()  # noqa: SLF001
 
     register_all()
     cleanup_user_path.run()

@@ -1,6 +1,5 @@
 import argparse
 import pathlib
-import sys
 import typing
 
 import pytest
@@ -8,9 +7,10 @@ import yaml
 
 from agent_toolkit._atk import run_script
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "skills/atk-mode/scripts"))
-import check_selection  # noqa: E402  # pylint: disable=wrong-import-position,wrong-import-order,import-error
+with temporary_sys_path(pathlib.Path(__file__).resolve().parents[2] / "skills/atk-mode/scripts"):
+    import check_selection  # noqa: E402
 
 _REPO_FILES = (
     "README.md",

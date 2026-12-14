@@ -280,8 +280,8 @@ def test_user_events_resolves_claude_session_id(
 )
 def test_execution_tool_kind_follows_start_mode_and_legacy_name(name: str, arguments: dict[str, str], expected: bool) -> None:
     """コマンド実行の結果として警告を走査するかを、`start`のmodeと統合前のツール名の双方から判定する。"""
-    kind = evidence_warn._execution_kind_name(name, arguments)  # pylint: disable=protected-access
-    assert evidence_warn._is_execution_tool_name(kind) is expected  # pylint: disable=protected-access
+    kind = evidence_warn._execution_kind_name(name, arguments)
+    assert evidence_warn._is_execution_tool_name(kind) is expected
 
 
 def test_agy_delegate_without_log_is_unresolved_record(
@@ -353,7 +353,6 @@ def test_agy_grandchild_launch_is_neither_detected_nor_collected(
     assert grandchild not in json.dumps(events, ensure_ascii=False)
 
 
-# pylint: disable=protected-access
 def test_stats_reports_critical_path() -> None:
 
     def collected(
@@ -413,7 +412,6 @@ def test_claude_subagent_record_keeps_normal_entries(tmp_path: pathlib.Path) -> 
     assert [event["text"] for event in events] == ["委譲された依頼", "実装を完了した"]
 
 
-# pylint: disable=protected-access
 def test_claude_child_keeps_same_canonical_id_when_opened_directly_or_from_parent(tmp_path: pathlib.Path) -> None:
     transcript = _write_transcript(
         tmp_path,

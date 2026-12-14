@@ -5,8 +5,6 @@ directory型marketplaceからの`claude plugin install`は主作業ツリーのg
 配布物・cacheの外・symlink・参照中の生成物を残すことを確かめる。
 """
 
-# pylint: disable=protected-access
-
 import itertools
 import json
 import logging
@@ -29,7 +27,7 @@ from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 
 from ._test_helpers import ResidentProcesses, _FakeResult
-from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
+from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 

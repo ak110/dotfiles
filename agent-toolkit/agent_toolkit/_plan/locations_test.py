@@ -65,7 +65,7 @@ def test_creation_epoch_rejects_non_positive_gnu_stat_birth_time(
 
     monkeypatch.setattr(_plan_file.subprocess, "run", run_stat)
 
-    assert _plan_file._creation_epoch(plan) is None  # pylint: disable=protected-access
+    assert _plan_file._creation_epoch(plan) is None
 
 
 @pytest.mark.parametrize("filename", ["plan.md", "31-0900_計画.md"])

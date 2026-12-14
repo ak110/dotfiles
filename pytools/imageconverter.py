@@ -390,8 +390,8 @@ def _format_log_path(path: pathlib.Path, log_root: pathlib.Path | None) -> str:
 
 def _repack_png(input_path: pathlib.Path, output_path: pathlib.Path) -> None:
     try:
-        import wand.color  # pylint: disable=import-outside-toplevel
-        import wand.image  # pylint: disable=import-outside-toplevel
+        import wand.color
+        import wand.image
     except ImportError:
         raise RuntimeError(
             "--repack-png を使用するには wand パッケージと ImageMagick のインストールが必要です。\n"

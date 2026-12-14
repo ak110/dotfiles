@@ -114,7 +114,7 @@ def _flow(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     (notes / research_subscriptions.FILENAME).write_text('{"accounts":["poteto"]}', encoding="utf-8")
     monkeypatch.setattr("time.time", lambda: _NOW)
-    monkeypatch.setattr(run_skill._wi_add, "has_synced_run_report", lambda *_args, **_kwargs: True)  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(run_skill._wi_add, "has_synced_run_report", lambda *_args, **_kwargs: True)  # noqa: SLF001
     monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda value, **_kwargs: value or _REPO)
     state = _FlowState(work_dir=tmp_path)
 
@@ -170,7 +170,7 @@ def _flow(monkeypatch, tmp_path):
             now=datetime.datetime.now(datetime.UTC),
             storage=sync.Storage(local_only=True),
         )
-        return run_skill._wait_session(  # noqa: SLF001  # pylint: disable=protected-access
+        return run_skill._wait_session(  # noqa: SLF001
             typing.cast("subprocess.Popen[bytes]", _FinishedProcess(*_child_streams(output.getvalue()))),
             orchestrator="claude",
             timeout=60,

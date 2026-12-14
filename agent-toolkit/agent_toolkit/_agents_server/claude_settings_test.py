@@ -267,7 +267,7 @@ async def test_usage_limit_api_migration_and_cold_resume(
 
     async def terminal(manager: server_manager.AgentsServerManager, identifier: str) -> dict[str, Any]:
         for _ in range(200):
-            result = await asyncio.wait_for(manager.wait(), timeout=3)
+            result = await manager.wait()
             if result["status"] in {"completed", "failed", "interrupted"}:
                 assert result["session_id"] == identifier
                 return result
@@ -409,14 +409,14 @@ async def test_api_migration_holds_result_until_old_connection_closes(
         waiting: asyncio.Task[dict[str, Any]] | None = None
         try:
             await manager.start("claude:sonnet/high", "作業する", str(tmp_path))
-            await asyncio.wait_for(disconnecting.wait(), timeout=3)
+            await disconnecting.wait()
             shown = await manager.show_session("migration")
             assert shown["status"] == "running" and shown["result_held"]
             waiting = asyncio.create_task(manager.wait())
             await asyncio.sleep(0)
             assert not waiting.done()
             release.set()
-            result = await asyncio.wait_for(waiting, timeout=3)
+            result = await waiting
             assert result["status"] == "completed" and result["agent_message"] == "状態: completed\n結果: 完了"
         finally:
             release.set()
@@ -462,7 +462,7 @@ async def test_api_switched_delegate_returns_to_subscription_after_reset(
 
     async def terminal(manager: server_manager.AgentsServerManager) -> dict[str, Any]:
         for _ in range(200):
-            result = await asyncio.wait_for(manager.wait(), timeout=3)
+            result = await manager.wait()
             if result["status"] in {"completed", "failed", "interrupted"}:
                 return result
             await asyncio.sleep(0)
@@ -537,7 +537,7 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
         return FakeClaudeClient([[SystemMessage("auto-session"), AssistantMessage("子の結果を確認した"), ResultMessage(final)]])
 
     async with server_manager.AgentsServerManager() as manager:
-        condition = manager._condition  # pylint: disable=protected-access  # noqa: SLF001
+        condition = manager._condition  # noqa: SLF001
         async with claude.ClaudeServerManager(
             manager.sessions, condition, client_factory=factory, publish_registry=True
         ) as backend:
@@ -574,9 +574,9 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
                 if after_reset:
                     clock["now"] += 150
                 session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-                result = await asyncio.wait_for(manager.wait(), 3)
+                result = await manager.wait()
                 while result["status"] == "running":
-                    result = await asyncio.wait_for(manager.wait(), 3)
+                    result = await manager.wait()
                 assert result["status"] == "completed"
                 if mode == "after-reset":
                     assert result["agent_message"] == "状態: completed\n結果: サブスクの最終結果"

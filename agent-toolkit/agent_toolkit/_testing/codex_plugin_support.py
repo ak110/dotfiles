@@ -19,7 +19,6 @@ from agent_toolkit._common import plugin_environment, process_identity, process_
 from agent_toolkit._testing.isolation import CONFIG_DIRECTORY_ENVIRONMENT_NAMES, HOME_ENVIRONMENT_NAMES
 
 # 試験が観測する内部境界を準備する。
-# pylint: disable=protected-access
 
 _CLEANUP_ENTRY_SOURCE = """\"\"\"内部の回収APIへ1件の対象を渡し、拒否を終了コード2で返す試験用スクリプト。\"\"\"
 import sys

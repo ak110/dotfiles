@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # 分割前と同じサービス内の所有状態を、このmixinと実体の間で共有する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import dataclasses
@@ -39,8 +38,8 @@ _OWNER_PROBE_SECONDS = 10.0
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
 
-class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abstract-method
-    if TYPE_CHECKING:  # pylint: disable=unused-argument
+class ServiceSessionControl(ServiceLocalSessionControl):
+    if TYPE_CHECKING:
         directory: pathlib.Path
         projections: ProjectionHub
         registry: GenerationRegistry

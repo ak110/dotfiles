@@ -70,14 +70,12 @@ from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
     connection_limit,
-    display_time,
     runtime_environment,
     session_launchers,
     startup_documents,
     startup_features,
     task_documents,
     unavailable_candidates,
-    usage_forecast,
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
@@ -152,16 +150,11 @@ def check_claude_quota(model_type: str) -> None:
     )
     if block is None:
         return
-    window, prediction, configured, threshold = block
+    window, prediction, configured, decision = block
     now = datetime.datetime.now(datetime.UTC)
     released_at = claude_quota_guard.released_at(window, threshold=configured, now=now.timestamp())
-    used = window.get("used_percent")
-    used_text = f"{used:g}%" if isinstance(used, (int, float)) else "不明"
-    reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
-    forecast_text = usage_forecast.format_forecast_ja(prediction)
     raise backends.StartCandidateUnavailable(
-        claude_quota_guard.REASON_PREFIX
-        + f"（使用率={used_text}、閾値={threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）",
+        claude_quota_guard.format_block_reason(window, prediction, decision),
         next_action=(
             "残りの枠を使うようユーザーが指示した場合は、対象アカウントを確認し、"
             "atk config temporary set claude_weekly_reserve off --until <次回リセットの時差付き日時> で一時指定して再実行する。"
@@ -180,7 +173,7 @@ def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> 
     return [candidate for candidate in candidates if candidate[0] in engines]
 
 
-class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
+class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
     async def start(
         self,
         model_type: str,
@@ -488,7 +481,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         if start_not_created_evidence(exc) is not None:
                             creation_possible = earlier_creation_possible
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
-                            preferred_codex_quota = exc.origin  # pylint: disable=no-member
+                            preferred_codex_quota = exc.origin
                         if exc.scope == "launch_engine":
                             # サブスク枠の不足は同じ製品でも別の候補のクレジットを妨げない。  pyfltr: allow-comment
                             quota = candidate_exclusions.quota_exclusion(engine, exc.reason)

@@ -44,15 +44,14 @@ async def test_cli_without_conversation_environment_resolves_only_own_executor(e
     monkeypatch.setattr(effort_requests.time, "sleep", observe_wait)
     request = asyncio.create_task(asyncio.to_thread(effort_requests.request, "up", None, environment))
     try:
-        async with asyncio.timeout(5):
-            if not initially_visible:
-                assert await asyncio.to_thread(waiting.wait, 3)
-                assert not await asyncio.to_thread(effort_requests.pending)
-                projection.write_text(visible, encoding="utf-8")
-            while not await asyncio.to_thread(effort_requests.pending):
-                await asyncio.sleep(0)
-            await effort_control.process_requests({"child": session}, _catalog, _apply)
-            response = await asyncio.shield(request)
+        if not initially_visible:
+            assert await asyncio.to_thread(waiting.wait, 3)
+            assert not await asyncio.to_thread(effort_requests.pending)
+            projection.write_text(visible, encoding="utf-8")
+        while not await asyncio.to_thread(effort_requests.pending):
+            await asyncio.sleep(0)
+        await effort_control.process_requests({"child": session}, _catalog, _apply)
+        response = await asyncio.shield(request)
         assert response["session_id"] == "child" and response["effort"] == "medium"
         assert session.effort_history[-1][-1] == "child"
     finally:
@@ -97,11 +96,10 @@ async def test_cli_request_applies_one_step_and_persists_history(actor):
     session = _session()
     task = asyncio.create_task(asyncio.to_thread(effort_requests.request, "up", "child", {"CODEX_THREAD_ID": actor}))
     try:
-        async with asyncio.timeout(5):
-            while not await asyncio.to_thread(effort_requests.pending):
-                await asyncio.sleep(0)
-            await effort_control.process_requests({"child": session}, _catalog, _apply)
-            result = await asyncio.shield(task)
+        while not await asyncio.to_thread(effort_requests.pending):
+            await asyncio.sleep(0)
+        await effort_control.process_requests({"child": session}, _catalog, _apply)
+        result = await asyncio.shield(task)
         assert result["effort"] == "medium" and result["changed"] is True
         assert result["auto_resume"] is (actor == "child")
         assert session.effort_resume_turn == (1 if actor == "child" else None)

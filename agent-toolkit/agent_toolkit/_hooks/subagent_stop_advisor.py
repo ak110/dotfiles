@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 
-# pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit._hooks.notice import begin_delivery, emit_response, formatter  # noqa: E402
 lazy from agent_toolkit._hooks.notice_text import SUBAGENT_EMPTY_RESULT
 

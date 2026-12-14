@@ -10,8 +10,8 @@ from agent_toolkit._agents_server.mcp_tools import mcp
 async def _run() -> None:
     server: Server[Any] = Server(
         "agents_server",
-        instructions=mcp._agents_instructions,  # pylint: disable=protected-access
-        on_list_tools=mcp._list_registered_tools,  # pylint: disable=protected-access
+        instructions=mcp._agents_instructions,
+        on_list_tools=mcp._list_registered_tools,
     )
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options(NotificationOptions(tools_changed=True)))

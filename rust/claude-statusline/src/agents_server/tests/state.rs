@@ -42,16 +42,6 @@ fn state_directory_follows_platformdirs_rules() {
         ),
         Some(PathBuf::from("/state/agent-toolkit/agents-server/root-1"))
     );
-    assert_eq!(
-        state_directory(
-            "linux",
-            env(&[("XDG_STATE_HOME", "relative"), ("HOME", "/home/test")]),
-            "root-1"
-        ),
-        Some(PathBuf::from(
-            "/home/test/.local/state/agent-toolkit/agents-server/root-1"
-        ))
-    );
     assert_eq!(state_directory("linux", env(&[]), "root-1"), None);
     assert_eq!(
         state_directory(

@@ -50,7 +50,7 @@ def test_checkout_copies_saved_bundle_into_working_root(tmp_path: pathlib.Path) 
         detail.name: detail.read_bytes(),
         main.name: main.read_bytes(),
     }
-    record = _atk_plans._read_checkout_record(pathlib.Path(main.name))  # pylint: disable=protected-access
+    record = _atk_plans._read_checkout_record(pathlib.Path(main.name))
     assert record is not None
     recorded_relative, snapshots = record
     assert recorded_relative == relative
@@ -273,7 +273,7 @@ def test_commit_rejects_remote_saved_bundle_change_after_checkout(
     actual = _saved_files(notes, relative)
     assert actual == saved_before
     assert working_main.read_text(encoding="utf-8") == "# working\n"
-    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is not None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is not None
     assert (
         git_repository.run_git(notes, "rev-parse", "HEAD").stdout != git_repository.run_git(notes, "rev-parse", "@{u}").stdout
     )
@@ -286,7 +286,7 @@ def test_commit_rejects_broken_checkout_record_with_recovery_steps(tmp_path: pat
     relative = pathlib.Path("2026/08/30-記録破損-d4f9.md")
     _create_saved_plan(notes, relative)
     _atk_plans.checkout_plan(notes, relative.as_posix(), home=home)
-    record = _atk_plans._checkout_record_root(pathlib.Path(relative.name))  # pylint: disable=protected-access
+    record = _atk_plans._checkout_record_root(pathlib.Path(relative.name))
     (record / "meta.json").write_text("{", encoding="utf-8")
 
     with pytest.raises(_wi_web_input.WebInputError, match="取得記録を読み取れません") as error_info:

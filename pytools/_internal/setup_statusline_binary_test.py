@@ -23,7 +23,7 @@ def _without_working_tree(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 _VERSION = "1.2.3"
-_RELEASE_URL = f"https://github.com/ak110/dotfiles/releases/download/statusline-v{_VERSION}/{mod._ASSET_NAME}"  # noqa: SLF001  # pylint: disable=protected-access
+_RELEASE_URL = f"https://github.com/ak110/dotfiles/releases/download/statusline-v{_VERSION}/{mod._ASSET_NAME}"  # noqa: SLF001
 
 
 def _git(repo: Path, args: list[str]) -> subprocess.CompletedProcess[str]:

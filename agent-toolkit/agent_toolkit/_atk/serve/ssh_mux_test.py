@@ -56,7 +56,7 @@ def _ssh(token: str, *command: str, host: str = "host") -> list[str]:
 
 
 def _connection(token: str) -> typing.Any:
-    connection = ssh_mux._lookup(token)  # pylint: disable=protected-access
+    connection = ssh_mux._lookup(token)
     assert connection is not None
     return connection
 
@@ -176,10 +176,10 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
         with pytest.raises(subprocess.TimeoutExpired):
             await remote.run_ssh(_ssh(token, sleeper), timeout=0.5)
         for _ in range(100):
-            if not _connection(token)._channels:  # pylint: disable=protected-access
+            if not _connection(token)._channels:
                 break
             await asyncio.sleep(0.1)
-        assert not _connection(token)._channels  # pylint: disable=protected-access
+        assert not _connection(token)._channels
         assert time.monotonic() - started < 10
 
 
@@ -196,16 +196,16 @@ async def test_idle_connection_closes_but_is_kept_while_a_resident_channel_runs(
             stderr=asyncio.subprocess.PIPE,
         )
         await asyncio.sleep(0.8)
-        assert ssh_mux._lookup(token) is not None  # pylint: disable=protected-access
+        assert ssh_mux._lookup(token) is not None
         assert await _path(transport) == token
         assert resident.stdin is not None
         resident.stdin.close()
         assert await asyncio.wait_for(resident.wait(), 10) == 0
         for _ in range(50):
-            if ssh_mux._lookup(token) is None:  # pylint: disable=protected-access
+            if ssh_mux._lookup(token) is None:
                 break
             await asyncio.sleep(0.1)
-        assert ssh_mux._lookup(token) is None  # pylint: disable=protected-access
+        assert ssh_mux._lookup(token) is None
         renewed = await _path(transport)
         assert renewed != token
         assert launches.count == 2
@@ -224,7 +224,7 @@ async def test_disconnect_separates_unsent_from_unknown_and_only_a_new_path_reco
             stderr=asyncio.subprocess.PIPE,
         )
         await asyncio.sleep(0.3)
-        _connection(token)._process.kill()  # pylint: disable=protected-access
+        _connection(token)._process.kill()
         unknown = await asyncio.wait_for(running.communicate(), 10)
         assert running.returncode == 255
         assert b"Shared connection to host closed." in unknown[1]
@@ -279,14 +279,14 @@ async def test_connection_failure_reports_ssh_status_and_tries_the_next_python()
             tried.append(python)
             yield argv, python
 
-    remote._remote_pythons.pop("fallback", None)  # pylint: disable=protected-access
+    remote._remote_pythons.pop("fallback", None)
     transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=candidates)
     try:
         assert (await asyncio.to_thread(transport.path, "fallback", 10)).startswith(ssh_mux.TOKEN_PREFIX)
     finally:
         await asyncio.to_thread(transport.close)
     assert tried == ["3.15", "3.15.1"]
-    assert remote._remote_pythons.pop("fallback") == "3.15.1"  # pylint: disable=protected-access
+    assert remote._remote_pythons.pop("fallback") == "3.15.1"
 
 
 @pytest.mark.asyncio
@@ -324,7 +324,7 @@ async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(mon
     await asyncio.wait_for(asyncio.to_thread(transport.close), timeout=10)
     [process] = processes
     assert process.returncode is not None
-    assert typing.cast(typing.Any, process)._transport.is_closing()  # noqa: SLF001  # pylint: disable=protected-access
+    assert typing.cast(typing.Any, process)._transport.is_closing()  # noqa: SLF001
 
 
 def test_route_selects_only_commands_with_a_mux_token() -> None:
@@ -347,6 +347,6 @@ def test_sync_entry_rejects_the_event_loop_thread() -> None:
             await asyncio.sleep(10)
 
         with pytest.raises(RuntimeError, match="イベントループのスレッド"):
-            ssh_mux._wait_from_thread(loop, never(), 1, ["ssh"])  # pylint: disable=protected-access
+            ssh_mux._wait_from_thread(loop, never(), 1, ["ssh"])
 
     asyncio.run(call())

@@ -267,25 +267,25 @@ def lifetime(workdir: pathlib.Path, size: int) -> dict[str, object]:
         guard = members["ServerLifetime"]()
     except ImportError, KeyError:
         sys.exit(UNAVAILABLE)
-    os.close(guard._stdin_fd)  # pylint: disable=protected-access
-    guard._stdin_poll = None  # pylint: disable=protected-access
-    guard._pipe_closed = None  # pylint: disable=protected-access
+    os.close(guard._stdin_fd)
+    guard._stdin_poll = None
+    guard._pipe_closed = None
     checks = []
-    original = guard._parent_gone  # pylint: disable=protected-access
+    original = guard._parent_gone
 
     def parent_gone() -> bool:
         checks.append(1)
         return original()
 
-    guard._parent_gone = parent_gone  # pylint: disable=protected-access
+    guard._parent_gone = parent_gone
     seconds = 2.0
     with _counting() as counts:
-        guard._thread.start()  # pylint: disable=protected-access
+        guard._thread.start()
         time.sleep(seconds)
-        guard._finished.set()  # pylint: disable=protected-access
-        guard._thread.join(5)  # pylint: disable=protected-access
+        guard._finished.set()
+        guard._thread.join(5)
     with contextlib.suppress(Exception):
-        guard._process_pins.close()  # pylint: disable=protected-access
+        guard._process_pins.close()
     return {
         "counts": counts,
         "checks": {"親の確認を0.1秒ごとに続けた": len(checks) >= seconds / members["POLL_INTERVAL"] * 0.7},

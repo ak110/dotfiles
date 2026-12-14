@@ -39,7 +39,7 @@ lazy import agent_toolkit._git.ssh as ssh
 lazy from agent_toolkit._common import network_failures, network_retry, process_tree
 
 # stale_lockはcommandを使うため、遅延importで実行時の循環を避ける。
-lazy from agent_toolkit._git import stale_lock  # pylint: disable=cyclic-import
+lazy from agent_toolkit._git import stale_lock
 
 type _Cwd = str | pathlib.Path | None
 type _Stream = int | typing.IO[typing.Any] | None
@@ -164,7 +164,7 @@ def run(
     capture_output: bool = False,
     text: typing.Literal[True],
     timeout: float | None = None,
-    input: str | None = None,  # noqa: A002  # pylint: disable=redefined-builtin
+    input: str | None = None,  # noqa: A002
     env: Mapping[str, str] | None = None,
     stdout: _Stream = None,
     stderr: _Stream = None,
@@ -181,7 +181,7 @@ def run(
     capture_output: bool = False,
     text: typing.Literal[False] = False,
     timeout: float | None = None,
-    input: bytes | None = None,  # noqa: A002  # pylint: disable=redefined-builtin
+    input: bytes | None = None,  # noqa: A002
     env: Mapping[str, str] | None = None,
     stdout: _Stream = None,
     stderr: _Stream = None,
@@ -197,7 +197,7 @@ def run(
     capture_output: bool = False,
     text: bool = False,
     timeout: float | None = None,
-    input: str | bytes | None = None,  # noqa: A002  # pylint: disable=redefined-builtin
+    input: str | bytes | None = None,  # noqa: A002
     env: Mapping[str, str] | None = None,
     stdout: _Stream = None,
     stderr: _Stream = None,

@@ -55,7 +55,7 @@ def test_scan_queries_do_not_grow_with_host_processes(monkeypatch, unrelated, pl
 
 
 @pytest.mark.skipif(
-    not process_scan._children_readable(),  # pylint: disable=protected-access
+    not process_scan._children_readable(),
     reason="Linuxの/proc/<pid>/task/<tid>/childrenで子孫を辿る経路を検証する",
 )
 def test_periodic_descendant_collection_does_not_list_host_processes(monkeypatch):
@@ -101,7 +101,7 @@ def test_parent_pids_falls_back_to_public_api_when_private_function_is_missing(m
         return mock.Mock(ppid=mock.Mock(return_value=pid - 10))
 
     monkeypatch.setattr(psutil, "Process", process)
-    assert process_scan._parent_pids({11}) == {11: 1, 12: 2}  # pylint: disable=protected-access
+    assert process_scan._parent_pids({11}) == {11: 1, 12: 2}
 
 
 def test_ancestors_match_psutil_parents_for_a_live_process():

@@ -64,7 +64,7 @@ def test_restarted_api_reads_changed_file(tmp_path: pathlib.Path) -> None:
 
 def test_startup_overrides_disable_playwright_without_dropping_parent_plugins() -> None:
     """委譲先の起動設定はPlaywrightのプラグインだけを無効にし、親が有効にした他のプラグインを保つ。  pyfltr: allow-comment"""
-    from agent_toolkit._common import startup_features  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import startup_features
 
     parent = {"enabledPlugins": {"other@market": True, startup_features.PLAYWRIGHT_PLUGIN: True}, "model": "opus"}
     merged = json.loads(

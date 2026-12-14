@@ -11,7 +11,6 @@ import pytest
 from pytools._internal import codex_processes, restore_codex_logs
 
 # 復元処理の安全境界を構成する内部関数と定数を直接検証する。
-# pylint: disable=protected-access
 
 
 def _prepare(

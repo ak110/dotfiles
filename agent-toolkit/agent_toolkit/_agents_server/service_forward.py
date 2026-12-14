@@ -150,7 +150,7 @@ def _launch_service(
     refused = False
     for index, flags in enumerate(attempts):
         try:
-            process = subprocess.Popen(  # pylint: disable=consider-using-with
+            process = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr, cwd=cwd, env=env, **flags
             )
         except OSError as error:
@@ -372,7 +372,7 @@ def ensure_service(
                         native_process: Any = process
                         # Windows版Popenが生成時に保持する元handleを使う。POSIX側の型推論には存在しない。
                         job.assign_suspended(
-                            int(native_process._handle),  # pylint: disable=no-member,protected-access
+                            int(native_process._handle),
                             process.pid,
                         )
                     deadline = math.inf if caller.environment.get(READY_UNBOUNDED_ENV) == "1" else time.monotonic() + 30.0

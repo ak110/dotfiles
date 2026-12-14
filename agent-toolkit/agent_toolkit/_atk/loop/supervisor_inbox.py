@@ -63,7 +63,7 @@ class Inbox(Audits):
                 st.quota_seen[str(session)] = dict(judged)
             if session is not None and session == st.audit_session:
                 if _turn_end(entry):
-                    self._receive_audit(entry["seq"], row)
+                    self._receive_audit(entry["seq"], row, now)
             elif (
                 session not in own
                 and session not in st.audit_discarded

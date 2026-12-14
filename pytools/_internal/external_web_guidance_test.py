@@ -202,6 +202,7 @@ def test_agy_stages_only_selected_skill(monkeypatch, tmp_path):
     destination.write_text("old", encoding="utf-8")
 
     def execute(args, **kwargs):
+        assert args[1:4] == ["--yes", "skills@1.10.1", "add"]
         assert args[args.index("--skill") + 1] == "modern-web-guidance"
         assert args[args.index("--agent") + 1] == "antigravity"
         assert kwargs["env_overrides"]["NPM_CONFIG_USERCONFIG"] == str(tmp_path / ".npmrc")

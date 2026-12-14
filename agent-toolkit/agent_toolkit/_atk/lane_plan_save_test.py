@@ -127,7 +127,7 @@ def test_next_partial_integration_reuses_only_proven_finalization(
     if case == "other-transition":
         body["wis"][0]["commands"] = [[*prefix, "wi", "reject", _WI, "--target-repo", str(repo), "--note=別の採否"]]
 
-    body["processed_wis"] = [_WI, _OTHER_WI]
+    body["processed_wis"] = [_OTHER_WI]
     body["wis"][1]["commands"] = [[*prefix, "wi", "reject", _OTHER_WI, "--target-repo", str(repo), "--note=検収"]]
     manifest.write_text(json.dumps(body), encoding="utf-8")
     (worktree / "second").touch()

@@ -68,7 +68,7 @@ def test_probe_usage_limit_preserves_unicode_json(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(codex_usage_limit, "from_thread", from_thread)
     result = subprocess.CompletedProcess([], 1, stdout=json.dumps(event, ensure_ascii=False) + "\n")
-    actual = orchestrator._probe_usage_limit(engine, result, {})  # pylint: disable=protected-access
+    actual = orchestrator._probe_usage_limit(engine, result, {})
     expected = (
         codex_usage_limit.UsageLimitState(1234, "five_hour")
         if engine == "codex"
@@ -78,12 +78,12 @@ def test_probe_usage_limit_preserves_unicode_json(monkeypatch: pytest.MonkeyPatc
 
 
 def test_child_env_strips_conversation_context_and_preserves_explicit_session_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in mcp_environment._NON_INHERITABLE_NAMES:  # pylint: disable=protected-access
+    for name in mcp_environment._NON_INHERITABLE_NAMES:
         monkeypatch.setenv(name.upper(), "parent")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "test-token")
     monkeypatch.setenv("DROP_SETTING", "remove")
     environment = orchestrator.child_env(drop=("DROP_SETTING",))
-    assert not {name.casefold() for name in environment} & mcp_environment._NON_INHERITABLE_NAMES  # pylint: disable=protected-access
+    assert not {name.casefold() for name in environment} & mcp_environment._NON_INHERITABLE_NAMES
     assert environment["ANTHROPIC_AUTH_TOKEN"] == "test-token"
     assert "DROP_SETTING" not in environment
     environment["AGENT_TOOLKIT_DELEGATED_SESSION"] = "1"
@@ -240,7 +240,7 @@ def test_select_available_with_provider_prefers_subscription_then_payg_for_orche
     limited: set[tuple[str, str]],
     expected: tuple[str, str],
 ) -> None:
-    from agent_toolkit._atk import claude_connection, codex_connection  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import claude_connection, codex_connection
 
     def fake_probe(engine, _probe_models, _env, _cwd, _candidate, context, *, codex_provider=None):
         kind = context.claude_connection.kind if engine == "claude" and context.claude_connection else codex_provider

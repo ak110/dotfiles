@@ -16,7 +16,7 @@ from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_regis
 from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity, session_activity
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401
 from agent_toolkit._testing.trial_worktree_support import CLAUDE_BASH_HEAD as _CLAUDE_BASH_HEAD
 from agent_toolkit._testing.trial_worktree_support import OVERLONG_WORD, assert_overlong_shell_body
 from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
@@ -36,7 +36,7 @@ class _Interrupted(Exception):
 
 
 def _interrupt_after(monkeypatch: pytest.MonkeyPatch, verb: str) -> None:
-    invoke = trial_worktree._git  # pylint: disable=protected-access
+    invoke = trial_worktree._git
 
     def interrupt_after(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
         result = invoke(repo, *args, allowed=allowed)
@@ -95,7 +95,7 @@ def test_retry_does_not_remove_replacement_worktree_without_registration_proof(r
 @pytest.mark.parametrize("unknown", [False, True])
 def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(repo, monkeypatch, unknown):
     target = _target()
-    invoke = trial_worktree._git  # pylint: disable=protected-access
+    invoke = trial_worktree._git
 
     def interrupt_before_add(path, *args, **kwargs):
         if args[:2] == ("worktree", "add"):
@@ -277,7 +277,7 @@ def test_discard_records_exact_synthetic_and_tracked_state(repo, monkeypatch, la
     tracked = trial.path / "tracked.txt"
     tracked.write_text("合成コミットに続く差分", encoding="utf-8")
     with monkeypatch.context() as patch:
-        invoke = trial_worktree._git  # pylint: disable=protected-access
+        invoke = trial_worktree._git
 
         def interrupt_before(path, *args, **kwargs):
             if args[:2] == ("worktree", "remove"):

@@ -25,7 +25,6 @@ from agent_toolkit._testing import codex_memory_app_server as harness
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
 
 # 模擬環境の組み立てと接続の診断を、試験から内部境界のまま使う。
-# pylint: disable=protected-access
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 _SAVE_FAILURE = "session登録の保存完了前には移譲できません"

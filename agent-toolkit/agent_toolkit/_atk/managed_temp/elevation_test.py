@@ -18,7 +18,6 @@ from agent_toolkit._atk.managed_temp.sweep import SweepResult
 pytestmark = pytest.mark.windows
 
 # OSごとの引数の境界を試験し、sudoとUACの実行は分ける。
-# pylint: disable=protected-access
 
 
 @pytest.mark.parametrize(

@@ -10,37 +10,37 @@ import pytest
 from agent_toolkit import wait_ci
 from agent_toolkit._testing import git_repository as _git_repository_support
 
-_resolve_forge = wait_ci._resolve_forge  # pylint: disable=protected-access
+_resolve_forge = wait_ci._resolve_forge
 
 
-_normalize_gitlab_pipeline = wait_ci._normalize_gitlab_pipeline  # pylint: disable=protected-access
+_normalize_gitlab_pipeline = wait_ci._normalize_gitlab_pipeline
 
 
-_gh_run_list = wait_ci._gh_run_list  # pylint: disable=protected-access
+_gh_run_list = wait_ci._gh_run_list
 
 
-_glab_pipeline_list = wait_ci._glab_pipeline_list  # pylint: disable=protected-access
+_glab_pipeline_list = wait_ci._glab_pipeline_list
 
 
-_gh_job_list = wait_ci._gh_job_list  # pylint: disable=protected-access
+_gh_job_list = wait_ci._gh_job_list
 
 
-_glab_job_list = wait_ci._glab_job_list  # pylint: disable=protected-access
+_glab_job_list = wait_ci._glab_job_list
 
 
-_run_json_command = wait_ci._run_forge_json_command  # pylint: disable=protected-access
+_run_json_command = wait_ci._run_forge_json_command
 
 
-_follow_target = wait_ci._follow_target  # pylint: disable=protected-access
+_follow_target = wait_ci._follow_target
 
 
-_all_cancelled = wait_ci._all_cancelled  # pylint: disable=protected-access
+_all_cancelled = wait_ci._all_cancelled
 
 
-_all_success = wait_ci._all_success  # pylint: disable=protected-access
+_all_success = wait_ci._all_success
 
 
-_github_ci_configured = wait_ci._github_ci_configured  # pylint: disable=protected-access
+_github_ci_configured = wait_ci._github_ci_configured
 
 
 _FULL_SHA = "a" * 40

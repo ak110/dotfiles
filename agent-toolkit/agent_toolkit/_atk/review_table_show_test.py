@@ -423,7 +423,7 @@ def test_public_single_add_without_level_stores_an_empty_level(tmp_path: pathlib
             home=tmp_path,
         )
     assert returned.value.code == 0
-    assert table._read(path)[0][4] == ""  # pylint: disable=protected-access
+    assert table._read(path)[0][4] == ""
 
 
 def test_summary_counts_only_new_adopted_rows_without_acceptance_result(

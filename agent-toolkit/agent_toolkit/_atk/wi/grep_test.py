@@ -13,15 +13,13 @@ import re
 
 import pytest
 
-from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
-
-# pylint: disable-next=wrong-import-position,import-error
-from agent_toolkit.atk_test import (  # pylint: disable=wrong-import-position
+from agent_toolkit import atk  # noqa: E402
+from agent_toolkit.atk_test import (
     _FIXED_TIMESTAMP,
     _setup_notes,
     _write_awi_file,
     _write_uwi_file,
-)  # noqa: E402  # pylint: disable=wrong-import-position
+)  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

@@ -33,7 +33,7 @@ async def test_explore_rechecks_preconditions_once(monkeypatch, tmp_path, classi
         monkeypatch.setattr(owner, "_backend", Mock(return_value=backend))
         monkeypatch.setattr(owner, "_apply_effort", apply)
 
-        await owner._advance_child_session_wait(session)  # noqa: SLF001  # pylint: disable=protected-access
+        await owner._advance_child_session_wait(session)  # noqa: SLF001
     assert len(prompts) == 1
     assert "形式違反と判定したものではない" in prompts[0]
     assert "未完了の単位・再開条件を識別" not in prompts[0]
@@ -72,7 +72,7 @@ async def test_invalid_result_recovery_explains_why_format_matters(monkeypatch, 
     backend = Mock(send_message=AsyncMock(side_effect=reply))
     async with manager.AgentsServerManager() as owner:
         monkeypatch.setattr(owner, "_backend", Mock(return_value=backend))
-        await owner._advance_child_session_wait(session)  # noqa: SLF001  # pylint: disable=protected-access
+        await owner._advance_child_session_wait(session)  # noqa: SLF001
     assert len(prompts) == 1
     assert "返却形式の契約に適合しない" in prompts[0]
     assert "未完了の単位・再開条件を識別" in prompts[0]

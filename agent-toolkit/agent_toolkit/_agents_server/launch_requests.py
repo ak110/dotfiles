@@ -258,6 +258,10 @@ SUPERVISOR_LABEL = "オーケストレーター"
 """
 
 
+PACE_EXEMPT_TASK_ROLES = frozenset({"allocation-review"})
+"""ペースの見込みでは止めない役割。見直しは保護の判断を改める側のため、保護で止めると改められない。  pyfltr: allow-comment"""
+
+
 def supervisor_launch(mode: str, model_type: Any, label: str | None) -> bool:
     """スーパーバイザーによるオーケストレーターの起動要求か。`orchestrate`を受理する条件。  pyfltr: allow-comment"""
     return (
@@ -622,7 +626,7 @@ _HANDOFF_SESSION: tuple[str | None] | None = None
 
 
 def capture_handoff_session() -> None:
-    global _HANDOFF_SESSION  # pylint: disable=global-statement
+    global _HANDOFF_SESSION
     if _HANDOFF_SESSION is None:
         _HANDOFF_SESSION = (
             shared_roots.resolve_root_session_id(os.environ) or delegated_session.current_conversation_session_id(os.environ),

@@ -33,7 +33,6 @@ from agent_toolkit._testing.codex_plugin_support import (
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
-# pylint: disable=protected-access
 
 
 def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -181,7 +180,7 @@ def test_forward_delivers_utf8_line_across_short_writes(tmp_path: pathlib.Path) 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linuxのprocfsでstdoutのパイプ待ちを観測する")
 @pytest.mark.parametrize("mode", ["discovery", "startup-error"])
 def test_sigterm_exits_when_stdout_pipe_is_full(tmp_path: pathlib.Path, mode: str) -> None:
-    import fcntl  # pylint: disable=import-outside-toplevel
+    import fcntl
 
     read_fd, write_fd = os.pipe()
     try:
@@ -372,12 +371,12 @@ def test_deferred_publication_keeps_responsive_current_owner(
 
     monkeypatch.setattr(service_rpc, "request_sync", request_sync)
     if current_state == "responsive":
-        assert service_forward._publish_or_keep_current(registry, candidate) == current  # pylint: disable=protected-access
+        assert service_forward._publish_or_keep_current(registry, candidate) == current
         assert calls == [("new", "publish"), ("old", "ping")]
         assert "現行の受付先（generation=old）へ接続を続けます" in capsys.readouterr().err
         return
     with pytest.raises(service_rpc.HandoverDeferred) as raised:
-        service_forward._publish_or_keep_current(registry, candidate)  # pylint: disable=protected-access
+        service_forward._publish_or_keep_current(registry, candidate)
     assert raised.value.next_action == "再試行する"
     if current_state == "unresponsive":
         assert any("現行の受付先も応答しません" in note for note in raised.value.__notes__)

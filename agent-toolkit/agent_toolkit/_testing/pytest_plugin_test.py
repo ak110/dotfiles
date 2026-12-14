@@ -18,8 +18,6 @@ from agent_toolkit._agents_server import antigravity, backends
 from agent_toolkit._testing import late_descendant, pytest_plugin
 from agent_toolkit._testing.pytest_plugin_support import _config
 
-# pylint: disable=protected-access
-
 
 def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: pathlib.Path) -> None:
     (tmp_path / "conftest.py").write_text(

@@ -51,7 +51,7 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
                 raise ValueError("一覧の形式が不正です")
             return result
 
-        observations.register(op, sample, 10, lambda: context.remote_hosts)
+        observations.register(op, sample, 10, lambda: context.remote_hosts, watched_only=True)
 
     register_listing("agents-list")
     register_listing("agents-list-all")
@@ -76,7 +76,7 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             unavailable = True
         return {"roots": roots, "records": records, "unavailable": unavailable}
 
-    observations.register("local-agents", read_local, 10)
+    observations.register("local-agents", read_local, 10, watched_only=True)
 
     @app.get("/agents")
     async def agents_index() -> quart.Response:

@@ -25,30 +25,6 @@ def copy_to_tempfile(content: bytes) -> pathlib.Path:
         return pathlib.Path(f.name)
 
 
-def resolve_repo_path_override(
-    args_messages: list[str],
-    pre_parse_override: str | None,
-) -> tuple[list[str], str | None]:
-    """旧REPO_PATH位置引数形式の呼び出しを解決する（`atk.py`の`_extract_legacy_repo_path`の後段）。
-
-    `pre_parse_override`（サブコマンド名直後のトークンをargparse解析前に抽出した結果）が
-    設定済みならそれを優先する。未設定の場合、argparseが位置引数を1つの連続した並びとして
-    解決できた呼び出し（REPO_PATHがオプションの後ろに置かれた呼び出しなど）を対象に、
-    messages先頭が実在ディレクトリなら追加でREPO_PATHとして抽出する。
-    """
-    messages = list(args_messages)
-    if pre_parse_override is not None:
-        return messages, pre_parse_override
-    if not messages or not messages[0]:
-        # 空文字列は`Path("").expanduser()`がカレントディレクトリ（常に実在）へ解決され、
-        # 本文としての空メッセージ（UWIの空質問など）をREPO_PATHと誤認するため除外する。
-        return messages, None
-    candidate = pathlib.Path(messages[0]).expanduser()
-    if not is_existing_dir(candidate):
-        return messages, None
-    return messages[1:], str(candidate)
-
-
 def reject_bare_repo_path_override(
     repo_path_override: str | None,
     messages: list[str],

@@ -336,7 +336,7 @@ class _Explorer:
         )
         node.world.held_wake_items = node.state.held_wake_items()
         # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
-        self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001  # pylint: disable=protected-access
+        self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
         outcome = self.supervisor.step(node.world.now, "gen")
         node.state = self.supervisor.state
         return outcome
@@ -463,7 +463,16 @@ class _Explorer:
 def _fingerprint(node: _Node) -> str:
     """同じ振る舞いをする状態を1つにまとめる鍵。時刻は今からの差にし、履歴の表示だけに使う値を除く。  pyfltr: allow-comment"""
     raw = dataclasses.asdict(node.state)
-    for name in ("supervisor_id", "orchestrators", "generation", "wake_sequence"):
+    for name in (
+        "supervisor_id",
+        "orchestrators",
+        "generation",
+        "wake_sequence",
+        "audit_succeeded_at",
+        "audit_failure_count",
+        "audit_last_failure_at",
+        "audit_last_failure_reason",
+    ):
         raw.pop(name)
 
     def relative(value: Any) -> Any:

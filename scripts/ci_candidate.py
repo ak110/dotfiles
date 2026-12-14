@@ -70,7 +70,10 @@ def required_reasons(paths: list[str]) -> list[str]:
             "性能検査の基盤",
             lambda path, name: path == "agent-toolkit/agent_toolkit/_testing/work_scenarios.py" or "perf_regression" in path,
         ),
-        ("Windowsだけで動く経路", lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path),
+        (
+            "Windowsだけで動く経路",
+            lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path or "windows" in name.lower(),
+        ),
     )
     for label, matches in rules:
         hits = [path for path in paths if matches(path, path.rsplit("/", 1)[-1])]

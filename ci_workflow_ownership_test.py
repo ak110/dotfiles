@@ -117,6 +117,9 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                         expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"
                     elif action.startswith("actions/cache/save@"):
                         expected += " && steps.pytest.outputs.impact_baseline == 'true'"
+                    elif step.get("name") == "pytestの依存の記録を成果物に保存":
+                        # developのpushで全件を記録したときだけ、レーンの選定へ記録を渡す。  pyfltr: allow-comment
+                        expected = _OWNS + " && steps.pytest.outputs.impact_record == 'true'"
                 assert step.get("if") == expected, step
 
     assert comparison_evidence_steps == 1
@@ -381,7 +384,7 @@ def test_ci_scope_runs_real_workflow_selection(
     )
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert set(values) == {"rust", "browser", "pytest_impact", "scope_reason", "compare_base"}
+    assert set(values) == {"rust", "browser", "pytest_impact", "pytest_record", "scope_reason", "compare_base"}
     # 強制pushで直前のOIDが無くても、比較元はorigin/developとのmerge-baseへ戻る。  pyfltr: allow-comment
     expected_base = (
         environment["PR_BASE_SHA"] if event == "pull_request" else before if mode in {"branch-history", "diverged"} else base
@@ -392,6 +395,8 @@ def test_ci_scope_runs_real_workflow_selection(
     # 影響選択を使うのは、統合先・公開・統合候補以外の作業ブランチへのpushだけ。  pyfltr: allow-comment
     integration = branch in {"develop", "master"} or branch.startswith(("release/", "ci-candidate/"))
     assert values["pytest_impact"] == str(event == "push" and not integration).lower()
+    # 依存の記録を残すのは、developへのpushの全件だけ。  pyfltr: allow-comment
+    assert values["pytest_record"] == str(event == "push" and branch == "develop").lower()
     assert values["scope_reason"] and values["scope_reason"] in result.stdout
     print(
         json.dumps(

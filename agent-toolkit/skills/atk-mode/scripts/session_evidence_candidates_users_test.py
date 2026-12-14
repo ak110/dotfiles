@@ -44,7 +44,7 @@ def test_candidate_events_excludes_non_interventions_and_reports_counts() -> Non
         timeline_event("user", 4, "実際の是正要求"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert [(candidate["candidate_kind"], candidate["locators"]) for candidate in candidates[:-1]] == [
         ("confirmation-request", [{"record": "main", "line": 3}]),
@@ -61,7 +61,7 @@ def test_candidate_events_keeps_answers_marked_as_intervention() -> None:
         _answer_event(3, ["対象範囲を広げる"], intervention=True),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert [(candidate["candidate_kind"], candidate["locators"]) for candidate in candidates[:-1]] == [
         ("confirmation-request", [{"record": "main", "line": 2}]),
@@ -126,7 +126,7 @@ def _codex_question(call_id: str, answer: str) -> list[dict[str, object]]:
 
 def _extracted_candidates(transcript: pathlib.Path) -> tuple[list[str], list[str], dict[str, int]]:
     events = [{**event, "record": "main"} for event in evidence_extract.load_and_extract(str(transcript))]
-    candidates = evidence_candidates._candidate_events(events, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(events, [], [])
     texts = [candidate["text"] for candidate in candidates[:-1] if candidate["candidate_kind"] == "user-intervention"]
     confirmations = [
         candidate["text"] for candidate in candidates[:-1] if candidate["candidate_kind"] == "confirmation-request"
@@ -179,7 +179,7 @@ def test_candidate_events_excludes_runtime_generated_user_messages() -> None:
         timeline_event("user", 6, "実際の是正要求"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert [candidate["locators"] for candidate in candidates[:-1]] == [[{"record": "main", "line": 6}]]
     assert candidates[-1]["excluded"]["runtime-inserted"] == 4
@@ -264,7 +264,7 @@ def test_candidate_events_excludes_runtime_generated_user_records() -> None:
         timeline_event("user", 3, "実際の是正要求"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert [candidate["locators"] for candidate in candidates[:-1]] == [[{"record": "main", "line": 3}]]
     assert candidates[-1]["excluded"]["runtime-meta"] == 1
@@ -277,7 +277,7 @@ def test_first_human_request_after_automated_start_is_initial_request() -> None:
         timeline_event("user", 3, "後続の人間の指摘"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert candidates[0]["locators"] == [{"record": "main", "line": 3}]
     assert candidates[-1]["excluded"] == {"initial-request": 1, "runtime-inserted": 1}
@@ -313,7 +313,7 @@ def test_human_intervention_after_process_loop_start_remains_candidate(
         timeline_event("user", 3, "途中で割り込んだ人間の指摘"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert [candidate["locators"] for candidate in candidates[:-1]] == [[{"record": "main", "line": 3}]]
     assert candidates[-1]["excluded"] == expected_excluded
@@ -326,5 +326,5 @@ def test_process_loop_goal_matches_launch_prompt_body(prompt: str) -> None:
         timeline_event("user", 2, "# AGENTS.md instructions\n" + prompt),
         timeline_event("user", 3, "途中で割り込んだ人間の指摘"),
     ]
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
     assert [candidate["locators"] for candidate in candidates[:-1]] == [[{"record": "main", "line": 3}]]

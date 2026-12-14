@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# pylint: disable=import-outside-toplevel
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import json
 import os
 import pathlib
@@ -127,7 +125,7 @@ def test_build_options_resolves_cli_from_path(monkeypatch: pytest.MonkeyPatch, c
     captured = _capture_options(monkeypatch)
     monkeypatch.setattr(claude.shutil, "which", lambda _name, **_kwargs: cli_path)
 
-    claude._build_options("/tmp", "model", "medium")  # pylint: disable=protected-access
+    claude._build_options("/tmp", "model", "medium")
 
     assert captured.get("cli_path") == cli_path
     assert ("cli_path" in captured) is (cli_path is not None)

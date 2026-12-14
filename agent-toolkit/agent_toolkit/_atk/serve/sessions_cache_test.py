@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import asyncio
 import json
 import os
@@ -390,7 +388,7 @@ async def test_first_list_after_restart_returns_saved_list_and_refreshes_after_b
     restarted.state.watch_loop = asyncio.get_running_loop()
     scanned = threading.Event()
     release = threading.Event()
-    original = sessions_local._scan_local_sessions  # pylint: disable=protected-access
+    original = sessions_local._scan_local_sessions
 
     def gated(*args: typing.Any, **kwargs: typing.Any) -> list[sessions.SessionSummary]:
         scanned.set()

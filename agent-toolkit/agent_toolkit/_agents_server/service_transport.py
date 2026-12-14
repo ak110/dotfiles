@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # 同期転送側は軽量に保ち、asyncio・worker・Win32は使う分岐だけで読み込む。
-# pylint: disable=import-outside-toplevel
 import contextlib
 import dataclasses
 import hashlib

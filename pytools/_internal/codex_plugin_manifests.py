@@ -467,11 +467,6 @@ def _codex_root_difference_details(root: Path, expected: dict[Path, tuple[bytes,
     return tuple(differences)
 
 
-def _codex_root_differences(root: Path, expected: dict[Path, tuple[bytes, int]]) -> tuple[Path, ...]:
-    """`agent-toolkit-codex/`で同期を要するパスを返す。"""
-    return tuple(dict.fromkeys(path for path, _kind in _codex_root_difference_details(root, expected)))
-
-
 def _sync_codex_root(root: Path, expected: dict[Path, tuple[bytes, int]]) -> bool:
     """`agent-toolkit-codex/`を期待集合へ同期する。"""
     target_root = root / CODEX_PLUGIN_ROOT_TARGET

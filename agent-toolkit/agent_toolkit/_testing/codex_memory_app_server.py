@@ -21,8 +21,6 @@ from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import codex_fast_mode
 from agent_toolkit._testing.agents_server_support import install_backend
 
-# pylint: disable=protected-access
-
 
 class MemoryAppServer(codex.JsonRpcProcess):
     def __init__(self, *args: Any, **kwargs: Any) -> None:

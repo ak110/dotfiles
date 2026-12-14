@@ -26,6 +26,9 @@ class Breakdown(BaseModel):
     targets: dict[str, Counter] = Field(default_factory=dict)
     cpu_ns: dict[str, Counter] = Field(default_factory=dict)
     incomplete: dict[str, Counter] = Field(default_factory=dict)
+    # スレッドの種類別と、CPUを使った時点の関数別のCPU（1秒ごとの標本）。旧形式では空。  pyfltr: allow-comment
+    thread_cpu_ns: dict[str, Counter] = Field(default_factory=dict)
+    site_cpu_ns: dict[str, Counter] = Field(default_factory=dict)
 
 
 class Window(BaseModel):

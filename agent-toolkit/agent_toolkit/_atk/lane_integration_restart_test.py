@@ -207,9 +207,9 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
     missing = "0" * 40
 
     with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as restart:
-        lane_integration._accept_restart_from(tree, missing, head, {"wis": []})  # pylint: disable=protected-access
+        lane_integration._accept_restart_from(tree, missing, head, {"wis": []})
     with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as no_merge:
-        lane_integration._reviewed_in_target(tree, tree, missing)  # pylint: disable=protected-access
+        lane_integration._reviewed_in_target(tree, tree, missing)
 
     for error in (restart, no_merge):
         assert missing in str(error.value) and "診断なし" not in str(error.value)
@@ -333,7 +333,7 @@ def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
     args = _integration_args(record, repo, manifest, head)
     if previous_attempt:
         # 以前の同期の失敗が未回復でも、採用はローカルに保存して警告だけを出し、統合を最終化する。  pyfltr: allow-comment
-        _, status = background_sync._files(notes)  # pylint: disable=protected-access
+        _, status = background_sync._files(notes)
         status.parent.mkdir(parents=True, exist_ok=True)
         status.write_text(json.dumps({"state": "failed", "at": 0, "last_fetch": None, "reason": "push拒否"}), encoding="utf-8")
         code, stopped, stderr = _invoke(capsys, *args)

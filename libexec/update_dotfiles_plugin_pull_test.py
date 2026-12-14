@@ -1,16 +1,16 @@
 import argparse
 import pathlib
 import subprocess
-import sys
 import typing
 
 import pytest
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _create_git_pair, _git  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_process  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import _create_git_pair, _git  # noqa: E402
 
 
 def _output(repository: pathlib.Path, *arguments: str) -> str:
@@ -113,8 +113,8 @@ def test_failure_guidance_does_not_ask_for_pull_rebase(
     monkeypatch.setattr(
         update_dotfiles_runtime, "continue_after_failure", lambda title, action, _detail=None: failures.append((title, action))
     )
-    context = update_dotfiles._Context(args=argparse.Namespace(), total=3, git_timeout=60)  # noqa: SLF001  # pylint: disable=protected-access
-    runner = update_dotfiles._runners(context)["dotfilesプラグインのgit pull"]  # noqa: SLF001  # pylint: disable=protected-access
+    context = update_dotfiles._Context(args=argparse.Namespace(), total=3, git_timeout=60)  # noqa: SLF001
+    runner = update_dotfiles._runners(context)["dotfilesプラグインのgit pull"]  # noqa: SLF001
 
     assert runner(typing.cast("update_dotfiles.update_dotfiles_stages.Stage", None)) == 0
 

@@ -7,7 +7,7 @@ import contextlib
 import json
 import os
 import pathlib
-import pty  # pylint: disable=import-error  # POSIX端末の専用ランナーでありWindowsには存在しない。
+import pty
 import select
 import signal
 import subprocess
@@ -55,7 +55,7 @@ def _run_in_terminal(timeout: float | None, input_text: str | None) -> tuple[int
                             return super().communicate(input, timeout=timeout)
 
                     overrides.enter_context(mock.patch.object(update_dotfiles.subprocess, "Popen", ReadyPopen))
-                returncode = update_dotfiles.run_git_pull(1, 4, timeout=timeout)  # noqa: SLF001  # pylint: disable=protected-access
+                returncode = update_dotfiles.run_git_pull(1, 4, timeout=timeout)  # noqa: SLF001
         except Exception:  # noqa: BLE001  # 子プロセスの境界。トレースを出力して終了コードへ変換する
             traceback.print_exc()
         finally:
