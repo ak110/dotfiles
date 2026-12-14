@@ -310,10 +310,34 @@ async def test_session_line_links_without_ordinal_mark_all_blocks(screen_harness
     await playwright.async_api.expect(page.locator("#detail .event-linked")).to_have_count(2)
 
 
+async def _subscribe_session_events_at_once(page: playwright.async_api.Page) -> None:
+    """セッション画面の購読を実際には接続せず、購読の合図を即座に返す。  pyfltr: allow-comment
+
+    負荷で購読の登録が初期取得の待ちの上限より遅れると、購読の確立による取り直しが詳細をもう1回要求する。
+    詳細の要求を数える試験は、これで要求を試験が起こした分だけにそろえる。
+    """
+    await page.add_init_script("""
+        const NativeEventSource = window.EventSource;
+        window.EventSource = class extends NativeEventSource {
+          constructor(url) {
+            super(url);
+            if (!new URL(url, location.href).pathname.endsWith('/api/sessions/events')) return;
+            this.close();
+            window.testSessionEvents = this;
+            queueMicrotask(() => this.dispatchEvent(new Event('subscribed')));
+          }
+          get readyState() {
+            return this === window.testSessionEvents ? NativeEventSource.OPEN : super.readyState;
+          }
+        };
+    """)
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_detail_recovers_without_reopening_the_record(screen_harness: _ScreenHarness) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     page = screen_harness.page
+    await _subscribe_session_events_at_once(page)
     requests: list[str] = []
 
     async def detail(route: playwright.async_api.Route) -> None:
@@ -394,21 +418,7 @@ async def test_session_line_link_survives_record_notification_during_open(screen
     entries = [*([paragraph] * 24), linked, *([paragraph] * 24)]
     record.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8")
     page = screen_harness.page
-    await page.add_init_script("""
-        const NativeEventSource = window.EventSource;
-        window.EventSource = class extends NativeEventSource {
-          constructor(url) {
-            super(url);
-            if (!new URL(url, location.href).pathname.endsWith('/api/sessions/events')) return;
-            this.close();
-            window.testSessionEvents = this;
-            queueMicrotask(() => this.dispatchEvent(new Event('subscribed')));
-          }
-          get readyState() {
-            return this === window.testSessionEvents ? NativeEventSource.OPEN : super.readyState;
-          }
-        };
-    """)
+    await _subscribe_session_events_at_once(page)
     open_started, release_open = asyncio.Event(), asyncio.Event()
     detail_pattern = "**/api/sessions/detail?*"
     requested = 0
