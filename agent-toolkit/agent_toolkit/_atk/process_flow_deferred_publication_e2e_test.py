@@ -610,3 +610,36 @@ def test_inbox_wi_whose_resume_commit_is_in_target_is_not_a_deferred_candidate(f
     manifest = _manifest(flow, [{"name": deferred, "commands": []}, *idle], processed_wis=[])
     code, checked, err = _integrate(flow, lane, head, manifest, "--restart-review", "--check-only")
     assert code == 0 and checked["passed"], err
+
+
+@pytest.mark.cpu_limit(4.0, reason="延期WIを持つ--no-mergeの参加レーンを代表へ集約し、公開前照合を正規CLIで確かめる。")
+def test_publication_attributes_deferred_wi_of_no_merge_participant(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_lanes(monkeypatch, 2)
+    repo = str(flow.repo)
+    first, second = (_add_awi(flow, title) for title in ("代表", "参加の延期"))
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    primary, member = _publication_lane(flow, first), _publication_lane(flow, second)
+    for wi in (first, second):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    first_head = _implement(flow, primary, first)
+    second_head = _implement(flow, member, second)
+    work = pathlib.Path(primary["worktree"])
+    git_repository.run_git(work, "merge", "--no-ff", "-m", "レーンを集約", second_head)
+    candidate = git_repository.git_output(work, "rev-parse", "HEAD")
+    rows = [{"name": first, "commands": [_adopt(flow, first, first_head)]}]
+    code, result, err = _integrate(flow, primary, candidate, _manifest(flow, rows, processed_wis=[first]))
+    assert code == 0 and result["phase"] == "finalized", err
+    manifest = _manifest(flow, [{"name": second, "commands": []}], processed_wis=[])
+    code, result, err = _integrate(flow, member, second_head, manifest, "--no-merge")
+    assert code == 0 and result["phase"] == "finalized", err
+    member_owner = pathlib.Path(member["record_path"])
+    _observation_resume(flow, second, second_head)
+    _integrated_report(
+        flow, member_owner, member["lane"], second_head, second, second_head, integrated=result["integrated_head"]
+    )
+    args = ("--record", primary["record_path"], "--record", str(member_owner), "--wi", first, "--wi", second)
+    code, out, err = _check_publication(flow, base, candidate, *args)
+    assert code == 0, err
+    assert sorted(json.loads(out)["wis"]) == sorted([first, second])

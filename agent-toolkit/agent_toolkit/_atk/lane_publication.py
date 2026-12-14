@@ -855,7 +855,16 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         ):
             reports[path] = evidence = _latest_integrated(path)
             deferred = _deferred_wis(
-                path, state["integrated_head"], rows, set(record["wis"]), evidence, sent, trailers, notes, revision, repository
+                path,
+                state["integrated_head"],
+                rows,
+                set(record["wis"]),
+                evidence,
+                contribution & outgoing,
+                trailers,
+                notes,
+                revision,
+                repository,
             )
             group.extend(wi for wi in deferred if wi not in processed)
             fixes = _correction_wis(work, record, rows, group, contribution, trailers, args.base, foreign)
