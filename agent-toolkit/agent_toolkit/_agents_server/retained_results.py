@@ -174,7 +174,7 @@ class LegacyScan:
     def __init__(self) -> None:
         self._stamp: tuple[int, int, int] | None = None
         self._sessions: frozenset[str] | None = None
-        self._deferred = False
+        self._settled = False
         self._next = 0.0
 
     def expose(self, directory: pathlib.Path, owner: str, *, sessions: set[str] | None, interval: float) -> None:
@@ -187,10 +187,13 @@ class LegacyScan:
         now = time.monotonic()
         requested = None if sessions is None else frozenset(sessions)
         covered = self._sessions is None or (requested is not None and requested <= self._sessions)
-        settled = not self._deferred and time.time_ns() - info.st_mtime_ns > STAMP_SETTLE_NS
-        if stamp == self._stamp and covered and (settled or now < self._next):
+        if stamp == self._stamp and covered and (self._settled or now < self._next):
             return
-        self._deferred = expose_legacy_slots(directory, owner, sessions=sessions)
+        # pyfltr: allow-comment 走査の時点で直前に変わった一覧は、同じ時刻の後続の変更を見分けられない。
+        # pyfltr: allow-comment そのため次の間隔で再び走査する。
+        fresh = time.time_ns() - info.st_mtime_ns <= STAMP_SETTLE_NS
+        deferred = expose_legacy_slots(directory, owner, sessions=sessions)
+        self._settled = not deferred and not fresh
         # 走査前の値を残し、走査中の変更と自分の改名は次の呼出しで走査し直す。  pyfltr: allow-comment
         self._stamp, self._sessions, self._next = stamp, requested, now + interval
 

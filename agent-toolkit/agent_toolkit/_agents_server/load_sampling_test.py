@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import time
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -140,6 +141,31 @@ def test_unchanged_results_directory_is_not_listed_again(tmp_path: pathlib.Path,
     assert calls == [{"a"}, None, {"a"}, {"a"}, {"a"}]
     writer._expose_legacy_slots({"a", "b"})
     assert calls == [{"a"}, None, {"a"}, {"a"}, {"a"}, {"a", "b"}]
+
+
+def test_directory_changed_just_before_scan_is_listed_again_after_interval(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """走査の直前に変わった一覧は、既定の間隔の後に変わっていなくても1回走査し直し、その後は省く。
+
+    更新時刻の粒度では、走査の後に同じ時刻で加わった旧名の結果を一覧の変化として見分けられない。  pyfltr: allow-comment
+    """
+    writer, directory = _writer(tmp_path)
+    (directory / "a.1-x.json").write_text("{}", encoding="utf-8")
+    changed = directory.stat().st_mtime_ns
+    calls: list[Any] = []
+    monkeypatch.setattr(retained_results, "expose_legacy_slots", lambda *_args, **kwargs: calls.append(kwargs) or False)
+    clock = {"monotonic": 100.0, "wall": changed + retained_results.STAMP_SETTLE_NS // 10}
+    monkeypatch.setattr(
+        retained_results,
+        "time",
+        SimpleNamespace(monotonic=lambda: clock["monotonic"], time_ns=lambda: clock["wall"]),
+    )
+    for step in range(3):
+        writer._expose_legacy_slots({"a"})
+        assert len(calls) == min(step + 1, 2), step
+        clock["monotonic"] += status_file._DESCENDANT_RESCAN_SECONDS + 0.05
+        clock["wall"] += int((status_file._DESCENDANT_RESCAN_SECONDS + 0.05) * 1_000_000_000)
 
 
 def test_deferred_session_is_listed_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
