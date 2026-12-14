@@ -35,6 +35,8 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
         "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
     )
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
+    # 処置済みでcommandsの無い行は延期になるため、統合の前に実装commitの再開記録を保存する。  pyfltr: allow-comment
+    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
     manifest = _write_json(
         tmp_path / "manifest.json",
         {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]},
@@ -48,6 +50,7 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
 
     (worktree / "next.txt").write_text("次", encoding="utf-8")
     head2 = git_repository.commit_all(worktree, "追加成果\n\nWI: 20261023-000000-001.md")
+    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head2)
     code, result2, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head2), "--run-verification")
     assert code == 0 and result2["phase"] == "finalized", stderr
     assert marker.exists()
@@ -69,6 +72,7 @@ def test_run_verification_that_runs_nothing_records_why(
             "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
         )
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
+    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
     manifest = _write_json(
         tmp_path / "manifest.json",
         {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], "verification": []},
@@ -89,6 +93,7 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
+    wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     upstream = git_repository.commit_all(repo, "先行統合")
     manifest = _write_json(
