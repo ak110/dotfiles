@@ -112,6 +112,23 @@ def test_requires_condition_rows_from_the_selected_wi_version(tmp_path, capsys):
     assert "重複" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [["--wi-record", "a.md b.md"], ["--wi-record", "a.md", "--wi-record", "b.md"]],
+    ids=["one-value", "repeated"],
+)
+def test_every_wi_record_value_reaches_the_check(tmp_path, monkeypatch, arguments):
+    """`WI記録`の複数のWIは、1つの値に並べても反復で渡しても全てが照合に使われる。  pyfltr: allow-comment"""
+    seen: list[dict[str, str]] = []
+    monkeypatch.setattr(check_exec_review_return, "exec_review_reason", lambda _text, *, cwd, inputs: seen.append(inputs))
+    original = tmp_path / "return.md"
+    original.write_text("状態: completed\n", encoding="utf-8")
+
+    assert check_exec_review_return.main([str(original), "--cwd", str(tmp_path), *arguments]) == 0
+
+    assert seen[0]["WI記録"].split() == ["a.md", "b.md"]
+
+
 def test_save_rejects_the_verification_original_as_draft(tmp_path, capsys):
     original = tmp_path / "verification.md"
     original.write_bytes(b"verification")
