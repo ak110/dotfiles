@@ -108,10 +108,18 @@ async def test_state_does_not_publish_when_stopped_after_timer_fired(tmp_path: p
 
 
 def test_stop_cancels_pending_notification_timer(tmp_path: pathlib.Path) -> None:
-    current = state.ServeState(tmp_path, debounce_seconds=3.0)
+    pending: list[threading.Timer] = []
+
+    def make_timer(interval, function, args=()):
+        timer = threading.Timer(interval, function, args)
+        pending.append(timer)
+        return timer
+
+    # pyfltr: allow-comment 同じworkerの先行試験が残したTimerを数えないよう、この状態が作ったTimerだけを見る。
+    current = state.ServeState(tmp_path, debounce_seconds=3.0, timer_factory=make_timer)
     current.on_modified(watchdog.events.FileModifiedEvent(str(tmp_path / "entry.md")))
-    pending = [t for t in threading.enumerate() if isinstance(t, threading.Timer)]
     assert pending
+    assert all(timer.is_alive() for timer in pending)
 
     started = time.monotonic()
     current.stop()

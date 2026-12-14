@@ -9,6 +9,8 @@ import types
 import typing
 
 import pytest
+import quart
+import quart.testing.app
 
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import assets, config, state, wi_operations
@@ -411,6 +413,19 @@ eval({json.dumps(executable)});
     )
     assert completed.returncode == 0, completed.stderr
     return typing.cast(dict[str, typing.Any], json.loads(completed.stdout))
+
+
+def serving(app: quart.Quart) -> contextlib.AbstractAsyncContextManager[quart.testing.app.TestApp]:
+    """Quartの`before_serving`と`after_serving`を実行する試験用のアプリを返す。  pyfltr: allow-comment
+
+    `app.test_app()`は起動と終了の待ちの上限が6秒で、負荷下ではファイル監視などの起動がこれを超える。
+    起動と終了の完了は同じくイベントで待ち、止まった時はpytest-timeoutの試験の上限で検出する。
+    """
+    served = quart.testing.app.TestApp(app, startup_timeout=_SERVING_TIMEOUT, shutdown_timeout=_SERVING_TIMEOUT)
+    return typing.cast(contextlib.AbstractAsyncContextManager[quart.testing.app.TestApp], served)
+
+
+_SERVING_TIMEOUT = 3600
 
 
 class _FakeTimer(threading.Timer):

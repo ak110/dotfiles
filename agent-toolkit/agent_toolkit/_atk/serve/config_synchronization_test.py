@@ -12,6 +12,7 @@ from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, state, wi_operations
 from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._testing.serve_support import serving
 
 
 @pytest.mark.asyncio
@@ -116,7 +117,7 @@ async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, m
     runtime: serve_runtime.ServeRuntime = capture_runtime.call_args.args[1]
 
     async def exercise_lifecycle() -> None:
-        async with app.test_app():  # ty: ignore[invalid-context-manager]
+        async with serving(app):
             runtime.sync_requested.set()
             await asyncio.wait_for(started.wait(), timeout=5)
             background = runtime.background_task
@@ -228,7 +229,7 @@ async def test_shutdown_cancels_unstarted_sync_in_running_worker(
     runtime: serve_runtime.ServeRuntime = capture_runtime.call_args.args[1]
 
     async def exercise_lifecycle() -> None:
-        async with app.test_app():  # ty: ignore[invalid-context-manager]
+        async with serving(app):
             runtime.sync_requested.set()
             await asyncio.wait_for(worker_entered.wait(), timeout=5)
             current_state.request_shutdown()

@@ -17,6 +17,7 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.plans import remote as serve_plan_remote
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_app_support import _REBASE_AWI, _rebasing_notes
+from agent_toolkit._testing.serve_support import serving
 
 
 @pytest.mark.asyncio
@@ -120,10 +121,11 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
         plans_context=plans_context,
         sessions_context=sessions_context,
     )
-    async with app.test_app():  # ty: ignore[invalid-context-manager]
+    async with serving(app):
         assert plans_context.state.remote_tasks, "リモート計画の監視を起動していない"
         assert sessions_context.state.tasks, "リモートセッションの監視を起動していない"
-        await asyncio.wait_for(helpers_ready.wait(), timeout=5)
+        # pyfltr: allow-comment 負荷下では補助の起動に数秒以上かかる。止まった時は試験の上限で検出する。
+        await helpers_ready.wait()
         assert len(masters) == (1 if os.name == "posix" else 0)
         assert all(process.poll() is None for process in masters)
 
