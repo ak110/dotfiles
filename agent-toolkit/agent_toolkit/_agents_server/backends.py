@@ -13,7 +13,7 @@ import pathlib
 import sys
 import sysconfig
 import typing
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from agent_toolkit._agents_server import antigravity as antigravity_backend
@@ -134,10 +134,12 @@ def create_backend(
     root_session_id: str | None,
     log_directory: pathlib.Path | None,
     validate_session_id: IdentityValidator | None = None,
+    before_held_reply: Callable[[SessionState], Awaitable[None]] | None = None,
 ) -> Backend:
     """engine名に対応するbackendを生成する。
 
-    `expire_session`はClaudeのbackendだけが、`log_directory`はAntigravityのbackendだけが使う。
+    `expire_session`はClaudeのbackendだけが使う。  pyfltr: allow-comment
+    `log_directory`と`before_held_reply`はAntigravityのbackendだけが使う。  pyfltr: allow-comment
     """
     if engine == CODEX_ENGINE:
         return codex_backend.AppServerManager(
@@ -157,7 +159,7 @@ def create_backend(
             validate_session_id=validate_session_id,
         )
     if engine == "agy":
-        return antigravity_backend.AntigravityManager(
+        backend = antigravity_backend.AntigravityManager(
             sessions,
             condition,
             publish_registry=True,
@@ -165,6 +167,8 @@ def create_backend(
             root_session_id=root_session_id,
             validate_session_id=validate_session_id,
         )
+        backend.before_held_reply = before_held_reply
+        return backend
     if engine == "opencode":
         return opencode_backend.OpenCodeManager(
             sessions,
