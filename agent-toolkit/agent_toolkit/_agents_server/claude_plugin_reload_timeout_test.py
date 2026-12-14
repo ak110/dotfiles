@@ -95,7 +95,7 @@ async def test_mismatched_reload_is_not_retried() -> None:
 async def test_messages_are_read_while_reload_waits(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """再読み込みの応答を待つ間も会話のメッセージを読み続ける。  pyfltr: allow-comment
 
-    CLIは背景タスクの完了などで、こちらが`idle`と見ている間に出力を流し始める。
+    CLIはバックグラウンドタスクの完了などで、こちらが`idle`と見ている間に出力の送信を始める。
     その出力を読まないと受信の上限が埋まり、同じ経路で届く制御応答が読まれず時間切れになる。
     """
     changed = asyncio.Event()
@@ -110,7 +110,7 @@ async def test_messages_are_read_while_reload_waits(monkeypatch: pytest.MonkeyPa
             changed.clear()
 
         async def reload(self, client: Any) -> dict[str, Any]:
-            # 要求と同時にCLIが再開turnの出力を流し、読まれた後で応答が届く状況を作る。  # pyfltr: allow-comment
+            # 要求と同時にCLIが再開turnの出力を送り、それが読まれた後で応答が届く状況を作る。  # pyfltr: allow-comment
             client.messages.put_nowait(claude_agent_sdk.SystemMessage("session_state_changed", {"state": "running"}))
             for index in range(20):
                 client.messages.put_nowait(AssistantMessage(f"再開turnの出力{index}"))
