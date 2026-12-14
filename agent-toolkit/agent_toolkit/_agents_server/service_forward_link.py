@@ -379,7 +379,9 @@ class Forwarder:
                 if not (local and discovery is not None and discovery.start()):
                     return
             else:
-                self.condition.wait_for(lambda: self.closed or not self._flushing)
+                limit = self._send_wait_limit(message)
+                if not self.condition.wait_for(lambda: self.closed or not self._flushing, timeout=limit):
+                    raise TimeoutError(f"起動時の保留送信の完了待ちが{limit:.0f}秒で時間切れになりました")
                 if self.closed:
                     return
                 send_now = True
@@ -425,8 +427,15 @@ class Forwarder:
                     if self.peer is peer:
                         self.peer = None
 
+    @staticmethod
+    def _send_wait_limit(message: dict) -> float:
+        timeout = service_forward_delivery.wait_seconds(message)
+        return max(_STALL_SECONDS, timeout) if timeout is not None else _STALL_SECONDS
+
     def _prepare_send(self, message: dict, already_replied: bool) -> Any:
-        self.condition.wait_for(lambda: self.peer is not None or self.closed)
+        limit = self._send_wait_limit(message)
+        if not self.condition.wait_for(lambda: self.peer is not None or self.closed, timeout=limit):
+            raise TimeoutError(f"接続先の管理サービスへの送信待ちが{limit:.0f}秒で時間切れになりました")
         if self.closed:
             return None
         method = message.get("method")
@@ -533,13 +542,19 @@ class Forwarder:
         self.output({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 
     def receive(self, peer: Any) -> None:
+        redirected = False
         while True:
             message = service_transport.receive(peer)
             if service_wire.kind(message) == service_wire.REDIRECT:
                 with self.condition:
                     self.peer = None
+                    redirected = True
+                    self.condition.notify_all()
                 with self._send_lock:
                     service_transport.send(peer, service_wire.REDIRECT_ACK)
+                with self.condition:
+                    if not self.pending and not self._pending_initialization:
+                        return
                 continue
             if "method" not in message and "id" in message:
                 with self.condition:
@@ -550,17 +565,25 @@ class Forwarder:
                     self.condition.notify_all()
                     if message["id"] in self.abandoned:
                         self.abandoned.discard(message["id"])
+                        if redirected and not self.pending and not self._pending_initialization:
+                            return
                         continue
                     if initialize is not None and "result" in message and "error" not in message:
                         self.initialize = initialize
                     if message["id"] in self.local_replies:
                         self.local_replies.discard(message["id"])
+                        if redirected and not self.pending and not self._pending_initialization:
+                            return
                         continue
                     if (deadline := self.delivery_deadlines.pop(message["id"], None)) is not None:
                         deadline.cancel()
                         if time.monotonic() >= deadline.at and deadline.requires_fallback():
                             message = service_forward_delivery.uncertain_reply(message["id"])
             self.output(message)
+            if redirected:
+                with self.condition:
+                    if not self.pending and not self._pending_initialization:
+                        return
 
     def detach(self, peer: Any) -> None:
         service_transport.disconnect(peer)
