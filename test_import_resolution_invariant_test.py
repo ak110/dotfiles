@@ -45,17 +45,26 @@ def _ordinary_imports(tree: ast.Module) -> set[str]:
             names.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             names.add(node.module.split(".")[0])
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in {"insert", "append"}
-            and isinstance(node.func.value, ast.Attribute)
-            and node.func.value.attr == "path"
-            and isinstance(node.func.value.value, ast.Name)
-            and node.func.value.value.id == "sys"
-        ):
+        elif isinstance(node, ast.Call) and (_adds_sys_path(node.func) or _is_temporary_sys_path(node.func)):
             return set()
     return names
+
+
+def _adds_sys_path(func: ast.expr) -> bool:
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr in {"insert", "append"}
+        and isinstance(func.value, ast.Attribute)
+        and func.value.attr == "path"
+        and isinstance(func.value.value, ast.Name)
+        and func.value.value.id == "sys"
+    )
+
+
+def _is_temporary_sys_path(func: ast.expr) -> bool:
+    return (isinstance(func, ast.Name) and func.id == "temporary_sys_path") or (
+        isinstance(func, ast.Attribute) and func.attr == "temporary_sys_path"
+    )
 
 
 def _unresolved_imports(path: pathlib.Path, search_path: tuple[str, ...]) -> list[str]:
@@ -126,5 +135,12 @@ def test_same_directory_and_explicit_path_are_accepted(tmp_path: pathlib.Path) -
         "import sys\nsys.path.insert(0, 'elsewhere')\nimport helper_elsewhere\n",
         encoding="utf-8",
     )
+    scoped = tmp_path / "scoped_test.py"
+    scoped.write_text(
+        "from agent_toolkit._testing.sys_path import temporary_sys_path\n"
+        "with temporary_sys_path('elsewhere'):\n"
+        "    import helper_elsewhere\n",
+        encoding="utf-8",
+    )
 
-    assert not _violations(tmp_path, [same, explicit], _installed_search_path())
+    assert not _violations(tmp_path, [same, explicit, scoped], _installed_search_path())

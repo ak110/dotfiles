@@ -185,3 +185,35 @@ def test_standalone_github_tokens_are_redacted_before_clipping(prefix: str, suff
 def test_names_and_paths_that_do_not_have_token_shapes_remain() -> None:
     text = "ghp_ github_pat_input /tmp/ghs_example.py.txt br_ghp_" + "A" * 36
     assert diagnostic_redaction.redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "    short_write_tokens=s",
+        '{"input_tokens": 1234, "cache_read_tokens": 99}',
+        "| output_tokens: 5120 |",
+        '{"cost_per_token": 0.15, "input_tokens": "42"}',
+        "total_tokens=count",
+    ],
+)
+def test_contains_secret_allows_numeric_and_identifier_assignments(text: str) -> None:
+    assert not diagnostic_redaction.contains_secret(text)
+    assert diagnostic_redaction.redact_secrets(text) != text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"Authorization: Bearer {_SECRET}",
+        f"OPENAI_API_KEY={_SECRET}",
+        f'{{"refresh_token": "{_SECRET}"}}',
+        f"password: '{_SECRET}'",
+        f"https://user:{_SECRET}@github.com/ak110/dotfiles.git",
+        f"https://api.example.com/v1/items?access_token={_SECRET}",
+        f"-----BEGIN RSA {_KEY}-----\n{_SECRET}\n-----END RSA {_KEY}-----",
+        "ghp_" + "A" * 36,
+    ],
+)
+def test_contains_secret_rejects_credentials(text: str) -> None:
+    assert diagnostic_redaction.contains_secret(text)

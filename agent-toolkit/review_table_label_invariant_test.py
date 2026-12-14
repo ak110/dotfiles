@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import importlib
 import pathlib
-import sys
+
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
 _ROOT = pathlib.Path(__file__).resolve().parent
 
-
-sys.path.insert(0, str(_ROOT / "skills/atk-mode/scripts"))
-cost_metrics = importlib.import_module("cost_metrics")
+with temporary_sys_path(_ROOT / "skills/atk-mode/scripts"):
+    cost_metrics = importlib.import_module("cost_metrics")
 
 
 def test_documented_self_record_label_is_recognized_by_review_metrics() -> None:

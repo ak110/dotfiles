@@ -32,6 +32,7 @@ from agent_toolkit._atk.loop import (
     sessions,
     snapshot,
     state_file,
+    supervisor_records,
 )
 from agent_toolkit._atk.wi import formatters, lease
 from agent_toolkit._atk.wi import sync as wi_sync
@@ -150,10 +151,8 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     state = state_file.read(directory) or {}
     if state.get("orchestrator") or state.get("pending_handoff"):
         print(orchestrator_line(state, _session_status(state["orchestrator"]) if state.get("orchestrator") else None))
-    if isinstance(started := state.get("audit_started_at"), (int, float)):
-        running = f"実行中 {state['audit_session']}" if state.get("audit_session") else "待機中"
-        last = directory / "audit" / "last.md"
-        print(f"監査役: {running}（最後の起動 {display_time.format_display_time(started)}、結果 {last}）")
+    if isinstance(state.get("audit_started_at"), (int, float)):
+        print(audit_status_line(state, directory))
     if state.get("supervisor_id"):
         print(f"スーパーバイザーの会話ID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
     try:
@@ -168,6 +167,22 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     if private_notes is not None:
         print_throughput(private_notes, time.time())
     print(f"記録: {directory}")
+
+
+def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
+    started = state["audit_started_at"]
+    running = f"実行中 {state['audit_session']}" if state.get("audit_session") else "待機中"
+    succeeded = state.get("audit_succeeded_at")
+    succeeded_text = display_time.format_display_time(succeeded) if isinstance(succeeded, (int, float)) else "なし"
+    last = directory / "audit" / "last.md"
+    parts = [f"最後の起動 {display_time.format_display_time(started)}", f"最後の成功 {succeeded_text}"]
+    failures = state.get("audit_failure_count")
+    if isinstance(failures, int) and failures > 0:
+        reason = state.get("audit_last_failure_reason") or "理由不明"
+        next_try = display_time.format_display_time(started + supervisor_records.AUDIT_INTERVAL_SECONDS)
+        parts.extend([f"失敗 {failures}件", f"最後の理由: {reason}", f"次の試行 {next_try}"])
+    parts.append(f"結果 {last}")
+    return f"監査役: {running}（{'、'.join(parts)}）"
 
 
 def _session_status(session_id: str) -> str | None:

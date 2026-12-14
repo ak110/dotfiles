@@ -11,25 +11,25 @@ import json
 import pathlib
 import shutil
 import subprocess
-import sys
 from typing import Any
 
 import filelock
 import pytest
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_job  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-import update_stopped_services  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _fake_popen, _fake_run  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_job  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_stopped_services  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _fake_popen, _fake_run  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
 
-from pytools._internal import setup_desktop_commander_mcp, setup_media_remote  # noqa: E402  # pylint: disable=wrong-import-position
+    from pytools._internal import setup_desktop_commander_mcp, setup_media_remote  # noqa: E402  # pylint: disable=wrong-import-position
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _RESUME_SCRIPT = "update_resume_stopped.ps1"

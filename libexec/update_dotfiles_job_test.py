@@ -18,10 +18,10 @@ import psutil
 import pytest
 from agent_toolkit._common import windows_security
 from agent_toolkit._testing import helpers, late_descendant, process_state
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-
-import update_dotfiles_job  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles_job  # noqa: E402  # pylint: disable=wrong-import-position
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _INSTALL_COUNT = "\x1b[2mInstalled \x1b[1m3 packages\x1b[0m in 6ms\x1b[0m"

@@ -1,16 +1,16 @@
 import argparse
 import pathlib
 import subprocess
-import sys
 import typing
 
 import pytest
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _create_git_pair, _git  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _create_git_pair, _git  # noqa: E402  # pylint: disable=wrong-import-position
 
 
 def _output(repository: pathlib.Path, *arguments: str) -> str:
