@@ -272,6 +272,9 @@ class CliTurnManager:
             )
         return {"delivery": "reply_started", "previous_result": previous_result}
 
+    def use_api_key(self, process: asyncio.subprocess.Process) -> None:
+        del process
+
     async def prepare_active_reply(self, session: SessionState) -> None:
         del session
         raise ActionableError(
@@ -449,7 +452,6 @@ class CliTurnManager:
                     )
                 if connection:
                     environment["GEMINI_API_KEY"] = connection.key
-                    command.extend(["--settings", '{"modelProvider":"gemini"}'])
                 try:
                     process = await asyncio.create_subprocess_exec(
                         *command,
@@ -463,6 +465,8 @@ class CliTurnManager:
                     # CLIの未導入などの起動失敗を委譲先CLIの失敗として分類し、導入と認証の確認を次の操作として返す。
                     raise session_errors.DelegateBackendError(f"failed to start {self.NAME} ({command[0]}): {exc}") from exc
                 resources.push_async_callback(_terminate, process)
+                if connection:
+                    self.use_api_key(process)
                 assert process.stdout is not None
                 if session is not None and not self.INTERACTIVE_STDIO:
                     await self._attach_session(session, process, turn_seq)

@@ -1,5 +1,5 @@
 ---
-verified-digest: 5e215d91de29377cd3a25a5d1a978efc95349581b12a0b8146308e6b3032bdde
+verified-digest: 09d24a59e07f8513c8e1b9240b33a99f6b113601bbe25abcd1c9af966f161e7e
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -106,6 +106,10 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月15日、追送の配送結果`queued`（Antigravityの預かり）を受理の集合`DELIVERED`へ加えた後、Linuxで全範囲を実行した（6件、917秒）。
+代用は`queued`を返さないため列挙は変わらず、性質1〜11に違反はなかった。
+変異`launch-query-uncaught`と`stop-ignored`も検出された。
 
 2026年12月13日、起こしの配送IDに試行識別子を加えた後、Linuxで全範囲を実行した（6件、892秒）。
 性質1〜11に違反はなく、点検回数は下記の解除待ちの変更後と各範囲で一致した。

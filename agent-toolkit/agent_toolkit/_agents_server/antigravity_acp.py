@@ -14,6 +14,7 @@ from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.next_action import ActionableError
 
 _INVALID_PARAMS = -32602
+_GEMINI_API_KEY_AUTH = "gemini-api-key"
 
 
 class AcpRequestError(DelegateBackendError):
@@ -86,10 +87,17 @@ class AcpSession:
                 return message["result"]
         raise DelegateBackendError(f"Antigravity ACP {method} returned no result")
 
-    async def open(self, cwd: str, existing: str | None, system: str, model: str | None, effort: str | None) -> str:
+    async def open(
+        self, cwd: str, existing: str | None, system: str, model: str | None, effort: str | None, *, api_key: bool = False
+    ) -> str:
         server = await self._request("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
         if server.get("protocolVersion") != 1:
             raise DelegateBackendError("Antigravity ACP does not support protocol version 1")
+        if api_key:
+            methods = {item.get("id") for item in server.get("authMethods", ()) if isinstance(item, dict)}
+            if _GEMINI_API_KEY_AUTH not in methods:
+                raise DelegateBackendError("Antigravity ACP does not offer Gemini API key authentication")
+            await self._request("authenticate", {"methodId": _GEMINI_API_KEY_AUTH})
         options: dict[str, Any] = {"cwd": cwd, "mcpServers": []}
         if existing is None:
             options["_meta"] = {"antigravity": {"systemPrompt": {"append": system}}}

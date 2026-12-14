@@ -405,7 +405,11 @@ def _usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> 
                 if resolved not in catalog or (levels and (effort or "medium") not in levels):
                     continue
             reason = recorded.get((engine, resolved, effort or "medium"))
-            if resolved in rejected or (reason and candidate_exclusions.excludes_recorded(engine, reason)):
+            if resolved in rejected or (
+                reason
+                and candidate_exclusions.excludes_recorded(engine, reason)
+                and not agy_credits_replace_exhausted(engine, resolved, reason)
+            ):
                 continue
             usable.append(raw)
             break
@@ -499,10 +503,54 @@ def _decided_payments(engine: str) -> tuple[str, ...]:
     return tuple(choice.payment.value for choice in _matching_choices(saved, *launch))
 
 
-def agy_payment() -> str:
-    """明示指定や初回候補にはAPI接続を足さず、配分が選んだ接続だけを使う。 pyfltr: allow-comment"""
-    payments = _decided_payments("agy")
-    return payments[0] if payments else "subscription"
+def agy_credits_ready(model: str | None) -> bool:
+    """Gemini系の候補が特典の経路で起動できるかを返す。キーの登録が特典の利用許可を兼ねる。  pyfltr: allow-comment"""
+    if not model or not model.startswith("gemini-"):
+        return False
+    from agent_toolkit._atk import usage_control
+
+    return usage_control.credits_available(resolve_mutable_setting("gemini_credits_api_key"))
+
+
+def agy_payments(model: str | None) -> tuple[str, ...]:
+    """agyの候補が試す支払い区分の順を返す。  pyfltr: allow-comment
+
+    Gemini系は特典を使える間、サブスクリプションの後ろに特典を並べる。判断は両者の順序だけを変え、
+    選ばなかった区分も削らない（`_apply_decided_payments`と同じ規則）。
+    従量課金と使えない特典は、判断が先頭に選んだ時だけ先頭に置く。
+    """
+    base = ("subscription", "credits") if agy_credits_ready(model) else ("subscription",)
+    decided = _decided_payments("agy")
+    ranked = tuple(sorted(base, key=lambda kind: decided.index(kind) if kind in decided else len(decided)))
+    if decided and decided[0] not in base:
+        return (decided[0], *ranked)
+    return ranked
+
+
+_AGY_SUBSCRIPTION_EXHAUSTED: contextvars.ContextVar[bool] = contextvars.ContextVar("agy_subscription_exhausted", default=False)
+
+
+@contextlib.contextmanager
+def agy_subscription_exhausted(exhausted: bool = True) -> Generator[None]:
+    """サブスクリプションの枯渇が分かった起動で、agyの接続にサブスクリプションを選ばせない。  pyfltr: allow-comment"""
+    token = _AGY_SUBSCRIPTION_EXHAUSTED.set(exhausted)
+    try:
+        yield
+    finally:
+        _AGY_SUBSCRIPTION_EXHAUSTED.reset(token)
+
+
+def agy_payment(model: str | None = None) -> str:
+    """agyの起動が使う支払い区分を返す。枯渇の分かった起動ではサブスクリプションを除く。  pyfltr: allow-comment"""
+    payments = agy_payments(model)
+    if _AGY_SUBSCRIPTION_EXHAUSTED.get():
+        payments = tuple(kind for kind in payments if kind != "subscription") or payments
+    return payments[0]
+
+
+def agy_credits_replace_exhausted(engine: str, model: str, reason: str) -> bool:
+    """agyのサブスクリプションの枯渇による除外を、特典の経路で起動して置き換えられるかを返す。  pyfltr: allow-comment"""
+    return engine == "agy" and candidate_exclusions.quota_exclusion(engine, reason) and agy_credits_ready(model)
 
 
 def _apply_decided_payments(engine: str, order: tuple[str, ...]) -> tuple[str, ...]:

@@ -370,7 +370,7 @@ def _extract(path: Path) -> _Record | None:
             session = (value if operation == "start" else args).get("session_id")
             instruction = args.get("instruction")
             if instruction == "再判定せよ" and isinstance(params := args.get("extra_params"), dict):
-                if value.get("delivery") not in ("reply_started", "steered"):
+                if value.get("delivery") not in ("reply_started", "steered", "queued"):
                     continue
                 prompt = {
                     "instruction": instruction,
@@ -378,7 +378,9 @@ def _extract(path: Path) -> _Record | None:
                 }
             else:
                 prompt = args.get("prompt") or instruction or args.get("extra_params")
-            if isinstance(session, str) and (operation == "start" or value.get("delivery") in ("reply_started", "steered")):
+            if isinstance(session, str) and (
+                operation == "start" or value.get("delivery") in ("reply_started", "steered", "queued")
+            ):
                 deliveries[session] += 1
             if isinstance(session, str) and isinstance(prompt, (str, dict)):
                 requests[session].append(

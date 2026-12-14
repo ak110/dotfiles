@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import logging
 import pathlib
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -114,16 +115,40 @@ def _refresh_claude_quota(role: str) -> bool:
     return _usage_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
 
 
-def check_antigravity_quota(model: str | None) -> None:
-    """agyの観測で`model`の系統の枠が尽きていれば、起動せずに解除の時刻まで候補を外す。  pyfltr: allow-comment"""
-    if _config_resolution.agy_payment() != "subscription":
-        return
+def check_antigravity_quota(model: str | None, recorded: str | None = None) -> bool:
+    """サブスクリプションで起動する候補の枯渇を観測と除外の記録（`recorded`）で判定する。  pyfltr: allow-comment
+
+    尽きていれば、特典の経路で起動できる候補はTrueを返し、他の候補は観測の解除の時刻まで外す。
+    記録だけの枯渇は候補の解決が外す（`_recorded_exclusions`）ため、ここでは外さない。
+    """
+    if _config_resolution.agy_payment(model) != "subscription":
+        return False
     now = datetime.datetime.now(datetime.UTC)
     resets_at = _usage_refresh.antigravity_exhausted_until(model, now=now.timestamp())
+    credits = _config_resolution.agy_credits_ready(model)
     if resets_at is None:
-        return
+        return credits and recorded is not None and candidate_exclusions.quota_exclusion("agy", recorded)
+    if credits:
+        return True
     until = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
     raise backends.StartCandidateUnavailable(antigravity_cli.describe_quota("観測残量0%", until), retain_until=until)
+
+
+def _check_agy_candidate(model_type: str, launch_kind: str, candidate: ModelCandidate) -> bool:
+    recorded = unavailable_candidates.load_unavailable_candidates(
+        model_type, launch_kind, now=datetime.datetime.now(datetime.UTC)
+    ).get(candidate)
+    return check_antigravity_quota(candidate[1], recorded)
+
+
+def _clear_started_candidate(model_type: str, launch_kind: str, candidate: ModelCandidate, connection: str | None) -> None:
+    """起動できた候補の除外の記録を消す。特典で起動した時は、サブスクリプションの枯渇の記録を残す。  pyfltr: allow-comment"""
+    now = datetime.datetime.now(datetime.UTC)
+    if connection == "credits":
+        recorded = unavailable_candidates.load_unavailable_candidates(model_type, launch_kind, now=now).get(candidate)
+        if recorded is not None and candidate_exclusions.quota_exclusion(candidate[0], recorded):
+            return
+    unavailable_candidates.clear_unavailable_candidate(model_type, launch_kind, candidate, now=now)
 
 
 def check_claude_quota(model_type: str) -> None:
@@ -255,6 +280,29 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             ticket.release()
         response.update(ticket.response_fields())
         return response
+
+    async def _restart_with_gemini_credits(
+        self, session: SessionState, start: Callable[[], Awaitable[SessionState]]
+    ) -> SessionState:
+        """起動時の上限の通知でサブスクリプションの枯渇が分かった候補を、特典の経路で起動し直す。  pyfltr: allow-comment
+
+        次の候補へ進む前に同じ候補を起動し、候補順の位置を保つ。
+
+        特典で起動できない候補と、モデルが出力した後の失敗は、今どおり上限の失敗として返す。
+        """
+        if session.gemini_connection is not None or not await run_file_operation(
+            _config_resolution.agy_credits_ready, session.model
+        ):
+            return session
+        await self._await_start_outcome(session)
+        reason = self._unavailable_reason(session)
+        # 上限の通知は本文に残るがモデル出力に数えない。モデルが動いた後の失敗は起動し直さない。  pyfltr: allow-comment
+        if reason is None or session.model_output_observed or not candidate_exclusions.quota_exclusion("agy", reason):
+            return session
+        _LOG.info("agy_subscription_exhausted session_id=%s retry=credits", session.session_id)
+        await self._abandon_unavailable_session(session)
+        with _config_resolution.agy_subscription_exhausted():
+            return await start()
 
     async def _observe_started_session(self, session: SessionState, registration_warnings: list[dict[str, str]]) -> None:
         gate = service_turns.current()
@@ -459,14 +507,18 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             continue
                     earlier_creation_possible = creation_possible
                     try:
+                        subscription_exhausted = False
                         if engine == "claude":
                             await run_file_operation(check_claude_quota, model_type)
                         elif engine == "codex":
                             await codex_weekly_reserve.check_start(model_type)
                         elif engine == "agy":
-                            await run_file_operation(check_antigravity_quota, model)
+                            subscription_exhausted = await run_file_operation(
+                                _check_agy_candidate, model_type, launch_kind, candidate
+                            )
                         creation_possible = True
-                        session = await self._start_until_initialized(
+                        start_candidate = functools.partial(
+                            self._start_until_initialized,
                             engine,
                             delivery_body,
                             cwd,
@@ -477,6 +529,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             excluded_candidates=frozenset(item for item in excluded if item != candidate),
                             request_prompt=prompt,
                         )
+                        with _config_resolution.agy_subscription_exhausted(subscription_exhausted):
+                            session = await start_candidate()
+                        if engine == "agy" and not subscription_exhausted:
+                            session = await self._restart_with_gemini_credits(session, start_candidate)
                     except backends.StartCandidateUnavailable as exc:
                         if start_not_created_evidence(exc) is not None:
                             creation_possible = earlier_creation_possible
@@ -629,11 +685,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         return response
                     if unavailable_reason is None:
                         await run_file_operation(
-                            unavailable_candidates.clear_unavailable_candidate,
-                            model_type,
-                            launch_kind,
-                            candidate,
-                            now=datetime.datetime.now(datetime.UTC),
+                            _clear_started_candidate, model_type, launch_kind, candidate, session.gemini_connection
                         )
                         if excluded:
                             _LOG.info(

@@ -229,7 +229,7 @@ class Operations(Protocol):
 
 Outcome = Literal["continue", "stop"]
 
-DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
+DELIVERED = frozenset({"reply_started", "steered", "queued", "reply_duplicate"})
 """agents_serverが本文をオーケストレーターへ渡したと確定した配送の結果。  pyfltr: allow-comment"""
 UNRESUMABLE = "unresumable"
 """送信先の会話の記録が無く、どの送信でも再開できない送信の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
