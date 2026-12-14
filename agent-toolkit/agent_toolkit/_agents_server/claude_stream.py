@@ -201,6 +201,7 @@ class ClaudeStream(ClaudeTurns):
         message_task: asyncio.Task[Any] | None = None
         command_task: asyncio.Task[Any] | None = None
         plugin_change_task: asyncio.Task[None] | None = None
+        reload_task: asyncio.Task[None] | None = None
         reloader = ClaudePluginReloader(vars(options), asyncio.get_running_loop()) if adopted_client is None else None
         retrieved: _Command | None = None
         active_future: asyncio.Future[_DeliveryResult] | None = None
@@ -331,7 +332,9 @@ class ClaudeStream(ClaudeTurns):
             while True:
                 if isinstance(client, SdkResource) and client.transferred:
                     break
-                await reload_control.reload_if_idle(client, session)
+                # 制御応答は会話と同じ経路で届き、待つ間も読まないと受信の上限が埋まる。  # pyfltr: allow-comment
+                if reload_task is None and reload_control.wants_reload(session):
+                    reload_task = asyncio.create_task(reload_control.reload_if_idle(client, session))
                 loop = asyncio.get_running_loop()
                 now = loop.time()
                 deadline = resume_waits.auto_resume_wait_deadline(session) if session is not None else None
@@ -353,7 +356,7 @@ class ClaudeStream(ClaudeTurns):
                     message_task = asyncio.create_task(anext(iterator))
                 if command_task is None and retrieved is None:
                     command_task = asyncio.create_task(channel.get())
-                if retrieved is not None:
+                if retrieved is not None and reload_task is None:
                     await asyncio.sleep(0)
                     if message_task is None or not message_task.done():
                         command = retrieved
@@ -373,7 +376,7 @@ class ClaudeStream(ClaudeTurns):
                         )
                         active_future = None
                         continue
-                pending = {task for task in (message_task, command_task, plugin_change_task) if task is not None}
+                pending = {task for task in (message_task, command_task, plugin_change_task, reload_task) if task is not None}
                 if not pending:
                     raise RuntimeError("Claude session has no message stream or command queue")
                 done, _ = await asyncio.wait(pending, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
@@ -392,6 +395,10 @@ class ClaudeStream(ClaudeTurns):
 
                 if plugin_change_task is not None and plugin_change_task in done:
                     await plugin_change_task
+
+                if reload_task is not None and reload_task in done:
+                    completed_reload_task, reload_task = reload_task, None
+                    await completed_reload_task
 
                 if message_task is not None and message_task in done:
                     completed_message_task = message_task
@@ -521,11 +528,11 @@ class ClaudeStream(ClaudeTurns):
                     if not diagnostic.mcp_recovery_task.done():
                         diagnostic.mcp_recovery_task.cancel()
                     await asyncio.gather(diagnostic.mcp_recovery_task, return_exceptions=True)
-                for task in (message_task, command_task, plugin_change_task):
+                for task in (message_task, command_task, plugin_change_task, reload_task):
                     if task is not None and not task.done():
                         task.cancel()
                 await asyncio.gather(
-                    *(task for task in (message_task, command_task, plugin_change_task) if task is not None),
+                    *(task for task in (message_task, command_task, plugin_change_task, reload_task) if task is not None),
                     return_exceptions=True,
                 )
                 if command_task is not None and not command_task.cancelled() and command_task.exception() is None:
