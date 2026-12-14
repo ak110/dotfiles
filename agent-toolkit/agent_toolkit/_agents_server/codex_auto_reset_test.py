@@ -339,25 +339,6 @@ async def test_expiring_right_requires_valid_week_and_observed_recovery(case):
     assert account.consumed == int(expected)
 
 
-@pytest.mark.parametrize(("planned", "expected"), [(None, True), ("other-account", True), ("known", False)])
-def test_permission_is_enough_unless_the_decision_plans_another_right(planned, expected):
-    from agent_toolkit._atk import usage_control
-    from agent_toolkit._common import codex_weekly, usage_allocation
-
-    now = time.time()
-    selected = codex_weekly.select_weekly(_Account().limits() | {"accountId": "known"})
-    store = usage_control.local_store()
-    if planned is not None:
-        claim = store.claim(ttl=60)
-        assert claim is not None
-        review = usage_allocation.ResetReview(
-            account=planned, right="planned-right", targets=("codex:secondary",), expires_at=now + 600
-        )
-        decision = usage_allocation.Decision(reason="fixture", next_review_at=now + 600, reset_review=review)
-        assert store.commit(claim, decision)
-    assert codex_auto_reset._planned("known", selected, "other-right") is expected
-
-
 @pytest.mark.parametrize(
     ("observed", "authenticated", "consumed"), [("true", "false", 0), ("false", "true", 1), ("true", "true", 1)]
 )
@@ -462,3 +443,77 @@ async def test_five_hour_exhaustion_alone_does_not_use_the_weekly_reset(tmp_path
     result = await codex_auto_reset.reset_if_exhausted(rpc)
     assert "account/rateLimitResetCredit/consume" not in sent and account.consumed == 0
     assert not result.recovered and result.outcome is None
+
+
+def _save_hold(window_end: float | None, *, account: str = "known") -> None:
+    from agent_toolkit._atk import usage_control
+    from agent_toolkit._common import usage_allocation
+
+    store = usage_control.local_store()
+    claim = store.claim(ttl=60, earlier_check_at=time.time())
+    assert claim is not None
+    hold = usage_allocation.ResetHold(account=account, window_end=window_end) if window_end is not None else None
+    decision = usage_allocation.Decision(reason="fixture", next_review_at=time.time() + 600, reset_hold=hold)
+    assert store.commit(claim, decision)
+
+
+@pytest.mark.parametrize(
+    ("case", "consumed"),
+    [
+        ("hold", 0),
+        ("hold_with_jittered_window", 0),
+        ("hold_after_observation_changed", 0),
+        ("hold_after_review_expired", 0),
+        ("other_window", 1),
+        ("other_account", 1),
+        ("replaced_without_hold", 1),
+        ("none", 1),
+    ],
+)
+@pytest.mark.asyncio
+async def test_hold_keeps_the_right_for_the_same_weekly_window(monkeypatch, case, consumed):
+    """温存は同じアカウントの同じ週窓の間だけ消費を止め、判断全体の版や見直しの期限では解けない。  pyfltr: allow-comment"""
+    from agent_toolkit._atk import usage_control
+    from agent_toolkit._common import usage_allocation
+
+    config.save_mutable_settings({"account_settings": json.dumps({"codex:known": {"codex_auto_reset": "true"}})})
+    account = _Account()
+    if case != "none":
+        window_end = account.resets_at + {"other_window": 86400, "hold_with_jittered_window": 1}.get(case, 0)
+        _save_hold(window_end, account="other" if case == "other_account" else "known")
+    if case == "hold_after_observation_changed":
+        store = usage_control.local_store()
+        row = usage_allocation.Observation(engine="codex", account="known", observed_at=time.time())
+        assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
+        assert store.snapshot().current is None
+    if case == "hold_after_review_expired":
+        real = time.time
+        monkeypatch.setattr(time, "time", lambda: real() + 3600)
+    if case == "replaced_without_hold":
+        _save_hold(None)
+    sent = []
+
+    async def rpc(method, params):
+        if method == "account/read":
+            return {"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": {"chatgptAccountId": "known"}}
+        if method == "account/rateLimits/read":
+            return account.limits() | {"accountId": "known", "ordinaryUsageAllowed": account.used < 100}
+        assert method == "account/rateLimitResetCredit/consume"
+        sent.append(params)
+        return {"outcome": account.consume(params["idempotencyKey"])}
+
+    result = await codex_auto_reset.reset_if_exhausted(rpc, verify_permission=True)
+    assert len(sent) == consumed
+    assert result.recovered is bool(consumed)
+    if not consumed:
+        assert "温存" in result.diagnostic
+
+
+@pytest.mark.parametrize("jitter", [1, -1])
+def test_idempotency_key_ignores_jitter_of_the_same_window(jitter):
+    """同じ窓の解除予定の揺れでは同じキーになり、別の窓とアカウントでは別のキーになる。  pyfltr: allow-comment"""
+    resets_at = 1_799_193_339 - 1_799_193_339 % 3600 + 600
+    key = codex_auto_reset.idempotency_key("known", resets_at)
+    assert codex_auto_reset.idempotency_key("known", resets_at + jitter) == key
+    assert codex_auto_reset.idempotency_key("known", resets_at + 86400) != key
+    assert codex_auto_reset.idempotency_key("other", resets_at) != key

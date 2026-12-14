@@ -453,7 +453,7 @@ _SETTING_DESCRIPTIONS = {
     ),
     "codex_auto_reset": (
         "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか"
-        "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は期間配分の上限の方針に従う）"
+        "（trueの間は週次枠の取り置きで止めない。リセット権が無い時と、期間配分の見直しが温存を選んだ週の期間は上限の方針に従う）"
     ),
     "account_settings": "アカウントごとの設定の表（Codexの自動リセット）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
