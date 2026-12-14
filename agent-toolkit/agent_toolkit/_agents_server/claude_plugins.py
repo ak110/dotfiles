@@ -182,6 +182,16 @@ def allow_plugin_reload(session: SessionState) -> bool:
     return session.cli_turn_state == "idle" or session.cli_turn_state is None and session.terminal
 
 
+# 時間切れは次の機会には通りうるが、待ち（SDKの既定60秒）を重ねないよう間隔と回数を限る。  # pyfltr: allow-comment
+RELOAD_TIMEOUT_RETRY_LIMIT = 3
+RELOAD_TIMEOUT_RETRY_INTERVAL = 30.0
+
+
+def _control_timeout(error: BaseException) -> bool:
+    """SDKは時間切れを`TimeoutError`から`Exception("Control request timeout: ...")`として送出する。  pyfltr: allow-comment"""
+    return isinstance(error, TimeoutError) or isinstance(error.__cause__, TimeoutError)
+
+
 def _directory_family(root: Path) -> tuple[Path, str]:
     return root.parent.parent, root.name
 
@@ -387,6 +397,8 @@ class ClaudePluginReloader:
         self._source: Path | None = None
         self._follow_installation = False
         self._reload_pending = False
+        self._timeout_failures = 0
+        self._retry_not_before = 0.0
         self._staged_fingerprint: str | None = None
         self._trigger: Path | None = None
         self.updated = False
@@ -496,13 +508,24 @@ class ClaudePluginReloader:
 
     def request_reload(self) -> None:
         self._reload_pending = True
+        self._timeout_failures = 0
+        self._retry_not_before = 0.0
+
+    def wants_reload(self, session: SessionState | None) -> bool:
+        return (
+            self._reload_pending
+            and not self._closed
+            and session is not None
+            and allow_plugin_reload(session)
+            and self.loop.time() >= self._retry_not_before
+        )
 
     async def reload_if_idle(self, client: Any, session: SessionState | None) -> None:
         if session is not None and allow_plugin_reload(session):
             await self.reload_pending(client, session.session_id)
 
     async def reload_pending(self, client: Any, session_id: str) -> None:
-        if not self._reload_pending or self._closed:
+        if not self._reload_pending or self._closed or self.loop.time() < self._retry_not_before:
             return
         cwd = self.options.get("cwd")
         if cwd and not await run_file_operation(Path(cwd).is_dir):
@@ -520,8 +543,23 @@ class ClaudePluginReloader:
             if isinstance(error, _InventoryUnavailable) and cwd and not await run_file_operation(Path(cwd).is_dir):
                 self.request_reload()
                 return
+            if _control_timeout(error):
+                self._timeout_failures += 1
+                if self._timeout_failures < RELOAD_TIMEOUT_RETRY_LIMIT:
+                    # 保留を戻し、追加の変更がなくても次の機会に同じ版を読み込ませる。  # pyfltr: allow-comment
+                    self._reload_pending = True
+                    self._trigger = trigger
+                    self._retry_not_before = self.loop.time() + RELOAD_TIMEOUT_RETRY_INTERVAL
+                    _LOG.warning(
+                        "claude_plugin_reload_timed_out session_id=%s failures=%d retry_after=%.0fs",
+                        session_id,
+                        self._timeout_failures,
+                        RELOAD_TIMEOUT_RETRY_INTERVAL,
+                    )
+                    return
             _LOG.exception("claude_plugin_reload_failed session_id=%s", session_id)
         else:
+            self._timeout_failures = 0
             _LOG.info("claude_plugins_reloaded session_id=%s trigger=%s", session_id, trigger)
 
     def matches(self, path: Path) -> bool:

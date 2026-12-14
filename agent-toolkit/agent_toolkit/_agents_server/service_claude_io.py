@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from agent_toolkit._agents_server import service_wire
 from agent_toolkit._agents_server.claude_channels import ChildWriteResult
-from agent_toolkit._agents_server.claude_plugins import ClaudePluginReloader, _PluginCleanupError, allow_plugin_reload
+from agent_toolkit._agents_server.claude_plugins import (
+    RELOAD_TIMEOUT_RETRY_INTERVAL,
+    ClaudePluginReloader,
+    _PluginCleanupError,
+    allow_plugin_reload,
+)
 from agent_toolkit._agents_server.claude_runtime import query_child_completion
 from agent_toolkit._agents_server.service_io import Resource, Runtime
 from agent_toolkit._agents_server.service_resources import sdk_event_codec
@@ -41,6 +46,7 @@ class SdkResource:
         self._transport: Any = None
         self._disconnect_task: asyncio.Task[None] | None = None
         self._plugin_state: _PluginState | None = None
+        self._plugin_retry_not_before = 0.0
         self._plugin_reload_supported = False
 
     @property
@@ -262,7 +268,20 @@ class SdkResource:
         if self._plugin_state is None or type(message).__name__ != "SystemMessage" or message.subtype != _PLUGIN_CHANGED:
             return False
         self._plugin_state["pending"] = True
+        self._plugin_retry_not_before = 0.0
         return True
+
+    def wants_reload(self, session: SessionState | None) -> bool:
+        state = self._plugin_state
+        if state is None or session is None:
+            return False
+        if state["cleanup_error"]:
+            return True
+        return (
+            state["pending"]
+            and allow_plugin_reload(session)
+            and asyncio.get_running_loop().time() >= self._plugin_retry_not_before
+        )
 
     async def reload_if_idle(self, _client: Any, session: SessionState | None) -> None:
         if self._plugin_state is None or session is None:
@@ -283,6 +302,9 @@ class SdkResource:
             return
         if error := self._plugin_state["cleanup_error"]:
             raise _PluginCleanupError(error)
+        if self._plugin_state["pending"]:
+            # 元資源が時間切れで保留を戻した。元資源の再試行の間隔と同じだけ、尋ね直しを控える。  # pyfltr: allow-comment
+            self._plugin_retry_not_before = asyncio.get_running_loop().time() + RELOAD_TIMEOUT_RETRY_INTERVAL
 
     async def finish_message(self, session_id: str | None = None) -> None:
         async with self._finish_lock:
