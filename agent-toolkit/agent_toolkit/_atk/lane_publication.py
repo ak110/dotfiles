@@ -541,6 +541,47 @@ def _finalized(
     return processed, set(lane_records.git(work, "rev-list", f"{base}..{head}").splitlines())
 
 
+def _carried_wis(
+    work: pathlib.Path,
+    path: pathlib.Path,
+    processed: list[str],
+    head: str,
+    base: str,
+    trailers: dict[str, set[str]],
+    files: dict[pathlib.Path, bytes],
+) -> set[str]:
+    """当回の処置済みWIのうち、送信済みの前回までの統合が処置し、当回の送信範囲にtrailerがないWIを返す。
+
+    統合の入力検査が重複を拒否する前に最終化した所有登録は、前回分を当回の処置済みWIに重ねている。
+    それらを当回の公開集合から除き、延期WIの状態と所有登録は書き換えない。
+    前回の処置は、同じレーンの統合報告のうち統合結果が公開先の基点に含まれるものの採否・延期で確かめる。
+
+    pyfltr: allow-comment
+    """
+    candidates = {wi for wi in processed if not trailers.get(wi)}
+    carried: set[str] = set()
+    if not candidates:
+        return carried
+    for report_path in sorted(lane_report.reports_directory(path).glob(f"{path.stem}-*-integrated.json")):
+        parsed = lane_report.parse_report_name(report_path)
+        if parsed is None or parsed[0] != path.stem:
+            continue
+        report = lane_report.LaneReport.model_validate_json(files.setdefault(report_path, report_path.read_bytes()))
+        outcome = report.outcome
+        previous = report.integrated_head
+        if (
+            report.lane_id != path.stem
+            or outcome is None
+            or not isinstance(previous, str)
+            or previous == head
+            or not _OID.fullmatch(previous)
+            or not lane_records.is_ancestor(work, previous, base)
+        ):
+            continue
+        carried |= candidates & {*outcome.adopted, *outcome.rejected, *(row.awi for row in outcome.deferred)}
+    return carried
+
+
 def _wi_commits(work: pathlib.Path, base: str, candidate: str) -> dict[str, set[str]]:
     log = lane_records.git(work, "log", "-z", "--format=%H%x00%(trailers:key=WI,valueonly)", f"{base}..{candidate}")
     fields = iter(log.removesuffix("\0").split("\0")) if log else iter(())
@@ -713,6 +754,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("候補は公開先の基点から進んだ統合結果ではない")
 
     publication: list[str] = []
+    excluded: set[str] = set()
     covered: set[str] = set()
     corrections: set[str] = set()
     notes = locations.private_notes_root()
@@ -751,6 +793,9 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         processed, commits = finalized[path]
         state = record["integration"]
         rows = {row["name"]: row for row in state["input"]["manifest"]["wis"]}
+        if carried := _carried_wis(work, path, processed, state["integrated_head"], args.base, trailers, files):
+            processed = [wi for wi in processed if wi not in carried]
+            excluded.update(carried)
         group = list(processed)
         sent = commits & outgoing
         contribution = contributions[path]
@@ -835,6 +880,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         "candidate": args.candidate,
         "wis": publication,
         "prerequisites": requirements,
+        **({"carried_over": sorted(excluded)} if excluded else {}),
         **(
             {
                 "observations": [
