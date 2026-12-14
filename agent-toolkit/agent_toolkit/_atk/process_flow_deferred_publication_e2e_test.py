@@ -570,3 +570,22 @@ def test_ci_failure_awi_is_appended_as_deferred_at_the_same_head(
         return
     assert code == 0, err
     assert json.loads(out)["candidate"] == fixed and set(json.loads(out)["wis"]) == {failure, cause}
+
+
+@pytest.mark.cpu_limit(3.0, reason="観測の再開記録を残して採用したAWIを、修正だけで再統合する統合前照合を正規CLIで確かめる。")
+def test_adopted_wi_with_resume_record_is_not_a_deferred_candidate(flow: _Flow) -> None:
+    deferred, lane, initial, reviewed = _deferred_lane(flow)
+    idle = [row for row in json.loads(initial.read_text(encoding="utf-8"))["wis"] if row["name"] != deferred]
+    fixed = _add_trailer(lane, deferred)
+    _observation_resume(flow, deferred, fixed)
+    rows = [{"name": deferred, "commands": [_adopt(flow, deferred, fixed)]}, *idle]
+    code, result, err = _integrate(flow, lane, fixed, _manifest(flow, rows, processed_wis=[deferred]))
+    assert code == 0 and result["phase"] == "finalized", err
+    assert reviewed != fixed
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", result["integrated_head"])
+    worktree = pathlib.Path(lane["worktree"])
+    git_repository.run_git(worktree, "commit", "--allow-empty", "--quiet", "-m", f"fix: 採用後の修正\n\nWI: {deferred}")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    manifest = _manifest(flow, [{"name": deferred, "commands": []}, *idle], processed_wis=[])
+    code, checked, err = _integrate(flow, lane, head, manifest, "--restart-review", "--check-only")
+    assert code == 0 and checked["passed"], err
