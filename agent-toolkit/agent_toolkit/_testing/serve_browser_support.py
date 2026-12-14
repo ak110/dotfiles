@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import stat
+import subprocess
 import tempfile
 import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
@@ -19,7 +20,7 @@ import pytest_asyncio
 
 from agent_toolkit._atk import status_resources, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, timings, usage_exchange, wi_operations
+from agent_toolkit._atk.serve import config, process_loop_intervene, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
@@ -372,6 +373,11 @@ async def _wait_for_server(port: int) -> None:
         return
 
 
+def _no_registered_repositories(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+    assert command[-4:] == ["config", "repos", "list", "--json"], command
+    return subprocess.CompletedProcess(command, 0, "{}", "")
+
+
 @pytest_asyncio.fixture(loop_scope="session", name="browser")
 async def _browser_fixture(
     request: pytest.FixtureRequest,
@@ -390,6 +396,9 @@ async def _browser_fixture(
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    # pyfltr: allow-comment process-loop画面は表示時に介入の対象リポジトリを読む。実ホストのatkを起動せず、登録なしとして返す。
+    # pyfltr: allow-comment 対象を使う試験は、process_loop_intervene_testの_Launchesで登録を差し替える。
+    monkeypatch.setattr(process_loop_intervene, "run_with_timeout", _no_registered_repositories)
     browser = shared_serve_browser
     create_context = browser.new_context
     contexts: list[playwright.async_api.BrowserContext] = []

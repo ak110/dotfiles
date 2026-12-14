@@ -277,5 +277,37 @@ async def test_message_is_sent_before_the_targets_are_prepared(
     assert launches.started == []
 
 
+@pytest.mark.cpu_limit(1.0, reason="実ブラウザーで状況欄を描き、介入の欄を2回開閉して伝言を送る")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_target_prefetch_shows_only_inside_the_intervene(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """表示時の起動先の取得に失敗しても、状況欄には失敗を出さず、介入の欄を開いた時に理由を示す。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    monkeypatch.setattr(process_loop_intervene, "targets", _unreachable)
+    box = FakeBox()
+    box.install(monkeypatch)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        async with page.expect_response(lambda response: response.url.endswith("/api/process-loop/intervene")):
+            await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        status = page.locator("#process-loop-status")
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
+        await expect(status).not_to_contain_text("対象リポジトリを取得できません")
+        await expect(status).not_to_contain_text("stheno")
+        await page.locator("#process-loop-intervene > summary").click()
+        await expect(page.locator("#process-loop-intervene-reason")).to_contain_text(
+            "対象リポジトリを取得できません: ssh: connect to host stheno"
+        )
+        await expect(page.locator("#process-loop-intervene-submit")).to_be_hidden()
+        await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
+        await page.locator("#process-loop-tell-submit").click()
+        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("伝言msg-1-browser-1を送りました")
+        await page.locator("#process-loop-intervene > summary").click()
+        await expect(status).not_to_contain_text("対象リポジトリを取得できません")
+    assert [record["text"] for record in box.posted] == ["レーン2を止めて"]
+
+
 def _unreachable() -> list[dict[str, str]]:
     raise OSError("ssh: connect to host stheno: Connection timed out")
