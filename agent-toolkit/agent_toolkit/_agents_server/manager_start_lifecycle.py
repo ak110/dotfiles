@@ -38,6 +38,7 @@ from agent_toolkit._agents_server.session_errors import (
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._common import (
     codex_models,
     connection_limit,
@@ -217,6 +218,27 @@ async def check_model_override(
     ]
 
 
+def _recorded_exclusions(
+    model_type: str, launch_kind: LaunchKind, candidates: list[ModelCandidate], *, ignore_rejected: bool
+) -> dict[ModelCandidate, str]:
+    """記録のある候補のうち、次の起動の前に外すものを理由とともに返す。  pyfltr: allow-comment
+
+    モデル一覧で解決する起動はモデルの拒否の記録を外す根拠にしない。
+    特典の経路で起動できるGemini系のagyの候補は、サブスクリプションの枯渇の記録で外さない。
+    """
+    recorded = unavailable_candidates.load_unavailable_candidates(
+        model_type, launch_kind, now=datetime.datetime.now(datetime.UTC)
+    )
+    return {
+        candidate: recorded[candidate]
+        for candidate in candidates
+        if candidate in recorded
+        and not (ignore_rejected and recorded[candidate] == engine_availability.ENGINE_MODEL_REJECTED_REASON)
+        and candidate_exclusions.excludes_recorded(candidate[0], recorded[candidate])
+        and not _config_resolution.agy_credits_replace_exhausted(candidate[0], candidate[1], recorded[candidate])
+    }
+
+
 class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
     async def _start_with_admission(
         self,
@@ -300,19 +322,9 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         if not candidates:
             raise NoResolvedCandidates(unsupported)
         assert preferred is not None
-        recorded = await run_file_operation(
-            unavailable_candidates.load_unavailable_candidates,
-            model_type,
-            launch_kind,
-            now=datetime.datetime.now(datetime.UTC),
+        excluded = await run_file_operation(
+            _recorded_exclusions, model_type, launch_kind, candidates, ignore_rejected=models is not None
         )
-        excluded = {
-            candidate: recorded[candidate]
-            for candidate in candidates
-            if candidate in recorded
-            and not (models is not None and recorded[candidate] == engine_availability.ENGINE_MODEL_REJECTED_REASON)
-            and candidate_exclusions.excludes_recorded(candidate[0], recorded[candidate])
-        }
         if all(item in excluded for item in candidates):
             return candidates, unsupported, preferred
         return candidates, excluded | unsupported, preferred

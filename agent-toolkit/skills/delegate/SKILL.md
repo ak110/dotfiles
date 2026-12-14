@@ -273,7 +273,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
    `claim`がなければ現行判断を使う。
 2. 所有を得たら、環境ごとに進行中と新着のWI、指示、リリースの予定、直近の実績と`snapshot`・`demand`を比べる。
    製品・契約・席と窓ごとの残量、回復、権利の期限、モデル版、手動と自動の消費を照合する。
-   dotfilesの`docs/development/design-usage-vendor-rules.md`を参照できるときは実アカウント表示と比べ、未確認の回復や特典を当てにしない。
+   dotfilesの`docs/development/design-usage-vendor-rules.md`を参照できるときは実アカウント表示と比べ、確かめていない回復や付与を前提にしない。
    着手済みの実装・検収・修正・統合を見込み、締切に間に合う並行数を資源上限内で選ぶ。
 3. 配分を見直すたびに、候補を選ぶ前に`agent-toolkit:delegate/references/model-reputation.md`（モデル使い分け指針）を読む。
    工程ごとに精度と手戻り、支出と失効、納期を比べ、別モデル、得意な別の仕事の先行、回復待ちから選ぶ。
@@ -291,13 +291,14 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
      Fableの枠が共通週枠の内数なら足し合わせない。
      手動リセット後は再観測する。
    - agyはモデル系統別に判断し、日本語の執筆や計画など適した仕事があれば回復の近い枠を使う。
+     特典用キーを登録した環境のGemini系は、サブスクリプションが尽きると起動時に特典を使う。
    - 期限の近いクレジットは有益な仕事に回す。
      重要な修正の締切や他の仕事への影響から従量が有利なら、他の枠が残っていても第一候補にできる。
      残額は製品ごとに見て、共有時は代表で確認できた範囲だけを使う。
 4. `submission_schema`に従い、受け取った`claim`と`decision`をJSONで保存し、`atk config allocation commit --decision-file <ファイル>`で反映する。
    工程別の`candidates`は、その工程の既定のモデル系列から選び、適用順に並べる。
    保存済みの初回候補と区別し、配布版の `agent_toolkit/_atk/config_settings.py` の `MODEL_DEFAULTS` で各工程の既定を、同じディレクトリの `usage_control.py` の `_family` で系列の比べ方を確かめる。
-   一時的に枠を使い切った候補は、回復後に使えるよう末尾へ回す。
+   一時的に枠を使い切った候補は、回復後に使えるよう末尾へ回す（特典で起動できるGemini系のagyの候補を除く）。
    品質やユーザーの指定を理由に除くことはできる。
    `limits`にClaudeとCodexの待機と取り置きを、`concurrency`に並行数を毎回指定する。
    Claudeの待機は`always`とする。
