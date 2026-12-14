@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config_approvals
-from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi, uwi_body
+from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi, uwi_body, uwi_thread
 from agent_toolkit._common import delegated_session, usage_settings
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import git_repository
@@ -206,10 +206,17 @@ def test_two_requests_share_the_fixed_form(tmp_path: pathlib.Path, notes: pathli
                 continue
             if fenced or line.startswith("| `"):
                 line = "<値>"
-            elif line.startswith(("# ", "期限: ")):
+            elif line.startswith(uwi_thread.POST_MARKER_PREFIX):
+                # 投稿の標識は時刻・IDと問いのコマンドだけが要求ごとに変わる。  # pyfltr: allow-comment
+                post = json.loads(line.removeprefix(uwi_thread.POST_MARKER_PREFIX).removesuffix(" -->"))
+                post.update(id="<値>", at="<値>", question=re.sub(r"`[^`]*`", "`<値>`", post["question"]))
+                line = json.dumps(post, ensure_ascii=False)
+            elif line.startswith("# "):
+                line = re.sub(r"`[^`]*`", "`<値>`", line)
+            elif line.startswith("期限: "):
                 line = line.split(": ", 1)[0] + ": <値>"
-            elif line == reason:
-                line = "<理由>"
+            elif line == f"理由: {reason}":
+                line = "理由: <理由>"
             if not shape or shape[-1] != line or line != "<値>":
                 shape.append(line)
         return shape, json.loads(parsed[0]["permission_request"])["allow_choice"]
@@ -252,6 +259,6 @@ def test_fixed_form_opens_with_a_question(arguments: tuple[str, ...], capsys: py
     parsed = frontmatter.parse_frontmatter(message)
     assert parsed is not None
 
-    uwi_body.warn_question_quality("x.md", parsed[1], "choice")
+    uwi_body.warn_question_quality("x.md", parsed[1])
 
-    assert "問い（疑問文）が無い" not in capsys.readouterr().err
+    assert "疑問文になっていない" not in capsys.readouterr().err

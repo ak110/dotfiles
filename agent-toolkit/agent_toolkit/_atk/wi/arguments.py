@@ -97,6 +97,28 @@ def add_note_args(parser: argparse.ArgumentParser, *, help_text: str) -> None:
     )
 
 
+def add_reply_args(parser: argparse.ArgumentParser) -> None:
+    """閉じるUWIのスレッドへ残す、ユーザーへの最後の一言を受け取る排他引数を登録する。  pyfltr: allow-comment"""
+    reply = parser.add_mutually_exclusive_group()
+    reply.add_argument(
+        "--reply",
+        metavar="TEXT",
+        default=None,
+        help=(
+            "スレッド形式のUWIを閉じる時に、ユーザーへの最後の一言をスレッドの投稿として残す。"
+            "回答への答えや対応の結果は処理結果のメモ（--note）ではなくここに書く。"
+            "旧形式のUWIでは使えないため、--noteに書く。"
+        ),
+    )
+    reply.add_argument(
+        "--reply-file",
+        metavar="PATH",
+        type=_absolute_note_path,
+        default=None,
+        help="--replyの本文を記載したUTF-8ファイルの絶対パス。--replyとは併用できない。",
+    )
+
+
 def add_answer_dispositions_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--answer-dispositions",
@@ -176,6 +198,7 @@ def add_adopt_parser(sub: Any) -> None:
         help_text="採否結果のメモ（本文末尾の`## 処理結果`節へ追記する）。--note=VALUE形式で渡すことを推奨。",
     )
     add_answer_dispositions_arg(adopt)
+    add_reply_args(adopt)
     adopt.add_argument(
         "--commit",
         metavar="SHA",

@@ -12,7 +12,7 @@ import {
   buildQuery, renderEntries
 } from "./wi_list_render.js";
 import {
-  answerInputChanged, closeDetailDialog, displayEntry, syncDetailMutationAvailability
+  answerInputChanged, answerWord, closeDetailDialog, displayEntry, focusLatestPost, syncDetailMutationAvailability
 } from "./wi_detail.js";
 
 export function renderWaitingProgress() {
@@ -58,7 +58,7 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
         wiState.waitingSavedFilename = '';
         displayEntry(detail);
         byId('detail-dialog-body').scrollTop = 0;
-        byId('detail-dialog-body').focus();
+        if (!focusLatestPost()) byId('detail-dialog-body').focus();
         if (savedMessage) deliverOperationMessage(savedMessage);
         return;
       }
@@ -85,7 +85,7 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
 
 export async function skipWaitingAnswer() {
   if (!wiState.currentEntry || wiState.displayMode !== 'waiting' || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
-  if (answerInputChanged() && !window.confirm('入力した回答を保存せずに次へ進みますか？')) return;
+  if (answerInputChanged() && !window.confirm(`入力した${answerWord(wiState.currentEntry)}を保存せずに次へ進みますか？`)) return;
   wiState.waitingAdvancePending = true;
   wiState.detailMutationPending = true;
   syncDetailMutationAvailability();

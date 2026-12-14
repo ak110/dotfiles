@@ -15,7 +15,7 @@ from agent_toolkit._testing.wi_add_support import (
 )
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 _RECORD = plan_fixture.cause_record()
@@ -304,17 +304,11 @@ def test_add_saves_undetermined_cause_in_uwi(
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")
 
-    add_cli.cmd_add(
-        _cmd_add_args(
-            tmp_path,
-            f"どちらを選ぶか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}\n\n{material}",
-            source="test",
-            entry_type=WI_TYPE_UWI,
-        ),
-        notes,
-        _FIXED_DT,
-        tmp_path,
-    )
+    args = _cmd_add_args(tmp_path, "", source="test", entry_type=WI_TYPE_UWI)
+    question = tmp_path / "question.json"
+    question.write_text(question_json("どちらを選ぶか？", body=material), encoding="utf-8")
+    args.body_file, args.question_file, args.question_type = None, [str(question)], None
+    add_cli.cmd_add(args, notes, _FIXED_DT, tmp_path)
 
     assert "原因が未確定のまま保存しようとした" not in capsys.readouterr().err
     assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))

@@ -521,7 +521,7 @@ def collect_progress_findings(
             if (
                 kind == constants.WI_TYPE_UWI
                 and entry_state == constants.WI_STATE_INBOX
-                and uwi_scan.is_uwi_answered(body)
+                and uwi_scan.has_pending_user_post(body)
                 and assigned.for_wi(key, path.name) is not True
             ):
                 answered_uwi_rows.append((key, path.name))

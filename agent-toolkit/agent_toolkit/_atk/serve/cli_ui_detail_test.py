@@ -126,8 +126,9 @@ const snapshots = [
     {kind: 'uwi', state: 'inbox', filename: 'reappear.md', answered: false}
   ]
 ];
-fetchHandler = async () => ({
-  ok: true, status: 200, statusText: 'OK', json: async () => ({entries: snapshots.shift()})
+fetchHandler = async url => ({
+  ok: true, status: 200, statusText: 'OK',
+  json: async () => ({entries: String(url).includes('uwi-closing-notices') ? [] : snapshots.shift()})
 });
 syncNotificationButton();
 const buttonVisibleBefore = !elements['notification-button'].hidden;
@@ -161,6 +162,43 @@ process.stdout.write(JSON.stringify({
             "plain-awi.md",
             "reappear.md",
         ],
+    }
+
+
+def test_assets_notify_thread_posts_and_closing_post_once() -> None:
+    result = _run_node_ui(
+        """
+const notifications = [];
+globalThis.Notification = class {
+  static permission = 'granted';
+  static async requestPermission() { return this.permission; }
+  constructor(title, options) { notifications.push({title, body: options.body}); }
+};
+const thread = (filename, state, posts) => ({kind: 'uwi', state, filename, notify_posts: posts, first_post: 'q1'});
+const active = [
+  [thread('reply.md', 'inbox', ['q1'])],
+  [thread('reply.md', 'inbox', ['q1', 'r1']), thread('fresh.md', 'inbox', ['q1'])],
+  [],
+  []
+];
+const closing = [[], [], [thread('reply.md', 'adopted', ['c1'])], [thread('reply.md', 'adopted', ['c1'])]];
+fetchHandler = async url => ({
+  ok: true, status: 200, statusText: 'OK',
+  json: async () => ({entries: String(url).includes('uwi-closing-notices') ? closing.shift() : active.shift()})
+});
+await refreshKnownEntries({notify: false});
+await refreshKnownEntries({notify: true});
+const afterReply = notifications.splice(0);
+await refreshKnownEntries({notify: true});
+const afterClosing = notifications.splice(0);
+await refreshKnownEntries({notify: true});
+process.stdout.write(JSON.stringify({afterReply, afterClosing, again: notifications}));
+"""
+    )
+    assert result == {
+        "afterReply": [{"title": "UWIに新しい投稿", "body": "2件: reply.md、fresh.md"}],
+        "afterClosing": [{"title": "UWIに新しい投稿", "body": "reply.md"}],
+        "again": [],
     }
 
 

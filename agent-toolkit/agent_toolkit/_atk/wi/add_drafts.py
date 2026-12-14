@@ -10,6 +10,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import filenames, frontmatter, layout
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import WI_COOLDOWN_RECHECK_KEY, WI_OWNER_KEY, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -71,7 +72,7 @@ def _draft(position: int, data: dict[str, object], body: str, namespace: str | N
     digest = None
     if isinstance(proposal, str):
         declared = dict(sorted(data.items()))
-        digest = hashlib.sha256(frontmatter.serialize_frontmatter(declared, body).encode()).hexdigest()
+        digest = hashlib.sha256(frontmatter.serialize_frontmatter(declared, _uwi_thread.stable_text(body)).encode()).hexdigest()
         metadata.update({PROPOSAL_ID_KEY: proposal, FINGERPRINT: digest})
     return Draft(position, metadata, body, key if isinstance(key, str) else None, tuple(needs), references, digest)
 

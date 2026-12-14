@@ -11,7 +11,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.serve import process_loop_status, wi_operations, wi_routes
-from agent_toolkit._atk.wi import add, branches, entries, listing, listing_candidates, readiness, sync
+from agent_toolkit._atk.wi import add, branches, entries, listing, listing_candidates, readiness, sync, uwi_thread
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 
@@ -328,7 +328,8 @@ def test_storage_saves_locally_and_preserves_commit_failure(
     elif operation == "edit":
         assert "更新した要求" in saved
     elif operation == "answer":
-        assert saved.endswith("\nはい\n")
+        last = uwi_thread.parse(uwi_thread.body_of(saved)).posts[-1]
+        assert (last.author, last.body) == (uwi_thread.AUTHOR_USER, "はい")
     else:
         assert entries.entry_state_of(path) == "hold"
 

@@ -61,7 +61,7 @@ def _add_wi_add_parser(sub: Any) -> None:
             "（target_commitの再取得・UWI見出しの再生成はしない）、"
             "ファイル名は取り込み先と衝突しない限り元名を維持する。"
             "対象リポジトリは各エントリのfrontmatterのtarget_repoだけを用いる。"
-            "--type・--scope・--question-type・--choices・--depends-on・"
+            "--type・--scope・--question-type・--question-file・--depends-on・"
             "--cooldown-until・--cooldown-reason・--target-repo・--sourceとは併用できない。"
             "show形式は可逆な直列化ではないため、本文が完全なshow形式エントリの引用を含む場合に"
             "エントリ境界を誤って分割し得る点と、元ファイル末尾の改行の有無・連続空行・"
@@ -146,21 +146,26 @@ def _add_wi_add_parser(sub: Any) -> None:
         metavar="{" + ",".join(_wi_constants.NEW_QUESTION_TYPES) + "}",
         default=None,
         help=(
-            "UWIの回答形式。`--type=uwi`では必須とし、`--type=uwi`でのみ指定できる。"
-            "選択肢から選ぶ問いは`choice`（`--choices`も指定する）、2択の可否を問う問いは`yes-no`とする。"
-            "実施済みの対応への事後承認は`post-approval`とし、固定二択を使う。"
+            "UWIの回答形式。`--type=uwi`でのみ指定できる。"
+            "質問は`--question-file`で渡し、回答形式は既定で`choice`とする。"
+            "実施済みの作業の報告への事後承認は`post-approval`とし、"
+            "`# 報告: `で始まる--body-fileの本文に固定の問いと固定二択を付ける。"
             "回答を求めない通知は`report`とし、ユーザーが確認して採用するまでinboxに残す。"
-            "選択肢に無い回答は回答欄で受ける。"
+            "選択肢に無い回答は自由記入で受ける。"
         ),
     )
     add.add_argument(
-        "--choices",
-        metavar="A,B,C",
+        "--question-file",
+        metavar="PATH",
         action="append",
         default=None,
         help=(
-            "UWIの選択肢を指定順に保存する。`--question-type=choice`で必要となる。"
-            "ASCIIカンマ区切り（--choices A,B,C）と反復指定（--choices A --choices B,C）を使える。"
+            "質問のUWIを、AskUserQuestionの1問と同じ形のJSONファイルで渡す。複数回指定すると複数件を投入する。"
+            '形は{"question": "問い（1文）", "choices": [{"label": "短い名前", "description": "選んだ結果"}, ...], '
+            '"reason": "[出所: なし] 尋ねる理由", "verification": "確かめ方か不要（理由）", "body": "背景の文章（省略可）"}。'
+            "選択肢は2つ以上必須で、自由記入の回答は常に受ける。sourceのある質問はreasonの出所の印とverificationを必須とする。"
+            "frontmatter（追加のfrontmatterの値）とquestion_type（choiceかpost-approval）も書ける。post-approvalではchoicesを省く（固定の二択が付く）。"
+            "--type=uwiで指定し、--body-fileとは併用できない。"
         ),
     )
     add.add_argument(
@@ -352,6 +357,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help_text="不採用理由のメモ（本文末尾の`## 処理結果`節へ追記する）。--note=VALUE形式で渡すことを推奨。",
     )
     _arguments.add_answer_dispositions_arg(reject)
+    _arguments.add_reply_args(reject)
     reject.add_argument(
         "--commit",
         metavar="SHA",
@@ -454,7 +460,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         help=(
             "--body-fileの本文を追記する。AWIでは「## 追記: 試行」の節は添付（history.md）に保存し、"
             "「## 経緯」の節は本文に残す。観測の再開記録は最新だけを本文に残す。"
-            "UWIの質問は回答欄の前の経過節へ追記する。"
+            "旧形式のUWIは回答欄の前の経過節（## 経過）へ追記し、スレッド形式のUWIではエージェントの返事の投稿になる。"
         ),
     )
     edit.add_argument(

@@ -74,9 +74,10 @@ def _route_answers(
     active_submitters = None
     for key, answer in answers.items():
         submitter, line = answer
-        filename = key.removeprefix(f"{WI_TYPE_UWI}:")
+        token = key.removeprefix(f"{WI_TYPE_UWI}:")
+        filename = token.partition("#")[0]
         sender = session_state.read_state(submitter)
-        if _uwi_answers.delivered(sender, filename):
+        if _uwi_answers.delivered(sender, token):
             continue
         if filename in uwi_watch.awaiting(sender):
             if active_submitters is None and submitter != session_id:
@@ -85,7 +86,7 @@ def _route_answers(
                 pending[key] = answer
                 continue
             # 生存判定の間に投入元が受領して終了した場合も、巡回へは重ねて通知しない。  # pyfltr: allow-comment
-            if _uwi_answers.delivered(session_state.read_state(submitter), filename):
+            if _uwi_answers.delivered(session_state.read_state(submitter), token):
                 continue
         result[key] = line
     return pending
