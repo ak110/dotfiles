@@ -3,6 +3,7 @@ import os
 import pathlib
 import subprocess
 from collections.abc import Callable
+from xml.etree import ElementTree as ET
 
 import lane_pytest_impact
 import pytest
@@ -192,11 +193,13 @@ def test_tests_needing_the_project_environment_pass_under_the_run_command(
     """
     root = pathlib.Path(__file__).parent.parent
     site = lane_pytest_impact.install_testscope(root, tmp_path / "testscope", base=host_environ())
-    argv, env = _run_command(site, host_environ, "-q", *_PROJECT_ENVIRONMENT_NODES)
+    junit = tmp_path / "junit.xml"
+    argv, env = _run_command(site, host_environ, "-q", f"--junitxml={junit}", *_PROJECT_ENVIRONMENT_NODES)
 
     completed = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, check=False)
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    summary = completed.stdout.strip().splitlines()[-1]
-    assert " passed in " in summary
-    assert "skipped" not in summary
+    suites = list(ET.parse(junit).getroot().iter("testsuite"))
+    counts = {key: sum(int(suite.get(key, "0")) for suite in suites) for key in ("tests", "failures", "errors", "skipped")}
+    assert counts["tests"] > 0, counts
+    assert counts["failures"] == counts["errors"] == counts["skipped"] == 0, counts
