@@ -17,6 +17,8 @@ from pytools._internal import claude_common, common
 logger = logging.getLogger(__name__)
 PLUGIN = "modern-web-guidance@googlechrome"
 SOURCE = "GoogleChrome/modern-web-guidance"
+# 1.11.0はWindowsでgitへcore.hooksPath=\\.\nulを渡してcloneに失敗するため、動作を確かめた版に固定する。  pyfltr: allow-comment
+SKILLS_CLI = "skills@1.10.1"
 
 
 def _restore_claude_registration(path: Path, previous: dict) -> None:
@@ -119,7 +121,7 @@ def _run_agy(executable: Path) -> bool:
             [
                 str(executable),
                 "--yes",
-                "skills",
+                SKILLS_CLI,
                 "add",
                 SOURCE,
                 "--global",
