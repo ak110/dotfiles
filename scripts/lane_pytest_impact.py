@@ -148,6 +148,16 @@ def _testscope_requirement(root: pathlib.Path) -> str:
     return next(item for item in groups["pytest-impact"] if item.startswith("testscope"))
 
 
+def with_testscope(root: pathlib.Path, *command: str) -> tuple[list[str], dict[str, str]]:
+    """選定と実行の起動形と環境を返す。testscopeを入れ、自動の選定は止める。  pyfltr: allow-comment
+
+    testscopeはエージェントのpytestで選定を自動で始めるため、仮想環境へ入れずこの実行だけに加える。
+    CIはtestscopeを入れて記録を作るので、`importorskip("testscope")`を持つ試験も選ばれる。
+    実行側もtestscopeを入れないと、その試験が収集されず明示したnodeが`found no collectors`で失敗する。
+    """
+    return ["uv", "run", "--frozen", "--with", _testscope_requirement(root), *command], {**os.environ, "TESTSCOPE": "off"}
+
+
 def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) -> None:
     """同じcommitで記録した分割の記録を、分割なしの1つの記録へまとめる。  pyfltr: allow-comment
 
@@ -189,9 +199,7 @@ def select(root: pathlib.Path, records: pathlib.Path) -> list[str]:
     scope = root / ".testscope"
     if scope.exists():
         raise FullRunRequired(f"作業ツリーに既存の{scope}がある。退避か削除をしてから再実行する")
-    # testscopeはエージェントのpytestで選定を自動で始めるため、仮想環境へ入れずこの実行だけに加える。  pyfltr: allow-comment
-    python = ["uv", "run", "--frozen", "--with", _testscope_requirement(root), "python"]
-    env = {**os.environ, "TESTSCOPE": "off"}
+    python, env = with_testscope(root, "python")
     nodes: dict[str, None] = {}
     try:
         for job in dict.fromkeys(shard.job for shard in SHARDS):
@@ -256,8 +264,8 @@ def main(argv: list[str] | None = None) -> int:
         node_file = pathlib.Path(work) / "selected"
         node_file.write_text("".join(f"{node}\n" for node in selected), encoding="utf-8")
         junit = pathlib.Path(work) / "junit.xml"
-        pytest = ["uv", "run", "--frozen", "pytest", "--maxfail=0", f"--junitxml={junit}", f"@{node_file}"]
-        code = process_tree.run_with_timeout(pytest, cwd=root, check=False).returncode
+        pytest, env = with_testscope(root, "pytest", "--maxfail=0", f"--junitxml={junit}", f"@{node_file}")
+        code = process_tree.run_with_timeout(pytest, cwd=root, env=env, check=False).returncode
         golden = ["uv", "run", "--frozen", "python", "scripts/golden_paths.py", "check-junit", str(junit)]
         golden_code = process_tree.run_with_timeout([*golden, "--selected", str(node_file)], cwd=root, check=False).returncode
         print(f"影響選択: 取得・選定・実行の合計{time.monotonic() - started:.1f}秒", file=sys.stderr)

@@ -1,6 +1,8 @@
 import json
 import os
 import pathlib
+import subprocess
+from collections.abc import Callable
 
 import lane_pytest_impact
 import pytest
@@ -97,3 +99,46 @@ def test_records_of_different_commits_are_not_merged(tmp_path: pathlib.Path) -> 
 
     with pytest.raises(lane_pytest_impact.FullRunRequired):
         lane_pytest_impact.merge_records([first, second], tmp_path / "merged")
+
+
+_TESTSCOPE_NODE = "scripts/ci_pytest_select_test.py::test_selects_only_tests_that_ran_the_changed_code"
+
+
+def test_selected_tests_run_with_testscope_and_auto_selection_off(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """選んだ試験は選定と同じくtestscopeを入れ、自動の選定を止めて実行する。  pyfltr: allow-comment"""
+    root = pathlib.Path(__file__).parent.parent
+    calls: list[tuple[list[str], dict[str, str] | None]] = []
+
+    def fake_run(argv, **kwargs):
+        calls.append((list(argv), kwargs.get("env")))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(lane_pytest_impact, "select", lambda _root, _records: [_TESTSCOPE_NODE, "scripts/x_test.py::t"])
+    monkeypatch.setattr(lane_pytest_impact.process_tree, "run_with_timeout", fake_run)
+    monkeypatch.chdir(root)
+
+    assert lane_pytest_impact.main(["--records", str(tmp_path)]) == 0
+
+    pytest_argv, env = next(call for call in calls if "pytest" in call[0])
+    requirement = lane_pytest_impact._testscope_requirement(root)  # noqa: SLF001
+    assert pytest_argv[:6] == ["uv", "run", "--frozen", "--with", requirement, "pytest"]
+    assert env is not None
+    assert env["TESTSCOPE"] == "off"
+
+
+def test_testscope_importing_test_is_collected_by_the_run_command(host_environ: Callable[[], dict[str, str]]) -> None:
+    """`importorskip("testscope")`を持つ試験のnodeも、実行の起動形で収集される（0件で失敗しない）。  pyfltr: allow-comment
+
+    miseのshimの`uv`を起動するため、子の環境だけホストへ戻す。
+    """
+    root = pathlib.Path(__file__).parent.parent
+    argv, env = lane_pytest_impact.with_testscope(
+        root, "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", _TESTSCOPE_NODE
+    )
+
+    completed = subprocess.run(
+        argv, cwd=root, env={**host_environ(), "TESTSCOPE": env["TESTSCOPE"]}, capture_output=True, text=True, check=False
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "1 test collected" in completed.stdout
