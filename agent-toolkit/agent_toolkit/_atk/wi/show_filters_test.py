@@ -147,11 +147,15 @@ class TestShowUnansweredNextAction:
     @pytest.mark.parametrize(
         ("options", "next_action"),
         [
-            ([], f"次の操作: ユーザーへ尋ね直さず、まず`atk wi show {_NAME} --pull`で取り直す"),
-            (["--skip-pull"], f"次の操作: ユーザーへ尋ね直さず、まず`atk wi show {_NAME} --pull`で取り直す"),
+            ([], f"次の操作: ユーザーから回答済みと告げられた場合は、尋ね直さず`atk wi show {_NAME} --pull`で取り直す"),
+            (
+                ["--skip-pull"],
+                f"次の操作: ユーザーから回答済みと告げられた場合は、尋ね直さず`atk wi show {_NAME} --pull`で取り直す",
+            ),
             (
                 ["--pull"],
-                f"次の操作: ユーザーへ尋ね直さず、次の`atk wi wait`が返った時に`atk wi show {_NAME} --pull`で取り直す",
+                f"次の操作: ユーザーから回答済みと告げられた場合は、尋ね直さず、"
+                f"次の`atk wi wait`が返った時に`atk wi show {_NAME} --pull`で取り直す",
             ),
         ],
     )
@@ -163,13 +167,40 @@ class TestShowUnansweredNextAction:
 
         captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", self._NAME, *options])
 
-        assert f"警告: {self._NAME}を未回答として表示した。" in captured.err
+        assert f"警告: {self._NAME}は回答待ち" in captured.err
+        assert "送信が終わっていない" not in captured.err
         assert next_action in captured.err.splitlines()
         assert "警告:" not in captured.out
         assert "次の操作:" not in captured.out
         entries = parse_show_batch(captured.out)
         assert [entry.original_name for entry in entries] == [self._NAME]
         assert "警告:" not in entries[0].raw_text
+
+    @pytest.mark.parametrize(
+        ("state", "warns"),
+        [
+            ("inbox", True),
+            ("processing", True),
+            ("hold", True),
+            ("adopted", False),
+            ("rejected", False),
+        ],
+    )
+    def test_unanswered_uwi_warning_only_for_active_states(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], state: str, warns: bool
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        path = _write_uwi_file(notes, self._NAME, question="q1", answer="")
+        if state != "inbox":
+            target = notes / state / self._NAME
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(path.read_text(encoding="utf-8").replace("state: inbox\n", f"state: {state}\n"), encoding="utf-8")
+            path.unlink()
+
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", self._NAME])
+
+        assert (f"警告: {self._NAME}は回答待ち" in captured.err) is warns
+        assert f"### {self._NAME} [{state}/unanswered]" in captured.out
 
     @pytest.mark.parametrize("kind", ["answered", "awi", "all"])
     def test_answered_awi_and_all_listing_do_not_warn(
@@ -182,7 +213,7 @@ class TestShowUnansweredNextAction:
 
         captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", *argv])
 
-        assert "未回答として表示した" not in captured.err
+        assert "は回答待ち" not in captured.err
 
     @pytest.mark.parametrize(
         ("frontmatter", "options", "warns"),
@@ -213,4 +244,4 @@ class TestShowUnansweredNextAction:
 
         captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", self._NAME, *options])
 
-        assert ("未回答として表示した" in captured.err) is warns
+        assert ("は回答待ち" in captured.err) is warns

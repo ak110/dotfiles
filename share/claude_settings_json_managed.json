@@ -71,6 +71,7 @@
     ],
     "defaultMode": "auto"
   },
+  "precomputeCompactionEnabled": false,
   "promptCacheTtl": "1h",
   "showClearContextOnPlanAccept": false,
   "showThinkingSummaries": false,
