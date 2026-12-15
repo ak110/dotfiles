@@ -1,5 +1,5 @@
 ---
-verified-digest: 6788dbd361b6247ac6ed277baa1594301c639cfade678f485c9984365115c359
+verified-digest: 7f4f52500a266187b2b453463068678a8c80c1108aa5b6f39d0fb55557489225
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -109,6 +109,9 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 統合先が判定の後に進んだ場合の拒否は`process_flow_publication_e2e_test.py`で確かめ、追加統合と他レーンの統合を並行させるシナリオはない。
 2026年12月15日、統合前の照合で部分統合の後も処理を続けるWIを延期の不一致と分けて拒否する変更（`lane_integration.py`、WI 20261215-030416-002）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
 変更は拒否の理由の分岐だけで、登録・排他・Gitの状態の読み書きの経路は変えていない。
+どのシナリオの成果commitも`WI:` trailerを持たないため、この拒否の分岐を通らない。
+分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件の試験で確かめる。
+`test_partial_integration_rejects_continuing_wi_commit_apart_from_deferred`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

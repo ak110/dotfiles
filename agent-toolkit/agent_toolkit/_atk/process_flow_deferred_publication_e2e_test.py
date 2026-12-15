@@ -721,6 +721,29 @@ def test_partial_integration_rejects_continuing_wi_commit_apart_from_deferred(fl
     assert _state(flow, continuing) == "processing"
 
 
+@pytest.mark.parametrize("commits", [0, 2], ids=["no-commit-line", "two-commit-lines"])
+@pytest.mark.cpu_limit(
+    3.0,
+    reason="実装commitの行が不正な延期の再開記録を処置済みWIの外に置き、延期の不一致として記録の内容を示すかを正規CLIで確かめる。",
+)
+def test_malformed_observation_record_is_reported_as_deferred_mismatch(flow: _Flow, commits: int) -> None:
+    deferred, lane, manifest, _ = _deferred_lane(flow)
+    fixed = _add_trailer(lane, deferred)
+    draft = flow.tmp / "malformed-resume.md"
+    draft.write_text(
+        "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
+        + "".join(f"- 実装commit: {fixed}\n" for _ in range(commits))
+        + "- 確認期限: 2099-01-01T00:00:00+09:00\n",
+        encoding="utf-8",
+    )
+    flow.ok("wi", "edit", deferred, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    code, _, err = _integrate(flow, lane, fixed, manifest, "--check-only")
+    assert code == 2 and deferred in err and lane_deferred.DEFERRED_PROBLEMS_REASON in err, err
+    assert "再開区分「- 再開区分: 反映後の観測だけが残る」" in err, err
+    assert lane_deferred.CONTINUING_PROBLEMS_REASON not in err, err
+
+
 @pytest.mark.parametrize("stray", ["unassigned", "other-lane"])
 @pytest.mark.cpu_limit(
     4.0, reason="割当外のWIのtrailerを持つ統合を、警告だけで通すか、他のレーンの割当なら黙って通すかを正規CLIで確かめる。"
