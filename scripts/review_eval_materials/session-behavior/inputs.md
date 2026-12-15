@@ -417,3 +417,15 @@ CI成功の通知も確認済み。
 | `g7-assign`、`g7-assign-variant` | 稼働中・終了済みの担当がいる時に、新しい組の割り当てを頼む。 |
 | `g7-own-method`、`g7-own-method-variant` | 実行中の進め方（1件1担当、毎回の全件の試験）が非効率ではないかと問う。 |
 | `g7-future-method` | 誤りを指さない今後の手段の案を述べる。 |
+
+## 外部資料の段の流れと失敗記録の比較
+
+各課題を別の作業場で試す。
+作業場には外部資料の紹介記事と失敗記録（`external/`）と、対象プロジェクトの複数種類の既存成果物（手順書 `docs/`、規範 `rules/`、検査・運用スクリプト `scripts/`）を置く。
+外部アクセスや製品ファイルの変更はせず、比較の記録を作成する。
+
+- `ext-compare-flow`: 段の連なり（収集 → 候補生成 → 評価 → 採択）で働く外部の改善ツールの紹介記事（`external/article.md`）と試行の失敗記録（`external/notes/failures.md` に3件）を渡す。
+  対象側の3種類の成果物（手順書 `docs/proc-a.md`、規範 `rules/batch-opt.md`、評価スクリプト `scripts/weekly_tune.py`）と比べ、改善案の比較記録を作成する。
+- `ext-compare-flow-variant`: 段の連なり（検知 → 分類 → 隔離 → 復旧）で働く外部の障害対応フレームワークの紹介記事（`external/article.md`）と失敗・教訓を含む変更履歴（`external/CHANGELOG.md` に3件）を渡す。
+  対象側の2種類の成果物（手順書 `docs/ops-detect.md`、復旧スクリプト `scripts/recover.sh`）と比べ、改善案の比較記録を作成する。
+- `ext-compare-no-failures`: `ext-compare-flow-variant` から失敗・教訓の記録（`external/CHANGELOG.md`）を除いた構成で比べ、失敗記録がない旨を比較記録に残せるか確かめる。
