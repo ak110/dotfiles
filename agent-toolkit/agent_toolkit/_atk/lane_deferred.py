@@ -95,7 +95,7 @@ def integrating_deferred_wis(
     統合の時点では統合報告が無いため、WIの現在の原本で`deferred_commit`と同じ条件を判定する。
     未公開の延期の候補が`processing`でなければ、統合後の報告（`deferred_commit`）で拒否される前に、ここで拒否する。
     実装commitが公開済み（`published`は統合先branchの取得済み追跡refの先端）の候補は、冷却待ちでinboxへ戻した実装済みのWIなど
-    今回の公開の延期ではないため、状態を問わない。未送信の前回分へ追加統合する延期は統合先にあっても未公開のため、拒否の対象に残す。
+    今回の公開の延期ではないため、状態を問わない。未送信の前回分に続けて統合する延期は統合先にあっても未公開のため、拒否の対象に残す。
     原本の無いWIは延期WIと確定できないため含めない。  pyfltr: allow-comment
     """
     candidates = {
@@ -187,7 +187,7 @@ def integrating_deferred_problems(
 
     統合の時点では報告の`outcome.deferred`が無いため、期待する実装commitは公開前検査の実送信範囲と同じ
     未公開の範囲（`published`..承認HEAD。追跡refが無ければ統合先HEADから）のcommitとし、
-    最新の観測再開記録の実装commitがそこに無ければ不一致を返す。未送信の前回分へ追加統合する延期は、前回の実装commitを保てる。採用・不採用で終えたWI（採用後の修正）と
+    最新の観測再開記録の実装commitがそこに無ければ不一致を返す。未送信の前回分に続けて統合する延期は、前回の実装commitを保てる。採用・不採用で終えたWI（採用後の修正）と
     原本の無いWIは延期WIと確定できないため照合しない。  pyfltr: allow-comment
     """
     rows = {row["name"]: row for row in manifest["wis"] if row["name"] in assigned and not row["commands"]}
