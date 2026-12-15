@@ -852,6 +852,111 @@ def test_integration_runs_node_screen_tests_when_screen_scripts_change(
     assert tests == expected
 
 
+@pytest.mark.parametrize(
+    ("changed_rel", "expected_names"),
+    [
+        (
+            "agent-toolkit/agent_toolkit/_atk/serve/static/shell.js",
+            {"browser_shell_test.py", "browser_preload_test.py", "browser_layout_stability_test.py"},
+        ),
+        (
+            "agent-toolkit/agent_toolkit/_atk/serve/static/sessions.js",
+            {"browser_sessions_test.py", "browser_session_cost_test.py"},
+        ),
+        (
+            "agent-toolkit/agent_toolkit/_atk/serve/static/app_wi_list.css",
+            {"browser_wi_test.py"},
+        ),
+        (
+            "agent-toolkit/agent_toolkit/_atk/serve/static/wi_push.js",
+            {"browser_wi_test.py", "browser_web_push_test.py"},
+        ),
+        (
+            "agent-toolkit/agent_toolkit/_atk/serve/static/common.js",
+            {
+                "browser_shell_test.py",
+                "browser_preload_test.py",
+                "browser_layout_stability_test.py",
+                "browser_sessions_test.py",
+                "browser_session_cost_test.py",
+                "browser_wi_test.py",
+                "browser_web_push_test.py",
+            },
+        ),
+        ("src/a.py", set()),
+    ],
+)
+def test_integration_selects_browser_tests_when_serve_static_changes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed_rel: str, expected_names: set[str]
+) -> None:
+    """serve/static/変更時は対応するbrowser試験が渡され、無関係な変更時は渡されない。  pyfltr: allow-comment"""
+    repo = _repository(tmp_path)
+    static = repo / "agent-toolkit/agent_toolkit/_atk/serve/static"
+    static.mkdir(parents=True)
+    for name in ("shell.js", "sessions.js", "app_wi_list.css", "wi_push.js", "common.js"):
+        (static / name).write_text("/* v1 */\n", encoding="utf-8")
+    all_browser = (
+        "browser_shell_test.py",
+        "browser_preload_test.py",
+        "browser_layout_stability_test.py",
+        "browser_sessions_test.py",
+        "browser_session_cost_test.py",
+        "browser_wi_test.py",
+        "browser_web_push_test.py",
+    )
+    for name in all_browser:
+        (static.parent / name).write_text("import pytest\n\n@pytest.mark.browser\ndef test_ok():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / changed_rel).write_text("/* v2 */\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    marked_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        pyfltr_precommit,
+        "_run_marked_tests",
+        lambda root, executable, excluded, paths, *, label: marked_calls.append(list(paths)) or 0,
+    )
+    _record_pyfltr(monkeypatch)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
+    assert len(marked_calls) == 1
+    actual_names = {pathlib.Path(path).name for path in marked_calls[0] if pathlib.Path(path).name.startswith("browser_")}
+    assert actual_names == expected_names
+
+
+def test_claude_plugin_validate_targets_include_hooks_dts_and_script_resolves_manifest(tmp_path: pathlib.Path) -> None:
+    """hooks/*.d.tsがclaude-plugin-validateの対象に含まれ、validateスクリプトがplugin.jsonへ解決する。  pyfltr: allow-comment"""
+    repo_root = pathlib.Path(__file__).resolve().parent.parent
+    config = pyfltr_precommit.load_config(config_dir=repo_root)
+    plugin_validate = config.commands["claude-plugin-validate"]
+    assert "agent-toolkit/hooks/*.d.ts" in plugin_validate.targets
+    assert "claude-plugin-validate" not in config.values.get("fast-commands", [])
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    log = tmp_path / "calls.txt"
+    claude = fake_bin / "claude"
+    claude.write_text(f'#!/bin/bash\nprintf "%s\\n" "$*" >> "{log}"\n', encoding="utf-8")
+    claude.chmod(0o755)
+    env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
+    result = subprocess.run(
+        [
+            "bash",
+            str(repo_root / "scripts/validate-claude-plugins.sh"),
+            "agent-toolkit/hooks/state.d.ts",
+            "agent-toolkit/.claude-plugin/plugin.json",
+        ],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert log.read_text(encoding="utf-8").splitlines() == ["plugin validate --strict agent-toolkit/.claude-plugin/plugin.json"]
+
+
 @pytest.mark.parametrize("build", ["_static_environment", "_integration_test_environment"])
 def test_child_environments_drop_a_distribution_pythonpath(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, build: str
