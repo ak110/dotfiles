@@ -1,5 +1,5 @@
 ---
-verified-digest: 89bbbb64f47c7b440ac1afc8965803b36ef885354b1197aad3c59a8b611c6524
+verified-digest: 2c28761676eee65513221e2d63a13012d8aa2d3e57faae0c8c8ccd4e6aad2679
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -117,7 +117,10 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 どのシナリオの成果commitも`WI:` trailerを持たないため、この拒否の分岐を通らない。
 分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件の試験で確かめる。
 `test_partial_integration_rejects_continuing_wi_commit_apart_from_deferred`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。
-2026年12月15日、上の2つの変更（WI 20261215-051128-001・20261215-030416-002）を合わせて取り込んだ後に全10シナリオ（56通り）を再実行し、違反はなかった。
+2026年12月15日、統合先の未追跡ファイルを統合の差分のパスと衝突する時だけ拒否する変更（`lane_integration_input.assert_target_untracked_clear`、WI 20261214-150807-001）を入れた。
+その後に全10シナリオ（56通り）を再実行し、違反はなかった。
+追加した照合は既存の`target_locked`の中で統合先のfast-forwardの直前に読むだけで、登録・排他・Gitの状態を書く経路を変えない。
+2026年12月15日、上の3つの変更（WI 20261215-051128-001・20261215-030416-002・20261214-150807-001）を合わせて取り込んだ後に全10シナリオ（56通り）を再実行し、違反はなかった。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
