@@ -175,6 +175,17 @@ def _process_name(pid: int) -> str:
         return "unknown"
 
 
+def _handed_over(coordinator: ServiceCoordinator | None, *, shutdown_exit: bool) -> bool:
+    """終了時にこの世代を退役と記録してよいか（移す会話が残っていないか）を返す。  pyfltr: allow-comment
+
+    終了要求で抜けた時は実行中の作業が無く、残る会話は担当のturnが終わったものだけで、
+    終了時の回収で閉じる（登録簿から再開できる）。移す会話は無いため、置き換えられた世代は退役と記録する。
+    2026-12-15、終了要求で会話を残したまま終える経路を足した時に、この判定が会話の回収の前に評価され、
+    置き換えられた世代が退役の記録を残さずに終わるおそれがあった。
+    """
+    return coordinator is None or shutdown_exit or not coordinator.holds_handover()
+
+
 async def serve_peer(
     peer: connection.Connection,
     directory: pathlib.Path,
@@ -623,7 +634,7 @@ async def run(
 
                             task.add_done_callback(completed)
                 finally:
-                    handed_over = coordinator is None or not coordinator.holds_handover()
+                    handed_over = _handed_over(coordinator, shutdown_exit=shutdown_exit)
                     mcp_tools._SERVICE_MANAGERS = None
                     for peer in peers:
                         service_transport.disconnect(peer)
