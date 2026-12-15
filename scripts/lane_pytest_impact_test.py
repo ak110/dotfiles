@@ -1,7 +1,9 @@
 import json
 import os
 import pathlib
+import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from xml.etree import ElementTree as ET
 
@@ -80,6 +82,149 @@ def _write_record(directory: pathlib.Path, *, deps: list[str], tests: dict[str, 
     (directory / "map.json").write_text(json.dumps({**mapping, "pkgs": {}, "dur": {}}), encoding="utf-8")
     (directory / "boundary.json").write_text(json.dumps({"version": 2, "nodes": boundary}), encoding="utf-8")
     (directory / "modes.json").write_text(json.dumps({"a.py": "100644"}), encoding="utf-8")
+
+
+_JOB_ARTIFACTS = {
+    job: [shard.artifact for shard in lane_pytest_impact.SHARDS if shard.job == job]
+    for job in ("pytest-root", "pytest-toolkit")
+}
+_GOLDEN_SPEC = "agent-toolkit/loop_test.py::test_run"
+
+
+class _Commands:
+    """範囲試験が起動する外部コマンドの代役。重要経路の照合だけは実物を起動する。  pyfltr: allow-comment"""
+
+    def __init__(self, root: pathlib.Path, artifacts: dict[int, list[str]]) -> None:
+        self.root = root
+        self.artifacts = artifacts
+        self.downloads: dict[str, int] = {}
+        self.pytest_arguments: list[str] = []
+        self.golden_result: str | None = None
+
+    def __call__(self, argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        output = ""
+        match argv:
+            case ["gh", "run", "list", *_]:
+                runs = [{"databaseId": run, "headSha": f"sha{run}", "status": "completed"} for run in self.artifacts]
+                output = json.dumps(runs)
+            case ["gh", "api", path]:
+                run = int(path.split("/runs/")[1].split("/")[0])
+                output = json.dumps({"artifacts": [{"name": name, "expired": False} for name in self.artifacts[run]]})
+            case ["gh", "run", "download", run, "--dir", destination, *names]:
+                for name in names[1::2]:
+                    assert name in self.artifacts[int(run)]
+                    self.downloads[name] = int(run)
+                    _write_record(pathlib.Path(destination) / name, deps=[], tests={}, boundary=[])
+            case ["git", "ls-files", *_]:
+                output = "one_test.py\0two_test.py\0"
+            case [*_, "scripts/ci_pytest_select.py", "agent-toolkit"]:
+                output = f"{_GOLDEN_SPEC}\n"
+            case [*_, "scripts/ci_pytest_select.py", "one_test.py", "two_test.py"]:
+                output = "one_test.py::test_one\n"
+            case ["uv", "run", "--frozen", "pytest", *_, junit, nodes]:
+                self.pytest_arguments = pathlib.Path(nodes.removeprefix("@")).read_text(encoding="utf-8").splitlines()
+                suite = ET.Element("testsuite")
+                ET.SubElement(suite, "testcase", classname="one_test", name="test_one")
+                if self.golden_result is not None:
+                    case = ET.SubElement(suite, "testcase", classname="agent-toolkit.loop_test", name="test_run")
+                    if self.golden_result == "skipped":
+                        ET.SubElement(case, "skipped")
+                ET.ElementTree(suite).write(junit.removeprefix("--junitxml="))
+            case [*_, "scripts/golden_paths.py", "check-junit", junit, "--selected", nodes]:
+                script = pathlib.Path(__file__).with_name("golden_paths.py")
+                return subprocess.run(
+                    [sys.executable, str(script), "check-junit", junit, "--selected", nodes],
+                    cwd=self.root,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+            case ["git", "merge-base", *_] | ["uv", "pip", "install", *_]:
+                pass
+            case _:
+                pytest.fail(f"想定しないコマンド: {argv}")
+        return subprocess.CompletedProcess(argv, 0, output, "")
+
+
+@pytest.fixture(name="commands")
+def _commands(tmp_path: pathlib.Path, monkeypatch) -> Callable[[dict[int, list[str]]], _Commands]:
+    """新しい順のrunと成果物を渡すと、一時のリポジトリで外部コマンドを代役に替える。  pyfltr: allow-comment"""
+    shutil.copyfile(pathlib.Path(__file__).parent.parent / "pyproject.toml", tmp_path / "pyproject.toml")
+    (tmp_path / "scripts").mkdir()
+    ledger = {"paths": {"loop": {"owners": ["agent-toolkit/loop.py"], "tests": [_GOLDEN_SPEC]}}}
+    (tmp_path / "scripts" / "golden_paths.json").write_text(json.dumps(ledger), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    def install(artifacts: dict[int, list[str]]) -> _Commands:
+        fake = _Commands(tmp_path, artifacts)
+        monkeypatch.setattr(lane_pytest_impact.process_tree, "run_with_timeout", fake)
+        return fake
+
+    return install
+
+
+@pytest.mark.parametrize("arguments", [[], ["--run-id", "1"]])
+@pytest.mark.parametrize(
+    ("recorded", "expected"),
+    [
+        ("pytest-toolkit", ["one_test.py", "two_test.py", _GOLDEN_SPEC]),
+        ("pytest-root", ["one_test.py::test_one", "agent-toolkit"]),
+    ],
+)
+def test_only_the_job_without_records_runs_in_full(
+    commands: Callable[[dict[int, list[str]]], _Commands], capsys, arguments: list[str], recorded: str, expected: list[str]
+) -> None:
+    """一方のジョブの分割の記録が欠けても、他方は範囲を選び、欠けたジョブだけを全件にする。  pyfltr: allow-comment"""
+    lacking = next(job for job in _JOB_ARTIFACTS if job != recorded)
+    fake = commands({1: [*_JOB_ARTIFACTS[recorded], *_JOB_ARTIFACTS[lacking][1:]]})
+
+    assert lane_pytest_impact.main([*arguments, "--select-only"]) == 0
+
+    output = capsys.readouterr()
+    assert output.out.splitlines() == expected
+    assert set(fake.downloads) == set(_JOB_ARTIFACTS[recorded])
+    assert f"{recorded}はdevelop CI run 1" in output.err
+    assert f"{lacking}: 使えるrunか記録に全分割がそろわないため" in output.err
+
+
+def test_each_job_uses_its_newest_run_with_all_records(
+    commands: Callable[[dict[int, list[str]]], _Commands],
+) -> None:
+    """ジョブごとに、そのジョブの分割の記録がそろう最も新しいrunの記録を使う。  pyfltr: allow-comment"""
+    everything = [name for names in _JOB_ARTIFACTS.values() for name in names]
+    fake = commands({3: _JOB_ARTIFACTS["pytest-toolkit"], 2: everything, 1: everything})
+
+    assert lane_pytest_impact.main(["--select-only"]) == 0
+
+    assert fake.downloads == {
+        **dict.fromkeys(_JOB_ARTIFACTS["pytest-root"], 2),
+        **dict.fromkeys(_JOB_ARTIFACTS["pytest-toolkit"], 3),
+    }
+
+
+def test_run_without_any_complete_job_requires_a_full_run(
+    commands: Callable[[dict[int, list[str]]], _Commands], capsys
+) -> None:
+    """指定したrunにどのジョブの記録もそろわなければ、取得せずに全件を求める。  pyfltr: allow-comment"""
+    fake = commands({1: [names[0] for names in _JOB_ARTIFACTS.values()]})
+
+    assert lane_pytest_impact.main(["--run-id", "1"]) == lane_pytest_impact.FULL_RUN_EXIT
+
+    assert not fake.downloads
+    assert "scripts/ci_candidate.py" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("golden_result", "code"), [("passed", 0), ("skipped", 1), (None, 1)])
+def test_golden_path_tests_of_a_full_job_must_run(
+    commands: Callable[[dict[int, list[str]]], _Commands], golden_result: str | None, code: int
+) -> None:
+    """全件にしたジョブの重要経路の試験がskipか未実行なら、pytestが成功しても失敗にする。  pyfltr: allow-comment"""
+    fake = commands({1: _JOB_ARTIFACTS["pytest-root"]})
+    fake.golden_result = golden_result
+
+    assert lane_pytest_impact.main([]) == code
+
+    assert fake.pytest_arguments == ["one_test.py::test_one", "agent-toolkit"]
 
 
 def test_merged_record_keeps_each_tests_dependencies(tmp_path: pathlib.Path) -> None:

@@ -76,11 +76,11 @@ from typing import Any
 import filelock
 
 SOURCE_ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SOURCE_ROOT))
-sys.path.insert(0, str(SOURCE_ROOT / "agent-toolkit"))
-sys.path.insert(0, str(SOURCE_ROOT / "libexec"))
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(SOURCE_ROOT))
+    sys.path.insert(0, str(SOURCE_ROOT / "agent-toolkit"))
+    sys.path.insert(0, str(SOURCE_ROOT / "libexec"))
     from update_script_run import restore_stderr
 
     restore_stderr()
