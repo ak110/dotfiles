@@ -441,6 +441,7 @@ async def run(
     idle_exit = contextlib.ExitStack()
 
     handed_over = True
+    shutdown_exit = False
     try:
         process = service_transport.process_identity(os.getpid())
         workload = service_load.Recorder(directory, generation, process)
@@ -528,9 +529,10 @@ async def run(
                                         break
                                 if shutdown_requested is not None and shutdown_requested.is_set():
                                     # pyfltr: allow-comment 取り消せる準備だけを取り消し、作業を保持する間は終了しない。
-                                    # pyfltr: allow-comment 作業がなければ、応答のない接続が残っても猶予の後に終了する。
+                                    # pyfltr: allow-comment 作業がなければ、応答のない接続やturnが終わった担当だけの会話が
+                                    # pyfltr: allow-comment 残っても終了し、会話は終了時の回収で担当のCLIごと閉じる。
                                     coordinator.cancel_preparations()
-                                    held = coordinator.holdings()
+                                    held = coordinator.holdings(working_only=True)
                                     if held != reported_holdings:
                                         reported_holdings = held
                                         if held:
@@ -542,6 +544,7 @@ async def run(
                                             not any(state.pending - {"handshake"} for state in peer_states.values())
                                             or loop.time() - shutdown_since >= _SHUTDOWN_GRACE_SECONDS
                                         ):
+                                            shutdown_exit = True
                                             break
                                     else:
                                         shutdown_since = None
@@ -619,6 +622,9 @@ async def run(
                     await asyncio.gather(*tasks, return_exceptions=True)
                     if coordinator is not None:
                         await coordinator.start_requests.close()
+            # pyfltr: allow-comment 会話の回収の後も残る、終了した担当のCLIの資源を閉じてから終える。
+            if shutdown_exit and coordinator is not None:
+                await coordinator.release_idle_resources()
     finally:
         with idle_exit:
             try:

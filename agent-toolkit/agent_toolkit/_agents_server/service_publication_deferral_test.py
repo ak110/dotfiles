@@ -35,7 +35,7 @@ pytestmark = [pytest.mark.windows, pytest.mark.timeout(20)]
 _LOG = logging.getLogger(__name__)
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_publication_deferred_by_unfinished_turn_keeps_previous_owner_and_succeeds_after_turn(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -93,7 +93,7 @@ async def test_publication_deferred_by_unfinished_turn_keeps_previous_owner_and_
             process.wait()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 @pytest.mark.timeout(30)
 async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
@@ -164,7 +164,7 @@ async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
             process.wait()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("legacy", [False, True])
 async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner(
@@ -173,7 +173,7 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
     await _check_delivered_turn(tmp_path, monkeypatch, legacy=legacy, diagnose_timeout=True)
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("registration", ["replaced", "missing"])
 async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
@@ -182,7 +182,7 @@ async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
     await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, registration=registration, diagnose_timeout=True)
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_stop_reaches_unindexed_live_owner_only_after_collection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

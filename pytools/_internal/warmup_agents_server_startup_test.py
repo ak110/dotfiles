@@ -1,15 +1,14 @@
 import asyncio
+import collections.abc
 import contextlib
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
 import time
 from typing import Any, cast
-from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -23,14 +22,12 @@ from agent_toolkit._agents_server.service_publication_test import (
 )
 from agent_toolkit._common import (
     plugin_environment,
-    process_scan,
-    process_tree,
     service_distribution,
     windows_job,
 )
 from agent_toolkit._common.runtime_environment import CallerContext
 from agent_toolkit._testing import git_repository as git
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import isolation, service_lifetime
 from agent_toolkit._testing.codex_plugin_support import _REAL_MCP_PREPARE_TIMEOUT
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 from mcp import ClientSession
@@ -57,10 +54,18 @@ def _prepared_service_environment(tmp_path_factory: pytest.TempPathFactory) -> d
     return {key: environment[key] for key in keys}
 
 
+def _state_base() -> pathlib.Path:
+    return pathlib.Path(os.environ["LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"])
+
+
 @pytest.fixture(name="service_environment")
 def _service_environment(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prepared_service_environment: dict[str, str]
-) -> dict[str, str]:
+) -> collections.abc.Iterator[dict[str, str]]:
+    """試験が起動した管理サービスを、試験の成否や中断によらず別プロセスの`guard`で回収する。  pyfltr: allow-comment
+
+    2026-12-07、試験の`finally`の停止処理が例外で抜け、試験用の管理サービスが7日以上残った。
+    """
     # HOMEやWindowsのKnownFolderの隔離は、テストごとの自動fixtureの値を保つ。  # pyfltr: allow-comment
     for key, value in prepared_service_environment.items():
         monkeypatch.setenv(key, value)
@@ -69,66 +74,28 @@ def _service_environment(
     namespace = service_transport.namespace(CallerContext(os.environ, tmp_path)).resolve()
     assert config.is_relative_to(root), config
     assert namespace.is_relative_to(root), namespace
-    return dict(os.environ)
+    assert namespace.parent == _state_base().resolve() / "agent-toolkit" / "services", namespace
+    with service_lifetime.guard(_state_base()):
+        yield dict(os.environ)
 
 
-def _registered_service_running(service: psutil.Process, identity: str) -> bool:
-    try:
-        if service_transport.process_identity(service.pid) != identity:
-            return False
-        status = service.status()
-        # リーダーだけが終了していても、他のスレッドが動いている間は停止が必要。  # pyfltr: allow-comment
-        return status != psutil.STATUS_DEAD and (status != psutil.STATUS_ZOMBIE or service.num_threads() != 1)
-    except FileNotFoundError, ProcessLookupError, psutil.NoSuchProcess:
-        return False
+@pytest.mark.real_host
+@pytest.mark.timeout(120)
+@pytest.mark.cpu_limit(2.0, reason="実配布物から実管理サービスを1つ起動し、別プロセスの回収役で止める。")
+def test_guard_recovers_service_when_test_body_fails(tmp_path: pathlib.Path, service_environment: dict[str, str]) -> None:
+    """試験本体が途中で例外を起こしても、`guard`を抜けた後に試験用の管理サービスと転送側が残らない。  pyfltr: allow-comment
 
-
-def _stop_services(directory: pathlib.Path) -> None:
-    for path in directory.glob("*.json"):
-        if not re.fullmatch(r"[0-9a-f]{64}", path.stem):
-            continue
-        identity = json.loads(path.read_text(encoding="utf-8"))["process"]
-        with contextlib.suppress(psutil.NoSuchProcess):
-            service = psutil.Process(int(identity.split(":", 1)[0]))
-            if not _registered_service_running(service, identity):
-                continue
-            owners = [process for process in service.parents() if _serves(process, directory)]
-            result = process_tree.stop_tree(owners[-1] if owners else service)
-            assert not result.residual and not result.unresolved, result.descriptions()
-            if _registered_service_running(service, identity):
-                service.kill()
-                deadline = time.monotonic() + process_tree.RECLAIM_TIMEOUT_SECONDS
-                while _registered_service_running(service, identity):
-                    assert time.monotonic() < deadline, process_scan.identity(service.pid)
-                    time.sleep(0.02)
-
-
-@pytest.mark.parametrize(("stage", "error"), [("identity", PermissionError), ("status", psutil.AccessDenied)])
-def test_stop_services_does_not_accept_unreadable_process(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, error: type[Exception]
-) -> None:
-    record = tmp_path / f"{'a' * 64}.json"
-    record.write_text(json.dumps({"process": "123:456"}), encoding="utf-8")
-    service = Mock(pid=123)
-    if stage == "status":
-        service.status.side_effect = error
-    monkeypatch.setattr(psutil, "Process", lambda _pid: service)
-    monkeypatch.setattr(
-        service_transport, "process_identity", Mock(return_value="123:456", side_effect=error if stage == "identity" else None)
-    )
-    with pytest.raises(error):
-        _stop_services(tmp_path)
-
-
-@pytest.mark.parametrize(("threads", "running"), [(1, False), (2, True)])
-def test_registered_zombie_is_running_while_other_threads_remain(
-    monkeypatch: pytest.MonkeyPatch, threads: int, running: bool
-) -> None:
-    service = Mock(pid=123)
-    service.status.return_value = psutil.STATUS_ZOMBIE
-    service.num_threads.return_value = threads
-    monkeypatch.setattr(service_transport, "process_identity", lambda _pid: "123:456")
-    assert _registered_service_running(service, "123:456") is running
+    2026-12-07、試験の`finally`の停止処理が例外で抜け、試験用の管理サービスが7日以上残った。
+    """
+    state_base = _state_base().resolve()
+    started: list[str] = []
+    with pytest.raises(RuntimeError, match="試験本体の失敗"), service_lifetime.guard(state_base):
+        started.append(service_forward.ensure_service(CallerContext(service_environment, tmp_path), _PLUGIN_ROOT)["process"])
+        assert service_transport.process_alive(started[0])
+        assert service_lifetime._targets(state_base)
+        raise RuntimeError("試験本体の失敗")
+    assert not service_lifetime._targets(state_base)
+    assert not service_transport.process_alive(started[0])
 
 
 def _serves(process: psutil.Process, directory: pathlib.Path) -> bool:
@@ -261,35 +228,30 @@ def test_published_service_outlives_startup_check(
         assert service_transport.process_alive(current["process"])
         return current
 
-    try:
-        previous = published(previous_root)
-        if defer:
+    previous = published(previous_root)
+    if defer:
 
-            def blocked(*_args: Any, **_kwargs: Any) -> None:
-                raise service_rpc.HandoverDeferred("旧版の準備が終わらないため、現行の受付先をそのまま使う")
+        def blocked(*_args: Any, **_kwargs: Any) -> None:
+            raise service_rpc.HandoverDeferred("旧版の準備が終わらないため、現行の受付先をそのまま使う")
 
-            with monkeypatch.context() as deferred:
-                deferred.setattr(service_forward, "publish_service", blocked)
-                failed, _ = post_apply.run([("agents_server", _warmup.run)])
-            assert not failed[0].ok
-            assert "段階=publish" in (failed[0].reason or "") and "現行の受付先" in (failed[0].reason or "")
-            assert registry.current() == previous and service_transport.process_alive(previous["process"])
-            assert _warmup.service_distribution.isolated_scope(registry.directory, updated) is not None
-        results, _ = post_apply.run([("agents_server", _warmup.run)])
-        assert results[0].ok, results[0].reason
-        current = registry.current()
-        assert current is not None and current["generation"] == service_forward.code_identity(updated, registry.directory)[0]
-        assert current["generation"] != previous["generation"] and service_transport.process_alive(current["process"])
-        assert config.read_text(encoding="utf-8") == config_text and shared.read_text(encoding="utf-8") == shared_text
+        with monkeypatch.context() as deferred:
+            deferred.setattr(service_forward, "publish_service", blocked)
+            failed, _ = post_apply.run([("agents_server", _warmup.run)])
+        assert not failed[0].ok
+        assert "段階=publish" in (failed[0].reason or "") and "現行の受付先" in (failed[0].reason or "")
+        assert registry.current() == previous and service_transport.process_alive(previous["process"])
+        assert _warmup.service_distribution.isolated_scope(registry.directory, updated) is not None
+    results, _ = post_apply.run([("agents_server", _warmup.run)])
+    assert results[0].ok, results[0].reason
+    current = registry.current()
+    assert current is not None and current["generation"] == service_forward.code_identity(updated, registry.directory)[0]
+    assert current["generation"] != previous["generation"] and service_transport.process_alive(current["process"])
+    assert config.read_text(encoding="utf-8") == config_text and shared.read_text(encoding="utf-8") == shared_text
 
-        deadline = time.monotonic() + 30
-        while service_transport.process_alive(previous["process"]):
-            assert time.monotonic() < deadline, "旧世代が退出しない"
-            time.sleep(0.1)
-    finally:
-        _stop_services(registry.directory)
-        if sys.platform == "linux":
-            _stop_services(service_distribution.scoped_namespace(registry.directory, f"distribution:{previous_root}"))
+    deadline = time.monotonic() + 30
+    while service_transport.process_alive(previous["process"]):
+        assert time.monotonic() < deadline, "旧世代が退出しない"
+        time.sleep(0.1)
 
 
 @pytest.mark.windows
@@ -383,12 +345,6 @@ async def test_real_deferred_update_retries_the_develop_publication_after_master
             if process.poll() is None:
                 process.kill()
             process.wait()
-        _stop_services(registry.directory)
-        _stop_services(
-            service_distribution.scoped_namespace(
-                registry.directory, service_distribution.DISTRIBUTION_SCOPE_PREFIX + os.path.normcase(str(codex_root))
-            )
-        )
 
 
 @pytest.mark.windows
@@ -422,40 +378,35 @@ def test_corrected_checkout_can_publish_shared_service(
     registry = GenerationRegistry(service_distribution.normal_namespace(caller))
     assert registry.directory == service_transport.namespace(caller)
     assert registry.directory.resolve().is_relative_to(tmp_path.resolve())
-    try:
-        before, _ = post_apply.run([("agents_server", _warmup.run)])
-        assert before[0].ok and registry.current() is None
-        assert "更新元が登録先と一致しません" in caplog.text
-        cli = subprocess.run(
-            [sys.executable, "-m", "agent_toolkit.atk", "config", "repos", "set", repo, "--path", str(checkout)],
-            cwd=checkout,
-            env={**service_environment, "PYTHONPATH": str(plugin), "PYTHONIOENCODING": "utf-8"},
-            capture_output=True,
-            encoding="utf-8",
-            timeout=30,
-            check=False,
-        )
-        assert cli.returncode == 0, cli.stdout + cli.stderr
-        value = json.loads(json.loads(local.read_bytes())["repositories"])
-        # 共有に登録がある対象では、端末側に端末の属性（path）だけを残す。  pyfltr: allow-comment
-        assert value == {repo: {"path": str(checkout.resolve())}}
-        assert (notes / shared_name).read_text(encoding="utf-8") == shared
-        assert registry.current() is None
+    before, _ = post_apply.run([("agents_server", _warmup.run)])
+    assert before[0].ok and registry.current() is None
+    assert "更新元が登録先と一致しません" in caplog.text
+    cli = subprocess.run(
+        [sys.executable, "-m", "agent_toolkit.atk", "config", "repos", "set", repo, "--path", str(checkout)],
+        cwd=checkout,
+        env={**service_environment, "PYTHONPATH": str(plugin), "PYTHONIOENCODING": "utf-8"},
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    assert cli.returncode == 0, cli.stdout + cli.stderr
+    value = json.loads(json.loads(local.read_bytes())["repositories"])
+    # 共有に登録がある対象では、端末側に端末の属性（path）だけを残す。  pyfltr: allow-comment
+    assert value == {repo: {"path": str(checkout.resolve())}}
+    assert (notes / shared_name).read_text(encoding="utf-8") == shared
+    assert registry.current() is None
 
-        after, _ = post_apply.run([("agents_server", _warmup.run)])
-        assert after[0].ok, after[0].reason
-        _normal_start_after_cold_warmup(registry, plugin, service_environment)
-        current = registry.current()
-        assert current is not None
-        assert current["generation"] == service_forward.code_identity(plugin, registry.directory)[0]
-        assert service_distribution.source_root(pathlib.Path(current["root"])) == plugin.resolve()
-        metadata = json.loads((plugin / ".claude-plugin" / "plugin.json").read_bytes())
-        assert current["version"] == metadata["version"]
-        assert service_transport.process_alive(current["process"])
-    finally:
-        _stop_services(registry.directory)
-        if sys.platform == "linux":
-            _stop_services(service_distribution.scoped_namespace(registry.directory, f"distribution:{plugin}"))
+    after, _ = post_apply.run([("agents_server", _warmup.run)])
+    assert after[0].ok, after[0].reason
+    _normal_start_after_cold_warmup(registry, plugin, service_environment)
+    current = registry.current()
+    assert current is not None
+    assert current["generation"] == service_forward.code_identity(plugin, registry.directory)[0]
+    assert service_distribution.source_root(pathlib.Path(current["root"])) == plugin.resolve()
+    metadata = json.loads((plugin / ".claude-plugin" / "plugin.json").read_bytes())
+    assert current["version"] == metadata["version"]
+    assert service_transport.process_alive(current["process"])
 
 
 @pytest.mark.windows
@@ -501,23 +452,18 @@ def test_update_from_isolated_delegate_prepares_normal_service(
     monkeypatch.setenv("AGENT_TOOLKIT_CALLER_PLUGIN_ROOT", str(plugin))
     delegate_namespace = service_transport.namespace(CallerContext(os.environ, tmp_path))
     assert (delegate_namespace == registry.directory) == (scope_kind == "normal")
-    try:
-        results, _ = post_apply.run([("agents_server", _warmup.run)])
-        assert service_transport.namespace(CallerContext(os.environ, tmp_path)) == delegate_namespace
-        if explicit:
-            assert not results[0].ok and "明示した隔離" in (results[0].reason or "")
-            assert registry.current() is None
-            return
-        assert results[0].ok, results[0].reason
-        _normal_start_after_cold_warmup(registry, plugin, service_environment)
-        current = registry.current()
-        assert current is not None and current["generation"] == service_forward.code_identity(plugin, registry.directory)[0]
-        assert service_transport.process_alive(current["process"])
-        assert service_distribution.isolated_scope(registry.directory, plugin) is None
-    finally:
-        _stop_services(registry.directory)
-        if sys.platform == "linux":
-            _stop_services(service_distribution.scoped_namespace(registry.directory, f"distribution:{plugin}"))
+    results, _ = post_apply.run([("agents_server", _warmup.run)])
+    assert service_transport.namespace(CallerContext(os.environ, tmp_path)) == delegate_namespace
+    if explicit:
+        assert not results[0].ok and "明示した隔離" in (results[0].reason or "")
+        assert registry.current() is None
+        return
+    assert results[0].ok, results[0].reason
+    _normal_start_after_cold_warmup(registry, plugin, service_environment)
+    current = registry.current()
+    assert current is not None and current["generation"] == service_forward.code_identity(plugin, registry.directory)[0]
+    assert service_transport.process_alive(current["process"])
+    assert service_distribution.isolated_scope(registry.directory, plugin) is None
 
 
 @pytest.mark.windows
@@ -533,33 +479,30 @@ def test_service_outlives_killing_job_of_its_launcher(tmp_path: pathlib.Path, se
     environment = service_environment
     caller = service_transport.plugin_caller(CallerContext(environment, tmp_path), _PLUGIN_ROOT)
     registry = GenerationRegistry(service_transport.namespace(caller))
-    try:
-        with windows_job.WindowsJob() as job:
+    with windows_job.WindowsJob() as job:
 
-            def member(command: list[str]) -> subprocess.Popen[bytes]:
-                process = subprocess.Popen(
-                    command, stdin=subprocess.DEVNULL, env=environment, creationflags=windows_job.CREATE_SUSPENDED
-                )
-                # _handleはWindows版CPythonの属性であり、Linux上の型検査からは解決できない。  # pyfltr: allow-comment
-                job.assign_suspended(int(cast(Any, process)._handle), process.pid)
-                return process
+        def member(command: list[str]) -> subprocess.Popen[bytes]:
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, env=environment, creationflags=windows_job.CREATE_SUSPENDED
+            )
+            # _handleはWindows版CPythonの属性であり、Linux上の型検査からは解決できない。  # pyfltr: allow-comment
+            job.assign_suspended(int(cast(Any, process)._handle), process.pid)
+            return process
 
-            launcher = member(_launch_command(_PLUGIN_ROOT))
-            unbroken = member([sys.executable, "-c", "import time; time.sleep(600)"])
-            assert launcher.wait(timeout=120) == 0
-            current = registry.current()
-            assert current is not None and service_transport.process_alive(current["process"])
+        launcher = member(_launch_command(_PLUGIN_ROOT))
+        unbroken = member([sys.executable, "-c", "import time; time.sleep(600)"])
+        assert launcher.wait(timeout=120) == 0
+        current = registry.current()
+        assert current is not None and service_transport.process_alive(current["process"])
 
-            service = psutil.Process(int(current["process"].split(":", 1)[0]))
-            owners = [process for process in service.parents() if _serves(process, registry.directory)]
-            assert owners
+        service = psutil.Process(int(current["process"].split(":", 1)[0]))
+        owners = [process for process in service.parents() if _serves(process, registry.directory)]
+        assert owners
 
-        unbroken.wait(timeout=30)
-        exited, _running = psutil.wait_procs([service, *owners], timeout=3)
-        assert not exited
-        assert service_transport.process_alive(current["process"])
-    finally:
-        _stop_services(registry.directory)
+    unbroken.wait(timeout=30)
+    exited, _running = psutil.wait_procs([service, *owners], timeout=3)
+    assert not exited
+    assert service_transport.process_alive(current["process"])
 
 
 @pytest.mark.windows
@@ -586,21 +529,11 @@ def test_isolated_distributions_are_checked_together_without_stopping_each_other
         manifest.write_text(json.dumps(data), encoding="utf-8")
         roots.append(root)
     directory = service_transport.namespace(CallerContext(service_environment, tmp_path))
-    scopes = [
-        service_distribution.scoped_namespace(
-            directory, service_distribution.DISTRIBUTION_SCOPE_PREFIX + os.path.normcase(str(root))
-        )
-        for root in roots
-    ]
-    try:
-        outcomes = asyncio.run(_warmup._check_targets([_launch_command(root) for root in roots]))
-        for outcome in outcomes:
-            assert isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok, outcome
-        registry = GenerationRegistry(directory)
-        _normal_start_after_cold_warmup(registry, roots[0], service_environment)
-        current = registry.current()
-        assert current is not None and service_transport.process_alive(current["process"])
-        assert service_distribution.source_root(pathlib.Path(current["root"])) == roots[0].resolve()
-    finally:
-        for namespace in (directory, *scopes):
-            _stop_services(namespace)
+    outcomes = asyncio.run(_warmup._check_targets([_launch_command(root) for root in roots]))
+    for outcome in outcomes:
+        assert isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok, outcome
+    registry = GenerationRegistry(directory)
+    _normal_start_after_cold_warmup(registry, roots[0], service_environment)
+    current = registry.current()
+    assert current is not None and service_transport.process_alive(current["process"])
+    assert service_distribution.source_root(pathlib.Path(current["root"])) == roots[0].resolve()

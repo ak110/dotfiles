@@ -367,12 +367,13 @@ service_context.ServiceManagers._create_conversation = _create_with_expired
 _HOST = "import subprocess, sys\nraise SystemExit(subprocess.run(sys.argv[1:], check=False).returncode)\n"
 
 _CLIENT = """
-import json, sys
+import json, os, pathlib, sys
 from agent_toolkit._agents_server import service_transport
-spec = json.loads(sys.argv[1])
+spec = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+environment = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
 with service_transport.connect(spec["endpoint"], spec["process"]) as peer:
     service_transport.send(
-        peer, {"environment": spec["environment"], "cwd": spec["cwd"], "connection_id": "retained-host"}
+        peer, {"environment": environment, "cwd": spec["cwd"], "connection_id": "retained-host"}
     )
     assert peer.poll(10) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
     service_transport.send(peer, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": spec["initialize"]})
@@ -471,6 +472,45 @@ def test_isolated_service_without_connections_exits_on_sigterm(tmp_path: pathlib
         assert processes[0].wait(timeout=15) == 0
 
 
+def _host_environment(state_root: pathlib.Path, scope: str) -> dict[str, str]:
+    return {
+        **{name: value for name, value in os.environ.items() if name in {"PATH", "HOME", "TMPDIR", "LANG"}},
+        "XDG_STATE_HOME": str(state_root),
+        service_distribution.SCOPE_ENV: scope,
+        "CLAUDE_CODE_SESSION_ID": str(uuid.uuid4()),
+    }
+
+
+def _host_cli(
+    tmp_path: pathlib.Path, host_script: str, client_script: str, target: dict, environment: dict[str, str], **options: object
+) -> tuple[list[str], dict[str, str]]:
+    """`claude`という名前のホストCLIから管理サービスへ接続するクライアントの起動引数と環境を返す。  pyfltr: allow-comment"""
+    host = tmp_path / "bin" / "claude"
+    host.parent.mkdir()
+    host.symlink_to(sys.executable)
+    client = tmp_path / "client.py"
+    client.write_text(client_script, encoding="utf-8")
+    spec = {
+        "endpoint": target["endpoint"],
+        "process": target["process"],
+        "cwd": str(tmp_path),
+        "initialize": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "host-cli-test", "version": "1"},
+        },
+        **options,
+    }
+    # 環境変数の値がプロセス一覧へ出ないよう、引数にはファイルの所在だけを渡す。  pyfltr: allow-comment
+    spec_file = tmp_path / "client.json"
+    spec_file.write_text(json.dumps(spec), encoding="utf-8")
+    code = pathlib.Path(service.__file__).resolve().parents[2]
+    return [str(host), "-c", host_script, sys.executable, str(client), str(spec_file)], {
+        **environment,
+        "PYTHONPATH": str(code),
+    }
+
+
 @pytest.mark.skipif(os.name == "nt", reason="実行ファイル名とプロセス名が異なるホストCLIはシンボリックリンクで再現する")
 def test_idle_service_exits_after_host_cli_of_retained_conversation_exits(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -481,43 +521,128 @@ def test_idle_service_exits_after_host_cli_of_retained_conversation_exits(
     （ホストCLIの終了）が成立しなかった。 pyfltr: allow-comment
     """
     state_root = tmp_path / "state"
-    environment = {
-        **os.environ,
-        "XDG_STATE_HOME": str(state_root),
-        "LOCALAPPDATA": str(state_root),
-        service_distribution.SCOPE_ENV: "idle-test",
-        "CLAUDE_CODE_SESSION_ID": str(uuid.uuid4()),
-    }
-    environment.pop(service_forward.DEFER_PUBLISH_ENV, None)
+    environment = _host_environment(state_root, "idle-test")
     caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="idle-test")
     source, _retained, processes = _launchable_source(tmp_path, monkeypatch, setup=_EXPIRED_CONVERSATION)
-    host = tmp_path / "bin" / "claude"
-    host.parent.mkdir()
-    host.symlink_to(sys.executable)
-    client = tmp_path / "client.py"
-    client.write_text(_CLIENT, encoding="utf-8")
-    code = pathlib.Path(service.__file__).resolve().parents[2]
     with service_lifetime.guard(state_root):
         target = service_forward.ensure_service(caller, source)
-        spec = {
-            "endpoint": target["endpoint"],
-            "process": target["process"],
-            "environment": environment,
-            "cwd": str(tmp_path),
-            "initialize": {
-                "protocolVersion": "2025-11-25",
-                "capabilities": {},
-                "clientInfo": {"name": "idle-test", "version": "1"},
-            },
-        }
-        completed = subprocess.run(
-            [str(host), "-c", _HOST, sys.executable, str(client), json.dumps(spec)],
-            env={**environment, "PYTHONPATH": str(code)},
-            check=False,
-            timeout=60,
-        )
+        command, client_environment = _host_cli(tmp_path, _HOST, _CLIENT, target, environment)
+        completed = subprocess.run(command, env=client_environment, check=False, timeout=60)
         assert completed.returncode == 0
         assert processes[0].wait(timeout=15) == 0
+
+
+# pyfltr: allow-comment 完了か`stop`済みの担当を持つ会話と、その担当のCLIに当たる子プロセスを資源として作る。
+_FINISHED_DELEGATE = """
+import asyncio, os, pathlib, subprocess, sys, types
+from agent_toolkit._agents_server import codex, service_context, state, state_resume, turn_state
+_create = service_context.ServiceManagers._create_conversation
+async def _create_with_finished(self, identifier, *args, **kwargs):
+    conversation = await _create(self, identifier, *args, **kwargs)
+    cwd = conversation.caller.cwd.as_posix()
+    if os.environ["TEST_DELEGATE_CASE"] == "stopped":
+        conversation.manager.stopped_sessions["finished-child"] = state_resume.SessionResumeState(
+            "finished-child", cwd, None, None, "claude"
+        )
+    else:
+        conversation.manager.sessions["finished-child"] = state.SessionState(
+            "finished-child", cwd, publish_registry=False, status="completed", turn_end=turn_state.TurnEnd.COMPLETED,
+            finalized_at="2026-12-15T00:00:00Z",
+        )
+    cli = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], stdin=subprocess.DEVNULL)
+
+    async def close():
+        cli.terminate()
+        await asyncio.to_thread(cli.wait, 10)
+
+    coordinator = self.before_controls.__self__
+    broker = coordinator._runtime.broker
+    resource = broker.register({"close": close})
+
+    async def release():
+        await broker.reclaim(resource, broker.owner_identity)
+        return []
+
+    client = types.SimpleNamespace(resource=types.SimpleNamespace(identifier=resource), close=release)
+    # pyfltr: allow-comment Codexの接続は会話のbackendに、ClaudeのSDKの接続は調整役に、turnの終了後も残る。
+    if os.environ["TEST_DELEGATE_CASE"] == "completed-codex":
+        backend = conversation.manager._backends["codex"] = codex.AppServerManager(conversation.manager.sessions)
+        backend._clients["finished-child"] = client
+    else:
+        coordinator._ended_sdk_clients["finished-child"] = client
+    pathlib.Path(os.environ["TEST_DELEGATE_CLI_PID"]).write_text(str(cli.pid), encoding="utf-8")
+    return conversation
+service_context.ServiceManagers._create_conversation = _create_with_finished
+"""
+
+# pyfltr: allow-comment 一覧の応答を受けた後、`hold`なら別の接続を保ち、接続がそろった印を書いてから待つ。
+_HOLDING_CLIENT = (
+    _CLIENT
+    + """
+if spec["hold"]:
+    with service_transport.connect(spec["endpoint"], spec["process"]) as held:
+        service_transport.send(held, {"environment": environment, "cwd": spec["cwd"], "connection_id": "held-host"})
+        assert held.poll(10) and service_transport.receive(held) == {"ready": True, "protocol": 1}
+        service_transport.send(held, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": spec["initialize"]})
+        assert held.poll(10) and service_transport.receive(held)["id"] == 1
+        service_transport.send(held, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+        pathlib.Path(spec["ready"]).touch()
+        try:  # 管理サービスの終了（接続の切断）まで接続を保つ
+            while True:
+                service_transport.receive(held)
+        except (EOFError, OSError):
+            pass
+pathlib.Path(spec["ready"]).touch()
+"""
+)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(os.name == "nt", reason="ホストCLIをシンボリックリンクで再現し、POSIXのSIGTERMを送る")
+@pytest.mark.parametrize(
+    ("case", "hold"), [("completed", False), ("completed", True), ("completed-codex", True), ("stopped", True)]
+)
+def test_service_with_finished_delegate_exits_on_sigterm_while_caller_lives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str, hold: bool
+) -> None:
+    """2026-12-15、隔離した管理サービスが、担当をstopした後のSIGTERMで40秒以上終了せず、担当のCLIも残った。
+
+    呼出元のCLIが動き続ける間は会話が回収されず、終了要求が会話と担当のCLIの資源の保持で待ち続けた。
+    完了・stop済みの担当だけを持つ会話とその資源は終了を妨げず、担当のCLIも止めて10秒以内に終わる。 pyfltr: allow-comment
+    """
+    state_root = tmp_path / "state"
+    cli_pid = tmp_path / "delegate-cli.pid"
+    environment = _host_environment(state_root, "shutdown-test") | {
+        "TEST_DELEGATE_CLI_PID": str(cli_pid),
+        "TEST_DELEGATE_CASE": case,
+    }
+    monkeypatch.setenv("TEST_DELEGATE_CLI_PID", str(cli_pid))
+    monkeypatch.setenv("TEST_DELEGATE_CASE", case)
+    caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="shutdown-test")
+    source, _retained, processes = _launchable_source(
+        tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0\n" + _FINISHED_DELEGATE
+    )
+    # pyfltr: allow-comment ホストCLIは接続の後も生存し、会話の回収条件（ホストの終了）を満たさない。
+    lingering_host = "import subprocess, sys\nsubprocess.run(sys.argv[1:], check=True)\nsys.stdin.read()\n"
+    with service_lifetime.guard(state_root):
+        target = service_forward.ensure_service(caller, source)
+        command, client_environment = _host_cli(
+            tmp_path, lingering_host, _HOLDING_CLIENT, target, environment, hold=hold, ready=str(tmp_path / "caller-ready")
+        )
+        with subprocess.Popen(command, env=client_environment, stdin=subprocess.PIPE) as caller_cli:
+            try:
+                deadline = time.monotonic() + 30
+                while not cli_pid.exists() or not (tmp_path / "caller-ready").exists():
+                    assert caller_cli.poll() is None, "呼出元のホストCLIが先に終了した"
+                    assert time.monotonic() < deadline, "終了した担当を持つ会話が作られない"
+                    time.sleep(0.05)
+                delegate_cli = process_identity.ProcessIdentity.of(int(cli_pid.read_text(encoding="utf-8")))
+                assert delegate_cli is not None
+                processes[0].send_signal(signal.SIGTERM)
+                assert processes[0].wait(timeout=10) == 0
+                assert not delegate_cli.exists()
+            finally:
+                caller_cli.kill()
 
 
 @pytest.mark.asyncio

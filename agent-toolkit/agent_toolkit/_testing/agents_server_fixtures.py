@@ -11,7 +11,7 @@ import pytest
 from agent_toolkit._agents_server import logging_config, shared_layout, state
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import agents_wait_support
+from agent_toolkit._testing import agents_wait_support, service_lifetime
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 
 
@@ -126,3 +126,13 @@ def supply_backend_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
         }
 
     monkeypatch.setattr(billing_connection, "profile_for_launch", profile)
+
+
+@pytest.fixture
+def recovered_previous_generations(
+    tmp_path: pathlib.Path, agents_server_isolation: None, _owner_session_environment: None
+) -> Generator[None]:
+    """旧世代の管理サービスを子プロセスで動かす試験を隔離し、失敗や中断でも別プロセスが子を回収する。  pyfltr: allow-comment"""
+    del agents_server_isolation, _owner_session_environment
+    with service_lifetime.guard(tmp_path / "state"):
+        yield
