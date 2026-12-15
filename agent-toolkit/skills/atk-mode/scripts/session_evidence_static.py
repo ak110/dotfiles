@@ -147,5 +147,10 @@ class StaticValues:
             for result in self.expand(word[: match.start()] + choice + word[match.end() :], expansion=expansion)
         )
 
+    def supplies(self, name: str) -> tuple[str, ...]:
+        if name in self._invalid:
+            return ()
+        return tuple(self._supplies.get(name, ()))
+
     def variants(self, words: Sequence[str]) -> list[tuple[str, ...]]:
         return list(itertools.product(*(self.expand(word) for word in words)))
