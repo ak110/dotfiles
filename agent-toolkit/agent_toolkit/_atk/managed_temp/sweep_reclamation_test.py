@@ -8,8 +8,6 @@ import json
 import os
 import pathlib
 import shutil
-import subprocess
-import sys
 import typing
 from types import SimpleNamespace
 
@@ -27,6 +25,7 @@ from agent_toolkit._atk.managed_temp.sweep_test_support import (
 )
 from agent_toolkit._atk.managed_temp.sweep_test_support import _default_free_ratio as _default_free_ratio
 from agent_toolkit._common import file_lock, plugin_root_leases
+from agent_toolkit._testing import managed_temp_support
 
 pytestmark = pytest.mark.windows
 
@@ -473,9 +472,7 @@ def test_free_ratio_environment_disables_reclaim(monkeypatch: pytest.MonkeyPatch
 
 def test_space_pressure_keeps_area_whose_owner_process_is_alive(monkeypatch: pytest.MonkeyPatch) -> None:
     _first_sweep_done()
-    with subprocess.Popen([sys.executable, "-c", "pass"]) as finished:
-        finished.wait()
-        dead_token = f"{finished.pid} "
+    dead_token = managed_temp_support.ended_owner_token()
     direct = _area("direct-abc", days=3, files={"big": "x" * 300, sweep.OWNER_FILE: sweep.owner_token()})
     nested = _area(
         "session-abc",

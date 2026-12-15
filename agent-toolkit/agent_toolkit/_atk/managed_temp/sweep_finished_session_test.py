@@ -6,8 +6,6 @@ import datetime
 import json
 import os
 import pathlib
-import subprocess
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +17,7 @@ from agent_toolkit._atk.managed_temp.sweep_test_support import _default_free_rat
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import lease as wi_lease
 from agent_toolkit._common import process_identity, registry_index, session_registry
+from agent_toolkit._testing import managed_temp_support
 from agent_toolkit._testing.git_repository import init_repository, run_git
 
 pytestmark = pytest.mark.windows
@@ -26,9 +25,7 @@ pytestmark = pytest.mark.windows
 
 @pytest.fixture(name="dead_token")
 def _dead_token() -> str:
-    with subprocess.Popen([sys.executable, "-c", "pass"]) as process:
-        process.wait(timeout=10)
-    return str(process.pid)
+    return managed_temp_support.ended_owner_token()
 
 
 @pytest.fixture(autouse=True)

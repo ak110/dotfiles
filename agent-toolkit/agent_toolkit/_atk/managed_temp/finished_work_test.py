@@ -5,11 +5,13 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import resources, sweep
 from agent_toolkit._common import process_identity, session_activity
+from agent_toolkit._testing import managed_temp_support
 from agent_toolkit._testing.git_repository import git_output, init_repository, run_git
 
 pytestmark = pytest.mark.windows
@@ -37,7 +39,7 @@ def test_sweep_unregisters_finished_worktrees_and_reclaims_verification(
     assert not managed_temp.sweep_managed_temp(now=_NOW, force=True).failed
     repo = init_repository(tmp_path / "repo", initial_branch="main", commit_message="base")
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
-        dead = f"{owner.pid}"
+        dead = sweep.owner_token(process_identity.ProcessIdentity.capture(psutil.Process(owner.pid)))
         if owner_source == "activity":
             identity = process_identity.ProcessIdentity.of(owner.pid)
             assert identity is not None
@@ -85,12 +87,11 @@ def test_sweep_unregisters_finished_worktrees_and_reclaims_verification(
 )
 def test_sweep_keeps_unsafe_worktree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, keep: str) -> None:
     repo = init_repository(tmp_path / "repo", initial_branch="main", files={".gitignore": "ignored\n"}, commit_message="base")
-    with subprocess.Popen([sys.executable, "-c", "pass"]) as owner:
-        owner.wait(timeout=10)
+    dead = managed_temp_support.ended_owner_token()
     area = managed_temp.resolve_session_temp("keep")
     marker = area / sweep.OWNER_FILE
     if keep != "unknown-owner":
-        marker.write_text(sweep.owner_token() if keep == "live-owner" else str(owner.pid), encoding="ascii")
+        marker.write_text(sweep.owner_token() if keep == "live-owner" else dead, encoding="ascii")
     trial = area / "trial"
     run_git(repo, "worktree", "add", "--detach", str(trial))
     if keep == "locked":

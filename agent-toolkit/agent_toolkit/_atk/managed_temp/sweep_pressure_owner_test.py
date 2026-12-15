@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import resources, sweep, work_dir
 from agent_toolkit._common import process_identity
+from agent_toolkit._testing import managed_temp_support
 from agent_toolkit._testing.git_repository import init_repository, run_git
 
 pytestmark = pytest.mark.windows
@@ -33,9 +34,7 @@ def _mark(directory: pathlib.Path, token: str, *, filename: str = sweep.WORK_OWN
 
 
 def _ended_owner() -> str:
-    with subprocess.Popen([sys.executable, "-c", "pass"]) as owner:
-        owner.wait(timeout=10)
-    return str(owner.pid)
+    return managed_temp_support.ended_owner_token()
 
 
 @pytest.fixture(autouse=True)
