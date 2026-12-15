@@ -5,7 +5,8 @@
 `agents_server`はengineとしてAntigravity CLI（`agy`）を持つ。
 
 委譲起動は改変しない`agy acp`へ標準入出力のJSON-RPCで接続する。
-サブスクリプションでの起動では、環境からAPIキーを除く。
+サブスクリプションでの起動では、環境からAPIキーを除き、`initialize`が`oauth-personal`を示せば会話を開く前に`authenticate`でその方式を選ぶ。
+ACPは保存済みのGoogleログインを自動では読み込まないことがあり、その場合は認証要求なしの`session/new`を拒否するためである（[サブスクリプション接続の認証](audit-records-antigravity.md#サブスクリプション接続の認証)）。
 Gemini系のAPI接続で起動する場合（配分が選んだ場合と、サブスクリプションの枯渇で特典へ切り替える場合）だけ、子プロセスの`GEMINI_API_KEY`へ対応するキーを渡し、ACPの`initialize`の後に`authenticate`で`gemini-api-key`を選ぶ。
 `agy acp`は`--settings`を受け付けず、渡すとinitializeの前に使い方を出して終了するためである（20261215-075835-001.md）。
 登録簿の`gemini_connection`で特典（`credits`）と従量課金（`payg`）を区別する。
@@ -40,7 +41,7 @@ Antigravity CLIの権限を見直す作業は、この記録を根拠として�
 ## ACPでの会話とturnの管理
 
 委譲用のACPプロセスはturnごとに分け、次のturnは同じIDを`session/load`で読む。
-この方式は、従来の実行者登録、所有移譲、終了時のプロセス回収を保ち、異なる委譲先を同じプロセスに保持する管理を加えない。
+この方式は従来の実行者登録、所有移譲、終了時のプロセス回収を保ち、異なる委譲先を同じプロセスに保持する管理を加えない。
 起動時は`session/new`に固定の指示を渡し、継続では再取得したユーザー規範が変わったときだけ次の入力に含める。
 設定はその会話のモデル・effortを`session/set_config_option`で確定する。
 モードは`mode`の選択肢に`auto`がある時だけ`auto`へ設定する。

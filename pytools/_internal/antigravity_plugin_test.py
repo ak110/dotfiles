@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from agent_toolkit._common import plugin_environment, task_documents
 
 from pytools._internal import antigravity_plugin as subject
@@ -118,7 +119,12 @@ def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
     assert Path(mcp["agents_server"]["args"][0]) == target / "scripts/launch.py"
     assert (target / "agents/worker.md").is_file()
     assert not (target / "agents/execute.md").exists()
-    assert str(target / _REVIEW_ROLE) in (target / "agents/review.md").read_text()
+    review_definition = (target / "agents/review.md").read_text()
+    assert str(target / _REVIEW_ROLE) in review_definition
+    # pyfltr: allow-comment 役割の担当がコマンドを実行し記録を保存できるよう、agyへ道具と実行方針を渡す。
+    frontmatter = yaml.safe_load(review_definition.split("---\n")[1])
+    assert frontmatter["tools"] == ["read_file", "write_file", "edit_file", "run_command", "send_message"]
+    assert frontmatter["commandExecutionPolicy"] == "auto"
     assert subject.ROLE_DOCUMENT_DIRECTORY == task_documents.ROLE_DOCUMENT_DIRECTORY
     assert (target / "skills/long/SKILL.md").stat().st_size < 24_000
     assert (target / "skills/long/references/antigravity-full-instructions.md").read_text() == "全文を読む。\n" * 2000

@@ -429,14 +429,28 @@ def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]
     return view
 
 
+def _display_window(window: dict[str, Any], now: float) -> dict[str, Any]:
+    """画面へ渡す枠。Claudeの全体週次枠には、保護と同じ直近の消費速度の見込みを`forecast`で添える。  pyfltr: allow-comment
+
+    画面はこの値があれば使い、無い枠（他の枠と、値を渡さない旧版の端末）は窓の開始からの平均で計算する。
+    """
+    result = {key: window[key] for key in USAGE_WINDOW_FIELDS if key in window}
+    if window.get("engine") == "claude" and window.get("window_id") == "weekly_all" and window.get("scope") == "all":
+        prediction = claude_quota_guard.recent_forecast(window, claude_quota_guard.weekly_history(window, now), now)
+        if prediction.kind in {"exhausted", "sufficient"}:
+            result["forecast"] = asdict(prediction)
+    return result
+
+
 def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
     profiles = {engine: read_metadata(engine) for engine in USAGE_METADATA_FIELDS}
     # agyは画面が`/api/usage/antigravity`で直接取得して表示するため、観測を重ねない。  # pyfltr: allow-comment
     observed_windows = [window for window in profile_windows(observed) if window["engine"] in USAGE_METADATA_FIELDS]
     windows = display_windows(observed_windows, observed.get("history"))
+    now = time.time()
     claude_account = profiles["claude"].get("account")
     result: dict[str, Any] = {
-        "windows": [{key: window[key] for key in USAGE_WINDOW_FIELDS if key in window} for window in windows],
+        "windows": [_display_window(window, now) for window in windows],
         "metadata": {
             engine: {key: profiles[engine][key] for key in fields if key in profiles[engine]}
             for engine, fields in USAGE_METADATA_FIELDS.items()

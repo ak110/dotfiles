@@ -20,6 +20,10 @@ USAGE_LIMIT = "usage_limit"
 CREDIT_SHORTAGE = "api_credits"
 """APIの残高不足。  pyfltr: allow-comment"""
 AUTHENTICATION = "authentication"
+CODEX_UNAUTHORIZED = "unauthorized"
+"""Codexの`codexErrorInfo`が認証の失敗を示す値。  pyfltr: allow-comment"""
+_AUTHENTICATION_STATUS = frozenset({401, 403})
+_AUTHENTICATION_MARKERS = ("authentication_error", "invalid_api_key", "not logged in")
 REASONS = frozenset({USAGE_LIMIT, CREDIT_SHORTAGE, AUTHENTICATION})
 
 JOURNAL_KEY = "quota_failure"
@@ -163,6 +167,42 @@ def classify(error: object, *, engine: str | None = None) -> Failure | None:
     return dataclasses.replace(single, engine=engine) if single is not None else None
 
 
+def authentication(error: object) -> bool:
+    """失敗の`error`が認証・権限の不受理によるかを返す。接続ごとの内訳と`cause`の入れ子も読む。  pyfltr: allow-comment"""
+    if not isinstance(error, Mapping):
+        return False
+    info = error.get("codexErrorInfo")
+    details = error.get(CONNECTION_DETAILS_KEY)
+    return (
+        error.get("apiErrorStatus") in _AUTHENTICATION_STATUS
+        or info == CODEX_UNAUTHORIZED
+        or any(
+            isinstance(item, Mapping) and item.get("httpStatusCode") in _AUTHENTICATION_STATUS
+            for item in (info.values() if isinstance(info, Mapping) else ())
+        )
+        or any(
+            isinstance(item, Mapping) and item.get("reason") == AUTHENTICATION
+            for item in (details.values() if isinstance(details, Mapping) else ())
+        )
+        or any(marker in str(error).casefold() for marker in _AUTHENTICATION_MARKERS)
+        or authentication(error.get("cause"))
+    )
+
+
+def public_judgement(error: object, engine: str | None = None) -> dict[str, Any] | None:
+    """`error`の判定の公開形。利用上限・残高不足でなければ、認証の失敗かだけを示す。  pyfltr: allow-comment
+
+    認証の失敗はユーザーの操作が要るため、スーパーバイザーが利用上限に起因する停止と区別する。
+    """
+    if (failure := classify(error, engine=engine)) is not None:
+        return failure.public()
+    return {"kind": AUTHENTICATION} if authentication(error) else None
+
+
+def is_authentication(value: object) -> bool:
+    return isinstance(value, Mapping) and value.get("kind") == AUTHENTICATION
+
+
 def status_field(status: str | None, error: object, engine: str | None) -> dict[str, Any]:
     """失敗で終わったsessionの判定を、結果の回収の後も`atk agents show`で照会できるよう状態の行へ載せる欄。
 
@@ -172,12 +212,12 @@ def status_field(status: str | None, error: object, engine: str | None) -> dict[
     """
     if status != "failed":
         return {}
-    failure = classify(error, engine=engine)
-    return {JOURNAL_KEY: failure.public()} if failure is not None else {}
+    judgement = public_judgement(error, engine)
+    return {JOURNAL_KEY: judgement} if judgement is not None else {}
 
 
 def from_public(value: object) -> Failure | None:
-    """`atk agents show`の`quota_failure`欄を読む。形が違えばNone。  pyfltr: allow-comment"""
+    """`atk agents show`の`quota_failure`欄を読む。認証の失敗と形の違う値はNone。  pyfltr: allow-comment"""
     if not isinstance(value, Mapping) or value.get("kind") not in (USAGE_LIMIT, CREDIT_SHORTAGE):
         return None
     raw = value.get("connections")

@@ -3,7 +3,7 @@
 import logging
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from agent_toolkit._agents_server import state, turn_state, wait_output_tracking
@@ -232,6 +232,7 @@ def _observed_axes(session: state.SessionState) -> dict[str, str | int | bool]:
 
 
 @given(st.lists(st.sampled_from(tuple(_ALLOWED_CHANGED_AXES)), min_size=1, max_size=35))
+@example(["complete", "reserve", "resume", "next", "resume"])
 def test_generated_turn_operations_preserve_state_edges(operations: list[str]) -> None:
     session = state.SessionState("thread", "/project")
     actions = {
@@ -275,7 +276,9 @@ def test_generated_turn_operations_preserve_state_edges(operations: list[str]) -
         elif operation in {"send", "lost"} and before["start"] == "STARTED":
             assert after["start"] == "STARTED"
         elif operation == "resume" and after["effort"] == "running":
-            assert before["effort"] in {"pending", "running"} and session.turn_completed
+            # 再開中は再開のturnを送るため、次turnの後もrunningが続き、resumeは何もしない。  pyfltr: allow-comment
+            assert before["effort"] in {"pending", "running"}
+            assert before["effort"] == "running" or session.turn_completed
         elif operation == "finish-resume" and before["effort"] == "running":
             assert after["effort"] == "none"
         assert (

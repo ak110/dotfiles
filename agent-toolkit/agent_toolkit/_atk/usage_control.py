@@ -198,10 +198,8 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
             initial_models=tuple(models),
             baseline_permissions=rows,
         )
-    review = dict(cutover.initial_models).get("review")
-    if review and not any(raw.startswith("agy:") for raw in review.split(",")):
-        updated = review + ",agy:gemini-4-hydrogen/medium"
-        models_with_agy = tuple((stage, updated if stage == "review" else value) for stage, value in cutover.initial_models)
+    models_with_agy = tuple((stage, config_resolution.with_review_agy(stage, value)) for stage, value in cutover.initial_models)
+    if models_with_agy != cutover.initial_models:
         cutover = cutover.model_copy(update={"initial_models": models_with_agy})
     if snapshot.cutover != cutover or snapshot.permissions != rows:
         if not store.update_permissions(

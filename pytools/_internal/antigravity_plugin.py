@@ -43,6 +43,13 @@ def _project_paths(value: object, target: Path) -> object:
     return value
 
 
+# pyfltr: allow-comment agyのサブエージェントはtoolsの指定がないとコマンド実行と書き込みができない（2026-12-15）。
+# pyfltr: allow-comment 道具名の誤りは担当を止めるため、agy 1.5.31で確かめた名前だけを並べる。
+_AGENT_CAPABILITIES = (
+    "tools:\n  - read_file\n  - write_file\n  - edit_file\n  - run_command\n  - send_message\ncommandExecutionPolicy: auto\n"
+)
+
+
 def plugin_directory(plugin_name: str) -> str:
     if plugin_name not in PLUGIN_NAMES:
         raise ValueError(f"未対応のAntigravity配布物: {plugin_name}")
@@ -118,7 +125,7 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
     for role in sorted((source / ROLE_DOCUMENT_DIRECTORY).glob("*.subagent.md"), key=lambda path: path.name):
         name = role.name.removesuffix(".subagent.md")
         definition = (
-            f"---\nname: {name}\ndescription: agent-toolkitの{name}担当を実行する\n---\n\n"
+            f"---\nname: {name}\ndescription: agent-toolkitの{name}担当を実行する\n{_AGENT_CAPABILITIES}---\n\n"
             f"最初に`{target / role.relative_to(source)}`を全文読み、担当の入力契約と手順に従う。\n"
             "必要な入力を委譲元から受け取ってから担当作業を実行する。\n"
         )

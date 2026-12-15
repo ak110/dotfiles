@@ -50,6 +50,7 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
         "test-linux-install",
         "test-linux-result",
         "test-windows-tests",
+        "test-windows-codex",
         "test-windows-install",
         "test-windows-result",
         "update-dotfiles-upgrade-windows",

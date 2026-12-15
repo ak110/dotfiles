@@ -46,60 +46,6 @@ def test_rate_and_duplicate(tmp_path, monkeypatch):
     assert subject.snapshot()["rates"] == {subject.rate_key(window): 1}
 
 
-def test_weekly_prediction_is_scoped_and_does_not_materialize_history(tmp_path, monkeypatch):
-    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(subject.time, "time", lambda: 3000.0)
-    window = subject.QuotaWindow(
-        "codex", "verified", "codex:secondary", 80, 10000, 1200, contract="pro", duration_seconds=604800
-    )
-    for stamp, used, active in ((1200, 80, 0), (2100, 89, 90), (3000, 98, 180)):
-        subject.observe(
-            [
-                replace(window, observed_at=stamp, used_percent=used),
-                replace(window, observed_at=stamp, account="other", used_percent=(stamp - 1200) / 20),
-                replace(window, observed_at=stamp, window_id="other:primary", used_percent=(stamp - 1200) / 20),
-            ],
-            setting_signature="s",
-            active_seconds=active,
-        )
-    expected = (0.1, 0.1, 10000)
-    predict = partial(
-        subject.weekly_prediction, account=window.account, contract=window.contract, window_id=window.window_id, setting="s"
-    )
-    assert predict() == pytest.approx(expected)
-    assert predict(now=3600) == pytest.approx(expected)
-    assert predict(now=3600.1) is None
-
-    def forbidden():
-        pytest.fail("定期確認に履歴の全読出しを使用した")
-
-    monkeypatch.setattr(subject, "_read", forbidden)
-    assert predict() == pytest.approx(expected)
-
-
-def test_weekly_prediction_does_not_reuse_activity_before_account_switch(tmp_path, monkeypatch):
-    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(subject.time, "time", lambda: 5400.0)
-    base = subject.QuotaWindow("codex", "a", "codex:secondary", 10, 10000, 0, contract="pro", duration_seconds=604800)
-    observe = partial(subject.observe, setting_signature="s")
-    predict = partial(subject.weekly_prediction, account="a", contract="pro", window_id="codex:secondary", setting="s")
-    for stamp, account, used, active in ((600, "a", 10, 0), (1500, "a", 11, 450), (2400, "a", 12, 900), (2700, "b", 80, 1050)):
-        observe([replace(base, observed_at=stamp, account=account, used_percent=used)], active_seconds=active)
-
-    returned_at = 3600.0
-    observe([replace(base, observed_at=returned_at, used_percent=13)], active_seconds=1500)
-    assert predict(now=3600) == pytest.approx((1 / 600, 0.5, 10000))
-    assert predict(now=3600, since=returned_at) is None
-
-    observe([replace(base, observed_at=4500, used_percent=14)], active_seconds=1950)
-    assert predict(now=4500, since=returned_at) == (1 / 450, None, 10000)
-
-    observe([replace(base, observed_at=5399, used_percent=15)], active_seconds=2400)
-    assert predict(now=5399, since=returned_at) == (1 / 450, None, 10000)
-    observe([replace(base, observed_at=5400, used_percent=16)], active_seconds=2401)
-    assert predict(now=5400, since=returned_at) == pytest.approx((1, 901 / 1800, 10000))
-
-
 @pytest.mark.parametrize(
     "count",
     [
@@ -114,7 +60,7 @@ def test_weekly_prediction_does_not_reuse_activity_before_account_switch(tmp_pat
         ),
     ],
 )
-def test_observe_and_prediction_work_does_not_scan_dense_history(tmp_path, monkeypatch, count):
+def test_observe_work_does_not_scan_dense_history(tmp_path, monkeypatch, count):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 20000.0)
     base = subject.QuotaWindow("codex", "a", "codex:secondary", 90, 30000, 19997, contract="pro", duration_seconds=604800)
@@ -142,9 +88,6 @@ def test_observe_and_prediction_work_does_not_scan_dense_history(tmp_path, monke
     monkeypatch.setattr(subject, "_database", measured)
     subject.observe([replace(base, observed_at=20000, used_percent=93)], setting_signature="s", active_seconds=4)
     assert steps < 3000
-    steps = 0
-    assert subject.weekly_prediction(account="a", contract="pro", window_id="codex:secondary", setting="s") == (1, None, 30000)
-    assert steps < 512
     assert len(subject.snapshot(include_history=True)["history"]) == min(10000, max(count, 3) + 1)
 
 
@@ -242,24 +185,6 @@ def test_activity_counters_from_other_producer_are_not_subtracted(tmp_path, monk
     assert list(subject.snapshot()["rates"].values()) == [1.0]
 
 
-def test_setting_history_survives_switch_without_crossing_reset(tmp_path, monkeypatch):
-    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(subject.time, "time", lambda: 500.0)
-    base = subject.QuotaWindow("codex", "a", "w", 10, 1000, 100, contract="plan")
-    for at, used, signature, seconds in [
-        (100, 10, "A", 0),
-        (200, 20, "A", 10),
-        (300, 30, "B", 20),
-        (400, 35, "B", 30),
-        (500, 40, "A", 40),
-    ]:
-        subject.observe([replace(base, observed_at=at, used_percent=used)], setting_signature=signature, active_seconds=seconds)
-    key = subject.rate_key(base)
-    assert subject.snapshot()["setting_rates"] == {"A": {key: 1.0}, "B": {key: 0.5}}
-    subject.observe([replace(base, observed_at=600, used_percent=1, resets_at=2000)], setting_signature="A", active_seconds=50)
-    assert not subject.snapshot()["setting_rates"]
-
-
 def test_activity_ratio_requires_recent_codex_history_from_one_producer(tmp_path, monkeypatch):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 3000.0)
@@ -275,7 +200,7 @@ def test_activity_ratio_requires_recent_codex_history_from_one_producer(tmp_path
     assert subject.snapshot(now=3001)["activity_ratio"] is None
 
 
-def test_seven_and_thirty_day_boundaries_and_independent_host_roots(tmp_path, monkeypatch):
+def test_thirty_day_boundary_and_independent_host_roots(tmp_path, monkeypatch):
     local, remote = tmp_path / "local", tmp_path / "remote"
     now = 3_000_000.0
     monkeypatch.setattr(subject.time, "time", lambda: now)
@@ -287,9 +212,6 @@ def test_seven_and_thirty_day_boundaries_and_independent_host_roots(tmp_path, mo
         (now, 88, 100),
     ):
         subject.observe([replace(window, observed_at=stamp, used_percent=used)], setting_signature="s", active_seconds=active)
-    predict = partial(subject.weekly_prediction, account="a", contract="pro", window_id="codex:secondary", setting="s")
-    assert predict() == pytest.approx((0.1, 100 / (7 * 86400), now + 9000))
-    assert predict(now=now + 1) == (0.1, None, now + 9000)
 
     claude = subject.QuotaWindow("claude", "a", "weekly_all", 20, None, now - 30 * 86400)
     subject.observe(
@@ -303,6 +225,6 @@ def test_seven_and_thirty_day_boundaries_and_independent_host_roots(tmp_path, mo
     monkeypatch.setattr(subject, "state_dir", lambda: remote)
     assert subject.snapshot(include_history=True)["history"] == []
     subject.observe([replace(window, account="b")], setting_signature="s", active_seconds=0)
-    assert predict() is None
+    assert {row["account"] for row in subject.snapshot()["windows"] if row["engine"] == "codex"} == {"b"}
     monkeypatch.setattr(subject, "state_dir", lambda: local)
-    assert predict() is not None
+    assert {row["account"] for row in subject.snapshot()["windows"] if row["engine"] == "codex"} == {"a"}

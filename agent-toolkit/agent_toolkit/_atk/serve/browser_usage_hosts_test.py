@@ -454,3 +454,55 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
     row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
     await expect(section.locator("h3")).to_have_text("Claude")
     await expect(row.locator(".metric-percent")).to_have_text("使用率 46%")
+
+
+@pytest.mark.parametrize("reading", ["local", "remote"])
+async def test_merged_claude_weekly_forecast_comes_from_the_adopted_reading(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, reading: str
+) -> None:
+    """2台の観測をまとめた行は、使用率を採用した観測の見込みを使う。  pyfltr: allow-comment"""
+    now = time.time()
+    resets_at = (int(now) // 60 + 6 * 1440) * 60
+    local_at, remote_usage_at = (now - 60, now - 900) if reading == "local" else (now - 900, now - 60)
+    usage_settings.record_metadata("claude", {"account": "euryale-claude", "contract": "max", "account_key": "mail-a"})
+    usage_settings.record_claude_report_fetch("euryale-claude", local_at, [["weekly_all", "all"]])
+    usage_observation.observe(
+        [usage_observation.QuotaWindow("claude", "euryale-claude", "weekly_all", 4, resets_at, local_at, contract="max")],
+        setting_signature="hosts",
+        active_seconds=0,
+    )
+    _serve_local_only(monkeypatch)
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("stheno",))
+    remote = {
+        "windows": [
+            _window(
+                "claude",
+                "weekly_all",
+                50,
+                now,
+                resets_at=resets_at,
+                usage_observed_at=remote_usage_at,
+                forecast={"kind": "exhausted", "at": now + 3600},
+            )
+        ],
+        "metadata": {"claude": {}, "codex": {}},
+        "accounts": {"claude": {"key": _key("claude", "mail-a")}, "codex": {"key": None}},
+        "report_fetch": {"at": now, "windows": [["weekly_all", "all"]]},
+        "refresh_failures": [],
+    }
+    monkeypatch.setattr(
+        settings_routes, "_remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None)
+    )
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator('section[aria-labelledby="usage-claude"]')
+    bar = section.get_by_role("progressbar", name="週 · 全体の使用率")
+    row = section.locator(".metric-row").filter(has=page.get_by_role("heading", name="週 · 全体", exact=True))
+    if reading == "local":
+        await expect(bar).to_have_attribute("value", "4")
+        await expect(row).not_to_contain_text("上限に達する見込み")
+    else:
+        await expect(bar).to_have_attribute("value", "50")
+        await expect(row.locator("p.metric-warning")).to_contain_text("上限に達する見込み")

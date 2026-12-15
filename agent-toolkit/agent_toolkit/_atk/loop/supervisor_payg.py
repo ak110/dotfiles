@@ -69,7 +69,7 @@ def drop_failing_engine(state: State, now: float) -> bool:
         return False
     state.rejected_payg[engine] = until
     count = len(state.failures)
-    state.failures, state.payg_stops = [], []
+    state.failures, state.payg_stops, state.limit_stops = [], [], []
     print(
         f"オーケストレーターが{engine}の従量課金の接続で{count}回続けて止まった。"
         f"{clock(until)}まで{engine}の従量課金も外し、残る候補で後任を起動する",

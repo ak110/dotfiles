@@ -225,8 +225,6 @@ def _insert(
     run, ordinal = seq, 0
     if old is not None and before is not None:
         prior = old["window"]
-        if _different_window(prior, window):
-            db.execute("DELETE FROM rates WHERE identity=?", (key,))
         if (
             old.get("producer")
             and old["producer"] == row.get("producer")
@@ -243,8 +241,6 @@ def _insert(
         (seq, key, rate_key(QuotaWindow(**window)), window["observed_at"], run, ordinal, row.get("activity_total"), payload),
     )
     _put_latest(db, key, window, seq, run, ordinal, payload)
-    if row["rate"] is not None:
-        db.execute("INSERT OR REPLACE INTO rates VALUES (?, ?, ?)", (key, row["setting"], seq))
 
 
 def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None) -> None:
@@ -548,60 +544,6 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
             _set_value(db, name, value)
 
 
-def weekly_prediction(
-    *, account: str, contract: str, window_id: str, setting: str, now: float | None = None, since: float | None = None
-) -> tuple[float, float | None, float | None] | None:
-    now = time.time() if now is None else now
-    root = state_dir()
-    if _load_legacy(root) != _FORMAT:
-        return None
-    window = QuotaWindow("codex", account, window_id, None, None, now, contract=contract, duration_seconds=604800)
-    target = rate_key(window)
-    key = _identity(asdict(window))
-    with _database(root, read_only=True) as db:
-        latest = _latest(db, key)
-        if latest is None:
-            return None
-        current = json.loads(latest["payload"])["window"]
-        if rate_key(QuotaWindow(**current)) != target or current["used_percent"] is None:
-            return None
-        result = db.execute(
-            """SELECT h.payload FROM rates r JOIN history h ON h.seq=r.seq
-               WHERE r.identity=? AND r.setting=? AND h.target=? AND h.stamp>=?""",
-            (key, setting, target, now - 600),
-        ).fetchone()
-        if result is None:
-            return None
-        row = json.loads(result[0])
-        if (
-            since is not None
-            and db.execute(
-                "SELECT 1 FROM history WHERE target=? AND stamp>=? AND stamp<? LIMIT 1",
-                (target, since, row["window"]["observed_at"]),
-            ).fetchone()
-            is None
-        ):
-            return None
-        if row["window"]["resets_at"] != current["resets_at"] or row["window"]["used_percent"] > current["used_percent"]:
-            return None
-        end = db.execute(
-            """SELECT stamp, run, ordinal, activity FROM history
-               WHERE target=? AND stamp BETWEEN ? AND ? ORDER BY stamp DESC LIMIT 1""",
-            (target, max(now - 600, since) if since is not None else now - 600, now),
-        ).fetchone()
-        ratio = None
-        if end is not None:
-            start = db.execute(
-                "SELECT stamp, ordinal, activity FROM history WHERE target=? AND run=? AND stamp>=? ORDER BY stamp LIMIT 1",
-                (target, end["run"], max(now - 7 * 86400, since) if since is not None else now - 7 * 86400),
-            ).fetchone()
-            if start is not None and end["ordinal"] - start["ordinal"] >= 2 and end["stamp"] - start["stamp"] >= 1800:
-                active = end["activity"] - start["activity"]
-                if active > 0:
-                    ratio = active / (end["stamp"] - start["stamp"])
-        return row["rate"], ratio, current["resets_at"]
-
-
 def snapshot(*, now: float | None = None, include_history: bool = False) -> dict[str, Any]:
     if now is None:
         now = time.time()
@@ -614,42 +556,12 @@ def snapshot(*, now: float | None = None, include_history: bool = False) -> dict
         if previous is None or previous["observed_at"] < window["observed_at"]:
             current[window["engine"]] = window
     rates: dict[str, float] = {}
-    setting_rates: dict[str, dict[str, float]] = {}
     for row in rows:
         window = row["window"]
         if row["rate"] is not None and now - window["observed_at"] <= 600:
             key = rate_key(QuotaWindow(**window))
             rates[key] = row["rate"]
 
-    latest = {rate_key(QuotaWindow(**row["window"])): row["window"] for row in rows}
-    previous_windows: dict[tuple[str, ...], dict[str, Any]] = {}
-    for row in sorted(data["observations"], key=lambda item: item["window"]["observed_at"]):
-        window = row["window"]
-        key = rate_key(QuotaWindow(**window))
-        identity = tuple(window[field] for field in ("engine", "account", "window_id", "scope"))
-        prior = previous_windows.get(identity)
-        if prior is not None and (
-            rate_key(QuotaWindow(**prior)) != key
-            or prior["resets_at"] != window["resets_at"]
-            or (
-                prior["used_percent"] is not None
-                and window["used_percent"] is not None
-                and window["used_percent"] < prior["used_percent"]
-            )
-        ):
-            for setting in setting_rates.values():
-                setting.pop(rate_key(QuotaWindow(**prior)), None)
-        previous_windows[identity] = window
-        current_window = latest.get(key)
-        if (
-            row["rate"] is not None
-            and now - window["observed_at"] <= 600
-            and current_window is not None
-            and window["resets_at"] == current_window["resets_at"]
-            and current_window["used_percent"] is not None
-            and window["used_percent"] <= current_window["used_percent"]
-        ):
-            setting_rates.setdefault(row["setting"], {})[key] = row["rate"]
     result = {
         "windows": [row["window"] for row in rows],
         "current_windows": [
@@ -659,7 +571,6 @@ def snapshot(*, now: float | None = None, include_history: bool = False) -> dict
             == (current[row["window"]["engine"]]["account"], current[row["window"]["engine"]]["contract"])
         ],
         "rates": rates,
-        "setting_rates": {setting: values for setting, values in setting_rates.items() if values},
         "mixed": data["mixed"],
         "activity_ratio": _codex_activity_ratio(data["observations"], now),
         "last_observed_at": max((row["window"]["observed_at"] for row in rows), default=None),

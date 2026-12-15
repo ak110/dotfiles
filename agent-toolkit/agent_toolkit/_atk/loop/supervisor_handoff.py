@@ -8,7 +8,14 @@ import pathlib
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import candidate_exclusions
-from agent_toolkit._atk.loop import judgment, retention, supervisor_payg, supervisor_records, supervisor_streaks
+from agent_toolkit._atk.loop import (
+    judgment,
+    retention,
+    supervisor_limits,
+    supervisor_payg,
+    supervisor_records,
+    supervisor_streaks,
+)
 from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -68,7 +75,7 @@ class Handoffs(Wakes):
 
         def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool: ...
 
-        def _failed(self, now: float, detail: str) -> Outcome: ...
+        def _failed(self, now: float, detail: str, cause: str | None = None) -> Outcome: ...
 
     def _observe_distribution(self, now: float, distribution: str) -> None:
         """採用済みの配布物との不一致と、値が変わった時刻を記録する。  pyfltr: allow-comment
@@ -261,16 +268,19 @@ class Handoffs(Wakes):
         elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now) and not requires_release:
             self.ops.stop(st.orchestrator)
             # 休止の後も止まり続けるなら、ユーザーが原因を確かめられるよう1回だけ通知する。  # pyfltr: allow-comment
+            # 利用上限に起因する停止は枠のリセットで戻るため、記録と表示だけにする。  # pyfltr: allow-comment
+            cause = supervisor_limits.cause(st)
             self._failure_continues(
                 now,
                 STOPS,
                 STOPS_LABEL,
                 "起動しても止まる",
-                reason,
+                cause or reason,
+                notify_user=cause is None,
                 hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で止まった理由を確かめる",
                 stale_after=supervisor_streaks.STOPS_FAILURE_STALE_SECONDS,
             )
-            return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")
+            return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}", cause)
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
         if requires_release:
             st.pending_handoff["release"] = "waiting"

@@ -67,6 +67,21 @@ ACP通知のどちらにも子の会話IDや結果原本がなく、親の生成
 再検証は隔離ディレクトリで実際の`agy acp`を接続し、同じ会話IDへの追送・実行中の中断と`session/update`を採取する。
 子の試行では子の開始と完了が別turnにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。
 
+### サブスクリプション接続の認証
+
+2026年12月16日、euryaleでAntigravity ACP Server 1.5.31に`agy acp --dangerously-skip-permissions`で接続した。
+実HOMEには`agy -p`が使う保存済みのGoogleログインがあり、`agy -p /usage`は成功した。
+`authenticate`を送らずに`session/new`を送ると、-32000（`Authentication required`）で拒否された。
+ACPのログ（`~/.gemini/antigravity-cli/log/acp-server-*.log`）には、保存済みのトークンを読もうとした記録がなかった。
+代わりに`Silent sign-in failed; session requests fail with auth_required until the client signs in.`を記録した。
+2026年12月14日の1.5.30では、同じ送り方でもトークンを読み込んで認証できていた（`ChainedAuth: authenticated via keyring`）。
+2026年12月15日の1.5.30ではすでに拒否されており、版の番号だけでは挙動を判別できない。
+`initialize`の`authMethods`が示す`oauth-personal`で`authenticate`を送ると、ブラウザーを開かずに保存済みのトークンを読み込んで成功した（`ChainedAuth: authenticated via keyring`）。
+続く`session/new`と、`claude-sonnet-5-5`・`low`への短い返却の要求は`end_turn`で終わった。
+保存済みのログインがない空のHOMEで同じ`authenticate`を送ると、画面がない環境ではすぐに-32603（`No browser is available here …`）を返し、`agy acp --login`でのログインを案内した。
+agents_serverはサブスクリプションの接続でこの方式が示されていれば、会話を開く前に`authenticate`を送る（`_agents_server/antigravity_acp.py`の`AcpSession.open`）。
+再検証では実HOMEで`agy acp`へ接続し、`authenticate`を送らない`session/new`と、`oauth-personal`の`authenticate`の後の`session/new`の応答を記録する。
+
 ### Auto modeを選べないホストでの自動承認
 
 2026年12月15日、euryale（Debian 13）でAntigravity ACP Server 1.5.31に`agy acp --dangerously-skip-permissions`で接続した。

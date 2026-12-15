@@ -137,6 +137,7 @@ def test_rejects_secret(tmp_path: pathlib.Path) -> None:
         ("metrics.json", '{"input_tokens": 1234, "cache_read_tokens": 99}\n'),
         ("summary.md", "| output_tokens: 5120 |\n"),
         ("measure.py", "    short_write_tokens=s\n"),
+        ("rec_cost.py", '    "mean_read_tokens": round(sum(reads)/len(reads)) if reads else 0,\n'),
     ],
 )
 def test_accepts_token_counts_and_identifier_assignments(tmp_path: pathlib.Path, filename: str, content: str) -> None:

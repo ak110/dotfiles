@@ -21,8 +21,11 @@ function link(text, href) {
   return node;
 }
 
+// pyfltr: allow-comment Claudeの全体週次枠は、サーバーが新規起動の保護と同じ直近の消費速度で求めた見込み（forecast）を使う。値を渡さない旧版の端末と他の枠は窓の開始からの平均で計算する。
 function predictionFor(window, now) {
-  return Number.isFinite(window.resets_at) && window.resets_at <= now ? {kind: "expired"} : forecast(window, now);
+  if (Number.isFinite(window.resets_at) && window.resets_at <= now) return {kind: "expired"};
+  const local = forecast(window, now);
+  return window.forecast && (local.kind === "exhausted" || local.kind === "sufficient") ? window.forecast : local;
 }
 
 // pyfltr: allow-comment リセット予定を過ぎた枠は今の値を持たないため、行を出さない。
@@ -41,7 +44,7 @@ function mergedWindow(windows) {
   const readings = windows.filter(window => Number.isFinite(window.used_percent) && window.resets_at === latest.resets_at);
   if (!readings.length) return latest;
   const reading = readings.reduce((kept, window) => measuredAt(window) > measuredAt(kept) ? window : kept);
-  return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading)};
+  return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading), forecast: reading.forecast};
 }
 
 // pyfltr: allow-comment 期間のある枠は時刻が分からなくても次回リセットの行を残し、過ぎた時刻は次回として示さない。

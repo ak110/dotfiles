@@ -205,7 +205,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 },
             ]
         )
-        assert len(jobs) == 31
+        assert len(jobs) == 34
     elif evidence in {"plugin-failed", "plugin-running"}:
         plugin = next(job for job in jobs if job["name"] == "plugin-version")
         if evidence == "plugin-running":
@@ -274,7 +274,7 @@ def _complete_owner_jobs() -> list[dict[str, Any]]:
         **{f"browser-e2e ({shard}/3)": "ブラウザーE2Eの実行" for shard in range(1, 4)},
         "pytest (3.15, 1/2)": "Python 3.15 pytest 直下",
         "pytest (3.15, 2/2)": "Python 3.15 pytest 直下",
-        **{f"pytest-toolkit (3.15, {shard}/6)": "Python 3.15 pytest toolkit" for shard in range(1, 7)},
+        **{f"pytest-toolkit (3.15, {shard}/8)": "Python 3.15 pytest toolkit" for shard in range(1, 9)},
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:
@@ -382,7 +382,7 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     elif candidate == "unexecuted-common-step":
         linux["steps"][0]["conclusion"] = "skipped"
     elif candidate == "unexecuted-toolkit-step":
-        next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/6)")["steps"][0]["conclusion"] = "skipped"
+        next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/8)")["steps"][0]["conclusion"] = "skipped"
     lint = next(job for job in jobs if job["name"] == "python-lint-other (3.15)")
     lint["steps"] = [
         {"name": "Python 3.15 pytest以外の検査", "conclusion": "skipped" if candidate == "unexecuted-lint-step" else "success"},

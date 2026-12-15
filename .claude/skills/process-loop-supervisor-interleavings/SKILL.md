@@ -1,10 +1,11 @@
 ---
-verified-digest: ad9934fef744c1d725df3ccf603ce7bc1de8f7e83522b7f9c16525e4477764ec
+verified-digest: 707b3cac080f5ae2f62bc64399a437a4a53cf5011e9548e7bc01106790679669
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_inbox.py`・
-  `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
+  `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・
+  `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
   監査役の扱いと、定期の仕事の順序・期日・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
@@ -14,6 +15,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_limits.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_records.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_streaks.py
@@ -76,6 +78,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     確定したときに残っている項目を除くことだけを確かめる。
   - 従量課金の可否（`payg_launch.available`）は工程によらず同じ値を返す。
     監査役が自身の工程（`review`）で照会することは`supervisor_audit_test.py`が確かめる。
+  - サブスクリプションの上限の観測（`supervisor_limits.observed_reset`）は、従量課金ありでは常に到達、なしでは常に未到達を返す。
+    停止の原因の判定と通知の有無は`supervisor_limits_test.py`と`_agents_server/process_loop_quota_test.py`が確かめる。
   - 代用は見限った起動の鍵も受付に記録を残すため、見限った鍵の照会が新しい起動になる順序は現れない。
     その照会に従量課金を指定しないことは`supervisor_audit_test.py`の`test_abandoned_audit_query_does_not_use_payg`が確かめる。
   - 従量課金の指定を受けたagents_serverが従量課金の巡だけで監査役を起動し、結果がオーケストレーターへ届くことはモデルの外である。
@@ -109,6 +113,10 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 ## 範囲と結果
 
+2026年12月15日、利用上限に起因する停止の記録と、その休止でUWIを登録しない判定を加えた後、Linuxで全範囲を実行した（6件、1,301秒）。
+性質1〜11に違反はなく、点検回数は各範囲で次の段落の値と一致した。
+利用上限に起因する停止が3回続く手順は範囲に入らないため、休止の原因の判定そのものは`supervisor_limits_test.py`が確かめる。
+変異`launch-query-uncaught`と`stop-ignored`も検出された。
 2026年12月15日、退いた宛先への確証待ちの打ち切りと、今の宛先のturn終了時の定期の仕事の解放を加え、解放した宛先の照会が永久に未確定を返すモデルと性質9へ改訂した後、Linuxで全範囲を実行した（6件、1,107秒）。
 性質1〜11に違反はなかった。
 従量課金なし・ありの順に点検回数を示す。
@@ -118,6 +126,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 - `deep`: 814,703回・819,857回
 
 その後、`supervisor.py`を行数上限に合わせて`supervisor_wakes.py`・`supervisor_handoff.py`へ純粋に分割し、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめた。
+2026年12月16日、利用上限に起因する停止の判定（WI 20261214-134438-001）を分割後の`supervisor.py`・`supervisor_handoff.py`へ載せ直した後に全範囲を実行した（6件、993秒）。
+性質1〜11に違反はなく、点検回数は上の各範囲の値と一致し、変異`launch-query-uncaught`と`stop-ignored`も検出された。
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。

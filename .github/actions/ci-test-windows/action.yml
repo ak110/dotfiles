@@ -30,17 +30,6 @@ runs:
         name: perf-work-windows-${{ github.run_attempt }}
         path: ${{ runner.temp }}/perf-work-windows.jsonl
         if-no-files-found: error
-    - name: Codex CLI 0.163.0の導入
-      shell: pwsh
-      run: '& "$env:DOTFILES_DIR\scripts\ci_install_codex.ps1"'
-    - name: Windows Codex command integration
-      shell: pwsh
-      working-directory: ${{ env.DOTFILES_DIR }}
-      run: '& "$env:DOTFILES_DIR\scripts\ci_codex_integration.ps1"'
-    - name: 公開入口ランチャーの動作確認
-      shell: pwsh
-      working-directory: ${{ env.DOTFILES_DIR }}
-      run: uv run --frozen --python 3.15 pytest -v -p no:cacheprovider bin/atk_launcher_test.py bin/update_dotfiles_launcher_test.py
     - name: 失敗時の診断ログを保存
       # 時間上限で止まったjobはcancelledで終わるため、その場合も原因調査用のログを残す。
       if: ${{ failure() || cancelled() }}

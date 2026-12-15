@@ -182,7 +182,6 @@ def test_cli_activity_excludes_post_exit_refresh_and_idle(monkeypatch: pytest.Mo
         clock[0] = 20
     observed = usage_observation.snapshot()
     assert list(observed["rates"].values()) == [0.5]
-    assert any('"chosen", "low", true' in signature for signature in observed["setting_rates"])
     clock[0] = 1000
     report(20)
     assert not usage_observation.snapshot()["rates"]

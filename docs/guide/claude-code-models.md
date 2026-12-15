@@ -76,15 +76,16 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
 保存値は最初の期間配分の見直し（移行）の時に一度だけ読み、以後に設定ファイルの値が変わっても初回候補は変わらない。
 記録済みの`review`の初回候補にagyがなければ、次の見直しで`agy:gemini-4-hydrogen/medium`を末尾に加える。
 冷開始ではCodexのサブスクリプションの枠を先に使うため、オーケストレーター（`orchestrate_model`）と執筆（`write_model`）以外の工程はCodexを先頭にしている。
+agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex・agyのGemini系の枠が尽きた時にも起動できるよう、同じ工程の末尾に置いている。
 
 | 工程のキー | 初回候補 |
 | --- | --- |
 | `orchestrate_model` | `claude:opus[1m]/medium,codex:astra/high` |
-| `execute_model` | `codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium` |
-| `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium` |
-| `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium` |
-| `chores_model` | `codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low` |
-| `chores_fast_model` | `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low` |
+| `execute_model` | `codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium` |
+| `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium` |
+| `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low` |
+| `chores_model` | `codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low,agy:claude-sonnet-5-5/low` |
+| `chores_fast_model` | `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low` |
 | `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium` |
 
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)を参照）

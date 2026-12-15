@@ -29,12 +29,14 @@ class Shard:
 SHARDS = (
     Shard("pytest-root", 1, 2),
     Shard("pytest-root", 2, 2),
-    Shard("pytest-toolkit", 1, 6),
-    Shard("pytest-toolkit", 2, 6),
-    Shard("pytest-toolkit", 3, 6),
-    Shard("pytest-toolkit", 4, 6),
-    Shard("pytest-toolkit", 5, 6),
-    Shard("pytest-toolkit", 6, 6),
+    Shard("pytest-toolkit", 1, 8),
+    Shard("pytest-toolkit", 2, 8),
+    Shard("pytest-toolkit", 3, 8),
+    Shard("pytest-toolkit", 4, 8),
+    Shard("pytest-toolkit", 5, 8),
+    Shard("pytest-toolkit", 6, 8),
+    Shard("pytest-toolkit", 7, 8),
+    Shard("pytest-toolkit", 8, 8),
 )
 JOBS = tuple(dict.fromkeys(shard.job for shard in SHARDS))
 

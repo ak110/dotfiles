@@ -23,10 +23,10 @@ def _windows_direct_targets() -> set[str]:
     jobs = workflow.get("jobs")
     if not isinstance(jobs, dict):
         return set()
-    windows_job = jobs.get("test-windows-tests")
-    if not isinstance(windows_job, dict):
-        return set()
-    targets = direct_pytest_targets({"jobs": {"test-windows-tests": windows_job}})
+    windows_jobs = {
+        name: job for name in ("test-windows-tests", "test-windows-codex") if isinstance(job := jobs.get(name), dict)
+    }
+    targets = direct_pytest_targets({"jobs": windows_jobs})
     return {target.split("::", maxsplit=1)[0] for target in targets}
 
 

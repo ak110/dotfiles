@@ -30,7 +30,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
     monkeypatch.setattr(config_resolution, "current_account", lambda product: f"{product}:{_ACCOUNTS[product]}")
     catalogs = {
         "codex": {_ASTRA: ["medium", "low"], "gpt-6-luna": ["medium"]},
-        "agy": {"gemini-4-neon": ["medium"], "gemini-4-hydrogen": ["medium"]},
+        "agy": {"gemini-4-neon": ["medium"], "gemini-4-hydrogen": ["medium"], "claude-sonnet-5-5": ["medium", "low"]},
     }
     monkeypatch.setattr(model_catalog, "cached", catalogs.get)
     assert _main(tmp_path, "config", "allocation", "claim") == 0
@@ -65,6 +65,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
         _candidate("write", "codex", _ASTRA),
         _candidate("review", "agy", "gemini-4-neon"),
         _candidate("orchestrate", "claude", "sonnet[1m]"),
+        _candidate("orchestrate", "agy", "claude-sonnet-5-5"),
         _candidate("execute", "claude", "sonnet[1m]"),
         _candidate("chores", "codex", "gpt-6-luna"),
     ):
@@ -77,6 +78,8 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
         _candidate("review", "claude", "sonnet"),
         _candidate("review", "codex", _ASTRA, "low"),
         _candidate("chores_fast", "codex", "gpt-6-luna"),
+        _candidate("review", "agy", "claude-sonnet-5-5"),
+        _candidate("chores_fast", "agy", "claude-sonnet-5-5", "low"),
     ]
     assert commit(candidates) == 0
     saved = store.snapshot().last_decision
@@ -101,5 +104,17 @@ def test_synchronize_adds_review_agy_only_once(tmp_path: Path):
     assert usage_control.synchronize(store) == second
     assert first.permissions == second.permissions
     assert config_settings.MODEL_DEFAULTS["review_model"] == (
-        "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium"
+        "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium"
     )
+
+
+def test_initial_review_without_cutover_adds_agy(tmp_path: Path):
+    """期間配分の見直しが起きず移行の記録が無いホストでも、reviewの保存値にagyを補う。  pyfltr: allow-comment"""
+    previous = "codex:gpt-6.3-astra/low,claude:sonnet[1m]/medium"
+    _write_config(tmp_path, {"review_model": previous, "execute_model": "codex:gpt-6.3-astra/medium"})
+    assert config_resolution.initial_stage_candidates(None, "review") == previous + ",agy:gemini-4-hydrogen/medium"
+    assert config_resolution.initial_stage_candidates(None, "execute") == "codex:gpt-6.3-astra/medium"
+    with_agy = previous + ",agy:gemini-4-neon/medium"
+    _write_config(tmp_path, {"review_model": with_agy})
+    assert config_resolution.initial_stage_candidates(None, "review") == with_agy
+    assert usage_control.local_store().snapshot().cutover is None, "保存値と移行の記録は書き換えない"
