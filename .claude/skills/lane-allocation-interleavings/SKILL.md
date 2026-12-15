@@ -1,5 +1,5 @@
 ---
-verified-digest: 17a692562590aecbd95a0be679fe79266dace1cc30547dd311d7eaff987f7a79
+verified-digest: 40e219ded74afcc6c71eccb6a7db2334a4684e39b3fc16b5a60126bf706d071d
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -107,6 +107,9 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 2026年12月14日、未送信の最終化済みレーンへ子孫のcommitを追加統合する経路と、延期WIの`WI:` trailerの統合前の照合（`lane_integration.py`、WI 20261214-002010-001）を足した後に全10シナリオ（56通り）を再実行し、違反はなかった。
 追加統合の判定は統合先HEADの読み取りだけを足し、統合先の更新は既存の`target_locked`の中の照合に任せる。
 統合先が判定の後に進んだ場合の拒否は`process_flow_publication_e2e_test.py`で確かめ、追加統合と他レーンの統合を並行させるシナリオはない。
+2026年12月15日、統合先の未追跡ファイルを統合の差分のパスと衝突する時だけ拒否する変更（`lane_integration_input.assert_target_untracked_clear`、WI 20261214-150807-001）を入れた。
+その後に全10シナリオ（56通り）を再実行し、違反はなかった。
+追加した照合は既存の`target_locked`の中で統合先のfast-forwardの直前に読むだけで、登録・排他・Gitの状態を書く経路を変えない。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

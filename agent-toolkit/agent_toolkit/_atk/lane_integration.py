@@ -45,6 +45,7 @@ def _update_target(
         if not args.no_merge:
             if _lane_records.git(worktree, "rev-parse", "HEAD") != state["new_head"]:
                 raise ValueError("検証済みHEADが変わっている")
+            _lane_integration_input.assert_target_untracked_clear(target, state["new_head"])
             _lane_records.git(target, "merge", "--ff-only", state["new_head"])
         state.update(phase="git-integrated", integrated_head=_lane_records.git(target, "rev-parse", "HEAD"))
         _lane_records.save(pathlib.Path(record["record_path"]), record)
