@@ -278,7 +278,16 @@ class DraftBasis:
             return _git_command.run(["-C", str(self.worktree), *args], capture_output=True, text=True, check=False, timeout=10)
 
         branch_ref = self.branch_ref
-        if not branch_ref.startswith("refs/heads/"):
+        if not branch_ref.startswith(("refs/heads/", "refs/remotes/")):
+            remote_ref = f"refs/remotes/{branch_ref}"
+            local_ref = f"refs/heads/{branch_ref}"
+            if (
+                "/" in branch_ref
+                and git("show-ref", "--verify", "--quiet", remote_ref).returncode == 0
+                and git("show-ref", "--verify", "--quiet", local_ref).returncode != 0
+            ):
+                branch_ref = remote_ref
+        if not branch_ref.startswith(("refs/heads/", "refs/remotes/")):
             if "/" in branch_ref:
                 candidates: set[str] = set()
                 local_ref = f"refs/heads/{branch_ref}"
@@ -301,7 +310,7 @@ class DraftBasis:
             raise self._invalid_branch()
         if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", self.oid) is None:
             raise WebInputError("起草の基点には完全なOIDが必要", next_action=DRAFT_BASIS_NEXT)
-        branch = branch_ref.removeprefix("refs/heads/")
+        branch = branch_ref.removeprefix("refs/heads/").removeprefix("refs/remotes/")
         if registered_branch is not None:
             destination = f"refs/heads/{registered_branch}"
             ref = f"refs/remotes/origin/{registered_branch}"
@@ -336,11 +345,11 @@ class DraftBasis:
         if separate:
             if git("show-ref", "--verify", "--quiet", branch_ref).returncode != 0:
                 raise BasisMismatch(
-                    f"基点のローカルブランチが無い: {branch}（宛先: {ref}、{self.label()}）", next_action=DRAFT_BASIS_NEXT
+                    f"基点のブランチが無い: {branch}（宛先: {ref}、{self.label()}）", next_action=DRAFT_BASIS_NEXT
                 )
             if git("merge-base", "--is-ancestor", self.oid, branch_ref).returncode != 0:
                 raise BasisMismatch(
-                    f"基点のコミットがローカルブランチ{branch}の先端または祖先でない（宛先: {ref}、{self.label()}）",
+                    f"基点のコミットがブランチ{branch}の先端または祖先でない（宛先: {ref}、{self.label()}）",
                     next_action=DRAFT_BASIS_NEXT,
                 )
             common = git("merge-base", self.oid, tip)
@@ -451,7 +460,7 @@ class DraftBasis:
 
     @staticmethod
     def _invalid_branch(candidate: str | None = None) -> WebInputError:
-        forms = "refs/heads/<ブランチ>、または宛先に実在する / を含まないブランチ名"
+        forms = "refs/heads/<ブランチ>、宛先に実在する / を含まないブランチ名、または取得済みの宛先ref（origin/<系統>）"
         action = (
             f"--draft-baseのブランチには {candidate} を指定する"
             if candidate

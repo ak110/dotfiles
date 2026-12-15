@@ -429,3 +429,28 @@ def test_edit_records_basis_for_changed_repo_only_from_new_destination(tmp_path,
     content = saved.read_text(encoding="utf-8")
     assert "target_repo: github.com/example/new-destination" in content
     assert f"target_commit: {other.base}" in content
+
+
+@pytest.mark.parametrize("form", ["origin/main", "refs/remotes/origin/main"])
+def test_fetched_destination_tip_is_accepted_while_local_branch_lags(tmp_path, capsys, destination, form):
+    tip = destination.advance(_write("src/app.py"))
+    local = git_repository.git_output(destination.repo, "rev-parse", "refs/heads/main")
+    options = ("--draft-base", form, tip)
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=(*options, "--dry-run")) == 0
+    preview = capsys.readouterr()
+    assert not preview.err
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 0
+    assert f"target_commit: {tip}" in _saved(tmp_path)[0]
+    assert git_repository.git_output(destination.repo, "rev-parse", "refs/heads/main") == local
+    assert git_repository.git_output(destination.repo, "rev-parse", "refs/remotes/origin/main") == tip
+
+
+def test_fetched_destination_ref_rejects_oid_outside_its_history(tmp_path, capsys, destination):
+    destination.advance(_write("docs/guide.md"))
+    git_repository.run_git(destination.repo, "switch", "-c", "side")
+    _write("src/app.py", "別系統")(destination.repo)
+    side = git_repository.commit_all(destination.repo, "side")
+    git_repository.run_git(destination.repo, "switch", "main")
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--draft-base", "origin/main", side)) == 1
+    assert "先端または祖先でない" in capsys.readouterr().err
+    assert not _saved(tmp_path)
