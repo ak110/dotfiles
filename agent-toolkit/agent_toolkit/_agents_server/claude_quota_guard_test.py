@@ -521,7 +521,7 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
 def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
-    assert process_loop_status._usage(2_000_000_010)["Claude"] is None
+    assert process_loop_status._usage(2_000_000_010)["Claude"] is False
     limit_policies.use(monkeypatch, "claude", reserve_percent=20)
     shown = process_loop_status._usage(2_000_000_010)["Claude"]
     assert isinstance(shown, str) and "閾値 80%" in shown

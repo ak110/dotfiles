@@ -276,7 +276,7 @@ def test_session_start_guides_main_to_entry_with_one_line(
     )
     for notice in (rules_context.ENTRY_START_NOTICE, rules_context.ENTRY_COMPACT_NOTICE):
         assert output.count(notice) == (1 if notice == expected else 0)
-    reading_guidance = ("指定せず既定に任せ", "両方に20,000", "届いていない部分だけ")
+    reading_guidance = ("1件ずつ別のセルで取得", "範囲を分け", "指定せず既定に任せ", "両方に20,000", "届いていない部分だけ")
     for requirement in reading_guidance:
         assert (requirement in output) is (expected is not None and host == "codex")
     if expected is None:

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import service_turns, session_errors, state
+from agent_toolkit._agents_server import manager_start, service_turns, session_errors, state
 from agent_toolkit._agents_server.antigravity_acp import AutoModeRejected
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
@@ -185,6 +185,36 @@ async def test_start_does_not_advance_candidate_when_backend_start_raises(
             await manager.start("plan", "調査", str(tmp_path))
 
         assert calls == [("first", "high")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("before_creation", [True, False])
+async def test_start_marks_only_failures_before_a_delegate_can_be_created(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    before_creation: bool,
+) -> None:
+    """候補の準備で抜けた例外だけに作成前の印を付け、backendの起動後の例外には付けない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(
+        _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "first", "high")]
+    )
+    async with _manager_with_fake("codex") as (manager, backend):
+
+        async def reject_reserve(_model_type: str) -> None:
+            raise ValueError("Codexの利用可能な接続がありません")
+
+        async def fail_start(*_args: Any, **_kwargs: Any) -> state.SessionState:
+            raise RuntimeError("backend unavailable")
+
+        if before_creation:
+            monkeypatch.setattr(manager_start.codex_weekly_reserve, "check_start", reject_reserve)
+        else:
+            monkeypatch.setattr(backend, "start", fail_start)
+        with pytest.raises((ValueError, RuntimeError)) as caught:
+            await manager.start("plan", "調査", str(tmp_path))
+
+    evidence = session_errors.start_not_created_evidence(caught.value)
+    assert evidence == (("candidate_preparation", "ValueError") if before_creation else None)
 
 
 @pytest.mark.asyncio

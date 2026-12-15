@@ -1,10 +1,28 @@
 import dataclasses
+import datetime
 import json
+import types
+import typing
 
 import pytest
 
 from agent_toolkit._agents_server import service_state, state, turn_state
-from agent_toolkit._common import claude_usage_limit, session_registry
+from agent_toolkit._common import claude_usage_limit, payg_spending, payg_wallet, session_registry
+
+_PAYG_TOPOLOGY = payg_spending.topology("claude", "", "host-a")
+# 検証を通して往復させる型ごとの実際の値。既定値のNoneだけでは変換の漏れが分からない。 pyfltr: allow-comment
+_VALIDATED_SAMPLES = {
+    "payg_turn": payg_spending.Turn(
+        "claude",
+        _PAYG_TOPOLOGY,
+        payg_wallet.Receipt(
+            topology=_PAYG_TOPOLOGY,
+            request=payg_wallet.Request(host="host-a", session="launch", turn="turn#1", estimate=10_000_000, margin=0),
+            week=datetime.date(2026, 12, 7),
+        ),
+        datetime.datetime(2026, 12, 9, 10, 30, 15, 123456, tzinfo=datetime.timezone(datetime.timedelta(hours=9))),
+    )
+}
 
 
 @pytest.mark.parametrize(
@@ -33,6 +51,7 @@ async def test_transfer_retains_control_state_and_creates_new_locks(hold: turn_s
         turn_end=turn_state.TurnEnd.COMPLETED,
         retention_deadline=123.4,
         codex_subagent_activity_ids={("thread", "turn", "item", "completed")},
+        payg_turn=_VALIDATED_SAMPLES["payg_turn"],
     )
     session.context_deliveries.record(session.context_deliveries.prefix("server", "案内"))
     copied = service_state.restore(json.loads(json.dumps(await service_state.snapshot(session))))
@@ -264,3 +283,63 @@ def test_registry_resolution_guard_round_trip() -> None:
     )
     codec = service_state._StateCodec()
     assert codec.decode(json.loads(json.dumps(codec.encode(expected)))) == expected
+
+
+def test_validated_types_round_trip_actual_values() -> None:
+    assert _VALIDATED_SAMPLES.keys() == service_state.VALIDATED_TYPES.keys()
+    codec = service_state._StateCodec()
+    for name, value in _VALIDATED_SAMPLES.items():
+        assert type(value) is service_state.VALIDATED_TYPES[name]
+        copied = codec.decode(json.loads(json.dumps(codec.encode(value))))
+        assert type(copied) is type(value) and copied == value, name
+    turn = _VALIDATED_SAMPLES["payg_turn"]
+    copied_turn = codec.decode(json.loads(json.dumps(codec.encode(turn))))
+    assert copied_turn.request == turn.request and copied_turn.started_at == turn.started_at
+
+
+def _leaf_types(hint: object) -> set[type]:
+    if isinstance(hint, typing.TypeAliasType):
+        return _leaf_types(hint.__value__)
+    origin = typing.get_origin(hint)
+    if origin is typing.Literal:
+        return set()
+    if origin is not None:
+        leaves = {origin} if isinstance(origin, type) and origin is not types.UnionType else set()
+        return leaves.union(*(_leaf_types(arg) for arg in typing.get_args(hint)))
+    if hint in (type(None), typing.Any, Ellipsis):
+        return set()
+    assert isinstance(hint, type), hint
+    return {hint}
+
+
+def test_every_wire_field_type_has_a_conversion() -> None:
+    """保存する欄の宣言型が、変換表にない型を含まないことを確かめる。
+
+    2026-12-14、従量課金の仮計上の型を変換表へ足さずに保存し、値が入った時だけ移譲が失敗した。
+    pyfltr: allow-comment
+    """
+    codec = service_state._StateCodec()
+    converted = (
+        {str, int, float, bool, list, tuple, dict, set, frozenset}
+        | set(codec._names)
+        | set(codec._enums.values())
+        | set(service_state.VALIDATED_TYPES.values())
+    )
+    pending = [
+        (field.name, hint)
+        for field in dataclasses.fields(state.SessionState)
+        if field.name not in service_state._NON_WIRE_FIELDS
+        for hint in [typing.get_type_hints(state.SessionState)[field.name]]
+    ]
+    # 状態の欄から届かない登録型も、同じcodecで単独に送るため走査の起点に含める。 pyfltr: allow-comment
+    pending.extend((name, cls) for name, cls in codec._types.items())
+    seen: set[type] = set()
+    while pending:
+        name, hint = pending.pop()
+        for cls in _leaf_types(hint) - seen:
+            seen.add(cls)
+            assert cls in converted, f"{name}: {cls.__qualname__}の変換がservice_stateにない"
+            if cls in codec._names:
+                # 型検査時だけimportする名前は、再公開しているstateの名前空間で解決する。 pyfltr: allow-comment
+                hints = typing.get_type_hints(cls, localns=vars(state))
+                pending.extend((f"{name}.{field}", hints[field]) for field in codec._field_names(cls))

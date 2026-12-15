@@ -10,9 +10,9 @@ import update_test_durations
 
 def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
     paths = []
-    for index, duration in enumerate((0.999, 1.0, 3.0, 1.5, 2.0, 4.0)[: 4 + browser_reports]):
+    for index, duration in enumerate((0.999, 1.0, 3.0, 1.5, 1.2, 1.1, 2.0, 4.0, 5.0)[: 6 + browser_reports]):
         path = tmp_path / f"{index}.xml"
-        classname = "pkg.sample_test.Class" if index < 4 else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
+        classname = "pkg.sample_test.Class" if index < 6 else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
         path.write_text(
             f'<testsuites><testsuite><testcase classname="{classname}" '
             f'name="test_value[{index}]" time="{duration}"/></testsuite></testsuites>',
@@ -22,7 +22,7 @@ def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
     return paths
 
 
-@pytest.mark.parametrize("browser_reports", [1, 2])
+@pytest.mark.parametrize("browser_reports", [1, 2, 3])
 def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser_reports: int) -> None:
     paths = _inputs(tmp_path, browser_reports)
     output = tmp_path / "durations.json"
@@ -33,10 +33,14 @@ def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pyt
         "pkg/sample_test.py::Class::test_value[1]": 1.0,
         "pkg/sample_test.py::Class::test_value[2]": 3.0,
         "pkg/sample_test.py::Class::test_value[3]": 1.5,
-        "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[4]": 2.0,
+        "pkg/sample_test.py::Class::test_value[4]": 1.2,
+        "pkg/sample_test.py::Class::test_value[5]": 1.1,
+        "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[6]": 2.0,
     }
-    if browser_reports == 2:
-        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[5]"] = 4.0
+    if browser_reports >= 2:
+        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[7]"] = 4.0
+    if browser_reports == 3:
+        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[8]"] = 5.0
     assert json.loads(first) == expected
     monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, reversed(paths)), "--output", str(output)])
     assert update_test_durations.main() == 0
@@ -83,7 +87,7 @@ def test_invalid_inputs_rejected(
     elif mode == "missing-shard":
         paths.pop()
     elif mode == "extra-shard":
-        paths.extend((tmp_path / "extra1.xml", tmp_path / "extra2.xml"))
+        paths.extend(tmp_path / f"extra{index}.xml" for index in range(3))
     elif mode == "read":
         paths[0].unlink()
     elif mode == "save":
@@ -104,8 +108,8 @@ def test_invalid_inputs_rejected(
     causes = {
         "duplicate-path": "重複なし",
         "duplicate-test": "重複",
-        "missing-shard": "toolkitの4本とブラウザーE2Eの1本か2本",
-        "extra-shard": "toolkitの4本とブラウザーE2Eの1本か2本",
+        "missing-shard": "toolkitの6本とブラウザーE2Eの1〜3本",
+        "extra-shard": "toolkitの6本とブラウザーE2Eの1〜3本",
         "xml": "XMLが不正",
         "empty": "試験がありません",
         "failed": "未成功",

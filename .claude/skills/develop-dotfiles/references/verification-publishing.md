@@ -67,7 +67,7 @@ jobとstepの時刻から準備・試験・保存にかかった時間を記録�
 ## CIで持つ検証
 
 CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
-Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で4分割した`pytest-toolkit (3.15, 1/4)`〜`(3.15, 4/4)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
+Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で6分割した`pytest-toolkit (3.15, 1/6)`〜`(3.15, 6/6)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれも最低Git 2.34.1で各テストを1回実行する。
 作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
 これらと次のジョブはローカルの`make test`の外にある。
@@ -82,7 +82,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。
 - `statusline-version`: `develop`とrelease branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。
-- `browser-e2e`: 実ブラウザーE2Eの2分割の結果を集約する必須check（ローカルでは`make test-browser`）。
+- `browser-e2e`: 実ブラウザーE2Eの3分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとfixture）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回push、`master`・`develop`・release branch・`ci-candidate/*`へのpushは両方を実行する。

@@ -14,8 +14,10 @@ import json
 import re
 import secrets
 import shlex
+import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from typing import Any
 
@@ -25,6 +27,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import env_values, operation_approvals
 lazy from agent_toolkit._atk import config_settings as _config_settings
 lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
+lazy from agent_toolkit._common import claude_quota_guard, usage_forecast, usage_settings
 lazy from agent_toolkit._common.usage_settings import temporary_settings
 
 TOOL_NAME = "atk config"
@@ -66,13 +69,64 @@ def _config_set_key(arguments: Sequence[str]) -> str | None:
     return None
 
 
+def _next_claude_reset() -> float | None:
+    """Claudeの全体週次枠の次回リセット。観測がないか、観測したリセットを過ぎていれば`None`を返す。  pyfltr: allow-comment"""
+    try:
+        window, _ = claude_quota_guard.observed()
+    except OSError, ValueError, sqlite3.Error:
+        return None
+    reset = window.get("resets_at") if window is not None else None
+    return float(reset) if isinstance(reset, int | float) and reset > time.time() else None
+
+
+def _is_pace_release(arguments: Sequence[str]) -> bool:
+    """Claude週次枠のペース保護だけを、次回リセットまで外す一時指定か、その戻しかを返す。  pyfltr: allow-comment
+
+    保護を越えるかはユーザーがエージェントに任せた利用枠の配分なので、承認の対象から外す。
+    外してよい場面かは、hookでは判定できないため、auto modeの許可ルール`Delegated Quota Allocation`とdelegateスキルが定める。
+    """
+    if usage_settings.CLAUDE_RESERVE_KEY not in arguments:
+        return False
+    values = normalize(arguments)
+    if values is None or values.get("key") != usage_settings.CLAUDE_RESERVE_KEY:
+        return False
+    if values.get("temporary_action") == "clear":
+        return True
+    until = values.get("until")
+    if values.get("value") != "off" or not isinstance(until, str):
+        return False
+    try:
+        limit = usage_settings.deadline(until)
+    except ValueError:
+        return False
+    reset = _next_claude_reset()
+    return reset is not None and (limit <= reset or usage_forecast.same_window(limit, reset))
+
+
+def pace_release_guidance(writes: Sequence[Sequence[str]]) -> str:
+    """承認の対象になったペース保護の解除を、承認の要らない形へ直す方法を返す。対象がなければ空。  pyfltr: allow-comment"""
+    if not any(usage_settings.CLAUDE_RESERVE_KEY in arguments for arguments in writes):
+        return ""
+    reset = _next_claude_reset()
+    if reset is None:
+        return (
+            f"{usage_settings.CLAUDE_RESERVE_KEY}の解除は次回リセットまでなら承認が要りません。"
+            "今は次回リセットを確認できないため、`atk config usage --refresh`で観測してから再実行してください。"
+        )
+    until = datetime.datetime.fromtimestamp(reset).astimezone().isoformat(timespec="seconds")
+    return (
+        f"{usage_settings.CLAUDE_RESERVE_KEY}の解除は、次回リセットまでなら承認が要りません。"
+        f"`atk config temporary set {usage_settings.CLAUDE_RESERVE_KEY} off --until {until}`で実行してください。"
+    )
+
+
 def protects_arguments(arguments: Sequence[str]) -> bool:
     """`atk config`に続く引数（`update`を除く）が接続・課金の設定か一時指定を書き換えるかを返す。  pyfltr: allow-comment"""
     arguments = tuple(arguments)
     if "--help" in arguments or "-h" in arguments:
         return False
     if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
-        return True
+        return not _is_pace_release(arguments)
     return arguments[:1] == ("set",) and _config_set_key(arguments) in PROTECTED_POLICY_KEYS
 
 
@@ -170,7 +224,7 @@ def _changes(tool_input: dict[str, Any]) -> list[tuple[str, str, str]]:
         )
         return [(key, _current(key, account=account), after)]
     if subcommand == "temporary" and tool_input.get("temporary_action") == "set" and isinstance(key, str):
-        if key == "claude_weekly_reserve":
+        if key == usage_settings.CLAUDE_RESERVE_KEY:
             return [(key, temporary_settings().get(key, "期間配分の方針"), str(tool_input.get("value")))]
         return [(key, _current(key), str(tool_input.get("value")))]
     if subcommand == "temporary":

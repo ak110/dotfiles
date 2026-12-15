@@ -4,6 +4,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import time
 from typing import Any
 
 import psutil
@@ -97,6 +98,135 @@ def test_update_ignores_unrelated_git_with_removed_cwd(monkeypatch: pytest.Monke
             stdout, stderr = process.communicate(timeout=15)
     assert process.returncode == 0, (stdout, stderr)
     assert not list((local / ".git").glob("update-dotfiles-index-*"))
+
+
+def _lockless_release(tmp_path: pathlib.Path) -> pathlib.Path:
+    return tmp_path / "lockless-release"
+
+
+def _finish_lockless_git(tmp_path: pathlib.Path, process: subprocess.Popen[str]) -> None:
+    _lockless_release(tmp_path).touch()
+    process.communicate(timeout=15)
+
+
+def _start_lockless_git(tmp_path: pathlib.Path, local: pathlib.Path, *, linger: float) -> subprocess.Popen[str]:
+    ready = tmp_path / "lockless-ready"
+    gate = tmp_path / "lockless_gate.py"
+    gate.write_text(
+        "import pathlib, sys, time\n"
+        "ready, release = map(pathlib.Path, sys.argv[1:3])\n"
+        "ready.touch()\n"
+        "deadline = time.monotonic() + float(sys.argv[3])\n"
+        "while not release.exists() and time.monotonic() < deadline: time.sleep(0.02)\n",
+        encoding="utf-8",
+    )
+    release = _lockless_release(tmp_path)
+    values = (sys.executable, gate, ready, release, linger)
+    alias = "!" + " ".join(shlex.quote(str(value).replace("\\", "/")) for value in values)
+    process = subprocess.Popen(
+        ["git", "-C", str(local), "-c", f"alias.linger={alias}", "linger"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    _wait_process_ready(process, ready)
+    return process
+
+
+def _push_upstream_change(local: pathlib.Path, seed: pathlib.Path) -> str:
+    (seed / "tracked.txt").write_text("upstream\n", encoding="utf-8")
+    _git(seed, "commit", "-am", "upstream")
+    _git(seed, "push")
+    _git(local, "fetch")
+    return _git(seed, "rev-parse", "HEAD")
+
+
+class _PacedTime:
+    def __init__(self, on_sleep: Any = None) -> None:
+        self.offset = 0.0
+        self.on_sleep = on_sleep
+
+    def monotonic(self) -> float:
+        return time.monotonic() + self.offset
+
+    def sleep(self, seconds: float) -> None:
+        if self.on_sleep is not None:
+            self.on_sleep()
+        self.offset += seconds
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(time, name)
+
+
+def test_update_waits_for_lockless_git_to_exit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    upstream = _push_upstream_change(local, seed)
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    process = _start_lockless_git(tmp_path, local, linger=30)
+    # 待機に入るまでgitを生存させ、最初の待機で終了させる。  pyfltr: allow-comment
+    # 経過は仮想の時計で数え、起動の遅さに左右されない。  pyfltr: allow-comment
+    monkeypatch.setattr(update_dotfiles_git, "time", _PacedTime(_lockless_release(tmp_path).touch))
+    try:
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
+        assert process.poll() is not None
+    finally:
+        _finish_lockless_git(tmp_path, process)
+    stderr = capsys.readouterr().err
+    assert "ロックを持たない実行中のgitの終了を待っています" in stderr
+    assert f"PID {process.pid}" in stderr
+    assert "未完了" not in stderr
+    assert _git(local, "rev-parse", "HEAD") == upstream
+
+
+def test_update_skips_when_lockless_git_outlives_wait(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    head = _git(local, "rev-parse", "HEAD")
+    _push_upstream_change(local, seed)
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("pull開始"))
+    process = _start_lockless_git(tmp_path, local, linger=60)
+    paced = _PacedTime()
+    monkeypatch.setattr(update_dotfiles_git, "time", paced)
+    try:
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10) == 1
+        assert process.poll() is None
+    finally:
+        _finish_lockless_git(tmp_path, process)
+    assert paced.offset >= 1
+    stderr = capsys.readouterr().err
+    assert "ロックを持たない実行中のgitの終了を待っています" in stderr
+    assert update_dotfiles_git.skip_message("既存のGit操作が進行中", True, None) in stderr
+    assert _git(local, "rev-parse", "HEAD") == head
+
+
+@pytest.mark.parametrize("state", ["MERGE_HEAD", "rebase-merge"])
+def test_update_skips_without_waiting_during_git_state_operation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], state: str
+) -> None:
+    local, _seed, _remote = _create_git_pair(tmp_path)
+    marker = local / ".git" / state
+    if state == "rebase-merge":
+        marker.mkdir()
+    else:
+        marker.write_text(_git(local, "rev-parse", "HEAD") + "\n", encoding="utf-8")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    monkeypatch.setattr(update_dotfiles_git, "_update_owned_git", lambda *_args, **_kwargs: pytest.fail("変更開始"))
+    process = _start_lockless_git(tmp_path, local, linger=30)
+    try:
+        started = time.monotonic()
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
+        elapsed = time.monotonic() - started
+    finally:
+        _finish_lockless_git(tmp_path, process)
+    assert elapsed < 10
+    stderr = capsys.readouterr().err
+    assert "終了を待っています" not in stderr
+    assert update_dotfiles_git.skip_message("既存のGit操作が進行中", state, None) in stderr
 
 
 @pytest.mark.parametrize("phase", ["pre-commit", "editor", "commit-a"])

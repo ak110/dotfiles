@@ -63,7 +63,8 @@ _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 
 _QUOTA_DESCRIPTION = (
     "着手済みの作業を完成させるために限り、理由を添えてClaude週次枠のペース保護を外す。"
-    "新しい作業には使わない。ユーザーが残りの枠の消費を指示した場合はatk config temporary setで指定する。"
+    "新しい作業には使わない。新しい作業か、この条件に当たらない着手済みの作業のために保護を外す場合は、delegateスキル「利用枠の配分」で判断し、"
+    "ユーザーに尋ねずにatk config temporary set claude_weekly_reserveで次回リセットまで外す。"
 )
 
 
@@ -345,7 +346,7 @@ def register_session_tools(
                         _excluded_engine_candidates, resolved_type, excluded_engines or ()
                     ),
                     startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
-                    supervisor_launch=role in launch_requests.PACE_EXEMPT_TASK_ROLES,
+                    supervisor_launch=launch_requests.pace_exempt_role(role),
                 )
                 ci_fix = document.name == "exec.subagent.md" and params.get("担当種別") == "CI修正担当"
                 requested_head = (extra_params or {}).get("対象HEAD", "").strip()

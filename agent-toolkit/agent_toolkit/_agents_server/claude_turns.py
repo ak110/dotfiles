@@ -399,12 +399,13 @@ class ClaudeTurns(ClaudeRuntime):
                 debugFile=diagnostic.debug_file,
             )
             _LOG.error(
-                "claude_session_failure session_id=%s engine=%s model=%s child_pid=%s debug_file=%s stderr=%s",
+                "claude_session_failure session_id=%s engine=%s model=%s child_pid=%s debug_file=%s error=%s stderr=%s",
                 session.session_id,
                 session.engine or "claude",
                 session.model,
                 diagnostic.child_pid,
                 diagnostic.debug_file,
+                f"{type(error).__name__}: {error}",
                 stderr,
             )
         cls._finalize_turn(
