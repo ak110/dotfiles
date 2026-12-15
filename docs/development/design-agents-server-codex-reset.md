@@ -56,7 +56,7 @@ Codexはイベントループ版の`refresh_for_launch_async`を使う。
 
 | 判定 | 判定を行わない場合（`return`で抜ける箇所） |
 | --- | --- |
-| Claudeの週次枠の保護（`manager_start.check_claude_quota`） | 従量のみ、着手済みの作業を完成させる`start`・`send_message`の`claude_quota_override`、ユーザー指示の一時指定`claude_weekly_reserve off`の有効期間内で観測アカウントが指定時と一致、取り置きなし、または使う接続がサブスクリプション以外 |
+| Claudeの週次枠の保護（`manager_start.check_claude_quota`） | 従量のみ、着手済みの作業を完成させる`start`・`send_message`の`claude_quota_override`、エージェントが外すと決めたかユーザーが指示した一時指定`claude_weekly_reserve off`（条件は`agent-toolkit:delegate/SKILL.md`「利用枠の配分」）の有効期間内で観測アカウントが指定時と一致、取り置きなし、または使う接続がサブスクリプション以外 |
 | Codexの取り置きと上限到達（`codex_weekly_reserve.check_start`） | 従量課金だけで起動する2巡目、接続の上限による切替先がCodexのサブスクリプション以外、接続の順の先頭がサブスクリプションでない |
 | agyの残量0%（`manager_start.check_antigravity_quota`） | 起動するモデルが分からない |
 

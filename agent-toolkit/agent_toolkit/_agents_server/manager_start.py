@@ -177,16 +177,25 @@ def check_claude_quota(model_type: str) -> None:
         return
     window, prediction, configured, decision = block
     now = datetime.datetime.now(datetime.UTC)
+    resets_at = window.get("resets_at")
+    until = (
+        datetime.datetime.fromtimestamp(resets_at).astimezone().isoformat(timespec="seconds")
+        if isinstance(resets_at, int | float)
+        else "<次回リセットの時差付き日時>"
+    )
     released_at = claude_quota_guard.released_at(window, threshold=configured, now=now.timestamp())
     raise backends.StartCandidateUnavailable(
         claude_quota_guard.format_block_reason(window, prediction, decision),
         next_action=(
-            "残りの枠を使うようユーザーが指示した場合は、対象アカウントを確認し、"
-            "atk config temporary set claude_weekly_reserve off --until <次回リセットの時差付き日時> で一時指定して再実行する。"
-            "それ以外の新しい作業は別エンジン候補かリセット後へ回す。"
             "着手済みの作業を完成させる起動（実行レビュー、指摘の修正、再レビューなど）で、止めると使った枠と時間が無駄になり、"
             "追加の消費が見込みを大きく変えないと判断した場合は、ユーザーに尋ねずに"
-            '`start`か`send_message`へ`claude_quota_override="<理由>"`を渡して再実行する（基準はdelegateスキル「利用枠の配分」）。'
+            '`start`か`send_message`へ`claude_quota_override="<理由>"`を渡して再実行する。'
+            "これに当たらない作業（ユーザーの依頼か選定済みのWI）で、残りの枠を使うと自分で決めた場合か"
+            "ユーザーに指示された場合は、使用率が100%に届いていなければ、ユーザーに尋ねずに"
+            f"`atk config temporary set claude_weekly_reserve off --until {until}`で保護を外して再実行し、"
+            "終わったら`atk config temporary clear claude_weekly_reserve`で戻して、理由・期限・戻した時刻を報告する"
+            "（どちらも基準はdelegateスキル「利用枠の配分」）。"
+            "外さないと決めた作業は、別エンジン候補かリセット後へ回す。"
         ),
         scope="launch_engine",
         retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),

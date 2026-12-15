@@ -63,7 +63,8 @@ _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 
 _QUOTA_DESCRIPTION = (
     "着手済みの作業を完成させるために限り、理由を添えてClaude週次枠のペース保護を外す。"
-    "新しい作業には使わない。ユーザーが残りの枠の消費を指示した場合はatk config temporary setで指定する。"
+    "新しい作業には使わない。新しい作業か、この条件に当たらない着手済みの作業のために保護を外す場合は、delegateスキル「利用枠の配分」で判断し、"
+    "ユーザーに尋ねずにatk config temporary set claude_weekly_reserveで次回リセットまで外す。"
 )
 
 

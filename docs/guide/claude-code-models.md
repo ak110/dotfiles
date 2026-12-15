@@ -177,14 +177,17 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   `codex_auto_reset`がONのアカウントでは、方針が取り置きを決めていてもCodexは取り置かず、週次の利用上限まで続けて上限到達時にリセット権を使う。
   ただし、エージェントが温存を選んだ週の期間は使わない（下の「リセット権」）。
   Claudeは週の90%経過後は上限に達するまで止めない。
-  残りの枠を使う場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
+  Claudeのこの停止（ペース保護）は、次のどちらかのときに、エージェントが確認なしで次回リセットまで外す。
+  依頼した作業か処理対象に選んだWIが止まっていて残りの枠を使う方がよいとエージェントが判断したときと、あなたが残りの枠を使うよう指示したときである。
+  作業が終わったか外す理由が無くなれば戻し、理由・期限・戻した時刻を報告する。
+  着手済みの作業を完成させるためなら、エージェントはこの停止を外さずに、その起動1回だけ保護を越えることもある。
+  あなたが自分で外す場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
   `usage.windows`から同じ`account`で`engine`が`claude`、`window_id`が`weekly_all`か`seven_day`の全体週次枠を選ぶ。
   `resets_at`のUNIX秒を時差付きの日時に変換し、`atk config temporary set claude_weekly_reserve off --until 2030-01-01T12:00:00+09:00`の日時をその時刻に置き換える。
-  期限は他の一時指定と共通。
+  この期限は他の一時指定の期限とは別で、互いに変わらない（`atk config temporary show --json`では`claude_weekly_reserve_until`）。
   `atk config temporary show --json`の`effective.claude_weekly_reserve`が`off`、`atk config usage --json`の`claude_weekly_quota_guard.enabled`が`false`になったことを確かめる。
   指定したアカウントの新規委譲と継続で取り置きを外し、`atk config temporary clear claude_weekly_reserve`か期限の到来で通常の判断に戻す。
-  契約上の上限や課金の許可は変わらない。
-  着手済みの作業を完成させるために1回だけ保護を外すかはエージェントが判断する
+  契約上の上限や課金の許可は変わらない
 - 上限での待機と自動再開: 方針の待機の範囲（待たない・5時間枠の上限だけ待つ・すべての上限で待つ）に入る上限では、`agents_server`の委譲先と`atk run-skill`が待機理由と予定時刻を表示し、解除後に同じ会話で再開する。
   範囲の外の上限では待たずに次の候補へ進む。
   ユーザーが起動したClaude Code会話もFunction hooks有効時は自動再開する（[Remote Control](https://code.claude.com/docs/en/remote-control)接続中も同様。待機中は起動したままにする）

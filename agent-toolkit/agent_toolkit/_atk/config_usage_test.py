@@ -772,3 +772,118 @@ def test_claude_reserve_temporary_setting_is_limited_to_the_observed_account(tmp
     usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
     monkeypatch.setattr(time, "time", lambda: 200.0)
     assert config_resolution.claude_reserve_threshold() == 90
+
+
+_RESERVE = "claude_weekly_reserve"
+_RESERVE_UNTIL = "2098-06-01T12:00:00+09:00"
+_BUDGET = "codex_payg_weekly_budget_usd"
+
+
+def _shown_temporary(tmp_path, capsys) -> dict[str, Any]:
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "temporary", "show", "--json") == 0
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [None, (_RESERVE_UNTIL,), ("2099-06-01T12:00:00+09:00",), ("2097-06-01T12:00:00+09:00",), (None,)],
+    ids=["no-other", "same", "later", "earlier", "unlimited"],
+)
+def test_claude_reserve_release_keeps_other_temporary_settings(tmp_path, capsys, other):
+    usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    if other is not None:
+        config_usage.update_temporary(_BUDGET, "5", other[0])
+    values = {} if other is None else {_BUDGET: "5"}
+    until = None if other is None else other[0]
+    release = ("config", "temporary", "set", _RESERVE, "off", "--until", _RESERVE_UNTIL)
+
+    assert _main(tmp_path, *release) == 0
+
+    released = {"values": values | {_RESERVE: "off"}, "until": until, "claude_weekly_reserve_until": _RESERVE_UNTIL}
+    assert _shown_temporary(tmp_path, capsys) == {"temporary": released, "effective": released["values"]}
+    assert config_resolution.claude_reserve_threshold() is None
+    assert f"取り置かない（一時指定、{_RESERVE_UNTIL}まで）" in config_usage.limit_policy_line("claude")
+
+    changed = "2096-01-01T00:00:00+09:00"
+    assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "false", "--until", changed) == 0
+    later = {
+        "values": released["values"] | {"claude_code_mode": "false"},
+        "until": changed,
+        "claude_weekly_reserve_until": _RESERVE_UNTIL,
+    }
+    assert _shown_temporary(tmp_path, capsys)["temporary"] == later
+    # pyfltr: allow-comment 期限を共有していた版は`values`だけを読む。解除が他の期限まで続くと読まれないよう外へ置く。
+    assert _RESERVE not in usage_settings.read_settings()["values"]
+    config_usage.update_temporary("claude_code_mode", None, None)
+    if other is not None:
+        config_usage.update_temporary(_BUDGET, "5", until)
+
+    assert _main(tmp_path, "config", "temporary", "clear", _RESERVE) == 0
+
+    restored = {"values": values or None, "until": until, "claude_weekly_reserve_until": None}
+    assert _shown_temporary(tmp_path, capsys) == {"temporary": restored, "effective": values}
+    assert usage_settings.claude_reserve_release(usage_settings.read_settings()) is None
+    assert config_resolution.claude_reserve_threshold() == 90
+
+
+def test_claude_reserve_and_other_deadlines_expire_separately(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
+    usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    first, second = "1970-01-01T00:03:20+00:00", "1970-01-01T00:05:00+00:00"
+    config_usage.update_temporary(_BUDGET, "5", first)
+    config_usage.update_temporary(_RESERVE, "off", second)
+    monkeypatch.setattr(time, "time", lambda: 250.0)
+    assert usage_settings.temporary_settings() == {_RESERVE: "off"}
+    assert _main(tmp_path, "config", "temporary", "show") == 0
+    shown = capsys.readouterr().out.splitlines()
+    assert shown == [
+        f"一時指定の期限: {first}",
+        f"{_BUDGET}: 5（期限切れ）",
+        f"{_RESERVE}: off（適用期間内。期限は単独で {second}）",
+    ]
+    usage_settings.record_metadata("claude", {"account": "two", "contract": "max"})
+    assert _main(tmp_path, "config", "temporary", "show") == 0
+    assert "アカウントが違うため適用外" in capsys.readouterr().out
+    monkeypatch.setattr(time, "time", lambda: 300.0)
+    assert _main(tmp_path, "config", "temporary", "show") == 0
+    assert f"{_RESERVE}: off（期限切れ。" in capsys.readouterr().out
+
+
+def test_release_saved_with_a_shared_deadline_stays_until_that_deadline(tmp_path, capsys):
+    """解除の期限の欄を持たない版が保存した解除を、更新後も同じ期限まで保つ。  pyfltr: allow-comment"""
+    usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    state = usage_settings.read_settings()
+    state.update(values={_RESERVE: "off", _BUDGET: "5"}, until=_RESERVE_UNTIL, reserve_account="one")
+    usage_settings.settings_path().write_text(json.dumps(state), encoding="utf-8")
+    assert config_resolution.claude_reserve_threshold() is None
+
+    assert _main(tmp_path, "config", "temporary", "set", _BUDGET, "6") == 0
+
+    assert _shown_temporary(tmp_path, capsys)["temporary"] == {
+        "values": {_RESERVE: "off", _BUDGET: "6"},
+        "until": None,
+        "claude_weekly_reserve_until": _RESERVE_UNTIL,
+    }
+    assert config_resolution.claude_reserve_threshold() is None
+
+
+def test_release_ends_when_a_shared_deadline_version_clears_it(tmp_path, capsys):
+    """解除の期限の欄を知らない版で戻した後は、その欄が残っても解除を有効と読まない。  pyfltr: allow-comment"""
+    usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    config_usage.update_temporary(_RESERVE, "off", _RESERVE_UNTIL)
+    state = usage_settings.read_settings()
+    for name in ("values", "until", "reserve_account"):
+        state.pop(name, None)
+    usage_settings.settings_path().write_text(json.dumps(state), encoding="utf-8")
+
+    assert config_resolution.claude_reserve_threshold() == 90
+    assert _shown_temporary(tmp_path, capsys)["temporary"]["claude_weekly_reserve_until"] is None
+
+
+def test_clear_all_recovers_from_unreadable_temporary_values(tmp_path, capsys):
+    path = usage_settings.settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"values": {_BUDGET: 5}}), encoding="utf-8")
+    assert _main(tmp_path, "config", "temporary", "clear") == 0
+    assert _shown_temporary(tmp_path, capsys)["effective"] == {}
