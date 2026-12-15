@@ -11,7 +11,7 @@ import ci_scope
 
 _BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/3)" for shard in range(1, 4))
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
-_TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/6)" for shard in range(1, 7))
+_TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/8)" for shard in range(1, 9))
 _COMMON_CHECKS = frozenset(
     {
         "common-ci-owner",
@@ -19,6 +19,7 @@ _COMMON_CHECKS = frozenset(
         "test-linux (upgrade)",
         "test-linux (install)",
         "test-windows (tests)",
+        "test-windows (codex)",
         "test-windows (install)",
         "test-windows",
         "update-dotfiles-upgrade (windows)",

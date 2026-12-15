@@ -189,6 +189,26 @@ jobs:
           path: dotfiles
       - uses: ./dotfiles/.github/actions/ci-test-windows
         if: needs.common-ci-owner.outputs.owns == 'true'
+  test-windows-codex:
+    needs: common-ci-owner
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (codex) (non-owner)' || 'test-windows (codex)' }}
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: 共通CI非所有経路
+        if: needs.common-ci-owner.outputs.owns == 'false'
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        env:
+          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
+        run: Write-Output "$env:OWNER_REASON"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.common-ci-owner.outputs.owns == 'true'
+        with:
+          fetch-depth: 0
+          path: dotfiles
+      - uses: ./dotfiles/.github/actions/ci-codex-windows
+        if: needs.common-ci-owner.outputs.owns == 'true'
   test-windows-install:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (install) (non-owner)' || 'test-windows (install)' }}
@@ -781,12 +801,14 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - 1/6
-          - 2/6
-          - 3/6
-          - 4/6
-          - 5/6
-          - 6/6
+          - 1/8
+          - 2/8
+          - 3/8
+          - 4/8
+          - 5/8
+          - 6/8
+          - 7/8
+          - 8/8
   pytest-toolkit-result:
     needs:
       - common-ci-owner
@@ -826,6 +848,7 @@ jobs:
     needs:
       - common-ci-owner
       - test-windows-tests
+      - test-windows-codex
       - test-windows-install
     if: ${{ !cancelled() }}
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (non-owner)' || 'test-windows' }}

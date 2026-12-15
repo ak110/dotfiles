@@ -55,15 +55,15 @@ pull requestの`GITHUB_SHA`はrunnerがcheckoutするtest merge commitを示す�
 release branchが`master`を祖先に含み、release merge commitのtreeがrelease branchの先端のtreeと同一になるrelease invariantを、共通CIの実処理をrelease branchの`push` runへ帰属させる根拠とする。
 release branchと`ci-candidate/*`へのpushは`develop`と同じく変更領域を選ばず全体を実行し、再利用に必要な全ジョブを揃える。
 
-実ブラウザーE2Eは、共通`python-lint`とは別に、試験所要に基づく2分割を並行実行する。
-必須checkの`browser-e2e`は両方の結果を集約し、片方でも失敗・取消なら成功としない。
+実ブラウザーE2Eは、共通`python-lint`とは別に、試験所要に基づく3分割を並行実行する。
+必須checkの`browser-e2e`は全ての分割の結果を集約し、1つでも失敗・取消なら成功としない。
 非所有runでは`browser-e2e (non-owner)`を表示し、所有runの必須checkを代替しない。
 
 Windowsの旧コミットからの更新検証は`update-dotfiles-upgrade (windows)`が所有する。
-Windows固有pytest、Codex統合、公開ランチャーは`test-windows (tests)`、通常profileへの初回導入（chezmoi適用とpost-apply）の確認は`test-windows (install)`が所有する。
-3つのjobの間に依存関係を置かず、各jobが自身のrunnerで準備し、更新検証の通常profile監視に必要なMozilla予約タスク停止は更新検証jobが実行する。
+Windows固有pytestは`test-windows (tests)`、Codex統合と公開ランチャーは`test-windows (codex)`、通常profileへの初回導入（chezmoi適用とpost-apply）の確認は`test-windows (install)`が所有する。
+4つのjobの間に依存関係を置かず、各jobが自身のrunnerで準備し、更新検証の通常profile監視に必要なMozilla予約タスク停止は更新検証jobが実行する。
 境界テストと初回導入は互いの実行順序や同じユーザープロファイルへの書き込みを必要としないため、別jobにして待ち時間を加算しない。
-必須checkの`test-windows`は`test-windows (tests)`と`test-windows (install)`を待ち、両方の成功だけを成功として集約する。
+必須checkの`test-windows`は`test-windows (tests)`、`test-windows (codex)`、`test-windows (install)`を待ち、全ての成功だけを成功として集約する。
 
 GitHub Actionsのpost工程もworkspace上のローカルaction定義を読み直すため、元のcheckoutはjob終了まで保持する。
 
@@ -81,8 +81,9 @@ GitHub Actionsのpost工程もworkspace上のローカルaction定義を読み�
 
 toolkitの検証matrixは`fail-fast: false`で全分割の結果を取得する。
 toolkitの各分割jobは同じ集合を収集し、`agent_toolkit._testing.pytest_plugin`の`--test-shard`が所要降順・同値node ID昇順で、合計所要が最小の分割へ各テストをちょうど1回割り当てる。
-新しい外部plugin、CI中の前run取得、分割数増加は採らない。
-1runnerのtoolkit pytestが約16分を要したため3分割し、通常pytestは最低Git 2.34.1、4worker、workstealと環境隔離を維持する。
+新しい外部plugin、CI中の前run取得は採らない。
+1runnerのtoolkit pytestが約16分を要したため3分割し、その後Runnerの速度の揺れでも600秒に収まるよう8分割へ増やした（`design-release-authorization.md`）。
+通常pytestは最低Git 2.34.1、4worker、workstealと環境隔離を維持する。
 
 `python-lint-result`はtyを含むlintジョブの結果を待つ。
 agent_toolkitの起動時の循環importは、pytestの`agent-toolkit/import_cycle_invariant_test.py`で調べる。

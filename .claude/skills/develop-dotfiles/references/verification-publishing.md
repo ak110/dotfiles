@@ -67,12 +67,13 @@ jobとstepの時刻から準備・試験・保存にかかった時間を記録�
 ## CIで持つ検証
 
 CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
-Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で6分割した`pytest-toolkit (3.15, 1/6)`〜`(3.15, 6/6)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
+Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で8分割した`pytest-toolkit (3.15, 1/8)`〜`(3.15, 8/8)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれも最低Git 2.34.1で各テストを1回実行する。
 作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
 これらと次のジョブはローカルの`make test`の外にある。
 
-- `test-windows (tests)`（`windows` markerの試験、Codex統合、公開ランチャー）と`test-windows (install)`（`install.ps1`の初回導入とバックアップ）を、必須checkの`test-windows`が集約する。
+- 必須checkの`test-windows`は、次の3つのjobを集約する。
+  `test-windows (tests)`は`windows` markerの試験、`test-windows (codex)`はCodex統合と公開ランチャー、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
 - `test-linux`: 旧版を適用して候補へ更新する `test-linux (upgrade)` と、新規導入・主要ファイルを確認する `test-linux (install)` の結果を集約する。
   `common-ci-owner` の理由から実処理を行うrunを特定し、集約と両jobの成功を同じattemptで確認する。

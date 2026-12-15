@@ -10,9 +10,9 @@ import update_test_durations
 
 def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
     paths = []
-    for index, duration in enumerate((0.999, 1.0, 3.0, 1.5, 1.2, 1.1, 2.0, 4.0, 5.0)[: 6 + browser_reports]):
+    for index, duration in enumerate((0.999, 1.0, 3.0, 1.5, 1.2, 1.1, 1.3, 1.4, 2.0, 4.0, 5.0)[: 8 + browser_reports]):
         path = tmp_path / f"{index}.xml"
-        classname = "pkg.sample_test.Class" if index < 6 else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
+        classname = "pkg.sample_test.Class" if index < 8 else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
         path.write_text(
             f'<testsuites><testsuite><testcase classname="{classname}" '
             f'name="test_value[{index}]" time="{duration}"/></testsuite></testsuites>',
@@ -35,12 +35,14 @@ def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pyt
         "pkg/sample_test.py::Class::test_value[3]": 1.5,
         "pkg/sample_test.py::Class::test_value[4]": 1.2,
         "pkg/sample_test.py::Class::test_value[5]": 1.1,
-        "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[6]": 2.0,
+        "pkg/sample_test.py::Class::test_value[6]": 1.3,
+        "pkg/sample_test.py::Class::test_value[7]": 1.4,
+        "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[8]": 2.0,
     }
     if browser_reports >= 2:
-        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[7]"] = 4.0
+        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[9]"] = 4.0
     if browser_reports == 3:
-        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[8]"] = 5.0
+        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[10]"] = 5.0
     assert json.loads(first) == expected
     monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, reversed(paths)), "--output", str(output)])
     assert update_test_durations.main() == 0
@@ -108,8 +110,8 @@ def test_invalid_inputs_rejected(
     causes = {
         "duplicate-path": "重複なし",
         "duplicate-test": "重複",
-        "missing-shard": "toolkitの6本とブラウザーE2Eの1〜3本",
-        "extra-shard": "toolkitの6本とブラウザーE2Eの1〜3本",
+        "missing-shard": "toolkitの8本とブラウザーE2Eの1〜3本",
+        "extra-shard": "toolkitの8本とブラウザーE2Eの1〜3本",
         "xml": "XMLが不正",
         "empty": "試験がありません",
         "failed": "未成功",

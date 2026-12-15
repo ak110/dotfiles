@@ -73,7 +73,7 @@ def test_windows_codex_integration_preserves_final_code(
     pytest_exit_code: int,
 ) -> None:
     """実PowerShellがpytest相当の成否を最終ログとstep終了コードの両方へ保持する。"""
-    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"]))
+    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-codex"]))
     script = workflow_step_source(_windows_step(steps, "Windows Codex command integration")[1])
     probe = tmp_path / "integration.ps1"
     probe.write_text(
@@ -101,7 +101,7 @@ def test_windows_codex_installer_requires_pinned_executable(
     workflow_data: dict[str, object], tmp_path: Path, failure: str
 ) -> None:
     """導入stepの実PowerShellがnpm失敗・CLI不在・版不一致を非0にし、成功時だけPATHを配送する。"""
-    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"]))
+    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-codex"]))
     script = workflow_step_source(_windows_step(steps, "Codex CLI 0.163.0の導入")[1])
     executable = tmp_path / "codex.ps1"
     version = "codex-cli 0.162.0" if failure == "wrong-version" else "codex-cli 0.163.0"
@@ -142,10 +142,9 @@ def test_windows_codex_installer_requires_pinned_executable(
         assert not github_path.exists()
 
 
-def test_windows_required_check_waits_for_tests_and_install(workflow_data: dict[str, object]) -> None:
-    """必須checkの`test-windows`は境界テストと初回導入の両jobを待ち、両方の成功だけを成功にする。"""
+def test_windows_required_check_waits_for_tests_codex_and_install(workflow_data: dict[str, object]) -> None:
     result = workflow_mapping(workflow_jobs(workflow_data)["test-windows-result"])
-    assert result["needs"] == ["common-ci-owner", "test-windows-tests", "test-windows-install"]
+    assert result["needs"] == ["common-ci-owner", "test-windows-tests", "test-windows-codex", "test-windows-install"]
     assert result["if"] == "${{ !cancelled() }}"
     step = workflow_steps(result)[-1]
     assert workflow_mapping(step["env"])["NEEDS"] == "${{ toJSON(needs) }}"
