@@ -73,6 +73,7 @@ async def test_key_changes_are_local_and_never_shown(tmp_path: Path, capsys, mon
         await app.shutdown()
 
 
+# agy 1.5.31のACPは、認証要求の無い接続のsession/newを拒否した（2026-12-16、euryale）。 pyfltr: allow-comment
 _FAKE_AGY = """#!{python}
 import json
 import os
@@ -86,6 +87,7 @@ if sys.argv[1:] != ["acp", "--dangerously-skip-permissions"]:
     print("Usage: agy acp [flags]")
     sys.exit(1)
 api = False
+login = False
 
 def emit(**fields):
     print(json.dumps({{"jsonrpc": "2.0", **fields}}), flush=True)
@@ -96,11 +98,16 @@ for line in sys.stdin:
         case "initialize":
             methods = [{{"id": "oauth-personal"}}, {{"id": "gemini-api-key"}}]
             emit(id=message["id"], result={{"protocolVersion": 1, "authMethods": methods}})
+        case "authenticate" if message["params"] == {{"methodId": "oauth-personal"}}:
+            login = True
+            emit(id=message["id"], result={{}})
         case "authenticate":
             assert message["params"] == {{"methodId": "gemini-api-key"}}
             assert os.environ["GEMINI_API_KEY"] == billing["expected"]
             api = True
             emit(id=message["id"], result={{}})
+        case "session/new" if not (api or login):
+            emit(id=message["id"], error={{"code": -32000, "message": "Authentication required"}})
         case "session/new":
             charge = {{"api": api, "keys": keys}}
             if api:

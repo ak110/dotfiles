@@ -15,6 +15,7 @@ from agent_toolkit._common.next_action import ActionableError
 
 _INVALID_PARAMS = -32602
 _GEMINI_API_KEY_AUTH = "gemini-api-key"
+_GOOGLE_LOGIN_AUTH = "oauth-personal"
 _ALLOW_KINDS = ("allow_once", "allow_always")
 
 
@@ -121,11 +122,15 @@ class AcpSession:
         server = await self._request("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
         if server.get("protocolVersion") != 1:
             raise DelegateBackendError("Antigravity ACP does not support protocol version 1")
+        methods = {item.get("id") for item in server.get("authMethods", ()) if isinstance(item, dict)}
         if api_key:
-            methods = {item.get("id") for item in server.get("authMethods", ()) if isinstance(item, dict)}
             if _GEMINI_API_KEY_AUTH not in methods:
                 raise DelegateBackendError("Antigravity ACP does not offer Gemini API key authentication")
             await self._request("authenticate", {"methodId": _GEMINI_API_KEY_AUTH})
+        elif _GOOGLE_LOGIN_AUTH in methods:
+            # pyfltr: allow-comment ACPは保存済みのGoogleログインを自動では読み込まないことがあり、その時はsession/newを
+            # pyfltr: allow-comment Authentication requiredで拒否する。この方式の認証要求で保存済みのログインを読み込ませる。
+            await self._request("authenticate", {"methodId": _GOOGLE_LOGIN_AUTH})
         options: dict[str, Any] = {"cwd": cwd, "mcpServers": []}
         if existing is None:
             options["_meta"] = {"antigravity": {"systemPrompt": {"append": system}}}
