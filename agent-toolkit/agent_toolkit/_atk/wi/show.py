@@ -14,7 +14,7 @@ from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
-from agent_toolkit._atk.wi.constants import WI_TYPE_UWI, WI_TYPES
+from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.formatters import (
     body_summary,
     uwi_body_summary,
@@ -201,18 +201,18 @@ def _is_own_run_skill_report(text: str) -> bool:
 
 
 def _warn_unanswered(name: str, *, pulled: bool) -> None:
-    """名前で指定したUWIが未回答のときに、尋ね直す前に取り直す操作を標準エラーへ示す。
+    """名前で指定した回答待ちのUWIに、回答待ちの状態と取り直しの操作を標準エラーへ示す。
 
-    標準出力の本文は`parse_show_batch`が取り込むため、警告は標準エラーへ出す。
+    標準出力の本文は`parse_show_batch`が取り込むため、案内は標準エラーへ出す。
     pyfltr: allow-comment
     """
     retry = f"`atk wi show {name} --pull`"
     _outcome.report_warning(
-        f"{name}を未回答として表示した。回答の保存側の送信が終わっていない可能性がある",
+        f"{name}は回答待ち",
         next_action=(
-            f"ユーザーへ尋ね直さず、次の`atk wi wait`が返った時に{retry}で取り直す"
+            f"ユーザーから回答済みと告げられた場合は、尋ね直さず、次の`atk wi wait`が返った時に{retry}で取り直す"
             if pulled
-            else f"ユーザーへ尋ね直さず、まず{retry}で取り直す"
+            else f"ユーザーから回答済みと告げられた場合は、尋ね直さず{retry}で取り直す"
         ),
     )
 
@@ -242,7 +242,12 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             if kind == WI_TYPE_UWI:
                 answer = _wi_uwi_scan.answer_label(text)
                 label = f" [{state}/{answer}]"
-                if answer == "unanswered" and not getattr(args, "summary_only", False) and not _is_own_run_skill_report(text):
+                if (
+                    state in WI_ACTIVE_STATES
+                    and answer == "unanswered"
+                    and not getattr(args, "summary_only", False)
+                    and not _is_own_run_skill_report(text)
+                ):
                     _warn_unanswered(path.name, pulled=getattr(args, "pull", False))
             attached = _attachment_entries(private_notes, path.name)
             output.write(f"## target_repo: {target_repo}")
