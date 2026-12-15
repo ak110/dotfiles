@@ -430,6 +430,30 @@ def test_generation_ignores_tests_and_test_support_but_not_runtime_code(tmp_path
     assert runner.generation(tmp_path) != after_code
 
 
+@pytest.mark.parametrize(
+    "changed",
+    ["agent_toolkit/_agents_server/service.py", "agent_toolkit/_hooks/hook.py", "scripts/launch.py", "scripts/launch.py.lock"],
+)
+def test_generation_ignores_version_only_but_changes_with_any_runtime_content(tmp_path: pathlib.Path, changed: str) -> None:
+    """版だけが違う配布物では交代させず、後任へ届けるべき実行時の内容が変われば必ず交代させる。  pyfltr: allow-comment"""
+    manifest = tmp_path / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    for relative in ("agent_toolkit/atk.py", "agent_toolkit/_agents_server/service.py", "agent_toolkit/_hooks/hook.py"):
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_text("A = 1\n", encoding="utf-8")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "launch.py").write_text("A = 1\n", encoding="utf-8")
+    (tmp_path / "scripts" / "launch.py.lock").write_text("lock-1\n", encoding="utf-8")
+    manifest.write_text('{"version": "1.0.0"}', encoding="utf-8")
+    before = runner.generation(tmp_path)
+
+    manifest.write_text('{"version": "1.0.1"}', encoding="utf-8")
+    assert runner.generation(tmp_path) == before
+
+    (tmp_path / changed).write_text("A = 2\n", encoding="utf-8")
+    assert runner.generation(tmp_path) != before
+
+
 def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Loop:
     loop = object.__new__(runner._Loop)
     loop.directory = tmp_path

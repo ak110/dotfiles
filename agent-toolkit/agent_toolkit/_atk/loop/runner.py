@@ -43,7 +43,6 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.state_file import read_heartbeat
-from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
     delivery_class,
     display_time,
@@ -90,6 +89,7 @@ def generation(plugin_root: pathlib.Path) -> str:
 
     試験と試験補助（`_testing/`）は実行時に読まないため含めず、
     それだけの変更でオーケストレーターを交代させない。
+    版番号も含めない。公開のたびに版だけが変わり内容が同じ配布物でも交代させていたため。
     公開中の配布物で動くときは、配布物のディレクトリが不変なので値も変わらない。
     `step`へ渡し、後任が読み込む配布物の変化を表す。  pyfltr: allow-comment
     """
@@ -102,7 +102,7 @@ def generation(plugin_root: pathlib.Path) -> str:
         and "__pycache__" not in path.parts
         and "_testing" not in path.parts
     )
-    code = code_digest(plugin_version(plugin_root), ((path.relative_to(plugin_root), path.read_bytes()) for path in files))
+    code = code_digest("", ((path.relative_to(plugin_root), path.read_bytes()) for path in files))
     lock = plugin_root / "scripts" / "launch.py.lock"
     dependencies = hashlib.sha256(lock.read_bytes()).hexdigest()[:12] if lock.is_file() else "nolock"
     return f"code-{code[:12]}+deps-{dependencies}"
