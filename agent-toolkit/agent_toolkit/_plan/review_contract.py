@@ -11,6 +11,7 @@ from functools import partial
 
 from markdown_it import MarkdownIt
 
+from agent_toolkit._atk.outcome import WARNING_PREFIX
 from agent_toolkit._common import wi_show_attachments
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._common.markdown_headings import (
@@ -20,6 +21,7 @@ from agent_toolkit._common.markdown_headings import (
     last_h2_section_lines,
     top_level_atx_headings,
 )
+from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._common.wi_layout import normalized_wi_type
 
 _REFLECTION_HEADING = "反映内容と反映先"
@@ -193,8 +195,25 @@ def _show_body(content: str, count: str | None, header: str) -> str:
     return "\n".join(lines) + "\n" if lines else ""
 
 
+def _without_show_warnings(text: str) -> str:
+    """標準エラーをまとめて受け取った`atk wi show`の出力から、表示見出しの前の警告行と次の操作の行の組を除く。
+
+    組以外の行が見出しの前に残る場合は原本の取り違えを見逃さないよう、元の文字列を返して見出しの判定で失敗させる。
+    pyfltr: allow-comment
+    """
+    lines = text.split("\n")
+    index = 0
+    while (
+        index + 1 < len(lines) and lines[index].startswith(WARNING_PREFIX) and lines[index + 1].startswith(NEXT_ACTION_PREFIX)
+    ):
+        index += 2
+    if index and lines[index].startswith("## target_repo:"):
+        return "\n".join(lines[index:])
+    return text
+
+
 def normalize_wi_original(original: str, name: str | None = None) -> str:
-    text = normalize_newlines(original).removeprefix("\ufeff")
+    text = _without_show_warnings(normalize_newlines(original).removeprefix("\ufeff"))
     repo, _, rest = text.partition("\n")
     if repo.startswith("## target_repo:"):
         header, _, content = rest.partition("\n")
