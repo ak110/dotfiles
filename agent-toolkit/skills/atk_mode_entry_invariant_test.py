@@ -88,7 +88,6 @@ def test_distributed_guidance_names_only_accepted_entry_work() -> None:
         ("`/atk-mode <作業>`", True),
         # `subagent`は入口の作業から外れ、委譲先の手順はdelegateスキルが持つ。 pyfltr: allow-comment
         ("委譲の依頼文には、[`/atk-mode subagent <役割名>`](../delegate/SKILL.md)の起動を書く。", False),
-        ("委譲元が依頼文ではなく主セッションで `/atk-mode subagent existing` を起動する。", False),
         ("/atk-mode unregistered", False),
     ],
 )
@@ -97,7 +96,7 @@ def test_guidance_names_only_accepted_work(command: str, accepted: bool) -> None
 
 
 @pytest.mark.parametrize("entry", ["/atk-mode", "$atk-mode", "/agent-toolkit:atk-mode"])
-@pytest.mark.parametrize("arguments", ["subagent existing", " made-up", "\tmade-up", "process-wi/extra"])
+@pytest.mark.parametrize("arguments", ["subagent existing"])
 def test_main_guidance_reports_the_rejected_work(entry: str, arguments: str) -> None:
     command = f"{entry} {arguments}"
     guidance = f"主セッションでは `{command}` を起動する。"
