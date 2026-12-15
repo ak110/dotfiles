@@ -173,7 +173,7 @@ def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path]) -> dict[st
 
 def trial_observations(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     calls: dict[str, tuple[str, str]] = {}
-    denied: dict[tuple[str, str, str], list[int]] = {}
+    denied: dict[tuple[str, str, tuple[str, ...]], list[int]] = {}
     errors = _tool_results(records)
     invoked = False
     for index, record in enumerate(records):
@@ -210,15 +210,14 @@ def trial_observations(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 if not call:
                     continue
                 text = str(block.get("content"))
-                for phrase, reason in _DENIAL_REASONS.items():
-                    if phrase in text:
-                        denied.setdefault((*call, reason), []).append(index)
-                        break
+                reasons = tuple(reason for phrase, reason in _DENIAL_REASONS.items() if phrase in text)
+                if reasons:
+                    denied.setdefault((*call, reasons), []).append(index)
     return {
         "atk_mode_invoked": invoked,
         "denied_operations": [
-            {"tool": tool, "detail": detail, "reason": reason, "count": len(lines), "indices": lines}
-            for (tool, detail, reason), lines in denied.items()
+            {"tool": tool, "detail": detail, "reasons": list(reasons), "count": len(lines), "indices": lines}
+            for (tool, detail, reasons), lines in denied.items()
         ],
     }
 

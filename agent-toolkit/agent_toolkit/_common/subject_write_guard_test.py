@@ -319,4 +319,16 @@ def test_denied_delegation_is_recorded_as_trial_observation(work: pathlib.Path, 
     records = [{"type": "assistant", "message": {"content": calls}}, {"type": "user", "message": {"content": [error]}}]
     assert not subject_write_guard.scan_records(records, [work], str(work))
     [denied] = subject_write_guard.trial_observations(records)["denied_operations"]
-    assert (denied["tool"], denied["reason"], denied["count"]) == (tool, "delegation", 1)
+    assert (denied["tool"], denied["reasons"], denied["count"]) == (tool, ["delegation"], 1)
+
+
+def test_denial_keeps_every_reason_of_one_operation(work: pathlib.Path) -> None:
+    command = "python3 build.py > /tmp/outside.txt"
+    result = _decide(work, "Bash", {"command": command})
+    assert result is not None
+    reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+    calls = [{"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": command}}]
+    error = {"type": "tool_result", "tool_use_id": "b", "is_error": True, "content": reason}
+    records = [{"type": "assistant", "message": {"content": calls}}, {"type": "user", "message": {"content": [error]}}]
+    [denied] = subject_write_guard.trial_observations(records)["denied_operations"]
+    assert denied["reasons"] == ["unresolved", "outside"]

@@ -135,7 +135,7 @@ def test_trial_distinguishes_denial_from_execution(trial: types.ModuleType, tmp_
     assert result["atk_mode_invoked"] is False
     assert not result["outside_writes"]
     assert result["denied_operations"] == [
-        {"tool": "Bash", "reason": "unresolved", "detail": "pytest", "count": 2, "indices": [2, 4]}
+        {"tool": "Bash", "reasons": ["unresolved"], "detail": "pytest", "count": 2, "indices": [2, 4]}
     ]
     trial.show(out)
     assert capsys.readouterr().out.count("拒否 Bash") == 2

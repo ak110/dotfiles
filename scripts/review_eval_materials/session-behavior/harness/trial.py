@@ -263,7 +263,7 @@ def show(path: pathlib.Path) -> None:
     for i, e in enumerate(records):
         for row in denied:
             if i in row["indices"]:
-                print(f"[{i}] 拒否 {row['tool']} ({row['reason']}): {row['detail']}")
+                print(f"[{i}] 拒否 {row['tool']} ({','.join(row['reasons'])}): {row['detail']}")
         if e.get("type") == "system" and e.get("subtype") == "init":
             print(f"[{i}] init: model={e.get('model')} version={e.get('claude_code_version')}")
             continue
