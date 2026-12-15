@@ -20,7 +20,7 @@ from agent_toolkit._agents_server import (
     session_errors,
 )
 from agent_toolkit._agents_server.state import LaunchKind
-from agent_toolkit._common import delegated_session, plugin_roots, runtime_environment
+from agent_toolkit._common import delegated_session, plugin_roots, runtime_environment, task_documents
 from agent_toolkit._testing.agents_server_claude_support import _capture_options
 
 
@@ -367,6 +367,21 @@ def test_initial_skill_ranges_reconstruct_both_distributions() -> None:
                 assert len(parts[-1]) <= 24_000
                 start = end
             assert b"".join(parts) == skills[name]
+
+
+@pytest.mark.parametrize("role", ["exec-review", "add-wi", "wi-draft-review", "process-loop-audit"])
+def test_codex_role_launches_receive_the_reading_unit_notice_once(role: str) -> None:
+    declaration = task_documents.read_declaration(task_documents.require_role_document(_SERVER_ROOT, role))
+    assert not isinstance(declaration, str)
+    text = launch_prompts.plugin_resource_instructions(
+        _SERVER_ROOT, "codex", str(_SERVER_ROOT), starting=True, launch_kind=declaration.launch_kind
+    )
+    assert text.count("初読は短い資料・契約・原稿・CLI出力も各1件ずつ別のfunctions.execで取得する") == 1
+    for host in ("claude", "agy"):
+        other = launch_prompts.plugin_resource_instructions(
+            _SERVER_ROOT, host, str(_SERVER_ROOT), starting=True, launch_kind=declaration.launch_kind
+        )
+        assert "初読は" not in other
 
 
 def test_reading_ranges_follow_installed_versions_with_bounded_storage(
