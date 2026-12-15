@@ -390,6 +390,23 @@ class ProjectionHub:
             elif operation == "snapshot":
                 self.groups[key][payload["source"]] = arguments
                 result = await self._render(key)
+            elif operation == "snapshot_patch":
+                existing = self.groups[key].get(payload["source"])
+                if existing is None:
+                    return self._codec.encode({"need_full": True})
+                by_id = {item["session_id"]["value"]: item for item in existing["sessions"]}
+                for item in arguments["sessions"]:
+                    by_id[item["session_id"]["value"]] = item
+                source_results = dict(existing.get("source_results", {}))
+                for identifier in arguments.get("removed_source_results", ()):
+                    source_results.pop(identifier, None)
+                source_results.update(arguments["source_results"])
+                self.groups[key][payload["source"]] = {
+                    **existing,
+                    "sessions": list(by_id.values()),
+                    "source_results": source_results,
+                }
+                result = await self._render(key)
             elif operation == "deactivate":
                 self.groups[key].pop(payload["source"], None)
                 if not self.groups[key]:
@@ -496,7 +513,10 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
                 if delivered:
                     await self._save_snapshot(delivered)
                 else:
-                    await self._hub.request(self._identity, "snapshot", self._last_snapshot)
+                    await self._send_patch(
+                        {"sessions": [], "source_results": {}, "removed_source_results": []},
+                        self._last_snapshot,
+                    )
                 return
         await self.flush_async()
 
@@ -575,13 +595,40 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
             "expired": self._hub._codec.encode(self.expired_sessions) if baseline is None else baseline["expired"],
             "published": [],
         }
-        await self._hub.request(self._identity, "snapshot", payload)
+        if baseline is not None:
+            assert identifiers is not None
+            changed = sorted(identifiers)
+            patch = {
+                "sessions": [snapshots[identifier] for identifier in changed],
+                "source_results": {
+                    identifier: source_results[identifier] for identifier in changed if identifier in source_results
+                },
+                "removed_source_results": [
+                    identifier
+                    for identifier in changed
+                    if identifier not in source_results and identifier in baseline["source_results"]
+                ],
+            }
+            await self._send_patch(patch, payload)
+        else:
+            await self._hub.request(self._identity, "snapshot", payload)
         self._last_snapshot = payload
         self._last_members = members
         self._pending_deliveries = pending
         self._admitted = True
         for identifier in await self._observe_deliveries(identifiers):
             self.schedule_session(identifier)
+
+    async def _send_patch(self, patch: dict, fallback: dict) -> None:
+        try:
+            response = await self._hub.request(self._identity, "snapshot_patch", patch)
+        except (RuntimeError, ValueError) as error:
+            if "未対応の射影操作です" not in str(error):
+                raise
+            await self._hub.request(self._identity, "snapshot", fallback)
+            return
+        if isinstance(response, dict) and response.get("need_full"):
+            await self._hub.request(self._identity, "snapshot", fallback)
 
     async def _observe_deliveries(self, identifiers: set[str] | None = None) -> set[str]:
         delivered: set[str] = set()

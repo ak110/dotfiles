@@ -539,7 +539,7 @@ async def test_heartbeat_reuses_snapshot_until_state_changes(tmp_path: pathlib.P
     try:
         await writer.flush_heartbeat()
         assert not calls
-        assert hub.requests[-2][1] == hub.requests[-1][1]
+        assert hub.requests[-1] == ("snapshot_patch", {"sessions": [], "source_results": {}, "removed_source_results": []})
         session.set_progress("確認中")
         writer.schedule()
         await writer.flush_heartbeat()
@@ -838,7 +838,11 @@ async def test_load_by_projection_kind(tmp_path: pathlib.Path) -> None:
     assert values.targets == {"full": 8, "partial": 2, "heartbeat": 8, "deliveries": 0}
     assert values.calls["snapshot"] == 10
     assert values.calls["deliveries"] == 3
-    assert [len(payload["sessions"]) for _, payload in hub.requests] == [8, 8, 8]
+    assert [(op, len(payload["sessions"])) for op, payload in hub.requests] == [
+        ("snapshot", 8),
+        ("snapshot_patch", 2),
+        ("snapshot_patch", 0),
+    ]
 
 
 @pytest.mark.asyncio
@@ -872,3 +876,85 @@ async def test_generation_handover_skips_result_without_end_and_keeps_others(tmp
     results = session_layout.results_directory(parent, tmp_path / "agent-toolkit")
     assert json.loads((results / "healthy.json").read_text(encoding="utf-8"))["status"] == "completed"
     assert not list(results.glob("missing-end*.json"))
+
+
+@pytest.mark.asyncio
+async def test_partial_and_heartbeat_send_only_changed_sessions_and_match_full_render(tmp_path: pathlib.Path) -> None:
+    """partial更新とheartbeatが変更sessionだけを送り、全量送信と同じ状態ファイルを保つ。  pyfltr: allow-comment"""
+    directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
+    registry = GenerationRegistry(directory)
+    registry.reserve("cur", tmp_path / "cur", "1.0.0")
+    registry.publish("cur", endpoint="cur", process=service_transport.process_identity(os.getpid()))
+    hub = service_projection.ProjectionHub("cur", directory)
+    recorded: list[tuple[str, int]] = []
+    original_apply = hub.apply
+
+    async def spy_apply(payload: dict[str, Any]) -> Any:
+        recorded.append((payload["operation"], len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))))
+        return await original_apply(payload)
+
+    hub.apply = spy_apply  # type: ignore[method-assign]
+    sessions = {
+        f"s-{i:02d}": state.SessionState(f"s-{i:02d}", "/work", engine="codex", announced=True, status="running")
+        for i in range(40)
+    }
+    identity = shared_roots.StatusFileIdentity("root-patch", "root-patch.json", None)
+    writer = service_projection.ServiceStatusWriter(sessions, identity, hub)
+    writer._active = True
+    await writer.flush_async()
+    sessions["s-00"].set_progress("step-updated")
+    await writer.flush_sessions({"s-00"})
+    await writer.flush_heartbeat()
+
+    assert [op for op, _ in recorded] == ["snapshot", "snapshot_patch", "snapshot_patch"]
+    full_bytes, patch_bytes, hb_bytes = (size for _, size in recorded)
+    assert patch_bytes * 10 < full_bytes
+    assert hb_bytes * 20 < full_bytes
+
+    status = json.loads(hub.writers[("root-patch", "root-patch.json")].path.read_text(encoding="utf-8"))
+    by_id = {row["session_id"]: row for row in status["sessions"]}
+    assert len(by_id) == 40
+    assert by_id["s-00"]["progress"] == "step-updated"
+
+
+@pytest.mark.asyncio
+async def test_snapshot_patch_falls_back_to_full_snapshot_on_need_full_and_legacy_hub(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ベース不在（need_full）と旧世代ハブ（未対応の射影操作）で全量snapshotへフォールバックする。  pyfltr: allow-comment"""
+    directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
+    registry = GenerationRegistry(directory)
+    registry.reserve("cur", tmp_path / "cur", "1.0.0")
+    registry.publish("cur", endpoint="cur", process=service_transport.process_identity(os.getpid()))
+    hub = service_projection.ProjectionHub("cur", directory)
+    sessions = {"s-0": state.SessionState("s-0", "/work", engine="codex", announced=True, status="running")}
+    identity = shared_roots.StatusFileIdentity("root-fb", "root-fb.json", None)
+    writer = service_projection.ServiceStatusWriter(sessions, identity, hub)
+    writer._active = True
+    await writer.flush_async()
+
+    hub.groups[("root-fb", "root-fb.json")].clear()
+    ops: list[str] = []
+    original_apply = hub.apply
+
+    async def spy_apply(payload: dict[str, Any]) -> Any:
+        ops.append(payload["operation"])
+        return await original_apply(payload)
+
+    hub.apply = spy_apply  # type: ignore[method-assign]
+    sessions["s-0"].set_progress("after-reset")
+    await writer.flush_sessions({"s-0"})
+    assert ops == ["snapshot_patch", "snapshot"]
+
+    legacy_ops: list[str] = []
+
+    async def legacy_request(_identity: Any, operation: str, _arguments: dict[str, Any]) -> Any:
+        legacy_ops.append(operation)
+        if operation == "snapshot_patch":
+            raise RuntimeError("未対応の射影操作です")
+        return None
+
+    monkeypatch.setattr(hub, "request", legacy_request)
+    sessions["s-0"].set_progress("legacy-step")
+    await writer.flush_sessions({"s-0"})
+    assert legacy_ops == ["snapshot_patch", "snapshot"]
