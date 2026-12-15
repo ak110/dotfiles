@@ -31,7 +31,7 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import lane_records, lane_report, outcome
+from agent_toolkit._atk import codex_connection, lane_records, lane_report, outcome
 from agent_toolkit._atk.loop import (
     children,
     lane_report_owners,
@@ -291,6 +291,7 @@ class AgentsOperations:
             str(value["started_at"]) if value.get("started_at") else None,
             value.get("result_held") is True,
             str(value["engine"]) if isinstance(value.get("engine"), str) else None,
+            None if value.get("status") in ("running", "pending", "starting") else _connection(session_id),
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
@@ -480,6 +481,16 @@ class AgentsOperations:
         from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
 
         failure_questions.close_question(_private_notes.default_private_notes(), proposal, name)
+
+
+def _connection(session_id: str) -> str | None:
+    """会話の登録に残る接続の種別。従量課金の接続が止まり続けるかの判定に使う。  pyfltr: allow-comment"""
+    record = session_registry.resolve(session_id).resume_info
+    if record is None:
+        return None
+    if record.engine == "codex":
+        return codex_connection.recorded_explicit_kind(record.codex_model_provider, record.codex_subscription_provider)
+    return record.claude_connection
 
 
 def _number(value: object) -> float | None:

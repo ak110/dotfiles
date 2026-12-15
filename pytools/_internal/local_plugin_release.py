@@ -9,6 +9,7 @@ import datetime
 import hashlib
 import io
 import json
+import logging
 import os
 import shutil
 import stat
@@ -20,8 +21,10 @@ from pathlib import Path
 
 from agent_toolkit._common import private_directory
 
-from pytools._internal import claude_plugin_references, common
+from pytools._internal import claude_plugin_references, common, winutils
 
+logger = logging.getLogger(__name__)
+_WINDOWS = os.name == "nt"
 MARKETPLACE_SOURCE = Path(".claude-plugin/marketplace.json")
 MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
@@ -145,7 +148,17 @@ def _stage_release(release: Path, files: dict[Path, tuple[bytes, int]], *, previ
                 continue
             target.write_bytes(content)
             target.chmod(mode)
-        staging.rename(release)
+        try:
+            staging.rename(release)
+        except PermissionError:
+            if _WINDOWS:
+                logger.warning(
+                    "ローカル導入用の配布物の公開で改名が拒否された（%s -> %s）。%s",
+                    staging,
+                    release,
+                    winutils.describe_tree_users(staging),
+                )
+            raise
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

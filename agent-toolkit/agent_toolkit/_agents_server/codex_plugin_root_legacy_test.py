@@ -19,6 +19,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._common import plugin_environment, process_identity, state_paths
+from agent_toolkit._testing import service_lifetime
 from agent_toolkit._testing.codex_plugin_support import (
     _LEGACY_PLUGIN_ROOT_SOURCE,
     _REAL_MCP_PREPARE_TIMEOUT,
@@ -61,24 +62,26 @@ async def test_legacy_plugin_root_real_mcp_lifecycle(
         encoding="utf-8",
     )
     environment = _real_mcp_environment(tmp_path, tmp_path_factory)
-    uv = shutil.which("uv", path=environment["PATH"])
-    assert uv is not None
-    # Windowsでは124パッケージのcopy導入に成功時53秒、失敗時60秒超を観測したため、補助関数の60秒より長い上限を使う。
-    prepare_plugin_environment(source, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
-    python = plugin_environment.prepared_python(source, environment)
-    assert python is not None
-    command = [str(python), str(source / "agent_toolkit/agents_server_mcp.py")]
-    direct_environment = plugin_environment.direct_environment(source, environment)
-    log = tmp_path / "legacy-mcp.stderr"
-    log.touch()
-    owned: dict[int, psutil.Process] = {}
-    area: pathlib.Path | None = None
-    parallel_script = tmp_path / "parallel" / "agent_toolkit" / "agents_server_mcp.py"
-    parallel_script.parent.mkdir(parents=True)
-    parallel_script.write_text('import sys\nprint("ready", flush=True)\nsys.stdin.read()\n', encoding="utf-8")
-    cleanup_script = tmp_path / "fixture_cleanup.py"
-    cleanup_script.write_text(
-        '''"""公開cleanupへ、この試験が所有するプロセスの実OS情報だけを渡す。"""
+    # pyfltr: allow-comment 試験が失敗・中断しても、実MCPが起動した管理サービスを別プロセスで回収する。
+    with service_lifetime.guard(tmp_path / "runtime-state"):
+        uv = shutil.which("uv", path=environment["PATH"])
+        assert uv is not None
+        # Windowsでは124パッケージのcopy導入に成功時53秒、失敗時60秒超を観測したため、補助関数の60秒より長い上限を使う。
+        prepare_plugin_environment(source, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
+        python = plugin_environment.prepared_python(source, environment)
+        assert python is not None
+        command = [str(python), str(source / "agent_toolkit/agents_server_mcp.py")]
+        direct_environment = plugin_environment.direct_environment(source, environment)
+        log = tmp_path / "legacy-mcp.stderr"
+        log.touch()
+        owned: dict[int, psutil.Process] = {}
+        area: pathlib.Path | None = None
+        parallel_script = tmp_path / "parallel" / "agent_toolkit" / "agents_server_mcp.py"
+        parallel_script.parent.mkdir(parents=True)
+        parallel_script.write_text('import sys\nprint("ready", flush=True)\nsys.stdin.read()\n', encoding="utf-8")
+        cleanup_script = tmp_path / "fixture_cleanup.py"
+        cleanup_script.write_text(
+            '''"""公開cleanupへ、この試験が所有するプロセスの実OS情報だけを渡す。"""
 import json
 import runpy
 import sys
@@ -102,125 +105,128 @@ psutil.process_iter = fixture_processes
 sys.argv = sys.argv[2:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 ''',
-        encoding="utf-8",
-    )
-
-    def cleanup(target: pathlib.Path, processes: dict[int, psutil.Process] | None = None) -> subprocess.CompletedProcess[str]:
-
-        identities = [
-            process_identity.ProcessIdentity.capture(process).payload()
-            for process in (owned if processes is None else processes).values()
-        ]
-        return subprocess.run(
-            [
-                sys.executable,
-                str(cleanup_script),
-                json.dumps(identities),
-                str(_cleanup_entry(tmp_path)),
-                str(target),
-            ],
-            capture_output=True,
-            text=True,
             encoding="utf-8",
-            env=environment,
-            timeout=15,
-            check=False,
         )
 
-    async with _owned_async_child(
-        sys.executable,
-        str(parallel_script),
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        env=environment,
-    ) as parallel:
-        try:
-            assert parallel.stdout is not None
-            assert (await parallel.stdout.readline()).rstrip() == b"ready"
-            # Windowsで約40秒を要したcold導入と、実MCP操作の予算を確保する。
-            with log.open("w", encoding="utf-8") as errors, anyio.fail_after(90):
-                async with contextlib.AsyncExitStack() as stack:
-                    streams = await stack.enter_async_context(
-                        stdio_client(
-                            StdioServerParameters(command=command[0], args=command[1:], env=direct_environment), errlog=errors
+        def cleanup(
+            target: pathlib.Path, processes: dict[int, psutil.Process] | None = None
+        ) -> subprocess.CompletedProcess[str]:
+
+            identities = [
+                process_identity.ProcessIdentity.capture(process).payload()
+                for process in (owned if processes is None else processes).values()
+            ]
+            return subprocess.run(
+                [
+                    sys.executable,
+                    str(cleanup_script),
+                    json.dumps(identities),
+                    str(_cleanup_entry(tmp_path)),
+                    str(target),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=environment,
+                timeout=15,
+                check=False,
+            )
+
+        async with _owned_async_child(
+            sys.executable,
+            str(parallel_script),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            env=environment,
+        ) as parallel:
+            try:
+                assert parallel.stdout is not None
+                assert (await parallel.stdout.readline()).rstrip() == b"ready"
+                # Windowsで約40秒を要したcold導入と、実MCP操作の予算を確保する。
+                with log.open("w", encoding="utf-8") as errors, anyio.fail_after(90):
+                    async with contextlib.AsyncExitStack() as stack:
+                        streams = await stack.enter_async_context(
+                            stdio_client(
+                                StdioServerParameters(command=command[0], args=command[1:], env=direct_environment),
+                                errlog=errors,
+                            )
                         )
-                    )
-                    client = await stack.enter_async_context(ClientSession(*streams))
-                    initialized = await client.initialize()
-                    assert initialized.server_info.name == "agents_server"
-                    tools = {tool.name for tool in (await client.list_tools()).tools}
-                    assert "start" in tools
-                    entrypoint = source / "agent_toolkit/agents_server_mcp.py"
-                    servers = []
-                    ancestor_pids: set[int] = set()
-                    for process in psutil.Process().children(recursive=True):
-                        try:
-                            arguments = process.cmdline()
-                        except psutil.NoSuchProcess:
-                            continue
-                        if len(arguments) > 1 and pathlib.Path(arguments[1]) == entrypoint:
-                            servers.append(process)
-                            ancestors = process_identity.parents(process)
-                            ancestor_pids.update(parent.pid for parent in ancestors)
-                            parent_index = next(i for i, parent in enumerate(ancestors) if parent.pid == os.getpid())
-                            for member in (process, *ancestors[:parent_index]):
-                                owned[member.pid] = member
-                    process_diagnostics = [(process.pid, process.ppid(), process.cmdline()) for process in owned.values()]
-                    # venv redirector等の祖先を所有したまま、単一系列の末端を実MCPの観測主体にする。
-                    # 複数系列から同じscriptが起動した場合は末端が複数となり失敗する。
-                    runtime_processes = [process for process in servers if process.pid not in ancestor_pids]
-                    assert len(runtime_processes) == 1, process_diagnostics
-                    server = runtime_processes[0]
-                    cache_base = "LOCALAPPDATA" if sys.platform == "win32" else "XDG_CACHE_HOME"
-                    temp_root = pathlib.Path(environment[cache_base]) / "agent-toolkit/managed-temp"
-                    areas = list(temp_root.glob("agents-server-plugin-root-*"))
-                    assert len(areas) == 1
-                    area = areas[0]
-                    assert (area / version / "agent_toolkit/agents_server_mcp.py").is_file()
-                    assert not (area / ".agent-toolkit-plugin-root.json").exists()
-                    leases = tmp_path / "runtime-state/agent-toolkit/plugin-root-leases"
-                    assert not list(leases.glob("*.json"))
-                    direct_command = [str(python), str(area / version / "agent_toolkit/agents_server_mcp.py")]
-                    direct_streams = await stack.enter_async_context(
-                        stdio_client(
-                            StdioServerParameters(
-                                command=direct_command[0],
-                                args=direct_command[1:],
-                                env=plugin_environment.direct_environment(area / version, environment),
-                            ),
-                            errlog=errors,
+                        client = await stack.enter_async_context(ClientSession(*streams))
+                        initialized = await client.initialize()
+                        assert initialized.server_info.name == "agents_server"
+                        tools = {tool.name for tool in (await client.list_tools()).tools}
+                        assert "start" in tools
+                        entrypoint = source / "agent_toolkit/agents_server_mcp.py"
+                        servers = []
+                        ancestor_pids: set[int] = set()
+                        for process in psutil.Process().children(recursive=True):
+                            try:
+                                arguments = process.cmdline()
+                            except psutil.NoSuchProcess:
+                                continue
+                            if len(arguments) > 1 and pathlib.Path(arguments[1]) == entrypoint:
+                                servers.append(process)
+                                ancestors = process_identity.parents(process)
+                                ancestor_pids.update(parent.pid for parent in ancestors)
+                                parent_index = next(i for i, parent in enumerate(ancestors) if parent.pid == os.getpid())
+                                for member in (process, *ancestors[:parent_index]):
+                                    owned[member.pid] = member
+                        process_diagnostics = [(process.pid, process.ppid(), process.cmdline()) for process in owned.values()]
+                        # venv redirector等の祖先を所有したまま、単一系列の末端を実MCPの観測主体にする。
+                        # 複数系列から同じscriptが起動した場合は末端が複数となり失敗する。
+                        runtime_processes = [process for process in servers if process.pid not in ancestor_pids]
+                        assert len(runtime_processes) == 1, process_diagnostics
+                        server = runtime_processes[0]
+                        cache_base = "LOCALAPPDATA" if sys.platform == "win32" else "XDG_CACHE_HOME"
+                        temp_root = pathlib.Path(environment[cache_base]) / "agent-toolkit/managed-temp"
+                        areas = list(temp_root.glob("agents-server-plugin-root-*"))
+                        assert len(areas) == 1
+                        area = areas[0]
+                        assert (area / version / "agent_toolkit/agents_server_mcp.py").is_file()
+                        assert not (area / ".agent-toolkit-plugin-root.json").exists()
+                        leases = tmp_path / "runtime-state/agent-toolkit/plugin-root-leases"
+                        assert not list(leases.glob("*.json"))
+                        direct_command = [str(python), str(area / version / "agent_toolkit/agents_server_mcp.py")]
+                        direct_streams = await stack.enter_async_context(
+                            stdio_client(
+                                StdioServerParameters(
+                                    command=direct_command[0],
+                                    args=direct_command[1:],
+                                    env=plugin_environment.direct_environment(area / version, environment),
+                                ),
+                                errlog=errors,
+                            )
                         )
-                    )
-                    direct_client = await stack.enter_async_context(ClientSession(*direct_streams))
-                    await direct_client.initialize()
-                    direct_servers = []
-                    for member in psutil.Process().children(recursive=True):
-                        try:
-                            if str(area / version / "agent_toolkit/agents_server_mcp.py") in member.cmdline():
-                                owned[member.pid] = member
-                                direct_servers.append(member)
-                        except psutil.NoSuchProcess:
-                            continue
-                    assert direct_servers
-                    server = direct_servers[-1]
-                    arguments = server.cmdline()
-                    assert pathlib.Path(arguments[1]).parts[-2:] == ("agent_toolkit", "agents_server_mcp.py")
-                    assert pathlib.Path(arguments[1]).is_relative_to(area)
-                    with monkeypatch.context() as probe:
-                        probe.setattr(psutil, "process_iter", lambda: [server])
-                        probe.setattr(state_paths, "state_dir", lambda: leases.parent)
-                        with plugin_roots.plugin_root_leases.plugin_root_lock(area):
-                            assert plugin_roots.plugin_root_leases.plugin_root_in_use(area)
-                    protected = cleanup(area)
-                    assert protected.returncode == 2, protected.stderr
-                    assert area.exists()
-                    assert "使用中または使用状態を確認できない配布物のため回収しない" in protected.stderr
-                    assert {tool.name for tool in (await client.list_tools()).tools} == tools
-            _wait_mcp_processes(owned, timeout=5)
-            assert area is not None
-            cleaned = cleanup(area, {parallel.pid: psutil.Process(parallel.pid)})
-            assert cleaned.returncode == 0, cleaned.stderr
-            assert not area.exists()
-            assert parallel.returncode is None
-        finally:
-            _wait_mcp_processes(owned, timeout=5)
+                        direct_client = await stack.enter_async_context(ClientSession(*direct_streams))
+                        await direct_client.initialize()
+                        direct_servers = []
+                        for member in psutil.Process().children(recursive=True):
+                            try:
+                                if str(area / version / "agent_toolkit/agents_server_mcp.py") in member.cmdline():
+                                    owned[member.pid] = member
+                                    direct_servers.append(member)
+                            except psutil.NoSuchProcess:
+                                continue
+                        assert direct_servers
+                        server = direct_servers[-1]
+                        arguments = server.cmdline()
+                        assert pathlib.Path(arguments[1]).parts[-2:] == ("agent_toolkit", "agents_server_mcp.py")
+                        assert pathlib.Path(arguments[1]).is_relative_to(area)
+                        with monkeypatch.context() as probe:
+                            probe.setattr(psutil, "process_iter", lambda: [server])
+                            probe.setattr(state_paths, "state_dir", lambda: leases.parent)
+                            with plugin_roots.plugin_root_leases.plugin_root_lock(area):
+                                assert plugin_roots.plugin_root_leases.plugin_root_in_use(area)
+                        protected = cleanup(area)
+                        assert protected.returncode == 2, protected.stderr
+                        assert area.exists()
+                        assert "使用中または使用状態を確認できない配布物のため回収しない" in protected.stderr
+                        assert {tool.name for tool in (await client.list_tools()).tools} == tools
+                _wait_mcp_processes(owned, timeout=5)
+                assert area is not None
+                cleaned = cleanup(area, {parallel.pid: psutil.Process(parallel.pid)})
+                assert cleaned.returncode == 0, cleaned.stderr
+                assert not area.exists()
+                assert parallel.returncode is None
+            finally:
+                _wait_mcp_processes(owned, timeout=5)

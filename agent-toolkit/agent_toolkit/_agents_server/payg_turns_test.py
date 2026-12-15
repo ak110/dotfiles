@@ -4,13 +4,31 @@ import asyncio
 import datetime
 import pathlib
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import claude, retained_results, service_projection, shared_roots, state
+from agent_toolkit._agents_server import (
+    claude,
+    claude_turns,
+    resume_waits,
+    retained_results,
+    service_projection,
+    shared_roots,
+    state,
+)
 from agent_toolkit._agents_server import codex as subject
+from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery
+from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
 from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import payg_budget, payg_spending
+from agent_toolkit._testing.agents_server_support_claude import (
+    BlockingContinuationClaudeClient,
+    FakeClaudeClient,
+    ResultMessage,
+    SystemMessage,
+)
 from agent_toolkit._testing.codex_backend_support import _TierClient
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
@@ -145,9 +163,10 @@ async def test_claude_payg_start_reserves_and_releases_on_launch_failure(
     _budget(monkeypatch, 100.0)
     started = state.SessionState("claude-session", str(tmp_path), engine="claude", claude_connection="payg")
 
-    async def start(*_args: Any, **_kwargs: Any) -> state.SessionState:
+    async def start(*_args: Any, payg: Any, **_kwargs: Any) -> state.SessionState:
         if fails:
             raise RuntimeError("初期化に失敗")
+        payg.bind(started)
         return started
 
     async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
@@ -181,8 +200,9 @@ async def test_claude_ambiguous_initial_query(tmp_path, monkeypatch, spending, s
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("dispatched", [False, True])
 @pytest.mark.parametrize("error", [None, claude.SessionOwnerGoneError, OSError, asyncio.CancelledError])
-async def test_claude_next_query_releases_only_before_dispatch(tmp_path, monkeypatch, spending, error):
+async def test_claude_next_query_releases_only_before_dispatch(tmp_path, monkeypatch, spending, error, dispatched):
     _budget(monkeypatch, 100)
     session = state.SessionState("s", str(tmp_path), engine="claude", claude_connection="payg")
     session.status = "completed"
@@ -190,9 +210,11 @@ async def test_claude_next_query_releases_only_before_dispatch(tmp_path, monkeyp
     monkeypatch.setattr(claude, "_returns_to_subscription", lambda *a: False)
     channel = claude._CommandChannel()
 
-    def send(*args, **kwargs):
+    def send(*args, payg, **kwargs):
         if error is None:
             raise claude.SessionOwnerGoneError("未送信")
+        if dispatched:
+            payg.bind(session)
         future = asyncio.get_running_loop().create_future()
         future.set_exception(error("送信後"))
         return future
@@ -203,7 +225,7 @@ async def test_claude_next_query_releases_only_before_dispatch(tmp_path, monkeyp
         with pytest.raises(error or claude.SessionOwnerGoneError):
             await backend.send_message(session, "続行")
     spending.settle()
-    assert spending.reserved_usd("claude", "") == (10 if error else 0)
+    assert spending.reserved_usd("claude", "") == (10 if error and dispatched else 0)
 
 
 @pytest.mark.asyncio
@@ -253,7 +275,8 @@ async def _running_session(
         )
         if payg:
 
-            async def start(*_args: Any, **_kwargs: Any) -> state.SessionState:
+            async def start(*_args: Any, payg: Any, **_kwargs: Any) -> state.SessionState:
+                payg.bind(session)
                 return session
 
             async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
@@ -340,3 +363,279 @@ async def test_failed_payg_turn_delivers_the_failure_reason(
     assert result["error"]["message"] == "接続の切替後に失敗"
     assert "error=RuntimeError: 接続の切替後に失敗" in caplog.text
     assert session.payg_turn is None
+
+
+@pytest.fixture(name="charged")
+def _charged_fixture(monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending) -> payg_spending.Spending:
+    """終了を記録した仮計上だけが、精算で実績3ドルへ置き換わる財布。  pyfltr: allow-comment"""
+    _budget(monkeypatch, 100.0)
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 7): 3.0})
+    monkeypatch.setattr(claude.claude_connection, "outside_order", lambda *_args: False)
+    monkeypatch.setattr(claude, "_returns_to_subscription", lambda *_args: False)
+    return spending
+
+
+def _reserved(spending: payg_spending.Spending, engine: str = "claude") -> float:
+    spending.settle()
+    return spending.reserved_usd(engine, "")
+
+
+def _claude_session(tmp_path: pathlib.Path, *, held: bool = False) -> state.SessionState:
+    session = state.SessionState("payg-claude", str(tmp_path), engine="claude", claude_connection="payg", turn_seq=2)
+    result = {"status": "completed", "agent_message": "待機中: child", "error": None}
+    if held:
+        session.cli_turn_state = "idle"
+        session.live_child_session_ids.add("child")
+        resume_waits.begin_auto_resume_wait(session, result)
+        session.live_child_session_ids.remove("child")
+        session.record_child_completion("child")
+    else:
+        session.status = "completed"
+        session.record_turn_completed()
+    return session
+
+
+async def _follow_up(
+    backend: claude.ClaudeServerManager,
+    client: Any,
+    session: state.SessionState,
+    child_delivery: ChildCompletionDelivery | None = None,
+) -> str:
+    """呼び出し元と所有タスクの処理を通して、終了した会話か待機中の会話へ1件追送する。  pyfltr: allow-comment"""
+    channel = claude._CommandChannel()
+    backend.sessions[session.session_id] = session
+    backend._channels[session.session_id] = channel
+    sending = asyncio.create_task(backend.send_message(session, "続行", child_delivery=child_delivery))
+    await backend._handle_command(client, session, await channel.get(), None)
+    return (await sending)["delivery"]
+
+
+class _FailingClient(FakeClaudeClient):
+    async def query(self, prompt: str) -> None:
+        raise OSError("書き込みの途中で接続を失った")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held", [False, True])
+async def test_claude_started_follow_up_stays_reserved_until_its_turn_ends(tmp_path, charged, held) -> None:
+    session = _claude_session(tmp_path, held=held)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        assert await _follow_up(backend, FakeClaudeClient([[]]), session) == "reply_started"
+        assert _reserved(charged) == 10
+        backend._finalize_turn(session, {"status": "completed", "agent_message": "完了", "error": None})
+    assert session.payg_turn is None
+    assert _reserved(charged) == 0
+
+
+@pytest.mark.asyncio
+async def test_claude_failed_follow_up_is_settled(tmp_path, charged) -> None:
+    session = _claude_session(tmp_path)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        assert await _follow_up(backend, _FailingClient([]), session) == "reply_failed"
+    assert session.status == "failed"
+    assert session.payg_turn is None
+    assert _reserved(charged) == 0
+
+
+@pytest.mark.asyncio
+async def test_claude_follow_up_returned_to_wait_stays_reserved_until_the_held_result(tmp_path, charged) -> None:
+    session = _claude_session(tmp_path, held=True)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        assert await _follow_up(backend, _FailingClient([[]]), session) == "reply_failed"
+        assert session.awaiting_auto_resume
+        assert _reserved(charged) == 10
+        resume_waits.finalize_pending_result(session)
+    assert _reserved(charged) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("outcome", "delivery", "status", "phase"),
+    [
+        ("not_sent", "reply_failed", "failed", "launch_failed"),
+        ("unconfirmed", "reply_ambiguous", "failed", "finished"),
+        ("revoked", "reply_failed", "running", "launch_failed"),
+    ],
+)
+async def test_claude_child_completion_delivery_closes_the_reservation(
+    tmp_path, monkeypatch, charged, outcome, delivery, status, phase
+) -> None:
+    """子の完了通知を送れなかった仮計上は取り消し、送達不明の仮計上は実績で精算する。  pyfltr: allow-comment"""
+    session = _claude_session(tmp_path, held=True)
+    # 2回目の未送信として扱い、待機へ戻さずに会話を失敗で終える。  pyfltr: allow-comment
+    session.claude_child_resume_retry_turn = session.turn_seq
+    held = resume_waits.HeldTurn.capture(session)
+    assert held is not None
+    child = ChildCompletionDelivery(held, dict.fromkeys(("child",), session.claude_child_completion_tokens.get("child")))
+    child.revoked = outcome == "revoked"
+    ended: list[str] = []
+    original = charged.end
+
+    def end(turn, result, **kwargs):
+        ended.append(result)
+        original(turn, result, **kwargs)
+
+    async def write(_client, _body):
+        return outcome, "合成の書込み異常"
+
+    monkeypatch.setattr(charged, "end", end)
+    monkeypatch.setattr(claude_turns, "query_child_completion", write)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        assert await _follow_up(backend, FakeClaudeClient([[]]), session, child) == delivery
+    assert session.status == status
+    assert ended == [phase]
+    assert _reserved(charged) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sending", [False, True])
+async def test_claude_cancelled_wait_leaves_the_reservation_to_the_owner(tmp_path, monkeypatch, charged, sending) -> None:
+    """追送の待機だけを打ち切っても、所有タスクが送ったturnの仮計上は残り、送らなければ取り消される。  pyfltr: allow-comment"""
+    session = _claude_session(tmp_path)
+    reached, resume = asyncio.Event(), asyncio.Event()
+
+    async def pause(_session: state.SessionState) -> None:
+        reached.set()
+        await resume.wait()
+        if not sending:
+            raise claude_turns.ActionableError("送信前の拒否", next_action="やり直す")
+
+    monkeypatch.setattr(claude_turns.launch_requests, "reject_stale_role_reply", pause)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        channel = claude._CommandChannel()
+        backend._channels[session.session_id] = channel
+        waiting = asyncio.create_task(backend.send_message(session, "続行"))
+        owner = asyncio.create_task(backend._handle_command(FakeClaudeClient([[]]), session, await channel.get(), None))
+        await reached.wait()
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        resume.set()
+        await owner
+    assert _reserved(charged) == (10 if sending else 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("resumed", [False, True])
+@pytest.mark.parametrize("ends", [False, True])
+async def test_claude_first_turn_is_settled_even_if_it_ends_before_the_start_returns(tmp_path, charged, resumed, ends) -> None:
+    session_id = "payg-claude"
+    existing = _claude_session(tmp_path) if resumed else None
+    messages = [SystemMessage(session_id), *([ResultMessage("開始直後の失敗", is_error=True)] if ends else [])]
+    client = BlockingContinuationClaudeClient()
+    client.streams = [messages]
+    async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
+        original = backend._start_reserved_task
+
+        async def finish_first(*args: Any, **kwargs: Any) -> state.SessionState:
+            started = await original(*args, **kwargs)
+            await client.message_waiting.wait()
+            return started
+
+        backend._start_reserved_task = finish_first  # type: ignore[method-assign]
+        session = await backend._start_owned_task(
+            "開始",
+            str(tmp_path),
+            "claude-opus-5-5",
+            None,
+            session_id=session_id if resumed else None,
+            model_type=None,
+            launch_kind="delegate",
+            excluded_candidates=frozenset(),
+            turn_seq=3,
+            connection_kind="payg",
+            existing_session=existing,
+        )
+        assert session.terminal is ends
+        assert (session.payg_turn is None) is ends
+        assert _reserved(charged) == (0 if ends else 10)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("completed", [False, True])
+async def test_codex_turn_completed_before_the_start_response_is_settled(tmp_path, monkeypatch, charged, completed) -> None:
+    client = _TierClient()
+    original = client.request
+    session = _codex_session(tmp_path)
+
+    async def complete_first(method, params=None, **kwargs):
+        response = await original(method, params, **kwargs)
+        if method == "turn/start" and completed:
+            session.status = "completed"
+            session.record_turn_completed()
+        return response
+
+    monkeypatch.setattr(client, "request", complete_first)
+    async with subject.AppServerManager({}, asyncio.Condition()) as manager:
+        await manager._start_turn(session, "続ける", cast(Any, client))
+    assert (session.payg_turn is None) is completed
+    assert _reserved(charged, "codex") == (0 if completed else 10)
+
+
+@pytest.mark.asyncio
+async def test_codex_rejected_start_releases_the_reservation(tmp_path, monkeypatch, charged) -> None:
+    client = _TierClient()
+    original = client.request
+
+    async def reject(method, params=None, **kwargs):
+        response = await original(method, params, **kwargs)
+        if method == "turn/start":
+            raise JsonRpcResponseError(method, -32600, "拒否")
+        return response
+
+    monkeypatch.setattr(client, "request", reject)
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {})
+    session = _codex_session(tmp_path)
+    async with subject.AppServerManager({}, asyncio.Condition()) as manager:
+        with pytest.raises(JsonRpcResponseError):
+            await manager._start_turn(session, "続ける", cast(Any, client))
+    assert session.payg_turn is None
+    assert _reserved(charged, "codex") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("finalized_first", [False, True])
+@pytest.mark.parametrize(
+    ("lost", "found", "expected"),
+    [
+        (None, None, "reply_started"),
+        (OSError("応答を失った"), {"id": "turn-found", "status": "inProgress"}, "reply_started"),
+        (OSError("応答を失った"), None, "reply_ambiguous"),
+    ],
+)
+async def test_codex_follow_up_to_a_waiting_session_stays_reserved_until_its_turn_ends(
+    tmp_path, monkeypatch, charged, finalized_first, lost, found, expected
+) -> None:
+    """`turn/start`の応答を待つ間に監視が旧結果を確定しても、新しいturnの仮計上は閉じない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", -1)
+    client = _TierClient()
+    original = client.request
+    session = _codex_session(tmp_path)
+    resume_waits.begin_auto_resume_wait(session, {"status": "completed", "agent_message": "待機中: bg", "error": None})
+    session.status = "running"
+    async with server_manager.AgentsServerManager(None) as manager:
+        backend = cast(Any, manager._backend("codex"))
+
+        async def request(method, params=None, **kwargs):
+            response = await original(method, params, **kwargs)
+            if method == "turn/start":
+                if finalized_first:
+                    await manager._advance_child_session_wait(session)
+                    assert session.terminal
+                if lost is not None:
+                    raise lost
+            return response
+
+        monkeypatch.setattr(client, "request", request)
+        monkeypatch.setattr(backend, "_acquire_owned_client", AsyncMock(return_value=client))
+        monkeypatch.setattr(backend, "_resume_thread_reconnecting", AsyncMock(return_value=(client, None)))
+        monkeypatch.setattr(backend, "_read_started_reply", AsyncMock(return_value=found))
+        manager.sessions[session.session_id] = backend.sessions[session.session_id] = session
+        delivery, _status, _error = await backend._start_reply_locked(session, "続行")
+        assert delivery == expected and not session.terminal
+        assert _reserved(charged, "codex") == 10
+        session.status = "completed"
+        session.record_turn_completed()
+    assert _reserved(charged, "codex") == 0

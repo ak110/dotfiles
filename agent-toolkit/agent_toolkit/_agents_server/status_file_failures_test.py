@@ -17,7 +17,7 @@ from agent_toolkit._testing.agents_server_status_file_support import (
     _TerminalBeforeResponseBackend,
     _until,
 )
-from agent_toolkit._testing.agents_server_support import install_backend
+from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
@@ -111,4 +111,52 @@ async def test_terminal_result_write_failure_is_not_reported_as_projection_failu
             assert saved["status"] == "completed" and saved["owner_status_file"] == "root.json"
         finally:
             refusal.active = False
+            await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_flush_skips_terminal_result_without_end_and_keeps_others(
+    tmp_path: pathlib.Path, diagnostic_log: pathlib.Path
+) -> None:
+    """終了時刻の無い終了済みsessionだけ公開を見送って診断に残し、他の結果と共有状態の保存を続ける。  pyfltr: allow-comment"""
+    writer = subject.StatusFileWriter(
+        {},
+        shared_roots.StatusFileIdentity("root-session", "root.json", None),
+        state_root=tmp_path,
+        aggregate_seconds=0,
+    )
+    async with server_manager.AgentsServerManager(writer) as manager:
+        missing = state.SessionState("session-missing-end", str(tmp_path))
+        healthy = state.SessionState("session-healthy", str(tmp_path))
+        for session in (missing, healthy):
+            session.status = "completed"
+            session.announced = True
+            session.record_turn_completed()
+            manager.sessions[session.session_id] = session
+        healthy.finalized_at = "2026-12-15T10:00:00+09:00"
+        assert missing.result_available and missing.finalized_at is None
+        writer.activate()
+        try:
+            await writer.flush_async()
+            await writer.flush_async()
+            results = shared_layout.results_directory("root-session", tmp_path)
+            assert json.loads((results / "session-healthy.json").read_text(encoding="utf-8"))["status"] == "completed"
+            assert not list(results.glob("session-missing-end*.json"))
+            projected = {item["session_id"] for item in json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]}
+            assert "session-healthy" in projected
+            lines = [
+                line for line in diagnostic_log.read_text(encoding="utf-8").splitlines() if "result_skipped_missing_end" in line
+            ]
+            assert len(lines) == 1 and "session_id=session-missing-end" in lines[0]
+            assert "次の操作: " in lines[0] and "send_message" in lines[0]
+
+            install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
+            await manager.send_message("session-missing-end", "続けてください")
+            missing.status = "completed"
+            missing.record_turn_completed()
+            missing.touch()
+            await writer.flush_async()
+            recovered = json.loads((results / "session-missing-end.json").read_text(encoding="utf-8"))
+            assert recovered["turn_seq"] == missing.turn_seq and recovered["finalized_at"] == missing.finalized_at
+        finally:
             await manager.close()

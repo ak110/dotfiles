@@ -140,6 +140,16 @@ _TRACKED_CHANGE_PREPARERS: tuple[tuple[str, collections.abc.Callable[[Path], Non
 )
 
 
+def _assert_not_updated(outcome: post_apply_outcome.PostApplyOutcome) -> None:
+    assert not outcome.changed
+    assert outcome.failure is None
+    assert len(outcome.notices) == 1
+    notice = outcome.notices[0]
+    assert notice.warning
+    assert "バイナリを更新できず" in notice.message
+    assert "`update-dotfiles`を再実行する" in notice.message
+
+
 @pytest.mark.parametrize(
     ("_state", "prepare_change"),
     _TRACKED_CHANGE_PREPARERS,
@@ -287,7 +297,7 @@ def test_missing_origin_master_skips_without_release_fallback(
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
 
     with caplog.at_level("WARNING"):
-        assert mod.run() == post_apply_outcome.PostApplyOutcome()
+        _assert_not_updated(mod.run())
     assert "origin/master" in caplog.text
 
     assert not install_path.exists()
@@ -308,7 +318,7 @@ def test_build_failure_preserves_existing_binary(
     stub.install(monkeypatch)
 
     with caplog.at_level("WARNING"):
-        assert mod.run() == post_apply_outcome.PostApplyOutcome()
+        _assert_not_updated(mod.run())
     assert "ビルド" in caplog.text
 
     assert install_path.read_bytes() == b"OLD"
@@ -329,7 +339,7 @@ def test_missing_build_artifact_preserves_existing_binary(
     stub.install(monkeypatch)
 
     with caplog.at_level("WARNING"):
-        assert mod.run() == post_apply_outcome.PostApplyOutcome()
+        _assert_not_updated(mod.run())
 
     assert install_path.read_bytes() == b"OLD"
 
@@ -355,7 +365,7 @@ def test_atomic_replace_failure_preserves_existing_binary_and_invalidates_marker
     monkeypatch.setattr(mod.common, "atomic_write_bytes", fail_atomic_write)
 
     with caplog.at_level("WARNING"):
-        assert mod.run() == post_apply_outcome.PostApplyOutcome()
+        _assert_not_updated(mod.run())
     assert "配置" in caplog.text
 
     assert install_path.read_bytes() == b"OLD"
@@ -397,6 +407,21 @@ def test_master_upstream_downloads_named_release_and_skips_same_content(
 
     assert install_path.read_bytes() == b"RELEASE"
     assert requested_urls == [_RELEASE_URL, _RELEASE_URL]
+
+
+def test_release_write_failure_keeps_binary_with_notice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, install_path, _ = _master_tree(monkeypatch, tmp_path)
+    install_path.parent.mkdir(parents=True)
+    install_path.write_bytes(b"OLD")
+    monkeypatch.setattr(mod.common, "atomic_write_bytes", lambda *_args, **_kwargs: False)
+
+    with caplog.at_level("WARNING"), _client(lambda _request: httpx.Response(200, content=b"RELEASE")) as client:
+        _assert_not_updated(mod.run(client=client))
+    assert "バイナリの配置に失敗" in caplog.text
+
+    assert install_path.read_bytes() == b"OLD"
 
 
 def test_master_upstream_missing_release_fails_without_replacing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -476,7 +501,7 @@ def test_persistent_transient_failure_warns_and_keeps_binary(
         raise httpx.ConnectError("boom", request=request)
 
     with caplog.at_level("WARNING"), _client(handler) as client:
-        assert mod.run(client=client) == post_apply_outcome.PostApplyOutcome()
+        _assert_not_updated(mod.run(client=client))
     assert len(requested_urls) == 4
     assert "バイナリ取得に失敗" in caplog.text
     assert install_path.read_bytes() == b"OLD"
@@ -509,7 +534,7 @@ def test_unknown_working_tree_warns_without_download(
         pytest.fail("取得するリリースを特定できないまま取得している")
 
     with caplog.at_level("WARNING"), _client(handler) as client:
-        assert mod.run(client=client) == post_apply_outcome.PostApplyOutcome()
+        _assert_not_updated(mod.run(client=client))
     assert "取得するリリースを特定できない" in caplog.text
 
 

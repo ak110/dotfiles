@@ -80,7 +80,7 @@ def _publish_owned_by(
         )
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_stop_releases_terminal_session_recorded_by_live_previous_generation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -143,7 +143,7 @@ async def test_stop_releases_terminal_session_recorded_by_live_previous_generati
                 process.wait()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_release_request_of_lane_delete_is_answered_by_live_previous_generation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -175,7 +175,7 @@ async def test_release_request_of_lane_delete_is_answered_by_live_previous_gener
 
 
 @pytest.mark.skipif(os.name == "nt", reason="旧世代の子プロセスの会話を使う試験はPOSIXの公開試験と同じ範囲で確かめる")
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_previous_generation_releases_terminal_session_held_by_its_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

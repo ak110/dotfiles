@@ -11,6 +11,8 @@ import weakref
 from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
+import psutil
+
 from agent_toolkit._agents_server import (
     logging_config,
     resume_waits,
@@ -32,7 +34,7 @@ from agent_toolkit._agents_server.service_registry import RegistryForwarder, res
 from agent_toolkit._agents_server.service_resource_reaper import ResourceReaper
 from agent_toolkit._agents_server.service_session_control import ServiceSessionControl, _caller_payload
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import agents_generation_index, file_lock, session_registry
+from agent_toolkit._common import agents_generation_index, file_lock, next_action, process_scan, session_registry
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
@@ -272,25 +274,87 @@ class ServiceCoordinator(ServiceSessionControl):
     def _superseded(self) -> bool:
         return self._current()["epoch"] > self.target["epoch"]
 
-    def _handover_holdings(self) -> list[str]:
-        conversations = self.managers.conversations.values()
+    def _handover_holdings(self, *, working_only: bool = False) -> list[str]:
+        conversations = [
+            item for item in self.managers.conversations.values() if not working_only or self.managers.holds_work(item)
+        ]
         held = []
         if conversations:
             connected = sum(1 for item in conversations if item.connections)
             held.append(f"会話{len(conversations)}件（接続中{connected}件）")
         if self._runtime is None:
             held.append("起動処理中")
-        elif self._runtime.broker._resources:
-            held.append(f"移管か回収を待つ資源{len(self._runtime.broker._resources)}件")
+        elif resources := set(self._runtime.broker._resources) - (self._idle_resources() if working_only else set()):
+            held.append(f"移管か回収を待つ資源{len(resources)}件")
         if self._incoming or self._pending_adoptions:
             held.append(f"取り込み中の担当{len(self._incoming) + len(self._pending_adoptions)}件")
         if self.start_requests.tasks:
             held.append(f"処理中の起動要求{len(self.start_requests.tasks)}件")
         return held
 
-    def holdings(self) -> list[str]:
-        """終了を妨げる保持の理由を返す。空なら終了できる。  pyfltr: allow-comment"""
-        held = self._handover_holdings()
+    def _idle_resources(self) -> set[str]:
+        """作業を持たない会話の担当と、turnが終わった担当だけが参照する、この世代の資源を返す。  pyfltr: allow-comment
+
+        終了要求ではこれらを保持に数えず、終了時に`release_idle_resources`で閉じる。
+        どの担当からも参照されない資源は、移管の途中にあり得るため含めない。
+        """
+        assert self._runtime is not None
+        working_sessions = set()
+        idle = set()
+        for conversation in self.managers.conversations.values():
+            if self.managers.holds_work(conversation):
+                working_sessions.update(conversation.manager.sessions)
+                continue
+            idle.update(_client_resources(conversation))
+        idle.update(
+            _resource_identifier(client)
+            for identifier, client in self._ended_sdk_clients.items()
+            if identifier not in working_sessions
+        )
+        broker = self._runtime.broker
+        return {
+            identifier
+            for identifier, resource in broker._resources.items()
+            if identifier in idle
+            and resource["owner"] == broker.owner_identity
+            and not resource["inflight"]
+            and not resource["moving"]
+            and not resource["closing"]
+        }
+
+    async def release_idle_resources(self) -> None:
+        """終了要求で終える世代で、作業を持たない担当の資源（担当のCLI）を閉じる。  pyfltr: allow-comment"""
+        if self._runtime is None:
+            return
+        broker = self._runtime.broker
+        failed = []
+        for identifier in self._idle_resources():
+            try:
+                await broker.reclaim(identifier, broker.owner_identity)
+            except Exception:  # noqa: BLE001  # 閉じられない資源があっても残りの資源を閉じる
+                _LOG.warning("終了時に担当の資源を閉じる処理が例外で終わりました: resource=%s", identifier, exc_info=True)
+                failed.append(identifier)
+        if failed:
+            _LOG.warning(
+                "管理サービスの終了後も担当のCLIが残る場合があります: resource=%s 残っている子プロセス=%s\n%s",
+                "、".join(failed),
+                await asyncio.to_thread(_remaining_children),
+                next_action.next_action_line(
+                    next_action.recover_from_failure(
+                        component="管理サービス",
+                        evidence="直前の例外と、ここに示した子プロセス",
+                        first_step="同じPIDと名前のプロセスが管理サービスの終了後も残っていれば止めてください",
+                        retry="担当が完了した管理サービスをもう一度SIGTERMで終え、子プロセスが残らないことを確かめてください",
+                    )
+                ),
+            )
+
+    def holdings(self, *, working_only: bool = False) -> list[str]:
+        """終了を妨げる保持の理由を返す。空なら終了できる。  pyfltr: allow-comment
+
+        `working_only`は終了要求（SIGTERM）の判定に使い、作業を持たない会話を保持に数えない。
+        """
+        held = self._handover_holdings(working_only=working_only)
         if self._updates:
             held.append("更新の準備中")
         if any(not task.done() for task in self._moving.values()):
@@ -310,12 +374,9 @@ class ServiceCoordinator(ServiceSessionControl):
         packets = (*self._incoming.values(), *self._pending_adoptions.values())
         if any((packet.get("resource") or {}).get("identifier") == resource_id for packet in packets):
             return True
-        clients = list(self._ended_sdk_clients.values())
-        for conversation in self.managers.conversations.values():
-            for backend in conversation.manager._backends.values():
-                for name in ("_sdk_clients", "_clients", "_unassigned_clients"):
-                    clients.extend(getattr(backend, name, {}).values())
-        return any(getattr(getattr(client, "resource", None), "identifier", None) == resource_id for client in clients)
+        return any(_resource_identifier(client) == resource_id for client in self._ended_sdk_clients.values()) or any(
+            resource_id in _client_resources(conversation) for conversation in self.managers.conversations.values()
+        )
 
     def holds_handover(self) -> bool:
         return bool(self._handover_holdings())
@@ -830,3 +891,25 @@ class ServiceCoordinator(ServiceSessionControl):
             await manager.save_control_state()
             manager._service_paused.discard(identifier)
             self._pending_adoptions.pop(identifier, None)
+
+
+def _remaining_children() -> str:
+    found = []
+    for process in process_scan.descendants_of(psutil.Process()):
+        with contextlib.suppress(psutil.Error):
+            found.append(f"{process.pid}({process.name()})")
+    return "、".join(found) or "なし"
+
+
+def _resource_identifier(client: Any) -> str | None:
+    return getattr(getattr(client, "resource", None), "identifier", None)
+
+
+def _client_resources(conversation: Conversation) -> set[str | None]:
+    """会話の担当がbackendごとの接続で参照する資源を返す。  pyfltr: allow-comment"""
+    return {
+        _resource_identifier(client)
+        for backend in conversation.manager._backends.values()
+        for name in ("_sdk_clients", "_clients", "_unassigned_clients")
+        for client in getattr(backend, name, {}).values()
+    }

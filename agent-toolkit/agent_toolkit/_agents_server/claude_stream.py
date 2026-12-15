@@ -39,6 +39,7 @@ from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
+from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState
 from agent_toolkit._common import claude_usage_limit, process_tree
 
@@ -190,6 +191,7 @@ class ClaudeStream(ClaudeTurns):
         existing_session: SessionState | None = None,
         adopted_client: SdkResource | None = None,
         credit_source: api_credits.CreditSource | None = None,
+        payg: PaygBinding | None = None,
     ) -> None:
         client: Any = None
         proxy_created = False
@@ -247,6 +249,9 @@ class ClaudeStream(ClaudeTurns):
             session.claude_connection = connection_kind
             session.claude_api_env_file = api_env_file
             session.claude_credit_source = credit_source
+            # 新しい会話のsessionは最初の問い合わせの後のinitで作られ、結果はその後に届く。  pyfltr: allow-comment
+            if payg is not None and payg.session is None:
+                payg.bind(session)
 
             self.sessions[session_id] = session
             session.claude_mcp_diagnostics = ()
@@ -309,6 +314,8 @@ class ClaudeStream(ClaudeTurns):
             diagnostic.capture_client(client)
             diagnostic.stage = "connected"
             query_with_resources = functools.partial(self._query_with_resources, client, reload_control, cwd, deliveries)
+            if payg is not None and existing_session is not None:
+                payg.bind(existing_session)
             if adopted_client is not None:
                 assert existing_session is not None
                 session = existing_session
