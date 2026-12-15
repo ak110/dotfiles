@@ -244,7 +244,7 @@ def _require_unchanged_draft_retry_fingerprint(previous: str, updated: str) -> N
         raise WebInputError(f"{key}は予約キーのため変更できない", next_action=_RESERVED_EDIT_KEY_NEXT_ACTIONS[key])
 
 
-def _check_edited_awi(content: str, filename: str) -> None:
+def _check_edited_awi(content: str, filename: str, *, check_layout: bool = True) -> None:
     if (parsed := _frontmatter.parse_frontmatter(content)) is None:
         return
     metadata, body = parsed
@@ -255,6 +255,7 @@ def _check_edited_awi(content: str, filename: str) -> None:
         source=None,
         intake_name=filename,
         allow_legacy=True,
+        check_layout=check_layout,
     )
 
 
@@ -270,6 +271,7 @@ def edit_entry_content(
     finalized_content: dict[str, str] | None = None,
     allow_terminal: bool = False,
     check_request_body: bool = True,
+    check_layout: bool = True,
     content_transformer: Callable[[str, str], str] = invalidate_repo_bound_metadata,
 ) -> bool:
     editable_states = (
@@ -288,7 +290,7 @@ def edit_entry_content(
     def validate(previous: str, updated: str) -> None:
         _require_unchanged_draft_retry_fingerprint(previous, updated)
         if check_request_body and previous != updated:
-            _check_edited_awi(updated, filename)
+            _check_edited_awi(updated, filename, check_layout=check_layout)
 
     return _edit_entry(
         private_notes,
