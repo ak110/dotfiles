@@ -11,7 +11,6 @@ from functools import partial
 
 from markdown_it import MarkdownIt
 
-from agent_toolkit._atk.outcome import WARNING_PREFIX
 from agent_toolkit._common import wi_show_attachments
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._common.markdown_headings import (
@@ -21,7 +20,7 @@ from agent_toolkit._common.markdown_headings import (
     last_h2_section_lines,
     top_level_atx_headings,
 )
-from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, WARNING_PREFIX
 from agent_toolkit._common.wi_layout import normalized_wi_type
 
 _REFLECTION_HEADING = "反映内容と反映先"
