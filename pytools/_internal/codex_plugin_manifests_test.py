@@ -130,6 +130,109 @@ def test_failed_release_keeps_previous_release_published(manifest_root: Path, mo
     assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / marker.name).read_text(encoding="utf-8") == "新しい配布物"
 
 
+def test_denied_release_rename_records_users_and_keeps_previous_release(
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert subject.sync(manifest_root, for_install=True)
+    published = _release(manifest_root)
+    (manifest_root / "agent-toolkit/marker.txt").write_text("新しい配布物", encoding="utf-8")
+    rename = Path.rename
+    diagnosed: list[Path] = []
+
+    def deny_staging(path: Path, target: Path) -> Path:
+        if path.parent == published.parent and path.name.startswith(".staging-"):
+            raise PermissionError(13, "アクセスが拒否されました")
+        return rename(path, target)
+
+    def describe(root: Path) -> str:
+        diagnosed.append(root)
+        return "使用者の診断"
+
+    monkeypatch.setattr(local_plugin_release, "_WINDOWS", True)
+    monkeypatch.setattr(local_plugin_release.winutils, "describe_tree_users", describe)
+    with monkeypatch.context() as context:
+        context.setattr(Path, "rename", deny_staging)
+        with caplog.at_level("WARNING"), pytest.raises(PermissionError):
+            subject.sync(manifest_root, for_install=True)
+    assert "改名が拒否された" in caplog.text
+    assert "使用者の診断" in caplog.text
+    assert len(diagnosed) == 1
+    assert not diagnosed[0].exists()
+    assert _release(manifest_root) == published
+    assert [path.name for path in published.parent.iterdir()] == [published.name]
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="Windowsの実際の改名の拒否と使用者の診断を確かめる")
+def test_release_rename_denied_by_open_file_logs_holder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    releases = tmp_path / "releases"
+    holders: list[subprocess.Popen[str]] = []
+    pids: list[int] = []
+    make_temporary = local_plugin_release.private_directory.make_temporary
+
+    def staging_with_open_file(parent: Path, prefix: str) -> Path:
+        staging = make_temporary(parent, prefix)
+        held = staging / "held.txt"
+        held.write_bytes(b"x")
+        holder = subprocess.Popen(  # noqa: S603
+            [
+                sys.executable,
+                "-c",
+                f"h = open({str(held)!r}, 'rb')\nimport os, sys\nprint(os.getpid(), flush=True)\nsys.stdin.read()",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert holder.stdout is not None
+        pids.append(int(holder.stdout.readline()))
+        holders.append(holder)
+        return staging
+
+    monkeypatch.setattr(local_plugin_release.private_directory, "make_temporary", staging_with_open_file)
+    try:
+        with caplog.at_level("WARNING"), pytest.raises(PermissionError):
+            local_plugin_release._stage_release(  # noqa: SLF001
+                releases / "release", {Path("a.txt"): (b"a", 0o644)}, previous=None
+            )
+    finally:
+        for holder in holders:
+            holder.communicate("")
+    assert f"PID {pids[0]}" in caplog.text
+    assert "held.txt" in caplog.text
+    assert not (releases / "release").exists()
+    assert not list(releases.glob(".staging-*/a.txt"))
+
+
+def test_failed_rename_diagnosis_keeps_original_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    releases = tmp_path / "releases"
+    rename = Path.rename
+
+    def deny(path: Path, target: Path) -> Path:
+        if path.name.startswith(".staging-"):
+            raise PermissionError(13, "アクセスが拒否されました")
+        return rename(path, target)
+
+    def broken(*_args: object) -> None:
+        raise RuntimeError("呼び出しの誤り")
+
+    monkeypatch.setattr(local_plugin_release, "_WINDOWS", True)
+    monkeypatch.setattr(local_plugin_release.winutils, "_restart_manager_users", broken)
+    monkeypatch.setattr(local_plugin_release.winutils, "_exclusive_open_error", broken)
+    monkeypatch.setattr(Path, "rename", deny)
+    with caplog.at_level("WARNING"), pytest.raises(PermissionError, match="アクセスが拒否されました"):
+        local_plugin_release._stage_release(  # noqa: SLF001
+            releases / "release", {Path("a.txt"): (b"a", 0o644)}, previous=None
+        )
+    assert "取得に失敗" in caplog.text
+    assert "確認に失敗" in caplog.text
+    assert list(releases.iterdir()) == []
+
+
 @pytest.mark.windows
 def test_published_release_is_never_rewritten(manifest_root: Path) -> None:
     assert subject.sync(manifest_root, for_install=True)
