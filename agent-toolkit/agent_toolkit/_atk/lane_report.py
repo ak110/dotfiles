@@ -97,9 +97,13 @@ class IntegrationOutcome(_Strict):
     agent_docs_total: Annotated[
         tuple[str, ...],
         pydantic.Field(
-            description="今回分（agent_docs）と前回までの累積の重複の無い和集合。agent_docsの全ての要素を含まなければ拒否する。"
+            description=(
+                "今回分（agent_docs）と前回までの累積の重複の無い和集合。"
+                "省略時は同じレーンの既存のintegrated報告からCLIが自動補完して保存する。"
+                "明示時にagent_docsの全ての要素を含まなければ拒否する。"
+            ),
         ),
-    ]
+    ] = ()
 
 
 def _phase_schema(schema: dict[str, Any]) -> None:
@@ -450,6 +454,32 @@ def returned_report(lines: list[str], phase: str) -> LaneReport | None:
     return report if report.phase == phase else None
 
 
+def _previous_agent_docs_total(record_path: pathlib.Path, lane_id: str) -> set[str]:
+    found: set[str] = set()
+    directory = reports_directory(record_path)
+    if not directory.is_dir():
+        return found
+    for path in directory.glob(f"{lane_id}-*-integrated.json"):
+        parsed = parse_report_name(path)
+        if parsed is None or parsed[0] != lane_id or parsed[2] != "integrated":
+            continue
+        try:
+            previous = read_report(path)
+        except OSError, ValueError:
+            continue
+        if previous.lane_id == lane_id and previous.outcome is not None:
+            found.update(previous.outcome.agent_docs_total)
+            found.update(previous.outcome.agent_docs)
+    return found
+
+
+def fill_agent_docs_total(record_path: pathlib.Path, report: LaneReport) -> LaneReport:
+    if report.phase != "integrated" or report.outcome is None or "agent_docs_total" in report.outcome.model_fields_set:
+        return report
+    total = tuple(sorted(_previous_agent_docs_total(record_path, report.lane_id) | set(report.outcome.agent_docs)))
+    return report.model_copy(update={"outcome": report.outcome.model_copy(update={"agent_docs_total": total})})
+
+
 def save(record_path: pathlib.Path, report: LaneReport) -> pathlib.Path:
     directory = reports_directory(record_path)
     directory.mkdir(parents=True, exist_ok=True)
@@ -547,6 +577,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             lines.extend(required_problems(raw["phase"], raw))
         outcome.report_failure("\n".join(("報告の形が誤り", *(f"- {line}" for line in lines))), next_action=resubmit)
         return 1
+    report = fill_agent_docs_total(args.record, report)
     found_problems, bypass_warnings = problems(record, report, facts(record, report), force=force)
     found = field_problems(report) + found_problems
     if found:
