@@ -198,6 +198,13 @@ def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> 
     return [candidate for candidate in candidates if candidate[0] in engines]
 
 
+class _CreationProgress:
+    """委譲先を作りうる段階へ進んだかを、候補の試行から起動の呼出元へ渡す。  pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self.possible = False
+
+
 class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
     async def start(
         self,
@@ -256,6 +263,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 ticket = await admission.acquire(
                     await run_file_operation(self.launcher_session_id), state_root=self._state_root(), model_type=model_type
                 )
+        creation = _CreationProgress()
         try:
             retry_after_override = True
             while True:
@@ -272,10 +280,16 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     explicit_role_model=explicit_role_model,
                     task_role=task_role,
                     retry_after_override=retry_after_override,
+                    creation=creation,
                 )
                 if response is not None:
                     break
                 retry_after_override = False
+        except Exception as error:
+            # 委譲先を作りうる段階の前に抜けた例外へ、作成前の失敗の印を付ける。  pyfltr: allow-comment
+            if not creation.possible and start_not_created_evidence(error) is None:
+                mark_start_not_created(error, "candidate_preparation")
+            raise
         finally:
             ticket.release()
         response.update(ticket.response_fields())
@@ -356,6 +370,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         explicit_role_model: bool = False,
         task_role: str | None = None,
         retry_after_override: bool,
+        creation: _CreationProgress | None = None,
     ) -> dict[str, Any] | None:
         """モデル設定の候補を先頭から試し、起動できたturnを返す。
 
@@ -396,7 +411,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         candidate_actions: dict[ModelCandidate, str] = {}
         preferred_codex_quota: dict[str, Any] | None = None
         uncertain_start = False
-        creation_possible = False
+        creation = creation if creation is not None else _CreationProgress()
         display_label = label if label is not None else launch_kind
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
@@ -505,7 +520,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             metered_excluded.update(engine_items)
                             _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
                             continue
-                    earlier_creation_possible = creation_possible
+                    earlier_creation_possible = creation.possible
                     try:
                         subscription_exhausted = False
                         if engine == "claude":
@@ -516,7 +531,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             subscription_exhausted = await run_file_operation(
                                 _check_agy_candidate, model_type, launch_kind, candidate
                             )
-                        creation_possible = True
+                        creation.possible = True
                         start_candidate = functools.partial(
                             self._start_until_initialized,
                             engine,
@@ -535,7 +550,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             session = await self._restart_with_gemini_credits(session, start_candidate)
                     except backends.StartCandidateUnavailable as exc:
                         if start_not_created_evidence(exc) is not None:
-                            creation_possible = earlier_creation_possible
+                            creation.possible = earlier_creation_possible
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = exc.origin
                         if exc.scope == "launch_engine":
@@ -774,6 +789,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 for engine, model, effort in sorted(excluded)
             ),
         )
-        if not creation_possible:
+        if not creation.possible:
             mark_start_not_created(failure, "candidate_selection")
         raise attach_start_failure(failure, "quota_exhausted" if quota_only else "unavailable", payload)

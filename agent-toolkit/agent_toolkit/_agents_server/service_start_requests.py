@@ -21,6 +21,7 @@ from agent_toolkit._agents_server.session_errors import (
     START_FAILURE_KEY,
     START_NOT_CREATED_EXCEPTION_KEY,
     START_NOT_CREATED_KEY,
+    start_not_created_evidence,
 )
 from agent_toolkit._agents_server.shared_roots import valid_session_id
 from agent_toolkit._common import agents_server_tools, file_lock, session_registry
@@ -402,14 +403,24 @@ class StartRequests:
                     if isinstance(failure := detail.get(START_FAILURE_KEY), dict):
                         record[START_FAILURE_KEY] = failure
                 else:
-                    record = {**record, "state": "unknown"}
+                    # 作成前と確かめられない誤り応答は成否不明のまま、理由だけを残す。  pyfltr: allow-comment
+                    record = {
+                        **record,
+                        "state": "unknown",
+                        "diagnostics": [item.text for item in result.content if isinstance(item, TextContent)],
+                    }
             elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
                 record = {**record, "state": "started", "result": data}
             else:
                 record = {**record, "state": "unknown"}
-        except Exception:  # noqa: BLE001  # 成否不明の状態として記録し、例外ログに残す
-            _LOG.exception("非同期起動の成否を確定できません")
-            record = {**record, "state": "unknown"}
+        except Exception as error:  # noqa: BLE001  # 成否を記録へ残し、例外ログに残す
+            diagnostic = redact_secrets(f"{type(error).__name__}: {error}")
+            if (evidence := start_not_created_evidence(error)) is not None:
+                _LOG.warning("非同期起動が委譲先の作成前に失敗しました: stage=%s %s", evidence[0], diagnostic)
+                record = {**record, "state": "failed", "diagnostics": [f"stage={evidence[0]} ({evidence[1]}): {diagnostic}"]}
+            else:
+                _LOG.exception("非同期起動の成否を確定できません")
+                record = {**record, "state": "unknown", "diagnostics": [diagnostic]}
         await run_file_operation(atomic_write, path, json.dumps(record))
 
     def _finished(self, task: asyncio.Task[Any]) -> None:
@@ -485,6 +496,8 @@ def _response(request_id: str, record: dict | None) -> CallToolResult:
             if isinstance(record.get(START_FAILURE_KEY), dict):
                 value[START_FAILURE_KEY] = record[START_FAILURE_KEY]
         elif state == "unknown":
+            if record.get("diagnostics"):
+                value["diagnostics"] = record["diagnostics"]
             value["next_action"] = _USE_SAME_ID
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(value, ensure_ascii=False))], structured_content=value

@@ -44,6 +44,7 @@ from agent_toolkit._agents_server.session_errors import (
     start_not_created_evidence,
 )
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, StartMode, schema_text
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -81,6 +82,13 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
     if isinstance(error, CandidatesQuotaExhausted):
         return "quota_exhausted"
     return "unexpected_error"
+
+
+def _unexpected_error_type(error: BaseException) -> str:
+    """SDKが包んだ`ToolError`をたどり、予期しない失敗の元の例外の型名を返す。  pyfltr: allow-comment"""
+    while isinstance(error, ToolError) and error.__cause__ is not None:
+        error = error.__cause__
+    return type(error).__name__
 
 
 def _input_error(tool: str, error: BaseException) -> tool_call_metrics.InputError:
@@ -376,6 +384,7 @@ class AgentsServerMCP(MCPServer[None]):
             call = self._start_metrics(params)
         result: tool_call_metrics.Result = "unexpected_error"
         input_error: tool_call_metrics.InputError | None = None
+        exception_type: str | None = None
         try:
             try:
                 async with self._request_scope(params) if self._request_scope is not None else contextlib.nullcontext():
@@ -391,6 +400,14 @@ class AgentsServerMCP(MCPServer[None]):
                         result = _exception_result(call.tool, error)
                         if result == "invalid_input":
                             input_error = _input_error(call.tool, error)
+                if result == "unexpected_error" and isinstance(error, Exception):
+                    exception_type = _unexpected_error_type(error)
+                    _LOG.warning(
+                        "ツールの予期しない失敗: tool=%s type=%s reason=%s",
+                        params.name,
+                        exception_type,
+                        redact_secrets(str(error) or exception_type),
+                    )
                 raise
         except ActionableError as error:
             return _error_result(error.message, error)
@@ -402,4 +419,4 @@ class AgentsServerMCP(MCPServer[None]):
         finally:
             if call is not None:
                 with contextlib.suppress(Exception):
-                    call.finish(result, input_error)
+                    call.finish(result, input_error, exception_type)
