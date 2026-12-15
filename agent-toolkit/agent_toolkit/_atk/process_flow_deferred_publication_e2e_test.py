@@ -656,6 +656,9 @@ def test_inbox_wi_whose_resume_commit_is_in_integration_range_is_rejected(flow: 
 )
 def test_integration_requires_resume_record_before_integrated_report(flow: _Flow, record: str) -> None:
     deferred, lane, manifest, _ = _deferred_lane(flow)
+    if record == "missing":
+        # pyfltr: allow-comment 再開記録の無い延期WIは、処置済みWIに入れたときだけ処理を続けるWIと区別できる。
+        manifest = _manifest(flow, json.loads(manifest.read_text(encoding="utf-8"))["wis"], processed_wis=[deferred])
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
     fixed = _add_trailer(lane, deferred)
@@ -672,6 +675,62 @@ def test_integration_requires_resume_record_before_integrated_report(flow: _Flow
     assert code == 0 and integrated["phase"] == "finalized", err
     owner = pathlib.Path(lane["record_path"])
     _integrated_report(flow, owner, lane["lane"], integrated["integrated_head"], deferred, fixed)
+
+
+@pytest.mark.cpu_limit(
+    4.0,
+    reason="部分統合の後も処理を続けるWIの実装commitを統合範囲に置き、延期と別の理由で拒否し、外せば通ることを正規CLIで確かめる。",
+)
+def test_partial_integration_rejects_continuing_wi_commit_apart_from_deferred(flow: _Flow) -> None:
+    repo = str(flow.repo)
+    continuing, regular = (_add_awi(flow, title) for title in ("継続", "採用"))
+    lane = _publication_lane(flow, continuing, regular)
+    for wi in (continuing, regular):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    worktree = pathlib.Path(lane["worktree"])
+    start = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    _implement(flow, lane, continuing)
+    reviewed = _implement(flow, lane, regular)
+    rows = [{"name": continuing, "commands": []}, {"name": regular, "commands": [_adopt(flow, regular, reviewed)]}]
+    manifest = _manifest(flow, rows, processed_wis=[regular])
+    target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    for extra in (("--check-only",), ()):
+        code, _, err = _integrate(flow, lane, reviewed, manifest, *extra)
+        assert code == 2 and continuing in err and regular not in err, err
+        assert lane_deferred.CONTINUING_PROBLEMS_REASON in err and lane_deferred.CONTINUING_PROBLEMS_NEXT_ACTION in err, err
+        assert lane_deferred.DEFERRED_PROBLEMS_REASON not in err, err
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
+    # pyfltr: allow-comment 処理を続けるWIのcommitを統合範囲から外せば、処置済みWIだけで統合できる。
+    git_repository.run_git(worktree, "reset", "--hard", "--quiet", start)
+    reviewed = _implement(flow, lane, regular)
+    rows[1]["commands"] = [_adopt(flow, regular, reviewed)]
+    code, integrated, err = _integrate(flow, lane, reviewed, _manifest(flow, rows, processed_wis=[regular]))
+    assert code == 0 and integrated["phase"] == "finalized", err
+    assert _state(flow, continuing) == "processing"
+
+
+@pytest.mark.parametrize("commits", [0, 2], ids=["no-commit-line", "two-commit-lines"])
+@pytest.mark.cpu_limit(
+    3.0,
+    reason="実装commitの行が不正な延期の再開記録を処置済みWIの外に置き、延期の不一致として記録の内容を示すかを正規CLIで確かめる。",
+)
+def test_malformed_observation_record_is_reported_as_deferred_mismatch(flow: _Flow, commits: int) -> None:
+    deferred, lane, manifest, _ = _deferred_lane(flow)
+    fixed = _add_trailer(lane, deferred)
+    draft = flow.tmp / "malformed-resume.md"
+    draft.write_text(
+        "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
+        + "".join(f"- 実装commit: {fixed}\n" for _ in range(commits))
+        + "- 確認期限: 2099-01-01T00:00:00+09:00\n",
+        encoding="utf-8",
+    )
+    flow.ok("wi", "edit", deferred, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    code, _, err = _integrate(flow, lane, fixed, manifest, "--check-only")
+    assert code == 2 and deferred in err and lane_deferred.DEFERRED_PROBLEMS_REASON in err, err
+    assert "再開区分「- 再開区分: 反映後の観測だけが残る」" in err, err
+    assert lane_deferred.CONTINUING_PROBLEMS_REASON not in err, err
 
 
 @pytest.mark.parametrize("stray", ["unassigned", "other-lane"])

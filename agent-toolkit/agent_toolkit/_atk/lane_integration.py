@@ -120,6 +120,7 @@ def _missing_trailers(
     """採用するWIと延期WIの`WI:` trailerが統合範囲にあるかを、公開前検査と同じWI集合で確かめる。
 
     統合範囲にtrailerを持つ`commands: []`の行のWIは、報告の受理と同じ延期WIの条件でも照合する。
+    処置済みWIに無く、最新の再開記録が反映後の観測だけを残すものでもないWIは、部分統合の後も処理を続けるWIとして延期とは別の理由で拒否する。
     割当・manifest・他のレーンの割当のどれにも無いWIのtrailerは、公開前検査が止める前の警告として返す。
     CI修正を先に統合してから失敗のAWIを割当へ足す正規の手順があるため、拒否はしない。  pyfltr: allow-comment
     """
@@ -135,7 +136,16 @@ def _missing_trailers(
             "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
             "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
         )
-    if problems := lane_deferred.integrating_deferred_problems(manifest, assigned, worktree, target_head, reviewed, published):
+    processed = set(_lane_integration_input.processed_wis(manifest))
+    continuing, problems = lane_deferred.integrating_deferred_problems(
+        manifest, assigned, processed, worktree, target_head, reviewed, published
+    )
+    if continuing:
+        raise ValueError(
+            f"{lane_deferred.CONTINUING_PROBLEMS_REASON}: {'、'.join(continuing)}"
+            f"\n次の操作: {lane_deferred.CONTINUING_PROBLEMS_NEXT_ACTION}。"
+        )
+    if problems:
         raise ValueError(
             "\n".join((lane_deferred.DEFERRED_PROBLEMS_REASON, *(f"- {line}" for line in problems)))
             + f"\n次の操作: {lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION}。"
