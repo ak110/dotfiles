@@ -788,7 +788,7 @@ class _Route:
 
         `next_action`は、待機記録を読んで担当の終了を伝えるprocess-loopのスーパーバイザーが、
         `atk agents wait`の呼び出し元と同じ次の操作をオーケストレーターへ届けるために置く。
-        `quota_failure`は利用上限・残高不足による失敗の判定（本文を含まない）で、結果を回収した後は照会に`error`が残らないため、
+        `quota_failure`は利用上限・残高不足・認証による失敗の判定（本文を含まない）で、結果を回収した後は照会に`error`が残らないため、
         スーパーバイザーがオーケストレーターの失敗を失敗に数えるか決めるために置く。
         `delivery_diagnostic`は、本文が空の失敗でもオーケストレーターが追送の再送を判断できるように置く。  pyfltr: allow-comment
         """
@@ -797,8 +797,8 @@ class _Route:
             for key in ("session_id", "status", "turn_seq", "agent_message_path", "notice_path", "next_action")
             if key in row
         }
-        if row.get("status") == "failed" and (failure := quota_failure.classify(row.get("error"))) is not None:
-            recorded[quota_failure.JOURNAL_KEY] = failure.public()
+        if row.get("status") == "failed" and (judgement := quota_failure.public_judgement(row.get("error"))) is not None:
+            recorded[quota_failure.JOURNAL_KEY] = judgement
         if row.get("status") == "failed" and (diagnostic := delivery_diagnostic.from_error(row.get("error"))) is not None:
             recorded[delivery_diagnostic.JOURNAL_KEY] = diagnostic
         if self.recipient and isinstance(body := row.get("agent_message"), str) and "agent_message_path" in row:

@@ -1,5 +1,5 @@
 ---
-verified-digest: c4601ebc254dbda2c77dc2d33cb3feee2be870386d48da59cb83b56b4445cd10
+verified-digest: 23497bb65df88b9fbe760110114d8a1f18b4278f85f7dc334d67b32ef5236359
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -65,6 +65,9 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 その後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
 この判定は公開の前段でモデルの外にあり、`_agents_server/status_file_failures_test.py`と`_agents_server/service_projection_test.py`が直接確かめる。
 同日、上の2つの変更（WI 20261214-194727-001・20261214-194727-002）と従量課金の仮計上の変更（WI 20261215-111003-001）を合わせた後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験39件も成功した。
+2026年12月15日、待機記録の行の`quota_failure`へ認証の失敗の判定も載せる変更の後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
+行に載せる判定の中身はモデルの外で、`_agents_server/quota_failure_test.py`と`_agents_server/process_loop_quota_test.py`が直接確かめる。
+2026年12月16日、この変更（WI 20261214-134438-001）を上の12月15日の各変更を含むdevelopへ合わせた後にも上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験39件と変異の検出も成功した。
 
 ## 検査が働く証拠
 
