@@ -9,9 +9,9 @@ import urllib.request
 
 import ci_scope
 
-_BROWSER_SHARDS = ("browser-e2e (1/2)", "browser-e2e (2/2)")
+_BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/3)" for shard in range(1, 4))
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
-_TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/4)" for shard in range(1, 5))
+_TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/6)" for shard in range(1, 7))
 _COMMON_CHECKS = frozenset(
     {
         "common-ci-owner",
