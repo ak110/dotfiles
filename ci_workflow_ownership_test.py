@@ -115,8 +115,6 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                 elif job_name in {"pytest-root", "pytest-toolkit"}:
                     if step.get("id") == "impact-history":
                         expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"
-                    elif action.startswith("actions/cache/save@"):
-                        expected += " && steps.pytest.outputs.impact_baseline == 'true'"
                     elif step.get("name") == "pytestの依存の記録を成果物に保存":
                         # developのpushで全件を記録したときだけ、レーンの選定へ記録を渡す。  pyfltr: allow-comment
                         expected = _OWNS + " && steps.pytest.outputs.impact_record == 'true'"

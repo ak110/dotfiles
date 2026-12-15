@@ -41,7 +41,7 @@
 `outcome.agent_docs`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする。
 `マージなし`と集約の代表以外のレーンは空配列とする（合成候補の文書は代表の報告が含む）。
 統合前HEADは所有登録の`.integration.new_base`（手動統合で所有登録にない場合は手動統合直前の統合先HEAD）とする。
-`outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複のない和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
+`outcome.agent_docs_total`は省略できる（省略時は`atk lane report`が同じレーンの既存の`integrated`報告の`agent_docs_total`と今回分の重複のない和集合を自動補完して保存する。明示する場合は今回分をすべて含む和集合とする）。
 
 報告を保存したら、最終応答には次の形式だけを返す。
 

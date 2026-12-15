@@ -47,6 +47,17 @@ _TEST_PREMISE_PATHS = frozenset({"agent-toolkit/agent_toolkit/_testing/pytest_pl
 # 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。  pyfltr: allow-comment
 _SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
 _SCREEN_SCRIPT_RUNNER = "_run_node_ui"
+_SCREEN_BROWSER_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("agents",), ("browser_agents*_test.py",)),
+    (("plans", "app_plans"), ("browser_plans*_test.py",)),
+    (("process_loop",), ("browser_process_loop*_test.py",)),
+    (("session", "sessions", "app_sessions"), ("browser_session*_test.py",)),
+    (("settings", "app_settings"), ("browser_settings*_test.py",)),
+    (("usage",), ("browser_usage*_test.py",)),
+    (("wi_push",), ("browser_wi*_test.py", "browser_web_push*_test.py")),
+    (("wi", "app_wi"), ("browser_wi*_test.py",)),
+    (("shell",), ("browser_shell*_test.py", "browser_preload_test.py", "browser_layout_stability_test.py")),
+)
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
 
@@ -557,7 +568,38 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         if code := _run_tests(root, executable, others, targets, patterns, label=label):
             return code
         # 前回はpytestの段で失敗して印付きの試験の段へ進んでいないため、印付きの試験は絞らずに選ぶ。  pyfltr: allow-comment
-        return _run_marked_tests(root, executable, others, changed_tests, label=label)
+        marked_tests = [*changed_tests, *(path for path in _screen_browser_tests(root, paths) if path not in changed_tests)]
+        return _run_marked_tests(root, executable, others, marked_tests, label=label)
+
+
+def _screen_browser_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
+    """変わったファイルにserveの静的資産があれば、対応する実ブラウザー試験のファイルを返す。
+
+    画面固有のスクリプト・CSSは対応するグループの`browser_*_test.py`を選び、共通資産や未知のファイルは全件を選ぶ。
+    pyfltr: allow-comment
+    """
+    directory = root / _SCREEN_SCRIPT_DIRECTORY
+    static_files = [pathlib.Path(path) for path in paths if pathlib.Path(path).is_relative_to(directory)]
+    if not static_files:
+        return []
+    serve_dir = directory.parent
+    patterns: set[str] = set()
+    for path in static_files:
+        stem = path.stem
+        matched = next(
+            (
+                globs
+                for prefixes, globs in _SCREEN_BROWSER_GROUPS
+                if any(stem == p or stem.startswith(p + "_") for p in prefixes)
+            ),
+            None,
+        )
+        if matched is None:
+            patterns = {"browser_*_test.py"}
+            break
+        patterns.update(matched)
+    found = {str(test_path) for pattern in patterns for test_path in serve_dir.glob(pattern) if test_path.is_file()}
+    return sorted(found)
 
 
 def _screen_script_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
