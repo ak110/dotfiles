@@ -1,5 +1,5 @@
 ---
-verified-digest: 32711532bdd1f9b51513109ac41f1e4347f0d2170553cc0a68baeca8f9364e4e
+verified-digest: 98458c9a204864ba5487e6375d5a04ac0d6e38f4e9ffcbfad36715ea7732808b
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -61,6 +61,10 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 この実行には変数`AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT=no-owner-check`を付けた。
 後任側と前任側の追送の照合はモデルの外で、`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
 同日、この変更（WI 20261214-194727-001）をマージ用AWIの組として、従量課金の仮計上の変更（WI 20261215-111003-001）とdevelopの変更へ合わせた後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験39件も成功した。
+2026年12月15日、終了時刻の無い結果の公開を見送る判定（`retained_results.skip_missing_end`と`publish_result`の`ValueError`）を加えた。
+その後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
+この判定は公開の前段でモデルの外にあり、`_agents_server/status_file_failures_test.py`と`_agents_server/service_projection_test.py`が直接確かめる。
+同日、上の2つの変更（WI 20261214-194727-001・20261214-194727-002）と従量課金の仮計上の変更（WI 20261215-111003-001）を合わせた後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験39件も成功した。
 
 ## 検査が働く証拠
 
