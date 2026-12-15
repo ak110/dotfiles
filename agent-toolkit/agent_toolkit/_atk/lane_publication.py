@@ -210,6 +210,42 @@ def _check_origin(work: pathlib.Path, repository: str, branch: str) -> str:
     return tracking
 
 
+def _observe(work: pathlib.Path, ref: str) -> str | None:
+    return git_remote.remote_ref_head(work, "origin", ref, timeout=lane_records.TIMEOUT)
+
+
+def _destination(work: pathlib.Path, args: argparse.Namespace, ref: str, tracking: str) -> tuple[str, str | None]:
+    """統合先と異なる送信先refを照会し、指定した観測と基点に結び付ける。  pyfltr: allow-comment
+
+    既存のrefは照会した先端を基点とする。新規のrefは、統合先の取得済み追跡refの先端を基点とし、
+    その基点が実リポジトリの統合先refに含まれることを確かめる。取得済みrefが無いだけでは不存在としない。
+    """
+    destination = f"refs/heads/{args.destination}"
+    if destination == ref:
+        raise ValueError("--destinationは統合先と異なるbranchを指定する。同じbranchへ送る時は--destinationを省く")
+    expected = None if args.destination_absent else args.destination_head
+    if expected is not None and not _OID.fullmatch(expected):
+        raise ValueError("--destination-headは送信先の先端の完全OIDを指定する")
+    observed = _observe(work, destination)
+    if observed != expected:
+        raise ValueError(
+            f"送信先{destination}の照会結果が指定した観測と一致しない"
+            f"（照会: {observed or '不存在'}、指定: {expected or '不存在'}）"
+        )
+    if not _OID.fullmatch(args.base):
+        raise ValueError("基点は完全OIDで指定する")
+    if observed is not None:
+        if args.base != observed:
+            raise ValueError("既存の送信先では、照会した先端を基点に指定する")
+        return destination, observed
+    if lane_records.git(work, "rev-parse", "--verify", tracking) != args.base:
+        raise ValueError("新規の送信先では、統合先の取得済み追跡refの先端を基点に指定する")
+    published = _observe(work, ref)
+    if published is None or not lane_records.is_ancestor(work, args.base, published):
+        raise ValueError(f"新規の送信先の基点が実リポジトリの{ref}に含まれることを確認できない")
+    return destination, None
+
+
 def require_previous_publication(record: dict[str, Any], *, remaining_wis: Sequence[str] | None = None) -> None:
     """選定原本のないレーンの最終化記録は、送信する範囲の証明に使い終えてから置き換える。  pyfltr: allow-comment"""
     state = record.get("integration")
@@ -263,8 +299,13 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError(f"公開先branchの作業ツリーを指定する: {ref}")
     if not _OID.fullmatch(args.candidate) or lane_records.git(work, "rev-parse", ref) != args.candidate:
         raise ValueError("公開先branchの先端が検収候補と一致しない")
-    if not _OID.fullmatch(args.base) or lane_records.git(work, "rev-parse", "--verify", tracking) != args.base:
-        raise ValueError("公開先の基点が取得済み追跡refと一致しない")
+    sent_ref, observed = ref, None
+    base_tip = lane_records.git(work, "rev-parse", "--verify", tracking)
+    if args.destination is None:
+        if not _OID.fullmatch(args.base) or lane_records.git(work, "rev-parse", "--verify", tracking) != args.base:
+            raise ValueError("公開先の基点が取得済み追跡refと一致しない")
+    else:
+        sent_ref, observed = _destination(work, args, ref, tracking)
     if args.base == args.candidate or not lane_records.is_ancestor(work, args.base, args.candidate):
         raise ValueError("候補は公開先の基点から進んだ統合結果ではない")
 
@@ -285,7 +326,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         if (
             proof.lane in proofs
             or proof.repository != repository
-            or proof.ref != ref
+            or proof.ref != sent_ref
             or proof.base != args.base
             or not any(record["lane"] == proof.lane for record in records.values())
         ):
@@ -404,7 +445,8 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         any(value != lane_report.read_record(path) for path, value in records.items())
         or lane_records.git(work, "symbolic-ref", "HEAD") != ref
         or lane_records.git(work, "rev-parse", ref) != args.candidate
-        or lane_records.git(work, "rev-parse", "--verify", tracking) != args.base
+        or lane_records.git(work, "rev-parse", "--verify", tracking) != base_tip
+        or (args.destination is not None and _observe(work, sent_ref) != observed)
     ):
         raise ValueError("照合中に所有登録か公開先・追跡refの先端が変わった")
     for pattern, found in prior_reports.items():
@@ -419,7 +461,8 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("照合中にprivate-notesの先端が変わった")
     return {
         "repository": repository,
-        "ref": ref,
+        "ref": sent_ref,
+        **({"integration_ref": ref, "destination_observed": observed} if args.destination is not None else {}),
         "base": args.base,
         "candidate": args.candidate,
         "wis": publication,
@@ -480,7 +523,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--work-dir", type=pathlib.Path, metavar="DIR", required=True, help="公開先branchの作業ツリー")
     parser.add_argument("--repository", required=True, help="認可を確認した公開先リポジトリの正規化済み識別子")
     parser.add_argument("--branch", required=True, help="今回の公開先branch")
-    parser.add_argument("--base", required=True, help="取得済み公開先の追跡refが示す基点の完全OID")
+    parser.add_argument(
+        "--destination",
+        help="統合先（--branch）と異なる同じリポジトリのbranchへ送る時の送信先branch。"
+        "省くと--branchへ送る。指定時は--destination-headか--destination-absentで送信直前に観測した状態を渡す",
+    )
+    observed = parser.add_mutually_exclusive_group()
+    observed.add_argument(
+        "--destination-head", help="git ls-remoteで観測した既存の送信先の先端の完全OID（--baseにも同じ値を渡す）"
+    )
+    observed.add_argument(
+        "--destination-absent",
+        action="store_true",
+        help="git ls-remoteで送信先が無いと確かめた時に指定する（--baseには統合先の取得済み追跡refの先端を渡す）",
+    )
+    parser.add_argument(
+        "--base",
+        required=True,
+        help="取得済み公開先の追跡refが示す基点の完全OID。--destinationでは既存の送信先の先端か、新規なら統合先の追跡refの先端",
+    )
     parser.add_argument("--candidate", required=True, help="固定する公開候補の完全OID")
     parser.add_argument(
         "--wi",
@@ -488,8 +549,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         required=True,
         help="今回の公開対象だけを1件ずつ指定する。--ci-fixのレーンは割当全体ではなくfixes[].wisの和集合。他レーンの公開分も加え、先行だけのWI（prerequisites）は含めない",
     )
+    args = parser.parse_args(argv)
+    if args.destination is not None and args.destination_head is None and not args.destination_absent:
+        parser.error("--destinationには--destination-headか--destination-absentを指定する")
+    if args.destination is None and (args.destination_head is not None or args.destination_absent):
+        parser.error("--destination-head・--destination-absentは--destinationと指定する")
     try:
-        result = check(parser.parse_args(argv))
+        result = check(args)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as error:
         report_failure(
             f"公開候補を渡せない: {error}",

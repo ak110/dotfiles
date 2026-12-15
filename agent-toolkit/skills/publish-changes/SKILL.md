@@ -120,6 +120,7 @@ process-loopのオーケストレーターが起動した公開担当による�
 4. pushの方法をdry-runで確定する。
    `git remote -v`、現在のブランチ、追跡ブランチ、`push.default`、承認済みの宛先から、引数なしのpushの到達先を判定する。
    - 公開先が明示された時と、`process-wi`の公開担当が`merge-pr`を経ずにpushするときは、候補の完全OIDを`<remote> <source>:refs/heads/<destination>`の`<source>`に指定してdry-run・pushする。
+     検収で送信先の観測を受けたときは、`--force-with-lease=refs/heads/<destination>:<観測した先端（新規なら空）>`も付け、観測から変わった宛先へ送らない。
    - それ以外で承認済みの宛先へ確実に届くときは、引数なしの`git push --dry-run --porcelain`を使う。
    - 到達先が確実でないときは、`<remote> <source>:refs/heads/<destination>`を明示したdry-runを使う。
      引数なしのpushが設定上必ず失敗すると分かっているときは、引数なしのdry-runを省いてよい。
