@@ -472,7 +472,7 @@ def test_free_ratio_environment_disables_reclaim(monkeypatch: pytest.MonkeyPatch
 
 def test_space_pressure_keeps_area_whose_owner_process_is_alive(monkeypatch: pytest.MonkeyPatch) -> None:
     _first_sweep_done()
-    dead_token = managed_temp_support.ended_owner_token()
+    dead_token = managed_temp_support.ended_owner_token(monkeypatch)
     direct = _area("direct-abc", days=3, files={"big": "x" * 300, sweep.OWNER_FILE: sweep.owner_token()})
     nested = _area(
         "session-abc",

@@ -5,7 +5,6 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
-import psutil
 import pytest
 
 from agent_toolkit._atk import managed_temp
@@ -39,7 +38,7 @@ def test_sweep_unregisters_finished_worktrees_and_reclaims_verification(
     assert not managed_temp.sweep_managed_temp(now=_NOW, force=True).failed
     repo = init_repository(tmp_path / "repo", initial_branch="main", commit_message="base")
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
-        dead = sweep.owner_token(process_identity.ProcessIdentity.capture(psutil.Process(owner.pid)))
+        dead = managed_temp_support.ended_owner_token(monkeypatch)
         if owner_source == "activity":
             identity = process_identity.ProcessIdentity.of(owner.pid)
             assert identity is not None
@@ -87,7 +86,7 @@ def test_sweep_unregisters_finished_worktrees_and_reclaims_verification(
 )
 def test_sweep_keeps_unsafe_worktree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, keep: str) -> None:
     repo = init_repository(tmp_path / "repo", initial_branch="main", files={".gitignore": "ignored\n"}, commit_message="base")
-    dead = managed_temp_support.ended_owner_token()
+    dead = managed_temp_support.ended_owner_token(monkeypatch)
     area = managed_temp.resolve_session_temp("keep")
     marker = area / sweep.OWNER_FILE
     if keep != "unknown-owner":

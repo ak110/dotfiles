@@ -4,15 +4,14 @@ import subprocess
 import sys
 import types
 
-import psutil
 import pytest
 
 from agent_toolkit._atk import managed_temp as subject
 from agent_toolkit._atk.managed_temp import creation as managed_temp_creation
+from agent_toolkit._atk.managed_temp import ownership as managed_temp_ownership
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 from agent_toolkit._atk.managed_temp import removal as managed_temp_removal
 from agent_toolkit._atk.managed_temp import sweep as managed_temp_sweep
-from agent_toolkit._common import process_identity
 
 MANAGED_TEMP_MODULES = (managed_temp_paths, managed_temp_creation, managed_temp_removal, managed_temp_sweep)
 """managed-tempのサブモジュール。差し替える名前を束縛しうる全モジュール。"""
@@ -27,14 +26,21 @@ def setattr_in_managed_temp_modules(monkeypatch: pytest.MonkeyPatch, name: str, 
         monkeypatch.setattr(module, name, value)
 
 
-def ended_owner_token() -> str:
-    """終了したプロセスを所有者とする、開始識別子付きの所有者トークンを返す。  pyfltr: allow-comment
+def ended_owner_token(monkeypatch: pytest.MonkeyPatch) -> str:
+    """終了したプロセスを所有者とするトークンを返し、その所有者を試験の間は死亡と判定させる。  pyfltr: allow-comment
 
-    開始識別子の無いトークンは、同じPIDのプロセスが動いていれば生存と判定される。
-    WindowsはPIDをすぐ再利用するため、終了したプロセスのPIDだけでは「死んだ所有者」にならないことがある
+    OSはPIDを再利用し、開始識別子はWindowsでは得られない（`process_identity.start_id`が`None`）。
+    終了したプロセスのPIDだけでは、同じPIDの別プロセスが動くと所有者が生存と判定される
     （2026-12-15、Windowsの並列実行で所有者の終了した領域が回収されずに残った）。
+    このトークンに限って`ownership.owner_alive`を死亡と答えさせ、他のトークンの判定は変えない。
     """
-    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
-        token = managed_temp_sweep.owner_token(process_identity.ProcessIdentity.capture(psutil.Process(owner.pid)))
-        owner.communicate(timeout=10)
+    with subprocess.Popen([sys.executable, "-c", "pass"]) as owner:
+        owner.wait(timeout=10)
+    token = f"{owner.pid} "
+    judged = managed_temp_ownership.owner_alive
+
+    def owner_alive(value: str) -> bool:
+        return False if value.strip() == token.strip() else judged(value)
+
+    monkeypatch.setattr(managed_temp_ownership, "owner_alive", owner_alive)
     return token

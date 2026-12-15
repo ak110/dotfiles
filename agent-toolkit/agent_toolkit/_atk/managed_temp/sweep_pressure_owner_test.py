@@ -33,8 +33,8 @@ def _mark(directory: pathlib.Path, token: str, *, filename: str = sweep.WORK_OWN
     return directory
 
 
-def _ended_owner() -> str:
-    return managed_temp_support.ended_owner_token()
+def _ended_owner(monkeypatch: pytest.MonkeyPatch) -> str:
+    return managed_temp_support.ended_owner_token(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
@@ -60,8 +60,8 @@ def test_work_dir_marks_given_owner(monkeypatch: pytest.MonkeyPatch) -> None:
             consumer.communicate(timeout=10)
 
 
-def test_pressure_reclaims_ended_work_and_keeps_evidence(tmp_path: pathlib.Path) -> None:
-    dead = _ended_owner()
+def test_pressure_reclaims_ended_work_and_keeps_evidence(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    dead = _ended_owner(monkeypatch)
     ended = managed_temp.resolve_session_temp("pressure-ended")
     (ended / sweep.OWNER_FILE).write_text(dead, encoding="ascii")
     work = _mark(ended / "build-check", dead)
@@ -108,9 +108,9 @@ def test_pressure_reclaims_ended_work_and_keeps_evidence(tmp_path: pathlib.Path)
     run_git(repo, "worktree", "remove", "--force", str(worktree))
 
 
-def test_pressure_keeps_work_whose_owner_is_alive_or_unknown() -> None:
+def test_pressure_keeps_work_whose_owner_is_alive_or_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     area = managed_temp.resolve_session_temp("pressure-unknown")
-    (area / sweep.OWNER_FILE).write_text(_ended_owner(), encoding="ascii")
+    (area / sweep.OWNER_FILE).write_text(_ended_owner(monkeypatch), encoding="ascii")
     malformed = _mark(area / "malformed", "not-a-pid")
     unmarked = area / "copy"
     unmarked.mkdir()

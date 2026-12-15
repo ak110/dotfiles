@@ -24,8 +24,8 @@ pytestmark = pytest.mark.windows
 
 
 @pytest.fixture(name="dead_token")
-def _dead_token() -> str:
-    return managed_temp_support.ended_owner_token()
+def _dead_token(monkeypatch: pytest.MonkeyPatch) -> str:
+    return managed_temp_support.ended_owner_token(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
