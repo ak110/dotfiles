@@ -3,7 +3,7 @@ from __future__ import annotations
 import pathlib
 from typing import Any
 
-from agent_toolkit._agents_server import delegation_ownership, result_projection, shared_layout
+from agent_toolkit._agents_server import delegation_ownership, result_contract, result_projection, shared_layout
 from agent_toolkit._atk import lane_report
 from agent_toolkit._common import session_registry, session_state, task_documents
 from agent_toolkit._common.next_action import ActionableError
@@ -47,7 +47,7 @@ def continuation_wait_snapshot(session_id: str, *, state_root: pathlib.Path | No
     if isinstance(declaration, str) or not declaration.continuations:
         return None
     instructions = {entry.instruction for entry in declaration.continuations}
-    head = lines[0]
+    head = result_contract.leading_head(lines[0], declaration.result_heads) or lines[0]
     match head:
         case "計画作成完了" | "計画なし準備完了" | "計画検査完了":
             waiting = head in declaration.result_heads and "実装開始" in instructions
@@ -111,7 +111,7 @@ def _integration_lane(
     current: tuple[session_registry.ResumeInfo, pathlib.Path, list[str]],
 ) -> tuple[pathlib.Path, str, str] | None:
     info, task, lines = current
-    if task.name != "exec.subagent.md" or lines[0] != "統合準備完了":
+    if task.name != "exec.subagent.md" or result_contract.leading_head(lines[0], ("統合準備完了",)) is None:
         return None
     report = lane_report.returned_report(lines, "integration_ready")
     if report is None or report.merge is not True:

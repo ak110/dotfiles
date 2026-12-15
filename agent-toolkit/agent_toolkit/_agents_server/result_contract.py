@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pathlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_continuation import named_followup_body
@@ -372,7 +372,16 @@ def _head_matches(line: str, head: str) -> bool:
         return line.startswith(head)
     if head.startswith("状態:"):
         return line == head
-    return line == head or line.startswith(head + "（")
+    return line == head or line.startswith((head + "（", head + ":", head + "："))
+
+
+def leading_head(line: str, heads: Iterable[str]) -> str | None:
+    """最終応答の1行目が示す見出しを返す。見出しの後にコロンと値を続けた行も見出しとして扱う。  pyfltr: allow-comment
+
+    2026-12-15、agyの担当が`計画作成完了: <パス>`と書き、正常な相の報告が失敗と判定された。
+    """
+    stripped = line.strip()
+    return next((head for head in heads if _head_matches(stripped, head)), None)
 
 
 def _current_named_input(session: SessionState, document: pathlib.Path, name: str) -> str:

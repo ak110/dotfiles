@@ -124,6 +124,10 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
         ("exec.subagent.md", "実装完了\n検証結果: 全件成功", True),
         ("exec.subagent.md", "対応完了（再レビュー不要）", True),
         ("exec.subagent.md", "実装は途中で、統合完了までは進めていない", False),
+        # pyfltr: allow-comment 2026-12-15、agyのレーン担当が見出しの後に値を続けて返した形。
+        ("exec.subagent.md", "計画作成完了: /plans/15-2104_process-wi.md\n報告: /reports/a-plan_ready.json", True),
+        ("exec.subagent.md", "統合準備完了：47ac5a87766f1038ef0ee7e9bd662206c8bfced5\n報告: /reports/a.json", True),
+        ("exec.subagent.md", "統合準備完了済みの扱いを相談したい", False),
         ("ui-ux-review.subagent.md", "判定: 合格\n根拠: 主要シナリオを操作した", False),
     ],
 )
@@ -483,3 +487,20 @@ def test_external_review_inquiry_is_a_result_not_a_posting_verdict(decision: str
     assert result["status"] == ("completed" if valid else "failed")
     assert result["agent_message"] == message
     assert "未解決の指摘数: 0" not in result["agent_message"]
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("計画作成完了", "計画作成完了"),
+        ("計画作成完了: /plans/a.md", "計画作成完了"),
+        ("統合準備完了：47ac5a8", "統合準備完了"),
+        ("統合準備完了済み", None),
+        ("報告: /reports/a.json", None),
+    ],
+)
+def test_leading_head_reads_heading_followed_by_value(line: str, expected: str | None) -> None:
+    """応答待ちの判定は、見出しの後にコロンと値を続けた1行目も同じ見出しとして読む。  pyfltr: allow-comment"""
+    document = task_documents.find_role_document(launch_prompts.PLUGIN_ROOT, "exec.subagent.md")
+    heads = result_contract.declared_result_heads(document)
+    assert result_contract.leading_head(line, heads) == expected
