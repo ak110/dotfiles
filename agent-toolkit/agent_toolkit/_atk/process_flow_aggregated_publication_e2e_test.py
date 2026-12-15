@@ -18,7 +18,7 @@ from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
 from agent_toolkit._testing.process_flow_publication_support import _integrated_report as _integrated_report
 from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
-from agent_toolkit._testing.process_flow_publication_support import _pin as _pin
+from agent_toolkit._testing.process_flow_publication_support import _proof as _proof
 from agent_toolkit._testing.process_flow_publication_support import _publication_lane as _publication_lane
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
@@ -54,44 +54,6 @@ def _deferred_and_published(flow: _Flow) -> tuple[str, str, dict[str, Any], str,
     report = _integrated_report(flow, pathlib.Path(lane["record_path"]), lane["lane"], base, wi, base, (prior, first))
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
     return prior, wi, lane, base, first, report
-
-
-def _proof(
-    flow: _Flow,
-    lane: dict[str, Any],
-    wi: str,
-    base: str,
-    head: str,
-    fixes: list[str],
-    report: pathlib.Path,
-    *,
-    start: str | None = None,
-    changed: str = "src/fix.py",
-) -> str:
-    def source(filename: str, text: str) -> str:
-        path = flow.tmp / filename
-        path.write_text(text, encoding="utf-8")
-        return _pin(path)
-
-    proof = {
-        "lane": lane["lane"],
-        "repository": "github.com/test/repo",
-        "ref": "refs/heads/main",
-        "base": base,
-        "head": head,
-        "run": "111",
-        "remote": source("remote", f"{base}\trefs/heads/main"),
-        "prior": _pin(report),
-        "analysis": source("analysis", f"原因分析結果: {base} run 111 job 112 failure 原因{base}\n修正認可根拠: {wi}"),
-        "contract": source("contract", f"## 条項1\n\n- 出典: CI記録 111 job 112、{wi}\n"),
-        "review": source(
-            "review",
-            f"状態: completed\nレビュー開始時点: {start or base}\nレビューHEAD: {head}\n未解決の指摘数: 0\n"
-            f"条項1: 達成 — 根拠: {changed}:1",
-        ),
-        "fixes": [{"commit": commit, "cause": base, "jobs": ["112"], "clause": "条項1", "wis": [wi]} for commit in fixes],
-    }
-    return source("proof.json", json.dumps(proof))
 
 
 @pytest.mark.cpu_limit(

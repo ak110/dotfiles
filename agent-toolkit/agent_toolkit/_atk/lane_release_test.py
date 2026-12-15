@@ -47,6 +47,18 @@ def test_merge_release_refuses_dirty_target_and_leaves_it_unchanged(tmp_path, ca
     assert lane_records.git(repo, "rev-parse", "HEAD") == develop
 
 
+def test_merge_release_refuses_any_untracked_file_in_target(tmp_path, capsys):
+    repo, release = _release_repository(tmp_path)
+    develop = lane_records.git(repo, "rev-parse", "HEAD")
+    (repo / "unrelated.txt").write_text("担当外\n", encoding="utf-8")
+
+    rc, _, stderr = _invoke(capsys, "merge-release", "--target-worktree", str(repo), "--release-head", release)
+
+    assert rc == 2 and "未commitまたは未追跡の変更" in stderr
+    assert lane_records.git(repo, "rev-parse", "HEAD") == develop
+    assert (repo / "unrelated.txt").read_text(encoding="utf-8") == "担当外\n"
+
+
 def test_merge_release_aborts_conflict_without_moving_target(tmp_path, capsys):
     repo, release = _release_repository(tmp_path)
     (repo / "version").write_text("1.0.1\n", encoding="utf-8")

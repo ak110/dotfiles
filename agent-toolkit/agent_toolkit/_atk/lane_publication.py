@@ -27,16 +27,47 @@ from agent_toolkit._plan import locations
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
-def _finalized(
-    work: pathlib.Path, path: pathlib.Path, record: dict[str, Any], branch: str, candidate: str
-) -> tuple[list[str], set[str]]:
+UNSENT_FINALIZATIONS = "unsent_finalizations"
+"""所有登録で置き換えた未送信の最終化記録を古い順に持つ欄。公開前検査が照合する。  pyfltr: allow-comment"""
+
+
+def _same_finalization(entry: dict[str, Any], state: dict[str, Any]) -> bool:
+    """履歴の要素が同じ最終化（統合結果・検証済み基点・入力が一致する）の写しかを返す。  pyfltr: allow-comment"""
+    keys = ("integrated_head", "verified_base")
+    return all(entry.get(key) == state.get(key) for key in keys) and json.dumps(
+        entry["input"], sort_keys=True, ensure_ascii=False
+    ) == json.dumps(state["input"], sort_keys=True, ensure_ascii=False)
+
+
+def _finalizations(work: pathlib.Path, path: pathlib.Path, record: dict[str, Any], base: str) -> list[dict[str, Any]]:
+    """今回の最終化と、検査の基点に含まれない（未送信の）最終化の履歴を古い順に返す。  pyfltr: allow-comment"""
     if "selection_file" not in record or record["selection_file"] is not None:
         raise ValueError("選定原本のある割当はpick-wi-checkで原本を照合する")
     if path != lane_records.find_lane(record["lane"], work).resolve():
         raise ValueError("公開先の正規の所有登録と一致しない")
+    history = record.get(UNSENT_FINALIZATIONS, [])
+    if not isinstance(history, list) or not all(_movable(entry) is None for entry in history):
+        raise ValueError(f"未送信の最終化の履歴を読めない: {path}")
     state = record.get("integration")
-    if not isinstance(state, dict) or state.get("phase") != "finalized":
+    current = []
+    if isinstance(state, dict) and state.get("phase") == "finalized":
+        # pyfltr: allow-comment 割当の変更で履歴へ写した今回の最終化は、写した時の割当とともに今回の側で照合する。
+        copied = [entry for entry in history if _same_finalization(entry, state)]
+        current = [dict(state, wis=sorted({*record["wis"], *(wi for entry in copied for wi in entry.get("wis", []))}))]
+    entries = [
+        entry
+        for entry in history
+        if not any(_same_finalization(entry, state) for state in current)
+        and not lane_records.is_ancestor(work, entry["integrated_head"], base)
+    ]
+    if not current and not entries:
         raise ValueError(f"今回の統合が最終化されていない: {path}")
+    return [*entries, *current]
+
+
+def _finalized(
+    work: pathlib.Path, path: pathlib.Path, state: dict[str, Any], assigned: set[str], branch: str, candidate: str
+) -> tuple[list[str], set[str]]:
     saved = state["input"]
     if saved["branch"] != branch or pathlib.Path(saved["target"]).resolve() != work:
         raise ValueError("今回のGit統合の宛先が公開先と一致しない")
@@ -44,7 +75,7 @@ def _finalized(
     if not _OID.fullmatch(head) or not lane_records.is_ancestor(work, head, candidate):
         raise ValueError(f"候補OIDは最終化した統合結果を含まない: {path}")
     processed = lane_integration_input.processed_wis(saved["manifest"])
-    if len(processed) != len(set(processed)) or not set(processed) <= set(record["wis"]):
+    if len(processed) != len(set(processed)) or not set(processed) <= assigned:
         raise ValueError(f"当回のWI集合を所有登録から確定できない: {path}")
     no_merge = saved["no_merge"] is True
     if no_merge and not lane_records.is_ancestor(work, saved["reviewed_head"], head):
@@ -55,6 +86,16 @@ def _finalized(
     if not _OID.fullmatch(base) or not lane_records.is_ancestor(work, base, head):
         raise ValueError(f"統合時の検証済み基点と統合結果を照合できない: {path}")
     return processed, set(lane_records.git(work, "rev-list", f"{base}..{head}").splitlines())
+
+
+def _merged_rows(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """各最終化のmanifestの行を合わせる。いずれかの最終化で処置した行を優先する。  pyfltr: allow-comment"""
+    rows: dict[str, Any] = {}
+    for entry in entries:
+        for row in entry["input"]["manifest"]["wis"]:
+            if row["commands"] or row["name"] not in rows:
+                rows[row["name"]] = row
+    return rows
 
 
 def _carried_wis(
@@ -110,6 +151,19 @@ def _latest_integrated(path: pathlib.Path) -> tuple[pathlib.Path, bytes] | None:
     return latest, latest.read_bytes()
 
 
+def _integrated_for(path: pathlib.Path, head: str, files: dict[pathlib.Path, bytes]) -> tuple[pathlib.Path, bytes] | None:
+    """未送信の最終化の履歴について、その統合結果を報告した最新の統合報告を返す。  pyfltr: allow-comment"""
+    found = {}
+    for report in lane_report.reports_directory(path).glob(f"{path.stem}-*-integrated.json"):
+        parsed = lane_report.parse_report_name(report)
+        if parsed is None or parsed[0] != path.stem:
+            continue
+        data = files.setdefault(report, report.read_bytes())
+        if lane_report.LaneReport.model_validate_json(data).integrated_head == head:
+            found[parsed[1]] = report, data
+    return found[max(found)] if found else None
+
+
 def _deferred_wis(
     path: pathlib.Path,
     head: str,
@@ -121,7 +175,13 @@ def _deferred_wis(
     notes: pathlib.Path,
     revision: str,
     repository: str,
+    skip: set[str] | frozenset[str] = frozenset(),
 ) -> list[str]:
+    """統合報告の延期WIを、同じ最終化の範囲と最新の観測再開記録で照合して返す。
+
+    `skip`は、より新しい最終化で処置・延期を照合済みのWIで、古い最終化の報告からは照合しない。
+    pyfltr: allow-comment
+    """
     if evidence is None:
         return []
     report = lane_report.LaneReport.model_validate_json(evidence[1])
@@ -137,6 +197,8 @@ def _deferred_wis(
     result = []
     for item in report.outcome.deferred:
         wi = item.awi
+        if wi in skip:
+            continue
         if (
             wi not in assigned
             or wi not in rows
@@ -157,7 +219,8 @@ def _deferred_wis(
 
 def _correction_wis(
     work: pathlib.Path,
-    record: dict[str, Any],
+    assigned: set[str],
+    head: str,
     rows: dict[str, Any],
     group: list[str],
     sent: set[str],
@@ -170,14 +233,13 @@ def _correction_wis(
         if wi in group or row["commands"] or not trailers.get(wi, set()) & sent:
             continue
         # pyfltr: allow-comment 同じWIを処置した元のレーンのcommitは、集約した他レーンの寄与として帰属を確かめる。
-        if wi not in record["wis"] or not trailers[wi] <= sent | foreign:
+        if wi not in assigned or not trailers[wi] <= sent | foreign:
             raise ValueError(f"公開対象の修正が当回の割当に帰属しない: {wi}")
         fixes.append(wi)
     if fixes:
         attributed = {oid for wi in (*group, *fixes) for oid in trailers.get(wi, set())}
         if unknown := sent - attributed - foreign:
-            state = record["integration"]
-            span = f"{base}..{state['integrated_head']}"
+            span = f"{base}..{head}"
             merges = lane_records.git(work, "rev-list", "--merges", span)
             if missing := unknown - set(merges.splitlines()):
                 raise ValueError(f"公開対象の修正の出所をWI trailerで確認できない: {', '.join(sorted(missing))}")
@@ -246,15 +308,88 @@ def _destination(work: pathlib.Path, args: argparse.Namespace, ref: str, trackin
     return destination, None
 
 
-def require_previous_publication(record: dict[str, Any], *, remaining_wis: Sequence[str] | None = None) -> None:
-    """選定原本のないレーンの最終化記録は、送信する範囲の証明に使い終えてから置き換える。  pyfltr: allow-comment"""
+def _movable(entry: Any) -> str | None:
+    """最終化記録を未送信の履歴として照合に使えるかを確かめ、使えない理由を返す。  pyfltr: allow-comment"""
+    saved = entry.get("input") if isinstance(entry, dict) else None
+    manifest = saved.get("manifest") if isinstance(saved, dict) else None
+    if (
+        not isinstance(saved, dict)
+        or not isinstance(manifest, dict)
+        or not isinstance(manifest.get("wis"), list)
+        or not all(isinstance(row, dict) and isinstance(row.get("commands"), list) for row in manifest["wis"])
+        or not isinstance(saved.get("target"), str)
+        or not isinstance(saved.get("branch"), str)
+        or not isinstance(saved.get("no_merge"), bool)
+        or not _OID.fullmatch(str(entry.get("integrated_head")))
+        or not (saved["no_merge"] or _OID.fullmatch(str(entry.get("verified_base"))))
+    ):
+        return "前回の最終化記録を読めない"
+    if not isinstance(entry.get("wis", []), list):
+        return "前回の最終化記録の割当を読めない"
+    return None
+
+
+def retain_unsent_finalization(
+    record: dict[str, Any],
+    *,
+    target: pathlib.Path | None = None,
+    branch: str | None = None,
+    remaining_wis: Sequence[str] | None = None,
+    selected: bool = False,
+) -> bool:
+    """選定原本のないレーンの未送信の最終化記録を、置き換える前に所有登録の履歴へ移す。
+
+    最終化記録は送信する範囲の証明に使うため、未送信のまま次の統合や割当の変更で失わないよう、
+    `UNSENT_FINALIZATIONS`へ移して公開前検査の照合に残す。送信済みか、割当の変更が証明に使うWIを
+    外さない場合は移さない。移せない（記録が読めない、今回の宛先の統合先・branchが前回と異なる、
+    `selected`で選定原本のある割当へ切り替え、公開前検査が履歴を読まなくなる）場合だけ、
+    前回分の送信を求めて拒否する。移した場合に`True`を返す。所有登録の保存は呼び出し側が行う。
+
+    pyfltr: allow-comment
+    """
     state = record.get("integration")
-    if record.get("selection_file") is not None or not state or state["phase"] != "finalized":
-        return
-    saved = state["input"]
-    if remaining_wis is not None and all(row["name"] in remaining_wis for row in saved["manifest"]["wis"]):
-        return
-    require_published(record["lane"], pathlib.Path(saved["target"]), saved["branch"], state["integrated_head"])
+    if record.get("selection_file") is not None or not state or state.get("phase") != "finalized":
+        return False
+    saved = state.get("input") or {}
+    rows = (saved.get("manifest") or {}).get("wis") or []
+    if remaining_wis is not None and all(row.get("name") in remaining_wis for row in rows):
+        return False
+    problem = _movable(state)
+    if problem is None and (
+        (target is not None and pathlib.Path(saved["target"]).resolve() != target.resolve())
+        or (branch is not None and saved["branch"] != branch)
+    ):
+        problem = f"今回の宛先（{target} {branch}）が前回の統合先（{saved['target']} {saved['branch']}）と異なる"
+    if problem is None and selected:
+        problem = "選定原本のある割当へ切り替えると、公開前検査が前回分を照合できない"
+    work = pathlib.Path(saved.get("target") or record["repo"])
+    branch, head = saved.get("branch") or record["base_branch"], str(state.get("integrated_head"))
+    unsent = unpublished_reason(work, branch, head)
+    if unsent is None:
+        return False
+    if problem is not None:
+        raise ActionableError(
+            f"{record['lane']}の前回の統合先 {work} {branch} {head} の送信を確認できない: {unsent}。"
+            f"前回の最終化記録を未送信の履歴へ移せない: {problem}",
+            next_action=(
+                "前回分を先に送信して追跡refを更新するか、前回と同じ統合先・branchのまま選定原本を指定せずに再実行する。"
+                "所有登録の前回の最終化記録（integration）を手で書き換えない"
+            ),
+        )
+    history = record.setdefault(UNSENT_FINALIZATIONS, [])
+    published = published_head(work, saved["branch"])
+    # pyfltr: allow-comment 送信済みになった履歴は公開前検査が照合しないため、移す時に除く。
+    history[:] = [
+        entry
+        for entry in history
+        if published is None or not lane_records.is_ancestor(work, entry["integrated_head"], published)
+    ]
+    if not any(_same_finalization(entry, state) for entry in history):
+        entry = {key: state[key] for key in ("input", "integrated_head", "verified_base") if key in state}
+        entry["processed_wis"] = lane_integration_input.processed_wis(saved["manifest"])
+        entry["wis"] = sorted(record.get("wis", []))
+        history.append(entry)
+    return True
 
 
 def published_head(work: pathlib.Path, branch: str) -> str | None:
@@ -265,25 +400,19 @@ def published_head(work: pathlib.Path, branch: str) -> str | None:
     return (result.stdout.decode("utf-8").strip() or None) if result.returncode == 0 else None
 
 
-def require_published(lane: str, work: pathlib.Path, branch: str, head: str) -> None:
-    """統合先branchの取得済み追跡refが、レーンの前回の統合結果を含むことを確かめる。  pyfltr: allow-comment"""
+def unpublished_reason(work: pathlib.Path, branch: str, head: str) -> str | None:
+    """統合先branchの取得済み追跡refが統合結果を含むと確かめられない理由を返す。送信済みならNone。  pyfltr: allow-comment"""
     try:
         repository = git_remote.resolve_repo_identifier(str(work))
         if not repository:
-            raise ValueError("公開先を確認できない")
+            return "公開先を確認できない"
         tracking = _check_origin(work, repository, branch)
         published = lane_records.git(work, "rev-parse", "--verify", tracking)
         if not lane_records.is_ancestor(work, head, published):
-            raise ValueError(f"{tracking}が前回の統合結果を含まない")
+            return f"{tracking}が前回の統合結果を含まない"
     except ValueError as error:
-        raise ActionableError(
-            f"{lane}の前回の統合先 {work} {branch} {head} の送信を確認できない: {error}",
-            next_action=(
-                "前回分を先に送信して追跡refを更新するか、集約するレーンの組み合わせを変える。"
-                "未送信の前回分を補うcommit（WI: trailerの補正など）は、統合先が前回の統合結果から進んでいなければ、"
-                "その子孫を--reviewed-headに渡したatk lane integrateで追加統合できる"
-            ),
-        ) from error
+        return str(error)
+    return None
 
 
 def check(args: argparse.Namespace) -> dict[str, Any]:
@@ -335,22 +464,38 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     reports = {}
     outgoing = set(lane_records.git(work, "rev-list", f"{args.base}..{args.candidate}").splitlines())
     trailers = lane_deferred.wi_commits(work, args.base, args.candidate)
-    finalized = {path: _finalized(work, path, record, args.branch, args.candidate) for path, record in records.items()}
+    # pyfltr: allow-comment 置き換えた未送信の最終化も同じ所有登録の寄与とし、各最終化を同じ条件で照合して合わせる。
+    entries = {path: _finalizations(work, path, record, args.base) for path, record in records.items()}
+    assigned = {
+        path: {*record["wis"], *(wi for entry in entries[path] for wi in entry.get("wis", []))}
+        for path, record in records.items()
+    }
+    finalized: dict[pathlib.Path, tuple[list[str], set[str]]] = {}
+    spans: dict[pathlib.Path, list[tuple[list[str], set[str]]]] = {path: [] for path in records}
     intervals = {}
     contributions = {}
-    for path, (_, commits) in finalized.items():
-        state = records[path]["integration"]
-        if commits:
-            intervals[state["verified_base"], state["integrated_head"]] = commits
-        contributions[path] = commits & outgoing
-        if state["input"]["no_merge"]:
-            # pyfltr: allow-comment 参加レーンの承認先端は修正の帰属だけを示す。集約全体の証明には加えない。
-            span = f"{args.base}..{state['input']['reviewed_head']}"
-            contributions[path] = set(lane_records.git(work, "rev-list", span).splitlines())
+    for path, states in entries.items():
+        processed_all: list[str] = []
+        commits_all: set[str] = set()
+        contribution_all: set[str] = set()
+        for state in states:
+            processed, commits = _finalized(work, path, state, assigned[path], args.branch, args.candidate)
+            spans[path].append((processed, commits))
+            processed_all.extend(wi for wi in processed if wi not in processed_all)
+            commits_all |= commits
+            if commits:
+                intervals[state["verified_base"], state["integrated_head"]] = commits
+            contribution_all |= commits & outgoing
+            if state["input"]["no_merge"]:
+                # pyfltr: allow-comment 参加レーンの承認先端は修正の帰属だけを示す。集約全体の証明には加えない。
+                span = f"{args.base}..{state['input']['reviewed_head']}"
+                contribution_all |= set(lane_records.git(work, "rev-list", span).splitlines())
+        finalized[path] = processed_all, commits_all
+        contributions[path] = contribution_all
     for path, record in records.items():
         processed, commits = finalized[path]
-        state = record["integration"]
-        rows = {row["name"]: row for row in state["input"]["manifest"]["wis"]}
+        state = entries[path][-1]
+        rows = _merged_rows(entries[path])
         if carried := _carried_wis(work, path, processed, state["integrated_head"], args.base, trailers, files):
             processed = [wi for wi in processed if wi not in carried]
             excluded.update(carried)
@@ -359,12 +504,51 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         contribution = contributions[path]
         # pyfltr: allow-comment 自分の寄与を包む代表の範囲は除き、集約した他レーンの寄与を修正の出所の候補から外す。
         foreign = set().union(*(other for key, other in contributions.items() if key != path and not contribution <= other))
-        if commits:
+        for entry in entries[path] if commits else ():
+            if entry["input"]["no_merge"]:
+                continue
             # pyfltr: allow-comment 参加レーンが代表の未公開commitから分岐しても、代表の第1親の系列は他レーンに数えない。
-            span = f"{state['verified_base']}..{state['integrated_head']}"
+            span = f"{entry['verified_base']}..{entry['integrated_head']}"
             foreign -= set(lane_records.git(work, "rev-list", "--first-parent", span).splitlines())
+
+        # pyfltr: allow-comment 未送信の前回分の延期は、その最終化の統合報告で新しい方から照合する。
+        def earlier_deferred(
+            skip: set[str],
+            *,
+            path: pathlib.Path = path,
+            rows: dict[str, Any] = rows,
+            commits: set[str] = contribution & outgoing,
+        ) -> list[list[str]]:
+            found: list[list[str]] = []
+            for entry in reversed(entries[path][:-1]):
+                head = entry["integrated_head"]
+                wis = _deferred_wis(
+                    path,
+                    head,
+                    rows,
+                    assigned[path],
+                    _integrated_for(path, head, files),
+                    commits,
+                    trailers,
+                    notes,
+                    revision,
+                    repository,
+                    skip=skip,
+                )
+                found.append(wis)
+                skip = {*skip, *wis}
+            return found
+
         proof = proofs.get(record["lane"])
         if proof is not None:
+            # pyfltr: allow-comment 送信前に続けて統合したCI修正は、処置も延期もない最終化をまとめて1つの修正とする。
+            earlier = earlier_deferred(set(processed))
+            first = len(entries[path]) - 1
+            while first and not spans[path][first - 1][0] and not earlier[len(entries[path]) - 1 - first]:
+                first -= 1
+            sent = set().union(*(oids for _, oids in spans[path][first:])) & outgoing
+            processed = spans[path][-1][0]
+            group.extend(wi for wis in earlier for wi in wis if wi not in group)
             if not sent or processed or state["integrated_head"] != proof.head:
                 raise ValueError(
                     f"CI修正の最終化範囲が一致しない: {path}（所有登録のintegrated_head {state['integrated_head']}、"
@@ -388,17 +572,20 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
                 lane_records.git(work, "rev-list", "--merges", f"{args.base}..{state['integrated_head']}").splitlines()
             )
             own = sent - foreign - merges
-            prior = lane_ci_fix_evidence.ci_fixes(work, proof, files, own, trailers, state["verified_base"], intervals)
+            prior = lane_ci_fix_evidence.ci_fixes(
+                work, proof, files, own, trailers, entries[path][first]["verified_base"], intervals
+            )
             for name, commit in prior.items():
                 if previous.setdefault(name, commit) != commit:
                     raise ValueError(f"前便の延期記録が競合する: {name}")
             targets = {name for fix in proof.fixes for name in fix.wis}
+            current = {row["name"]: row for row in state["input"]["manifest"]["wis"]}
             for name in targets:
-                if name not in rows or rows[name]["commands"] or name not in record["wis"]:
+                if name not in current or current[name]["commands"] or name not in record["wis"]:
                     raise ValueError(f"CI修正が当回の未処置の割当に帰属しない: {name}")
             repaired.update(targets)
             repairs[path] = targets
-            group.extend(name for name in rows if name in targets)
+            group.extend(name for name in rows if name in targets and name not in group)
         elif contribution and (
             not processed or any(trailers.get(wi, set()) & contribution for wi in rows.keys() - set(processed))
         ):
@@ -407,7 +594,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
                 path,
                 state["integrated_head"],
                 rows,
-                set(record["wis"]),
+                assigned[path],
                 evidence,
                 contribution & outgoing,
                 trailers,
@@ -415,8 +602,11 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
                 revision,
                 repository,
             )
+            deferred += [wi for wis in earlier_deferred({*processed, *deferred}) for wi in wis]
             group.extend(wi for wi in deferred if wi not in processed)
-            fixes = _correction_wis(work, record, rows, group, contribution, trailers, args.base, foreign)
+            fixes = _correction_wis(
+                work, assigned[path], state["integrated_head"], rows, group, contribution, trailers, args.base, foreign
+            )
             corrections.update(fixes)
             repairs[path] = repairs.get(path, set()) | set(fixes)
             group.extend(fixes)
@@ -505,7 +695,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "base（CI入力。--baseと同じ公開先の追跡refの基点）、head（修正レーンの所有登録のintegrated_head。修正commit自体ではない）、"
         "run（文字列）、"
         "remote（送信確認のOIDとref）、prior（前便のintegrated報告）、analysis（CI記録）、contract（レビュー条項）、"
-        "review（独立コンテキストレビュー結果。レビュー開始時点は修正レーンのverified_base、レビューHEADはhead）、fixes（修正ごとのcommit・causeの完全OID、jobsの文字列配列、clause（条項1など）、wisの配列を持つオブジェクトの配列）。"
+        "review（独立コンテキストレビュー結果。レビュー開始時点は修正レーンのverified_base（送信前に修正を続けて統合したら、最初の修正の統合のverified_base）、レビューHEADはhead）、fixes（修正ごとのcommit・causeの完全OID、jobsの文字列配列、clause（条項1など）、wisの配列を持つオブジェクトの配列）。"
         "remoteからreviewまでもSHA256:PATHで渡す。"
         "CI記録には入力OID・run 番号・failure・失敗job番号・原因の完全OIDと「修正認可根拠: 内容」を残す。"
         "レビュー条項は「## 条項1」のように節を分け、各節にrun番号とWI名、達成の行に変更パスを記す",

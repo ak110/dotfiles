@@ -280,6 +280,7 @@ def test_update_reruns_after_real_forced_stop(
     runner.write_text(
         "import importlib.util, os, pathlib, signal, sys\n"
         f"sys.path.insert(0, {str(_REPOSITORY_ATK_BIN.parents[1])!r})\n"
+        f"sys.path.insert(0, {str(pathlib.Path(update_dotfiles.__file__).parent)!r})\n"
         f"spec = importlib.util.spec_from_file_location('update_dotfiles', {update_dotfiles.__file__!r})\n"
         "module = importlib.util.module_from_spec(spec)\n"
         "sys.modules[spec.name] = module\n"

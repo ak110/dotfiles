@@ -216,7 +216,7 @@ def integration_input(
                 issues.append(_wi_set_mismatch(record, names, expected))
         if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
             _check_unprocessed_wis(manifest, issues)
-            _check_reprocessed_wis(args, record, manifest, issues, reviewed=reviewed, target=target)
+            _check_reprocessed_wis(args, record, manifest, issues, target=target)
     if requires_verification is not None and verification == [] and requires_verification(manifest):
         issues.append("merge後の検証argvがmanifestに無い: verificationへ指定する")
     if issues:
@@ -272,16 +272,15 @@ def _check_reprocessed_wis(
     manifest: dict[str, typing.Any],
     issues: list[str],
     *,
-    reviewed: str,
     target: pathlib.Path,
 ) -> None:
     """前回までの統合で処置済みのWIを、当回の処置済みWIとして重ねた入力を拒否する。
 
     重ねた入力を最終化すると、前便で公開・延期したWIが当回の公開集合に入り、公開前検査が通らなくなる。
     所有登録は最終化の後に直せないため、統合の入力の時点で止める。
-    同じ入力での再開、選定原本が未処置へ戻した再オープン、前回の未送信の統合への追加統合
-    （`lane_integration._appends_unsent`の条件に加え、前回の統合結果を追跡refが含まないこと）は、
-    正規に再び処置する経路として照合から外す。送信済みの前回分を重ねる入力は追加統合でも拒否する。
+    同じ入力での再開、選定原本が未処置へ戻した再オープン、前回の未送信の最終化の処置済みWIを重ねる入力
+    （前回の統合結果を追跡refが含まない場合。前回の記録は未送信の履歴へ移り、公開前検査が重複を1件にまとめる）は、
+    正規に再び処置する経路として照合から外す。送信済みの前回分を重ねる入力は拒否する。
 
     pyfltr: allow-comment
     """
@@ -297,9 +296,7 @@ def _check_reprocessed_wis(
             and not saved["no_merge"]
             and not args.no_merge
             and isinstance(head, str)
-            and _lane_records.git(target, "rev-parse", "HEAD") == head
-            and _lane_records.is_ancestor(target, head, reviewed)
-            and not _published(record["lane"], target, args.target_branch, head)
+            and lane_publication.unpublished_reason(target, args.target_branch, head) is not None
         ):
             prior -= set(processed_wis(saved["manifest"]))
     if not (duplicated := sorted(set(processed_wis(manifest)) & prior)):
@@ -310,14 +307,6 @@ def _check_reprocessed_wis(
         else "processed_wisを省くとwisの全件を処置済みとして扱うため、当回の処置分だけをprocessed_wisに明示する"
     )
     issues.append(f"processed_wisに前回までの統合で処置済みのWIがある: {', '.join(duplicated)}。{remedy}")
-
-
-def _published(lane: str, target: pathlib.Path, branch: str, head: str) -> bool:
-    try:
-        lane_publication.require_published(lane, target, branch, head)
-    except ValueError:
-        return False
-    return True
 
 
 def _restore_finalization_wis(
@@ -353,7 +342,7 @@ def _restore_finalization_wis(
     added = names - old_rows.keys()
     if not added <= expected or any(new_rows[name]["commands"] for name in names - retained):
         return manifest
-    # 承認HEADに実装commitを含む延期の候補を足した入力は、前回の未送信の統合へ追加統合する。  pyfltr: allow-comment
+    # 承認HEADに実装commitを含む延期の候補を足した入力は、前回の未送信の統合に続けて統合する。  pyfltr: allow-comment
     if added and lane_deferred.observed_deferred_wis(
         {"wis": [new_rows[name] for name in added]}, expected, pathlib.Path(record["worktree"]), reviewed
     ):
@@ -510,10 +499,28 @@ def amend_finalization(
     state.update(previous_manifest=old, input=identity, input_digest=digest)
 
 
-def has_worktree_changes(tree: pathlib.Path) -> bool:
+def _worktree_status(tree: pathlib.Path) -> tuple[bool, list[str]]:
     status = _lane_records.git(tree, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=none")
+    entries = iter(status.split("\0"))
+    tracked = False
+    untracked: list[str] = []
+    for entry in entries:
+        if not entry or entry.startswith("# "):
+            continue
+        if entry.startswith("? "):
+            untracked.append(entry[2:])
+            continue
+        if entry.startswith("2 "):
+            # 改名・複製の行は、直後のNUL区切りの要素に元のパスを持つ。  pyfltr: allow-comment
+            next(entries, None)
+        if not entry.startswith("1 .M SC.. "):
+            tracked = True
+    return tracked, untracked
 
-    return any(entry and not entry.startswith(("# ", "1 .M SC.. ")) for entry in status.split("\0"))
+
+def has_worktree_changes(tree: pathlib.Path) -> bool:
+    tracked, untracked = _worktree_status(tree)
+    return tracked or bool(untracked)
 
 
 def default_target_worktree(repo: pathlib.Path, branch: str) -> pathlib.Path:
@@ -564,6 +571,9 @@ def assert_integration_tree(
     `target_state`をFalseにすると統合先の作業ツリーと中断状態を確かめない。
     統合先は他レーンの短い更新が統合先単位の排他の中で一時的にロックファイルを作るため、
     その排他の外（統合の開始時）では登録だけを確かめ、作業ツリーと中断状態は排他の中で確かめる。
+    レーン側は検証を実行する場所なので未追跡ファイルも拒否する。
+    統合先の未追跡ファイルは、差分を進める直前に`assert_target_untracked_clear`で差分のパスと照合する。
+    pyfltr: allow-comment
     """
     worktree = pathlib.Path(record["worktree"])
     if not record.get("ready") or _lane_records.common(target) != record["common_dir"]:
@@ -582,17 +592,45 @@ def assert_integration_tree(
             raise ValueError(f"worktreeとbranchの登録が所有記録と異なる: {tree}")
         if tree == target and not target_state:
             continue
-        assert_quiescent_tree(tree, expected)
+        assert_quiescent_tree(tree, expected, untracked=tree != target)
     _wait_for_packed_refs(pathlib.Path(record["common_dir"]) / "packed-refs.lock")
     return worktree
 
 
-def assert_quiescent_tree(tree: pathlib.Path, branch: str) -> None:
-    if has_worktree_changes(tree):
+def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = True) -> None:
+    tracked, untracked_paths = _worktree_status(tree)
+    if tracked or (untracked and untracked_paths):
         raise ValueError(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}")
     for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock", f"refs/heads/{branch}.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
             raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
+
+
+def _paths_conflict(untracked: str, changed: str) -> bool:
+    # 入れ子のリポジトリと登録済みworktreeは末尾`/`付きのディレクトリ1件で返る。  pyfltr: allow-comment
+    untracked = untracked.rstrip("/")
+    return untracked == changed or changed.startswith(f"{untracked}/") or untracked.startswith(f"{changed}/")
+
+
+def assert_target_untracked_clear(target: pathlib.Path, new_head: str) -> None:
+    """統合先の`HEAD`から`new_head`までの差分のパスと衝突する未追跡ファイルを拒否する。
+
+    衝突は同じパス、差分のパスの祖先（未追跡の`a`と差分の`a/b`）、子孫（未追跡の`a/b`と差分のファイル`a`）とする。
+    統合先へ行う操作はfast-forwardだけなので、衝突しない未追跡ファイルは統合の結果を変えない。
+    `--force`でも外さない。未追跡ファイルは変更しない。
+    pyfltr: allow-comment
+    """
+    _tracked, untracked = _worktree_status(target)
+    if not untracked:
+        return
+    diff = _lane_records.git(target, "diff", "--name-only", "-z", "--no-renames", "HEAD", new_head)
+    changed = [path for path in diff.split("\0") if path]
+    conflicts = sorted({path for path in untracked if any(_paths_conflict(path, other) for other in changed)})
+    if conflicts:
+        raise ValueError(
+            f"統合先の作業ツリーに、統合の差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
+            "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じlane integrateを再実行する"
+        )
 
 
 def processed_wis(manifest: dict[str, typing.Any]) -> list[str]:

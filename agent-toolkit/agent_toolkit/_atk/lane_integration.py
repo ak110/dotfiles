@@ -15,7 +15,6 @@ from agent_toolkit._atk import lane_deferred, lane_publication, plans_wi_review,
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -45,6 +44,7 @@ def _update_target(
         if not args.no_merge:
             if _lane_records.git(worktree, "rev-parse", "HEAD") != state["new_head"]:
                 raise ValueError("検証済みHEADが変わっている")
+            _lane_integration_input.assert_target_untracked_clear(target, state["new_head"])
             _lane_records.git(target, "merge", "--ff-only", state["new_head"])
         state.update(phase="git-integrated", integrated_head=_lane_records.git(target, "rev-parse", "HEAD"))
         _lane_records.save(pathlib.Path(record["record_path"]), record)
@@ -121,6 +121,7 @@ def _missing_trailers(
     """採用するWIと延期WIの`WI:` trailerが統合範囲にあるかを、公開前検査と同じWI集合で確かめる。
 
     統合範囲にtrailerを持つ`commands: []`の行のWIは、報告の受理と同じ延期WIの条件でも照合する。
+    処置済みWIに無く、最新の再開記録が反映後の観測だけを残すものでもないWIは、部分統合の後も処理を続けるWIとして延期とは別の理由で拒否する。
     割当・manifest・他のレーンの割当のどれにも無いWIのtrailerは、公開前検査が止める前の警告として返す。
     CI修正を先に統合してから失敗のAWIを割当へ足す正規の手順があるため、拒否はしない。  pyfltr: allow-comment
     """
@@ -136,7 +137,16 @@ def _missing_trailers(
             "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
             "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
         )
-    if problems := lane_deferred.integrating_deferred_problems(manifest, assigned, worktree, target_head, reviewed, published):
+    processed = set(_lane_integration_input.processed_wis(manifest))
+    continuing, problems = lane_deferred.integrating_deferred_problems(
+        manifest, assigned, processed, worktree, target_head, reviewed, published
+    )
+    if continuing:
+        raise ValueError(
+            f"{lane_deferred.CONTINUING_PROBLEMS_REASON}: {'、'.join(continuing)}"
+            f"\n次の操作: {lane_deferred.CONTINUING_PROBLEMS_NEXT_ACTION}。"
+        )
+    if problems:
         raise ValueError(
             "\n".join((lane_deferred.DEFERRED_PROBLEMS_REASON, *(f"- {line}" for line in problems)))
             + f"\n次の操作: {lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION}。"
@@ -172,30 +182,6 @@ def _record_verification_skipped(state: dict[str, typing.Any], reason: str) -> N
     if "verification-skipped" not in state["completed"]:
         state["completed"].append("verification-skipped")
         state.setdefault("results", {})["verification-skipped"] = {"skipped": reason}
-
-
-def _appends_unsent(
-    state: dict[str, typing.Any] | None,
-    manifest: dict[str, typing.Any],
-    target: pathlib.Path,
-    reviewed: str,
-    *,
-    no_merge: bool,
-) -> bool:
-    """最終化済みの前回の統合結果へ、その子孫の追加commit（trailerの補正など）だけを統合するかを返す。
-
-    統合先の現在HEADが前回の統合結果と一致し（他の変更が入っていない）、承認HEADがその子孫で、
-    今回の入力が前回の処置済みWIをすべて処置済みとして含む場合に限る。
-    この組み合わせでは、前回分が未送信でも次の統合の記録が前回分を含めて送信範囲を証明できるため、
-    前回分の送信の確認を外し、検証済み基点を前回から引き継ぐ。  pyfltr: allow-comment
-    """
-    if no_merge or state is None or state["phase"] != "finalized" or state["input"]["no_merge"]:
-        return False
-    previous = _lane_integration_input.processed_wis(state["input"]["manifest"])
-    if not set(previous) <= set(_lane_integration_input.processed_wis(manifest)):
-        return False
-    head = state["integrated_head"]
-    return _lane_records.git(target, "rev-parse", "HEAD") == head and _lane_records.is_ancestor(target, head, reviewed)
 
 
 def _restarts_finalized(
@@ -407,16 +393,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             if "previous_manifest" in state:
                 state["previous_manifest"] = _lane_integration_input.manifest_snapshot(state["previous_manifest"])
         restart = _restarts_finalized(record, state, digest, amend=args.amend_finalization)
-        # 追加統合が引き継ぐ前回の統合結果と検証済み基点。統合先を更新するまで状態に保つ。  pyfltr: allow-comment
-        appended: dict[str, str] | None = None
         if restart is not None:
-            assert state is not None
-            try:
-                lane_publication.require_previous_publication(record)
-            except ActionableError:
-                if not _appends_unsent(state, manifest, target, reviewed, no_merge=args.no_merge):
-                    raise
-                appended = {"integrated_head": state["integrated_head"], "verified_base": state["verified_base"]}
+            # 未送信の前回の最終化記録は履歴へ移す。保存は今回の統合状態と同時に行う。  pyfltr: allow-comment
+            lane_publication.retain_unsent_finalization(record, target=target, branch=args.target_branch)
         prior = (
             state if restart is not None else (state or {}).get("prior_finalization", record.get("previous_integration"))
         ) or {}
@@ -466,7 +445,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 else:
                     raise
             record["previous_integration"] = _lane_records.integration_receipt(state)
-            appended = state.get("appended_to")
             state = None
         if state is not None and state["input_digest"] != digest:
             if args.amend_finalization or (force and state["phase"] in {"verified", "git-integrated"}):
@@ -477,7 +455,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             elif force:
                 bypass_warnings.append("統合途中の入力（input_digest）が異なるため--forceにより統合準備からやり直した")
                 record["previous_integration"] = _lane_records.integration_receipt(state)
-                appended = state.get("appended_to")
                 state = None
             else:
                 raise ValueError(
@@ -527,8 +504,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             }
             if integrated_elsewhere:
                 state["reviewed_in_target"] = True
-            if appended is not None:
-                state["appended_to"] = appended
             if used_plans or used_wis:
                 receipt = _lane_records.integration_receipt(prior)
                 state["prior_finalization"] = {
@@ -572,12 +547,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                     "変えた箇所を再レビューしてから再開する"
                 )
             merged_target = False
-            appended = state.get("appended_to")
-            if appended is not None and base != appended["integrated_head"]:
-                # 統合先が前回の統合結果から進んだら追加統合の前提が崩れるため、前回分の送信を求める。  pyfltr: allow-comment
-                lane_publication.require_published(record["lane"], target, args.target_branch, appended["integrated_head"])
-                state.pop("appended_to")
-                appended = None
             if not _lane_records.is_ancestor(worktree, base, current):
                 if candidate_path != path:
                     raise ValueError("合成候補が現在の統合先を含まない。候補を準備・レビューして同じ統合を再開する")
@@ -588,12 +557,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
                 current = _lane_records.git(worktree, "rev-parse", "HEAD")
                 merged_target = True
-            state.update(
-                phase="verified",
-                new_head=current,
-                verified_base=base if appended is None else appended["verified_base"],
-                new_base=base,
-            )
+            state.update(phase="verified", new_head=current, verified_base=base, new_base=base)
             if merged_target and not run_verification and not force:
                 state["merge_verification_required"] = current
             else:

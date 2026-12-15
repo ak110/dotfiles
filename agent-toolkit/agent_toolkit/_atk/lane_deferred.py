@@ -22,13 +22,18 @@ from agent_toolkit._plan import locations
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
+def _observation_only(text: str) -> bool:
+    """最新の観測再開記録の再開区分が反映後の観測だけを残すかを返す。実装commitの行の数は問わない。  pyfltr: allow-comment"""
+    lines = observation_record.latest_lines(text) or []
+    return next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE
+
+
 def _observed_commit(text: str) -> str | None:
     """最新の観測再開記録が反映後の観測だけを残すとき、その実装commitを返す。  pyfltr: allow-comment"""
     lines = observation_record.latest_lines(text) or []
-    mode = next((line.rstrip() for line in lines if line.strip()), "")
     prefix = "- 実装commit: "
     oids = [line.removeprefix(prefix).strip() for line in lines if line.startswith(prefix)]
-    return oids[0] if mode == OBSERVATION_ONLY_RESUME_LINE and len(oids) == 1 else None
+    return oids[0] if _observation_only(text) and len(oids) == 1 else None
 
 
 def _matches_observation(text: str, commit: str) -> bool:
@@ -95,7 +100,7 @@ def integrating_deferred_wis(
     統合の時点では統合報告が無いため、WIの現在の原本で`deferred_commit`と同じ条件を判定する。
     未公開の延期の候補が`processing`でなければ、統合後の報告（`deferred_commit`）で拒否される前に、ここで拒否する。
     実装commitが公開済み（`published`は統合先branchの取得済み追跡refの先端）の候補は、冷却待ちでinboxへ戻した実装済みのWIなど
-    今回の公開の延期ではないため、状態を問わない。未送信の前回分へ追加統合する延期は統合先にあっても未公開のため、拒否の対象に残す。
+    今回の公開の延期ではないため、状態を問わない。未送信の前回分に続けて統合する延期は統合先にあっても未公開のため、拒否の対象に残す。
     原本の無いWIは延期WIと確定できないため含めない。  pyfltr: allow-comment
     """
     candidates = {
@@ -178,37 +183,61 @@ def _deferred_mismatch(name: str, entry: tuple[str, str | None, str, str], repos
 def integrating_deferred_problems(
     manifest: dict[str, Any],
     assigned: Container[str],
+    processed: Container[str],
     tree: pathlib.Path,
     target_head: str,
     reviewed: str,
     published: str | None,
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     """統合前に、統合範囲に`WI:` trailerを持つ`commands: []`の行のWIを、報告の受理と同じ延期WIの条件で照合する。
+
+    戻り値は（処理を続けるWIの名前、延期WIの不一致）とする。
 
     統合の時点では報告の`outcome.deferred`が無いため、期待する実装commitは公開前検査の実送信範囲と同じ
     未公開の範囲（`published`..承認HEAD。追跡refが無ければ統合先HEADから）のcommitとし、
-    最新の観測再開記録の実装commitがそこに無ければ不一致を返す。未送信の前回分へ追加統合する延期は、前回の実装commitを保てる。採用・不採用で終えたWI（採用後の修正）と
-    原本の無いWIは延期WIと確定できないため照合しない。  pyfltr: allow-comment
+    最新の観測再開記録の実装commitがそこに無ければ不一致を返す。未送信の前回分に続けて統合する延期は、前回の実装commitを保てる。採用・不採用で終えたWI（採用後の修正）と
+    原本の無いWIは延期WIと確定できないため照合しない。
+    `processed`（当回の処置済みWI）に無く、最新の観測再開記録の再開区分が反映後の観測だけを残さないWIは、
+    部分統合の後も処理を続けるWIとして延期の不一致と分けて返す。
+    再開区分が反映後の観測だけを残す記録は、実装commitの行の数が不正でも延期の不一致として記録の内容を返す。
+    公開前検査は採用済みでないWIのcommitの送信を拒否するため、どちらも統合前に止める。  pyfltr: allow-comment
     """
     rows = {row["name"]: row for row in manifest["wis"] if row["name"] in assigned and not row["commands"]}
     traced = wi_commits(tree, target_head, reviewed) if rows else {}
     names = [name for name in rows if traced.get(name)]
     notes = locations.private_notes_root()
     if not names or not notes.is_dir():
-        return []
+        return [], []
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
     texts = {path.name: (repo, kind, state, text) for path, repo, text, state, kind in found}
     repository = git_remote.resolve_repo_identifier(str(tree))
     start = published or target_head
     span = set(lane_records.git(tree, "rev-list", f"{start}..{reviewed}").splitlines())
+    continuing = []
     result = []
     for name in names:
         entry = texts.get(name)
         if entry is None or entry[2] in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             continue
-        if deferred_commit(rows[name], assigned, entry, repository) not in span:
+        if name not in processed and not _observation_only(entry[3]):
+            continuing.append(f"{name}（状態 {entry[2]}）")
+        elif deferred_commit(rows[name], assigned, entry, repository) not in span:
             result.append(_deferred_mismatch(name, entry, repository, f"未公開の範囲（{start}..{reviewed}）のcommitの1件"))
-    return result
+    return continuing, result
+
+
+CONTINUING_PROBLEMS_REASON = (
+    "処置済みWI（processed_wis）に無く、最新の再開記録が「反映後の観測だけが残る」でもない`commands: []`の行のWI、"
+    "つまり部分統合の後も処理を続けるWIの`WI:` trailerを持つcommitが統合範囲にある。"
+    "公開前検査は採用済みでないWIのcommitの送信を拒否するため、このまま統合すると統合先を公開できない"
+)
+CONTINUING_PROBLEMS_NEXT_ACTION = (
+    "当回で採否を決めるWIなら、manifestの行へ採否のcommandsを書いてprocessed_wisへ入れる。"
+    "延期adoptなら、process-wiの「反映後の観測と効果記録」の書式で再開区分を「反映後の観測だけが残る」とした"
+    "`## 反映後の観測の再開記録`を保存する。"
+    "処理を続けるなら、そのWIのcommitを承認HEADの統合範囲から外して再レビューし、新しいHEADの統合許可を取り直す。"
+    "いずれも同じlane integrateを再実行する"
+)
 
 
 def wi_commits(work: pathlib.Path, base: str, candidate: str) -> dict[str, set[str]]:
