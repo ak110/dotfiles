@@ -1,5 +1,5 @@
 ---
-verified-digest: 6cb918efb2d87f5fe275d7fc8d2cd66d177fcda6b4fdfbed2291f040ac43220e
+verified-digest: 32711532bdd1f9b51513109ac41f1e4347f0d2170553cc0a68baeca8f9364e4e
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -52,6 +52,15 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 変更そのものは`_agents_server/wait_origins_test.py`と`_agents_server/process_loop_writer_test.py`が直接確かめる。
 2026年12月14日、旧名の結果を補う列挙を一覧が変わった時だけにする変更（`retained_results.LegacyScan`と`expose_legacy_slots`の戻り値）の後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
 旧名の補いはモデルの外で、`_agents_server/load_sampling_test.py`が直接確かめる。
+2026年12月15日、追送の前に引き継ぎ記録を読む所有者を、物理の親・その会話の委譲元・移譲先の所有者へ広げる変更（`ServiceSessionControl._check_handoff_send`）の後に、上の3コマンドと変異2件を実行した。
+変更はhandoff後任への追送の受理と、引き継ぎ済みの前任への追送の拒否の両方に適用される。
+到達状態は7788で性質の違反はなく、実操作の試験39件も成功した。
+変異`per-recipient-journal`は`scripts/run_interleaving_mutants.py`が検出した。
+変異`no-owner-check`は共有の実行枠を待つ間に同スクリプトの1変異あたり600秒の上限を超えた。
+そこで`rotation_receipt_model_test.py::test_ownership_and_announcement_model`を単独で実行し、性質`lost`の失敗を確かめた。
+この実行には変数`AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT=no-owner-check`を付けた。
+後任側と前任側の追送の照合はモデルの外で、`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
+同日、この変更（WI 20261214-194727-001）をマージ用AWIの組として、従量課金の仮計上の変更（WI 20261215-111003-001）とdevelopの変更へ合わせた後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験39件も成功した。
 
 ## 検査が働く証拠
 
