@@ -465,7 +465,9 @@ def register_session_tools(
         ] = None,
         new_assignment: Annotated[
             bool,
-            Field(description="終了済みの担当への新しい作業枠の割当ならtrue。前任に配送せず、記録からの引き継ぎを案内する。"),
+            Field(
+                description="終了済みの担当の会話を続けず、別の仕事を後任に渡すならtrue。前任に配送せず、記録からの引き継ぎを案内する。"
+            ),
         ] = False,
         delivery_id: Annotated[
             str | None, Field(min_length=1, max_length=200, description=SEND_MESSAGE_DELIVERY_ID_DESCRIPTION)

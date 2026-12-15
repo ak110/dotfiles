@@ -38,7 +38,8 @@ def shell_prompt(command: str, summary_policy: str) -> str:
 SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、終了済みの担当に同じsessionで次のturnを始めさせる。
 
 本文は`prompt`、役割文書が宣言する定型指示は`instruction`と`extra_params`で渡す。委譲先が他から得られない情報だけを送る。
-完了した担当へ別の仕事を割り当てる時は`new_assignment=true`を指定する。
+完了した担当へ別の仕事を頼む時も、`new_assignment`を付けなければ同じ会話を続ける。
+会話を続けず、後任に記録から引き継がせる時だけ`new_assignment=true`を指定する。
 待つのは配送の確定までで（`timeout`の省略時は270秒）、委譲先の応答の完了は待たない。結果は`atk agents wait`で受け取る。
 
 応答の`delivery`:
