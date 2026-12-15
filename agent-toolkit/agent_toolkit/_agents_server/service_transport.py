@@ -26,10 +26,11 @@ _DISCONNECT_LOCK = threading.Lock()
 
 
 class AsyncPeer:
-    def __init__(self, peer: connection.Connection) -> None:
+    def __init__(self, peer: connection.Connection, counter: Callable[..., Any] | None = None) -> None:
         from concurrent.futures import ThreadPoolExecutor
 
         self.peer = peer
+        self._counter = counter
         # 読取が待機していても同じ接続への応答を送れるよう、双方向の枠を分ける。
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="agents-server-peer")
         self._pending: set[asyncio.Future[Any]] = set()
@@ -46,7 +47,11 @@ class AsyncPeer:
 
         if self._closing is not None:
             raise EOFError("管理サービスの接続は終了しています")
-        future = asyncio.get_running_loop().run_in_executor(self._executor, function, self.peer, *arguments)
+        loop = asyncio.get_running_loop()
+        if self._counter is None:
+            future = loop.run_in_executor(self._executor, function, self.peer, *arguments)
+        else:
+            future = loop.run_in_executor(self._executor, self._counter, function, self.peer, *arguments)
         self._pending.add(future)
         try:
             return await asyncio.shield(future)

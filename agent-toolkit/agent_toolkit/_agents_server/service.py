@@ -168,6 +168,13 @@ def _caller(payload: Mapping[str, Any], *, allow_detached: bool = False) -> runt
     )
 
 
+def _process_name(pid: int) -> str:
+    try:
+        return pathlib.Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip() or "unknown"
+    except OSError:
+        return "unknown"
+
+
 async def serve_peer(
     peer: connection.Connection,
     directory: pathlib.Path,
@@ -180,7 +187,7 @@ async def serve_peer(
     *,
     recovery_only: bool = False,
 ) -> None:
-    owned = service_transport.AsyncPeer(peer)
+    owned = service_transport.AsyncPeer(peer, load_breakdown.per_call_counter())
     connection_id = None
     attachment = None
     tracker = None
@@ -191,6 +198,9 @@ async def serve_peer(
         except EOFError:
             _LOG.info("管理サービスの初回要求前に接続が閉じました: peer_pid=%s", peer_pid)
             return
+        if load_breakdown.CURRENT.get() is not None:
+            request = payload.get("operation") if service_wire.kind(payload) == service_wire.RPC else "session"
+            load_breakdown.origin(f"{await run_file_operation(_process_name, peer_pid)}:{request}")
         if recovery_only and (service_wire.kind(payload), payload.get("operation")) != (service_wire.RPC, "recover_owner"):
             return
         if service_wire.kind(payload) == service_wire.RPC:
