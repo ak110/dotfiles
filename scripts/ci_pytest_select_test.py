@@ -417,8 +417,10 @@ def test_ci_step_records_then_fails_when_a_test_added_to_a_recorded_file_fails(
         root = init_repository(work / "repo", files=_files(prefix), commit_message="init")
         recording = _run_ci_step(root, work, job, shard)
         assert recording.returncode == 0, recording.stdout + recording.stderr
-        assert "impact_baseline=true" in (work / "runner" / "output").read_text(encoding="utf-8")
+        assert "impact_record=true" not in (work / "runner" / "output").read_text(encoding="utf-8")
+        assert (root / ".testscope" / "map.json").is_file()
         assert (root / ".testscope" / "boundary.json").is_file()
+        assert (root / ".testscope" / "modes.json").is_file()
         with (root / target).open("a", encoding="utf-8") as stream:
             stream.write(f"\n\ndef test_added():\n    assert {not failing}\n")
         runs.append(_run_ci_step(root, work, job, shard))
@@ -448,7 +450,6 @@ def test_ci_step_on_develop_records_every_test_even_with_a_previous_record(
     assert f"{prefix}calc_test.py::test_add PASSED" in recording.stdout
     values = output.read_text(encoding="utf-8")
     assert "impact_record=true" in values
-    assert "impact_baseline=true" not in values
     assert json.loads((root / ".testscope" / "map.json").read_text(encoding="utf-8"))["tests"]
 
 
