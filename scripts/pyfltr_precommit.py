@@ -659,6 +659,15 @@ def _head(root: pathlib.Path) -> str:
     )
 
 
+class _PyfltrRun(typing.TypedDict):
+    """前回の標準出力に並ぶpyfltrの1回の実行。各行はpyfltrが定める外部のJSONで、項目を固定しない。  pyfltr: allow-comment"""
+
+    header: dict[str, typing.Any]
+    commands: list[dict[str, typing.Any]]
+    diagnostics: list[dict[str, typing.Any]]
+    summary: dict[str, typing.Any] | None
+
+
 def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None, str]:
     """前回の標準出力から失敗した試験ファイルとpytestのrun_idを返す。
 
@@ -669,7 +678,7 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
     identity = next((line[len(_INPUTS_LINE) :] for line in lines if line.startswith(_INPUTS_LINE)), None)
     if identity != _inputs_identity():
         return None, "HEADの外の入力（pyfltrの全体設定の内容、pyfltrかPythonのバージョン）が前回と同じと照合できない"
-    runs: list[dict[str, typing.Any]] = []
+    runs: list[_PyfltrRun] = []
     for line in lines:
         try:
             item = json.loads(line)
@@ -680,7 +689,7 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
         if item.get("kind") == "header":
             runs.append({"header": item, "commands": [], "diagnostics": [], "summary": None})
         elif runs and item.get("kind") in {"command", "diagnostic"}:
-            runs[-1]["commands" if item["kind"] == "command" else "diagnostics"].append(item)
+            (runs[-1]["commands"] if item["kind"] == "command" else runs[-1]["diagnostics"]).append(item)
         elif runs and item.get("kind") == "summary":
             runs[-1]["summary"] = item
     lints, pytest_run = runs[:-1], runs[-1] if runs else None
@@ -713,7 +722,9 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
     failures = sum(len(item.get("messages") or [None]) for item in diagnostics)
     if limit is not None and failures >= limit:
         return None, f"前回のpytestが失敗{failures}件で--maxfail={limit}の打ち切りに達した可能性がある"
-    failed = {str(path if (path := pathlib.Path(name)).is_absolute() else root / path) for name in files}
+    failed = {
+        str(path if (path := pathlib.Path(name)).is_absolute() else root / path) for name in files if isinstance(name, str)
+    }
     return {path for path in failed if pathlib.Path(path).is_file()}, str(pytest_run["header"].get("run_id", "不明"))
 
 

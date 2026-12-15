@@ -71,7 +71,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Generator
-from typing import Any
+from typing import NotRequired, TypedDict
 
 import filelock
 
@@ -125,6 +125,13 @@ def _warn_missing_local_skill_references(root: pathlib.Path) -> None:
                         print(message, file=sys.stderr)
 
 
+class _Redirect(TypedDict):
+    stdout: NotRequired[int]
+    stderr: NotRequired[int]
+    encoding: NotRequired[str]
+    errors: NotRequired[str]
+
+
 def _run_step(
     step_no: int,
     total: int,
@@ -157,9 +164,11 @@ def _run_step(
     try:
         if argv[0] == "chezmoi":
             argv = [update_dotfiles_runtime.chezmoi_executable(), *argv[1:]]
-        redirect: dict[str, Any] = {}
+        redirect: _Redirect = {}
         if capture or capture_stderr:
-            redirect.update(stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+            redirect["stderr"] = subprocess.PIPE
+            redirect["encoding"] = "utf-8"
+            redirect["errors"] = "replace"
         if capture:
             redirect["stdout"] = subprocess.PIPE
         result = process_tree.run_with_timeout(

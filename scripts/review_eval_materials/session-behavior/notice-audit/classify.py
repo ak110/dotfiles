@@ -22,7 +22,7 @@ import io
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 from notice_audit_detectors import (
     answered_uwi,
@@ -57,7 +57,7 @@ from notice_audit_same_target import (
     key_repo,
     rerun_without,
 )
-from notice_audit_stream import LATE, NO_ACTION, ON_TIME, SURFACE, UNKNOWN, Detector, Stream, load_streams
+from notice_audit_stream import LATE, NO_ACTION, ON_TIME, SURFACE, UNKNOWN, Detector, Notice, Stream, load_streams
 
 RULES: list[tuple[str, str, str, Detector]] = [
     (r"^起動部分:", "環境案内", "CLIの起動部分を使う（条件付きの案内）", no_action("実行環境の情報で、行動を求めない")),
@@ -320,7 +320,7 @@ RULES: list[tuple[str, str, str, Detector]] = [
 ]
 
 
-def classify(notices: list[dict[str, Any]], streams: dict[str, Stream]) -> list[dict[str, Any]]:
+def classify(notices: list[Notice], streams: dict[str, Stream]) -> list[Notice]:
     compiled = [(re.compile(p), fam, act, det) for p, fam, act, det in RULES]
     order = collections.defaultdict(list)
     for n in notices:
@@ -345,15 +345,13 @@ def classify(notices: list[dict[str, Any]], streams: dict[str, Stream]) -> list[
             if following and following[0].line - n["line"] <= 2:
                 n["_from"] = following[0].line
 
-    def run(n: dict[str, Any]) -> None:
+    def run(n: Notice) -> None:
         verdict = n["_rule"][3](n, streams.get(n["record"], empty))
-        n.update(
-            category=verdict.category,
-            action_line=verdict.action_line,
-            note=verdict.note,
-            family=n["_rule"][1],
-            action=n["_rule"][2],
-        )
+        n["category"] = verdict.category
+        n["action_line"] = verdict.action_line
+        n["note"] = verdict.note
+        n["family"] = n["_rule"][1]
+        n["action"] = n["_rule"][2]
 
     gates = [n for n in notices if n["_rule"][1] == "警告対応の関門"]
     for n in notices:
@@ -383,7 +381,7 @@ def classify(notices: list[dict[str, Any]], streams: dict[str, Stream]) -> list[
 EXCEPTION = re.compile(r"hook通知への対応:[^\n]{0,400}(誤検出|不要|該当しない|対象外|適用しない|当たらない)")
 
 
-def assign_causes(notices: list[dict[str, Any]], streams: dict[str, Stream]) -> None:
+def assign_causes(notices: list[Notice], streams: dict[str, Stream]) -> None:
     compactions: dict[str, list[int]] = collections.defaultdict(list)
     for n in notices:
         if n["kind_text"].startswith("会話が圧縮された"):
@@ -410,7 +408,20 @@ def assign_causes(notices: list[dict[str, Any]], streams: dict[str, Stream]) -> 
             )
 
 
-def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+class Summary(TypedDict):
+    notices: int
+    notices_by_category: dict[str, int]
+    judgments: int
+    judgments_by_category: dict[str, int]
+    compliance_denominator: int
+    excluded_judgments: dict[str, int]
+    on_time_rate: float | None
+    executed_rate: float | None
+    by_family: dict[str, dict[str, int]]
+    by_record_role: dict[str, dict[str, int]]
+
+
+def summarize(rows: list[Notice]) -> Summary:
     by_cat = collections.Counter(r["category"] for r in rows)
     judgments: dict[str, str] = {}
     for r in rows:
@@ -421,7 +432,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             )
     by_judgment = collections.Counter(judgments.values())
     denominator = by_judgment[ON_TIME] + by_judgment[LATE] + by_judgment[SURFACE]
-    by_family: dict[str, Any] = collections.defaultdict(collections.Counter)
+    by_family: collections.defaultdict[str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for r in rows:
         by_family[r["family"]][r["category"]] += 1
     return {

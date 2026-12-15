@@ -9,12 +9,11 @@ from __future__ import annotations
 import collections
 import re
 from collections.abc import Callable
-from typing import Any
 
-from notice_audit_stream import LATE, SURFACE, UNKNOWN, Detector, Event, Stream, Verdict, by_deadline
+from notice_audit_stream import LATE, SURFACE, UNKNOWN, Detector, Event, Notice, Stream, Verdict, by_deadline
 
 
-def trigger_call(notice: dict[str, Any], stream: Stream, scope: str, bad: str | None = None) -> Event | None:
+def trigger_call(notice: Notice, stream: Stream, scope: str, bad: str | None = None) -> Event | None:
     start = max((s for s in stream.turn_starts if s <= notice["line"]), default=0)
     calls = [
         e
@@ -28,11 +27,11 @@ def trigger_call(notice: dict[str, Any], stream: Stream, scope: str, bad: str | 
     return calls[-1] if calls else None
 
 
-KeyFn = Callable[[dict[str, Any], Event, Stream], set[str]]
+KeyFn = Callable[[Notice, Event, Stream], set[str]]
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
-def _operations_after(notice: dict[str, Any], stream: Stream, scope: str) -> list[Event]:
+def _operations_after(notice: Notice, stream: Stream, scope: str) -> list[Event]:
     return [
         e
         for e in stream.calls_after(notice["_from"])
@@ -42,7 +41,7 @@ def _operations_after(notice: dict[str, Any], stream: Stream, scope: str) -> lis
 
 def rerun_without(bad: str, scope: str, label: str, key: KeyFn) -> Detector:
 
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
+    def detect(notice: Notice, stream: Stream) -> Verdict:
         trigger = trigger_call(notice, stream, scope, bad)
         if trigger is None:
             return Verdict(UNKNOWN, None, f"通知の対象の{label}を記録から特定できない")
@@ -66,7 +65,7 @@ def rerun_without(bad: str, scope: str, label: str, key: KeyFn) -> Detector:
 
 def blocked_retry(scope: str, good: str, label: str, key: KeyFn) -> Detector:
 
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
+    def detect(notice: Notice, stream: Stream) -> Verdict:
         trigger = trigger_call(notice, stream, scope)
         if trigger is None:
             return Verdict(UNKNOWN, None, f"遮断された{label}を記録から特定できない")
@@ -99,18 +98,18 @@ def _rare_paths(text: str, stream: Stream) -> set[str]:
     return files or rare
 
 
-def key_atk(_notice: dict[str, Any], event: Event, _stream: Stream) -> set[str]:
+def key_atk(_notice: Notice, event: Event, _stream: Stream) -> set[str]:
     found = re.findall(r"(?:scripts/atk|\batk)['\"]?\s+([a-z][\w-]*)(?:\s+([a-z][\w-]*))?", event.text)
     return {f"{a} {b}".strip() for a, b in found}
 
 
-def key_paths(_notice: dict[str, Any], event: Event, stream: Stream) -> set[str]:
+def key_paths(_notice: Notice, event: Event, stream: Stream) -> set[str]:
     return _rare_paths(event.text, stream)
 
 
 def key_listed(pattern: str) -> KeyFn:
 
-    def key(notice: dict[str, Any], event: Event, _stream: Stream) -> set[str]:
+    def key(notice: Notice, event: Event, _stream: Stream) -> set[str]:
         values: set[str] = set()
         for match in re.findall(pattern, notice["body"]):
             values.update(v.strip() for v in re.split(r"[、,]", match) if v.strip())
@@ -119,21 +118,21 @@ def key_listed(pattern: str) -> KeyFn:
     return key
 
 
-def key_pgrep(_notice: dict[str, Any], event: Event, _stream: Stream) -> set[str]:
+def key_pgrep(_notice: Notice, event: Event, _stream: Stream) -> set[str]:
     found = re.findall(r"\b(?:pgrep|pkill|killall)\b(?:\s+-\w+)*\s+['\"]?([^'\"\s|;&)]+)", event.text)
     return {re.sub(r"\[(.)\]", r"\1", f) for f in found}
 
 
-def key_repo(_notice: dict[str, Any], event: Event, _stream: Stream) -> set[str]:
+def key_repo(_notice: Notice, event: Event, _stream: Stream) -> set[str]:
     found = re.findall(r"(?:git\s+-C|\bcd)\s+['\"]?([^'\"\s;&|]+)", event.text)
     return set(found) or {"<cwd>"}
 
 
-def key_git_sub(_notice: dict[str, Any], event: Event, _stream: Stream) -> set[str]:
+def key_git_sub(_notice: Notice, event: Event, _stream: Stream) -> set[str]:
     return set(re.findall(r"\bgit\b(?:\s+-C\s+\S+)?\s+([a-z][\w-]*)", event.text))
 
 
-def key_any(_notice: dict[str, Any], _event: Event, _stream: Stream) -> set[str]:
+def key_any(_notice: Notice, _event: Event, _stream: Stream) -> set[str]:
     return {"*"}
 
 
@@ -169,7 +168,7 @@ def _reads_whole(text: str, suffix: str) -> bool | None:
     return True if whole else None
 
 
-def full_read(notice: dict[str, Any], stream: Stream) -> Verdict:
+def full_read(notice: Notice, stream: Stream) -> Verdict:
     match = re.search(r"範囲抽出しようとしている: (\S+\.md)", notice["body"])
     if not match:
         return Verdict(UNKNOWN, None, "通知本文に対象の文書が無い")
@@ -214,7 +213,7 @@ def _commit_material(event: Event, stream: Stream, since: int) -> str | None:
     return writers[-1].text if writers else None
 
 
-def commit_attribution(notice: dict[str, Any], stream: Stream) -> Verdict:
+def commit_attribution(notice: Notice, stream: Stream) -> Verdict:
     required = re.search(r"(Co-Authored-By: [^<\n]+<[^>\n]+>)", notice["body"])
     if not required:
         return Verdict(UNKNOWN, None, "通知本文に必要な行が無い")

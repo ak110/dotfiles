@@ -12,6 +12,7 @@ from pytools._internal.setup_mise_test_helpers import (
     _GCLOUD_PLUGIN_INSTALL,
     _WINGET_MISE,
     _WINGET_UPGRADE_ARGS,
+    _CallRecord,
     _ls_response,
     _MiseSubprocessStub,
     _version_response,
@@ -187,7 +188,7 @@ class TestUpgradeWingetManagedMise:
         monkeypatch.delenv("LOCALAPPDATA", raising=False)
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
 
-    def _winget_upgrades(self, mise_stub: _MiseSubprocessStub) -> list[dict[str, typing.Any]]:
+    def _winget_upgrades(self, mise_stub: _MiseSubprocessStub) -> list[_CallRecord]:
         return [record for record in mise_stub.records if record["cmd"] == ["winget", *_WINGET_UPGRADE_ARGS]]
 
     def test_winget_upgrade_replaces_self_update(self, mise_stub: _MiseSubprocessStub) -> None:

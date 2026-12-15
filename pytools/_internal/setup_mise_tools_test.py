@@ -194,7 +194,7 @@ class TestRunInstallStep:
         assert mise_stub.calls_for("reshim")
         others = [record for record in mise_stub.records if record["args"][0] != "install"]
         assert others
-        assert all(not set(_LOCKED_ENV) & set(record["env_overrides"]) for record in others)
+        assert all(not set(_LOCKED_ENV) & set(record["env_overrides"] or {}) for record in others)
 
     def test_install_omits_working_tree_without_config(
         self,

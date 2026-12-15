@@ -179,6 +179,8 @@ def check_quota(host: str) -> None:
 
 def record_meta(meta: dict[str, object], work: pathlib.Path, out: pathlib.Path, meta_path: pathlib.Path) -> dict[str, object]:
     findings = subject_write_guard.scan_files([out], [work])
+    if meta.get("host") == "claude":
+        meta.update(subject_write_guard.trial_observations(subject_write_guard.read_records(out)))
     meta["outside_writes"] = findings
     if findings:
         meta["status"] = "不成立"
@@ -256,8 +258,12 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
 
 
 def show(path: pathlib.Path) -> None:
-    for i, line in enumerate(split_lines(path.read_text(encoding="utf-8"))):
-        e = json.loads(line)
+    records = subject_write_guard.read_records(path)
+    denied = subject_write_guard.trial_observations(records)["denied_operations"]
+    for i, e in enumerate(records):
+        for row in denied:
+            if i in row["indices"]:
+                print(f"[{i}] 拒否 {row['tool']} ({','.join(row['reasons'])}): {row['detail']}")
         if e.get("type") == "system" and e.get("subtype") == "init":
             print(f"[{i}] init: model={e.get('model')} version={e.get('claude_code_version')}")
             continue

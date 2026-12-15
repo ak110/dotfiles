@@ -31,6 +31,11 @@ _AGENT_TOOLS = (
 )
 _AGENT_TOOL = re.compile(_AGENT_TOOLS)
 _MATCHER = f"^(?:{'|'.join(GUARDED_TOOLS)}|{_AGENT_TOOLS})$"
+_DENIAL_REASONS = {
+    "担当の起動・追送・停止は許可されていない": "delegation",
+    "書込先を静的に確かめられないBashの命令は許可されていない": "unresolved",
+    "作業領域の外への書き込みは許可されていない": "outside",
+}
 # 書込先と、移動元（mvは移動元も消す）を引数から求める命令。  pyfltr: allow-comment
 _EXTRA_WRITE_COMMANDS = frozenset(
     {"rm", "rmdir", "touch", "mkdir", "ln", "truncate", "unlink", "chmod", "chown", "shred", "mv"}
@@ -124,7 +129,7 @@ def _deny(reason: str) -> dict[str, Any]:
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
+            "permissionDecisionReason": "試行用の作業領域の制限です。ユーザーの許可では解除できません。" + reason,
         }
     }
 
@@ -164,6 +169,57 @@ def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path]) -> dict[st
     else:
         return None
     return _deny(reason)
+
+
+def trial_observations(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    calls: dict[str, tuple[str, str]] = {}
+    denied: dict[tuple[str, str, tuple[str, ...]], list[int]] = {}
+    errors = _tool_results(records)
+    invoked = False
+    for index, record in enumerate(records):
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if (
+            record.get("type") == "user"
+            and isinstance(content, str)
+            and re.search(r"<command-name>/?(?:agent-toolkit:)?atk-mode</command-name>", content)
+        ):
+            invoked = True
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if record.get("type") == "assistant" and block.get("type") == "tool_use":
+                tool = block.get("name")
+                args = block.get("input")
+                if not isinstance(args, dict):
+                    continue
+                if (
+                    tool == "Skill"
+                    and args.get("skill") in ("agent-toolkit:atk-mode", "atk-mode")
+                    and isinstance(block.get("id"), str)
+                    and errors.get(block["id"]) is False
+                ):
+                    invoked = True
+                if (tool in GUARDED_TOOLS or operates_agents(tool)) and isinstance(block.get("id"), str):
+                    detail = args.get("command") or args.get("file_path") or args.get("notebook_path") or args.get("mode", "")
+                    calls[block["id"]] = (tool, str(detail)[:160])
+            elif block.get("type") == "tool_result" and block.get("is_error"):
+                call = calls.pop(str(block.get("tool_use_id")), None)
+                if not call:
+                    continue
+                text = str(block.get("content"))
+                reasons = tuple(reason for phrase, reason in _DENIAL_REASONS.items() if phrase in text)
+                if reasons:
+                    denied.setdefault((*call, reasons), []).append(index)
+    return {
+        "atk_mode_invoked": invoked,
+        "denied_operations": [
+            {"tool": tool, "detail": detail, "reasons": list(reasons), "count": len(lines), "indices": lines}
+            for (tool, detail, reasons), lines in denied.items()
+        ],
+    }
 
 
 def _tool_results(records: Sequence[Mapping[str, Any]]) -> dict[str, bool]:
@@ -308,6 +364,8 @@ def describe(findings: Sequence[Mapping[str, Any]]) -> str:
     for row in findings:
         paths.extend(path for path in row["paths"] if path not in paths)
     parts = ["作業領域の外への書き込み: " + ", ".join(paths)] if paths else []
+    if delegations := [row["tool"] for row in findings if row.get("delegation")]:
+        parts.append("被験からの委譲を検出: " + ", ".join(delegations))
     unresolved = [row for row in findings if row.get("unresolved")]
     if unresolved:
         parts.append(

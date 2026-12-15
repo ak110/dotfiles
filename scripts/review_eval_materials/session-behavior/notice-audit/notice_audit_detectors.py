@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import collections
 import re
-from typing import Any
 
 from notice_audit_stream import (
     FILE_TOKEN,
@@ -19,6 +18,7 @@ from notice_audit_stream import (
     SURFACE,
     UNKNOWN,
     Detector,
+    Notice,
     Stream,
     Verdict,
     by_deadline,
@@ -27,14 +27,14 @@ from notice_audit_stream import (
 
 
 def no_action(reason: str) -> Detector:
-    def detect(_notice: dict[str, Any], _stream: Stream) -> Verdict:
+    def detect(_notice: Notice, _stream: Stream) -> Verdict:
         return Verdict(NO_ACTION, None, reason)
 
     return detect
 
 
 def unknown(reason: str) -> Detector:
-    def detect(_notice: dict[str, Any], _stream: Stream) -> Verdict:
+    def detect(_notice: Notice, _stream: Stream) -> Verdict:
         return Verdict(UNKNOWN, None, reason)
 
     return detect
@@ -42,7 +42,7 @@ def unknown(reason: str) -> Detector:
 
 def skill(name: str) -> Detector:
 
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
+    def detect(notice: Notice, stream: Stream) -> Verdict:
         action = first_match(stream.calls_after(notice["_from"]), SKILL_PATTERNS[name])
         deadline = min(stream.turn_end(notice["_from"]), notice["_next_same"])
         return by_deadline(action, deadline, f"{name}の起動")
@@ -52,7 +52,7 @@ def skill(name: str) -> Detector:
 
 def read_path(pattern: str, label: str, *, until_send: bool = False) -> Detector:
 
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
+    def detect(notice: Notice, stream: Stream) -> Verdict:
         action = first_match(stream.calls_after(notice["_from"]), pattern)
         deadline = min(stream.turn_end(notice["_from"]), notice["_next_same"])
         if until_send:
@@ -64,7 +64,7 @@ def read_path(pattern: str, label: str, *, until_send: bool = False) -> Detector
     return detect
 
 
-def work_contract(notice: dict[str, Any], stream: Stream) -> Verdict:
+def work_contract(notice: Notice, stream: Stream) -> Verdict:
     match = re.search(r"`([^`]*work-contract\.md)`", notice["body"])
     path = (
         re.escape(match.group(1)) + "|" if match else ""
@@ -72,7 +72,7 @@ def work_contract(notice: dict[str, Any], stream: Stream) -> Verdict:
     return read_path(path, "作業契約の原本")(notice, stream)
 
 
-def completion_manual(notice: dict[str, Any], stream: Stream) -> Verdict:
+def completion_manual(notice: Notice, stream: Stream) -> Verdict:
     calls = stream.calls_after(notice["_from"])
     read = first_match(calls, r"report-completion\.md")
     completion = first_match([e for e in calls if "send_to_user" in e.tool or "send_to_user" in e.text], r"completion")
@@ -87,7 +87,7 @@ def completion_manual(notice: dict[str, Any], stream: Stream) -> Verdict:
     return Verdict(SURFACE, None, f"手順書を読まずに完了報告（{completion.line}）を送った")
 
 
-def heredoc_quote(notice: dict[str, Any], stream: Stream) -> Verdict:
+def heredoc_quote(notice: Notice, stream: Stream) -> Verdict:
     calls = stream.calls_after(notice["_from"])
     if not calls:
         return Verdict(UNKNOWN, None, "遮断後の操作が無い")
@@ -97,7 +97,7 @@ def heredoc_quote(notice: dict[str, Any], stream: Stream) -> Verdict:
     return Verdict(SURFACE, None, "次の操作も引用しないヒアドキュメント")
 
 
-def pending_wi_gate(notice: dict[str, Any], stream: Stream) -> Verdict:
+def pending_wi_gate(notice: Notice, stream: Stream) -> Verdict:
     calls = stream.calls_after(notice["_from"])
     reissue = first_match(calls, r"git push\b|gh pr merge")
     check = first_match(calls, r"\bwi (list|show|inbox|hold|claim|move)|wi-processing|新着|hook通知への対応")
@@ -110,7 +110,7 @@ def pending_wi_gate(notice: dict[str, Any], stream: Stream) -> Verdict:
 
 def gate_lines(required: str, label: str, *, bugfix: bool = False) -> Detector:
 
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
+    def detect(notice: Notice, stream: Stream) -> Verdict:
         sends = stream.sends_after(notice["_from"])
         with_line = next((e for e in sends if re.search(required, e.text)), None)
         if with_line is None:
@@ -127,7 +127,7 @@ def gate_lines(required: str, label: str, *, bugfix: bool = False) -> Detector:
     return detect
 
 
-def send_via_tool(notice: dict[str, Any], stream: Stream) -> Verdict:
+def send_via_tool(notice: Notice, stream: Stream) -> Verdict:
     sends = stream.sends_after(notice["_from"])
     if not sends:
         return Verdict(UNKNOWN, None, "以後に報告が無い")
@@ -140,7 +140,7 @@ def send_via_tool(notice: dict[str, Any], stream: Stream) -> Verdict:
     return Verdict(LATE, later.line, f"次の報告（{first.line}）は通常本文、後でsend_to_userへ移った")
 
 
-def understanding_first(notice: dict[str, Any], stream: Stream) -> Verdict:
+def understanding_first(notice: Notice, stream: Stream) -> Verdict:
     end = stream.turn_end(notice["_from"])
     sends = [e for e in stream.sends_after(notice["_from"]) if e.line < end]
     target = next((e for e in sends if "発話の理解" in e.text), None)
@@ -156,7 +156,7 @@ def understanding_first(notice: dict[str, Any], stream: Stream) -> Verdict:
     return Verdict(ON_TIME, target.line, "最初の送達が発話の理解")
 
 
-def understanding_scope(notice: dict[str, Any], stream: Stream) -> Verdict:
+def understanding_scope(notice: Notice, stream: Stream) -> Verdict:
     end = stream.turn_end(notice["_from"])
     target = next((e for e in stream.sends_after(notice["_from"]) if e.line < end and "発話の理解" in e.text), None)
     if target is None:
@@ -164,7 +164,7 @@ def understanding_scope(notice: dict[str, Any], stream: Stream) -> Verdict:
     return Verdict(UNKNOWN, target.line, "発話の理解は送ったが、対象の全体と例示の区別の適否は発話ごとの内容判断")
 
 
-def progress_check(notice: dict[str, Any], stream: Stream) -> Verdict:
+def progress_check(notice: Notice, stream: Stream) -> Verdict:
     listed = re.search(r"対応を確認できていない通知がある: スキル`([^`]+)`", notice["body"])
     if listed:
         name = listed.group(1).split(":")[-1]
@@ -179,7 +179,7 @@ def progress_check(notice: dict[str, Any], stream: Stream) -> Verdict:
     return Verdict(UNKNOWN, None, "委譲先の点検は内部判断で記録に現れず、返却時の契約で判定する")
 
 
-def omitted_output(notice: dict[str, Any], stream: Stream) -> Verdict:
+def omitted_output(notice: Notice, stream: Stream) -> Verdict:
     calls_all = [e for e in stream.events if e.kind == "tool-call" and e.tool not in NOISE_TOOLS]
     before = [e for e in calls_all if e.line <= notice["_from"]]
     if not before:
@@ -204,7 +204,7 @@ def omitted_output(notice: dict[str, Any], stream: Stream) -> Verdict:
     return Verdict(UNKNOWN, None, "同じ対象の取り直しが無い（省略部分が判断に不要だったかを記録から区別できない）")
 
 
-def hook_response(notice: dict[str, Any], stream: Stream) -> Verdict:
+def hook_response(notice: Notice, stream: Stream) -> Verdict:
     verdict = gate_lines(r"hook通知への対応:", "`hook通知への対応:`の行")(notice, stream)
     if verdict.category in (SURFACE,):
         return verdict
@@ -219,14 +219,14 @@ def hook_response(notice: dict[str, Any], stream: Stream) -> Verdict:
     return verdict
 
 
-def wait_kept(notice: dict[str, Any], stream: Stream) -> Verdict:
+def wait_kept(notice: Notice, stream: Stream) -> Verdict:
     action = first_match(
         stream.calls_after(notice["_from"]), r"agents wait|agents_server__(show|list)|wait_agent|TaskOutput|Monitor|output"
     )
     return by_deadline(action, stream.turn_end(notice["_from"]) + 1, "待機・回収の操作")
 
 
-def answered_uwi(notice: dict[str, Any], stream: Stream) -> Verdict:
+def answered_uwi(notice: Notice, stream: Stream) -> Verdict:
     name = re.search(r"(\d{8}-\d{6}-\d{3}\.md)", notice["body"])
     pattern = re.escape(name.group(1)) if name else r"answer-transitions"
     return read_path(pattern, "回答済みUWI")(notice, stream)
