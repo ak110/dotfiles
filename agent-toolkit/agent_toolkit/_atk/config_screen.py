@@ -74,7 +74,9 @@ def _payg_display(engine: str) -> dict[str, Any]:
 
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     local, shared_path, shared, shared_sync = _setting_sources()
-    temporary = usage_settings.temporary_settings()
+    state = usage_settings.read_settings()
+    temporary = usage_settings.temporary_settings(state)
+    temporary_until, reserve_until = usage_settings.temporary_deadlines(state)
     settings: dict[str, dict[str, Any]] = {}
     for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
         shared_key = shared_sync and key in _config_settings.SHARED_SETTING_KEYS
@@ -121,7 +123,6 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     for row in config_usage.stage_models_view():
         settings[f"{row['stage']}_models"]["stage"] = row
     usage = usage_observation.snapshot(include_history=True)
-    state = usage_settings.read_settings()
     windows = config_usage.profile_windows(usage)
     repositories = settings["repositories"]["effective"]
     return {
@@ -129,7 +130,12 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "model_catalogs": {engine: model_catalog.cached(engine) for engine in config_stage_models.MODEL_CATALOGS},
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _config.setting_paths(home),
-        "temporary": {"values": temporary, "until": state.get("until"), "individual": True},
+        "temporary": {
+            "values": temporary,
+            "until": temporary_until,
+            "claude_weekly_reserve_until": reserve_until,
+            "individual": True,
+        },
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
         "repository_scopes": _repository_scopes(),
         "migration_notices": config_local_migration.notices(),

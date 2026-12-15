@@ -1,16 +1,18 @@
 """接続・課金の設定の承認のUWIを出し、回答と中身が一致する変更だけをhookが通すことを検証する。  pyfltr: allow-comment"""
 
+import datetime
 import io
 import json
 import pathlib
 import re
+import time
 from typing import Any
 
 import pytest
 
 from agent_toolkit._atk import config_approvals
 from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi, uwi_body, uwi_thread
-from agent_toolkit._common import delegated_session, usage_settings
+from agent_toolkit._common import delegated_session, usage_observation, usage_settings
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
@@ -262,3 +264,95 @@ def test_fixed_form_opens_with_a_question(arguments: tuple[str, ...], capsys: py
     uwi_body.warn_question_quality("x.md", parsed[1])
 
     assert "疑問文になっていない" not in capsys.readouterr().err
+
+
+_RESERVE = "claude_weekly_reserve"
+_RESERVE_CLEAR = ("temporary", "clear", _RESERVE)
+
+
+def _observe_weekly_reset(*, observed: bool = True, remaining: int = 3 * 86400) -> float:
+    reset = float(int(time.time()) + remaining)
+    usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    if observed:
+        usage_observation.observe(
+            [
+                usage_observation.QuotaWindow(
+                    engine="claude",
+                    account="one",
+                    contract="max",
+                    window_id="weekly_all",
+                    used_percent=80.0,
+                    resets_at=reset,
+                    observed_at=time.time(),
+                    scope="all",
+                )
+            ],
+            setting_signature="",
+            active_seconds=0.0,
+        )
+    return reset
+
+
+def _release(deadline: float) -> tuple[str, ...]:
+    until = datetime.datetime.fromtimestamp(deadline, datetime.UTC).isoformat()
+    return ("temporary", "set", _RESERVE, "off", "--until", until)
+
+
+@pytest.fixture(name="role", params=["interactive", "delegated-claude", "codex"])
+def _role(request: pytest.FixtureRequest, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    if request.param == "delegated-claude":
+        monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    return request.param
+
+
+def test_pace_release_until_reset_and_return_need_no_approval(role: str, capsys: pytest.CaptureFixture[str]) -> None:
+    reset = _observe_weekly_reset()
+    for arguments in (
+        _release(reset),
+        _release(reset + 1),
+        _release(reset - 3600),
+        _RESERVE_CLEAR,
+        (*_RESERVE_CLEAR, "--json"),
+    ):
+        for redirect in ("", " 2>&1", " 2>/dev/null", " > out.json", " >out.json 2>&1"):
+            command = _command(*arguments) + redirect
+            assert "permissionDecision" not in _decide(capsys, command, codex=role == "codex"), command
+
+
+def test_other_temporary_changes_stay_protected(role: str, capsys: pytest.CaptureFixture[str]) -> None:
+    reset = _observe_weekly_reset()
+    expected = "ask" if role == "interactive" else "deny"
+    until = _release(reset)[-1]
+    for command in (
+        _command(*_release(reset + 86400)),
+        f"atk config temporary set {_RESERVE} off",
+        f'atk config temporary set {_RESERVE} off --until "$UNTIL"',
+        f"atk config temporary set {_RESERVE} on --until {until}",
+        f"atk config temporary set {_KEY} {_VALUE} --until {until}",
+        f"atk config temporary clear {_KEY}",
+        "atk config temporary clear",
+        f"atk config temporary clear {_RESERVE} && atk config temporary clear",
+        "atk config set claude_payg_weekly_budget_usd 10",
+        "atk config set account_settings '{}'",
+    ):
+        for redirect in ("", " 2>&1", " > out.json"):
+            decision = _decide(capsys, command + redirect, codex=role == "codex")
+            assert decision.get("permissionDecision") == expected, command + redirect
+
+
+def test_release_past_the_reset_shows_the_command_without_approval(
+    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    reset = _observe_weekly_reset(observed=False)
+    decision = _decide(capsys, _command(*_release(reset)))
+    assert decision["permissionDecision"] == "deny"
+    assert "atk config usage --refresh" in decision["permissionDecisionReason"]
+    passed = _observe_weekly_reset(remaining=-60)
+    reason = _decide(capsys, _command(*_release(passed + 7 * 86400)), attempt="passed")["permissionDecisionReason"]
+    assert "atk config usage --refresh" in reason and "off --until" not in reason
+    reset = _observe_weekly_reset()
+    reason = _decide(capsys, _command(*_release(reset + 86400)), attempt="2")["permissionDecisionReason"]
+    suggested = re.search(r"`(atk config temporary set claude_weekly_reserve off --until [^`]+)`", reason)
+    assert suggested is not None
+    assert "permissionDecision" not in _decide(capsys, suggested[1], attempt="3")

@@ -168,9 +168,23 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
             print(f"止まった理由: {stopped.get('detail')}")
     except OSError, ValueError, AttributeError:
         pass
+    print(claude_guard_line(time.time()))
     if private_notes is not None:
         print_throughput(private_notes, time.time())
     print(f"記録: {directory}")
+
+
+def claude_guard_line(now: float) -> str:
+    from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
+
+    guard = process_loop_status.claude_guard_state(now)
+    if isinstance(guard, str):
+        text = f"新規起動を停止中。{guard}"
+    elif guard is None:
+        text = "不明（使用率の観測がないか古い。atk config usage --refreshで取り直して再実行する）"
+    else:
+        text = "新規起動を止めていない"
+    return f"Claudeのペース保護: {text}"
 
 
 def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:

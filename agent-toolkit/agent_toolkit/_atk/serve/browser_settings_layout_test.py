@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit._atk import config_screen, config_settings, config_usage, usage_refresh
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
+from agent_toolkit._common import usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -360,3 +361,49 @@ async def test_temporary_edit_preserves_other_values_and_shared_deadline(
     await save.click()
     await expect(warning).to_have_count(0)
     assert config_usage.read_settings()["until"] is None
+
+
+@pytest.mark.parametrize("width", (1280, 390))
+@pytest.mark.cpu_limit(2.0, reason="取り置きの解除だけの行と、他の一時指定を足した行の期限の表示を実ブラウザーで比べる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_claude_reserve_release_shows_its_own_deadline(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    await _prepare(screen_harness, tmp_path, monkeypatch, width)
+    usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    config_usage.update_temporary("claude_weekly_reserve", "off", "2099-01-01T00:00:23+09:00")
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.reload()
+    section = await _show_group(page, "temporary")
+    row = section.locator('[data-temporary-host=""]')
+    await _open_setting(row)
+    note = row.get_by_text("claude_weekly_reserve: off（until: 2099-01-01T00:00:23+09:00）", exact=True)
+    until = row.get_by_label("until", exact=True)
+    await expect(row.locator("summary")).to_contain_text("1件")
+    await expect(note).to_be_visible()
+    await expect(until).to_have_value("")
+    # pyfltr: allow-comment 全解除で解除の行が見えなくなっても、後続のホストの行は動かない。
+    following = section.locator('[data-temporary-host="alpha"]')
+    before = await _relative_boxes(section, following)
+    await row.get_by_text("一時指定を全解除", exact=True).click()
+    await expect(row.locator("summary")).to_contain_text("なし")
+    await expect(note).to_be_hidden()
+    assert_unmoved(before, await _relative_boxes(section, following), context=f"取り置きの解除の全解除（幅{width}）")
+    config_usage.update_temporary("claude_weekly_reserve", "off", "2099-01-01T00:00:23+09:00")
+    await page.reload()
+    await _show_group(page, "temporary")
+    await _open_setting(row)
+    await expect(note).to_be_visible()
+    await row.get_by_label("key", exact=True).select_option("codex_payg_weekly_budget_usd")
+    await _fill(row.get_by_label("value", exact=True), "5")
+    await until.fill("2098-03-01T12:00:05")
+    await row.get_by_role("button", name="一時指定を保存").click()
+    await expect(row.locator("summary")).to_contain_text("2件")
+    await expect(note).to_be_visible()
+    await expect(until).to_have_value("2098-03-01T12:00:05")
+    await until.fill("")
+    await expect(
+        row.get_by_text("このホストの一時指定すべて（claude_weekly_reserveを除く）の期限を解除します。")
+    ).to_be_visible()
+    assert usage_settings.temporary_settings() == {"claude_weekly_reserve": "off", "codex_payg_weekly_budget_usd": "5"}
