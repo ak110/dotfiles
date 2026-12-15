@@ -126,6 +126,7 @@ class TestUpdateClaudeSettings:
                         "disableClaudeAiConnectors": False,
                         "enableWorkflows": True,
                         "awaySummaryEnabled": True,
+                        "precomputeCompactionEnabled": True,
                         "permissions": {"allow": ["mcp__plugin_agent-toolkit_pyfltr", "mcp__pyfltr"]},
                         "env": {"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "1", "CUSTOM_ENV": "preserved"},
                         "skillOverrides": {"batch": "disabled", "custom-skill": "user-invocable-only"},
@@ -146,6 +147,8 @@ class TestUpdateClaudeSettings:
         assert settings["disableClaudeAiConnectors"] is True
         assert settings["enableWorkflows"] is False
         assert settings["awaySummaryEnabled"] is False
+        assert settings["precomputeCompactionEnabled"] is False
+        assert "autoCompactEnabled" not in settings
         assert settings["env"]["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"] == "0"
         assert {name: settings["skillOverrides"][name] for name in manual_skills} == dict.fromkeys(
             manual_skills, "user-invocable-only"
