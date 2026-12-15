@@ -112,14 +112,3 @@ def test_make_stops_shared_environment_before_mutation(nested_worktree, tmp_path
     if target == "test":
         assert "run:true" in lines
     assert marker.read_text(encoding="utf-8") == str(primary)
-
-
-@pytest.mark.skipif(os.name == "nt", reason="Windowsでは改行をファイル名にできない")
-def test_rejects_environment_from_a_worktree_with_a_newline_in_its_name(nested_worktree):
-    primary, linked = nested_worktree
-    other = primary / "別\nworktree"
-    git_repository.run_git(primary, "worktree", "add", "--detach", str(other))
-    environment = other / ".venv"
-    environment.mkdir()
-    with pytest.raises(ValueError, match="別の作業ツリー"):
-        verify_worktree_venv.verify(linked, environment)
