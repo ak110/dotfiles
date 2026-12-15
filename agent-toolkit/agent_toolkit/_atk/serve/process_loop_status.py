@@ -18,14 +18,7 @@ from typing import Any
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
 
-from agent_toolkit._atk import (
-    candidate_exclusions,
-    claude_connection,
-    codex_connection,
-    config,
-    config_resolution,
-    status_resources,
-)
+from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import orchestrator_status, runner, state_file, supervisor, supervisor_streaks
 from agent_toolkit._atk.serve import process_loop_remote, wi_operations
@@ -231,9 +224,6 @@ def _alternatives(usage: dict[str, str | bool | None], now: float) -> dict[str, 
                 engine = candidate[0]
                 rejection = recorded.get(candidate)
                 if rejection and candidate_exclusions.excludes_recorded(engine, rejection):
-                    # pyfltr: allow-comment 起動の候補選択と同じく、agyの枠切れの除外を特典で置き換えられる候補は残す。
-                    if config_resolution.agy_credits_replace_exhausted(engine, candidate[1], rejection):
-                        found.add(f"Agy・{labels['credits']}")
                     continue
                 if engine not in connections:
                     found.add(engine)
