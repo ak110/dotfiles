@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.layout import iter_entry_paths
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, subprocess_diagnostics
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path
 from agent_toolkit.atk_test import _setup_notes
@@ -25,7 +25,7 @@ def _invoke(
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(notes)
-    return subprocess.run(
+    return subprocess_diagnostics.run_with_timeout_diagnostics(
         [sys.executable, "-m", "agent_toolkit.atk", *argv],
         cwd=repo,
         env=env,

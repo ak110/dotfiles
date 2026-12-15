@@ -30,6 +30,7 @@ from agent_toolkit._agents_server.service_publication_test import (
     _wait_for_discovery,
 )
 from agent_toolkit._common import agents_generation_index, service_distribution, session_registry
+from agent_toolkit._testing import subprocess_diagnostics
 
 pytestmark = [pytest.mark.windows, pytest.mark.timeout(20)]
 _LOG = logging.getLogger(__name__)
@@ -219,7 +220,7 @@ async def test_stop_reaches_unindexed_live_owner_only_after_collection(
         uncollected = await call(new, "stop")
         assert uncollected.get("isError") and "未回収" in str(uncollected) and not released.exists(), uncollected
         consumed = await asyncio.to_thread(
-            subprocess.run,
+            subprocess_diagnostics.run_with_timeout_diagnostics,
             [sys.executable, "-m", "agent_toolkit.atk", "agents", "wait"],
             env={**caller["environment"], "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)},
             cwd=tmp_path,
@@ -227,6 +228,9 @@ async def test_stop_reaches_unindexed_live_owner_only_after_collection(
             encoding="utf-8",
             timeout=15,
             check=False,
+            diagnose=lambda: subprocess_diagnostics.agents_state_snapshot(
+                tmp_path / "state", parent=_PARENT, session_id=_SESSION, processes=processes
+            ),
         )
         assert consumed.returncode == 0 and isinstance(consumed.stdout, str) and "回収する終了結果" in consumed.stdout, (
             consumed.stdout,
@@ -360,7 +364,7 @@ async def _check_delivered_turn(
 
         async def steer_cli() -> None:
             cli = await asyncio.to_thread(
-                subprocess.run,
+                subprocess_diagnostics.run_with_timeout_diagnostics,
                 [sys.executable, "-m", "agent_toolkit.atk", "agents", "send-message", "--arguments", json.dumps(steer)],
                 env={**os.environ, **environment},
                 cwd=tmp_path,
@@ -368,6 +372,9 @@ async def _check_delivered_turn(
                 encoding="utf-8",
                 timeout=15,
                 check=False,
+                diagnose=lambda: subprocess_diagnostics.agents_state_snapshot(
+                    tmp_path / "state", parent=_PARENT, session_id=_SESSION, processes=processes
+                ),
             )
             assert cli.returncode == 0 and isinstance(cli.stdout, str) and "steered" in cli.stdout, (cli.stdout, cli.stderr)
 
@@ -451,7 +458,15 @@ async def _check_delivered_turn(
             else:
                 assert registry.retired("old", old["process"])
             phase("終了結果の回収CLI")
-            stdout, stderr = await asyncio.to_thread(wait_cli.communicate, "\n", timeout=12)
+            stdout, stderr = await asyncio.to_thread(
+                subprocess_diagnostics.communicate_with_timeout_diagnostics,
+                wait_cli,
+                "\n",
+                timeout=12,
+                diagnose=lambda: subprocess_diagnostics.agents_state_snapshot(
+                    tmp_path / "state", parent=_PARENT, session_id=_SESSION, processes=processes
+                ),
+            )
             assert wait_cli.returncode == 0 and "旧世代の作業結果" in stdout, (stdout, stderr)
             if registration == "missing":
                 journal = wait_journal.journal_path(_PARENT, directory.parent.parent)

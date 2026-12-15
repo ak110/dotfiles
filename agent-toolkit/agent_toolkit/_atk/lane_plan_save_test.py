@@ -2,7 +2,6 @@ import hashlib
 import json
 import os
 import pathlib
-import subprocess
 import sys
 
 import pytest
@@ -16,7 +15,7 @@ from agent_toolkit._atk import (
     plans_storage,
 )
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository, subprocess_diagnostics, wi_entry_files
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _plan_operation
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -579,7 +578,7 @@ def test_no_merge_retargets_saved_plan_before_working_cleanup(
         git_repository.commit_all(notes, "取得する計画")
         git_repository.run_git(notes, "push", "origin", "main")
         saved_inode = saved.stat().st_ino
-        checkout = subprocess.run(
+        checkout = subprocess_diagnostics.run_with_timeout_diagnostics(
             [sys.executable, "-m", "agent_toolkit.atk", "plans", "checkout", str(saved)],
             capture_output=True,
             check=False,
@@ -694,7 +693,7 @@ def test_no_merge_retargets_saved_plan_before_working_cleanup(
         save_record = notes_commit = None
 
     if scenario in uninterrupted:
-        process = subprocess.run(
+        process = subprocess_diagnostics.run_with_timeout_diagnostics(
             [sys.executable, "-m", "agent_toolkit.atk", "lane", *args],
             check=False,
             capture_output=True,

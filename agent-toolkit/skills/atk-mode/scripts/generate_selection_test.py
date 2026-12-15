@@ -17,7 +17,7 @@ import yaml
 from agent_toolkit._atk import run_script
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
 from agent_toolkit._plan import selection as _selection
-from agent_toolkit._testing import git_repository, isolation
+from agent_toolkit._testing import git_repository, isolation, subprocess_diagnostics
 from check_selection_loading import load_inline_addition
 
 
@@ -207,7 +207,7 @@ def test_repository_migration_cli_edit_list_start_and_show(
     child_env = {**os.environ, "AGENT_TOOLKIT_PRIVATE_NOTES": str(notes)}
 
     def cli(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+        return subprocess_diagnostics.run_with_timeout_diagnostics(
             [sys.executable, "-m", "agent_toolkit.atk", *args],
             cwd=repo,
             env=child_env,

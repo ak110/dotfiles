@@ -22,6 +22,7 @@ from agent_toolkit._agents_server import (
     wait_output,
 )
 from agent_toolkit._common import file_lock
+from agent_toolkit._testing import subprocess_diagnostics
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
@@ -489,7 +490,7 @@ def test_cli_wait_stopped_right_after_the_journal_has_already_delivered_the_row(
         "CLAUDECODE": "1",
         "CLAUDE_CODE_SESSION_ID": "root-session",
     }
-    completed = subprocess.run(  # noqa: S603
+    completed = subprocess_diagnostics.run_with_timeout_diagnostics(
         [sys.executable, "-c", _CRASH_AFTER_JOURNAL, str(tmp_path), "agents", "wait"],
         env=environment,
         capture_output=True,

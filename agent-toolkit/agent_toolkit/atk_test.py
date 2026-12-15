@@ -26,7 +26,14 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 from agent_toolkit._common import codex_models, inherited_venv
-from agent_toolkit._testing import git_repository, isolation, review_bodies, review_table_support, wi_entry_files
+from agent_toolkit._testing import (
+    git_repository,
+    isolation,
+    review_bodies,
+    review_table_support,
+    subprocess_diagnostics,
+    wi_entry_files,
+)
 from agent_toolkit._testing import wi_bodies as _wi_bodies
 from agent_toolkit._testing.atk_support import (
     _ATK_PATH,
@@ -516,7 +523,9 @@ sweep._reclaim_space = slow_reclaim
         monkeypatch.delenv(name, raising=False)
     isolation.allow_automatic_sweep(monkeypatch)
     started = time.monotonic()
-    completed = subprocess.run([sys.executable, "-m", "agent_toolkit.atk", *args], capture_output=True, check=False, timeout=25)
+    completed = subprocess_diagnostics.run_with_timeout_diagnostics(
+        [sys.executable, "-m", "agent_toolkit.atk", *args], capture_output=True, check=False, timeout=25
+    )
     elapsed = time.monotonic() - started
     print(f"{operation}: {elapsed:.3f}秒")
     done = tmp_path / "sweep-done"

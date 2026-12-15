@@ -30,7 +30,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.runtime_environment import CallerContext
 from agent_toolkit._testing import git_repository as git
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import isolation, subprocess_diagnostics
 from agent_toolkit._testing.codex_plugin_support import _REAL_MCP_PREPARE_TIMEOUT
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 from mcp import ClientSession
@@ -170,7 +170,7 @@ async def _process_loop_cli(
 ) -> subprocess.CompletedProcess[str]:
     def run() -> subprocess.CompletedProcess[str]:
         commands = [sys.executable, str(root / "scripts" / "launch.py"), "--project", str(root)]
-        return subprocess.run(
+        return subprocess_diagnostics.run_with_timeout_diagnostics(
             [*commands, "agent_toolkit/atk.py", "agents", *args],
             env=environment,
             cwd=cwd,
@@ -326,7 +326,7 @@ async def test_real_deferred_update_retries_the_develop_publication_after_master
 
     async def verify_route(route: str, expected: int) -> str:
         result = await asyncio.to_thread(
-            subprocess.run,
+            subprocess_diagnostics.run_with_timeout_diagnostics,
             [
                 sys.executable,
                 "-m",
@@ -427,7 +427,7 @@ def test_corrected_checkout_can_publish_shared_service(
         before, _ = post_apply.run([("agents_server", _warmup.run)])
         assert before[0].ok and registry.current() is None
         assert "更新元が登録先と一致しません" in caplog.text
-        cli = subprocess.run(
+        cli = subprocess_diagnostics.run_with_timeout_diagnostics(
             [sys.executable, "-m", "agent_toolkit.atk", "config", "repos", "set", repo, "--path", str(checkout)],
             cwd=checkout,
             env={**service_environment, "PYTHONPATH": str(plugin), "PYTHONIOENCODING": "utf-8"},

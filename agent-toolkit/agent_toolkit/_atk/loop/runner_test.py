@@ -31,6 +31,7 @@ from agent_toolkit._common import (
     session_registry,
     storage_locations,
 )
+from agent_toolkit._testing import subprocess_diagnostics
 
 
 class _Restarted(Exception):
@@ -322,7 +323,7 @@ def test_supervisor_queries_local_records_then_wakes_without_an_accepting_genera
         calls.append(args[1])
         if args[1] == "show":
             assert agents_generation_index.current_generation(directory) is None
-            result = subprocess.run(
+            result = subprocess_diagnostics.run_with_timeout_diagnostics(
                 runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
             )
             assert result.returncode == 0, result.stderr
