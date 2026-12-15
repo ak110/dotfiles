@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 
 import pytest
 
@@ -144,6 +145,12 @@ def test_composed_candidate_checks_target_untracked_against_candidate_diff(
     assert code == 2 and "'composed'" in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     blocking.unlink()
+    nested = git_repository.init_repository(repo / "composed", files={"own.txt": "別のリポジトリ\n"}, commit_message="入れ子")
+    code, _result, stderr = _invoke(capsys, *args)
+    assert code == 2 and "'composed/'" in stderr, stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
+    assert not (nested / "part.txt").exists()
+    shutil.move(nested, tmp_path / "moved-composed")
     unrelated = _put(repo, "composed.bak", "担当外\n")
     code, result, stderr = _invoke(capsys, *args)
     assert code == 0 and result["integrated_head"] == head, stderr
