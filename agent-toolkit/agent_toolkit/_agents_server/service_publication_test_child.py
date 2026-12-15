@@ -43,7 +43,10 @@ async def hold_turn(coordinator):
     from agent_toolkit._agents_server import service_coordinator
 
     default_freeze_seconds = service_coordinator._FREEZE_SECONDS
-    service_coordinator._FREEZE_SECONDS = 0.2 if mode == "legacy_observation" else 1.0
+    # 短い期限は、保持したturnで最初の準備を取り消させるモードだけに使う。
+    # 準備が成功するまで待つobserve_deliveredは既定の期限のまま動かす。
+    if mode in {"hold_turn", "legacy_observation"}:
+        service_coordinator._FREEZE_SECONDS = 0.2 if mode == "legacy_observation" else 1.0
     entered = asyncio.Event()
 
     async def observing():
@@ -64,10 +67,8 @@ async def hold_turn(coordinator):
         while not coordinator._updates:
             await asyncio.sleep(0.01)
         async with coordinator.gate.admit(new_turn=True, session_id="later"):
-            if mode == "hold_turn":
-                # 短い期限は、保持したturnで最初の準備を取り消すためだけに使う。
-                # 後の公開が負荷によるイベントループの遅れで期限切れにならないよう既定へ戻す。
-                service_coordinator._FREEZE_SECONDS = default_freeze_seconds
+            # 最初の準備の取消の後は、成功を期待する公開が負荷によるイベントループの遅れで期限切れにならないよう既定へ戻す。
+            service_coordinator._FREEZE_SECONDS = default_freeze_seconds
             pathlib.Path("later-admitted").touch()
 
     coordinator.held_turn = asyncio.create_task(held())

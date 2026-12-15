@@ -397,6 +397,8 @@ async def _check_delivered_turn(
                 current = registry.current()
                 assert current is not None and current["generation"] == "old"
                 await shared_operations(old)
+                # pyfltr: allow-comment 旧側が最初の準備の取消後に期限を既定へ戻す（後続turnの受付）まで待つ。
+                await _wait_for_child_file(tmp_path / "later-admitted", processes[0])
                 (tmp_path / "finish-hold").touch()
             phase("新世代の公開")
             assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
