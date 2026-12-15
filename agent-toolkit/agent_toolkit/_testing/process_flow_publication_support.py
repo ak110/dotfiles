@@ -1,4 +1,4 @@
-"""公開前照合の通し試験（`agent_toolkit/_atk/process_flow_*_e2e_test.py`）が共有する操作。  pyfltr: allow-comment"""
+"""公開前照合の通し試験（`agent_toolkit/_atk/process_flow_*e2e_test.py`）が共有する操作。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -64,11 +64,15 @@ def _integrated_report(
     owner: pathlib.Path,
     lane: str,
     head: str,
-    deferred: str,
-    commit: str,
+    deferred: str | None = None,
+    commit: str = "",
     *others: tuple[str, str],
     integrated: str | None = None,
 ) -> pathlib.Path:
+    """延期だけを持つ統合報告を保存する。
+
+    `deferred`を省くと、処置も延期もない（CI修正だけの）統合の報告にする。  pyfltr: allow-comment
+    """
     payload = {
         "lane_id": lane,
         "phase": "integrated",
@@ -79,7 +83,7 @@ def _integrated_report(
             "plans": [],
             "adopted": [],
             "rejected": [],
-            "deferred": [{"awi": name, "commit": oid} for name, oid in ((deferred, commit), *others)],
+            "deferred": [{"awi": name, "commit": oid} for name, oid in ((deferred, commit), *others) if name is not None],
             "agent_docs": [],
             "agent_docs_total": [],
         },
