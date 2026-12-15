@@ -69,6 +69,33 @@ def _git_operation_after_lock() -> str | bool:
         time.sleep(0.05)
 
 
+_PROCESS_POLL_SECONDS = 0.25
+
+
+def _wait_for_git_processes(deadline: float) -> str | bool:
+    """`git fetch`が残す`git gc --auto`など、ロックを持たないgitは待てば終わるため期限まで待つ。  pyfltr: allow-comment"""
+    announced = False
+    while True:
+        state = _git_state_operation()
+        if state:
+            return state
+        scan = _scan_git_processes()
+        if scan.indeterminate:
+            return True
+        if not scan.processes:
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        if not announced:
+            names = "、".join(f"{process.name}（PID {process.pid}）" for process in scan.processes)
+            message = f"ロックを持たない実行中のgitの終了を待っています（最大{remaining:.0f}秒）: {names}"
+            update_dotfiles_runtime.logger.info(message)
+            print(message, file=sys.stderr, flush=True)
+            announced = True
+        time.sleep(min(_PROCESS_POLL_SECONDS, remaining))
+
+
 def skip_message(reason: str, operation: str | bool, action: str | None) -> str:
     commands = {
         "MERGE_HEAD": "merge",
@@ -192,7 +219,8 @@ _LOG_GUIDANCE = "update-dotfiles logsで永続ログと原因を確認し、解�
 def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, published_head: str | None = None) -> int:
     """最初の変更前に所有を確認し、Git更新区間を標準indexロックで保護する。
 
-    `timeout`はロックの待機と更新の合計の上限であり、待機に使った時間は更新へ渡す上限から差し引く。
+    `timeout`はロックを持たないgitの終了待ち、ロックの待機、更新の合計の上限であり、  pyfltr: allow-comment
+    待機に使った時間は更新へ渡す上限から差し引く。
     """
     started = time.monotonic()
     value = update_dotfiles_process.git_value("rev-parse", "--git-path", "index")
@@ -202,13 +230,16 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
     if not index.is_absolute():
         index = update_dotfiles_runtime.DOTFILES_ROOT / index
     # 標準ロックが存在する間は、保持者（gitの一時的な操作を含む）の解放を待つ。
-    # 待機せずに見送るのは、進行中のmerge・rebaseなどの操作状態と、ロックを保持しない生存中のgitだけとする。
+    # 待機せずに見送るのは、merge・rebaseなどの操作状態と、gitのプロセスを判定できない場合だけとする。  pyfltr: allow-comment
+    wait_deadline = started + stale_lock.lock_wait_seconds(None if timeout is None else float(timeout))
     lock_present = index.with_name(index.name + ".lock").exists()
     operation = _git_state_operation() if lock_present else _git_operation_in_progress()
+    if operation is True and not lock_present:
+        operation = _wait_for_git_processes(wait_deadline)
     if operation:
         return _skip_git_update("既存のGit操作が進行中", operation)
     try:
-        wait_seconds = stale_lock.lock_wait_seconds(None if timeout is None else float(timeout))
+        wait_seconds = max(0.0, wait_deadline - time.monotonic())
         with _git_update_signals(), _locked_git_index(index, wait_seconds=wait_seconds):
             operation = _git_operation_after_lock()
             if operation:
