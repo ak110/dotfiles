@@ -199,3 +199,75 @@ async def test_only_current_transferred_conversation_can_reserve_handoff(
     assert len(service.backends["third"].start_calls) == 1
     assert not service.backends["second"].start_calls
     assert not service.backends["unrelated"].start_calls
+
+
+def _cli_caller(service: _Service, conversation: str, owner: str) -> runtime_environment.CallerContext:
+    return runtime_environment.CallerContext(
+        {
+            "CLAUDE_CODE_SESSION_ID": conversation,
+            "AGENT_TOOLKIT_STATUS_HOST_SESSION": owner,
+            "AGENT_TOOLKIT_OWNER_SESSION": owner,
+            "HOME": str(service.tmp_path),
+            "USERPROFILE": str(service.tmp_path),
+        },
+        service.tmp_path,
+    )
+
+
+def _join_cli(service: _Service, caller: runtime_environment.CallerContext) -> tuple[Call, _RegisteredBackend]:
+    with runtime_environment.bind(caller):
+        manager = AgentsServerManager()
+    backend = _RegisteredBackend(manager.sessions, "claude", "reply_started")
+    install_backend(manager, "claude", backend)
+    identifier = caller.environment["CLAUDE_CODE_SESSION_ID"]
+    service.service.managers.conversations[identifier] = Conversation(manager, caller)
+
+    async def call(name: str, **arguments: Any) -> CallToolResult:
+        with runtime_environment.bind(caller):
+            result = await service.service.call_tool(None, CallToolRequestParams(name=name, arguments=arguments))
+        assert isinstance(result, CallToolResult)
+        return result
+
+    return call, backend
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_physical_conversation_of_owner_sends_to_handoff_successor(service: _Service) -> None:
+    owner = service.join("supervisor")
+    predecessor = await _start(owner, service, "supervisor", "前任")
+    started = await owner("start", handoff_from=predecessor, handoff_record_only=True)
+    assert not started.is_error, started.content
+    successor = started.structured_content["session_id"]
+    session = service.manager("supervisor").sessions[successor]
+    with runtime_environment.bind(service.caller("supervisor")):
+        _complete(session)
+        await session.drain_registration()
+
+    physical, delivered = _join_cli(service, _cli_caller(service, "orchestrator", "supervisor"))
+    sent = await physical("send_message", session_id=successor, prompt="新しい指示")
+    assert not sent.is_error, sent.content
+    assert delivered.resume_calls == [successor]
+
+    stranger, refused = _join_cli(service, _cli_caller(service, "stranger", "stranger"))
+    denied = await stranger("send_message", session_id=successor, prompt="新しい指示")
+    assert denied.is_error and "引き継ぎ起動が確定していないため、追送は未配送です" in str(denied.content)
+    assert not refused.resume_calls and refused.send_calls == 0
+    assert delivered.resume_calls == [successor]
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_transferred_predecessor_rejects_send_after_handoff(service: _Service, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = service.join("first")
+    second = service.join("second")
+    predecessor = await _start(first, service, "first", "移譲対象")
+    monkeypatch.setattr(session_activity, "root_activity", lambda _name, **_kwargs: {"status": "終了"})
+    taken = await second("transfer_ownership", predecessor_session_id="first", session_id=predecessor)
+    assert not taken.is_error, taken.content
+    started = await second("start", handoff_from=predecessor, handoff_record_only=True)
+    assert not started.is_error, started.content
+
+    denied = await second("send_message", session_id=predecessor, prompt="前任への指示")
+    assert denied.is_error and f"前任 {predecessor} への追送は未配送です" in str(denied.content)
+    assert service.backends["first"].send_calls == 0
