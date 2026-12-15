@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._agents_server import claude, state
+from agent_toolkit._agents_server import claude, retained_results, service_projection, shared_roots, state
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import payg_budget, payg_spending
@@ -238,3 +238,105 @@ async def test_recheck_workspace_credits_before_sending_next_turn(tmp_path, spen
             await manager._start_turn(session, "続ける", cast(Any, client))
     assert not [method for method, _ in client.requests if method == "turn/start"]
     assert spending.reserved_usd("codex", "") == 0
+
+
+async def _running_session(
+    engine: str, payg: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> state.SessionState:
+    if engine == "codex":
+        session = _codex_session(tmp_path, provider=_PROVIDER if payg else "openai")
+        async with subject.AppServerManager({}, asyncio.Condition()) as manager:
+            await manager._start_turn(session, "続ける", cast(Any, _TierClient()))
+    else:
+        session = state.SessionState(
+            "claude-session", str(tmp_path), engine="claude", claude_connection="payg" if payg else "subscription"
+        )
+        if payg:
+
+            async def start(*_args: Any, **_kwargs: Any) -> state.SessionState:
+                return session
+
+            async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+                monkeypatch.setattr(backend, "_start_reserved_task", start)
+                await _launch_claude(backend, tmp_path, None)
+    assert (session.payg_turn is not None) is payg
+    session.announced = True
+    session.turn_seq = 1
+    session.status = "running"
+    return session
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize("payg", [True, False])
+async def test_running_turn_survives_state_sharing_and_generation_change(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, engine: str, payg: bool
+) -> None:
+    """仮計上中のturnを共有と世代交代で写し、移譲先が同じ予約を精算して結果を返す。
+
+    2026-12-14、仮計上の値を状態として保存できず、従量課金の担当が結果を返す前に失敗した。
+    pyfltr: allow-comment
+    """
+    _budget(monkeypatch, 100.0)
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 7): 3.0})
+    session = await _running_session(engine, payg, tmp_path, monkeypatch)
+    reserved = 10.0 if payg else 0.0
+    directory = tmp_path / "services" / "agents-server"
+    hub = service_projection.ProjectionHub("source", directory)
+    successor = service_projection.ProjectionHub("successor", directory)
+    identity = shared_roots.StatusFileIdentity("parent", "root.json", None)
+    sender = service_projection.ServiceStatusWriter({session.session_id: session}, identity, hub)
+    try:
+        await sender.activate_async()
+        await sender.flush_async()
+        await hub.freeze("switch")
+        await successor.seed(hub.inventory())
+        await successor.activate()
+        moved = successor.writers["parent", "root.json"].sessions[session.session_id]
+        assert moved.payg_turn == session.payg_turn
+        spending.settle()
+        assert spending.reserved_usd(engine, "") == reserved
+        moved.status = "completed"
+        moved.agent_message = "結果"
+        moved.record_turn_completed()
+        moved.touch()
+        await successor.writers["parent", "root.json"].flush_async()
+        result, error = retained_results.take_result(
+            "parent", session.session_id, "root.json", collector="cli", state_root=tmp_path
+        )
+        assert error is None and result is not None and result["agent_message"] == "結果"
+        assert moved.payg_turn is None
+        spending.settle()
+        assert spending.reserved_usd(engine, "") == 0.0
+    finally:
+        await hub.thaw("switch")
+        await hub.close()
+        await successor.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_payg_turn_delivers_the_failure_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, caplog: pytest.LogCaptureFixture
+) -> None:
+    """仮計上中に失敗した担当の理由を、ログと委譲元が受け取る結果の両方へ載せる。 pyfltr: allow-comment"""
+    _budget(monkeypatch, 100.0)
+    session = await _running_session("claude", True, tmp_path, monkeypatch)
+    directory = tmp_path / "services" / "agents-server"
+    hub = service_projection.ProjectionHub("source", directory)
+    identity = shared_roots.StatusFileIdentity("parent", "root.json", None)
+    sender = service_projection.ServiceStatusWriter({session.session_id: session}, identity, hub)
+    try:
+        await sender.activate_async()
+        claude.ClaudeServerManager._record_failure(
+            session, RuntimeError("接続の切替後に失敗"), diagnostic=claude._InitializationDiagnostic()
+        )
+        await sender.flush_async()
+        result, error = retained_results.take_result(
+            "parent", session.session_id, "root.json", collector="cli", state_root=tmp_path
+        )
+    finally:
+        await hub.close()
+    assert error is None and result is not None and result["status"] == "failed"
+    assert result["error"]["message"] == "接続の切替後に失敗"
+    assert "error=RuntimeError: 接続の切替後に失敗" in caplog.text
+    assert session.payg_turn is None
