@@ -539,3 +539,35 @@ class SessionState:
 
     def previous_result(self) -> dict[str, Any]:
         return contracts.previous_result_payload(self)
+
+
+@dataclasses.dataclass
+class PaygBinding:
+    """問い合わせの前に開いた従量課金の仮計上を、所有タスクが送る直前にsessionへ結び付ける。  pyfltr: allow-comment
+
+    仮計上を閉じる契機は`record_turn_completed`と次のturnの開始だけである。
+    結び付けを前のturnの確定より後、送る直前に置き、送っていない仮計上を`finished`で閉じず、
+    終端したsessionに閉じる契機のない仮計上を残さない。
+    結び付けずに終えた仮計上は、要求を受け取った側（受け取る前は呼び出し元、受け取った後は所有タスク）が取り消す。
+    呼び出し元が待機をやめても、所有タスクは受け取った要求を送りうるため、受け取った後の取り消しは所有タスクだけが行う。
+    """
+
+    turn: payg_spending.Turn
+    session: SessionState | None = None
+    owned: bool = False
+    released: bool = False
+
+    def bind(self, session: SessionState) -> None:
+        session.begin_payg_turn(self.turn)
+        self.session = session
+
+    def unbind(self) -> None:
+        """turnが始まっていないと確定した時に、結び付けを外して取り消しの対象へ戻す。  pyfltr: allow-comment"""
+        if self.session is not None and self.session.payg_turn is self.turn:
+            self.session.payg_turn = None
+        self.session = None
+
+    def release_unbound(self) -> None:
+        if self.session is None and not self.released:
+            self.released = True
+            payg_spending.default().end(self.turn, "launch_failed")

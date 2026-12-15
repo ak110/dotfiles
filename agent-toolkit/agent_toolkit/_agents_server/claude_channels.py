@@ -11,6 +11,7 @@ from typing import Any, Literal
 from agent_toolkit._agents_server import context_usage, resume_waits, service_turns, turn_state
 from agent_toolkit._agents_server.result_projection import CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR
 from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
+from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import ResumePrompt, SessionState
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
@@ -119,7 +120,9 @@ class ChildCompletionPrompt(ResumePrompt):
 
 
 _CommandKind = Literal["prompt", "interrupt", "plugin_reload", "effort"]
-_Command = tuple[_CommandKind, str, asyncio.Future[_DeliveryResult], ChildCompletionDelivery | None, str | None]
+_Command = tuple[
+    _CommandKind, str, asyncio.Future[_DeliveryResult], ChildCompletionDelivery | None, str | None, PaygBinding | None
+]
 
 
 class _CommandChannel:
@@ -135,7 +138,12 @@ class _CommandChannel:
         self.tickets: dict[asyncio.Future[_DeliveryResult], service_turns.Ticket | None] = {}
 
     def send(
-        self, kind: _CommandKind, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
+        self,
+        kind: _CommandKind,
+        prompt: str,
+        *,
+        child_delivery: ChildCompletionDelivery | None = None,
+        payg: PaygBinding | None = None,
     ) -> asyncio.Future[_DeliveryResult]:
         if self._closed:
             raise SessionOwnerGoneError("the Claude session owner task has ended")
@@ -145,7 +153,7 @@ class _CommandChannel:
         future.add_done_callback(lambda done: self.tickets.pop(done, None))
         from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
 
-        self._queue.put_nowait((kind, prompt, future, child_delivery, CLAUDE_QUOTA_OVERRIDE.get()))
+        self._queue.put_nowait((kind, prompt, future, child_delivery, CLAUDE_QUOTA_OVERRIDE.get(), payg))
         return future
 
     async def get(self) -> _Command:
@@ -155,7 +163,7 @@ class _CommandChannel:
         self._closed = True
         while True:
             try:
-                _kind, _prompt, future, _delivery, _override = self._queue.get_nowait()
+                _kind, _prompt, future, _delivery, _override, _payg = self._queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
             if not future.done():

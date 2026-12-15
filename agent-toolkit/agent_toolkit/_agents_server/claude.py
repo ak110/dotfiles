@@ -50,6 +50,7 @@ from agent_toolkit._agents_server.claude_stream import ClaudeStream
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError, SessionOwnerGoneError
+from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, begin_reply
 from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import claude_connection as connection_settings
@@ -326,16 +327,18 @@ class ClaudeServerManager(ClaudeStream):
                 role="orchestrator" if model_type == "cli" else "delegate",
                 env=child_environment.inherited(),
             ).isolation_env_files
-        payg_turn = (
-            await run_file_operation(
-                functools.partial(
-                    config_resolution.open_payg_turn,
-                    "claude",
-                    launch=session_id or payg_spending.launch_id(),
-                    turn=str(turn_seq),
-                    model=model,
-                    role="cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate",
-                    session_id=session_id,
+        payg = (
+            PaygBinding(
+                await run_file_operation(
+                    functools.partial(
+                        config_resolution.open_payg_turn,
+                        "claude",
+                        launch=session_id or payg_spending.launch_id(),
+                        turn=str(turn_seq),
+                        model=model,
+                        role="cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate",
+                        session_id=session_id,
+                    )
                 )
             )
             if connection_kind == "payg" and adopted_client is None
@@ -361,23 +364,22 @@ class ClaudeServerManager(ClaudeStream):
                 handoff_prompt=handoff_prompt,
                 adopted_client=adopted_client,
                 diagnostic=diagnostic,
+                payg=payg,
             )
         except BaseException:
-            if payg_turn is not None:
-                if diagnostic.stage in {"created", "creating_client", "connecting"} or (
-                    isinstance(prompt, ChildCompletionPrompt) and prompt.child_delivery.outcome == "not_sent"
-                ):
-                    payg_spending.default().end(payg_turn, "launch_failed")
-                elif existing_session is not None:
-                    existing_session.begin_payg_turn(payg_turn)
+            # 最初の問い合わせを送った後か不明の失敗は、見込みのまま数える。  pyfltr: allow-comment
+            if payg is not None and (
+                diagnostic.stage in {"created", "creating_client", "connecting"}
+                or (isinstance(prompt, ChildCompletionPrompt) and prompt.child_delivery.outcome == "not_sent")
+            ):
+                payg.unbind()
+                payg.release_unbound()
             raise
-        if payg_turn is not None:
-            if session_id is None:
-                try:
-                    await run_file_operation(payg_spending.default().bind, payg_turn, session.session_id)
-                except (OSError, sqlite3.Error) as error:
-                    _LOG.warning("payg_turn_bind_failed session_id=%s error=%s", session.session_id, error)
-            session.begin_payg_turn(payg_turn)
+        if payg is not None and session_id is None:
+            try:
+                await run_file_operation(payg_spending.default().bind, payg.turn, session.session_id)
+            except (OSError, sqlite3.Error) as error:
+                _LOG.warning("payg_turn_bind_failed session_id=%s error=%s", session.session_id, error)
         return session
 
     async def _start_reserved_task(
@@ -401,6 +403,7 @@ class ClaudeServerManager(ClaudeStream):
         handoff_prompt: str,
         adopted_client: SdkResource | None,
         diagnostic: _InitializationDiagnostic,
+        payg: PaygBinding | None,
     ) -> SessionState:
         debug_file = await run_file_operation(_prepare_debug_file, launch_kind)
         diagnostic.debug_file = str(debug_file) if debug_file is not None else None
@@ -456,6 +459,7 @@ class ClaudeServerManager(ClaudeStream):
                     result_contract_recovery_consumed=result_contract_recovery_consumed,
                     adopted_client=adopted_client,
                     credit_source=credit_source,
+                    payg=payg,
                 )
             )
         self._tasks.add(task)
@@ -568,22 +572,24 @@ class ClaudeServerManager(ClaudeStream):
             and _returns_to_subscription(session)
         ):
             return await self._return_to_subscription(session, prompt, **extra)
-        payg_turn = (
-            await run_file_operation(
-                functools.partial(
-                    config_resolution.open_payg_turn,
-                    "claude",
-                    launch=session.session_id,
-                    turn=str(session.turn_seq + 1),
-                    model=session.model,
-                    role=role,
-                    session_id=session.session_id,
+        payg = (
+            PaygBinding(
+                await run_file_operation(
+                    functools.partial(
+                        config_resolution.open_payg_turn,
+                        "claude",
+                        launch=session.session_id,
+                        turn=str(session.turn_seq + 1),
+                        model=session.model,
+                        role=role,
+                        session_id=session.session_id,
+                    )
                 )
             )
             if session.claude_connection == "payg" and (session.terminal or held_without_pending)
             else None
         )
-        queued = False
+        future: asyncio.Future[tuple[str, dict[str, Any] | None]] | None = None
         try:
             async with session.turn_control_lock:
                 if not session.terminal and session.interrupt_requested:
@@ -591,27 +597,21 @@ class ClaudeServerManager(ClaudeStream):
                         "the active Claude turn is being interrupted",
                         next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
                     )
-                future = channel.send("prompt", prompt, **extra)
-                queued = True
+                future = channel.send("prompt", prompt, payg=payg, **extra)
                 actual_delivery, previous_result = await future
         except BaseException as error:
-            not_sent = not queued or (
+            not_sent = future is None or (
                 isinstance(error, SessionOwnerGoneError) and child_delivery is not None and child_delivery.outcome == "not_sent"
             )
-            if payg_turn is not None:
-                if not_sent:
-                    payg_spending.default().end(payg_turn, "launch_failed")
-                else:
-                    session.begin_payg_turn(payg_turn)
+            # 待機だけを打ち切った要求は所有タスクがまだ送りうるため、取り消しも所有タスクに任せる。  pyfltr: allow-comment
+            if payg is not None and (future is None or not payg.owned or not future.cancelled()):
+                payg.release_unbound()
             if not isinstance(error, SessionOwnerGoneError) or not retry or not not_sent:
                 raise
             await self._resume_next_turn(session, prompt, child_delivery=child_delivery)
             return {"delivery": "reply_started", "previous_result": None}
-        if payg_turn is not None:
-            if actual_delivery == "reply_failed" and child_delivery is not None and child_delivery.outcome == "not_sent":
-                payg_spending.default().end(payg_turn, "launch_failed")
-            else:
-                session.begin_payg_turn(payg_turn)
+        if payg is not None:
+            payg.release_unbound()
         result: dict[str, Any] = {"delivery": actual_delivery}
         if actual_delivery in {"reply_started", "reply_failed", "reply_ambiguous"}:
             result["previous_result"] = previous_result

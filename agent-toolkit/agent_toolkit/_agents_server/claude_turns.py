@@ -174,7 +174,26 @@ class ClaudeTurns(ClaudeRuntime):
         query: Callable[..., Awaitable[None]] | None = None,
         reloader: ClaudePluginReloader | SdkResource | None = None,
     ) -> Any:
-        command_kind, prompt, future, child_delivery, quota_override = command
+        payg = command[5]
+        if payg is None or command[2].cancelled():
+            return await self._process_command(client, session, command, iterator, query=query, reloader=reloader)
+        payg.owned = True
+        try:
+            return await self._process_command(client, session, command, iterator, query=query, reloader=reloader)
+        finally:
+            payg.release_unbound()
+
+    async def _process_command(
+        self,
+        client: Any,
+        session: SessionState | None,
+        command: _Command,
+        iterator: Any,
+        *,
+        query: Callable[..., Awaitable[None]] | None,
+        reloader: ClaudePluginReloader | SdkResource | None,
+    ) -> Any:
+        command_kind, prompt, future, child_delivery, quota_override, payg = command
         if command_kind == "plugin_reload":
             if not future.done():
                 future.set_result(("plugins_pending", None))
@@ -259,6 +278,9 @@ class ClaudeTurns(ClaudeRuntime):
                     begin_reply(session, preserve_waits=held is not None)
                     if child_delivery is not None:
                         child_delivery.reply_key = (session.turn_seq, session.started_at)
+                # 前のturnの確定の後、送る直前に結び付ける。送れなかった仮計上は取り消す。  pyfltr: allow-comment
+                if payg is not None:
+                    payg.bind(session)
                 if child_delivery is None:
                     await (query or client.query)(prompt)
                 elif query is None:
@@ -276,6 +298,8 @@ class ClaudeTurns(ClaudeRuntime):
                 future.set_exception(error)
             return iterator
         except Exception as exc:  # noqa: BLE001  # 配送結果の分類へ変換して返す
+            if payg is not None and child_delivery is not None and child_delivery.outcome == "not_sent":
+                payg.unbind()
             if child_delivery is not None and child_delivery.outcome == "unconfirmed":
                 child_delivery.cause = child_delivery.cause or child_delivery_error(exc)
                 child_delivery.fail(session)
@@ -283,7 +307,13 @@ class ClaudeTurns(ClaudeRuntime):
                     future.set_result(("reply_ambiguous", None))
             elif held is not None:
                 if child_delivery is None or child_delivery.owns_reply(session):
+                    # 待機へ戻す処理もturnの終了を記録する。送信は不明なので仮計上は閉じずに残す。  pyfltr: allow-comment
+                    sent = payg if payg is not None and payg.session is not None else None
+                    if sent is not None:
+                        sent.unbind()
                     held.restore(session)
+                    if sent is not None:
+                        sent.bind(session)
                 if child_delivery is not None and child_delivery.available(session):
                     child_delivery.retry_or_fail(session)
                 if iterator is None and not session.terminal:
