@@ -258,10 +258,12 @@ SUPERVISOR_LABEL = "オーケストレーター"
 """
 
 
-PACE_EXEMPT_TASK_ROLES = frozenset({"allocation-review", "allocation-reset-check"})
-"""ペースの見込みでは止めない役割。  pyfltr: allow-comment
+PACE_EXEMPT_TASK_ROLES = frozenset({"allocation-review", "allocation-reset-check", "process-loop-audit", "publication"})
+"""ペースの見込みでは止めない役割。上限到達では止める。  pyfltr: allow-comment
 
 見直しとその確認は保護の判断を改める側のため、保護で止めると改められない。
+監査役は保護の下で起きる滞留や判断の誤りを外から見つける役のため、止めると保護中ほど見つからない。
+公開担当は統合済みの変更をユーザーへ届ける役のため、止めるとリリースの便が落ちて到達が遅れる。
 """
 
 

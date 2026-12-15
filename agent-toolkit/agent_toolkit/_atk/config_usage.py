@@ -613,7 +613,11 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         basis = f"、前回の使用率の観測={_display_weekday_time(sampled)}{age}" if used is not None and stale else ""
         observation = f"、枠の観測={_display_weekday_time(observed_at)}" if not basis or sampled != observed_at else ""
         reset_label = "前回のリセット予定" if expired else "次回リセット"
-        prediction = usage_forecast.forecast(window, now=now)
+        if window["engine"] == "claude" and window["window_id"] == "weekly_all" and window["scope"] == "all":
+            # 保護の判定と同じ直近の消費速度で見込みを出し、保護の行と食い違わないようにする。  # pyfltr: allow-comment
+            prediction = claude_quota_guard.recent_forecast(window, claude_quota_guard.weekly_history(window, now), now)
+        else:
+            prediction = usage_forecast.forecast(window, now=now)
         forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
             f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_display_weekday_time(resets)}"

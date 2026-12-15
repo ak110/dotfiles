@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import sqlite3
 import time
 from collections.abc import Mapping
 from typing import Any, Literal
@@ -12,7 +13,13 @@ from agent_toolkit._common import display_time, usage_forecast, usage_observatio
 REASON_PREFIX = "Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
 
 STALE_SECONDS = usage_observation.FRESH_SECONDS
+RECENT_SECONDS = 3 * 3600.0
+"""直近の消費速度を測る最短の区間。  pyfltr: allow-comment
+
+週の開始からの平均は、週の前半の多い消費を長く引きずり、消費が止まった後も停止を続けるため、停止の判定はこの区間の速度で行う。
+"""
 type Reading = tuple[dict[str, Any] | None, usage_forecast.ForecastResult]
+type Point = tuple[float, float]
 
 
 def _number(value: Any) -> float | None:
@@ -150,17 +157,73 @@ def format_block_reason(window: Mapping[str, Any], prediction: usage_forecast.Fo
     )
 
 
+def _sampled_at(window: Mapping[str, Any]) -> float | None:
+    sampled = _number(window.get("usage_observed_at"))
+    return sampled if sampled is not None else _number(window.get("observed_at"))
+
+
+def weekly_history(window: Mapping[str, Any], now: float) -> list[Point]:
+    """同じ週次窓の直近の観測（観測時刻、使用率）。読めなければ空。  pyfltr: allow-comment"""
+    account = window.get("account")
+    resets_at = _number(window.get("resets_at"))
+    if not isinstance(account, str) or not account or resets_at is None:
+        return []
+    try:
+        rows = usage_observation.claude_weekly_history(account, observed_since=now - 2 * RECENT_SECONDS)
+    except OSError, ValueError, sqlite3.Error:
+        return []
+    points = []
+    for row in rows:
+        row_reset = _number(row.get("resets_at"))
+        used = _number(row.get("used_percent"))
+        sampled = _sampled_at(row)
+        if row_reset is None or used is None or sampled is None or not usage_forecast.same_window(row_reset, resets_at):
+            continue
+        points.append((sampled, used))
+    return points
+
+
+def recent_forecast(window: Mapping[str, Any], history: list[Point], now: float) -> usage_forecast.ForecastResult:
+    """直近の消費速度による見込み。  pyfltr: allow-comment
+
+    `RECENT_SECONDS`以上前の最も新しい観測を基準に速度を求める。
+    基準がなければ週の開始からの平均の見込み（`usage_forecast.forecast`）を使う。
+    """
+    base = usage_forecast.forecast(window, now=now)
+    used = _number(window.get("used_percent"))
+    sampled = _sampled_at(window)
+    resets_at = _number(window.get("resets_at"))
+    if base.kind not in {"exhausted", "sufficient"} or used is None or sampled is None or resets_at is None:
+        return base
+    baselines = [point for point in history if point[0] <= sampled - RECENT_SECONDS]
+    if not baselines:
+        return base
+    then, before = max(baselines)
+    rate = max(0.0, (used - before) / (sampled - then))
+    if rate <= 0:
+        return usage_forecast.Sufficient(percent=round(used))
+    limit = sampled + (100.0 - used) / rate
+    if limit < resets_at:
+        return usage_forecast.LimitTime("exhausted", at=limit)
+    return usage_forecast.Sufficient(percent=round(used + rate * (resets_at - sampled)))
+
+
 def released_at(window: Mapping[str, Any], *, threshold: float, now: float) -> float | None:
     """使用率が今のまま増えないときに保護が解ける時刻。リセットの時刻を観測できなければNone。  pyfltr: allow-comment
 
-    `threshold`は設定の閾値。週が進むほど見込みは下がり閾値は上がるため、停止の判定そのものを時刻で二分探索する。
+    `threshold`は設定の閾値。週が進むほど直近の速度と見込みは下がり閾値は上がるため、停止の判定そのものを時刻で二分探索する。
     """
     resets_at = _number(window.get("resets_at"))
     if resets_at is None or resets_at <= now:
         return None
+    history = weekly_history(window, now)
+    used = _number(window.get("used_percent"))
+    sampled = _sampled_at(window)
+    if used is not None and sampled is not None:
+        history.append((sampled, used))
 
     def blocked(at: float) -> bool:
-        prediction = usage_forecast.forecast({**window, "observed_at": at, "usage_observed_at": at}, now=at)
+        prediction = recent_forecast({**window, "observed_at": at, "usage_observed_at": at}, history, at)
         return exceeds_threshold(prediction, threshold=effective_threshold(threshold, window, now=at), window=window, now=at)
 
     low, high = now, resets_at
@@ -188,7 +251,7 @@ def _weekly_reading(snapshot: Mapping[str, Any], profile: Mapping[str, Any], cur
     window = usage_forecast.claude_weekly_window(snapshot, profile)
     if window is None:
         return None, usage_forecast.NoProjection("missing")
-    return window, usage_forecast.forecast(window, now=current)
+    return window, recent_forecast(window, weekly_history(window, current), current)
 
 
 def observed(*, now: float | None = None) -> Reading:

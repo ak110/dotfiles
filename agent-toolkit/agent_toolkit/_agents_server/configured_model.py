@@ -113,7 +113,7 @@ def claude_quota_block(
 ) -> tuple[dict[str, Any], usage_forecast.ForecastResult, float, claude_quota_guard.GuardDecision] | None:
     """サブスクリプションを保護する根拠を返す。古い観測を取り直すのは起動時だけ。  pyfltr: allow-comment
 
-    `pace_exempt`はスーパーバイザーが起動するオーケストレーターと期間配分の見直しの起動で、ペースの見込みでは止めず上限到達だけで止める。
+    `pace_exempt`はスーパーバイザーが起動するオーケストレーターと、`launch_requests.PACE_EXEMPT_TASK_ROLES`の役割の起動で、ペースの見込みでは止めず上限到達だけで止める。
     """
     from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
 
@@ -130,7 +130,7 @@ def claude_quota_block(
         return None
     if pace_exempt and prediction.kind != "reached":
         _LOG.info(
-            "claude_quota_pace_exempt オーケストレーターの起動にペース保護を適用しない used=%s threshold=%s forecast=%s",
+            "claude_quota_pace_exempt ペース保護の対象外の起動に保護を適用しない used=%s threshold=%s forecast=%s",
             window.get("used_percent"),
             threshold,
             prediction.kind,

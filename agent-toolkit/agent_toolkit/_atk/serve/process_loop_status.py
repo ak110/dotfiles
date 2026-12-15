@@ -174,9 +174,14 @@ def _usage(now: float) -> dict[str, str | bool | None]:
         window, prediction = claude_quota_guard.observed(now=now)
         if window is None or claude_quota_guard.stale(window, now=now):
             return None
-        threshold = claude_quota_guard.effective_threshold(threshold, window, now=now)
-        if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold, window=window, now=now):
-            return f"週次枠の保護（閾値 {threshold:g}%）"
+        configured = threshold
+        threshold = claude_quota_guard.effective_threshold(configured, window, now=now)
+        decision = claude_quota_guard.evaluate(prediction, threshold=threshold, window=window, now=now)
+        if decision.blocked:
+            reason = {"reached": "上限到達", "threshold": "閾値", "pace": "ペース"}.get(decision.reason or "", "不明")
+            released = claude_quota_guard.released_at(window, threshold=configured, now=now)
+            until = "" if released is None else f"、解除見込み {display_time.format_display_time(released, weekday=True)}"
+            return f"週次枠の保護（理由 {reason}、閾値 {threshold:g}%{until}）"
         return False if prediction.kind in {"zero", "sufficient", "exhausted"} else None
 
     def codex_reserve_state() -> str | bool | None:
