@@ -94,6 +94,32 @@ private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のま
 そのときは残ったプロセスを起動したときの識別子で止めてから再実行する（名前で止めない）。
 残りがなければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
 
+隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）でagents_serverを起動した検証は、試行領域を消す前に次の順で管理サービスを止める（Linux）。
+
+1. 隔離した側の担当の作業がすべて終わったことを確かめる。
+   `grep -rl '"terminal": *false' <R>/state/agent-toolkit/agents-server/sessions`が、作業中（実行中のturnか自動再開待ち）の担当の記録を示す。
+   出力がなくなるまで待つ。
+   新しい保存先では、起動していない点検の担当（`label`が`allocation-review`）も自動で始まり、数分動くことがある。
+   自分が起動した担当を待たずに止めるときは、その担当を起動したMCPのクライアントから`kill`を呼ぶ。
+   別の会話やシェルの`atk agents kill`では止められず、`<R>`を指定しない実行は実環境の担当へ向かう。
+   作業中の担当があると、管理サービスはSIGTERMの後もその終了を待つ（正常な動作）。
+2. 検証で起動したMCPのクライアント（`agents_server_mcp.py`の転送側を起動したもの）を、起動時のPIDで終える。
+   動き続ける転送側は、止めた管理サービスを起動し直す。
+3. `pgrep -af '<R>/state/agent-toolkit/services/agents-serve[r]'`の出力を控える。
+   `--agents-service`を含む行が起動元、含まない行が管理サービスである。
+   検証中に別の配布物（主作業ツリーのagy用など）の組が加わり、会話を引き取ることがある。
+   すべての組を対象にする。
+   検索を実行するシェル自身が一致しないよう、`[r]`の形のまま使う。
+   `ps -o pid=,lstart=,comm= --ppid <管理サービスのPID>`で、組ごとに担当のCLIのPIDと開始時刻も控える。
+   管理サービスの行がなければ既に終了しており、手順4と5は要らない。
+4. 起動元と管理サービスのPIDへ`kill -TERM`を送り、10秒以内に、控えた全PIDが`ps -o pid=,lstart=,comm= -p <PIDのコンマ区切り>`から消えたことを確かめる。
+5. 残ったら不具合として観測を記録する。
+   どの配布物の世代が残ったかは、起動元の`--project`で分かる。
+   続けて、検証対象のworktreeの`agent-toolkit`で`uv run --frozen python -m agent_toolkit._testing.service_lifetime <R>/state < /dev/null`を実行する。
+   この回収は、同じ保存先の起動元、管理サービス、転送側とその子孫を止める（SIGTERMで終わらなければSIGKILL）。
+   管理サービスが先に終わって残った担当のCLIは対象にならないため、手順4の`ps`をもう一度実行する。
+   残ったPIDは、開始時刻と名前が控えと同じ場合だけ`kill -TERM <PID>`で止め、消えたことを確かめる。
+
 ## 機能一覧
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
