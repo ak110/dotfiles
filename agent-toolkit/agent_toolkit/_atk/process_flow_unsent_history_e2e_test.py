@@ -194,3 +194,37 @@ def test_ci_fix_is_checked_with_unsent_finalizations(flow: _Flow, case: str) -> 
     code, out, err = _check_publication(flow, base, head, *args)
     assert code == 0, err
     assert sorted(json.loads(out)["wis"]) == sorted(expected)
+
+
+@pytest.mark.cpu_limit(4.0, reason="延期の統合と報告に続くCI修正の統合を報告し、両方が未送信の範囲の公開前照合を対照する。")
+def test_deferred_report_is_read_after_ci_fix_report_without_wis(flow: _Flow) -> None:
+    deferred, idle = (_add_awi(flow, title) for title in ("延期", "未処置"))
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    lane = _publication_lane(flow, deferred, idle)
+    flow.ok("wi", "start-processing", deferred, "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    implemented = _implement(flow, lane, deferred)
+    _observation_resume(flow, deferred, implemented)
+    manifest = _manifest(flow, [{"name": name, "commands": []} for name in (deferred, idle)], processed_wis=[])
+    code, _, err = _integrate(flow, lane, implemented, manifest)
+    assert code == 0, err
+    owner = pathlib.Path(lane["record_path"])
+    report = _integrated_report(flow, owner, lane["lane"], implemented, deferred, implemented)
+
+    # pyfltr: allow-comment WI trailerのないCI修正を続けて統合し、WIも延期も書かない報告を最新にする。
+    worktree = pathlib.Path(lane["worktree"])
+    (worktree / "src" / "fix.py").write_text("VALUE = 2\n", encoding="utf-8")
+    fixed = git_repository.commit_all(worktree, "test: CI修正")
+    code, _, err = _integrate(flow, lane, fixed, manifest)
+    assert code == 0, err
+    latest = _integrated_report(flow, owner, lane["lane"], fixed)
+    assert json.loads(latest.read_text(encoding="utf-8"))["outcome"]["deferred"] == []
+
+    args = ("--record", str(owner), "--wi", deferred)
+    code, out, err = _check_publication(flow, base, fixed, *args)
+    assert code == 0, err
+    assert json.loads(out)["wis"] == [deferred] and json.loads(out)["candidate"] == fixed
+    report.unlink()
+    code, out, err = _check_publication(flow, base, fixed, *args)
+    assert code == 1 and not out and "公開対象の修正の出所をWI trailerで確認できない" in err and fixed in err, err
