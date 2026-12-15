@@ -972,7 +972,7 @@
   "agent-toolkit/agent_toolkit/_common/session_activity_test.py::test_ancestors_detect_real_parent_engine[claude-True]": 1.27,
   "agent-toolkit/agent_toolkit/_common/session_release_test.py::test_release_request_rechecks_owner_and_turn_and_preserves_failures[not-owned]": 1.013,
   "agent-toolkit/agent_toolkit/_common/session_release_test.py::test_release_request_rechecks_owner_and_turn_and_preserves_failures[wrong-owner]": 1.008,
-  "agent-toolkit/agent_toolkit/_common/usage_observation_test.py::test_observe_and_prediction_work_does_not_scan_dense_history[10000]": 2.246,
+  "agent-toolkit/agent_toolkit/_common/usage_observation_test.py::test_observe_work_does_not_scan_dense_history[10000]": 2.246,
   "agent-toolkit/agent_toolkit/_git/command_test.py::test_fetch_from_unresponsive_remote_stops_at_default_timeout": 3.082,
   "agent-toolkit/agent_toolkit/_hooks/agents_server_observations_test.py::test_public_handoff_start_registers_successor_for_wait_and_followup": 2.509,
   "agent-toolkit/agent_toolkit/_hooks/agents_server_observations_test.py::test_public_start_after_projection_failure_reaches_hook_records_and_send_message": 2.702,
