@@ -46,6 +46,8 @@ class ServiceSessionControl(ServiceLocalSessionControl):
         _contexts: set[str]
         _attached: dict[str, set[object]]
 
+        def _has_held_replies(self, session: Any) -> bool: ...
+
     async def accept_context(self, packet: dict) -> None:
         current = self._current()
         if current["generation"] != self.generation:
@@ -345,7 +347,12 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             else contextlib.nullcontext()
         )
         await self._finish_adoption(identifier)
-        next_turn = params.name == "send_message" and session is not None and (session.terminal or self._ended_turn(session))
+        next_turn = (
+            params.name == "send_message"
+            and session is not None
+            and not self._has_held_replies(session)
+            and (session.terminal or self._ended_turn(session))
+        )
         try:
             async with lock, self.gate.admit(new_turn=next_turn, session_id=identifier):
                 await self._recheck_send_epoch(identifier, send_epoch)

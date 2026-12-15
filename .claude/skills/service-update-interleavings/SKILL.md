@@ -1,5 +1,5 @@
 ---
-verified-digest: e79c7fb14e956a0ca8231e3d24cd7b7908f63dcf8bfb74c3784ab77f7ce33795
+verified-digest: 3db3b0fc82b62251892bc39ce21e82b5882b97fe2307eb0d1f2b21a523d49fe2
 name: service-update-interleavings
 user-invocable: false
 description: >

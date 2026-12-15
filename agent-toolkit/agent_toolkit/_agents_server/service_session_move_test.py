@@ -146,3 +146,75 @@ async def test_disconnected_collection_during_generation_change(
         for remaining in backend._clients.values():
             assert isinstance(remaining, service_io.CodexResource)
             await remaining.detach()
+
+
+@pytest.mark.asyncio
+async def test_agy_session_with_held_replies_keeps_old_owner_and_queues_followup(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+
+    from agent_toolkit._agents_server import mcp_tools
+    from agent_toolkit._agents_server.service_coordinator_test import _coordinator
+
+    coordinator, session, backend = _coordinator(tmp_path, monkeypatch)
+    session.engine = "agy"
+    session.status = "completed"
+    session.record_turn_completed()
+    backend._held_replies = {session.session_id: ["先行の預かり"]}
+    conversation = coordinator.managers.conversations["parent"]
+    conversation.manager._backends["agy"] = backend
+    monkeypatch.setattr(coordinator.registry, "current", lambda: {"generation": "G2", "epoch": 2, "process": "2:new"})
+    await coordinator.gate.observe_current({"generation": "G2", "epoch": 2, "process": "2:new"})
+
+    assert not coordinator._ended_turn(session)
+    assert await coordinator.move(session.session_id) == {"moved": False}
+
+    queued = AsyncMock(return_value=CallToolResult(content=[TextContent(type="text", text='{"delivery": "queued"}')]))
+    monkeypatch.setattr(mcp_tools.mcp, "_call_registered_tool", queued)
+    monkeypatch.setattr(coordinator, "_check_handoff_send", AsyncMock())
+    params = CallToolRequestParams(name="send_message", arguments={"session_id": session.session_id, "prompt": "追送"})
+    outcome = await coordinator.owned_call("parent", conversation.caller, params)
+
+    assert "move_required" not in outcome
+    assert not outcome["result"].get("isError")
+    queued.assert_awaited_once_with(None, params)
+
+
+@pytest.mark.asyncio
+async def test_agy_move_waits_for_run_task_to_release_gemini_credit_slot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._agents_server import gemini
+    from agent_toolkit._agents_server.service_coordinator_test import _coordinator
+    from agent_toolkit._agents_server.service_move_source import MoveSource
+    from agent_toolkit._common import state_paths
+
+    monkeypatch.setattr(state_paths, "lock_dir", lambda: tmp_path / "locks")
+    coordinator, session, backend = _coordinator(tmp_path, monkeypatch)
+    session.engine = "agy"
+    session.status = "completed"
+    session.record_turn_completed()
+    manager = coordinator.managers.conversations["parent"].manager
+    locked = asyncio.Event()
+    release = asyncio.Event()
+
+    async def finishing_run() -> None:
+        with gemini.credit_slot():
+            locked.set()
+            await release.wait()
+
+    run_task = asyncio.create_task(finishing_run())
+    await locked.wait()
+    backend._task_sessions = {run_task: session.session_id}
+
+    source = MoveSource(None, backend, session)
+    saving = asyncio.create_task(source.save_control_state(manager))
+    await asyncio.sleep(0.05)
+    assert not saving.done()
+
+    release.set()
+    async with asyncio.timeout(5):
+        await saving
+    with gemini.credit_slot():
+        pass
