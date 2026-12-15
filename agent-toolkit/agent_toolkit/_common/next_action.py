@@ -17,6 +17,8 @@ from typing import TextIO
 NEXT_ACTION_PREFIX = "次の操作: "
 """次の操作を表す行の標識。受信側はこの標識で始まる行を次の行動として読む。"""
 
+WARNING_PREFIX = "警告: "
+
 
 def recover_from_failure(*, component: str, evidence: str, first_step: str, retry: str) -> str:
     return (

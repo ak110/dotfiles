@@ -21,7 +21,7 @@ from agent_toolkit._common import next_action as _next_action
 
 SUCCESS_PREFIX = "成功: "
 FAILURE_PREFIX = "失敗: "
-WARNING_PREFIX = "警告: "
+WARNING_PREFIX = _next_action.WARNING_PREFIX
 NO_MATCH_PREFIX = "該当0件: "
 INFO_PREFIX = "情報: "
 """成否と終了コードを変えず、受け取った主体が次の工程で判定する材料を示す行の接頭辞。警告と違い、除く対象を示さない。"""
