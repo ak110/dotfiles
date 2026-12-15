@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import re
@@ -631,30 +632,110 @@ public class Program {
         assert ("pre-release" in result.stderr) is preview
 
 
+_MOUSE_PROMPT_EDITIONS = ("WindowsPowerShell", "PowerShell")
+# pwshは起動時に自身の導入先をPATHの先頭へ足すため、偽の実行体は導入処理と同じプロセスでPATHへ置く。  pyfltr: allow-comment
+_MOUSE_PROMPT_DRIVER = r"""
+param([string]$Installer, [string]$Steps, [string]$Bin)
+$env:PATH = $Bin + [IO.Path]::PathSeparator + $env:PATH
+$results = foreach ($step in @(Get-Content -Raw -LiteralPath $Steps | ConvertFrom-Json)) {
+    foreach ($item in $step.env.PSObject.Properties) { Set-Item "Env:$($item.Name)" $item.Value }
+    $failed = $false
+    try {
+        $output = & $Installer -Documents $step.documents 3>&1 | Out-String
+    } catch {
+        $output = "$_"
+        $failed = $true
+    }
+    $profiles = [ordered]@{}
+    foreach ($edition in 'WindowsPowerShell', 'PowerShell') {
+        $path = Join-Path (Join-Path $step.documents $edition) 'Microsoft.PowerShell_profile.ps1'
+        $profiles[$edition] = if (Test-Path -LiteralPath $path) {
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        } else { $null }
+    }
+    [pscustomobject]@{ output = $output; failed = $failed; profiles = $profiles }
+}
+ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
+"""
+
+
+def _install_mouse_prompt(tmp_path: Path, steps: list[tuple[Path, str, str]]) -> list[dict]:
+    assert POWERSHELL is not None
+    work = tmp_path / "installer-driver"
+    if not work.exists():
+        work.mkdir()
+        for name in ("powershell", "pwsh"):
+            if os.name == "nt":
+                (work / f"{name}.cmd").write_text(
+                    "@echo off\r\n"
+                    'if not "%PSModulePath%"=="%~dp0Modules" (echo PSModulePath) & exit /b 0\r\n'
+                    f"if defined PSExecutionPolicyPreference (echo Bypass) else (echo %FAKE_POLICY_{name}%)\r\n"
+                    f'if "%FAKE_POLICY_{name}%"=="fail" exit /b 1\r\n',
+                    encoding="ascii",
+                )
+            else:
+                fake = work / name
+                fake.write_text(
+                    '#!/bin/sh\n[ "$PSModulePath" = "$(dirname "$0")/Modules" ] || { echo PSModulePath; exit 0; }\n'
+                    f'if [ -n "$PSExecutionPolicyPreference" ]; then echo Bypass; else echo "$FAKE_POLICY_{name}"; fi\n'
+                    f'[ "$FAKE_POLICY_{name}" != fail ]\n',
+                    encoding="ascii",
+                )
+                fake.chmod(0o755)
+        (work / "driver.ps1").write_text(_MOUSE_PROMPT_DRIVER, encoding="utf-8-sig")
+    plan = [
+        {"documents": str(documents), "env": {"FAKE_POLICY_powershell": winps, "FAKE_POLICY_pwsh": pwsh}}
+        for documents, winps, pwsh in steps
+    ]
+    (work / "steps.json").write_text(json.dumps(plan), encoding="utf-8")
+    result = subprocess.run(
+        [
+            POWERSHELL,
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            str(work / "driver.ps1"),
+            "-Installer",
+            str(REPO_ROOT / "libexec/install_mouse_prompt.ps1"),
+            "-Steps",
+            str(work / "steps.json"),
+            "-Bin",
+            str(work),
+        ],
+        env={**os.environ, "PSExecutionPolicyPreference": "Bypass", "PSModulePath": str(tmp_path / "inherited")},
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+    outcomes = json.loads(result.stdout.decode("utf-8-sig"))
+    for outcome in outcomes:
+        outcome["profiles"] = {
+            edition: None if data is None else base64.b64decode(data) for edition, data in outcome["profiles"].items()
+        }
+    return outcomes
+
+
 @pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が見つからない")
 def test_mouse_prompt_preserves_profiles_and_redirected_output(tmp_path: Path) -> None:
     assert POWERSHELL is not None
-    installer = REPO_ROOT / "libexec/install_mouse_prompt.ps1"
     template = _read(WINDOWS_TEMPLATE)
     install_index = template.index('joinPath .chezmoi.workingTree "libexec/install_mouse_prompt.ps1"')
     assert install_index < template.index("Invoke-PytoolsMediaRemoteStop")
     helper = Path("AppData/Roaming/dotfiles/mouse_prompt.ps1")
     (tmp_path / helper).parent.mkdir(parents=True)
     shutil.copyfile(REPO_ROOT / ".chezmoi-source" / helper, tmp_path / helper)
-    profiles = [tmp_path / edition / "Microsoft.PowerShell_profile.ps1" for edition in ("WindowsPowerShell", "PowerShell")]
+    profiles = [tmp_path / edition / "Microsoft.PowerShell_profile.ps1" for edition in _MOUSE_PROMPT_EDITIONS]
     original = 'function prompt { "original" } # 既存'.encode("utf-16")
     profiles[0].parent.mkdir()
     profiles[0].write_bytes(original)
-    command = [POWERSHELL, "-NoProfile", "-NonInteractive"]
-    install = [*command, "-File", str(installer), "-Documents", str(tmp_path)]
-    subprocess.run(install, check=True)
+    allowed = (tmp_path, "RemoteSigned", "Unrestricted")
+    first, second = _install_mouse_prompt(tmp_path, [allowed, allowed])
     once = [path.read_bytes() for path in profiles]
     assert once[0].startswith(original)
     assert all(data for data in once)
-    subprocess.run(install, check=True)
-    assert [path.read_bytes() for path in profiles] == once
+    assert first["profiles"] == second["profiles"] == dict(zip(_MOUSE_PROMPT_EDITIONS, once, strict=True))
     result = subprocess.run(
-        [*command, "-Command", ". $env:TEST_PROFILE; prompt"],
+        [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", ". $env:TEST_PROFILE; prompt"],
         env={**os.environ, "USERPROFILE": str(tmp_path), "WT_SESSION": "test", "TEST_PROFILE": str(profiles[0])},
         capture_output=True,
         check=True,
@@ -663,10 +744,61 @@ def test_mouse_prompt_preserves_profiles_and_redirected_output(tmp_path: Path) -
     assert not result.stderr
     signed = b"# SIG # Begin signature block"
     profiles[0].write_bytes(signed)
-    failed = subprocess.run(install, capture_output=True, check=False)
-    assert failed.returncode != 0
+    (failed,) = _install_mouse_prompt(tmp_path, [allowed])
+    assert failed["failed"]
     assert profiles[0].read_bytes() == signed
     assert profiles[1].read_bytes() == once[1]
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が見つからない")
+def test_mouse_prompt_removes_loader_where_execution_policy_blocks_profiles(tmp_path: Path) -> None:
+    user = "Set-Alias ll Get-ChildItem # 既存の設定"
+    originals = {
+        "utf16": b"\xff\xfe" + user.encode("utf-16-le"),
+        "utf8-bom": user.encode("utf-8-sig"),
+        "utf8": user.encode("utf-8"),
+        "cp932": user.encode("cp932"),
+    }
+    loader = (
+        'if (Test-Path -LiteralPath "$env:USERPROFILE\\AppData\\Roaming\\dotfiles\\mouse_prompt.ps1") '
+        '{ . "$env:USERPROFILE\\AppData\\Roaming\\dotfiles\\mouse_prompt.ps1" }'
+    )
+    signed = b"# SIG # Begin signature block\r\n"
+    protected = {"signed-appended": signed + f"\r\n{loader}\r\n".encode("ascii"), "signed": signed}
+    for name, data in {**originals, **protected}.items():
+        (tmp_path / name / "WindowsPowerShell").mkdir(parents=True)
+        (tmp_path / name / "WindowsPowerShell/Microsoft.PowerShell_profile.ps1").write_bytes(data)
+    created, absent = tmp_path / "created", tmp_path / "absent"
+    appendable = [created, *(tmp_path / name for name in originals)]
+    blockable = [*appendable, absent, *(tmp_path / name for name in protected)]
+    steps = [
+        *((documents, "RemoteSigned", "Unrestricted") for documents in appendable),
+        (created, "fail", "fail"),
+        *((documents, "Restricted", "AllSigned") for documents in blockable),
+        *((documents, "AllSigned", "Restricted") for documents in blockable),
+    ]
+    outcomes = _install_mouse_prompt(tmp_path, steps)
+    assert not any(outcome["failed"] for outcome in outcomes), outcomes
+    allowed, (unknown,), blocked, again = (
+        outcomes[: len(appendable)],
+        outcomes[len(appendable) : len(appendable) + 1],
+        outcomes[len(appendable) + 1 : len(appendable) + 1 + len(blockable)],
+        outcomes[len(appendable) + 1 + len(blockable) :],
+    )
+    for outcome in allowed:
+        assert all(
+            b"mouse_prompt" in data or "mouse_prompt".encode("utf-16-le") in data for data in outcome["profiles"].values()
+        )
+    for name, outcome in zip(originals, allowed[1:], strict=True):
+        assert outcome["profiles"]["WindowsPowerShell"].startswith(originals[name])
+    assert unknown["profiles"] == allowed[0]["profiles"]
+    assert unknown["output"].count("実行ポリシーを判別できない") == 2
+    assert [outcome["profiles"] for outcome in again] == [outcome["profiles"] for outcome in blocked]
+    expected = [None, *originals.values(), None, *protected.values()]
+    assert [outcome["profiles"]["WindowsPowerShell"] for outcome in blocked] == expected
+    assert all(outcome["profiles"]["PowerShell"] is None for outcome in blocked)
+    assert "外せません" in blocked[-2]["output"]
+    assert not any(outcome["output"].strip() for outcome in blocked[:-2] + blocked[-1:])
 
 
 @pytest.mark.skipif(sys.platform != "linux" or POWERSHELL is None, reason="Linuxの疑似端末とpwshが必要")
