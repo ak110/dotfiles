@@ -3,11 +3,15 @@ from __future__ import annotations
 # 明示した状態型だけを往復し、SessionStateの保存taskを含む内部状態も検収する。
 import dataclasses
 import enum
+import functools
+import json
 from typing import Any
+
+import pydantic
 
 from agent_toolkit._agents_server import load_breakdown, state, turn_state
 from agent_toolkit._agents_server.service_resources import DataclassCodec
-from agent_toolkit._common import claude_usage_limit, session_registry
+from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry
 
 _NON_WIRE_FIELDS = {
     "turn_control_lock",
@@ -28,6 +32,8 @@ _NON_WIRE_FIELDS = {
 # 撤去した欄。旧世代からの移譲で届くため、受信側で読み捨てる（2026-12-01）。 pyfltr: allow-comment
 # 2026-12-08に戻した自動リセットは、確認中の状態を利用上限の保留だけで持ち、この欄を使わない。 pyfltr: allow-comment
 _RETIRED_FIELDS = frozenset({"codex_auto_reset_pending"})
+# pydanticの検証を通して往復させる型。従量課金の仮計上は移譲先が同じ予約を精算するため保存する。 pyfltr: allow-comment
+VALIDATED_TYPES: dict[str, type] = {"payg_turn": payg_spending.Turn}
 _STATE_PROJECTIONS = (
     "current_item",
     "current_item_started_at",
@@ -62,6 +68,7 @@ class _StateCodec(DataclassCodec):
                 "registry_interrupted_turn": session_registry.InterruptedTurn,
             }
         )
+        self._validated = {cls: name for name, cls in VALIDATED_TYPES.items()}
         self._enums = {
             "turn_start": turn_state.TurnStart,
             "turn_end": turn_state.TurnEnd,
@@ -81,6 +88,9 @@ class _StateCodec(DataclassCodec):
             if name is None:
                 raise TypeError("未対応のsession状態enum")
             return {"kind": "enum", "type": name, "name": value.name}
+        if type(value) in self._validated:
+            name = self._validated[type(value)]
+            return {"kind": "validated", "type": name, "value": _adapter(name).dump_python(value, mode="json")}
         if type(value) in (set, frozenset):
             return {"kind": "frozenset" if type(value) is frozenset else "set", "items": [self.encode(item) for item in value]}
         return super().encode(value)
@@ -89,10 +99,18 @@ class _StateCodec(DataclassCodec):
         if isinstance(value, dict):
             if value.get("kind") == "enum":
                 return self._enums[value["type"]][value["name"]]
+            if value.get("kind") == "validated":
+                # strictな記録型も日時を文字列から戻せるよう、JSONとして検証する。 pyfltr: allow-comment
+                return _adapter(value["type"]).validate_json(json.dumps(value["value"]))
             if value.get("kind") in ("set", "frozenset"):
                 items = [self.decode(item) for item in value["items"]]
                 return frozenset(items) if value["kind"] == "frozenset" else set(items)
         return super().decode(value)
+
+
+@functools.cache
+def _adapter(name: str) -> pydantic.TypeAdapter[Any]:
+    return pydantic.TypeAdapter(VALIDATED_TYPES[name])
 
 
 def _read_retry(count: object, first_at: object) -> state.RetryChain | None:
