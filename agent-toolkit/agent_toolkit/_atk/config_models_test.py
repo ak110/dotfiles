@@ -173,6 +173,7 @@ def test_execute_uses_medium_by_default_but_keeps_explicit_candidates(monkeypatc
         ("codex", "astra", "medium"),
         ("claude", "opus[1m]", "medium"),
         ("agy", "gemini-4-neon", "medium"),
+        ("agy", "claude-opus-5-5", "medium"),
     ]
     assert parse("codex:sol/low") == [("codex", "sol", "low")]
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:sol/low")
