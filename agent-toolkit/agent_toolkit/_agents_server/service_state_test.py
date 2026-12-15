@@ -331,6 +331,8 @@ def test_every_wire_field_type_has_a_conversion() -> None:
         if field.name not in service_state._NON_WIRE_FIELDS
         for hint in [typing.get_type_hints(state.SessionState)[field.name]]
     ]
+    # 状態の欄から届かない登録型も、同じcodecで単独に送るため走査の起点に含める。 pyfltr: allow-comment
+    pending.extend((name, cls) for name, cls in codec._types.items())
     seen: set[type] = set()
     while pending:
         name, hint = pending.pop()
@@ -338,5 +340,6 @@ def test_every_wire_field_type_has_a_conversion() -> None:
             seen.add(cls)
             assert cls in converted, f"{name}: {cls.__qualname__}の変換がservice_stateにない"
             if cls in codec._names:
-                hints = typing.get_type_hints(cls)
+                # 型検査時だけimportする名前は、再公開しているstateの名前空間で解決する。 pyfltr: allow-comment
+                hints = typing.get_type_hints(cls, localns=vars(state))
                 pending.extend((f"{name}.{field}", hints[field]) for field in codec._field_names(cls))
