@@ -11,16 +11,20 @@ function Get-ProfileScriptState([string]$Executable) {
     $env:PSExecutionPolicyPreference = $null
     $env:PSModulePath = Join-Path (Split-Path -Parent $command.Source) 'Modules'
     try {
-        $output = @(& { $ErrorActionPreference = 'Continue'; & $command.Source -NoLogo -NoProfile -NonInteractive -Command '[string](Get-ExecutionPolicy)' 2>$null })
-        $policy = if ($LASTEXITCODE -eq 0 -and $output.Count -eq 1) { "$($output[0])".Trim() } else { '' }
+        $output = @(& { $ErrorActionPreference = 'Continue'; & $command.Source -NoLogo -NoProfile -NonInteractive -Command '[string](Get-ExecutionPolicy)' 2>&1 })
+        $lines = @($output | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] })
+        $policy = if ($LASTEXITCODE -eq 0 -and $lines.Count -eq 1) { "$($lines[0])".Trim() } else { '' }
+        $detail = "終了コード $LASTEXITCODE、出力: $(($output | ForEach-Object { "$_" }) -join ' ')"
     } catch {
         $policy = ''
+        $detail = "$_"
     } finally {
         $env:PSExecutionPolicyPreference, $env:PSModulePath = $inherited
     }
     if ($policy -in 'RemoteSigned', 'Unrestricted', 'Bypass') { return 'Allowed' }
     if ($policy -in 'Restricted', 'AllSigned') { return 'Blocked' }
-    Write-Warning "${Executable}の実行ポリシーを判別できないため、PowerShellのプロファイルを変更しません。取得値: '$policy'"
+    Write-Warning ("${Executable}の実行ポリシーを判別できないため、このエディションのPowerShellのプロファイルは変更しません（$detail）。" +
+        "``& '$($command.Source)' -NoProfile -Command Get-ExecutionPolicy``で実行ポリシーを表示できることを確かめてから、update-dotfilesを再実行してください。")
     return 'Unknown'
 }
 
@@ -46,7 +50,8 @@ foreach ($edition in @{ Name = 'WindowsPowerShell'; Executable = 'powershell' },
     if ($state -eq 'Blocked') {
         if ($null -eq $content -or -not $content.Contains($appended)) { continue }
         if ($protected) {
-            Write-Warning "署名または文字コードを確認してください。追記したマウス報告解除の読み込みを外せません: $path"
+            Write-Warning ("実行ポリシーがスクリプトを許さないのに、署名付きか文字コードを判別できないプロファイルのため、追記したマウス報告解除の読み込み行を外せません: $path`n" +
+                "起動時の読み込みエラーを止めるには、mouse_prompt.ps1を読み込む行を手で削除し、署名付きなら署名し直してください。")
             continue
         }
         # 利用者の記述を文字コードによらず保つため、追記分のバイト列だけを除く（ISO-8859-1はバイトと文字が1対1）。  pyfltr: allow-comment

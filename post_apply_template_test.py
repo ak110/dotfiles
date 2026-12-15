@@ -636,8 +636,9 @@ _MOUSE_PROMPT_EDITIONS = ("WindowsPowerShell", "PowerShell")
 # pwshは起動時に自身の導入先をPATHの先頭へ足すため、偽の実行体は導入処理と同じプロセスでPATHへ置く。  pyfltr: allow-comment
 _MOUSE_PROMPT_DRIVER = r"""
 param([string]$Installer, [string]$Steps, [string]$Bin)
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $env:PATH = $Bin + [IO.Path]::PathSeparator + $env:PATH
-$results = foreach ($step in @(Get-Content -Raw -LiteralPath $Steps | ConvertFrom-Json)) {
+$results = foreach ($step in (Get-Content -Raw -LiteralPath $Steps | ConvertFrom-Json)) {
     foreach ($item in $step.env.PSObject.Properties) { Set-Item "Env:$($item.Name)" $item.Value }
     $failed = $false
     try {
