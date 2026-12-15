@@ -16,7 +16,7 @@ from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
 from agent_toolkit._testing.process_flow_publication_support import _integrated_report as _integrated_report
 from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
-from agent_toolkit._testing.process_flow_publication_support import _pin as _pin
+from agent_toolkit._testing.process_flow_publication_support import _proof as _proof
 from agent_toolkit._testing.process_flow_publication_support import _publication_lane as _publication_lane
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
@@ -189,32 +189,8 @@ def test_ci_fix_is_checked_with_unsent_finalizations(flow: _Flow, case: str) -> 
         code, _, err = _integrate(flow, lane, heads[-1], _manifest(flow, rows, processed_wis=[]))
         assert code == 0, err
     head = heads[-1]
-
-    def source(name: str, text: str) -> str:
-        path = flow.tmp / name
-        path.write_text(text, encoding="utf-8")
-        return _pin(path)
-
-    proof = {
-        "lane": lane["lane"],
-        "repository": "github.com/test/repo",
-        "ref": "refs/heads/main",
-        "base": base,
-        "head": head,
-        "run": "111",
-        "remote": source("remote", f"{base}\trefs/heads/main"),
-        "prior": _pin(prior),
-        "analysis": source("analysis", f"原因分析結果: {base} run 111 job 112 failure 原因{base}\n修正認可根拠: {wi}"),
-        "contract": source("contract", f"## 条項1\n\n- 出典: CI記録 111 job 112、{wi}\n"),
-        "review": source(
-            "review",
-            f"状態: completed\nレビュー開始時点: {start}\nレビューHEAD: {head}\n未解決の指摘数: 0\n"
-            "条項1: 達成 — 根拠: src/fix.py:1",
-        ),
-        "fixes": [{"commit": oid, "cause": base, "jobs": ["112"], "clause": "条項1", "wis": [wi]} for oid in heads],
-    }
     names = [argument for name in expected for argument in ("--wi", name)]
-    args = ("--record", str(owner), *names, "--ci-fix", source("proof.json", json.dumps(proof)))
+    args = ("--record", str(owner), *names, "--ci-fix", _proof(flow, lane, wi, base, head, heads, prior, start=start))
     code, out, err = _check_publication(flow, base, head, *args)
     assert code == 0, err
     assert sorted(json.loads(out)["wis"]) == sorted(expected)
