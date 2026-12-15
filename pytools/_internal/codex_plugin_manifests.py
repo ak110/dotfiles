@@ -60,6 +60,16 @@ BASICS_PLUGIN_TARGET = Path("agent-basics/.codex-plugin/plugin.json")
 HOOKS_TARGET = Path("agent-toolkit/hooks/hooks.codex.json")
 DEVELOPMENT_MARKETPLACE_SUFFIX = "-development"
 OPTIONAL_TARGETS = frozenset((MCP_CODEX_TARGET, AGENT_MCP_TARGET, HOOKS_TARGET))
+TRACKED_OUTPUT_TARGETS = (
+    AGENT_PLUGIN_TARGET,
+    BASICS_AGENT_PLUGIN_TARGET,
+    PLUGIN_TARGET,
+    BASICS_PLUGIN_TARGET,
+    MARKETPLACE_TARGET,
+    MCP_CODEX_TARGET,
+    AGENT_MCP_TARGET,
+    HOOKS_TARGET,
+)
 CODEX_ROOT_EXCLUDED = frozenset((Path("plugin.json"), Path("mcp.json")))
 CODEX_ROOT_NOTICE = (
     "# 自動生成ファイル\n\n"
