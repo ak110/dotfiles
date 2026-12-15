@@ -210,8 +210,10 @@ def test_independent_handoff_waits_for_release_without_forwarding_the_unconfirme
     assert successor not in (None, orchestrator) and ops.stopped == [orchestrator]
     ops.status[successor] = "completed"
     again.step(now + 60, "gen-1")
-    assert [(session, _ids(text)) for session, text in ops.sent] == [(orchestrator, ["end-1"]), (successor, ["end-2"])]
-    assert again.state.held_wake_items() == {"end-1"}
+    assert [(session, _ids(text)) for session, text in ops.sent] == [(orchestrator, ["end-1"]), (successor, ["end-1", "end-2"])]
+    assert f"前任（{orchestrator}）へ送ったが受理を確かめられなかった" in ops.sent[1][1]
+    assert not again.state.wake_attempts
+    assert not again.state.held_wake_items()
 
 
 @pytest.mark.parametrize("handoff", [False, True])
@@ -645,3 +647,66 @@ def test_restart_ignores_a_receipt_for_another_attempt(tmp_path, ops, monkeypatc
         again.step(NOW + 30, "gen-1")
         assert not again.state.held_wake_items()
         assert [_ids(text) for _, text in ops.sent] == ([["end-2"]] if mark == "accepted" else [["end-2"], ["end-1"]])
+
+
+def test_retired_orchestrator_unconfirmed_wakes_and_legacy_are_dropped_and_redelivered(
+    tmp_path: pathlib.Path, ops: FakeOps, capsys: pytest.CaptureFixture[str]
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    due_at = NOW + periodic.INTERVAL_SECONDS + 10
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    ops.replies = ["timeout"]
+    supervisor.step(due_at, "gen-1")
+    assert len(supervisor.state.wake_attempts) == 1
+    (ident,) = supervisor.state.wake_attempts
+    assert "queue" in supervisor.state.wake_attempts[ident]["periodic"]
+    assert supervisor.state.wake_attempts[ident]["items"] == ["end-1"]
+
+    supervisor.state.wake_attempts["legacy"] = supervisor_records.WakeAttempt(
+        session=orchestrator, items=[], at=due_at, periodic={}, rotation=None, cutoff=None, load_seen={}, token_notice=False
+    )
+    supervisor._save()
+    (tmp_path / "supervisor" / "handoff.json").write_text(json.dumps({"session_id": orchestrator}), encoding="utf-8")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due_at + 10, "gen-1")
+    successor = supervisor.state.orchestrator
+    assert successor not in (None, orchestrator)
+
+    capsys.readouterr()
+    ops.status[successor] = "completed"
+    supervisor.step(due_at + 20, "gen-1")
+    out = capsys.readouterr().out
+    assert f"宛先: {orchestrator}" in out and f"配送ID: {ident}" in out and "項目: end-1" in out
+    assert not supervisor.state.wake_attempts
+    assert len(ops.sent) == 1 and ops.sent[0][0] == successor
+    assert _ids(ops.sent[0][1]) == ["end-1"]
+    assert "queue" in _periodic_keys(ops.sent[0][1])
+    assert f"前任（{orchestrator}）へ送ったが受理を確かめられなかった" in ops.sent[0][1]
+
+
+def test_current_orchestrator_unconfirmed_wake_releases_only_periodic_after_turn_ends(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    due_at = NOW + periodic.INTERVAL_SECONDS + 10
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    ops.replies = ["timeout"]
+    supervisor.step(due_at, "gen-1")
+    assert len(supervisor.state.wake_attempts) == 1
+    (ident,) = supervisor.state.wake_attempts
+    assert "queue" in supervisor.state.wake_attempts[ident]["periodic"]
+
+    ops.status[orchestrator] = "running"
+    supervisor.step(due_at + 30, "gen-1")
+    assert not ops.sent
+    assert "queue" in supervisor.state.wake_attempts[ident]["periodic"]
+
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due_at + 60, "gen-1")
+    assert len(ops.sent) == 1 and ops.sent[0][0] == orchestrator
+    assert "queue" in _periodic_keys(ops.sent[0][1])
+    assert _ids(ops.sent[0][1]) == []
+    assert supervisor.state.held_wake_items() == {"end-1"}
+    assert supervisor.state.wake_attempts[ident]["periodic"] == {}

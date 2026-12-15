@@ -33,6 +33,8 @@
       "state": "private-notesのprocess-loop/messages/・marks/（tellの共有の受付と配達の印）、process-loop/supervisor/のstate.json（pending・読み位置・messages_done・オーケストレーターの世代・監査役）、handoff.json、handoffs/、audit/",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/supervisor_wakes.py",
         "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
         "agent-toolkit/agent_toolkit/_atk/loop/orchestrator_identity.py",
         "agent-toolkit/agent_toolkit/_atk/loop/message_box.py",

@@ -1,5 +1,5 @@
 ---
-verified-digest: 125c667b9aac7d6b2ffc53e2c7cc3b082c180bcf1d94f4644545c67da200b715
+verified-digest: ad9934fef744c1d725df3ccf603ce7bc1de8f7e83522b7f9c16525e4477764ec
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -11,11 +11,13 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_records.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_streaks.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_wakes.py
 ---
 
 # スーパーバイザーの点検の網羅検査
@@ -50,7 +52,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 照会 | 成功（会話の接続は、起動の最初の要求がClaudeの従量課金を指定していれば`payg`、なければ`subscription`）、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
 | 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
-| 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能 | `Operations.wake_status` |
+| 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能、解放した宛先に対する永久の未確定 | `Operations.wake_status` |
 | 失敗のUWI | 保存・終了の成功と失敗 | `Operations.open_failure`・`Operations.close_failure` |
 | 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
 
@@ -93,7 +95,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 性質6: モデルのturnが進む間と1回目の照会の失敗を除き、停止要求に次の点検で従う | 止めたつもりのprocess-loopが後任を起動し続ける |
 | 性質7: 外部の操作が成功するようになれば、4時間以内に動くオーケストレーターへ項目が届く | 原因が消えた後もprocess-loopが止まり続ける |
 | 性質8: 従量課金で起動できる間は、使える候補がないとして待たない | 予算が残るのに週次の解除まで止まる |
-| 性質9: 保留中の担当終了の行を次の起こしに混ぜず、同じ行を二重に届けない | 前任か後任が同じ項目に重ねて着手する |
+| 性質9: 保留中の担当終了の行を同じ宛先へ二重に届けず、退いた宛先への確証待ちだった行は注記を添えて今のオーケストレーターへ1回だけ届ける | 同じ宛先が重ねて着手するか、退いた宛先の未確定項目が注記なしまたは届かないまま残る |
 | 性質10: 列挙した交代では、スーパーバイザーが起こしを保留したことのある前任を解放するまで後任を起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
 
@@ -106,6 +108,16 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月15日、退いた宛先への確証待ちの打ち切りと、今の宛先のturn終了時の定期の仕事の解放を加え、解放した宛先の照会が永久に未確定を返すモデルと性質9へ改訂した後、Linuxで全範囲を実行した（6件、1,107秒）。
+性質1〜11に違反はなかった。
+従量課金なし・ありの順に点検回数を示す。
+
+- `short`: 2,591回・2,567回
+- `wide`: 207,340回・207,028回
+- `deep`: 814,703回・819,857回
+
+その後、`supervisor.py`を行数上限に合わせて`supervisor_wakes.py`・`supervisor_handoff.py`へ純粋に分割し、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめた。
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。
