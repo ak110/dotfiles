@@ -51,13 +51,11 @@ def register(app: quart.Quart) -> None:
             return {"error": "別のサイトから開始できません"}, 403
         data = await quart.request.get_json(silent=True)
         requested_url = data.get("url") if isinstance(data, dict) and isinstance(data.get("url"), str) else None
-        url = (
-            glatasks.normalize_url(requested_url)
-            if requested_url
-            else (await asyncio.to_thread(glatasks.configured_settings))[0]
-        )
-        if not url:
-            return {"error": "先にGLATasksのURLを設定して保存してください"}, 400
+        raw_url = requested_url if requested_url else (await asyncio.to_thread(glatasks.configured_settings))[0]
+        try:
+            url = glatasks.validate_http_url(raw_url, label="GLATasksのURL")
+        except glatasks.GlatasksConfigError as error:
+            return {"error": str(error)}, 400
         base_path = safe_base_path(quart.request.root_path)
         origin = quart.request.host_url.rstrip("/")
         redirect_uri = f"{origin}{base_path}{CALLBACK_PATH}"

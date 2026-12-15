@@ -27,6 +27,7 @@ def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkey
     monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "storage"))
     base = "https://tasks.example.com"
     updated_calls: list[dict[str, Any]] = []
+    deleted_sessions: list[str] = []
 
     def mcp_handler(request: httpx.Request) -> httpx.Response:
         assert request.headers.get("Authorization") == "Bearer tok-1"
@@ -40,14 +41,23 @@ def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkey
         name = body["params"]["name"]
         args = body["params"]["arguments"]
         if name == "lists.list":
-            payload: Any = {"lists": [{"id": 10, "name": "AI依頼"}]}
+            payload: Any = [{"id": 10, "title": "AI依頼", "sortOrder": 1, "status": "active", "todoCount": 0}]
         elif name == "tasks.list":
             payload = {
-                "tasks": [
-                    {"id": 101, "text": "https://x.com/example/status/1\nメモ", "status": "active", "tags": []},
-                    {"id": 102, "text": "処理中タスク", "status": "running", "tags": []},
-                    {"id": 103, "text": "完了済み", "status": "completed", "tags": []},
-                ]
+                "status": 200,
+                "data": [
+                    {
+                        "id": 101,
+                        "title": "https://x.com/example/status/1",
+                        "notes": "メモ",
+                        "status": "active",
+                        "kind": "normal",
+                        "tags": [],
+                    },
+                    {"id": 102, "title": "処理中タスク", "notes": "", "status": "running", "kind": "normal", "tags": []},
+                    {"id": 103, "title": "完了済み", "notes": "", "status": "completed", "kind": "normal", "tags": []},
+                ],
+                "lastModified": "2026-12-16T00:00:00.000Z",
             }
         elif name == "tasks.update":
             updated_calls.append(args)
@@ -58,6 +68,10 @@ def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkey
             200,
             json={"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": json.dumps(payload)}]}},
         )
+
+    def mcp_delete_handler(request: httpx.Request) -> httpx.Response:
+        deleted_sessions.append(str(request.headers.get("mcp-session-id") or ""))
+        return httpx.Response(204)
 
     transport = _mock_transport(
         {
@@ -75,6 +89,7 @@ def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkey
                 json={"access_token": "tok-1", "refresh_token": "ref-1", "expires_in": 3600},
             ),
             ("POST", f"{base}/mcp"): mcp_handler,
+            ("DELETE", f"{base}/mcp"): mcp_delete_handler,
         }
     )
 
@@ -92,13 +107,38 @@ def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkey
         assert listed["list_id"] == 10
         assert listed["count"] == 1
         assert listed["tasks"][0]["id"] == 101
+        assert listed["tasks"][0]["text"] == "https://x.com/example/status/1\nメモ"
 
         glatasks.update_task_status(base, 10, 101, status="running", client=client)
         glatasks.update_task_status(base, 10, 101, status="completed", append_note="AWI: 20261216-090000-001.md", client=client)
 
+        with pytest.raises(glatasks.GlatasksError):
+            glatasks.update_task_status(
+                base, 10, 999, status="completed", append_note="AWI: 20261216-090000-001.md", client=client
+            )
+
     assert updated_calls[0] == {"listId": 10, "taskId": 101, "status": "running"}
     assert updated_calls[1]["status"] == "completed"
-    assert updated_calls[1]["text"].endswith("AWI: 20261216-090000-001.md")
+    assert updated_calls[1]["text"] == "https://x.com/example/status/1\nメモ\nAWI: 20261216-090000-001.md"
+    assert deleted_sessions == ["sess-1"] * 6
+
+
+def test_discover_oauth_rejects_non_http_metadata_and_handles_invalid_json(tmp_path: pathlib.Path) -> None:
+    base = "https://tasks.example.com"
+    transport = _mock_transport(
+        {
+            ("GET", f"{base}/.well-known/oauth-authorization-server"): httpx.Response(
+                200,
+                json={"authorization_endpoint": "javascript:alert(1)"},
+            ),
+            ("POST", f"{base}/oauth/register"): httpx.Response(200, content=b"not-json"),
+        }
+    )
+    with httpx.Client(transport=transport) as client:
+        with pytest.raises(glatasks.GlatasksConfigError):
+            glatasks.discover_oauth(base, client=client)
+        with pytest.raises(glatasks.GlatasksConfigError):
+            glatasks.validate_http_url("javascript:alert(1)")
 
 
 def test_refresh_token_on_expiry_and_auth_error_on_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

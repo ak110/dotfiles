@@ -128,10 +128,13 @@ function showTab(name) {
 for (const tab of tabDefs) {
   tab.button.addEventListener("click", () => showTab(tab.name));
   tab.button.addEventListener("keydown", event => {
-    if (!["ArrowRight", "ArrowLeft"].includes(event.key)) return;
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const index = tabDefs.indexOf(tab);
-    const next = tabDefs[(index + (event.key === "ArrowRight" ? 1 : tabDefs.length - 1)) % tabDefs.length];
+    const nextIndex = event.key === "Home" ? 0
+      : event.key === "End" ? tabDefs.length - 1
+      : (index + (event.key === "ArrowRight" ? 1 : tabDefs.length - 1)) % tabDefs.length;
+    const next = tabDefs[nextIndex];
     showTab(next.name);
     next.button.focus();
   });
@@ -228,11 +231,13 @@ function directivesUnavailable() {
 function setDirectivesResult(text, kind) {
   directivesResult.hidden = !text;
   directivesResult.className = kind ? `notice notice-${kind}` : "notice";
+  directivesResult.setAttribute("role", kind === "error" ? "alert" : "status");
   directivesResult.textContent = text;
 }
 
 async function releaseKeptDirective(id, button) {
-  button.disabled = true;
+  if (button.getAttribute("aria-disabled") === "true") return;
+  button.setAttribute("aria-disabled", "true");
   setDirectivesResult("", "");
   try {
     const response = await fetch(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
@@ -242,14 +247,17 @@ async function releaseKeptDirective(id, button) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       setDirectivesResult(data.error ?? `解除の伝言を送れません（HTTP ${response.status}）。`, "error");
-      button.disabled = false;
+      button.removeAttribute("aria-disabled");
+      button.focus();
       return;
     }
     setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${data.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
+    directivesResult.focus();
     void refreshDirectives(wantedHost);
   } catch {
     setDirectivesResult("解除の伝言を送信できませんでした。", "error");
-    button.disabled = false;
+    button.removeAttribute("aria-disabled");
+    button.focus();
   }
 }
 
@@ -270,6 +278,7 @@ function renderDirectiveRow(row, {releasable}) {
     button.type = "button";
     button.className = "button-secondary process-loop-directive-release";
     button.textContent = "解除";
+    button.setAttribute("aria-label", `解除: ${row.id}`);
     button.addEventListener("click", () => void releaseKeptDirective(row.id, button));
     header.append(button);
   }
@@ -302,6 +311,8 @@ async function refreshDirectives(host) {
     directivesRequest?.abort();
     directivesHost = host;
     lastDirectivesKey = null;
+    tabTops.directives = 0;
+    setDirectivesResult("", "");
     directivesBody.hidden = true;
     directivesState.hidden = false;
     directivesState.textContent = "取得中…";

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 
 from agent_toolkit._atk import glatasks
 from agent_toolkit._atk import help_text as _atk_help
@@ -53,15 +52,13 @@ def _cmd_check(as_json: bool) -> int:
         payload = {"status": "auth_required", "url": url, "list_name": list_name, "error": str(error), "tasks": []}
         if as_json:
             print(json.dumps(payload, ensure_ascii=False))
-        else:
-            _outcome.report_failure(str(error), next_action="atk serveの設定画面からGLATasksと再連携する")
+        _outcome.report_failure(str(error), next_action="atk serveの設定画面からGLATasksと再連携する")
         return 2
     except glatasks.GlatasksError as error:
         payload = {"status": "error", "url": url, "list_name": list_name, "error": str(error), "tasks": []}
         if as_json:
             print(json.dumps(payload, ensure_ascii=False))
-        else:
-            _outcome.report_failure(str(error), next_action="GLATasksのURL・リスト名と接続を確認して再実行する")
+        _outcome.report_failure(str(error), next_action="GLATasksのURL・リスト名と接続を確認して再実行する")
         return 1
 
     payload = {"status": "ok", "url": url, **result}
@@ -94,16 +91,13 @@ def _cmd_update(list_id: int, task_id: int, status: str, append_note: str | None
     return 0
 
 
-def dispatch(args: argparse.Namespace) -> None:
+def dispatch(args: argparse.Namespace) -> int:
     if args.glatasks_subcommand == "check":
-        code = _cmd_check(bool(getattr(args, "as_json", False)))
-    elif args.glatasks_subcommand == "update":
-        code = _cmd_update(args.list_id, args.task_id, args.status, getattr(args, "append_note", None))
-    else:
-        _outcome.report_failure(
-            f"未知のglatasksサブコマンド: {args.glatasks_subcommand}",
-            next_action="atk wi glatasks --helpで利用できるサブコマンドを確認する",
-        )
-        code = 2
-    if code != 0:
-        sys.exit(code)
+        return _cmd_check(bool(getattr(args, "as_json", False)))
+    if args.glatasks_subcommand == "update":
+        return _cmd_update(args.list_id, args.task_id, args.status, getattr(args, "append_note", None))
+    _outcome.report_failure(
+        f"未知のglatasksサブコマンド: {args.glatasks_subcommand}",
+        next_action="atk wi glatasks --helpで利用できるサブコマンドを確認する",
+    )
+    return 2

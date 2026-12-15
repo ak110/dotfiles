@@ -291,7 +291,7 @@
             <select id="create-branch" name="target_branch"></select>
           </div>
           <div id="awi-fields" class="dialog-field">
-            <label class="force-confirmation">
+            <label class="display-option" for="create-confirm-plan">
               <input id="create-confirm-plan" name="confirm_plan" type="checkbox">
               方針を確認してから進める
             </label>
@@ -465,7 +465,7 @@
       </section>
       <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column">
         <p id="process-loop-directives-state" role="status">取得中…</p>
-        <p id="process-loop-directives-result" class="notice" role="status" hidden></p>
+        <p id="process-loop-directives-result" class="notice" role="status" tabindex="-1" hidden></p>
         <div id="process-loop-directives-body" hidden>
           <section class="process-loop-directive-group" aria-labelledby="process-loop-kept-heading">
             <h3 id="process-loop-kept-heading">解除まで続けて守る指示</h3>
@@ -474,7 +474,6 @@
           </section>
           <section class="process-loop-directive-group" aria-labelledby="process-loop-judgment-heading">
             <h3 id="process-loop-judgment-heading">オーケストレーターが記録した判断</h3>
-            <p class="secondary-text">訂正や解除が必要なときは、上の「介入」から伝言を送ってください。</p>
             <p id="process-loop-judgment-empty" class="secondary-text" hidden>記録されている判断はありません。</p>
             <ul id="process-loop-judgment-list" class="process-loop-directive-list"></ul>
           </section>

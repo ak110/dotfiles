@@ -411,8 +411,7 @@ def dispatch(
     if sub == "glatasks":
         from agent_toolkit._atk.wi import glatasks_cli as _glatasks_cli  # noqa: PLC0415
 
-        _glatasks_cli.dispatch(args)
-        return 0
+        return _glatasks_cli.dispatch(args)
     if sub == "wait":
         return _wait.cmd_wait(args, _private_notes.default_private_notes(home))
     private_notes = (

@@ -42,6 +42,16 @@ def normalize_url(url: str) -> str:
     return url.strip().rstrip("/")
 
 
+def validate_http_url(url: str, *, label: str = "URL") -> str:
+    normalized = normalize_url(url)
+    if not normalized:
+        raise GlatasksConfigError(f"{label}が設定されていません")
+    parsed = urllib.parse.urlsplit(normalized)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise GlatasksConfigError(f"{label}はhttp://またはhttps://で始まる有効なURLを指定してください")
+    return normalized
+
+
 def configured_settings() -> tuple[str, str]:
     url = normalize_url(config.resolve_mutable_setting("glatasks_url"))
     list_name = config.resolve_mutable_setting("glatasks_list_name").strip()
@@ -104,9 +114,7 @@ def _pkce_pair() -> tuple[str, str]:
 
 
 def discover_oauth(base_url: str, *, client: httpx.Client | None = None) -> dict[str, str]:
-    base = normalize_url(base_url)
-    if not base:
-        raise GlatasksConfigError("GLATasksのURLが設定されていません")
+    base = validate_http_url(base_url, label="GLATasksのURL")
     defaults = {
         "authorization_endpoint": f"{base}/oauth/authorize",
         "token_endpoint": f"{base}/oauth/token",
@@ -121,8 +129,9 @@ def discover_oauth(base_url: str, *, client: httpx.Client | None = None) -> dict
             meta = response.json()
             if isinstance(meta, dict):
                 for key in ("authorization_endpoint", "token_endpoint", "registration_endpoint"):
-                    if isinstance(meta.get(key), str) and meta[key]:
-                        defaults[key] = meta[key]
+                    raw_value = meta.get(key)
+                    if isinstance(raw_value, str) and raw_value.strip():
+                        defaults[key] = validate_http_url(raw_value, label=f"OAuthメタデータの{key}")
     except httpx.HTTPError, ValueError:
         pass
     finally:
@@ -137,9 +146,7 @@ def start_oauth(
     *,
     client: httpx.Client | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    base = normalize_url(base_url)
-    if not base:
-        raise GlatasksConfigError("GLATasksのURLが設定されていません")
+    base = validate_http_url(base_url, label="GLATasksのURL")
     own_client = client is None
     http = httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) if client is None else client
     try:
@@ -157,10 +164,12 @@ def start_oauth(
         if reg_response.status_code >= 400:
             raise GlatasksError(f"GLATasksのOAuthクライアント登録に失敗しました（HTTP {reg_response.status_code}）")
         reg_data = reg_response.json()
+        if not isinstance(reg_data, dict):
+            raise GlatasksError("GLATasksのOAuthクライアント登録応答がJSONオブジェクトではありません")
         client_id = reg_data.get("client_id")
         if not isinstance(client_id, str) or not client_id:
             raise GlatasksError("GLATasksのOAuthクライアント登録応答にclient_idがありません")
-    except httpx.HTTPError as error:
+    except (httpx.HTTPError, ValueError) as error:
         raise GlatasksError(f"GLATasksへ接続できません: {error}") from error
     finally:
         if own_client:
@@ -215,7 +224,9 @@ def finish_oauth(
         if response.status_code >= 400:
             raise GlatasksAuthError(f"GLATasksのトークン交換に失敗しました（HTTP {response.status_code}）")
         token_data = response.json()
-    except httpx.HTTPError as error:
+        if not isinstance(token_data, dict):
+            raise GlatasksError("GLATasksのトークン応答がJSONオブジェクトではありません")
+    except (httpx.HTTPError, ValueError) as error:
         raise GlatasksError(f"GLATasksのトークン取得に失敗しました: {error}") from error
     finally:
         if own_client:
@@ -255,11 +266,13 @@ def refresh_access_token(auth: dict[str, Any], *, client: httpx.Client | None = 
             },
         )
         if response.status_code in (400, 401, 403):
-            raise GlatasksAuthError("GLATasksの認証期限が切れました。atk serveの設定画面から再連携してください")
+            raise GlatasksAuthError("GLATasksの認証期限が過ぎました。atk serveの設定画面から再連携してください")
         if response.status_code >= 400:
             raise GlatasksError(f"GLATasksのトークン更新に失敗しました（HTTP {response.status_code}）")
         token_data = response.json()
-    except httpx.HTTPError as error:
+        if not isinstance(token_data, dict):
+            raise GlatasksError("GLATasksのトークン更新応答がJSONオブジェクトではありません")
+    except (httpx.HTTPError, ValueError) as error:
         raise GlatasksError(f"GLATasksのトークン更新に接続できません: {error}") from error
     finally:
         if own_client:
@@ -280,7 +293,7 @@ def refresh_access_token(auth: dict[str, Any], *, client: httpx.Client | None = 
 
 
 def _require_auth(base_url: str, *, client: httpx.Client | None = None) -> dict[str, Any]:
-    base = normalize_url(base_url)
+    base = validate_http_url(base_url, label="GLATasksのURL")
     auth = load_auth()
     if auth is None or not auth.get("access_token"):
         raise GlatasksAuthError("GLATasksと未連携です。atk serveの設定画面からOAuth連携を行ってください")
@@ -294,17 +307,20 @@ def _require_auth(base_url: str, *, client: httpx.Client | None = None) -> dict[
 
 def _parse_mcp_response(response: httpx.Response) -> dict[str, Any]:
     content_type = response.headers.get("content-type", "")
-    if "text/event-stream" in content_type:
-        messages = []
-        for line in response.text.splitlines():
-            if line.startswith("data:"):
-                payload = line[5:].strip()
-                if payload:
-                    messages.append(json.loads(payload))
-        if not messages:
-            raise GlatasksError("GLATasks MCPから空のストリーム応答が返りました")
-        return messages[-1]
-    data = response.json()
+    try:
+        if "text/event-stream" in content_type:
+            messages = []
+            for line in response.text.splitlines():
+                if line.startswith("data:"):
+                    payload = line[5:].strip()
+                    if payload:
+                        messages.append(json.loads(payload))
+            if not messages or not isinstance(messages[-1], dict):
+                raise GlatasksError("GLATasks MCPから空または不正なストリーム応答が返りました")
+            return messages[-1]
+        data = response.json()
+    except ValueError as error:
+        raise GlatasksError(f"GLATasks MCPの応答をJSONとして解析できません: {error}") from error
     if not isinstance(data, dict):
         raise GlatasksError("GLATasks MCPの応答がJSONオブジェクトではありません")
     return data
@@ -373,24 +389,29 @@ def call_mcp_tool(
                 raise GlatasksError(f"GLATasks MCP初期化に失敗しました（HTTP {init_resp.status_code}）")
             session_id = init_resp.headers.get("mcp-session-id")
             call_headers = {**headers, **({"mcp-session-id": session_id} if session_id else {})}
-            tool_resp = http.post(
-                endpoint,
-                headers=call_headers,
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 2,
-                    "method": "tools/call",
-                    "params": {"name": tool_name, "arguments": arguments},
-                },
-            )
-            if tool_resp.status_code == 401 and attempt == 0:
-                auth = refresh_access_token(auth, client=http)
-                continue
-            if tool_resp.status_code == 401:
-                raise GlatasksAuthError("GLATasksの認証が無効です。atk serveの設定画面から再連携してください")
-            if tool_resp.status_code >= 400:
-                raise GlatasksError(f"GLATasksツール{tool_name}の呼び出しに失敗しました（HTTP {tool_resp.status_code}）")
-            return _extract_tool_payload(_parse_mcp_response(tool_resp))
+            try:
+                tool_resp = http.post(
+                    endpoint,
+                    headers=call_headers,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {"name": tool_name, "arguments": arguments},
+                    },
+                )
+                if tool_resp.status_code == 401 and attempt == 0:
+                    auth = refresh_access_token(auth, client=http)
+                    continue
+                if tool_resp.status_code == 401:
+                    raise GlatasksAuthError("GLATasksの認証が無効です。atk serveの設定画面から再連携してください")
+                if tool_resp.status_code >= 400:
+                    raise GlatasksError(f"GLATasksツール{tool_name}の呼び出しに失敗しました（HTTP {tool_resp.status_code}）")
+                return _extract_tool_payload(_parse_mcp_response(tool_resp))
+            finally:
+                if session_id:
+                    with contextlib.suppress(httpx.HTTPError):
+                        http.delete(endpoint, headers=call_headers)
         raise GlatasksAuthError("GLATasksの認証に失敗しました")
     except httpx.HTTPError as error:
         raise GlatasksError(f"GLATasksへ接続できません: {error}") from error
@@ -399,12 +420,22 @@ def call_mcp_tool(
             http.close()
 
 
-def _extract_items(payload: Any, key: str) -> list[dict[str, Any]]:
+def _extract_items(payload: Any, *keys: str) -> list[dict[str, Any]]:
     if isinstance(payload, list):
         return [item for item in payload if isinstance(item, dict)]
-    if isinstance(payload, dict) and isinstance(payload.get(key), list):
-        return [item for item in payload[key] if isinstance(item, dict)]
+    if isinstance(payload, dict):
+        for key in keys:
+            if isinstance(payload.get(key), list):
+                return [item for item in payload[key] if isinstance(item, dict)]
     return []
+
+
+def _task_text(task: dict[str, Any]) -> str:
+    if isinstance(task.get("text"), str):
+        return task["text"]
+    title = str(task.get("title", ""))
+    notes = str(task.get("notes", ""))
+    return f"{title}\n{notes}" if notes else title
 
 
 def list_active_tasks(
@@ -414,17 +445,17 @@ def list_active_tasks(
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
     lists_payload = call_mcp_tool(base_url, "lists.list", {"showType": "active"}, client=client)
-    lists = _extract_items(lists_payload, "lists")
-    matched = next((row for row in lists if row.get("name") == list_name), None)
+    lists = _extract_items(lists_payload, "lists", "data")
+    matched = next((row for row in lists if row.get("title") == list_name), None)
     if matched is None:
         raise GlatasksConfigError(f"GLATasksに使用中のリスト「{list_name}」が見つかりません")
     list_id = int(matched["id"])
     tasks_payload = call_mcp_tool(base_url, "tasks.list", {"listId": list_id, "showType": "active"}, client=client)
-    tasks = _extract_items(tasks_payload, "tasks")
+    tasks = _extract_items(tasks_payload, "data", "tasks")
     active_tasks = [
         {
             "id": int(task["id"]),
-            "text": str(task.get("text", "")),
+            "text": _task_text(task),
             "status": str(task.get("status", "")),
             "tags": task.get("tags", []),
             "kind": str(task.get("kind", "normal")),
@@ -449,9 +480,11 @@ def update_task_status(
     arguments: dict[str, Any] = {"listId": list_id, "taskId": task_id, "status": status}
     if append_note:
         tasks_payload = call_mcp_tool(base_url, "tasks.list", {"listId": list_id, "showType": "all"}, client=client)
-        tasks = _extract_items(tasks_payload, "tasks")
+        tasks = _extract_items(tasks_payload, "data", "tasks")
         current = next((row for row in tasks if int(row.get("id", -1)) == task_id), None)
-        current_text = str(current.get("text", "")) if current is not None else ""
+        if current is None:
+            raise GlatasksError(f"GLATasksの対象タスクが見つかりません（list_id={list_id}, task_id={task_id}）")
+        current_text = _task_text(current)
         note_line = append_note.strip()
         if note_line and note_line not in current_text:
             arguments["text"] = f"{current_text.rstrip()}\n{note_line}" if current_text.strip() else note_line
