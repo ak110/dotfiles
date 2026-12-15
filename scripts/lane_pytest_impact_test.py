@@ -3,11 +3,19 @@ import os
 import pathlib
 import subprocess
 from collections.abc import Callable
+from xml.etree import ElementTree as ET
 
 import lane_pytest_impact
 import pytest
 import yaml
 
+# 範囲試験の一時環境で失敗した試験の代表。前者は`sys.executable`の隣のruff・prek、  pyfltr: allow-comment
+# 後者はpyfltrのimportを使う。  pyfltr: allow-comment
+_PROJECT_ENVIRONMENT_NODES = (
+    "scripts/pyfltr_precommit_test.py::test_duplicate_with_unchanged_file_fails_static_checks",
+    "agent-toolkit/agent_toolkit/_common/plugin_environment_test.py"
+    "::test_public_launcher_child_receives_caller_environment_and_internal_restarts_succeed",
+)
 _WORKFLOW = pathlib.Path(__file__).parent.parent / ".github" / "workflows" / "ci.yaml"
 
 
@@ -104,8 +112,10 @@ def test_records_of_different_commits_are_not_merged(tmp_path: pathlib.Path) -> 
 _TESTSCOPE_NODE = "scripts/ci_pytest_select_test.py::test_selects_only_tests_that_ran_the_changed_code"
 
 
-def test_selected_tests_run_with_testscope_and_auto_selection_off(tmp_path: pathlib.Path, monkeypatch) -> None:
-    """選んだ試験は選定と同じくtestscopeを入れ、自動の選定を止めて実行する。  pyfltr: allow-comment"""
+def test_selected_tests_run_in_the_project_environment_with_testscope_and_auto_selection_off(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """選んだ試験はプロジェクトの環境で、testscopeの置き場所を足し、自動の選定を止めて実行する。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).parent.parent
     calls: list[tuple[list[str], dict[str, str] | None]] = []
 
@@ -113,32 +123,83 @@ def test_selected_tests_run_with_testscope_and_auto_selection_off(tmp_path: path
         calls.append((list(argv), kwargs.get("env")))
         return subprocess.CompletedProcess(argv, 0)
 
-    monkeypatch.setattr(lane_pytest_impact, "select", lambda _root, _records: [_TESTSCOPE_NODE, "scripts/x_test.py::t"])
+    sites: list[pathlib.Path] = []
+
+    def fake_select(_root, _records, site):
+        sites.append(site)
+        return [_TESTSCOPE_NODE, "scripts/x_test.py::t"]
+
+    monkeypatch.setattr(lane_pytest_impact, "select", fake_select)
     monkeypatch.setattr(lane_pytest_impact.process_tree, "run_with_timeout", fake_run)
     monkeypatch.chdir(root)
 
     assert lane_pytest_impact.main(["--records", str(tmp_path)]) == 0
 
     pytest_argv, env = next(call for call in calls if "pytest" in call[0])
-    requirement = lane_pytest_impact._testscope_requirement(root)  # noqa: SLF001
-    assert pytest_argv[:6] == ["uv", "run", "--frozen", "--with", requirement, "pytest"]
+    assert pytest_argv[:4] == ["uv", "run", "--frozen", "pytest"]
+    assert "--with" not in pytest_argv
     assert env is not None
     assert env["TESTSCOPE"] == "off"
+    assert env["PYTHONPATH"].split(os.pathsep)[0] == str(sites[0])
 
 
-def test_testscope_importing_test_is_collected_by_the_run_command(host_environ: Callable[[], dict[str, str]]) -> None:
+def test_testscope_alone_is_installed_into_the_given_place(tmp_path: pathlib.Path, monkeypatch) -> None:
+    """testscopeは依存を入れずに指定の置き場所へだけ入れ、仮想環境は変えない。  pyfltr: allow-comment"""
+    root = pathlib.Path(__file__).parent.parent
+    calls: list[list[str]] = []
+
+    def fake_run(argv, **_kwargs):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(lane_pytest_impact.process_tree, "run_with_timeout", fake_run)
+
+    assert lane_pytest_impact.install_testscope(root, tmp_path / "site") == tmp_path / "site"
+    requirement = lane_pytest_impact._testscope_requirement(root)  # noqa: SLF001
+    assert calls == [["uv", "pip", "install", "--quiet", "--no-deps", "--target", str(tmp_path / "site"), requirement]]
+
+
+def _run_command(
+    site: pathlib.Path, host_environ: Callable[[], dict[str, str]], *pytest_args: str
+) -> tuple[list[str], dict[str, str]]:
+    return lane_pytest_impact.with_testscope(site, "pytest", "-p", "no:cacheprovider", *pytest_args, base=host_environ())
+
+
+@pytest.mark.real_host
+def test_testscope_importing_test_is_collected_by_the_run_command(
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
+) -> None:
     """`importorskip("testscope")`を持つ試験のnodeも、実行の起動形で収集される（0件で失敗しない）。  pyfltr: allow-comment
 
-    miseのshimの`uv`を起動するため、子の環境だけホストへ戻す。
+    miseのshimの`uv`を起動するため、子の環境はホストへ戻す。
     """
     root = pathlib.Path(__file__).parent.parent
-    argv, env = lane_pytest_impact.with_testscope(
-        root, "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", _TESTSCOPE_NODE
-    )
+    site = lane_pytest_impact.install_testscope(root, tmp_path / "testscope", base=host_environ())
+    argv, env = _run_command(site, host_environ, "--collect-only", "-q", _TESTSCOPE_NODE)
 
-    completed = subprocess.run(
-        argv, cwd=root, env={**host_environ(), "TESTSCOPE": env["TESTSCOPE"]}, capture_output=True, text=True, check=False
-    )
+    completed = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, check=False)
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "1 test collected" in completed.stdout
+
+
+@pytest.mark.real_host
+def test_tests_needing_the_project_environment_pass_under_the_run_command(
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
+) -> None:
+    """`sys.executable`の隣のツールや開発用の依存を使う試験も、実行の起動形で通る。  pyfltr: allow-comment
+
+    `uv run --with`の一時環境では、ruff・prekが`sys.executable`の隣に無くpyfltrもimportできず失敗した（080003-001）。
+    """
+    root = pathlib.Path(__file__).parent.parent
+    site = lane_pytest_impact.install_testscope(root, tmp_path / "testscope", base=host_environ())
+    junit = tmp_path / "junit.xml"
+    argv, env = _run_command(site, host_environ, "-q", f"--junitxml={junit}", *_PROJECT_ENVIRONMENT_NODES)
+
+    completed = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, check=False)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    suites = list(ET.parse(junit).getroot().iter("testsuite"))
+    counts = {key: sum(int(suite.get(key, "0")) for suite in suites) for key in ("tests", "failures", "errors", "skipped")}
+    assert counts["tests"] > 0, counts
+    assert counts["failures"] == counts["errors"] == counts["skipped"] == 0, counts

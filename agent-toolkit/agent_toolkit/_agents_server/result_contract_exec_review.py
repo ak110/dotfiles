@@ -15,7 +15,7 @@ _REVIEW_HEAD = "レビューHEAD:"
 _START = "レビュー開始時点:"
 _OID = re.compile(r"[0-9a-f]{40}")
 _EXIT_CODE = re.compile(r"終了|exit|rc=", re.IGNORECASE)
-_ABSOLUTE_PATH = re.compile(r"(/[^\s（）()、,]+)")
+_ABSOLUTE_PATH = re.compile(r"(/[^\s（）()「」、。，,；;]+)")
 _DOCUMENT_SUFFIXES = ("*.md", "*.md.tmpl")
 _ORIGINAL = "正式原本:"
 _READER = "読者別探索:"
@@ -25,6 +25,8 @@ _NO_DOCUMENTS = "文章成果物なし"
 READER_EXAMPLES = (
     '読者別探索: {"files":{"<相対パス>":{"sessions":["<ID>"]}},"external":{}}',
     '読者別探索: {"files":{"<相対パス>":{"omission":"再点検対象なし"}},"external":{}}',
+    '読者別探索: {"files":{"<相対パス>":{"direct":[{"読者像":"<読者像>","判定":"<判定>",'
+    '"根拠":"<根拠>","証拠":"<証拠の絶対パス>"}]}},"external":{}}',
     "読者別探索: 文章成果物なし",
 )
 RECURRENCE_EXAMPLES = (

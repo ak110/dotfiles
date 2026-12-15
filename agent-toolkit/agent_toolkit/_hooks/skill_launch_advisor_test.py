@@ -515,13 +515,14 @@ def test_subagents_are_not_warned_for_prevention_reports(tmp_path: pathlib.Path,
 
 
 @pytest.mark.parametrize(
-    ("classification", "review", "kind", "success", "expected"),
+    ("classification", "review", "kind", "success", "expected", "body"),
     [
-        ("是正", False, "completion", True, 1),
-        ("是正", True, "completion", True, 0),
-        ("要望", False, "completion", True, 0),
-        ("是正", False, "completion", False, 0),
-        ("是正", False, "progress", True, 0),
+        ("是正", False, "completion", True, 1, "処置を記録しました。"),
+        ("是正", False, "completion", True, 1, _PREVENTION_REPORT),
+        ("是正", True, "completion", True, 0, _PREVENTION_REPORT),
+        ("要望", False, "completion", True, 0, _PREVENTION_REPORT),
+        ("是正", False, "completion", False, 0, "処置を記録しました。"),
+        ("是正", False, "progress", True, 0, "処置を記録しました。"),
     ],
 )
 def test_review_notice_for_delivered_report_outside_tail(
@@ -532,7 +533,9 @@ def test_review_notice_for_delivered_report_outside_tail(
     kind: str,
     success: bool,
     expected: int,
+    body: str,
 ) -> None:
+    """`再発防止:`の行を送達した報告の本文だけに書き、最後の回答を短くしても案内する（093322-002）。  pyfltr: allow-comment"""
     case = Case(tmp_path, monkeypatch)
     case.turn("h1", f"分類: {classification}")
     if review:
@@ -541,7 +544,7 @@ def test_review_notice_for_delivered_report_outside_tail(
     case.start_skill("agent-basics:bugfix")
     result = _result("report", failed=not success)
     result["message"]["content"][0]["content"] = [{"type": "text", "text": '{"ok":true}'}]
-    case.append(_call(_REPORT, {"kind": kind, "message": "処置を記録しました。"}, "report"), result)
+    case.append(_call(_REPORT, {"kind": kind, "message": body}, "report"), result)
     context = case.stop("以上です。").get("hookSpecificOutput", {}).get("additionalContext", "")
     assert _count(context, _RECURRENCE) == expected
     assert _count(context, _CORRECTION) == 0

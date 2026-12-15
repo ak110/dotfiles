@@ -83,7 +83,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--review-contract", default="", help="起動時と同じ review_contract")
     parser.add_argument("--originals", default="", help="起動時に明示した保存WI原本一覧の絶対パス")
     parser.add_argument("--review-basis", default="", help="起動時の入力 `レビュー基準`")
-    parser.add_argument("--wi-record", default="", help="起動時の入力 `WI記録`")
+    parser.add_argument(
+        "--wi-record",
+        action="append",
+        default=[],
+        help="起動時の入力 `WI記録` の値（複数のWIは1つの値に空白か読点で並べるか、反復で渡す。反復の値は空白で連結する）",
+    )
     parser.add_argument("--rewrite-map", default="", help="再レビューで受けた`rewrite_map`（あれば）")
     args = parser.parse_args(argv)
     if args.verification_original and not args.save:
@@ -108,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.review_basis:
         inputs["レビュー基準"] = args.review_basis
     if args.wi_record:
-        inputs["WI記録"] = args.wi_record
+        inputs["WI記録"] = " ".join(args.wi_record)
     reason = exec_review_reason(text, cwd=str(pathlib.Path(args.cwd).resolve()), inputs=inputs)
     if reason is not None:
         print(f"失敗: {reason}", file=sys.stderr)

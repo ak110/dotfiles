@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server import api_credits, codex_quota, engine_availability
-from agent_toolkit._agents_server.codex_protocol import AppServerError
+from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable, redact_diagnostic
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
 from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, connection_limit, runtime_environment
@@ -221,7 +221,12 @@ async def select(
         state = usable(kind, candidate)
         if state is None:
             if primary is None and not available:
-                raise AppServerError("現在のCodex認証を確認できないため、接続先を選べない") from auth_error
+                raise StartCandidateUnavailable(
+                    "現在のCodex認証を確認できないため、接続先を選べない"
+                    f"（account/read: {type(auth_error).__name__}: {redact_diagnostic(str(auth_error))}）",
+                    scope="launch_engine",
+                    next_action="`codex login status`と`atk config usage`でCodexの認証と利用枠を確かめる",
+                ) from auth_error
             break
         if state:
             available.append(candidate)
@@ -230,10 +235,6 @@ async def select(
             if config_resolution.PAYG_MODE.get() == "exclude" and any(
                 usable(kind, candidate) is True for kind, candidate in codex_connection.provider_entries(role, payg_mode="only")
             ):
-                from agent_toolkit._agents_server.codex_protocol import (
-                    StartCandidateUnavailable,
-                )
-
                 raise StartCandidateUnavailable(
                     "Codexのサブスクリプション接続が無いため1巡目では起動せず、他候補を先に試す",
                     scope="launch_engine",

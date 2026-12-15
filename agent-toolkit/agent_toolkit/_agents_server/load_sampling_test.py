@@ -200,3 +200,82 @@ def test_expose_reports_sessions_left_for_the_next_save(tmp_path: pathlib.Path, 
     assert retained_results.expose_legacy_slots(tmp_path, "root.json") is True
     monkeypatch.setattr(retained_results, "_locked", original)
     assert retained_results.expose_legacy_slots(tmp_path, "root.json") is False
+
+
+def _read_and_burn(path: pathlib.Path) -> int:
+    sum(range(200_000))
+    return len(path.read_bytes())
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/thread-self/io"), reason="スレッドの読み取りを数えられない環境")
+def test_per_connection_threads_count_cpu_and_reads_after_they_end(tmp_path: pathlib.Path) -> None:
+    """接続ごとのスレッドは終了しても、呼出しごとに数えたCPUと読み取りが区間に残る。  pyfltr: allow-comment"""
+    data = tmp_path / "data.bin"
+    data.write_bytes(b"x" * 1_000_000)
+    totals = load_breakdown.Totals()
+    kind = load_breakdown.PER_CALL_THREAD_PREFIX
+    worker = threading.Thread(target=load_breakdown.counted_call, args=(totals, kind, _read_and_burn, data), name=f"{kind}_0")
+    worker.start()
+    worker.join()
+    values = totals.rotate()
+    assert values.thread_cpu_ns[kind] > 0
+    assert values.site_cpu_ns[f"{__name__.removeprefix('agent_toolkit.')}:_read_and_burn"] == values.thread_cpu_ns[kind]
+    assert values.thread_read_bytes[kind] >= 1_000_000
+    assert values.thread_read_count[kind] >= 1
+
+
+@_SAMPLING
+def test_sampler_leaves_per_connection_threads_to_the_call_count() -> None:
+    """接続ごとのスレッドは呼出しごとに数えるため、標本では数えず二重に足さない。  pyfltr: allow-comment"""
+    totals = load_breakdown.Totals()
+    sampler = load_breakdown.ThreadSampler(totals)
+    stop = threading.Event()
+    worker = threading.Thread(target=_burn_in_package, args=(stop,), name=f"{load_breakdown.PER_CALL_THREAD_PREFIX}_1")
+    worker.start()
+    try:
+        sampler.sample_once()
+        time.sleep(0.2)
+        sampler.sample_once()
+    finally:
+        stop.set()
+        worker.join()
+    assert load_breakdown.PER_CALL_THREAD_PREFIX not in totals.rotate().thread_cpu_ns
+
+
+def test_origins_count_connections_and_keep_only_the_most_frequent() -> None:
+    """接続元と要求の種類ごとに接続を数え、多いものだけを残して区間記録の大きさを抑える。  pyfltr: allow-comment"""
+    totals = load_breakdown.Totals()
+    token = load_breakdown.CURRENT.set(totals)
+    try:
+        for index in range(load_breakdown.SITE_LIMIT + 2):
+            for _ in range(index + 1):
+                load_breakdown.origin(f"python3:operation{index}")
+    finally:
+        load_breakdown.CURRENT.reset(token)
+    load_breakdown.origin("ignored:outside")
+    values = totals.rotate()
+    assert len(values.origins) == load_breakdown.SITE_LIMIT
+    assert values.origins[f"python3:operation{load_breakdown.SITE_LIMIT + 1}"] == load_breakdown.SITE_LIMIT + 2
+    assert values.origins["other"] == 1 + 2 + 3
+    assert "ignored:outside" not in values.origins
+
+
+@pytest.mark.asyncio
+async def test_async_peer_counts_its_calls_in_the_current_window() -> None:
+    """管理サービスの区間の中では、接続の送受信を接続ごとのスレッドの分として区間に数える。  pyfltr: allow-comment"""
+    from multiprocessing import Pipe
+
+    from agent_toolkit._agents_server import service_transport
+
+    left, right = Pipe()
+    totals = load_breakdown.Totals()
+    token = load_breakdown.CURRENT.set(totals)
+    try:
+        async with service_transport.AsyncPeer(left, load_breakdown.per_call_counter()) as owned:
+            right.send({"value": 1})
+            assert await owned.call(lambda peer: peer.recv()) == {"value": 1}
+    finally:
+        load_breakdown.CURRENT.reset(token)
+        right.close()
+    values = totals.rotate()
+    assert load_breakdown.PER_CALL_THREAD_PREFIX in values.thread_cpu_ns

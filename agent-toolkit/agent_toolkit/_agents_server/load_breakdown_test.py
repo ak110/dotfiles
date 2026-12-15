@@ -89,3 +89,24 @@ async def test_full_history_keeps_load_with_large_breakdowns(tmp_path: pathlib.P
     assert restored.windows[0].breakdown is None
     assert restored.windows[-1].breakdown is not None
     assert all(row.active_agents_peak == 8 for row in restored.windows)
+
+
+@pytest.mark.asyncio
+async def test_per_connection_threads_and_origins_reach_the_window_record(tmp_path: pathlib.Path) -> None:
+    """接続ごとのスレッドのCPU・読み取りと接続元の数が、負荷の区間の記録ファイルに出る。  pyfltr: allow-comment"""
+    recorder = service_load.Recorder(tmp_path, "test", "111:222", counters=lambda: service_load.Counters(2))
+    kind = load_breakdown.PER_CALL_THREAD_PREFIX
+    with load_breakdown.CURRENT.set(recorder.totals):
+        await recorder.sample(at=0, wall_time=0, active=2, events=0)
+        recorder.totals.call(kind, "_agents_server.service_transport:receive", 7, (4096, 3))
+        load_breakdown.origin("python3:list_sessions")
+        load_breakdown.origin("python3:list_sessions")
+        for at in range(10, 301, 10):
+            await recorder.sample(at=at, wall_time=at, active=2, events=at)
+    row = schema.Snapshot.model_validate_json((tmp_path / "test.load.json").read_bytes()).windows[0]
+    assert row.breakdown is not None
+    assert row.breakdown.thread_cpu_ns[kind] == 7
+    assert row.breakdown.site_cpu_ns["_agents_server.service_transport:receive"] == 7
+    assert row.breakdown.thread_read_bytes == {kind: 4096}
+    assert row.breakdown.thread_read_count == {kind: 3}
+    assert row.breakdown.origins == {"python3:list_sessions": 2}

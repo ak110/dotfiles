@@ -15,7 +15,7 @@ from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import periodic, snapshot
 from agent_toolkit._atk.loop.runner import AgentsOperations
 from agent_toolkit._atk.serve import process_loop_status
-from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
+from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes, write_wi
 
 
 def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,6 +42,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["windows"]["3h"]["rotations"] == 1
 
     assert data["queue"]["ready"] == 3
+    assert data["queue"]["ready_inbox"] == 3
     assert data["queue"]["merge"] == {"ready": 1, "hold": 1, "processing": 0}
     assert data["queue"]["hold"] == 1
     assert data["queue"]["cooldown"] == 1
@@ -71,6 +72,25 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert "統合待ち" in text
     assert "統合準備2回" in text
     assert "load1 12.50 / 6コア" in text
+
+
+def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """処理中の着手できる項目は`ready`だけに数え、未着手だけの`ready_inbox`には数えない。  pyfltr: allow-comment"""
+    now = 1_796_640_000
+    notes = init_notes(tmp_path, now)
+    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    before = snapshot.collect(sup_dir, notes, now=now)["queue"]
+    write_wi(
+        notes / "2026" / "12" / "20261207-130000-001.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: processing",
+        body="# 処理中の通常AWI",
+    )
+
+    after = snapshot.collect(sup_dir, notes, now=now)["queue"]
+
+    assert (after["ready"], after["ready_inbox"]) == (before["ready"] + 1, before["ready_inbox"])
 
 
 def test_integration_queue_and_snapshot_use_the_same_lane_owner(

@@ -715,3 +715,41 @@ async def test_freeform_review_respects_unanswered_rows(tmp_path, text, has_tabl
         else:
             await manager.send_message(session.session_id, prompt=text)
             assert backend.send_calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instructed", [True, False])
+@pytest.mark.parametrize("answered", [True, False])
+async def test_freeform_launched_reviewer_receives_rereview(tmp_path, instructed, answered):
+    role = launch_requests.resolve_task_document_path("exec-review")
+    plan = tmp_path / "plan.md"
+    plan.touch()
+    table = plan.with_suffix(".exec-review.tsv")
+    review_table.init(table)
+    review_table.add(table, "2", "exec-review", "module.py:10", "指摘")
+    if answered:
+        review_table.record_decision(table, 1, repair_decision("不採用", scope="通常利用での実害"))
+        review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("契約に一致"))
+    prompt = (
+        f"実行レビュー担当として、次の役割文書の手順を全文読んで実行せよ: {role}（週次枠の枯渇のため自由本文で起動している）\n"
+        f"入力:\nレビュー基準: 計画\n計画: {plan}\n\n補足:\n- WIの原本は計画の付属記録にある\n- 差分の範囲を判定する\n"
+        '<atk-auto source="agents-server" kind="work-contract">\n継続なら既存の引き継ぎ記録を読む。\n</atk-auto>\n'
+    )
+    async with _manager_with_fake("codex") as (manager, backend):
+        session = await backend.start(prompt, str(tmp_path), "direct", "high")
+        session.prompt = prompt
+
+        async def send() -> None:
+            if instructed:
+                await manager.send_message(session.session_id, instruction="再レビューせよ", extra_params={"round": "3"})
+            else:
+                await manager.send_message(session.session_id, prompt="再レビューしてください")
+
+        if answered:
+            await send()
+            assert backend.send_calls == 1
+        else:
+            with pytest.raises(ActionableError, match="未応答") as error:
+                await send()
+            assert "row-id 1" in error.value.message
+            assert backend.send_calls == 0

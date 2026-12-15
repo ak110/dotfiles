@@ -128,6 +128,7 @@ def _scan_queue(
     assigned = {name for names in (lanes or {}).values() for name in names}
     candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "回答済みUWI": []}
     ready_count = 0
+    ready_inbox_count = 0
     hold_count = 0
     unanswered_uwi = 0
     for row in entries:
@@ -136,6 +137,7 @@ def _scan_queue(
         is_ready = row.path.name in ready_set
         if is_ready:
             ready_count += 1
+            ready_inbox_count += row.state == "inbox"
         if row.kind == wi_constants.WI_TYPE_AWI:
             if row.state == "hold":
                 hold_count += 1
@@ -168,7 +170,9 @@ def _scan_queue(
         if row.state in wi_constants.WI_ACTIVE_STATES
     ]
     return {
+        # readyは処理中の項目も数え、ready_inboxは未着手（inbox）の項目だけを数える。  pyfltr: allow-comment
         "ready": ready_count,
+        "ready_inbox": ready_inbox_count,
         "backlog_regular": process_loop_status.backlog_of(notes, rows, None if lanes is None else assigned, now),
         "unassigned": None
         if lanes is None

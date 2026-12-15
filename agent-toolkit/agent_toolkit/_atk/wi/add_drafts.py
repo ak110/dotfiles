@@ -278,7 +278,16 @@ class DraftBasis:
             return _git_command.run(["-C", str(self.worktree), *args], capture_output=True, text=True, check=False, timeout=10)
 
         branch_ref = self.branch_ref
-        if not branch_ref.startswith("refs/heads/"):
+        if not branch_ref.startswith(("refs/heads/", "refs/remotes/")):
+            remote_ref = f"refs/remotes/{branch_ref}"
+            local_ref = f"refs/heads/{branch_ref}"
+            if (
+                "/" in branch_ref
+                and git("show-ref", "--verify", "--quiet", remote_ref).returncode == 0
+                and git("show-ref", "--verify", "--quiet", local_ref).returncode != 0
+            ):
+                branch_ref = remote_ref
+        if not branch_ref.startswith(("refs/heads/", "refs/remotes/")):
             if "/" in branch_ref:
                 candidates: set[str] = set()
                 local_ref = f"refs/heads/{branch_ref}"
@@ -301,7 +310,7 @@ class DraftBasis:
             raise self._invalid_branch()
         if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", self.oid) is None:
             raise WebInputError("起草の基点には完全なOIDが必要", next_action=DRAFT_BASIS_NEXT)
-        branch = branch_ref.removeprefix("refs/heads/")
+        branch = branch_ref.removeprefix("refs/heads/").removeprefix("refs/remotes/")
         if registered_branch is not None:
             destination = f"refs/heads/{registered_branch}"
             ref = f"refs/remotes/origin/{registered_branch}"
@@ -336,11 +345,11 @@ class DraftBasis:
         if separate:
             if git("show-ref", "--verify", "--quiet", branch_ref).returncode != 0:
                 raise BasisMismatch(
-                    f"基点のローカルブランチが無い: {branch}（宛先: {ref}、{self.label()}）", next_action=DRAFT_BASIS_NEXT
+                    f"基点のブランチが無い: {branch}（宛先: {ref}、{self.label()}）", next_action=DRAFT_BASIS_NEXT
                 )
             if git("merge-base", "--is-ancestor", self.oid, branch_ref).returncode != 0:
                 raise BasisMismatch(
-                    f"基点のコミットがローカルブランチ{branch}の先端または祖先でない（宛先: {ref}、{self.label()}）",
+                    f"基点のコミットがブランチ{branch}の先端または祖先でない（宛先: {ref}、{self.label()}）",
                     next_action=DRAFT_BASIS_NEXT,
                 )
             common = git("merge-base", self.oid, tip)
@@ -369,12 +378,26 @@ class DraftBasis:
             raise WebInputError(f"{error.reason}（宛先: {ref}、{self.label()}）", next_action=error.next_action) from error
         missing: list[str] = []
         overlaps: list[str] = []
+        resolved: dict[str, frozenset[str]] = {}
+
+        def read_paths(reference: str) -> frozenset[str]:
+            # ディレクトリの言及は検索範囲や反映先を示すため照合せず、スキルの入口だけを前提とする。  pyfltr: allow-comment
+            if reference not in resolved:
+                kinds = {git("cat-file", "-t", f"{commit}:{reference}").stdout.strip() for commit in (tip, base)}
+                if "tree" not in kinds:
+                    resolved[reference] = frozenset({reference})
+                else:
+                    entry = f"{reference}/SKILL.md"
+                    present = any(git("cat-file", "-e", f"{commit}:{entry}").returncode == 0 for commit in (tip, base))
+                    resolved[reference] = frozenset({entry} if present else ())
+            return resolved[reference]
+
         for position, body in enumerate(bodies):
-            referenced = referenced_paths(body, roots, root_files)
-            if not referenced:
+            files = frozenset().union(*(read_paths(name) for name in referenced_paths(body, roots, root_files)))
+            if not files:
                 missing.append(f"{position + 1}件目")
                 continue
-            overlapped = [path for path in advance.paths if any(_covers(name, path) for name in referenced)]
+            overlapped = [path for path in advance.paths if path in files]
             if overlapped:
                 overlaps.append(f"{position + 1}件目の原稿: " + "、".join(overlapped))
         if overlaps:
@@ -437,7 +460,7 @@ class DraftBasis:
 
     @staticmethod
     def _invalid_branch(candidate: str | None = None) -> WebInputError:
-        forms = "refs/heads/<ブランチ>、または宛先に実在する / を含まないブランチ名"
+        forms = "refs/heads/<ブランチ>、宛先に実在する / を含まないブランチ名、または取得済みの宛先ref（origin/<系統>）"
         action = (
             f"--draft-baseのブランチには {candidate} を指定する"
             if candidate
@@ -481,16 +504,6 @@ def referenced_paths(body: str, roots: collections.abc.Set[str], root_files: col
         elif path.split("/", 1)[0] in roots:
             found.add(path)
     return frozenset(found)
-
-
-def _covers(reference: str, path: str) -> bool:
-    """参照がファイルなら同じパス、ディレクトリならその直下のファイルを覆う。  pyfltr: allow-comment
-
-    本文が名指しするファイルは読んだ前提であり、ディレクトリの言及は反映先や検索範囲を示すことが多い。
-    配下のすべての変更を重なりとすると、`agent-toolkit/skills`のような広い言及だけで無関係な変更が拒否の理由になるため、
-    ディレクトリは直下の追加・削除・変更だけを前提の変化として扱う。
-    """
-    return path == reference or (path.startswith(f"{reference}/") and "/" not in path[len(reference) + 1 :])
 
 
 @dataclasses.dataclass(frozen=True)

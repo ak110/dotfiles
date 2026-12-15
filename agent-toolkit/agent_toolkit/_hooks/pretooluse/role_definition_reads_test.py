@@ -42,22 +42,81 @@ def test_reading_subagent_definition_points_to_parent_document(roles: pathlib.Pa
     assert (str(roles / "exec-review.parent.md") in context) is warned
 
 
-@pytest.mark.parametrize(("task_role", "warned"), [("exec-review", False), ("implement", True)])
-def test_the_launched_role_may_reread_its_own_definition(
-    roles: pathlib.Path, monkeypatch: pytest.MonkeyPatch, task_role: str, warned: bool
+def _launched(
+    monkeypatch: pytest.MonkeyPatch, task_role: str | None, prompt: str = "", followups: tuple[str, ...] = ()
 ) -> None:
     monkeypatch.setenv(DELEGATED_SESSION_ENV, "1")
-    info = SimpleNamespace(launch_info=SimpleNamespace(task_role=task_role))
+    launch = SimpleNamespace(task_role=task_role, prompt=prompt, followup_prompts=followups)
+    info = SimpleNamespace(launch_info=launch)
     monkeypatch.setattr(
         role_definition_reads.session_registry,
         "resolve",
         lambda _sid: SimpleNamespace(resume_info=info, handoff_info=None),
     )
-    document = roles / "exec-review.subagent.md"
 
-    notice = role_definition_reads.subagent_definition_read_notice("Read", {"file_path": str(document)}, str(roles), "sid", {})
 
-    assert (notice is not None and "exec-review.parent.md" in notice) is warned
+def _notice(document: pathlib.Path, tool_name: str = "Read") -> str | None:
+    tool_input = {"file_path": str(document)} if tool_name == "Read" else {"command": f"cat {document}"}
+    return role_definition_reads.subagent_definition_read_notice(tool_name, tool_input, str(document.parent), "sid", {})
+
+
+@pytest.mark.parametrize(
+    ("task_role", "read", "warned"),
+    [
+        ("exec-review.subagent.md", "exec-review", False),
+        ("exec-review", "exec-review", False),
+        ("exec-review.subagent.md", "implement", True),
+        ("implement.subagent.md", "exec-review", True),
+    ],
+)
+def test_the_launched_role_may_reread_its_own_definition(
+    roles: pathlib.Path, monkeypatch: pytest.MonkeyPatch, task_role: str, read: str, warned: bool
+) -> None:
+    (roles / "implement.subagent.md").write_text("本文\n", encoding="utf-8")
+    _launched(monkeypatch, task_role)
+
+    notice = _notice(roles / f"{read}.subagent.md")
+
+    assert (notice is not None and f"`{read}.subagent.md`を読まない" in notice) is warned
+
+
+@pytest.mark.parametrize("tool_name", ["Read", "Bash"])
+@pytest.mark.parametrize(
+    ("read", "in_followup", "warned"),
+    [("wi-draft-review", False, False), ("wi-draft-review", True, False), ("implement", False, True)],
+)
+def test_freeform_delegate_may_read_the_role_named_in_its_request(
+    roles: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tool_name: str, read: str, in_followup: bool, warned: bool
+) -> None:
+    for name in ("wi-draft-review.subagent.md", "implement.subagent.md"):
+        (roles / name).write_text("本文\n", encoding="utf-8")
+    request = f"次の役割文書の手順を全文読んで実行せよ: {roles / 'wi-draft-review.subagent.md'}"
+    _launched(monkeypatch, None, "" if in_followup else request, (request,) if in_followup else ())
+
+    notice = _notice(roles / f"{read}.subagent.md", tool_name)
+
+    assert (notice is not None and f"`{read}.subagent.md`を読まない" in notice) is warned
+
+
+def test_delegate_without_role_or_request_is_warned(roles: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _launched(monkeypatch, None, "調査せよ")
+
+    assert _notice(roles / "exec-review.subagent.md") is not None
+
+
+@pytest.mark.parametrize(("parent", "mentioned"), [(True, True), (False, False)])
+def test_notice_names_parent_document_only_when_it_exists(roles: pathlib.Path, parent: bool, mentioned: bool) -> None:
+    role = "add-wi" if parent else "defect-investigation"
+    (roles / f"{role}.subagent.md").write_text("本文\n", encoding="utf-8")
+    if parent:
+        (roles / f"{role}.parent.md").write_text("本文\n", encoding="utf-8")
+
+    notice = _notice(roles / f"{role}.subagent.md")
+
+    assert notice is not None
+    assert (str(roles / f"{role}.parent.md") in notice) is mentioned
+    assert ".parent.md" in notice if mentioned else ".parent.md" not in notice
+    assert "atk run-script delegation-prompt" in notice
 
 
 def _git(*args: str) -> None:
@@ -87,16 +146,27 @@ def _repository(tmp_path: pathlib.Path) -> pathlib.Path:
     ],
 )
 @pytest.mark.parametrize("tool_name", ["Read", "Bash"])
+@pytest.mark.parametrize("name", ["exec-review", "newrole"])
 def test_reading_git_tracked_role_document_is_not_warned(
-    repository: pathlib.Path, relative: str, warned: bool, tool_name: str
+    repository: pathlib.Path, relative: str, warned: bool, tool_name: str, name: str
 ) -> None:
-    document = repository / relative / "exec-review.subagent.md"
+    document = repository / relative / f"{name}.subagent.md"
+    if name == "newrole":
+        document.write_text("作成中\n", encoding="utf-8")
     tool_input = {"file_path": str(document)} if tool_name == "Read" else {"command": f"cat {document}"}
     payload = {"tool_name": tool_name, "tool_input": tool_input, "cwd": str(repository)}
 
     context = _additional_context(_run(payload))
 
-    assert ("起動の準備では`exec-review.subagent.md`を読まない" in context) is warned
+    assert (f"起動の準備では`{name}.subagent.md`を読まない" in context) is warned
+
+
+def test_role_document_outside_git_is_warned(roles: pathlib.Path) -> None:
+    (roles / "newrole.subagent.md").write_text("作成中\n", encoding="utf-8")
+
+    notice = _notice(roles / "newrole.subagent.md")
+
+    assert notice is not None and "newrole.parent.md" not in notice
 
 
 @pytest.mark.parametrize(("agent_id", "warned"), [("a1b2c3", False), (None, True)])

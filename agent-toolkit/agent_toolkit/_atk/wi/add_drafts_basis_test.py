@@ -138,10 +138,11 @@ def test_pending_integration_as_basis(tmp_path, capsys, destination, changed, wr
     [
         ("`src/app.py`", [_write("docs/guide.md")]),
         ("src の説明は `docs/guide.md`", [_write("src/app.py")]),
-        ("`src/lib`", [_write("src/libx.py"), _write("docs/guide.md")]),
+        ("`src/lib`と`old.md`", [_write("src/libx.py"), _write("docs/guide.md")]),
         ("src/lib/ と old.md", [_write("docs/guide.md"), _rename("src/app.py", "src/main.py")]),
+        ("`rg -n VALUE src/lib`で探し、`src/libx.py`を直す", [_write("src/lib/util.py"), _write("src/app.py")]),
     ],
-    ids=["unrelated", "bare-root-directory", "similar-name", "two-commits"],
+    ids=["unrelated", "bare-root-directory", "similar-name", "two-commits", "search-scope-directory"],
 )
 def test_advanced_basis_without_overlap_preserves_body(tmp_path, capsys, destination, reference, changes):
     latest = [destination.advance(change, f"upstream {index}") for index, change in enumerate(changes)][-1]
@@ -174,11 +175,10 @@ def test_advanced_basis_without_overlap_preserves_body(tmp_path, capsys, destina
         ("新設する`src/new.py`", _write("src/new.py"), ["src/new.py"]),
         ("`old.md`", _rename("old.md", "docs/old.md"), ["old.md"]),
         ("`docs/old.md`（無いことを確かめた）", _rename("old.md", "docs/old.md"), ["docs/old.md"]),
-        ("`src/lib/`", _write("src/lib/util.py"), ["src/lib/util.py"]),
-        ("`src/`", _write("src/app.py"), ["src/app.py"]),
+        ("`rg -n VALUE src/lib`で探し、`src/lib/util.py`を直す", _write("src/lib/util.py"), ["src/lib/util.py"]),
         ("`old.md`", _write("old.md"), ["old.md"]),
     ],
-    ids=["modified", "added", "renamed-old", "renamed-new", "directory", "explicit-root-directory", "root-file"],
+    ids=["modified", "added", "renamed-old", "renamed-new", "named-file-beside-search-scope", "root-file"],
 )
 def test_advanced_basis_with_overlap_is_rejected(tmp_path, capsys, destination, reference, change, overlapped):
     destination.advance(change)
@@ -258,6 +258,17 @@ def test_body_without_repository_path_is_rejected(tmp_path, capsys, destination)
         assert "1件目の原稿の本文にリポジトリ相対パスが無く" in err
         assert "上流があれば取得し" in err
         assert "重なったファイル" not in err
+    assert not _saved(tmp_path)
+
+
+@pytest.mark.parametrize("reference", ["`src/lib/`", "`src/`と`agent-toolkit/agent_toolkit`の配下"])
+def test_body_with_only_directory_mentions_is_rejected(tmp_path, capsys, destination, reference):
+    destination.advance(_write("src/lib/util.py"))
+    for options, code in ((("--dry-run",), 0), ((), 1)):
+        assert _add(tmp_path, destination, _body(reference), options=options) == code
+        err = capsys.readouterr().err
+        assert "1件目の原稿の本文にリポジトリ相対パスが無く" in err
+        assert "原稿の参照するパスを変えた" not in err
     assert not _saved(tmp_path)
 
 
@@ -418,3 +429,28 @@ def test_edit_records_basis_for_changed_repo_only_from_new_destination(tmp_path,
     content = saved.read_text(encoding="utf-8")
     assert "target_repo: github.com/example/new-destination" in content
     assert f"target_commit: {other.base}" in content
+
+
+@pytest.mark.parametrize("form", ["origin/main", "refs/remotes/origin/main"])
+def test_fetched_destination_tip_is_accepted_while_local_branch_lags(tmp_path, capsys, destination, form):
+    tip = destination.advance(_write("src/app.py"))
+    local = git_repository.git_output(destination.repo, "rev-parse", "refs/heads/main")
+    options = ("--draft-base", form, tip)
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=(*options, "--dry-run")) == 0
+    preview = capsys.readouterr()
+    assert not preview.err
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 0
+    assert f"target_commit: {tip}" in _saved(tmp_path)[0]
+    assert git_repository.git_output(destination.repo, "rev-parse", "refs/heads/main") == local
+    assert git_repository.git_output(destination.repo, "rev-parse", "refs/remotes/origin/main") == tip
+
+
+def test_fetched_destination_ref_rejects_oid_outside_its_history(tmp_path, capsys, destination):
+    destination.advance(_write("docs/guide.md"))
+    git_repository.run_git(destination.repo, "switch", "-c", "side")
+    _write("src/app.py", "別系統")(destination.repo)
+    side = git_repository.commit_all(destination.repo, "side")
+    git_repository.run_git(destination.repo, "switch", "main")
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--draft-base", "origin/main", side)) == 1
+    assert "先端または祖先でない" in capsys.readouterr().err
+    assert not _saved(tmp_path)

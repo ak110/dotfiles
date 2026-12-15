@@ -74,7 +74,11 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
         f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
         f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'])}"
     )
-    print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}（依存先と一緒に処理できるAWIを含む）")
+    print(
+        f"着手できる通常のAWI: 未着手（inbox） {_count_text(counts['ready_regular'])}、"
+        f"処理中（processing）を含めると {_count_text(counts['ready_regular_with_processing'])}"
+        "（どちらも依存先と一緒に処理できるAWIを含む）"
+    )
 
 
 def build_status_parser(parser: argparse.ArgumentParser) -> None:

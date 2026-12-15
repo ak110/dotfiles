@@ -385,6 +385,14 @@ def problems(
     return found, warnings
 
 
+_REVIEW_NEXT_ACTION = (
+    "。根拠: agent-toolkit:process-wi/SKILL.md「統合の許可（オーケストレーター）」（マージありは実行レビューの合格を要し、"
+    "自己照合では代えない）。次の操作: agent-toolkit:exec-reviewで実行レビューを起動し、合格の証拠をreviewへ入れて"
+    "同じコマンドで報告し直す。マージせずに最終化する報告ならmergeをfalseにする"
+)
+"""マージありの統合準備で実行レビューの証拠が欠けた時に、拒否の行へ足す根拠と次の操作。  pyfltr: allow-comment"""
+
+
 def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
     """phaseごとの必須欄の欠落を、欄が求める形とともに返す。形の検査に失敗した報告の生のJSONにも使う。  pyfltr: allow-comment"""
     found = []
@@ -397,14 +405,15 @@ def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
             found.append(line)
     for name in _PHASE_REQUIRED_WHEN_MERGE.get(phase, ()):
         if name not in values:
-            found.append(
+            line = (
                 f"{name}が無い（phaseが{phase}の時は必須。マージなしで実行レビューが無い時は"
                 f"nullを明示する）。求める形: {expected_shape((name,))}"
             )
+            found.append(line + _REVIEW_NEXT_ACTION if values.get("merge") is True else line)
         elif values.get("merge") is True and values[name] is None:
             found.append(
                 f"{name}がnull（phaseが{phase}でmergeがtrueの時は実行レビューの証拠が必須。"
-                f"nullはマージなしで実行レビューが無い時だけ使う）。求める形: {expected_shape((name,))}"
+                f"nullはマージなしで実行レビューが無い時だけ使う）。求める形: {expected_shape((name,))}" + _REVIEW_NEXT_ACTION
             )
     for name in _PHASE_NON_EMPTY.get(phase, ()):
         if not values.get(name):

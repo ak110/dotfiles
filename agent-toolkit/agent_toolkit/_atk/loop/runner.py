@@ -43,7 +43,6 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.state_file import read_heartbeat
-from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
     delivery_class,
     display_time,
@@ -86,26 +85,43 @@ def orchestrator_cwd() -> pathlib.Path:
 
 
 def generation(plugin_root: pathlib.Path) -> str:
-    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。
+    """配布物の世代。実行時に読むファイルの内容と依存の固定内容（launch.py.lock）から決める。
 
-    試験と試験補助（`_testing/`）は実行時に読まないため含めず、
-    それだけの変更でオーケストレーターを交代させない。
+    hook・MCPの設定・画面の資産・スキルの資料も後任へ届けるため、試験と試験補助（`_testing/`）を除く全てのファイルを比べる。
+    版番号は含めない。公開のたびに版だけが変わり内容が同じ配布物でも交代させていたため、`plugin.json`は`version`を除いて比べる。
     公開中の配布物で動くときは、配布物のディレクトリが不変なので値も変わらない。
     `step`へ渡し、後任が読み込む配布物の変化を表す。  pyfltr: allow-comment
     """
     files = sorted(
         path
-        for pattern in ("agent_toolkit/**/*.py", "scripts/*", "skills/**/*.md")
-        for path in plugin_root.glob(pattern)
+        for path in plugin_root.rglob("*")
         if path.is_file()
-        and not path.name.endswith("_test.py")
+        and not path.name.endswith(_TEST_SUFFIXES)
+        and path.name != "conftest.py"
         and "__pycache__" not in path.parts
         and "_testing" not in path.parts
     )
-    code = code_digest(plugin_version(plugin_root), ((path.relative_to(plugin_root), path.read_bytes()) for path in files))
+    code = code_digest("", ((path.relative_to(plugin_root), _without_version(path)) for path in files))
     lock = plugin_root / "scripts" / "launch.py.lock"
     dependencies = hashlib.sha256(lock.read_bytes()).hexdigest()[:12] if lock.is_file() else "nolock"
     return f"code-{code[:12]}+deps-{dependencies}"
+
+
+_TEST_SUFFIXES = ("_test.py", "_test.ts", ".test.ts", ".test.tsx")
+
+
+def _without_version(path: pathlib.Path) -> bytes:
+    content = path.read_bytes()
+    if path.name != "plugin.json":
+        return content
+    try:
+        manifest = json.loads(content)
+    except ValueError:
+        return content
+    if not isinstance(manifest, dict):
+        return content
+    manifest.pop("version", None)
+    return json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
 def published_root(running: pathlib.Path) -> pathlib.Path | None:

@@ -4,14 +4,21 @@ import asyncio
 import datetime
 import hashlib
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, engine_availability, result_projection, resume_waits
+from agent_toolkit._agents_server import (
+    context_usage,
+    engine_availability,
+    launch_requests,
+    result_projection,
+    resume_waits,
+)
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.antigravity_acp import AcpSession
 from agent_toolkit._agents_server.cli_turn import CliTurnManager, decode_event, finalize_turn
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.launch_prompts import (
     LIGHTWEIGHT_LAUNCH_KINDS,
     PUBLIC_WAIT_NOTICE,
@@ -20,7 +27,7 @@ from agent_toolkit._agents_server.launch_prompts import (
     python_runtime_instructions,
 )
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, DelegateBackendError, SessionOwnerGoneError
-from agent_toolkit._agents_server.state import START_AVAILABILITY_TIMEOUT, LaunchKind, SessionState
+from agent_toolkit._agents_server.state import LaunchKind, SessionState
 from agent_toolkit._common import antigravity_cli, host_homes
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import ActionableError
@@ -98,6 +105,9 @@ class AntigravityManager(CliTurnManager):
         self._acp: dict[str, AcpSession] = {}
         self._rules: dict[str, str] = {}
         self._new_text: set[str] = set()
+        self._held_replies: dict[str, list[str]] = {}
+        self._api_key_processes: set[asyncio.subprocess.Process] = set()
+        self.before_held_reply: Callable[[SessionState], Awaitable[None]] | None = None
 
     @staticmethod
     def unavailable_reason(session: SessionState) -> str | None:
@@ -141,7 +151,9 @@ class AntigravityManager(CliTurnManager):
             rules = await run_file_operation(_user_rules)
             digest = hashlib.sha256(rules.encode()).hexdigest()
             system = f"{self.system_prompt(launch_kind)}\n\n{rules}" if conversation_id is None else ""
-            name = await acp.open(cwd, conversation_id, system, model, effort)
+            api_key = process in self._api_key_processes
+            self._api_key_processes.discard(process)
+            name = await acp.open(cwd, conversation_id, system, model, effort, api_key=api_key)
             self._acp[name] = acp
             if conversation_id is not None and self._rules.get(name) != digest:
                 prompt = f"{rules}\n\n{prompt}" if rules else prompt
@@ -156,16 +168,11 @@ class AntigravityManager(CliTurnManager):
             acp.turn_done.set()
             await acp.close_input()
 
+    def use_api_key(self, process: asyncio.subprocess.Process) -> None:
+        self._api_key_processes.add(process)
+
     async def prepare_active_reply(self, session: SessionState) -> None:
-        if (acp := self._acp.get(session.session_id)) is not None:
-            try:
-                async with asyncio.timeout(START_AVAILABILITY_TIMEOUT):
-                    await acp.cancel()
-                    await acp.turn_done.wait()
-                if session.terminal:
-                    return
-            except ConnectionError, TimeoutError:
-                pass
+        del session
         raise ActionableError(
             "Antigravity ACPの先行turnの終了を確認できない。追送はまだ送っていない。",
             next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
@@ -192,7 +199,21 @@ class AntigravityManager(CliTurnManager):
             await self._notify_waiters()
 
     async def send_message(self, session: SessionState, prompt: str) -> dict[str, Any]:
-        """保留した待機結果を引き継ぎ、同じ会話へ継続を配送する。"""
+        """実行中のturnへの追送は取り消さずに預かり、それ以外は保留した待機結果を引き継いで同じ会話へ配送する。
+
+        ACPには実行中のturnへ指示を足す手段がなく、2本目の`session/prompt`は先行turnを置き換えるため、
+        預かった追送は先行turnの終了後に受付順で1つの次のturnとして渡す。  pyfltr: allow-comment
+        """
+        validate_prompt(prompt)
+        async with session.turn_control_lock:
+            # 預かりが残る間は、終了済みのsessionへの追送も預かりの後ろへ並べて受付順を保つ。  pyfltr: allow-comment
+            if session.session_id in self._held_replies or (not session.terminal and session.session_id in self._acp):
+                await launch_requests.reject_stale_role_reply(session)
+                self._hold_reply(session, prompt)
+                return {"delivery": "queued", "previous_result": {}}
+        return await self._send_now(session, prompt)
+
+    async def _send_now(self, session: SessionState, prompt: str) -> dict[str, Any]:
         held = resume_waits.HeldTurn.capture(session)
         if held is not None:
             resume_waits.finalize_pending_result(session, touch=False)
@@ -202,6 +223,49 @@ class AntigravityManager(CliTurnManager):
             if held is not None:
                 held.restore(session)
             raise
+
+    def _hold_reply(self, session: SessionState, prompt: str) -> None:
+        queue = self._held_replies.setdefault(session.session_id, [])
+        queue.append(prompt)
+        if len(queue) == 1:
+            task = asyncio.create_task(self._deliver_held_replies(session))
+            self._tasks.add(task)
+            task.add_done_callback(self._forget_task)
+
+    async def _deliver_held_replies(self, session: SessionState) -> None:
+        session_id = session.session_id
+        try:
+            while queue := self._held_replies.get(session_id):
+                turn = next((task for task in self._tasks if self._task_sessions.get(task) == session_id), None)
+                if turn is not None and not turn.done():
+                    # 待つ側の取り消しで先行turnを止めないよう、turnの完了だけを観測する。  pyfltr: allow-comment
+                    await asyncio.wait({turn})
+                if self.sessions.get(session_id) is not session:
+                    self.LOG.warning(
+                        "預かった追送を渡す前にsessionが解放された: session_id=%s count=%d", session_id, len(queue)
+                    )
+                    return
+                prompts = list(queue)
+                if self.before_held_reply is not None:
+                    await self.before_held_reply(session)
+                await self._send_now(session, "\n\n".join(prompts))
+                session.reset_progress()
+                del queue[: len(prompts)]
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001  # 呼出元へ返せないため、未配送をsessionのerrorで示す
+            self.LOG.exception("預かった追送で次のturnを開始できない: session_id=%s", session_id)
+            undelivered = len(self._held_replies.get(session_id, ()))
+            session.error = {
+                **(session.error or {}),
+                "heldRepliesNotDelivered": undelivered,
+                "message": f"預かった追送{undelivered}件で次のturnを開始できず、配送していない: {error}",
+                "nextAction": "`atk agents wait`で先行turnの結果を受け取り、預けた追送を同じ本文で再送する",
+            }
+            session.touch()
+        finally:
+            self._held_replies.pop(session_id, None)
+            await self._notify_waiters()
 
     @staticmethod
     def event_session_id(payload: dict[str, Any]) -> str | None:

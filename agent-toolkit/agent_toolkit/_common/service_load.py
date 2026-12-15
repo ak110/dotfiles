@@ -29,6 +29,11 @@ class Breakdown(BaseModel):
     # スレッドの種類別と、CPUを使った時点の関数別のCPU（1秒ごとの標本）。旧形式では空。  pyfltr: allow-comment
     thread_cpu_ns: dict[str, Counter] = Field(default_factory=dict)
     site_cpu_ns: dict[str, Counter] = Field(default_factory=dict)
+    # 接続ごとのスレッドが呼出しごとに数えた読み取り（rchar・syscr）。終了したスレッドを含む。  pyfltr: allow-comment
+    thread_read_bytes: dict[str, Counter] = Field(default_factory=dict)
+    thread_read_count: dict[str, Counter] = Field(default_factory=dict)
+    # 接続元の実行ファイル名と要求の種類ごとの接続数。旧形式では空。  pyfltr: allow-comment
+    origins: dict[str, Counter] = Field(default_factory=dict)
 
 
 class Window(BaseModel):
