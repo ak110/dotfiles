@@ -359,6 +359,7 @@ async def test_real_deferred_update_retries_the_develop_publication_after_master
         assert registry.current() == prior
         assert service_distribution.isolated_scope(registry.directory, develop_root) is not None
         assert service_transport.process_alive(old["process"])
+        await _wait_for_child_file(tmp_path / "later-admitted", processes[0])
         (tmp_path / "finish-hold").touch()
         (tmp_path / "finish-turn").touch()
         master = await _CHECK_STARTUP(_launch_command(master_root))
