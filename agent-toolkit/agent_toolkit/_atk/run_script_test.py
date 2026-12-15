@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import next_action, plugin_environment
 from agent_toolkit._plan import locations
-from agent_toolkit._testing import git_repository, plan_fixture, termination_evidence_support
+from agent_toolkit._testing import git_repository, plan_fixture, subprocess_diagnostics, termination_evidence_support
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
 
@@ -26,12 +26,12 @@ def test_public_multi_turn_trials_prepares_and_grades_saved_artifacts(
     command = [sys.executable, "-m", "agent_toolkit.atk", "run-script", "multi-turn-trials", "--"]
     public = tmp_path / "public"
     environment = dict(os.environ)
-    listed = subprocess.run(
+    listed = subprocess_diagnostics.run_with_timeout_diagnostics(
         [*command, "--list"], capture_output=True, text=True, encoding="utf-8", env=environment, timeout=30, check=False
     )
     assert listed.returncode == 0, listed.stderr
     assert {row["case"]: row["kind"] for row in json.loads(listed.stdout)}[case] == kind
-    prepared = subprocess.run(
+    prepared = subprocess_diagnostics.run_with_timeout_diagnostics(
         [*command, "prepare", "--case", case, "--output", str(public)],
         capture_output=True,
         text=True,
@@ -49,7 +49,7 @@ def test_public_multi_turn_trials_prepares_and_grades_saved_artifacts(
         record = tmp_path / f"{record_kind}.json"
         record.write_text(json.dumps(example[record_kind], ensure_ascii=False), encoding="utf-8")
         result = tmp_path / "result.json"
-        graded = subprocess.run(
+        graded = subprocess_diagnostics.run_with_timeout_diagnostics(
             [
                 *command,
                 "grade",
@@ -100,7 +100,7 @@ def test_public_multi_turn_trials_execution_failure_has_retry_action(
         example["execution"].update(termination=ending, execution_errors=failures)
         execution.write_text(json.dumps(example["execution"], ensure_ascii=False), encoding="utf-8")
         result = tmp_path / f"{phase}.json"
-        process = subprocess.run(
+        process = subprocess_diagnostics.run_with_timeout_diagnostics(
             [
                 sys.executable,
                 "-m",

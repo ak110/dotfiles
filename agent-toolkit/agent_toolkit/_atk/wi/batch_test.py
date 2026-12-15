@@ -19,7 +19,7 @@ from agent_toolkit._testing.wi_batch_support import setup_notes as _setup_notes
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 
 
-@pytest.mark.parametrize("incomplete", ["required", "source", "missing-title", "extra-title", None])
+@pytest.mark.parametrize("incomplete", ["required", "empty-section", "source", "missing-title", "extra-title", None])
 def test_batch_checks_all_entries_before_saving(tmp_path, monkeypatch, capsys, incomplete):
     notes = _setup_notes(tmp_path)
     commits = _patch_repo_operations(monkeypatch)
@@ -35,6 +35,7 @@ def test_batch_checks_all_entries_before_saving(tmp_path, monkeypatch, capsys, i
     complete = draft("# 題名\n\n本文\n\n## 反映内容と反映先\n\n変更対象\n\n- 原本だけに残る末尾")
     supplied = {
         "required": draft("# 題名\n\n本文だけ"),
+        "empty-section": draft("# 題名\n\n本文\n\n## 反映内容と反映先\n\n変更対象\n\n## 完成条件\n"),
         "source": complete.replace("\n\n- 原本だけに残る末尾", ""),
         "missing-title": complete.replace("# 題名\n\n", ""),
         "extra-title": complete.replace("# 題名\n\n", "# 題名\n\n# 余分な見出し\n\n"),
@@ -49,14 +50,40 @@ def test_batch_checks_all_entries_before_saving(tmp_path, monkeypatch, capsys, i
         with pytest.raises(SystemExit) as refused:
             batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
         error = capsys.readouterr().err
-        expected = {"required": "非空の必須節", "source": "照合元と本文", "missing-title": "H1", "extra-title": "H1"}[
-            incomplete
-        ]
+        expected = {
+            "required": "非空の必須節",
+            "empty-section": "本文が空の節",
+            "source": "照合元と本文",
+            "missing-title": "H1",
+            "extra-title": "H1",
+        }[incomplete]
         assert refused.value.code == 1 and expected in error and "draft.md" in error
+        if incomplete != "source":
+            assert "元の本文と比べて欠けた部分を補い" in error
         assert not commits and not list((notes / "2024" / "01").iterdir())
     else:
         batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
         assert commits and {p.name for p in (notes / "2024" / "01").iterdir()} == {"human.md", "legacy.md", "draft.md"}
+
+
+@pytest.mark.parametrize("layout", ["order", "appended", "nested-quotation", "placeholder"])
+def test_batch_keeps_entry_saved_under_former_layout_rules(tmp_path, monkeypatch, capsys, layout):
+    notes = _setup_notes(tmp_path)
+    commits = _patch_repo_operations(monkeypatch)
+    body = {
+        "order": "# 題名\n\n## 反映内容と反映先\n\n変更\n\n## 調査結果と判断根拠\n\n根拠\n\n"
+        "## 完成条件\n\n- 条件\n\n## 原因分析\n\n- 原因: 実装誤り",
+        "appended": "# 題名\n\n## 反映内容と反映先\n\n変更\n\n## 処理結果\n\n- 経過\n\n## 原因分析\n\n- 原因: 実装誤り",
+        "nested-quotation": "# 題名\n\n## 反映内容と反映先\n\n変更\n\n### ユーザー指摘の逐語引用\n\n> 原文",
+        "placeholder": "# 題名\n\n## 反映内容と反映先\n\n{{対象}}を変える",
+    }[layout]
+    text = _entry_text("moved.md", body=body).replace("type: awi", "type: awi\nsource: intervene")
+
+    batch.cmd_add_batch(_batch_args(tmp_path, text), notes, _FIXED_DT, tmp_path)
+
+    assert commits
+    assert (notes / "2024" / "01" / "moved.md").read_text(encoding="utf-8").endswith(body + "\n")
+    assert "H2の順序" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("agent_environment", [False, True])

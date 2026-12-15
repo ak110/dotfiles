@@ -63,7 +63,7 @@ async def test_large_jsonl_event_is_preserved_through_backend(
         events = [
             _acp_update("large-conversation", "tool_call_update", status="failed", rawOutput=full_body),
             _acp_update("large-conversation", "agent_message_chunk", content={"type": "text", "text": final_message}),
-            {"jsonrpc": "2.0", "id": 6, "result": {"stopReason": "end_turn"}},
+            {"jsonrpc": "2.0", "id": 5, "result": {"stopReason": "end_turn"}},
         ]
     else:
         events = [
@@ -81,7 +81,9 @@ async def test_large_jsonl_event_is_preserved_through_backend(
     data.write_bytes(b"\n".join(lines) + (b"\n" if final_lf else b""))
     emitter = tmp_path / "emit.py"
     emitter.write_text(
-        (_ACP_OPEN + 'assert acp_open("large-conversation") == 6\n' if agy else "")
+        # pyfltr: allow-comment 偽ACPはmodeの選択肢を返さず、mode=autoを送らない。
+        # pyfltr: allow-comment initialize・session/new・model・thought_levelの後の5番目がpromptになる。
+        (_ACP_OPEN + 'assert acp_open("large-conversation") == 5\n' if agy else "")
         + "import pathlib, sys\nsys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())\n",
         encoding="utf-8",
     )

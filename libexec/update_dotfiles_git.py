@@ -213,6 +213,39 @@ def _discard_mise_lock_changes() -> bool:
     return not status or update_dotfiles_process.run_git_change("checkout", "HEAD", "--", update_dotfiles_runtime.MISE_LOCK)
 
 
+def _dirty_tracked_paths(status: str) -> list[str]:
+    dirty: list[str] = []
+    entries = iter(status.split("\0"))
+    for entry in entries:
+        if not entry:
+            continue
+        code = entry[:2]
+        path = entry[3:]
+        if code[0] in {"R", "C"} or code[1] in {"R", "C"}:
+            next(entries, None)
+        if code not in {"??", "!!"} and path:
+            dirty.append(path)
+    return dirty
+
+
+def _discard_generated_manifest_changes() -> bool:
+    status = update_dotfiles_process.git_value(
+        "status", "--porcelain=v1", "-z", "--", *update_dotfiles_runtime.GENERATED_MANIFESTS, strip=False
+    )
+    if status is None:
+        return False
+    dirty = _dirty_tracked_paths(status)
+    if not dirty:
+        return True
+    tracked_output = update_dotfiles_process.git_value("ls-tree", "-z", "--name-only", "HEAD", "--", *dirty, strip=False)
+    if tracked_output is None:
+        return False
+    tracked = [path for path in tracked_output.split("\0") if path]
+    if not tracked:
+        return True
+    return update_dotfiles_process.run_git_change("checkout", "HEAD", "--", *tracked)
+
+
 _LOG_GUIDANCE = "update-dotfiles logsで永続ログと原因を確認し、解消しない場合はログを添えてdotfilesの作者へ報告してください。"
 
 
@@ -269,6 +302,10 @@ def _update_to_published_head(published_head: str) -> int:
             f"追跡先の取得済みOID（{upstream_head or '不明'}）が公開OID（{published_head}）を含まない",
             action="追跡先と検収済みの公開OIDを照合してください。追跡先が公開OIDから分岐していれば次の検収済み公開へ引き継いでください。",
         )
+    if not _discard_mise_lock_changes():
+        return _skip_git_update("mise.lockの差分を破棄できない", action=_LOG_GUIDANCE)
+    if not _discard_generated_manifest_changes():
+        return _skip_git_update("派生JSONの差分を破棄できない", action=_LOG_GUIDANCE)
     status = git_value("status", "--porcelain=v1", "--untracked-files=all")
     if status != "":
         return _skip_git_update("作業ツリーのclean状態を確認できない", action=_LOG_GUIDANCE)
@@ -311,6 +348,17 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
         update_dotfiles_runtime.continue_after_failure(
             "mise.lockの差分の破棄",
             "git status --short -- mise.lockで状態を確認し、Gitのエラーと書込権限の問題を解消して"
+            "update-dotfilesを再実行してください。",
+            update_dotfiles_runtime.last_stderr_tail,
+        )
+    if not _discard_generated_manifest_changes():
+        print(
+            "派生JSONの差分を破棄できませんでしたが、更新を続けます。破棄できなかった差分は未コミット内容として退避・復元されます。",
+            file=sys.stderr,
+        )
+        update_dotfiles_runtime.continue_after_failure(
+            "派生JSONの差分の破棄",
+            "git status --short -- agent-toolkit agent-basics .agentsで状態を確認し、Gitのエラーと書込権限の問題を解消して"
             "update-dotfilesを再実行してください。",
             update_dotfiles_runtime.last_stderr_tail,
         )

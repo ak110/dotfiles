@@ -129,3 +129,19 @@ def parse_remote_location(value: str) -> RemoteLocation:
     if not project_path or "/" not in project_path:
         raise ValueError(f"リモートのプロジェクトのパスを取り出せない: {value!r}")
     return RemoteLocation(hostname=hostname, project_path=project_path, port=port, protocol=protocol)
+
+
+def remote_ref_head(worktree: pathlib.Path, remote: str, ref: str, *, timeout: float) -> str | None:
+    """`git ls-remote`で実リポジトリの完全refの先端を照会し、存在しないと確かめた時だけNoneを返す。  pyfltr: allow-comment
+
+    取得済みの追跡refは見ない。照会の失敗と、同じrefが複数行に出る応答は不存在と扱わずに止める。
+    """
+    result = _git_command.run(
+        ["ls-remote", "--refs", remote, ref], worktree, capture_output=True, text=True, check=False, timeout=timeout
+    )
+    if result.returncode:
+        raise ValueError(f"{remote}の{ref}を照会できない（git ls-remoteが終了{result.returncode}）: {result.stderr.strip()}")
+    heads = [line.split("\t", 1)[0] for line in result.stdout.splitlines() if line.split("\t", 1)[-1] == ref]
+    if len(heads) > 1:
+        raise ValueError(f"{remote}の{ref}の照会結果が1件に定まらない")
+    return heads[0] if heads else None

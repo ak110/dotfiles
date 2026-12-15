@@ -22,7 +22,8 @@ import uuid
 from typing import Any, BinaryIO, cast
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(_ROOT / "agent-toolkit"))
+if __name__ == "__main__":
+    sys.path.insert(0, str(_ROOT / "agent-toolkit"))
 
 from agent_toolkit._common import inherited_venv, private_directory  # noqa: E402
 from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob  # noqa: E402

@@ -2,6 +2,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -28,30 +29,38 @@ def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
     """記録から外れ、アイドル終了も遠い起動は、会話を持つ間は理由とともに残り、会話が終わると終了する。  pyfltr: allow-comment
 
     2026-12-05のeuryaleで、受付先でない旧世代がSIGTERMを受けても終了せず、何を保持していたかも記録に無かった。
+    2026-12-15のCIで、終了したプロセスで上書きした受付を常駐の巡回が取り戻し、「現在の受付先」として残って失敗した。
     """
     state_root, environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001
     source, _retained, processes = service_shutdown_order_test._launchable_source(  # noqa: SLF001
         tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0"
     )
-    with service_lifetime.guard(state_root):
-        owner = service_forward_start(caller, source)
-        with service_transport.connect(owner["endpoint"], owner["process"]) as peer:
-            service_transport.send(peer, _hello(environment, tmp_path, "prune-test"))
-            assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
-            service_shutdown_order_test._initialize_mcp(peer, "prune-test")  # noqa: SLF001
-            with agents_generation_index.locked_index(directory) as data:
-                data["generations"][owner["generation"]].update(process=_DEAD)
-            (directory / f"{owner['generation']}.json").unlink()
+    # pyfltr: allow-comment 上書きした起動は生存させる。
+    # pyfltr: allow-comment 終了した起動の上書きは、常駐の巡回が受付を取り戻す（_reclaim_acceptance）。
+    overwriter = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])  # noqa: S603
+    try:
+        with service_lifetime.guard(state_root):
+            owner = service_forward_start(caller, source)
+            with service_transport.connect(owner["endpoint"], owner["process"]) as peer:
+                service_transport.send(peer, _hello(environment, tmp_path, "prune-test"))
+                assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+                service_shutdown_order_test._initialize_mcp(peer, "prune-test")  # noqa: SLF001
+                with agents_generation_index.locked_index(directory) as data:
+                    data["generations"][owner["generation"]].update(process=service_transport.process_identity(overwriter.pid))
+                (directory / f"{owner['generation']}.json").unlink()
 
-            report = service_prune.prune(directory, wait_seconds=1.0)
+                report = service_prune.prune(directory, wait_seconds=1.0)
 
-            assert not report.stopped
-            assert len(report.kept) == 1
-            assert "MCP接続1件" in report.kept[0][1]
-            assert processes[0].poll() is None
-        report = service_prune.prune(directory, wait_seconds=15.0)
-        assert len(report.stopped) == 1, report
-        assert processes[0].wait(timeout=5) == 0
+                assert not report.stopped
+                assert len(report.kept) == 1
+                assert "MCP接続1件" in report.kept[0][1]
+                assert processes[0].poll() is None
+            report = service_prune.prune(directory, wait_seconds=15.0)
+            assert len(report.stopped) == 1, report
+            assert processes[0].wait(timeout=5) == 0
+    finally:
+        overwriter.kill()
+        overwriter.wait()
 
 
 def service_forward_start(caller: Any, source: pathlib.Path) -> dict[str, Any]:

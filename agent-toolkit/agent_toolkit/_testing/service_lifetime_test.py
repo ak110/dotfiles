@@ -190,3 +190,18 @@ def test_recover_holds_one_generation_before_any_stop(
         service_lifetime._recover(tmp_path)
         expected = [child] if changed else [wrapper, child]
         assert stops == [(None, expected, entered, expected)]
+
+
+def test_recover_exits_after_single_scan_when_no_targets_remain(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    def scan(_state: pathlib.Path) -> list[tuple[int, psutil.Process, process_identity.ProcessIdentity]]:
+        nonlocal calls
+        calls += 1
+        return []
+
+    monkeypatch.setattr(service_lifetime, "_targets", scan)
+    service_lifetime._recover(tmp_path)
+    assert calls == 1

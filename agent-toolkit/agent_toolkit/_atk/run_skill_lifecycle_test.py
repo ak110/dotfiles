@@ -21,7 +21,7 @@ import pytest
 from agent_toolkit._atk import run_skill, run_skill_batch, run_skill_state
 from agent_toolkit._atk.managed_temp import sweep
 from agent_toolkit._common import process_tree, reclaim_records, session_activity, session_review
-from agent_toolkit._testing import git_repository, late_descendant, limit_policies, process_state
+from agent_toolkit._testing import git_repository, late_descendant, limit_policies, process_state, subprocess_diagnostics
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, set_orchestrate_environment
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -289,7 +289,7 @@ def test_batch_parent_exit_preserves_live_child(
         atk.main(sys.argv[1:])
     """)
     try:
-        stopped = subprocess.run(
+        stopped = subprocess_diagnostics.run_with_timeout_diagnostics(
             [sys.executable, "-c", parent_code, "run-skill", *cli],
             capture_output=True,
             text=True,
@@ -567,7 +567,7 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
         monkeypatch.setenv("FAKE_BATCH_RESUME_REPLY", batch_reply)
         monkeypatch.setenv("FAKE_REPORT_REMOTE", "1")
         options = ["--timeout", "60", "--args", "batch", "agent-toolkit:review-session"]
-        result = subprocess.run(
+        result = subprocess_diagnostics.run_with_timeout_diagnostics(
             [sys.executable, "-c", "import sys; from agent_toolkit import atk; atk.main(sys.argv[1:])", "run-skill", *options],
             cwd=tmp_path,
             capture_output=True,

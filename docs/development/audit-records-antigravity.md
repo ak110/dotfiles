@@ -67,6 +67,21 @@ ACP通知のどちらにも子の会話IDや結果原本がなく、親の生成
 再検証は隔離ディレクトリで実際の`agy acp`を接続し、同じ会話IDへの追送・実行中の中断と`session/update`を採取する。
 子の試行では子の開始と完了が別turnにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。
 
+### Auto modeを選べないホストでの自動承認
+
+2026年12月15日、euryale（Debian 13）でAntigravity ACP Server 1.5.31に`agy acp --dangerously-skip-permissions`で接続した。
+euryaleはユーザー名前空間を作れる（`unshare -Ur true`が成功する）。
+それでも`session/new`の`mode`の選択肢は`default`・`accept-edits`・`plan`だけだった。
+`mode=auto`の設定は-32602（`Auto mode is not available: it needs the OS terminal sandbox and may not be rolled out to you yet`）で拒否された。
+Auto modeの有無はホストのAppArmorの制限（`kernel.apparmor_restrict_unprivileged_userns = 1`、Ubuntu 24.04で観測）に加え、配布状況でも変わる。
+手元のagyはGoogleログインが無かったため、`gemini-api-key`の認証方式（agents_serverのcreditsの接続と同じ鍵）で認証した。
+`mode`と`model`を設定しない会話（`default`、既定のモデル`gemini-3.1-pro`）で、端末で`echo`をファイルへ書かせ、編集ツールで別のファイルを作らせるプロンプトを1回送った。
+両方のファイルが作られ、`stopReason: end_turn`で終わり、`session/request_permission`は届かなかった（`tool_call`は5件）。
+agy 1.5.30の同梱の変更履歴によると、`auto`と`accept-edits`の会話では自動承認されないエスカレーションが`session/request_permission`で届く。
+再検証では隔離した一時ディレクトリで`agy acp --dangerously-skip-permissions`へ接続し、`session/new`の`configOptions`の`mode`の選択肢を記録する。
+続けて`mode`を設定せずに端末コマンドとファイル編集を求め、ファイルの有無と承認要求の有無を記録する。
+承認要求には許可の選択肢で答える。
+
 ### 利用上限の拒否の届き方
 
 2026年12月9日、LinuxでAntigravity ACP Server 1.5.27に接続し、週次の残量が0%（`agy usage`）の`claude-sonnet-5-5`へ短い返却を要求した。

@@ -13,7 +13,8 @@ import pathlib
 import sys
 import tempfile
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "agent-toolkit"))
+if __name__ == "__main__":
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "agent-toolkit"))
 
 from agent_toolkit._atk import outcome, worktree_stash  # noqa: E402
 from agent_toolkit._common import file_lock, private_notes  # noqa: E402

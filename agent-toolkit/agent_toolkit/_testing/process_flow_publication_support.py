@@ -1,8 +1,4 @@
-"""公開前照合の2つの通し試験が共有する操作。
-
-使う側は`process_flow_publication_e2e_test.py`と`process_flow_deferred_publication_e2e_test.py`。
-pyfltr: allow-comment
-"""
+"""公開前照合の通し試験（`agent_toolkit/_atk/process_flow_*e2e_test.py`）が共有する操作。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -68,11 +64,15 @@ def _integrated_report(
     owner: pathlib.Path,
     lane: str,
     head: str,
-    deferred: str,
-    commit: str,
+    deferred: str | None = None,
+    commit: str = "",
     *others: tuple[str, str],
     integrated: str | None = None,
 ) -> pathlib.Path:
+    """延期だけを持つ統合報告を保存する。
+
+    `deferred`を省くと、処置も延期もない（CI修正だけの）統合の報告にする。  pyfltr: allow-comment
+    """
     payload = {
         "lane_id": lane,
         "phase": "integrated",
@@ -83,7 +83,7 @@ def _integrated_report(
             "plans": [],
             "adopted": [],
             "rejected": [],
-            "deferred": [{"awi": name, "commit": oid} for name, oid in ((deferred, commit), *others)],
+            "deferred": [{"awi": name, "commit": oid} for name, oid in ((deferred, commit), *others) if name is not None],
             "agent_docs": [],
             "agent_docs_total": [],
         },
@@ -96,3 +96,43 @@ def _integrated_report(
 
 def _pin(path: pathlib.Path) -> str:
     return f"{hashlib.sha256(path.read_bytes()).hexdigest()}:{path}"
+
+
+def _proof(
+    flow: _Flow,
+    lane: dict[str, Any],
+    wi: str,
+    base: str,
+    head: str,
+    fixes: list[str],
+    report: pathlib.Path,
+    *,
+    start: str | None = None,
+    changed: str = "src/fix.py",
+) -> str:
+    """CI修正のレーンを照合する`--ci-fix`の入力を、根拠の各ファイルとともに作る。  pyfltr: allow-comment"""
+
+    def source(filename: str, text: str) -> str:
+        path = flow.tmp / filename
+        path.write_text(text, encoding="utf-8")
+        return _pin(path)
+
+    proof = {
+        "lane": lane["lane"],
+        "repository": "github.com/test/repo",
+        "ref": "refs/heads/main",
+        "base": base,
+        "head": head,
+        "run": "111",
+        "remote": source("remote", f"{base}\trefs/heads/main"),
+        "prior": _pin(report),
+        "analysis": source("analysis", f"原因分析結果: {base} run 111 job 112 failure 原因{base}\n修正認可根拠: {wi}"),
+        "contract": source("contract", f"## 条項1\n\n- 出典: CI記録 111 job 112、{wi}\n"),
+        "review": source(
+            "review",
+            f"状態: completed\nレビュー開始時点: {start or base}\nレビューHEAD: {head}\n未解決の指摘数: 0\n"
+            f"条項1: 達成 — 根拠: {changed}:1",
+        ),
+        "fixes": [{"commit": commit, "cause": base, "jobs": ["112"], "clause": "条項1", "wis": [wi]} for commit in fixes],
+    }
+    return source("proof.json", json.dumps(proof))

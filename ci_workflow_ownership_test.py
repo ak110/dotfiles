@@ -159,6 +159,7 @@ def _run_owner_judgment(
         **environment,
     }.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))
     runpy.run_path(str(script_path), run_name="__main__")
     return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
 

@@ -299,6 +299,8 @@ async def test_effort_resume_releases_result_after_interrupt_or_send_failure(int
     assert sent == ([] if interrupted else ["child"])
     assert session.effort_resume_turn is None and not session.effort_resuming
     assert session.result_available
+    # 予約の取消で結果が公開できる状態になったturnは、公開に使う終了時刻を持つ。  pyfltr: allow-comment
+    assert session.finalized_at is not None
     if not interrupted:
         assert session.error["message"] == "再開の送信に失敗"
 

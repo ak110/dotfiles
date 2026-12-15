@@ -25,7 +25,7 @@ from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import session_registry, state_paths
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -210,7 +210,7 @@ def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monke
     monkeypatch.setenv("AI_AGENT", "1")
 
     def invoke(*args):
-        result = subprocess.run(
+        result = subprocess_diagnostics.run_with_timeout_diagnostics(
             [sys.executable, "-m", "agent_toolkit.atk", "status", *args],
             capture_output=True,
             timeout=30,

@@ -578,7 +578,7 @@ async def _start_generation(directory: pathlib.Path, generation: str, stop: asyn
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのSIGTERMとSIGKILLで旧世代を終了させる")
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.parametrize("ending", ["moved_then_retired", "sigterm", "exception", "sigkill"])
 @pytest.mark.asyncio
 async def test_publication_succeeds_only_if_previous_generation_handed_over_its_conversation(
@@ -642,7 +642,7 @@ async def test_publication_succeeds_only_if_previous_generation_handed_over_its_
             process.wait()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.parametrize("disturbance", ["commit_lost_once", "commit_response_lost"])
 @pytest.mark.asyncio
 async def test_publication_succeeds_after_lost_commit_while_previous_generation_runs_a_turn(
@@ -719,7 +719,7 @@ async def _publisher_with_delayed_commit_response(
             await asyncio.gather(serving, return_exceptions=True)
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.parametrize("prepare_delay", [0.0, 2.25], ids=["normal-prepare", "delayed-prepare"])
 @pytest.mark.asyncio
 @pytest.mark.timeout(45)
@@ -756,7 +756,7 @@ async def test_first_commit_response_deadline_releases_publication(
         assert (tmp_path / "commit-accepted").exists()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.parametrize("delay_response", [True, False], ids=["late-response", "repeated-error"])
 @pytest.mark.asyncio
 @pytest.mark.timeout(45)
@@ -796,7 +796,7 @@ async def _failed_publication(target: dict) -> float:
     return asyncio.get_running_loop().time()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_generation_whose_adopted_conversation_expired_while_saving_retires_after_next_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -805,7 +805,7 @@ async def test_generation_whose_adopted_conversation_expired_while_saving_retire
     await _publish_across_expiry(tmp_path, monkeypatch, failure="save")
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_unadopted_raw_resource_is_closed_before_generations_retire(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -932,7 +932,7 @@ def test_publication_restores_live_generation_when_published_one_exits(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの管理サービスにSIGTERMを送る")
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_same_version_successor_keeps_conversation_after_shutdown_request(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

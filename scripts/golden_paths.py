@@ -165,7 +165,8 @@ def _case_matches(spec: str, case: _Case) -> bool:
 def check_junit(ledger: Ledger, junit: pathlib.Path, selected: list[str] | None) -> list[str]:
     """経路の試験が実行されなかった指定の診断を返す。空なら合格。  pyfltr: allow-comment
 
-    `selected`はCIの影響選択が選んだnode。与えたときは選んだ経路の試験がすべてJUnitにあり、skipでないことを求める。
+    `selected`は影響選択が選んだ試験の指定で、nodeか、その下の全件を表すファイル・ディレクトリである。
+    与えたときは、選んだ経路の試験がすべてJUnitにあり、skipでないことを求める。
     与えない時（全件の実行）は、JUnitに現れた経路の試験がskipでないことを求める。
     """
     cases = _cases(junit)
@@ -173,8 +174,7 @@ def check_junit(ledger: Ledger, junit: pathlib.Path, selected: list[str] | None)
     for golden in ledger.paths:
         for spec in golden.tests:
             if selected is not None:
-                expected = [node for node in selected if spec_matches_node(spec, node)]
-                if not expected:
+                if not any(spec_matches_node(spec, entry) or under(spec_file(spec), [entry]) for entry in selected):
                     continue
                 ran = [case for case in cases if _case_matches(spec, case)]
                 if not ran:
@@ -195,7 +195,9 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check-junit", help="経路の試験がJUnit XMLで実行されたか確かめる")
     check.add_argument("junit", type=pathlib.Path, help="pytestのJUnit XML")
-    check.add_argument("--selected", type=pathlib.Path, help="影響選択が選んだnodeの一覧（1行に1件）")
+    check.add_argument(
+        "--selected", type=pathlib.Path, help="影響選択が選んだ試験の指定（node、ファイル、ディレクトリ）の一覧（1行に1件）"
+    )
     args = parser.parse_args()
     root = pathlib.Path.cwd()
     try:

@@ -189,6 +189,34 @@ class TestStepFailureStopsExecution:
         assert "mise.lockの差分を破棄できませんでしたが、更新を続けます" in err
         assert "mise.lockの差分の破棄" in err
 
+    @pytest.mark.cpu_limit(
+        1.5,
+        reason=(
+            "実Gitのbare上流・clone・pull --rebaseと回復処理で多数のgitを起動し、派生JSON破棄の失敗後もpullへ進むことを確かめる"
+            "（単独実行の所有CPUは約0.15秒）。"
+        ),
+    )
+    def test_generated_manifest_discard_failure_continues_update(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        local, _seed, _remote = _create_git_pair(tmp_path)
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
+        monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
+        monkeypatch.setattr(update_dotfiles_git, "_discard_generated_manifest_changes", lambda: False)
+        _patch_real_pull(monkeypatch, local)
+        chezmoi_calls: list[list[str]] = []
+        monkeypatch.setattr(subprocess, "run", _fake_run({}, chezmoi_calls))
+
+        assert update_dotfiles.main() == 1
+        assert [call[1] for call in chezmoi_calls if call[0] == "chezmoi"] == ["init", "status", "diff", "apply"]
+        err = capsys.readouterr().err
+        assert "派生JSONの差分を破棄できませんでしたが、更新を続けます" in err
+        assert "派生JSONの差分の破棄" in err
+
 
 class TestSyncReport:
     """同期結果の記録が、次のセッションの続行判定へ必要な内容を残すことを検証する。"""

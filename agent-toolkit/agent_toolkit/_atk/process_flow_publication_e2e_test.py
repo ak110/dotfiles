@@ -214,14 +214,10 @@ def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest
     manifest = _manifest(flow, participant_wis, processed_wis=[second])
     owner = pathlib.Path(participant["record_path"])
     before = owner.read_bytes()
-    code, _, error = flow.atk(
-        "lane", "create", "--repo", repo, "--base-branch", "main", "--lane", participant["lane"], "--wi", second
-    )
-    assert code and previous in error and owner.read_bytes() == before, error
-    for flags in (("--check-only",), ("--no-merge", "--check-only"), (), ("--no-merge",)):
+    # pyfltr: allow-comment 未送信の前回分は次の統合で履歴へ移るため、入力検査は通り、所有登録と統合先は変えない。
+    for flags in (("--check-only",), ("--no-merge", "--check-only")):
         code, _, error = _integrate(flow, participant, second_head, manifest, *flags)
-        assert code and previous in error and participant["lane"] in error, error
-        assert "次の操作: 前回分を先に送信" in error
+        assert code == 0, error
         assert owner.read_bytes() == before
         assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == previous
     code, out, error = _check_publication(flow, base, previous, "--record", str(owner), "--wi", prior)
@@ -229,10 +225,6 @@ def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", previous)
     base = previous
     assert _integrate(flow, participant, second_head, manifest, "--check-only")[0] == 0
-    git_repository.run_git(flow.repo, "update-ref", "-d", "refs/remotes/origin/main")
-    code, _, error = _integrate(flow, participant, second_head, manifest)
-    assert code and previous in error and owner.read_bytes() == before, error
-    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", previous)
     manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, first_head)]}])
     code, result, error = _integrate(flow, records[0], candidate, manifest)
     assert code == 0 and result["phase"] == "finalized", error

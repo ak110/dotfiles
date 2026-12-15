@@ -21,7 +21,8 @@ import sys
 import tomllib
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(_REPO_ROOT))
+if __name__ == "__main__":
+    sys.path.insert(0, str(_REPO_ROOT))
 
 from pytools._internal import common  # noqa: E402
 

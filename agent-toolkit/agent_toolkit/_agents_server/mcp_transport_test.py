@@ -331,14 +331,37 @@ def test_recovery_checks_status_only_for_processes_owned_by_the_test(
             cmdline=lambda: ["python", "agent_toolkit/_agents_server/service.py", str(namespace), "socket"],
             status=lambda: status(2),
         ),
+        # pyfltr: allow-comment 試験がモジュール指定で起動する管理サービスも回収の対象にする。
+        3: SimpleNamespace(
+            pid=3,
+            cmdline=lambda: ["python", "-m", "agent_toolkit._agents_server.service", str(namespace), "G2"],
+            status=lambda: status(3),
+        ),
+        # pyfltr: allow-comment 旧世代を動かす試験用スクリプトは、名前空間の後にも引数を持つ。
+        4: SimpleNamespace(
+            pid=4,
+            cmdline=lambda: ["python", "previous_generation.py", str(namespace), "parent", "normal"],
+            status=lambda: status(4),
+        ),
+        5: SimpleNamespace(
+            pid=5,
+            cmdline=lambda: ["python", "service.py", str(namespace.parent.parent / "other" / namespace.name), "G2"],
+            status=lambda: status(5),
+        ),
+        # pyfltr: allow-comment 名前空間を別の位置の引数に持つ試験の起動元は止めない。
+        6: SimpleNamespace(
+            pid=6,
+            cmdline=lambda: ["python", "-c", "worker", "marker", str(namespace)],
+            status=lambda: status(6),
+        ),
     }
     monkeypatch.setattr(service_lifetime.psutil, "process_iter", lambda: iter(processes.values()))
     monkeypatch.setattr(service_lifetime.psutil, "Process", processes.__getitem__)
     identity = object()
     monkeypatch.setattr(service_lifetime.process_identity.ProcessIdentity, "capture", lambda _: identity)
 
-    assert service_lifetime._targets(tmp_path) == [(2, processes[2], identity)]
-    assert checked == [2]
+    assert service_lifetime._targets(tmp_path) == [(2, processes[pid], identity) for pid in (2, 3, 4)]
+    assert checked == [2, 3, 4]
 
 
 @pytest.mark.cpu_limit(2.0, reason="実MCPの管理サービスを起動し、試験例外後に独立した起動元と本体の終了を待つ。")

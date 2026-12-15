@@ -23,7 +23,7 @@ import psutil
 import pytest
 from agent_toolkit._agents_server import logging_config
 from agent_toolkit._common import plugin_environment, process_tree, windows_job
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import late_descendant, subprocess_diagnostics
 
 _PROJECT_ROOT = pathlib.Path(__file__).resolve().parent
 
@@ -474,7 +474,7 @@ def test_public_launcher_preserves_argument_error_exit_status(tmp_path: pathlib.
     env = dict(os.environ)
     env["AGENT_TOOLKIT_RUNTIME_DATA"] = str(tmp_path / "runtime")
     _prepared(env)
-    result = subprocess.run(
+    result = subprocess_diagnostics.run_with_timeout_diagnostics(
         [sys.executable, str(_PROJECT_ROOT / "scripts" / "launch.py"), "agent_toolkit/atk.py", "__invalid_launch_test__"],
         cwd=tmp_path,
         env=env,

@@ -199,8 +199,9 @@ def test_processed_wis_accepts_only_wis_processed_this_time(tmp_path: pathlib.Pa
 def test_reprocessing_previous_wis_is_allowed_only_on_regular_paths(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """同じ入力の再開と、前回の未送信の統合への追加統合だけが前回の処置済みWIを再び含められる。
+    """同じ入力の再開と、前回の未送信の最終化に続く統合だけが前回の処置済みWIを再び含められる。
 
+    未送信なら統合先が前回の統合結果から進んでいても受け付け（前回分は履歴へ移る）、
     送信済みの前回分へ重ねる入力は、統合先が前回の統合結果のままでも拒否する。  pyfltr: allow-comment
     """
     record = _reprocessing_record(tmp_path, monkeypatch)
@@ -220,9 +221,9 @@ def test_reprocessing_previous_wis_is_allowed_only_on_regular_paths(
         reviewed = git_repository.commit_all(repo, "統合先へ他の変更が入った")
     if case == "append-sent":
         # 追跡refが前回の統合結果を含む状態。追跡refの照合自体はlane_publicationの試験が確かめる。  pyfltr: allow-comment
-        monkeypatch.setattr(lane_publication, "require_published", lambda *_args: None)
+        monkeypatch.setattr(lane_publication, "unpublished_reason", lambda *_args: None)
 
-    if case in {"append-sent", "target-moved"}:
+    if case == "append-sent":
         with pytest.raises(ValueError, match=f"前回までの統合で処置済みのWIがある: {_LANE_WIS[0]}"):
             _input_at(tmp_path / "integration.json", current, record, reviewed=reviewed, target=repo)
     else:

@@ -138,24 +138,54 @@ async def test_explore_reaches_cli_on_start_and_resume(tmp_path: pathlib.Path, m
         assert resumed.agent_message.endswith("同じ調査を継続\n状態: completed")
 
 
+_WITH_AUTO = ("default", "accept-edits", "plan", "auto")
+_WITHOUT_AUTO = ("default", "accept-edits", "plan")
+
+
 class _FakeAcpProcess:
-    def __init__(self, current_mode: str, mode_error: dict[str, Any] | None, rejected_config: str = "mode") -> None:
+    def __init__(
+        self,
+        current_mode: str,
+        mode_error: dict[str, Any] | None,
+        rejected_config: str = "mode",
+        offered_modes: tuple[str, ...] = _WITH_AUTO,
+        permission_options: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.stdout = asyncio.StreamReader()
         self.stdin = self
         self.requests: list[tuple[str, dict[str, Any]]] = []
+        self.replies: list[dict[str, Any]] = []
         self._current_mode = current_mode
         self._mode_error = mode_error
         self._rejected_config = rejected_config
+        self._offered_modes = offered_modes
+        self._permission_options = permission_options
+        self._prompt_id: object = None
+
+    def _feed(self, message: dict[str, Any]) -> None:
+        self.stdout.feed_data((json.dumps(message) + "\n").encode())
 
     def write(self, data: bytes) -> None:
         message = json.loads(data)
+        if "method" not in message:
+            # pyfltr: allow-comment クライアントから委譲先への要求への応答。記録してから保留中のプロンプトを終える。
+            self.replies.append(message)
+            self._feed({"jsonrpc": "2.0", "id": self._prompt_id, "result": {"stopReason": "end_turn"}})
+            return
         method, params = message["method"], message.get("params", {})
+        if method == "session/prompt" and self._permission_options is not None:
+            self.requests.append((method, params))
+            self._prompt_id = message["id"]
+            request = {"sessionId": params["sessionId"], "toolCall": {"toolCallId": "t1"}, "options": self._permission_options}
+            self._feed({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission", "params": request})
+            return
         self.requests.append((method, params))
         response: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"], "result": {}}
         if method == "initialize":
             response["result"] = {"protocolVersion": 1}
         elif method in {"session/new", "session/load"}:
-            options = [{"id": "mode", "currentValue": self._current_mode}]
+            choices = [{"value": value, "name": value} for value in self._offered_modes]
+            options = [{"id": "mode", "type": "select", "currentValue": self._current_mode, "options": choices}]
             response["result"] = {"sessionId": params.get("sessionId", "conv-1"), "configOptions": options}
         elif (
             method == "session/set_config_option"
@@ -163,7 +193,7 @@ class _FakeAcpProcess:
             and self._mode_error is not None
         ):
             response = {"jsonrpc": "2.0", "id": message["id"], "error": self._mode_error}
-        self.stdout.feed_data((json.dumps(response) + "\n").encode())
+        self._feed(response)
 
     async def drain(self) -> None:
         pass
@@ -207,6 +237,48 @@ async def test_open_classifies_auto_mode_rejection(
             assert "下書き" in raised.value.next_action
     mode_requests = [params for method, params in process.requests if method == "session/set_config_option"]
     assert mode_requests == ([] if current_mode == "auto" else [{"sessionId": "conv-1", "configId": "mode", "value": "auto"}])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing", [None, "conv-1"], ids=["new", "resume"])
+async def test_open_without_auto_mode_keeps_default_mode(existing: str | None) -> None:
+    """Auto modeを選べないホストでは`mode`を設定せずに会話を開き、候補の失敗にしない。  pyfltr: allow-comment
+
+    2026-12-15、Auto modeの無いホストでagyの委譲が`set_config_option`の拒否で毎回次の候補へ落ちていた。
+    """
+    process = _FakeAcpProcess("default", _AUTO_MODE_REJECTION, offered_modes=_WITHOUT_AUTO)
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    assert await acp.open(".", existing, "規範", None, None) == "conv-1"
+    assert [method for method, _params in process.requests if method == "session/set_config_option"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        (
+            [
+                {"optionId": "reject", "kind": "reject_once", "name": "Reject"},
+                {"optionId": "always", "kind": "allow_always", "name": "Always"},
+                {"optionId": "once", "kind": "allow_once", "name": "Allow"},
+            ],
+            {"outcome": "selected", "optionId": "once"},
+        ),
+        ([{"optionId": "always", "kind": "allow_always"}], {"outcome": "selected", "optionId": "always"}),
+        ([{"optionId": "reject", "kind": "reject_once"}], {"outcome": "cancelled"}),
+    ],
+    ids=["allow-once", "allow-always-only", "no-allow"],
+)
+async def test_prompt_answers_permission_request_with_allow_option(
+    options: list[dict[str, Any]], expected: dict[str, Any]
+) -> None:
+    """承認要求を未対応で返さず、許可の選択肢で答える（委譲先は起動の引数で全ツールを自動承認する）。  pyfltr: allow-comment"""
+    process = _FakeAcpProcess("default", None, offered_modes=_WITHOUT_AUTO, permission_options=options)
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    await acp.open(".", None, "規範", None, None)
+    messages = [message async for message in acp.prompt("作業")]
+    assert messages[-1]["result"] == {"stopReason": "end_turn"}
+    assert process.replies == [{"jsonrpc": "2.0", "id": "perm-1", "result": {"outcome": expected}}]
 
 
 @pytest.mark.asyncio
