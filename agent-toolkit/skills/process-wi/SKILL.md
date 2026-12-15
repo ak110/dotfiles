@@ -731,7 +731,9 @@ CI失敗は送信時の証拠から「CI修正」へ渡し、表示番号を根�
     原本の消失や読み取り失敗はこの入口で止める。
   - 初めから選定原本を持たない割当は`atk run-script check-lane-publication`で確かめる。
     公開先からの未送信差分に含むレーンの所有登録だけを渡し、取得済みの公開先基点、候補OID、今回のWI集合をそろえる。
-    統合先と異なる承認済みのbranchへ送るときは、`git ls-remote`で観測した送信先の状態を`--destination`とともに渡し、結果の`ref`と`destination_observed`を公開先と観測として引き継ぐ。
+    統合先と異なる承認済みのbranchへ送るときは、`--destination`と、`git ls-remote`で観測した送信先の状態を渡す。
+    既存のbranchは`--destination-head`と`--base`に観測した先端を、新規のbranchは`--destination-absent`と、`--base`に統合先の取得済み追跡refの先端を渡す。
+    結果の`ref`と`destination_observed`は、公開先と観測として引き継ぐ。
     今回のWI集合は、所有登録に保存した当回のmanifestの処置済みWIから求める（処置済みWIの指定を省いたmanifestでは、そのmanifestの全WI）。
     当回の `integrated` 報告にある延期分のうち、同じリポジトリの `processing` AWIで、最新の再開記録が反映後の観測だけを残し、報告と同じ実装commitを示すものを加える。
     その実装commitとWI trailerを持つ変更が、どちらも実送信範囲内の当回の統合に属すると確かめる。
