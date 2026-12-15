@@ -356,6 +356,19 @@ def _legacy_stage_candidates(key: str) -> str | None:
     return value
 
 
+REVIEW_AGY_CANDIDATE = "agy:gemini-4-hydrogen/medium"
+
+
+def with_review_agy(stage: str, value: str) -> str:
+    """reviewの初回候補にagyが無ければ`REVIEW_AGY_CANDIDATE`を末尾に補う。保存値は書き換えない。  pyfltr: allow-comment
+
+    移行の記録（`usage_control.synchronize`）と、記録が無いホストの移行前の保存値の両方で同じ補正を使う。
+    """
+    if stage != "review" or not value or any(raw.startswith("agy:") for raw in value.split(",")):
+        return value
+    return f"{value},{REVIEW_AGY_CANDIDATE}"
+
+
 def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: str) -> str:
     """判断がない工程の初回候補を返す。  pyfltr: allow-comment
 
@@ -368,7 +381,8 @@ def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: 
         if recorded:
             return recorded
         return config_settings.MODEL_DEFAULTS[key]
-    return _legacy_stage_candidates(key) or config_settings.MODEL_DEFAULTS[key]
+    legacy = _legacy_stage_candidates(key)
+    return with_review_agy(stage, legacy) if legacy else config_settings.MODEL_DEFAULTS[key]
 
 
 def _usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
