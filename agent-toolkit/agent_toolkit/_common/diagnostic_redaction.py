@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Sequence
 from typing import Any, BinaryIO, Literal, NamedTuple
@@ -64,24 +65,114 @@ def _unquote_value(value: str) -> tuple[str, bool]:
     return value, False
 
 
-def _is_named_secret_value(value: str) -> bool:
+_EXPRESSION_NODES = (
+    ast.Call,
+    ast.Subscript,
+    ast.IfExp,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+    ast.Lambda,
+    ast.BoolOp,
+)
+
+
+def _extract_expression_candidate(text: str, start: int) -> str:
+    length = len(text)
+    index = start
+    while index < length and text[index] in (" ", "\t"):
+        index += 1
+    begin = index
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    while index < length:
+        char = text[index]
+        if char in ("\n", "\r"):
+            break
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char in ("'", '"'):
+            quote = char
+        elif char in ("(", "[", "{"):
+            depth += 1
+        elif char in (")", "]", "}"):
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and char in (",", ";", "#"):
+            break
+        index += 1
+    return text[begin:index].strip()
+
+
+def _has_string_literal(node: ast.AST) -> bool:
+    allowed_slices: set[int] = set()
+    for child in ast.walk(node):
+        if (
+            isinstance(child, ast.Subscript)
+            and isinstance(child.slice, ast.Constant)
+            and isinstance(child.slice.value, str)
+            and _IDENTIFIER_VALUE.fullmatch(child.slice.value) is not None
+        ):
+            allowed_slices.add(id(child.slice))
+    for child in ast.walk(node):
+        if isinstance(child, ast.JoinedStr):
+            return True
+        if isinstance(child, ast.Constant) and isinstance(child.value, (str, bytes)) and id(child) not in allowed_slices:
+            return True
+    return False
+
+
+def _is_code_expression(candidate: str) -> bool:
+    if not candidate:
+        return False
+    try:
+        node = ast.parse(candidate, mode="eval").body
+    except SyntaxError:
+        return False
+    if _has_string_literal(node):
+        return False
+    if isinstance(node, _EXPRESSION_NODES):
+        return True
+    if isinstance(node, (ast.BinOp, ast.Compare)):
+        if "(" in candidate or " " in candidate or "\t" in candidate:
+            return True
+        return any(isinstance(child, (ast.Call, ast.Subscript, ast.IfExp)) for child in ast.walk(node))
+    return False
+
+
+def _is_named_secret_value(value: str, *, text: str, value_start: int) -> bool:
     inner, quoted = _unquote_value(value)
     if _NUMERIC_VALUE.fullmatch(inner):
         return False
-    return quoted or _IDENTIFIER_VALUE.fullmatch(inner) is None
+    if quoted:
+        return True
+    if _IDENTIFIER_VALUE.fullmatch(inner) is not None:
+        return False
+    return not _is_code_expression(_extract_expression_candidate(text, value_start))
 
 
 def contains_secret(text: str) -> bool:
     """添付の拒否判定向けに、第三者が悪用しうる資格情報を含むか返す。  pyfltr: allow-comment
 
-    診断ログの伏せ字（`redact_secrets`）と規則を共有しつつ、秘匿名の項目に入った数値やコードの識別子代入は誤拒否しない。
+    診断ログの伏せ字（`redact_secrets`）と規則を共有しつつ、秘匿名の項目に入った数値やコードの識別子代入・式は誤拒否しない。
     """
     if any(
         pattern.search(text) is not None
         for pattern in (_PRIVATE_KEY, _AUTHORIZATION, _SCHEME_CREDENTIAL, _URL_USERINFO, _QUERY_CREDENTIAL, _GITHUB_TOKEN)
     ):
         return True
-    return any(_is_named_secret_value(match.group(0)[len(match.group(1)) :]) for match in _NAMED_SECRET.finditer(text))
+    return any(
+        _is_named_secret_value(match.group(0)[len(match.group(1)) :], text=text, value_start=match.end(1))
+        for match in _NAMED_SECRET.finditer(text)
+    )
 
 
 def redact_secrets(text: str) -> str:
