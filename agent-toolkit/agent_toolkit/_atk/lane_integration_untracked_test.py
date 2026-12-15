@@ -150,6 +150,32 @@ def test_composed_candidate_checks_target_untracked_against_candidate_diff(
     assert unrelated.read_text(encoding="utf-8") == "担当外\n"
 
 
+@pytest.mark.parametrize(("changed", "conflict"), [("vendor/new.txt", True), ("vendor2/x", False)])
+def test_target_untracked_nested_repository_is_checked_as_directory(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    changed: str,
+    conflict: bool,
+) -> None:
+    repo, record, _worktree, head, manifest = _prepare(tmp_path, monkeypatch, capsys, {changed: "成果\n"})
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    nested = git_repository.init_repository(repo / "vendor", files={"own.txt": "別のリポジトリ\n"}, commit_message="入れ子")
+    nested_head = git_repository.git_output(nested, "rev-parse", "HEAD")
+
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+
+    if conflict:
+        assert code == 2 and "'vendor/'" in stderr and "削除せず" in stderr, stderr
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
+        assert not (nested / "new.txt").exists()
+    else:
+        assert code == 0, stderr
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert git_repository.git_output(nested, "rev-parse", "HEAD") == nested_head
+    assert not git_repository.git_output(nested, "status", "--porcelain=v1", "--untracked-files=all")
+
+
 def test_no_merge_ignores_target_untracked_files(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

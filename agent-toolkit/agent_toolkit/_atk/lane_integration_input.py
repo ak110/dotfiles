@@ -618,6 +618,8 @@ def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = 
 
 
 def _paths_conflict(untracked: str, changed: str) -> bool:
+    # 入れ子のリポジトリと登録済みworktreeは末尾`/`付きのディレクトリ1件で返る。  pyfltr: allow-comment
+    untracked = untracked.rstrip("/")
     return untracked == changed or changed.startswith(f"{untracked}/") or untracked.startswith(f"{changed}/")
 
 
@@ -638,7 +640,7 @@ def assert_target_untracked_clear(target: pathlib.Path, new_head: str) -> None:
     if conflicts:
         raise ValueError(
             f"統合先の作業ツリーに、統合の差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
-            "統合先を変えずに止めた。各ファイルの要否を確かめて統合先の外へ移すか削除し、同じlane integrateを再実行する"
+            "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じlane integrateを再実行する"
         )
 
 
