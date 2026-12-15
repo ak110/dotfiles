@@ -60,9 +60,10 @@ class Shard:
 SHARDS = (
     Shard("pytest-root", 1, 2),
     Shard("pytest-root", 2, 2),
-    Shard("pytest-toolkit", 1, 3),
-    Shard("pytest-toolkit", 2, 3),
-    Shard("pytest-toolkit", 3, 3),
+    Shard("pytest-toolkit", 1, 4),
+    Shard("pytest-toolkit", 2, 4),
+    Shard("pytest-toolkit", 3, 4),
+    Shard("pytest-toolkit", 4, 4),
 )
 
 
