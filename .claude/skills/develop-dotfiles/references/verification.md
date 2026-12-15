@@ -79,7 +79,7 @@
 
 ### pytest分割の所要記録更新
 
-toolkitの4分割かブラウザーE2Eの2分割に偏りがあれば、両方を全件で実行した同じ成功run（developへのpushなど）の`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
+toolkitの6分割かブラウザーE2Eの3分割に偏りがあれば、両方を全件で実行した同じ成功run（developへのpushなど）の`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
 本書「pytest分割の計測例」で所要記録を作り直してcommitする（分割前のrunではブラウザーE2Eの入力を`browser-e2e-junit.xml`の1本にする）。
 最長の分割と平均の比を更新前後で比べ、試験集合が同じcommitの収集集合と一致し分割間で重ならないことを確かめる。
 
