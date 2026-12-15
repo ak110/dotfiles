@@ -12,7 +12,7 @@ from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_selection,
 )
-from agent_toolkit._testing.lane_support import _create, _invoke
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -121,6 +121,33 @@ def test_target_untracked_conflicting_with_rename_destination_is_rejected(
     assert code == 2 and "'new.txt'" in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     assert path.read_text(encoding="utf-8") == "担当外\n"
+
+
+def test_composed_candidate_checks_target_untracked_against_candidate_diff(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, _worktree, source_head, manifest = _prepare(tmp_path, monkeypatch, capsys, {"work.txt": "成果\n"})
+    allow_lanes(monkeypatch, 3)
+    selected = tmp_path / "selection.yaml"
+    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
+    assert code == 0, stderr
+    tree = pathlib.Path(candidate["worktree"])
+    git_repository.run_git(tree, "merge", "--ff-only", source_head)
+    _put(tree, "composed/part.txt", "合成\n")
+    head = git_repository.commit_all(tree, "合成")
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    args = (*_integration_args(record, repo, manifest, head), "--candidate-record", candidate["record_path"])
+    blocking = _put(repo, "composed", "担当外\n")
+
+    code, _result, stderr = _invoke(capsys, *args)
+
+    assert code == 2 and "'composed'" in stderr, stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
+    blocking.unlink()
+    unrelated = _put(repo, "composed.bak", "担当外\n")
+    code, result, stderr = _invoke(capsys, *args)
+    assert code == 0 and result["integrated_head"] == head, stderr
+    assert unrelated.read_text(encoding="utf-8") == "担当外\n"
 
 
 def test_no_merge_ignores_target_untracked_files(
