@@ -54,7 +54,7 @@ foreach ($edition in @{ Name = 'WindowsPowerShell'; Executable = 'powershell' },
                 "起動時の読み込みエラーを止めるには、mouse_prompt.ps1を読み込む行を手で削除し、署名付きなら署名し直してください。")
             continue
         }
-        # 利用者の記述を文字コードによらず保つため、追記分のバイト列だけを除く（ISO-8859-1はバイトと文字が1対1）。  pyfltr: allow-comment
+        # ユーザーの記述を文字コードによらず保つため、追記分のバイト列だけを除く（ISO-8859-1はバイトと文字が1対1）。  pyfltr: allow-comment
         $latin1 = [Text.Encoding]::GetEncoding(28591)
         $data = [IO.File]::ReadAllBytes($path)
         $pattern = $encoding.GetBytes($appended)
