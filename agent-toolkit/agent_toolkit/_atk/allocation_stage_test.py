@@ -30,7 +30,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
     monkeypatch.setattr(config_resolution, "current_account", lambda product: f"{product}:{_ACCOUNTS[product]}")
     catalogs = {
         "codex": {_ASTRA: ["medium", "low"], "gpt-6-luna": ["medium"]},
-        "agy": {"gemini-4-neon": ["medium"], "gemini-4-hydrogen": ["medium"]},
+        "agy": {"gemini-4-neon": ["medium"], "gemini-4-hydrogen": ["medium"], "claude-sonnet-5-5": ["medium", "low"]},
     }
     monkeypatch.setattr(model_catalog, "cached", catalogs.get)
     assert _main(tmp_path, "config", "allocation", "claim") == 0
@@ -65,6 +65,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
         _candidate("write", "codex", _ASTRA),
         _candidate("review", "agy", "gemini-4-neon"),
         _candidate("orchestrate", "claude", "sonnet[1m]"),
+        _candidate("orchestrate", "agy", "claude-sonnet-5-5"),
         _candidate("execute", "claude", "sonnet[1m]"),
         _candidate("chores", "codex", "gpt-6-luna"),
     ):
@@ -77,6 +78,8 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
         _candidate("review", "claude", "sonnet"),
         _candidate("review", "codex", _ASTRA, "low"),
         _candidate("chores_fast", "codex", "gpt-6-luna"),
+        _candidate("review", "agy", "claude-sonnet-5-5"),
+        _candidate("chores_fast", "agy", "claude-sonnet-5-5", "low"),
     ]
     assert commit(candidates) == 0
     saved = store.snapshot().last_decision
@@ -101,5 +104,5 @@ def test_synchronize_adds_review_agy_only_once(tmp_path: Path):
     assert usage_control.synchronize(store) == second
     assert first.permissions == second.permissions
     assert config_settings.MODEL_DEFAULTS["review_model"] == (
-        "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium"
+        "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium"
     )
