@@ -113,8 +113,7 @@ class _Case:
 
     recheck: dict[str, str] | None = None
     separate_findings: bool = False
-    # 事例定義の値をそのまま持ち、`_check_origins`が形を検査する。  pyfltr: allow-comment
-    origin: object = dataclasses.field(default_factory=dict)
+    origin: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
 class _StoreResult(TypedDict):
