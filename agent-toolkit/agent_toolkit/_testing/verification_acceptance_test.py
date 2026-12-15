@@ -293,10 +293,15 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
             assert process.wait(timeout=10) == 0
 
 
-@pytest.mark.timeout(150)
-def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_path: pathlib.Path) -> None:
-    """少数ファイルの`--short-static`の静的検査は、共有実行枠2つを長い検証が持つ間も待たずに終わる。  pyfltr: allow-comment"""
-    environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2"}
+@contextlib.contextmanager
+def _short_static_environment(
+    tmp_path: pathlib.Path,
+) -> Generator[
+    tuple[
+        dict[str, str], dict[str, str], pathlib.Path, list[str], list[str], list[str], list[str], list[str], Callable[[], None]
+    ]
+]:
+    environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2", "RUFF_CACHE_DIR": str(tmp_path / "ruff-cache")}
     environment.pop("PYTEST_ADDOPTS", None)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     project = tmp_path / "project"
@@ -324,11 +329,43 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
     # 対象は隔離したprojectのまま、uv run --frozenには試験を起動したworktreeの環境を使わせる。  pyfltr: allow-comment
     verification_env = {**environment, "UV_PROJECT": str(_PLUGIN.parent), "UV_NO_SYNC": "true"}
     run_command = ["-m", "agent_toolkit._atk.run_command", "--", executable]
+    released = False
+
+    def release_holders() -> None:
+        nonlocal released
+        if released:
+            return
+        released = True
+        for label in ("first", "second"):
+            (tmp_path / f"{label}.release").touch()
+
     with contextlib.ExitStack() as stack:
         for label in ("first", "second"):
             holder = stack.enter_context(_process(_driver("hold", tmp_path, label), environment, project))
             _wait(tmp_path / f"{label}.ready", holder)
-        # ディレクトリの指定と、枠外で実行できない検査を含む指定は、従来どおり共有実行枠を待つ。  pyfltr: allow-comment
+        try:
+            yield environment, verification_env, project, check, short, verify, verification, run_command, release_holders
+        finally:
+            release_holders()
+
+
+@pytest.mark.timeout(150)
+def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pathlib.Path) -> None:
+    """ディレクトリ指定と枠外実行不可の検査は、共有枠2つが埋まる間は待ち解放後に終わる。  pyfltr: allow-comment"""
+    with (
+        _short_static_environment(tmp_path) as (
+            environment,
+            verification_env,
+            project,
+            check,
+            short,
+            _verify,
+            verification,
+            run_command,
+            release_holders,
+        ),
+        contextlib.ExitStack() as stack,
+    ):
         waiting = {
             "verification-directory": stack.enter_context(
                 _process(_driver("entry", tmp_path, "verification-directory", *verification, "."), verification_env, project)
@@ -359,16 +396,73 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
         }
         for label in ("directory", "full-probe"):
             _wait(tmp_path / f"{label}.waiting", waiting[label])
-        # 直接と`atk run-command`経由の1ファイルの検査は、解放の前に検査の結果どおりに終わる。  pyfltr: allow-comment
-        direct_diagnostics = []
+        assert all(process.poll() is None for process in waiting.values()), {
+            label: process.returncode for label, process in waiting.items()
+        }
+        release_holders()
+        for label, process in waiting.items():
+            stdout, stderr = process.communicate(timeout=60)
+            # ディレクトリには指摘のあるファイルが含まれる。  pyfltr: allow-comment
+            expected = 0 if label == "full-probe" else 1
+            assert process.returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
+            if label == "run-command-directory":
+                assert stderr.count("--short-staticを指定したが") == 1, stderr
+            if label == "verification-directory":
+                assert any(json.loads(line).get("source") == "execution-slot" for line in stdout.splitlines())
+
+
+@pytest.mark.timeout(150)
+def test_short_static_direct_pyfltr_checks_run_while_slots_are_held(tmp_path: pathlib.Path) -> None:
+    """pyfltr直接起動の`--short-static`検査4種は、共有枠2つが埋まる間も待たずに終わる。  pyfltr: allow-comment"""
+    with (
+        _short_static_environment(tmp_path) as (
+            environment,
+            _verification_env,
+            project,
+            check,
+            short,
+            _verify,
+            _verification,
+            _run_command,
+            _release_holders,
+        ),
+        contextlib.ExitStack() as stack,
+    ):
         for label, argv, code in (
             ("direct", ["-m", "pyfltr", *short, "sample.py"], 0),
+            ("direct-failing", ["-m", "pyfltr", *short, "unused.py"], 1),
+            ("format", ["-m", "pyfltr", *check, "--commands=ruff-format", "--short-static=ruff-format", "sample.py"], 0),
+            ("custom-file", ["-m", "pyfltr", *check, "--commands=file-probe", "--short-static=file-probe", "sample.py"], 0),
+        ):
+            process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), environment, project))
+            stdout, stderr = process.communicate(timeout=40)
+            assert process.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
+            assert not (tmp_path / f"{label}.waiting").exists()
+
+
+@pytest.mark.timeout(150)
+def test_short_static_atk_checks_run_while_slots_are_held(tmp_path: pathlib.Path) -> None:
+    """atk経由の`--short-static`検査3種は、枠が埋まる間も待たずに終わり直接実行と同診断を返す。  pyfltr: allow-comment"""
+    with (
+        _short_static_environment(tmp_path) as (
+            environment,
+            verification_env,
+            project,
+            _check,
+            short,
+            _verify,
+            verification,
+            run_command,
+            _release_holders,
+        ),
+        contextlib.ExitStack() as stack,
+    ):
+        direct_diagnostics = []
+        for label, argv, code in (
             ("direct-failing", ["-m", "pyfltr", *short, "unused.py"], 1),
             ("verification", [*verification, "-j", "1", "sample.py"], 0),
             ("verification-failing", [*verification, "--jobs=1", "unused.py"], 1),
             ("run-command-failing", [*run_command, *short, "unused.py"], 1),
-            ("format", ["-m", "pyfltr", *check, "--commands=ruff-format", "--short-static=ruff-format", "sample.py"], 0),
-            ("custom-file", ["-m", "pyfltr", *check, "--commands=file-probe", "--short-static=file-probe", "sample.py"], 0),
         ):
             env = verification_env if label.startswith("verification") else environment
             process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), env, project))
@@ -382,11 +476,31 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
                     direct_diagnostics = diagnostics
                 else:
                     assert diagnostics and diagnostics == direct_diagnostics
+
+
+@pytest.mark.timeout(150)
+def test_short_static_verify_command_runs_and_reuses_while_slots_are_held(tmp_path: pathlib.Path) -> None:
+    """`verify-command`経由の検査は、枠が埋まる間も作成・再利用・変更後再実行が待たずに終わる。  pyfltr: allow-comment"""
+    with (
+        _short_static_environment(tmp_path) as (
+            environment,
+            _verification_env,
+            project,
+            _check,
+            _short,
+            verify,
+            _verification,
+            _run_command,
+            _release_holders,
+        ),
+        contextlib.ExitStack() as stack,
+    ):
         focused = stack.enter_context(
             _process(_driver("entry", tmp_path, "verify", *verify, "sample.py"), environment, project)
         )
         stdout, stderr = focused.communicate(timeout=40)
         assert focused.returncode == 0, f"{stdout}\n{stderr}"
+        assert not (tmp_path / "verify.waiting").exists()
         record_path = pathlib.Path(json.loads(stdout)["record_path"])
         record = json.loads(record_path.read_text(encoding="utf-8"))
         assert record["child_exit_code"] == 0 and record["pyfltr_run"]["schema"] == "pyfltr-run-v1"
@@ -401,20 +515,6 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
                 assert "reused_from" not in json.loads(out)
             else:
                 assert json.loads(out)["reused_from"] == str(record_path)
-        assert all(process.poll() is None for process in waiting.values()), {
-            label: process.returncode for label, process in waiting.items()
-        }
-        for label in ("first", "second"):
-            (tmp_path / f"{label}.release").touch()
-        for label, process in waiting.items():
-            stdout, stderr = process.communicate(timeout=60)
-            # ディレクトリには指摘のあるファイルが含まれる。  pyfltr: allow-comment
-            expected = 0 if label == "full-probe" else 1
-            assert process.returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
-            if label == "run-command-directory":
-                assert stderr.count("--short-staticを指定したが") == 1, stderr
-            if label == "verification-directory":
-                assert any(json.loads(line).get("source") == "execution-slot" for line in stdout.splitlines())
 
 
 def _driver(mode: str, root: pathlib.Path, label: str, *argv: str) -> list[str]:
