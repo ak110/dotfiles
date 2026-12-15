@@ -155,3 +155,67 @@ def test_loop_failure_prefix_is_scoped_to_its_journal(monkeypatch, capsys):
     assert not operations._candidates(operations._events("serve", [], 0, 2))
     monkeypatch.setattr(operations, "_run", lambda _: json.dumps({"time": operations._iso(1), "priority": 6, "message": error}))
     assert not operations._candidates(operations._events("app", ["reader"], 0, 2))
+
+
+def test_process_loop_excludes_powershell_warnings_and_decodes_journal_messages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(operations, "_journal_available", lambda name: name == "process-loop")
+    entries = [
+        {
+            "__REALTIME_TIMESTAMP": "99000000000",
+            "PRIORITY": "4",
+            "SYSLOG_IDENTIFIER": "powershell",
+            "MESSAGE": "(7.7.1:D:80) [ScriptBlock_Compile_Detail:ExecuteCommand.Create.Warning] Creating",
+        },
+        {
+            "__REALTIME_TIMESTAMP": "99001000000",
+            "PRIORITY": "4",
+            "SYSLOG_IDENTIFIER": "powershell",
+            "MESSAGE": "(7.7.1:D:80) [ScriptBlock_Compile_Detail:ExecuteCommand.Create.Warning] Creating",
+        },
+        {"__REALTIME_TIMESTAMP": "99002000000", "PRIORITY": "4", "SYSLOG_IDENTIFIER": "powershell", "MESSAGE": None},
+        {"__REALTIME_TIMESTAMP": "99003000000", "PRIORITY": "4", "SYSLOG_IDENTIFIER": "powershell", "MESSAGE": None},
+        {
+            "__REALTIME_TIMESTAMP": "99004000000",
+            "PRIORITY": "4",
+            "SYSLOG_IDENTIFIER": "powershell",
+            "MESSAGE": "(7.7.1:E:80) [Command_Health:ExecutePipeline.Exception.Warning] Error Message = System error.",
+        },
+        {
+            "__REALTIME_TIMESTAMP": "99005000000",
+            "PRIORITY": "4",
+            "SYSLOG_IDENTIFIER": "powershell",
+            "MESSAGE": "(7.7.1:E:80) [Command_Health:ExecutePipeline.Exception.Warning] Error Message = System error.",
+        },
+        {
+            "__REALTIME_TIMESTAMP": "99006000000",
+            "PRIORITY": "3",
+            "SYSLOG_IDENTIFIER": "atk-process-loop",
+            "MESSAGE": list("同期失敗".encode()),
+        },
+        {
+            "__REALTIME_TIMESTAMP": "99007000000",
+            "PRIORITY": "4",
+            "SYSLOG_IDENTIFIER": "atk-process-loop",
+            "MESSAGE": "loop retry",
+        },
+        {
+            "__REALTIME_TIMESTAMP": "99008000000",
+            "PRIORITY": "4",
+            "SYSLOG_IDENTIFIER": "atk-process-loop",
+            "MESSAGE": "loop retry",
+        },
+        {"__REALTIME_TIMESTAMP": "99009000000", "PRIORITY": "3", "SYSLOG_IDENTIFIER": "atk-process-loop", "MESSAGE": None},
+    ]
+    journal = "\n".join(json.dumps(item) for item in entries)
+    monkeypatch.setattr(operations, "_run", lambda _: journal)
+    candidates = operations.check(tmp_path, [], 100000)[0]["candidates"]
+    causes = {item["cause"]: item["kind"] for item in candidates}
+    assert causes == {
+        "同期失敗": "error",
+        "loop retry": "warning",
+        "atk-process-loop: (MESSAGEなし)": "error",
+    }
+    assert "None" not in causes
+    assert not any("ScriptBlock_Compile_Detail" in cause or "Command_Health" in cause for cause in causes)

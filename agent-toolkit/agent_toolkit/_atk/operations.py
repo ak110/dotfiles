@@ -57,6 +57,18 @@ def _run(argv: list[str]) -> str:
     ).stdout
 
 
+def _journal_message(data: dict[str, Any]) -> str:
+    raw = data.get("MESSAGE")
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, list):
+        return bytes(raw).decode("utf-8", errors="replace")
+    if raw is None:
+        ident = data.get("SYSLOG_IDENTIFIER") or data.get("_COMM")
+        return f"{ident}: (MESSAGEなし)" if isinstance(ident, str) and ident else "(MESSAGEなし)"
+    return str(raw)
+
+
 def _events(name: str, argv: list[str], since: float, until: float) -> list[tuple[float, int, str]]:
     if name in _JOURNALS:
         argv = ["journalctl", "--user", *_JOURNALS[name], "--since", f"@{since:.6f}", "--until", f"@{until:.6f}", "-o", "json"]
@@ -68,7 +80,10 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
         if name in _JOURNALS:
             ts = int(data["__REALTIME_TIMESTAMP"]) / 1_000_000
             priority = int(data.get("PRIORITY", 6))
-            message = str(data["MESSAGE"])
+            # 子プロセスのLinux pwshが出すsyslog警告（ScriptBlock・Command_Health等）を除く。  pyfltr: allow-comment
+            if name == "process-loop" and data.get("SYSLOG_IDENTIFIER") == "powershell" and priority == 4:
+                continue
+            message = _journal_message(data)
             if name == "process-loop" and message.startswith("ERROR process-loop:"):
                 priority = min(priority, 3)
             elif name == "serve" and (match := _JOURNAL_LOG.match(message)):
