@@ -53,6 +53,8 @@ class SessionInfo:
     """
     engine: str | None = None
     """会話のengine（`atk agents show`の`engine`）。待機記録から読んだ判定に、拒否されたengineを補う。  pyfltr: allow-comment"""
+    connection: str | None = None
+    """turnを終えた会話が使った接続の種別（`payg`、`subscription`など）。分からなければNone。  pyfltr: allow-comment"""
 
 
 def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:
@@ -340,6 +342,15 @@ class State:
     exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
     """`rejected_engines`のうち従量課金の接続も使えなかったengineと、従量課金も外しておく期限。  pyfltr: allow-comment"""
+    launch_payg: dict[str, Any] | None = None
+    """試行中の起動の番号（`attempt`）と、その要求へ従量課金だけで試すよう渡したengine（`engines`）。  pyfltr: allow-comment
+
+    受付は同じ番号の最初の要求だけを使うため、照会の間に指定が変われば、どの要求にも含まれたengineだけを残す。
+    """
+    orchestrator_payg: list[str] = dataclasses.field(default_factory=list)
+    """今のオーケストレーターの起動で、従量課金だけで試すよう渡したengine。  pyfltr: allow-comment"""
+    payg_stops: list[list[Any]] = dataclasses.field(default_factory=list)
+    """`failures`のうち、従量課金だけで試した接続で動いた会話の停止（時刻とengineの組）。  pyfltr: allow-comment"""
     quota_seen: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     """オーケストレーターの会話ごとに、待機記録の行から読んだ利用上限・残高不足の判定（`quota_failure`の公開形）。
 

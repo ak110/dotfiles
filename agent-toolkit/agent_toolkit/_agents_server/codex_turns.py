@@ -22,9 +22,10 @@ from agent_toolkit._agents_server.codex_protocol import (
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_io import CodexResource
+from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import codex_connection, config_resolution
-from agent_toolkit._common import connection_limit, payg_spending
+from agent_toolkit._common import connection_limit
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -205,16 +206,18 @@ class CodexTurnsMixin:
         if reply is not None:
             params["clientUserMessageId"] = reply.correlation
 
-        payg_turn = (
-            await run_file_operation(
-                functools.partial(
-                    config_resolution.open_payg_turn,
-                    "codex",
-                    launch=session.session_id,
-                    turn=reply.correlation if reply is not None else f"turn-{session.turn_seq}",
-                    model=session.model,
-                    role=codex_connection.role_of(session.model_type),
-                    session_id=session.session_id,
+        payg = (
+            PaygBinding(
+                await run_file_operation(
+                    functools.partial(
+                        config_resolution.open_payg_turn,
+                        "codex",
+                        launch=session.session_id,
+                        turn=reply.correlation if reply is not None else f"turn-{session.turn_seq}",
+                        model=session.model,
+                        role=codex_connection.role_of(session.model_type),
+                        session_id=session.session_id,
+                    )
                 )
             )
             if await run_file_operation(
@@ -230,6 +233,9 @@ class CodexTurnsMixin:
         def sent() -> None:
             nonlocal delivered
             delivered = True
+            # `turn/completed`は`turn/start`の応答より先に処理されうるため、応答を待たない。  pyfltr: allow-comment
+            if payg is not None and reply is None:
+                payg.bind(session)
             fast_mode = params.get("serviceTier") == "priority"
             if reply is None:
                 self._mark_turn_start_sent(session, fast_mode=fast_mode)
@@ -248,14 +254,16 @@ class CodexTurnsMixin:
                 on_sent=sent,
             )
         except BaseException as error:
-            if payg_turn is not None:
+            if payg is not None:
                 if not delivered or not self._turn_start_response_is_ambiguous(session, error):
-                    payg_spending.default().end(payg_turn, "launch_failed")
-                else:
-                    session.begin_payg_turn(payg_turn)
+                    payg.unbind()
+                    payg.release_unbound()
+                elif reply is not None:
+                    payg.bind(session)
             raise
-        if payg_turn is not None:
-            session.begin_payg_turn(payg_turn)
+        # 応答待ちの間に監視が旧結果を確定しうる追送では、`begin_reply`の直前のここで結び付ける。  pyfltr: allow-comment
+        if payg is not None and reply is not None:
+            payg.bind(session)
         turn = response.get("turn")
         turn_id = turn.get("id") if isinstance(turn, dict) else None
         if not isinstance(turn_id, str) or not turn_id:

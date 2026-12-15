@@ -248,7 +248,7 @@ class Supervisor(Inbox):
             if (quota := self._failure_quota(now, info)) is not None:
                 return self._quota_failed(now, distribution, quota)
             return self._begin_handoff(
-                now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True
+                now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True, info=info
             )
         if (request := self._read_request("handoff.json")) is not None:
             if request.get("session_id") == st.orchestrator:
@@ -507,11 +507,15 @@ class Supervisor(Inbox):
         payg = supervisor_payg.usable(st, now)
         # 従量課金だけで試すengineの結果は、外したengineと違い、起動できない理由の判定に使う。  # pyfltr: allow-comment
         skipped = [engine for engine in excluded if engine not in payg]
+        supervisor_payg.record_request(st, payg)
+        self._save()
         launch = self._query_launch(now, key, self._arguments(skipped, payg))
         if launch is None:
             return None, None
         if launch.state == "started" and launch.session_id:
             self._failure_ended(LAUNCH)
+            st.orchestrator_payg = st.launch_payg["engines"] if st.launch_payg is not None else []
+            st.launch_payg = None
             st.launch_attempt += 1
             st.launch_since = None
             supervisor_records.record_exhaustion(st, now, [])
@@ -612,14 +616,21 @@ class Supervisor(Inbox):
         return stopped or "continue"
 
     def _begin_handoff(
-        self, now: float, distribution: str, reason: str, *, note: str | None = None, failure: bool = False
+        self,
+        now: float,
+        distribution: str,
+        reason: str,
+        *,
+        note: str | None = None,
+        failure: bool = False,
+        info: SessionInfo | None = None,
     ) -> Outcome:
         st = self.state
         assert st.orchestrator is not None
         requires_release = st.wake_release_required
         if not failure:
             self._failure_ended(STOPS)
-        elif self._record_failure(now) and not requires_release:
+        elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now) and not requires_release:
             self.ops.stop(st.orchestrator)
             # 休止の後も止まり続けるなら、ユーザーが原因を確かめられるよう1回だけ通知する。  # pyfltr: allow-comment
             self._failure_continues(
@@ -695,8 +706,10 @@ class Supervisor(Inbox):
         )
         self._save()
 
-    def _record_failure(self, now: float) -> bool:
+    def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool:
+        """停止か起動の失敗を数え、窓の中で上限に達したかを返す。`info`は止まった会話の照会。  pyfltr: allow-comment"""
         st = self.state
+        supervisor_payg.record_stop(st, now, info)
         st.failures = [at for at in st.failures if now - at < FAILURE_WINDOW_SECONDS] + [now]
         self._save()
         return len(st.failures) >= FAILURE_LIMIT
@@ -704,7 +717,7 @@ class Supervisor(Inbox):
     def _failed(self, now: float, detail: str) -> Outcome:
         """停止の上限に達した。失敗を数え直し、`FAILURE_PAUSE_SECONDS`だけ起動を休んでから再び試す。  pyfltr: allow-comment"""
         st = self.state
-        st.failures = []
+        st.failures, st.payg_stops = [], []
         st.failure_pause_until = now + FAILURE_PAUSE_SECONDS
         self._save()
         atomic_write(
@@ -864,7 +877,7 @@ class Supervisor(Inbox):
         text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines)
         if in_turn:
             return self._steer(text, attempt)
-        return self._send_wake(text, attempt, distribution)
+        return self._send_wake(text, attempt, distribution, info)
 
     def _steer(self, text: str, attempt: WakeAttempt) -> Outcome:
         now = attempt["at"]
@@ -878,7 +891,7 @@ class Supervisor(Inbox):
         self._save()
         return "continue"
 
-    def _send_wake(self, text: str, attempt: WakeAttempt, distribution: str) -> Outcome:
+    def _send_wake(self, text: str, attempt: WakeAttempt, distribution: str, info: SessionInfo) -> Outcome:
         st = self.state
         now = attempt["at"]
         st.wake_sequence += 1
@@ -899,7 +912,7 @@ class Supervisor(Inbox):
         self._settle_wake(ident, result, attempt)
         if result == WakeResult.HANDOFF:
             return self._begin_handoff(
-                now, distribution, "オーケストレーターへ起こす伝言を届けられない（未配送確定）", failure=True
+                now, distribution, "オーケストレーターへ起こす伝言を届けられない（未配送確定）", failure=True, info=info
             )
         if result == WakeResult.RETRY:
             if st.send_failed_since is None:
@@ -908,7 +921,11 @@ class Supervisor(Inbox):
             if now - st.send_failed_since >= SEND_FAILURE_LIMIT_SECONDS:
                 minutes = SEND_FAILURE_LIMIT_SECONDS // 60
                 return self._begin_handoff(
-                    now, distribution, f"オーケストレーターへの送信が{minutes}分失敗し続けた（再開できない）", failure=True
+                    now,
+                    distribution,
+                    f"オーケストレーターへの送信が{minutes}分失敗し続けた（再開できない）",
+                    failure=True,
+                    info=info,
                 )
         return "continue"
 
