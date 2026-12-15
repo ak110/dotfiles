@@ -779,3 +779,31 @@ def test_starting_with_launched_code_stays_on_the_worktree(
     dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=True) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "record", "expected"),
+    [
+        ("failed", {"engine": "claude", "claude_connection": "payg"}, "payg"),
+        ("failed", {"engine": "claude", "claude_connection": "subscription"}, "subscription"),
+        ("failed", {"engine": "codex", "codex_model_provider": "metered"}, "payg"),
+        ("running", {"engine": "claude", "claude_connection": "payg"}, None),
+        ("failed", None, None),
+    ],
+)
+def test_info_reads_the_connection_of_an_ended_conversation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: str, record: dict[str, str] | None, expected: str | None
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "metered")
+    info = None
+    if record is not None:
+        engine = record["engine"]
+        fields = {name: value for name, value in record.items() if name != "engine"}
+        info = session_registry.ResumeInfo(
+            engine, str(tmp_path), None, None, None, "delegate", 1, "failed", **cast(Any, fields)
+        )
+    resolution = session_registry.SessionResolution(session_registry.Resolution.TERMINAL, info)
+    monkeypatch.setattr(runner.session_registry, "resolve", lambda _: resolution)
+    shown = subprocess.CompletedProcess([], 0, json.dumps({"status": status, "engine": "claude"}), "")
+    monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: shown)
+    assert runner.AgentsOperations(tmp_path).info("orchestrator").connection == expected

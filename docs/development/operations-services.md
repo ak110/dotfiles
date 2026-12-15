@@ -179,6 +179,8 @@ Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`f
 - `Restart=on-failure`で、強制終了を含む異常終了の後に起動し直す。
   `atk wi process-loop stop`による終了は終了コード0なので起動し直さない（サービスは有効のまま残り、次の再起動で起動する）。
   オーケストレーターが1時間に3回止まるか起動できなかったときは、スーパーバイザーが終わらずに30分起動を休み、その後に再び試す（`atk wi process-loop status`が理由と再開予定を示す）。
+  停止の原因を同じengineの従量課金の接続に絞れるときは、休まずにその従量課金を外して後任を起動する（`atk wi process-loop logs`が外した理由と期限を示す）。
+  条件は`docs/development/design-process-loop-llm-orchestrator.md`「従量課金だけで試した起動が止まり続ける場合」にある。
 - `KillMode=process`にする。
   スーパーバイザーが起動したagents_server（ホストの全会話が共有する）と担当のCLIはサービスのcgroupに入るため、停止で巻き込まないためである。
 - 再起動の後は、前のオーケストレーターの会話がagents_serverで中断（`interrupted`）か不明になり、スーパーバイザーが止まったと見なして後任を起動する。
