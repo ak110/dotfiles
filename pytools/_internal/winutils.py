@@ -8,8 +8,9 @@ Windows専用標準モジュール（winreg・msvcrt・ctypes.windllなど）は
 
 import logging
 import ntpath
+import os
 import typing
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 from pytools._internal import log_format
 
@@ -110,6 +111,29 @@ def _load_kernel32(ctypes_module: typing.Any) -> typing.Any:
     return ctypes_module.WinDLL("kernel32", use_last_error=True)
 
 
+def _open_without_following(kernel32: typing.Any, path: str, *, access: int, share: int) -> int | None:
+    import ctypes  # noqa: PLC0415
+
+    open_existing = 3
+    file_flag_backup_semantics = 0x02000000
+    file_flag_open_reparse_point = 0x00200000
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
+    create_file.restype = ctypes.c_void_p
+    handle = create_file(
+        path, access, share, None, open_existing, file_flag_backup_semantics | file_flag_open_reparse_point, None
+    )
+    return None if handle == ctypes.c_void_p(-1).value else handle
+
+
 def set_link_times(path: str, timestamp: float) -> None:
     """Windowsのリンク自身の atime/mtime を設定する。"""
     import ctypes  # noqa: PLC0415
@@ -126,33 +150,13 @@ def set_link_times(path: str, timestamp: float) -> None:
     file_share_read = 0x00000001
     file_share_write = 0x00000002
     file_share_delete = 0x00000004
-    open_existing = 3
-    file_flag_backup_semantics = 0x02000000
-    file_flag_open_reparse_point = 0x00200000
 
     # リパースポイントを開くことで、参照先でなくリンク自身へ時刻を設定する。
     kernel32 = _load_kernel32(ctypes)
-    create_file = kernel32.CreateFileW
-    create_file.argtypes = [
-        ctypes.c_wchar_p,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-        ctypes.c_void_p,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-        ctypes.c_void_p,
-    ]
-    create_file.restype = ctypes.c_void_p
-    handle = create_file(
-        path,
-        file_write_attributes,
-        file_share_read | file_share_write | file_share_delete,
-        None,
-        open_existing,
-        file_flag_backup_semantics | file_flag_open_reparse_point,
-        None,
+    handle = _open_without_following(
+        kernel32, path, access=file_write_attributes, share=file_share_read | file_share_write | file_share_delete
     )
-    if handle == ctypes.c_void_p(-1).value:
+    if handle is None:
         raise windows_ctypes.WinError(windows_ctypes.get_last_error())
 
     set_file_time = kernel32.SetFileTime
@@ -208,3 +212,133 @@ def append_user_path(entry: str) -> bool:
         reg_type = wr.REG_EXPAND_SZ
     write_user_env_var("Path", new_value, reg_type)
     return True
+
+
+def describe_tree_users(root: Path, *, limit: int = 10) -> str:
+    """`root`配下を使用中のプロセスと、他から開かれている項目を診断の文で返す。
+
+    Restart Managerはディレクトリのハンドルを報告しないため、共有なしで開き直して共有違反になる項目も数える。
+    ハードリンクは、`root`の外のパスで開いたプロセスも使用者に数えられるが、それだけでは`root`の改名を妨げないため分けて示す。
+    診断自体の失敗は種類を問わず文に含めて返し、呼び出し元の例外を隠さない。pyfltr: allow-comment
+    """
+    unlisted: list[str] = []
+    own = [root]
+    linked: list[Path] = []
+    for directory, directories, files in os.walk(root, onerror=lambda error: unlisted.append(str(error))):
+        own.extend(Path(directory, name) for name in sorted(directories))
+        for path in (Path(directory, name) for name in sorted(files)):
+            (linked if _has_other_links(path) else own).append(path)
+    described = f"配下だけにある項目: {_describe_users(root, own, limit)}"
+    if linked:
+        described += (
+            "。配下の外とハードリンクを共有するファイル（外のパスで開いているだけなら改名を妨げない）: "
+            f"{_describe_users(root, linked, limit)}"
+        )
+    if unlisted:
+        described += f"。列挙できないディレクトリ: {_count_and_head(unlisted, limit)}"
+    return described
+
+
+def _has_other_links(path: Path) -> bool:
+    try:
+        return path.lstat().st_nlink > 1
+    except OSError:
+        return False
+
+
+def _describe_users(root: Path, paths: list[Path], limit: int) -> str:
+    try:
+        users = _restart_manager_users([path for path in paths if path.is_file()])
+        users_text = "、".join(users) if users else "なし"
+    except Exception as error:  # noqa: BLE001
+        users_text = f"取得に失敗: {error!r}"
+    described = f"開いているプロセス: {users_text}、他から開かれている項目（{len(paths)}件中）: "
+    error_sharing_violation = 32
+    try:
+        errors = {path: _exclusive_open_error(path) for path in paths}
+    except Exception as error:  # noqa: BLE001
+        return f"{described}確認に失敗: {error!r}"
+    busy = [str(path.relative_to(root)) for path, code in errors.items() if code == error_sharing_violation]
+    unknown = [
+        f"{path.relative_to(root)}はエラー{code}"
+        for path, code in errors.items()
+        if code not in (None, error_sharing_violation)
+    ]
+    described += _count_and_head(busy, limit) if busy else "なし"
+    return f"{described}、確認できない項目: {_count_and_head(unknown, limit)}" if unknown else described
+
+
+def _count_and_head(items: list[str], limit: int) -> str:
+    return f"{len(items)}件（{'、'.join(items[:limit])}{' ほか' if len(items) > limit else ''}）"
+
+
+def _restart_manager_users(files: list[Path]) -> list[str]:
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    if not files:
+        return []
+    windows_ctypes = typing.cast(typing.Any, ctypes)
+
+    class _UniqueProcess(ctypes.Structure):
+        _fields_ = [("dwProcessId", wintypes.DWORD), ("ProcessStartTime", wintypes.FILETIME)]
+
+    class _ProcessInfo(ctypes.Structure):
+        _fields_ = [
+            ("Process", _UniqueProcess),
+            ("strAppName", wintypes.WCHAR * 256),
+            ("strServiceShortName", wintypes.WCHAR * 64),
+            ("ApplicationType", ctypes.c_int),
+            ("AppStatus", wintypes.ULONG),
+            ("TSSessionId", wintypes.DWORD),
+            ("bRestartable", wintypes.BOOL),
+        ]
+
+    error_more_data = 234
+    restart_manager = windows_ctypes.WinDLL("rstrtmgr")
+    session = wintypes.DWORD()
+    key = ctypes.create_unicode_buffer(33)
+    if result := restart_manager.RmStartSession(ctypes.byref(session), 0, key):
+        raise windows_ctypes.WinError(result)
+    try:
+        names = (wintypes.LPCWSTR * len(files))(*(str(path) for path in files))
+        if result := restart_manager.RmRegisterResources(session, len(files), names, 0, None, 0, None):
+            raise windows_ctypes.WinError(result)
+        needed = wintypes.UINT()
+        count = wintypes.UINT(0)
+        reasons = wintypes.DWORD()
+        result = restart_manager.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), None, ctypes.byref(reasons))
+        if result == 0:
+            return []
+        if result != error_more_data:
+            raise windows_ctypes.WinError(result)
+        infos = (_ProcessInfo * needed.value)()
+        count = wintypes.UINT(needed.value)
+        result = restart_manager.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), infos, ctypes.byref(reasons))
+        if result:
+            raise windows_ctypes.WinError(result)
+        return [
+            f"{info.strAppName}（PID {info.Process.dwProcessId}"
+            + (f"、サービス {info.strServiceShortName}" if info.strServiceShortName else "")
+            + "）"
+            for info in infos[: count.value]
+        ]
+    finally:
+        restart_manager.RmEndSession(session)
+
+
+def _exclusive_open_error(path: Path) -> int | None:
+    import ctypes  # noqa: PLC0415
+
+    windows_ctypes = typing.cast(typing.Any, ctypes)
+    file_read_data = 0x00000001
+    delete = 0x00010000
+    kernel32 = _load_kernel32(ctypes)
+    handle = _open_without_following(kernel32, str(path), access=file_read_data | delete, share=0)
+    if handle is None:
+        return windows_ctypes.get_last_error()
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [ctypes.c_void_p]
+    close_handle.restype = ctypes.c_int
+    close_handle(handle)
+    return None
