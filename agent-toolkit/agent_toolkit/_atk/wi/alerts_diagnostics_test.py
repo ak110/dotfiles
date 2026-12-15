@@ -175,3 +175,39 @@ def test_schedule_list_malformed_response_redacts_before_truncating() -> None:
         alerts.collect_gitlab_schedule_failures("gitlab.example.org", "owner/repo", api_fn=lambda *_args: payload)
     assert "A" * 10 not in str(caught.value)
     assert "[REDACTED]" in str(caught.value)
+
+
+def test_github_diagnostics_uses_slow_log_timeout_for_job_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload_bytes = 4_751_272
+    simulated_seconds = payload_bytes / (70 * 1024)
+    recorded_timeouts: list[tuple[str, float]] = []
+
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        timeout = float(kwargs["timeout"])
+        if command[:3] == ["gh", "run", "view"]:
+            recorded_timeouts.append(("run_view", timeout))
+            jobs = [
+                {
+                    "databaseId": 6,
+                    "name": "pytest-toolkit",
+                    "conclusion": "failure",
+                    "steps": [{"name": "Run pytest", "conclusion": "failure"}],
+                }
+            ]
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"jobs": jobs}).encode(), stderr=b"")
+        if command[:2] == ["gh", "api"]:
+            recorded_timeouts.append(("job_log", timeout))
+            if timeout < simulated_seconds:
+                raise subprocess.TimeoutExpired(command, timeout)
+            return subprocess.CompletedProcess(command, 0, stdout=_FAILED_JOB_LOG.encode(), stderr=b"")
+        raise AssertionError(command)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(process_tree, "run_with_timeout", run)
+    result = alerts.collect_github_ci_failures("github.com/owner/repo", "main", run_list_fn=lambda *_args: [_FAILED_RUN])
+    body = result[0].details()
+    assert [name for name, _ in recorded_timeouts] == ["run_view", "job_log"]
+    assert 25.0 <= recorded_timeouts[0][1] <= alerts.GH_SUBPROCESS_TIMEOUT
+    assert 175.0 <= recorded_timeouts[1][1] <= 180.0
+    assert "FAILED tests/test_x.py::test_y" in body
+    assert "タイムアウトしました" not in body

@@ -199,3 +199,56 @@ def test_aggregate_job_shows_its_error_annotation(tmp_path: pathlib.Path, capsys
 def test_extract_error_annotations_keeps_order_and_limit() -> None:
     log = "\n".join(["##[error]a", "##[error]b", "##[error]a", "##[error]c", "##[error]d", "##[warning]w"])
     assert wait_ci_failed_tests.extract_error_annotations(log) == ["a", "b", "c"]
+
+
+def test_slow_multimegabyte_job_log_completes_within_default_timeout(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    payload_bytes = 4_751_272
+    simulated_seconds = payload_bytes / (70 * 1024)
+    seen_timeouts: list[float] = []
+
+    def slow_fetch(_command, timeout: float) -> bytes:
+        seen_timeouts.append(timeout)
+        if timeout < simulated_seconds:
+            raise subprocess.TimeoutExpired("gh", timeout)
+        padding = "x" * 1024 + "\n"
+        body = (padding * 4500) + "2026-12-15T02:20:00Z FAILED pkg/slow_test.py::test_timeout_case - AssertionError\n"
+        return body.encode("utf-8")
+
+    jobs = [_job(name="pytest-slow", conclusion="failure", db_id=42)]
+    run = _run(status="in_progress", conclusion=None)
+    with wait_ci_failed_tests.enabled("owner/repository", lambda: tmp_path, slow_fetch):
+        code = _run_wait(lambda _s: [run], registration_grace=100.0, job_list_fn=lambda _r: jobs)
+
+    assert code == wait_ci.EXIT_NEW_FAILURE
+    assert seen_timeouts == [wait_ci_failed_tests.JOB_LOG_TIMEOUT]
+    assert seen_timeouts[0] >= simulated_seconds
+    captured = capsys.readouterr()
+    assert "  失敗した試験: pkg/slow_test.py::test_timeout_case" in captured.out
+    assert f"  ログ: {tmp_path / 'job-42.log'}" in captured.out
+    assert (tmp_path / "job-42.log").is_file()
+
+
+def test_exceeding_timeout_prints_complete_refetch_command(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    huge_bytes = 20 * 1024 * 1024
+    simulated_seconds = huge_bytes / (70 * 1024)
+
+    def too_slow(command, timeout: float) -> bytes:
+        if timeout < simulated_seconds:
+            raise subprocess.TimeoutExpired(command, timeout)
+        return b"2026-12-15T02:20:00Z FAILED pkg/huge_test.py::test_x\n"
+
+    jobs = [_job(name="pytest-huge", conclusion="failure", db_id=99)]
+    run = _run(status="in_progress", conclusion=None)
+    with wait_ci_failed_tests.enabled("owner/repository", lambda: tmp_path, too_slow):
+        code = _run_wait(lambda _s: [run], registration_grace=100.0, job_list_fn=lambda _r: jobs)
+
+    assert code == wait_ci.EXIT_NEW_FAILURE
+    captured = capsys.readouterr()
+    expected_cmd = "gh api repos/owner/repository/actions/jobs/99/logs --allow-escape-sequences"
+    assert f"ログ取得が期限{wait_ci_failed_tests.JOB_LOG_TIMEOUT:.0f}秒内に終わらなかった" in captured.out
+    assert f"`{expected_cmd}`" in captured.err
+    # 出力されたコマンドをそのまま渡せば手入力を補わずにログを取得できる。  pyfltr: allow-comment
+    refetched = too_slow(expected_cmd.split(), timeout=simulated_seconds + 1)
+    assert wait_ci_failed_tests.extract_failed_tests(refetched.decode("utf-8")) == ["pkg/huge_test.py::test_x"]
