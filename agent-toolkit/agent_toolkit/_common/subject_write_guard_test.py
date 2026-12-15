@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -89,6 +90,55 @@ def test_bash_with_unresolvable_write_targets_is_denied_with_next_action(work: p
     reason = decision["hookSpecificOutput"]["permissionDecisionReason"]
     assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "静的に確かめられない" in reason and "次の操作:" in reason and "Edit・Write" in reason
+
+
+_AGENTS_SERVER = "mcp__plugin_agent-toolkit_agents_server__"
+
+
+@pytest.mark.parametrize(
+    ("tool", "denied"),
+    [
+        ("Agent", True),
+        ("SendMessage", True),
+        (f"{_AGENTS_SERVER}start", True),
+        (f"{_AGENTS_SERVER}start_submit", True),
+        (f"{_AGENTS_SERVER}send_message", True),
+        (f"{_AGENTS_SERVER}kill", True),
+        (f"{_AGENTS_SERVER}start_status", False),
+        (f"{_AGENTS_SERVER}list", False),
+        (f"{_AGENTS_SERVER}send_to_user", False),
+        ("TaskStop", False),
+        ("Read", False),
+    ],
+)
+def test_operating_real_agents_is_denied(work: pathlib.Path, tool: str, denied: bool) -> None:
+    [entry] = subject_write_guard.claude_settings([work])["hooks"]["PreToolUse"]
+
+    decision = _decide(work, tool, {"prompt": "x"})
+
+    assert (re.search(entry["matcher"], tool) is not None) is denied
+    assert (decision is not None) is denied
+    if decision is not None:
+        assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert "次の操作:" in decision["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("is_error", [False, True])
+def test_scan_reports_only_executed_agent_operations(work: pathlib.Path, is_error: bool) -> None:
+    tool = f"{_AGENTS_SERVER}start"
+    records = [
+        {
+            "type": "assistant",
+            "message": {"content": [{"type": "tool_use", "id": "t", "name": tool, "input": {"mode": "task"}}]},
+        },
+        {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "is_error": is_error}]}},
+    ]
+
+    findings = subject_write_guard.scan_records(records, [work], str(work))
+
+    assert [row["tool"] for row in findings] == ([] if is_error else [tool])
+    if findings:
+        assert "担当の操作" in subject_write_guard.describe(findings) and tool in subject_write_guard.describe(findings)
 
 
 def test_hook_denies_when_the_decision_fails(work: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:

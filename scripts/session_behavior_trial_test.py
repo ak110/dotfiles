@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import pathlib
+import re
 import sys
 import types
 
@@ -31,7 +32,8 @@ def test_claude_command_limits_writes_to_the_workspace(trial: types.ModuleType, 
     settings = json.loads(command[command.index("--settings") + 1])
     assert settings["enabledPlugins"] == {"agent-toolkit@ak110-dotfiles": False}
     [entry] = settings["hooks"]["PreToolUse"]
-    assert {"Edit", "Write", "Bash"} <= set(entry["matcher"].split("|"))
+    for tool in ("Edit", "Write", "Bash", "Agent", "mcp__plugin_agent-toolkit_agents_server__start"):
+        assert re.search(entry["matcher"], tool), tool
     assert f"--root {work.resolve()}" in entry["hooks"][0]["command"]
 
 

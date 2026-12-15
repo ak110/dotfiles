@@ -255,7 +255,16 @@ def test_launch_installs_write_guard_for_the_work_directory(normal: pathlib.Path
 
     settings = json.loads((_launched_home(area) / ".claude" / "settings.json").read_text(encoding="utf-8"))
     [entry] = settings["hooks"]["PreToolUse"]
-    assert set(entry["matcher"].split("|")) == {"Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"}
+    for tool in (
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash",
+        "Agent",
+        "mcp__plugin_agent-toolkit_agents_server__start",
+    ):
+        assert re.search(entry["matcher"], tool), tool
     command = entry["hooks"][0]["command"]
     assert "agent_toolkit._common.subject_write_guard" in command
     assert f"--root {(area / 'work').resolve()}" in command

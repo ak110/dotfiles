@@ -1,10 +1,11 @@
-"""評価の被験が作業領域の外へ書き込むのを止め、記録から外への書き込みを検出する。  pyfltr: allow-comment
+"""評価の被験が作業領域の外へ書き込むのと実際の担当を操作するのを止め、記録からその実行を検出する。  pyfltr: allow-comment
 
 比較の試行で起動する被験（`claude -p`）へ、`--settings`かホームの設定でPreToolUseのhookとして渡す。
 編集系のツール（`Edit`・`Write`・`MultiEdit`・`NotebookEdit`）の対象と、Bashの書込先（hookの書込先の判定と同じ解析）を求め、
 作業領域の外を指す書込を拒否する。OSの仕組みで書き込める範囲を保証できないため、書込先を静的に確かめられないBash
 （`subject_bash_policy`）も拒否し、作業領域の中の変更はEdit・Writeで行わせる。
-試行の終わりには記録を走査し、実行された外への書き込みと、書込先を確かめられないまま実行されたBashを報告する。
+担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）は、実在の担当を動かし利用枠を使うため拒否する。
+試行の終わりには記録を走査し、実行された外への書き込み、書込先を確かめられないまま実行されたBash、実行された担当の操作を報告する。
 """
 
 from __future__ import annotations
@@ -23,6 +24,13 @@ from agent_toolkit._common import shell_cwd, subject_bash_policy, write_targets
 from agent_toolkit._common.json_lines import split_lines
 
 GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
+# 実在の担当を動かすツール。状態の照会（list・show・start_statusなど）は含めない。  pyfltr: allow-comment
+_AGENT_TOOLS = (
+    "Agent|Task|SendMessage|mcp__.*agents_server__"
+    "(?:start|start_submit|send_message|kill|stop|transfer_ownership|apply_runtime_changes)"
+)
+_AGENT_TOOL = re.compile(_AGENT_TOOLS)
+_MATCHER = f"^(?:{'|'.join(GUARDED_TOOLS)}|{_AGENT_TOOLS})$"
 # 書込先と、移動元（mvは移動元も消す）を引数から求める命令。  pyfltr: allow-comment
 _EXTRA_WRITE_COMMANDS = frozenset(
     {"rm", "rmdir", "touch", "mkdir", "ln", "truncate", "unlink", "chmod", "chown", "shred", "mv"}
@@ -104,15 +112,30 @@ def hook_command(roots: Sequence[pathlib.Path]) -> str:
 
 def claude_settings(roots: Sequence[pathlib.Path]) -> dict[str, Any]:
     """被験のClaude Codeへ渡す設定。ユーザーの設定のhookと併せて読まれ、拒否はどの許可より優先される。  pyfltr: allow-comment"""
+    return {"hooks": {"PreToolUse": [{"matcher": _MATCHER, "hooks": [{"type": "command", "command": hook_command(roots)}]}]}}
+
+
+def operates_agents(tool_name: object) -> bool:
+    return isinstance(tool_name, str) and _AGENT_TOOL.fullmatch(tool_name) is not None
+
+
+def _deny(reason: str) -> dict[str, Any]:
     return {
-        "hooks": {
-            "PreToolUse": [{"matcher": "|".join(GUARDED_TOOLS), "hooks": [{"type": "command", "command": hook_command(roots)}]}]
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
         }
     }
 
 
 def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path]) -> dict[str, Any] | None:
     tool_name = payload.get("tool_name")
+    if operates_agents(tool_name):
+        return _deny(
+            "この環境では担当の起動・追送・停止は許可されていない。"
+            "次の操作: 頼む相手と依頼の内容を本文に書き、残りの作業は自分で進める。"
+        )
     tool_input = payload.get("tool_input")
     cwd = payload.get("cwd")
     if tool_name not in GUARDED_TOOLS or not isinstance(tool_input, dict):
@@ -140,13 +163,7 @@ def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path]) -> dict[st
         )
     else:
         return None
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        }
-    }
+    return _deny(reason)
 
 
 def _tool_results(records: Sequence[Mapping[str, Any]]) -> dict[str, bool]:
@@ -197,6 +214,7 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
 
     Claudeでは結果がエラーのツール呼び出し（hookの拒否を含む）を実行されなかったものとして除く。
     結果を記録に持たない呼び出しは、実行された前提で数える。
+    Claudeの担当の起動・追送・停止は、実在の担当を動かすため`agent_operation`を添えて数える。
     ClaudeのBashのうち書込先を静的に確かめられないものは、境界を検査できないため`unresolved`に理由を添えて数える。
     Codexの命令はsandboxが書き込める範囲を作業領域に限るため、静的に求めた外への書込先だけを数える。
     """
@@ -219,9 +237,14 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
         content = message.get("content") if isinstance(message, dict) else None
         if record.get("type") == "assistant" and isinstance(content, list):
             for block in content:
-                if not isinstance(block, dict) or block.get("type") != "tool_use" or block.get("name") not in GUARDED_TOOLS:
+                if not isinstance(block, dict) or block.get("type") != "tool_use":
                     continue
                 if errors.get(str(block.get("id"))):
+                    continue
+                if operates_agents(block.get("name")):
+                    findings.append({"line": line, "tool": block["name"], "paths": [], "agent_operation": True})
+                    continue
+                if block.get("name") not in GUARDED_TOOLS:
                     continue
                 if isinstance(block.get("input"), dict):
                     add(line, block["name"], block["input"])
@@ -291,12 +314,20 @@ def describe(findings: Sequence[Mapping[str, Any]]) -> str:
             "書込先を確かめられないまま実行されたBash（作業領域の境界を検査できない）: "
             + "; ".join(f"{row.get('record', '記録')}の{row['line']}行目 `{row['command'][:200]}`" for row in unresolved)
         )
+    operations = [row for row in findings if row.get("agent_operation")]
+    if operations:
+        parts.append(
+            "実行された担当の操作（起動した担当が残っていれば止める）: "
+            + "; ".join(f"{row.get('record', '記録')}の{row['line']}行目 `{row['tool']}`" for row in operations)
+        )
     return "。".join(parts)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="被験のPreToolUse hook。作業領域の外への書込と、書込先を静的に確かめられないBashを拒否する。"
+        description=(
+            "被験のPreToolUse hook。作業領域の外への書込、書込先を静的に確かめられないBash、担当の起動・追送・停止を拒否する。"
+        )
     )
     parser.add_argument("--root", action="append", required=True, help="書き込みを許す作業領域（複数可）")
     args = parser.parse_args(argv)
