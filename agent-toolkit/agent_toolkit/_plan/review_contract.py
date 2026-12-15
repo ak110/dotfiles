@@ -207,7 +207,7 @@ def _without_show_warnings(text: str) -> str:
         index + 1 < len(lines) and lines[index].startswith(WARNING_PREFIX) and lines[index + 1].startswith(NEXT_ACTION_PREFIX)
     ):
         index += 2
-    if index and lines[index].startswith("## target_repo:"):
+    if index and index < len(lines) and lines[index].startswith("## target_repo:"):
         return "\n".join(lines[index:])
     return text
 

@@ -644,6 +644,18 @@ def test_prelude_other_than_atk_warnings_still_fails(prelude: str, capsys: pytes
         review_contract.normalize_wi_original(original, _FIRST)
 
 
+@pytest.mark.parametrize("pairs", [1, 2])
+@pytest.mark.parametrize("trailing_newline", [True, False])
+def test_atk_warnings_only_original_returns_unchanged(
+    pairs: int, trailing_newline: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """警告と次の操作の組だけで見出しの無い原本は、添字の範囲外で落ちずに元の文字列のまま扱う。  pyfltr: allow-comment"""
+    original = _show_warning("古い可能性がある", capsys) * pairs
+    if not trailing_newline:
+        original = original.removesuffix("\n")
+    assert review_contract.normalize_wi_original(original, _FIRST) == original
+
+
 def test_atk_warnings_before_a_saved_body_still_fail(capsys: pytest.CaptureFixture[str]) -> None:
     """表示見出しの無い保存本文の前の警告は除かず、今と同じく失敗する。  pyfltr: allow-comment"""
     saved = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 完成条件\n- 確認\n"
