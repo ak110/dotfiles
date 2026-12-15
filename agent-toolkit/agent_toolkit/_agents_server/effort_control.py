@@ -111,7 +111,11 @@ async def resume_changed(
     sessions: Mapping[str, SessionState], send: Callable[[SessionState, str], Awaitable[dict[str, Any]]]
 ) -> None:
     for session in tuple(sessions.values()):
+        reserved = session.effort_resume_turn is not None
         if not session.begin_effort_resume():
+            if reserved and session.effort_resume_turn is None:
+                # 予約の取消で公開できる状態になった結果へ、公開に要る終了時刻を付ける。  pyfltr: allow-comment
+                session.touch()
             continue
         # 応答喪失時にも重複送信せず、失敗はsessionに残して親へ返す。
         body = message_format.auto_message(

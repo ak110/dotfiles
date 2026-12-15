@@ -39,6 +39,11 @@ _STATUSLINE_MANIFEST = _STATUSLINE_DIR / "Cargo.toml"
 _BUILD_DIR = _STATUSLINE_DIR / "target" / "release"
 _GIT_TIMEOUT = 30.0
 _BUILD_TIMEOUT = 600.0
+_NOT_UPDATED = post_apply_outcome.PostApplyNotice(
+    "statusline: バイナリを更新できず、既存のバイナリを使っている（未導入ならstatusLineは空表示になる）。"
+    "途中の`statusline:`の警告にある原因（ネットワーク、Visual StudioやWindows SDKの更新中のビルドなど）を解消した後、"
+    "`update-dotfiles`を再実行する",
+)
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
@@ -50,6 +55,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
     差分があってmiseがない場合は、作業ツリーのバージョンが未公開のため`origin/master`のバージョンを取得する。
     上流が`origin/master`の作業ツリーで対応するリリースがない場合は、リリース手順の破綻として失敗にする。 pyfltr: allow-comment
     それ以外の判定・ビルド・取得・配置の失敗は警告を出力してスキップと数える。
+    更新できなかった場合は、途中の警告に加えて終わりの案内にも出す（古いバイナリのまま終了0で終わるため）。
     """
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
@@ -67,7 +73,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
                 "`update-dotfiles`を再実行する",
             ),
         )
-        return post_apply_outcome.PostApplyOutcome()
+        return post_apply_outcome.PostApplyOutcome(notices=(_NOT_UPDATED,))
     if override := os.environ.get(_DOWNLOAD_URL_ENV):
         return _download_release(_Release(override, override, follows_master=False), client)
     try:
@@ -80,7 +86,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
                 "chezmoiの作業ツリーの`rust/claude-statusline/Cargo.toml`とGitの状態を確認し、`update-dotfiles`を再実行する",
             ),
         )
-        return post_apply_outcome.PostApplyOutcome()
+        return post_apply_outcome.PostApplyOutcome(notices=(_NOT_UPDATED,))
     return _download_release(release, client)
 
 
@@ -244,7 +250,14 @@ def _download_release(release: _Release, client: httpx.Client | None = None) -> 
             return _download_failed(error)
         mode = None if sys.platform == "win32" else 0o755
         if not common.atomic_write_bytes(_INSTALL_PATH, response.content, mode=mode, tag="statusline"):
-            return post_apply_outcome.PostApplyOutcome()
+            logger.warning(
+                log_format.format_status(
+                    "statusline",
+                    f"バイナリの配置に失敗: {_INSTALL_PATH}。"
+                    "直前の行にある書き込みの失敗の原因を解消し、`update-dotfiles`を再実行する",
+                ),
+            )
+            return post_apply_outcome.PostApplyOutcome(notices=(_NOT_UPDATED,))
         common.atomic_write_text(_MARKER_PATH, _release_marker(release.name, response.content), tag="statusline")
         logger.info(log_format.format_status("statusline", f"インストール完了: {_INSTALL_PATH}（{release.name}）"))
         return post_apply_outcome.PostApplyOutcome(changed=True)
@@ -257,7 +270,7 @@ def _download_failed(error: Exception) -> post_apply_outcome.PostApplyOutcome:
             f"バイナリ取得に失敗（statusLineは空表示になる）: {error}。`update-dotfiles`を再実行する",
         ),
     )
-    return post_apply_outcome.PostApplyOutcome()
+    return post_apply_outcome.PostApplyOutcome(notices=(_NOT_UPDATED,))
 
 
 def _release_marker(release: str, content: bytes) -> str:

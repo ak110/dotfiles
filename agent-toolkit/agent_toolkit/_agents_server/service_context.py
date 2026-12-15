@@ -480,6 +480,23 @@ class ServiceManagers:
             owner.active -= 1
             owner.idle_since = time.monotonic()
 
+    @staticmethod
+    def _unfinished(manager: AgentsServerManager) -> bool:
+        """実行中のturn、自動再開待ち、再開・復旧の途中のどれかを持つか。  pyfltr: allow-comment"""
+        return bool(
+            manager._pending_resumes
+            or manager._recovery_attempts
+            or any(not session.terminal or session.awaiting_auto_resume for session in manager.sessions.values())
+        )
+
+    def holds_work(self, conversation: Conversation) -> bool:
+        """終了要求でも失えない作業（実行中の操作・turn、自動再開待ち、移譲、再開・復旧）を持つか。  pyfltr: allow-comment
+
+        turnが終わった担当（完了・失敗・中断）だけの会話は、終了時の回収で担当のCLIを止めても登録簿から再開できる。
+        2026-12-15、呼出元のCLIが動き続ける隔離の管理サービスが、完了した担当だけの会話を保持してSIGTERMの後も終了しなかった。
+        """
+        return bool(conversation.moving or conversation.active or self._unfinished(conversation.manager))
+
     def _retirable(self, conversation: Conversation) -> bool:
         if conversation.moving or conversation.active or conversation.connections:
             return False
@@ -497,11 +514,7 @@ class ServiceManagers:
         ):
             return False
         manager = conversation.manager
-        if (
-            manager._pending_resumes
-            or manager._recovery_attempts
-            or any(not session.terminal or session.awaiting_auto_resume for session in manager.sessions.values())
-        ):
+        if self._unfinished(manager):
             # 祖先として観測したCLIの終了だけでは、再接続先や進行中の子の終了を確認できない。
             return False
         if (
