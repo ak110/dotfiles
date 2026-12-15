@@ -44,7 +44,16 @@ let reportIndex = 0;
 const reportBody = document.getElementById("process-loop-report");
 const reportState = document.getElementById("process-loop-report-state");
 const overviewButton = document.getElementById("process-loop-overview-button");
+const directivesButton = document.getElementById("process-loop-directives-button");
 const logButton = document.getElementById("process-loop-log-button");
+const directivesPanel = document.getElementById("process-loop-directives");
+const directivesState = document.getElementById("process-loop-directives-state");
+const directivesResult = document.getElementById("process-loop-directives-result");
+const directivesBody = document.getElementById("process-loop-directives-body");
+const keptEmpty = document.getElementById("process-loop-kept-empty");
+const keptList = document.getElementById("process-loop-kept-list");
+const judgmentEmpty = document.getElementById("process-loop-judgment-empty");
+const judgmentList = document.getElementById("process-loop-judgment-list");
 const statusAtText = document.getElementById("process-loop-status-at");
 const UNKNOWN = "未確認";
 const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
@@ -91,31 +100,40 @@ function showSampleTime(unavailable) {
 let reportHost = null;
 let reportRequest = null;
 let reports = [];
-let logTop = 0;
-let overviewTop = 0;
+let directivesHost = null;
+let directivesRequest = null;
+let lastDirectivesKey = null;
+let activeTab = "overview";
+const tabTops = {overview: 0, directives: 0, log: 0};
+const tabDefs = [
+  {name: "overview", button: overviewButton, panel: overview},
+  {name: "directives", button: directivesButton, panel: directivesPanel},
+  {name: "log", button: logButton, panel: transcript},
+];
 
-function showLog(log) {
-  if (log === !transcript.hidden) return;
-  if (log) overviewTop = scroller.scrollTop;
-  else logTop = scroller.scrollTop;
-  overview.hidden = log;
-  transcript.hidden = !log;
-  overviewButton.setAttribute("aria-selected", String(!log));
-  logButton.setAttribute("aria-selected", String(log));
-  overviewButton.tabIndex = log ? -1 : 0;
-  logButton.tabIndex = log ? 0 : -1;
-  scroller.scrollTop = log ? logTop : overviewTop;
-  if (log && followingTail) followTail();
-  if (log) loadOlderNearTop();
+function showTab(name) {
+  if (name === activeTab) return;
+  tabTops[activeTab] = scroller.scrollTop;
+  activeTab = name;
+  for (const tab of tabDefs) {
+    const selected = tab.name === name;
+    tab.panel.hidden = !selected;
+    tab.button.setAttribute("aria-selected", String(selected));
+    tab.button.tabIndex = selected ? 0 : -1;
+  }
+  scroller.scrollTop = tabTops[name];
+  if (name === "log" && followingTail) followTail();
+  if (name === "log") loadOlderNearTop();
 }
-overviewButton.addEventListener("click", () => showLog(false));
-logButton.addEventListener("click", () => showLog(true));
-for (const tab of [overviewButton, logButton]) {
-  tab.addEventListener("keydown", event => {
+for (const tab of tabDefs) {
+  tab.button.addEventListener("click", () => showTab(tab.name));
+  tab.button.addEventListener("keydown", event => {
     if (!["ArrowRight", "ArrowLeft"].includes(event.key)) return;
     event.preventDefault();
-    showLog(tab === overviewButton);
-    (tab === overviewButton ? logButton : overviewButton).focus();
+    const index = tabDefs.indexOf(tab);
+    const next = tabDefs[(index + (event.key === "ArrowRight" ? 1 : tabDefs.length - 1)) % tabDefs.length];
+    showTab(next.name);
+    next.button.focus();
   });
 }
 
@@ -202,6 +220,116 @@ async function refreshReports(host) {
   }
 }
 
+function directivesUnavailable() {
+  directivesState.hidden = false;
+  directivesState.textContent = lastDirectivesKey ? "最新の指示を取得できません。前回取得した内容です。" : "指示を取得できません。";
+}
+
+function setDirectivesResult(text, kind) {
+  directivesResult.hidden = !text;
+  directivesResult.className = kind ? `notice notice-${kind}` : "notice";
+  directivesResult.textContent = text;
+}
+
+async function releaseKeptDirective(id, button) {
+  button.disabled = true;
+  setDirectivesResult("", "");
+  try {
+    const response = await fetch(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setDirectivesResult(data.error ?? `解除の伝言を送れません（HTTP ${response.status}）。`, "error");
+      button.disabled = false;
+      return;
+    }
+    setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${data.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
+    void refreshDirectives(wantedHost);
+  } catch {
+    setDirectivesResult("解除の伝言を送信できませんでした。", "error");
+    button.disabled = false;
+  }
+}
+
+function renderDirectiveRow(row, {releasable}) {
+  const item = document.createElement("li");
+  item.className = "process-loop-directive-item";
+  const header = document.createElement("div");
+  header.className = "process-loop-directive-meta";
+  header.append(identifierElement(row.id ?? ""));
+  if (typeof row.at === "number") {
+    const time = document.createElement("span");
+    time.className = "secondary-text";
+    time.textContent = formatDisplayTime(row.at * 1000);
+    header.append(time);
+  }
+  if (releasable && row.id) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button-secondary process-loop-directive-release";
+    button.textContent = "解除";
+    button.addEventListener("click", () => void releaseKeptDirective(row.id, button));
+    header.append(button);
+  }
+  const body = document.createElement("p");
+  body.className = "process-loop-directive-text";
+  body.replaceChildren(...textWithIdentifiers(String(row.text ?? "")));
+  item.append(header, body);
+  return item;
+}
+
+function renderDirectives(kept, directives) {
+  directivesBody.hidden = false;
+  keptEmpty.hidden = kept.length > 0;
+  keptList.replaceChildren(...kept.map(row => renderDirectiveRow(row, {releasable: true})));
+  if (directives === null) {
+    judgmentEmpty.hidden = false;
+    judgmentEmpty.textContent = "判断記録を読み取れません。";
+    judgmentList.replaceChildren();
+  } else {
+    judgmentEmpty.hidden = directives.length > 0;
+    judgmentEmpty.textContent = "記録されている判断はありません。";
+    judgmentList.replaceChildren(...directives.map(row => renderDirectiveRow(row, {releasable: false})));
+  }
+  const total = kept.length + (Array.isArray(directives) ? directives.length : 0);
+  directivesButton.textContent = total > 0 ? `指示 (${total})` : "指示";
+}
+
+async function refreshDirectives(host) {
+  if (directivesHost !== host) {
+    directivesRequest?.abort();
+    directivesHost = host;
+    lastDirectivesKey = null;
+    directivesBody.hidden = true;
+    directivesState.hidden = false;
+    directivesState.textContent = "取得中…";
+    directivesButton.textContent = "指示";
+  } else if (directivesRequest && !directivesRequest.signal.aborted) return;
+  const request = new AbortController();
+  directivesRequest = request;
+  try {
+    const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/directives`, {signal: request.signal});
+    const data = await response.json();
+    if (request.signal.aborted) return;
+    if (!response.ok || (data.host ?? "") !== host || data.state !== "ok" || !Array.isArray(data.kept)) {
+      directivesUnavailable();
+      return;
+    }
+    directivesState.hidden = true;
+    directivesState.textContent = "";
+    const key = JSON.stringify({kept: data.kept, directives: data.directives});
+    if (key === lastDirectivesKey) return;
+    lastDirectivesKey = key;
+    renderDirectives(data.kept, Array.isArray(data.directives) ? data.directives : null);
+  } catch {
+    if (!request.signal.aborted) directivesUnavailable();
+  } finally {
+    if (directivesRequest === request) directivesRequest = null;
+  }
+}
+
 async function refreshStatus() {
   if (statusPending || document.hidden) return;
   statusPending = true;
@@ -222,6 +350,7 @@ async function refreshStatus() {
     wantedHost = host;
     if (shownHost !== host && (shownHost !== null || (previous !== null && previous !== host))) switchHost(host);
     void refreshReports(host);
+    void refreshDirectives(host);
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
     // pyfltr: allow-comment 状況欄のホストが分からない間は、古いホストに合わせず、サーバーが選んだホストの発話を採る。
@@ -229,6 +358,8 @@ async function refreshStatus() {
     wantedHost = null;
     reportRequest?.abort();
     reportUnavailable();
+    directivesRequest?.abort();
+    directivesUnavailable();
     if (shownHost === null && !loading) void loadLatest();
     setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
   } finally {
@@ -300,7 +431,7 @@ function showPage(page) {
 function showSwitching(host) {
   shownHost = null;
   followingTail = true;
-  logTop = 0;
+  tabTops.log = 0;
   before = null;
   newest = null;
   const notice = document.createElement("p");
@@ -490,6 +621,7 @@ setInterval(() => {
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind === "loop-log") void refresh();
   if (detail.kind === "loop-reports") void refreshReports(wantedHost);
+  if (detail.kind === "loop-directives") void refreshDirectives(wantedHost);
   if (detail.kind === "loop-status") {
     if (statusPending) statusChanged = true;
     else void refreshStatus();

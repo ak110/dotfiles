@@ -1,4 +1,4 @@
-import {valueLabel} from "./common.js";
+import {BASE_PATH, valueLabel} from "./common.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, place, rowDirty, rowSavable, setValue,
@@ -36,7 +36,7 @@ function reflection(key, item, data) {
 
 function groupId(key) {
   if (key.endsWith("_models")) return "models";
-  return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
+  return key.startsWith("weekly_") || key === "session_review_auto_start" || key.startsWith("glatasks_") ? "automation" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|_payg_account$|_payg_weekly_budget_usd$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$|^gemini_(credits|payg)_api_key$/.test(key) ? "connections" : "other";
@@ -54,6 +54,110 @@ export function createSettingsView({content, navigation, actions}) {
   let activeGroup = "connections";
   let state = {names: [""], entries: new Map()};
   let categoryOptions = [];
+  let glatasksCard = null;
+
+  function ensureGlatasksCard() {
+    if (glatasksCard) return;
+    const section = sections.get("automation");
+    if (!section) return;
+    const card = element("article", "", "settings-row");
+    card.id = "settings-glatasks-oauth";
+    const head = element("div", "", "settings-row-head");
+    const title = element("h4", "GLATasks OAuth連携");
+    const description = element("p", "GLATasksのURLとリスト名を保存した後、ここからブラウザーでOAuth認可を行います。", "secondary-text");
+    head.append(title, description);
+    const statusText = element("p", "連携状態を確認中…", "secondary-text");
+    statusText.id = "settings-glatasks-status";
+    const message = element("p", "", "notice");
+    message.id = "settings-glatasks-message";
+    message.setAttribute("role", "status");
+    message.hidden = true;
+    const actionsRow = element("div", "", "form-actions");
+    const connectButton = button("GLATasksと連携", async () => {
+      connectButton.disabled = true;
+      message.hidden = true;
+      try {
+        const response = await fetch(`${BASE_PATH}/api/glatasks/oauth/start`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({}),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.authorize_url) {
+          message.className = "notice notice-error";
+          message.textContent = payload.error ?? `認可を開始できません（HTTP ${response.status}）。`;
+          message.hidden = false;
+          connectButton.disabled = false;
+          return;
+        }
+        window.location.assign(payload.authorize_url);
+      } catch {
+        message.className = "notice notice-error";
+        message.textContent = "認可の開始に失敗しました。";
+        message.hidden = false;
+        connectButton.disabled = false;
+      }
+    }, "button-primary");
+    const disconnectButton = button("連携を解除", async () => {
+      disconnectButton.disabled = true;
+      message.hidden = true;
+      try {
+        const response = await fetch(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"});
+        if (!response.ok) {
+          message.className = "notice notice-error";
+          message.textContent = `連携を解除できません（HTTP ${response.status}）。`;
+          message.hidden = false;
+        } else {
+          message.className = "notice notice-success";
+          message.textContent = "GLATasksとの連携を解除しました。";
+          message.hidden = false;
+        }
+      } catch {
+        message.className = "notice notice-error";
+        message.textContent = "連携の解除に失敗しました。";
+        message.hidden = false;
+      } finally {
+        disconnectButton.disabled = false;
+        void refreshGlatasksStatus();
+      }
+    }, "button-secondary");
+    disconnectButton.hidden = true;
+    actionsRow.append(connectButton, disconnectButton);
+    card.append(head, statusText, message, actionsRow);
+    section.append(card);
+    glatasksCard = {card, statusText, connectButton, disconnectButton};
+  }
+
+  async function refreshGlatasksStatus() {
+    if (!glatasksCard) return;
+    try {
+      const response = await fetch(`${BASE_PATH}/api/glatasks/status`, {cache: "no-store"});
+      if (!response.ok) throw new Error();
+      const info = await response.json();
+      if (!info.url) {
+        glatasksCard.statusText.textContent = "未設定（glatasks_url を設定して保存してください）";
+        glatasksCard.connectButton.disabled = true;
+        glatasksCard.disconnectButton.hidden = !info.connected;
+      } else if (info.connected && info.url_matches) {
+        glatasksCard.statusText.textContent = `連携済み（${info.auth_url}）`;
+        glatasksCard.connectButton.disabled = false;
+        glatasksCard.connectButton.textContent = "再連携する";
+        glatasksCard.disconnectButton.hidden = false;
+      } else if (info.connected) {
+        glatasksCard.statusText.textContent = `別のURL（${info.auth_url}）で連携済みです。現在のURLで再連携してください。`;
+        glatasksCard.connectButton.disabled = false;
+        glatasksCard.connectButton.textContent = "GLATasksと連携";
+        glatasksCard.disconnectButton.hidden = false;
+      } else {
+        glatasksCard.statusText.textContent = "未連携";
+        glatasksCard.connectButton.disabled = false;
+        glatasksCard.connectButton.textContent = "GLATasksと連携";
+        glatasksCard.disconnectButton.hidden = true;
+      }
+    } catch {
+      glatasksCard.statusText.textContent = "連携状態を取得できませんでした。";
+    }
+  }
 
   compactCategories.addEventListener("change", () => updateCategories());
   categoryPicker.addEventListener("change", () => chooseGroup(categoryPicker.value));
@@ -540,6 +644,8 @@ export function createSettingsView({content, navigation, actions}) {
     }
     reconcileAccounts();
     reconcileRepositories();
+    ensureGlatasksCard();
+    void refreshGlatasksStatus();
     renderWarnings();
     renderPaths();
     for (const host of state.names) renderTemporary(host);

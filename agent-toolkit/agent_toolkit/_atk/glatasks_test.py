@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import json
+import pathlib
+import time
+from typing import Any
+
+import httpx
+import pytest
+
+from agent_toolkit._atk import glatasks
+from agent_toolkit._atk.wi import glatasks_cli
+
+
+def _mock_transport(handlers: dict[tuple[str, str], Any]) -> httpx.MockTransport:
+    def handle(request: httpx.Request) -> httpx.Response:
+        key = (request.method, str(request.url))
+        if key in handlers:
+            value = handlers[key]
+            return value(request) if callable(value) else value
+        return httpx.Response(404, json={"error": f"unexpected {key}"})
+
+    return httpx.MockTransport(handle)
+
+
+def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "storage"))
+    base = "https://tasks.example.com"
+    updated_calls: list[dict[str, Any]] = []
+
+    def mcp_handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("Authorization") == "Bearer tok-1"
+        body = json.loads(request.content.decode("utf-8"))
+        if body["method"] == "initialize":
+            return httpx.Response(
+                200,
+                headers={"mcp-session-id": "sess-1"},
+                json={"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-03-26"}},
+            )
+        name = body["params"]["name"]
+        args = body["params"]["arguments"]
+        if name == "lists.list":
+            payload: Any = {"lists": [{"id": 10, "name": "AI依頼"}]}
+        elif name == "tasks.list":
+            payload = {
+                "tasks": [
+                    {"id": 101, "text": "https://x.com/example/status/1\nメモ", "status": "active", "tags": []},
+                    {"id": 102, "text": "処理中タスク", "status": "running", "tags": []},
+                    {"id": 103, "text": "完了済み", "status": "completed", "tags": []},
+                ]
+            }
+        elif name == "tasks.update":
+            updated_calls.append(args)
+            payload = {"id": args["taskId"], "status": args.get("status")}
+        else:
+            return httpx.Response(400, json={"error": name})
+        return httpx.Response(
+            200,
+            json={"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": json.dumps(payload)}]}},
+        )
+
+    transport = _mock_transport(
+        {
+            ("GET", f"{base}/.well-known/oauth-authorization-server"): httpx.Response(
+                200,
+                json={
+                    "authorization_endpoint": f"{base}/oauth/authorize",
+                    "token_endpoint": f"{base}/oauth/token",
+                    "registration_endpoint": f"{base}/oauth/register",
+                },
+            ),
+            ("POST", f"{base}/oauth/register"): httpx.Response(201, json={"client_id": "cid-1"}),
+            ("POST", f"{base}/oauth/token"): httpx.Response(
+                200,
+                json={"access_token": "tok-1", "refresh_token": "ref-1", "expires_in": 3600},
+            ),
+            ("POST", f"{base}/mcp"): mcp_handler,
+        }
+    )
+
+    with httpx.Client(transport=transport) as client:
+        authorize_url, pending = glatasks.start_oauth(base, "http://127.0.0.1:28766/api/glatasks/oauth/callback", client=client)
+        assert authorize_url.startswith(f"{base}/oauth/authorize?")
+        assert "code_challenge_method=S256" in authorize_url
+
+        saved = glatasks.finish_oauth(pending, "code-xyz", client=client)
+        assert saved["access_token"] == "tok-1"
+        status = glatasks.auth_status(base)
+        assert status["connected"] is True and status["url_matches"] is True
+
+        listed = glatasks.list_active_tasks(base, "AI依頼", client=client)
+        assert listed["list_id"] == 10
+        assert listed["count"] == 1
+        assert listed["tasks"][0]["id"] == 101
+
+        glatasks.update_task_status(base, 10, 101, status="running", client=client)
+        glatasks.update_task_status(base, 10, 101, status="completed", append_note="AWI: 20261216-090000-001.md", client=client)
+
+    assert updated_calls[0] == {"listId": 10, "taskId": 101, "status": "running"}
+    assert updated_calls[1]["status"] == "completed"
+    assert updated_calls[1]["text"].endswith("AWI: 20261216-090000-001.md")
+
+
+def test_refresh_token_on_expiry_and_auth_error_on_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "storage"))
+    base = "https://tasks.example.com"
+    glatasks.save_auth(
+        {
+            "url": base,
+            "client_id": "cid-1",
+            "token_endpoint": f"{base}/oauth/token",
+            "mcp_endpoint": f"{base}/mcp",
+            "access_token": "expired-tok",
+            "refresh_token": "ref-1",
+            "expires_at": time.time() - 10,
+        }
+    )
+
+    transport = _mock_transport(
+        {
+            ("POST", f"{base}/oauth/token"): httpx.Response(401, json={"error": "invalid_grant"}),
+        }
+    )
+    with httpx.Client(transport=transport) as client, pytest.raises(glatasks.GlatasksAuthError):
+        glatasks.list_active_tasks(base, "AI依頼", client=client)
+
+
+def test_cli_check_returns_unconfigured_when_settings_empty(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "storage"))
+    monkeypatch.setattr(glatasks, "configured_settings", lambda: ("", ""))
+    assert glatasks_cli._cmd_check(as_json=True) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "unconfigured" and out["count"] == 0

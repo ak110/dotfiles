@@ -38,6 +38,7 @@ from agent_toolkit._atk.wi.add_validation import (
     parse_entry_message,
 )
 from agent_toolkit._atk.wi.constants import (
+    CONFIRM_PLAN_KEY,
     DETAILED_KEY,
     QUESTION_TYPE_REPORT,
     WI_COOLDOWN_REASON_KEY,
@@ -347,6 +348,7 @@ def add_entries_locked(
     initial_state: str = WI_STATE_INBOX,
     insertions: list[_add_drafts.Insertion] | None = None,
     detailed: bool = False,
+    confirm_plan: bool = False,
     draft_namespace: str | None = None,
     dry_run: bool = False,
     auto_marked: set[str] | None = None,
@@ -454,6 +456,8 @@ def add_entries_locked(
                 _waits.set_recheck(frontmatter_data, logical_body, filename, now)
             if detailed:
                 frontmatter_data[DETAILED_KEY] = True
+            if confirm_plan:
+                frontmatter_data[CONFIRM_PLAN_KEY] = True
             if draft_namespace is not None and _add_drafts.PROPOSAL_ID_KEY not in frontmatter_data:
                 fingerprint = _add_drafts.retry_fingerprint(draft_namespace, frontmatter_data, logical_body)
                 if (registered := registered_retries.get(fingerprint)) is not None:
@@ -498,6 +502,7 @@ def add_entries(
     draft_namespace: str | None = None,
     resolve_draft_links: bool = True,
     detailed: bool = False,
+    confirm_plan: bool = False,
     agent_cli: bool = False,
     prepare_storage: Callable[[], pathlib.Path] | None = None,
     home: pathlib.Path | None = None,
@@ -522,8 +527,16 @@ def add_entries(
     回答を求めない報告（`QUESTION_TYPE_REPORT`）も指定どおりの状態で保存し、ユーザーが確認して採用するまで画面に残す。
     `target_commit`は`target_repo`と`target_branch`の解決結果が一致する項目にだけ記録する。
     `detailed`はAWIへ詳細化済みの印（`detailed: true`）を付け、計画を作る時点の詳細化の対象から外す。
+    `confirm_plan`はAWIへ方針確認の印（`confirm_plan: true`）を付け、詳細化と実装の前にUWIスレッドで方針案の合意を求める。
     `draft_sources`は`messages`と同じ順の原稿の所在で、複数の原稿のときに原稿の内容に由来する警告へ添える。
     """
+    if confirm_plan and entry_type != WI_TYPE_AWI:
+        raise WebInputError("confirm_planはAWIでのみ指定できます", next_action="--confirm-planを外して再実行する")
+    if confirm_plan and detailed:
+        raise WebInputError(
+            "confirm_planはdetailedと併用できません",
+            next_action="--confirm-planと--detailedのどちらか一方だけを指定して再実行する",
+        )
     auto_marked: set[str] = set()
     choices = normalize_choices(choices)
     parsed_messages, normalized_target_repo, normalized_cooldown = _validate_add_entries(
@@ -607,6 +620,7 @@ def add_entries(
             initial_state=initial_state,
             insertions=insertions,
             detailed=detailed,
+            confirm_plan=confirm_plan,
             draft_namespace=draft_namespace if resolve_draft_links else None,
             auto_marked=auto_marked,
             recheck=recheck,

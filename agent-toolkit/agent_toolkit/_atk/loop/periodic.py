@@ -36,6 +36,7 @@ JOBS: tuple[Job, ...] = (
     Job("queue"),
     Job("report"),
     Job("operations", 3 * 3600),
+    Job("glatasks", 12 * 3600),
     Job("followup", 24 * 3600),
     Job("efficiency", 24 * 3600),
 )

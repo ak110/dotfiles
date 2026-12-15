@@ -214,7 +214,17 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "AWIへ詳細化済みの印（frontmatterのdetailed: true）を付ける。"
             "計画を作る時点でadd-awi-by-userと同じ水準へ詳細化した本文を新規に保存する場合に使い、"
-            "選定後の詳細化の対象から外す。UWI・--batchとは併用できない。"
+            "選定後の詳細化の対象から外す。UWI・--batch・--confirm-planとは併用できない。"
+        ),
+    )
+    add.add_argument(
+        "--confirm-plan",
+        dest="confirm_plan",
+        action="store_true",
+        help=(
+            "AWIへ方針確認の印（frontmatterのconfirm_plan: true）を付ける。"
+            "process-loopやprocess-wiが詳細化と実装の前に方針案をUWIスレッドで提示し、"
+            "ユーザーの合意を得てから進める。UWI・--batch・--detailedとは併用できない。"
         ),
     )
     add.add_argument(

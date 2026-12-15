@@ -65,6 +65,10 @@ def build_parser(mq: argparse.ArgumentParser) -> None:
     merge = _atk_help.add_command(sub, "verify-merge", **_atk_help.HELP["atk wi verify-merge"])
     merge.add_argument("filename", metavar="FILENAME", help="確認するマージ用WIのファイル名")
     merge.add_argument("--head", required=True, metavar="OID", help="取込み候補の取得済み完全OID")
+    glatasks_parser = _atk_help.add_command(sub, "glatasks", **_atk_help.HELP["atk wi glatasks"])
+    from agent_toolkit._atk.wi import glatasks_cli as _glatasks_cli  # noqa: PLC0415
+
+    _glatasks_cli.build_parser(glatasks_parser)
 
 
 _BULK_TRANSITION_SUBCOMMANDS = (
@@ -268,6 +272,11 @@ def _validate_add_args(args: argparse.Namespace) -> None:
         args.type = _wi_constants.WI_TYPE_AWI
     if getattr(args, "detailed", False) and (args.batch or args.type != _wi_constants.WI_TYPE_AWI):
         args.subparser.error("--detailedは--type=awiの通常の投入でのみ指定できます。--batch・UWIとは併用できません。")
+    if getattr(args, "confirm_plan", False):
+        if args.batch or args.type != _wi_constants.WI_TYPE_AWI:
+            args.subparser.error("--confirm-planは--type=awiの通常の投入でのみ指定できます。--batch・UWIとは併用できません。")
+        if getattr(args, "detailed", False):
+            args.subparser.error("--confirm-planは--detailedと併用できません。")
     if args.hold and args.type != _wi_constants.WI_TYPE_AWI:
         args.subparser.error("--holdは--type=awiでのみ指定できます。UWIは--holdを外して投入してください。")
     if args.hold and args.process_wi_timing is not None:
@@ -399,6 +408,11 @@ def dispatch(
         except (OSError, ValueError) as error:
             _outcome.report_failure(str(error), next_action="process-loop statusで状態を確認し、原因を解消して再実行する")
             return 1
+    if sub == "glatasks":
+        from agent_toolkit._atk.wi import glatasks_cli as _glatasks_cli  # noqa: PLC0415
+
+        _glatasks_cli.dispatch(args)
+        return 0
     if sub == "wait":
         return _wait.cmd_wait(args, _private_notes.default_private_notes(home))
     private_notes = (
