@@ -126,3 +126,19 @@ def test_config_usage_window_forecast_matches_the_guard(
     assert ("現在停止中" in guard_line) is blocked
     assert forecast in guard_line
     assert f"見込み={forecast}" in window_line
+
+
+@pytest.mark.parametrize(
+    ("observations", "kind"),
+    [(((15.0, 32.5), (19.6, 33.0)), "sufficient"), (((96.0, 30.0), (100.0, 40.0)), "exhausted")],
+)
+def test_usage_screen_receives_the_guard_forecast(monkeypatch: pytest.MonkeyPatch, observations, kind) -> None:
+    """利用枠の画面へ渡すClaude全体週次枠の見込みは、保護と`atk config usage`と同じ直近の速度で出す。  pyfltr: allow-comment"""
+    from agent_toolkit._atk import config_usage
+    from agent_toolkit._common import usage_observation
+
+    now = [_observe(monkeypatch, hours, percent) for hours, percent in observations][-1]
+    snapshot = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
+    (window,) = [item for item in snapshot["windows"] if item["engine"] == "claude" and item["window_id"] == "weekly_all"]
+    _window, prediction = claude_quota_guard.observed(now=now)
+    assert window["forecast"]["kind"] == kind == prediction.kind
