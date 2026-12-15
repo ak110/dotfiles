@@ -189,7 +189,7 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
     first_line, _, remainder = launch_prompt.partition("\n")
     if task_documents.is_builtin_task_prompt_header(first_line, document) and "\n入力:\n" not in launch_prompt:
         inputs = task_documents.parse_named_inputs(remainder.splitlines())
-    elif task_documents.launched_task_document(launch_prompt) is not None:
+    elif task_documents.launched_task_document(launch_prompt) is not None or _starts_with_task_heading(first_line, document):
         inputs = task_documents.task_prompt_inputs(launch_prompt)
     else:
         # 自由本文の起動は補足や通知を含むため、名前付き入力の形の行だけを読む。  pyfltr: allow-comment
@@ -226,6 +226,10 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
             next_action="今回のラウンド番号をroundに指定して再レビューを送り直す",
         ) from error
     table_inputs.require_recheck_responses(table, round_value)
+
+
+def _starts_with_task_heading(first_line: str, document: pathlib.Path) -> bool:
+    return re.match(rf"`?{re.escape(str(document))}`?\s*の手順を実行せよ", first_line.strip()) is not None
 
 
 def _freeform_named_inputs(launch_prompt: str) -> dict[str, str]:
