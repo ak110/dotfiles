@@ -10,7 +10,7 @@ import os
 import stat
 import subprocess
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
@@ -105,22 +105,37 @@ PLUGIN_METADATA_FIELDS = (
 STDIO_SOURCE_FIELDS = {"command", "args", "env", "cwd"}
 
 
+class StdioServer(TypedDict):
+    """配布するMCP設定の1サーバー。Agent PluginsとCodexが読む固定の項目だけを持つ。  pyfltr: allow-comment"""
+
+    type: Literal["stdio"]
+    command: str
+    args: NotRequired[list[str]]
+    env: NotRequired[dict[str, str]]
+    cwd: NotRequired[str]
+    env_vars: NotRequired[list[str]]
+
+
+McpDocument = TypedDict("McpDocument", {"$schema": str, "mcpServers": dict[str, StdioServer]})
+
+
 def _replace_plugin_root(value: str) -> str:
     return value.replace("${CLAUDE_PLUGIN_ROOT}", "${PLUGIN_ROOT}")
 
 
 def _load(root: Path, relative: Path) -> dict[str, Any]:
+    """配布元のJSONを読む。項目は各利用先が検査するため、外部の入力として型を固定しない。  pyfltr: allow-comment"""
     value = json.loads((root / relative).read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError(f"JSON objectが必要: {relative}")
     return value
 
 
-def _agent_mcp(source: dict[str, Any]) -> dict[str, Any]:
+def _agent_mcp(source: dict[str, Any]) -> McpDocument:
     if set(source) != {"mcpServers"} or not isinstance(source["mcpServers"], dict):
         raise ValueError("agent-toolkit/.mcp.jsonはmcpServersだけを持つJSON objectである必要がある")
 
-    servers: dict[str, dict[str, Any]] = {}
+    servers: dict[str, StdioServer] = {}
     for name, value in source["mcpServers"].items():
         if not isinstance(value, dict):
             raise ValueError(f"MCP serverはJSON objectである必要がある: {name}")
@@ -161,7 +176,7 @@ def _agent_mcp(source: dict[str, Any]) -> dict[str, Any]:
             ):
                 raise ValueError(f"MCP cwdはAgent Plugins schemaのpatternに一致する必要がある: {name}")
 
-        server: dict[str, Any] = {"type": "stdio", "command": command}
+        server: StdioServer = {"type": "stdio", "command": command}
         if "args" in value:
             server["args"] = args
         if env is not None:
@@ -172,22 +187,18 @@ def _agent_mcp(source: dict[str, Any]) -> dict[str, Any]:
     return {"$schema": AGENT_MCP_SCHEMA, "mcpServers": servers}
 
 
-def _codex_mcp(source: dict[str, Any]) -> dict[str, Any]:
+def _codex_mcp(source: dict[str, Any]) -> McpDocument:
     """Codex plugin rootをcwdとして解決できるMCP設定へ投影する。"""
     projected = _agent_mcp(source)
     servers = projected["mcpServers"]
-    agents_server = servers.get("agents_server")
-    if agents_server is not None:
-        agents_server.clear()
+    if "agents_server" in servers:
         # 配布元ではユーザーのキャッシュの絶対パスが未確定。直接導入でも配布物の中には作らない。  # pyfltr: allow-comment
-        agents_server.update(
-            {
-                "type": "stdio",
-                "command": "uv",
-                "args": _codex_mcp_launch_args(None),
-                "cwd": "./",
-            }
-        )
+        servers["agents_server"] = {
+            "type": "stdio",
+            "command": "uv",
+            "args": _codex_mcp_launch_args(None),
+            "cwd": "./",
+        }
     for server in servers.values():
         server["env_vars"] = list(
             mcp_environment.environment_variable_names(toolkit_config.config_environment_variable_names())

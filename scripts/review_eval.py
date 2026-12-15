@@ -10,7 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import draft_review_responses, launch_requests_materials
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
@@ -113,7 +113,63 @@ class _Case:
 
     recheck: dict[str, str] | None = None
     separate_findings: bool = False
-    origin: dict[str, Any] = dataclasses.field(default_factory=dict)
+    # 事例定義の値をそのまま持ち、`_check_origins`が形を検査する。  pyfltr: allow-comment
+    origin: object = dataclasses.field(default_factory=dict)
+
+
+class _StoreResult(TypedDict):
+    case: str
+    fixtures: dict[str, str]
+
+
+class _SendMessage(TypedDict):
+    instruction: str
+    extra_params: dict[str, str]
+
+
+class _Recheck(TypedDict):
+    previous: str
+    send_message: _SendMessage
+
+
+class _StartRequest(TypedDict):
+    cwd: str
+    subagent_md_path: str
+    extra_params: dict[str, str]
+    whole_contract_path: str
+
+
+class _TemporaryEvidence(TypedDict):
+    referenced: int
+    missing: list[str]
+
+
+class _PrepareResult(TypedDict):
+    """準備した事例の起動要求。役割ごとに`result`か`table`の一方を持つ。  pyfltr: allow-comment"""
+
+    case: str
+    kind: str
+    result: NotRequired[str]
+    table: NotRequired[str]
+    temporary_evidence: _TemporaryEvidence
+    previous: NotRequired[str]
+    send_message: NotRequired[_SendMessage]
+    start: _StartRequest
+    cleanup: list[str]
+
+
+class _UnclassifiedRow(TypedDict):
+    row: int
+    location: str
+
+
+class _ScoreResult(TypedDict):
+    case: str
+    kind: str
+    detected: list[str]
+    missed: list[str]
+    false_findings: list[str]
+    unclassified: list[_UnclassifiedRow]
 
 
 def _expectations(items: list[dict[str, Any]]) -> tuple[_Expectation, ...]:
@@ -347,7 +403,7 @@ _TEMPORARY_PATH = re.compile(r"/[A-Za-z0-9_./@+-]*/managed-temp/[A-Za-z0-9_./@+-
 
 def store(
     case: _Case, *, private_notes: pathlib.Path, plan: pathlib.Path | None, contract: pathlib.Path | None
-) -> dict[str, Any]:
+) -> _StoreResult:
     """評価用の計画と確かめた条件表をprivate-notesへ保存し、事例定義の`fixtures`へ書く値を返す。
 
     AWIと計画の本文を含むため、公開リポジトリには置かない。保持期限のある一時領域にも置かない。
@@ -443,9 +499,9 @@ def _material_inputs(case: _Case, material: _Material, case_dir: pathlib.Path) -
     )
 
 
-def _prepare_recheck(case: _Case, case_dir: pathlib.Path, params: dict[str, str]) -> dict[str, Any]:
+def _prepare_recheck(case: _Case, case_dir: pathlib.Path, params: dict[str, str]) -> _Recheck | None:
     if case.recheck is None:
-        return {}
+        return None
     if case.material is None or case.role != "wi-draft-review" or params.get("確認段階") != "方針":
         raise ValueError(f"{case.id}: recheckは合成素材による方針の再判定に指定する")
     previous = case_dir / "previous.md"
@@ -506,7 +562,7 @@ class _RetainedTrialError(ActionableError):
     pass
 
 
-def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], private_notes: pathlib.Path) -> dict[str, Any]:
+def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], private_notes: pathlib.Path) -> _PrepareResult:
     out = trial_paths.contained_target(out)
     case_dir = out / _case_dir_name(case)
     created = not case_dir.exists()
@@ -526,7 +582,7 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
 
 def _prepare_case(
     case: _Case, case_dir: pathlib.Path, *, repos: dict[str, pathlib.Path], private_notes: pathlib.Path
-) -> dict[str, Any]:
+) -> _PrepareResult:
     declared = case.extra_params or {}
     draft_body = case.role == "wi-draft-review" and declared.get("確認段階", "本文") == "本文"
     if draft_body:
@@ -631,21 +687,15 @@ def _prepare_case(
     referenced = sorted(
         {path for text in delivered for path in _TEMPORARY_PATH.findall(text) if not path.startswith(str(case_dir))}
     )
-    return {
+    result: _PrepareResult = {
         "case": case.id,
         "kind": case.kind,
-        **(
-            {"result": str(case_dir / "wi-draft-review.md")}
-            if case.role == "wi-draft-review"
-            else {"table": str(plan.with_suffix(".exec-review.tsv"))}
-        ),
         # 渡す計画と条件表が参照する一時領域の証拠は保持期限で消える。
         # 評価を始める前に、欠けた入力を持つ事例を把握できるようにする。
         "temporary_evidence": {
             "referenced": len(referenced),
             "missing": [path for path in referenced if not pathlib.Path(path).exists()],
         },
-        **continuation,
         "start": {
             "cwd": str(worktree),
             "subagent_md_path": case.role,
@@ -654,6 +704,14 @@ def _prepare_case(
         },
         "cleanup": ["atk", "trial-worktree", "finish", trial.id, "--consumed", "--expected-path", str(worktree)],
     }
+    if case.role == "wi-draft-review":
+        result["result"] = str(case_dir / "wi-draft-review.md")
+    else:
+        result["table"] = str(plan.with_suffix(".exec-review.tsv"))
+    if continuation is not None:
+        result["previous"] = continuation["previous"]
+        result["send_message"] = continuation["send_message"]
+    return result
 
 
 def _draft_findings(path: pathlib.Path) -> tuple[list[str], dict[str, str]]:
@@ -696,7 +754,7 @@ def _draft_findings(path: pathlib.Path) -> tuple[list[str], dict[str, str]]:
     return findings, fields
 
 
-def score(case: _Case, table: pathlib.Path) -> dict[str, Any]:
+def score(case: _Case, table: pathlib.Path) -> _ScoreResult:
     fields: dict[str, str] = {}
     try:
         if case.role == "wi-draft-review":
@@ -748,7 +806,7 @@ def score(case: _Case, table: pathlib.Path) -> dict[str, Any]:
     false_findings = [item.id for item in case.absent if found(item)]
     row_expectations = [item for item in (*case.detect, *case.absent) if not item.field]
     matched_rows = {index for index, text in enumerate(texts) if any(item.matches(text) for item in row_expectations)}
-    unclassified = [
+    unclassified: list[_UnclassifiedRow] = [
         {"row": index + 1, "location": rows[index][_LOCATION_COLUMN]} for index in range(len(rows)) if index not in matched_rows
     ]
     return {
@@ -886,8 +944,10 @@ def main(argv: list[str] | None = None) -> int:
             cleanup = _cleanup_scored(case, pathlib.Path(path), retain=args.retain_worktree or bool(result["unclassified"]))
             if cleanup["status"] == "retained":
                 print(f"評価worktreeを保持: {cleanup['reason']}", file=sys.stderr)
-            for key in totals:
-                totals[key] += len(result[key])
+            totals["detected"] += len(result["detected"])
+            totals["missed"] += len(result["missed"])
+            totals["false_findings"] += len(result["false_findings"])
+            totals["unclassified"] += len(result["unclassified"])
             print(json.dumps(result, ensure_ascii=False))
         print(json.dumps({"total": totals}, ensure_ascii=False))
         return 0

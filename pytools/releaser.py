@@ -18,7 +18,7 @@ import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TypedDict, cast
 from urllib.parse import urlparse
 
 from agent_toolkit._common import network_failures, network_retry
@@ -190,14 +190,15 @@ def _publication_repository() -> str:
         data = _run_gh_json_read(["gh", "repo", "view", "--json=nameWithOwner,url,isPrivate"], attempts=1, timeout=10)
     except (OSError, _ReleaserError) as error:
         raise _ReleaserError(f"公開先を確認できません: {error}") from error
-    url = data.get("url") if isinstance(data, dict) else None
-    name = data.get("nameWithOwner") if isinstance(data, dict) else None
+    fields = data if isinstance(data, dict) else {}
+    url = fields.get("url")
+    name = fields.get("nameWithOwner")
     if (
         not isinstance(url, str)
         or urlparse(url).hostname != "github.com"
         or not isinstance(name, str)
         or not re.fullmatch(r"[\w.-]+/[\w.-]+", name)
-        or data.get("isPrivate") is not False
+        or fields.get("isPrivate") is not False
     ):
         raise _ReleaserError("照会できる公開GitHubリポジトリを特定できません。gh repo viewで対象を確認してください。")
     return name
@@ -449,13 +450,31 @@ def _get_release_workflow_name(target: _ReleaseTarget) -> str:
     return str(data.get("name") or _RELEASE_WORKFLOW_FILENAME)
 
 
+class _WorkflowRun(TypedDict, total=False):
+    """`gh run list`の1件。ghが欠いた項目は未設定として扱う。  pyfltr: allow-comment"""
+
+    databaseId: int
+    status: str
+    conclusion: str
+    workflowName: str
+    name: str
+
+
+class _RunState(TypedDict, total=False):
+    """`gh run view --json=status,conclusion,headSha`の応答。  pyfltr: allow-comment"""
+
+    status: str
+    conclusion: str
+    headSha: str
+
+
 def _run_gh_json_read(
     args: list[str],
     *,
     attempts: int = _GH_READ_ATTEMPTS,
     timeout: float = _GH_READ_TIMEOUT_SEC,
     retry_not_found: bool = False,
-) -> Any:
+) -> object:
     if attempts < 1:
         raise ValueError("attemptsは1以上で指定してください。")
 
@@ -530,7 +549,7 @@ def _list_runs_for_commit(
     *,
     attempts: int = _GH_READ_ATTEMPTS,
     timeout: float = _GH_READ_TIMEOUT_SEC,
-) -> list[dict[str, Any]]:
+) -> list[_WorkflowRun]:
     data = _run_gh_json_read(
         [
             "gh",
@@ -548,10 +567,10 @@ def _list_runs_for_commit(
         raise _ReleaserError(
             "GitHub APIのrun一覧応答が配列ではありません。gh run listで応答を確認し、releaserを再実行してください。"
         )
-    return data
+    return cast("list[_WorkflowRun]", data)
 
 
-def _wait_for_non_release_runs(target: _ReleaseTarget, release_name: str) -> list[dict[str, Any]] | None:
+def _wait_for_non_release_runs(target: _ReleaseTarget, release_name: str) -> list[_WorkflowRun] | None:
     deadline = time.monotonic() + _CI_RUN_APPEAR_TIMEOUT_SEC
     while time.monotonic() < deadline:
         runs = _list_runs_for_commit(target.gh_repo, target.sha)
@@ -563,7 +582,7 @@ def _wait_for_non_release_runs(target: _ReleaseTarget, release_name: str) -> lis
     return None
 
 
-def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[dict[str, Any]]:
+def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[_WorkflowRun]:
     """非release runがすべて完了するまで待機する。"""
     deadline = time.monotonic() + _CI_COMPLETE_TIMEOUT_SEC
     while time.monotonic() < deadline:
@@ -581,9 +600,9 @@ def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[d
     )
 
 
-def _check_runs_success(runs: list[dict[str, Any]]) -> None:
+def _check_runs_success(runs: list[_WorkflowRun]) -> None:
     """workflowごとに最新runのconclusionを検査し、失敗があればエラーにする。"""
-    latest_by_workflow: dict[str, dict[str, Any]] = {}
+    latest_by_workflow: dict[str, _WorkflowRun] = {}
     for run in runs:
         name = str(run.get("workflowName") or "")
         existing = latest_by_workflow.get(name)
@@ -613,7 +632,7 @@ def _check_release_workflow(workflow_path: Path) -> None:
     _validate_release_workflow_dict(data)
 
 
-def _validate_release_workflow_dict(data: Any) -> None:
+def _validate_release_workflow_dict(data: object) -> None:
     """`release.yaml`のパース済みデータを検証する。
 
     PyYAMLは`on:`キーをYAML 1.1仕様の真偽値`True`へ強制変換するため、
@@ -724,7 +743,7 @@ def _view_run(
     *,
     attempts: int = _GH_READ_ATTEMPTS,
     timeout: float = _GH_READ_TIMEOUT_SEC,
-) -> dict[str, Any]:
+) -> _RunState:
     data = _run_gh_json_read(
         ["gh", "run", "view", str(run_id), f"--repo={repo}", "--json=status,conclusion,headSha"],
         attempts=attempts,
@@ -735,7 +754,7 @@ def _view_run(
         raise _ReleaserError(
             f"GitHub APIのrun状態応答がマップではありません。gh run view {run_id}で実行状態を確認してください。"
         )
-    return data
+    return cast("_RunState", data)
 
 
 def _watch_run(

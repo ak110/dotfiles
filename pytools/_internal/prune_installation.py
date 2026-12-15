@@ -19,7 +19,7 @@ import time
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import NotRequired, TypedDict
 
 import filelock
 import platformdirs
@@ -779,9 +779,16 @@ def start_cache_maintenance() -> int:
     return start_detached_post_apply("--internal-uv-cache-maintenance")
 
 
+class _DetachOptions(TypedDict):
+    """起動元から切り離す`subprocess.Popen`の引数。OSごとにどちらか一方だけを持つ。  pyfltr: allow-comment"""
+
+    creationflags: NotRequired[int]
+    start_new_session: NotRequired[bool]
+
+
 def start_detached_post_apply(option: str) -> int:
     command = [sys.executable, "-m", "pytools.post_apply", option]
-    attempts: list[dict[str, Any]] = [{"start_new_session": True}]
+    attempts: list[_DetachOptions] = [{"start_new_session": True}]
     if os.name == "nt":
         flags = windows_job.HIDDEN_DETACHED_CREATIONFLAGS
         attempts = [{"creationflags": flags | windows_job.CREATE_BREAKAWAY_FROM_JOB}, {"creationflags": flags}]
