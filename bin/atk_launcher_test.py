@@ -9,6 +9,7 @@ import sys
 from collections.abc import Iterator
 
 import pytest
+from agent_toolkit._testing import subprocess_diagnostics
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -83,7 +84,9 @@ def _run(main: pathlib.Path, cwd: pathlib.Path, arguments: list[str]) -> subproc
         if os.name == "nt"
         else [str(entry), *arguments]
     )
-    result = subprocess.run(command, cwd=cwd, check=False, capture_output=True, timeout=120)
+    result = subprocess_diagnostics.run_with_timeout_diagnostics(
+        command, cwd=cwd, check=False, capture_output=True, timeout=120
+    )
     assert isinstance(result.stdout, bytes)
     assert isinstance(result.stderr, bytes)
     return subprocess.CompletedProcess(
