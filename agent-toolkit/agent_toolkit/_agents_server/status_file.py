@@ -123,6 +123,7 @@ class StatusFileWriter:
         self._retention_handle: asyncio.TimerHandle | None = None
 
         self._published_results: set[str] = set()
+        self._missing_end_reported: set[tuple[str, object]] = set()
         self._next_status_sweep = 0.0
         self._legacy_scan = retained_results.LegacyScan()
         self._descendants = _DescendantFiles(self._directory)
@@ -651,6 +652,8 @@ class StatusFileWriter:
 
     def _write_terminal_result(self, session: SessionState | SessionResumeState) -> None:
         payload = self._result_payload(session)
+        if retained_results.skip_missing_end(session.session_id, payload, self._identity.file_name, self._missing_end_reported):
+            return
         retained_results.publish_result(self._result_path(session.session_id), payload)
         self._published_results.add(session.session_id)
         _LOG.info("result_written session_id=%s writer=%s", session.session_id, self._identity.file_name)
@@ -663,6 +666,8 @@ class StatusFileWriter:
 
     async def _write_terminal_result_async(self, session: SessionState | SessionResumeState) -> None:
         payload = self._result_payload(session)
+        if retained_results.skip_missing_end(session.session_id, payload, self._identity.file_name, self._missing_end_reported):
+            return
         path = self._result_path(session.session_id)
 
         async def write_and_reflect() -> None:

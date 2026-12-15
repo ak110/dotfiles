@@ -226,9 +226,39 @@ def _owned(payload: dict[str, Any], owner: str) -> bool:
     return recorded == owner or (recorded is None and owner == "root.json")
 
 
+def skip_missing_end(session_id: str, payload: dict[str, Any], writer: str, reported: set[tuple[str, object]]) -> bool:
+    """終了の種別（turn_seqとfinalized_at）を欠く結果を公開せず、sessionとturnごとに1回だけ診断を残す。  pyfltr: allow-comment
+
+    1件の不整合で巡回全体を止めると、他のsessionの心拍・共有状態の保存と世代交代の公開まで止まる。
+    公開済みの記録は変えず、終了時刻が付いた後の巡回で通常どおり公開する。
+    """
+    if result_end(payload) is not None:
+        return False
+    key = session_id, payload.get("turn_seq")
+    if key not in reported:
+        reported.add(key)
+        _LOG.warning(
+            "result_skipped_missing_end session_id=%s writer=%s status=%s turn_seq=%s finalized_at=%r: "
+            "終了時刻の無い終了結果は公開できないため、このsessionの公開だけを見送り、他の保存を続けます。"
+            "次の操作: 結果が要る委譲元は、このsession_idへagents_serverのsend_messageで続きを指示し、"
+            "新しいturnの結果を受け取る。"
+            "終了時刻が付かない原因は不具合なので、この行を添えて作業項目へ記録する",
+            session_id,
+            writer,
+            payload.get("status"),
+            payload.get("turn_seq"),
+            payload.get("finalized_at"),
+        )
+    return True
+
+
 def publish_result(path: pathlib.Path, payload: dict[str, Any]) -> None:
     end = result_end(payload)
-    assert end is not None
+    if end is None:
+        raise ValueError(
+            f"{path}: 終了の種別（turn_seqとfinalized_at）の無い結果は公開できません。"
+            "次の操作: 呼び出し側で公開の前にskip_missing_endを呼び、真なら公開を見送る"
+        )
     with _locked(path.with_suffix(".publish.lock")):
         if _published(path, end).exists():
             return

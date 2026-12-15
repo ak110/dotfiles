@@ -839,3 +839,36 @@ async def test_load_by_projection_kind(tmp_path: pathlib.Path) -> None:
     assert values.calls["snapshot"] == 10
     assert values.calls["deliveries"] == 3
     assert [len(payload["sessions"]) for _, payload in hub.requests] == [8, 8, 8]
+
+
+@pytest.mark.asyncio
+async def test_generation_handover_skips_result_without_end_and_keeps_others(tmp_path: pathlib.Path) -> None:
+    """旧世代に終了時刻の無い終了済みsessionが残っても、新世代の受け入れと他の結果の公開を続ける。  pyfltr: allow-comment"""
+    directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
+    registry = GenerationRegistry(directory)
+    process = service_transport.process_identity(os.getpid())
+    for generation, version in (("old", "1.0.0"), ("new", "1.0.1")):
+        registry.reserve(generation, tmp_path / generation, version)
+    registry.publish("old", endpoint="old", process=process)
+    hub = service_projection.ProjectionHub("new", directory)
+    parent = "parent-missing-end"
+    snapshots = []
+    for session_id, finalized_at in (("missing-end", None), ("healthy", "2026-12-15T10:00:00+09:00")):
+        session = state.SessionState(session_id, "/work", engine="codex", announced=True, status="completed")
+        session.record_turn_completed()
+        session.finalized_at = finalized_at
+        snapshots.append(await service_state.snapshot(session))
+    group = {
+        "turn_receipts": True,
+        "sessions": snapshots,
+        "source_results": {},
+        "expired": hub._codec.encode({}),
+        "published": [],
+    }
+    await hub.seed({"writers": [{"identity": _identity(parent), "groups": {"old": group}, "published": []}]})
+    registry.publish("new", endpoint="new", process=process)
+    await hub.apply({"identity": _identity(parent), "source": "old", "operation": "snapshot", "arguments": group})
+
+    results = session_layout.results_directory(parent, tmp_path / "agent-toolkit")
+    assert json.loads((results / "healthy.json").read_text(encoding="utf-8"))["status"] == "completed"
+    assert not list(results.glob("missing-end*.json"))

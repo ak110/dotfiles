@@ -1,5 +1,5 @@
 ---
-verified-digest: e12ecf24477f30f24a125e3d1be07c856c0f139426c216945ff530aac5d689c6
+verified-digest: a16d64b32d815d1e58618916b1d6be51b737a48b2edca7a655710f15555dc457
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -52,6 +52,9 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 変更そのものは`_agents_server/wait_origins_test.py`と`_agents_server/process_loop_writer_test.py`が直接確かめる。
 2026年12月14日、旧名の結果を補う列挙を一覧が変わった時だけにする変更（`retained_results.LegacyScan`と`expose_legacy_slots`の戻り値）の後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
 旧名の補いはモデルの外で、`_agents_server/load_sampling_test.py`が直接確かめる。
+2026年12月15日、終了時刻の無い結果の公開を見送る判定（`retained_results.skip_missing_end`と`publish_result`の`ValueError`）を加えた。
+その後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
+この判定は公開の前段でモデルの外にあり、`_agents_server/status_file_failures_test.py`と`_agents_server/service_projection_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 
