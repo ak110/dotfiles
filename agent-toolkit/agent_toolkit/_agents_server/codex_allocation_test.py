@@ -12,8 +12,6 @@ from agent_toolkit._agents_server import codex_providers, codex_quota, codex_rpc
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import usage_allocation, usage_observation, usage_settings
 
-# pylint: disable=protected-access
-
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("agents_server_isolation")]
 
 

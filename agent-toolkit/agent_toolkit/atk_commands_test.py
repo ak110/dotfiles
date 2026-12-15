@@ -69,7 +69,7 @@ def test_tell_reaches_the_shared_box_only_from_a_user_conversation(
 
 
 def test_review_table_subcommands_are_public() -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+    parser = atk._build_parser()  # noqa: SLF001
     for subcommand in ("init", "add", "respond", "show", "validate"):
         argv = ["review-table", subcommand, "review.tsv"]
         if subcommand == "add":
@@ -166,7 +166,7 @@ def test_public_review_table_validate_rejects_whitespace_around_stored_track(
 def test_public_review_table_add_requires_track_and_shows_choices(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+    parser = atk._build_parser()  # noqa: SLF001
     with pytest.raises(SystemExit) as exc_info:
         parser.parse_args(["review-table", "add", "review.tsv", "--round=1", "--level=詳細", "位置", "指摘"])
     assert exc_info.value.code == 2

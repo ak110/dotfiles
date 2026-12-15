@@ -27,7 +27,7 @@ def failed_names(log: str) -> list[str]:
 
 
 def _github_log(location: str, job: Mapping[str, Any], timeout: float) -> str:
-    target = wait_ci_forge._parse_repository(location)  # pylint: disable=protected-access
+    target = wait_ci_forge._parse_repository(location)
     repo = target.project_path if target.hostname in (None, "github.com") else f"{target.hostname}/{target.project_path}"
     result = network_retry.retry_result(
         lambda remaining: process_tree.run_with_timeout(

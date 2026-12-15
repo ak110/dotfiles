@@ -43,7 +43,7 @@ def main() -> None:
 def export_key(key_path: str) -> str:
     """指定キー配下を Windows Registry Editor 互換の .reg テキストへ変換する。"""
     # Windows専用機能のため、Linux環境ではimportlib経由で局所importする。
-    import importlib  # pylint: disable=import-outside-toplevel
+    import importlib
 
     winreg = importlib.import_module("winreg")
 

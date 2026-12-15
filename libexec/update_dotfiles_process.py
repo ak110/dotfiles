@@ -242,7 +242,7 @@ def _github_transport_recovery(remote_url: str | None, *, timeout: float | None)
 
     probe_timeout = min(15.0, timeout / 4)
     try:
-        process = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with  # 時間切れでは子孫回収を先に行う
+        process = subprocess.Popen(  # noqa: S603  # 時間切れでは子孫回収を先に行う
             ["git", "-C", str(update_dotfiles_runtime.DOTFILES_ROOT), "ls-remote", remote_url, "HEAD"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -331,7 +331,7 @@ def _run_git_pull_once(
         update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(f"{title}: chezmoiの実体を解決できません: {error}")
         return _GitPullAttempt(1)
     try:
-        process = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with
+        process = subprocess.Popen(  # noqa: S603
             [
                 executable,
                 "git",

@@ -184,7 +184,10 @@ def _add_mq_read_parsers(sub: Any) -> None:
         metavar="H2",
         action="append",
         default=None,
-        help="H2見出し名で指定した節を表示する。複数回指定可。同名の節を全て保持し、フェンス内の見出しは境界としない。",
+        help=(
+            "H2見出し名で指定した節を表示する。複数回指定可。同名の節を全て保持し、フェンス内の見出しは境界としない。"
+            "スレッド形式のUWIで`回答`を指定すると、ユーザーの投稿を時刻付きで並べる。"
+        ),
     )
     show.add_argument(
         "--type",
@@ -312,6 +315,29 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
     ).completer = _uwi_filename_completer  # type: ignore[attr-defined]
     answer.add_argument("answer_body", nargs="?", help="回答本文（省略時は対話モード）")
     _arguments.add_target_repo_arg(answer)
+
+    reply = _atk_help.add_command(sub, "reply", **_atk_help.HELP["atk wi reply"])
+    reply.add_argument("filename", metavar="FILENAME", help="投稿するUWIのファイル名").completer = _uwi_filename_completer  # type: ignore[attr-defined]
+    reply_input = reply.add_mutually_exclusive_group(required=True)
+    reply_input.add_argument(
+        "--body-file",
+        metavar="PATH",
+        default=None,
+        help=(
+            "返事の本文（見出しを使わない会話の文章）を記載したファイルのパス。回答待ちは変えない。"
+            "ユーザーの判断・回答を待たない説明・経過だけに使う（待つなら--question-file）。"
+        ),
+    )
+    reply_input.add_argument(
+        "--question-file",
+        metavar="PATH",
+        default=None,
+        help=(
+            "選択肢を2つ以上持つ聞き直しのJSONのパス。question・choices・reason・verification・bodyだけを書け、"
+            "frontmatter・question_typeは拒否する。ユーザーの判断・回答を待つときに使い、"
+            "UWIは回答待ちに戻り、依存するAWIも再び止まる。"
+        ),
+    )
 
     _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk wi commit"])
     _atk_help.add_command(sub, "pull", **_atk_help.HELP["atk wi pull"])

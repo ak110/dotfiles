@@ -31,7 +31,7 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import lane_records, lane_report, outcome
+from agent_toolkit._atk import codex_connection, lane_records, lane_report, outcome
 from agent_toolkit._atk.loop import (
     children,
     lane_report_owners,
@@ -43,7 +43,6 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.state_file import read_heartbeat
-from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
     delivery_class,
     display_time,
@@ -86,26 +85,43 @@ def orchestrator_cwd() -> pathlib.Path:
 
 
 def generation(plugin_root: pathlib.Path) -> str:
-    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。
+    """配布物の世代。実行時に読むファイルの内容と依存の固定内容（launch.py.lock）から決める。
 
-    試験と試験補助（`_testing/`）は実行時に読まないため含めず、
-    それだけの変更でオーケストレーターを交代させない。
+    hook・MCPの設定・画面の資産・スキルの資料も後任へ届けるため、試験と試験補助（`_testing/`）を除く全てのファイルを比べる。
+    版番号は含めない。公開のたびに版だけが変わり内容が同じ配布物でも交代させていたため、`plugin.json`は`version`を除いて比べる。
     公開中の配布物で動くときは、配布物のディレクトリが不変なので値も変わらない。
     `step`へ渡し、後任が読み込む配布物の変化を表す。  pyfltr: allow-comment
     """
     files = sorted(
         path
-        for pattern in ("agent_toolkit/**/*.py", "scripts/*", "skills/**/*.md")
-        for path in plugin_root.glob(pattern)
+        for path in plugin_root.rglob("*")
         if path.is_file()
-        and not path.name.endswith("_test.py")
+        and not path.name.endswith(_TEST_SUFFIXES)
+        and path.name != "conftest.py"
         and "__pycache__" not in path.parts
         and "_testing" not in path.parts
     )
-    code = code_digest(plugin_version(plugin_root), ((path.relative_to(plugin_root), path.read_bytes()) for path in files))
+    code = code_digest("", ((path.relative_to(plugin_root), _without_version(path)) for path in files))
     lock = plugin_root / "scripts" / "launch.py.lock"
     dependencies = hashlib.sha256(lock.read_bytes()).hexdigest()[:12] if lock.is_file() else "nolock"
     return f"code-{code[:12]}+deps-{dependencies}"
+
+
+_TEST_SUFFIXES = ("_test.py", "_test.ts", ".test.ts", ".test.tsx")
+
+
+def _without_version(path: pathlib.Path) -> bytes:
+    content = path.read_bytes()
+    if path.name != "plugin.json":
+        return content
+    try:
+        manifest = json.loads(content)
+    except ValueError:
+        return content
+    if not isinstance(manifest, dict):
+        return content
+    manifest.pop("version", None)
+    return json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
 def published_root(running: pathlib.Path) -> pathlib.Path | None:
@@ -275,6 +291,7 @@ class AgentsOperations:
             str(value["started_at"]) if value.get("started_at") else None,
             value.get("result_held") is True,
             str(value["engine"]) if isinstance(value.get("engine"), str) else None,
+            None if value.get("status") in ("running", "pending", "starting") else _connection(session_id),
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
@@ -448,7 +465,7 @@ class AgentsOperations:
     def throughput_shortfall(self, now: float) -> list[str]:
         try:
             # snapshotはrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
-            from agent_toolkit._atk.loop import snapshot  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+            from agent_toolkit._atk.loop import snapshot  # noqa: PLC0415
 
             return snapshot.queue_lines(self.directory, _private_notes.default_private_notes(), now=now)
         except Exception as error:  # noqa: BLE001  # 集計の失敗でキューの再判定の伝言を止めない
@@ -456,14 +473,24 @@ class AgentsOperations:
             return [f"  - 処理量: 実績と工程別の所要を集計できなかった（{error}）。atk wi process-loop snapshotで確かめる。"]
 
     def open_failure(self, proposal: str, title: str) -> str:
-        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
 
         return failure_questions.open_question(_private_notes.default_private_notes(), proposal, title)
 
     def close_failure(self, proposal: str, name: str | None) -> None:
-        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
 
         failure_questions.close_question(_private_notes.default_private_notes(), proposal, name)
+
+
+def _connection(session_id: str) -> str | None:
+    """会話の登録に残る接続の種別。従量課金の接続が止まり続けるかの判定に使う。  pyfltr: allow-comment"""
+    record = session_registry.resolve(session_id).resume_info
+    if record is None:
+        return None
+    if record.engine == "codex":
+        return codex_connection.recorded_explicit_kind(record.codex_model_provider, record.codex_subscription_provider)
+    return record.claude_connection
 
 
 def _number(value: object) -> float | None:

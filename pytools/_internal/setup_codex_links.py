@@ -126,7 +126,6 @@ def _remove_link(path: Path) -> None:
 
 def _create_link(dest: Path, target: Path) -> None:
     if sys.platform == "win32":
-        # pylint: disable=import-outside-toplevel,import-error
         import _winapi  # noqa: PLC0415 -- Windows専用、Linux環境では import 不可
 
         _winapi.CreateJunction(str(target), str(dest))

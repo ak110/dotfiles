@@ -66,7 +66,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
                 removable_cause=True,
             )
     return "notify_user", _notice(
-        language_completion(plain_text=response_language_check._plain_text(text)),  # pylint: disable=protected-access
+        language_completion(plain_text=response_language_check._plain_text(text)),
         tag="warn",
         removable_cause=True,
     )

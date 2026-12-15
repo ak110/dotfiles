@@ -102,6 +102,12 @@
   font-weight: var(--weight-heading);
 }
 .metric-quota-group > .metric-row { padding-block: var(--space-2); }
+.metric-quota-group:has(> h4) > .metric-row {
+  margin-inline-start: var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border);
+}
+.metric-quota-group:has(> h4) + .metric-quota-group { margin-block-start: var(--space-4); }
 .metric-row .metric-track { margin-block-start: var(--space-2); }
 .metric-row .metric-track:has(.metric-marker) {
   margin-block-start: var(--space-5);

@@ -10,8 +10,6 @@ import shlex
 from typing import Any
 
 from agent_toolkit._common import display_time, message_format
-
-# pylint: disable-next=useless-import-alias  # 呼び出し元へ互換名を再公開するため。
 from agent_toolkit._common.session_conversation_rows import compact_assistant_reports as compact_assistant_reports
 from agent_toolkit._common.session_conversation_rows import is_wait_only
 from agent_toolkit._common.transcript import SEND_TO_USER_TOOL_SUFFIX

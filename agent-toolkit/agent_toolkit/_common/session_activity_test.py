@@ -18,6 +18,7 @@ import pytest
 
 from agent_toolkit._common import process_tree, session_activity, session_registry
 from agent_toolkit._testing import isolation, late_descendant
+from agent_toolkit._testing.hook_input_contract import build_hook_input
 
 
 def _host(engine: str) -> session_activity.HostProcess:
@@ -69,9 +70,11 @@ def test_host_activity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, 
     payload: dict[str, Any] = {"session_id": "host-session", "transcript_path": str(transcript)}
 
     def emit(event: str, *, agent: str | None = None, output: str = "{}") -> None:
-        event_payload = {**payload, "hook_event_name": event}
+        host_name = "codex" if engine == "codex" else "claude-code"
+        extras: dict[str, Any] = {**payload}
         if agent is not None:
-            event_payload["agent_id"] = agent
+            extras["agent_id"] = agent
+        event_payload = build_hook_input(event, host=host_name, **extras)
         session_activity.record_activity(event_payload, output=output, process=host, state_root=tmp_path)
 
     def scan() -> session_activity.ActivitySnapshot:

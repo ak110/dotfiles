@@ -48,7 +48,7 @@ def _display_path(path: pathlib.Path) -> pathlib.Path:
     return path.relative_to(_REPO_ROOT) if path.is_relative_to(_REPO_ROOT) else path
 
 
-class _RuntimeImportVisitor(check_script_imports._ImportVisitor):  # pylint: disable=protected-access
+class _RuntimeImportVisitor(check_script_imports._ImportVisitor):
     """実行時に読み込みうるimportを集める。`if TYPE_CHECKING:`だけを除く。
 
     例外の捕捉で囲んだimportも集める。捕捉した後に再送出して処理を止める場合があるため、依存がなくても続けられると
@@ -241,7 +241,7 @@ def _check_stdlib_entry_points() -> list[str]:
             top_level = reference.name.partition(".")[0]
             if top_level == "__future__" or top_level in sys.stdlib_module_names:
                 continue
-            resolved = check_script_imports._resolved_files(reference, search_paths)  # pylint: disable=protected-access
+            resolved = check_script_imports._resolved_files(reference, search_paths)
             targets = [top_level] if resolved is None else [_stdlib_module_name(root, path) for path in resolved]
             for target, module_path in zip(targets, resolved or [None], strict=True):
                 if module_path == source_path:

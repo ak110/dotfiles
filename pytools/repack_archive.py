@@ -669,7 +669,7 @@ def _load_libarchive() -> typing.Any:
     if not libarchive_resolver.is_loadable():
         raise RuntimeError(message)
     try:
-        import libarchive  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        import libarchive  # noqa: PLC0415
     except Exception as e:  # noqa: BLE001  # 取り込み失敗を案内付きのRuntimeErrorへ変換する
         raise RuntimeError(message) from e
     return libarchive

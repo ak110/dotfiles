@@ -1,4 +1,3 @@
-import pathlib
 import re
 
 PLUGIN_PREFIX = "agent-" + "toolkit"
@@ -16,15 +15,3 @@ PYTHON_PATH_PATTERN = re.compile(
 QUALIFIED_RESOURCE_TARGET_PATTERN = re.compile(rf"{PLUGIN_PREFIX}/[A-Za-z0-9_-]+/[A-Za-z0-9_./-]+\.md")
 _PATTERNS = (SKILL_INVOCATION_PATTERN, SKILL_PATH_PATTERN, QUALIFIED_RESOURCE_PATTERN, PYTHON_PATH_PATTERN)
 _TARGET_PATTERNS = (SKILL_PATH_PATTERN, PYTHON_PATH_PATTERN, QUALIFIED_RESOURCE_TARGET_PATTERN)
-
-
-def is_reference_source(path: pathlib.PurePath) -> bool:
-    return path.suffix in SOURCE_SUFFIXES
-
-
-def mentions_reference(text: str) -> bool:
-    return any(pattern.search(text) for pattern in _PATTERNS)
-
-
-def is_reference_target(path: str) -> bool:
-    return any(pattern.fullmatch(path) for pattern in _TARGET_PATTERNS)

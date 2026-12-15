@@ -477,7 +477,7 @@ def test_search_lower_bound_is_kept_within_seven_days(x_settings, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
     _subscriptions(accounts=[])
     old = _NOW - datetime.timedelta(days=7, minutes=1)
-    old_id = str((int(old.timestamp() * 1000) - research_sources._X_EPOCH_MS) << 22)  # noqa: SLF001  # pylint: disable=protected-access
+    old_id = str((int(old.timestamp() * 1000) - research_sources._X_EPOCH_MS) << 22)  # noqa: SLF001
     session_review.directory().joinpath("weekly").mkdir(parents=True, exist_ok=True)
     session_review.write(research_sources.positions_path(), {"positions": {"x:search:claude code hooks": old_id}})
     fetch = _Recorded({**_base_responses(), f"{research_sources.X_API_BASE}/tweets/search/recent": _timeline(0)})

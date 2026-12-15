@@ -17,7 +17,6 @@ from agent_toolkit._testing.codex_provider_support import (
 )
 
 # 公開結果とRPCの内部状態を比較する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 

@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """posttooluse_observationsの契約テスト。"""
 
 import asyncio

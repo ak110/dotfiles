@@ -1,5 +1,4 @@
 # backendが結果を確定する処理を直接検証し、外部CLIの起動を避ける。
-# pylint: disable=protected-access
 
 from __future__ import annotations
 

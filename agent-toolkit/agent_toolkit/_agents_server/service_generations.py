@@ -59,6 +59,18 @@ class GenerationRegistry:
             _require_generation_owner(generation, target["process"], _ready_process(path))
             atomic_write(path, json.dumps(target))
 
+    def read_ready(self, generation: str) -> dict[str, Any] | None:
+        """readyを置換・削除と同じ排他の内側で読む。記録が無ければNoneを返す。  pyfltr: allow-comment
+
+        読めない（PermissionError）時は記録の不在とせずに送出し、読み直すかを呼出側に任せる。
+        """
+        path = self.directory / f"{generation}.json"
+        with self._locked(write=False):
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return None
+
     def remove_ready(self, generation: str, process: str) -> None:
         path = self.directory / f"{generation}.json"
         with self._locked(write=False):

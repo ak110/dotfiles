@@ -3,6 +3,7 @@
 実際の`atk run-skill`は起動せず、serveの中のプロセスの起動を置き換える。
 """
 
+import asyncio
 import json
 import os
 import pathlib
@@ -20,7 +21,7 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._testing.message_box_support import FakeBox
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _serve,
     guard_process_launch,
@@ -176,6 +177,136 @@ async def test_intervene_is_disabled_with_the_reason(
         await expect(result.get_by_role("button", name="配達を確認")).to_be_focused()
     assert [record["text"] for record in box.posted] == ["レーン2を止めて"]
     assert launches.started == []
+
+
+class _HeldTargets:
+    """起動先の取得（GET）を止めておき、指定した時に届ける。  pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self.held: list[playwright.async_api.Route] = []
+
+    async def handle(self, route: playwright.async_api.Route) -> None:
+        if route.request.method == "GET":
+            self.held.append(route)
+        else:
+            await route.continue_()
+
+    async def wait(self) -> None:
+        for _ in range(200):
+            if self.held:
+                return
+            await asyncio.sleep(0.05)
+        raise AssertionError("起動先の取得が始まらない")
+
+    async def release(self, page: playwright.async_api.Page) -> None:
+        held, self.held = self.held, []
+        async with page.expect_response(lambda response: response.url.endswith("/api/process-loop/intervene")):
+            for route in held:
+                await route.continue_()
+
+
+@pytest.mark.cpu_limit(1.0, reason="実ブラウザーで介入の欄を3回開閉し、止めた取得を届けて起動する")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_prepared_targets_stay_while_the_intervene_reopens(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """画面の表示で準備した起動先は、開き直して読み直す間も隠さず、選択と入力を保つ。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    repos, first, _second = _repos(tmp_path)
+    launches = _Launches(repos)
+    launches.install(monkeypatch)
+    expect = playwright.async_api.expect
+    held = _HeldTargets()
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        async with page.expect_response(lambda response: response.url.endswith("/api/process-loop/intervene")):
+            await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.route("**/api/process-loop/intervene", held.handle)
+        intervene = page.locator("#process-loop-intervene")
+        repository = page.locator("#process-loop-intervene-repo")
+        reason = page.locator("#process-loop-intervene-reason")
+        await intervene.locator("summary").click()
+        # pyfltr: allow-comment 開いた時の読み直しが届かない間も、準備済みの候補を出し、確認中の文を出さない。
+        await held.wait()
+        await expect(repository.locator("option")).to_have_text(["アルファ", "zeta"])
+        await expect(reason).to_be_hidden()
+        await page.locator("#process-loop-intervene-text").fill("レーン1を止めて")
+        await repository.select_option(str(first))
+        await intervene.locator("summary").click()
+        await intervene.locator("summary").click()
+        await expect(repository).to_be_visible()
+        await expect(reason).to_be_hidden()
+        await expect(repository).to_have_value(str(first))
+        await held.release(page)
+        await expect(repository).to_have_value(str(first))
+        await expect(page.locator("#process-loop-intervene-text")).to_have_value("レーン1を止めて")
+        await page.locator("#process-loop-intervene-submit").click()
+        await expect(page.locator("#process-loop-intervene-result")).to_have_text("起動を受け付けました。")
+    assert [started["command"][-6:] for started in launches.started] == [
+        ["run-skill", "--target-repo", str(first), "--args", "レーン1を止めて", "agent-toolkit:intervene"]
+    ]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_message_is_sent_before_the_targets_are_prepared(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """起動先の準備が届く前に開いても伝言を送れ、届いた後は起動の欄が出る。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    repos, _first, _second = _repos(tmp_path)
+    launches = _Launches(repos)
+    launches.install(monkeypatch)
+    box = FakeBox()
+    box.install(monkeypatch)
+    expect = playwright.async_api.expect
+    held = _HeldTargets()
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.route("**/api/process-loop/intervene", held.handle)
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-intervene > summary").click()
+        await expect(page.locator("#process-loop-intervene-repo")).to_be_hidden()
+        await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
+        await page.locator("#process-loop-tell-submit").click()
+        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("伝言msg-1-browser-1を送りました")
+        await held.wait()
+        await held.release(page)
+        await expect(page.locator("#process-loop-intervene-repo").locator("option")).to_have_text(["アルファ", "zeta"])
+        await expect(page.locator("#process-loop-intervene-reason")).to_be_hidden()
+    assert [record["text"] for record in box.posted] == ["レーン2を止めて"]
+    assert launches.started == []
+
+
+@pytest.mark.cpu_limit(1.0, reason="実ブラウザーで状況欄を描き、介入の欄を2回開閉して伝言を送る")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_target_prefetch_shows_only_inside_the_intervene(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """表示時の起動先の取得に失敗しても、状況欄には失敗を出さず、介入の欄を開いた時に理由を示す。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    monkeypatch.setattr(process_loop_intervene, "targets", _unreachable)
+    box = FakeBox()
+    box.install(monkeypatch)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        async with page.expect_response(lambda response: response.url.endswith("/api/process-loop/intervene")):
+            await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        status = page.locator("#process-loop-status")
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
+        await expect(status).not_to_contain_text("対象リポジトリを取得できません")
+        await expect(status).not_to_contain_text("stheno")
+        await page.locator("#process-loop-intervene > summary").click()
+        await expect(page.locator("#process-loop-intervene-reason")).to_contain_text(
+            "対象リポジトリを取得できません: ssh: connect to host stheno"
+        )
+        await expect(page.locator("#process-loop-intervene-submit")).to_be_hidden()
+        await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
+        await page.locator("#process-loop-tell-submit").click()
+        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("伝言msg-1-browser-1を送りました")
+        await page.locator("#process-loop-intervene > summary").click()
+        await expect(status).not_to_contain_text("対象リポジトリを取得できません")
+    assert [record["text"] for record in box.posted] == ["レーン2を止めて"]
 
 
 def _unreachable() -> list[dict[str, str]]:

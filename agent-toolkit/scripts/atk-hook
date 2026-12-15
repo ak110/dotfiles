@@ -54,12 +54,9 @@ def _installed_root() -> Path:
     if result.returncode != 0:
         raise ValueError(f"Codex plugin一覧を取得できません: {result.stderr}。codex plugin list --jsonを確認する")
     try:
-        installed = json.loads(result.stdout)["installed"]
-    except (json.JSONDecodeError, KeyError, TypeError) as error:
+        matches = [item for item in json.loads(result.stdout)["installed"] if item.get("pluginId") == _PLUGIN_ID]
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError) as error:
         raise ValueError("Codexの導入情報が不正。codex plugin list --jsonを確認する") from error
-    if not isinstance(installed, list) or any(not isinstance(item, dict) for item in installed):
-        raise ValueError("Codexのinstalled一覧の形式が不正。codex plugin list --jsonを確認する")
-    matches = [item for item in installed if item.get("pluginId") == _PLUGIN_ID]
     if len(matches) != 1 or matches[0].get("enabled") is not True:
         raise ValueError("Codexのagent-toolkitが有効ではありません。codex plugin list --jsonを確認する")
     item = matches[0]

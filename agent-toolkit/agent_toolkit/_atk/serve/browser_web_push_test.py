@@ -14,8 +14,8 @@ from http_ece import decrypt
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._testing import wi_entry_files
-from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401  # pylint: disable=unused-import
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _isolate_screen_server,
     _observe_screen_requests,
@@ -131,8 +131,8 @@ async def test_worker_displays_notification_without_work_item_page(
 
         cdp.on("ServiceWorker.workerRegistrationUpdated", on_update)
         await cdp.send("ServiceWorker.enable")
-        registration_id = await asyncio.wait_for(registered, timeout=5)
-        packet = await asyncio.wait_for(packets.get(), timeout=10)
+        registration_id = await registered
+        packet = await packets.get()
         assert packet.url == endpoint
         assert packet.headers["Content-Encoding"] == "aes128gcm"
         assert isinstance(packet.body, bytes)

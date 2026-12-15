@@ -54,7 +54,7 @@ def test_bootstrap_runs_helper_without_file_global(
     namespace: dict[str, typing.Any] = {"__name__": "__main__"}
 
     with pytest.raises(SystemExit) as excinfo:
-        exec(bootstrap, namespace)  # pylint: disable=exec-used
+        exec(bootstrap, namespace)
 
     assert excinfo.value.code == 0
     stdout.flush()
@@ -75,7 +75,7 @@ def test_helper_imports_from_checkout_of_bound_file(
 
     namespace: dict[str, typing.Any] = {"__name__": "helper", "__file__": str(installed)}
 
-    exec(compile(installed.read_text(encoding="utf-8"), str(installed), "exec"), namespace)  # pylint: disable=exec-used
+    exec(compile(installed.read_text(encoding="utf-8"), str(installed), "exec"), namespace)
 
     assert sys.path[0] == str(tmp_path / "opt" / "dotfiles" / "agent-toolkit")
 
@@ -710,7 +710,7 @@ def _package_index(wheels: pathlib.Path) -> Generator[str]:
             if not head:
                 self.wfile.write(body)
 
-        def log_message(self, format: str, *args: typing.Any) -> None:  # noqa: A002  # pylint: disable=redefined-builtin
+        def log_message(self, format: str, *args: typing.Any) -> None:  # noqa: A002
             del format, args
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -918,7 +918,7 @@ def test_read_failure_status_preserves_the_cause(error, status):
 
 
 def test_ssh_creationflags_hide_new_console_only_on_windows() -> None:
-    from agent_toolkit._common import windows_job  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import windows_job
 
     expected = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     assert expected == serve_remote.SSH_CREATIONFLAGS

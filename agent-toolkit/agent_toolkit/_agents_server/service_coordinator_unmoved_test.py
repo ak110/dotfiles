@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import asyncio
 import pathlib
 import subprocess
@@ -51,8 +49,7 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any
 
 
 async def _tick_and_observe(coordinator: ServiceCoordinator, child: subprocess.Popen) -> bool:
-    async with asyncio.timeout(10):
-        await coordinator.tick()
+    await coordinator.tick()
     return child.poll() is None
 
 

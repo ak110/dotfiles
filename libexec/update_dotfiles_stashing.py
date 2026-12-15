@@ -27,7 +27,7 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
     update_dotfiles_runtime.logger.info("退避操作開始: %s", title)
     # Windowsではreader threadへpipeの解放を任せ、Popen.__exit__による主スレッドのcloseを避ける。
     try:
-        process = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with
+        process = subprocess.Popen(  # noqa: S603
             argv,
             cwd=update_dotfiles_runtime.DOTFILES_ROOT,
             stdout=subprocess.PIPE,

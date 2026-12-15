@@ -189,10 +189,16 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
     first_line, _, remainder = launch_prompt.partition("\n")
     if task_documents.is_builtin_task_prompt_header(first_line, document) and "\n入力:\n" not in launch_prompt:
         inputs = task_documents.parse_named_inputs(remainder.splitlines())
-    else:
+    elif task_documents.launched_task_document(launch_prompt) is not None or _starts_with_task_heading(first_line, document):
         inputs = task_documents.task_prompt_inputs(launch_prompt)
+    else:
+        # 自由本文の起動は補足や通知を含むため、名前付き入力の形の行だけを読む。  pyfltr: allow-comment
+        inputs = _freeform_named_inputs(launch_prompt)
     if plan := inputs.get("計画"):
-        first = pathlib.Path(json.loads(plan)[0] if plan.lstrip().startswith("[") else plan)
+        try:
+            first = pathlib.Path(json.loads(plan)[0] if plan.lstrip().startswith("[") else plan)
+        except ValueError, TypeError, IndexError, KeyError:
+            return
         if not first.is_absolute():
             return
         table = first.with_suffix(".exec-review.tsv")
@@ -220,6 +226,19 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
             next_action="今回のラウンド番号をroundに指定して再レビューを送り直す",
         ) from error
     table_inputs.require_recheck_responses(table, round_value)
+
+
+def _starts_with_task_heading(first_line: str, document: pathlib.Path) -> bool:
+    return re.match(rf"`?{re.escape(str(document))}`?\s*の手順を実行せよ", first_line.strip()) is not None
+
+
+def _freeform_named_inputs(launch_prompt: str) -> dict[str, str]:
+    inputs: dict[str, str] = {}
+    for line in launch_prompt.rpartition("\n入力:\n")[2].splitlines():
+        name, separator, value = line.partition(":")
+        if separator and value.startswith(" ") and task_documents.INPUT_NAME_PATTERN.fullmatch(name):
+            inputs.setdefault(name, value.strip())
+    return inputs
 
 
 def _review_series_oid(oid: str, cwd: object) -> str:

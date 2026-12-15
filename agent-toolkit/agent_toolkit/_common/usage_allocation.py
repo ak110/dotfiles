@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 import time
@@ -94,12 +95,15 @@ class Candidate(_Record):
     account: Identifier | None = None
 
 
-class ResetReview(_Record):
+class ResetHold(_Record):
+    """Codexのリセット権を温存する判断。同じアカウントの同じ週窓の間、上限に届いても自動では使わない。  pyfltr: allow-comment
+
+    温存をやめる時刻は持たない。時刻で解けると、週枠が上限のまま見直しより先に起動前の自動消費が走るためである。
+    週窓の切り替わり（解除予定の変化）と、温存を含まない新しい判断の保存で解ける。
+    """
+
     account: Identifier
-    right: Identifier
-    targets: tuple[Identifier, ...]
-    expires_at: pydantic.FiniteFloat
-    window_ends: tuple[tuple[Identifier, pydantic.FiniteFloat], ...] = ()
+    window_end: pydantic.FiniteFloat = pydantic.Field(description="温存する週窓の定期回復の予定時刻（resetsAt、Unix秒）")
 
 
 class LimitPolicy(_Record):
@@ -131,7 +135,15 @@ class Decision(_Record):
     next_review_at: pydantic.FiniteFloat = pydantic.Field(description="次の見直しのUnix時刻（秒）。現在より後、30分以内")
     candidates: tuple[Candidate, ...] = ()
     basis: Identifier | None = None
-    reset_review: ResetReview | None = None
+    reset_hold: ResetHold | None = pydantic.Field(
+        default=None,
+        # pyfltr: allow-comment 温存が無い時は欄を出力せず、この欄を知らない旧世代も保存済みの判断を読めるようにする。
+        exclude_if=lambda value: value is None,
+        description=(
+            "Codexのリセット権の温存。省略すると、自動使用を許可したアカウントは週次の上限に届いた時に使う。"
+            "温存はwindow_endで特定した今の週の期間の間だけ効く。判断の前提は役割文書allocation-reviewの手順4にある。"
+        ),
+    )
     concurrency: pydantic.PositiveInt | None = None
     reserve_reason: Identifier | None = None
     limits: tuple[LimitPolicy, ...] = pydantic.Field(
@@ -248,9 +260,24 @@ _TABLE = """CREATE TABLE IF NOT EXISTS allocation_state (
 )"""
 
 
+def _without_retired_reset_plan(raw: str) -> str:
+    """旧版が保存した使う計画（`reset_review`）を捨てる。  pyfltr: allow-comment
+
+    使う計画は判断が無い時の動作（期限の早い権利を上限で使う）を狭めるだけだったため、捨てると判断が無い時の動作になる。
+    捨てずに読むと未知の欄として拒まれ、保存済みの判断を読めなくなる。
+    """
+    if '"reset_review"' not in raw:
+        return raw
+    state = json.loads(raw)
+    decision = ((state.get("snapshot") or {}).get("last_decision") or {}).get("decision")
+    if isinstance(decision, dict):
+        decision.pop("reset_review", None)
+    return json.dumps(state)
+
+
 def _read(db: sqlite3.Connection, environment: str) -> _State:
     row = db.execute("SELECT state FROM allocation_state WHERE environment=?", (environment,)).fetchone()
-    return _State.model_validate_json(row[0]) if row is not None else _State()
+    return _State.model_validate_json(_without_retired_reset_plan(row[0])) if row is not None else _State()
 
 
 def _write(db: sqlite3.Connection, environment: str, snapshot: Snapshot, claim: Claim | None) -> None:

@@ -1,7 +1,5 @@
 """Claude Code CLIの操作別タイムアウトを検証する。"""
 
-# pylint: disable=protected-access
-
 import subprocess
 from pathlib import Path
 

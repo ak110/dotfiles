@@ -5,7 +5,7 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 
 def subscription_connection():
-    from agent_toolkit._atk import claude_connection  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import claude_connection  # noqa: PLC0415
 
     return next(
         item for item in claude_connection.candidates("delegate").connections if item.kind in {"subscription", "inherit"}
@@ -13,7 +13,7 @@ def subscription_connection():
 
 
 def confirm_current_account() -> bool:
-    from agent_toolkit._atk import usage_refresh  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import usage_refresh  # noqa: PLC0415
 
     try:
         connection = subscription_connection()

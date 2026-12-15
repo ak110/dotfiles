@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """待機CLIの対象登録と入力の検証を行う。"""
 
 import json
@@ -302,7 +301,7 @@ def test_a_lane_report_notice_reaches_a_waiting_main_as_an_ordinary_notice(
         delegate.delenv("CLAUDE_CODE_SESSION_ID")
         delegate.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
         delegate.setenv("CODEX_THREAD_ID", "session-1")
-        assert atk._notify_owner(body)  # pylint: disable=protected-access
+        assert atk._notify_owner(body)
 
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])

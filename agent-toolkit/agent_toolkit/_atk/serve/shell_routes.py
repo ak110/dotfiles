@@ -277,9 +277,9 @@ def read_error_response(error: Exception) -> quart.Response:
     message = {
         "permission": "アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。",
         "missing": "記録が見つかりません。対象を選び直してください。",
-        "timeout": "応答が時間内に戻りませんでした。自動で再取得します。",
-        "transport": "接続が中断しました。自動で再取得します。",
-        "temporary": "一時的に取得できませんでした。自動で再取得します。",
+        "timeout": "応答が時間内に戻りませんでした。",
+        "transport": "接続が中断しました。",
+        "temporary": "一時的に取得できませんでした。",
         "unknown": "取得処理で予期しない失敗が起きました。サーバーの診断を確認してください。",
     }[kind]
     response = json_no_store({"error": message})

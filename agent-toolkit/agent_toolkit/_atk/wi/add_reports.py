@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -308,7 +309,9 @@ def draft_openings(messages: list[str], sources: list[str], *, is_uwi: bool = Fa
             prefix = normalized[: len(normalized) - len(parsed[1])]
             lines = lines[prefix.count("\n") :]
         body = "".join(lines)
-        if is_uwi:
+        if is_uwi and (thread := _uwi_thread.parse_or_none(body)) is not None:
+            opening = _uwi_thread.readable(thread)
+        elif is_uwi:
             opening = _uwi.question_opening(body)
         else:
             headings = [(token, name) for token, name in _markdown_headings.parse_headings(body, 1) if token.level == 0]

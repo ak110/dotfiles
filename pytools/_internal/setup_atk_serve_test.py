@@ -3,8 +3,6 @@
 各分岐 (非 Linux・euryale 以外・uv 不在・dotfilesルート不在・ランチャー配置・共通処理への委譲) を検証する。
 """
 
-# pylint: disable=protected-access
-
 import json
 import pathlib
 import re
@@ -557,6 +555,6 @@ class TestRunCodeRevision:
 
 def test_remote_read_stop_leaves_room_within_the_unit_stop_timeout() -> None:
     """遠隔取得の回収の待ちを強制終了までの時間の半分以下に収め、他の停止処理の余地を残す。  pyfltr: allow-comment"""
-    match = re.search(r"^TimeoutStopSec=(\d+)$", setup_atk_serve._UNIT_CONTENT, re.MULTILINE)  # pylint: disable=protected-access
+    match = re.search(r"^TimeoutStopSec=(\d+)$", setup_atk_serve._UNIT_CONTENT, re.MULTILINE)
     assert match is not None
     assert int(match.group(1)) >= remote_reads.STOP_SECONDS * 2

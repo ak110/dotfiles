@@ -39,7 +39,7 @@ def test_gitlab_pipeline_list_includes_same_project_downstream(monkeypatch) -> N
 
     monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", fake_run)
 
-    runs = wait_ci._glab_pipeline_list(  # pylint: disable=protected-access
+    runs = wait_ci._glab_pipeline_list(
         "gitlab.example.com/group/project",
         "refs/heads/main",
         "a" * 40,

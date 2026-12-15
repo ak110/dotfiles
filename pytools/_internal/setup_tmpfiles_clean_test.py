@@ -9,8 +9,6 @@ import pytest
 from pytools import post_apply
 from pytools._internal import common, host_roles, setup_tmpfiles_clean, systemd_user_unit
 
-# pylint: disable=protected-access  # post-applyの宣言済み工程と隔離用ログ保存先を使う。
-
 
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

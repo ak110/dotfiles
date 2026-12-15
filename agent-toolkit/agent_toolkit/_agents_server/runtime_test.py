@@ -24,7 +24,7 @@ async def test_blocking_waits_do_not_stall_event_loop(
     entered, progressed, release = threading.Event(), threading.Event(), threading.Event()
     lock = threading.Lock()
     # 別threadが解放する試験用ロック。
-    lock.acquire()  # pylint: disable=consider-using-with
+    lock.acquire()
     worker = threading.Thread(target=release.wait)
     worker.start()
     observed: list[bool] = []
@@ -75,7 +75,7 @@ async def test_blocking_waits_do_not_stall_event_loop(
                     config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", None, None)]
                 )
                 monkeypatch.setattr(unavailable_candidates, "load_unavailable_candidates", blocking)
-                await server._resolve_start_candidates("plan", launch_kind="delegate")  # noqa: SLF001  # pylint: disable=protected-access
+                await server._resolve_start_candidates("plan", launch_kind="delegate")  # noqa: SLF001
             else:
                 monkeypatch.setattr(session_registry, "resolve", blocking)
                 with pytest.raises(ActionableError, match="unknown session: a0278936") as raised:

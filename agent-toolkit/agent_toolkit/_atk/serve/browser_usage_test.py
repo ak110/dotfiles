@@ -16,11 +16,11 @@ import pytest
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.config_support import _main
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 

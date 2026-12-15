@@ -117,7 +117,12 @@ def _guard_status(monkeypatch: pytest.MonkeyPatch, windows: list[dict[str, objec
             75,
             100,
             "exhausted",
-            f"上限に達する見込み（{usage_forecast.display_time.format_display_time(_EURYALE_NOW + 100 / 3, weekday=True)}）",
+            (
+                "上限に達する見込み（"
+                f"{usage_forecast.display_time.format_display_time(_EURYALE_NOW + 100 / 3, weekday=True)}、"
+                "余裕幅が0になる時刻="
+                f"{usage_forecast.display_time.format_display_time(_EURYALE_NOW + 80, weekday=True)}より前）"
+            ),
             None,
         ),
         (30, 100, "sufficient", "リセットまでもつ見込み（リセット時点で約60%）", 60),

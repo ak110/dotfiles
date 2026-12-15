@@ -3,14 +3,14 @@ import subprocess
 
 import pytest
 
-from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit import atk  # noqa: E402
 from agent_toolkit._atk.wi.layout import entry_state_of
-from agent_toolkit.atk_test import (  # pylint: disable=wrong-import-position
+from agent_toolkit.atk_test import (
     _GitCall,
     _make_subprocess_fake,
     _setup_notes,
     _write_awi_file,
-)  # noqa: E402  # pylint: disable=wrong-import-position
+)  # noqa: E402
 
 
 @pytest.mark.parametrize(

@@ -549,7 +549,7 @@ def test_interrupted_index_prunes_deleted_values_and_recovers(tmp_path, monkeypa
         os.utime(item, (1, 1))
     index = tmp_path / "index.json"
     monkeypatch.setattr(draft_review_rounds, "_CHECKPOINT_RECORDS", 1)
-    extract = draft_review_rounds._extract  # pylint: disable=protected-access
+    extract = draft_review_rounds._extract
 
     def interrupt(path):
         if path == later.path:
@@ -619,7 +619,7 @@ def _copied_sources(tmp_path, monkeypatch):
     ignore = shutil.ignore_patterns("__pycache__")
     package = Path(draft_review_rounds.derived_index.__file__).resolve().parents[1]
     shutil.copytree(package, root / "agent_toolkit", ignore=ignore)
-    shutil.copytree(draft_review_rounds._SCRIPT_ROOT, root / "scripts", ignore=ignore)  # pylint: disable=protected-access
+    shutil.copytree(draft_review_rounds._SCRIPT_ROOT, root / "scripts", ignore=ignore)
     monkeypatch.setattr(draft_review_rounds.derived_index, "_PACKAGE_ROOT", root)
     monkeypatch.setattr(draft_review_rounds, "_SCRIPT_ROOT", root / "scripts")
     draft_review_rounds.derived_index.code_version.cache_clear()
@@ -732,10 +732,10 @@ def test_index_version_tracks_every_import_used_for_extraction():
     local = {
         name
         for name in imported
-        if name.startswith("agent_toolkit.") or (draft_review_rounds._SCRIPT_ROOT / f"{name.split('.')[0]}.py").is_file()  # pylint: disable=protected-access
+        if name.startswith("agent_toolkit.") or (draft_review_rounds._SCRIPT_ROOT / f"{name.split('.')[0]}.py").is_file()
     }
     constants = {"agent_toolkit._agents_server.wait_summary", "agent_toolkit._common.agents_server_tools.MCP_NAMESPACES"}
-    roots = draft_review_rounds._EXTRACTION_MODULES  # pylint: disable=protected-access
+    roots = draft_review_rounds._EXTRACTION_MODULES
     extraction = {name for name in local if any(name == root or name.startswith(root + ".") for root in roots)}
     assert local - extraction == constants
 

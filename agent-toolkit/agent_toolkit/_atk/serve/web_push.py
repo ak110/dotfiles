@@ -97,15 +97,31 @@ def _send(subscription: dict, payload: str, key_path: Path, timeout: float = _SE
         raise
 
 
-def _target(entry: dict) -> bool:
-    return entry.get("state") in ("inbox", "processing") and entry.get("kind") == "uwi" and entry.get("answered") is False
+def _targets(entry: dict) -> list[str]:
+    """通知の対象の鍵を返す。
+
+    旧形式のUWIは未回答のファイル名、スレッド形式は通知する投稿ごとの`<ファイル名>#<投稿ID>`とする。
+    pyfltr: allow-comment
+    """
+    if entry.get("kind") != "uwi":
+        return []
+    posts = entry.get("notify_posts")
+    if entry.get("state") in ("adopted", "rejected") and isinstance(posts, list):
+        # 閉じる一言（`closing_notices`）は閉じた後にだけ現れるため、閉じた項目でも通知する。  pyfltr: allow-comment
+        return [f"{entry['filename']}#{post}" for post in posts if isinstance(post, str)]
+    if entry.get("state") not in ("inbox", "processing"):
+        return []
+    if isinstance(posts, list):
+        return [f"{entry['filename']}#{post}" for post in posts if isinstance(post, str)]
+    return [entry["filename"]] if entry.get("answered") is False else []
 
 
-def _payload(entry: dict) -> str:
+def _payload(entry: dict, key: str | None = None) -> str:
     # 通知はブラウザーの配信サービスを通りロック画面にも出るため、WIのタイトルと対象リポジトリを載せない。 pyfltr: allow-comment
+    first = key is None or "#" not in key or key.partition("#")[2] == entry.get("first_post")
     return json.dumps(
         {
-            "title": "新規未回答UWI",
+            "title": "新規未回答UWI" if first else "UWIに新しい投稿",
             "body": "",
             "url": "./?" + urlencode({"filename": entry["filename"]}),
         },
@@ -225,20 +241,22 @@ class WebPush:
             except FileNotFoundError:
                 stored = None
             current = {entry["filename"]: entry for entry in entries}
+            keyed = {key: entry for entry in entries for key in _targets(entry) if "#" in key}
             pending: dict[str, set[str]]
             if stored is None:
-                known, pending = set(current), {}
+                known, pending = set(current) | set(keyed), {}
             elif isinstance(stored, list):
                 known, pending = set(stored), {}
             else:
                 known = set(stored["known"])
                 pending = {name: set(sent) for name, sent in stored["pending"].items()}
-            added = [entry for name, entry in current.items() if name not in known and _target(entry)]
-            known.update(name for name, entry in current.items() if not _target(entry))
+            added = [(name, entry) for name, entry in current.items() if name not in known and name in _targets(entry)]
+            added.extend((key, entry) for key, entry in keyed.items() if key not in known)
+            known.update(name for name, entry in current.items() if name not in _targets(entry))
             subscriptions = self._subscriptions() if added else {}
-        for entry in added:
-            payload = _payload(entry)
-            sent = pending.get(entry["filename"], set())
+        for name, entry in added:
+            payload = _payload(entry, name)
+            sent = pending.get(name, set())
             remaining = False
             for endpoint, subscription in subscriptions.items():
                 recipient = hashlib.sha256(endpoint.encode()).hexdigest()
@@ -252,7 +270,6 @@ class WebPush:
                 except Exception:  # noqa: BLE001  # 1宛先の失敗で他の送信を止めない。詳細は秘匿のため記録しない
                     # ライブラリの例外文字列には宛先や応答本文が含まれ得る。 pyfltr: allow-comment
                     _LOGGER.warning("Web Pushの送信に失敗しました")
-            name = entry["filename"]
             if remaining:
                 pending[name] = sent
             else:

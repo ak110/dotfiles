@@ -501,21 +501,6 @@ def reusable_success(
     )
 
 
-def reusable_pyfltr_run(
-    path: pathlib.Path, executable: str, cwd: pathlib.Path, *, equivalent_head: str | None = None
-) -> dict[str, Any] | None:
-    return _reusable_success(
-        path,
-        [executable],
-        cwd,
-        identity={
-            "pyfltr_run": {"schema": "pyfltr-run-v1", "executable": argv_digest([str(pathlib.Path(executable).resolve())])}
-        },
-        equivalent_head=equivalent_head,
-        next_action="適合する成功記録が無ければ、必要な検証を実行してください",
-    )
-
-
 def _reusable_success(
     path: pathlib.Path,
     argv: list[str],
@@ -711,7 +696,7 @@ def _execute(
         with stdout_path.open("xb") as stdout_stream, stderr_path.open("xb") as stderr_stream:
             try:
                 # 回収不能でも記録を確定するため、context managerの無期限waitを重ねない。
-                process = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with
+                process = subprocess.Popen(  # noqa: S603
                     argv,
                     cwd=cwd,
                     env=child_env,

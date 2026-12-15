@@ -244,7 +244,6 @@ def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Gener
     if windows:
         # 公式install.ps1のFileShare.Noneと同じ共有モードを指定する。
         # Linuxのctypes型情報にないWindows専用APIは、このOS分岐内で使用する。
-        # pylint: disable-next=no-member
         kernel32 = ctypes.WinDLL(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
             "kernel32", use_last_error=True
         )
@@ -261,7 +260,6 @@ def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Gener
         create.restype = ctypes.c_void_p
         handle = create(str(path), 0xC0000000, 0, None, 4, 0x80, None)
         if handle == ctypes.c_void_p(-1).value:
-            # pylint: disable-next=no-member
             error = ctypes.get_last_error()  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
             if error == 32:  # CreateFileWのERROR_SHARING_VIOLATION。
                 raise _DeferredError("公式install.lockが使用中")
@@ -274,7 +272,7 @@ def _install_lock(root: pathlib.Path, *, windows: bool) -> collections.abc.Gener
         finally:
             close(handle)
     else:
-        import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error  # POSIX専用でありWindowsには存在しない。
+        import fcntl  # noqa: PLC0415  # POSIX専用でありWindowsには存在しない。
 
         with path.open("a+b") as lock:
             lock_operation = fcntl.lockf if sys.platform == "darwin" and shutil.which("lockf") else fcntl.flock

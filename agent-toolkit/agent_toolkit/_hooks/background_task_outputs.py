@@ -67,7 +67,7 @@ def pending_bash_task_ids(transcript_path: str, session_id: str) -> set[str]:
         transcript_path=transcript_path,
     )
     pending_tool_use_ids = launched - completed
-    task_map = _background_tasks.collect_background_task_id_tool_use_ids(entries)  # pylint: disable=protected-access
+    task_map = _background_tasks.collect_background_task_id_tool_use_ids(entries)
     return {task_id for task_id, tool_use_ids in task_map.items() if tool_use_ids & pending_tool_use_ids}
 
 
@@ -76,7 +76,7 @@ def pending_task_output_paths(transcript_path: str, session_id: str) -> set[str]
     if not pending_ids:
         return set()
     entries = _transcript_scan.read_transcript_entries_cached(transcript_path)
-    task_map = _background_tasks.collect_background_task_id_tool_use_ids(entries)  # pylint: disable=protected-access
+    task_map = _background_tasks.collect_background_task_id_tool_use_ids(entries)
     launch_tool_use_ids = {tool_use_id for task_id in pending_ids for tool_use_id in task_map.get(task_id, set())}
     paths: set[str] = set()
     for entry in entries:
@@ -91,7 +91,7 @@ def pending_task_output_paths(transcript_path: str, session_id: str) -> set[str]
                 or block.get("tool_use_id") not in launch_tool_use_ids
             ):
                 continue
-            for text in _transcript_scan.tool_result_text_blocks(block.get("content")):  # pylint: disable=protected-access
+            for text in _transcript_scan.tool_result_text_blocks(block.get("content")):
                 paths.update(background_output.output_paths(text))
     return paths
 

@@ -21,7 +21,7 @@ import time
 import typing
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from agent_toolkit._plan import (  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._plan import (  # noqa: E402
     creation_times,
     locations,
     viewer_files,
@@ -145,8 +145,8 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
     不在・権限不足・監視失敗をroot単位のsnapshot状態へ記録する。
     """
 
-    import watchdog.events  # pylint: disable=import-outside-toplevel
-    import watchdog.observers  # pylint: disable=import-outside-toplevel
+    import watchdog.events
+    import watchdog.observers
 
     # 読み取り由来の`FileOpenedEvent`/`FileClosedNoWriteEvent`は除外し、
     # `FileMovedEvent`はatomic-write rename対応のためdest側も判定対象に含める。

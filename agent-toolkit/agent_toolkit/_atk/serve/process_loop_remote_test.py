@@ -19,6 +19,7 @@ from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, p
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.serve_sessions_support import _context, _load_remote_helper
+from agent_toolkit._testing.serve_support import serving
 
 _SESSION = "11111111-0000-4000-8000-000000000009"
 
@@ -108,7 +109,7 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
     context.state.clients.update(typing.cast(typing.Any, peers))
     client = _transcript_app(context, local)
 
-    async with client.app.test_app():
+    async with serving(client.app):
         store = retained.for_app(client.app)
         await _until(lambda: store.get("loop-log").value)
         calls = list(peers["busy"].ops), list(single)
@@ -299,7 +300,7 @@ async def test_remote_reports_are_separate_from_the_log(
     context.state.clients["busy"] = typing.cast(typing.Any, peer)
     client = _transcript_app(context, local)
     url = "/api/process-loop/reports"
-    async with client.app.test_app():
+    async with serving(client.app):
         store = retained.for_app(client.app)
         await _until(lambda: store.get("loop-reports").value and store.get("loop-log").value)
         assert (await (await client.get(url)).get_json())["state"] == "none"
@@ -335,7 +336,7 @@ async def test_running_timeout_preserves_history_until_confirmed_stop(tmp_path: 
 
     context.state.clients["busy"] = typing.cast(typing.Any, types.SimpleNamespace(is_connected=lambda: True, request=request))
     client = _transcript_app(context, local)
-    async with client.app.test_app():
+    async with serving(client.app):
         store = retained.for_app(client.app)
         await _until(lambda: store.get("loop-log").value and store.get("loop-reports").value)
         sample = store.get("loop-host")

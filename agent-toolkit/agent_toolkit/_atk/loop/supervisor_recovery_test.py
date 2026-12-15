@@ -194,3 +194,57 @@ def test_guard_release_is_the_first_moment_the_guard_lets_go() -> None:
     reached = claude_quota_guard.released_at({**window, "used_percent": 100}, threshold=95, now=NOW)
     assert reached == pytest.approx(window["resets_at"], abs=1)
     assert claude_quota_guard.released_at({**window, "resets_at": None}, threshold=95, now=NOW) is None
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_pace_exempt_orchestrator_launch_requery_keeps_single_conversation(
+    tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ペース保護対象外のオーケストレーター起動で、起動要求を再照会しても会話は1つ。  pyfltr: allow-comment"""
+    import time
+
+    from agent_toolkit._atk import usage_refresh
+    from agent_toolkit._common import usage_settings
+
+    now = 2_000_000_000
+    monkeypatch.setattr(usage_refresh.time, "time", lambda: now)
+    monkeypatch.setattr(time, "time", lambda: now)
+    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max"})
+    usage_refresh.record_claude_report(
+        {
+            "rate_limits": {
+                "limits": [
+                    {"kind": "session", "percent": 10.0, "resets_at": now + 3600},
+                    {"kind": "weekly_all", "percent": 60.0, "resets_at": now + round(0.70 * 7 * 86400)},
+                ]
+            }
+        },
+        contract="max",
+    )
+    assert claude_quota_guard.status(enabled=True, threshold=90.0, now=now)["blocked"] is True
+
+    # ペース保護を外した起動がpendingのまま再照会されても、同じ要求の1会話だけを完了させる。  pyfltr: allow-comment
+    created: dict[str, str] = {}
+    queries: list[str] = []
+    ready = False
+
+    def served(key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+        queries.append(key)
+        assert arguments["mode"] == "delegate" and arguments["model_type"] == "orchestrate"
+        session_id = created.setdefault(key, f"orch-{len(created) + 1}")
+        return supervisor_records.Launch("started", session_id) if ready else supervisor_records.Launch("pending")
+
+    ops.server_start = served
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+
+    assert supervisor.step(NOW, "gen-1") == "continue"
+    assert supervisor.state.launch_attempt == 0 and supervisor.state.orchestrator is None
+    assert supervisor.step(NOW + 30, "gen-1") == "continue"
+    assert supervisor.state.launch_attempt == 0 and supervisor.state.orchestrator is None
+    assert len(created) == 1
+
+    ready = True
+    assert supervisor.step(NOW + 60, "gen-1") == "continue"
+    assert supervisor.state.orchestrator == "orch-1"
+    assert queries == ["orchestrator:0", "orchestrator:0", "orchestrator:0"]
+    assert len(created) == 1

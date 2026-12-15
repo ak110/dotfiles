@@ -275,7 +275,7 @@ def _lock_file(stream: BinaryIO, lock: Path) -> None:
     deadline = time.monotonic() + _PREPARE_LOCK_TIMEOUT
     stream.seek(0)
     if os.name == "nt":
-        import msvcrt  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+        import msvcrt  # noqa: PLC0415
 
         while True:
             try:
@@ -285,7 +285,7 @@ def _lock_file(stream: BinaryIO, lock: Path) -> None:
                 if error.errno not in {errno.EACCES, errno.EDEADLK}:
                     raise
                 _wait_for_prepare_lock(lock, deadline, error)
-    import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+    import fcntl  # noqa: PLC0415
 
     while True:
         try:
@@ -307,12 +307,12 @@ def _wait_for_prepare_lock(lock: Path, deadline: float, error: OSError) -> None:
 
 def _unlock_file(stream: BinaryIO) -> None:
     if os.name == "nt":
-        import msvcrt  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+        import msvcrt  # noqa: PLC0415
 
         stream.seek(0)
         msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
         return
-    import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+    import fcntl  # noqa: PLC0415
 
     fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
@@ -395,7 +395,7 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
         scripts = f'"$(cygpath -u {scripts})"'
     exports = claude_exports(scripts, shlex.quote(str(runtime_data(environment))))
     if (root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
-        from agent_toolkit._common import commit_hook_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._common import commit_hook_environment  # noqa: PLC0415
 
         hooks = commit_hook_environment.claude_directory(storage_locations.process_home())
         with prepare_lock(hooks):

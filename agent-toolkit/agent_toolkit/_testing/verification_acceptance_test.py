@@ -41,7 +41,7 @@ async def test_ready_is_published_after_complete_json(tmp_path, monkeypatch):
     unrelated = watchdog.observers.Observer()
     unrelated.start()
     try:
-        await verification_acceptance_support._serve(tmp_path, failure=False)  # pylint: disable=protected-access  # ready公開直前の内部境界を観測する。
+        await verification_acceptance_support._serve(tmp_path, failure=False)
         assert unrelated.is_alive()
     finally:
         unrelated.stop()
@@ -307,8 +307,12 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
     (project / "pyproject.toml").write_text(
         "[tool.pyfltr]\nruff-check=true\nruff-check-subproject-aware=false\n"
         f"ruff-check-path={json.dumps(str(ruff))}\n"
+        f"ruff-format=true\nruff-format-subproject-aware=false\nruff-format-path={json.dumps(str(ruff))}\n"
         "[tool.pyfltr.custom-commands.full-probe]\ntype='linter'\n"
-        f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\npass-filenames=false\n",
+        f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\npass-filenames=false\n"
+        # `claude-plugin-validate`と同じく、対象のファイルを受け取る独自コマンド。  pyfltr: allow-comment
+        "[tool.pyfltr.custom-commands.file-probe]\ntype='linter'\n"
+        f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\n",
         encoding="utf-8",
     )
     git_repository.init_repository(project, commit_message="検証対象")
@@ -363,6 +367,8 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
             ("verification", [*verification, "-j", "1", "sample.py"], 0),
             ("verification-failing", [*verification, "--jobs=1", "unused.py"], 1),
             ("run-command-failing", [*run_command, *short, "unused.py"], 1),
+            ("format", ["-m", "pyfltr", *check, "--commands=ruff-format", "--short-static=ruff-format", "sample.py"], 0),
+            ("custom-file", ["-m", "pyfltr", *check, "--commands=file-probe", "--short-static=file-probe", "sample.py"], 0),
         ):
             env = verification_env if label.startswith("verification") else environment
             process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), env, project))

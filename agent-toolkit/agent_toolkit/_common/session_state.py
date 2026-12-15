@@ -332,25 +332,6 @@ def set_process_wi_invoked(state: dict) -> dict | None:
     return state
 
 
-def increment_warn_notice_count(session_id: str, key: str) -> int:
-    """警告原因の発生件数を排他ロック下で増やし、増加後の値を返す。"""
-    count = 1
-
-    def _increment(current: dict) -> dict:
-        nonlocal count
-        counts = current.get(_WARN_NOTICE_COUNTS_KEY)
-        if not isinstance(counts, dict):
-            counts = {}
-        previous = counts.get(key)
-        count = previous + 1 if isinstance(previous, int) and previous >= 0 else 1
-        counts[key] = count
-        current[_WARN_NOTICE_COUNTS_KEY] = counts
-        return current
-
-    update_state(session_id, _increment)
-    return count
-
-
 def delete_state(session_id: str) -> bool:
     """有効なセッションの通常状態を安全に削除する。対応するロックは削除しない。"""
     if not isinstance(session_id, str) or not session_id:

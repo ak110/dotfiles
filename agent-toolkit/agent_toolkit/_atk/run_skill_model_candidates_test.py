@@ -106,7 +106,7 @@ def test_review_session_batch_runs_when_sol_family_is_missing(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from agent_toolkit._atk.run_skill_state_test import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.run_skill_state_test import (  # noqa: PLC0415
         _prepare_batch_run,
     )
 

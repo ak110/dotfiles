@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pydantic
 
-from agent_toolkit._atk import config_resolution, config_settings, config_stage_models, payg_remote
+from agent_toolkit._atk import codex_global_resets, config_resolution, config_settings, config_stage_models, payg_remote
 from agent_toolkit._common import (
     antigravity_cli,
     codex_models,
@@ -24,6 +24,7 @@ from agent_toolkit._common import (
     payg_wallet,
     unavailable_candidates,
     usage_demand,
+    usage_forecast,
     usage_observation,
     usage_pacing,
     usage_settings,
@@ -329,6 +330,38 @@ def _snapshot(snapshot: allocation.Snapshot) -> dict[str, Any]:
     return {**snapshot.model_dump(mode="json"), "pacing": _pacing(redact=False)}
 
 
+def reset_held(account: str, window_end: float | None) -> bool:
+    """最後に保存した判断が、このアカウントのこの週窓でリセット権の温存を選んでいるかを返す。  pyfltr: allow-comment
+
+    判断全体の有効性（観測の版の一致と次回見直し時刻）とは切り離す。
+    週の使用率が上限へ変わると観測の版が進み、温存が最も要る時点で判断が無効になるためである。
+    週窓の解除予定が変われば（定期回復・全体リセット・手動のリセット）、同じ窓ではないため温存しない。
+    解除予定の観測ごとの揺れは同じ窓として扱う（`usage_forecast.same_window`）。
+    """
+    saved = local_store().snapshot().last_decision
+    hold = saved.decision.reset_hold if saved is not None else None
+    if hold is None or hold.account != account or window_end is None:
+        return False
+    return usage_forecast.same_window(hold.window_end, window_end)
+
+
+def codex_weekly_end(account: str, now: float | None = None) -> float | None:
+    """今のCodexアカウントで観測した週の窓の解除予定を返す。  pyfltr: allow-comment
+
+    別のアカウントか未観測、解除予定が過去なら`None`。
+    """
+    current = time.time() if now is None else now
+    if config_resolution.current_account("codex") != f"codex:{account}":
+        return None
+    window = usage_forecast.codex_weekly_window(
+        usage_observation.snapshot(now=current, include_history=False), usage_settings.read_metadata("codex")
+    )
+    end = window.get("resets_at") if window is not None else None
+    if not isinstance(end, int | float) or isinstance(end, bool) or end <= current:
+        return None
+    return float(end)
+
+
 def review_due() -> bool:
     store = local_store()
     return store.due(basis=_basis(store.snapshot()))
@@ -578,6 +611,19 @@ def _family(engine: str, model: str) -> tuple[str, str]:
 
 
 def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> None:
+    hold = decision.reset_hold
+    if hold is not None:
+        if not any(
+            row.codex_auto_reset and row.account.account == permissions.Account("codex", hold.account)
+            for row in snapshot.permissions
+        ):
+            raise ValueError("reset_holdはリセット権の自動使用を許可したCodexのアカウントに限る")
+        observed = codex_weekly_end(hold.account)
+        if observed is None or not usage_forecast.same_window(hold.window_end, observed):
+            raise ValueError(
+                "reset_holdのwindow_endには、今のCodexアカウントで観測した週の枠の次回リセット時刻"
+                "（snapshotの観測のresets_at）を指定する"
+            )
     for candidate in decision.candidates:
         defaults = config_settings.MODEL_DEFAULTS[f"{candidate.stage}_model"]
         allowed = {_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in defaults.split(",")}
@@ -622,7 +668,7 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
             raise ValueError("指定モデルが受理しないeffortです")
 
 
-def review(action: str, source: Path | None, *, work_revision: str | None = None) -> dict[str, Any]:
+def review(action: str, source: Path | None, *, work_revision: str | None = None, reset_check: bool = False) -> dict[str, Any]:
     store = local_store()
     if action == "snapshot":
         return _snapshot(store.snapshot())
@@ -635,7 +681,14 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
         saved = snapshot.current
         statuses = {} if saved and not saved.resources and saved.decision.basis == basis else _wallets(snapshot)
         groups = _groups(statuses)
-        claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions, resources=_resources(groups, statuses))
+        claim = store.claim(
+            ttl=300,
+            basis=basis,
+            expected=snapshot.revisions,
+            resources=_resources(groups, statuses),
+            # pyfltr: allow-comment リセット権の判断の確認は、保存直後の有効な判断を確かめるため点検時刻を待たない。
+            earlier_check_at=time.time() if reset_check else None,
+        )
         if claim is None:
             saved = store.snapshot().current
             active = saved and saved.decision.basis == basis and saved.check_at > time.time()
@@ -664,6 +717,9 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
             "catalogs": catalogs,
             "model_observations": [row.model_dump(mode="json", exclude_none=True) for row in models],
             "gemini_payg_models": sorted(payg_budget.gemini_models()[0]) if "gemini" in statuses else [],
+            "codex_global_resets": (
+                codex_global_resets.read() if any(row.codex_auto_reset for row in snapshot.permissions) else None
+            ),
             "submission_schema": Submission.model_json_schema(),
             "next_action": "delegateの「利用枠の配分」で、進行中のWI・予定と需要を照合し、"
             "精度・手戻り・費用・失効・締切から工程別に選び、資源上限内の並行数をconcurrencyに記す。"
@@ -672,6 +728,8 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
             "atk config snapshot --read-only --observe-model-catalogで取得し、版の変更時は再度claimする。"
             "別仕事の先行や回復待ちとの得失をreasonに記し、snapshot.pacingを見て両製品のlimitsを決め、Claudeの待機はalwaysとする。"
             "agyのGemini系はconnection_refsの範囲で、枠切れや並列化の価値、付与から1年で失効する特典の使い残しを比べる。"
+            "Codexのリセット権の在庫があり自動使用を許可したアカウントは、allocation-reviewの手順4の前提とcodex_global_resetsから"
+            "上限で使うか温存するかを決め、温存ならreset_holdに記す。"
             "creditsは同時1担当、paygはgemini_payg_modelsに限る。次の回復・期限か30分以内を指定し、"
             "claimとdecisionをJSONにしてatk config allocation commit --decision-file <ファイル>で保存する",
         }

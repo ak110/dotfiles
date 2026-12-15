@@ -146,12 +146,12 @@ def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
     operations = (("audit_query", "監査役の起動照会"), ("send", "オーケストレーターへの送信"))
     for at in (NOW, NOW + LIMIT, NOW + LIMIT + 60):
         for key, label in operations:
-            supervisor._failure_continues(at, key, label, "FileNotFoundError")  # pylint: disable=protected-access
+            supervisor._failure_continues(at, key, label, "FileNotFoundError")
     assert len(_messages(supervisor, ops)) == 1 and "監査役の起動照会" in _messages(supervisor, ops)[0]
     assert capsys.readouterr().out.count("失敗し続けている") == 2, "journalには両方を1回ずつ書く"
 
-    supervisor._failure_ended("audit_query")  # pylint: disable=protected-access
-    supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")  # pylint: disable=protected-access
+    supervisor._failure_ended("audit_query")
+    supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")
     assert len(_messages(supervisor, ops)) == 2 and "オーケストレーターへの送信" in _messages(supervisor, ops)[1], (
         "通知済みの失敗が止んでも続けば通知する"
     )
@@ -164,12 +164,12 @@ def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_
     ops = supervisor.ops
     assert isinstance(ops, FakeOps)
     for at in (NOW, NOW + LIMIT):
-        supervisor._failure_continues(at, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)  # pylint: disable=protected-access
+        supervisor._failure_continues(at, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)
     assert _messages(supervisor, ops) == ["process-loopのオーケストレーターへの送信が30分失敗し続けている"]
 
     later = NOW + LIMIT + supervisor_streaks.FAILURE_STALE_SECONDS + 1
     for at in (later, later + LIMIT):
-        supervisor._failure_continues(at, "launch", "オーケストレーターの起動", "agy: agy CLI failed")  # pylint: disable=protected-access
+        supervisor._failure_continues(at, "launch", "オーケストレーターの起動", "agy: agy CLI failed")
     assert (
         len(_messages(supervisor, ops)) == 2
         and _messages(supervisor, ops)[1]
@@ -184,5 +184,5 @@ def test_a_continuing_failure_is_saved_only_at_the_save_interval(tmp_path: pathl
     saves = []
     supervisor._save = lambda: saves.append(supervisor.state.failure_streaks["send"]["last"])  # type: ignore[method-assign]
     for offset in range(0, 600, 30):
-        supervisor._failure_continues(NOW + offset, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)  # pylint: disable=protected-access
+        supervisor._failure_continues(NOW + offset, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)
     assert saves == [NOW + offset for offset in range(0, 600, supervisor_streaks.SAVE_INTERVAL_SECONDS)]

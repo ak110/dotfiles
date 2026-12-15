@@ -1,5 +1,3 @@
-# pylint: disable=global-statement
-
 import contextlib
 import dataclasses
 import logging
@@ -339,3 +337,14 @@ def chezmoi_executable() -> str:
 
 
 MISE_LOCK = "mise.lock"
+
+GENERATED_MANIFESTS: tuple[str, ...] = (
+    "agent-toolkit/plugin.json",
+    "agent-basics/plugin.json",
+    "agent-toolkit/.codex-plugin/plugin.json",
+    "agent-basics/.codex-plugin/plugin.json",
+    ".agents/plugins/marketplace.json",
+    "agent-toolkit/.mcp.codex.json",
+    "agent-toolkit/mcp.json",
+    "agent-toolkit/hooks/hooks.codex.json",
+)

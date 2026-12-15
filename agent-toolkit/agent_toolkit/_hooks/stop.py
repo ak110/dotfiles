@@ -17,7 +17,7 @@ from agent_toolkit._hooks import timing
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
 lazy from agent_toolkit._common import completion_exit, session_registry
 lazy from agent_toolkit._common.function_hook_requests import cleanup, enqueue
-lazy from agent_toolkit._common.session_state import read_state  # noqa: E402  # pylint: disable=wrong-import-position
+lazy from agent_toolkit._common.session_state import read_state  # noqa: E402
 lazy from agent_toolkit._hooks import delivered_repost_gate, work_contract
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks import pending_async_status

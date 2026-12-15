@@ -27,7 +27,7 @@ _LIVE_INPUTS = [
 
 
 def _unavailable_tools(launch_kind: LaunchKind, session_id: str | None, required: frozenset[str]) -> set[str]:
-    options = claude._build_options("/repo", "model", "medium", session_id, launch_kind)  # pylint: disable=protected-access
+    options = claude._build_options("/repo", "model", "medium", session_id, launch_kind)
     try:
         available: set[str] | None
         if isinstance(options.tools, list):
@@ -90,4 +90,4 @@ def test_live_agents_fixture_isolates_service_namespace(tmp_path: pathlib.Path) 
 def test_background_completion_requires_the_launch_result_contract(
     mode: str, status: str, message: str, accepted: bool
 ) -> None:
-    assert live._has_completed_resume(mode, status, message) is accepted  # pylint: disable=protected-access
+    assert live._has_completed_resume(mode, status, message) is accepted

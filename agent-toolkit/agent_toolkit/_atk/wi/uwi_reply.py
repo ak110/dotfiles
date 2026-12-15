@@ -1,0 +1,98 @@
+"""エージェントがUWIのスレッドへ返事か聞き直しを投稿する（`atk wi reply`）。  pyfltr: allow-comment"""
+
+import argparse
+import datetime
+import pathlib
+import sys
+
+from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.wi import add as _add
+from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi import uwi as _uwi
+from agent_toolkit._atk.wi import uwi_body as _uwi_body
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
+from agent_toolkit._atk.wi.web_input import WebInputError
+
+
+def reply_uwi(
+    private_notes: pathlib.Path,
+    *,
+    filename: str,
+    body: str,
+    question: _uwi_thread.QuestionInput | None = None,
+    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+    now: datetime.datetime | None = None,
+) -> str:
+    """UWIのスレッドへエージェントの投稿を足し、投稿の種類（`question`か`reply`）を返す。
+
+    `question`を渡すと聞き直しになり、UWIは回答待ちに戻る。旧形式のUWIへの返事は`## 経過`へ足す。
+    pyfltr: allow-comment
+    """
+    with storage.mutation(private_notes) as mutation:
+        path = _uwi._resolve_active_entry(private_notes, filename)
+        text = _frontmatter.decode_entry_text(path.read_bytes())
+        _uwi.require_uwi_entry(path, text)
+        parsed = _frontmatter.parse_frontmatter(text)
+        if parsed is None:
+            raise WebInputError(
+                f"UWIのfrontmatterを読めません: {path.name}", next_action=f"`atk wi show {path.name}`で確かめる"
+            )
+        metadata, stored_body = parsed
+        if not _uwi_thread.is_thread(stored_body):
+            if question is not None:
+                raise WebInputError(
+                    f"旧形式のUWIは聞き直せません: {path.name}",
+                    next_action=(
+                        "答えを`atk wi adopt --note`か`atk wi reject --note`の処理結果のメモに書いて閉じ、"
+                        "問いが残るなら新しいUWIを`atk wi add --question-file`で出す"
+                    ),
+                )
+            content, _inserted = _uwi_body.append_progress(text, body)
+            kind = _uwi_thread.KIND_REPLY
+        else:
+            if question is not None:
+                source = metadata.get("source")
+                question = _uwi_thread.validate_question(
+                    question, require_grounds=isinstance(source, str) and bool(source.strip())
+                )
+            post = _uwi_thread.agent_post(body, kind=_uwi_thread.KIND_REPLY, now=now, question=question)
+            content, _inserted = _uwi_thread.add_agent_post(text, post)
+            kind = post.kind
+        _frontmatter.write_entry_text(path, content)
+        mutation.commit("chore: reply to uwi item", [str(path.relative_to(private_notes))])
+    return kind
+
+
+def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+    """replyサブコマンド: UWIのスレッドへ返事か聞き直しを投稿する。  pyfltr: allow-comment"""
+    try:
+        if (args.body_file is None) == (args.question_file is None):
+            raise WebInputError(
+                "--body-fileか--question-fileのどちらか一方を指定する",
+                next_action="返事は--body-file、選択肢を添えた聞き直しは--question-fileで指定する",
+            )
+        question = None
+        if args.question_file is not None:
+            text = _add.read_body_files([args.question_file], option="--question-file")[0]
+            question, extra, question_type = _uwi_thread.question_input_from_json(text, source_name=args.question_file)
+            if extra or question_type is not None or question.title is not None:
+                raise WebInputError(
+                    "聞き直しの入力にtitle・frontmatter・question_typeは書けない",
+                    next_action="question・choices・reason・verification・bodyだけで書く",
+                )
+            body = question.body
+        else:
+            body = _add.read_body_files([args.body_file])[0]
+        kind = reply_uwi(private_notes, filename=args.filename, body=body, question=question)
+    except FileNotFoundError:
+        _outcome.report_failure(
+            f"inbox・processing・holdのいずれにも存在しない: {args.filename}",
+            next_action="`atk wi list --type=uwi`で対象を確かめる。閉じたUWIには投稿しない",
+        )
+        sys.exit(1)
+    except WebInputError as error:
+        _outcome.report_failure(f"投稿を拒否した: {error.reason}", next_action=error.next_action)
+        sys.exit(1)
+    label = "聞き直し（回答待ちに戻した）" if kind == _uwi_thread.KIND_QUESTION else "返事"
+    _outcome.report_success(f"UWIへ{label}を投稿した: {args.filename}")

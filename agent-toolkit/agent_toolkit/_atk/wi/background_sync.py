@@ -367,7 +367,7 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
     previous = environment.get("PYTHONPATH")
     environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
     inherited_venv.record_launch_value(environment, "PYTHONPATH", previous)
-    worker = subprocess.Popen(  # noqa: SIM115  # pylint: disable=consider-using-with
+    worker = subprocess.Popen(  # noqa: SIM115
         [sys.executable, "-P", "-m", __name__, str(notes.resolve()), *(["--once"] if wait_for_worker else [])],
         env=environment,
         stdin=subprocess.DEVNULL,

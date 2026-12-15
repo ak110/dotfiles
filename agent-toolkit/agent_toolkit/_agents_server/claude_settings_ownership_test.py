@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# pylint: disable=import-outside-toplevel
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import contextlib
 import json
 import os
@@ -42,7 +40,7 @@ from agent_toolkit._testing.agents_server_support import (
     ],
 )
 def test_settings_from_cmdline(cmdline: bytes, expected: str | None) -> None:
-    assert claude._settings_from_cmdline(cmdline) == expected  # pylint: disable=protected-access
+    assert claude._settings_from_cmdline(cmdline) == expected
 
 
 def test_settings_files_have_independent_ownership(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

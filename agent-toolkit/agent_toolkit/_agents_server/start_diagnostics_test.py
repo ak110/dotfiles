@@ -148,7 +148,7 @@ async def test_public_start_preserves_successful_fallback_and_prelaunch_denial(
     _missing_agy(monkeypatch)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "agy:gemini-test/medium,claude:test/medium")
     async with manager.AgentsServerManager(None) as current:
-        selected = agents_server_support.OutputObservedBackend(current.sessions, "claude", current._condition)  # pylint: disable=protected-access
+        selected = agents_server_support.OutputObservedBackend(current.sessions, "claude", current._condition)
         agents_server_support.install_backend(current, "claude", selected)
         monkeypatch.setattr(mcp_tools, "_MANAGER", current)
         if denied:

@@ -1,5 +1,4 @@
 # SDKの所有taskと制御リクエストの内部境界を、実CLIの代わりに検証する。
-# pylint: disable=protected-access
 
 import asyncio
 from pathlib import Path
@@ -323,7 +322,7 @@ async def test_owner_cancel_scope_cleanup_retry_and_cancelled_operations():
             assert prompt is None
             self.scope = anyio.CancelScope()
             # SDKと同じく、connectとdisconnectをまたいで同じtaskにcancel scopeを保持する。
-            self.scope.__enter__()  # pylint: disable=unnecessary-dunder-call
+            self.scope.__enter__()
             calls.append("connect")
 
         async def query(self, prompt, session_id):

@@ -359,4 +359,4 @@ def test_internal_module_names_exclude_single_words_and_distributed_modules(tmp_
     package.mkdir(parents=True)
     (package / "file_lock.py").write_text("", encoding="utf-8")
 
-    assert pretooluse._list_internal_modules(internal, package.parent) == {"sync_report"}  # pylint: disable=protected-access
+    assert pretooluse._list_internal_modules(internal, package.parent) == {"sync_report"}

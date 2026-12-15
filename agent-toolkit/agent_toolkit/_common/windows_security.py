@@ -297,7 +297,7 @@ def is_elevated_above_user_processes() -> bool:
     """
     if sys.platform != "win32" or not is_elevated():
         return False
-    import winreg  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+    import winreg  # noqa: PLC0415
 
     def policy(key: Any, name: str, default: int) -> int:
         try:

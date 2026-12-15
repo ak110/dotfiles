@@ -80,7 +80,7 @@ async def test_start_exception_only_advances_cli_candidates(
 ) -> None:
     """実backendの開始境界が失敗した場合、CLI型だけが次候補へ進む。"""
     async with manager.AgentsServerManager(None) as owner:
-        backend = owner._backend(engine)  # noqa: SLF001  # pylint: disable=protected-access
+        backend = owner._backend(engine)  # noqa: SLF001
 
         async def failed_start(*_args: Any, **_kwargs: Any) -> state.SessionState:
             raise RuntimeError("開始境界の失敗")
@@ -119,7 +119,7 @@ async def test_orphan_takeover_only_publishes_confirmed_codex_turn(
         turn_id="turn-1",
     )
     async with manager.AgentsServerManager(None) as owner:
-        backend = owner._backend(engine)  # noqa: SLF001  # pylint: disable=protected-access
+        backend = owner._backend(engine)  # noqa: SLF001
         read_turns = AsyncMock(return_value=[("turn-1", "completed")])
         monkeypatch.setattr(backend, "read_thread_turns", read_turns, raising=False)
         await owner.take_over_orphaned_session(identifier)

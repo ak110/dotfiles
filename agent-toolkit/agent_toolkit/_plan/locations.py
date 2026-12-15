@@ -590,14 +590,6 @@ def to_portable_plan_file(
     return str(resolved)
 
 
-def stored_plan_file_path(
-    value: pathlib.Path | str,
-    *,
-    private_notes: pathlib.Path | str | None = None,
-) -> pathlib.Path:
-    return resolve_plan_file(value, private_notes=private_notes)
-
-
 plan_root = new_plans_root
 work_plan_root = working_plans_root
 portable_path = to_portable_plan_file

@@ -196,7 +196,7 @@ def instance_path(instance_id: str, state_root: pathlib.Path | None = None) -> p
 
 
 def end_server_instance() -> None:
-    global _CURRENT_INSTANCE  # pylint: disable=global-statement
+    global _CURRENT_INSTANCE
     _CURRENT_INSTANCE = None
 
 
@@ -266,7 +266,7 @@ def start_server_instance(
     state_root: pathlib.Path | None = None,
     cwd: pathlib.Path | None = None,
 ) -> ServerInstance:
-    global _CURRENT_INSTANCE  # pylint: disable=global-statement
+    global _CURRENT_INSTANCE
     env = os.environ if environment is None else environment
     stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
     instance_id = f"{stamp}-{os.getpid()}-{secrets.token_hex(4)}"
@@ -293,7 +293,7 @@ def start_server_instance(
 def _process_create_time() -> float | None:
     """psutilを使える環境では自身の起動時刻を返す。ランチャーと同じ標準ライブラリだけの環境では`None`を返す。"""
     try:
-        import psutil  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        import psutil  # noqa: PLC0415
     except ImportError:
         return None
     try:

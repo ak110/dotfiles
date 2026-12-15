@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# pylint: disable=import-outside-toplevel
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import io
@@ -112,9 +110,8 @@ async def test_mcp_steers_running_claude_before_usage_and_turn_complete(
             )
             token = mcp_tools._SELECTED_MANAGER.set(manager)
             try:
-                async with asyncio.timeout(3):
-                    await observing.wait()
-                    reply = await mcp_tools.mcp._call_registered_tool(None, params)
+                await observing.wait()
+                reply = await mcp_tools.mcp._call_registered_tool(None, params)
                 assert isinstance(reply, CallToolResult) and not reply.is_error
                 assert reply.structured_content is not None and reply.structured_content["delivery"] == "steered"
                 assert not usage_replied.is_set() and not session.turn_completed
@@ -306,7 +303,7 @@ async def test_claude_command_channel_resolves_pending_requests_when_closed() ->
     channel.close()
 
     with pytest.raises(session_errors.SessionOwnerGoneError, match="session owner task has ended"):
-        await asyncio.wait_for(future, timeout=0.1)
+        await future
     with pytest.raises(session_errors.SessionOwnerGoneError, match="session owner task has ended"):
         channel.send("prompt", "閉鎖後").cancel()
 
@@ -363,13 +360,13 @@ async def test_claude_message_stream_failure_resolves_retrieved_command(tmp_path
     client = SynchronizedFailingClaudeClient()
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         session = await manager.start("調査", str(tmp_path))
-        await asyncio.wait_for(client.message_waiting.wait(), timeout=0.1)
+        await client.message_waiting.wait()
         channel = manager._channels[session.session_id]
         future = channel.send("prompt", "同時要求")
         client.release_message.set()
 
         with pytest.raises(session_errors.SessionOwnerGoneError, match="session owner task has ended"):
-            await asyncio.wait_for(future, timeout=0.1)
+            await future
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -378,14 +375,14 @@ async def test_claude_owner_cancellation_resolves_active_command(tmp_path: pathl
     client = BlockingContinuationClaudeClient()
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         session = await manager.start("調査", str(tmp_path))
-        await asyncio.wait_for(client.message_waiting.wait(), timeout=0.1)
+        await client.message_waiting.wait()
         send_task = asyncio.create_task(manager.send_message(session, "継続"))
-        await asyncio.wait_for(client.query_started.wait(), timeout=0.1)
+        await client.query_started.wait()
 
         await manager.close()
 
         with pytest.raises(session_errors.SessionOwnerGoneError, match="session owner task has ended"):
-            await asyncio.wait_for(send_task, timeout=0.1)
+            await send_task
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -443,7 +440,7 @@ async def test_claude_reply_drains_old_events_before_new_query(
             install_backend(manager, "claude", backend)
             manager._wait_timeouts["main"] = 1
             session = await backend.start("初回", str(tmp_path))
-            initial = await asyncio.wait_for(manager.wait(), timeout=2)
+            initial = await manager.wait()
             assert initial["agent_message"] == "状態: completed\n結果: 初回完了"
             idle = SystemMessage("claude-queue")
             idle.subtype = "session_state_changed"
@@ -458,9 +455,9 @@ async def test_claude_reply_drains_old_events_before_new_query(
             events = events_by_kind[old_events]
             for event in events:
                 client.messages.put_nowait(event)
-            reply = await asyncio.wait_for(manager.send_message(session.session_id, prompt), timeout=2)
+            reply = await manager.send_message(session.session_id, prompt)
             assert reply["delivery"] == "reply_started"
-            result = await asyncio.wait_for(manager.wait(), timeout=2)
+            result = await manager.wait()
             assert result["agent_message"] == "状態: completed\n結果: 新指示完了"
             assert session.turn_seq == 2
             assert len(client.queries) == 2
@@ -556,18 +553,18 @@ async def test_send_message_reactivated_child_holds_claude_result_until_terminal
             )
             client.messages.put_nowait(ResultMessage("待機中: child", is_error=failed))
             async with manager._condition:
-                await asyncio.wait_for(manager._condition.wait_for(lambda: session.awaiting_auto_resume), 2)
+                await manager._condition.wait_for(lambda: session.awaiting_auto_resume)
             shown = await manager.show_session(session.session_id)
             assert shown["status"] == "running" and shown["result_held"]
             assert shown["live_child_sessions"] == [{"session_id": "child", "cwd": str(tmp_path)}]
             assert session.pending_result is not None
             assert session.pending_result["status"] == ("failed" if failed else "completed")
             session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-            result = await asyncio.wait_for(manager.wait(), 2)
+            result = await manager.wait()
             if result["status"] == "running":
                 async with manager._condition:
-                    await asyncio.wait_for(manager._condition.wait_for(lambda: session.result_available), 2)
-                result = await asyncio.wait_for(manager.wait(), 2)
+                    await manager._condition.wait_for(lambda: session.result_available)
+                result = await manager.wait()
             assert result["status"] == "completed"
             assert result["agent_message"] == "状態: completed\n結果: 子を確認した最終結果"
             assert len(client.queries) == 2
@@ -672,7 +669,7 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
         session = await backend.start("初回", str(workdir))
         session.announced = True
         async with manager._condition:
-            await asyncio.wait_for(manager._condition.wait_for(lambda: session.result_available), 2)
+            await manager._condition.wait_for(lambda: session.result_available)
         await manager.save_control_state()
         if received:
             assert await _cli_wait(manager) == [("completed", "状態: completed\n結果: 初回完了")]
@@ -683,7 +680,7 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
         workdir.rmdir()
 
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない"):
-            await asyncio.wait_for(manager.send_message(session.session_id, "次の指示"), 5)
+            await manager.send_message(session.session_id, "次の指示")
         await manager.save_control_state()
         shown = await manager.show_session(session.session_id)
         assert (shown["status"], shown["result_available"], session.turn_seq) == ("completed", not received, 1)
@@ -692,7 +689,7 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
 
         # 旧CLIを止めた会話への再送は、所有タスクの無い会話の再開として同じく作業ディレクトリの不在を返す。
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない"):
-            await asyncio.wait_for(manager.send_message(session.session_id, "次の指示"), 5)
+            await manager.send_message(session.session_id, "次の指示")
         await manager.save_control_state()
         shown = await manager.show_session(session.session_id)
         assert (shown["status"], shown["result_available"]) == ("completed", not received)
@@ -701,9 +698,9 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
             assert await _cli_wait(manager) == [("completed", "状態: completed\n結果: 初回完了")]
 
         workdir.mkdir()
-        reply = await asyncio.wait_for(manager.send_message(session.session_id, "次の指示"), 5)
+        reply = await manager.send_message(session.session_id, "次の指示")
         assert reply["delivery"] == "reply_started"
         assert "previous_result" not in reply
-        following = await asyncio.wait_for(manager.wait(), 2)
+        following = await manager.wait()
         assert (following["status"], following["agent_message"]) == ("completed", "状態: completed\n結果: 再開後の完了")
         assert manager.sessions[session.session_id].turn_seq == 2

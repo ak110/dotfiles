@@ -27,7 +27,7 @@ def main() -> None:
 
 
 def run_elevated(command: str, args: list[str], *, wait: bool = False) -> None:
-    import ctypes  # pylint: disable=import-outside-toplevel
+    import ctypes
 
     params = " ".join(f'"{a}"' if " " in a else a for a in args)
     SW_SHOWNORMAL = 1

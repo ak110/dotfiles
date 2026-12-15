@@ -199,4 +199,4 @@ def test_app_server_closes_pipes_held_by_grandchild_before_loop_closes(monkeypat
     command = (sys.executable, "-c", _GRANDCHILD_HOLDING_STDOUT_SERVER)
     assert asyncio.run(codex_models.with_app_server(operation, command=command)) == {}
     [process] = processes
-    assert cast(Any, process)._transport.is_closing()  # noqa: SLF001  # pylint: disable=protected-access
+    assert cast(Any, process)._transport.is_closing()  # noqa: SLF001

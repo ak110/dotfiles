@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access
-
 import contextlib
 import ctypes
 import io
@@ -15,28 +11,29 @@ import typing
 import psutil
 import pytest
 from agent_toolkit._testing import late_descendant, process_state
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_stashing  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
-    _fake_popen,
-    _fake_run,
-    _FakePopen,
-    _TimeoutPopen,
-)
-from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_git  # noqa: E402
+    import update_dotfiles_process  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
+    import update_dotfiles_stashing  # noqa: E402
+    from update_dotfiles_test_helpers import (  # noqa: E402
+        _fake_popen,
+        _fake_run,
+        _FakePopen,
+        _TimeoutPopen,
+    )
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402
+    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402
+    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402
 
-from pytools._internal import common  # noqa: E402  # pylint: disable=wrong-import-position
+    from pytools._internal import common  # noqa: E402
 
 
 @pytest.mark.parametrize(("text", "expected"), [("0", None), ("5", 5)])
@@ -82,7 +79,7 @@ def test_run_git_pull_invocation_environment_and_decoding(monkeypatch: pytest.Mo
     encodings: list[str | None] = []
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, environments=environments, encodings=encodings))
 
-    assert update_dotfiles_process.run_git_pull(1, 4) == 0  # pylint: disable=protected-access
+    assert update_dotfiles_process.run_git_pull(1, 4) == 0
     assert environments[0]["MISE_AUTO_INSTALL"] == "0"
     argv = calls[0]
     assert argv[argv.index("-c") + 1] == "submodule.recurse=false"
@@ -231,7 +228,7 @@ def test_git_timeout_reclaims_owned_tree_and_limits_output_recovery(
 
     monkeypatch.setattr(tree, "stop_owned_process", reclaim)
 
-    assert update_dotfiles_process.run_git_pull(1, 4, timeout=7) == 1  # pylint: disable=protected-access
+    assert update_dotfiles_process.run_git_pull(1, 4, timeout=7) == 1
 
     assert communicate_timeouts == [7, 30]
     assert reclaimed == [process.pid]
@@ -291,7 +288,7 @@ def test_git_timeout_does_not_wait_again_when_output_recovery_times_out(
     monkeypatch.setattr(update_dotfiles_process, "os", type("Platform", (), {"name": platform_name}))
     monkeypatch.setattr(update_dotfiles_runtime, "child_env", lambda: {})
 
-    assert update_dotfiles_process.run_git_pull(1, 4, timeout=3) == 1  # pylint: disable=protected-access
+    assert update_dotfiles_process.run_git_pull(1, 4, timeout=3) == 1
     assert communicate_timeouts == [3, 30]
     assert process.stdout.closed is (platform_name == "posix")
     assert process.stderr.closed is (platform_name == "posix")

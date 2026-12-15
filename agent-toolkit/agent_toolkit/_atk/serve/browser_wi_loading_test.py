@@ -4,11 +4,11 @@ import functools
 import playwright.async_api
 import pytest
 
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _hold_route,
@@ -36,7 +36,7 @@ async def test_initial_sync_shows_work_item_loading(browser_harness: _BrowserHar
     await page.route("**/api/entries?*", functools.partial(_hold_route, started=entries_started, release=release_entries))
     try:
         await page.goto(browser_harness.base_url + "/")
-        await asyncio.wait_for(entries_started.wait(), timeout=5)
+        await entries_started.wait()
         await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_visible()
         await playwright.async_api.expect(page.locator("#loading-indicator .visually-hidden")).to_have_text("読み込み中")
         await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
@@ -72,7 +72,7 @@ async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _
     )
     harness.current_state.publish()
     try:
-        await asyncio.wait_for(fetch_started.wait(), timeout=5)
+        await fetch_started.wait()
         await playwright.async_api.expect(page.locator('.entry-select[data-key="awi.md"]')).to_be_visible()
     finally:
         release_fetch.set()

@@ -184,10 +184,10 @@ async def test_warm_index_preloads_entry_texts_outside_read_workers(
     task = asyncio.create_task(current.warm_index())
     try:
         assert await asyncio.to_thread(preloading.wait, 10)
-        assert await asyncio.wait_for(read_workers.run(lambda: "空いている"), timeout=5) == "空いている"
+        assert await read_workers.run(lambda: "空いている") == "空いている"
     finally:
         release.set()
-        await asyncio.wait_for(task, timeout=10)
+        await task
     assert calls == [current_state.stop_requested]
 
 
@@ -227,11 +227,10 @@ async def test_shutdown_interrupts_before_decryption() -> None:
         await incoming()
 
     outer = runtime.ShutdownAwareAsgi(read_body, shutdown)
-    async with asyncio.timeout(5):
-        request = asyncio.create_task(outer({"type": "http"}, receive, send))
-        await receiving.wait()
-        shutdown.set()
-        await request
+    request = asyncio.create_task(outer({"type": "http"}, receive, send))
+    await receiving.wait()
+    shutdown.set()
+    await request
     start, body = sent
     assert start["status"] == 503
     assert body["more_body"] is False

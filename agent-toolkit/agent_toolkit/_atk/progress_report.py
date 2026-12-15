@@ -16,7 +16,7 @@ _OPERATION = "atk run-script progress-report-send --"
 
 
 def _settings() -> tuple[int, tuple[str, ...]]:
-    from agent_toolkit._atk.config_resolution import resolve_mutable_setting  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 
     minutes = int(resolve_mutable_setting("progress_report_minutes"))
     if minutes <= 0:

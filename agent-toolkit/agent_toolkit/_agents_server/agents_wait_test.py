@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """待機CLIの終了結果と配送案内を検証する。"""
 
 import json
@@ -174,7 +173,7 @@ def test_wait_result_preserves_started_model() -> None:
     session.status = "completed"
     session.agent_message = "完了"
     payload = state.terminal_result_payload(session)
-    assert wait_output.public_wait_response(payload) == {  # pylint: disable=protected-access
+    assert wait_output.public_wait_response(payload) == {
         "status": "completed",
         "agent_message": "完了",
         "engine": "claude",

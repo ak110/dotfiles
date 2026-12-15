@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """世代移譲中のClaude受信停止がバックグラウンド保留を消さないことを検証する。"""
 
 from __future__ import annotations

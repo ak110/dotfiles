@@ -165,7 +165,7 @@ async def test_serve_state_falls_back_to_polling_and_notifies(
         events = watched.events(heartbeat=30)
         assert await anext(events) == "event: subscribed\ndata: {}\n\n"
         await asyncio.to_thread((tmp_path / "entry.md").write_text, "本文")
-        assert (await asyncio.wait_for(anext(events), timeout=10)).startswith("event: changed")
+        assert (await anext(events)).startswith("event: changed")
         await events.aclose()
     assert len(exhausted) == 1 and exhausted[0].stopped == 1
     assert "ポーリング監視へ切り替えた" in caplog.text
@@ -186,7 +186,7 @@ async def test_plan_watch_falls_back_to_polling_and_notifies(
     try:
         assert context.state.local_observer is not None
         await asyncio.to_thread((root / "plan.md").write_text, "# 計画\n")
-        assert await asyncio.wait_for(queue.get(), timeout=10)
+        assert await queue.get()
     finally:
         await views.stop_local_watchers_async(context)
     assert len(exhausted) == 1 and exhausted[0].stopped == 1

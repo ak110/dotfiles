@@ -241,6 +241,8 @@ class ManagerBase:
                 root_session_id=None if self._status_writer is None else self._status_writer.root_session_id,
                 log_directory=self._status_writer.path.parent / "logs" if self._status_writer is not None else None,
                 validate_session_id=self._validate_session_id,
+                # 預かった追送の次のturnの前に、先行turnの結果を`atk agents wait`で受け取れるよう残す。  pyfltr: allow-comment
+                before_held_reply=self._status_writer.retain_result_async if self._status_writer is not None else None,
             )
             self._backends[engine] = backend
         return backend

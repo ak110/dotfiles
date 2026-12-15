@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """選定入力の失敗診断を検証する。"""
 
 import pathlib

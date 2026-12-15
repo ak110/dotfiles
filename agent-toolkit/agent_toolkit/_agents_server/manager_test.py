@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import logging
@@ -94,7 +93,7 @@ async def test_concurrent_close_shares_failure_and_retries_once(monkeypatch: pyt
 
 
 def test_server_stop_joins_worker_threads(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    from agent_toolkit._agents_server import logging_config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import logging_config  # noqa: PLC0415
 
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     before = set(threading.enumerate())
@@ -111,7 +110,7 @@ def test_server_stop_joins_worker_threads(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert "agents_serverが正常終了しました" in (tmp_path / "agents-server.log").read_text(encoding="utf-8")
     assert workers and all(not worker.is_alive() for worker in workers)
     assert not any(
-        isinstance(handler, logging_config._LogFileHandler)  # noqa: SLF001  # pylint: disable=protected-access
+        isinstance(handler, logging_config._LogFileHandler)  # noqa: SLF001
         for handler in logging.getLogger("agent-toolkit.agents-server").handlers
     )
 
@@ -209,7 +208,7 @@ async def test_reply_cancels_old_retention_deadline(tmp_path: pathlib.Path, monk
             await manager.send_message(session.session_id, "続行")
         with monkeypatch.context() as clock_patch:
             clock_patch.setattr(loop, "time", lambda: completed_at + 1)
-            manager._expire_retained_session(session)  # pylint: disable=protected-access
+            manager._expire_retained_session(session)
             await asyncio.sleep(0)
         assert not backend.release_calls
         assert manager.sessions[session.session_id] is session

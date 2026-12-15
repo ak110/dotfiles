@@ -278,7 +278,7 @@ def test_warmup_rechecks_code_and_dependencies(tmp_path: Path, monkeypatch) -> N
     async def check(command):
         startup.append(command)
 
-        return warmup_agents_server._StartupOutcome(True, "ok")  # noqa: SLF001  # pylint: disable=protected-access
+        return warmup_agents_server._StartupOutcome(True, "ok")  # noqa: SLF001
 
     monkeypatch.setattr(plugin_warmup, "check_command", dependency)
     monkeypatch.setattr(warmup_agents_server, "_check_startup", check)

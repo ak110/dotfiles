@@ -1,12 +1,14 @@
 import asyncio
 import contextlib
 import dataclasses
+import datetime
 import functools
 import json
 import os
 import shutil
 import socket
 import stat
+import subprocess
 import tempfile
 import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
@@ -19,17 +21,22 @@ import pytest_asyncio
 
 from agent_toolkit._atk import status_resources, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, timings, usage_exchange, wi_operations
+from agent_toolkit._atk.serve import config, process_loop_intervene, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import state_paths, windows_job
+from agent_toolkit._common import payg_budget, state_paths, windows_job
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
 _READ_RETRY_TIMEOUT_SEC = 10.0
+# pyfltr: allow-comment 画面試験で今週の始まりから経過した時間。
+# pyfltr: allow-comment 使用率と週の経過率の比較（見込み・帯）が実行の曜日で変わらないよう固定する。
+# pyfltr: allow-comment 30時間（経過率約17.9%）は使用率10%と20%の間で見込みの有無が分かれる位置で、
+# pyfltr: allow-comment 実時計に頼った判定を毎回失敗させて気付かせる。
+SCREEN_WEEK_ELAPSED = datetime.timedelta(hours=30)
 
 
 _SSH_GUARD_SCRIPT = """#!/bin/sh
@@ -350,10 +357,24 @@ class _BrowserHarness:
     base_url: str
 
 
-def _reserve_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
-        server_socket.bind(("127.0.0.1", 0))
-        return int(server_socket.getsockname()[1])
+@contextlib.contextmanager
+def _held_port() -> Generator[tuple[socket.socket, int]]:
+    """ポート0でbindしたソケットを試験の間保持し、ソケットと割り当てられたポートを返す。
+
+    空きポートを調べて手放してからbindすると、その間に並列の他の試験が同じポートを取り、bindが失敗する。
+    サーバーへは`_bind_target`で複製を渡し、保持している間は他に同じポートを取らせない。
+    待ち受けはサーバーが始めるため、`_wait_for_server`の接続はサーバーの起動を示す。
+
+    pyfltr: allow-comment
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
+        held.bind(("127.0.0.1", 0))
+        yield held, int(held.getsockname()[1])
+
+
+def _bind_target(held: socket.socket) -> str:
+    """`app.run_task`へ渡すbindを返す。hypercornは渡した記述子を閉じるため、起動ごとに複製を渡す。  pyfltr: allow-comment"""
+    return f"fd://{held.dup().detach()}"
 
 
 async def _wait_for_server(port: int) -> None:
@@ -372,6 +393,11 @@ async def _wait_for_server(port: int) -> None:
         return
 
 
+def _no_registered_repositories(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+    assert command[-4:] == ["config", "repos", "list", "--json"], command
+    return subprocess.CompletedProcess(command, 0, "{}", "")
+
+
 @pytest_asyncio.fixture(loop_scope="session", name="browser")
 async def _browser_fixture(
     request: pytest.FixtureRequest,
@@ -382,6 +408,8 @@ async def _browser_fixture(
     browser_evidence_root: Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
     _isolate_screen_server(tmp_path, monkeypatch)
+    if request.node.get_closest_marker("real_payg_week") is None:
+        _fix_payg_week(monkeypatch)
     if os.name != "posix":
         pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
@@ -390,6 +418,9 @@ async def _browser_fixture(
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    # pyfltr: allow-comment process-loop画面は表示時に介入の対象リポジトリを読む。実ホストのatkを起動せず、登録なしとして返す。
+    # pyfltr: allow-comment 対象を使う試験は、process_loop_intervene_testの_Launchesで登録を差し替える。
+    monkeypatch.setattr(process_loop_intervene, "run_with_timeout", _no_registered_repositories)
     browser = shared_serve_browser
     create_context = browser.new_context
     contexts: list[playwright.async_api.BrowserContext] = []
@@ -468,6 +499,23 @@ async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> 
     return bool(default_prevented)
 
 
+def _fix_payg_week(monkeypatch: pytest.MonkeyPatch) -> None:
+    """従量課金の週の境界を、現在時刻が週の始まりから`SCREEN_WEEK_ELAPSED`の位置になるようずらす。  pyfltr: allow-comment
+
+    週の長さは変えず境界だけを動かすため、引数の時刻から週を求める呼び出しも同じ境界を使う。
+    実際の月曜0時（日本時間）の境界が要る試験は`real_payg_week`のmarkerで選ぶ。
+    """
+    real = payg_budget.week_start_jst
+    now = datetime.datetime.now(tz=payg_budget.JST)
+    shift = now - real(now) - SCREEN_WEEK_ELAPSED
+
+    def week_start_jst(now: datetime.datetime | None = None) -> datetime.datetime:
+        current = datetime.datetime.now(tz=payg_budget.JST) if now is None else now.astimezone(payg_budget.JST)
+        return real(current - shift) + shift
+
+    monkeypatch.setattr(payg_budget, "week_start_jst", week_start_jst)
+
+
 def _isolate_process_loop_pressure(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(status_resources, "queue_pressure", lambda _now: (4, 0, 0.0))
     patch.setattr(status_resources, "load_pressure", lambda: (0.25, 8))
@@ -485,29 +533,29 @@ async def _serve(
     app: Any,
     browser: playwright.async_api.Browser,
 ) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, int]]:
-    port = _reserve_port()
-    shutdown = asyncio.Event()
+    with _held_port() as (held, port):
+        shutdown = asyncio.Event()
 
-    async def shutdown_trigger() -> None:
-        await shutdown.wait()
+        async def shutdown_trigger() -> None:
+            await shutdown.wait()
 
-    server_task = asyncio.create_task(app.run_task("127.0.0.1", port, shutdown_trigger=shutdown_trigger))
-    context = None
-    try:
-        await _wait_for_server(port)
-        # 画面の時刻はブラウザーのローカル時刻で出すため、実行ホストによらず期待値が定まるよう固定する。 pyfltr: allow-comment
-        context = await browser.new_context(timezone_id="Asia/Tokyo")
-        await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
-        page = await context.new_page()
-        yield context, page, port
-    finally:
+        server_task = asyncio.create_task(app.run_task(_bind_target(held), shutdown_trigger=shutdown_trigger))
+        context = None
         try:
-            if context is not None:
-                await context.close()
+            await _wait_for_server(port)
+            # 画面の時刻はブラウザーのローカル時刻で出すため、期待値が定まるよう固定する。 pyfltr: allow-comment
+            context = await browser.new_context(timezone_id="Asia/Tokyo")
+            await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
+            page = await context.new_page()
+            yield context, page, port
         finally:
-            shutdown.set()
-            with contextlib.suppress(asyncio.CancelledError):
-                await server_task
+            try:
+                if context is not None:
+                    await context.close()
+            finally:
+                shutdown.set()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await server_task
 
 
 def _require_browser_paths(root: Path, paths: dict[str, Path]) -> None:

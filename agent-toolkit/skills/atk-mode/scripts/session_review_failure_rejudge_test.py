@@ -92,7 +92,7 @@ def test_failure_extraction_and_ledger_rejudging_agree(tmp_path: pathlib.Path, c
             "text": "該当0件: none",
         },
     ]
-    extracted = candidates._candidate_events(events, [], [notice])  # pylint: disable=protected-access
+    extracted = candidates._candidate_events(events, [], [notice])
     expected = {
         row["failure_event"]["line"] for row in extracted if row.get("candidate_kind") in candidates.FAILURE_CANDIDATE_KINDS
     }

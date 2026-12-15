@@ -173,7 +173,7 @@ def test_session_readers_close_both_pipes(
 
     def popen(argv: list[str], **kwargs: typing.Any) -> typing.Any:
 
-        process = real_popen(argv, **kwargs)  # pylint: disable=consider-using-with
+        process = real_popen(argv, **kwargs)
         if "--session-id" in argv:
             sessions.append(process)
             for stream in (process.stdout, process.stderr):
@@ -190,7 +190,6 @@ def test_session_readers_close_both_pipes(
         def start(reader: threading.Thread, *args: typing.Any, **kwargs: typing.Any) -> None:
             nonlocal count
             # 対象セッションのreaderだけへ起動失敗を注入する。
-            # pylint: disable-next=protected-access
             if getattr(reader, "_target", None) is run_skill._copy_stream:  # noqa: SLF001
                 count += 1
                 if count == (1 if mode == "first-reader" else 2):
@@ -203,7 +202,7 @@ def test_session_readers_close_both_pipes(
         def attach(*_args: typing.Any, **_kwargs: typing.Any) -> None:
             raise RuntimeError("executor attach failed")
 
-        monkeypatch.setattr(run_skill._run_state.RecordWriter, "attach", attach)  # noqa: SLF001  # pylint: disable=protected-access
+        monkeypatch.setattr(run_skill._run_state.RecordWriter, "attach", attach)  # noqa: SLF001
     elif mode == "interrupt":
         original_wait = real_popen.wait
         interrupted = False

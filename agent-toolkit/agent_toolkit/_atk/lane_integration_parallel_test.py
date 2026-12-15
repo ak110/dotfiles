@@ -134,7 +134,7 @@ def _start_first(arguments: tuple[str, ...], started: pathlib.Path, tmp_path: pa
     """先行レーンの統合を別プロセスで起動し、待機の区間へ入ったことを確かめる。"""
 
     with (tmp_path / "first.stdout").open("wb") as stdout, (tmp_path / "first.stderr").open("wb") as stderr:
-        process = subprocess.Popen(  # pylint: disable=consider-using-with
+        process = subprocess.Popen(
             [sys.executable, str(pathlib.Path(atk.__file__).resolve()), "lane", *arguments],
             stdout=stdout,
             stderr=stderr,
@@ -384,6 +384,7 @@ def test_residual_target_state_is_still_rejected(
         expected = "Gitの中断状態がある"
     else:
         (repo / "dirty.txt").write_text("未commit", encoding="utf-8")
+        git_repository.run_git(repo, "add", "dirty.txt")
         expected = "未commitまたは未追跡の変更がある"
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["reviewed_head"]))
     assert code == 2 and expected in stderr, stderr

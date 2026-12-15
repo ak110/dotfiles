@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# pylint: disable=import-outside-toplevel
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import os
 import pathlib
@@ -94,9 +92,9 @@ def test_prepare_debug_file_drops_records_beyond_retention(
     tmp_path: pathlib.Path,
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    directory = tmp_path / claude._DEBUG_LOG_DIR_NAME  # pylint: disable=protected-access
+    directory = tmp_path / claude._DEBUG_LOG_DIR_NAME
     directory.mkdir(parents=True)
-    retention = claude._DEBUG_LOG_RETENTION  # pylint: disable=protected-access
+    retention = claude._DEBUG_LOG_RETENTION
     existing = []
     for index in range(retention + 5):
         path = directory / f"{index:04d}.log"
@@ -104,7 +102,7 @@ def test_prepare_debug_file_drops_records_beyond_retention(
         os.utime(path, (index, index))
         existing.append(path)
 
-    created = claude._prepare_debug_file("delegate")  # pylint: disable=protected-access
+    created = claude._prepare_debug_file("delegate")
     assert created is not None
     created.write_text("記録", encoding="utf-8")
 
@@ -174,7 +172,7 @@ def test_api_error_does_not_advance_activity() -> None:
 
 
 def test_initialization_diagnostic_identifies_received_messages() -> None:
-    diagnostic = claude._InitializationDiagnostic()  # pylint: disable=protected-access
+    diagnostic = claude._InitializationDiagnostic()
 
     diagnostic.record_message(types.SimpleNamespace(subtype="SessionStart"))
     diagnostic.record_message(types.SimpleNamespace(subtype="PreToolUse"))
@@ -187,7 +185,7 @@ def test_initialization_diagnostic_identifies_received_messages() -> None:
 
 
 def test_initialization_diagnostic_lists_child_processes(tmp_path: pathlib.Path) -> None:
-    diagnostic = claude._InitializationDiagnostic()  # pylint: disable=protected-access
+    diagnostic = claude._InitializationDiagnostic()
     with late_descendant.held_process(tmp_path) as child:
         try:
             diagnostic.child_pid = os.getpid()

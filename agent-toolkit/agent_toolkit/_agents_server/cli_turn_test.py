@@ -63,7 +63,7 @@ async def test_large_jsonl_event_is_preserved_through_backend(
         events = [
             _acp_update("large-conversation", "tool_call_update", status="failed", rawOutput=full_body),
             _acp_update("large-conversation", "agent_message_chunk", content={"type": "text", "text": final_message}),
-            {"jsonrpc": "2.0", "id": 6, "result": {"stopReason": "end_turn"}},
+            {"jsonrpc": "2.0", "id": 5, "result": {"stopReason": "end_turn"}},
         ]
     else:
         events = [
@@ -81,7 +81,9 @@ async def test_large_jsonl_event_is_preserved_through_backend(
     data.write_bytes(b"\n".join(lines) + (b"\n" if final_lf else b""))
     emitter = tmp_path / "emit.py"
     emitter.write_text(
-        (_ACP_OPEN + 'assert acp_open("large-conversation") == 6\n' if agy else "")
+        # pyfltr: allow-comment 偽ACPはmodeの選択肢を返さず、mode=autoを送らない。
+        # pyfltr: allow-comment initialize・session/new・model・thought_levelの後の5番目がpromptになる。
+        (_ACP_OPEN + 'assert acp_open("large-conversation") == 5\n' if agy else "")
         + "import pathlib, sys\nsys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())\n",
         encoding="utf-8",
     )
@@ -146,7 +148,7 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
                 while not (tmp_path / "leaf.pid").exists():
                     await asyncio.sleep(0.01)
 
-            await asyncio.wait_for(ready(), 10)
+            await ready()
             runtime_pid = int((tmp_path / "runtime.pid").read_text())
             targets = [psutil.Process(runtime_pid), *process_tree.collect_descendants(runtime_pid)]
             wait = Process.wait
@@ -216,7 +218,7 @@ async def test_start_returns_failed_session_when_bookkeeping_after_init_fails(
         raise OSError("実行プロセスを記録できない")
 
     monkeypatch.setattr(SessionState, "attach_executor_async", failing_attach)
-    async with antigravity.AntigravityManager() as manager, asyncio.timeout(10):
+    async with antigravity.AntigravityManager() as manager:
         if cancel:
             request = asyncio.create_task(manager.start("開始試験", str(tmp_path), "test-model", "low"))
             await entered.wait()

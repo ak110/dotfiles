@@ -11,11 +11,11 @@ import pytest
 from agent_toolkit._atk import config, config_screen, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._common import payg_budget
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -170,9 +170,8 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
         await expect(_status(page, host, "codex")).to_have_text(f"{host}の今週の値がありません。")
         assert fetches == 1
         await page.locator("#usage-refresh").click()
-        async with asyncio.timeout(3):
-            while fetches < 2:
-                await asyncio.sleep(0.01)
+        while fetches < 2:
+            await asyncio.sleep(0.01)
         await expect(status).to_have_text(f"{host}の今週の値がありません。")
         await expect(_rows(page, host)).to_have_count(0)
         release.set()

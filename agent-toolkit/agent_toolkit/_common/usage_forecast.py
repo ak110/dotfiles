@@ -11,6 +11,7 @@ from agent_toolkit._common import claude_usage_limit, display_time, usage_observ
 
 DAY_SECONDS = 86400
 WEEK_SECONDS = 7 * DAY_SECONDS
+SAME_WINDOW_SECONDS = 600
 JST = datetime.timezone(datetime.timedelta(hours=9))
 
 
@@ -197,6 +198,15 @@ def claude_five_hour_window(
 def codex_windows(observed: Mapping[str, Any], profile: Mapping[str, Any]) -> list[dict[str, Any]]:
     """今のアカウントのCodexの窓を、観測の新しい順に返す。  pyfltr: allow-comment"""
     return _matching_windows(observed, profile, "codex")
+
+
+def same_window(first: float, second: float) -> bool:
+    """2つの解除予定（resetsAt）が同じ窓を指すかを返す。  pyfltr: allow-comment
+
+    同じ窓でも観測ごとに解除予定が1秒ほど揺れる（Codexの窓で観測）。
+    窓が切り替わると解除予定は前の窓が続いた時間だけずれ、10分以内に切り替わることは無いため、10分の差までを同じ窓とみなす。
+    """
+    return abs(first - second) <= SAME_WINDOW_SECONDS
 
 
 def codex_weekly_window(

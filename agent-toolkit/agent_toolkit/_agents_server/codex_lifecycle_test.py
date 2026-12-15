@@ -1,5 +1,4 @@
 # 通知入力と監視の境界を決定論的に駆動する。
-# pylint: disable=protected-access
 import pathlib
 from typing import cast
 from unittest.mock import AsyncMock

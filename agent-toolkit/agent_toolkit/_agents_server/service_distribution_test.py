@@ -180,7 +180,7 @@ def test_namespace_rechecks_after_coarse_timestamp_settles(tmp_path, monkeypatch
     second_ns = 1_000_000_000
     artificial_second = time.time_ns() // second_ns * second_ns
     clock = [artificial_second + second_ns // 2]
-    stamp = service_distribution._stamp  # pylint: disable=protected-access
+    stamp = service_distribution._stamp
     monkeypatch.setattr(service_distribution, "_stamp", lambda info: (*stamp(info)[:-2], artificial_second, artificial_second))
     monkeypatch.setattr(service_distribution.time, "time_ns", lambda: clock[0])
     assert service_transport.namespace(caller) == base
@@ -194,13 +194,13 @@ _OLD_NS = 1_000_000_000_000_000_000
 
 def test_generated_directories_do_not_invalidate_observed_distribution(tmp_path):
     root = _distribution(tmp_path / "published")
-    observed = service_distribution._read_distribution(root)  # pylint: disable=protected-access
+    observed = service_distribution._read_distribution(root)
     cache = root / "agent_toolkit" / "__pycache__"
     cache.mkdir()
     (cache / "service.cpython-315.pyc").write_bytes(b"compiled")
     os.utime(root / "agent_toolkit", ns=(_OLD_NS, _OLD_NS))
     assert observed.unchanged()
-    assert service_distribution._read_distribution(root).digest == observed.digest  # pylint: disable=protected-access
+    assert service_distribution._read_distribution(root).digest == observed.digest
     (root / "agent_toolkit" / "added.py").write_text("added", encoding="utf-8")
     os.utime(root / "agent_toolkit", ns=(_OLD_NS, _OLD_NS))
     assert not observed.unchanged()
@@ -222,7 +222,7 @@ def test_change_during_read_names_the_changed_paths(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service_distribution.hashlib, "file_digest", change_while_reading)
     with pytest.raises(ValueError, match="読取中に配布物が変化した") as error:
-        service_distribution._read_distribution(root)  # pylint: disable=protected-access
+        service_distribution._read_distribution(root)
     assert str(changed[0]) in str(error.value)
 
 
@@ -243,7 +243,7 @@ def test_stored_observation_skips_hashing_in_the_next_process_until_the_distribu
     _after_coarse_timestamps_settle(monkeypatch)
 
     def current(target: pathlib.Path) -> str:
-        return service_distribution._current_digest(target, store)  # pylint: disable=protected-access
+        return service_distribution._current_digest(target, store)
 
     first = current(root)
     assert first == service_distribution.content_digest(root)
@@ -251,19 +251,19 @@ def test_stored_observation_skips_hashing_in_the_next_process_until_the_distribu
     def no_hashing(*_args, **_kwargs):
         raise AssertionError("保存した観測を使わずにハッシュを計算した")
 
-    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
+    service_distribution._cached_observation.cache_clear()
     with monkeypatch.context() as patch:
         patch.setattr(service_distribution.hashlib, "file_digest", no_hashing)
         assert current(root) == first
 
-    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
+    service_distribution._cached_observation.cache_clear()
     (root / "scripts" / "launch.py").write_text("changed", encoding="utf-8")
     changed = current(root)
     assert changed != first
     assert changed == service_distribution.content_digest(root)
 
-    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
-    stored = service_distribution._store_path(store, root)  # pylint: disable=protected-access
+    service_distribution._cached_observation.cache_clear()
+    stored = service_distribution._store_path(store, root)
     stored.write_text("{", encoding="utf-8")
     assert current(root) == changed, "読めない保存は使わずに計算し直す"
 
@@ -273,7 +273,7 @@ def test_stored_observations_are_bounded(tmp_path, monkeypatch):
     _after_coarse_timestamps_settle(monkeypatch)
     store = tmp_path / "distribution-digests"
     for index in range(3):
-        service_distribution._current_digest(_distribution(tmp_path / f"published-{index}"), store)  # pylint: disable=protected-access
+        service_distribution._current_digest(_distribution(tmp_path / f"published-{index}"), store)
     assert len(list(store.glob("*.json"))) == 2
 
 

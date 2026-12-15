@@ -18,7 +18,8 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 | `credits` | 有限のAPIクレジット（委譲先で自動利用。オーケストレーターでは使わない） | Claudeは対象端末の`claude_credits_env`、Codexは`config.toml`のprovider定義と`codex_credits_provider` |
 | `payg` | 従量課金API | Claudeは対象端末の`claude_payg_env`、Codexは`config.toml`のprovider定義 |
 
-`agy`のGemini系は、配分がAPI接続を選んだときだけ特典用の`gemini_credits_api_key`か従量課金用の`gemini_payg_api_key`を使う。
+`agy`のGemini系は、特典用の`gemini_credits_api_key`を登録した環境ではサブスクリプションの後ろに特典を試し、サブスクリプションの枠が尽きると特典で起動する。
+従量課金用の`gemini_payg_api_key`は配分が選んだときだけ使う。
 特典用のキーは[前払いの準備と登録の条件](claude-code-models.md#agyでgemini-apiを使う)を確認してから登録する。
 
 関連する設定キーは次のとおり。
@@ -43,7 +44,8 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 
 既定の順は次のとおり。
 
-- 委譲先と`orchestrate`工程: 1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う。
+- 委譲先と`orchestrate`工程: 1巡目で全モデル候補のサブスクリプションを試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う。
+  1巡目の順は、Claude・Codexの委譲先が`credits`→`subscription`、agyのGemini系が特典用キーの登録時に`subscription`→`credits`で、それ以外のagyは自身の認証である。
   process-loopのオーケストレーターを自動で選ぶときは、各巡でCodexの候補を最後に試す
 - Claudeのオーケストレーター（`atk run-skill`のClaude起動を含む）: サブスクリプションを優先する。
   次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残るときだけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）

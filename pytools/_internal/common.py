@@ -156,7 +156,7 @@ def process_scope(
     *popenargs: typing.Any, close_streams: bool = True, **kwargs: typing.Any
 ) -> Generator[subprocess.Popen[typing.Any]]:
     # Popen.__exit__の無期限waitを避け、既存の子孫回収と残存診断を保つ。
-    process = subprocess.Popen(*popenargs, **kwargs)  # pylint: disable=consider-using-with
+    process = subprocess.Popen(*popenargs, **kwargs)
     try:
         yield process
     finally:

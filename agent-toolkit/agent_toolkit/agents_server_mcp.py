@@ -8,7 +8,6 @@ MCPホストの設定（`mcp.json`など）が本ファイルのパスを起動�
 from __future__ import annotations
 
 # 通常起動は軽量転送だけ、依存検査時だけMCP・backendを読み込む。
-# pylint: disable=import-outside-toplevel
 import argparse
 from collections.abc import Sequence
 

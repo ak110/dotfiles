@@ -1,5 +1,4 @@
 # 受理済みのturnが終わらない旧世代からの公開を、実プロセスの旧世代で検証する。  pyfltr: allow-comment
-# pylint: disable=protected-access
 
 import asyncio
 import contextlib
@@ -31,12 +30,13 @@ from agent_toolkit._agents_server.service_publication_test import (
     _wait_for_discovery,
 )
 from agent_toolkit._common import agents_generation_index, service_distribution, session_registry
+from agent_toolkit._testing import subprocess_diagnostics
 
 pytestmark = [pytest.mark.windows, pytest.mark.timeout(20)]
 _LOG = logging.getLogger(__name__)
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_publication_deferred_by_unfinished_turn_keeps_previous_owner_and_succeeds_after_turn(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -94,7 +94,7 @@ async def test_publication_deferred_by_unfinished_turn_keeps_previous_owner_and_
             process.wait()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 @pytest.mark.timeout(30)
 async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
@@ -165,7 +165,7 @@ async def test_new_public_receiver_shows_record_when_old_live_owner_cannot_move(
             process.wait()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("legacy", [False, True])
 async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner(
@@ -174,7 +174,7 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
     await _check_delivered_turn(tmp_path, monkeypatch, legacy=legacy, diagnose_timeout=True)
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("registration", ["replaced", "missing"])
 async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
@@ -183,7 +183,7 @@ async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
     await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, registration=registration, diagnose_timeout=True)
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_stop_reaches_unindexed_live_owner_only_after_collection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -220,7 +220,7 @@ async def test_stop_reaches_unindexed_live_owner_only_after_collection(
         uncollected = await call(new, "stop")
         assert uncollected.get("isError") and "未回収" in str(uncollected) and not released.exists(), uncollected
         consumed = await asyncio.to_thread(
-            subprocess.run,
+            subprocess_diagnostics.run_with_timeout_diagnostics,
             [sys.executable, "-m", "agent_toolkit.atk", "agents", "wait"],
             env={**caller["environment"], "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)},
             cwd=tmp_path,
@@ -228,6 +228,9 @@ async def test_stop_reaches_unindexed_live_owner_only_after_collection(
             encoding="utf-8",
             timeout=15,
             check=False,
+            diagnose=lambda: subprocess_diagnostics.agents_state_snapshot(
+                tmp_path / "state", parent=_PARENT, session_id=_SESSION, processes=processes
+            ),
         )
         assert consumed.returncode == 0 and isinstance(consumed.stdout, str) and "回収する終了結果" in consumed.stdout, (
             consumed.stdout,
@@ -361,7 +364,7 @@ async def _check_delivered_turn(
 
         async def steer_cli() -> None:
             cli = await asyncio.to_thread(
-                subprocess.run,
+                subprocess_diagnostics.run_with_timeout_diagnostics,
                 [sys.executable, "-m", "agent_toolkit.atk", "agents", "send-message", "--arguments", json.dumps(steer)],
                 env={**os.environ, **environment},
                 cwd=tmp_path,
@@ -369,6 +372,9 @@ async def _check_delivered_turn(
                 encoding="utf-8",
                 timeout=15,
                 check=False,
+                diagnose=lambda: subprocess_diagnostics.agents_state_snapshot(
+                    tmp_path / "state", parent=_PARENT, session_id=_SESSION, processes=processes
+                ),
             )
             assert cli.returncode == 0 and isinstance(cli.stdout, str) and "steered" in cli.stdout, (cli.stdout, cli.stderr)
 
@@ -398,6 +404,8 @@ async def _check_delivered_turn(
                 current = registry.current()
                 assert current is not None and current["generation"] == "old"
                 await shared_operations(old)
+                # pyfltr: allow-comment 旧側が最初の準備の取消後に期限を既定へ戻す（後続turnの受付）まで待つ。
+                await _wait_for_child_file(tmp_path / "later-admitted", processes[0])
                 (tmp_path / "finish-hold").touch()
             phase("新世代の公開")
             assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
@@ -450,7 +458,15 @@ async def _check_delivered_turn(
             else:
                 assert registry.retired("old", old["process"])
             phase("終了結果の回収CLI")
-            stdout, stderr = await asyncio.to_thread(wait_cli.communicate, "\n", timeout=12)
+            stdout, stderr = await asyncio.to_thread(
+                subprocess_diagnostics.communicate_with_timeout_diagnostics,
+                wait_cli,
+                "\n",
+                timeout=12,
+                diagnose=lambda: subprocess_diagnostics.agents_state_snapshot(
+                    tmp_path / "state", parent=_PARENT, session_id=_SESSION, processes=processes
+                ),
+            )
             assert wait_cli.returncode == 0 and "旧世代の作業結果" in stdout, (stdout, stderr)
             if registration == "missing":
                 journal = wait_journal.journal_path(_PARENT, directory.parent.parent)

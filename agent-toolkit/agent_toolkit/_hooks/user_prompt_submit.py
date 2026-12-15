@@ -50,7 +50,6 @@ import json
 import os
 import re
 
-# pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 from agent_toolkit._hooks.notice import (
     begin_delivery,
@@ -61,17 +60,17 @@ from agent_toolkit._hooks.notice import (
     set_warning_session_id,
 )
 from agent_toolkit._hooks.notice import formatter as _notice_formatter  # noqa: E402
-from agent_toolkit._hooks.posttooluse import content_notices  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from agent_toolkit._hooks.posttooluse import content_notices  # noqa: E402
 lazy from agent_toolkit._common import (
-    automated_prompt,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-    skill_modes,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+    automated_prompt,  # noqa: E402
+    skill_modes,  # noqa: E402
     usage_demand,
 )
 lazy from agent_toolkit._common.delegated_session import (
-    is_delegated,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+    is_delegated,  # noqa: E402
 )
 lazy from agent_toolkit._common.runtime_inserted import is_subagent_hand_back
-lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+lazy from agent_toolkit._common.session_state import (  # noqa: E402
     set_process_wi_invoked,
     update_state,
 )
@@ -85,7 +84,7 @@ lazy from agent_toolkit._hooks import (
 )
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
-lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402
 lazy from agent_toolkit._hooks.notice_text import TASK_COMPLETION_RESUMED, UNDERSTAND_UTTERANCE
 lazy from agent_toolkit._hooks.pretooluse import intake_edit
 lazy from agent_toolkit._hooks.queued_utterances import _work_contract_notice

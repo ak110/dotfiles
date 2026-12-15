@@ -25,7 +25,6 @@ from agent_toolkit._testing.codex_provider_support import (
 )
 
 # 公開結果とRPCの内部状態を比較する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -228,7 +227,7 @@ async def test_interrupt_during_provider_resume_prevents_turn(monkeypatch, tmp_p
         client.resume_started, client.resume_release = asyncio.Event(), asyncio.Event()
         task = asyncio.create_task(backend.send_message(session, codex_providers.CONTINUE_PROMPT))
         try:
-            await asyncio.wait_for(client.resume_started.wait(), 1)
+            await client.resume_started.wait()
             session.interrupt_requested = True
             await backend.interrupt(session)
         finally:
@@ -306,17 +305,17 @@ async def test_provider_failover_result_collection(monkeypatch, tmp_path, provid
             try:
                 start_task = asyncio.create_task(root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path)))
                 pending.append(start_task)
-                await asyncio.wait_for(read_started.wait(), 5)
+                await read_started.wait()
                 root._wait_timeouts["main"] = 3
                 wait_task = asyncio.create_task(public_wait())
                 pending.append(wait_task)
                 blocked_task = asyncio.create_task(wait_blocked.wait())
                 pending.append(blocked_task)
-                await asyncio.wait_for(asyncio.wait([wait_task, blocked_task], return_when=asyncio.FIRST_COMPLETED), 5)
+                await asyncio.wait([wait_task, blocked_task], return_when=asyncio.FIRST_COMPLETED)
                 returned_during_read = wait_task.done()
                 read_release.set()
-                started = await asyncio.wait_for(start_task, 5)
-                result = await asyncio.wait_for(wait_task, 5)
+                started = await start_task
+                result = await wait_task
                 assert not returned_during_read, "利用上限の保留判定中に公開waitが復帰した"
                 assert result["status"] == "completed"
                 assert result["agent_message"] == "状態: completed\n結果: 継続後の結果"

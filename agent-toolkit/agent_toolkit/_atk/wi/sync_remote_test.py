@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
 import os
 import pathlib
 import subprocess
@@ -22,7 +20,7 @@ class TestCommitAndPushRetry:
         monkeypatch.setattr(platformdirs, "user_state_dir", lambda _name, **_kwargs: str(tmp_path / "state"))
 
     def test_rebases_divergent_commits_and_pushes_both_results(self, tmp_path: pathlib.Path) -> None:
-        remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)  # pylint: disable=protected-access
+        remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         (local / "local.md").write_text("ローカル成果\n", encoding="utf-8")
         with _wi_sync.repo_lock(local):
             _wi_sync.commit_and_push(local, "local result", ["local.md"])
@@ -35,7 +33,7 @@ class TestCommitAndPushRetry:
 
     def test_reraises_when_push_keeps_failing(self, tmp_path: pathlib.Path) -> None:
         """remoteがpushを拒否し続ける場合は、再試行後も例外を送出して成果をローカルに残す。 pyfltr: allow-comment"""
-        remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)  # pylint: disable=protected-access
+        remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         hook = remote / "hooks" / "pre-receive"
         hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         hook.chmod(0o755)
@@ -52,7 +50,7 @@ class TestCommitAndPushRetry:
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         """実rebaseの競合状態と双方のcommitを保持し、自動abortせず復旧を案内する。"""
-        remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)  # pylint: disable=protected-access
+        remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         (local / "queue.md").write_text("ローカル競合\n", encoding="utf-8")
         before_remote = git_repository.git_output(remote, "rev-parse", "main")
         with pytest.raises(subprocess.CalledProcessError), _wi_sync.repo_lock(local):
@@ -124,7 +122,7 @@ class TestExplicitUpstreamIntegration:
         assert old_result.returncode != 0
         assert "multiple branches" in old_result.stderr
 
-        original_run_git = _wi_sync.run_git  # pylint: disable=protected-access  # noqa: SLF001
+        original_run_git = _wi_sync.run_git  # noqa: SLF001
 
         def run_with_competing_fetch(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
             original_run_git(args, cwd, forward_error_output=forward_error_output)
@@ -132,8 +130,8 @@ class TestExplicitUpstreamIntegration:
                 git_repository.run_git(cwd, "fetch", "origin", "main", "side")
 
         monkeypatch.setattr(_wi_sync, "run_git", run_with_competing_fetch)
-        with _wi_sync.repo_lock(new_copy):  # pylint: disable=protected-access  # noqa: SLF001
-            _wi_sync.pull(new_copy)  # pylint: disable=protected-access  # noqa: SLF001
+        with _wi_sync.repo_lock(new_copy):  # noqa: SLF001
+            _wi_sync.pull(new_copy)  # noqa: SLF001
 
         assert (
             git_repository.run_git(new_copy, "rev-parse", "HEAD").stdout
@@ -146,7 +144,7 @@ class TestExplicitUpstreamIntegration:
         git_repository.run_git(old_copy, "branch", "--unset-upstream")
         original = git_repository.git_output(old_copy, "rev-parse", "HEAD")
         with _wi_sync.repo_lock(old_copy):
-            _wi_sync.pull(old_copy)  # pylint: disable=protected-access  # noqa: SLF001
+            _wi_sync.pull(old_copy)  # noqa: SLF001
         assert git_repository.git_output(old_copy, "rev-parse", "HEAD") == original
 
     def test_recent_predicate_requires_upstream_ancestor_in_addition_to_time(
@@ -169,8 +167,8 @@ class TestExplicitUpstreamIntegration:
             os.utime(fetch_head, (1000.0, 1000.0))
         monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
 
-        assert _wi_sync.pulled_recently(behind) is False  # pylint: disable=protected-access  # noqa: SLF001
-        assert _wi_sync.pulled_recently(ahead) is True  # pylint: disable=protected-access  # noqa: SLF001
+        assert _wi_sync.pulled_recently(behind) is False  # noqa: SLF001
+        assert _wi_sync.pulled_recently(ahead) is True  # noqa: SLF001
 
     @pytest.mark.parametrize("kind", ["local-only", "untracked"])
     def test_recent_predicate_excludes_repository_without_upstream(
@@ -187,7 +185,7 @@ class TestExplicitUpstreamIntegration:
         os.utime(fetch_head, (1000.0, 1000.0))
         monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
 
-        assert _wi_sync.pulled_recently(repo) is False  # pylint: disable=protected-access  # noqa: SLF001
+        assert _wi_sync.pulled_recently(repo) is False  # noqa: SLF001
 
 
 class TestHasRemote:
@@ -209,15 +207,15 @@ class TestPullAndCommitPushSkipWithoutRemote:
         """upstreamの無いディレクトリでは`pull`がremote同期を実行しない。"""
         calls: list[list[str]] = []
         monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
-        with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
-            _wi_sync.pull(tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+        with _wi_sync.repo_lock(tmp_path):  # noqa: SLF001
+            _wi_sync.pull(tmp_path)  # noqa: SLF001
         assert not any(call[0] in ("fetch", "merge") for call in calls)
 
     def test_commit_and_push_skips_push_without_remote(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         calls: list[list[str]] = []
         monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
-        with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
-            _wi_sync.commit_and_push(tmp_path, "chore: test", ["inbox"])  # pylint: disable=protected-access  # noqa: SLF001
+        with _wi_sync.repo_lock(tmp_path):  # noqa: SLF001
+            _wi_sync.commit_and_push(tmp_path, "chore: test", ["inbox"])  # noqa: SLF001
         assert calls == [["add", "--all", "--", "inbox"], ["commit", "-m", "chore: test", "--", "inbox"]]
 
 
@@ -254,13 +252,13 @@ class TestPullIfStale:
     ) -> None:
         """直近のpullは省き、期限後と`FETCH_HEAD`不在（経過時間を判定できない）ではpullする。 pyfltr: allow-comment"""
         calls = self._record_git(tmp_path, monkeypatch, fetched_at, now)
-        with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
+        with _wi_sync.repo_lock(tmp_path):  # noqa: SLF001
             assert _wi_sync.pull_if_stale(tmp_path) is pulled
         assert _remote_calls(calls) == (_FETCH_MERGE if pulled else [])
 
     def test_public_pull_ignores_rate_limit(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         calls = self._record_git(tmp_path, monkeypatch, 1000.0, 1010.0)
-        with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
+        with _wi_sync.repo_lock(tmp_path):  # noqa: SLF001
             _wi_sync.pull(tmp_path)
         assert _remote_calls(calls) == _FETCH_MERGE
 
@@ -277,7 +275,7 @@ class TestPullWithRecentNotice:
         mode: str,
     ) -> None:
         """直近同期は保存済みsnapshotを使い、強制指定と期限後はremoteの新しい本文を取り込む。"""
-        remote, local, peer = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)  # pylint: disable=protected-access
+        remote, local, peer = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)
         with _wi_sync.repo_lock(local):
             _wi_sync.pull(local)
         before = git_repository.git_output(local, "rev-parse", "HEAD")
@@ -320,8 +318,8 @@ class TestPullWithRecentNotice:
             return 0
 
         monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", migrate)
-        with _wi_sync.repo_lock(tmp_path):  # pylint: disable=protected-access  # noqa: SLF001
-            _wi_sync.pull_with_recent_reuse(tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+        with _wi_sync.repo_lock(tmp_path):  # noqa: SLF001
+            _wi_sync.pull_with_recent_reuse(tmp_path)  # noqa: SLF001
 
         assert [call for call in calls if call[0] in ("fetch", "merge")] == []
         assert migrations == [tmp_path]
@@ -347,9 +345,9 @@ class TestPullWithRecentNotice:
         monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", lambda notes: migrations.append(notes) or 0)
         with (
             pytest.raises(subprocess.CalledProcessError),
-            _wi_sync.repo_lock(tmp_path),  # pylint: disable=protected-access  # noqa: SLF001
+            _wi_sync.repo_lock(tmp_path),  # noqa: SLF001
         ):
-            _wi_sync.pull_with_recent_reuse(tmp_path, force_pull=True)  # pylint: disable=protected-access  # noqa: SLF001
+            _wi_sync.pull_with_recent_reuse(tmp_path, force_pull=True)  # noqa: SLF001
 
         assert _remote_calls(calls)[-1] == failing
         assert not migrations
@@ -361,7 +359,7 @@ class TestPullWithRecentNotice:
     ) -> None:
         """fetch後のff-only統合失敗直後は、直近mtimeでも再試行して分岐をrebaseする。"""
         integration = TestExplicitUpstreamIntegration()
-        _remote, local, _other = integration._make_remote_and_clones(tmp_path)  # pylint: disable=protected-access
+        _remote, local, _other = integration._make_remote_and_clones(tmp_path)
         git_repository.run_git(local, "config", "user.email", "test@example.com")
         git_repository.run_git(local, "config", "user.name", "test")
         (local / "local.md").write_text("local\n", encoding="utf-8")
@@ -381,8 +379,8 @@ class TestPullWithRecentNotice:
             return 0
 
         monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", migrate)
-        with _wi_sync.repo_lock(local):  # pylint: disable=protected-access  # noqa: SLF001
-            _wi_sync.pull_with_recent_reuse(local)  # pylint: disable=protected-access  # noqa: SLF001
+        with _wi_sync.repo_lock(local):  # noqa: SLF001
+            _wi_sync.pull_with_recent_reuse(local)  # noqa: SLF001
 
         assert git_repository.run_git(local, "merge-base", "--is-ancestor", "@{u}", "HEAD", check=False).returncode == 0
         assert (local / "local.md").read_text(encoding="utf-8") == "local\n"

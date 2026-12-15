@@ -93,11 +93,6 @@ def live_writer_holds_session(
     return any(has_writer(root_session_id) for root_session_id in list_root_session_ids(state_root))
 
 
-def normalize_label(value: str) -> str:
-    line = next((line for line in value.splitlines() if line.strip()), "")
-    return " ".join(line.split())[:200]
-
-
 class ProjectionWriteError(OSError):
     pass
 
@@ -128,9 +123,9 @@ class StatusFileWriter:
         self._retention_handle: asyncio.TimerHandle | None = None
 
         self._published_results: set[str] = set()
+        self._missing_end_reported: set[tuple[str, object]] = set()
         self._next_status_sweep = 0.0
-        self._next_legacy_slot_scan = 0.0
-        self._legacy_slot_directory_stamp: tuple[int, int, int, int] | None = None
+        self._legacy_scan = retained_results.LegacyScan()
         self._descendants = _DescendantFiles(self._directory)
         self._rows: dict[str, tuple[SessionState | SessionResumeState, dict[str, Any]]] | None = (
             {} if reuse_projection_rows else None
@@ -475,16 +470,7 @@ class StatusFileWriter:
 
     def _expose_legacy_slots(self, sessions: set[str] | None = None) -> None:
         directory = results_directory(self.root_session_id, self._state_root)
-        stamp = _file_stamp(directory)
-        if stamp is None:
-            self._legacy_slot_directory_stamp = None
-            return
-        now = time.monotonic()
-        if stamp == self._legacy_slot_directory_stamp and now < self._next_legacy_slot_scan:
-            return
-        retained_results.expose_legacy_slots(directory, self._identity.file_name, sessions=sessions)
-        self._legacy_slot_directory_stamp = _file_stamp(directory)
-        self._next_legacy_slot_scan = now + _DESCENDANT_RESCAN_SECONDS
+        self._legacy_scan.expose(directory, self._identity.file_name, sessions=sessions, interval=_DESCENDANT_RESCAN_SECONDS)
 
     def _result_path(self, session_id: str) -> pathlib.Path:
         if not valid_session_id(session_id):
@@ -666,6 +652,8 @@ class StatusFileWriter:
 
     def _write_terminal_result(self, session: SessionState | SessionResumeState) -> None:
         payload = self._result_payload(session)
+        if retained_results.skip_missing_end(session.session_id, payload, self._identity.file_name, self._missing_end_reported):
+            return
         retained_results.publish_result(self._result_path(session.session_id), payload)
         self._published_results.add(session.session_id)
         _LOG.info("result_written session_id=%s writer=%s", session.session_id, self._identity.file_name)
@@ -678,6 +666,8 @@ class StatusFileWriter:
 
     async def _write_terminal_result_async(self, session: SessionState | SessionResumeState) -> None:
         payload = self._result_payload(session)
+        if retained_results.skip_missing_end(session.session_id, payload, self._identity.file_name, self._missing_end_reported):
+            return
         path = self._result_path(session.session_id)
 
         async def write_and_reflect() -> None:

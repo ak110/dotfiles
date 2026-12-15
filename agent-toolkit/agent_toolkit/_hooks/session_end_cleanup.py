@@ -34,7 +34,7 @@ lazy from agent_toolkit._agents_server import shared_roots, shared_sweep
 lazy from agent_toolkit._atk.agents_exit_session import sweep_function_hook_files
 lazy from agent_toolkit._atk.managed_temp import creation, resources, sweep
 lazy from agent_toolkit._common import interval_gate, registry_index, session_activity, state_paths
-lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+lazy from agent_toolkit._common.session_state import (  # noqa: E402
     STALE_STATE_MAX_AGE_SECONDS,
     clear_session_state,
     sweep_stale_states,
@@ -58,7 +58,7 @@ def main(payload_text: str) -> int:
         return 0
     if not isinstance(payload, dict) or payload.get("hook_event_name") != "SessionEnd":
         return 0
-    from agent_toolkit._atk import run_skill_batch_hook  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import run_skill_batch_hook  # noqa: PLC0415
 
     run_skill_batch_hook.hook_request(payload, host="codex" if os.environ.get("CODEX_THREAD_ID") else "claude")
     session_id = payload.get("session_id")

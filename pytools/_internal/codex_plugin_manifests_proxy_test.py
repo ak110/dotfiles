@@ -1,7 +1,4 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """codex_plugin_manifestsのproxyの試験。"""
-
-# pylint: disable=protected-access
 
 import asyncio
 import contextlib
@@ -101,7 +98,7 @@ async def test_codex_registers_all_agent_toolkit_hooks_independent_of_project_tr
 async def test_proxy_contract_is_shared_with_codex_backend(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     names = (*mcp_environment.PROXY_ENVIRONMENT_VARIABLES, "TEST_PROXY")
     monkeypatch.setattr(mcp_environment, "PROXY_ENVIRONMENT_VARIABLES", names)
-    monkeypatch.setitem(toolkit_config._MUTABLE_KEY_DEFAULTS, "future_engine", "codex")  # pylint: disable=protected-access
+    monkeypatch.setitem(toolkit_config._MUTABLE_KEY_DEFAULTS, "future_engine", "codex")
     expected_names = list(mcp_environment.environment_variable_names(toolkit_config.config_environment_variable_names()))
     assert "AGENT_TOOLKIT_CONFIG_FUTURE_ENGINE" in expected_names
     source_before = (manifest_root / subject.MCP_SOURCE).read_bytes()
@@ -115,7 +112,7 @@ async def test_proxy_contract_is_shared_with_codex_backend(manifest_root: Path, 
     monkeypatch.setenv("UNKNOWN_VENDOR_API_KEY", "synthetic-credential")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "synthetic-token")
     async with codex_backend.AppServerManager() as manager:
-        backend = manager._agents_server_config("owner", "writer")  # pylint: disable=protected-access
+        backend = manager._agents_server_config("owner", "writer")
     runtime_names = backend["mcp_servers"]["agents_server"]["env_vars"]
     assert {"TEST_PROXY", "UNKNOWN_VENDOR_API_KEY", "ANTHROPIC_AUTH_TOKEN"} <= set(runtime_names)
     assert "UNKNOWN_VENDOR_API_KEY" not in expected_names
@@ -213,7 +210,7 @@ async def test_codex_stdio_inherits_proxy_environment(
     subject.sync(manifest_root)
     plugin_servers = json.loads((manifest_root / subject.MCP_CODEX_TARGET).read_text(encoding="utf-8"))["mcpServers"]
     async with codex_backend.AppServerManager() as manager:
-        backend = manager._agents_server_config("owner", "writer")["mcp_servers"]["agents_server"]  # pylint: disable=protected-access
+        backend = manager._agents_server_config("owner", "writer")["mcp_servers"]["agents_server"]
     configurations = [plugin_servers["agents_server"], backend]
     processes: list[asyncio.subprocess.Process] = []
     force_stop = process_tree.FORCE_STOP.set(True)

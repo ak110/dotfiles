@@ -5,7 +5,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import runtime as serve_runtime
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
     _ScreenHarness,
@@ -16,7 +16,7 @@ from agent_toolkit._testing.serve_browser_shell_support import (
     _request_count,
     _resynchronize_visible,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _hold_route,
     _wait_read_retry,
@@ -109,7 +109,7 @@ async def test_initial_screen_acquisition_is_consumed_before_observation(
     await page.route(lambda url: urllib.parse.urlsplit(url).path == delayed_path, delay_first)
     ready = asyncio.create_task(_open_screen(screen_harness, "wi"))
     try:
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         if delayed_path == "/api/entries":
             await page.wait_for_function("window.__screenRequests.opened['/api/events'] > 0")
         assert not ready.done(), "初期処理の消費前に観測区間へ進んだ"
@@ -200,23 +200,36 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
     started, release = asyncio.Event(), asyncio.Event()
     path = "/api/settings"
 
+    preloads: list[bool] = []
+    latest_read = asyncio.Event()
+
     async def hold_settings(route: playwright.async_api.Route) -> None:
+        preloads.append(route.request.headers.get("x-atk-preload") == "1")
         await _hold_route(route, started=started, release=release)
 
+    def finished(request: playwright.async_api.Request) -> None:
+        if urllib.parse.urlsplit(request.url).path == path and request.headers.get("x-atk-preload") != "1":
+            latest_read.set()
+
     await page.route(lambda url: urllib.parse.urlsplit(url).path == path, hold_settings)
+    page.on("requestfinished", finished)
     try:
         await page.goto(screen_harness.base_url + "/")
-        await asyncio.wait_for(started.wait(), timeout=5)
+        await started.wait()
         navbar = page.get_by_role("navigation", name="画面")
         await navbar.get_by_role("link", name="設定").click()
         await expect(page.locator("#screen-settings")).to_be_visible()
         await navbar.get_by_role("link", name="ワークアイテム").click()
         await navbar.get_by_role("link", name="設定").click()
-        assert _request_count(screen_harness, path) == 1
+        assert preloads == [True]
     finally:
         release.set()
     await expect(page.locator("#settings-content [data-setting]").first).to_be_visible()
-    assert _request_count(screen_harness, path) == 1
+    # 先読みの表示の後に最新の値を1回だけ読み直し、切替の分は重ねない。  pyfltr: allow-comment
+    await latest_read.wait()
+    page.remove_listener("requestfinished", finished)
+    assert preloads == [True, False]
+    assert _request_count(screen_harness, path) == 2
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -247,11 +260,11 @@ async def test_initial_screen_request_does_not_block_other_screen_prefetch(
     try:
         await harness.page.goto(harness.base_url + "/sessions")
         await playwright.async_api.expect(harness.page.locator("#screen-sessions")).to_be_visible()
-        await asyncio.wait_for(plans_requested.wait(), timeout=5)
+        await plans_requested.wait()
         assert not sync_requested.is_set()
     finally:
         sessions_release.set()
-        await asyncio.wait_for(sessions_handled.wait(), timeout=5)
+        await sessions_handled.wait()
         await harness.page.unroute("**/api/sessions/list", delay_sessions)
 
 
@@ -355,7 +368,7 @@ async def test_read_recovery_does_not_offer_an_action_after_one_failure(
 
     await page.route(endpoint, fail_first)
     await page.goto(screen_harness.base_url + ("/" if screen == "wi" else f"/{screen}"))
-    await asyncio.wait_for(first.wait(), 5)
+    await first.wait()
     status = page.locator("#update-status")
     await playwright.async_api.expect(status).to_be_hidden()
     await _wait_read_retry(lambda: attempts)

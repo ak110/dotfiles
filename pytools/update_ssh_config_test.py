@@ -107,7 +107,7 @@ def test_public_update_preserves_config_newline_boundary(tmp_path: Path, monkeyp
     [((), ""), (("Host first", "", "Host last\n\n"), "Host first\n\nHost last\n\n")],
 )
 def test_build_ssh_config_content(fragments: tuple[str, ...], expected: str) -> None:
-    assert update_ssh_config._build_ssh_config_content(fragments) == expected  # pylint: disable=protected-access
+    assert update_ssh_config._build_ssh_config_content(fragments) == expected
 
 
 def test_merge_authorized_keys_preserves_order_and_first_occurrences() -> None:
@@ -120,7 +120,7 @@ def test_merge_authorized_keys_preserves_order_and_first_occurrences() -> None:
         f"{first_key} duplicate\n {fallback} \n{last_key} last",
     )
 
-    assert update_ssh_config._merge_authorized_keys(existing, sources) == (  # pylint: disable=protected-access
+    assert update_ssh_config._merge_authorized_keys(existing, sources) == (
         f"{existing}\n{first}\n{fallback}\n{last_key} last\n",
         3,
     )
@@ -129,7 +129,7 @@ def test_merge_authorized_keys_preserves_order_and_first_occurrences() -> None:
 def test_merge_authorized_keys_does_not_emit_content_without_additions() -> None:
     existing = "ssh-ed25519 " + "A" * 32
 
-    assert update_ssh_config._merge_authorized_keys(existing, (f"{existing} duplicate\n",)) == (  # pylint: disable=protected-access
+    assert update_ssh_config._merge_authorized_keys(existing, (f"{existing} duplicate\n",)) == (
         None,
         0,
     )

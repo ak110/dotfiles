@@ -888,7 +888,7 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     )
     real_run = lane.git_command.run
 
-    def advancing_run(argv: list[str], cwd: pathlib.Path, *extra: Any, **kwargs: Any) -> Any:
+    def advancing_run(argv: list[str], cwd: pathlib.Path | None = None, *extra: Any, **kwargs: Any) -> Any:
         if argv[:1] == ["merge"] and cwd == repo:
             (worktree / "unreviewed").write_text("追加の未レビュー成果", encoding="utf-8")
             git_repository.commit_all(worktree, "未レビュー")

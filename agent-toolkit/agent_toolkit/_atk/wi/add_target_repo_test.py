@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access,subprocess-run-check
-
 import pathlib
 import subprocess
 from typing import Any
@@ -10,9 +6,8 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk.wi import background_sync, uwi_thread
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
-from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes
@@ -23,7 +18,7 @@ from agent_toolkit._testing.git_fakes import fake_git_worktree_remote_response a
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_git, _prepare_notes
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_message
 from agent_toolkit._testing.wi_entry_files import write_awi
 from agent_toolkit._testing.wi_sync_workers import _sync_workers as _sync_workers
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
@@ -123,7 +118,7 @@ def test_run_skill_invalid_guard_preserves_other_wi(host: str, source: str, kind
     notes = git_repository.init_repository(pathlib.Path.home() / "private-notes", commit_message="initial")
     assert add_module.add_entries(
         notes,
-        messages=["# 報告: 対照\n" if kind == "report" else f"# 表示順を決める\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
+        messages=["# 報告: 対照\n" if kind == "report" else question_message("表示順を決めますか？", ("はい", "いいえ"))],
         target_repo=f"{host}/owner/repo",
         source=source,
         now=_FIXED_DT,
@@ -484,9 +479,11 @@ def test_add_entries_accepts_plain_uwi_body(tmp_path: pathlib.Path, monkeypatch:
         question_type="yes-no",
     )
     content = (notes / "2024" / "01" / generated[0]).read_text(encoding="utf-8")
-    assert content.count(uwi_module.ANSWER_MARKER) == 1
-    assert content.count(f"\n{uwi_module.ANSWER_HEADING}\n") == 1
-    assert content.count(f"\n{uwi_module.QUESTION_HEADING}\n") == 1
+    assert content.count(uwi_thread.POST_MARKER_PREFIX) == 1
+    assert content.count(uwi_thread.THREAD_END_MARKER) == 1
+    thread = uwi_thread.parse(uwi_thread.body_of(content))
+    assert thread.title == "どちらの案を採用しますか？判定根拠は次のとおり。"
+    assert [choice.label for choice in thread.posts[0].choices] == list(uwi_thread.YES_NO_CHOICES)
 
 
 def test_add_entries_uses_frontmatter_target_repo_when_omitted(
@@ -540,7 +537,7 @@ def test_validate_rejects_unresolvable_frontmatter_target_repo_in_one_failure(tm
     message = "---\ntarget_repo: not-a-repository\nsource: test\n---\n\n" + _AGENT_AWI_BODY
 
     with pytest.raises(WebInputError, match="target_repoを解決できません: not-a-repository") as error_info:
-        add_module._validate_add_entries(  # pylint: disable=protected-access
+        add_module._validate_add_entries(
             messages=[message],
             target_repo=None,
             entry_type="awi",
@@ -555,9 +552,9 @@ def test_validate_rejects_unresolvable_frontmatter_target_repo_in_one_failure(tm
 @pytest.mark.parametrize(
     ("question_type", "choices", "expected"),
     [
-        ("unknown", None, "`--question-type=choice --choices <A,B,C>`"),
-        ("free-form", None, "`--question-type=choice --choices <A,B,C>`"),
-        ("choice", None, "`--choices`"),
+        ("unknown", None, "`--question-file`"),
+        ("free-form", None, "`--question-file`"),
+        ("choice", None, "choicesへ"),
     ],
 )
 def test_validate_uwi_question_type_errors_name_accepted_values(
@@ -566,7 +563,7 @@ def test_validate_uwi_question_type_errors_name_accepted_values(
     _setup_notes(tmp_path)
 
     with pytest.raises(WebInputError) as error_info:
-        add_module._validate_add_entries(  # pylint: disable=protected-access
+        add_module._validate_add_entries(
             messages=["どちらを選びますか？"],
             target_repo="github.com/example/repo",
             entry_type=WI_TYPE_UWI,
@@ -583,7 +580,7 @@ def test_read_saved_entry_details_mismatch_guides_show_and_edit(tmp_path: pathli
     path.write_text("---\ntarget_repo: github.com/example/repo\ntype: awi\n---\n\n保存本文\n", encoding="utf-8")
 
     with pytest.raises(WebInputError, match="保存本文が送信元本文と一致しない") as error_info:
-        add_module.read_saved_entry_details(  # pylint: disable=protected-access
+        add_module.read_saved_entry_details(
             path, expected_body="---\ntarget_repo: github.com/example/repo\ntype: awi\n---\n\n送信本文\n"
         )
 
@@ -599,7 +596,7 @@ def test_editor_nonzero_exit_guides_body_file(
     del tmp_path
     monkeypatch.setenv("EDITOR", "false")
 
-    assert _wi_cli_input.collect_message_via_editor() is None  # pylint: disable=protected-access
+    assert _wi_cli_input.collect_message_via_editor() is None
 
     stderr = capsys.readouterr().err
     assert stderr.startswith("失敗: エディターが終了コード1で終了した\n次の操作: 本文は保存していない。")
@@ -709,7 +706,7 @@ def test_add_local_worktree_diagnoses_origin_instead_of_reasking_the_path(
     suggested = next_action.split("`")[1]
     assert suggested.startswith("git remote ") and suggested.endswith(" origin <URL>")
     assert str(worktree) not in suggested, "コマンドへパスを埋め込むとシェルごとの引用が要る"
-    subprocess.run(  # noqa: S603  # pylint: disable=subprocess-run-check
+    subprocess.run(  # noqa: S603
         suggested.replace("<URL>", "https://github.com/example/verify").split(), cwd=worktree, check=True
     )
 

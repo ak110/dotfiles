@@ -313,7 +313,7 @@ def test_shared_repository_file_rejects_paths(tmp_path):
 def test_shared_values_show_last_fetch_and_sync_failure(hosts, capsys, state):
     """古い共有設定に気付けるよう、共有設定の値を表示する時だけ最終取得と同期の失敗を示す。  pyfltr: allow-comment"""
     hosts.use("a")
-    _, status = background_sync._files(hosts.notes["a"])  # pylint: disable=protected-access
+    _, status = background_sync._files(hosts.notes["a"])
     status.parent.mkdir(parents=True, exist_ok=True)
     status.write_text(json.dumps({"state": state, "at": 1.0, "last_fetch": 1.0, "reason": "以前の診断"}), encoding="utf-8")
     capsys.readouterr()

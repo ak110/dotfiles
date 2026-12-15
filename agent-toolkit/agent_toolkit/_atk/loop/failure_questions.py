@@ -6,7 +6,7 @@ import pathlib
 import socket
 
 from agent_toolkit._atk.loop import children
-from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_scan
+from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
 
 
@@ -24,32 +24,28 @@ def open_question(notes: pathlib.Path, proposal: str, title: str) -> str:
         action = "認証を求められたサービスだけに再ログインしてください。"
     else:
         action = "復旧のために操作する必要はありません。"
-    body = f"""# {host}で{title}
-
-この障害について、復旧後の担当に伝えたいことはありますか？
-{action}
-回答を待たずに自動で再試行し、復旧すると処理を再開します。
-伝えることがなければ回答は不要です。復旧時に未回答の質問を閉じます。
-
-## 判断材料
-
-- ユーザーにしか決められない点: ご自身で気づいたことを担当に伝えるかどうか。
-- エージェントが代われない理由: [出所: なし] このホストでご覧になった状況はログだけでは分かりません。
-- 確かめ方: {host}で `atk wi process-loop logs` を実行すると直近の失敗を確認できます。
-
-## 選択肢と帰結
-
-- はい: 復旧後の担当が確認できるよう、秘密情報を含めずに状況を補足してください。
-- いいえ: 追加の対応は不要と伝えます。
-"""
+    question = uwi_thread.QuestionInput(
+        question="この障害について、復旧後の担当に伝えたいことはありますか？",
+        choices=(
+            uwi_thread.Choice("はい", "復旧後の担当が確認できるよう、秘密情報を含めずに状況を補足してください。"),
+            uwi_thread.Choice("いいえ", "追加の対応は不要と伝えます。"),
+        ),
+        reason="[出所: なし] このホストでご覧になった状況はログだけでは分かりません。",
+        verification=f"{host}で `atk wi process-loop logs` を実行すると直近の失敗を確認できます。",
+        body=(
+            f"{action}\n回答を待たずに自動で再試行し、復旧すると処理を再開します。\n"
+            "伝えることがなければ回答は不要です。復旧時に未回答の質問を閉じます。"
+        ),
+        title=f"{host}で{title}",
+    )
     names = add.add_entries(
         notes,
-        messages=[frontmatter.serialize_frontmatter({"proposal_id": proposal}, body)],
+        messages=[uwi_thread.question_message(question, frontmatter={"proposal_id": proposal})],
         source="process-loop",
         target_repo=_repository(),
         now=datetime.datetime.now(datetime.UTC),
         entry_type="uwi",
-        question_type="yes-no",
+        question_type="choice",
     )
     name = names[0] if names else add_drafts.registered_filename(notes, proposal)
     if name is None:

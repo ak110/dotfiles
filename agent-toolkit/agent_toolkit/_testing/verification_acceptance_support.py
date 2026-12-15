@@ -63,9 +63,10 @@ async def _serve(root: pathlib.Path, failure: bool) -> None:
     plan_root.mkdir()
     watched = state.ServeState(notes)
     observed_threads: list[threading.Thread] = []
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserved:
-        reserved.bind(("127.0.0.1", 0))
-        port = int(reserved.getsockname()[1])
+    # 割当からbindまでの間に他の試験へポートを取られないよう、終了まで保持して記述子の複製を渡す。  pyfltr: allow-comment
+    reserved = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    reserved.bind(("127.0.0.1", 0))
+    port = int(reserved.getsockname()[1])
     try:
         async with watched:
             application = app.create_app(
@@ -94,10 +95,11 @@ async def _serve(root: pathlib.Path, failure: bool) -> None:
                     await asyncio.sleep(0.01)
                 watched.request_shutdown()
 
-            await application.run_task("127.0.0.1", port, shutdown_trigger=shutdown)
+            await application.run_task(f"fd://{reserved.dup().detach()}", shutdown_trigger=shutdown)
             if failure:
                 raise ValueError("受入観測後の失敗")
     finally:
+        reserved.close()
         stopped = [{"name": thread.name, "alive": thread.is_alive()} for thread in observed_threads]
         (root / "serve.stopped").write_text(json.dumps(stopped), encoding="utf-8")
         assert stopped and not any(item["alive"] for item in stopped)

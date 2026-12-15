@@ -188,7 +188,7 @@ def test_prepare_success_keeps_json_and_forwards_stderr(tmp_path, monkeypatch, c
 
     monkeypatch.setattr(run_skill_batch.run_script, "dispatch", dispatch)
     target = session_review.pending()[0]
-    prepared = run_skill_batch._prepare(target)  # pylint: disable=protected-access
+    prepared = run_skill_batch._prepare(target)
     assert prepared is not None
     assert prepared["scope_path"] == "x" and prepared["generation"] == target["generation"]
     assert "警告: 補足" in capsys.readouterr().err

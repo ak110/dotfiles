@@ -21,12 +21,25 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     replacement.dataset.signature = signature;
     replacement.open = block?.open ?? false;
     const {values, until: deadline} = hostData.temporary;
+    const reserveKey = "claude_weekly_reserve";
     const entries = Object.entries(values);
+    const shared = entries.filter(([key]) => key !== reserveKey);
     const summary = element("summary");
     summary.append(element("strong", hostLabel(host), "settings-row-label"),
       element("span", entries.length ? `${entries.length}件` : "なし", "settings-current-values"));
     replacement.append(summary);
     const body = element("div", "", "settings-row-body");
+    // pyfltr: allow-comment この値はkeyの一覧に無く、期限も下の入力欄と別なので、値と期限を1行で示す。
+    // pyfltr: allow-comment 解除の後は見せずに場所だけ残し、後続のホストの行を押し上げない。
+    const shownRelease = block?.querySelector(".settings-temporary-release")?.textContent;
+    const released = Object.hasOwn(values, reserveKey);
+    if (released || shownRelease) {
+      const until = formatCliTime(hostData.temporary[`${reserveKey}_until`] ?? deadline);
+      const text = released ? `${reserveKey}: ${values[reserveKey]}（until: ${until}）` : shownRelease;
+      const release = element("p", text, "settings-row-note settings-temporary-release");
+      release.classList.toggle("settings-reserved", !released);
+      body.append(release);
+    }
     const keys = Object.keys(hostData.settings).filter(key => {
       const item = hostData.settings[key];
       return item.temporary && !item.read_only;
@@ -78,13 +91,14 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const until = control();
       until.type = "datetime-local";
       until.step = "1";
-      if (entries.length && deadline) until.value = formatCliTime(deadline).slice(0, 19);
+      if (shared.length && deadline) until.value = formatCliTime(deadline).slice(0, 19);
       const initialUntil = until.value;
       const warning = element("p", "", "settings-row-note");
       warning.setAttribute("role", "status");
       until.addEventListener("input", () => {
-        warning.textContent = entries.length && until.value !== initialUntil ?
-          `このホストの一時指定すべての期限を${until.value ? "変更" : "解除"}します。` : "";
+        const except = shared.length < entries.length ? `（${reserveKey}を除く）` : "";
+        warning.textContent = shared.length && until.value !== initialUntil ?
+          `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
       });
       // pyfltr: allow-comment 語は`atk config temporary set`の引数にそろえる。入力はこのブラウザーの時刻で、保存時に時差付きへ直す。
       const untilLabel = element("label", "until");

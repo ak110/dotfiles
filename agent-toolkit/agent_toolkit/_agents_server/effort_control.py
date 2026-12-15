@@ -111,7 +111,11 @@ async def resume_changed(
     sessions: Mapping[str, SessionState], send: Callable[[SessionState, str], Awaitable[dict[str, Any]]]
 ) -> None:
     for session in tuple(sessions.values()):
+        reserved = session.effort_resume_turn is not None
         if not session.begin_effort_resume():
+            if reserved and session.effort_resume_turn is None:
+                # 予約の取消で公開できる状態になった結果へ、公開に要る終了時刻を付ける。  pyfltr: allow-comment
+                session.touch()
             continue
         # 応答喪失時にも重複送信せず、失敗はsessionに残して親へ返す。
         body = message_format.auto_message(
@@ -123,7 +127,7 @@ async def resume_changed(
         try:
             async with asyncio.timeout(90):
                 result = await send(session, body)
-            if result.get("delivery") not in {"reply_started", "steered", "reply_ambiguous"}:
+            if result.get("delivery") not in {"reply_started", "steered", "queued", "reply_ambiguous"}:
                 raise RuntimeError(f"effort変更後の再開を確認できない: {result}")
         except Exception as error:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
             session.error = {

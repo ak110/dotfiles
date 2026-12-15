@@ -186,7 +186,7 @@ def test_rollout_decodes_escaped_events_but_not_unrelated_records(
 def test_rollout_monitor_rereads_only_when_the_record_changes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "rollout.jsonl"
     path.write_bytes(b'{"type":"ignored"}\n' * 4000)
-    read = codex_usage_limit._records  # pylint: disable=protected-access
+    read = codex_usage_limit._records
     scanned: list[pathlib.Path] = []
 
     def count_read(path: pathlib.Path, *, events_only: bool = False) -> Iterator[dict[str, Any]]:

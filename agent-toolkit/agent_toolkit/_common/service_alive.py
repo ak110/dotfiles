@@ -21,7 +21,7 @@ from collections.abc import Generator
 from threading import Lock
 
 if os.name != "nt":
-    import fcntl  # pylint: disable=import-error  # POSIX専用
+    import fcntl
 
 _DIRECTORY_NAME = "alive"
 _directories: set[pathlib.Path] = set()

@@ -11,7 +11,7 @@ import hashlib
 import re
 from typing import Any
 
-PRICE_DATE = "2026-12-13"
+PRICE_DATE = "2026-12-14"
 OPENAI_SOURCE = "https://developers.openai.com/api/docs/pricing"
 CLAUDE_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 
@@ -42,11 +42,15 @@ def _claude(input_rate: float, read_rate: float, output_rate: float) -> ModelPri
 
 # 2026年12月13日確認。Gemini 4 Neonの標準API単価を推論強度mediumにも使う。キャッシュは暗黙の読取のみ。  pyfltr: allow-comment
 _NEON = ModelPrice((3, 0, 0.15, 15), "https://aistudio.google.com/docs/pricing#gemini-4-neon")
+# 2026年12月14日確認。Gemini 4 Hydrogenの標準API単価をmediumにも使う。キャッシュは暗黙の読取のみ。  pyfltr: allow-comment
+_HYDROGEN = ModelPrice((1.5, 0, 0.075, 7.5), "https://aistudio.google.com/docs/pricing#gemini-4-hydrogen")
 
 
 MODEL_PRICES = {
     "gemini-4-neon": _NEON,
     "gemini-4-neon-medium": _NEON,
+    "gemini-4-hydrogen": _HYDROGEN,
+    "gemini-4-hydrogen-medium": _HYDROGEN,
     **{name: _openai(8, 0.40, 40) for name in ("gpt-6.3-astra", "gpt-6.2-astra")},
     "gpt-6-astra": _openai(10, 1, 50),
     "gpt-6.2-sol": _openai(2, 0.10, 10, source="https://developers.openai.com/api/docs/models/gpt-6.2-sol"),

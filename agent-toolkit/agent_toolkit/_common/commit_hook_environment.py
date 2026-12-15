@@ -355,7 +355,7 @@ def _install(directory: pathlib.Path, runner: str, *, claude: bool = False) -> b
 
 
 def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bool:
-    import tomlkit  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import tomlkit  # noqa: PLC0415
 
     original = path.read_text(encoding="utf-8") if path.exists() else ""
     document = tomlkit.parse(original)

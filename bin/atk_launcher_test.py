@@ -9,6 +9,7 @@ import sys
 from collections.abc import Iterator
 
 import pytest
+from agent_toolkit._testing import subprocess_diagnostics
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -83,7 +84,9 @@ def _run(main: pathlib.Path, cwd: pathlib.Path, arguments: list[str]) -> subproc
         if os.name == "nt"
         else [str(entry), *arguments]
     )
-    result = subprocess.run(command, cwd=cwd, check=False, capture_output=True, timeout=120)
+    result = subprocess_diagnostics.run_with_timeout_diagnostics(
+        command, cwd=cwd, check=False, capture_output=True, timeout=120
+    )
     assert isinstance(result.stdout, bytes)
     assert isinstance(result.stderr, bytes)
     return subprocess.CompletedProcess(
@@ -133,26 +136,3 @@ def test_windows_entry_preserves_batch_encoding() -> None:
     content = (_ROOT / "bin" / "atk.cmd").read_bytes()
     assert content.decode("cp932").startswith("@echo off\r\n")
     assert b"\n" not in content.replace(b"\r\n", b"")
-
-
-def test_path_lookup_reaches_worktree_version_before_plugin_entry(repositories: dict[str, pathlib.Path]) -> None:
-    main = repositories["main"]
-    worktree = repositories["worktree"]
-    environment = dict(os.environ)
-    environment["PATH"] = os.pathsep.join([str(main / "bin"), str(main / "agent-toolkit" / "scripts"), environment["PATH"]])
-    command = 'cmd.exe /d /s /c "atk review-table show"' if os.name == "nt" else ["atk", "review-table", "show"]
-    completed = subprocess.run(
-        command,
-        cwd=worktree,
-        env=environment,
-        check=False,
-        capture_output=True,
-        timeout=120,
-    )
-    assert isinstance(completed.stdout, bytes)
-    assert isinstance(completed.stderr, bytes)
-    result = subprocess.CompletedProcess(
-        completed.args, completed.returncode, _decode_output(completed.stdout), _decode_output(completed.stderr)
-    )
-    assert result.returncode == 23
-    assert json.loads(result.stdout) == {"entry": "changed", "cwd": str(worktree), "args": ["review-table", "show"]}

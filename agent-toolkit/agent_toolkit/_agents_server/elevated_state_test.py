@@ -38,7 +38,7 @@ def _plugin_root_lock(base: pathlib.Path) -> pathlib.Path:
 def test_state_written_by_elevated_process_stays_readable_without_administrators(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, write: Callable[[pathlib.Path], pathlib.Path]
 ) -> None:
-    from agent_toolkit._testing import windows_tokens  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing import windows_tokens  # noqa: PLC0415
 
     if not windows_security.is_elevated():
         pytest.skip("昇格したtokenで実行した場合だけ、所有者がAdministratorsのファイルを作成できる")

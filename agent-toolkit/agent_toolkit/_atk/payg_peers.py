@@ -147,9 +147,9 @@ def _save(
 def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_budget.PeerUsage | float:
     """同じアカウント名の端末の値を返す。別のアカウント名の端末は、その観測時刻を返す。 pyfltr: allow-comment"""
     # pyfltr: allow-comment SSHとWebの依存を持つ設定画面の取得処理は設定の解決から循環して読み込まれるため、使うときに読み込む。
-    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415
 
-    snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True)  # pylint: disable=protected-access
+    snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True)
     budgets = snapshot.get("payg_budget")
     budget: Any = budgets.get(engine) if isinstance(budgets, dict) else None
     if not isinstance(budget, dict) or not isinstance(budget.get("account"), str):

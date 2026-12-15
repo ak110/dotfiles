@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import dataclasses
@@ -232,7 +231,7 @@ class ServiceForceControl:
         managers: ServiceManagers
         _force_locks: weakref.WeakValueDictionary[str, asyncio.Lock]
 
-        async def _owner(self, identifier: str) -> dict | None: ...  # pylint: disable=unused-argument
+        async def _owner(self, identifier: str) -> dict | None: ...
 
     async def _require_unfenced(self, identifier: str) -> dict[str, str]:
         def read_unfenced() -> dict[str, str]:

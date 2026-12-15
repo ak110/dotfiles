@@ -40,7 +40,7 @@ def test_candidates_bound_hook_notice_variants_and_keep_each_emitter() -> None:
         }
     )
 
-    events = evidence_candidates._candidate_events([], [], notices)  # pylint: disable=protected-access
+    events = evidence_candidates._candidate_events([], [], notices)
     candidates = [event for event in events if event["kind"] == "candidate"]
     first_emitter = [candidate for candidate in candidates if candidate["event_key"][0] == "agent-toolkit/pretooluse"]
 
@@ -114,7 +114,7 @@ _HOOK_NOTICE = (
 def test_candidates_exclude_injections_before_selecting_initial_request(
     timeline: list[dict], lines: list[int], excluded: dict[str, int]
 ) -> None:
-    records = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    records = evidence_candidates._candidate_events(timeline, [], [])
 
     items = [item for item in records if item["kind"] == "candidate"]
     assert sorted(item["locators"][0]["line"] for item in items) == lines

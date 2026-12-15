@@ -1,5 +1,3 @@
-# pylint: disable=protected-access,subprocess-run-check
-
 import argparse
 import contextlib
 import pathlib
@@ -16,7 +14,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.git_fakes import fake_git_worktree_remote_response as _fake_git_worktree_remote_response
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
@@ -47,7 +45,6 @@ def _cmd_add_args(
         source=source,
         scope=None,
         question_type="yes-no" if entry_type == WI_TYPE_UWI else None,
-        choices=None,
         dry_run=dry_run,
         opening_output=None,
         subparser=None,
@@ -68,8 +65,6 @@ def _run_public_add(
         argv.extend(("--type", args.type))
     if args.question_type is not None:
         argv.extend(("--question-type", args.question_type))
-    if args.choices:
-        argv.extend(("--choices", ",".join(args.choices)))
     if args.source is not None:
         argv.extend(("--source", args.source))
     for dependency in args.depends_on:
@@ -103,21 +98,18 @@ def _with_cause(body: str, value: str) -> str:
 
 
 def _choice_argv(tmp_path: pathlib.Path, choices: list[str]) -> list[str]:
-    body = tmp_path / "choice.md"
-    body.write_text(f"どの案を選びますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", encoding="utf-8")
-    argv = [
+    question = tmp_path / "choice.json"
+    labels = tuple(part.strip() for value in choices for part in value.split(",") if part.strip())
+    question.write_text(question_json(choices=labels), encoding="utf-8")
+    return [
         "wi",
         "add",
         "--target-repo=github.com/example/repo",
         "--type=uwi",
         "--source=agent",
-        "--question-type=choice",
-        "--body-file",
-        str(body),
+        "--question-file",
+        str(question),
     ]
-    for value in choices:
-        argv.extend(["--choices", value])
-    return argv
 
 
 def _prepare_notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:

@@ -68,10 +68,10 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
 
 def _shutdown(node: WorkerController, shouldstop: bool | str = False) -> None:
-    if not node._down:  # pylint: disable=protected-access
+    if not node._down:
         with contextlib.suppress(OSError):
             node.sendcommand("shutdown", shouldstop=shouldstop)
-        node._shutdown_sent = True  # pylint: disable=protected-access
+        node._shutdown_sent = True
 
 
 def _trigger_shutdown(controller: DSession) -> None:

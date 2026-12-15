@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # service内の協調役として、既存MCP定義とManagerの内部状態を一体で管理する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import dataclasses
@@ -91,8 +90,12 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
         self._state = state
         self._acknowledge = acknowledge
         self._workload = workload
+        self._ended = False
 
     async def receive(self) -> SessionMessage | Exception:
+        # pyfltr: allow-comment MCPの受信は終端の後も読み直すため、切替で終えた接続を再び読まない。
+        if self._ended:
+            raise anyio.EndOfStream
         while True:
             try:
                 payload = await self._peer.call(service_transport.receive)
@@ -104,6 +107,9 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
                 raise ValueError("未要求の接続切替ACKです")
             await self._acknowledge()
             self._state.redirect_acknowledged = True
+            if not self._state.pending:
+                self._ended = True
+                raise anyio.EndOfStream from None
         if "method" in payload and "id" in payload:
             self._state.pending.add(payload["id"])
         message = SessionMessage(_MESSAGE.validate_python(payload))
@@ -126,6 +132,8 @@ class _SendStream(ObjectSendStream[SessionMessage]):
             await self._peer.call(service_transport.send, payload)
             if "method" not in payload and "id" in payload:
                 self._state.pending.discard(payload["id"])
+                if self._state.redirect_acknowledged and not self._state.pending:
+                    await self._peer.close()
 
     async def redirect(self, target: dict) -> None:
         async with self._lock:
@@ -160,6 +168,24 @@ def _caller(payload: Mapping[str, Any], *, allow_detached: bool = False) -> runt
     )
 
 
+def _process_name(pid: int) -> str:
+    try:
+        return pathlib.Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip() or "unknown"
+    except OSError:
+        return "unknown"
+
+
+def _handed_over(coordinator: ServiceCoordinator | None, *, shutdown_exit: bool) -> bool:
+    """終了時にこの世代を退役と記録してよいか（移す会話が残っていないか）を返す。  pyfltr: allow-comment
+
+    終了要求で抜けた時は実行中の作業が無く、残る会話は担当のturnが終わったものだけで、
+    終了時の回収で閉じる（登録簿から再開できる）。移す会話は無いため、置き換えられた世代は退役と記録する。
+    2026-12-15、終了要求で会話を残したまま終える経路を足した時に、この判定が会話の回収の前に評価され、
+    置き換えられた世代が退役の記録を残さずに終わるおそれがあった。
+    """
+    return coordinator is None or shutdown_exit or not coordinator.holds_handover()
+
+
 async def serve_peer(
     peer: connection.Connection,
     directory: pathlib.Path,
@@ -172,7 +198,7 @@ async def serve_peer(
     *,
     recovery_only: bool = False,
 ) -> None:
-    owned = service_transport.AsyncPeer(peer)
+    owned = service_transport.AsyncPeer(peer, load_breakdown.per_call_counter())
     connection_id = None
     attachment = None
     tracker = None
@@ -183,6 +209,9 @@ async def serve_peer(
         except EOFError:
             _LOG.info("管理サービスの初回要求前に接続が閉じました: peer_pid=%s", peer_pid)
             return
+        if load_breakdown.CURRENT.get() is not None:
+            request = payload.get("operation") if service_wire.kind(payload) == service_wire.RPC else "session"
+            load_breakdown.origin(f"{await run_file_operation(_process_name, peer_pid)}:{request}")
         if recovery_only and (service_wire.kind(payload), payload.get("operation")) != (service_wire.RPC, "recover_owner"):
             return
         if service_wire.kind(payload) == service_wire.RPC:
@@ -433,10 +462,15 @@ async def run(
     idle_exit = contextlib.ExitStack()
 
     handed_over = True
+    shutdown_exit = False
     try:
         process = service_transport.process_identity(os.getpid())
         workload = service_load.Recorder(directory, generation, process)
-        with registry_forwarding.bind(registry.forward), load_breakdown.CURRENT.set(workload.totals):
+        with (
+            registry_forwarding.bind(registry.forward),
+            load_breakdown.CURRENT.set(workload.totals),
+            load_breakdown.ThreadSampler(workload.totals),
+        ):
             async with ServiceManagers(state_root=directory.parent.parent, projections=projections) as managers:
                 mcp_tools._SERVICE_MANAGERS = managers
                 coordinator: ServiceCoordinator | None = None
@@ -516,9 +550,10 @@ async def run(
                                         break
                                 if shutdown_requested is not None and shutdown_requested.is_set():
                                     # pyfltr: allow-comment 取り消せる準備だけを取り消し、作業を保持する間は終了しない。
-                                    # pyfltr: allow-comment 作業がなければ、応答のない接続が残っても猶予の後に終了する。
+                                    # pyfltr: allow-comment 作業がなければ、応答のない接続やturnが終わった担当だけの会話が
+                                    # pyfltr: allow-comment 残っても終了し、会話は終了時の回収で担当のCLIごと閉じる。
                                     coordinator.cancel_preparations()
-                                    held = coordinator.holdings()
+                                    held = coordinator.holdings(working_only=True)
                                     if held != reported_holdings:
                                         reported_holdings = held
                                         if held:
@@ -530,6 +565,7 @@ async def run(
                                             not any(state.pending - {"handshake"} for state in peer_states.values())
                                             or loop.time() - shutdown_since >= _SHUTDOWN_GRACE_SECONDS
                                         ):
+                                            shutdown_exit = True
                                             break
                                     else:
                                         shutdown_since = None
@@ -598,7 +634,7 @@ async def run(
 
                             task.add_done_callback(completed)
                 finally:
-                    handed_over = coordinator is None or not coordinator.holds_handover()
+                    handed_over = _handed_over(coordinator, shutdown_exit=shutdown_exit)
                     mcp_tools._SERVICE_MANAGERS = None
                     for peer in peers:
                         service_transport.disconnect(peer)
@@ -607,6 +643,9 @@ async def run(
                     await asyncio.gather(*tasks, return_exceptions=True)
                     if coordinator is not None:
                         await coordinator.start_requests.close()
+            # pyfltr: allow-comment 会話の回収の後も残る、終了した担当のCLIの資源を閉じてから終える。
+            if shutdown_exit and coordinator is not None:
+                await coordinator.release_idle_resources()
     finally:
         with idle_exit:
             try:

@@ -22,7 +22,7 @@ pytestmark = pytest.mark.windows
 
 
 def _hold_posix_prepare_lock(path: str, entered: Any, release: Any) -> None:
-    import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import fcntl  # noqa: PLC0415
 
     with Path(path).open("a+b") as stream:
         fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
@@ -91,7 +91,7 @@ def test_environment_selection_survives_failed_architecture_query(tmp_path: Path
     WindowsのPythonはアーキテクチャをWMIで照会し、失敗すると`PROCESSOR_ARCHITECTURE`へ戻る。
     2026-12-04、Windows CIで子だけがWMIの照会に失敗して別の共有環境を選び、「共有依存環境が未準備」で終了した。
     """
-    import platform  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import platform  # noqa: PLC0415
 
     root = _root(tmp_path / "root")
     environment = {subject.RUNTIME_DATA_ENV: str(tmp_path / "data")}
@@ -699,8 +699,8 @@ def test_prepare_lock_reports_timeout_for_windows_lock_contention(tmp_path: Path
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのflockを別プロセスから検証する")
 def test_prepare_lock_reacquires_after_posix_holder_exits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """POSIXでは保有者プロセスの終了後に同じprepare lockを取得できる。"""
-    import multiprocessing  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    import threading  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import multiprocessing  # noqa: PLC0415
+    import threading  # noqa: PLC0415
 
     environment = tmp_path / "environment"
     lock = environment.with_name(environment.name + ".prepare-lock")
@@ -759,7 +759,7 @@ def test_prepare_lock_reacquires_after_windows_contention_is_released(tmp_path: 
             raise error
 
     def sleep(interval: float) -> None:
-        assert interval == subject._PREPARE_LOCK_INTERVAL  # pylint: disable=protected-access
+        assert interval == subject._PREPARE_LOCK_INTERVAL
         logical_time[0] += 10.1
 
     fake_msvcrt = types.SimpleNamespace(LK_NBLCK=1, LK_UNLCK=2, locking=locking)
@@ -771,7 +771,7 @@ def test_prepare_lock_reacquires_after_windows_contention_is_released(tmp_path: 
     monkeypatch.setattr(subject.time, "sleep", sleep)
     lock = tmp_path / "environment.prepare-lock"
     with lock.open("a+b") as stream:
-        subject._lock_file(stream, lock)  # pylint: disable=protected-access
+        subject._lock_file(stream, lock)
     assert logical_time[0] > 10
     assert not attempts
 
@@ -797,11 +797,11 @@ def test_prepare_lock_propagates_noncontention_error_without_waiting(
         monkeypatch.setattr(subject, "os", types.SimpleNamespace(name="nt"))
         assert os.name == host_os_name
     else:
-        import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        import fcntl  # noqa: PLC0415
 
         monkeypatch.setattr(fcntl, "flock", lambda *_args: (_ for _ in ()).throw(error))
     with lock.open("a+b") as stream, pytest.raises(OSError) as caught:
-        subject._lock_file(stream, lock)  # pylint: disable=protected-access
+        subject._lock_file(stream, lock)
     assert caught.value is error
 
 

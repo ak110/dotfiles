@@ -11,7 +11,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops, _started  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops, _started  # noqa: F401
 
 
 @pytest.mark.parametrize("shown", ["completed", None], ids=["registry", "server-only"])

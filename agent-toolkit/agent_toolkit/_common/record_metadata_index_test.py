@@ -35,7 +35,7 @@ def _record(root: pathlib.Path, name: str, *, child: str | None = None) -> pathl
 
 
 def _expected(path: pathlib.Path) -> record_metadata_index.RecordSummary:
-    meta = session_family._scan_record_metadata(path)  # pylint: disable=protected-access
+    meta = session_family._scan_record_metadata(path)
     return record_metadata_index.RecordSummary(
         meta.runtime,
         meta.record_id,
@@ -50,9 +50,9 @@ def _expected(path: pathlib.Path) -> record_metadata_index.RecordSummary:
 
 def _count_scans(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     scanned: list[str] = []
-    scan = record_metadata_index._scan_record_metadata  # pylint: disable=protected-access
+    scan = record_metadata_index._scan_record_metadata
 
-    def counting(path: pathlib.Path) -> session_family._RecordMetadata:  # pylint: disable=protected-access
+    def counting(path: pathlib.Path) -> session_family._RecordMetadata:
         scanned.append(path.stem)
         return scan(path)
 

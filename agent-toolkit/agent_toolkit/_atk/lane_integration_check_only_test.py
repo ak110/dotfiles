@@ -197,7 +197,8 @@ def test_check_only_reports_target_not_contained(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
-    head = _commit(worktree, f"実装\n\nWI: {_WI}")
+    # pyfltr: allow-comment `commands: []`の行のtrailerは延期の再開記録を求めるため、統合先の包含だけを見る試験では付けない。
+    head = _commit(worktree, "実装")
     (repo / "other").write_text("統合先の前進\n", encoding="utf-8")
     git_repository.commit_all(repo, "統合先の前進")
 
@@ -257,6 +258,9 @@ def test_next_integration_after_finalized_rejects_missing_merge_verification_bef
     first = _commit(worktree, "1回目の成果")
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, without_verification, first))
     assert rc == 0 and result["phase"] == "finalized", stderr
+    # 次の統合は当回の処置分だけを載せる。前回に処置済みのWIを重ねる入力は別の理由で拒否される。  pyfltr: allow-comment
+    for manifest in (with_verification, without_verification):
+        manifest.write_text(json.dumps({**json.loads(manifest.read_text(encoding="utf-8")), "processed_wis": []}))
     second = _commit(worktree, "2回目の成果")
     (repo / "other").write_text("統合先の前進\n", encoding="utf-8")
     git_repository.commit_all(repo, "統合先の前進")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import datetime
 import json
 import os
@@ -214,7 +213,7 @@ async def test_normal_flush_does_not_scan_status_directory(tmp_path, monkeypatch
         assert not scans
         stale = directory / "expired.json"
         stale.write_text(json.dumps({"heartbeat_at": "2000-01-01T00:00:00Z"}), encoding="utf-8")
-        writer._next_status_sweep = 0.0  # pylint: disable=protected-access
+        writer._next_status_sweep = 0.0
         await writer.flush_async()
         assert scans == ["*.json"]
         assert not stale.exists()

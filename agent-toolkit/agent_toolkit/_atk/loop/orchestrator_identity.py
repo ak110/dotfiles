@@ -39,7 +39,7 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     if state is None or not isinstance(supervisor := state.get("supervisor_id"), str) or not supervisor:
         return None
     # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かったときだけ読み込む。  # pyfltr: allow-comment
-    from agent_toolkit._atk.loop import children  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import children  # noqa: PLC0415
 
     return subprocess.run(children.argv(list(argv)), env=environment(supervisor), check=False).returncode
 
@@ -51,8 +51,8 @@ def environment(supervisor: str) -> dict[str, str]:
     入口は起動層が足した配布rootの`PYTHONPATH`を戻した後に呼ぶため、子が`-m agent_toolkit.atk`を解決できるよう、
     `children.environment`と同じく`direct_environment`で配布rootを`PYTHONPATH`へ入れ直す。
     """
-    from agent_toolkit._atk.loop import children  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import plugin_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import children  # noqa: PLC0415
+    from agent_toolkit._common import plugin_environment  # noqa: PLC0415
 
     caller = {key: value for key, value in os.environ.items() if key not in delegated_session.CURRENT_CONVERSATION_ENVS}
     env = plugin_environment.direct_environment(children.PLUGIN_ROOT, caller)

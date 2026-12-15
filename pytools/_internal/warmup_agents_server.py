@@ -265,9 +265,9 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
     世代は、確認用の接続と子プロセスの終了後も生存することを確かめてから受付先として公開する。
     """
     # minimal導入と単なる対象解決ではMCP SDKを読み込まない。
-    import anyio  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from mcp import ClientSession  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import anyio  # noqa: PLC0415
+    from mcp import ClientSession  # noqa: PLC0415
+    from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: PLC0415
 
     started = time.monotonic()
     phase = "service-start"

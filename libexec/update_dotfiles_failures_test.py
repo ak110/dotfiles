@@ -1,34 +1,30 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access
-
 import json
 import pathlib
 import subprocess
-import sys
 from typing import Any
 
 import pytest
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
-    _REAL_UPDATE_GIT_WITH_RECOVERY,
-    _create_git_pair,
-    _fake_popen,
-    _fake_run,
-    _FakePopen,
-    _patch_real_pull,
-)
-from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_git  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import (  # noqa: E402
+        _REAL_UPDATE_GIT_WITH_RECOVERY,
+        _create_git_pair,
+        _fake_popen,
+        _fake_run,
+        _FakePopen,
+        _patch_real_pull,
+    )
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402
+    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402
+    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402
 
 
 class TestStepFailureStopsExecution:
@@ -192,6 +188,34 @@ class TestStepFailureStopsExecution:
         err = capsys.readouterr().err
         assert "mise.lockの差分を破棄できませんでしたが、更新を続けます" in err
         assert "mise.lockの差分の破棄" in err
+
+    @pytest.mark.cpu_limit(
+        1.5,
+        reason=(
+            "実Gitのbare上流・clone・pull --rebaseと回復処理で多数のgitを起動し、派生JSON破棄の失敗後もpullへ進むことを確かめる"
+            "（単独実行の所有CPUは約0.15秒）。"
+        ),
+    )
+    def test_generated_manifest_discard_failure_continues_update(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        local, _seed, _remote = _create_git_pair(tmp_path)
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+        monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
+        monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
+        monkeypatch.setattr(update_dotfiles_git, "_discard_generated_manifest_changes", lambda: False)
+        _patch_real_pull(monkeypatch, local)
+        chezmoi_calls: list[list[str]] = []
+        monkeypatch.setattr(subprocess, "run", _fake_run({}, chezmoi_calls))
+
+        assert update_dotfiles.main() == 1
+        assert [call[1] for call in chezmoi_calls if call[0] == "chezmoi"] == ["init", "status", "diff", "apply"]
+        err = capsys.readouterr().err
+        assert "派生JSONの差分を破棄できませんでしたが、更新を続けます" in err
+        assert "派生JSONの差分の破棄" in err
 
 
 class TestSyncReport:

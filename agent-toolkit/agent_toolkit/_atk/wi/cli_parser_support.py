@@ -1,8 +1,5 @@
 import argparse
-import math
-import re
 
-lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import filenames as _wi_filenames
 
@@ -32,25 +29,6 @@ _returnable_filename_completer = _wi_filenames.make_filename_completer(
 )
 
 _uwi_filename_completer = _wi_filenames.make_filename_completer(_wi_constants.WI_ACTIVE_STATES, _wi_constants.WI_TYPE_UWI)
-
-
-def _nonnegative_finite_float(value: str) -> float:
-    try:
-        parsed = float(value)
-    except ValueError as exc:
-        raise _cli_support.argument_type_error(f"数値ではない: {value}", "0以上の有限な数値を指定する") from exc
-    if not math.isfinite(parsed) or parsed < 0:
-        raise _cli_support.argument_type_error(f"0以上の有限な数値ではない: {value}", "0以上の有限な数値を指定する")
-    return parsed
-
-
-def _worktree_name(value: str) -> str:
-    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value) is None or ".." in value:
-        raise _cli_support.argument_type_error(
-            f"worktree名として使えない: {value}",
-            "worktree名は英数字で始め、英数字・`.`・`_`・`-`だけで指定し、`..`を含めない",
-        )
-    return value
 
 
 def _add_target_branch_filter_arg(parser: argparse.ArgumentParser) -> None:

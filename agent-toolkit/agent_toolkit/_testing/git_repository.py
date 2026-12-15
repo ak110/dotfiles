@@ -26,9 +26,9 @@ def leaf_git_commands(monkeypatch: pytest.MonkeyPatch) -> None:
     """
 
     def launch(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(command, **kwargs)  # noqa: PLW1510  # pylint: disable=subprocess-run-check
+        return subprocess.run(command, **kwargs)  # noqa: PLW1510
 
-    monkeypatch.setattr(git_command, "_launch", launch)  # pylint: disable=protected-access
+    monkeypatch.setattr(git_command, "_launch", launch)
 
 
 def run_git(

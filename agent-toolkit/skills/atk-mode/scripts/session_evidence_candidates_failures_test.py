@@ -117,7 +117,7 @@ def test_candidate_events_separates_failures_with_different_exit_codes_and_diagn
         failed_tool_event(9, "Exit code 3\n詳細3", tool="toolu_03"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert len(candidates[:-1]) == 3
     assert {candidate["candidate_kind"] for candidate in candidates[:-1]} == {"tool-failure"}
@@ -140,7 +140,7 @@ def test_candidate_events_classifies_auto_mode_denial_as_permission_denial() -> 
         failed_tool_event(5, "Exit code 1\n詳細", tool="toolu_02"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     by_kind: dict[str, list[dict[str, object]]] = {}
     for candidate in candidates[:-1]:
@@ -171,7 +171,7 @@ def test_quoted_runtime_diagnostics_keep_original_failure(tool: str, diagnostic:
     if tool == "CommandExecution":
         event.update(tool=tool, text=diagnostic, diagnostic=diagnostic, exit_code=1)
         kind = "command-failure"
-    candidates = evidence_candidates._candidate_events([event], [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([event], [], [])
     assert {row["candidate_kind"] for row in candidates[:-1]} == {kind}
     assert candidates[0]["locators"] == [{"record": "main", "line": 7}]
 
@@ -198,7 +198,7 @@ def test_candidate_events_excludes_empty_negative_search_results_of_claude_bash(
         _bash_failure(14, "rg -n needle docs || true", "Exit code 123"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     kept_lines = sorted(locator["line"] for candidate in candidates[:-1] for locator in candidate["locators"])
     assert kept_lines == [4, 6, 7, 8, 12, 13, 14]
@@ -220,7 +220,7 @@ def test_candidate_events_treats_quoted_operator_shaped_search_terms_as_data() -
         _bash_failure(10, "rg -n -F ';' docs", "Exit code 1\nrg: docs: No such file or directory"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     kept_lines = sorted(locator["line"] for candidate in candidates[:-1] for locator in candidate["locators"])
     assert kept_lines == [7, 9, 10]
@@ -318,5 +318,5 @@ def test_public_bundle_excludes_claude_wait_continuations(tmp_path: pathlib.Path
 )
 def test_powershell_arguments_keep_their_quote_and_path_contract(command: str, expected: list[str] | None) -> None:
     """分類の公開結果だけでは分からない検索語とWindowsパスのデータ同一性を確かめる。"""
-    actual = evidence_candidates._powershell_inner_args(["pwsh", "-Command", command])  # pylint: disable=protected-access
+    actual = evidence_candidates._powershell_inner_args(["pwsh", "-Command", command])
     assert actual == expected

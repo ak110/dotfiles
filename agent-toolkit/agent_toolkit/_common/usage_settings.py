@@ -58,6 +58,8 @@ MODEL_TYPES = ("orchestrate", "execute", "review", "review_fast", "chores", "cho
 STAGE_MODEL_KEYS = tuple(f"{stage}_models" for stage in MODEL_TYPES)
 
 
+CLAUDE_RESERVE_KEY = "claude_weekly_reserve"
+CLAUDE_RESERVE_UNTIL = "claude_weekly_reserve_until"
 TEMPORARY_KEYS = frozenset(
     {
         *STAGE_MODEL_KEYS,
@@ -65,12 +67,26 @@ TEMPORARY_KEYS = frozenset(
         "codex_payg_weekly_budget_usd",
         "gemini_payg_weekly_budget_usd",
         "claude_code_mode",
-        "claude_weekly_reserve",
+        CLAUDE_RESERVE_KEY,
     }
 )
 
 
-def temporary_values(state: dict[str, Any]) -> dict[str, str]:
+def claude_reserve_release(state: dict[str, Any]) -> dict[str, Any] | None:
+    """Claudeの取り置きの解除（`until`と対象の`account`）を返す。  pyfltr: allow-comment
+
+    `values`に解除を含む保存値は、期限を1つで共有していた版が書いたものなので、共有の期限を解除の期限として読む。
+    今の版は期限だけを`values`の外へ置く。更新前の版が、他の一時指定の期限まで解除が続くと読まないためである。
+    更新前の版は一時指定を書き込むたびに`reserve_account`を消すため、その版で戻した後の解除は無効になる。
+    """
+    account = state.get("reserve_account")
+    if CLAUDE_RESERVE_KEY in _saved_values(state):
+        return {"until": state.get("until"), "account": account}
+    until = state.get(CLAUDE_RESERVE_UNTIL)
+    return {"until": until, "account": account} if until and account else None
+
+
+def _saved_values(state: dict[str, Any]) -> dict[str, str]:
     values = state.get("values", {})
     if not isinstance(values, dict) or any(
         not isinstance(key, str) or not isinstance(value, str) for key, value in values.items()
@@ -79,18 +95,37 @@ def temporary_values(state: dict[str, Any]) -> dict[str, str]:
     return {key: value for key, value in values.items() if key in TEMPORARY_KEYS}
 
 
+def temporary_values(state: dict[str, Any]) -> dict[str, str]:
+    values = _saved_values(state)
+    if claude_reserve_release(state) is not None:
+        values[CLAUDE_RESERVE_KEY] = "off"
+    return values
+
+
+def temporary_deadlines(state: dict[str, Any]) -> tuple[Any, Any]:
+    """Claudeの取り置きの解除を除く一時指定の期限と、その解除の期限を返す。  pyfltr: allow-comment"""
+    shared = state.get("until") if temporary_values(state).keys() - {CLAUDE_RESERVE_KEY} else None
+    release = claude_reserve_release(state)
+    return shared, None if release is None else release.get("until")
+
+
+def expired(until: object) -> bool:
+    return until is not None and (not isinstance(until, str) or deadline(until) <= time.time())
+
+
 def temporary_settings(state: dict[str, Any] | None = None) -> dict[str, str]:
     """期限切れは現在の通常設定へ戻し、過去の保存値を書き戻さない。"""
     if state is None:
         state = read_settings()
-    until = state.get("until")
-    if until is not None and (not isinstance(until, str) or deadline(until) <= time.time()):
-        return {}
     values = temporary_values(state)
-    if "claude_weekly_reserve" in values:
-        profile = state.get("metadata", {}).get(f"{context_id()}:claude", {})
-        if not until or not profile.get("account") or profile["account"] != state.get("reserve_account"):
-            values.pop("claude_weekly_reserve")
+    values.pop(CLAUDE_RESERVE_KEY, None)
+    if expired(state.get("until")):
+        values = {}
+    release = claude_reserve_release(state)
+    if release is not None and release.get("until") and not expired(release["until"]):
+        account = state.get("metadata", {}).get(f"{context_id()}:claude", {}).get("account")
+        if account and account == release.get("account"):
+            values[CLAUDE_RESERVE_KEY] = "off"
     return values
 
 

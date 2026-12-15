@@ -20,7 +20,6 @@ from agent_toolkit._testing import codex_app_server_support, late_descendant
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
 # backendの内部境界を直接検証する。
-# pylint: disable=protected-access
 
 pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
 

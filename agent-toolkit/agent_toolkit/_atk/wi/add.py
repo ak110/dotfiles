@@ -436,18 +436,12 @@ def add_entries_locked(
             if effective_scope:
                 frontmatter_data["scope"] = effective_scope
             frontmatter_data["question_type"] = question_type
-            if choices:
-                frontmatter_data["choices"] = choices
             if repair_target is not None:
                 frontmatter_data["repair_target"] = repair_target
                 frontmatter_data["repair_kind"] = repair_kind
             if submitter_session is not None:
                 frontmatter_data["submitter_session"] = submitter_session
-            logical_body = (
-                f"\n{body.rstrip()}\n"
-                if question_type == QUESTION_TYPE_REPORT
-                else f"\n{_uwi.QUESTION_HEADING}\n\n{body}\n\n{_uwi.ANSWER_HEADING}\n\n{_uwi.ANSWER_MARKER}\n"
-            )
+            logical_body = body if body.startswith("\n") else f"\n{body}"
         else:
             logical_body = body if body.startswith("\n") else f"\n{body.rstrip()}\n"
             if item_dependencies:
@@ -474,7 +468,7 @@ def add_entries_locked(
         path.parent.mkdir(parents=True, exist_ok=True)
         _frontmatter.write_entry_text(path, content)
         if entry_type != WI_TYPE_AWI and question_type != QUESTION_TYPE_REPORT:
-            _uwi.warn_question_quality(filename, body, question_type)
+            _uwi.warn_question_quality(filename, body)
         generated.append((filename, content))
         counter += 1
     return generated
@@ -546,6 +540,7 @@ def add_entries(
         agent_cli=agent_cli,
         recheck=recheck,
         draft_sources=draft_sources,
+        now=now,
     )
     if entry_type == WI_TYPE_UWI:
         validate_report_destination(
@@ -643,12 +638,7 @@ def add_entries(
                 )
                 for filename, content in written
             )
-    if (
-        submitter_session is not None
-        and entry_type != WI_TYPE_AWI
-        and question_type != QUESTION_TYPE_REPORT
-        and not _uwi_watch.add(submitter_session, generated)
-    ):
+    if submitter_session is not None and entry_type != WI_TYPE_AWI and not _uwi_watch.add(submitter_session, generated):
         _outcome.report_warning(
             f"回答の通知先を記録できなかった: {'、'.join(generated)}",
             next_action="回答の有無は`atk wi show <ファイル名>`で確かめる",

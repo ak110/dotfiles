@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-# pylint: disable=protected-access
 """shell_checks_commit_inputsの契約テスト。"""
 
 import json
@@ -47,7 +45,6 @@ def test_bundled_commit_messages_reach_public_format_check(tmp_path, codex, form
         ("git grep -if pkill -- docs", True),
         ("git grep -iefoo -- pkill", True),
         ("git grep -iA1e pkill", False),
-        ("git grep -O'pkill worker' -iefoo", True),
         ("git grep -xe pkill -- docs", True),
         ("git grep -iefoo -- docs; pkill worker", True),
         ('git grep -ie"$(pkill worker)" -- docs', True),

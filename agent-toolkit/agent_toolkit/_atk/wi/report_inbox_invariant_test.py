@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """ユーザーの確認を待つinboxの報告が、自動処理の作業や回答待ちに入らないことを確かめる。  pyfltr: allow-comment
 
 報告はユーザーが確認するまでinboxに残る。選定・回答済みUWIの候補・未回答の集計・待ち対象・依存の解除の

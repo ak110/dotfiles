@@ -56,14 +56,6 @@ def _clip_utf8(text: str, limit: int) -> str:
     return body + marker
 
 
-def _full_body_lines(text: str, *, title: str) -> list[str]:
-    lines = []
-    for start in range(0, max(1, len(text)), 4000):
-        body = text[start : start + 4000]
-        lines.extend(["", f"## {title}（文字{start + 1}〜{start + len(body)}）", "", *_fence(body)])
-    return lines
-
-
 def _comparison_document_full(events: list[dict[str, Any]], detail_command: str) -> str:
     lines = [
         "",

@@ -24,7 +24,7 @@ _BACKGROUND_OUTPUT_NOTICE = (
 @pytest.fixture(autouse=True)
 def _isolate_failure_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """失敗署名の発生記録の保存先をテストごとの状態ディレクトリへ限定する。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")  # pylint: disable=protected-access
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
 
 
 def _work_dir(tmp_path: pathlib.Path) -> pathlib.Path:

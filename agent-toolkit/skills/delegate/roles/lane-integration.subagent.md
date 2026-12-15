@@ -35,7 +35,7 @@ writes_worktree: true
 2. mergeの競合とmerge後の検証の失敗は、統合の手順の「回復で成り立たせること」に従う。
    コマンド側の不具合やうっかり対策チェックの誤動作で`atk lane integrate`が進行不可になったときは、`atk lane integrate --force`や手動統合（`git merge --ff-only`・`atk wi adopt`など）で対応し、理由と不具合内容を報告へ残す。
    その際も硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）は守る。
-3. `adopt`と`reject`のメモを書く直前にdraft-wiとmanage-wiを起動する。
+3. `adopt`と`reject`のメモは`agent-toolkit:manage-wi/SKILL.md`「終了」に従って書く。
 4. 所有登録の`phase: finalized`を確かめてから返す（手動統合した場合は`atk lane report --force`でGit上の統合事実を照合して所有登録を`finalized`へ整合させる）。
 
 ### 複数レーンの集約

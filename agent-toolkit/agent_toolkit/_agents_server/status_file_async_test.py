@@ -1,7 +1,6 @@
 """非同期のファイル保存で、置換再試行と状態・終了の競合を検証する。"""
 
 # 保存境界の故障注入と管理中taskの回収を確認する。
-# pylint: disable=protected-access
 
 import asyncio
 import pathlib

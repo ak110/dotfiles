@@ -130,7 +130,7 @@ async def test_partial_batch_transfer_refreshes_statusline(tmp_path, monkeypatch
 
     error, message = (ActionableError, "所有者が並行更新されました") if conflict else (OSError, "状態を読み取れない")
     with pytest.raises(error, match=message):
-        await handoff._handoff_sessions("next", Mock(), predecessor="former", identifier=None)  # pylint: disable=protected-access
+        await handoff._handoff_sessions("next", Mock(), predecessor="former", identifier=None)
 
     assert [row.session_id for row in ownership.children("next", tmp_path)] == ["first"]
     display = json.loads((tmp_path / "agents-server" / "delegation-statusline.json").read_text(encoding="utf-8"))
@@ -261,7 +261,7 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
     async def scenario():
         manager = Mock()
         manager.status_owner.return_value = (None, None)
-        handoff = service()._handoff_sessions  # pylint: disable=protected-access
+        handoff = service()._handoff_sessions
         with pytest.raises(ActionableError, match="稼働中"):
             await handoff("middle", manager, predecessor="former", identifier=None)
         statuses.clear()
@@ -270,7 +270,7 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
         statuses["former"] = "終了"
         result = await handoff("middle", manager, predecessor="former", identifier="left")
         assert result == {"sessions": [{"session_id": "left", "owner": "middle"}], "skipped": []}
-        handoff = service()._handoff_sessions  # pylint: disable=protected-access
+        handoff = service()._handoff_sessions
         moved = await handoff("next", manager, predecessor="former", identifier="left")
         assert moved == {
             "sessions": [],
@@ -607,7 +607,7 @@ def test_second_transfer_of_a_collected_middle_keeps_the_first_wait_route(tmp_pa
     controller.managers = service_context.ServiceManagers(state_root=tmp_path)
     manager = Mock()
     manager.status_owner.return_value = ("next", "root.json")
-    taken = asyncio.run(controller._handoff_sessions("next", manager, predecessor="middle", identifier="child"))  # pylint: disable=protected-access
+    taken = asyncio.run(controller._handoff_sessions("next", manager, predecessor="middle", identifier="child"))
     assert taken["sessions"] == [{"session_id": "child", "owner": "next"}]
     grant = ownership.lookup("child", tmp_path)
     assert grant is not None and (grant.owner, grant.source_root, grant.source_writer) == ("next", "former", "root.json")

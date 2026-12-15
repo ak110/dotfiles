@@ -159,10 +159,6 @@ def _active_dependency_graph(
     return graph
 
 
-def _dependency_reaches(graph: dict[str, set[str]], start: str, target: str) -> bool:
-    return _dependency_path(graph, start, target) is not None
-
-
 def _dependency_path(graph: dict[str, set[str]], start: str, target: str) -> tuple[str, ...] | None:
     pending: list[tuple[str, ...]] = [(start,)]
     visited: set[str] = set()

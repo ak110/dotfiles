@@ -753,10 +753,10 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
         if not isinstance(boundary, int) or isinstance(boundary, bool) or boundary < entry["through_line"]:
             raise ValueError("準備済みscopeの観測行境界が不正")
         path = pathlib.Path(entry["path"])
-        loaded = session_family._load_records_checked(str(path), allow_partial_records=partial)  # pylint: disable=protected-access
+        loaded = session_family._load_records_checked(str(path), allow_partial_records=partial)
         if loaded.records is None and (relocated := _relocated_codex_record(record_id, path)) is not None:
             path = relocated
-            loaded = session_family._load_records_checked(str(path), allow_partial_records=partial)  # pylint: disable=protected-access
+            loaded = session_family._load_records_checked(str(path), allow_partial_records=partial)
         if loaded.records is None:
             raise ValueError(f"準備した元記録を再確認できない: {entry['path']}")
         prefix = [row for row in loaded.records if row.line <= boundary]

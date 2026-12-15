@@ -52,6 +52,38 @@ _GITHUB_TOKEN = re.compile(
 )
 
 
+_NUMERIC_VALUE = re.compile(r"[+-]?\d+(?:\.\d+)?")
+_IDENTIFIER_VALUE = re.compile(r"(?:[a-z_][a-z_]*(?:\.[a-z_][a-z_]*)*|None|True|False|[A-Za-z_])")
+
+
+def _unquote_value(value: str) -> tuple[str, bool]:
+    if len(value) >= 4 and value.startswith('\\"') and value.endswith('\\"'):
+        return value[2:-2], True
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        return value[1:-1], True
+    return value, False
+
+
+def _is_named_secret_value(value: str) -> bool:
+    inner, quoted = _unquote_value(value)
+    if _NUMERIC_VALUE.fullmatch(inner):
+        return False
+    return quoted or _IDENTIFIER_VALUE.fullmatch(inner) is None
+
+
+def contains_secret(text: str) -> bool:
+    """添付の拒否判定向けに、第三者が悪用しうる資格情報を含むか返す。  pyfltr: allow-comment
+
+    診断ログの伏せ字（`redact_secrets`）と規則を共有しつつ、秘匿名の項目に入った数値やコードの識別子代入は誤拒否しない。
+    """
+    if any(
+        pattern.search(text) is not None
+        for pattern in (_PRIVATE_KEY, _AUTHORIZATION, _SCHEME_CREDENTIAL, _URL_USERINFO, _QUERY_CREDENTIAL, _GITHUB_TOKEN)
+    ):
+        return True
+    return any(_is_named_secret_value(match.group(0)[len(match.group(1)) :]) for match in _NAMED_SECRET.finditer(text))
+
+
 def redact_secrets(text: str) -> str:
     text = _PRIVATE_KEY.sub(REDACTED, text)
     text = _AUTHORIZATION.sub(rf'\1"{REDACTED}"', text)

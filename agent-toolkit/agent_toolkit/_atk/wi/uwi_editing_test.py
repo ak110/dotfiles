@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
 import pathlib
 import subprocess
 
@@ -172,17 +170,15 @@ class TestUwiEdit:
             return subprocess.CompletedProcess(cmd, 0)
 
         monkeypatch.setattr(subprocess, "run", run)
-        assert (
-            _invoke_uwi_add(
-                tmp_path,
-                str(myrepo),
-                "--source",
-                "agent",
-                body=f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}",
-            ).code
-            == 0
-        )
+        # 本文の編集で問いを変えられるのは旧形式のUWIだけのため、旧形式の未回答の質問で確かめる。  # pyfltr: allow-comment
         path = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md")
+        path.write_text(
+            "---\ntarget_repo: github.com/example/myrepo\ntype: uwi\nstate: inbox\nsource: agent\n"
+            "question_type: yes-no\n---\n\n"
+            f"## 質問\n\nこの方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}\n\n"
+            f"## 回答\n\n{uwi_module.ANSWER_MARKER}\n",
+            encoding="utf-8",
+        )
         before = path.read_bytes()
         capsys.readouterr()
         if interactive:
@@ -219,7 +215,8 @@ class TestUwiEdit:
             atk.main(["wi", "show", filename, "--skip-pull"], home=tmp_path)
         assert shown.value.code == 0
         shown_text = capsys.readouterr().out
-        question_body = shown_text[shown_text.index(uwi_module.QUESTION_HEADING) :]
+        # スレッド形式の本文は表題から始まる。表示した本文をそのまま渡しても投稿は書き換わらない。  # pyfltr: allow-comment
+        question_body = shown_text[shown_text.index("\n# ") + 1 :]
         with pytest.raises(SystemExit) as edited:
             atk.main(["wi", "edit", filename, *_body_file_args(tmp_path, question_body)], home=tmp_path)
         assert edited.value.code == 0

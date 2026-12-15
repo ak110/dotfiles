@@ -71,13 +71,13 @@ async def test_retry_same_claude_before_wait(monkeypatch, tmp_path, kind):
 @pytest.mark.parametrize(
     ("guard", "percent", "override", "other", "budget", "expected"),
     [
-        ("true", 47.9, None, False, "50", "payg"),
-        ("true", 47.9, None, True, "50", None),
-        ("true", 47.9, None, False, "0", None),
-        ("true", 47.8, None, False, "50", "subscription"),
-        ("true", 47.7, None, False, "50", "subscription"),
-        ("false", 47.9, None, False, "50", "subscription"),
-        ("true", 47.9, "着手済みのレビュー", False, "50", "subscription"),
+        ("true", 55.6, None, False, "50", "payg"),
+        ("true", 55.6, None, True, "50", None),
+        ("true", 55.6, None, False, "0", None),
+        ("true", 55.5, None, False, "50", "subscription"),
+        ("true", 55.4, None, False, "50", "subscription"),
+        ("false", 55.6, None, False, "50", "subscription"),
+        ("true", 55.6, "着手済みのレビュー", False, "50", "subscription"),
     ],
 )
 def test_credit_shortage_respects_subscription_guard(
@@ -98,7 +98,7 @@ def test_credit_shortage_respects_subscription_guard(
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
     limit_policies.use(monkeypatch, "claude", reserve_percent=10 if guard == "true" else None)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:sonnet/high" + (",codex:gpt-6-sol/high" if other else ""))
-    # 週の半分が過ぎると取り置きは4.4%に減り、使用率が95.6%の半分（47.8%）を超えると保護が働く。  # pyfltr: allow-comment
+    # 週の半分の経過では、週の90%経過より前に100%へ達するペース（55.6%）で保護が働く。  # pyfltr: allow-comment
     now = 2_000_000_000
     monkeypatch.setattr(time, "time", lambda: now)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max"})

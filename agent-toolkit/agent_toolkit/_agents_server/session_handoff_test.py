@@ -138,7 +138,7 @@ async def test_weekly_fallback_checks_its_own_quota_only_at_continuation(monkeyp
         if evidence:
             current.preferred_codex_quota = {"provider": "openai"}
         check = AsyncMock(return_value=recovered)
-        previous_backend = manager._backend  # noqa: SLF001  # pylint: disable=protected-access
+        previous_backend = manager._backend  # noqa: SLF001
         monkeypatch.setattr(manager, "_resolve_start_candidates", AsyncMock(return_value=([preferred], {}, preferred)))
         monkeypatch.setattr(
             manager,
@@ -467,7 +467,7 @@ async def test_task_handoff_keeps_delivered_role_prompt_and_continues_handoff_re
         _complete(predecessor, message="計画に基づく進捗全文")
         response = await mcp_tools.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
-        document = launch_requests.resolve_task_document_path("exec")  # pylint: disable=protected-access
+        document = launch_requests.resolve_task_document_path("exec")
         assert str(document) in successor.prompt
         original, _notice = delegated_session.split_own_contract_notice(predecessor.prompt)
         assert (

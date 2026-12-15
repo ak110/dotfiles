@@ -43,7 +43,6 @@ from agent_toolkit._testing.codex_plugin_support import _owned_async_child
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
 
 # backendの内部境界を直接検証する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 

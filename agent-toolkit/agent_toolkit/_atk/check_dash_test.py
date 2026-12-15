@@ -12,7 +12,7 @@ import tomllib
 import pytest
 
 from agent_toolkit._testing import (
-    fork_runner as _fork_runner,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+    fork_runner as _fork_runner,  # noqa: E402
 )
 
 _SCRIPT = pathlib.Path(__file__).resolve().parent / "check_dash.py"

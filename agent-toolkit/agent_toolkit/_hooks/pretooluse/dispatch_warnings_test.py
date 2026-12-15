@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-# pylint: disable=protected-access
 """dispatch_warningsの契約テスト。"""
 
 import json
@@ -46,7 +44,7 @@ def test_pending_background_output_read_distinguishes_progress_from_result(monke
     assert ("同じ出力ファイルを全量読み直して" in context) is pending
 
 
-@pytest.mark.parametrize("module_name", sorted(hook._SUBCOMMANDS))  # noqa: SLF001  # pylint: disable=protected-access
+@pytest.mark.parametrize("module_name", sorted(hook._SUBCOMMANDS))  # noqa: SLF001
 def test_warn_notices_are_not_written_to_stderr(module_name: str) -> None:
     package_dir = pathlib.Path(pretooluse.__file__).parent
     if module_name == "pretooluse":
@@ -121,9 +119,9 @@ def test_irremovable_warning_does_not_advance_removable_repeat_count(
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
 
     def emit_controlled_warning(_tool_name: str, tool_input: dict, _cwd: str, _payload: dict) -> Decision:
-        notice = pretooluse._llm_notice(  # noqa: SLF001  # pylint: disable=protected-access
+        notice = pretooluse._llm_notice(  # noqa: SLF001
             "controlled warning",
-            tag=pretooluse._WARN_TAG,  # noqa: SLF001  # pylint: disable=protected-access
+            tag=pretooluse._WARN_TAG,  # noqa: SLF001
             fix="retry",
             removable_cause=bool(tool_input["removable"]),
         )

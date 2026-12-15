@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import github_submission_approval as _github_approval
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import (
     POST_APPROVAL_CHOICES,
     QUESTION_TYPE_POST_APPROVAL,
@@ -22,6 +23,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_HOLD,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
+    WI_STATE_REJECTED,
     WI_TYPE_UWI,
 )
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
@@ -55,11 +57,14 @@ def _resolve_active_entry(
     private_notes: pathlib.Path,
     filename: str,
     state: str | None = None,
+    *,
+    include_closed: bool = False,
 ) -> pathlib.Path:
-    if state is not None and state not in (*WI_PROCESSABLE_STATES, WI_STATE_HOLD):
+    closed = (WI_STATE_ADOPTED, WI_STATE_REJECTED) if include_closed else ()
+    if state is not None and state not in (*WI_PROCESSABLE_STATES, WI_STATE_HOLD, *closed):
         raise WebInputError(f"stateが不正です: {state}", next_action="stateはinbox、processingまたはholdで指定してください")
     normalized = _wi_filenames.validate_filename(filename, private_notes).name
-    states = (state,) if state else _ANSWER_TARGET_STATES
+    states = (state,) if state else (*_ANSWER_TARGET_STATES, *closed)
     dated = unique_dated_entry_path(private_notes, normalized)
     candidates = (dated,) if dated is not None else iter_entry_paths(private_notes)
     for candidate in candidates:
@@ -117,12 +122,20 @@ def answer_uwi(
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
     expected_content: str | None = None,
     allow_clear: bool = False,
+    edit_latest: bool = False,
 ) -> bool:
+    """UWIへユーザーの回答を書く。変更したら`True`を返す。
+
+    旧形式は回答欄を置き換える（`allow_clear`なら空で取り消す）。
+    スレッド形式はユーザーの投稿を積む。`edit_latest`では、次のエージェントの投稿がまだない最新のユーザー投稿を
+    書き換え、`allow_clear`なら空で取り消す。閉じたスレッドへの投稿は`inbox`へ戻す。
+    pyfltr: allow-comment
+    """
     if not answer.strip() and not allow_clear:
         raise WebInputError("回答本文が空です", next_action="回答を記入して再実行する")
     with storage.mutation(private_notes) as mutation:
         try:
-            path = _resolve_active_entry(private_notes, filename, state)
+            path = _resolve_active_entry(private_notes, filename, state, include_closed=True)
             text = _frontmatter.decode_entry_text(path.read_bytes())
         except (OSError, UnicodeError) as error:
             if expected_content is None:
@@ -131,6 +144,13 @@ def answer_uwi(
         if expected_content is not None and text != expected_content:
             raise RuntimeError("編集中に他プロセスが対象を変更しました")
         require_uwi_entry(path, text)
+        parsed_text = _frontmatter.parse_frontmatter(text)
+        if parsed_text is not None and _uwi_thread.is_thread(parsed_text[1]):
+            return _post_user_answer(
+                private_notes, path, parsed_text, answer, edit_latest=edit_latest, allow_clear=allow_clear, mutation=mutation
+            )
+        if _wi_entries.entry_state_of(path, text) not in _ANSWER_TARGET_STATES:
+            raise FileNotFoundError(filename)
         if not answer.strip() and not _wi_uwi_scan.is_uwi_answered(text):
             raise WebInputError("削除できる回答がありません", next_action="現在の回答を確認してから再実行する")
         if ANSWER_MARKER not in text:
@@ -164,12 +184,7 @@ def answer_uwi(
         if text != content:
             _frontmatter.write_entry_text(path, content)
         if auto_adopt:
-            _wi_entries.stamp_result(path, outcome=WI_STATE_ADOPTED, now=datetime.datetime.now(datetime.UTC))
-            parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
-            assert parsed is not None
-            metadata, body = parsed
-            metadata["state"] = WI_STATE_ADOPTED
-            _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, body))
+            _adopt_answered(path)
             mutation.commit(
                 "chore: answer and adopt uwi item",
                 [str(path.relative_to(private_notes))],
@@ -177,6 +192,94 @@ def answer_uwi(
         else:
             mutation.commit("chore: answer uwi item", [str(path.relative_to(private_notes))])
     return True
+
+
+def _post_user_answer(
+    private_notes: pathlib.Path,
+    path: pathlib.Path,
+    parsed: tuple[dict, str],
+    answer: str,
+    *,
+    edit_latest: bool,
+    allow_clear: bool,
+    mutation: _wi_sync.Mutation,
+) -> bool:
+    metadata, body = parsed
+    try:
+        thread = _uwi_thread.parse(body)
+    except _uwi_thread.ThreadFormatError as error:
+        raise WebInputError(
+            f"UWIのスレッドを読めません: {path.name}（{error}）",
+            next_action=recover_from_failure(
+                component="UWIの回答反映",
+                evidence="保存原本",
+                first_step=f"`atk wi show {path.name}`で投稿の標識を確認する",
+                retry="元の内容を保持し、保存内容を修復してから未反映の回答を反映する",
+            ),
+        ) from error
+    posts = list(thread.posts)
+    state = _wi_entries.entry_state_of(path)
+    closed = state in (WI_STATE_ADOPTED, WI_STATE_REJECTED)
+    # 閉じたUWIの投稿は編集・取り消しせず、新しい返信として積んでinboxへ戻す。  pyfltr: allow-comment
+    editable = None if closed else thread.editable_user_post()
+    if edit_latest and editable is not None:
+        if not answer.strip():
+            if not allow_clear:
+                raise WebInputError("回答本文が空です", next_action="回答を記入して再実行する")
+            posts.pop()
+        elif answer.strip("\n") == editable.body:
+            return False
+        else:
+            posts[-1] = _uwi_thread.user_post(answer)
+    elif not answer.strip():
+        raise WebInputError(
+            "取り消せる回答がありません",
+            next_action="閉じたUWIとエージェントの投稿の後の訂正は、新しい返信として書く",
+        )
+    else:
+        posts.append(_uwi_thread.user_post(answer))
+    updated = thread.with_posts(posts)
+    if closed:
+        metadata["state"] = WI_STATE_INBOX
+    approval = updated.approval()
+    effective = approval[1].body if approval is not None and approval[1] is not None else ""
+    if approval is not None and (state_after_answer := _github_approval.resolution(metadata, effective)) is not None:
+        changed = _github_approval.apply(
+            private_notes, path, metadata, updated.render(), _uwi_thread.first_post_document(updated), state_after_answer
+        )
+        mutation.commit("chore: answer GitHub submission", changed)
+        return True
+    if approval is not None and ("permission_request" in metadata or "operation_approval" in metadata):
+        operation_approvals.bind_answer(
+            metadata, approval[0].approval_text(), effective, choices=[choice.label for choice in approval[0].choices]
+        )
+    auto_adopt = (
+        approval is not None
+        and approval[1] is not None
+        and approval[1] is posts[-1]
+        and metadata.get("question_type") == QUESTION_TYPE_POST_APPROVAL
+        and tuple(choice.label for choice in approval[0].choices) == POST_APPROVAL_CHOICES
+        and effective.strip() == POST_APPROVAL_CHOICES[0]
+    )
+    _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, updated.render()))
+    if auto_adopt:
+        _adopt_answered(path)
+        mutation.commit("chore: answer and adopt uwi item", [str(path.relative_to(private_notes))])
+    else:
+        mutation.commit(
+            "chore: reopen uwi item with answer" if closed else "chore: answer uwi item",
+            [str(path.relative_to(private_notes))],
+        )
+    return True
+
+
+def _adopt_answered(path: pathlib.Path) -> None:
+    _wi_entries.stamp_result(path, outcome=WI_STATE_ADOPTED, now=datetime.datetime.now(datetime.UTC))
+    parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    metadata, body = parsed
+    metadata["state"] = WI_STATE_ADOPTED
+    _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, body))
 
 
 def _is_affirmative_post_approval(text: str, answer: str) -> bool:
@@ -255,7 +358,10 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             print(f"--- {path.name} ---")
             print(path.read_text(encoding="utf-8"))
             snapshot = path.read_bytes()
-        tmp_path = _wi_cli_input.copy_to_tempfile(snapshot)
+        # スレッド形式は回答欄を持たないため、編集用の写しの末尾にだけ回答欄の標識を置く。  pyfltr: allow-comment
+        # 標識の後ろを新しい投稿にする。  pyfltr: allow-comment
+        thread = _wi_uwi_scan.is_thread_text(_frontmatter.decode_entry_text(snapshot))
+        tmp_path = _wi_cli_input.copy_to_tempfile(snapshot + f"\n{ANSWER_MARKER}\n".encode() if thread else snapshot)
         # 時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは解放済みである。
         result = subprocess.run([editor, str(tmp_path)], check=False)
         if result.returncode != 0:
@@ -267,7 +373,7 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             editor_failed = True
             break
         answered = tmp_path.read_bytes()
-        if answered == snapshot:
+        if answered == snapshot or (thread and answered.rstrip() == (snapshot + f"\n{ANSWER_MARKER}\n".encode()).rstrip()):
             tmp_path.unlink(missing_ok=True)
             continue
         edited_text = _frontmatter.decode_entry_text(answered)

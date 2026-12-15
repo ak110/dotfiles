@@ -565,21 +565,6 @@ def _probe_candidate(
         )
 
 
-def claude_cli_payg_available(env: dict[str, str], cwd: pathlib.Path, prompt: str, *, cancelled: threading.Event) -> bool:
-    context = ProbeContext(
-        title=None,
-        prompt=prompt,
-        role="cli",
-        claude_connection=_connection.Connection("payg"),
-        notify=lambda _message, _next: None,
-        cancelled=cancelled,
-    )
-    try:
-        return _probe_candidate("claude", {}, env, cwd, "claude (connection: payg)", context) is None
-    except _process_tree.ProcessCancelled:
-        return False
-
-
 def _probe_candidate_owned(
     orchestrator: str,
     probe_models: dict[str, str],

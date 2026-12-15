@@ -13,7 +13,7 @@ from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._testing import wi_entry_files
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
     _hold_route,
@@ -39,9 +39,8 @@ async def test_status_updates_at_boundary_without_new_utterances(
 
     async def refresh_boundary() -> None:
         store.request("loop-status")
-        async with asyncio.timeout(5):
-            while (store.get("loop-status").value or {}).get("at") != now:
-                await asyncio.sleep(0.01)
+        while (store.get("loop-status").value or {}).get("at") != now:
+            await asyncio.sleep(0.01)
 
     async with _serve(app, browser) as (_context, page, port):
         await page.clock.install(time=datetime.datetime.fromtimestamp(start, datetime.UTC))

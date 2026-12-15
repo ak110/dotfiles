@@ -432,7 +432,7 @@ def test_tracked_index_skips_walk_until_change_or_rescan_interval(
         2,
     )
 
-    clock[0] += entry_index._RESCAN_SECONDS + 1  # pylint: disable=protected-access
+    clock[0] += entry_index._RESCAN_SECONDS + 1
     index.scan(("inbox",))
     assert walks == 3
 

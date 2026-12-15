@@ -209,7 +209,7 @@ export function syncNotificationButton() {
   button.hidden = typeof Notification === 'undefined' || Notification.permission !== 'default';
 }
 
-// 既知集合はファイル名で持ち、削除後の同名の再登録を通知しない。 pyfltr: allow-comment
+// 既知集合はファイル名（スレッド形式のUWIは投稿の鍵も）で持ち、削除後の同名の再登録を通知しない。 pyfltr: allow-comment
 export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
   const generation = ++wiState.knownEntryRequestGeneration;
   let payload;
@@ -222,17 +222,36 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
     throw error;
   }
   if (generation !== wiState.knownEntryRequestGeneration) return;
-  const allEntries = Array.isArray(payload.entries) ? payload.entries : [];
+  // 閉じる一言は閉じた後にだけ現れ、未終了の一覧に載らないため別に取得する。 pyfltr: allow-comment
+  let closing = [];
+  try {
+    const notices = await (api('/api/uwi-closing-notices', {timing}));
+    closing = Array.isArray(notices.entries) ? notices.entries : [];
+  } catch {
+    closing = [];
+  }
+  if (generation !== wiState.knownEntryRequestGeneration) return;
+  const allEntries = [...(Array.isArray(payload.entries) ? payload.entries : []), ...closing];
+  // スレッド形式のUWIは、通知するエージェントの投稿（問いと、ユーザーの投稿の直後の投稿）ごとに1回知らせる。 pyfltr: allow-comment
+  const notifyKeys = entry => Array.isArray(entry.notify_posts)
+    ? entry.notify_posts.map(post => `${entry.filename}#${post}`)
+    : entry.answered === false ? [entry.filename] : [];
   const added = wiState.knownEntryBaselineReady && notify
-    ? allEntries.filter(entry => entry.kind === 'uwi' && entry.answered === false &&
-        PROCESSABLE_STATES.has(entry.state) && !wiState.knownEntryFilenames.has(entry.filename))
+    ? allEntries.filter(entry => entry.kind === 'uwi' && (PROCESSABLE_STATES.has(entry.state) || closing.includes(entry)) &&
+        notifyKeys(entry).some(key => !wiState.knownEntryFilenames.has(key)))
     : [];
-  allEntries.forEach(entry => wiState.knownEntryFilenames.add(entry.filename));
+  // Web Pushと同じく、1件目の問いだけを「新規未回答UWI」、それ以外の投稿を「UWIに新しい投稿」とする。 pyfltr: allow-comment
+  const newPosts = added.some(entry => Array.isArray(entry.notify_posts) && notifyKeys(entry)
+    .some(key => !wiState.knownEntryFilenames.has(key) && key !== `${entry.filename}#${entry.first_post}`));
+  allEntries.forEach(entry => {
+    wiState.knownEntryFilenames.add(entry.filename);
+    notifyKeys(entry).forEach(key => wiState.knownEntryFilenames.add(key));
+  });
   wiState.knownEntryBaselineReady = true;
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   if (!added.length || await pushHandlesNotifications()) return;
   const filenames = added.map(entry => entry.filename);
-  new Notification('新規未回答UWI', {
+  new Notification(newPosts ? 'UWIに新しい投稿' : '新規未回答UWI', {
     body: filenames.length === 1 ? filenames[0] : `${filenames.length}件: ${filenames.join('、')}`
   });
 }

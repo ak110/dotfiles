@@ -9,11 +9,11 @@ from agent_toolkit._atk import config_settings, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import isolation
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -199,7 +199,9 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
         await expect(row.locator('.metric-track[data-period="five-hour"]')).to_have_count(1)
     unscheduled = rows.filter(has=page.locator('h5[id*="%22unscheduled%22"]'))
     await expect(unscheduled.locator(".metric-percent")).to_have_text("使用率 不明")
-    await expect(unscheduled.get_by_text("次回リセット", exact=True)).to_have_count(0)
+    # pyfltr: allow-comment 期間のある枠は時刻が分からなくても次回リセットの行を残し、不明と示す。
+    await expect(unscheduled.get_by_text("次回リセット", exact=True)).to_be_visible()
+    await expect(unscheduled.locator(".metric-details dd")).to_have_text("不明")
 
 
 async def test_reset_inventory_distinguishes_zero_and_missing(

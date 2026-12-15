@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """agent-toolkit/agent_toolkit/_hooks/pretooluse/content_checks.py のテスト。
 
 subprocessで起動しexit code・stderr・stdoutを検証する。

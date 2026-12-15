@@ -207,7 +207,7 @@ def test_installer_uses_common_windows_trust_source(monkeypatch: pytest.MonkeyPa
         lambda command, **kwargs: subprocess.CompletedProcess(command, 0, "", ""),
     )
 
-    result = setup_codex_cli._run_installer(None)  # noqa: SLF001  # pylint: disable=protected-access
+    result = setup_codex_cli._run_installer(None)  # noqa: SLF001
 
     assert result is not None and result.returncode == 0
     assert options[0]["verify"] is trust

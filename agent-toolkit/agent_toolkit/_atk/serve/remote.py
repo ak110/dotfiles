@@ -190,7 +190,7 @@ SSH_CREATIONFLAGS = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else
 
 
 async def run_ssh(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
-    from agent_toolkit._atk.serve import ssh_mux  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import ssh_mux  # noqa: PLC0415
 
     proc = await ssh_mux.create_process(
         *cmd,
@@ -513,7 +513,7 @@ async def run_remote_helper(
 
 # pyfltr: allow-comment 接続先のヘルパーも本モジュールを読むため、接続元専用の依存は使う関数の中で読み込む。
 async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *, timeout: float) -> str:
-    from agent_toolkit._common import network_retry  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import network_retry  # noqa: PLC0415
 
     first_attempt = True
 
@@ -533,7 +533,7 @@ async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *
 
 
 async def _shared_ssh_options(host: str, options: tuple[str, ...], timeout: float) -> tuple[tuple[str, ...], float, str | None]:
-    from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
@@ -595,12 +595,12 @@ async def start_resident_helper(
     常駐の起動は成否が後から分かるため、起動の前に同じ依存のPythonを単発SSHで起動して、索引へ出ずに起動できる
     Pythonのバージョンを`_launch`で確かめる。
     """
-    from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415
 
     options, remaining, socket = await _shared_ssh_options(host, ssh_options, _PREPARE_TIMEOUT_SEC)
     python, _ = await _launch(host, options, ["-c", "pass"], timeout=remaining)
 
-    from agent_toolkit._atk.serve import ssh_mux  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import ssh_mux  # noqa: PLC0415
 
     proc = await ssh_mux.create_process(
         "ssh",

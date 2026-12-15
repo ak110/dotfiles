@@ -1,8 +1,6 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """Codex backendの子session追跡と再開結果の公開を検証する。"""
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import json
@@ -20,7 +18,6 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
-    _STATE_TIMEOUT,
     _await_state,
     _codex_parent_with_child,
     _complete_codex_turn_with_child,
@@ -208,7 +205,7 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
             assert not resumed
 
             session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
-            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=_STATE_TIMEOUT)
+            stdout, stderr = await process.communicate()
             assert process.returncode == 0, stderr.decode()
             rows = [json.loads(line) for line in stdout.decode().splitlines()]
             assert len(rows) == 1

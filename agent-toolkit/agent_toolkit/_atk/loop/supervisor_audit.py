@@ -86,6 +86,7 @@ class Audits(FailureStreaks):
                         f"（照会した状態: {status or '不明'}）",
                         flush=True,
                     )
+                    self._record_audit_failure(now, f"timeout: {AUDIT_TIMEOUT_SECONDS}秒応答なし（状態 {status or '不明'}）")
                 self.ops.stop(st.audit_session)
                 st.audit_session = None
                 st.audit_ended = False
@@ -126,12 +127,13 @@ class Audits(FailureStreaks):
         if launch.state == "started" and launch.session_id:
             st.audit_session = launch.session_id
             if (early := self._claim_early_end(launch.session_id)) is not None:
-                self._receive_audit(*early)
+                self._receive_audit(*early, now)
         elif launch.state == "pending" and now - (st.audit_started_at or now) < LAUNCH_TIMEOUT_SECONDS:
             return
         else:
             if launch.state != "failed":
                 st.audit_abandoned[key] = now
+            self._record_audit_failure(now, f"{launch.state}: {launch.detail}" if launch.detail else launch.state)
             print(f"監査役を起動できない（{launch.state}）: {launch.detail}。次の間隔で起動し直す", flush=True)
         st.audit_attempt += 1
         st.audit_launching = False
@@ -200,7 +202,14 @@ class Audits(FailureStreaks):
             arguments["payg_only_engines"] = payg
         return arguments
 
-    def _receive_audit(self, seq: int, row: Mapping[str, Any]) -> None:
+    def _record_audit_failure(self, now: float, reason: str) -> None:
+        st = self.state
+        st.audit_failure_count += 1
+        st.audit_last_failure_at = now
+        compact = " ".join(reason.split())
+        st.audit_last_failure_reason = compact[:200] if compact else "理由不明"
+
+    def _receive_audit(self, seq: int, row: Mapping[str, Any], now: float) -> None:
         """監査役の返却を次の監査役へ残し、伝言があればオーケストレーターへ渡す項目にする。  pyfltr: allow-comment
 
         次の監査役が前回の指摘の処置を確かめられるよう、直近の返却だけを`audit/last.md`へ上書きで残す。
@@ -213,12 +222,27 @@ class Audits(FailureStreaks):
         except OSError:
             text = ""
         if row.get("status") != "completed" or not text:
+            status = row.get("status")
+            error = row.get("error")
+            detail = f"状態 {status}" if status is not None else "状態 不明"
+            if isinstance(error, Mapping):
+                summary = error.get("message") or error.get("detail") or error.get("resultContract") or str(error)
+                detail = f"{detail}: {summary}"
+            elif error:
+                detail = f"{detail}: {error}"
+            else:
+                detail = f"{detail}: 結果を返さずに終了"
+            self._record_audit_failure(now, detail)
             print(
-                f"監査役{st.audit_session}が結果を返さずに終わった（状態 {row.get('status')}）。"
+                f"監査役{st.audit_session}が結果を返さずに終わった（状態 {status}）。"
                 f"会話を破棄して次の間隔で起動し直す。原因はatk agents logs {st.audit_session}で確かめる",
                 flush=True,
             )
             return
+        st.audit_succeeded_at = now
+        st.audit_failure_count = 0
+        st.audit_last_failure_at = None
+        st.audit_last_failure_reason = None
         atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
         # 結果はオーケストレーターの会話に残し、process-loop画面の会話の表示に時系列で出す。  # pyfltr: allow-comment
         # 監査のための別の記録は溜めない。  # pyfltr: allow-comment

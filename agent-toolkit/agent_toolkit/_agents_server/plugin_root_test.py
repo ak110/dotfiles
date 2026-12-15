@@ -149,7 +149,7 @@ def test_cli_entry_marks_the_copy_it_runs_from(tmp_path, monkeypatch):
     monkeypatch.setattr(atk, "__file__", str(copy / "agent_toolkit" / "atk.py"))
     monkeypatch.setattr(atk, "main", lambda: None)
     with pytest.raises(SystemExit):
-        atk._run_cli()  # noqa: SLF001  # pylint: disable=protected-access
+        atk._run_cli()  # noqa: SLF001
     assert marker.stat().st_mtime > 0
 
 
@@ -277,7 +277,7 @@ def test_service_start_reservation_keeps_shared_root_until_the_child_registers(t
 
     monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [ElevatedChild()])
     with (tmp_path / "stderr.log").open("ab") as stderr:
-        child = service_forward._launch_service(  # pylint: disable=protected-access
+        child = service_forward._launch_service(
             [sys.executable, "-c", "pass"], [{}], stderr=stderr, cwd=root, env=dict(os.environ)
         )
     child.wait()

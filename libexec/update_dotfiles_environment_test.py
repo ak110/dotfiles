@@ -1,7 +1,5 @@
 """update-dotfilesが子工程へ渡す環境の契約を検証する。"""
 
-# pylint: disable=protected-access
-
 import update_dotfiles
 import update_dotfiles_runtime
 

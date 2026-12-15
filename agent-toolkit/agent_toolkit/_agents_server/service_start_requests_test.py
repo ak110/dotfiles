@@ -3,9 +3,9 @@ import threading
 import uuid
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult
+from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import manager_start, service_start_requests, session_handoff
+from agent_toolkit._agents_server import manager_start, service_start_requests, session_errors, session_handoff
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
@@ -162,7 +162,7 @@ async def test_handoff_submit_answers_once_the_record_is_reserved_and_the_launch
         query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
         return (await requests.call("owner", query, start)).structured_content
 
-    accepted = await asyncio.wait_for(requests.call("owner", submit, start), 5)
+    accepted = await requests.call("owner", submit, start)
     assert accepted.structured_content["request_status"] == "pending"
     again = await requests.call("owner", submit, start)
     assert again.structured_content["request_status"] == "pending" and starts == 1
@@ -219,7 +219,7 @@ async def test_handoff_submit_answers_before_the_predecessor_conversation_is_ext
         )
         launched = len(backend.start_calls)
         with manager_start.HANDOFF_RESERVE.set(reserve), manager_start.HANDOFF_FINISH.set(finish):
-            accepted = await asyncio.wait_for(requests.call("owner", submit, start), 5)
+            accepted = await requests.call("owner", submit, start)
         assert accepted.structured_content["request_status"] in {"pending", "failed"}
         if extraction == "held":
             # 抽出が終わっていない間に受付が返り、後任はまだ起動していない。  # pyfltr: allow-comment
@@ -296,7 +296,7 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
         await receipt
     try:
         acknowledge.set()
-        await asyncio.wait_for(entered.wait(), timeout=1)
+        await entered.wait()
         reconnected = service_start_requests.StartRequests(tmp_path, "next-process")
         pending = (await reconnected.call("owner", query, start)).structured_content
         assert pending == {"request_id": request_id, "request_status": "pending", "cwd": str(tmp_path)}
@@ -478,3 +478,49 @@ async def test_handoff_candidate_carries_the_successor_label_when_recorded(tmp_p
     assert response["label"] == "lane-05-ui-ux-review"
     # pyfltr: allow-comment 候補の巡回で前の候補が失敗すると複数件記録されるため、件数に依らず全ての候補のlabelを確かめる。
     assert recorded and set(recorded) == {"lane-05-ui-ux-review"}
+
+
+def _marked_before_creation() -> Exception:
+    error = ValueError("Codexの利用可能な接続がありません")
+    session_errors.mark_start_not_created(error, "candidate_preparation")
+    return error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("outcome", "expected_state", "expected_diagnostic"),
+    [
+        (_marked_before_creation, "failed", "stage=candidate_preparation (ValueError): ValueError: Codexの利用可能な接続"),
+        (lambda: RuntimeError("作成後の失敗"), "unknown", "RuntimeError: 作成後の失敗"),
+        (
+            lambda: CallToolResult(content=[TextContent(type="text", text="誤り応答の本文")], is_error=True),
+            "unknown",
+            "誤り応答の本文",
+        ),
+    ],
+)
+async def test_start_failure_keeps_the_reason_and_fails_only_before_creation(
+    tmp_path, monkeypatch, outcome, expected_state, expected_diagnostic
+):
+    """作成前の印がある例外だけを`failed`にし、どの失敗も理由を`diagnostics`に残す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "process")
+    requests = service_start_requests.StartRequests(tmp_path, "process")
+
+    async def start(_params):
+        value = outcome()
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    request_id = str(uuid.uuid4())
+    arguments = {"cwd": str(tmp_path), "mode": "explore", "prompt": "調査"}
+    submit = CallToolRequestParams(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
+    query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+    try:
+        await requests.call("owner", submit, start)
+        await asyncio.gather(*requests.tasks, return_exceptions=True)
+        result = (await requests.call("owner", query, start)).structured_content
+    finally:
+        await requests.close()
+    assert result["request_status"] == expected_state
+    assert result["diagnostics"][0].startswith(expected_diagnostic)

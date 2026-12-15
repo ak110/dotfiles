@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # StatusFileWriterの保存・回収状態を移譲する実装であり、同じpackageの内部契約を共有する。
-# pylint: disable=protected-access
 import asyncio
 import dataclasses
 import pathlib

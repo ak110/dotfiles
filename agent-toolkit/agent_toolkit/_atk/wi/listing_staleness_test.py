@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
 import datetime
 import json
 import pathlib
@@ -145,7 +143,7 @@ def test_staleness_uses_fixed_time_and_commit_age(
     text = "---\ntarget_commit: 0123456789abcdef\n---\n\n# item\n"
     now = datetime.datetime(2024, 9, 22, 0, 0, tzinfo=datetime.UTC)
 
-    assert listing._staleness(text, pathlib.Path("/target/repository"), now) == expected  # pylint: disable=protected-access
+    assert listing._staleness(text, pathlib.Path("/target/repository"), now) == expected
 
 
 def test_staleness_reports_unavailable_history(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -156,9 +154,7 @@ def test_staleness_reports_unavailable_history(monkeypatch: pytest.MonkeyPatch) 
     )
     text = "---\ntarget_commit: missing\n---\n\n# item\n"
 
-    assert listing._staleness(  # pylint: disable=protected-access
-        text, pathlib.Path("/target/repository"), datetime.datetime.now(datetime.UTC)
-    ) == {
+    assert listing._staleness(text, pathlib.Path("/target/repository"), datetime.datetime.now(datetime.UTC)) == {
         "status": "indeterminate",
         "reason": "history-unavailable",
     }

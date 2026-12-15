@@ -15,16 +15,13 @@ _MODEL_CONTEXT_KEYS = {"additionalContext", "permissionDecisionReason", "ephemer
 
 
 def test_fixture_table_covers_every_registered_hook() -> None:
-    assert set(cases._FIXTURES) == cases._registered_hooks()  # pylint: disable=protected-access
-    assert set(HOOK_OUTPUT_SCHEMAS) == {
-        event_name
-        for event_name, _ in cases._registered_hooks()  # pylint: disable=protected-access
-    }
+    assert set(cases._FIXTURES) == cases._registered_hooks()
+    assert set(HOOK_OUTPUT_SCHEMAS) == {event_name for event_name, _ in cases._registered_hooks()}
 
 
 def test_codex_fixture_table_covers_every_registered_hook() -> None:
     manifest = pathlib.Path(__file__).resolve().parents[2] / "hooks" / "hooks.codex.json"
-    assert set(cases._CODEX_FIXTURES) == cases._registered_hooks(manifest)  # pylint: disable=protected-access
+    assert set(cases._CODEX_FIXTURES) == cases._registered_hooks(manifest)
 
 
 @pytest.mark.parametrize("name", ["NOTICE_BODY_CHARS", "HOOK_CONTEXT_CHARS"])

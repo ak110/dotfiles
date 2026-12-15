@@ -52,13 +52,13 @@ def _session_id() -> str:
 
 
 def test_progress_uses_prepared_registration_and_branch_settings_without_reloading(tmp_path, monkeypatch):
-    from agent_toolkit._atk import config, config_repositories  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
-    from agent_toolkit.atk_test import _setup_notes, _write_awi_file  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import config, config_repositories
+    from agent_toolkit._atk.wi import listing
+    from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
     sid = _session_id()
     notes = _setup_notes(tmp_path)
-    from agent_toolkit._testing import git_repository  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing import git_repository
 
     git_repository.init_repository(notes, commit_message="隔離したWIキュー")
     name = "20261123-140000-001.md"
@@ -85,7 +85,7 @@ def test_progress_uses_prepared_registration_and_branch_settings_without_reloadi
 
 
 def test_progress_receipt_uses_formal_plan_fields_not_quoted_or_comment_lines(tmp_path):
-    from agent_toolkit._agents_server.wait_journal import assignment_wis  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.wait_journal import assignment_wis
 
     first = "20261129-003252-001.md"
     second = "20261129-003433-001.md"

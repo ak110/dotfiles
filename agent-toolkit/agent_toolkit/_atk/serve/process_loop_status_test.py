@@ -342,12 +342,12 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
 
 
 @pytest.mark.parametrize(
-    ("rows", "ready", "regular", "ready_merge"),
+    ("rows", "ready", "regular", "ready_merge", "ready_inbox", "regular_with_processing"),
     [
-        (None, None, None, None),
-        ([], 0, 0, 0),
-        ([("processing", True, False)], 1, 0, 0),
-        ([("processing", True, False), ("inbox", True, False)], 2, 1, 0),
+        (None, None, None, None, None, None),
+        ([], 0, 0, 0, 0, 0),
+        ([("processing", True, False)], 1, 0, 0, 0, 1),
+        ([("processing", True, False), ("inbox", True, False)], 2, 1, 0, 1, 2),
         (
             [
                 ("processing", True, False),
@@ -358,6 +358,8 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
             3,
             1,
             1,
+            2,
+            2,
         ),
     ],
 )
@@ -369,6 +371,8 @@ def test_status_counts_only_unstarted_ready_regular_wis(
     ready: int | None,
     regular: int | None,
     ready_merge: int | None,
+    ready_inbox: int | None,
+    regular_with_processing: int | None,
 ) -> None:
     queue = (
         None
@@ -393,12 +397,16 @@ def test_status_counts_only_unstarted_ready_regular_wis(
     now = 1796562000
 
     loop_cli.print_throughput(tmp_path, now)
-    text = "未確認" if regular is None else f"{regular}件"
-    assert f"着手できる通常のAWI: {text}" in capsys.readouterr().out
+    unstarted = "未確認" if regular is None else f"{regular}件"
+    started = "未確認" if regular_with_processing is None else f"{regular_with_processing}件"
+    assert (
+        f"着手できる通常のAWI: 未着手（inbox） {unstarted}、処理中（processing）を含めると {started}" in capsys.readouterr().out
+    )
 
     loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None))
     result = json.loads(capsys.readouterr().out)
     assert (result["ready"], result["ready_regular"]) == (ready, regular)
+    assert (result["ready_inbox"], result["ready_regular_with_processing"]) == (ready_inbox, regular_with_processing)
     assert result["merge"] == (None if ready_merge is None else {"ready": ready_merge, "processing": 0, "hold": 0})
     assert [window["adopted_regular"] for window in result["windows"]] == [0, 0]
 
@@ -469,11 +477,11 @@ def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason(
             "old": {"reason": "send_failed", "since": now, "notified": True},
         }
     }
-    assert status._failures(state, now) == [  # pylint: disable=protected-access
+    assert status._failures(state, now) == [
         {"label": "起動", "since": 10.0, "shown": "agy: agy CLI failed", "hint": "打てる手", "orchestrator": True},
         {"label": "送信", "since": 20.0, "shown": "", "hint": "打てる手", "orchestrator": False},
     ], "上限前・止んだ失敗・操作名の無い旧版の記録は出さず、照合用の識別子は理由に出さない"
-    assert status._failures(None, now) == []  # pylint: disable=protected-access
+    assert status._failures(None, now) == []
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import datetime
@@ -318,14 +317,14 @@ async def test_child_collected_early_is_not_redelivered_and_remaining_child_resu
             delegate, {"status": "completed", "agent_message": "待機中: child-late", "error": None}
         )
 
-        await manager._advance_child_session_wait(delegate)  # pylint: disable=protected-access
+        await manager._advance_child_session_wait(delegate)
         assert backend.send_calls == 0
         assert delegate.live_child_session_ids == {"child-late"}
 
         _complete(children["child-late"], message="遅い結果")
         child_writer.flush()
-        await manager._advance_child_session_wait(delegate)  # pylint: disable=protected-access
-        await manager._advance_child_session_wait(delegate)  # pylint: disable=protected-access
+        await manager._advance_child_session_wait(delegate)
+        await manager._advance_child_session_wait(delegate)
 
         assert backend.send_calls == 1
         assert "child-late" in backend.prompts[-1]
@@ -383,7 +382,7 @@ async def test_wait_and_monitor_send_child_completion_once(
             return await manager._process_auto_resume(process_controls=False)
 
         first, second = (manager.wait, monitor) if first_driver == "wait" else (monitor, manager.wait)
-        async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+        async with asyncio.TaskGroup() as group:
             first_task = group.create_task(first())
             await sending.wait()
             second_task = group.create_task(second(), name="second-driver")
@@ -496,7 +495,7 @@ async def test_claude_child_completion_orders(
             finally:
                 second_checked.set()
 
-        async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+        async with asyncio.TaskGroup() as group:
             owner = group.create_task(own_commands())
             replace_during_write = cancel_at == "書込み後" and first_driver == "monitor"
             try:
@@ -878,7 +877,7 @@ async def test_child_collected_by_background_agents_wait_is_not_unobserved(
         )
         manager.sessions[parent.session_id] = parent
 
-        await manager._advance_child_session_wait(parent)  # pylint: disable=protected-access
+        await manager._advance_child_session_wait(parent)
 
         error = parent.error if isinstance(parent.error, dict) else {}
         assert "unobservedSessions" not in error
@@ -908,7 +907,7 @@ async def test_child_set_updated_during_resolution_does_not_abort_wait(
 
         monkeypatch.setattr(session_registry, "resolve", resolve_and_track_new_child)
 
-        await manager._advance_child_session_wait(parent)  # pylint: disable=protected-access
+        await manager._advance_child_session_wait(parent)
 
         assert "child-b" in parent.live_child_session_ids
         await manager.close()

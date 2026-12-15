@@ -32,6 +32,7 @@ from agent_toolkit._atk.loop import (
     sessions,
     snapshot,
     state_file,
+    supervisor_records,
 )
 from agent_toolkit._atk.wi import formatters, lease
 from agent_toolkit._atk.wi import sync as wi_sync
@@ -63,7 +64,7 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
 
     オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
     """
-    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
     counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now, judged=True)
     short, long = counts["windows"]
@@ -73,7 +74,11 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
         f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
         f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'])}"
     )
-    print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}（依存先と一緒に処理できるAWIを含む）")
+    print(
+        f"着手できる通常のAWI: 未着手（inbox） {_count_text(counts['ready_regular'])}、"
+        f"処理中（processing）を含めると {_count_text(counts['ready_regular_with_processing'])}"
+        "（どちらも依存先と一緒に処理できるAWIを含む）"
+    )
 
 
 def build_status_parser(parser: argparse.ArgumentParser) -> None:
@@ -87,7 +92,7 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:
-    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
     now = time.time() if args.at is None else args.at
     data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
@@ -150,10 +155,8 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     state = state_file.read(directory) or {}
     if state.get("orchestrator") or state.get("pending_handoff"):
         print(orchestrator_line(state, _session_status(state["orchestrator"]) if state.get("orchestrator") else None))
-    if isinstance(started := state.get("audit_started_at"), (int, float)):
-        running = f"実行中 {state['audit_session']}" if state.get("audit_session") else "待機中"
-        last = directory / "audit" / "last.md"
-        print(f"監査役: {running}（最後の起動 {display_time.format_display_time(started)}、結果 {last}）")
+    if isinstance(state.get("audit_started_at"), (int, float)):
+        print(audit_status_line(state, directory))
     if state.get("supervisor_id"):
         print(f"スーパーバイザーの会話ID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
     try:
@@ -165,9 +168,39 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
             print(f"止まった理由: {stopped.get('detail')}")
     except OSError, ValueError, AttributeError:
         pass
+    print(claude_guard_line(time.time()))
     if private_notes is not None:
         print_throughput(private_notes, time.time())
     print(f"記録: {directory}")
+
+
+def claude_guard_line(now: float) -> str:
+    from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
+
+    guard = process_loop_status.claude_guard_state(now)
+    if isinstance(guard, str):
+        text = f"新規起動を停止中。{guard}"
+    elif guard is None:
+        text = "不明（使用率の観測がないか古い。atk config usage --refreshで取り直して再実行する）"
+    else:
+        text = "新規起動を止めていない"
+    return f"Claudeのペース保護: {text}"
+
+
+def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
+    started = state["audit_started_at"]
+    running = f"実行中 {state['audit_session']}" if state.get("audit_session") else "待機中"
+    succeeded = state.get("audit_succeeded_at")
+    succeeded_text = display_time.format_display_time(succeeded) if isinstance(succeeded, (int, float)) else "なし"
+    last = directory / "audit" / "last.md"
+    parts = [f"最後の起動 {display_time.format_display_time(started)}", f"最後の成功 {succeeded_text}"]
+    failures = state.get("audit_failure_count")
+    if isinstance(failures, int) and failures > 0:
+        reason = state.get("audit_last_failure_reason") or "理由不明"
+        next_try = display_time.format_display_time(started + supervisor_records.AUDIT_INTERVAL_SECONDS)
+        parts.extend([f"失敗 {failures}件", f"最後の理由: {reason}", f"次の試行 {next_try}"])
+    parts.append(f"結果 {last}")
+    return f"監査役: {running}（{'、'.join(parts)}）"
 
 
 def _session_status(session_id: str) -> str | None:
@@ -215,8 +248,8 @@ def _stopped_text() -> str:
     remote_hostsのホストをatk serveの画面と同じ判定で照会し、確かめた範囲を示す。
     起動の案内は、すべてのremote_hostsが応答して動いていなかったときだけ出す。
     """
-    from agent_toolkit._atk import config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.serve import process_loop_remote  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import config  # noqa: PLC0415
+    from agent_toolkit._atk.serve import process_loop_remote  # noqa: PLC0415
 
     local = f"このホスト（{lease.host_name()}）では停止"
     try:

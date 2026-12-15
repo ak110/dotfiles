@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import hashlib
 import pathlib
 import re
@@ -539,9 +538,9 @@ def test_start_input_checks_carry_recorded_kind() -> None:
 
 def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_path: pathlib.Path) -> None:
     """`orchestrate`は上限の数と待ちから外れるため、自由本文ではスーパーバイザーの起動だけに許す。pyfltr: allow-comment"""
-    from agent_toolkit._atk.loop import supervisor  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import supervisor
 
-    arguments = supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments()  # pylint: disable=protected-access
+    arguments = supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments()
     mode = arguments.pop("mode")
     arguments.pop("cwd")
     launch_requests.validate_start_inputs(mode, **arguments)

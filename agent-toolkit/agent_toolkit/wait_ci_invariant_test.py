@@ -105,8 +105,8 @@ def test_documented_examples_cover_all_modes() -> None:
     modes: set[str] = set()
 
     def inspect_parser(parser: argparse.ArgumentParser, *_args: Any, **_kwargs: Any) -> NoReturn:
-        for group in parser._mutually_exclusive_groups:  # pylint: disable=protected-access
-            for action in group._group_actions:  # pylint: disable=protected-access
+        for group in parser._mutually_exclusive_groups:
+            for action in group._group_actions:
                 modes.update(action.option_strings)
         raise _ParsedExample
 

@@ -25,7 +25,7 @@ def _expected_vbs(exe: pathlib.Path) -> str:
     return f'CreateObject("WScript.Shell").Run """{exe}"" serve", 0, False\n'
 
 
-_REAL_RESTART = setup_media_remote._restart  # pylint: disable=protected-access
+_REAL_RESTART = setup_media_remote._restart
 
 
 @pytest.fixture(name="windows_stheno")
@@ -340,12 +340,12 @@ _HEX = "0123456789abcdef0123456789abcdef"
     ],
 )
 def test_is_stale_task(name: str, state: str, last_run: datetime.datetime | None, expected: bool) -> None:
-    assert setup_media_remote._is_stale_task(name, state, last_run, _NOW) is expected  # pylint: disable=protected-access
+    assert setup_media_remote._is_stale_task(name, state, last_run, _NOW) is expected
 
 
 def test_temp_task_name_is_judged_by_its_start_time() -> None:
-    name = setup_media_remote._temp_task_name(_NOW)  # pylint: disable=protected-access
-    is_stale = setup_media_remote._is_stale_task  # pylint: disable=protected-access
+    name = setup_media_remote._temp_task_name(_NOW)
+    is_stale = setup_media_remote._is_stale_task
     assert not is_stale(name, "Ready", None, _NOW + datetime.timedelta(minutes=10))
     assert is_stale(name, "Ready", None, _NOW + datetime.timedelta(minutes=10, seconds=1))
 
@@ -382,7 +382,7 @@ def test_cleanup_removes_only_stale_tasks_and_warns_failures(
     monkeypatch.setattr(setup_media_remote.common, "run_subprocess", fake)
 
     with caplog.at_level(logging.INFO, logger=setup_media_remote.logger.name):
-        setup_media_remote._cleanup_stale_tasks(_NOW)  # pylint: disable=protected-access
+        setup_media_remote._cleanup_stale_tasks(_NOW)
 
     assert len(scripts) == 2
     unregister = scripts[1]
@@ -407,7 +407,7 @@ def test_cleanup_failure_warns_without_unregistering(
     monkeypatch.setattr(setup_media_remote.common, "run_subprocess", fake)
 
     with caplog.at_level(logging.WARNING, logger=setup_media_remote.logger.name):
-        setup_media_remote._cleanup_stale_tasks(_NOW)  # pylint: disable=protected-access
+        setup_media_remote._cleanup_stale_tasks(_NOW)
 
     assert len(calls) == 1
     assert [record for record in caplog.records if record.levelno == logging.WARNING]
@@ -426,7 +426,7 @@ def test_cleanup_reports_all_stale_tasks_when_unregister_fails(
     monkeypatch.setattr(setup_media_remote.common, "run_subprocess", fake)
 
     with caplog.at_level(logging.WARNING, logger=setup_media_remote.logger.name):
-        setup_media_remote._cleanup_stale_tasks(_NOW)  # pylint: disable=protected-access
+        setup_media_remote._cleanup_stale_tasks(_NOW)
 
     assert any(stale in record.getMessage() for record in caplog.records if record.levelno == logging.WARNING)
 

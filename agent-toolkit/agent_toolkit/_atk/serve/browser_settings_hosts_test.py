@@ -10,17 +10,17 @@ from agent_toolkit._atk import (
     config_settings,
 )
 from agent_toolkit._atk.serve import settings_routes
-from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     _open_setting,
     _remotes,
     _screenshot,
     isolate_observation_refresh,
 )
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -158,7 +158,7 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     remotes.failures["offline"] = settings_routes.WebInputError(
         "SSH先に接続できません", next_action="接続先とSSHの接続を確認する"
     )
-    remotes.failures["legacy"] = settings_routes._ReadOnlyUnsupported()  # noqa: SLF001  # pylint: disable=protected-access
+    remotes.failures["legacy"] = settings_routes._ReadOnlyUnsupported()  # noqa: SLF001
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")

@@ -8,8 +8,6 @@ import pytest
 
 from agent_toolkit._testing import pytest_plugin
 
-# pylint: disable=protected-access
-
 
 class _Config:
     def __init__(self, rootpath: pathlib.Path) -> None:

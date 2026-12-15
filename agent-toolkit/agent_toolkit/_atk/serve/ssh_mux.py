@@ -166,7 +166,7 @@ class MuxProcess:
             self.connection.release(self)
         self.finish(_SSH_FAILED)
 
-    async def communicate(self, input: bytes | None = None) -> tuple[bytes, bytes]:  # noqa: A002  # pylint: disable=redefined-builtin  # asyncioの公開引数とそろえる
+    async def communicate(self, input: bytes | None = None) -> tuple[bytes, bytes]:  # noqa: A002  # asyncioの公開引数とそろえる
         if self.stdin is not None:
             if input:
                 self.stdin.write(input)
@@ -382,7 +382,7 @@ async def create_process(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.
     return typing.cast("asyncio.subprocess.Process", channel)
 
 
-def run(cmd: list[str], *, input: bytes | None, timeout: float | None) -> subprocess.CompletedProcess[bytes]:  # noqa: A002  # pylint: disable=redefined-builtin  # subprocess.runの公開引数とそろえる
+def run(cmd: list[str], *, input: bytes | None, timeout: float | None) -> subprocess.CompletedProcess[bytes]:  # noqa: A002  # subprocess.runの公開引数とそろえる
     """接続口を含むsshのコマンド行を、同期の呼び出し側（イベントループ外のスレッド）からチャネルで実行する。
 
     pyfltr: allow-comment

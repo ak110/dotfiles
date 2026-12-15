@@ -14,8 +14,10 @@ import json
 import re
 import secrets
 import shlex
+import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from typing import Any
 
@@ -25,6 +27,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import env_values, operation_approvals
 lazy from agent_toolkit._atk import config_settings as _config_settings
 lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
+lazy from agent_toolkit._common import claude_quota_guard, usage_forecast, usage_settings
 lazy from agent_toolkit._common.usage_settings import temporary_settings
 
 TOOL_NAME = "atk config"
@@ -66,13 +69,64 @@ def _config_set_key(arguments: Sequence[str]) -> str | None:
     return None
 
 
+def _next_claude_reset() -> float | None:
+    """Claudeの全体週次枠の次回リセット。観測がないか、観測したリセットを過ぎていれば`None`を返す。  pyfltr: allow-comment"""
+    try:
+        window, _ = claude_quota_guard.observed()
+    except OSError, ValueError, sqlite3.Error:
+        return None
+    reset = window.get("resets_at") if window is not None else None
+    return float(reset) if isinstance(reset, int | float) and reset > time.time() else None
+
+
+def _is_pace_release(arguments: Sequence[str]) -> bool:
+    """Claude週次枠のペース保護だけを、次回リセットまで外す一時指定か、その戻しかを返す。  pyfltr: allow-comment
+
+    保護を越えるかはユーザーがエージェントに任せた利用枠の配分なので、承認の対象から外す。
+    外してよい場面かは、hookでは判定できないため、auto modeの許可ルール`Delegated Quota Allocation`とdelegateスキルが定める。
+    """
+    if usage_settings.CLAUDE_RESERVE_KEY not in arguments:
+        return False
+    values = normalize(arguments)
+    if values is None or values.get("key") != usage_settings.CLAUDE_RESERVE_KEY:
+        return False
+    if values.get("temporary_action") == "clear":
+        return True
+    until = values.get("until")
+    if values.get("value") != "off" or not isinstance(until, str):
+        return False
+    try:
+        limit = usage_settings.deadline(until)
+    except ValueError:
+        return False
+    reset = _next_claude_reset()
+    return reset is not None and (limit <= reset or usage_forecast.same_window(limit, reset))
+
+
+def pace_release_guidance(writes: Sequence[Sequence[str]]) -> str:
+    """承認の対象になったペース保護の解除を、承認の要らない形へ直す方法を返す。対象がなければ空。  pyfltr: allow-comment"""
+    if not any(usage_settings.CLAUDE_RESERVE_KEY in arguments for arguments in writes):
+        return ""
+    reset = _next_claude_reset()
+    if reset is None:
+        return (
+            f"{usage_settings.CLAUDE_RESERVE_KEY}の解除は次回リセットまでなら承認が要りません。"
+            "今は次回リセットを確認できないため、`atk config usage --refresh`で観測してから再実行してください。"
+        )
+    until = datetime.datetime.fromtimestamp(reset).astimezone().isoformat(timespec="seconds")
+    return (
+        f"{usage_settings.CLAUDE_RESERVE_KEY}の解除は、次回リセットまでなら承認が要りません。"
+        f"`atk config temporary set {usage_settings.CLAUDE_RESERVE_KEY} off --until {until}`で実行してください。"
+    )
+
+
 def protects_arguments(arguments: Sequence[str]) -> bool:
     """`atk config`に続く引数（`update`を除く）が接続・課金の設定か一時指定を書き換えるかを返す。  pyfltr: allow-comment"""
     arguments = tuple(arguments)
     if "--help" in arguments or "-h" in arguments:
         return False
     if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
-        return True
+        return not _is_pace_release(arguments)
     return arguments[:1] == ("set",) and _config_set_key(arguments) in PROTECTED_POLICY_KEYS
 
 
@@ -170,7 +224,7 @@ def _changes(tool_input: dict[str, Any]) -> list[tuple[str, str, str]]:
         )
         return [(key, _current(key, account=account), after)]
     if subcommand == "temporary" and tool_input.get("temporary_action") == "set" and isinstance(key, str):
-        if key == "claude_weekly_reserve":
+        if key == usage_settings.CLAUDE_RESERVE_KEY:
             return [(key, temporary_settings().get(key, "期間配分の方針"), str(tool_input.get("value")))]
         return [(key, _current(key), str(tool_input.get("value")))]
     if subcommand == "temporary":
@@ -199,7 +253,7 @@ def _cell(value: str) -> str:
 
 def render_message(request: dict[str, Any], *, command: str, reason: str) -> str:
     """承認のUWIの原稿を固定の雛形から組み立てる。エージェントが渡すのはコマンドと理由だけにする。  pyfltr: allow-comment"""
-    from agent_toolkit._atk.wi import frontmatter as _frontmatter
+    from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 
     tool_input = request["tool_input"]
     limit = operation_approvals.operation_limit(request)
@@ -211,19 +265,17 @@ def render_message(request: dict[str, Any], *, command: str, reason: str) -> str
     else:
         deadline = "なし（保存値として残る）"
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in _changes(tool_input))
-    body = f"""# モデル・接続設定の変更を許可するか: `{_cell(command.splitlines()[0])}`
+    background = f"""このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいかを尋ねます。
+「許可する」と答えると、エージェントが同じコマンドを{limit}回まで確認なしで実行します。
+値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直します。
 
-このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいか。
-「許可する」と答えると、エージェントが同じコマンドを{limit}回まで確認なしで実行する。
-値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直す。
-
-## 実行するコマンド
+実行するコマンド:
 
 ```sh
 {command}
 ```
 
-## 変わる設定
+変わる設定:
 
 | キー | 現在の実効値 | 変更後 |
 | --- | --- | --- |
@@ -231,25 +283,24 @@ def render_message(request: dict[str, Any], *, command: str, reason: str) -> str
 
 期限: {deadline}
 
-## 理由
+理由: {reason.strip()}
 
-{reason.strip()}
-
-## 判断材料
-
-ユーザーにしか決められない点: 上の表の変更内容と適用期間を受け入れるか。
-エージェントが代われない理由: [出所: なし] 変更を実行するエージェントは、自分の変更を承認できない。
-確かめ方: 不要（変更の可否を決める判断で、環境の状態を確かめずに答えられる）
-
-## 照合用の記録
-
-回答時に、この記録と実行するコマンドの中身が結び付けられる。
+回答時に、次の記録と実行するコマンドの中身が結び付けられます。
 
 ```json
 {operation_approvals.request_display(request)}
-```
-"""
-    return _frontmatter.serialize_frontmatter({"permission_request": json.dumps(request, ensure_ascii=False)}, body)
+```"""
+    question = _uwi_thread.QuestionInput(
+        question=f"モデル・接続設定の変更 `{_cell(command.splitlines()[0])}` を許可しますか？",
+        choices=(
+            _uwi_thread.Choice(ALLOW_CHOICE, f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"),
+            _uwi_thread.Choice(DENY_CHOICE, "エージェントは設定を変えずに作業を続けます。"),
+        ),
+        reason="[出所: なし] 変更を実行するエージェントは、自分の変更を承認できません。",
+        verification="不要（変更の可否を決める判断で、環境の状態を確かめずに答えられる）",
+        body=background,
+    )
+    return _uwi_thread.question_message(question, frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)})
 
 
 def build_parser(sub: argparse._SubParsersAction) -> None:
@@ -313,7 +364,6 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
             now=datetime.datetime.now(datetime.UTC),
             entry_type="uwi",
             question_type="choice",
-            choices=f"{ALLOW_CHOICE},{DENY_CHOICE}",
             storage=_wi_sync.DEFAULT_STORAGE,
             submitter_session=_wi_add.resolve_submitter_session(),
             diagnose_commit_identity=True,
@@ -340,9 +390,9 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
     from agent_toolkit._atk.wi import entries as _wi_entries
     from agent_toolkit._atk.wi import frontmatter as _frontmatter
     from agent_toolkit._atk.wi import sync as _wi_sync
+    from agent_toolkit._atk.wi import uwi_body as _uwi_body
     from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
     from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
-    from agent_toolkit._atk.wi.uwi import ANSWER_MARKER
 
     root = _uwi_scan.private_notes_root()
     if root is None:
@@ -350,17 +400,18 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
     try:
         for path, _repo, text, _state, _kind in list(_wi_entries.iter_entries(root, WI_ACTIVE_STATES, None, "uwi")):
             parsed = _frontmatter.parse_frontmatter(text)
-            if parsed is None or ANSWER_MARKER not in parsed[1]:
+            parts = _uwi_body.approval_parts(parsed[1]) if parsed is not None else None
+            if parsed is None or parts is None:
                 continue
             metadata, body = parsed
             saved = operation_approvals.parse_request(metadata.get("permission_request"))
             if saved is None or saved["tool_name"] != TOOL_NAME:
                 continue
             request = {**saved, "tool_input": tool_input}
-            question, answer = body.rsplit(ANSWER_MARKER, 1)
+            question, answer, choices = parts
             if operation_approvals.fingerprint(request) != operation_approvals.fingerprint(
                 saved
-            ) or not operation_approvals.matches(metadata, question, answer, request):
+            ) or not operation_approvals.matches(metadata, question, answer, request, choices=choices):
                 continue
             with _wi_sync.DEFAULT_STORAGE.mutation(root) as mutation:
                 latest = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
@@ -371,7 +422,7 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
                 ):
                     return None
                 metadata = latest[0]
-                if not operation_approvals.consume(metadata, question, answer, request):
+                if not operation_approvals.consume(metadata, question, answer, request, choices=choices):
                     return None
                 metadata["operation_approval_last_use"] = {
                     "at": datetime.datetime.now().astimezone().isoformat(),

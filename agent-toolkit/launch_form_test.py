@@ -1,5 +1,4 @@
 # bootstrapの所有境界へ故障を注入し、解放状態も直接検証する。
-# pylint: disable=protected-access
 
 import contextlib
 import importlib.util
@@ -24,7 +23,7 @@ import psutil
 import pytest
 from agent_toolkit._agents_server import logging_config
 from agent_toolkit._common import plugin_environment, process_tree, windows_job
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import late_descendant, subprocess_diagnostics
 
 _PROJECT_ROOT = pathlib.Path(__file__).resolve().parent
 
@@ -193,7 +192,7 @@ def test_outer_launch_does_not_wait_for_uv_cache_cleanup(
     全消去と同じく通常キャッシュのロックを排他で保持し、待機の上限を2秒へ縮めた対照の起動がロック待ちで失敗することも確かめる。
     pyfltr: allow-comment
     """
-    import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+    import fcntl  # noqa: PLC0415
 
     root = _plugin_root(tmp_path / "plugin")
     (root / "probe.py").write_text("import sys; print(sys.prefix)\n", encoding="utf-8")
@@ -475,7 +474,7 @@ def test_public_launcher_preserves_argument_error_exit_status(tmp_path: pathlib.
     env = dict(os.environ)
     env["AGENT_TOOLKIT_RUNTIME_DATA"] = str(tmp_path / "runtime")
     _prepared(env)
-    result = subprocess.run(
+    result = subprocess_diagnostics.run_with_timeout_diagnostics(
         [sys.executable, str(_PROJECT_ROOT / "scripts" / "launch.py"), "agent_toolkit/atk.py", "__invalid_launch_test__"],
         cwd=tmp_path,
         env=env,

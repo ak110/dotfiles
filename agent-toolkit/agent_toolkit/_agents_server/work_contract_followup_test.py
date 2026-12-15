@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """全体契約の参照を公開startで配送する。
 
 起動時に保持する会話識別子、Managerが解決する委譲元、session登録簿と保存領域を組み合わせ、

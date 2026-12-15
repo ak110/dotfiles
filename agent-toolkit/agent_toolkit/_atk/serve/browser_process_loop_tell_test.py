@@ -15,7 +15,7 @@ from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._testing.message_box_support import FakeBox
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _serve,
 )
@@ -115,7 +115,7 @@ async def test_a_late_delivery_check_does_not_overwrite_a_newer_result(
             await page.locator("#process-loop-tell-submit").click()
             await expect(result).to_contain_text("伝言msg-1-browser-1を送りました")
             await result.get_by_role("button", name="配達を確認").click()
-            await asyncio.wait_for(arrived.wait(), 5)
+            await arrived.wait()
             await text.fill("2通目")
             if second == "tell":
                 await page.locator("#process-loop-tell-submit").click()
@@ -181,7 +181,7 @@ async def test_changing_the_keep_box_while_sending_does_not_change_the_sent_mess
         await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
         await keep.set_checked(sent_keep)
         await page.locator("#process-loop-tell-submit").click()
-        await asyncio.wait_for(arrived.wait(), 5)
+        await arrived.wait()
         await keep.set_checked(not sent_keep)
         await held[0].continue_()
         result = page.locator("#process-loop-intervene-result")

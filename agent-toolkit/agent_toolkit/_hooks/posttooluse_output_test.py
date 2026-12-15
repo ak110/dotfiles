@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """posttooluse_outputの契約テスト。"""
 
 import json
@@ -115,8 +114,8 @@ def test_unread_evidence_warns_without_blocking(tmp_path, capsys):
 
 
 def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, capsys):
-    from agent_toolkit._hooks import termination_evidence, termination_evidence_state  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._testing.termination_evidence_support import claude_read_response  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import termination_evidence, termination_evidence_state
+    from agent_toolkit._testing.termination_evidence_support import claude_read_response
 
     trace = tmp_path / "trace.jsonl"
     trace.write_text("", encoding="utf-8")
@@ -156,7 +155,7 @@ def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, c
 
 
 def test_completion_report_warns_about_pending_work_and_unread_output(tmp_path, capsys, monkeypatch):
-    from agent_toolkit._hooks import agents_server_session_advisor  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import agents_server_session_advisor
 
     monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: "未回収の担当がいる。")
     source = tmp_path / "saved.txt"

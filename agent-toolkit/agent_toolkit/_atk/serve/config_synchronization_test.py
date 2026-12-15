@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import asyncio
 import concurrent.futures
 import pathlib
@@ -14,6 +12,7 @@ from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, state, wi_operations
 from agent_toolkit._atk.serve import runtime as serve_runtime
 from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._testing.serve_support import serving
 
 
 @pytest.mark.asyncio
@@ -118,7 +117,7 @@ async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, m
     runtime: serve_runtime.ServeRuntime = capture_runtime.call_args.args[1]
 
     async def exercise_lifecycle() -> None:
-        async with app.test_app():  # ty: ignore[invalid-context-manager]
+        async with serving(app):
             runtime.sync_requested.set()
             await asyncio.wait_for(started.wait(), timeout=5)
             background = runtime.background_task
@@ -179,16 +178,16 @@ async def test_shutdown_discards_periodic_sync_waiting_in_executor(
         monkeypatch.setattr(loop, "run_in_executor", observe_submit)
         periodic = asyncio.create_task(serve_runtime.BoundedWorkers(1).run_periodic(operation, stop))
         try:
-            await asyncio.wait_for(submitted.wait(), timeout=5)
+            await submitted.wait()
             stop.set()
             if cancel_task:
                 periodic.cancel()
                 with pytest.raises(asyncio.CancelledError):
-                    await asyncio.wait_for(periodic, timeout=5)
+                    await periodic
                 assert not blocker.done()
             else:
                 occupied.set()
-                assert await asyncio.wait_for(periodic, timeout=5) is None
+                assert await periodic is None
         finally:
             occupied.set()
             await blocker
@@ -230,7 +229,7 @@ async def test_shutdown_cancels_unstarted_sync_in_running_worker(
     runtime: serve_runtime.ServeRuntime = capture_runtime.call_args.args[1]
 
     async def exercise_lifecycle() -> None:
-        async with app.test_app():  # ty: ignore[invalid-context-manager]
+        async with serving(app):
             runtime.sync_requested.set()
             await asyncio.wait_for(worker_entered.wait(), timeout=5)
             current_state.request_shutdown()

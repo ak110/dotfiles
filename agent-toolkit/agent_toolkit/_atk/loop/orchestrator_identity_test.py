@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import subprocess
 
 import pytest
 
 from agent_toolkit._atk.loop import children
 from agent_toolkit._common import plugin_environment, storage_locations
-from agent_toolkit._testing import dependency_only_python
+from agent_toolkit._testing import dependency_only_python, subprocess_diagnostics
 
 
 @pytest.mark.parametrize(
@@ -40,11 +39,11 @@ def test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath(tmp_path: 
     caller["CLAUDE_CODE_SESSION_ID"] = "orchestrator-1"
     selected = plugin_environment.project_environment(children.PLUGIN_ROOT, caller)
     python = dependency_only_python.create(selected)
-    (selected / plugin_environment._READY_FILE).write_text("ready\n", encoding="utf-8")  # noqa: SLF001  # pylint: disable=protected-access
+    (selected / plugin_environment._READY_FILE).write_text("ready\n", encoding="utf-8")  # noqa: SLF001
     work = tmp_path / "work"
     work.mkdir()
 
-    result = subprocess.run(
+    result = subprocess_diagnostics.run_with_timeout_diagnostics(
         [str(python), str(children.PLUGIN_ROOT / "scripts" / "launch.py"), "agent_toolkit/atk.py", *args],
         env=caller,
         cwd=work,

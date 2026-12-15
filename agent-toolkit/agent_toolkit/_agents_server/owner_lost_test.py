@@ -8,7 +8,6 @@ Codexの記録には、専用App Serverの`thread/read`が元turnを終了と返
 from __future__ import annotations
 
 # 受入テストはMCPツールの関数と共有状態のファイルを直接確かめる。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import datetime

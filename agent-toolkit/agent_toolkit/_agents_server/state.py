@@ -29,13 +29,13 @@ previous_result_payload = state_resume.previous_result_payload
 local_now = state_resume.local_now
 
 if typing.TYPE_CHECKING:
-    from agent_toolkit._agents_server.session_state import SessionState as SessionState  # pylint: disable=useless-import-alias
+    from agent_toolkit._agents_server.session_state import SessionState as SessionState
 
 
 def __getattr__(name: str) -> Any:
     """遅延importを無効にしても、状態契約の初期化前に型の再公開へ入らない。"""
     if name == "SessionState":
-        from agent_toolkit._agents_server.session_state import SessionState  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.session_state import SessionState
 
         return SessionState
     raise AttributeError(name)

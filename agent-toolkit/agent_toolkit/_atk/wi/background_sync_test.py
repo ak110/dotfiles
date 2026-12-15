@@ -116,7 +116,7 @@ def test_same_start_claim_returns_success_to_only_one_clone(tmp_path, monkeypatc
         git_repository.run_git(notes, "config", "user.name", "WI Claim Test")
         git_repository.run_git(notes, "config", "user.email", "wi-claim@example.invalid")
     joined = threading.Barrier(2, timeout=5)
-    push = sync._push_claim  # pylint: disable=protected-access
+    push = sync._push_claim
 
     def concurrent_push(notes, **kwargs):
         joined.wait()
@@ -198,9 +198,9 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     )
     git_repository.commit_all(notes, "initialize")
     git_repository.run_git(notes, "push", "-u", "origin", "main")
-    _, status = background_sync._files(notes)  # pylint: disable=protected-access
+    _, status = background_sync._files(notes)
     status.parent.mkdir(parents=True)
-    background_sync._report(status, state, last_fetch=None, reason="以前の診断")  # pylint: disable=protected-access
+    background_sync._report(status, state, last_fetch=None, reason="以前の診断")
     assert background_sync.finish_local_save(notes, 1, skip=True) == 1
     assert "以前の診断" in capsys.readouterr().err
     assert background_sync.finish_local_save(notes, 0, skip=True) == 0

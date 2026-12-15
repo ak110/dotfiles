@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """posttooluseの契約テスト。"""
 
 import json

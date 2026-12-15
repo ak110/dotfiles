@@ -127,3 +127,30 @@ def test_wi_show_saved_output_counts_items_without_user_field(
     assert all(" あり 開始行: " in line for line in fields[:-1])
     assert fields[-1] == f"記入欄なし: {len(plain)}件"
     assert not any(name in line for line in fields for name in plain)
+
+
+def test_user_field_location_points_thread_user_post_not_heading() -> None:
+    body = "\n".join(
+        [
+            "# 確認しますか？",
+            "",
+            '<!-- atk-uwi-post {"id":"a1","author":"agent","kind":"question","at":"2026-12-14T00:00:00+00:00",'
+            '"question":"確認しますか？","choices":[{"label":"はい","description":""},{"label":"いいえ","description":""}],'
+            '"reason":"[出所: なし] 試験","verification":"不要（試験）"} -->',
+            "",
+            "## 回答",
+            "",
+            '<!-- atk-uwi-post {"id":"u1","author":"user","kind":"answer","at":"2026-12-14T00:01:00+00:00"} -->',
+            "",
+            "## 回答",
+            "はい",
+            "",
+            "<!-- atk-uwi-thread-end -->",
+            "",
+        ]
+    )
+    text = "---\ntype: uwi\nstate: inbox\n---\n\n" + body
+    expected_line = text.splitlines().index(body.splitlines()[6]) + 1
+    assert show.user_field_location(text, "uwi") == (show.THREAD_USER_FIELD, expected_line)
+    unanswered = text.replace(body.splitlines()[6] + "\n\n## 回答\nはい\n", "")
+    assert show.user_field_location(unanswered, "uwi") is None

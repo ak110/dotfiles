@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+import session_evidence_tool_calls_definitions
 from agent_toolkit._common import task_documents
 from agent_toolkit._testing import session_definition_reads_support as reads_support
 from agent_toolkit._testing import session_evidence_support as support
@@ -285,6 +286,26 @@ def test_unknown_get_content_option_keeps_target_boundary_unresolved(
 
 
 # 手順書を読む可能性が無いと静的に言える操作。実記録で多い代入、作業ファイル、環境の表示、構文語を並べる。
+_ENUMERATED_READS = [
+    'f=$(ls 11-*.exec-review.tsv | head -1); cat "$f"',
+    'd=/x; f=$(find $d -name "X.md"); cat "$f"',
+    "cat $(grep -l foo rollout-2026-12-*.jsonl)",
+    'R=/x; cat $(find $R -path "*/a/temporary-index.md")',
+    'd=/x; grep -rl -- "$k" "$d" | while read f; do cat "$f"; done',
+    'F=/x/skills/delegate/SKILL.md; n=$(grep -n "^## A" $F | cut -d: -f1); sed -n "${n},$((n+40))p" $F',
+    "cd /s; f=launch/$(ls -t launch | head -1); head -c 3000 $f",
+    'd=/x/y; f=$d/conversation.md; cat "$f"',
+    "for f in a.exec-review.tsv b.exec-review.tsv; do cat $f; done",
+]
+
+_ENUMERATED_DEFINITION_READS = [
+    'find $R -name "*.md" | while read f; do cat "$f"; done',
+    'R=/x; f=$(find $R -name "*.subagent.md"); cat "$f"',
+    f'd=/x/{task_documents.ROLE_DOCUMENT_DIRECTORY}; grep -rl -- "$k" "$d" | while read f; do cat "$f"; done',
+    "f=$(ls /x)/a.subagent.md; cat $f",
+    f"cat $(ls /x/{task_documents.ROLE_DOCUMENT_DIRECTORY}/*)",
+]
+
 _NO_DEFINITION_READS = [
     "D=/x; f=$D/a.md; cat ${f}",
     "f=a.md; f=b.py; cat $f",
@@ -314,6 +335,7 @@ _NO_DEFINITION_READS = [
     "cat /x/metadata/*.json",
     "git diff --name-only -z -- '*.py' '*.svg' '*.json' | xargs -0 cat --",
     "python -c 'open(\"a.svg\").read()'; printf '%s' 'example.subagent.md'",
+    *_ENUMERATED_READS,
 ]
 
 _POSSIBLE_DEFINITION_READS = [
@@ -348,6 +370,7 @@ _POSSIBLE_DEFINITION_READS = [
     'env -u X cat "$f"',
     "$CAT /p/x.subagent.md",
     "timeout --foreground 10s cat /p/x.subagent.md",
+    *_ENUMERATED_DEFINITION_READS,
 ]
 
 _NESTED_DEFINITION_READS = [
@@ -430,3 +453,22 @@ def test_outer_cell_without_inner_execution_has_no_candidate_for_operations_that
     ]
     _output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind=None)
     assert not [row for row in candidates if row["candidate_kind"] in {"definition-body-read", "definition-read-unresolved"}]
+
+
+@pytest.mark.parametrize("command", _ENUMERATED_READS)
+def test_confirmed_enumerated_reads_are_not_unresolved(command: str) -> None:
+    _reads, unresolved = session_evidence_tool_calls_definitions._command_reads(command, {}, template=False, confirmed=True)
+    assert unresolved == []
+
+
+@pytest.mark.parametrize("command", _ENUMERATED_DEFINITION_READS)
+def test_confirmed_enumerated_definition_reads_remain_unresolved(command: str) -> None:
+    _reads, unresolved = session_evidence_tool_calls_definitions._command_reads(command, {}, template=False, confirmed=True)
+    assert unresolved
+
+
+def test_fixed_target_with_substituted_range_is_read_as_definition() -> None:
+    command = 'F=/x/roles/a.subagent.md; n=$(grep -n x $F); sed -n "${n}p" $F'
+    reads, unresolved = session_evidence_tool_calls_definitions._command_reads(command, {}, template=False, confirmed=True)
+    assert unresolved == []
+    assert {target for row in reads for target in row["targets"]} == {"/x/roles/a.subagent.md"}

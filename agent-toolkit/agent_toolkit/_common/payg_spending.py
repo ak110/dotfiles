@@ -481,7 +481,7 @@ _default_lock = threading.Lock()
 
 
 def default() -> Spending:
-    global _default  # noqa: PLW0603  # pylint: disable=global-statement
+    global _default  # noqa: PLW0603
     with _default_lock:
         if _default is None:
             _default = Spending()

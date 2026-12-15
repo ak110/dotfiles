@@ -74,9 +74,9 @@ for line in sys.stdin:
 
 @pytest.mark.asyncio
 async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    for name in mcp_environment._NON_INHERITABLE_NAMES:  # pylint: disable=protected-access
+    for name in mcp_environment._NON_INHERITABLE_NAMES:
         monkeypatch.setenv(name.upper(), "source-context")
-    mcp_tools._prepare_child_environment()  # pylint: disable=protected-access
+    mcp_tools._prepare_child_environment()
     captured: dict[str, str] = {}
     monkeypatch.setattr(antigravity, "_delegation_binary", lambda _environment: "agy")
 
@@ -88,7 +88,7 @@ async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytes
     async with antigravity.AntigravityManager(root_session_id="selected-owner") as backend:
         with pytest.raises(session_errors.DelegateBackendError, match="環境観測完了"):
             await backend.start("環境確認", str(tmp_path))
-        forbidden = mcp_environment._NON_INHERITABLE_NAMES - {  # pylint: disable=protected-access
+        forbidden = mcp_environment._NON_INHERITABLE_NAMES - {
             "ai_agent",
             "agent_toolkit_owner_session",
             "agent_toolkit_delegated_session",
@@ -138,24 +138,54 @@ async def test_explore_reaches_cli_on_start_and_resume(tmp_path: pathlib.Path, m
         assert resumed.agent_message.endswith("同じ調査を継続\n状態: completed")
 
 
+_WITH_AUTO = ("default", "accept-edits", "plan", "auto")
+_WITHOUT_AUTO = ("default", "accept-edits", "plan")
+
+
 class _FakeAcpProcess:
-    def __init__(self, current_mode: str, mode_error: dict[str, Any] | None, rejected_config: str = "mode") -> None:
+    def __init__(
+        self,
+        current_mode: str,
+        mode_error: dict[str, Any] | None,
+        rejected_config: str = "mode",
+        offered_modes: tuple[str, ...] = _WITH_AUTO,
+        permission_options: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.stdout = asyncio.StreamReader()
         self.stdin = self
         self.requests: list[tuple[str, dict[str, Any]]] = []
+        self.replies: list[dict[str, Any]] = []
         self._current_mode = current_mode
         self._mode_error = mode_error
         self._rejected_config = rejected_config
+        self._offered_modes = offered_modes
+        self._permission_options = permission_options
+        self._prompt_id: object = None
+
+    def _feed(self, message: dict[str, Any]) -> None:
+        self.stdout.feed_data((json.dumps(message) + "\n").encode())
 
     def write(self, data: bytes) -> None:
         message = json.loads(data)
+        if "method" not in message:
+            # pyfltr: allow-comment クライアントから委譲先への要求への応答。記録してから保留中のプロンプトを終える。
+            self.replies.append(message)
+            self._feed({"jsonrpc": "2.0", "id": self._prompt_id, "result": {"stopReason": "end_turn"}})
+            return
         method, params = message["method"], message.get("params", {})
+        if method == "session/prompt" and self._permission_options is not None:
+            self.requests.append((method, params))
+            self._prompt_id = message["id"]
+            request = {"sessionId": params["sessionId"], "toolCall": {"toolCallId": "t1"}, "options": self._permission_options}
+            self._feed({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission", "params": request})
+            return
         self.requests.append((method, params))
         response: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"], "result": {}}
         if method == "initialize":
             response["result"] = {"protocolVersion": 1}
         elif method in {"session/new", "session/load"}:
-            options = [{"id": "mode", "currentValue": self._current_mode}]
+            choices = [{"value": value, "name": value} for value in self._offered_modes]
+            options = [{"id": "mode", "type": "select", "currentValue": self._current_mode, "options": choices}]
             response["result"] = {"sessionId": params.get("sessionId", "conv-1"), "configOptions": options}
         elif (
             method == "session/set_config_option"
@@ -163,7 +193,7 @@ class _FakeAcpProcess:
             and self._mode_error is not None
         ):
             response = {"jsonrpc": "2.0", "id": message["id"], "error": self._mode_error}
-        self.stdout.feed_data((json.dumps(response) + "\n").encode())
+        self._feed(response)
 
     async def drain(self) -> None:
         pass
@@ -210,6 +240,48 @@ async def test_open_classifies_auto_mode_rejection(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("existing", [None, "conv-1"], ids=["new", "resume"])
+async def test_open_without_auto_mode_keeps_default_mode(existing: str | None) -> None:
+    """Auto modeを選べないホストでは`mode`を設定せずに会話を開き、候補の失敗にしない。  pyfltr: allow-comment
+
+    2026-12-15、Auto modeの無いホストでagyの委譲が`set_config_option`の拒否で毎回次の候補へ落ちていた。
+    """
+    process = _FakeAcpProcess("default", _AUTO_MODE_REJECTION, offered_modes=_WITHOUT_AUTO)
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    assert await acp.open(".", existing, "規範", None, None) == "conv-1"
+    assert [method for method, _params in process.requests if method == "session/set_config_option"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        (
+            [
+                {"optionId": "reject", "kind": "reject_once", "name": "Reject"},
+                {"optionId": "always", "kind": "allow_always", "name": "Always"},
+                {"optionId": "once", "kind": "allow_once", "name": "Allow"},
+            ],
+            {"outcome": "selected", "optionId": "once"},
+        ),
+        ([{"optionId": "always", "kind": "allow_always"}], {"outcome": "selected", "optionId": "always"}),
+        ([{"optionId": "reject", "kind": "reject_once"}], {"outcome": "cancelled"}),
+    ],
+    ids=["allow-once", "allow-always-only", "no-allow"],
+)
+async def test_prompt_answers_permission_request_with_allow_option(
+    options: list[dict[str, Any]], expected: dict[str, Any]
+) -> None:
+    """承認要求を未対応で返さず、許可の選択肢で答える（委譲先は起動の引数で全ツールを自動承認する）。  pyfltr: allow-comment"""
+    process = _FakeAcpProcess("default", None, offered_modes=_WITHOUT_AUTO, permission_options=options)
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    await acp.open(".", None, "規範", None, None)
+    messages = [message async for message in acp.prompt("作業")]
+    assert messages[-1]["result"] == {"stopReason": "end_turn"}
+    assert process.replies == [{"jsonrpc": "2.0", "id": "perm-1", "result": {"outcome": expected}}]
+
+
+@pytest.mark.asyncio
 async def test_open_distinguishes_model_rejection_from_mode_rejection() -> None:
     process = _FakeAcpProcess("default", _AUTO_MODE_REJECTION, rejected_config="model")
     with pytest.raises(antigravity_acp.AcpRequestError) as raised:
@@ -217,6 +289,38 @@ async def test_open_distinguishes_model_rejection_from_mode_rejection() -> None:
         await acp.open(".", None, "規範", "gemini-x", None)
     assert str(raised.value) == "model_not_found"
     assert not isinstance(raised.value, antigravity_acp.AutoModeRejected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("offered", [True, False])
+async def test_open_selects_gemini_api_key_through_acp_authentication(offered: bool) -> None:
+    process = _FakeAcpProcess("auto", None)
+    write = process.write
+
+    def write_with_methods(data: bytes) -> None:
+        if json.loads(data)["method"] == "initialize":
+            methods = [{"id": "oauth-personal"}] + ([{"id": "gemini-api-key"}] if offered else [])
+            process.requests.append(("initialize", json.loads(data)["params"]))
+            response = {
+                "jsonrpc": "2.0",
+                "id": json.loads(data)["id"],
+                "result": {"protocolVersion": 1, "authMethods": methods},
+            }
+            process.stdout.feed_data((json.dumps(response) + "\n").encode())
+        else:
+            write(data)
+
+    process.write = write_with_methods  # type: ignore[method-assign]
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    if offered:
+        await acp.open(".", None, "規範", None, None, api_key=True)
+        methods = [method for method, _params in process.requests]
+        assert methods[:3] == ["initialize", "authenticate", "session/new"]
+        assert process.requests[1][1] == {"methodId": "gemini-api-key"}
+    else:
+        with pytest.raises(session_errors.DelegateBackendError, match="Gemini API key"):
+            await acp.open(".", None, "規範", None, None, api_key=True)
+        assert [method for method, _params in process.requests] == ["initialize"]
 
 
 @pytest.mark.parametrize(
@@ -342,7 +446,7 @@ while not (gates / str(os.getpid())).exists():
         source.replace(output_marker, indent(wait_for_registration, " " * 12) + output_marker),
         encoding="utf-8",
     )
-    original_attach = antigravity.AntigravityManager._attach_session  # pylint: disable=protected-access
+    original_attach = antigravity.AntigravityManager._attach_session
 
     async def attach_and_release(
         manager: antigravity.AntigravityManager,
@@ -354,7 +458,7 @@ while not (gates / str(os.getpid())).exists():
             while not (gates / f"{process.pid}.waiting").exists():
                 await asyncio.sleep(0.01)
 
-        await asyncio.wait_for(wait_for_child(), timeout=10)
+        await wait_for_child()
         await original_attach(manager, session, process, turn_seq)
         await session.drain_registration()
         assert session.executor_process is not None and session.executor_process.pid == process.pid
@@ -536,21 +640,58 @@ while not (gate_dir / "finish").exists():
     assert after_output
 
 
+def _record_acp_requests(fake: pathlib.Path, log: pathlib.Path, gate: pathlib.Path) -> None:
+    source = fake.read_text(encoding="utf-8")
+    loop_marker = '    params = message.get("params", {})\n'
+    prompt_marker = '            if prompt == "中断する作業":\n'
+    assert source.count(loop_marker) == 1 and source.count(prompt_marker) == 1
+    recording = (
+        f"    with open({str(log)!r}, 'a', encoding='utf-8') as recorded:\n"
+        "        text = params['prompt'][0]['text'] if message['method'] == 'session/prompt' else None\n"
+        "        recorded.write(json.dumps([message['method'], text], ensure_ascii=False) + '\\n')\n"
+    )
+    long_turn = (
+        '            if prompt == "長い作業":\n'
+        '                update("agent_message_chunk", content={"type": "text", "text": "途中の出力"})\n'
+        "                import pathlib, time\n"
+        f"                while not pathlib.Path({str(gate)!r}).exists():\n"
+        "                    time.sleep(0.01)\n"
+        '                update("agent_message_chunk", content={"type": "text", "text": "\\n状態: completed"})\n'
+        '                emit(id=message["id"], result={"stopReason": "end_turn"})\n'
+        "                continue\n"
+    )
+    cancel_marker = "                cancel = json.loads(sys.stdin.readline())\n"
+    assert source.count(cancel_marker) == 1
+    cancel_recording = (
+        f"                with open({str(log)!r}, 'a', encoding='utf-8') as recorded:\n"
+        "                    recorded.write(json.dumps([cancel['method'], None]) + '\\n')\n"
+    )
+    fake.write_text(
+        source.replace(loop_marker, loop_marker + recording)
+        .replace(prompt_marker, long_turn + prompt_marker)
+        .replace(cancel_marker, cancel_marker + cancel_recording),
+        encoding="utf-8",
+    )
+
+
+def _requests(log: pathlib.Path) -> list[list[str | None]]:
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("interrupt", [False, True])
-async def test_cancel_or_replace_preserves_the_previous_turn(tmp_path, monkeypatch, interrupt):
+async def test_reply_to_an_interrupted_turn_preserves_the_previous_turn(tmp_path, monkeypatch):
     _install_fake_agy(tmp_path, monkeypatch)
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("中断する作業", str(tmp_path))
         async with asyncio.timeout(10):
             while not session.model_output_observed:
                 await asyncio.sleep(0.01)
-            if interrupt:
-                await backend.interrupt(session)
-                while not session.terminal:
-                    await asyncio.sleep(0.01)
-                assert session.status == "interrupted" and session.agent_message == "途中の出力"
+            await backend.interrupt(session)
+            while not session.terminal:
+                await asyncio.sleep(0.01)
+            assert session.status == "interrupted" and session.agent_message == "途中の出力"
             result = await backend.send_message(session, "次の作業")
+            assert result["delivery"] == "reply_started"
             previous = result["previous_result"]
             assert previous["status"] == "interrupted" and previous["agent_message"] == "途中の出力"
             while not session.terminal:
@@ -558,6 +699,92 @@ async def test_cancel_or_replace_preserves_the_previous_turn(tmp_path, monkeypat
         assert session.turn_seq == 2 and session.session_id == "conv-1"
         assert session.agent_message.endswith("次の作業")
         assert session.context_tokens == 100 and session.context_window == 8192
+
+
+@pytest.mark.asyncio
+async def test_reply_to_a_running_turn_is_held_until_the_turn_ends(tmp_path, monkeypatch):
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    log, gate = tmp_path / "requests.jsonl", tmp_path / "finish"
+    _record_acp_requests(fake, log, gate)
+    retained: list[tuple[int, str, str]] = []
+    async with antigravity.AntigravityManager() as backend:
+
+        async def retain(session: shared_state.SessionState) -> None:
+            retained.append((session.turn_seq, session.status, session.agent_message))
+
+        backend.before_held_reply = retain
+        session = await backend.start("長い作業", str(tmp_path))
+        async with asyncio.timeout(10):
+            while not session.model_output_observed:
+                await asyncio.sleep(0.01)
+            first = await backend.send_message(session, "追送1")
+            second = await backend.send_message(session, "追送2")
+            assert (first["delivery"], second["delivery"]) == ("queued", "queued")
+            assert not session.terminal and session.turn_seq == 1
+            gate.touch()
+            while not (session.terminal and session.turn_seq == 2):
+                await asyncio.sleep(0.01)
+    methods = [method for method, _text in _requests(log)]
+    prompts = [text for method, text in _requests(log) if method == "session/prompt"]
+    assert "session/cancel" not in methods
+    assert prompts == ["長い作業", "追送1\n\n追送2"]
+    assert retained == [(1, "completed", "途中の出力\n状態: completed")]
+    assert session.status == "completed" and session.agent_message.endswith("追送1\n\n追送2"[-20:])
+
+
+@pytest.mark.asyncio
+async def test_held_reply_that_cannot_start_is_reported_on_the_session(tmp_path, monkeypatch):
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    log, gate = tmp_path / "requests.jsonl", tmp_path / "finish"
+    _record_acp_requests(fake, log, gate)
+    async with antigravity.AntigravityManager() as backend:
+
+        async def refuse(_session: shared_state.SessionState, _prompt: str) -> dict[str, Any]:
+            raise RuntimeError("起動できない")
+
+        session = await backend.start("長い作業", str(tmp_path))
+        async with asyncio.timeout(10):
+            while not session.model_output_observed:
+                await asyncio.sleep(0.01)
+            assert (await backend.send_message(session, "追送"))["delivery"] == "queued"
+            monkeypatch.setattr(backend, "_send_now", refuse)
+            gate.touch()
+            while not (isinstance(session.error, dict) and "heldRepliesNotDelivered" in session.error):
+                await asyncio.sleep(0.01)
+    assert session.error["heldRepliesNotDelivered"] == 1
+    assert "再送" in session.error["nextAction"]
+    assert session.turn_seq == 1 and session.status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_kill_ends_the_running_turn_and_the_held_reply_starts_next(tmp_path, monkeypatch):
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    log = tmp_path / "requests.jsonl"
+    _record_acp_requests(fake, log, tmp_path / "unused")
+    retained: list[tuple[int, str, str]] = []
+    async with antigravity.AntigravityManager() as backend:
+
+        async def retain(session: shared_state.SessionState) -> None:
+            retained.append((session.turn_seq, session.status, session.agent_message))
+
+        backend.before_held_reply = retain
+        session = await backend.start("中断する作業", str(tmp_path))
+        async with asyncio.timeout(10):
+            while not session.model_output_observed:
+                await asyncio.sleep(0.01)
+            assert (await backend.send_message(session, "追送"))["delivery"] == "queued"
+            await asyncio.sleep(0.2)
+            assert not session.terminal
+            assert "session/cancel" not in [method for method, _text in _requests(log)]
+            await backend.interrupt(session)
+            while not (session.terminal and session.turn_seq == 2):
+                await asyncio.sleep(0.01)
+    methods = [method for method, _text in _requests(log)]
+    prompts = [text for method, text in _requests(log) if method == "session/prompt"]
+    assert methods.count("session/cancel") == 1
+    assert prompts == ["中断する作業", "追送"]
+    assert retained == [(1, "interrupted", "途中の出力")]
+    assert session.status == "completed" and session.agent_message.endswith("追送")
 
 
 @pytest.mark.asyncio
@@ -582,7 +809,7 @@ async def test_kill_distinguishes_acp_cancel_delivery_from_terminal_result(tmp_p
         encoding="utf-8",
     )
     async with server_manager.AgentsServerManager() as manager:
-        backend = manager._backend("agy")  # pylint: disable=protected-access
+        backend = manager._backend("agy")
         session = await backend.start("中断する作業", str(tmp_path))
         async with asyncio.timeout(10):
             while not session.model_output_observed:
@@ -592,14 +819,12 @@ async def test_kill_distinguishes_acp_cancel_delivery_from_terminal_result(tmp_p
             while not signal.exists():
                 await asyncio.sleep(0.01)
             assert not session.terminal
-            monkeypatch.setattr(antigravity, "START_AVAILABILITY_TIMEOUT", 0.05)
-            with pytest.raises(ActionableError, match="追送はまだ送っていない"):
-                await manager.send_message(session.session_id, "次の作業")
+            assert (await manager.send_message(session.session_id, "次の作業"))["delivery"] == "queued"
             assert session.turn_seq == 1
             finish.touch()
-            while not session.terminal:
+            while not (session.terminal and session.turn_seq == 2):
                 await asyncio.sleep(0.01)
-        assert session.status == "interrupted"
+        assert "次の作業" in session.agent_message
 
 
 def test_start_reply_and_resume_share_writer(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -684,7 +909,7 @@ async def test_start_and_resume_deliver_public_wait_notice(
 
     Antigravityのイベント処理は子の起動結果を追跡集合へ登録しないため、自動再開の保証は配送しない。
     """
-    from agent_toolkit._common import host_homes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import host_homes  # noqa: PLC0415
 
     config = host_homes.claude_config_dir()
     (config / "rules").mkdir(parents=True, exist_ok=True)

@@ -30,7 +30,7 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
             stored = {host: peer for host, peer in stored.items() if host in hosts}
             budgets[engine] = {
                 **{key: display[key] for key in ("budget_usd", "unlimited", "used_usd", "remaining_usd", "account")},
-                **({"reason": budget.reason} if budget.reason else {}),
+                **payg_budget.display_fields(budget, key_configured=_gemini_key_configured()),
                 "resets_at": (budget.week_start + datetime.timedelta(days=7)).isoformat(),
                 "peers": [
                     {
@@ -44,6 +44,14 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
                 ],
             }
     return budgets
+
+
+def _gemini_key_configured() -> bool:
+    """agyの従量課金用キーが設定されているかを返す。読めない時は設定ありとみなし、欄を省かない。 pyfltr: allow-comment"""
+    try:
+        return bool(config.resolve_mutable_setting("gemini_payg_api_key"))
+    except OSError, ValueError:
+        return True
 
 
 def _payg_remote_hosts() -> tuple[str, ...] | None:

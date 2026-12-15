@@ -13,9 +13,9 @@ def _codex_stop_payload(session_id: str, transcript: pathlib.Path) -> str:
 
 
 def test_codex_run_skill_session_warns_until_report_is_saved(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    from agent_toolkit._atk.wi import add as wi_add  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi.add_reports import RunReportGap  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import mcp_environment  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import add as wi_add
+    from agent_toolkit._atk.wi.add_reports import RunReportGap
+    from agent_toolkit._common import mcp_environment
 
     _set_state_directory(monkeypatch, tmp_path)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)

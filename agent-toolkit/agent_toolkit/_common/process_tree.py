@@ -448,7 +448,7 @@ def process_scope(
     **kwargs: Any,
 ) -> Generator[subprocess.Popen[Any]]:
     # Popen.__exit__の無期限waitを避け、停止できない子も上限付きで診断する。
-    process = subprocess.Popen(*popenargs, **kwargs)  # pylint: disable=consider-using-with
+    process = subprocess.Popen(*popenargs, **kwargs)
     owns_pins = pins is None
     pins = ProcessIdentityPins() if pins is None else pins
     known = [] if known is None else known
@@ -570,7 +570,7 @@ class _OwnedGroup:
             self._pgid = process.pid
             return
         owned: Any = process
-        self._job.assign_suspended(int(owned._handle), process.pid)  # pylint: disable=protected-access
+        self._job.assign_suspended(int(owned._handle), process.pid)
 
     def stop(self, process: subprocess.Popen[Any], *, context: str) -> ReclaimError | None:
         """所属を止め、空になったと確かめられなければ`ReclaimError`を返す（送出しない）。  pyfltr: allow-comment"""
@@ -687,7 +687,7 @@ def _stop_abandoned(
 
 def run_with_timeout(
     *popenargs: Any,
-    input: Any = None,  # pylint: disable=redefined-builtin  # subprocess.runの公開引数とそろえる
+    input: Any = None,
     capture_output: bool = False,
     timeout: float | None = None,
     check: bool = False,

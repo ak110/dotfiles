@@ -76,8 +76,8 @@ def _use_managed_files(
 ) -> None:
     root = tmp_path / "dotfiles-root"
     for source, relative in (
-        (managed_settings_path, mod._MANAGED_SETTINGS_RELATIVE),  # pylint: disable=protected-access
-        (managed_config_path, mod._MANAGED_CONFIG_RELATIVE),  # pylint: disable=protected-access
+        (managed_settings_path, mod._MANAGED_SETTINGS_RELATIVE),
+        (managed_config_path, mod._MANAGED_CONFIG_RELATIVE),
     ):
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)

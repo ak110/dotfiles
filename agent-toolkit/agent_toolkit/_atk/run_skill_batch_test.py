@@ -77,7 +77,7 @@ def test_recovers_finished_analysis_with_saved_report_scope(tmp_path, monkeypatc
     git_repository.run_git(notes, "push", "-u", "origin", "HEAD")
     _target(tmp_path, "old-session")
     target = session_review.pending()[0]
-    prepared = run_skill_batch._prepare(target)  # noqa: SLF001  # pylint: disable=protected-access
+    prepared = run_skill_batch._prepare(target)  # noqa: SLF001
     assert prepared is not None
     run_id = "b" * 32
     scope = session_review.LEGACY_BATCH_SCOPE if legacy else session_review.BATCH_SCOPE
@@ -594,7 +594,7 @@ def _failure_awis(notes: pathlib.Path) -> list[pathlib.Path]:
 
 def _fail_prepare_for(monkeypatch, names: set[str]) -> list[str]:
     """指定した対象の準備だけを、実記録で観測した未確認範囲の失敗と同じ形で失敗させる。"""
-    original = run_skill_batch._prepare  # pylint: disable=protected-access
+    original = run_skill_batch._prepare
     calls: list[str] = []
 
     def prepare(target):

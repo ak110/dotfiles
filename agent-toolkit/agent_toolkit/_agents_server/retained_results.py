@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import pathlib
+import time
 from collections.abc import Generator, Iterator
 from typing import Any
 
@@ -132,9 +133,11 @@ def mark_published(path: pathlib.Path, end: ResultEnd) -> None:
 
 
 @load_breakdown.measure("legacy_slots")
-def expose_legacy_slots(directory: pathlib.Path, owner: str, *, sessions: set[str] | None = None) -> None:
+def expose_legacy_slots(directory: pathlib.Path, owner: str, *, sessions: set[str] | None = None) -> bool:
+    """旧名の結果を正規の名前へ補う。回収中で見送った会話があればTrueを返す。  pyfltr: allow-comment"""
+    deferred = False
     if not directory.is_dir():
-        return
+        return deferred
     for identifier in {result_session_id(entry) for entry in directory.glob("*.*.json")}:
         if identifier is None or (sessions is not None and identifier not in sessions):
             continue
@@ -146,6 +149,7 @@ def expose_legacy_slots(directory: pathlib.Path, owner: str, *, sessions: set[st
                 locks.enter_context(_locked(directory / f".{identifier}.claim.lock", blocking=False))
             except BlockingIOError, PermissionError:
                 # 回収中のCLIを待たず、次の保存で旧名を補う。
+                deferred = True
                 continue
             with _locked(path.with_suffix(".publish.lock")):
                 if not path.exists():
@@ -153,6 +157,45 @@ def expose_legacy_slots(directory: pathlib.Path, owner: str, *, sessions: set[st
                     oldest = min(owned, key=lambda item: result_end(item[1]) or (-1, ""), default=None)
                     if oldest is not None:
                         oldest[0].rename(path)
+    return deferred
+
+
+# 更新時刻は数msの粒度のため、直前に変わったディレクトリは同じ時刻の後続の変更を見分けられない。  pyfltr: allow-comment
+STAMP_SETTLE_NS = 1_000_000_000
+
+
+class LegacyScan:
+    """結果のディレクトリごとに、旧名を補う全件の列挙を一覧が変わった時だけにする。
+
+    前回の走査から一覧（更新時刻）と対象の会話が変わらず、回収中で見送った会話もなければ列挙を省く。
+    直前に変わったディレクトリと、見送りがある時は`interval`ごとに走査し直す。  pyfltr: allow-comment
+    """
+
+    def __init__(self) -> None:
+        self._stamp: tuple[int, int, int] | None = None
+        self._sessions: frozenset[str] | None = None
+        self._settled = False
+        self._next = 0.0
+
+    def expose(self, directory: pathlib.Path, owner: str, *, sessions: set[str] | None, interval: float) -> None:
+        try:
+            info = directory.stat()
+        except OSError:
+            self._stamp = None
+            return
+        stamp = info.st_ino, info.st_mtime_ns, info.st_ctime_ns
+        now = time.monotonic()
+        requested = None if sessions is None else frozenset(sessions)
+        covered = self._sessions is None or (requested is not None and requested <= self._sessions)
+        if stamp == self._stamp and covered and (self._settled or now < self._next):
+            return
+        # pyfltr: allow-comment 走査の時点で直前に変わった一覧は、同じ時刻の後続の変更を見分けられない。
+        # pyfltr: allow-comment そのため次の間隔で再び走査する。
+        fresh = time.time_ns() - info.st_mtime_ns <= STAMP_SETTLE_NS
+        deferred = expose_legacy_slots(directory, owner, sessions=sessions)
+        self._settled = not deferred and not fresh
+        # 走査前の値を残し、走査中の変更と自分の改名は次の呼出しで走査し直す。  pyfltr: allow-comment
+        self._stamp, self._sessions, self._next = stamp, requested, now + interval
 
 
 def legacy_publication(path: pathlib.Path, *, missing: ResultEnd | None = None) -> ResultEnd | None:
@@ -183,9 +226,39 @@ def _owned(payload: dict[str, Any], owner: str) -> bool:
     return recorded == owner or (recorded is None and owner == "root.json")
 
 
+def skip_missing_end(session_id: str, payload: dict[str, Any], writer: str, reported: set[tuple[str, object]]) -> bool:
+    """終了の種別（turn_seqとfinalized_at）を欠く結果を公開せず、sessionとturnごとに1回だけ診断を残す。  pyfltr: allow-comment
+
+    1件の不整合で巡回全体を止めると、他のsessionの心拍・共有状態の保存と世代交代の公開まで止まる。
+    公開済みの記録は変えず、終了時刻が付いた後の巡回で通常どおり公開する。
+    """
+    if result_end(payload) is not None:
+        return False
+    key = session_id, payload.get("turn_seq")
+    if key not in reported:
+        reported.add(key)
+        _LOG.warning(
+            "result_skipped_missing_end session_id=%s writer=%s status=%s turn_seq=%s finalized_at=%r: "
+            "終了時刻の無い終了結果は公開できないため、このsessionの公開だけを見送り、他の保存を続けます。"
+            "次の操作: 結果が要る委譲元は、このsession_idへagents_serverのsend_messageで続きを指示し、"
+            "新しいturnの結果を受け取る。"
+            "終了時刻が付かない原因は不具合なので、この行を添えて作業項目へ記録する",
+            session_id,
+            writer,
+            payload.get("status"),
+            payload.get("turn_seq"),
+            payload.get("finalized_at"),
+        )
+    return True
+
+
 def publish_result(path: pathlib.Path, payload: dict[str, Any]) -> None:
     end = result_end(payload)
-    assert end is not None
+    if end is None:
+        raise ValueError(
+            f"{path}: 終了の種別（turn_seqとfinalized_at）の無い結果は公開できません。"
+            "次の操作: 呼び出し側で公開の前にskip_missing_endを呼び、真なら公開を見送る"
+        )
     with _locked(path.with_suffix(".publish.lock")):
         if _published(path, end).exists():
             return
@@ -474,7 +547,7 @@ def _retire(queued: Queued, collector: str, *, deadline: float | None = None) ->
 
 
 def project_retained_result(payload: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:
-    from agent_toolkit._agents_server import handoff_next_action  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import handoff_next_action  # noqa: PLC0415
 
     session = payload.get("session")
     label = session.get("label") if isinstance(session, dict) else None

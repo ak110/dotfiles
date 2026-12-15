@@ -83,7 +83,7 @@ def merge_settings(
     force_file: bool = False,
     key_helper_command: str | None = None,
     isolate_auth: bool = True,
-    isolation_keys: frozenset[str] = AUTH_ENV,  # pylint: disable=redefined-outer-name  # 公開キーワード名を保持する。
+    isolation_keys: frozenset[str] = AUTH_ENV,
     cwd: str | pathlib.Path | None = None,
     project_settings: bool = True,
     drop_parent_env: frozenset[str] = frozenset(),
@@ -177,7 +177,7 @@ def subscription_available(
     env: Mapping[str, str] | None = None,
     *,
     platform: str = sys.platform,
-    isolation_keys: frozenset[str] = AUTH_ENV,  # pylint: disable=redefined-outer-name  # 公開キーワード名を保持する。
+    isolation_keys: frozenset[str] = AUTH_ENV,
 ) -> bool:
     """OAuth環境またはClaude CodeのOAuth資格情報の存在を値の公開なしに判定する。"""
     environment = runtime_environment.environment() if env is None else env
@@ -213,7 +213,7 @@ def subscription_available(
 def clean_environment(
     env: Mapping[str, str],
     *,
-    isolation_keys: frozenset[str] = AUTH_ENV,  # pylint: disable=redefined-outer-name  # 公開キーワード名を保持する。
+    isolation_keys: frozenset[str] = AUTH_ENV,
 ) -> dict[str, str]:
     """親のAPI接続変数を除去する。OAuthはサブスクリプションの認証として維持する。"""
     return {key: value for key, value in env.items() if key not in isolation_keys}

@@ -143,11 +143,11 @@ def test_skips_are_allowed_only_for_non_test_jobs():
         for name in ("pytest (3.15)", "pytest-toolkit (3.15)", *(f"pytest-toolkit (3.15, {i}/3)" for i in range(1, 4)))
     ]
     jobs.append({"name": "plugin-version", "conclusion": "skipped"})
-    assert merge_verification._configured_checks_executed(jobs)  # pylint: disable=protected-access
+    assert merge_verification._configured_checks_executed(jobs)
     jobs[2]["conclusion"] = "skipped"
-    assert not merge_verification._configured_checks_executed(jobs)  # pylint: disable=protected-access
-    assert not merge_verification._configured_checks_executed(jobs[-1:])  # pylint: disable=protected-access
-    assert merge_verification._configured_checks_executed(  # pylint: disable=protected-access
+    assert not merge_verification._configured_checks_executed(jobs)
+    assert not merge_verification._configured_checks_executed(jobs[-1:])
+    assert merge_verification._configured_checks_executed(
         [{"name": "lint", "conclusion": "failure", "allowFailure": True}, {"name": "test", "conclusion": "success"}]
     )
 
@@ -165,7 +165,7 @@ def test_skips_are_allowed_only_for_non_test_jobs():
     ],
 )
 def test_only_unambiguous_github_config_proves_exclusion(on, might_push):
-    assert merge_verification._might_push(on, "fix/demo") is might_push  # pylint: disable=protected-access
+    assert merge_verification._might_push(on, "fix/demo") is might_push
 
 
 def test_cmd_edit_checks_merge_metadata_before_persisting_it(tmp_path, monkeypatch, capsys):

@@ -37,7 +37,7 @@ def test_commit_updates_checked_out_plan_and_preserves_saved_creation_time(tmp_p
     relative = pathlib.Path("2026/08/30-作成日時維持-d4f9.md")
     saved_main, saved_detail = _create_saved_plan(notes, relative)
     saved_inode = saved_main.stat().st_ino
-    saved_birth = _plan_file._creation_epoch(saved_main)  # pylint: disable=protected-access
+    saved_birth = _plan_file._creation_epoch(saved_main)
     _atk_plans.checkout_plan(notes, relative.as_posix(), home=home)
     working_main = _plan_file.working_plans_root(home) / saved_main.name
     working_main.write_text("# updated\n", encoding="utf-8")
@@ -108,7 +108,7 @@ def test_commit_resumes_checked_out_plan_after_local_save_failure(
     working_main.write_text("# updated\n", encoding="utf-8")
     original = _atk_git_sync.commit_and_push
 
-    def fail_after_commit(private_notes, message, paths, *, skip_push: bool = False):  # pylint: disable=unused-argument
+    def fail_after_commit(private_notes, message, paths, *, skip_push: bool = False):
         original(private_notes, message, paths, skip_push=True)
         raise RuntimeError("local failure")
 
@@ -116,7 +116,7 @@ def test_commit_resumes_checked_out_plan_after_local_save_failure(
     with pytest.raises(RuntimeError, match="local failure"):
         _atk_plans.commit_plan(notes, saved_main.name, home=home)
     assert working_main.is_file()
-    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is not None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is not None
 
     monkeypatch.setattr(_atk_git_sync, "commit_and_push", original)
     monkeypatch.setattr(background_sync, "schedule", lambda _notes: None)
@@ -124,7 +124,7 @@ def test_commit_resumes_checked_out_plan_after_local_save_failure(
 
     assert background_sync.run(notes) is True
     assert not working_main.exists()
-    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is None
     assert (
         git_repository.run_git(notes, "rev-parse", "HEAD").stdout == git_repository.run_git(notes, "rev-parse", "@{u}").stdout
     )
@@ -170,7 +170,7 @@ def test_commit_keeps_local_saved_bundle_when_sync_needs_recovery(
     _atk_plans.commit_plan(notes, saved_main.name, home=home)
     assert requested == [notes]
     assert not working_main.exists()
-    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is None
     assert background_sync.run(notes) is False
     assert background_sync.read_status(notes)["state"] == "recovery-required"
     assert saved_main.read_text(encoding="utf-8") == "# working\n"
@@ -201,7 +201,7 @@ def test_commit_recovers_checkout_record_without_working_bundle(
 
     assert {path.name: path.read_bytes() for path in (saved_main, saved_detail)} == saved_before
     assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout == head_before
-    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is None
 
 
 def test_commit_plan_only_commits_selected_bundle(tmp_path: pathlib.Path) -> None:
@@ -390,7 +390,7 @@ def test_dispatch_reports_saved_relative_path_for_direct_working_plan(
     main = _plan_file.working_plans_root(home) / relative
     main.parent.mkdir(parents=True)
     main.write_text("# main\n", encoding="utf-8")
-    year, month, _day = _atk_plans._birth_date(main).split("/")  # pylint: disable=protected-access
+    year, month, _day = _atk_plans._birth_date(main).split("/")
     args = types.SimpleNamespace(plans_subcommand="commit", plan_file=relative.as_posix(), skip_push=True)
 
     result = _atk_plans.dispatch(args, notes, home)

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=protected-access
 import asyncio
 import os
 from collections.abc import Callable

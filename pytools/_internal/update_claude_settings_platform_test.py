@@ -1,7 +1,5 @@
 """update_claude_settingsのplatformの試験。"""
 
-# pylint: disable=protected-access
-
 import json
 import logging
 from pathlib import Path

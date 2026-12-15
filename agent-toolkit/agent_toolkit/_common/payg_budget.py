@@ -657,7 +657,11 @@ def with_peers(status: PaygBudgetStatus, peers: list[PeerUsage], missing: tuple[
     )
 
 
-def _gemini_usage_models(entries: list[dict[str, Any]]) -> set[str]:
+NO_GEMINI_RECORD = "agyの記録から単価のあるモデルの使用量を確認できません。"
+
+
+def _gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
+    """応答のモデルを返す。応答が無ければ空、使用量・時刻・単価を読めない応答があればNoneを返す。 pyfltr: allow-comment"""
     models: set[str] = set()
     for entry in entries:
         body = entry.get("step_update", entry)
@@ -675,11 +679,11 @@ def _gemini_usage_models(entries: list[dict[str, Any]]) -> set[str]:
             or usage.get("cache_read_tokens", 0) < 0
             or not isinstance(entry.get("timestamp"), str)
         ):
-            return set()
+            return None
         try:
             datetime.datetime.fromisoformat(entry["timestamp"])
         except ValueError:
-            return set()
+            return None
         models.add(model)
     return models
 
@@ -690,11 +694,14 @@ def gemini_models() -> tuple[frozenset[str], str]:
         return frozenset(), "Geminiのモデル単価がないため従量課金を使えません。"
     measured: set[str] = set()
     recorded: set[str] = set()
+    unreadable = False
     start = week_start_jst().timestamp()
     try:
         for session_id, path in session_record_paths.payg_record_paths("gemini"):
             models = _gemini_usage_models(_session_record_entries(path, strict=True))
-            if models:
+            if models is None:
+                unreadable = True
+            elif models:
                 measured.update(models)
                 recorded.add(session_id)
         for path in session_registry.registry_directory().glob("*.json"):
@@ -710,7 +717,27 @@ def gemini_models() -> tuple[frozenset[str], str]:
                 return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
     except OSError, ValueError:
         return frozenset(), "agyの使用量を取得できません。"
-    return frozenset(measured), "" if measured else "agyの記録から単価のあるモデルの使用量を確認できません。"
+    if measured:
+        return frozenset(measured), ""
+    if unreadable:
+        return frozenset(), "agyの記録に、使用量か単価を読めない応答があります。"
+    return frozenset(), NO_GEMINI_RECORD
+
+
+def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> dict[str, Any]:
+    """画面に出す理由と、Antigravity（Gemini API）の欄を省いてよいかを返す。鍵の値は含めない。
+
+    該当する記録が無いだけの理由は使用額0と同じ事実のため示さない。
+    省けるのは、今週の使用額が0で未使用を確かめられ、鍵が無いか週予算が0の時だけとする。
+    pyfltr: allow-comment
+    """
+    no_record = status.reason == NO_GEMINI_RECORD
+    fields: dict[str, Any] = {"reason": status.reason} if status.reason and not no_record else {}
+    if status.engine == "gemini":
+        unused = status.used_usd == 0.0 and (not status.reason or no_record)
+        disabled = not key_configured or (status.budget_usd == 0.0 and not status.unlimited)
+        fields["omittable"] = unused and disabled
+    return fields
 
 
 def check_payg_budget(

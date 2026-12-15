@@ -11,7 +11,7 @@ import pytest
 from agent_toolkit._atk import lane_activity, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, trial_registry
 from agent_toolkit._common import process_identity, session_activity
-from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401
 from agent_toolkit._testing.trial_worktree_support import OVERLONG_WORD, assert_overlong_shell_body
 from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
 from agent_toolkit._testing.trial_worktree_support import claude_bash_body as _claude_bash_body
@@ -179,15 +179,15 @@ def test_descends_from_follows_parents_to_the_owner():
             current = process_identity.ProcessIdentity.of(os.getpid())
             other = process_identity.ProcessIdentity.of(child.pid)
             assert current is not None and other is not None
-            assert trial_worktree._descends_from(child.pid, current) is True  # pylint: disable=protected-access
-            assert trial_worktree._descends_from(os.getpid(), current) is True  # pylint: disable=protected-access
+            assert trial_worktree._descends_from(child.pid, current) is True
+            assert trial_worktree._descends_from(os.getpid(), current) is True
             # 親を辿りきれない環境（Windowsで親が先に終わった場合など）では判定不能として保留側に倒す。  # pyfltr: allow-comment
-            assert trial_worktree._descends_from(os.getpid(), other) in {False, None}  # pylint: disable=protected-access
+            assert trial_worktree._descends_from(os.getpid(), other) in {False, None}
             if os.name == "posix":
-                assert trial_worktree._descends_from(os.getpid(), other) is False  # pylint: disable=protected-access
+                assert trial_worktree._descends_from(os.getpid(), other) is False
         finally:
             child.terminate()
-    assert trial_worktree._descends_from(-1, current) is None  # pylint: disable=protected-access
+    assert trial_worktree._descends_from(-1, current) is None
 
 
 @pytest.mark.parametrize("stop", ["access_denied", "reused_pid"])
@@ -209,10 +209,10 @@ def test_descends_from_finds_owner_even_when_ancestors_above_it_cannot_be_follow
             current = process_identity.ProcessIdentity.of(owner_pid)
             other = process_identity.ProcessIdentity.of(child.pid)
             assert current is not None and other is not None
-            assert trial_worktree._descends_from(child.pid, current) is True  # pylint: disable=protected-access
-            assert trial_worktree._descends_from(owner_pid, current) is True  # pylint: disable=protected-access
+            assert trial_worktree._descends_from(child.pid, current) is True
+            assert trial_worktree._descends_from(owner_pid, current) is True
             # 所有者に届かず上の親を辿りきれない時は、子孫でないと言い切れない。  # pyfltr: allow-comment
-            assert trial_worktree._descends_from(owner_pid, other) is None  # pylint: disable=protected-access
+            assert trial_worktree._descends_from(owner_pid, other) is None
         finally:
             child.terminate()
 
@@ -225,10 +225,10 @@ def test_hold_reason_explains_owner_scope_only_for_shell_uncertainty(monkeypatch
     assert owner is not None
     monkeypatch.setattr(trial_worktree, "_descends_from", lambda _pid, _owner: True)
 
-    reason = trial_worktree._uncertain_reference(  # pylint: disable=protected-access
+    reason = trial_worktree._uncertain_reference(
         [(-43, kind)],
         trial_worktree._InvocationReferences(),
-        owner,  # pylint: disable=protected-access
+        owner,
     )
 
     assert reason is not None and kind.value in reason

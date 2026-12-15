@@ -297,3 +297,12 @@ def test_neon_medium_standard_api_cost() -> None:
     cost = session_cost.estimate_family([session_cost.CostRecord("root", "agy", [entry])])
     assert cost["estimated_usd"] == pytest.approx(0.345)
     assert "https://aistudio.google.com/docs/pricing#gemini-4-neon" in cost["pricing"]["sources"]
+
+
+def test_hydrogen_medium_standard_api_cost() -> None:
+    usage = {"input_tokens": 100_000, "cache_read_tokens": 200_000, "output_tokens": 1000}
+    entry = {"step_update": {"step_type": "agent_response", "model": "gemini-4-hydrogen-medium", "usage": usage}}
+    cost = session_cost.estimate_family([session_cost.CostRecord("root", "agy", [entry])])
+    assert cost["unknown_models"] == {}
+    assert cost["estimated_usd"] == pytest.approx(0.1725)
+    assert "https://aistudio.google.com/docs/pricing#gemini-4-hydrogen" in cost["pricing"]["sources"]

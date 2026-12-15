@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import asyncio
 import json
 import pathlib
@@ -103,7 +101,7 @@ async def test_resident_does_not_reclaim_retired_record(tmp_path: pathlib.Path, 
 
 @pytest.mark.asyncio
 async def test_auto_resume_continues_after_duplicate_exits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
     _liveness(monkeypatch, {_RESIDENT})
     async with _manager_with_fake("codex") as (manager, _backend):

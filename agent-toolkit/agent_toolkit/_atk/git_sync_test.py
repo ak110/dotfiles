@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import os
 import pathlib
 import re
@@ -22,7 +20,7 @@ from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._common import process_tree
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_sync_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.git_sync_support import (  # noqa: F401
     REAL_GIT_CPU,
     _agent_output_fixture,
     _remote_sync_fixture,

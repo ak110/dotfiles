@@ -25,7 +25,6 @@ from agent_toolkit._testing.agents_server_support import FakeCodexClient, instal
 from agent_toolkit._testing.lane_integration_support import _integration_selection
 
 # 試験が観測する内部境界を準備する。
-# pylint: disable=protected-access
 
 
 class _ThreadStartClient:
@@ -195,7 +194,7 @@ async def _ignore_message(message: dict[str, Any]) -> None:
     del message  # noqa
 
 
-class _InspectableAppServerManager(subject.AppServerManager):  # pylint: disable=too-many-ancestors  # 責務別のmixinを合成した本体を継承するため。
+class _InspectableAppServerManager(subject.AppServerManager):
     async def handle_notification(self, message: dict[str, Any]) -> None:
         await self._handle_notification(message)
 

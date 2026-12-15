@@ -46,7 +46,7 @@ def start_id(process: psutil.Process) -> str | None:
         # psutil自身もmacOSのPID世代判定にこの単調時刻を用いる。非公開APIへの依存はここに閉じる。
         if not process.is_running():
             raise psutil.NoSuchProcess(process.pid)
-        created = process._proc.create_time(monotonic=True)  # pylint: disable=protected-access
+        created = process._proc.create_time(monotonic=True)
         if not process.is_running():
             raise psutil.NoSuchProcess(process.pid)
         return f"darwin:{created!r}"

@@ -1,5 +1,4 @@
 # 所有制御とcodecの厳密な型、ACK後の内部保持を検証する。
-# pylint: disable=protected-access,unidiomatic-typecheck
 
 import asyncio
 import dataclasses

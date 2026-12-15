@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import asyncio
 import datetime
 import json
@@ -19,6 +17,7 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.plans import remote as serve_plan_remote
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_app_support import _REBASE_AWI, _rebasing_notes
+from agent_toolkit._testing.serve_support import serving
 
 
 @pytest.mark.asyncio
@@ -122,10 +121,11 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
         plans_context=plans_context,
         sessions_context=sessions_context,
     )
-    async with app.test_app():  # ty: ignore[invalid-context-manager]
+    async with serving(app):
         assert plans_context.state.remote_tasks, "リモート計画の監視を起動していない"
         assert sessions_context.state.tasks, "リモートセッションの監視を起動していない"
-        await asyncio.wait_for(helpers_ready.wait(), timeout=5)
+        # pyfltr: allow-comment 負荷下では補助の起動に数秒以上かかる。止まった時は試験の上限で検出する。
+        await helpers_ready.wait()
         assert len(masters) == (1 if os.name == "posix" else 0)
         assert all(process.poll() is None for process in masters)
 
@@ -195,18 +195,15 @@ async def test_reads_respond_while_updates_wait_for_lock(
         for index in range(3)
     ]
     for _ in range(2):
-        await asyncio.wait_for(attempting.get(), timeout=5)
+        await attempting.get()
     try:
         assert not any(update.done() for update in updates)
         started = asyncio.get_running_loop().time()
-        listed, detail, searched, repos = await asyncio.wait_for(
-            asyncio.gather(
-                client.get("/api/entries?status=active"),
-                client.get("/api/entries/inbox/entry.md", headers={"X-Atk-Request-Id": "read-detail"}),
-                client.get("/api/entries?status=all&q=%E7%A7%98%E5%8C%BF%E8%AA%9E"),
-                client.get("/api/repos"),
-            ),
-            timeout=5,
+        listed, detail, searched, repos = await asyncio.gather(
+            client.get("/api/entries?status=active"),
+            client.get("/api/entries/inbox/entry.md", headers={"X-Atk-Request-Id": "read-detail"}),
+            client.get("/api/entries?status=all&q=%E7%A7%98%E5%8C%BF%E8%AA%9E"),
+            client.get("/api/repos"),
         )
         elapsed = asyncio.get_running_loop().time() - started
     finally:

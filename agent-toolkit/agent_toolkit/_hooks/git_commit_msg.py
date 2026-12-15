@@ -133,7 +133,7 @@ def _warn_message(body: bytes, original: dict[str, str]) -> None:
         return
     cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
     message = cleaned.stdout.decode("utf-8", errors="replace")
-    for violation in shell_checks_git._git_commit_format_violations(  # noqa: SLF001  # pylint: disable=protected-access
+    for violation in shell_checks_git._git_commit_format_violations(  # noqa: SLF001
         (message,),
     ):
         next_action.report(f"警告: {violation.body}", next_action=violation.fix or GIT_COMMIT_RECHECK_FIX)

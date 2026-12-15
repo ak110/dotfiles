@@ -31,6 +31,7 @@ from agent_toolkit._common import (
     session_registry,
     storage_locations,
 )
+from agent_toolkit._testing import subprocess_diagnostics
 
 
 class _Restarted(Exception):
@@ -64,7 +65,7 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
             self.directory = directory
 
         def run(self) -> tuple[int, pathlib.Path | None]:
-            return 0, runner._ROOT  # pylint: disable=protected-access
+            return 0, runner._ROOT
 
     def fake_execv(path: str, argv: list[str]) -> None:
         calls.append((path, list(argv)))
@@ -80,7 +81,7 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     with pytest.raises(_Restarted):
         runner.run()
 
-    expected = runner.restart_argv(runner._ROOT, ["wi", "process-loop", "run"])  # pylint: disable=protected-access
+    expected = runner.restart_argv(runner._ROOT, ["wi", "process-loop", "run"])
     assert calls == [(expected[0], expected)]
     # 起動し直したスーパーバイザーは、前のプロセスがロックを手放すのを待ってから取る。  # pyfltr: allow-comment
     assert os.environ.pop(runner.RESTARTED_ENV) == "1"
@@ -322,7 +323,7 @@ def test_supervisor_queries_local_records_then_wakes_without_an_accepting_genera
         calls.append(args[1])
         if args[1] == "show":
             assert agents_generation_index.current_generation(directory) is None
-            result = subprocess.run(
+            result = subprocess_diagnostics.run_with_timeout_diagnostics(
                 runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
             )
             assert result.returncode == 0, result.stderr
@@ -374,7 +375,7 @@ def test_supervisor_stays_running_or_stops_on_request_while_foreign_acceptance_i
     monkeypatch.setattr(runner.children, "ensure_service", ensure)
     monkeypatch.setattr(runner.time, "monotonic", lambda: now)
     monkeypatch.setattr(runner.time, "sleep", sleep)
-    assert runner._Loop(directory, launched_code=True).run() == (0, None)  # pylint: disable=protected-access
+    assert runner._Loop(directory, launched_code=True).run() == (0, None)
     assert checks == ([0] if stop_early else [0, 4, 8])
     assert capsys.readouterr().out.count("受付を利用できないため、起動できるまで待つ") == 1
 
@@ -428,6 +429,64 @@ def test_generation_ignores_tests_and_test_support_but_not_runtime_code(tmp_path
     assert after_code != before
     (tmp_path / "skills" / "s" / "SKILL.md").write_text("手順2\n", encoding="utf-8")
     assert runner.generation(tmp_path) != after_code
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "agent_toolkit/_agents_server/service.py",
+        "agent_toolkit/_hooks/hook.py",
+        "scripts/launch.py",
+        "scripts/launch.py.lock",
+        "hooks/hooks.json",
+        "hooks/runtime_restart.ts",
+        "mcp.json",
+        "agent_toolkit/_atk/serve/static/app.js",
+        "skills/s/scripts/tool.py",
+        ".claude-plugin/plugin.json",
+    ],
+)
+def test_generation_ignores_version_only_but_changes_with_any_runtime_content(tmp_path: pathlib.Path, changed: str) -> None:
+    """版だけが違う配布物では交代させず、後任へ届けるべき実行時の内容が変われば必ず交代させる。  pyfltr: allow-comment"""
+    manifest = tmp_path / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    for relative in (
+        "agent_toolkit/atk.py",
+        "agent_toolkit/_agents_server/service.py",
+        "agent_toolkit/_hooks/hook.py",
+        "hooks/hooks.json",
+        "hooks/runtime_restart.ts",
+        "mcp.json",
+        "agent_toolkit/_atk/serve/static/app.js",
+        "skills/s/scripts/tool.py",
+    ):
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_text("A = 1\n", encoding="utf-8")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "launch.py").write_text("A = 1\n", encoding="utf-8")
+    (tmp_path / "scripts" / "launch.py.lock").write_text("lock-1\n", encoding="utf-8")
+    manifest.write_text('{"version": "1.0.0"}', encoding="utf-8")
+    before = runner.generation(tmp_path)
+
+    manifest.write_text('{"version": "1.0.1"}', encoding="utf-8")
+    assert runner.generation(tmp_path) == before
+
+    if changed.endswith("plugin.json"):
+        manifest.write_text('{"version": "1.0.1", "mcpServers": {}}', encoding="utf-8")
+    else:
+        (tmp_path / changed).write_text("A = 2\n", encoding="utf-8")
+    assert runner.generation(tmp_path) != before
+
+
+def test_generation_ignores_tests_and_test_helpers(tmp_path: pathlib.Path) -> None:
+    """試験・試験補助・キャッシュだけの変更では交代させない。  pyfltr: allow-comment"""
+    (tmp_path / "agent_toolkit" / "_testing").mkdir(parents=True)
+    (tmp_path / "agent_toolkit" / "atk.py").write_text("A = 1\n", encoding="utf-8")
+    before = runner.generation(tmp_path)
+    for relative in ("agent_toolkit/atk_test.py", "agent_toolkit/_testing/helper.py", "conftest.py", "hooks/hook.test.ts"):
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_text("A = 2\n", encoding="utf-8")
+    assert runner.generation(tmp_path) == before
 
 
 def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Loop:
@@ -651,7 +710,7 @@ def _run_loop(
     monkeypatch.setattr(runner.signal, "signal", lambda number, handler: None)
     directory = tmp_path / "supervisor"
     directory.mkdir()
-    code, target = runner._Loop(directory, launched_code=launched_code).run()  # pylint: disable=protected-access
+    code, target = runner._Loop(directory, launched_code=launched_code).run()
     assert code == 0
     return target, supervisor.distributions
 
@@ -779,3 +838,31 @@ def test_starting_with_launched_code_stays_on_the_worktree(
     dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=True) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "record", "expected"),
+    [
+        ("failed", {"engine": "claude", "claude_connection": "payg"}, "payg"),
+        ("failed", {"engine": "claude", "claude_connection": "subscription"}, "subscription"),
+        ("failed", {"engine": "codex", "codex_model_provider": "metered"}, "payg"),
+        ("running", {"engine": "claude", "claude_connection": "payg"}, None),
+        ("failed", None, None),
+    ],
+)
+def test_info_reads_the_connection_of_an_ended_conversation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: str, record: dict[str, str] | None, expected: str | None
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "metered")
+    info = None
+    if record is not None:
+        engine = record["engine"]
+        fields = {name: value for name, value in record.items() if name != "engine"}
+        info = session_registry.ResumeInfo(
+            engine, str(tmp_path), None, None, None, "delegate", 1, "failed", **cast(Any, fields)
+        )
+    resolution = session_registry.SessionResolution(session_registry.Resolution.TERMINAL, info)
+    monkeypatch.setattr(runner.session_registry, "resolve", lambda _: resolution)
+    shown = subprocess.CompletedProcess([], 0, json.dumps({"status": status, "engine": "claude"}), "")
+    monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: shown)
+    assert runner.AgentsOperations(tmp_path).info("orchestrator").connection == expected

@@ -164,9 +164,9 @@ class ResourceBackend(FakeBackend):
 
     def capture(self, prompt: str, cwd: str, launch_kind: state.LaunchKind) -> None:
         if self.engine == "codex":
-            system = codex._developer_instructions(launch_kind)  # noqa: SLF001  # pylint: disable=protected-access
+            system = codex._developer_instructions(launch_kind)  # noqa: SLF001
         elif self.engine == "claude":
-            options = claude._build_options(cwd, "test", "medium", launch_kind=launch_kind)  # noqa: SLF001  # pylint: disable=protected-access
+            options = claude._build_options(cwd, "test", "medium", launch_kind=launch_kind)  # noqa: SLF001
             try:
                 system = options.system_prompt
             finally:

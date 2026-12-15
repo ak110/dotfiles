@@ -117,7 +117,7 @@ def check(
     root = area.resolve()
     rows: list[dict[str, object]] = []
     problems: list[str] = []
-    import pwd  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import pwd  # noqa: PLC0415
 
     login_home = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
     if login_home.is_relative_to(root):
@@ -205,7 +205,7 @@ def build_parser() -> argparse.ArgumentParser:
             "評価用のClaude Codeを、起動ごとに評価領域へ作る新しい専用ホーム（`home-*`）で起動する。"
             "ホーム・Claude設定・XDGの各保存先をその配下に置き、設定・履歴・作業・振り返り待ちの保存先が全て評価領域内と照合できた時だけ起動する。"
             "Claude Codeの設定のenvで保存先の環境変数を上書きする起動は受け付けない。"
-            "専用ホームのユーザー設定へ、作業ディレクトリの外を指す編集とBashの書込、書込先を静的に確かめられないBashを"
+            "専用ホームのユーザー設定へ、作業ディレクトリの外を指す編集とBashの書込、書込先を静的に確かめられないBash、担当の起動・追送・停止を"
             "拒否するhookを置き、"
             "hookを無効にする起動（`--bare`、`disableAllHooks`）は受け付けない。"
             "起動の前にagents_serverと同じClaudeの週次枠の判定を通し、止める状態なら起動しない。"

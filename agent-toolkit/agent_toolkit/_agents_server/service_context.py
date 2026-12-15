@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # Managerの起動・監視・終了を所有する協調役として、その内部操作を呼ぶ。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import copy
@@ -137,7 +136,7 @@ class ServiceManagers:
 
     async def release_by_owner(self, session_id: str) -> bool:
         release = self.owner_release
-        return release is not None and await release(session_id)  # pylint: disable=not-callable
+        return release is not None and await release(session_id)
 
     def holder(self, identifier: str) -> Conversation | None:
         return next(
@@ -159,7 +158,7 @@ class ServiceManagers:
         if parent is None or collect is None:
             return {"sessions": [], "unreachable": []}
 
-        return await collect(parent, include_terminated)  # pylint: disable=not-callable
+        return await collect(parent, include_terminated)
 
     async def logical_children(
         self, manager: object, listed: list[dict[str, Any]], *, include_terminated: bool
@@ -481,6 +480,23 @@ class ServiceManagers:
             owner.active -= 1
             owner.idle_since = time.monotonic()
 
+    @staticmethod
+    def _unfinished(manager: AgentsServerManager) -> bool:
+        """実行中のturn、自動再開待ち、再開・復旧の途中のどれかを持つか。  pyfltr: allow-comment"""
+        return bool(
+            manager._pending_resumes
+            or manager._recovery_attempts
+            or any(not session.terminal or session.awaiting_auto_resume for session in manager.sessions.values())
+        )
+
+    def holds_work(self, conversation: Conversation) -> bool:
+        """終了要求でも失えない作業（実行中の操作・turn、自動再開待ち、移譲、再開・復旧）を持つか。  pyfltr: allow-comment
+
+        turnが終わった担当（完了・失敗・中断）だけの会話は、終了時の回収で担当のCLIを止めても登録簿から再開できる。
+        2026-12-15、呼出元のCLIが動き続ける隔離の管理サービスが、完了した担当だけの会話を保持してSIGTERMの後も終了しなかった。
+        """
+        return bool(conversation.moving or conversation.active or self._unfinished(conversation.manager))
+
     def _retirable(self, conversation: Conversation) -> bool:
         if conversation.moving or conversation.active or conversation.connections:
             return False
@@ -498,11 +514,7 @@ class ServiceManagers:
         ):
             return False
         manager = conversation.manager
-        if (
-            manager._pending_resumes
-            or manager._recovery_attempts
-            or any(not session.terminal or session.awaiting_auto_resume for session in manager.sessions.values())
-        ):
+        if self._unfinished(manager):
             # 祖先として観測したCLIの終了だけでは、再接続先や進行中の子の終了を確認できない。
             return False
         if (
@@ -600,7 +612,7 @@ class ServiceManagers:
                 before_controls = self.before_controls
 
                 try:
-                    allow_resume = before_controls is None or await before_controls()  # pylint: disable=not-callable
+                    allow_resume = before_controls is None or await before_controls()
                 except Exception as error:  # noqa: BLE001  # 移行前処理の失敗を記録し、再開を見送る
                     # 世代移行の1件の失敗で全会話の状態保存まで毎巡止めない（2026-11-17に旧世代の
                     # 状態がrunningのまま固定された）。再開は移行の成否が確定するまで見送る。

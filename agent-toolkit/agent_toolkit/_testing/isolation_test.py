@@ -509,19 +509,19 @@ def test_host_environ_excludes_parent_venv_operation_environment(monkeypatch: py
 
 def test_host_environ_excludes_parent_venv_bin_from_path(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(isolation, "_HOST_VENV_BINARIES", ("/parent/bin", "C:/parent/Scripts"))
-    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", "/keep:/parent/bin:/other")  # pylint: disable=protected-access
+    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", "/keep:/parent/bin:/other")
     assert "/parent/bin" not in isolation.build_host_environ()["PATH"].split(os.pathsep)
 
 
 def test_restore_host_environment_excludes_parent_venv_operation_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(isolation, "_HOST_VENV_BINARIES", ("/parent/bin",))
-    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", "/keep:/parent/bin:/other")  # pylint: disable=protected-access
-    for name in isolation._VENV_ENVIRONMENT_NAMES:  # pylint: disable=protected-access
+    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", "/keep:/parent/bin:/other")
+    for name in isolation._VENV_ENVIRONMENT_NAMES:
         monkeypatch.setenv(name, "parent-venv")
 
     isolation.restore_host_environment(monkeypatch)
 
-    assert all(name not in os.environ for name in isolation._VENV_ENVIRONMENT_NAMES)  # pylint: disable=protected-access
+    assert all(name not in os.environ for name in isolation._VENV_ENVIRONMENT_NAMES)
     assert "/parent/bin" not in os.environ["PATH"].split(os.pathsep)
 
 
@@ -576,7 +576,7 @@ def test_child_uv_uses_test_project_after_fixture_isolation(
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "UV_FROZEN": "1",
         "ISOLATION_PROBE_UV": str(uv),
-        **dict.fromkeys(isolation._VENV_ENVIRONMENT_NAMES, str(external)),  # pylint: disable=protected-access
+        **dict.fromkeys(isolation._VENV_ENVIRONMENT_NAMES, str(external)),
     }
     parent_bin = external / ("Scripts" if os.name == "nt" else "bin")
     environment["PATH"] = str(parent_bin) + os.pathsep + environment["PATH"]
@@ -604,7 +604,7 @@ def test_live_agents_restore_preserves_isolated_state(
     host_home = tmp_path / "host"
     host_state = host_home / "state"
     for name, value in {"HOME": host_home, "XDG_STATE_HOME": host_state, "LOCALAPPDATA": host_state}.items():
-        monkeypatch.setitem(isolation._HOST_ENVIRON, name, str(value))  # pylint: disable=protected-access
+        monkeypatch.setitem(isolation._HOST_ENVIRON, name, str(value))
 
     state_base = tmp_path / "agents-state"
     isolation.restore_live_agents_environment(monkeypatch, state_base)
@@ -795,7 +795,7 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     assert usage_refresh.read_antigravity_usage() == []
     assert usage_refresh.refresh_claude(typing.cast(typing.Any, None), None) == []
     asyncio.run(codex_weekly_reserve.refresh())
-    manager_start._refresh_claude_quota("delegate")  # pylint: disable=protected-access
+    manager_start._refresh_claude_quota("delegate")
     assert usage_observation.state_dir().is_relative_to(tmp_path)
     usage_observation.snapshot()
     assert started == []

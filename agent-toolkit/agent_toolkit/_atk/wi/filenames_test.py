@@ -53,11 +53,11 @@ def test_missing_dependency_warnings_reports_only_unresolvable_references(case_s
 class TestValidateFilename:
     def test_appends_md_extension_when_missing(self, tmp_path: pathlib.Path) -> None:
         (tmp_path / "20260721-160220-001.md").write_text("dummy", encoding="utf-8")
-        path = _wi_filenames.validate_filename("20260721-160220-001", tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+        path = _wi_filenames.validate_filename("20260721-160220-001", tmp_path)  # noqa: SLF001
         assert path == tmp_path / "20260721-160220-001.md"
 
     def test_preserves_md_extension_when_present(self, tmp_path: pathlib.Path) -> None:
         """拡張子.md付き入力は従来どおり解決される（後方互換）。"""
         (tmp_path / "20260721-160220-001.md").write_text("dummy", encoding="utf-8")
-        path = _wi_filenames.validate_filename("20260721-160220-001.md", tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+        path = _wi_filenames.validate_filename("20260721-160220-001.md", tmp_path)  # noqa: SLF001
         assert path == tmp_path / "20260721-160220-001.md"

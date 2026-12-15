@@ -47,6 +47,8 @@ def main() -> None:
     )
     # 全件は統合先・公開・統合候補のpushとPRが持ち、作業ブランチへのpushだけが影響選択を使う。  pyfltr: allow-comment
     pytest_impact = event == "push" and not integration
+    # developのpushの全件は依存の記録も取り、レーンの統合前の選定に使う（lane_pytest_impact.py）。  pyfltr: allow-comment
+    pytest_record = event == "push" and ref == "refs/heads/develop"
     if integration:
         reason = "master・develop・release・統合候補のbranchへのpushは全体を実行する。"
     elif event == "push" and (not os.environ["BEFORE_SHA"] or set(os.environ["BEFORE_SHA"]) == {"0"}):
@@ -116,7 +118,8 @@ def main() -> None:
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(
             f"rust={str(rust).lower()}\nbrowser={str(browser).lower()}\n"
-            f"pytest_impact={str(pytest_impact).lower()}\nscope_reason={reason}\n"
+            f"pytest_impact={str(pytest_impact).lower()}\npytest_record={str(pytest_record).lower()}\n"
+            f"scope_reason={reason}\n"
             f"compare_base={compare_base(event, os.environ['CURRENT_SHA'])}\n"
         )
 

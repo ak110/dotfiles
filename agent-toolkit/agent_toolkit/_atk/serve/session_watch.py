@@ -637,8 +637,8 @@ class RecordWatch:
         self._stopping = False
 
     def start(self) -> None:
-        import watchdog.events  # pylint: disable=import-outside-toplevel
-        import watchdog.observers  # pylint: disable=import-outside-toplevel
+        import watchdog.events
+        import watchdog.observers
 
         watch = self
 

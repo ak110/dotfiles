@@ -24,31 +24,31 @@ __all__ = ["_isolate_agent_and_managed_temp_environment"]
 class TestParseLeadingFrontmatter:
     def test_leading_frontmatter_overrides_target_repo(self) -> None:
         message = "---\ntarget_repo: github.com/x/y\n---\n\n本文"
-        fm, body = _add._parse_leading_frontmatter(message)  # pylint: disable=protected-access  # noqa: SLF001
+        fm, body = _add._parse_leading_frontmatter(message)  # noqa: SLF001
         assert fm == {"target_repo": "github.com/x/y"}
         assert body == "\n本文"
 
     def test_leading_frontmatter_source_priority(self) -> None:
         message = "---\ntarget_repo: github.com/x/y\nsource: session-review\n---\n\n本文"
-        fm, body = _add._parse_leading_frontmatter(message)  # pylint: disable=protected-access  # noqa: SLF001
+        fm, body = _add._parse_leading_frontmatter(message)  # noqa: SLF001
         assert fm == {"target_repo": "github.com/x/y", "source": "session-review"}
         assert body == "\n本文"
 
     def test_without_frontmatter_returns_original(self) -> None:
         message = "普通の本文\n2行目"
-        fm, body = _add._parse_leading_frontmatter(message)  # pylint: disable=protected-access  # noqa: SLF001
+        fm, body = _add._parse_leading_frontmatter(message)  # noqa: SLF001
         assert not fm
         assert body == message
 
     def test_body_horizontal_rule_not_treated_as_frontmatter(self) -> None:
         message = "---\n\n本文開始\n\n---\n\n本文継続"
-        fm, body = _add._parse_leading_frontmatter(message)  # pylint: disable=protected-access  # noqa: SLF001
+        fm, body = _add._parse_leading_frontmatter(message)  # noqa: SLF001
         assert not fm
         assert body == message
 
     def test_frontmatter_without_closing_returns_original(self) -> None:
         message = "---\ntarget_repo: github.com/x/y\n本文継続なし"
-        fm, body = _add._parse_leading_frontmatter(message)  # pylint: disable=protected-access  # noqa: SLF001
+        fm, body = _add._parse_leading_frontmatter(message)  # noqa: SLF001
         assert not fm
         assert body == message
 

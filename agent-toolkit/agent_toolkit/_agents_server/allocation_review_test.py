@@ -35,6 +35,28 @@ def _save(tmp_path):
     return usage_control.review("commit", path)
 
 
+def _save_again(tmp_path):
+    """確認担当と同じく`--reset-check`で所有を取り、判断を保存し直す。  pyfltr: allow-comment"""
+    result = usage_control.review("claim", None, reset_check=True)
+    saved = usage_control.local_store().snapshot().last_decision
+    assert result["claim"] is not None and saved is not None
+    decision = saved.decision.model_dump(mode="json", exclude={"basis"})
+    decision["next_review_at"] = time.time() + 900
+    path = tmp_path / "decision-again.json"
+    path.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
+    return usage_control.review("commit", path)
+
+
+def _review_saves(tmp_path):
+    """見直し担当が判断を保存する。  pyfltr: allow-comment
+
+    保存済みの判断が新しい間も保存できるよう、2回目からは確認担当と同じ所有を使う。
+    """
+    if usage_control.local_store().snapshot().last_decision is None:
+        return _save(tmp_path)
+    return _save_again(tmp_path)
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_start_keeps_running_while_one_review_is_pending(tmp_path, monkeypatch):
@@ -155,3 +177,181 @@ def test_reject_missing_limits(tmp_path):
     with pytest.raises(ValueError, match="配分のJSON"):
         usage_control.review("commit", path)
     assert usage_control.local_store().snapshot().last_decision is None
+
+
+@pytest.mark.asyncio
+async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
+    from mcp.types import CallToolResult, TextContent
+
+    caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": str(uuid.uuid4()), "HOME": str(tmp_path)}, tmp_path)
+    requests = []
+
+    async def dispatch(_context, request):
+        requests.append(request)
+        return CallToolResult(
+            content=[TextContent(type="text", text="起動できる候補がない:\n  claude: Claude週次枠の保護（閾値=50%）")],
+            is_error=True,
+        )
+
+    with runtime_environment.bind(caller):
+        reason = await allocation_review._run(dispatch)  # noqa: SLF001
+    assert [request.name for request in requests] == ["start"]
+    assert reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
+
+
+_W = 2_000_000_000.0
+
+
+@pytest.mark.parametrize(
+    ("checked", "after", "launched"),
+    [
+        (None, ("a", _W, False), True),
+        (None, ("a", _W, True), True),
+        (("a", _W, False), ("a", _W, True), True),
+        (("a", _W, True), ("a", _W, False), True),
+        (("a", _W, False), ("a", _W + 86400, False), True),
+        (("a", _W, False), ("b", _W, False), True),
+        (("a", _W, True), ("a", _W, True), False),
+        (("a", _W, False), ("a", _W, False), False),
+        (("a", _W, True), ("a", _W + 1, True), False),
+        (("a", _W, False), ("a", _W - 1, False), False),
+        (None, None, False),
+    ],
+    ids=[
+        "週窓の最初の判断が使う",
+        "週窓の最初の判断が温存",
+        "温存を選んだ",
+        "温存をやめた",
+        "全体リセットで週窓が変わった",
+        "アカウントが替わった",
+        "温存を保った",
+        "使うを保った",
+        "温存を保ち解除予定が1秒揺れた",
+        "使うを保ち解除予定が1秒揺れた",
+        "確かめる判断が無い",
+    ],
+)
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_isolate_platformdirs")
+async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp_path, monkeypatch, checked, after, launched):
+    """週窓ごとの最初の判断と、温存の選択が変わった判断だけを別の会話で確かめる。  pyfltr: allow-comment"""
+    allocation_review._record_checked(checked)  # noqa: SLF001
+    roles = []
+
+    async def run(_dispatch, role="allocation-review"):
+        roles.append(role)
+        _review_saves(tmp_path)
+        return "判断を保存せずに終了（completed）"
+
+    async def dispatch(_context, _request):
+        raise AssertionError("_runを置き換えたので起動要求は送らない")
+
+    monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
+    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _reason: None)
+    monkeypatch.setattr(allocation_review, "_run", run)
+    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: after)
+    await allocation_review._review("process", dispatch)  # noqa: SLF001
+    assert roles == (["allocation-review", "allocation-reset-check"] if launched else ["allocation-review"])
+    assert allocation_review._checked() == (after if launched else checked)  # noqa: SLF001
+
+
+@pytest.mark.parametrize("status", ["failed", "killed"])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_isolate_platformdirs")
+async def test_failed_reset_check_is_retried_by_the_next_review(tmp_path, monkeypatch, status):
+    """確認担当が完了しなければ確かめ終えたと記録せず、次の見直しで確かめ直す。  pyfltr: allow-comment"""
+    roles = []
+
+    async def run(_dispatch, role="allocation-review"):
+        roles.append(role)
+        _review_saves(tmp_path)
+        return f"判断を保存せずに終了（{status if role != 'allocation-review' else 'completed'}）"
+
+    async def dispatch(_context, _request):
+        raise AssertionError("_runを置き換えたので起動要求は送らない")
+
+    monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
+    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _reason: None)
+    monkeypatch.setattr(allocation_review, "_run", run)
+    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
+    for _ in range(2):
+        await allocation_review._review("process", dispatch)  # noqa: SLF001
+    assert roles == ["allocation-review", "allocation-reset-check"] * 2
+    assert allocation_review._checked() is None  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    ("saves", "window_after"),
+    [(False, _W), (True, _W + 86400)],
+    ids=["確認担当が保存せずに終了", "確認中に週窓が変わった"],
+)
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_isolate_platformdirs")
+async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_window(tmp_path, monkeypatch, saves, window_after):
+    """確認担当が今の週窓の判断を保存し直した時だけ確かめ終えたと記録する。  pyfltr: allow-comment
+
+    それ以外は記録せず、次の見直しで起動し直す。
+    """
+    roles = []
+    choice = {"value": ("a", _W, False)}
+
+    async def run(_dispatch, role="allocation-review"):
+        roles.append(role)
+        if role == "allocation-review":
+            _review_saves(tmp_path)
+        else:
+            if saves:
+                _save_again(tmp_path)
+            choice["value"] = ("a", window_after, False)
+        return "判断を保存せずに終了（completed）"
+
+    async def dispatch(_context, _request):
+        raise AssertionError("_runを置き換えたので起動要求は送らない")
+
+    monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
+    monkeypatch.setattr(allocation_review, "_finish", lambda _process, _reason: None)
+    monkeypatch.setattr(allocation_review, "_run", run)
+    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: choice["value"])
+    await allocation_review._review("process", dispatch)  # noqa: SLF001
+    assert allocation_review._checked() is None  # noqa: SLF001
+    choice["value"] = ("a", _W, False)
+    await allocation_review._review("process", dispatch)  # noqa: SLF001
+    assert roles == ["allocation-review", "allocation-reset-check"] * 2
+
+
+@pytest.mark.parametrize("outcome", ["拒否", "保存せずに終了"])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_isolate_platformdirs")
+async def test_review_that_saved_nothing_keeps_its_failure_and_starts_no_check(tmp_path, monkeypatch, outcome):
+    """前の判断があっても、この見直しが保存しなければ確認担当を起動せず、見直しの失敗を数える。  pyfltr: allow-comment"""
+    _save(tmp_path)
+    roles = []
+    store = usage_control.local_store()
+
+    def begin(process):
+        snapshot = store.snapshot()
+        return store.begin_review(usage_control.review_inputs(snapshot), process, lambda _: True, snapshot)
+
+    async def run(_dispatch, role="allocation-review"):
+        roles.append(role)
+        return "見直しのstart要求が拒否された" if outcome == "拒否" else "判断を保存せずに終了（completed）"
+
+    async def dispatch(_context, _request):
+        raise AssertionError("_runを置き換えたので起動要求は送らない")
+
+    monkeypatch.setattr(allocation_review, "_begin", begin)
+    monkeypatch.setattr(allocation_review, "_run", run)
+    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: ("a", _W, False))
+    await allocation_review._review("process", dispatch)  # noqa: SLF001
+    assert roles == ["allocation-review"]
+    assert allocation_review._checked() is None  # noqa: SLF001
+    review = store.automatic_review()
+    assert review.failures == 1
+    assert review.failure_reason is not None
+
+
+def test_reset_check_claims_while_the_saved_decision_is_fresh(tmp_path):
+    """確認担当は保存直後の有効な判断にも所有を取れ、通常の見直しは取れない。  pyfltr: allow-comment"""
+    _save(tmp_path)
+    assert usage_control.review("claim", None)["claim"] is None
+    assert usage_control.review("claim", None, reset_check=True)["claim"] is not None

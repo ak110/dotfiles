@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """待機CLIの共有期限と保持期間による上限を検証する。"""
 
 import asyncio
@@ -108,7 +107,7 @@ def test_agents_wait_shares_deadline_with_result_wait_and_added_target(
         original_acquire(lock_file, blocking=False)
 
     response_times: list[float] = []
-    original_response = wait_status.running_response  # pylint: disable=protected-access
+    original_response = wait_status.running_response
 
     def running_response(*args, **kwargs):
         response_times.append(clock[0])
@@ -183,9 +182,9 @@ def test_cli_and_mcp_wait_limits_differ_only_by_delegation(
     _set_ttl_environment(monkeypatch, environment)
 
     manager = server_manager.AgentsServerManager.__new__(server_manager.AgentsServerManager)
-    manager._wait_timeouts = {}  # pylint: disable=protected-access
+    manager._wait_timeouts = {}
 
-    assert asyncio.run(manager._resolve_wait_timeout("main")) == mcp_limit  # pylint: disable=protected-access
+    assert asyncio.run(manager._resolve_wait_timeout("main")) == mcp_limit
     assert _observe_cli_wait_limit(monkeypatch, wait_environment, capsys, cli_limit) == cli_limit
 
 
@@ -195,4 +194,4 @@ def test_cli_and_mcp_wait_limits_differ_only_by_delegation(
 )
 def test_poll_interval_grows_with_wait_duration(elapsed: float, expected: float) -> None:
     """待機が長引くほど確認の周期を延ばし、最長でも5秒にとどめる。 pyfltr: allow-comment"""
-    assert agents_wait._poll_seconds(elapsed) == expected  # pylint: disable=protected-access
+    assert agents_wait._poll_seconds(elapsed) == expected

@@ -84,7 +84,7 @@ def test_commit_plan_moves_direct_working_bundle_to_birth_month(tmp_path: pathli
     }
     for path, content in contents.items():
         path.write_text(content, encoding="utf-8")
-    birth_date = _atk_plans._birth_date(main)  # pylint: disable=protected-access
+    birth_date = _atk_plans._birth_date(main)
     year, month, _day = birth_date.split("/")
 
     result = _atk_plans.commit_plan(notes, relative.as_posix(), home=home)
@@ -292,10 +292,8 @@ def test_finalize_keeps_working_file_when_content_changed_after_check(tmp_path: 
     destination.parent.mkdir()
 
     with pytest.raises(_wi_web_input.WebInputError) as exc_info:
-        _atk_plans._finalize_plan_file(  # pylint: disable=protected-access
-            source, destination, "確認時の本文\n".encode()
-        )
+        _atk_plans._finalize_plan_file(source, destination, "確認時の本文\n".encode())
 
-    assert exc_info.value.next_action == _atk_plans._CHANGED_DURING_SAVE_NEXT_ACTION  # pylint: disable=protected-access
+    assert exc_info.value.next_action == _atk_plans._CHANGED_DURING_SAVE_NEXT_ACTION
     assert source.read_text(encoding="utf-8") == "書き換えた本文\n"
     assert not destination.exists()

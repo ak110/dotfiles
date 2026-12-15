@@ -32,12 +32,12 @@ def test_http_client_ownership_survives_interruption(
                     supplied, posix_url="https://example.test/install.sh", windows_url="unused", tag="test", timeout=1
                 )
             elif installer == "codex":
-                setup_codex_cli._run_installer(supplied)  # noqa: SLF001  # pylint: disable=protected-access
+                setup_codex_cli._run_installer(supplied)  # noqa: SLF001
             elif installer == "mise":
-                setup_mise.ensure_mise_installed(supplied)  # noqa: SLF001  # pylint: disable=protected-access
+                setup_mise.ensure_mise_installed(supplied)  # noqa: SLF001
             else:
-                setup_statusline_binary._download_release(  # noqa: SLF001  # pylint: disable=protected-access
-                    setup_statusline_binary._Release("statusline-v0", "https://example.test/statusline", follows_master=True),  # noqa: SLF001  # pylint: disable=protected-access
+                setup_statusline_binary._download_release(  # noqa: SLF001
+                    setup_statusline_binary._Release("statusline-v0", "https://example.test/statusline", follows_master=True),  # noqa: SLF001
                     supplied,
                 )
         assert client.is_closed is not borrowed

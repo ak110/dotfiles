@@ -114,7 +114,7 @@ async def test_writer_collects_notice_from_its_renamed_projection(tmp_path, caps
     )
     writer.activate()
     try:
-        writer._projection_path = writer.path.with_name("parent-server.json")  # pylint: disable=protected-access
+        writer._projection_path = writer.path.with_name("parent-server.json")
         writer.path.unlink()
         writer.flush()
         assert (

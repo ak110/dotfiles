@@ -56,8 +56,8 @@ class _FakeDisk:
 
     def __call__(self, _path: object) -> typing.Any:
         used = sum(item.stat().st_size for item in self.root.rglob("*") if item.is_file())
-        return shutil._ntuple_diskusage(self.total, 0, self.base - used)  # pylint: disable=protected-access
+        return shutil._ntuple_diskusage(self.total, 0, self.base - used)
 
 
 def _first_sweep_done() -> None:
-    sweep._save_sweep_time(paths.state_root(), sweep._now_ns(_NOW))  # pylint: disable=protected-access
+    sweep._save_sweep_time(paths.state_root(), sweep._now_ns(_NOW))

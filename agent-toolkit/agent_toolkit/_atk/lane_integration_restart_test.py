@@ -39,7 +39,7 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected_second, lane_id="lane-02")
     assert code == 0, stderr
     first_tree, second_tree = (pathlib.Path(record["worktree"]) for record in (first, second))
-    _commit(first_tree, "first.txt", _WI)
+    wi_entry_files.append_observation_resume(notes, _WI, _commit(first_tree, "first.txt", _WI))
     second_head = _commit(second_tree, "second.txt", _OTHER)
     git_repository.run_git(first_tree, "merge", "--quiet", "--no-edit", second_head)
     composed = git_repository.git_output(first_tree, "rev-parse", "HEAD")
@@ -87,7 +87,8 @@ def _failed_merged_verification(
     _integration_selection(selected, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     base = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    _commit(worktree, "own", _WI)
+    # 処置済みでcommandsの無い行は延期になるため、統合の前に実装commitの再開記録を保存する。  pyfltr: allow-comment
+    wi_entry_files.append_observation_resume(tmp_path / "notes", _WI, _commit(worktree, "own", _WI))
     reviewed = _commit(worktree, "other", _OTHER)
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     git_repository.commit_all(repo, "先行統合")
@@ -115,6 +116,7 @@ def test_restart_review_accepts_candidate_without_previous_verified_head(
     worktree = pathlib.Path(record["worktree"])
     git_repository.run_git(worktree, "reset", "--quiet", "--hard", base)
     own = _commit(worktree, "own", _WI)
+    wi_entry_files.append_observation_resume(tmp_path / "notes", _WI, own)
     git_repository.run_git(worktree, "merge", "--quiet", "--no-edit", "main")
     reviewed = git_repository.git_output(worktree, "rev-parse", "HEAD")
 
@@ -207,9 +209,9 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
     missing = "0" * 40
 
     with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as restart:
-        lane_integration._accept_restart_from(tree, missing, head, {"wis": []})  # pylint: disable=protected-access
+        lane_integration._accept_restart_from(tree, missing, head, {"wis": []})
     with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as no_merge:
-        lane_integration._reviewed_in_target(tree, tree, missing)  # pylint: disable=protected-access
+        lane_integration._reviewed_in_target(tree, tree, missing)
 
     for error in (restart, no_merge):
         assert missing in str(error.value) and "診断なし" not in str(error.value)
@@ -333,7 +335,7 @@ def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
     args = _integration_args(record, repo, manifest, head)
     if previous_attempt:
         # 以前の同期の失敗が未回復でも、採用はローカルに保存して警告だけを出し、統合を最終化する。  pyfltr: allow-comment
-        _, status = background_sync._files(notes)  # pylint: disable=protected-access
+        _, status = background_sync._files(notes)
         status.parent.mkdir(parents=True, exist_ok=True)
         status.write_text(json.dumps({"state": "failed", "at": 0, "last_fetch": None, "reason": "push拒否"}), encoding="utf-8")
         code, stopped, stderr = _invoke(capsys, *args)

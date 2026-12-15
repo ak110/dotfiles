@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """会話の結果が待機と別の書込主体に載った時の0件の判定値と、書込主体を指定した待機による回収を検証する。
 
 pyfltr: allow-comment

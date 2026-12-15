@@ -181,7 +181,7 @@ def test_respond_rejects_body_without_required_labels_and_keeps_table(
     error = capsys.readouterr().err
     assert error.startswith("失敗: ")
     assert f"{option}の本文に必須ラベルが無いか、ラベルの後の記述が空である: {missing}\n" in error
-    assert review_table_format._LABEL_DEFINITION in error  # pylint: disable=protected-access
+    assert review_table_format._LABEL_DEFINITION in error
     assert ("修正漏れを減らす" in error) is ("類似見直し完了件数:" in missing)
     assert path.read_text(encoding="utf-8") == before
 

@@ -499,8 +499,8 @@ def test_query_failure_shows_runnable_powershell_command(monkeypatch):
 
     monkeypatch.setattr(common, "run_subprocess", npm)
     npm_path = Path("C:/Old Dir/npm.cmd")
-    with pytest.raises(setup_cli_common._NpmQueryError) as raised:  # pylint: disable=protected-access
-        setup_cli_common._npm_global_root(npm_path)  # pylint: disable=protected-access
+    with pytest.raises(setup_cli_common._NpmQueryError) as raised:
+        setup_cli_common._npm_global_root(npm_path)
 
     # Windowsでは入力のPathがバックスラッシュへ正規化されるため、期待値も同じPathから組み立てる。
     expected = setup_cli_common.format_command([str(npm_path), "prefix", "--global"])

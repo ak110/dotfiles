@@ -16,9 +16,10 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+if __name__ == "__main__":
+    sys.path.insert(0, str(REPO_ROOT))
 
-from pytools._internal import common  # pylint: disable=wrong-import-position  # noqa: E402
+from pytools._internal import common  # noqa: E402
 
 PERSONAL_SOURCE = Path(".chezmoi-source/dot_claude/rules/myprojects-common.md")
 TARGET = Path(".chezmoi-source/dot_codex/AGENTS.md")

@@ -1,5 +1,4 @@
 # 世代間の受付と静止の内部状態を直接組み立てて検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import contextlib
@@ -174,15 +173,14 @@ async def test_supervisor_restores_acceptance_with_all_workers_waiting_on_regist
     with registry_forwarding.bind(registrations.forward):
         saves = [asyncio.create_task(asyncio.to_thread(shared_roots.write_root_alias, alias, "root")) for alias in aliases]
     try:
-        async with asyncio.timeout(5):
-            for _ in saves:
-                await waiting.get()
-            coordinator.registry.publish("new", endpoint=new["endpoint"], process=new["process"])
-            exited = True
-            await released.wait()
-            assert coordinator.gate.current["generation"] == "old"
-            assert coordinator.gate.current["epoch"] == new["epoch"]
-            await asyncio.gather(*saves)
+        for _ in saves:
+            await waiting.get()
+        coordinator.registry.publish("new", endpoint=new["endpoint"], process=new["process"])
+        exited = True
+        await released.wait()
+        assert coordinator.gate.current["generation"] == "old"
+        assert coordinator.gate.current["epoch"] == new["epoch"]
+        await asyncio.gather(*saves)
         for alias in aliases:
             path = shared_roots.aliases_directory(registrations.state_root) / f"{alias}.json"
             assert json.loads(path.read_text(encoding="utf-8"))["root_session_id"] == "root"
@@ -342,11 +340,10 @@ async def test_idle_previous_generation_retires_even_if_commit_is_lost_or_late(
 
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as resident:
         try:
-            async with asyncio.timeout(10):
-                while not (directory / "old.json").exists():
-                    if serving.done():
-                        await serving
-                    await asyncio.sleep(0.01)
+            while not (directory / "old.json").exists():
+                if serving.done():
+                    await serving
+                await asyncio.sleep(0.01)
             old = json.loads((directory / "old.json").read_text(encoding="utf-8"))
             registry.publish("old", endpoint=old["endpoint"], process=old["process"], server_instance=old["server_instance"])
             registry.reserve("new", tmp_path / "new", "1.0.1")
@@ -503,8 +500,7 @@ async def _wait_for_child_file(path: pathlib.Path, process: subprocess.Popen) ->
 
 async def _wait_for_discovery(directory: pathlib.Path, generation: str, process: subprocess.Popen) -> dict[str, Any]:
     discovery = directory / f"{generation}.json"
-    async with asyncio.timeout(10):
-        await _wait_for_child_file(discovery, process)
+    await _wait_for_child_file(discovery, process)
     return json.loads(discovery.read_text(encoding="utf-8"))
 
 
@@ -531,9 +527,7 @@ async def _launch_generation_process(
     if startup_deadline is not None and asyncio.get_running_loop().time() >= startup_deadline:
         raise TimeoutError(f"{ready.name}: 子を起動する前に準備期限を超えた")
     # 終了したプロセスのhandleを保持すると生存と判定する環境があるため、呼出元が終了を見届けた後で手放す。
-    process = subprocess.Popen(  # pylint: disable=consider-using-with
-        [sys.executable, str(script), *arguments], cwd=cwd, stdin=stdin
-    )
+    process = subprocess.Popen([sys.executable, str(script), *arguments], cwd=cwd, stdin=stdin)
     processes.append(process)
     if startup_deadline is None:
         startup_deadline = asyncio.get_running_loop().time() + _GENERATION_READY_TIMEOUT
@@ -576,16 +570,15 @@ async def _launch_previous_generation(
 
 async def _start_generation(directory: pathlib.Path, generation: str, stop: asyncio.Event) -> tuple[asyncio.Task, dict]:
     serving = asyncio.create_task(service.run(directory, generation, stop=stop))
-    async with asyncio.timeout(10):
-        while not (directory / f"{generation}.json").exists():
-            if serving.done():
-                await serving
-            await asyncio.sleep(0.01)
+    while not (directory / f"{generation}.json").exists():
+        if serving.done():
+            await serving
+        await asyncio.sleep(0.01)
     return serving, json.loads((directory / f"{generation}.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのSIGTERMとSIGKILLで旧世代を終了させる")
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.parametrize("ending", ["moved_then_retired", "sigterm", "exception", "sigkill"])
 @pytest.mark.asyncio
 async def test_publication_succeeds_only_if_previous_generation_handed_over_its_conversation(
@@ -649,7 +642,7 @@ async def test_publication_succeeds_only_if_previous_generation_handed_over_its_
             process.wait()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.parametrize("disturbance", ["commit_lost_once", "commit_response_lost"])
 @pytest.mark.asyncio
 async def test_publication_succeeds_after_lost_commit_while_previous_generation_runs_a_turn(
@@ -726,7 +719,7 @@ async def _publisher_with_delayed_commit_response(
             await asyncio.gather(serving, return_exceptions=True)
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.parametrize("prepare_delay", [0.0, 2.25], ids=["normal-prepare", "delayed-prepare"])
 @pytest.mark.asyncio
 @pytest.mark.timeout(45)
@@ -763,7 +756,7 @@ async def test_first_commit_response_deadline_releases_publication(
         assert (tmp_path / "commit-accepted").exists()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.parametrize("delay_response", [True, False], ids=["late-response", "repeated-error"])
 @pytest.mark.asyncio
 @pytest.mark.timeout(45)
@@ -803,7 +796,7 @@ async def _failed_publication(target: dict) -> float:
     return asyncio.get_running_loop().time()
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_generation_whose_adopted_conversation_expired_while_saving_retires_after_next_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -812,7 +805,7 @@ async def test_generation_whose_adopted_conversation_expired_while_saving_retire
     await _publish_across_expiry(tmp_path, monkeypatch, failure="save")
 
 
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_unadopted_raw_resource_is_closed_before_generations_retire(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -939,7 +932,7 @@ def test_publication_restores_live_generation_when_published_one_exits(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの管理サービスにSIGTERMを送る")
-@pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
+@pytest.mark.usefixtures("recovered_previous_generations")
 @pytest.mark.asyncio
 async def test_same_version_successor_keeps_conversation_after_shutdown_request(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

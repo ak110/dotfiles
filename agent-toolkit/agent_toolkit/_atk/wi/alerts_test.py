@@ -13,19 +13,19 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk, wait_ci
-from agent_toolkit._atk.wi import alerts  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._atk.wi import alerts  # noqa: E402
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATES
-from agent_toolkit._common import json_command as _json_command  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._common import json_command as _json_command  # noqa: E402
 from agent_toolkit._git import forge_cli
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.isolation import restore_host_environment
 from agent_toolkit._testing.wi_alerts_support import fixed_branch_heads as fixed_branch_heads
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 
-_github_head = alerts._github_head  # pylint: disable=protected-access
-_gitlab_head = alerts._gitlab_head  # pylint: disable=protected-access
+_github_head = alerts._github_head
+_gitlab_head = alerts._gitlab_head
 
 
 @pytest.fixture(name="api_branch_heads")

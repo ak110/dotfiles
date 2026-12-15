@@ -8,7 +8,7 @@ import tarfile
 import typing
 
 import httpx
-import libarchive  # noqa: F401  # pylint: disable=unused-import
+import libarchive  # noqa: F401
 import pytest
 
 from pytools import repack_archive
@@ -59,7 +59,7 @@ def test_extract_dlls_places_only_bin_dlls(tmp_path: pathlib.Path, monkeypatch: 
         }
     )
 
-    install_libarchive._extract_dlls(package)  # pylint: disable=protected-access
+    install_libarchive._extract_dlls(package)
 
     assert sorted(path.name for path in tmp_path.iterdir()) == ["libarchive-13.dll"]
     assert (tmp_path / "libarchive-13.dll").read_bytes() == b"dll-body"
@@ -70,7 +70,7 @@ def test_decompress_zst_rejects_output_over_limit(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(install_libarchive, "_MAX_DECOMPRESSED_SIZE", 16)
 
     with pytest.raises(ValueError, match="上限"):
-        install_libarchive._decompress_zst(_compress(b"x" * 64))  # pylint: disable=protected-access
+        install_libarchive._decompress_zst(_compress(b"x" * 64))
 
 
 _REQUIRED = {"pkg-archive": "libarchive-13.dll", "pkg-zlib": "zlib1.dll"}
@@ -308,7 +308,7 @@ def _repack(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) 
         tar.addfile(info, io.BytesIO(b"page"))
     original = archive.read_bytes()
 
-    repack_archive._load_libarchive.cache_clear()  # pylint: disable=protected-access
+    repack_archive._load_libarchive.cache_clear()
     monkeypatch.setattr(sys, "argv", ["repack-archive", "--no-trash", str(archive)])
     with pytest.raises(SystemExit) as exc_info:
         repack_archive.main()

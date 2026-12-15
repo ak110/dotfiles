@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import asyncio
 import pathlib
 import signal
@@ -83,7 +81,7 @@ async def test_read_routes_remain_available_during_entry_removal(
             entry.unlink()
         finally:
             release.set()
-            response = await asyncio.wait_for(request, timeout=5)
+            response = await request
         return response
 
     app = serve_app.create_app(

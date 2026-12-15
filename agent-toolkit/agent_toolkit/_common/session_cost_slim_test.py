@@ -39,7 +39,7 @@ def _homes(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
 
 
 def _full(path: pathlib.Path, homes: dict[str, pathlib.Path]) -> session_cost_records.DetailCost:
-    loaded = family._load_records_checked(str(path))  # pylint: disable=protected-access
+    loaded = family._load_records_checked(str(path))
     assert loaded.records is not None
     return session_cost_records.estimate_detail_family(
         "claude",
@@ -142,7 +142,7 @@ def test_appended_lines_are_parsed_incrementally(
         },
     )
     sliced: list[bytes] = []
-    original = session_cost_slim._slim_entry  # pylint: disable=protected-access
+    original = session_cost_slim._slim_entry
 
     def counting(raw: bytes, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
         sliced.append(raw)
@@ -196,7 +196,7 @@ def test_record_with_partial_or_broken_line_is_read_in_full(
         stream.write(tail)
     store = session_cost_slim.SlimRecordStore(tmp_path / "slim")
     assert store.records(str(child)) is None
-    assert store.loader(str(child)) == family._load_records_checked(str(child))  # pylint: disable=protected-access
+    assert store.loader(str(child)) == family._load_records_checked(str(child))
 
 
 def test_prune_removes_oldest_files_over_limit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

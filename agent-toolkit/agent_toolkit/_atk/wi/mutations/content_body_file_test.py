@@ -131,7 +131,7 @@ class TestEditBodyFile:
         _disable_transition_git(monkeypatch)
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         monkeypatch.setattr(
-            wi_add,  # pylint: disable=protected-access
+            wi_add,
             "resolve_add_target",
             lambda _value: ("github.com/example/foo", target_worktree),
         )

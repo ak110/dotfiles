@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.diagnostic_redaction import contains_secret
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _RESERVED = re.compile(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", re.IGNORECASE)
@@ -163,7 +163,7 @@ def _check_secrets(data: bytes, name: str) -> None:
             text = data.decode(encoding)
         except UnicodeError:
             continue
-        if redact_secrets(text) != text:
+        if contains_secret(text):
             raise ValueError(f"添付に秘匿値が含まれる: {name}")
 
 

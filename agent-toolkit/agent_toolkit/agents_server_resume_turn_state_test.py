@@ -1,8 +1,6 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """Claude CLIのturn状態と完了通知の順序を検証する。"""
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import pathlib

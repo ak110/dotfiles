@@ -35,7 +35,8 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
    生出力は`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
    その行がない終了0（別のバージョンか版の分からない型が混じる）は暫定であり、同じバージョンの型で再実行する（できなければ暫定の結果と理由を返す）。
    同じtreeの成功を再利用するときは、その行の版が今の`claude --version`と同じことを確かめ、異なれば再実行する。
-3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
+3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`で確かめてから公開へ進む。
+   ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す（8件以下なら共有枠を待たない）。
    CIがこの検査を無効にするのは、`claude` CLIをCIへ安定して導入できないためである（commit `e65d480537`）。
    CIとローカルの担当の一覧は本書「CIで持つ検証」にある。
    `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
@@ -66,7 +67,7 @@ jobとstepの時刻から準備・試験・保存にかかった時間を記録�
 ## CIで持つ検証
 
 CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
-Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で3分割した`pytest-toolkit (3.15, 1/3)`〜`(3.15, 3/3)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
+Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で6分割した`pytest-toolkit (3.15, 1/6)`〜`(3.15, 6/6)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれも最低Git 2.34.1で各テストを1回実行する。
 作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
 これらと次のジョブはローカルの`make test`の外にある。
@@ -81,7 +82,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。
 - `statusline-version`: `develop`とrelease branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。
-- `browser-e2e`: 実ブラウザーE2Eの2分割の結果を集約する必須check（ローカルでは`make test-browser`）。
+- `browser-e2e`: 実ブラウザーE2Eの3分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとfixture）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回push、`master`・`develop`・release branch・`ci-candidate/*`へのpushは両方を実行する。

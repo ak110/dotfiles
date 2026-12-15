@@ -175,7 +175,7 @@ def test_a_mark_that_cannot_be_pushed_is_not_delivered_until_confirmed(hosts, mo
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
     sender.tell("lane-03を見直す")
-    real = message_box._confirmed  # noqa: SLF001  # pylint: disable=protected-access
+    real = message_box._confirmed  # noqa: SLF001
     monkeypatch.setattr(message_box, "_confirmed", lambda notes: False)
     assert receiver.deliver(NOW + 10) is None
     monkeypatch.setattr(message_box, "_confirmed", real)

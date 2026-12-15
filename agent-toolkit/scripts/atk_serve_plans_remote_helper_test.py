@@ -113,9 +113,7 @@ def test_working_root_excludes_removed_attachments(monkeypatch: pytest.MonkeyPat
     _, legacy_root = _isolate(monkeypatch, tmp_path)
     (legacy_root / name).write_text("legacy\n", encoding="utf-8")
 
-    response = helper._handle_request(  # pylint: disable=protected-access
-        {"id": 1, "op": "read", "source_id": viewer_files.LEGACY_SOURCE_ID, "path": _b64(name)}
-    )
+    response = helper._handle_request({"id": 1, "op": "read", "source_id": viewer_files.LEGACY_SOURCE_ID, "path": _b64(name)})
 
     assert response["ok"] is False
     assert response["error_type"] == "not_found"
@@ -126,10 +124,10 @@ def test_working_root_excludes_removed_attachments(monkeypatch: pytest.MonkeyPat
 def test_read_rpc_classifies_missing_files(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, name: str) -> None:
     root, _ = _isolate(monkeypatch, tmp_path)
     request = {"id": 1, "op": "read", "source_id": viewer_files.NEW_SOURCE_ID, "path": _b64(name)}
-    missing = helper._handle_request(request)  # pylint: disable=protected-access
+    missing = helper._handle_request(request)
     assert missing["ok"] is False and missing["error_type"] == "not_found"
     (root / name).write_text("本文", encoding="utf-8")
-    found = helper._handle_request(request)  # pylint: disable=protected-access
+    found = helper._handle_request(request)
     assert found["ok"] is True
     assert base64.b64decode(found["data"]).decode("utf-8") == "本文"
 
@@ -174,4 +172,4 @@ def test_read_error_type_is_shared_by_rpc_and_single_command(monkeypatch, tmp_pa
     monkeypatch.setattr(sys, "argv", [str(_HELPER_PATH), operation, ""])
     assert helper.main() == 0
     assert json.loads(capsys.readouterr().out)["error_type"] == kind
-    assert helper._handle_request({"id": 1, "op": operation})["error_type"] == kind  # pylint: disable=protected-access
+    assert helper._handle_request({"id": 1, "op": operation})["error_type"] == kind

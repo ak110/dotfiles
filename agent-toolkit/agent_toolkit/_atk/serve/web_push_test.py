@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import asyncio
 import base64
 import gc
@@ -68,6 +66,33 @@ def test_known_items_survive_state_changes_removal_and_restart(tmp_path, monkeyp
     push.scan([])
     web_push.WebPush(tmp_path).scan([known, new, awi, processing_awi, normal_awi])
     assert sent == ["./?filename=new.md"]
+
+
+def test_thread_posts_and_closing_post_are_pushed_once_each(tmp_path, monkeypatch):
+    push = web_push.WebPush(tmp_path)
+    push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
+    sent = []
+
+    def send(_subscription, payload, _key_path, _timeout):
+        data = json.loads(payload)
+        sent.append((data["title"], data["url"]))
+        return 201
+
+    monkeypatch.setattr(web_push, "_send", send)
+
+    def thread(filename, state, posts):
+        return {"kind": "uwi", "state": state, "filename": filename, "notify_posts": posts, "first_post": "q1"}
+
+    push.scan([thread("reply.md", "inbox", ["q1"])])
+    push.scan([thread("reply.md", "inbox", ["q1", "r1"]), thread("fresh.md", "inbox", ["q1"])])
+    push.scan([thread("reply.md", "adopted", ["c1"])])
+    push.scan([thread("reply.md", "adopted", ["c1"])])
+    web_push.WebPush(tmp_path).scan([thread("reply.md", "adopted", ["c1"])])
+    assert sent == [
+        ("UWIに新しい投稿", "./?filename=reply.md"),
+        ("新規未回答UWI", "./?filename=fresh.md"),
+        ("UWIに新しい投稿", "./?filename=reply.md"),
+    ]
 
 
 def test_only_expired_subscriptions_are_deleted_and_processing_continues(tmp_path, monkeypatch, caplog):

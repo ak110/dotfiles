@@ -43,7 +43,7 @@ lazy from agent_toolkit._atk import (
 )
 lazy from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 lazy from agent_toolkit._atk.managed_temp.sweep_lock import sweep_access
-lazy from agent_toolkit._atk.wi import add, frontmatter, layout, repo, sync
+lazy from agent_toolkit._atk.wi import add, frontmatter, layout, repo, sync, uwi_scan, uwi_thread
 lazy from agent_toolkit._atk.wi.constants import (
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
@@ -198,9 +198,13 @@ def _meta_report_target(*, now: datetime.datetime) -> str:
             (
                 (kind == WI_TYPE_AWI and data.get("source") in (None, "add-awi-by-user", _FAILURE_SOURCE))
                 or (kind == WI_TYPE_UWI and (data.get("run_skill_report") != "true" or scope in batch_scopes))
-                or any(
-                    name in {"ユーザーコメント", "回答", "ユーザー指摘の逐語引用"} and nonempty
-                    for name, nonempty in markdown_headings.h2_sections(body)
+                or (kind == WI_TYPE_UWI and uwi_thread.is_thread(body) and uwi_scan.has_user_post(body))
+                or (
+                    not uwi_thread.is_thread(body)
+                    and any(
+                        name in {"ユーザーコメント", "回答", "ユーザー指摘の逐語引用"} and nonempty
+                        for name, nonempty in markdown_headings.h2_sections(body)
+                    )
                 )
             )
             and isinstance(target := data.get("target_repo"), str)
@@ -492,12 +496,10 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
                 messages=[
                     "---\nrun_skill_report: true\n---\n\n"
                     f"# 報告: {definition.title}（{record['slot']}）が{failures}回続けて失敗した\n\n"
-                    f"週次の予定で`atk run-skill`が起動した{definition.title}が失敗し、提案はまだ届いていません。"
-                    "次の判定で同じ回を再実行します。手動での確認は任意です。\n\n"
-                    f"{datetime.date.today().strftime('%Y-%m-%d')}の週次の{definition.title}"
-                    f"（{_plugin_repository().rsplit('/', 1)[-1]}）の結果について、"
-                    "この対応で問題ありませんか？問題があれば、回答欄に是正内容を書いてください。\n\n"
-                    "## 判断材料\n\n"
+                    f"{datetime.date.today().strftime('%Y-%m-%d')}の週次の予定で`atk run-skill`が起動した{definition.title}"
+                    f"（{_plugin_repository().rsplit('/', 1)[-1]}）が失敗し、提案はまだ届いていません。"
+                    "次の判定で同じ回を再実行します。手動での確認は任意です。"
+                    "この対応に問題があれば、「問題がある」を選んで是正内容を書いてください。\n\n"
                     f"最後の失敗は段階 `{stage}`、終了コードは{code}です。同じ回の失敗は1回だけ報告します。"
                     "起票元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。"
                     f"手動での確認には `atk run-skill --args {definition.mode} review-session` を使えます。\n"

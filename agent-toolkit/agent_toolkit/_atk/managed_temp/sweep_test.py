@@ -186,7 +186,7 @@ def test_legacy_state_is_collected_individually() -> None:
 
 def _count_walks(monkeypatch: pytest.MonkeyPatch) -> list[pathlib.Path]:
     walks: list[pathlib.Path] = []
-    original = sweep._inspect_tree  # pylint: disable=protected-access
+    original = sweep._inspect_tree
 
     def counting(path: pathlib.Path, now_ns: int, times: sweep.CleanupTimes) -> tuple[int, bool, int]:
         walks.append(path)
@@ -202,7 +202,7 @@ def test_daily_sweep_skips_protected_area_but_still_checks_other_areas(monkeypat
     fresh = _area("fresh-abc", days=1)
     monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda: ["keep"])
     monkeypatch.setattr(sweep.creation, "find_session_temp", lambda _identifier: protected)
-    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 800, 200))  # pylint: disable=protected-access
+    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 800, 200))
     walks = _count_walks(monkeypatch)
 
     result = managed_temp.sweep_managed_temp(now=_NOW)

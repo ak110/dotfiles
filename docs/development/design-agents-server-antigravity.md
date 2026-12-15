@@ -6,7 +6,8 @@
 
 委譲起動は改変しない`agy acp`へ標準入出力のJSON-RPCで接続する。
 サブスクリプションでの起動では、環境からAPIキーを除く。
-配分がGemini系のAPI接続を選んだ場合だけ、セッションの`--settings`で`modelProvider`に`gemini`を指定し、子プロセスの`GEMINI_API_KEY`へ対応するキーを渡す。
+Gemini系のAPI接続で起動する場合（配分が選んだ場合と、サブスクリプションの枯渇で特典へ切り替える場合）だけ、子プロセスの`GEMINI_API_KEY`へ対応するキーを渡し、ACPの`initialize`の後に`authenticate`で`gemini-api-key`を選ぶ。
+`agy acp`は`--settings`を受け付けず、渡すとinitializeの前に使い方を出して終了するためである（20261215-075835-001.md）。
 登録簿の`gemini_connection`で特典（`credits`）と従量課金（`payg`）を区別する。
 特典は同一ホストで子プロセスが終わるまで排他し、従量課金は起動前に週予算へ仮計上する。
 同じモデルの使用量を記録から読めないか単価表にないときは、従量課金で起動しない。
@@ -41,7 +42,14 @@ Antigravity CLIの権限を見直す作業は、この記録を根拠として�
 委譲用のACPプロセスはturnごとに分け、次のturnは同じIDを`session/load`で読む。
 この方式は、従来の実行者登録、所有移譲、終了時のプロセス回収を保ち、異なる委譲先を同じプロセスに保持する管理を加えない。
 起動時は`session/new`に固定の指示を渡し、継続では再取得したユーザー規範が変わったときだけ次の入力に含める。
-設定はその会話のモデル・effort・モードを`session/set_config_option`で確定する。
+設定はその会話のモデル・effortを`session/set_config_option`で確定する。
+モードは`mode`の選択肢に`auto`がある時だけ`auto`へ設定する。
+Auto modeは端末サンドボックスと配布状況で選択肢から消えるため、無い時は`mode`を設定せず（`default`のまま）、起動の引数`--dangerously-skip-permissions`の自動承認に任せる。
+選択肢にあるのに設定を拒否された時は`AutoModeRejected`とし、同じ入力で起動し直さない案内を返す。
+委譲先から届いた`session/request_permission`は未対応で返さず許可の選択肢（`allow_once`を優先し、無ければ`allow_always`）で答える。
+Antigravityは`auto`と`accept-edits`の会話でもエスカレーションした呼び出しをこの要求で問い合わせるためで、自動承認は上の節のユーザーが確定した判断の範囲内である。
+許可の選択肢が無い要求は取り消しとして答える。
+システムのコマンド拒否リストに載るコマンドは、この引数でもAntigravity本体が拒否する。
 実行中の追送では先行turnを`session/cancel`で止め、出力があれば先行結果に残してから次のturnを開始する。
 `kill`も同じ中断操作を使う。
 委譲のturnは3600秒を上限とし、接続や認証・可用性の失敗は共通の候補切替へ渡す。

@@ -296,7 +296,7 @@ def test_terminal_state_edit_rejection_guides_to_accepted_return_form(tmp_path: 
 
     next_action = raised.value.next_action
     assert "`atk wi return-to-inbox <ファイル名> --state <adopted|rejected>`" in next_action
-    parser = atk._build_parser()  # pylint: disable=protected-access
+    parser = atk._build_parser()
     parser.parse_args(["wi", "return-to-inbox", "20260930-000000-001.md", "--state", "adopted"])
 
     with pytest.raises(SystemExit):
@@ -307,7 +307,7 @@ def test_appended_observation_record_resumes_observation_and_keeps_legacy_metada
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent_toolkit._atk.serve.wi_operations import _awaiting_observation  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve.wi_operations import _awaiting_observation
 
     notes = _setup_notes(tmp_path)
     path = _write_awi_file(notes, "fb-001.md", body="旧記録\n\n## ユーザーコメント\n\nユーザーの記入")

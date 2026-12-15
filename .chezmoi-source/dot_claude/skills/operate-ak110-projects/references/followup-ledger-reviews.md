@@ -23,6 +23,8 @@
 - 理由: 獲得からtryまでの例外や取消しで、資源・端末状態・同時実行の枠が残ることを防ぐ
 - 当てはまる条件: Pythonで解放が必要な資源を獲得する製品コードやテストを持つ
 - 適用方法: 獲得と解放の全経路を読み、`with`・`ExitStack`・`try/finally`で獲得直後から寿命を管理し、所有の受け渡しと取消し・中断・起動失敗をテストする
+  - 探す獲得: `open`・子プロセス・サーバー・ロックに加え、fdを返す取得（`tempfile.mkstemp`とそのfdを包む`os.fdopen`、`tempfile.NamedTemporaryFile`、`socket.socket`・`socket.create_connection`）も検索式に含める
+  - `mkstemp`と`NamedTemporaryFile(delete=False)`はfdを閉じてもファイルが残るため、例外が起きた時にファイルを消すか、残すならその所有者も確かめる
 - 参照先: `github.com/ak110/pytilpack`の`pytilpack/asyncio/jobrunner.py`、`pytilpack/flask/misc.py`、`pytilpack/secrets.py`
 - 適用済みの見分け方: 資源の獲得直後から解放が保証され、自作の所有クラスもコンテキストマネージャーなどで寿命を表し、例外経路のテストで漏れがない
 

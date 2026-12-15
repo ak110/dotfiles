@@ -1,7 +1,6 @@
 """`atk agents start`の依頼元が応答の前に去った時、起動の許可を待つ起動だけを取り消すことを確かめる。  pyfltr: allow-comment"""
 
 # 管理サービスのRPC受付を、実際の接続の組で直接呼ぶ。  pyfltr: allow-comment
-# pylint: disable=protected-access
 
 from __future__ import annotations
 
@@ -138,7 +137,7 @@ async def test_start_response_reaches_a_caller_that_keeps_waiting(tmp_path: path
 
     client, task, peer = await _serve(tmp_path, call_tool)
     try:
-        await asyncio.wait_for(task, timeout=10)
+        await task
         reply = await asyncio.to_thread(service_transport.receive, client)
         assert "error" not in reply
         assert reply["result"]["isError"] is False

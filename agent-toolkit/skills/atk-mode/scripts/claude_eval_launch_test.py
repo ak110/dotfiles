@@ -157,11 +157,11 @@ def test_evaluation_is_kept_out_of_normal_queue(normal: pathlib.Path, area: path
         host="claude",
     )
     assert _pending_ids(monkeypatch, normal) == {control_id}
-    candidates = {target["session_id"] for target in run_skill_batch._targets(manual=True, attempted=set())}  # pylint: disable=protected-access
+    candidates = {target["session_id"] for target in run_skill_batch._targets(manual=True, attempted=set())}
     assert control_id in candidates and session_id not in candidates
 
     assert _pending_ids(monkeypatch, home, home / ".local" / "state") == {session_id}
-    assert session_id in {target["session_id"] for target in run_skill_batch._targets(manual=True, attempted=set())}  # pylint: disable=protected-access
+    assert session_id in {target["session_id"] for target in run_skill_batch._targets(manual=True, attempted=set())}
 
 
 def _control_transcript(home: pathlib.Path, session_id: str) -> pathlib.Path:
@@ -255,7 +255,16 @@ def test_launch_installs_write_guard_for_the_work_directory(normal: pathlib.Path
 
     settings = json.loads((_launched_home(area) / ".claude" / "settings.json").read_text(encoding="utf-8"))
     [entry] = settings["hooks"]["PreToolUse"]
-    assert set(entry["matcher"].split("|")) == {"Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"}
+    for tool in (
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash",
+        "Agent",
+        "mcp__plugin_agent-toolkit_agents_server__start",
+    ):
+        assert re.search(entry["matcher"], tool), tool
     command = entry["hooks"][0]["command"]
     assert "agent_toolkit._common.subject_write_guard" in command
     assert f"--root {(area / 'work').resolve()}" in command

@@ -252,7 +252,7 @@ def _record_wait(state_root: pathlib.Path, root: str, writer: str, *, alive: boo
     (locks / f"{writer}.json.lock").touch()
     if alive:
         # 待機プロセスが保持する排他を別プロセスで保持し、同じプロセス内のロックの再取得と区別する。
-        holder = subprocess.Popen(  # pylint: disable=consider-using-with
+        holder = subprocess.Popen(
             [sys.executable, "-c", _HOLD_LOCK, str(locks / f"{writer}.json.lock")], stdout=subprocess.PIPE
         )
         assert holder.stdout is not None and holder.stdout.readline().strip() == b"held"

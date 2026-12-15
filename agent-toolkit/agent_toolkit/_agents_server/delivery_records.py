@@ -24,7 +24,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 
 Mark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
 _MARKS = frozenset({"reserved", "accepted", "unconfirmed", "not_delivered"})
-_ACCEPTED = frozenset({"reply_started", "steered"})
+_ACCEPTED = frozenset({"reply_started", "steered", "queued"})
 RESEND_ACTION = "同じ本文と配送IDで`send_message`を再実行する"
 _CHECK_ACTION = "同じ指示を再送せず、`show`と`atk agents wait`で受理の根拠を確認する"
 _RECEIPT_ACTION = {

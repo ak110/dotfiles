@@ -25,7 +25,6 @@ from agent_toolkit._testing.run_skill_support import (
     set_orchestrate_environment,
     without_resume_guide,
 )
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 __all__ = ["_engine_env", "_records", "_run", "_startup_input"]
 
@@ -196,7 +195,7 @@ def test_wi_save_and_edit_bind_report_to_run(
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
     names = wi_add.add_entries(
         notes,
-        messages=[f"---\nrun_skill_report: true\n---\n実行結果を承認しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
+        messages=["---\nrun_skill_report: true\n---\n# 報告: 実行結果\n\n実行結果を確認してください。\n"],
         target_repo="github.com/example/repo",
         source="run-skill",
         now=datetime.datetime(2026, 10, 18),
@@ -210,7 +209,7 @@ def test_wi_save_and_edit_bind_report_to_run(
     assert saved[0]["state"] == "inbox"
     assert wi_add.has_synced_run_report(notes, run_id="run-1", scope="my-skill")
     body_file = tmp_path / "report-update.md"
-    body_file.write_text(f"更新後の実行結果を承認しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", encoding="utf-8")
+    body_file.write_text("# 報告: 更新後の実行結果\n\n更新後の実行結果を確認してください。\n", encoding="utf-8")
     with pytest.raises(SystemExit) as updated:
         atk.main(
             [

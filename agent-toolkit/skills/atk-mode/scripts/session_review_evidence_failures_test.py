@@ -195,7 +195,7 @@ def test_candidates_exclude_explicit_help_failure_but_keep_usage_errors() -> Non
         },
     ]
 
-    records = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    records = evidence_candidates._candidate_events(timeline, [], [])
 
     candidates = [record for record in records if record["kind"] == "candidate"]
     assert {locator["line"] for candidate in candidates for locator in candidate["locators"]} == {2, 3}
@@ -225,7 +225,7 @@ def test_candidates_exclude_normal_negative_results_but_keep_diagnostics() -> No
         for index, (command, diagnostic) in enumerate(commands, start=1)
     ]
 
-    records = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    records = evidence_candidates._candidate_events(timeline, [], [])
 
     candidates = [record for record in records if record["kind"] == "candidate"]
     assert {locator["line"] for candidate in candidates for locator in candidate["locators"]} == {5, 6}

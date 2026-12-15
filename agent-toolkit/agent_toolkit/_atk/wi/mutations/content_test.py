@@ -513,7 +513,7 @@ def test_agent_environment_rejects_malformed_user_comment_structure(
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
 
-    assert mutation_content._reject_agent_user_comment_change(  # pylint: disable=protected-access
+    assert mutation_content._reject_agent_user_comment_change(
         "本文\n",
         "本文\n\n## ユーザーコメント\n\n1\n\n## ユーザーコメント\n\n2\n",
     )

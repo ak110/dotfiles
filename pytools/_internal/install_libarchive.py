@@ -103,7 +103,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 def _download_dlls() -> bool:
     """公式DBのパッケージと推移依存を取得し、ハッシュを照合してDLLを配置する。"""
-    import httpx  # pylint: disable=import-outside-toplevel
+    import httpx
 
     _INSTALL_DIR.mkdir(parents=True, exist_ok=True)
     with httpx.Client(timeout=_HTTP_TIMEOUT, follow_redirects=True) as client:

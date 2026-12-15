@@ -32,7 +32,7 @@ def _parameters(module_name: str, function_name: str) -> list:
             lambda parameter: (
                 parameter.values[0].name
                 not in importlib.import_module("agent_toolkit._agents_server.service_update_interleaving_test")._QUICK
-            ),  # pylint: disable=protected-access
+            ),
         ),
     ],
 )

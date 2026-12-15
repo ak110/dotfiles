@@ -19,7 +19,7 @@ __all__ = ["_isolate_agent_and_managed_temp_environment"]
 
 class TestServeParser:
     def test_defaults_and_explicit_values(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         defaults = parser.parse_args(["serve"])
         explicit = parser.parse_args(["serve", "--host", "0.0.0.0", "--port", "65535"])
         assert (defaults.host, defaults.port) == (None, None)
@@ -27,7 +27,7 @@ class TestServeParser:
 
     @pytest.mark.parametrize("port", ["0", "65536"])
     def test_rejects_out_of_range_port(self, port: str) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         with pytest.raises(SystemExit) as error:
             parser.parse_args(["serve", "--port", port])
         assert error.value.code == 2

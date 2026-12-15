@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import json
@@ -18,7 +17,7 @@ from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableErro
 
 
 def install_backend(manager: server_manager.AgentsServerManager, engine: str, backend: object) -> None:
-    manager._backends[engine] = typing.cast(backends.Backend, backend)  # pylint: disable=protected-access
+    manager._backends[engine] = typing.cast(backends.Backend, backend)
 
 
 _FORBIDDEN_PUBLIC_KEYS = {"turn_id", "result_available"}

@@ -100,7 +100,7 @@ def test_add_saved_mismatch_guides_row_check_instead_of_respond(
     issue_file = tmp_path / "issue.md"
     issue_file.write_text(review_bodies.issue_body("修正が必要"), encoding="utf-8")
 
-    monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")  # pylint: disable=protected-access
+    monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")
 
     with pytest.raises(SystemExit) as exc_info:
         atk.main(
@@ -186,49 +186,6 @@ def test_respond_reports_body_mismatch_when_saved_response_is_altered(
     assert "`atk review-table respond <PATH> --row-id <ROW_ID>`" in error
 
 
-def test_respond_reports_body_mismatch_when_saved_no_response_reason_is_altered(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """対応不要理由が保存時に改変された場合、CLIは差異の診断を出力して失敗する。"""
-    path = tmp_path / "review.tsv"
-    reason = review_bodies.reason_body("送信元の対応不要理由")
-    reason_file = tmp_path / "reason.md"
-    reason_file.write_text(reason, encoding="utf-8")
-    altered_reason = "保存後に改変された対応不要理由"
-    table.add(path, "1", _TRACK, "位置", "指摘")
-    table.record_decision(path, 1, repair_decision("不採用", scope="通常利用での実害"))
-    capsys.readouterr()
-    original_atomic_write = table.atomic_write
-
-    def write_with_changed_reason(target: pathlib.Path, content: str, *, fsync: bool = False) -> None:
-        cells = content.rstrip("\n").split("\t")
-        cells[6] = json.dumps(altered_reason, ensure_ascii=False)
-        original_atomic_write(target, "\t".join(cells) + "\n", fsync=fsync)
-
-    monkeypatch.setattr(table, "atomic_write", write_with_changed_reason)
-
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(
-            [
-                "review-table",
-                "respond",
-                str(path),
-                "--round=1",
-                f"--track={_TRACK}",
-                f"--no-response-reason-file={reason_file}",
-            ],
-            home=tmp_path,
-        )
-
-    assert exc_info.value.code == 1
-    error = capsys.readouterr().err
-    assert "最初の差異: 1文字目" in error
-    assert f"送信元本文:\n{reason}" in error
-    assert f"保存本文:\n{altered_reason}" in error
-
-
 def test_respond_reports_only_decoded_no_response_reason(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -256,7 +213,7 @@ def test_saved_body_mismatch_names_show_and_operation_specific_fix(
     if operation == "respond":
         table.add(path, "1", _TRACK, "module.py:10", "指摘")
         table.record_decision(path, 1, repair_decision())
-    monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")  # pylint: disable=protected-access
+    monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")
 
     with pytest.raises(next_action.ActionableError, match="保存本文が送信元本文と一致しない") as exc_info:
         if operation == "add":

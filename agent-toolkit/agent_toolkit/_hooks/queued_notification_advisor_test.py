@@ -42,13 +42,13 @@ def _isolated_state(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> 
     monkeypatch.setenv("TEMP", str(tmp_path))
     monkeypatch.setenv("TMP", str(tmp_path))
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access
+    _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()
 
 
 def _evaluate(
     transcript: pathlib.Path, *, session_id: str = "queued-session", stop_hook_active: bool = False
 ) -> tuple[str, str]:
-    _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access
+    _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()
     payload = {"session_id": session_id, "transcript_path": str(transcript), "stop_hook_active": stop_hook_active}
     notice.begin_delivery()
     decision, text = subject.evaluate(json.dumps(payload))

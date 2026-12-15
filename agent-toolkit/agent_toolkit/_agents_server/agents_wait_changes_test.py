@@ -31,7 +31,7 @@ def test_wait_observer_filters_reads_and_other_registry_files(tmp_path: pathlib.
     result = tmp_path / "child.json"
     registry = tmp_path / "registry"
     own_record = registry / "child.json"
-    handler = agents_wait_changes._WakeOnChange({tmp_path}, {own_record}, _accept_all)  # pylint: disable=protected-access
+    handler = agents_wait_changes._WakeOnChange({tmp_path}, {own_record}, _accept_all)
     handler.on_any_event(events.FileOpenedEvent(str(result)))
     handler.on_any_event(events.FileClosedNoWriteEvent(str(result)))
     handler.on_any_event(events.FileModifiedEvent(str(registry / "unrelated.json")))

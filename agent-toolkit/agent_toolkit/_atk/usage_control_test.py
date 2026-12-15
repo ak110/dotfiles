@@ -123,6 +123,16 @@ def test_usage_rejects_allocation(tmp_path: Path, capsys, args):
     assert "atk config set" not in error
 
 
+@pytest.mark.parametrize("action", ["snapshot", "commit"])
+def test_reset_check_is_only_for_claim(tmp_path: Path, capsys, action):
+    store = _seed()
+    before = store.snapshot()
+    args = ("--decision-file", str(tmp_path / "input")) if action == "commit" else ()
+    assert _main(tmp_path, "config", "allocation", action, "--reset-check", *args) == 2
+    assert store.snapshot() == before
+    assert "--reset-checkは配分のclaimだけ" in capsys.readouterr().err
+
+
 def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
     store = _seed()
     monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6.3-astra": ["high"]} if engine == "codex" else None)
@@ -689,3 +699,30 @@ def test_claim_exposes_only_connection_specific_available_models(tmp_path, monke
     assert rows["payg"]["rejected_models"] == ["new"]
     assert rows["subscription"]["models"] == ["new"]
     assert rows["subscription"]["rejected_models"] == []
+
+
+@pytest.mark.parametrize(
+    ("offset", "accepted"),
+    [(0, True), (1, True), (-1, True), (3600, False), (None, False)],
+    ids=["一致", "1秒後", "1秒前", "1時間ずれ", "週窓が未観測"],
+)
+def test_reset_hold_window_end_must_match_the_observed_weekly_window(monkeypatch, offset, accepted):
+    """温存の週窓は観測した週の枠の解除予定と照合し、揺れの範囲を超えて違う値は保存させない。  pyfltr: allow-comment"""
+    from agent_toolkit._common import usage_permissions as permissions
+
+    observed = time.time() + 86400
+    row = usage_allocation.Permission(
+        account=permissions.Permissions(permissions.Account("codex", "known"), subscription=True),
+        connection_refs=("subscription",),
+        codex_auto_reset=True,
+    )
+    snapshot = usage_allocation.Snapshot(permissions=(row,))
+    monkeypatch.setattr(usage_control, "codex_weekly_end", lambda account: observed if offset is not None else None)
+    window_end = observed + (offset or 0)
+    hold = usage_allocation.ResetHold(account="known", window_end=window_end)
+    decision = usage_allocation.Decision(reason="温存", next_review_at=time.time() + 600, reset_hold=hold)
+    if accepted:
+        usage_control._validate(snapshot, decision)  # noqa: SLF001
+    else:
+        with pytest.raises(ValueError, match="観測した週の枠の次回リセット時刻"):
+            usage_control._validate(snapshot, decision)  # noqa: SLF001

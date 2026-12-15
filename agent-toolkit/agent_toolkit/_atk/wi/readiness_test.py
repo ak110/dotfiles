@@ -357,7 +357,7 @@ class TestReadiness:
             nonlocal git_resolutions
             if args == ["git", "-C", str(external_repo), "remote", "get-url", "origin"]:
                 git_resolutions += 1
-            return original_run(args, **kwargs)  # pylint: disable=subprocess-run-check
+            return original_run(args, **kwargs)
 
         monkeypatch.setattr(subprocess, "run", run)
 

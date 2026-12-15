@@ -11,12 +11,12 @@ import pytest
 from agent_toolkit._atk.serve import runtime, state, wi_operations
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
     _BrowserHarness,
@@ -58,7 +58,7 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
     await page.route("**/api/sync", delay_sync)
     await refresh_button.click()
     try:
-        await asyncio.wait_for(sync_started.wait(), timeout=5)
+        await sync_started.wait()
         await playwright.async_api.expect(refresh_button).to_be_disabled()
 
         await page.locator('.entry-select[data-key="awi.md"]').click()

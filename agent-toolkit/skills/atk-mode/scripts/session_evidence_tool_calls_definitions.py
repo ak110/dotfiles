@@ -6,6 +6,7 @@ import pathlib
 import re
 from typing import Any, Literal, NamedTuple
 
+import session_evidence_enumeration
 import session_evidence_execution
 import session_evidence_static
 from agent_toolkit._common import codex_execution_inputs, shell_segments, shell_tokens, task_documents
@@ -77,6 +78,8 @@ def _command_reads(
         source: session_evidence_static.StaticValues([simple.words for simple in commands if simple.source == source], source)
         for source in {simple.source for simple in commands}
     }
+    values.update(session_evidence_enumeration.substitution_values(commands))
+    safety = session_evidence_enumeration.analyze(commands, values, _may_name_definition, _ROLE_DOCUMENT_DIRECTORIES)
     for position, simple in enumerate(commands, 1):
         segment = {**original, "segment": position, "command": value}
         if not simple.parsed:
@@ -90,8 +93,26 @@ def _command_reads(
                 unresolved.extend({**row, "reason": "読取を含む実行引数に動的展開がある"} for row in simple_reads)
             else:
                 reads.extend(simple_reads)
-            unresolved.extend(simple_unresolved)
+            unresolved.extend(row for row in simple_unresolved if not _enumerated(row, simple, safety, values[simple.source]))
     return reads, unresolved
+
+
+_ENUMERATION_REASONS = frozenset({"検索がたどるディレクトリ内の対象を静的に確定できない"})
+
+
+def _enumerated(
+    row: dict[str, Any],
+    simple: session_evidence_execution.SimpleCommand,
+    safety: session_evidence_enumeration.Safety,
+    values: session_evidence_static.StaticValues,
+) -> bool:
+    if row["reason"] in _ENUMERATION_REASONS | {_CONFIRMED_UNKNOWN_READ}:
+        return (simple.source, tuple(simple.words)) in safety.commands
+    if row["reason"] == "読取対象に動的展開がある":
+        return session_evidence_enumeration.target_safe(
+            row["target_input"], simple.source, safety, values, _may_name_definition
+        )
+    return False
 
 
 _CELL_RESOLUTION = "同じセルの文字列リテラルから確定したコマンド"
@@ -100,7 +121,7 @@ _CELL_RESOLUTION = "同じセルの文字列リテラルから確定したコマ
 pyfltr: allow-comment
 """
 
-_NON_READING_COMMANDS = frozenset({"ls", "pwd", "echo", "printf", "true", "date", "which"})
+_NON_READING_COMMANDS = frozenset({"ls", "pwd", "echo", "printf", "true", "date", "which", "cd"})
 """同じセルで確定したコマンドのうち、ファイルの本文を出力しないと扱う実行ファイル。
 
 pyfltr: allow-comment
@@ -123,6 +144,8 @@ def _confirmed_non_reading(executable: str, args: Any, tokens: Any) -> bool:
         return any(arg in {"--help", "-h"} for arg in args) and not any(
             char in str(arg) for arg in args for char in _DYNAMIC_CHARS
         )
+    if executable == "cut":
+        return all(str(arg).startswith("-") for arg in args)
     return executable in _NON_READING_COMMANDS
 
 

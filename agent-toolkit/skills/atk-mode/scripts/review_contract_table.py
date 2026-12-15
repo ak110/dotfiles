@@ -78,7 +78,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="実行レビューの対象WIの原本から、起動前の検査を通る条件表（review_contract）を書き出す"
     )
-    parser.add_argument("names", nargs="+", metavar="WI", help="対象WIのファイル名（`WI記録`と計画の関連WIを合わせた全件）。")
+    parser.add_argument(
+        "names",
+        nargs="+",
+        metavar="WI",
+        help=(
+            "対象WIのファイル名（計画の関連WIと`WI記録`を合わせた全件。"
+            "`WI記録`が計画の関連WIを名指しする部分統合では`WI記録`の全件）。"
+        ),
+    )
     parser.add_argument(
         "--originals",
         type=pathlib.Path,

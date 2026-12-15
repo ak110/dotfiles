@@ -103,11 +103,13 @@ class Call:
             "call_id": self.call_id,
         }
 
-    def finish(self, result: Result, input_error: InputError | None = None) -> None:
+    def finish(self, result: Result, input_error: InputError | None = None, exception_type: str | None = None) -> None:
         elapsed_ms = (time.monotonic_ns() - self.started_ns) / 1_000_000
         row: dict[str, str | int | float] = {**self._row("end"), "elapsed_ms": elapsed_ms, "result": result}
         if input_error is not None:
             row["input_error"] = input_error
+        if exception_type is not None:
+            row["exception_type"] = exception_type
         if self.ignored_fields:
             # SDKは宣言外の引数を通知せずに捨てるため、名前と値は残さず件数だけを残す。 pyfltr: allow-comment
             row["ignored_fields"] = self.ignored_fields

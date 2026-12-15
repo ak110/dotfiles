@@ -17,11 +17,11 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.serve import agent_routes, plans, sessions, settings_routes
 from agent_toolkit._common import model_catalog
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -445,7 +445,7 @@ class _FakeRemotes:
 
     def update(self, host: str, payload: dict, expected: object = None) -> None:
         current = self.snapshot(host)[0]["settings"]
-        settings_routes._check_expected(payload, expected, lambda key: current[key]["saved"])  # noqa: SLF001  # pylint: disable=protected-access
+        settings_routes._check_expected(payload, expected, lambda key: current[key]["saved"])  # noqa: SLF001
         hold = self.holds.get((host, str(payload.get("value", payload.get("path")))))
         if hold is not None:
             assert hold.wait(10)

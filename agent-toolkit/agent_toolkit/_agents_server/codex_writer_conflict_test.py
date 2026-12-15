@@ -17,7 +17,6 @@ from agent_toolkit._testing.agents_server_support import FakeCodexClient, _compl
 from agent_toolkit._testing.codex_backend_support import _assert_writer_conflict_action, _ResumeRejectionClient
 
 # backendの内部境界を直接検証する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 

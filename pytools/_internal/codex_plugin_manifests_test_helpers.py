@@ -164,7 +164,7 @@ def _proxy_endpoint() -> Iterator[tuple[str, list[str]]]:
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002  # pylint: disable=redefined-builtin
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             del format, args  # noqa
 
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler) as proxy, contextlib.ExitStack() as cleanup:

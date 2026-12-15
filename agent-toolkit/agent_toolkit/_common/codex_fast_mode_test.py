@@ -9,8 +9,6 @@ import pytest
 
 from agent_toolkit._common import codex_fast_mode
 
-# pylint: disable=protected-access
-
 
 def test_confirmed_observations_cannot_be_reversed_by_transient_failures():
     start = datetime.datetime(2026, 11, 26, tzinfo=datetime.UTC)

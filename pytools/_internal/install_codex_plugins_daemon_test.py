@@ -1,7 +1,4 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """install_codex_pluginsのdaemonの試験。"""
-
-# pylint: disable=protected-access
 
 import shutil
 from pathlib import Path

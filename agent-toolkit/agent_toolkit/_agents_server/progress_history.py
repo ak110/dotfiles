@@ -53,7 +53,7 @@ def review_response_times(
 
 
 def _review_text_timestamps(session: str, engine: str, wanted: set[str], now: float) -> dict[str, set[float]]:
-    from agent_toolkit._common import session_record_paths  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_record_paths
 
     if engine not in {"claude", "codex"}:
         return {}
@@ -143,21 +143,21 @@ def progress_coverage(
     environment: Mapping[str, str] | None = None,
 ) -> tuple[str | None, dict[str, str | None] | None]:
     """欠損のない同じルートの表示投影から稼働候補を返す。  pyfltr: allow-comment"""
-    import os  # pylint: disable=import-outside-toplevel
+    import os
 
-    from agent_toolkit._agents_server import (  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import (
         delegation_ownership,
         session_listing,
         shared_layout,
         shared_roots,
     )
-    from agent_toolkit._agents_server import state as _agents_server_state  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import (  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import state as _agents_server_state
+    from agent_toolkit._common import (
         session_launchers,
         session_registry,
-        status_reader,  # pylint: disable=import-outside-toplevel
+        status_reader,
     )
-    from agent_toolkit._common.next_action import ActionableError  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common.next_action import ActionableError
 
     env = os.environ if environment is None else environment
     identity = shared_roots.resolve_conversation_root(env)

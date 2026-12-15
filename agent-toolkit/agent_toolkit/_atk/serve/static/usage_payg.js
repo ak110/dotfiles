@@ -46,6 +46,12 @@ function disabledAndUnused(budget) {
   return budget?.budget_usd === 0 && !budget.unlimited && budget.used_usd === 0;
 }
 
+// pyfltr: allow-comment 省いてよいかは端末が判定した値（omittable）を使う。判定を返さない旧版の端末と取得前は、従来どおり予算0・使用額0・理由なしの時だけ省く。
+function omittable(budget) {
+  if (typeof budget?.omittable === "boolean") return budget.omittable;
+  return disabledAndUnused(budget) && !budget.reason;
+}
+
 // pyfltr: allow-comment 週の使用額と予算を、サブスクリプションの枠と同じ形式（使用率、週の目盛りと経過、次回リセット、見込み）で示す。
 // pyfltr: allow-comment 判断に使う使用額と上限との比を先に置き、円の目安は金額のツールチップに示す。残額は2つの値から読めるため示さない。
 // pyfltr: allow-comment timing.endは週の終わり、timing.observedは使用額を観測した時刻（どちらも秒）。分からなければ期間と見込みを示さない。
@@ -160,7 +166,7 @@ function accountRows(engine, members) {
   const shown = [];
   const rowId = () => `usage-payg-${engine}-${shown.length}`;
   for (const {account, members: group} of groups.values()) {
-    if (group.every(({budget, stale}) => !stale && disabledAndUnused(budget) && !budget.reason)) continue;
+    if (group.every(({budget, stale}) => !stale && omittable(budget))) continue;
     if (group.length === 1) {
       shown.push(hostRow(rowId(), [group[0].host], group[0].budget, "取得中", "", group[0]));
       continue;

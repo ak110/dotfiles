@@ -154,7 +154,7 @@ def _edit_request(active: str, changes: Mapping[str, str], *, structured: bool =
 
 
 def apply_followup(session_id: str, changes: Mapping[str, str], delivery: str, launch_prompt: str = "") -> str | None:
-    if not changes or delivery not in {"steered", "reply_started", "reply_ambiguous"}:
+    if not changes or delivery not in {"steered", "queued", "reply_started", "reply_ambiguous"}:
         return None
     try:
         path = _read_path(session_id, launch_prompt)

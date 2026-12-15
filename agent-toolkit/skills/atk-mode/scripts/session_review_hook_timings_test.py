@@ -2,7 +2,7 @@ import json
 import pathlib
 
 import pytest
-import session_review_prepare as prepare  # pylint: disable=import-error
+import session_review_prepare as prepare
 from agent_toolkit._atk import managed_temp
 
 

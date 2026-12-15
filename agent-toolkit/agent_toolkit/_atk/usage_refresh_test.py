@@ -661,7 +661,7 @@ def test_concurrent_launch_refreshes_share_one_fetch(monkeypatch: pytest.MonkeyP
             waiting.release()
             return super().wait(timeout)
 
-    flight = usage_refresh._LaunchFlight  # pylint: disable=protected-access
+    flight = usage_refresh._LaunchFlight
     monkeypatch.setattr(usage_refresh, "_LaunchFlight", lambda: flight(done=_JoinedEvent()))
 
     def fetch() -> None:

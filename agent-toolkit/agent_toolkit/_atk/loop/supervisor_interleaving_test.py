@@ -55,6 +55,8 @@ class _Session:
     status: str | None = "running"
     quota: quota_failure.Failure | None = None
     turn: int = 1
+    payg: bool = False
+    """従量課金だけで試す指定で起動したか。  pyfltr: allow-comment"""
 
 
 class _Choices:
@@ -98,6 +100,8 @@ class _World:
         self.supervisor_id = ""
         self.choices: _Choices | None = None
         self.excluded: list[str] = []
+        self.payg_requests: dict[str, bool] = {}
+        """起動の鍵ごとに、受け付けた最初の要求がClaudeを従量課金だけで試すよう求めたか。  pyfltr: allow-comment"""
         self.state: supervisor_records.State | None = None
         """点検中のスーパーバイザーの状態。起動を受け付けた時点の従量課金の判定と照らす。  pyfltr: allow-comment"""
         self.wrong_audit_payg = False
@@ -107,7 +111,7 @@ class _World:
 
     def _launch(self, key: str) -> str:
         session = f"s{len(self.sessions)}"
-        self.sessions[session] = _Session(key.partition(":")[0])
+        self.sessions[session] = _Session(key.partition(":")[0], payg=self.payg_requests.get(key, False))
         self.keys[key] = session
         return session
 
@@ -126,6 +130,7 @@ class _World:
             )
             if result == "refused":
                 raise ConnectionRefusedError(111, "Connection refused")
+            self.payg_requests[key] = "claude" in (arguments.get("payg_only_engines") or ())
             if result == "lost-response":
                 self._launch(key)
                 raise ValueError("起動の記録を照会できない")
@@ -184,7 +189,13 @@ class _World:
         if self._pick("info", "ok", "unreachable") == "unreachable":
             return sv.SessionInfo(sv.UNREACHABLE)
         session = self.sessions[session_id]
-        return sv.SessionInfo(session.status, quota=session.quota, started_at=str(session.turn), engine="claude")
+        return sv.SessionInfo(
+            session.status,
+            quota=session.quota,
+            started_at=str(session.turn),
+            engine="claude",
+            connection="payg" if session.payg else "subscription",
+        )
 
     def _receive(self, session_id: str, text: str) -> list[str]:
         ids = [f"end-{entry['seq']}" for entry in self.entries if f"end-{entry['seq']}]" in text]
@@ -336,7 +347,7 @@ class _Explorer:
         )
         node.world.held_wake_items = node.state.held_wake_items()
         # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
-        self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001  # pylint: disable=protected-access
+        self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
         outcome = self.supervisor.step(node.world.now, "gen")
         node.state = self.supervisor.state
         return outcome
@@ -463,7 +474,16 @@ class _Explorer:
 def _fingerprint(node: _Node) -> str:
     """同じ振る舞いをする状態を1つにまとめる鍵。時刻は今からの差にし、履歴の表示だけに使う値を除く。  pyfltr: allow-comment"""
     raw = dataclasses.asdict(node.state)
-    for name in ("supervisor_id", "orchestrators", "generation", "wake_sequence"):
+    for name in (
+        "supervisor_id",
+        "orchestrators",
+        "generation",
+        "wake_sequence",
+        "audit_succeeded_at",
+        "audit_failure_count",
+        "audit_last_failure_at",
+        "audit_last_failure_reason",
+    ):
         raw.pop(name)
 
     def relative(value: Any) -> Any:
@@ -477,13 +497,16 @@ def _fingerprint(node: _Node) -> str:
     raw["wake_attempts"] = [
         (attempt, (attempt["session"], ident) in world.receipts) for ident, attempt in node.state.wake_attempts.items()
     ]
-    sessions = {key: (item.role, item.status, item.turn, _resets(item, world.now)) for key, item in world.sessions.items()}
+    sessions = {
+        key: (item.role, item.status, item.turn, item.payg, _resets(item, world.now)) for key, item in world.sessions.items()
+    }
     rows = [(entry["seq"], entry["row"]) for entry in world.entries]
     return json.dumps(
         [
             relative(raw),
             sessions,
             world.keys,
+            world.payg_requests,
             sorted(world.hidden),
             rows,
             sorted(world.delivered),

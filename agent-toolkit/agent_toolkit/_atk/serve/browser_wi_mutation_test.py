@@ -8,11 +8,11 @@ import pytest
 
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _open_filters,
@@ -208,7 +208,7 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
 
     await page.route(case.route, delay_response)
     await page.locator(case.submit).click()
-    await asyncio.wait_for(fetched.wait(), timeout=5)
+    await fetched.wait()
 
     try:
         async with page.expect_response(lambda response: "/api/entries?type=" in response.url):
@@ -295,7 +295,7 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
     await page.route("**/api/entries/answer", change_before_send)
     await page.route("**/api/entries/target.md", change_before_send)
     await page.locator(submit).click()
-    await asyncio.wait_for(request_observed.wait(), timeout=5)
+    await request_observed.wait()
     try:
         await _wait_for_detail_reload_deferred(page)
     finally:

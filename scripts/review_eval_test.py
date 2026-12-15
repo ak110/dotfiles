@@ -401,7 +401,6 @@ def test_prepare_rejects_incomplete_generation_or_saved_input(tmp_path, monkeypa
         cases.write_text(json.dumps(data), encoding="utf-8")
     if defect in {"supplement", "major"}:
         # 公開prepareが生成欠落を拒否する境界を試すため、内部の生成処理だけを差し替える。
-        # pylint: disable-next=protected-access
         original = review_eval._contract_rows
 
         def incomplete(*args, **kwargs):

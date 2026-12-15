@@ -216,11 +216,11 @@ def _write_version(rollback: ExitStack, target: PluginTarget, new_version: str) 
 
 
 def _render_manifests() -> dict[Path, str]:
-    return codex_plugin_manifests._outputs(_REPO_ROOT)  # pylint: disable=protected-access  # noqa: SLF001
+    return codex_plugin_manifests._outputs(_REPO_ROOT)  # noqa: SLF001
 
 
 def _render_projection(generated: dict[Path, str]) -> dict[Path, tuple[bytes, int]]:
-    return codex_plugin_manifests._codex_root_outputs(_REPO_ROOT, generated)  # pylint: disable=protected-access  # noqa: SLF001
+    return codex_plugin_manifests._codex_root_outputs(_REPO_ROOT, generated)  # noqa: SLF001
 
 
 def _replace_output(path: Path, content: bytes, mode: int | None) -> None:
@@ -262,7 +262,7 @@ def _write_projection(
         return
 
     marker = lane_cleanup.PROJECTION_MANIFEST
-    fingerprints = lane_cleanup._projection_fingerprints(projection)  # pylint: disable=protected-access  # noqa: SLF001
+    fingerprints = lane_cleanup._projection_fingerprints(projection)  # noqa: SLF001
     protected = fingerprints is None
     for relative, (content, mode) in after.items():
         if relative == marker:
@@ -276,7 +276,7 @@ def _write_projection(
             actual = path.read_bytes()
             if actual == content:
                 continue
-            if (previous is None or actual != previous[0]) and not lane_cleanup._matches_projection_file(  # pylint: disable=protected-access  # noqa: SLF001
+            if (previous is None or actual != previous[0]) and not lane_cleanup._matches_projection_file(  # noqa: SLF001
                 path, (fingerprints or {}).get(relative.as_posix())
             ):
                 protected = True
@@ -292,7 +292,7 @@ def _write_projection(
         if relative.is_absolute() or ".." in relative.parts or path.parent.resolve() != path.parent:
             protected = True
             continue
-        if not lane_cleanup._matches_projection_file(path, fingerprint):  # pylint: disable=protected-access  # noqa: SLF001
+        if not lane_cleanup._matches_projection_file(path, fingerprint):  # noqa: SLF001
             protected = True
             continue
         original = path.read_bytes()

@@ -152,7 +152,7 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
         if current is None:
             try:
                 text = (repo_root / manifest).read_text(encoding="utf-8")
-            except (OSError, UnicodeError) as error:
+            except OSError as error:
                 raise CheckError(
                     f"作業ツリーの{manifest}を読めない: {error}。"
                     "プラグインのディレクトリを削除・移動した場合は`.claude-plugin/marketplace.json`も合わせて直し、"

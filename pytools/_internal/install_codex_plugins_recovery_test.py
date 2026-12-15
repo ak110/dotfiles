@@ -1,7 +1,4 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """install_codex_pluginsのrecoveryの試験。"""
-
-# pylint: disable=protected-access
 
 import contextlib
 import errno
@@ -479,7 +476,7 @@ def test_legacy_removal_failure_does_not_restore_links(plugin_env: Path, monkeyp
     state = _installed_state()
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), state])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success([]))
-    original_remove = install_codex_plugins._remove_legacy_links  # pylint: disable=protected-access
+    original_remove = install_codex_plugins._remove_legacy_links
 
     def remove_then_fail(root: Path) -> bool:
         original_remove(root)
@@ -560,7 +557,6 @@ def test_marketplace_local_origin_is_distinct_from_cached_root(plugin_env: Path)
         ]
     }
     # 公開一覧の登録元を抽出する境界を検査する。
-    # pylint: disable-next=protected-access
     assert install_codex_plugins._marketplace_root(data, "ak110-dotfiles") == plugin_env.resolve()
 
 
@@ -593,7 +589,6 @@ def test_marketplace_migration_failure_preserves_recoverable_source(
     monkeypatch.setattr(install_codex_plugins, "_command", command)
     with pytest.raises(RuntimeError, match="復元済み" if remove_success else "変更できなかった"):
         # 移行失敗時の原本保持を直接検査する。
-        # pylint: disable-next=protected-access
         install_codex_plugins._migrate_cached_marketplace(plugin_env, "ak110-dotfiles", cache)
     if remove_success:
         assert calls[-1] == [

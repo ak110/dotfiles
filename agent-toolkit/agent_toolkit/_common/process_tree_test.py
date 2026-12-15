@@ -256,7 +256,6 @@ def test_windows_parent_handle_is_checked_and_closed(monkeypatch, caplog, same_g
     process = mock.Mock(pid=42)
     process.create_time.return_value = 1.0
     process.is_running.return_value = running
-    # pylint: disable=protected-access
     with pytest.raises(RuntimeError, match="列挙失敗"), process_scan.retain_windows_process(process) as retained:
         assert retained is same_generation
         kernel.CloseHandle.assert_not_called()

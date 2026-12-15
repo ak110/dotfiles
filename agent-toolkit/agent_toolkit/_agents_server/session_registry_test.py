@@ -1,5 +1,4 @@
 # テストでは状態ディレクトリ解決の内部境界を差し替える。
-# pylint: disable=protected-access
 
 import asyncio
 import datetime

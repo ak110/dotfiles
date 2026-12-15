@@ -50,7 +50,7 @@ _MAX_FILES = 20_000
 _MAX_MEMORY_ENTRIES = 400_000
 """プロセス内に保持する縮約記録の行数の上限。家族76件の縮約記録は約1万行であり、数十家族を保持できる。"""
 
-_LAUNCH_TOOL_NAMES = _family._AGENTS_SERVER_TOOL_NAMES | {"invoke_subagent"}  # pylint: disable=protected-access
+_LAUNCH_TOOL_NAMES = _family._AGENTS_SERVER_TOOL_NAMES | {"invoke_subagent"}
 _KEPT_TYPES = frozenset({"cost-state", "queue-operation"})
 _DETECTED_TYPES = frozenset({"event_msg", "response_item", "user", "assistant"})
 
@@ -66,7 +66,7 @@ def _base(entry: dict[str, typing.Any]) -> dict[str, typing.Any]:
 def _notification_texts(raw: bytes, content: typing.Any) -> list[str]:
     if b"<task-notification" not in raw:
         return []
-    return [text for text in _family._text_blocks(content) if "<task-notification" in text]  # pylint: disable=protected-access
+    return [text for text in _family._text_blocks(content) if "<task-notification" in text]
 
 
 def _slim_entry(raw: bytes, entry: dict[str, typing.Any], calls: set[str]) -> dict[str, typing.Any] | None:
@@ -124,10 +124,10 @@ def _slim_codex(entry: dict[str, typing.Any], payload: dict[str, typing.Any], ca
             info = {key: info[key] for key in ("last_token_usage", "total_token_usage") if key in info}
         return {**_base(entry), "payload": {"type": payload_type, "info": info}}
     if kind == "event_msg" and payload_type == "item_completed":
-        return entry if _family._codex_mcp_start_item(entry) is not None else None  # pylint: disable=protected-access
+        return entry if _family._codex_mcp_start_item(entry) is not None else None
     call_id = payload.get("call_id")
     if payload_type in {"custom_tool_call", "function_call"} and isinstance(call_id, str):
-        if payload.get("name") in _family._AGENTS_SERVER_TOOL_NAMES:  # pylint: disable=protected-access
+        if payload.get("name") in _family._AGENTS_SERVER_TOOL_NAMES:
             calls.add(call_id)
             return entry
         return None
@@ -232,13 +232,13 @@ class SlimRecordStore:
     def directory(self) -> pathlib.Path | None:
         return self._directory
 
-    def loader(self, raw_path: str) -> _family._RecordLoad:  # pylint: disable=protected-access
+    def loader(self, raw_path: str) -> _family._RecordLoad:
         records = self.records(raw_path)
         if records is None:
-            return _family._load_records_checked(raw_path)  # pylint: disable=protected-access
-        return _family._RecordLoad(records)  # pylint: disable=protected-access
+            return _family._load_records_checked(raw_path)
+        return _family._RecordLoad(records)
 
-    def records(self, raw_path: str) -> list[_family._Record] | None:  # pylint: disable=protected-access
+    def records(self, raw_path: str) -> list[_family._Record] | None:
         path = pathlib.Path(raw_path)
         try:
             st = os.stat(path)
@@ -248,7 +248,7 @@ class SlimRecordStore:
         if slim is None:
             return None
         entries = normalize_entries([entry for _, entry in slim.entries])
-        return [_family._Record(line, "", entry) for (line, _), entry in zip(slim.entries, entries, strict=True)]  # pylint: disable=protected-access
+        return [_family._Record(line, "", entry) for (line, _), entry in zip(slim.entries, entries, strict=True)]
 
     def _current(self, raw_path: str, path: pathlib.Path, st: os.stat_result) -> _Slim | None:
         with self._lock:
@@ -298,7 +298,7 @@ class SlimRecordStore:
                 return None
             if not isinstance(parsed, dict):
                 continue
-            entry = _family._analysis_entry(parsed)  # pylint: disable=protected-access
+            entry = _family._analysis_entry(parsed)
             kept = _slim_entry(raw, entry, slim.calls)
             kind = entry.get("type")
             if kept is None and (not slim.entries or (kind in _DETECTED_TYPES and kind not in slim.seen)):

@@ -55,7 +55,7 @@ def dispatch(args: argparse.Namespace) -> int:
 
 
 def _refresh_reset(now: float) -> None:
-    from agent_toolkit._atk import usage_refresh  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import usage_refresh  # noqa: PLC0415
 
     root = session_review.directory() / "weekly"
     root.mkdir(parents=True, exist_ok=True)
@@ -79,7 +79,7 @@ def _refresh_reset(now: float) -> None:
 
 
 def run_due() -> int:
-    from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule  # noqa: PLC0415
 
     now = time.time()
     enabled = tuple(work for work in weekly_schedule.WORKS if weekly_schedule.enabled(work))
@@ -242,7 +242,7 @@ _SERVE_SUBMIT_SECONDS = 3
 def _submit_user_service(
     command: list[str], root: pathlib.Path, log_path: pathlib.Path, env: dict[str, str], batch_env: str
 ) -> None:
-    from agent_toolkit._common import plugin_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import plugin_environment  # noqa: PLC0415
 
     # 資格情報をunitのプロパティへ渡さない。  # pyfltr: allow-comment
     names = (
@@ -289,8 +289,8 @@ class ServeLauncher:
         self._process: subprocess.Popen[bytes] | None = None
 
     def launch(self) -> bool:
-        from agent_toolkit._atk import orchestrator  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-        from agent_toolkit._common import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk import orchestrator  # noqa: PLC0415
+        from agent_toolkit._common import (  # noqa: PLC0415
             diagnostic_process,
             plugin_environment,
             session_review,
@@ -310,7 +310,7 @@ class ServeLauncher:
         env = plugin_environment.direct_environment(root, env)
         command = diagnostic_process.command([sys.executable, str(root / "agent_toolkit" / "atk.py"), "weekly", "run"])
         with log_path.open("ab") as log:
-            self._process = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with  # 自身の配布物のCLIを固定の引数で起動する。
+            self._process = subprocess.Popen(  # noqa: S603  # 自身の配布物のCLIを固定の引数で起動する。
                 command,
                 cwd=root,
                 env=env,

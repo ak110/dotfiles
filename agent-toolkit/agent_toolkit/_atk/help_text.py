@@ -84,12 +84,12 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config temporary": {
         "summary": "通常設定に重ねる一時指定を操作する",
-        "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 工程別モデル、従量課金の週予算、Code ModeとClaudeの週次枠の取り置きを一時的に上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
+        "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 工程別モデル、従量課金の週予算、Code ModeとClaudeの週次枠の取り置きを一時的に上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。期限はclaude_weekly_reserveだけが単独で、ほかのキーは共通。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
         "epilog": "実行例:\n\n  atk config temporary show\n  atk config temporary clear",
     },
     "atk config temporary set": {
         "summary": "1つの一時設定を変更する",
-        "description": "1つの一時設定を変更する。\n\n目的: KEYをVALUEで一時指定する。\n利用場面: 通常設定を保ったまま次の起動へ別の値を適用するとき。\n対象と出力: 上書き集合へ追加し、--untilを集合全体の期限にする。保存値と期限を表示する。--json、エージェント環境、標準出力が端末でない場合は保存値と実効値をJSONで返す。稼働中のturnは切り替えない。\n前提: claude_weekly_reserve は off と次回のリセット時刻を示す --until を指定する。ほかの値は通常設定と同じ書式。期限は時差付きISO 8601で指定する。工程別モデルには`execute_models`など複数形のキーを使う。\n復元・後始末: temporary clearで解除する。期限を省略できるキーは省略時に明示解除まで維持する。",
+        "description": "1つの一時設定を変更する。\n\n目的: KEYをVALUEで一時指定する。\n利用場面: 通常設定を保ったまま次の起動へ別の値を適用するとき。\n対象と出力: 上書き集合へ追加する。--untilは、claude_weekly_reserveではその解除だけの期限に、ほかのキーではclaude_weekly_reserveを除く集合全体の期限になる。保存値と期限を表示する。--json、エージェント環境、標準出力が端末でない場合は保存値と実効値をJSONで返す。稼働中のturnは切り替えない。\n前提: claude_weekly_reserve は off と次回のリセット時刻を示す --until を指定する。ほかの値は通常設定と同じ書式。期限は時差付きISO 8601で指定する。工程別モデルには`execute_models`など複数形のキーを使う。\n復元・後始末: temporary clearで解除する。期限を省略できるキーは省略時に明示解除まで維持する。",
         "epilog": "実行例:\n\n  atk config temporary set codex_payg_weekly_budget_usd 0\n  atk config temporary set claude_code_mode false --until 2030-01-01T12:00:00+09:00",
     },
     "atk config temporary clear": {
@@ -99,7 +99,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config temporary show": {
         "summary": "一時指定と適用期限を表示する",
-        "description": "一時指定と適用期限を表示する。\n\n目的: 保存値と期限・実効値を確認する。\n利用場面: 通常設定との違いや期限切れを確かめるとき。\n対象と出力: ローカルの一時指定と期限を表示する。--json、エージェント環境、標準出力が端末でない場合はJSONで返す。\n前提: なし。\n復元・後始末: 読取だけのため不要。",
+        "description": "一時指定と適用期限を表示する。\n\n目的: 保存値と期限・実効値を確認する。\n利用場面: 通常設定との違いや期限切れを確かめるとき。\n対象と出力: ローカルの一時指定と期限を表示する。JSONの`until`はclaude_weekly_reserveを除く一時指定の期限、`claude_weekly_reserve_until`はその解除の期限である。--json、エージェント環境、標準出力が端末でない場合はJSONで返す。\n前提: なし。\n復元・後始末: 読取だけのため不要。",
         "epilog": "実行例:\n\n  atk config temporary show",
     },
     "atk ops": {
@@ -165,7 +165,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config approval-request": {
         "summary": "接続・課金の設定の変更をユーザーに承認してもらうUWIを出す",
-        "description": "接続・課金の設定の変更をユーザーに承認してもらうUWIを出す。\n\n目的: 確認に答える人がいない実行（agents_serverの担当、Codex）でも、ユーザーが承認した接続・課金の設定と一時指定の変更だけを実行できるようにする。工程別のモデルは期間配分の判断が許可の範囲で選ぶため、承認の対象にしない。\n利用場面: `atk config set`の保護対象のキー、`temporary set`・`temporary clear`、保護対象の`update`を、確認に答える人がいない実行で行う前（hookに拒否されてからでも、承認が要ると分かった時点で先に出してもよい）。\n対象と出力: `--`に続く`atk config`の引数（`update`は標準入力の操作のJSON）と`--reason`から、固定の雛形で本文を組み立て、選択肢「許可する」「許可しない」の質問のUWIをprivate-notesへ保存する。本文は実行するコマンド、変わるキーの現在の実効値と変更後、期限、理由を示す。保存したファイル名と、回答後に実行するコマンドを標準出力へ書く。ユーザーが「許可する」と回答すると、中身（サブコマンド、キー、値、期限、操作）が一致するコマンドを`--scope`の回数までhookが確認なしで通す。\n前提: 承認の要らない操作と解析できない引数は終了コード2で拒否する。\n復元・後始末: 不要になったUWIは`atk wi reject`で終える。回数を使い終えた承認は再び使えない。",
+        "description": "接続・課金の設定の変更をユーザーに承認してもらうUWIを出す。\n\n目的: 確認に答える人がいない実行（agents_serverの担当、Codex）でも、ユーザーが承認した接続・課金の設定と一時指定の変更だけを実行できるようにする。工程別のモデルは期間配分の判断が許可の範囲で選ぶため、承認の対象にしない。\n利用場面: `atk config set`の保護対象のキー、`temporary set`・`temporary clear`（claude_weekly_reserveを次回リセットまで外す操作とその解除を除く）、保護対象の`update`を、確認に答える人がいない実行で行う前（hookに拒否されてからでも、承認が要ると分かった時点で先に出してもよい）。\n対象と出力: `--`に続く`atk config`の引数（`update`は標準入力の操作のJSON）と`--reason`から、固定の雛形で本文を組み立て、選択肢「許可する」「許可しない」の質問のUWIをprivate-notesへ保存する。本文は実行するコマンド、変わるキーの現在の実効値と変更後、期限、理由を示す。保存したファイル名と、回答後に実行するコマンドを標準出力へ書く。ユーザーが「許可する」と回答すると、中身（サブコマンド、キー、値、期限、操作）が一致するコマンドを`--scope`の回数までhookが確認なしで通す。\n前提: 承認の要らない操作と解析できない引数は終了コード2で拒否する。\n復元・後始末: 不要になったUWIは`atk wi reject`で終える。回数を使い終えた承認は再び使えない。",
         "epilog": "実行例:\n\n  atk config approval-request --reason '締切前の修正に従量課金を使う' -- temporary set codex_payg_weekly_budget_usd 30 --until 2030-01-01T12:00:00+09:00\n  atk config approval-request --reason 'Claudeの従量課金の週予算を決める' -- set claude_payg_weekly_budget_usd 50",
     },
     "atk config snapshot": {
@@ -180,7 +180,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n工程別モデル:\n  orchestrate_models、execute_models、review_models、review_fast_models、chores_models、chores_fast_models、write_models。\n  執筆（write_models）は共有、ほかはホスト別。許可と予算は変えない。試す順にASCIIカンマで区切る。\n  claude・codex・agyは <engine>:<model>[/<effort>]、OpenCodeは opencode:<provider>/<model>[@<effort>]（orchestrate_modelsでは不可）。省略時はmedium。非対応なら列全体を保存せず使える値を示す。確認できなければ警告して保存する。\n  設定: atk config set execute_models claude:sonnet/low,claude:haiku/medium\n  確認: atk config get execute_models（現在の候補は atk config usage）\n  解除: atk config set execute_models --clear\n  単数形のキーと旧atk config engine-orderは終了2で移行先を案内する。\n\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週枠の10%を残す。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。どちらの状態かはatk serveの設定画面に「既定値に従う」「固定」で示す。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。\n復元・後始末: `--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n工程別モデル:\n  orchestrate_models、execute_models、review_models、review_fast_models、chores_models、chores_fast_models、write_models。\n  執筆（write_models）は共有、ほかはホスト別。許可と予算は変えない。試す順にASCIIカンマで区切る。\n  claude・codex・agyは <engine>:<model>[/<effort>]、OpenCodeは opencode:<provider>/<model>[@<effort>]（orchestrate_modelsでは不可）。省略時はmedium。非対応なら列全体を保存せず使える値を示す。確認できなければ警告して保存する。\n  設定: atk config set execute_models claude:sonnet/low,claude:haiku/medium\n  確認: atk config get execute_models（現在の候補は atk config usage）\n  解除: atk config set execute_models --clear\n  単数形のキーと旧atk config engine-orderは終了2で移行先を案内する。\n\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週枠の10%を残す。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する（期間配分の見直しが温存を選んだ週の期間は使わない）。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。どちらの状態かはatk serveの設定画面に「既定値に従う」「固定」で示す。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。\n復元・後始末: `--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "gemini_credits_api_key: "
         + env_values.GEMINI_NOTICE
         + "\n\n実行例:\n\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n  atk config set agents_concurrency --clear\n\n"
@@ -429,6 +429,11 @@ HELP["atk lane integrate"]["description"] += (
     "同じ統合先への全レーンで直列にする。統合先が準備の時点から進んでいた場合は統合先を変えず、"
     "同じ入力に--restart-reviewを付けて現在HEADで再開する。"
     "その実行がGit統合の後の最終化で止まったら、--restart-reviewを外して同じmanifest・--reviewed-headで再開する。"
+    "\n作業ツリーの検査: レーン側の作業ツリーは検証を実行する場所なので、未commitの変更と未追跡ファイルを全て拒否する。"
+    "統合先の作業ツリーは、追跡済み・ステージ済みの変更、サブモジュールの変更、Gitの中断状態とロックを拒否する。"
+    "統合先の未追跡ファイルは、統合先HEADから進める先のcommitまでの差分のパスと同じか、その祖先・子孫に当たる時だけ、"
+    "統合先を変える前にパスを示して拒否し、それ以外は残したまま統合する（--no-mergeは差分を進めないので未追跡ファイルで拒否しない）。"
+    "これらの拒否は--forceでも外さない。atk lane merge-releaseは統合先の未追跡ファイルを全て拒否する。"
     "\n競合の解消: mergeが競合で止まったら両側の要求を保って解消しmerge commitを作成する。"
     "新しい解消差分を影響するWIへ記録し、レビュー後に現在HEADと--restart-reviewで再開する。"
     "\n担当集合: 初回と再開の両方で、メインが保持する現在の合意済み書込担当一覧の実session ID全要素を"
@@ -436,6 +441,9 @@ HELP["atk lane integrate"]["description"] += (
     "担当の追加・交代後は合意済み一覧を更新し、再開にも更新後の全要素を渡す。"
     "\n処置済みWI: manifestの任意のprocessed_wisへ、今回の統合で処置したWI名をwisの中から重複なく渡す。"
     "未着手のWIと部分統合後も処理を続けるWIは入れず、処置がなければ空配列とする。省略するとwisの全件を処置済みとする。"
+    "前回までの統合で処置済みのWIは入れず、wisにcommands: []で並べる（重ねた入力は拒否する）。"
+    "例外は同じ入力での再開と、未送信の前回分に続く統合だけとする"
+    "（前回の最終化記録は所有登録の未送信の履歴へ移り、公開前検査が前回と今回を合わせて照合する）。"
     "選定にはこの集合だけを統合済みと記録し、レーンの全WIが統合済みになったときだけレーンも統合済みとする。"
     "Git統合後と選定の記録後は変更できない。"
     "\n選定への追加: 受理済みの入力で同じ統合を再開するときは、同じレーンへ後から割り当てられたWIをmanifestへ足さず、"
@@ -470,11 +478,17 @@ HELP["atk wi add"]["description"] += (
     "\n原稿: エージェントが通常のAWIを投入するときは、H1の表題と、H2の「## 反映内容と反映先」に具体的な内容を書く。"
     "事前確認の--dry-runにも本投入と同じ--sourceを指定する。"
     "\nfrontmatter: AWIとUWIのtypeは--type（省略時はawi）と同値なら受理する。"
-    "UWIのscope・question_type・choicesも引数と同値なら受理し、不一致は保存前に拒否する。"
+    "UWIのscope・question_typeも引数と同値なら受理し、不一致は保存前に拒否する。"
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
     "--batchによる移行・復元では原文を保持する。"
-    "作業完了報告は`--question-type post-approval`で表題（H1）を`# 報告:`で始め、inboxへ回答待ちとして保存する。"
-    "報告には質問の根拠（判断材料の3行）を求めない。`--question-type report`は回答を求めない通知で、ユーザーが確認して採用するまでinboxに残る。"
+    "\n質問のUWI: `--question-file`のJSONで問い（question）、選択肢（choices: labelとdescriptionを2件以上）、"
+    "尋ねる理由（reason）、確かめ方（verification）、背景の文章（body、省略可）を1つの入力として渡す。"
+    "sourceのある質問は、reasonの先頭に`[出所: なし]`か`[出所: ユーザー要件: <出典と変更点>]`を、"
+    "verificationに環境ごとにそのまま実行できる確認コマンドと各選択肢に当たる出力、または`不要（<理由>）`を必須とする。"
+    "表題は問いの文になる。UWIは投稿の並び（スレッド）として保存し、続きはユーザーの回答と`atk wi reply`で積む。"
+    "作業完了報告は`--question-type post-approval`と`--body-file`で表題（H1）を`# 報告:`で始め、固定の問いと固定の2択を付けて"
+    "inboxへ回答待ちとして保存する。報告には尋ねる理由と確かめ方を求めない。"
+    "`--question-type report`は回答を求めない通知で、ユーザーが確認して採用するまでinboxに残る。返信されると処理の候補になる。"
     "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存するとき、"
     "本文にrun_skill_reportがなければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
     "scopeは補わないので、起動時と同じ範囲を指定する。"
@@ -741,8 +755,8 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
 
 
 def _configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
-    parser._positionals.title = "位置引数"  # pylint: disable=protected-access
-    parser._optionals.title = "オプション"  # pylint: disable=protected-access
+    parser._positionals.title = "位置引数"
+    parser._optionals.title = "オプション"
     parser.add_argument("-h", "--help", action="help", help="このヘルプを表示して終了する")
     return parser
 

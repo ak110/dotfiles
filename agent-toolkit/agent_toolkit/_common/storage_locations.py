@@ -325,7 +325,7 @@ def _implicit_private_notes_dir(home_directory: pathlib.Path | None = None) -> p
 def account_home() -> pathlib.Path:
     if _HOST_PLATFORM == "win32":
         return _known_folder(_FOLDERID_PROFILE, "Profile")
-    import pwd  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import pwd  # noqa: PLC0415
 
     return pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
 

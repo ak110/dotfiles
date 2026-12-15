@@ -4,7 +4,7 @@ import sys
 
 # pyfltr: allow-comment 診断の収集は依存の導入に失敗した後にも実行されるため、その環境を使わずにimportする。
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent-toolkit"))
-from agent_toolkit._common.diagnostic_redaction import redact_secrets  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._common.diagnostic_redaction import redact_secrets  # noqa: E402
 
 
 def main() -> None:

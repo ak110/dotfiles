@@ -10,7 +10,7 @@ from agent_toolkit._testing import git_repository
 
 @pytest.fixture(name="remote_sync")
 def _remote_sync(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = _atk_git_sync._run_git_result  # pylint: disable=protected-access
+    original = _atk_git_sync._run_git_result
 
     def query(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
         if args == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]:

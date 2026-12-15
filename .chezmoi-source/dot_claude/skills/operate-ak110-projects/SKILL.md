@@ -224,7 +224,7 @@ lint違反は根本原因の修正か必要行だけの除外を基本とし、�
   新コマンドは先行stepかイメージの実体で確認し、不足なら同じjobで導入してから呼ぶ。
   shellでないENTRYPOINTでは `docker run --rm --entrypoint sh <image> -c 'command -v <command>'` で確認する。
   共通方式と異なる案は「同期の手順」で決める。
-- Actionピン検査は `[tool.pyfltr]` の `preset = "latest"` を使う `pinact` に集約し、CIの `pyfltr ci` とpush前の `run`・`fast` で検査して個別stepを置かない。
+- Actionピン検査は `pinact` に集約し、CIの `pyfltr ci` とpush前の `run`・`fast` で検査して個別stepを置かない。
   release.yamlの `GH_TOKEN` には `${{ github.token }}` を使い、CIは対象commitの `ci.yaml` を直接照会する。
   check-suitesの先頭は使わず、具体操作は各リポジトリのworkflowを参照する。
 

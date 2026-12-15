@@ -2,27 +2,34 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import logging
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from mcp.types import CallToolRequestParams, CallToolResult
+from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import plugin_root, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import delegated_session, runtime_environment
-lazy from agent_toolkit._atk import usage_control
+lazy from agent_toolkit._atk import config_resolution, usage_control
+lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
 _ROLE = "allocation-review"
+_CHECK_ROLE = "allocation-reset-check"
+_CHECKED_NAME = "allocation-reset-check.json"
+_COMPLETED = "判断を保存せずに終了（completed）"
 _LOG = logging.getLogger(__name__)
+_REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
 
 
 def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None], None]:
     def schedule(role: str | None) -> None:
-        if role and Path(role).name.removesuffix(".subagent.md") == _ROLE:
+        if role and Path(role).name.removesuffix(".subagent.md") in (_ROLE, _CHECK_ROLE):
             return
         task = asyncio.create_task(_review(starts.process, dispatch))
         starts.tasks.add(task)
@@ -39,19 +46,106 @@ def _begin(process: str) -> bool:
     return store.begin_review(usage_control.review_inputs(snapshot), process, service_transport.process_alive, snapshot)
 
 
+def _reset_choice() -> tuple[str, float, bool] | None:
+    """今のCodexアカウントの今の週窓と、リセット権を温存するか。  pyfltr: allow-comment
+
+    自動使用を許可していない、在庫が0、週窓を観測していない時は、確かめる判断が無いため`None`を返す。
+    """
+    account = config_resolution.current_account("codex")
+    if account is None or not config_resolution.codex_auto_reset_enabled():
+        return None
+    count = usage_settings.read_metadata("codex").get("reset_available_count")
+    if isinstance(count, int | float) and not isinstance(count, bool) and count <= 0:
+        return None
+    identity = account.removeprefix("codex:")
+    end = usage_control.codex_weekly_end(identity)
+    if end is None:
+        return None
+    return identity, end, usage_control.reset_held(identity, end)
+
+
+def _same_choice(first: tuple[str, float, bool] | None, second: tuple[str, float, bool] | None) -> bool:
+    return (
+        first is not None
+        and second is not None
+        and first[0] == second[0]
+        and first[2] == second[2]
+        and usage_forecast.same_window(first[1], second[1])
+    )
+
+
+def _revision() -> int:
+    """保存済みの判断の版。判断が無ければ0。  pyfltr: allow-comment"""
+    saved = usage_control.local_store().snapshot().last_decision
+    return saved.revision if saved is not None else 0
+
+
+def _confirmed(before: tuple[str, float, bool], reviewed: int) -> tuple[str, float, bool] | None:
+    """確認担当が確かめ終えた選択を返す。確かめた事実が無ければ`None`。  pyfltr: allow-comment
+
+    確認担当は判断を保つ時も直す時も保存し直すため、見直しが保存した版の後の保存を確かめた事実とする。
+    自動の見直しは同じ管理サービスで1つずつ進むため、確認中に保存しうるのは手動のclaimとcommitだけで、その保存とは区別しない。
+    確認中に週窓かアカウントが変わった時は、確かめた判断の週窓と今の週窓が違うため記録しない。
+    """
+    if _revision() <= reviewed:
+        return None
+    after = _reset_choice()
+    if after is None or after[0] != before[0] or not usage_forecast.same_window(after[1], before[1]):
+        return None
+    return after
+
+
+def _checked_path() -> Path:
+    return usage_observation.state_dir() / _CHECKED_NAME
+
+
+def _checked() -> tuple[str, float, bool] | None:
+    """確認担当が最後に確かめ終えた、アカウント・週窓・温存の選択。  pyfltr: allow-comment"""
+    try:
+        saved = json.loads(_checked_path().read_text(encoding="utf-8"))
+        return str(saved["account"]), float(saved["window_end"]), bool(saved["held"])
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+
+
+def _record_checked(choice: tuple[str, float, bool] | None) -> None:
+    if choice is None:
+        return
+    path = _checked_path()
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        account, window_end, held = choice
+        temporary.write_text(json.dumps({"account": account, "window_end": window_end, "held": held}), encoding="utf-8")
+        temporary.replace(path)
+    except OSError as error:
+        _LOG.warning("リセット権の判断の確認を記録できません: %s", type(error).__name__)
+        temporary.unlink(missing_ok=True)
+
+
 def _finish(process: str, reason: str) -> None:
     store = usage_control.local_store()
     store.finish_review(process, usage_control.review_inputs(store.snapshot()), reason)
 
 
 async def _review(process: str, dispatch: Dispatch) -> None:
+    """期間配分を見直させ、保存された判断のリセット権の選択を必要なら確かめさせる。  pyfltr: allow-comment
+
+    確かめるのはこの見直しが保存した判断だけにする。
+    保存しなかった見直しの後に確認担当が保存し直すと、前の判断を新しい週窓の確認済みにし、見直しの失敗も成功と数えるためである。
+    """
     try:
         if not await asyncio.to_thread(_begin, process):
             return
         reason = "見直し中に管理サービスが停止"
         try:
+            before = await asyncio.to_thread(_revision)
             reason = await _run(dispatch)
-        except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る応答本文は保存しない
+            reviewed = await asyncio.to_thread(_revision)
+            choice = await asyncio.to_thread(_reset_choice)
+            if reviewed > before and choice is not None and not _same_choice(choice, await asyncio.to_thread(_checked)):
+                await _check(dispatch, choice, reviewed)
+        except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る例外の本文は保存しない
             reason = f"見直しの起動または終了確認に失敗（{type(error).__name__}）"
         finally:
             await asyncio.to_thread(_finish, process, reason)
@@ -59,7 +153,26 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         _LOG.exception("期間配分の見直しの状態を記録できません")
 
 
-async def _run(dispatch: Dispatch) -> str:
+async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: int) -> None:
+    """リセット権を使うか温存するかの判断を、別の会話で確かめさせる。  pyfltr: allow-comment
+
+    権利は上限に届くと見直しを待たずに使われて戻らず、誤って温存すればCodexが回復まで止まる。
+    そのため、週窓ごとの最初の判断と、温存の選択が変わった判断を確かめる。
+    確かめ終えた選択を記録し、確認担当の訂正で選択が変わっても重ねて起動しない。
+    確かめられなければ記録せず、元の判断のまま進めて次の見直しで確かめ直す。
+    """
+    reason = await _run(dispatch, _CHECK_ROLE)
+    if reason != _COMPLETED:
+        _LOG.warning("リセット権の判断を確かめられませんでした: %s", reason)
+        return
+    confirmed = await asyncio.to_thread(_confirmed, before, reviewed)
+    if confirmed is None:
+        _LOG.warning("リセット権の判断の確認が保存されなかったか、確認中に週窓かアカウントが変わりました")
+        return
+    await asyncio.to_thread(_record_checked, confirmed)
+
+
+async def _run(dispatch: Dispatch, role: str = _ROLE) -> str:
     caller = runtime_environment.current()
     assert caller is not None
     # pyfltr: allow-comment 元の会話の完了通知・自動再開・停止対象に見直しを混ぜない。
@@ -75,12 +188,12 @@ async def _run(dispatch: Dispatch) -> str:
     ):
         environment.pop(key, None)
     environment["CODEX_THREAD_ID"] = str(uuid.uuid4())
-    document = plugin_root.SERVER_PLUGIN_ROOT / "skills/delegate/roles/allocation-review.subagent.md"
+    document = plugin_root.SERVER_PLUGIN_ROOT / f"skills/delegate/roles/{role}.subagent.md"
     request = CallToolRequestParams(
         name="start",
         arguments={
             "cwd": str(caller.cwd),
-            "subagent_md_path": _ROLE,
+            "subagent_md_path": role,
             "whole_contract_path": str(document),
         },
     )
@@ -88,9 +201,17 @@ async def _run(dispatch: Dispatch) -> str:
         while True:
             result = await dispatch(None, request)
             if not isinstance(result, CallToolResult) or result.is_error:
-                return f"見直しの{request.name}要求が拒否された"
+                return f"見直しの{request.name}要求が拒否された{_rejection(result)}"
             details = result.structured_content or {}
             if details.get("status") in turn_state.TERMINAL_STATUSES:
                 return f"判断を保存せずに終了（{details['status']}）"
             request = CallToolRequestParams(name="show", arguments={"session_id": details["session_id"]})
             await asyncio.sleep(5)
+
+
+def _rejection(result: Any) -> str:
+    """拒否の診断本文（除外した候補とその理由）を失敗の理由へ添える。  pyfltr: allow-comment"""
+    if not isinstance(result, CallToolResult):
+        return ""
+    text = " ".join(" ".join(item.text.split()) for item in result.content if isinstance(item, TextContent)).strip()
+    return f": {text[:_REJECTION_LIMIT]}" if text else ""

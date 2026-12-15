@@ -14,6 +14,7 @@ from agent_toolkit._common import approval_classifier, delegated_session, functi
 from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import question_message
 
 
 @pytest.fixture(name="classifier_snapshot")
@@ -96,30 +97,43 @@ def test_uwi_creation_answer_and_pretooluse(
     if scope != "once":
         request = operation_permissions.prepare_request("approval-flow", request["request_id"], scope=scope)
         assert request is not None
-    question = "この操作を許可するか。\n\n```json\n" + operation_approvals.request_display(request) + "\n```"
-    message = frontmatter.serialize_frontmatter(
-        {"permission_request": json.dumps(request, ensure_ascii=False)},
-        question,
-    )
+    reason_text = "[出所: なし] 実行主体は自分の操作を承認できない。"
+    choices = (request["allow_choice"], "拒否する")
     if legacy:
-        message = f"`Bash`で`printf ok`を`{work}`から実行する今回の操作を許可するか。"
-    message += (
-        "\n\n## 判断材料\n\n"
-        "ユーザーにしか決められない点: この操作を許可するか。\n"
-        "エージェントが代われない理由: [出所: なし] 実行主体は自分の操作を承認できない。\n"
-        "確かめ方: 不要（操作の可否を決める判断で、環境の状態を確かめずに答えられる）"
-    )
-    filename = add.add_entries(
-        notes,
-        messages=[message],
-        target_repo="github.com/example/repo",
-        source="test",
-        now=datetime.datetime(2026, 11, 15, tzinfo=datetime.UTC),
-        entry_type="uwi",
-        question_type="choice",
-        choices=request["allow_choice"] + ",拒否する",
-        storage=storage,
-    )[0]
+        # 旧形式で保存済みの、frontmatterに要求を持たないUWIの互換を確かめる。  # pyfltr: allow-comment
+        filename = "20261115-000000-001.md"
+        legacy_path = entries.entry_path(notes, filename)
+        legacy_path.parent.mkdir(parents=True, exist_ok=True)
+        legacy_path.write_text(
+            "---\nstate: inbox\ntype: uwi\ntarget_repo: github.com/example/repo\nsource: test\n"
+            f"question_type: choice\nchoices: {','.join(choices)}\n---\n\n"
+            f"{uwi.QUESTION_HEADING}\n\n`Bash`で`printf ok`を`{work}`から実行する今回の操作を許可するか。\n\n"
+            "## 判断材料\n\n"
+            "ユーザーにしか決められない点: この操作を許可するか。\n"
+            f"エージェントが代われない理由: {reason_text}\n"
+            "確かめ方: 不要（操作の可否を決める判断で、環境の状態を確かめずに答えられる）\n\n"
+            f"{uwi.ANSWER_HEADING}\n\n{uwi.ANSWER_MARKER}\n",
+            encoding="utf-8",
+        )
+        git_repository.commit_all(notes, "legacy uwi")
+    else:
+        message = question_message(
+            "この操作を許可するか。",
+            choices,
+            reason=reason_text,
+            body="```json\n" + operation_approvals.request_display(request) + "\n```",
+            frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)},
+        )
+        filename = add.add_entries(
+            notes,
+            messages=[message],
+            target_repo="github.com/example/repo",
+            source="test",
+            now=datetime.datetime(2026, 11, 15, tzinfo=datetime.UTC),
+            entry_type="uwi",
+            question_type="choice",
+            storage=storage,
+        )[0]
     assert uwi.answer_uwi(notes, filename=filename, answer=request["allow_choice"], storage=storage)
     if changed:
         classifier_snapshot["environment"].append("Changed policy context")

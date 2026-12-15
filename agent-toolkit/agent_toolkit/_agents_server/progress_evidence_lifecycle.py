@@ -70,7 +70,7 @@ def _published(repo: pathlib.Path, integrated: str | None, public: str | None) -
 
 
 def _wait_receipt_names(reference: str, session: str, current: SessionResolution, root: pathlib.Path) -> frozenset[str]:
-    from agent_toolkit._agents_server import wait_journal  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import wait_journal
 
     parsed = wait_journal.parse_reference(reference)
     if parsed is None:
@@ -95,7 +95,7 @@ def _wait_receipt_names(reference: str, session: str, current: SessionResolution
 
 
 def _review_fields(session: str, response: str) -> tuple[str, int] | None:
-    from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.managed_temp import find_session_temp
 
     lines = response.splitlines()
     if source := evidence_field(lines, "正式原本", bullet=False):
@@ -199,7 +199,7 @@ def review_problems(assigned: Assignments) -> tuple[tuple[str, str, str], ...]:
 
 
 def terminal_handoff(owner: str, session: str, info: ResumeInfo, now: float) -> str | None:
-    from agent_toolkit._agents_server import retained_results  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import retained_results
 
     stamp = checked(partial(read_timestamp, info.session_updated_at, now), None)
     responses = info.launch_info.final_responses
@@ -476,7 +476,7 @@ def publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
 
 
 def integrated_receipt(lines: list[str], cwd: pathlib.Path) -> tuple[str, frozenset[str]] | None:
-    from agent_toolkit._atk import lane_report  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import lane_report
 
     if lines[:1] != ["統合完了"]:
         return None
@@ -573,7 +573,7 @@ def _last_commit(worktree: pathlib.Path, now: float) -> float | None:
 
 
 def worktree_activity(assigned: Assignments) -> dict[tuple[str, str], bool]:
-    import psutil  # pylint: disable=import-outside-toplevel
+    import psutil
 
     if not assigned.lane_worktrees:
         return {}
@@ -617,7 +617,7 @@ def stalled_lanes(
 def reflection(
     scope: RepositorySnapshot, text: str, now: float, ancestry: Callable[[pathlib.Path, str, str], Publication]
 ) -> Reflection:
-    from agent_toolkit._atk.wi import observation_record  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import observation_record
 
     lines = observation_record.latest_lines(text) or ()
     waiting = evidence_field(lines, "観測待機")

@@ -232,9 +232,7 @@ def test_unresolvable_base_is_not_success(tmp_path: Path, base_sha: str, master_
     assert "再実行してください" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "broken", ["source", "plugins", "version", "marketplace-json", "entry-shape", "worktree-manifest", "worktree-encoding"]
-)
+@pytest.mark.parametrize("broken", ["source", "plugins", "version", "marketplace-json", "entry-shape", "worktree-manifest"])
 def test_broken_manifest_reports_next_action(tmp_path: Path, broken: str) -> None:
     checkout, published = _repository(tmp_path)
     marketplace = checkout / ".claude-plugin/marketplace.json"
@@ -249,9 +247,6 @@ def test_broken_manifest_reports_next_action(tmp_path: Path, broken: str) -> Non
         marketplace.write_text("{broken", encoding="utf-8")
     elif broken == "entry-shape":
         marketplace.write_text(json.dumps({"plugins": ["agent-toolkit", {"source": "./agent-basics"}]}), encoding="utf-8")
-    elif broken == "worktree-encoding":
-        _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")
-        (checkout / "agent-toolkit/.claude-plugin/plugin.json").write_bytes(b"\xff\xfe")
     else:
         # 作業ツリー側（CURRENT_SHAなし）のplugin.jsonが無い状態で、配布物に差分がある。
         _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")

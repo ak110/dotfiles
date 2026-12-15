@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import json
 import pathlib
-import sys
 
 import pytest
 
 from agent_toolkit._atk.run_script import registered_script_path
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import read_jsonl
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(registered_script_path("session-review-evidence").parent))
-import session_review_evidence as evidence  # noqa: E402  # pylint: disable=wrong-import-position,wrong-import-order,import-error
+with temporary_sys_path(registered_script_path("session-review-evidence").parent):
+    import session_review_evidence as evidence  # noqa: E402
 
 
 def _bundle_failed_codex_commands(

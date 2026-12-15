@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import layout as _wi_layout
 from agent_toolkit._atk.wi import sections as _wi_sections
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter as _parse_wi_frontmatter
 from agent_toolkit._common.shell_segments import resolve_execution_segment as _resolve_execution_segment
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
@@ -129,6 +130,20 @@ def _wi_candidate_events(collected: list[_CollectedRecord], session_id: str) -> 
         if not submitted and path.name not in processed:
             continue
         section = "回答" if is_uwi else "ユーザーコメント"
+        thread = _uwi_thread.parse_or_none(parsed[1]) if is_uwi and parsed is not None else None
+        if thread is not None:
+            # スレッド形式は、直前の問いの選択肢と完全に一致する投稿を除いたユーザーの投稿を載せる。  pyfltr: allow-comment
+            choices: tuple[str, ...] = ()
+            replies = []
+            for post in thread.posts:
+                if post.kind == _uwi_thread.KIND_QUESTION:
+                    choices = tuple(choice.label for choice in post.choices)
+                elif post.is_user and post.body.strip() and post.body.strip() not in choices:
+                    replies.append(post.body.strip())
+            entry = "\n\n".join(replies)
+            if entry:
+                events.append({"kind": "wi-user-response", **location, "tag": section, "wi_section": section, "text": entry})
+            continue
         entry = _wi_entry(text, section)
         if entry and not (is_uwi and entry in _wi_choices(metadata)):
             events.append({"kind": "wi-user-response", **location, "tag": section, "wi_section": section, "text": entry})

@@ -65,9 +65,17 @@ def allowed_temporary_key(key: str) -> bool:
     return key in usage_settings.TEMPORARY_KEYS
 
 
+def _claude_account(state: dict[str, Any]) -> str:
+    account = state.get("metadata", {}).get(f"{usage_settings.context_id()}:claude", {}).get("account")
+    if not account:
+        raise ActionableError("Claudeの対象アカウントが不明", next_action="atk config usage --refreshで確認する")
+    return account
+
+
 def _temporary_view(state: dict[str, Any]) -> dict[str, Any]:
     values = usage_settings.temporary_values(state)
-    return {"values": values or None, "until": state.get("until") if values else None}
+    until, reserve_until = usage_settings.temporary_deadlines(state)
+    return {"values": values or None, "until": until, usage_settings.CLAUDE_RESERVE_UNTIL: reserve_until}
 
 
 def update_temporary(
@@ -90,7 +98,7 @@ def update_temporary(
             try:
                 if key in usage_settings.STAGE_MODEL_KEYS and not value:
                     raise ValueError("候補を1つ以上指定してください")
-                if key == "claude_weekly_reserve":
+                if key == usage_settings.CLAUDE_RESERVE_KEY:
                     if value != "off" or not until:
                         raise ValueError("off と --until <次回リセットの日時> を指定してください")
                 else:
@@ -117,43 +125,33 @@ def update_temporary(
         acquire_lock(lock)
         try:
             state = read_settings()
-            if key is None:
-                state.pop("values", None)
-                state.pop("until", None)
-            elif value is None:
-                values = temporary_settings()
+            values: dict[str, str] = {}
+            shared_until = release = None
+            if key is not None:
+                values = temporary_settings(state)
+                shared_until, _ = usage_settings.temporary_deadlines(state)
+                release = usage_settings.claude_reserve_release(state) if usage_settings.CLAUDE_RESERVE_KEY in values else None
+                values.pop(usage_settings.CLAUDE_RESERVE_KEY, None)
+            if key == usage_settings.CLAUDE_RESERVE_KEY:
+                release = None if value is None else {"until": until, "account": _claude_account(state)}
+            elif key is not None and value is None:
                 values.pop(key, None)
-                if values:
-                    state["values"] = values
-                else:
-                    state.pop("values", None)
-                    state.pop("until", None)
-            else:
-                values = temporary_settings()
-                previous_until = state.get("until")
+            elif key is not None and value is not None:
                 if keep_until:
-                    until = previous_until if values else None
+                    until = shared_until if values else None
                 others = tuple(sorted(values.keys() - {key}))
-                old_time = deadline(previous_until) if isinstance(previous_until, str) and others else None
+                old_time = deadline(shared_until) if isinstance(shared_until, str) and others else None
                 new_time = deadline(until) if until is not None else None
                 if others and old_time != new_time:
-                    changed_deadline = (previous_until, others)
-                if key == "claude_weekly_reserve":
-                    account = state.get("metadata", {}).get(f"{usage_settings.context_id()}:claude", {}).get("account")
-                    if not account:
-                        raise ActionableError(
-                            "Claudeの対象アカウントが不明", next_action="atk config usage --refreshで確認する"
-                        )
-                    state["reserve_account"] = account
-                elif "claude_weekly_reserve" in values and old_time != new_time:
-                    raise ActionableError(
-                        "他の設定からClaudeの取り置きの解除期限を変更できません",
-                        next_action="同じ期限を指定するか、先にatk config temporary clear claude_weekly_reserveで解除する",
-                    )
+                    changed_deadline = (shared_until, others)
                 values[key] = config_settings.normalize_setting(key, value)
-                state.update(values=values, until=until)
-            if "claude_weekly_reserve" not in state.get("values", {}):
-                state.pop("reserve_account", None)
+                shared_until = until
+            for name in ("values", "until", "reserve_account", usage_settings.CLAUDE_RESERVE_UNTIL):
+                state.pop(name, None)
+            if values:
+                state.update(values=values, until=shared_until)
+            if release is not None:
+                state.update({usage_settings.CLAUDE_RESERVE_UNTIL: release["until"], "reserve_account": release["account"]})
             atomic_write(path, json.dumps(state, ensure_ascii=False) + "\n")
         finally:
             release_lock(lock)
@@ -480,6 +478,11 @@ def build_parser(sub: Any) -> None:
     )
     allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
     allocation.add_argument(
+        "--reset-check",
+        action="store_true",
+        help="claim用。役割allocation-reset-checkだけが使う。保存済みの判断が有効な間も所有を取り、リセット権の判断を確かめる",
+    )
+    allocation.add_argument(
         "--decision-file",
         type=pathlib.Path,
         help="commit用のJSON。claimの応答のsubmission_schemaに従い、受け取ったclaimをそのままdecisionと組にする。"
@@ -500,7 +503,9 @@ def build_parser(sub: Any) -> None:
         "key", help="一時指定する工程別モデル（execute_modelsなど）・週予算・Code Modeの設定キー、またはclaude_weekly_reserve"
     )
     set_.add_argument("value", help="通常設定と同じ書式の設定値")
-    set_.add_argument("--until", help="タイムゾーンを含む期限。省略時は明示解除まで")
+    set_.add_argument(
+        "--until", help="タイムゾーンを含む期限。claude_weekly_reserveの期限は単独で、ほかのキーは共通。省略時は明示解除まで"
+    )
     clear = help_text.add_command(
         actions,
         "clear",
@@ -608,7 +613,11 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         basis = f"、前回の使用率の観測={_display_weekday_time(sampled)}{age}" if used is not None and stale else ""
         observation = f"、枠の観測={_display_weekday_time(observed_at)}" if not basis or sampled != observed_at else ""
         reset_label = "前回のリセット予定" if expired else "次回リセット"
-        prediction = usage_forecast.forecast(window, now=now)
+        if window["engine"] == "claude" and window["window_id"] == "weekly_all" and window["scope"] == "all":
+            # 保護の判定と同じ直近の消費速度で見込みを出し、保護の行と食い違わないようにする。  # pyfltr: allow-comment
+            prediction = claude_quota_guard.recent_forecast(window, claude_quota_guard.weekly_history(window, now), now)
+        else:
+            prediction = usage_forecast.forecast(window, now=now)
         forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
             f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_display_weekday_time(resets)}"
@@ -616,10 +625,21 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         )
 
 
-def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bool, margin_percent: str) -> dict[str, Any]:
-    """`codex_auto_reset`がONなら取り置きを無効として扱う（`enabled`が偽）。  pyfltr: allow-comment"""
+def _codex_reserve(
+    metadata: dict[str, Any], *, configured: bool, auto_reset: bool, margin_percent: str, account: str | None
+) -> dict[str, Any]:
+    """`codex_auto_reset`がONなら取り置きを無効として扱う（`enabled`が偽）。  pyfltr: allow-comment
+
+    `reset_held`は、期間配分の判断が今の週窓のリセット権の温存を選んでいるかを示す。
+    """
     enabled = configured and not auto_reset
     observed = codex_reserve.observed(margin_percent=margin_percent)
+    held = (
+        auto_reset
+        and account is not None
+        and observed is not None
+        and usage_control.reset_held(account.removeprefix("codex:"), observed.resets_at)
+    )
     if observed is None:
         contract = str(metadata.get("contract") or "")
         plan = "" if contract.startswith("unknown") else contract
@@ -631,6 +651,7 @@ def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bo
             "configured_threshold": codex_reserve.threshold(plan, margin_percent),
             "used_percent": None,
             "reached": False,
+            "reset_held": False,
         }
     return {
         "enabled": enabled,
@@ -640,6 +661,7 @@ def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bo
         "configured_threshold": codex_reserve.threshold(observed.plan, margin_percent),
         "used_percent": observed.used_percent,
         "reached": enabled and observed.reached,
+        "reset_held": held,
     }
 
 
@@ -652,9 +674,9 @@ def limit_policy_line(engine: str) -> str:
     source = "期間配分の判断" if origin == "decision" else "初回方針"
     if engine == "claude":
         state = read_settings()
-        if temporary_settings(state).get("claude_weekly_reserve") == "off":
+        if temporary_settings(state).get(usage_settings.CLAUDE_RESERVE_KEY) == "off":
             reserve = "取り置かない"
-            source = f"一時指定、{state['until']}まで"
+            source = f"一時指定、{usage_settings.temporary_deadlines(state)[1]}まで"
         elif origin == "decision":
             source = "期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先"
     wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
@@ -686,12 +708,18 @@ def dispatch(
                 "--work-revisionには配分のclaimで仕事の版を指定してください",
                 next_action="atk config allocation --helpで引数を確認する",
             )
+        if args.reset_check and args.action != "claim":
+            raise ActionableError(
+                "--reset-checkは配分のclaimだけに指定してください", next_action="atk config allocation --helpで引数を確認する"
+            )
         if (args.action == "commit") != (args.decision_file is not None):
             raise ActionableError(
                 "commitだけに--decision-fileを指定してください", next_action="atk config allocation --helpで引数を確認する"
             )
         try:
-            result = usage_control.review(args.action, args.decision_file, work_revision=args.work_revision)
+            result = usage_control.review(
+                args.action, args.decision_file, work_revision=args.work_revision, reset_check=args.reset_check
+            )
         except (ValueError, OSError) as error:
             raise ActionableError(
                 str(error), next_action="atk config allocation snapshotで前提を確認し、最新のclaimで見直す"
@@ -715,11 +743,23 @@ def dispatch(
                 print(f"既存の一時指定の期限を変更: {old_until or '明示解除まで'} → {args.until or '明示解除まで'}")
                 for key in affected:
                     print(f"  対象: {key}")
-            print(f"一時指定の期限: {temporary['until'] or '明示解除まで'}")
+            shown = dict(temporary["values"])
+            reserve = shown.pop(usage_settings.CLAUDE_RESERVE_KEY, None)
+            if shown:
+                print(f"一時指定の期限: {temporary['until'] or '明示解除まで'}")
             order = {key: index for index, key in enumerate(config_settings.MUTABLE_KEY_DEFAULTS)}
-            for key, value in sorted(temporary["values"].items(), key=lambda item: order.get(item[0], len(order))):
+            for key, value in sorted(shown.items(), key=lambda item: order.get(item[0], len(order))):
                 status = "適用期間内" if key in effective else "期限切れ"
                 print(f"{key}: {value}（{status}）")
+            if reserve is not None:
+                reserve_until = temporary[usage_settings.CLAUDE_RESERVE_UNTIL]
+                if usage_settings.CLAUDE_RESERVE_KEY in effective:
+                    status = "適用期間内"
+                elif usage_settings.expired(reserve_until):
+                    status = "期限切れ"
+                else:
+                    status = "指定時とClaudeのアカウントが違うため適用外"
+                print(f"{usage_settings.CLAUDE_RESERVE_KEY}: {reserve}（{status}。期限は単独で {reserve_until}）")
         else:
             print("一時指定はない。通常設定を使う。")
         return
@@ -752,6 +792,7 @@ def dispatch(
         configured=codex_policy.reserve_percent is not None,
         auto_reset=resolve("codex_auto_reset", account=codex_account) == "true",
         margin_percent=str(codex_policy.reserve_percent or 0),
+        account=codex_account,
     )
     threshold = config_resolution.claude_reserve_threshold()
     claude_guard = claude_quota_guard.status(enabled=threshold is not None, threshold=100.0 if threshold is None else threshold)
@@ -788,6 +829,11 @@ def dispatch(
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
+        if reserve["reset_held"]:
+            print(
+                "Codex リセット権の使用: 期間配分の判断で今の週の期間は温存し、上限に届いても自動では使わない"
+                "（週の期間の始め直し、温存をやめる見直し、アカウントの切り替えで解ける）"
+            )
         used = reserve["used_percent"]
         print(
             f"Codex 週次の取り置き: 設定={'有効' if reserve['enabled'] else '無効'}、"
@@ -797,7 +843,7 @@ def dispatch(
                 "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
                 f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
                 if reserve["enabled"]
-                else "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う）"
+                else "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う。温存中の週窓を除く）"
                 if reserve["auto_reset"] and codex_policy.reserve_percent is not None
                 else "（期間配分の方針が取り置かないため、閾値以上でも止めない）"
             )
@@ -806,8 +852,9 @@ def dispatch(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
             f"閾値={_threshold_text(claude_guard)}、見込み={claude_guard['forecast']}"
             + (
-                "（週の90%経過まではペース超過でもClaudeのサブスク接続による新規起動を止める"
-                f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
+                "（週の90%経過までは使用率が閾値以上または直近の消費速度で90%経過より前に100%へ達する見込みのとき"
+                "Claudeのサブスク接続による新規起動を止める"
+                f"{'。現在停止中' if claude_guard['blocked'] else '。現在停止していない'}。{_OTHER_CANDIDATES}）"
                 if claude_guard["enabled"]
                 else "（一時指定でペース保護を解除中）"
                 if temporary_settings().get("claude_weekly_reserve") == "off"

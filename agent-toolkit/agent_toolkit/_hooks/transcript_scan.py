@@ -160,10 +160,6 @@ def iter_assistant_blocks(entries: list[dict], *, include_sidechain: bool = Fals
         yield from (block for block in content if isinstance(block, dict))
 
 
-def has_tool_use_block(entries: list[dict]) -> bool:
-    return any(block.get("type") == "tool_use" for block in iter_assistant_blocks(entries))
-
-
 def last_tool_use_block(entries: list[dict]) -> dict | None:
     """最新assistantメッセージ内で最後に現れたtool_useブロックを返す。
 

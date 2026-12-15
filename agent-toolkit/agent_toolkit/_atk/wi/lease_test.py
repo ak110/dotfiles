@@ -171,7 +171,7 @@ def test_registry_state_separates_stopped_from_resumable_release(
 ) -> None:
     """明示の停止による解放だけを終了の状態にし、保持期限の失効は再開できる解放として残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_registry, "resolve", lambda _session_id: resolution)
-    assert lease._registry_state("session-a") == expected  # pylint: disable=protected-access
+    assert lease._registry_state("session-a") == expected
 
 
 @pytest.mark.parametrize("held", [_owner(), _owner(kind=lease.Kind.DELEGATE, process=None)], ids=["conversation", "delegate"])
@@ -391,7 +391,7 @@ def test_delegator_continues_follows_the_launcher_chain(  # noqa: PLR0913
 ) -> None:
     """委譲元が続いているかを起動元の連鎖で決め、確かめられない時はNoneにする。  pyfltr: allow-comment"""
     _registry(monkeypatch, launchers, states, supervisor=supervisor, roots=roots)
-    assert lease._delegator_continues("child") is expected  # pylint: disable=protected-access
+    assert lease._delegator_continues("child") is expected
 
 
 def test_other_host_item_is_neither_released_nor_rewritten(tmp_path: pathlib.Path) -> None:
@@ -407,7 +407,7 @@ def test_release_loses_to_a_concurrent_reclaim(tmp_path: pathlib.Path, monkeypat
     held = _ended()
     remote, host_a, host_b = _clones(tmp_path, held)
     reclaimed = dataclasses.replace(held, id="b" * 32, session="session-b")
-    original = lease._apply  # pylint: disable=protected-access
+    original = lease._apply
 
     def reclaim_elsewhere_first(change: lease.Change, now: datetime.datetime, records: dict[str, list[str]]) -> bytes:
         _write(host_b, reclaimed)
@@ -702,7 +702,7 @@ def test_orchestrator_start_through_the_supervisor_id_is_kept_as_a_process_loop_
     委譲先として記録すると、スーパーバイザーの会話IDはagents_serverの登録に無いため、次の照合で
     「登録から消えた」と戻され、引き継いだ直後の所有を失っていた（2026-12-10）。  pyfltr: allow-comment
     """
-    from agent_toolkit._atk.loop import orchestrator_identity  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import orchestrator_identity
 
     for name in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_SESSION_ID"):
         monkeypatch.delenv(name, raising=False)

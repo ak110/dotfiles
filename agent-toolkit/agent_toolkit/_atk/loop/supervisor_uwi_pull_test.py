@@ -5,8 +5,6 @@
 pyfltr: allow-comment
 """
 
-# pylint: disable=unused-import
-
 from __future__ import annotations
 
 import pathlib

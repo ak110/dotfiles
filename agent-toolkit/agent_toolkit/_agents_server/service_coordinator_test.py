@@ -1,5 +1,4 @@
 # 外部I/Oを代用し、所有CASと受付予約の内部境界を検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import contextlib

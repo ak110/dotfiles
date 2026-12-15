@@ -233,7 +233,7 @@ def locked_rotate_and_append(path: Path, line: str, max_bytes: int) -> None:
 
 
 if os.name == "nt":
-    import msvcrt  # type: ignore[import-not-found]  # pylint: disable=import-error
+    import msvcrt  # type: ignore[import-not-found]
 
     def _acquire_lock_impl(fh: IO, *, blocking: bool) -> None:
         """Windows: バイト範囲ロックを取得する。
@@ -266,7 +266,7 @@ if os.name == "nt":
             msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
 
 else:
-    import fcntl  # pylint: disable=import-error  # POSIX専用でありWindowsの解析環境には存在しない。
+    import fcntl
 
     def _acquire_lock_impl(fh: IO, *, blocking: bool) -> None:
         """POSIX: ファイル全体への排他ロックを取得する。"""

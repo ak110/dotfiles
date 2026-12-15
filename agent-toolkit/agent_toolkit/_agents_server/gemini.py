@@ -68,7 +68,7 @@ def acquire(
             previous = info.gemini_connection if info else None
         kind = previous or "subscription"
     else:
-        kind = config_resolution.agy_payment()
+        kind = config_resolution.agy_payment(model)
     if kind == "subscription":
         return None
     if kind == "credits":

@@ -44,6 +44,11 @@ function mergedWindow(windows) {
   return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading)};
 }
 
+// pyfltr: allow-comment 期間のある枠は時刻が分からなくても次回リセットの行を残し、過ぎた時刻は次回として示さない。
+function nextReset(seconds, now) {
+  return Number.isFinite(seconds) && seconds > now ? resetTime(seconds, now) : "不明";
+}
+
 function quota(window, now, id, prediction, sharedPeriod) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
@@ -58,7 +63,9 @@ function quota(window, now, id, prediction, sharedPeriod) {
   row.append(rowHead(heading, percentText));
   windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
     warned(prediction));
-  if (Number.isFinite(window.resets_at)) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
+  if (Number.isFinite(window.duration_seconds) || Number.isFinite(window.resets_at)) {
+    values(row, [["次回リセット", nextReset(window.resets_at, now)]]);
+  }
   appendForecast(row, id, prediction, measured);
   return row;
 }
@@ -361,7 +368,7 @@ function renderAntigravity(result) {
         : {kind: "missing"};
       row.append(rowHead(heading, showRemaining ? `使用率 ${percent.format(used / 100)}` : ""));
       windowTrack(row, `${name}・${title}`, used, duration, window.resets_at, now, warned(prediction));
-      if (!expired && Number.isFinite(window.resets_at)) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
+      if (duration || (!expired && Number.isFinite(window.resets_at))) values(row, [["次回リセット", nextReset(window.resets_at, now)]]);
       appendForecast(row, id, prediction, showRemaining);
       group.append(row);
     }

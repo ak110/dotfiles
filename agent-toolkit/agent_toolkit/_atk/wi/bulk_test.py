@@ -6,14 +6,14 @@ from collections.abc import Callable
 
 import pytest
 
-from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit._atk.wi import bulk as remove_all  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit import atk  # noqa: E402
+from agent_toolkit._atk.wi import bulk as remove_all  # noqa: E402
 from agent_toolkit._atk.wi import cli as wi_cli
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_fakes import make_outside_worktree_fake as _make_outside_worktree_fake  # noqa: E402
 from agent_toolkit._testing.wi_entry_files import entry_path as _test_entry_path
-from agent_toolkit.atk_test import _setup_notes, _write_awi_file  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit.atk_test import _setup_notes, _write_awi_file  # noqa: E402
 
 
 class _TtyInput(io.StringIO):
@@ -450,7 +450,7 @@ class TestRemoveAllScope:
 
     @pytest.mark.parametrize(("source", "accepted"), [("all", True), ("human", False), ("agent", False)])
     def test_source_all_without_all_is_same_as_no_source(self, source: str, accepted: bool) -> None:
-        parser = atk._build_parser("wi")  # pylint: disable=protected-access
+        parser = atk._build_parser("wi")
         args = parser.parse_args(["wi", "rm", f"--source={source}", "--target-repo=github.com/example/foo", "target.md"])
         wi_cli.prepare_args(args, parser)
         if accepted:

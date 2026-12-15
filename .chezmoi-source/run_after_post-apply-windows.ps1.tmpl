@@ -24,6 +24,7 @@ $resumeHere = $false
 try {
 
 # Windows PowerShellとPowerShell 7の既存プロファイルに読み込みだけを追加する。
+# 実行ポリシーがスクリプトを許さないエディションには追加せず、以前に追加した読み込みを外す。
 # 未作成でもリダイレクト先を含む設定上のパスを取得し、作成はインストーラーに任せる。
 $documents = [Environment]::GetFolderPath('MyDocuments', 'DoNotVerify')
 if ($documents) {

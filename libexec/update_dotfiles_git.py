@@ -69,6 +69,33 @@ def _git_operation_after_lock() -> str | bool:
         time.sleep(0.05)
 
 
+_PROCESS_POLL_SECONDS = 0.25
+
+
+def _wait_for_git_processes(deadline: float) -> str | bool:
+    """`git fetch`が残す`git gc --auto`など、ロックを持たないgitは待てば終わるため期限まで待つ。  pyfltr: allow-comment"""
+    announced = False
+    while True:
+        state = _git_state_operation()
+        if state:
+            return state
+        scan = _scan_git_processes()
+        if scan.indeterminate:
+            return True
+        if not scan.processes:
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        if not announced:
+            names = "、".join(f"{process.name}（PID {process.pid}）" for process in scan.processes)
+            message = f"ロックを持たない実行中のgitの終了を待っています（最大{remaining:.0f}秒）: {names}"
+            update_dotfiles_runtime.logger.info(message)
+            print(message, file=sys.stderr, flush=True)
+            announced = True
+        time.sleep(min(_PROCESS_POLL_SECONDS, remaining))
+
+
 def skip_message(reason: str, operation: str | bool, action: str | None) -> str:
     commands = {
         "MERGE_HEAD": "merge",
@@ -186,13 +213,47 @@ def _discard_mise_lock_changes() -> bool:
     return not status or update_dotfiles_process.run_git_change("checkout", "HEAD", "--", update_dotfiles_runtime.MISE_LOCK)
 
 
+def _dirty_tracked_paths(status: str) -> list[str]:
+    dirty: list[str] = []
+    entries = iter(status.split("\0"))
+    for entry in entries:
+        if not entry:
+            continue
+        code = entry[:2]
+        path = entry[3:]
+        if code[0] in {"R", "C"} or code[1] in {"R", "C"}:
+            next(entries, None)
+        if code not in {"??", "!!"} and path:
+            dirty.append(path)
+    return dirty
+
+
+def _discard_generated_manifest_changes() -> bool:
+    status = update_dotfiles_process.git_value(
+        "status", "--porcelain=v1", "-z", "--", *update_dotfiles_runtime.GENERATED_MANIFESTS, strip=False
+    )
+    if status is None:
+        return False
+    dirty = _dirty_tracked_paths(status)
+    if not dirty:
+        return True
+    tracked_output = update_dotfiles_process.git_value("ls-tree", "-z", "--name-only", "HEAD", "--", *dirty, strip=False)
+    if tracked_output is None:
+        return False
+    tracked = [path for path in tracked_output.split("\0") if path]
+    if not tracked:
+        return True
+    return update_dotfiles_process.run_git_change("checkout", "HEAD", "--", *tracked)
+
+
 _LOG_GUIDANCE = "update-dotfiles logsで永続ログと原因を確認し、解消しない場合はログを添えてdotfilesの作者へ報告してください。"
 
 
 def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, published_head: str | None = None) -> int:
     """最初の変更前に所有を確認し、Git更新区間を標準indexロックで保護する。
 
-    `timeout`はロックの待機と更新の合計の上限であり、待機に使った時間は更新へ渡す上限から差し引く。
+    `timeout`はロックを持たないgitの終了待ち、ロックの待機、更新の合計の上限であり、  pyfltr: allow-comment
+    待機に使った時間は更新へ渡す上限から差し引く。
     """
     started = time.monotonic()
     value = update_dotfiles_process.git_value("rev-parse", "--git-path", "index")
@@ -202,13 +263,16 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
     if not index.is_absolute():
         index = update_dotfiles_runtime.DOTFILES_ROOT / index
     # 標準ロックが存在する間は、保持者（gitの一時的な操作を含む）の解放を待つ。
-    # 待機せずに見送るのは、進行中のmerge・rebaseなどの操作状態と、ロックを保持しない生存中のgitだけとする。
+    # 待機せずに見送るのは、merge・rebaseなどの操作状態と、gitのプロセスを判定できない場合だけとする。  pyfltr: allow-comment
+    wait_deadline = started + stale_lock.lock_wait_seconds(None if timeout is None else float(timeout))
     lock_present = index.with_name(index.name + ".lock").exists()
     operation = _git_state_operation() if lock_present else _git_operation_in_progress()
+    if operation is True and not lock_present:
+        operation = _wait_for_git_processes(wait_deadline)
     if operation:
         return _skip_git_update("既存のGit操作が進行中", operation)
     try:
-        wait_seconds = stale_lock.lock_wait_seconds(None if timeout is None else float(timeout))
+        wait_seconds = max(0.0, wait_deadline - time.monotonic())
         with _git_update_signals(), _locked_git_index(index, wait_seconds=wait_seconds):
             operation = _git_operation_after_lock()
             if operation:
@@ -238,6 +302,10 @@ def _update_to_published_head(published_head: str) -> int:
             f"追跡先の取得済みOID（{upstream_head or '不明'}）が公開OID（{published_head}）を含まない",
             action="追跡先と検収済みの公開OIDを照合してください。追跡先が公開OIDから分岐していれば次の検収済み公開へ引き継いでください。",
         )
+    if not _discard_mise_lock_changes():
+        return _skip_git_update("mise.lockの差分を破棄できない", action=_LOG_GUIDANCE)
+    if not _discard_generated_manifest_changes():
+        return _skip_git_update("派生JSONの差分を破棄できない", action=_LOG_GUIDANCE)
     status = git_value("status", "--porcelain=v1", "--untracked-files=all")
     if status != "":
         return _skip_git_update("作業ツリーのclean状態を確認できない", action=_LOG_GUIDANCE)
@@ -280,6 +348,17 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
         update_dotfiles_runtime.continue_after_failure(
             "mise.lockの差分の破棄",
             "git status --short -- mise.lockで状態を確認し、Gitのエラーと書込権限の問題を解消して"
+            "update-dotfilesを再実行してください。",
+            update_dotfiles_runtime.last_stderr_tail,
+        )
+    if not _discard_generated_manifest_changes():
+        print(
+            "派生JSONの差分を破棄できませんでしたが、更新を続けます。破棄できなかった差分は未コミット内容として退避・復元されます。",
+            file=sys.stderr,
+        )
+        update_dotfiles_runtime.continue_after_failure(
+            "派生JSONの差分の破棄",
+            "git status --short -- agent-toolkit agent-basics .agentsで状態を確認し、Gitのエラーと書込権限の問題を解消して"
             "update-dotfilesを再実行してください。",
             update_dotfiles_runtime.last_stderr_tail,
         )

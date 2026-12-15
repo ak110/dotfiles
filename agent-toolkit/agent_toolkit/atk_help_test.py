@@ -47,7 +47,7 @@ def test_info_reports_current_environment_without_creating_config(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "config.json"
-    monkeypatch.setattr(atk._config_cmd, "_config_file_path", lambda: config)  # pylint: disable=protected-access
+    monkeypatch.setattr(atk._config_cmd, "_config_file_path", lambda: config)
 
     atk.main(["info"])
 
@@ -60,18 +60,15 @@ def test_info_reports_current_environment_without_creating_config(
 
 
 def _walk_commands() -> Iterator[tuple[str, argparse.ArgumentParser, str | None]]:
-    root = atk._build_parser()  # pylint: disable=protected-access
+    root = atk._build_parser()
     yield "atk", root, None
     pending = [("atk", root)]
     while pending:
         parent_name, parent = pending.pop(0)
-        for action in parent._actions:  # pylint: disable=protected-access
-            if not isinstance(action, argparse._SubParsersAction):  # pylint: disable=protected-access
+        for action in parent._actions:
+            if not isinstance(action, argparse._SubParsersAction):
                 continue
-            summaries = {
-                choice.dest: choice.help
-                for choice in action._choices_actions  # pylint: disable=protected-access
-            }
+            summaries = {choice.dest: choice.help for choice in action._choices_actions}
             seen: set[argparse.ArgumentParser] = set()
             for name, child in action.choices.items():
                 if child in seen:
@@ -155,7 +152,7 @@ def test_extra_positionals_report_the_accepted_positionals(
     argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as rejected:
-        atk._build_parser().parse_args(argv)  # pylint: disable=protected-access
+        atk._build_parser().parse_args(argv)
     assert rejected.value.code == 2
     diagnostic = capsys.readouterr().err
     assert "余った位置引数:" in diagnostic
@@ -202,8 +199,8 @@ def test_wi_grep_rejects_conflicting_search_modes(capsys: pytest.CaptureFixture[
 
 def test_every_argument_has_help() -> None:
     for command, parser, _summary in _walk_commands():
-        for action in parser._actions:  # pylint: disable=protected-access
-            if isinstance(action, argparse._SubParsersAction):  # pylint: disable=protected-access
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
                 continue
             assert action.help is not None, (command, action.dest)
 
@@ -219,12 +216,11 @@ def test_help_sections_and_builtin_help_are_japanese() -> None:
         assert "options:" not in help_text, command
         assert "positional arguments:" not in help_text, command
         if any(
-            isinstance(action, argparse._SubParsersAction)  # pylint: disable=protected-access
-            or (not action.option_strings and action.dest != argparse.SUPPRESS)
-            for action in parser._actions  # pylint: disable=protected-access
+            isinstance(action, argparse._SubParsersAction) or (not action.option_strings and action.dest != argparse.SUPPRESS)
+            for action in parser._actions
         ):
             assert "位置引数:" in help_text, command
-        if any(isinstance(action, argparse._SubParsersAction) for action in parser._actions):  # pylint: disable=protected-access
+        if any(isinstance(action, argparse._SubParsersAction) for action in parser._actions):
             assert "実行するサブコマンド" in help_text, command
 
 
@@ -237,8 +233,8 @@ def _sample_value(action: argparse.Action) -> str:
 
 def _required_arguments(parser: argparse.ArgumentParser) -> tuple[list[str], argparse.ArgumentParser]:
     arguments: list[str] = []
-    for action in parser._actions:  # pylint: disable=protected-access
-        if isinstance(action, argparse._SubParsersAction):  # pylint: disable=protected-access
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
             if action.required:
                 name, child = next(iter(action.choices.items()))
                 child_arguments, target = _required_arguments(child)
@@ -253,10 +249,10 @@ def _required_arguments(parser: argparse.ArgumentParser) -> tuple[list[str], arg
             continue
         if action.nargs not in ("?", "*"):
             arguments.append(value)
-    for group in parser._mutually_exclusive_groups:  # pylint: disable=protected-access
+    for group in parser._mutually_exclusive_groups:
         if not group.required:
             continue
-        action = group._group_actions[0]  # pylint: disable=protected-access
+        action = group._group_actions[0]
         value = _sample_value(action)
         option = next(option for option in action.option_strings if option.startswith("--"))
         arguments.extend((option, value))
@@ -270,10 +266,7 @@ def test_every_subcommand_rejects_unsupported_argument_with_accepted_options(
         if command == "atk":
             continue
         arguments, target = _required_arguments(parser)
-        if any(
-            action.nargs == argparse.REMAINDER
-            for action in target._actions  # pylint: disable=protected-access
-        ):
+        if any(action.nargs == argparse.REMAINDER for action in target._actions):
             continue
         with pytest.raises(SystemExit) as exc_info:
             parser.parse_args([*arguments, "--unsupported"])
@@ -283,7 +276,7 @@ def test_every_subcommand_rejects_unsupported_argument_with_accepted_options(
         assert error.startswith(f"使い方: {target.prog}"), command
         options = sorted(
             option
-            for action in target._actions  # pylint: disable=protected-access
+            for action in target._actions
             if action.help != argparse.SUPPRESS
             for option in action.option_strings
             if option.startswith("--") and option != "--help"
@@ -298,42 +291,39 @@ def test_subcommand_trailing_options_use_registered_actions(capsys: pytest.Captu
         if command == "atk":
             continue
         arguments, target = _required_arguments(parser)
-        if any(isinstance(action, argparse._SubParsersAction) for action in target._actions):  # pylint: disable=protected-access
+        if any(isinstance(action, argparse._SubParsersAction) for action in target._actions):
             continue
         required_exclusive_choices = {
-            id(action)
-            for group in target._mutually_exclusive_groups  # pylint: disable=protected-access
-            if group.required
-            for action in group._group_actions  # pylint: disable=protected-access
+            id(action) for group in target._mutually_exclusive_groups if group.required for action in group._group_actions
         }
         flags = [
             name
-            for action in target._actions  # pylint: disable=protected-access
+            for action in target._actions
             if action.nargs == 0 and id(action) not in required_exclusive_choices
             for name in action.option_strings
             if name.startswith("--") and name != "--help"
         ]
         if not flags:
             continue
-        for action in target._actions:  # pylint: disable=protected-access
+        for action in target._actions:
             if not action.option_strings and action.nargs == "?":
                 arguments.append(_sample_value(action))
         parsed = parser.parse_args([*arguments, "--", flags[0]])
         assert not capsys.readouterr().err
 
-        if not any(action.nargs in ("*", "+", argparse.REMAINDER) for action in target._actions):  # pylint: disable=protected-access
+        if not any(action.nargs in ("*", "+", argparse.REMAINDER) for action in target._actions):
             expected = parser.parse_args([*arguments, flags[0]])
             assert vars(parsed) == vars(expected), command
             checked += 1
     assert checked > 5
     for argv in (["agents", "logs", "--", "sample", "--follow"],):
-        parsed = atk._build_parser().parse_args(argv)  # pylint: disable=protected-access
+        parsed = atk._build_parser().parse_args(argv)
         assert parsed.follow is True
         assert not capsys.readouterr().err
 
 
 def test_consumed_and_forwarded_options_keep_their_meaning(capsys: pytest.CaptureFixture[str]) -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access
+    parser = atk._build_parser()
     assert parser.parse_args(["agents", "show", "--", "--max-bytes"]).session_id == "--max-bytes"
     parsed = parser.parse_args(["run-script", "writing-check-dash", "--", "--max-bytes", "100"])
     assert "--max-bytes" in parsed.script_args
@@ -350,7 +340,7 @@ def test_consumed_and_forwarded_options_keep_their_meaning(capsys: pytest.Captur
 # test-copy-contract: 実argvのinfo -- --helpをparserへ渡し、後置helpの受理・終了0・stdout表示・stderrなしを検査する。
 def test_separator_before_help_displays_help(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as accepted:
-        atk._build_parser().parse_args(["info", "--", "--help"])  # pylint: disable=protected-access
+        atk._build_parser().parse_args(["info", "--", "--help"])
     assert accepted.value.code == 0
     output = capsys.readouterr()
     assert "使い方: atk info" in output.out
@@ -471,8 +461,8 @@ def test_output_saving_preserves_cli_body(tmp_path, monkeypatch, capsys, filenam
         return 0
 
     monkeypatch.setattr(atk, "is_agent_environment", lambda: True)
-    monkeypatch.setattr(atk._managed_temp, "create_output_temp", lambda _prefix: output_directory)  # pylint: disable=protected-access
-    monkeypatch.setitem(atk._COMMANDS, "wi", dispatch)  # pylint: disable=protected-access
+    monkeypatch.setattr(atk._managed_temp, "create_output_temp", lambda _prefix: output_directory)
+    monkeypatch.setitem(atk._COMMANDS, "wi", dispatch)
     with pytest.raises(SystemExit) as exited:
         atk.main(["wi", "show", *filenames])
     assert exited.value.code == 0
@@ -495,11 +485,7 @@ def test_output_saving_preserves_cli_body(tmp_path, monkeypatch, capsys, filenam
 def _leaf_commands() -> set[str]:
     leaves: set[str] = set()
     for command, parser, _summary in _walk_commands():
-        subparsers = [
-            action
-            for action in parser._actions  # pylint: disable=protected-access
-            if isinstance(action, argparse._SubParsersAction)  # pylint: disable=protected-access
-        ]
+        subparsers = [action for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
 
         shows_help_when_missing = parser.get_default("_help_parser") is not None
         requires_subcommand = any(action.required for action in subparsers)
@@ -546,7 +532,7 @@ def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
     ]
     assert examples
     for example in examples:
-        parsed = atk._build_parser().parse_args(shlex.split(example)[1:])  # pylint: disable=protected-access
+        parsed = atk._build_parser().parse_args(shlex.split(example)[1:])
         assert parsed.session_id is None
         assert parsed.writer_session == ["<合意済み書込担当のセッションID>", "<別の合意済み書込担当のセッションID>"]
 
@@ -558,11 +544,7 @@ def test_bulk_transition_commands_accept_the_same_filter_options() -> None:
     expected = {"--all", "--type", "--status", "--answered", "--source", "--yes", "--skip-pull", "--target-repo"}
 
     for command in (*_atk_help.BULK_TRANSITION_COMMANDS, "atk wi rm"):
-        option_strings = {
-            option
-            for action in commands[command]._actions  # pylint: disable=protected-access
-            for option in action.option_strings
-        }
+        option_strings = {option for action in commands[command]._actions for option in action.option_strings}
         assert expected <= option_strings, command
 
 

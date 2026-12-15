@@ -532,7 +532,7 @@ def test_claude_turn_boundaries_follow_observed_ends(tmp_path, entries, turn_seq
     path = tmp_path / "record.jsonl"
     _write_jsonl(path, entries)
 
-    turns = continuations._claude_turns(path, turn_seq)  # pylint: disable=protected-access
+    turns = continuations._claude_turns(path, turn_seq)
 
     assert (None if turns is None else [turn.delivery for turn in turns]) == expected
 

@@ -7,7 +7,7 @@ import pytest
 from pytools._internal import setup_desktop_commander_mcp as setup
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
-_REAL_PREREQUISITES = setup._prerequisites  # pylint: disable=protected-access
+_REAL_PREREQUISITES = setup._prerequisites
 _LAUNCH = (pathlib.Path("node.exe"), pathlib.Path("supergateway.js"), pathlib.Path("desktop-commander.js"))
 
 
@@ -65,7 +65,7 @@ def _mark(name: str) -> None:
 
 
 def _desired() -> dict[str, dict[str, object]]:
-    return setup._desired_tasks(*_LAUNCH)  # pylint: disable=protected-access
+    return setup._desired_tasks(*_LAUNCH)
 
 
 def test_new_host_registers_both_tasks_and_leaves_start_to_common_resume(
@@ -166,7 +166,7 @@ def test_registration_failure_keeps_stop_marker_and_installs_other_task(monkeypa
     def register(name: str, definition: dict[str, object]) -> None:
         if name == setup.BRIDGE_TASK:
             raise OSError("Access is denied")
-        host._register(name, definition)  # pylint: disable=protected-access
+        host._register(name, definition)
 
     monkeypatch.setattr(setup, "_register", register)
     outcome = setup.run()
@@ -339,7 +339,7 @@ def test_read_tasks_compares_every_definition_field(monkeypatch: pytest.MonkeyPa
         return json.dumps(item)
 
     monkeypatch.setattr(setup, "_run_powershell", powershell)
-    tasks = setup._read_tasks()  # pylint: disable=protected-access
+    tasks = setup._read_tasks()
     assert tasks == {"McpAuthProxy": _desired()["McpAuthProxy"]}
     for key in _desired()["McpAuthProxy"]:
         assert f"{key} = " in scripts[0]
@@ -354,7 +354,7 @@ def test_entry_resolves_command_from_package_manifest(
     (package / "dist" / "index.js").write_text("", encoding="utf-8")
     (package / "package.json").write_text(json.dumps({"bin": bins}), encoding="utf-8")
     monkeypatch.setattr(setup, "_mise_output", lambda _mise, arguments: str(tmp_path) if arguments[0] == "where" else None)
-    entry = setup._entry(  # pylint: disable=protected-access
+    entry = setup._entry(
         tmp_path / "mise", "npm:@wonderwhy-er/desktop-commander", "@wonderwhy-er/desktop-commander", "desktop-commander"
     )
     assert entry == package / "dist" / "index.js"
@@ -369,8 +369,6 @@ def test_powershell_helper_shares_task_names_and_marker() -> None:
 
 
 def test_arguments_are_quoted_for_windows_paths_with_spaces() -> None:
-    definition = setup._definition(  # pylint: disable=protected-access
-        pathlib.Path("pythonw.exe"), ["--node", r"C:\Program Files\nodejs\node.exe"]
-    )
+    definition = setup._definition(pathlib.Path("pythonw.exe"), ["--node", r"C:\Program Files\nodejs\node.exe"])
     assert definition["Arguments"] == subprocess.list2cmdline(["--node", r"C:\Program Files\nodejs\node.exe"])
     assert '"C:\\Program Files\\nodejs\\node.exe"' in str(definition["Arguments"])

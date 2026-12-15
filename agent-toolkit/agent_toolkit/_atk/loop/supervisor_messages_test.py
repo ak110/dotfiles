@@ -18,7 +18,7 @@ import pytest
 from agent_toolkit._atk.loop import cli, message_box, runner, supervisor_lines
 from agent_toolkit._atk.loop import judgment as judgment_module
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing.message_box_support import boxed, clone
 
@@ -92,7 +92,7 @@ def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathl
     assert "lane-02を止めて" in text
     assert "当面はdotfilesのWIだけを選ぶ" in _contract(tmp_path) and "lane-02を止めて" not in _contract(tmp_path)
     said = datetime.datetime.fromisoformat("2026-12-07T11:19+09:00").timestamp()
-    assert f"{supervisor_lines.clock(said)}の発話" in _contract(tmp_path) and f"{supervisor_lines.clock(said)}の発話" in text  # noqa: SLF001  # pylint: disable=protected-access
+    assert f"{supervisor_lines.clock(said)}の発話" in _contract(tmp_path) and f"{supervisor_lines.clock(said)}の発話" in text  # noqa: SLF001
 
     # 配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  # pyfltr: allow-comment
     ops.status[first] = "completed"

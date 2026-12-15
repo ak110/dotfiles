@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # 分割前と同じサービス内の所有状態を、このmixinと実体の間で共有する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import dataclasses
@@ -39,8 +38,8 @@ _OWNER_PROBE_SECONDS = 10.0
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
 
-class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abstract-method
-    if TYPE_CHECKING:  # pylint: disable=unused-argument
+class ServiceSessionControl(ServiceLocalSessionControl):
+    if TYPE_CHECKING:
         directory: pathlib.Path
         projections: ProjectionHub
         registry: GenerationRegistry
@@ -261,6 +260,26 @@ class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abst
             return {"move_required": True}
         return await self.owned_call(parent, caller, params, recover=True)
 
+    async def _handoff_owners(self, parent: str, manager: AgentsServerManager, identifier: str) -> set[str]:
+        """追送先の引き継ぎ記録を所有しうる会話。物理の親、その会話の委譲元、移譲先の所有者の3つ。  pyfltr: allow-comment
+
+        process-loopのオーケストレーターは、MCPでは委譲元（スーパーバイザー）の会話で起動し、
+        CLIでは自身の会話から追送するため、引き継ぎ記録の`owner`と物理の親が一致しない。
+        2026-12-14に、この経路の追送が「引き継ぎ起動が確定していない」で拒否され、4レーンが約3.5時間止まった。
+        """
+        owners = {parent}
+        if (launcher := await run_file_operation(manager.launcher_session_id)) is not None:
+            owners.add(launcher)
+        if (transfer := await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)) is not None:
+            owners.add(transfer.owner)
+        return owners
+
+    async def _read_owned_handoff(self, owners: set[str], predecessor: str) -> dict | None:
+        for owner in sorted(owners):
+            if (record := await self.start_requests.read_handoff(owner, predecessor)) is not None:
+                return record
+        return None
+
     async def _check_handoff_send(self, parent: str, manager: AgentsServerManager, identifier: str) -> None:
         current = (
             manager.sessions.get(identifier)
@@ -268,6 +287,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abst
             or manager.stopped_sessions.get(identifier)
         )
         try:
+            owners = await self._handoff_owners(parent, manager, identifier)
             if current is None:
                 info = await run_file_operation(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
                 if info.state is session_registry.Resolution.UNREADABLE:
@@ -277,14 +297,14 @@ class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abst
             else:
                 predecessor = current.handoff_predecessor
             if predecessor is not None:
-                previous = await self.start_requests.read_handoff(parent, predecessor)
+                previous = await self._read_owned_handoff(owners, predecessor)
                 if previous is None or previous["state"] != "started" or previous["result"]["session_id"] != identifier:
                     raise ActionableError(
                         "引き継ぎ起動が確定していないため、追送は未配送です",
                         next_action="前任を起動した会話からstart_statusで同じ要求を照会する",
                     )
             if (current is None or current.status not in {"starting", "running"}) and (
-                outgoing := await self.start_requests.read_handoff(parent, identifier)
+                outgoing := await self._read_owned_handoff(owners, identifier)
             ) is not None:
                 request_id = self.start_requests.handoff_id(identifier, outgoing.get("attempt", 1))
                 raise ActionableError(

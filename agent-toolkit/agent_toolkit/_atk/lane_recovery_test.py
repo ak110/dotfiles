@@ -544,7 +544,7 @@ def test_reuse_switches_held_allocation_to_current_selection(
 @pytest.mark.parametrize("state", ["unchanged", "edited", "unrecorded", "legacy"])
 @pytest.mark.cpu_limit(3.0, reason="統合済みの原本と生成物を実Gitと公開の回収操作で比較する。")
 def test_retired_lane_removes_plugin_content_in_any_state(tmp_path, monkeypatch, capsys, state):
-    from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST, projection_manifest  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST, projection_manifest
 
     repo, selection, record = _create(tmp_path, monkeypatch, capsys)
     _selection(selection)

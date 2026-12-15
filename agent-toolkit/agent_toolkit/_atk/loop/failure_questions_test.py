@@ -5,7 +5,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.loop import failure_questions, supervisor, supervisor_records
-from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.wi import layout, uwi_scan
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation")]
@@ -29,7 +29,7 @@ def test_recovery_after_lost_save_response(hosts, monkeypatch: pytest.MonkeyPatc
     )
     loop = supervisor.Supervisor(host.directory, ops, box=host.notes)
     for delta in (0, supervisor_records.FAILURE_NOTICE_SECONDS, supervisor_records.FAILURE_NOTICE_SECONDS + 60):
-        loop._failure_continues(NOW + delta, "launch", "起動", reason)  # pylint: disable=protected-access
+        loop._failure_continues(NOW + delta, "launch", "起動", reason)
         loop = supervisor.Supervisor(host.directory, ops, box=host.notes)
     assert len(stored) == 2 and stored[0] == stored[1]
     assert loop.state.failure_streaks["launch"]["uwi"] == stored[0]
@@ -42,7 +42,7 @@ def test_recovery_after_lost_save_response(hosts, monkeypatch: pytest.MonkeyPatc
     assert ("再ログイン" in body) == (reason == "認証の失敗")
     assert "回答を待たずに自動で再試行" in body
     assert "利用制限" not in body and "伝えたいことはありますか" in body
-    loop._failure_ended("launch")  # pylint: disable=protected-access
+    loop._failure_ended("launch")
     loop = supervisor.Supervisor(host.directory, ops, box=host.notes)
     loop.step(NOW + supervisor_records.FAILURE_NOTICE_SECONDS + 90, "test")
     assert layout.entry_state_of(path) == "adopted"
@@ -53,7 +53,7 @@ def test_running_orchestrator_receives_note_instead_of_question(hosts) -> None:
     (host,) = hosts("local")
     loop = host.start()
     for delta in (0, supervisor_records.FAILURE_NOTICE_SECONDS, supervisor_records.FAILURE_NOTICE_SECONDS + 30):
-        loop._failure_continues(NOW + delta, "audit_query", "監査の照会", "接続できません")  # pylint: disable=protected-access
+        loop._failure_continues(NOW + delta, "audit_query", "監査の照会", "接続できません")
     assert not host.ops.notified
     assert not list(layout.iter_entry_paths(host.notes))
     message = host.deliver(NOW + supervisor_records.FAILURE_NOTICE_SECONDS + 60)

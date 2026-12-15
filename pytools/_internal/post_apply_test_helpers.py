@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import dataclasses
 import threading
 import typing

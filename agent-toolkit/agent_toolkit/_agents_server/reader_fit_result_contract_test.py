@@ -1,11 +1,9 @@
-import asyncio
 import json
 import pathlib
 from types import SimpleNamespace
 from typing import Any
 
 # SDK入出力からManagerの状態通知までを通すため、内部の同期点を共有する。
-# pylint: disable=protected-access
 import claude_agent_sdk
 import pytest
 
@@ -92,7 +90,7 @@ async def test_reader_fit_requires_individual_completion(tmp_path, case):
         error = result["error"]
         assert isinstance(error, dict)
 
-        assert "resultContract" in error  # pylint: disable=unsupported-membership-test
+        assert "resultContract" in error
 
 
 @pytest.mark.parametrize("supplement", [None, "補足にある欄名は入力にしない。\n成果物: 対象外"])
@@ -171,13 +169,11 @@ async def test_reader_fit_recovery_receives_complete_resubmission(tmp_path, monk
         started = await owner.start("execute", prompt, str(tmp_path), launch_kind=kind)
         session = owner.sessions[started["session_id"]]
         async with owner._condition:
-            await asyncio.wait_for(
-                owner._condition.wait_for(lambda: session.result_available or session.result_contract_recovery_pending), 2
-            )
+            await owner._condition.wait_for(lambda: session.result_available or session.result_contract_recovery_pending)
         result = await owner.wait()
         if result["status"] == "running":
             async with owner._condition:
-                await asyncio.wait_for(owner._condition.wait_for(lambda: session.result_available), 2)
+                await owner._condition.wait_for(lambda: session.result_available)
             result = await owner.wait()
         assert result["status"] == "completed" and result["agent_message"] == final
         assert len(client.queries) == 2 and session.result_contract_recovery_consumed

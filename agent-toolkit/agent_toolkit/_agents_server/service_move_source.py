@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # 移譲元のbackendとmanagerが持つ実行資源を、同じsessionの境界で操作する。
-# pylint: disable=protected-access
 import asyncio
 import dataclasses
 import uuid

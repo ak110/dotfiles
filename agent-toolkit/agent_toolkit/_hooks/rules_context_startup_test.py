@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-# pylint: disable=protected-access
 """rules_context_startupの契約テスト。"""
 
 from __future__ import annotations
@@ -17,6 +15,7 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_environment, plugin_roots, session_state, skill_modes, windows_powershell
 from agent_toolkit._hooks import plugin_resources, rules_context, termination_evidence_state
+from agent_toolkit._testing.hook_input_contract import build_hook_input
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND, _output, _session_start_length_report
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
@@ -47,7 +46,7 @@ def test_main_start_records_unversioned_plugin_version_in_cli_notice(
 
 # test-copy-contract: 実際に生成したSubagentStart全出力がホストの文字数上限に収まる容量契約。
 def test_subagent_start_context_fits_claude_code_cap(capsys: pytest.CaptureFixture[str]) -> None:
-    rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "agent_type": "general-purpose"}))
+    rules_context.main(json.dumps(build_hook_input("SubagentStart", agent_type="general-purpose")))
     assert len(_output(capsys)) <= rules_context.CLAUDE_CODE_OUTPUT_LIMIT
 
 
@@ -59,7 +58,7 @@ def test_session_start_provides_one_session_scoped_managed_temp(
     tmp_path: pathlib.Path,
 ) -> None:
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
-    payload = json.dumps({"hook_event_name": "SessionStart", "source": source, "session_id": "session-1"})
+    payload = json.dumps(build_hook_input("SessionStart", source=source, session_id="session-1"))
 
     rules_context.main(payload)
     first_output = _output(capsys)

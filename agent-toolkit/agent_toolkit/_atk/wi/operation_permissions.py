@@ -14,9 +14,8 @@ from typing import Any
 from agent_toolkit._common import delegated_session, function_hook_requests, operation_approvals
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._git import remote as git_remote
-lazy from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi_scan
+lazy from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi_body, uwi_scan
 lazy from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
-lazy from agent_toolkit._atk.wi.uwi import ANSWER_MARKER
 lazy from agent_toolkit._common import approval_classifier
 
 _PENDING = "operation_permission_denials"
@@ -317,12 +316,15 @@ def _consume_uwi(
         candidates = list(entries.iter_entries(root, WI_ACTIVE_STATES, operation["target_repo"], "uwi"))
         for path, _repo, text, _state, _kind in candidates:
             parsed = frontmatter.parse_frontmatter(text)
-            if parsed is None or ANSWER_MARKER not in parsed[1]:
+            parts = uwi_body.approval_parts(parsed[1]) if parsed is not None else None
+            if parsed is None or parts is None:
                 continue
             metadata, body = parsed
             request = _actual_request(metadata.get("permission_request"), operation)
-            question, answer = body.rsplit(ANSWER_MARKER, 1)
+            question, answer, choices = parts
             legacy = "permission_request" not in metadata
+            if legacy and choices is not None:
+                continue
             if legacy:
                 request = operation_approvals.legacy_request(
                     metadata,
@@ -334,7 +336,7 @@ def _consume_uwi(
                 request is None
                 or operation_approvals.fingerprint(request) != operation_approvals.fingerprint(expected_request)
                 or not legacy
-                and not operation_approvals.matches(metadata, question, answer, request)
+                and not operation_approvals.matches(metadata, question, answer, request, choices=choices)
             ):
                 continue
             classified = approval_classifier.inspect(reason, cwd=operation["cwd"])
@@ -370,7 +372,7 @@ def _consume_uwi(
                         "answer_hash": operation_approvals.fingerprint(answer),
                         "state": "consumed",
                     }
-                elif not operation_approvals.consume(metadata, question, answer, request):
+                elif not operation_approvals.consume(metadata, question, answer, request, choices=choices):
                     return None
                 metadata["operation_approval_last_use"] = {
                     "at": datetime.datetime.now().astimezone().isoformat(),
@@ -550,12 +552,13 @@ def permission_status(session_id: str, *, request_id: str | None = None) -> dict
             for repo in {request["target_repo"] for request in requests.values()}:
                 for path, _repo, text, _state, _kind in entries.iter_entries(root, WI_ACTIVE_STATES, repo, "uwi"):
                     parsed = frontmatter.parse_frontmatter(text)
-                    if parsed is None or ANSWER_MARKER not in parsed[1]:
+                    parts = uwi_body.approval_parts(parsed[1]) if parsed is not None else None
+                    if parsed is None or parts is None:
                         continue
                     metadata, body = parsed
                     request = operation_approvals.parse_request(metadata.get("permission_request"))
-                    question, answer = body.rsplit(ANSWER_MARKER, 1)
-                    if "permission_request" not in metadata and answer.strip():
+                    question, answer, choices = parts
+                    if "permission_request" not in metadata and choices is None and answer.strip():
                         for identifier, trusted in requests.items():
                             if request_id is not None and identifier != request_id:
                                 continue
@@ -579,7 +582,7 @@ def permission_status(session_id: str, *, request_id: str | None = None) -> dict
                         trusted = requests[request["request_id"]]
                         valid = operation_approvals.fingerprint(request) == operation_approvals.fingerprint(
                             trusted
-                        ) and operation_approvals.matches(metadata, question, answer, trusted)
+                        ) and operation_approvals.matches(metadata, question, answer, trusted, choices=choices)
                         grants.append(
                             {
                                 "request": request,

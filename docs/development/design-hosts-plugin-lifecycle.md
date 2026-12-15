@@ -172,8 +172,7 @@ Herdr（端末の多重化ツール。post-applyの`pytools/_internal/setup_herd
 Claude Code 2.1.303の`claude plugin uninstall`とmarketplaceの削除は、plugin cacheの実体を孤立の標識（`.orphaned_at`）付きで残す。
 他のscopeが残らないpluginでは永続データ領域（`plugins/data/<id>/`）を削除する（いずれも隔離した設定ディレクトリでの観測）。
 `install_claude_plugins.py`のdeprecated pluginの除去は、実体を削除せず、データ領域も`--keep-data`で残すため、稼働中のセッションが使う実体を削除する処理に当たらず、延期を設けない。
-`plugin.json`は設定項目を持たない。
-このため通常の環境では稼働中のセッションのhook・MCPはデータ領域を参照せず、削除しても動作は変わらないので、この修復は参照の終了を待つ延期の対象にしない。
+通常の環境では稼働中のセッションのhook・MCPはデータ領域を参照しないため、この修復は参照の終了を待つ延期の対象にしない。
 旧versionの保持は、ユーザーがdaemonを再起動する時期と独立している。
 通常の新版追加では公式CLIを隔離し、旧版の退避も復元も要らない。
 直接導入では旧versionを移動して退避する。

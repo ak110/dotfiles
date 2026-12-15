@@ -89,7 +89,7 @@ lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
-lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
+lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command, strip_redirections
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import (
     background_task_outputs as _background_task_outputs,
@@ -324,12 +324,12 @@ def _unread_material_notices(payload: dict, tool_name: str, tool_input: dict, se
     """
     found = []
     if tool_name in ATK_SHELL_TOOLS:
-        from agent_toolkit._hooks.review_receipt import missing_before_response  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._hooks.review_receipt import missing_before_response
 
         if missing := missing_before_response(payload, session_id, tool_input):
             found.append(unread_review_materials(paths=missing))
     if is_send_to_user_tool(tool_name) and isinstance(message := tool_input.get("message"), str):
-        from agent_toolkit._hooks.persisted_output import unread_evidence  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._hooks.persisted_output import unread_evidence
 
         if unread := unread_evidence(payload, session_id, message):
             found.append(unread_output_evidence(path=unread))
@@ -510,7 +510,7 @@ def _model_setting_writes(command: str, *, bash: bool = False) -> list[tuple[str
         tokens = segment.tokens
         if not segment.resolved or not tokens or not is_atk_command(tokens) or tokens[1:2] != ("config",):
             continue
-        arguments = tuple(tokens[2:])
+        arguments = strip_redirections(tokens[2:])
         if arguments[:1] == ("update",) and "--help" not in arguments and "-h" not in arguments:
             operation = config_approvals.update_operation(command) if len(segments) == 1 else None
             if operation is None or config_approvals.protects_update(operation):
@@ -546,14 +546,18 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
         return dataclasses.replace(
             shell, allow=True, context=f"UWI {approved}でユーザーが承認したモデル・接続設定の変更と一致したため通す。"
         )
+    guidance = config_approvals.pace_release_guidance(writes)
     if is_codex or delegated_session.is_delegated(os.environ):
         return Decision(
-            block="モデル・接続設定または一時指定の変更には、ユーザーの承認が要ります。" + config_approvals.NEXT_ACTION
+            block="モデル・接続設定または一時指定の変更には、ユーザーの承認が要ります。"
+            + guidance
+            + config_approvals.NEXT_ACTION
         )
     return dataclasses.replace(
         shell,
         ask="モデル・接続設定または一時指定の変更を許可しますか。"
-        f"（確認に答える人がいない実行では、エージェントは`atk config {config_approvals.SUBCOMMAND}`で承認のUWIを出す）",
+        + guidance
+        + f"（確認に答える人がいない実行では、エージェントは`atk config {config_approvals.SUBCOMMAND}`で承認のUWIを出す）",
     )
 
 

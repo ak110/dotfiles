@@ -9,7 +9,7 @@ from collections.abc import Generator, Iterator
 from typing import Any
 
 from agent_toolkit._atk import config_repositories, config_settings, outcome
-from agent_toolkit._atk.wi import add, alerts, branches, entries, sync
+from agent_toolkit._atk.wi import add, alerts, branches, entries, sync, uwi_thread
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_CHOICE, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
@@ -23,6 +23,9 @@ _REGISTRATION_ACTION = "`atk config repos list`で対象リポジトリの登録
 _SAVE_ACTION = (
     "`atk config get private_notes`で保存先を調べ、書き込み権限と、そのディレクトリでの`git status`の出力を確認してください。"
 )
+
+
+_QUESTION = "この報告・提案を取り込むか？"
 
 
 def canonical_source(repo_id: str, kind: str, number: object) -> str | None:
@@ -100,7 +103,7 @@ def _submission_body(source: str, kind: str, row: dict[str, Any], author: str, f
     body = (
         f"# GitHub {label} #{number}の取り込み\n\n"
         f"- 出所: {source}\n"
-        f"- 番号: {number}\n\nこの報告・提案を取り込むか？\n\n"
+        f"- 番号: {number}\n\n{_QUESTION}\n\n"
         f"## 反映内容と反映先\n\n{action}反映先は出所URLのリポジトリとする。\n\n"
         "## 調査結果と判断根拠\n\n出所と検知時点の引用を照合し、変更の要否を判断する。\n\n"
         "## 完成条件\n\n採否の根拠を記録し、採用する変更は自分の作業ツリーで実装して検証する。\n\n"
@@ -115,6 +118,25 @@ def _submission_body(source: str, kind: str, row: dict[str, Any], author: str, f
         if len(filenames) == 3000:
             body += f"\n\nGitHub APIの上限（3,000ファイル）に達した。[GitHubで差分を確認する]({source}/files)。"
     return body
+
+
+def question_body(body: str, now: datetime.datetime) -> str:
+    """取り込むかを尋ねるUWIのスレッド形式の本文を、投稿の本文（表題と問いの文を除いたもの）から作る。  pyfltr: allow-comment"""
+    lines = body.split("\n")
+    title = lines[0].removeprefix("# ").strip()
+    background = "\n".join(lines[1:]).replace(f"\n\n{_QUESTION}\n\n", "\n\n", 1).strip("\n")
+    question = uwi_thread.QuestionInput(
+        question="この報告・提案を取り込みますか？",
+        choices=(
+            uwi_thread.Choice(ACCEPT_CHOICE, "AWIとして登録し、内容を確かめて実装と検証へ進めます。"),
+            uwi_thread.Choice(DECLINE_CHOICE, "このUWIを却下し、取り込みません。"),
+        ),
+        reason="[出所: なし] 信頼する作成者の一覧にない作成者の投稿を取り込むかは、リポジトリの所有者が決めます。",
+        verification="不要（出所のURLで投稿を読んで判断できる問いのため）",
+        body=background,
+        title=title,
+    )
+    return uwi_thread.new_question_thread(question, now=now).render()
 
 
 def _trusted_authors(repo_info: dict[str, Any], repo: str, configured: list[str] | None) -> set[str]:
@@ -231,14 +253,14 @@ def check_and_submit(
                 is_question = entry_type == WI_TYPE_UWI
                 written = add.add_entries_locked(
                     private_notes,
-                    parsed_messages=[({"github_source": source}, body)],
+                    parsed_messages=[({"github_source": source}, question_body(body, now) if is_question else body)],
                     target_repo=repo_id,
                     source=SOURCE,
                     now=now,
                     entry_type=entry_type,
                     scope=None,
                     question_type=QUESTION_TYPE_CHOICE if is_question else None,
-                    choices=f"{ACCEPT_CHOICE},{DECLINE_CHOICE}" if is_question else None,
+                    choices=None,
                     item_branches=[target_branch],
                 )
                 changed.extend(str(entries.entry_path(private_notes, name).relative_to(private_notes)) for name, _ in written)

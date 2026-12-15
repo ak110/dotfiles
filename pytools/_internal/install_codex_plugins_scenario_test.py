@@ -13,12 +13,13 @@ from pathlib import Path
 
 import pytest
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
 from pytools import post_apply
 from pytools._internal import common, host_roles, install_codex_plugins
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "libexec"))
-import update_dotfiles  # noqa: E402
+with temporary_sys_path(Path(__file__).resolve().parents[2] / "libexec"):
+    import update_dotfiles  # noqa: E402
 
 
 def _write_plugin(root: Path, version: str) -> None:

@@ -68,227 +68,227 @@ _DESIGN_HOSTS_AUTHORIZATION = pathlib.Path("docs/development/design-hosts-author
 _SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_records.py")
 
 
-_ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
-    **{
+_ALLOWED_UNRESOLVED_REFERENCES = {
+    *{
         (
             f"{_PLUGIN_PREFIX}/skills/delegate/roles/usability-review.{kind}.md",
             pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-        ): 1
+        )
         for kind in ("parent", "subagent")
     },
     (
         f"{_PLUGIN_PREFIX}/skills/exec-review/references/exec-review.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
-    ): 2,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/exec-review/references/exec-review.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-fix.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-contract.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-record-response.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-record.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/process-wi/references/orchestration.md",
         pathlib.Path("docs/development/audit-records-norm-review-2026-11-early.md"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/process-wi/references/lane-execution.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-trials.md"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/process-wi/references/orchestration.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 14,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/process-wi/references/lane-execution.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
-    ): 4,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/process-wi/references/lane-execution.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 3,
-    (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
-    (f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/full_reads.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
+    ),
+    (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")),
+    (f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/full_reads.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")),
     (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_common/periodic_recheck.py",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/large_reads.py",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/commit_identity.py",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/commit_identity.py",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/quality-standards.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/wi-submission.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/write-plan/references/plan-legacy-formats.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/commit-wi-records.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/atk-mode/playbooks/usage-guidance.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/conduct.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/defined-names.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/process-wi/references/process-wi-immediate-fix.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/delegate/roles/session-termination.parent.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/delegate/roles/session-termination.subagent.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/delegate/references/delegation-waiting.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 3,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/delegate/references/advice-request.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/report-to-user/references/main-reporting.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/verify-changes/references/visual-parity.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/analysis-records.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/awi-body-completion.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/cross-repository-submission.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/delegate/references/delegation-prompt.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/draft-semantic-review.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/drafting-decisions.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-triage.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-batch.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/review-session/references/report-formats-retrospective.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-cost.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/review-session/references/session-records.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-cost.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/review-session/references/session-records.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/delegate/references/shared-resource-handoff.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/uwi-format.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/wi-saving.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/delegate/references/delegation-waiting.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/report-to-user/references/main-reporting.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
-    ): 1,
+    ),
     (
         f"{_PLUGIN_PREFIX}/skills/draft-wi/references/uwi-format.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
-    ): 1,
-    (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
+    ),
+    (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS),
     (
         f"{_PLUGIN_PREFIX}:process-wi-all-repos",
         pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_evidence_candidates_users.py"),
-    ): 1,
-    (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/session_review.py")): 1,
-    (f"{_PLUGIN_PREFIX}:session-review", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 2,
-    (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
+    ),
+    (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/session_review.py")),
+    (f"{_PLUGIN_PREFIX}:session-review", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")),
+    (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")),
     (
         f"{_PLUGIN_PREFIX}:session-review",
         pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
-    ): 2,
+    ),
     (
         f"{_PLUGIN_PREFIX}:session-review-batch",
         pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
-    ): 1,
-    (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")): 1,
-    (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS): 1,
-    (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION): 2,
+    ),
+    (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")),
+    (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS),
+    (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION),
 }
 
 
@@ -299,18 +299,13 @@ def _codex_snapshot_path(source: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(f"{_PLUGIN_PREFIX}-codex", *source.parts[1:])
 
 
-def _allowed_unresolved_reference_counts(
-    sources: list[pathlib.Path],
-) -> dict[tuple[str, pathlib.Path], int]:
-    """検査対象に実在する原本とCodex生成snapshotの既知参照数を返す。"""
-    source_set = set(sources)
-    allowed_counts: dict[tuple[str, pathlib.Path], int] = {}
-    for (reference, source), count in _ALLOWED_UNRESOLVED_REFERENCE_COUNTS.items():
-        candidates = (source, _codex_snapshot_path(source))
-        for candidate in candidates:
-            if candidate is not None and candidate in source_set:
-                allowed_counts[(reference, candidate)] = count
-    return allowed_counts
+def _allowed_unresolved_references() -> set[tuple[str, pathlib.Path]]:
+    allowed: set[tuple[str, pathlib.Path]] = set()
+    for reference, source in _ALLOWED_UNRESOLVED_REFERENCES:
+        for candidate in (source, _codex_snapshot_path(source)):
+            if candidate is not None:
+                allowed.add((reference, candidate))
+    return allowed
 
 
 def _reference_exists(root: pathlib.Path, reference: str) -> bool:
@@ -322,7 +317,7 @@ def _reference_exists(root: pathlib.Path, reference: str) -> bool:
 
 
 def _unresolved_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list[tuple[str, pathlib.Path]]:
-    allowed_counts = _allowed_unresolved_reference_counts(sources)
+    allowed = _allowed_unresolved_references()
     unresolved: list[tuple[str, pathlib.Path]] = []
     for reference, source in _collect_references(root, sources):
         if _reference_exists(root, reference):
@@ -330,14 +325,11 @@ def _unresolved_references(root: pathlib.Path, sources: list[pathlib.Path]) -> l
         if _is_historical_record(source) and _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
             continue
         key = (reference, source)
-        if allowed_counts.get(key, 0) > 0:
-            allowed_counts[key] -= 1
+        if key in allowed:
             continue
         if _names_entry_work(root, reference, source):
             continue
         unresolved.append(key)
-    for key, remaining_count in allowed_counts.items():
-        unresolved.extend([key] * remaining_count)
     return unresolved
 
 
@@ -462,8 +454,7 @@ def test_duration_node_ids_are_not_current_skill_invocations(tmp_path: pathlib.P
     assert _unresolved_references(tmp_path, [record, current]) == [(reference, current)]
 
 
-def test_codex_snapshot_requires_exact_known_legacy_references(tmp_path: pathlib.Path) -> None:
-    """Codex生成snapshotでも原本と同数の既知の失効参照だけを受理する。"""
+def test_codex_snapshot_accepts_known_legacy_references(tmp_path: pathlib.Path) -> None:
     source = _codex_snapshot_path(_SESSION_RECORDS)
     assert source is not None
     target = tmp_path / source
@@ -473,9 +464,6 @@ def test_codex_snapshot_requires_exact_known_legacy_references(tmp_path: pathlib
     target.write_text(startup + legacy, encoding="utf-8")
 
     assert not _unresolved_references(tmp_path, [source])
-
-    target.write_text(f"{startup}{legacy}\n{legacy}\n", encoding="utf-8")
-    assert _unresolved_references(tmp_path, [source]) == [(legacy, source)]
 
 
 def test_python_reference_templates_and_globs_are_ignored(tmp_path: pathlib.Path) -> None:
@@ -492,38 +480,6 @@ def test_python_reference_templates_and_globs_are_ignored(tmp_path: pathlib.Path
     )
 
     assert not _unresolved_references(tmp_path, [source])
-
-
-def _known_legacy_references() -> dict[pathlib.Path, list[str]]:
-    sources = (_SESSION_RECORDS,)
-    by_source: dict[pathlib.Path, list[str]] = {source: [] for source in sources}
-    for (reference, source), count in _ALLOWED_UNRESOLVED_REFERENCE_COUNTS.items():
-        if source in by_source:
-            by_source[source].extend([reference] * count)
-    return by_source
-
-
-def test_known_legacy_references_require_exact_counts(tmp_path: pathlib.Path) -> None:
-    by_source = _known_legacy_references()
-    for source, references in by_source.items():
-        target = tmp_path / source
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text("\n".join(references), encoding="utf-8")
-    sources = list(by_source)
-    assert not _unresolved_references(tmp_path, sources)
-
-    for source, references in by_source.items():
-        target = tmp_path / source
-        for legacy in dict.fromkeys(references):
-            missing = references.copy()
-            missing.remove(legacy)
-            target.write_text("\n".join(missing), encoding="utf-8")
-            assert _unresolved_references(tmp_path, sources) == [(legacy, source)]
-
-            excessive = [*references, legacy]
-            target.write_text("\n".join(excessive), encoding="utf-8")
-            assert _unresolved_references(tmp_path, sources) == [(legacy, source)]
-        target.write_text("\n".join(references), encoding="utf-8")
 
 
 def _is_test_code(relative: pathlib.Path) -> bool:

@@ -198,7 +198,7 @@ def _caller(environment: Mapping[str, str]) -> runtime_environment.CallerContext
 
 
 def _tool_definition(tool: str) -> dict[str, Any]:
-    from agent_toolkit._agents_server.mcp_tools import mcp  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.mcp_tools import mcp
 
     definition = next(item for item in asyncio.run(mcp.list_tools()) if item.name == tool)
     return definition.model_dump(by_alias=True, exclude_none=True)

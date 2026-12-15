@@ -27,7 +27,7 @@ def _agent_output_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(name="remote_sync")
 def _remote_sync_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
     """Gitを代替するテストでは、同期の前提となるupstreamの照会も同じ外部応答へ含める。"""
-    original = git_sync._run_git_result  # pylint: disable=protected-access
+    original = git_sync._run_git_result
 
     def query(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
         if args == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]:

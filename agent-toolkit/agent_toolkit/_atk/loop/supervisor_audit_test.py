@@ -48,7 +48,7 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     assert _audits(ops) == ["audit:0"], "起動の後のturnがあれば間隔で起動する"
     auditor = supervisor.state.audit_session
     assert auditor is not None and auditor != orchestrator
-    arguments = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    arguments = supervisor._audit_arguments()  # noqa: SLF001
     assert arguments["mode"] == "task" and arguments["subagent_md_path"] == supervisor_records.AUDIT_ROLE
     assert arguments["extra_params"]["前回の監査結果"] == "なし"
 
@@ -69,7 +69,7 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     supervisor.step(NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 2, "gen-1")
     supervisor.step(NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 3, "gen-1")
     assert _audits(ops) == ["audit:0", "audit:1"], "起こした後は次の点検で起動する"
-    arguments = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    arguments = supervisor._audit_arguments()  # noqa: SLF001
     assert arguments["extra_params"]["前回の監査結果"].endswith("audit/last.md")
 
 
@@ -329,3 +329,45 @@ def test_abandoned_audit_query_does_not_use_payg(tmp_path: pathlib.Path, ops: Fa
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
     queries = [ops.arguments[i] for i, key in enumerate(ops.launches) if key == "audit:0"]
     assert len(queries) == 2 and "payg_only_engines" not in queries[1]
+
+
+def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    from agent_toolkit._atk.loop import cli, state_file
+
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    t1 = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    ops.launch_results["audit:0"] = "failed"
+    supervisor.step(t1, "gen-1")
+    assert supervisor.state.audit_failure_count == 1
+    assert supervisor.state.audit_succeeded_at is None
+
+    t2 = t1 + supervisor_records.AUDIT_INTERVAL_SECONDS
+    ops.launch_results["audit:1"] = "failed"
+    supervisor.step(t2, "gen-1")
+    assert supervisor.state.audit_failure_count == 2
+    assert supervisor.state.audit_last_failure_at == t2
+    assert supervisor.state.audit_last_failure_reason
+
+    raw = state_file.read(tmp_path / "supervisor") or {}
+    line = cli.audit_status_line(raw, tmp_path / "supervisor")
+    assert "最後の成功 なし" in line
+    assert "失敗 2件" in line
+    assert "最後の理由:" in line
+    assert "次の試行" in line
+
+    t3 = t2 + supervisor_records.AUDIT_INTERVAL_SECONDS
+    supervisor.step(t3, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    _audit_end(ops, auditor, "状態: completed\n" + supervisor_records.AUDIT_NOTHING + "\n")
+    t4 = t3 + 60
+    supervisor.step(t4, "gen-1")
+    assert supervisor.state.audit_failure_count == 0
+    assert supervisor.state.audit_last_failure_reason is None
+    assert supervisor.state.audit_succeeded_at == t4
+
+    raw_after = state_file.read(tmp_path / "supervisor") or {}
+    line_after = cli.audit_status_line(raw_after, tmp_path / "supervisor")
+    assert "失敗 " not in line_after
+    assert "最後の理由:" not in line_after
+    assert "最後の成功 なし" not in line_after

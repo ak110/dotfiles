@@ -115,7 +115,7 @@ def _run_proxy(log: pathlib.Path, directory: pathlib.Path) -> int:
 def _run_child(log: pathlib.Path, command: list[str], environment: dict[str, str], *, stdin: int) -> int:
     _append(log, f"{_now()} 起動: {_shell_join(command)}\n")
     with log.open("ab") as output:
-        process = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with -- 終了まで待つ常駐の子プロセス
+        process = subprocess.Popen(  # noqa: S603
             command, stdin=stdin, stdout=output, stderr=subprocess.STDOUT, env=environment, creationflags=_NO_WINDOW
         )
         try:

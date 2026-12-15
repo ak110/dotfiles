@@ -27,7 +27,7 @@ import pytest
 from pytilpack import modelcheck
 
 from agent_toolkit._atk import git_sync_interleaving_test as frame
-from agent_toolkit._atk.git_sync_interleaving_test import scheduled_git  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._atk.git_sync_interleaving_test import scheduled_git  # noqa: F401
 from agent_toolkit._atk.loop import message_box
 from agent_toolkit._testing import git_repository, interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
@@ -104,12 +104,12 @@ def _decide(notes: pathlib.Path, owner: str, done: set[str], delivered: list[str
 
 def _judge(
     repositories: _Repositories, scenario: _Scenario, run: frame._Run, state: dict[str, tuple[set[str], list[str]]]
-) -> _Verdict:  # noqa: SLF001  # pylint: disable=protected-access
+) -> _Verdict:  # noqa: SLF001
     for _ in range(2):
         for owner in _SUPERVISORS:
             try:
                 _decide(repositories.path(owner.lower()), owner, *state[owner])
-            except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            except Exception as error:  # noqa: BLE001
                 run.outcomes[f"{owner}の後続"] = repr(error)
     delivered = {owner: list(state[owner][1]) for owner in _SUPERVISORS}
     remote = git_repository.run_git(repositories.remote, "ls-tree", "-r", "--name-only", "main").stdout.split()
@@ -135,18 +135,18 @@ def _judge(
 def _explore(root: pathlib.Path, scenario: _Scenario) -> tuple[list[_Verdict], float]:
     started = time.monotonic()
     repositories = _Repositories(root, scenario)
-    run = frame._Run(frozenset({frame._REMOTE}), repositories.remote)  # noqa: SLF001  # pylint: disable=protected-access
+    run = frame._Run(frozenset({frame._REMOTE}), repositories.remote)  # noqa: SLF001
     state: dict[str, tuple[set[str], list[str]]] = {}
 
     def setup() -> None:
         nonlocal run, state
         repositories.reset()
-        run = frame._Run(frozenset({frame._REMOTE}), repositories.remote)  # noqa: SLF001  # pylint: disable=protected-access
+        run = frame._Run(frozenset({frame._REMOTE}), repositories.remote)  # noqa: SLF001
         state = {owner: (set(), []) for owner in _SUPERVISORS}
-        frame._CURRENT[0] = run  # noqa: SLF001  # pylint: disable=protected-access
+        frame._CURRENT[0] = run  # noqa: SLF001
 
     def sender() -> str:
-        frame._ACTOR.name = "T"  # noqa: SLF001  # pylint: disable=protected-access
+        frame._ACTOR.name = "T"  # noqa: SLF001
         record: dict[str, object] = {"release": f"msg-{_MESSAGE}"} if scenario.release else {"text": "lane-02を止める"}
         posted = message_box.post(
             repositories.path("t"), {**record, "at": 0}, target=f"msg-{_MESSAGE}" if scenario.release else None
@@ -155,7 +155,7 @@ def _explore(root: pathlib.Path, scenario: _Scenario) -> tuple[list[_Verdict], f
 
     def supervisor(owner: str) -> Callable[[], str]:
         def act() -> str:
-            frame._ACTOR.name = owner  # noqa: SLF001  # pylint: disable=protected-access
+            frame._ACTOR.name = owner  # noqa: SLF001
             _decide(repositories.path(owner.lower()), owner, *state[owner])
             return f"delivered={state[owner][1]}"
 
@@ -164,7 +164,7 @@ def _explore(root: pathlib.Path, scenario: _Scenario) -> tuple[list[_Verdict], f
     explorer = modelcheck.ThreadExplorer(
         {"T": sender, "S1": supervisor("S1"), "S2": supervisor("S2")},
         setup,
-        step_timeout=frame._STEP_TIMEOUT_SECONDS,  # noqa: SLF001  # pylint: disable=protected-access
+        step_timeout=frame._STEP_TIMEOUT_SECONDS,  # noqa: SLF001
         count_equivalent=True,
         backtrack_by="planned",
         independent=lambda a, b: a.resource != b.resource or not (a.effective_write or b.effective_write),
@@ -177,7 +177,7 @@ def _explore(root: pathlib.Path, scenario: _Scenario) -> tuple[list[_Verdict], f
         except StopIteration:
             break
         finally:
-            frame._CURRENT[0] = None  # noqa: SLF001  # pylint: disable=protected-access
+            frame._CURRENT[0] = None  # noqa: SLF001
         assert not result.deadlock, f"全ての主体がロック待ちで止まった: {result.blocked}"
         run.trace = [f"{step.actor}: {step.label}" for step in result.steps]
         run.outcomes = {**result.returns, **result.exceptions}
@@ -230,7 +230,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 pytestmark = [
     pytest.mark.skipif(
-        frame._MODE not in ("all", "first"),  # noqa: SLF001  # pylint: disable=protected-access
+        frame._MODE not in ("all", "first"),  # noqa: SLF001
         reason="全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
     ),
     *HEAVY_SCENARIO_MARKS,

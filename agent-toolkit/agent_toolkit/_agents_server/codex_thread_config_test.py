@@ -22,7 +22,6 @@ from agent_toolkit._testing.codex_backend_support import _TierClient
 from agent_toolkit._testing.codex_plugin_support import _make_plugin_root, _owned_async_child
 
 # backendの内部境界を直接検証する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 
@@ -165,7 +164,7 @@ async def test_inner_mcp_uses_actual_app_server_parent_environment(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         ) as process:
-            stdout, stderr = await asyncio.wait_for(process.communicate(), 5)
+            stdout, stderr = await process.communicate()
             assert process.returncode == 0 and not stderr
             received = json.loads(stdout)
             assert received == {

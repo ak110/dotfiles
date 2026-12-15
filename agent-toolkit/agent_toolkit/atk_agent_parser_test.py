@@ -48,7 +48,7 @@ class TestWorktreeStashDispatch:
 class TestAgentsWaitParser:
     def test_accepts_no_arguments(self) -> None:
         """待機対象と待機上限の入力を持たない。"""
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["agents", "wait"])
         assert args.command == "agents"
         assert args.agents_subcommand == "wait"
@@ -65,17 +65,17 @@ class TestAgentsWaitParser:
     )
     def test_rejects_wait_target_arguments(self, argv: list[str]) -> None:
         """撤去した待機対象の指定を拒否する。"""
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         with pytest.raises(SystemExit) as exc_info:
             parser.parse_args(argv)
         assert exc_info.value.code == 2
 
     def test_publishes_only_one_wait_subcommand(self) -> None:
         """待機を`agents wait`だけで公開する。"""
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         command_action = next(
             action
-            for action in parser._actions  # pylint: disable=protected-access  # noqa: SLF001
+            for action in parser._actions  # noqa: SLF001
             if action.dest == "command"
         )
         assert command_action.choices is not None
@@ -84,7 +84,7 @@ class TestAgentsWaitParser:
         agents_parser = command_choices["agents"]
         agents_action = next(
             action
-            for action in agents_parser._actions  # pylint: disable=protected-access  # noqa: SLF001
+            for action in agents_parser._actions  # noqa: SLF001
             if action.dest == "agents_subcommand"
         )
         assert agents_action.choices is not None
@@ -93,12 +93,12 @@ class TestAgentsWaitParser:
 
 class TestAgentsExitSessionParser:
     def test_accepts_no_arguments(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["agents-exit-session"])
         assert args.command == "agents-exit-session"
 
     def test_rejects_target_argument(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         with pytest.raises(SystemExit) as exc_info:
             parser.parse_args(["agents-exit-session", "123"])
         assert exc_info.value.code == 2

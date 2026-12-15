@@ -109,7 +109,8 @@ import os
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path('libexec').resolve()))
+for directory in ('.', 'agent-toolkit', 'libexec'):
+    sys.path.insert(0, str(pathlib.Path(directory).resolve()))
 import update_dotfiles
 import update_dotfiles_runtime
 import update_dotfiles_stages

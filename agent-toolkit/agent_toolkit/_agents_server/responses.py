@@ -192,7 +192,7 @@ def public_send_message_response(response: Mapping[str, Any], *, recipient: str 
         and error.get("codexErrorInfo") == codex_resume_state.WRITER_CONFLICT
     ):
         next_action = codex_resume_state.WRITER_CONFLICT_NEXT_ACTION
-    if response["delivery"] in {"reply_started", "steered"} and result_projection.is_finalized_wait_statement(
+    if response["delivery"] in {"reply_started", "steered", "queued"} and result_projection.is_finalized_wait_statement(
         public.get("previous_result", {})
     ):
         next_action = "追送は配送済み。同じ入力を再送せず、現在のturnの結果を`atk agents wait`で受け取る"
@@ -210,7 +210,7 @@ def refer_long_previous_result(public: dict[str, Any], session_id: str, recipien
 
     消費した結果は`atk agents wait`で再取得できないため、保存に失敗した場合は本文を応答に残す。  pyfltr: allow-comment
     """
-    from agent_toolkit._agents_server import wait_output  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import wait_output
 
     previous = public.get("previous_result")
     body = previous.get("agent_message") if isinstance(previous, dict) else None

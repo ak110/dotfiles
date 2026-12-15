@@ -19,9 +19,9 @@ from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 
 from ._test_helpers import _FakeResult, command_matches, make_installed_two_plugin_fake
-from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
+from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup
 
-_REAL_REMOVE_UNUSED_PLUGINS = _install_claude_plugins._remove_unused_plugins  # noqa: SLF001  # pylint: disable=protected-access
+_REAL_REMOVE_UNUSED_PLUGINS = _install_claude_plugins._remove_unused_plugins  # noqa: SLF001
 _REAL_LIST_PLUGINS = _claude_common.list_plugins
 
 
@@ -75,7 +75,7 @@ def test_run_disables_installed_and_enabled_auto_disabled_plugin(
     monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
     monkeypatch.setattr(_install_claude_plugins, "_read_target_info", lambda _root: ({}, {"deprecated-sentinel"}))
     monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
-    monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001
     monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
     monkeypatch.setattr(_install_claude_plugins, "_AUTO_DISABLED_PLUGIN_IDS", frozenset({_DISABLE_TARGET}))
     monkeypatch.setattr(_install_claude_plugins, "_AUTO_ENABLED_PLUGIN_IDS", frozenset())
@@ -109,7 +109,7 @@ class TestRunNoAutomaticStateChange:
             lambda _root: ({"agent-toolkit": "0.2.0", "sample-plugin": "1.0.0"}, set()),
         )
         monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
-        monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access  # 引数注入では到達不能（グローバル状態の差し替え）
+        monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
         monkeypatch.setattr(
             claude_plugin_settings,
             "read_enabled_plugins",

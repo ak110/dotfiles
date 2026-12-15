@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
 import concurrent.futures
 import pathlib
 import threading
@@ -68,8 +66,8 @@ class TestRepoLock:
 class TestAssertRepoLockHeld:
     def test_pull_raises_runtime_error_when_lock_not_held(self, tmp_path: pathlib.Path) -> None:
         with pytest.raises(RuntimeError, match="不変条件違反"):
-            _wi_sync.pull(tmp_path)  # pylint: disable=protected-access  # noqa: SLF001
+            _wi_sync.pull(tmp_path)  # noqa: SLF001
 
     def test_commit_and_push_raises_runtime_error_when_lock_not_held(self, tmp_path: pathlib.Path) -> None:
         with pytest.raises(RuntimeError, match="不変条件違反"):
-            _wi_sync.commit_and_push(tmp_path, "chore: test", ["inbox"])  # pylint: disable=protected-access  # noqa: SLF001
+            _wi_sync.commit_and_push(tmp_path, "chore: test", ["inbox"])  # noqa: SLF001

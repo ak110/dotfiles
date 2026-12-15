@@ -11,7 +11,7 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_sync_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.git_sync_support import (  # noqa: F401
     REAL_GIT_CPU,
     _agent_output_fixture,
     reject_pushes,

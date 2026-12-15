@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_correction import warn_missing_analysis
 from agent_toolkit._atk.wi.add_reports import (
@@ -30,11 +31,13 @@ from agent_toolkit._atk.wi.add_validation import (
     _EMPTY_AWI_ERROR,
     _EMPTY_AWI_NEXT_ACTION,
     _validate_add_entries,
-    normalize_choices,
     parse_entry_message,
     warn_cause_analysis_format,
 )
 from agent_toolkit._atk.wi.constants import (
+    POST_APPROVAL_CHOICES,
+    QUESTION_TYPE_CHOICE,
+    QUESTION_TYPE_POST_APPROVAL,
     QUESTION_TYPE_REPORT,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -96,6 +99,39 @@ def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool
         )
 
 
+def read_question_files(args: argparse.Namespace, paths: list[str], now: datetime.datetime) -> list[str]:
+    """質問の入力（JSON）を読み、スレッド形式の本文にする。
+
+    回答形式はJSONか`--question-type`で決め、既定は`choice`とする。  pyfltr: allow-comment
+    """
+    messages = []
+    question_types = set()
+    for path, text in zip(paths, add.read_body_files(paths, option="--question-file"), strict=True):
+        question, frontmatter, question_type = _uwi_thread.question_input_from_json(text, source_name=path)
+        resolved_type = question_type or args.question_type or QUESTION_TYPE_CHOICE
+        question_types.add(resolved_type)
+        # 選択肢0件の問いは本文として解析できないため、本文にする前に確かめる。  pyfltr: allow-comment
+        question = _uwi_thread.validate_question(
+            question,
+            require_grounds=False,
+            fixed_choices=POST_APPROVAL_CHOICES if resolved_type == QUESTION_TYPE_POST_APPROVAL else None,
+        )
+        messages.append(_uwi_thread.question_message(question, frontmatter=frontmatter, now=now))
+    if len(question_types) != 1 or (args.question_type is not None and question_types != {args.question_type}):
+        raise WebInputError(
+            "質問の入力のquestion_typeが--question-typeか他の入力と一致しない",
+            next_action="question_typeを省くか、全ての入力と--question-typeで同じ値にする",
+        )
+    resolved = question_types.pop()
+    if resolved not in (QUESTION_TYPE_CHOICE, QUESTION_TYPE_POST_APPROVAL):
+        raise WebInputError(
+            f"質問の入力で使えない回答形式: {resolved}",
+            next_action="question_typeはchoice（既定）かpost-approvalにする。報告は--body-fileで投入する",
+        )
+    args.question_type = resolved
+    return messages
+
+
 def _draft_namespace() -> str | None:
     session = add.resolve_submitter_session()
     temp = managed_temp.find_session_temp(session) if session is not None else None
@@ -148,15 +184,24 @@ def _cmd_add(
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
-    report = args.question_type == QUESTION_TYPE_REPORT
-    if body_files:
-        try:
+    question_files = getattr(args, "question_file", None)
+    try:
+        if question_files:
+            if body_files or args.type != WI_TYPE_UWI:
+                raise WebInputError(
+                    "--question-fileは--type=uwiで、--body-fileと併用せずに指定する",
+                    next_action="質問は--question-file、報告は--body-fileで、それぞれ別に投入する",
+                )
+            messages = read_question_files(args, question_files, now)
+            body_files = question_files
+        elif body_files:
             messages = add.read_body_files(body_files)
-        except WebInputError as error:
-            _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-            sys.exit(1)
-    else:
-        messages = []
+        else:
+            messages = []
+    except WebInputError as error:
+        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
+        sys.exit(1)
+    report = args.question_type == QUESTION_TYPE_REPORT
     repo_path_override = args.repo_path_override
     _wi_cli_input.reject_bare_repo_path_override(repo_path_override, messages, args.subparser)
     target_value = repo_path_override if repo_path_override is not None else args.target_repo
@@ -259,7 +304,7 @@ def _cmd_add(
         raise
     dependency_dir = private_notes / WI_STATE_INBOX
     canonical_dependencies = add.normalize_dependencies(args.depends_on, dependency_dir)
-    choices = normalize_choices(",".join(args.choices)) if args.choices is not None else None
+    choices = None
     saved_details: dict[str, dict[str, object | None]] = {}
     namespace = _draft_namespace()
     initial_state = WI_STATE_HOLD if hold else WI_STATE_PROCESSING if start else WI_STATE_INBOX
@@ -283,6 +328,7 @@ def _cmd_add(
                 agent_cli=is_agent_environment(),
                 recheck=recheck,
                 draft_sources=sources,
+                now=now,
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
             if draft_basis is not None:

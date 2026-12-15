@@ -7,8 +7,6 @@ hookはツール呼び出しのたびに起動部分（`scripts/launch.py`）と
 起動部分は標準ライブラリだけで動くため、本モジュールも標準ライブラリだけを使う。
 """
 
-# pylint: disable=import-outside-toplevel
-
 import contextlib
 import os
 import select
@@ -129,7 +127,7 @@ def _run_child(
         for stream in (sys.stdout, sys.stderr):
             with contextlib.suppress(Exception):
                 stream.flush()
-        os._exit(code)  # pylint: disable=protected-access
+        os._exit(code)
 
 
 def _enter_environment(python: Path, script: Path, environment: dict[str, str], site_packages: Path) -> None:
@@ -196,8 +194,8 @@ def _finish() -> None:
     """処理系の終了と同じく、非daemonのスレッドを待ってからatexitの処理を実行する。  pyfltr: allow-comment"""
     import atexit
 
-    cast(Any, threading)._shutdown()  # pylint: disable=protected-access
-    cast(Any, atexit)._run_exitfuncs()  # pylint: disable=protected-access
+    cast(Any, threading)._shutdown()
+    cast(Any, atexit)._run_exitfuncs()
 
 
 def _exit_code(value: object) -> int:

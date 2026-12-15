@@ -142,6 +142,10 @@ def test_candidate_must_contain_the_integration_target(tmp_path: pathlib.Path, m
         (".chezmoi-source/run_setup-windows.ps1.tmpl", "Windows"),
         ("share/claude_settings_json_managed.win32.json", "Windows"),
         (".github/actions/ci-test-windows/action.yml", "Windows"),
+        ("agent-toolkit/agent_toolkit/_agents_server/windows_service_transport.py", "Windows"),
+        ("agent-toolkit/agent_toolkit/_agents_server/windows_service_transport_test.py", "Windows"),
+        ("libexec/update_stopped_windows_test.py", "Windows"),
+        ("pytools/Windows_Setup.py", "Windows"),
     ],
 )
 def test_required_reasons_match_each_condition(paths: list[str] | str, expected: str) -> None:
@@ -155,6 +159,7 @@ def test_required_reasons_match_each_condition(paths: list[str] | str, expected:
         [f"src/m{index}.py" for index in range(199)],
         ["scripts/ci_notes.md", "scripts/pyfltr_precommit.py", "docs/github.md"],
         ["agent-toolkit/agent_toolkit/_testing/scenarios.py", "share/settings.posix.json", "bin/atk"],
+        ["pytools/media_remote/_window_api.py", "agent-toolkit/agent_toolkit/session_review_window_test.py"],
     ],
 )
 def test_required_reasons_are_empty_outside_the_conditions(paths: list[str]) -> None:

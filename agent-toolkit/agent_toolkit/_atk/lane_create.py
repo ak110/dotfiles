@@ -297,8 +297,11 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _lane_records.require_writable(existing, callers)
             selection_file = None if args.selection_file is None else str(args.selection_file.resolve())
             new_run = selection_file != existing.get("selection_file")
-            if new_run or args.wi:
-                lane_publication.require_previous_publication(existing, remaining_wis=None if new_run else args.wi)
+            if (new_run or args.wi) and lane_publication.retain_unsent_finalization(
+                existing, remaining_wis=None if new_run else args.wi, selected=args.selection_file is not None
+            ):
+                # 割当から外すWIの未送信の前回分を公開前検査で照合できるよう、先に保存する。  # pyfltr: allow-comment
+                _lane_records.save(path, existing)
             adding_only = _adds_wis_only(existing, args)
             previous_wis = list(existing.get("wis", []))
             existing["selection_file"] = selection_file

@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from agent_toolkit._hooks.termination_evidence_state import TerminationEvidenceData
 
-# pylint: disable=protected-access  # 終了工程と同じ作業・実ユーザー発話・Gitルートを使う。
 lazy from agent_toolkit._common import session_state
 lazy from agent_toolkit._hooks import (
     agent_id,

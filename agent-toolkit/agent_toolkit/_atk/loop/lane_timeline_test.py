@@ -132,7 +132,7 @@ def test_timeline_marks_missing_records_as_unrecorded(tmp_path: pathlib.Path, mo
     assert timeline["integration_permits"] is None, "会話の記録が無いレーンは0回でなく未記録とする"
     assert broken["verification_runs"] is None
     assert broken["integration_permits"] is None
-    lines = snapshot._timeline_lines(timeline)  # pylint: disable=protected-access  # noqa: SLF001
+    lines = snapshot._timeline_lines(timeline)  # noqa: SLF001
     assert lines[0] == "  段階: 起動 未記録 → 報告 未記録"
     assert "統合準備から統合まで 未記録" in lines[1]
     assert "統合許可 未記録" in lines[1]
@@ -146,7 +146,7 @@ def test_timeline_running_lane_counts_wait_until_now(tmp_path: pathlib.Path, mon
 
     assert timeline["ready_to_integrated_seconds"] == 8_100
     assert timeline["ready_to_integrated_running"] is True
-    text = "\n".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001
+    text = "\n".join(snapshot._timeline_lines(timeline))  # noqa: SLF001
     assert "統合準備から現在まで 2時間15分（未統合）" in text
     assert "統合許可 3回（各回の時刻は未記録）" in text
     assert "統合時検証 3回・失敗 1回" in text
@@ -178,9 +178,9 @@ def test_snapshot_counts_recorded_rounds_not_ready_reports(tmp_path: pathlib.Pat
         (directory / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
     sessions = lane_review_rounds.collect_sessions(state_paths.state_dir(), {LANE})
-    item = snapshot._lane_row(record, record_path, [], NOW, {}, sessions)  # pylint: disable=protected-access  # noqa: SLF001
+    item = snapshot._lane_row(record, record_path, [], NOW, {}, sessions)  # noqa: SLF001
     assert json.loads(json.dumps(item))["timeline"]["review_count"] == 5
-    text = " ".join(snapshot._timeline_lines(item["timeline"]))  # pylint: disable=protected-access  # noqa: SLF001
+    text = " ".join(snapshot._timeline_lines(item["timeline"]))  # noqa: SLF001
     assert "統合準備 2回" in text
     assert "実行レビュー 5回" in text
 
@@ -251,7 +251,7 @@ def test_no_merge_review_counts_formal_results_with_one_ready_report(tmp_path, m
     timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=sessions)
     assert timeline["review_count"] == 3
     assert timeline["integration_ready_count"] == 1
-    text = " ".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001
+    text = " ".join(snapshot._timeline_lines(timeline))  # noqa: SLF001
     assert "統合準備 1回" in text and "実行レビュー 3回" in text
     broken = {**formal, "final_responses": formal["final_responses"][1:]}
     assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
@@ -278,7 +278,7 @@ def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, 
     formal["final_responses"] = [[1, report_body if file_result else _return_body(1)]]
     timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", formal)])
     assert timeline["review_count"] == 1
-    assert "実行レビュー 1回" in " ".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001
+    assert "実行レビュー 1回" in " ".join(snapshot._timeline_lines(timeline))  # noqa: SLF001
 
     for incomplete in [
         f"レビューHEAD: {HEAD}\n未解決の指摘数: 0",
@@ -291,4 +291,4 @@ def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, 
             formal["final_responses"] = [[1, incomplete]]
         timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", formal)])
         assert timeline["review_count"] is None
-        assert "実行レビュー 未記録" in " ".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001
+        assert "実行レビュー 未記録" in " ".join(snapshot._timeline_lines(timeline))  # noqa: SLF001

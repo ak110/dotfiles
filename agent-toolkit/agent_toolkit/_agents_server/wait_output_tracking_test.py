@@ -423,7 +423,7 @@ async def test_background_agents_wait_output_releases_collected_child_before_uno
     背景起動のツール結果は起動の通知だけで、結果本文は出力ファイルへ後から書かれる。
     出力ファイルに終了行が無い場合は、従来どおり未観測として記録する。
     """
-    from agent_toolkit._agents_server import claude  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import claude  # noqa: PLC0415
 
     session = state.SessionState("parent-1", "/tmp")
     _start_child(session, "toolu_1", "child-1")
@@ -441,7 +441,7 @@ async def test_background_agents_wait_output_releases_collected_child_before_uno
         output.write_text(output_text, encoding="utf-8")
     session.hold_result(turn_state.BackgroundWait({"status": "completed", "agent_message": "待機表明", "error": None}, None))
 
-    (await claude.ClaudeServerManager._finalize_pending_result(session))  # pylint: disable=protected-access
+    (await claude.ClaudeServerManager._finalize_pending_result(session))
 
     error = session.error if isinstance(session.error, dict) else {}
     assert error.get("unobservedSessions") == expected_unobserved

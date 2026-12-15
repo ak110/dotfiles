@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import resources, sweep, work_dir
 from agent_toolkit._common import process_identity
+from agent_toolkit._testing import managed_temp_support
 from agent_toolkit._testing.git_repository import init_repository, run_git
 
 pytestmark = pytest.mark.windows
@@ -32,10 +33,8 @@ def _mark(directory: pathlib.Path, token: str, *, filename: str = sweep.WORK_OWN
     return directory
 
 
-def _ended_owner() -> str:
-    with subprocess.Popen([sys.executable, "-c", "pass"]) as owner:
-        owner.wait(timeout=10)
-    return str(owner.pid)
+def _ended_owner(monkeypatch: pytest.MonkeyPatch) -> str:
+    return managed_temp_support.ended_owner_token(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
@@ -61,8 +60,8 @@ def test_work_dir_marks_given_owner(monkeypatch: pytest.MonkeyPatch) -> None:
             consumer.communicate(timeout=10)
 
 
-def test_pressure_reclaims_ended_work_and_keeps_evidence(tmp_path: pathlib.Path) -> None:
-    dead = _ended_owner()
+def test_pressure_reclaims_ended_work_and_keeps_evidence(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    dead = _ended_owner(monkeypatch)
     ended = managed_temp.resolve_session_temp("pressure-ended")
     (ended / sweep.OWNER_FILE).write_text(dead, encoding="ascii")
     work = _mark(ended / "build-check", dead)
@@ -109,9 +108,9 @@ def test_pressure_reclaims_ended_work_and_keeps_evidence(tmp_path: pathlib.Path)
     run_git(repo, "worktree", "remove", "--force", str(worktree))
 
 
-def test_pressure_keeps_work_whose_owner_is_alive_or_unknown() -> None:
+def test_pressure_keeps_work_whose_owner_is_alive_or_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     area = managed_temp.resolve_session_temp("pressure-unknown")
-    (area / sweep.OWNER_FILE).write_text(_ended_owner(), encoding="ascii")
+    (area / sweep.OWNER_FILE).write_text(_ended_owner(monkeypatch), encoding="ascii")
     malformed = _mark(area / "malformed", "not-a-pid")
     unmarked = area / "copy"
     unmarked.mkdir()
@@ -127,6 +126,6 @@ def test_permission_failure_reason_names_owner(tmp_path: pathlib.Path) -> None:
     denied = tmp_path / "mariadb"
     denied.mkdir()
     metadata = denied.lstat()
-    reason = sweep._failure_reason(PermissionError(errno.EACCES, "Permission denied", str(denied)))  # pylint: disable=protected-access
+    reason = sweep._failure_reason(PermissionError(errno.EACCES, "Permission denied", str(denied)))
     assert f"(uid={metadata.st_uid}, gid={metadata.st_gid})" in reason
-    assert "uid=" not in sweep._failure_reason(OSError(errno.EIO, "I/O error", str(denied)))  # pylint: disable=protected-access
+    assert "uid=" not in sweep._failure_reason(OSError(errno.EIO, "I/O error", str(denied)))

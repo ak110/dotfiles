@@ -9,15 +9,15 @@ from agent_toolkit._testing.git_repository import commit_all, git_output, init_r
 from pytools._internal import common, setup_tmux_plugins
 
 
-def _make_plugin(plugins_dir: Path, *, pin_is_tag: bool) -> setup_tmux_plugins._Plugin:  # pylint: disable=protected-access
+def _make_plugin(plugins_dir: Path, *, pin_is_tag: bool) -> setup_tmux_plugins._Plugin:
     if pin_is_tag:
-        return setup_tmux_plugins._Plugin(  # pylint: disable=protected-access
+        return setup_tmux_plugins._Plugin(
             dest=plugins_dir / "tmux",
             origin="https://github.com/catppuccin/tmux.git",
             pin="v2.3.0",
             pin_is_tag=True,
         )
-    return setup_tmux_plugins._Plugin(  # pylint: disable=protected-access
+    return setup_tmux_plugins._Plugin(
         dest=plugins_dir / "tpm",
         origin="https://github.com/tmux-plugins/tpm.git",
         pin="master",
@@ -28,7 +28,7 @@ def _make_plugin(plugins_dir: Path, *, pin_is_tag: bool) -> setup_tmux_plugins._
 def _install_env(
     monkeypatch: pytest.MonkeyPatch,
     plugins_dir: Path,
-    plugin: setup_tmux_plugins._Plugin,  # pylint: disable=protected-access
+    plugin: setup_tmux_plugins._Plugin,
 ) -> list[list[str]]:
     monkeypatch.setattr(setup_tmux_plugins, "_TMUX_PLUGINS_DIR", plugins_dir)
     monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
@@ -176,7 +176,7 @@ def test_clone_and_update_preserve_git_results(tmp_path: Path, monkeypatch: pyte
         assert commit_all(remote, "v1後に既定branchだけを進める") != first
     dest = tmp_path / "plugins" / "plugin"
     origin = remote.as_uri()
-    plugin = setup_tmux_plugins._Plugin(dest, origin, "v1" if pin_is_tag else "master", pin_is_tag)  # pylint: disable=protected-access
+    plugin = setup_tmux_plugins._Plugin(dest, origin, "v1" if pin_is_tag else "master", pin_is_tag)
     monkeypatch.delenv("DOTFILES_TMUX_PLUGIN_ORIGIN_BASE", raising=False)
     monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
     assert setup_tmux_plugins.run().changed
@@ -188,7 +188,7 @@ def test_clone_and_update_preserve_git_results(tmp_path: Path, monkeypatch: pyte
     if pin_is_tag:
         (remote / "plugin").write_text("master after v2\n", encoding="utf-8")
         assert commit_all(remote, "v2後に既定branchだけを進める") != second
-        plugin = setup_tmux_plugins._Plugin(dest, origin, "v2", True)  # pylint: disable=protected-access
+        plugin = setup_tmux_plugins._Plugin(dest, origin, "v2", True)
         monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
     assert setup_tmux_plugins.run().changed
     assert git_output(dest, "rev-parse", "HEAD") == second
@@ -200,7 +200,7 @@ def test_clone_and_update_preserve_git_results(tmp_path: Path, monkeypatch: pyte
     commit_all(remote, "競合する更新")
     run_git(remote, "tag", "v3")
     if pin_is_tag:
-        monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (setup_tmux_plugins._Plugin(dest, origin, "v3", True),))  # pylint: disable=protected-access
+        monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (setup_tmux_plugins._Plugin(dest, origin, "v3", True),))
     assert not setup_tmux_plugins.run().changed
     assert git_output(dest, "rev-parse", "HEAD") == second
     assert (dest / "plugin").read_bytes() == b"user changes\x00\xff"
@@ -216,7 +216,7 @@ def test_clone_and_update_preserve_git_results(tmp_path: Path, monkeypatch: pyte
 def test_branch_divergence_preserves_local_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     remote = init_repository(tmp_path / "remote", initial_branch="master", files={"base": "base"}, commit_message="初期状態")
     dest = tmp_path / "plugin"
-    plugin = setup_tmux_plugins._Plugin(dest, remote.as_uri(), "master", False)  # pylint: disable=protected-access
+    plugin = setup_tmux_plugins._Plugin(dest, remote.as_uri(), "master", False)
     monkeypatch.setattr(setup_tmux_plugins, "_PLUGINS", (plugin,))
     monkeypatch.delenv("DOTFILES_TMUX_PLUGIN_ORIGIN_BASE", raising=False)
     assert setup_tmux_plugins.run().changed

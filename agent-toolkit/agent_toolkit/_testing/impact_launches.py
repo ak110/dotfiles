@@ -89,7 +89,7 @@ def child_kind(executable: object, args: object, env: object) -> str:
 
 
 def _inside_popen() -> bool:
-    frame = sys._getframe(2)  # pylint: disable=protected-access
+    frame = sys._getframe(2)
     while frame is not None:
         if frame.f_code is _EXECUTE_CHILD:
             return True
@@ -108,7 +108,7 @@ class Tracker:
         self.launch = threading.local()
         sys.addaudithook(self._audit)
         start = multiprocessing.process.BaseProcess.start
-        execute_child = subprocess.Popen._execute_child  # ty: ignore[missing-attribute]  # pylint: disable=protected-access
+        execute_child = subprocess.Popen._execute_child  # ty: ignore[missing-attribute]
 
         def bounded_start(process: multiprocessing.process.BaseProcess) -> None:
             self.write(UNTRACED)
@@ -121,7 +121,7 @@ class Tracker:
                 self.write(f"{PYTHON} {popen.pid}")
 
         multiprocessing.process.BaseProcess.start = bounded_start  # ty: ignore[invalid-assignment]
-        subprocess.Popen._execute_child = tracked_execute_child  # ty: ignore[missing-attribute]  # pylint: disable=protected-access
+        subprocess.Popen._execute_child = tracked_execute_child  # ty: ignore[missing-attribute]
 
     def write(self, line: str) -> None:
         directory = self.directory()

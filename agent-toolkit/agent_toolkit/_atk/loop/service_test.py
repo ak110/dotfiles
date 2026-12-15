@@ -191,7 +191,7 @@ def test_a_save_while_another_save_operates_the_service_is_rejected(tmp_path: pa
         with pytest.raises(ActionableError, match="別の保存"):
             config.save_mutable_settings({service.SETTING: "false"})
         assert host.service_supervisor and service.unit_path().exists()
-        config._save_mutable_settings({service.SETTING: "true"})  # noqa: SLF001  # pylint: disable=protected-access
+        config._save_mutable_settings({service.SETTING: "true"})  # noqa: SLF001
     assert _saved(tmp_path) == "true"
     config.save_mutable_settings({service.SETTING: "false"})
     assert _saved(tmp_path) == "false" and not service.unit_path().exists() and not host.service_supervisor
@@ -215,10 +215,10 @@ def test_a_slow_start_is_rolled_back_within_the_save_limit(
 
 
 def test_commands_past_the_save_limit_are_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service, "_deadline", time.monotonic() + service._RESTORE_SECONDS - 1)  # noqa: SLF001  # pylint: disable=protected-access
-    result = service._run(["false"])  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(service, "_deadline", time.monotonic() + service._RESTORE_SECONDS - 1)  # noqa: SLF001
+    result = service._run(["false"])  # noqa: SLF001
     assert result.returncode == 124
-    assert service._run(["true"], restoring=True).returncode == 0  # noqa: SLF001  # pylint: disable=protected-access
+    assert service._run(["true"], restoring=True).returncode == 0  # noqa: SLF001
 
 
 def test_a_supervisor_started_from_a_terminal_rejects_enabling_without_changes(

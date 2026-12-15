@@ -274,28 +274,6 @@ def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = 
         return CommitEntriesResult(changed, has_remote, pushed)
 
 
-def resolve_awi_targets(
-    filenames: list[str],
-    awi_dir: pathlib.Path,
-    *,
-    missing_is_conflict: bool = False,
-) -> list[pathlib.Path]:
-    return _resolve_state_targets(filenames, awi_dir.parent, (awi_dir.name,), missing_is_conflict=missing_is_conflict)
-
-
-def resolve_processable_targets(
-    filenames: list[str],
-    inbox_dir: pathlib.Path,
-    processing_dir: pathlib.Path,
-    *,
-    missing_is_conflict: bool = False,
-) -> list[pathlib.Path]:
-    del processing_dir
-    return _resolve_state_targets(
-        filenames, inbox_dir.parent, (WI_STATE_PROCESSING, WI_STATE_INBOX), missing_is_conflict=missing_is_conflict
-    )
-
-
 def resolve_editable_targets(
     filenames: list[str],
     private_notes: pathlib.Path,

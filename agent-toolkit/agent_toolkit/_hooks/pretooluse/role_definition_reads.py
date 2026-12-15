@@ -5,9 +5,9 @@
 （`shell_file_reads`）に限り、同じ解析の読込を避ける。
 pyfltr: allow-comment
 
-リポジトリの原本（Gitが追跡している役割文書）を読むのは編集・レビュー・照合であり、
+リポジトリの原本（Gitが追跡しているか、未追跡で無視されていない作成中の役割文書）を読むのは編集・レビュー・照合であり、
 サブエージェント（hook入力に`agent_id`がある呼び出し）が読むのは組み込み委譲の正規の経路であるため、
-どちらも警告しない。作業ツリー内でもGitに無視される配布先は対象に残す。
+どちらも警告しない。委譲先が自分の役割（登録の`task_role`、無ければ依頼文が名指す役割文書）を読むのも警告しない。作業ツリー内でもGitに無視される配布先は対象に残す。
 読者別探索の担当がagents_serverの保存した成果物のコピー（managed-tempの比較資料）を読むのもレビューであり、警告しない。
 """
 
@@ -65,12 +65,12 @@ def _head_tail_paths(command: str, cwd: str) -> list[pathlib.Path]:
 
 
 def _git_tracked(document: pathlib.Path) -> bool:
-    return (
-        git_command.optional_stdout(
-            ["ls-files", "--error-unmatch", "--", document.name], document.parent, timeout=_GIT_TIMEOUT_SECONDS
-        )
-        is not None
+    listed = git_command.optional_stdout(
+        ["ls-files", "--cached", "--others", "--exclude-standard", "--", document.name],
+        document.parent,
+        timeout=_GIT_TIMEOUT_SECONDS,
     )
+    return bool(listed and listed.strip())
 
 
 def _saved_reader_material(document: pathlib.Path) -> bool:
@@ -86,7 +86,7 @@ def _saved_reader_material(document: pathlib.Path) -> bool:
     )
 
 
-def _own_role(session_id: str) -> str | None:
+def _own_launch(session_id: str) -> tuple[str | None, tuple[str, ...]] | None:
     if not delegated_session.is_delegated(os.environ):
         return None
     try:
@@ -94,7 +94,19 @@ def _own_role(session_id: str) -> str | None:
     except OSError, ValueError:
         return None
     info = resolution.resume_info or resolution.handoff_info
-    return info.launch_info.task_role if info is not None else None
+    if info is None:
+        return None
+    launch = info.launch_info
+    return launch.task_role, (launch.prompt, *launch.followup_prompts)
+
+
+def _is_own_role(document: pathlib.Path, own: tuple[str | None, tuple[str, ...]] | None) -> bool:
+    if own is None:
+        return False
+    task_role, prompts = own
+    if task_role is not None:
+        return pathlib.PurePath(task_role).name.removesuffix(_SUFFIX) == document.name.removesuffix(_SUFFIX)
+    return any(document.name in prompt for prompt in prompts)
 
 
 def subagent_definition_read_notice(tool_name: str, tool_input: dict, cwd: str, session_id: str, payload: object) -> str | None:
@@ -103,16 +115,17 @@ def subagent_definition_read_notice(tool_name: str, tool_input: dict, cwd: str, 
     documents = _role_documents(tool_name, tool_input, cwd)
     if not documents:
         return None
-    own = _own_role(session_id)
+    own = _own_launch(session_id)
     for document in documents:
         role = document.name.removesuffix(_SUFFIX)
-        if role == own or _saved_reader_material(document) or _git_tracked(document):
+        if _is_own_role(document, own) or _saved_reader_material(document) or _git_tracked(document):
             continue
         parent = document.with_name(f"{role}.parent.md")
+        inputs = f"`{parent}`の一覧と" if parent.is_file() else ""
         return _llm_notice(
             NoticeText(
                 f"起動の準備では`{document.name}`を読まない。",
-                f"入力は`{parent}`の一覧と`atk run-script delegation-prompt`で決め、形式の確認は`start`に任せてください。",
+                f"入力は{inputs}`atk run-script delegation-prompt`で決め、形式の確認は`start`に任せてください。",
             ),
             tag="warn",
             removable_cause=True,

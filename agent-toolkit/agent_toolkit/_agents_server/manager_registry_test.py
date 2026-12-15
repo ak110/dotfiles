@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import json
 import pathlib
@@ -461,7 +460,7 @@ async def test_four_observation_paths_share_the_same_activity_projection(
             _stalled(await manager.show_session(session.session_id)),
             _stalled((await manager.list_sessions())["sessions"][0]),
             _stalled(
-                wait_status.session_output_activity(  # pylint: disable=protected-access  # noqa: SLF001
+                wait_status.session_output_activity(  # noqa: SLF001
                     [status_path],
                     session.session_id,
                 )

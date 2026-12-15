@@ -1,8 +1,6 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """保留中の追送と待機対象の維持を検証する。"""
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import pathlib

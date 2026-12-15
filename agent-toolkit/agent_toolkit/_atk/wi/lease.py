@@ -212,7 +212,7 @@ def host_name() -> str:
 
 
 def _supervisor_id() -> str | None:
-    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415
 
     state = _loop_state.read(_loop_runner.root())
     value = state.get("supervisor_id") if state is not None else None
@@ -481,8 +481,8 @@ def _released_delegate(session_id: str, observer: Observer) -> Verdict | None:
 
 
 def _supervisor_state() -> tuple[str | None, bool]:
-    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.loop import state_file as _loop_state_file  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415
+    from agent_toolkit._atk.loop import state_file as _loop_state_file  # noqa: PLC0415
 
     directory = _loop_runner.root()
     return _supervisor_id(), _loop_state_file.is_running(directory)

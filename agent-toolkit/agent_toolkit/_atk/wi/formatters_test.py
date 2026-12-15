@@ -2,7 +2,7 @@
 
 import pytest
 
-from agent_toolkit._atk.wi import formatters as _formatters  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._atk.wi import formatters as _formatters  # noqa: E402
 
 
 @pytest.mark.parametrize("kind", ["awi", "uwi"])

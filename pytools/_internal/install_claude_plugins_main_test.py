@@ -18,9 +18,9 @@ from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 from pytools._internal import post_apply_outcome
 
-from ._test_helpers import _disable_auto_managed_plugins as _disable_auto_managed_plugins  # pylint: disable=useless-import-alias
-from ._test_helpers import _fake_target_info as _fake_target_info  # pylint: disable=useless-import-alias
-from ._test_helpers import _fake_which_present as _fake_which_present  # pylint: disable=useless-import-alias
+from ._test_helpers import _disable_auto_managed_plugins as _disable_auto_managed_plugins
+from ._test_helpers import _fake_target_info as _fake_target_info
+from ._test_helpers import _fake_which_present as _fake_which_present
 from ._test_helpers import (
     _FakeResult,
     _plugin_list_json,
@@ -30,7 +30,7 @@ from ._test_helpers import (
     make_installed_two_plugin_fake,
     plugin_management_response,
 )
-from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
+from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup
 
 
 class TestPrerequisites:
@@ -92,7 +92,7 @@ def _disable_file_reads(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path)
     settings.write_text(json.dumps({"enabledPlugins": dict.fromkeys(installed_entries, True)}), encoding="utf-8")
     monkeypatch.setattr(_claude_common, "SETTINGS_JSON_PATH", settings)
     monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
-    monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access  # 引数注入では到達不能（グローバル状態の差し替え）
+    monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
     monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
 
 

@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi import sections as _wi_sections
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.formatters import (
     body_summary,
@@ -25,6 +26,8 @@ from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan.owner_records import resolve_conversation_session_id
 
+THREAD_USER_FIELD = "ユーザーの投稿"
+
 
 def user_field_location(text: str, kind: str | None) -> tuple[str, int] | None:
     section = _uwi.ANSWER_HEADING.removeprefix("## ") if kind == WI_TYPE_UWI else "ユーザーコメント"
@@ -34,6 +37,10 @@ def user_field_location(text: str, kind: str | None) -> tuple[str, int] | None:
     parsed = _frontmatter.parse_frontmatter(normalized)
     body = parsed[1] if parsed is not None else normalized
     prefix_lines = normalized.count("\n") - body.count("\n")
+    if kind == WI_TYPE_UWI and _uwi_thread.is_thread(body):
+        # 投稿の本文の見出しを記入欄と取り違えないよう、スレッドは投稿の標識から探す。  pyfltr: allow-comment
+        line = _uwi_thread.first_user_post_line(body)
+        return None if line is None else (THREAD_USER_FIELD, prefix_lines + line)
     for token, content in top_level_atx_headings(body, 2):
         if content == section:
             assert token.map is not None
@@ -57,11 +64,11 @@ class _ShowOutput:
         self.write(_display_body(text, kind, args))
         if self.user_fields is None:
             return
-        heading = _uwi.ANSWER_HEADING if kind == WI_TYPE_UWI else "## ユーザーコメント"
         field = user_field_location(text, kind)
         if field is None:
             self.without_field += 1
             return
+        heading = field[0] if field[0] == THREAD_USER_FIELD else f"## {field[0]}"
         self.user_fields.append(f"記入欄: {name} {heading} あり 開始行: {start + field[1] - 1}")
 
     def attachment_list(
@@ -134,7 +141,22 @@ def _display_body(text: str, kind: str | None, args: argparse.Namespace) -> str:
     names = getattr(args, "section", None)
     if names is None:
         return text
+    answer_section = _uwi.ANSWER_HEADING.removeprefix("## ")
+    if kind == WI_TYPE_UWI and answer_section in names and (thread := _thread_of(text)) is not None:
+        # スレッド形式は回答の見出しを持たないため、`回答`の節としてユーザーの投稿を時刻付きで並べる。  pyfltr: allow-comment
+        posts = [
+            f"- {display_time.format_display_iso(post.at, seconds=True)}\n\n{post.body.strip()}"
+            for post in thread.posts
+            if post.is_user
+        ]
+        sections: list[tuple[str, str]] = [(answer_section, "\n\n".join(posts) or "（ユーザーの投稿はまだない）")]
+        sections += [(name, body) for name, body in _wi_sections.h2_section_items(text) if name in names]
+        return "\n\n".join(f"#### {name}\n{body}" for name, body in sections if name in names)
     return "\n\n".join(f"#### {name}\n{body}" for name, body in _wi_sections.h2_section_items(text) if name in names)
+
+
+def _thread_of(text: str) -> _uwi_thread.Thread | None:
+    return _uwi_thread.parse_or_none(_uwi_thread.body_of(text)) if _uwi_thread.is_thread(text) else None
 
 
 def _report_missing(

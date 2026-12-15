@@ -16,7 +16,7 @@ def test_candidate_events_excludes_hook_notices_without_tag() -> None:
         hook_notice_event(2, "遮断", tag="block"),
     ]
 
-    candidates = evidence_candidates._candidate_events([], [], hook_notices)  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([], [], hook_notices)
 
     assert [candidate["locators"] for candidate in candidates[:-1]] == [[{"record": "main", "line": 2}]]
     assert candidates[-1]["excluded"]["hook-notice-untagged"] == 1
@@ -29,7 +29,7 @@ def test_candidate_events_reports_no_detail_budget_exclusion_without_omitted_not
     """
     hook_notices = [hook_notice_event(3, "遮断", hook="pretooluse", tag="block")]
 
-    candidates = evidence_candidates._candidate_events([], [], hook_notices)  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([], [], hook_notices)
 
     assert [candidate["occurrence_count"] for candidate in candidates[:-1]] == [1]
     assert not candidates[-1]["excluded"]
@@ -44,7 +44,7 @@ def test_candidate_events_assigns_shared_locator_to_hook_notice() -> None:
         hook_notice_event(3, "遮断", tag="block"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], hook_notices)  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], hook_notices)
 
     assert [candidate["candidate_kind"] for candidate in candidates[:-1]] == ["hook-notice"]
     assert candidates[0]["occurrence_count"] == 1
@@ -63,7 +63,7 @@ def test_candidate_events_separates_block_reasons_after_shared_long_prefix() -> 
         ]
     ]
 
-    candidates = evidence_candidates._candidate_events([], [], notices)  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([], [], notices)
 
     assert sorted(candidate["occurrence_count"] for candidate in candidates[:-1]) == [1, 1, 2]
     assert candidates[-1]["count"] == 3
@@ -90,7 +90,7 @@ def test_candidate_events_aggregates_each_kind_and_preserves_all_locators() -> N
         hook_notice_event(10, "通知", tag="notice"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, warnings, hook_notices)  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, warnings, hook_notices)
 
     by_kind = {candidate["candidate_kind"]: candidate for candidate in candidates[:-1]}
     assert by_kind["tool-failure"]["count"] == 2
@@ -113,7 +113,7 @@ def test_candidate_events_keeps_distinct_kinds_at_the_same_locator() -> None:
     timeline = [failed_tool_event(4, "実行失敗")]
     warnings = [warning_event(4, "実行時警告")]
 
-    candidates = evidence_candidates._candidate_events(timeline, warnings, [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, warnings, [])
 
     assert {candidate["candidate_kind"] for candidate in candidates[:-1]} == {"tool-failure", "warning"}
     assert candidates[-1]["included_locator_count"] == 1
@@ -128,7 +128,7 @@ def test_candidate_events_classifies_hook_failures_from_the_reason_after_the_com
         failed_tool_event(3, prefix + "python -cへ複数文を渡している"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     failures = [candidate for candidate in candidates[:-1] if candidate["candidate_kind"] == "tool-failure"]
     assert len(failures) == 2
@@ -142,7 +142,7 @@ def test_candidate_events_keeps_hook_failure_bodies_distinct_after_long_shared_p
         failed_tool_event(3, prefix + "。原因B"),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert len(candidates[:-1]) == 2
     assert candidates[0]["analysis_group_hint"] != candidates[1]["analysis_group_hint"]
@@ -151,7 +151,7 @@ def test_candidate_events_keeps_hook_failure_bodies_distinct_after_long_shared_p
 def test_candidate_events_counts_only_identical_candidate_identity_as_duplicate() -> None:
     event = warning_event(8, "同じ警告")
 
-    candidates = evidence_candidates._candidate_events([], [event, dict(event)], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([], [event, dict(event)], [])
 
     assert len(candidates[:-1]) == 1
     assert candidates[-1]["excluded"] == {"duplicate-candidate": 1}
@@ -171,7 +171,7 @@ def test_failed_tools_distinguish_operation_and_full_diagnostic() -> None:
         ),
     ]
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     assert sorted(candidate["count"] for candidate in candidates[:-1]) == [1, 1, 2]
     assert candidates[-1]["included_locators"] == [{"record": "main", "line": line} for line in (2, 3, 4, 5)]
@@ -186,7 +186,7 @@ def test_hook_notice_keeps_outer_reasons_and_ignores_nested_delivery_tag() -> No
         '<agent-toolkit-auto-inserted source="hook/c" kind="block">理由C</agent-toolkit-auto-inserted>'
     )
 
-    keys = evidence_hook_notices._hook_notice_keys(body, "PreToolUse:Bash")  # pylint: disable=protected-access
+    keys = evidence_hook_notices._hook_notice_keys(body, "PreToolUse:Bash")
 
     assert [(key.hook, key.tag) for key in keys] == [("hook/a", "notice"), ("hook/b", "warn"), ("hook/c", "block")]
     assert [key.kind_text for key in keys][0] == "参考"
@@ -215,12 +215,12 @@ def test_candidate_events_bounds_hook_failures_with_hook_notices_and_keeps_rare_
     ]
     timeline.append(_hook_failure(900, "TaskStop", "所有記録の無いタスクの停止"))
 
-    candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events(timeline, [], [])
 
     kinds = {candidate["candidate_kind"] for candidate in candidates[:-1]}
     reasons = [candidate["text"] for candidate in candidates[:-1]]
     assert kinds == {"hook-notice"}
-    assert len(candidates[:-1]) == evidence_candidates._HOOK_NOTICE_VARIANT_LIMIT + 1  # pylint: disable=protected-access
+    assert len(candidates[:-1]) == evidence_candidates._HOOK_NOTICE_VARIANT_LIMIT + 1
     assert any("所有記録の無いタスクの停止" in reason for reason in reasons)
     assert sum(candidate["occurrence_count"] for candidate in candidates[:-1]) + candidates[-1]["excluded"][
         "hook-notice-detail-budget"
@@ -232,7 +232,7 @@ def test_candidate_events_merges_warnings_and_repeats_into_the_originating_hook_
     notices = [
         hook_notice_event(
             10 + index,
-            evidence_hook_notices._normalize_candidate_kind_text(  # pylint: disable=protected-access
+            evidence_hook_notices._normalize_candidate_kind_text(
                 f"`atk agents wait`は位置引数を受理しない。対象: {session_id}"
             ),
             tag="warn",
@@ -244,7 +244,7 @@ def test_candidate_events_merges_warnings_and_repeats_into_the_originating_hook_
         warning_event(21, "無関係な警告の本文である"),
     ]
 
-    candidates = evidence_candidates._candidate_events([], warnings, notices)  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([], warnings, notices)
 
     by_kind = {candidate["candidate_kind"]: candidate for candidate in candidates[:-1]}
     assert set(by_kind) == {"hook-notice", "warning"}
@@ -260,10 +260,7 @@ def test_hook_repeat_annotation_does_not_split_notice_kinds() -> None:
         "対象の検査に該当した。\nこの通知は同一セッションで2件目である。</agent-toolkit-auto-inserted>"
     )
 
-    keys = [
-        evidence_hook_notices._hook_notice_keys(body, "PreToolUse:Bash")[0].kind_text  # pylint: disable=protected-access
-        for body in (first, repeated)
-    ]
+    keys = [evidence_hook_notices._hook_notice_keys(body, "PreToolUse:Bash")[0].kind_text for body in (first, repeated)]
 
     assert keys[0] == keys[1]
 
@@ -278,13 +275,13 @@ def test_hook_repeat_annotation_does_not_split_notice_kinds() -> None:
     ids=["longer-than-kind-length", "with-path", "with-repeat-annotation"],
 )
 def test_candidate_events_counts_a_hook_notice_and_its_warning_line_once(body: str) -> None:
-    key = evidence_hook_notices._hook_notice_keys(  # pylint: disable=protected-access
+    key = evidence_hook_notices._hook_notice_keys(
         f'<atk-auto source="pretooluse" kind="warn">{body}</atk-auto>', "PreToolUse:Bash"
     )[0]
     notice = hook_notice_event(3, key.kind_text, hook=key.hook, hook_name=key.hook_name, tag=key.tag)
     warning = warning_event(3, " ".join(body.split()))
 
-    candidates = evidence_candidates._candidate_events([], [warning], [notice])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([], [warning], [notice])
 
     assert [(candidate["candidate_kind"], candidate["occurrence_count"]) for candidate in candidates[:-1]] == [
         ("hook-notice", 1)
@@ -307,7 +304,7 @@ def test_candidate_events_does_not_spend_hook_budget_on_repeat_summaries() -> No
         for repeat in range(count)
     ]
 
-    candidates = evidence_candidates._candidate_events([], [], notices)  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([], [], notices)
 
     texts = {candidate["text"] for candidate in candidates[:-1]}
     assert "別の検査Dに該当した。" in texts
@@ -324,7 +321,7 @@ def test_candidate_events_excludes_wi_body_style_diagnostics() -> None:
         warning_event(4, "警告: 設定キー`model`の候補はありません。本文:1:1の口語表現"),
     ]
 
-    candidates = evidence_candidates._candidate_events([], warnings, [])  # pylint: disable=protected-access
+    candidates = evidence_candidates._candidate_events([], warnings, [])
 
     assert [candidate["locators"] for candidate in candidates[:-1]] == [[{"record": "main", "line": 4}]]
     assert candidates[-1]["excluded"] == {"wi-style-diagnostic": 3}

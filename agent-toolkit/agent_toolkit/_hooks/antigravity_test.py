@@ -311,7 +311,7 @@ def test_native_manual_process_wi_is_observed(tmp_path: pathlib.Path, capsys: py
 
 
 def test_native_async_offsets_keep_original_bytes(tmp_path: pathlib.Path) -> None:
-    from agent_toolkit._hooks import background_tasks  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import background_tasks  # noqa: PLC0415
 
     path = tmp_path / "transcript_full.jsonl"
     first = json.dumps(

@@ -360,7 +360,7 @@ def test_set_dependencies_reports_body_mismatch_and_omits_body_on_success(
         "成功: 依存を更新した: success.md",
         "    depends_on: dependency.md",
     ]
-    original_read = wi_add.read_saved_entry_details  # pylint: disable=protected-access  # noqa: SLF001
+    original_read = wi_add.read_saved_entry_details  # noqa: SLF001
     captured: dict[str, str] = {}
 
     def read_after_alteration(path: pathlib.Path, *, expected_body: str) -> dict[str, object | None]:
@@ -369,7 +369,7 @@ def test_set_dependencies_reports_body_mismatch_and_omits_body_on_success(
         return original_read(path, expected_body=expected_body)
 
     monkeypatch.setattr(
-        wi_add,  # pylint: disable=protected-access
+        wi_add,
         "read_saved_entry_details",
         read_after_alteration,
     )
@@ -409,7 +409,7 @@ class TestEditNoArg:
 
         git_calls: list[_GitCall] = []
 
-        def fake_run(cmd: list[str], *_args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:  # pylint: disable=unused-argument
+        def fake_run(cmd: list[str], *_args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
             if cmd[0] == "fake-editor":
                 editor_path = pathlib.Path(cmd[1])
                 content = editor_path.read_text(encoding="utf-8")

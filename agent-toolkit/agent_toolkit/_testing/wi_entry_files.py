@@ -2,6 +2,8 @@ import datetime
 import pathlib
 import re
 
+from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
+
 FIXTURE_UNDATED_DATE = datetime.date(2026, 10, 1)
 HELD_LEASE = (
     "lease:\n  id: 0123456789abcdef0123456789abcdef\n  host: fixture-host\n"
@@ -22,6 +24,13 @@ def entry_path(
     directory = private_notes / state if legacy_layout else private_notes / year / month
     directory.mkdir(parents=True, exist_ok=True)
     return directory / filename
+
+
+def append_observation_resume(private_notes: pathlib.Path, filename: str, commit: str) -> None:
+    """延期として統合する`processing`のWIへ、実装commitを指す反映後の観測だけの再開記録を追記する。  pyfltr: allow-comment"""
+    path = entry_path(private_notes, filename, state="processing")
+    record = f"\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n- 実装commit: {commit}\n"
+    path.write_text(path.read_text(encoding="utf-8") + record, encoding="utf-8")
 
 
 def write_uwi(

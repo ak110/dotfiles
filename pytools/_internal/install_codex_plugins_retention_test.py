@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """install_codex_pluginsが旧versionを回収する試験。 pyfltr: allow-comment
 
 期待値は「導入中・目標のversion、直近3導入版、
@@ -268,7 +267,7 @@ def test_update_keeps_live_hook_available(
     monkeypatch.setattr(common, "run_subprocess", run)
     monkeypatch.setattr(install_codex_plugins, "_codex_json", lambda _args: _installed_state(version="1.2.4"))
     monkeypatch.setattr(install_codex_plugins, "_hooks_list", lambda **_kwargs: {"data": []})
-    sync = install_codex_plugins._sync_local_plugin  # pylint: disable=protected-access
+    sync = install_codex_plugins._sync_local_plugin
     args = (plugin_env, "ak110-dotfiles", "agent-toolkit", "1.2.4", {"version": "1.2.3", "enabled": True})
     if failure == "success":
         assert sync(*args, []) == (True, False)

@@ -134,7 +134,7 @@ def test_isolated_development_state_reentry_keeps_non_cli_tools(
     for name in ("codex", "probe-tool"):
         (host_bin / name).write_text("#!/bin/sh\n", encoding="utf-8")
         (host_bin / name).chmod(stat.S_IRWXU)
-    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", str(host_bin))  # pylint: disable=protected-access
+    monkeypatch.setitem(isolation._HOST_ENVIRON, "PATH", str(host_bin))
 
     for _ in range(2):
         with isolation.isolated_development_state(tmp_path / "probe-root"):

@@ -28,7 +28,6 @@ from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host
 @pytest.mark.cpu_limit(1.25, reason="準備時の実Gitと既存の報告保存・確定処理を通す。")
 @pytest.mark.usefixtures("subscription_only_backend")
 def test_batch_finishes_when_another_configured_candidate_can_start(tmp_path, monkeypatch):
-    # pylint: disable=protected-access
     notes = run_skill_batch_test._notes()
     run_skill_batch_test._target(tmp_path, "one")
     monkeypatch.setattr(
@@ -69,9 +68,9 @@ def test_batch_finishes_when_another_configured_candidate_can_start(tmp_path, mo
 )
 @pytest.mark.parametrize("state", ["adopted", "rejected"])
 def test_deleted_failure_waits_for_new_version_without_duplicate_report(tmp_path, monkeypatch, state):
-    notes = run_skill_batch_test._notes()  # pylint: disable=protected-access
-    run_skill_batch_test._target(tmp_path, "one")  # pylint: disable=protected-access
-    calls = run_skill_batch_test._fail_prepare_for(monkeypatch, {"one"})  # pylint: disable=protected-access
+    notes = run_skill_batch_test._notes()
+    run_skill_batch_test._target(tmp_path, "one")
+    calls = run_skill_batch_test._fail_prepare_for(monkeypatch, {"one"})
     version = "1.0"
     monkeypatch.setattr(run_skill_batch_evidence, "plugin_version", lambda root: version)
     monkeypatch.setattr(run_skill_batch.time, "time", lambda: datetime.datetime.now(datetime.UTC).timestamp() + 21600)
@@ -81,10 +80,10 @@ def test_deleted_failure_waits_for_new_version_without_duplicate_report(tmp_path
         raise AssertionError("準備失敗した対象ではモデルを起動しない")
 
     def dispatch():
-        return run_skill_batch.dispatch(run_skill_batch_test._args(), fail)  # pylint: disable=protected-access
+        return run_skill_batch.dispatch(run_skill_batch_test._args(), fail)
 
     assert dispatch() == 1
-    report = run_skill_batch_test._failure_awis(notes)[0]  # pylint: disable=protected-access
+    report = run_skill_batch_test._failure_awis(notes)[0]
     body = report.read_text(encoding="utf-8")
     key = session_review.pending()[0]["failure_key"]
     assert session_review.pending()[0]["failure_version"] == "1.0"
@@ -97,20 +96,20 @@ def test_deleted_failure_waits_for_new_version_without_duplicate_report(tmp_path
     assert session_review.failure_reported(key)
     version = "2.0"
     assert dispatch() == 1 and len(calls) == 2
-    assert not run_skill_batch_test._failure_awis(notes)  # pylint: disable=protected-access
+    assert not run_skill_batch_test._failure_awis(notes)
     assert session_review.pending()[0]["failure_version"] == "2.0"
     report.write_text(body.replace("state: inbox\n", f"state: {state}\n", 1), encoding="utf-8")
     assert dispatch() == 1 and len(calls) == 3
-    reports = run_skill_batch_test._failure_awis(notes)  # pylint: disable=protected-access
+    reports = run_skill_batch_test._failure_awis(notes)
     assert len(reports) == 2
     assert sum("state: inbox\n" in path.read_text(encoding="utf-8") for path in reports) == 1
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
 def test_legacy_failure_version_is_saved_once_and_new_generation_is_preserved(tmp_path, monkeypatch):
-    run_skill_batch_test._notes()  # pylint: disable=protected-access
-    run_skill_batch_test._target(tmp_path, "one")  # pylint: disable=protected-access
-    calls = run_skill_batch_test._fail_prepare_for(monkeypatch, {"one"})  # pylint: disable=protected-access
+    run_skill_batch_test._notes()
+    run_skill_batch_test._target(tmp_path, "one")
+    calls = run_skill_batch_test._fail_prepare_for(monkeypatch, {"one"})
     target = session_review.pending()[0]
     pending = session_review.directory() / "pending" / f"{target['key']}.json"
     session_review.write(pending, {**target, "failure_key": "legacy"})
@@ -123,7 +122,7 @@ def test_legacy_failure_version_is_saved_once_and_new_generation_is_preserved(tm
         raise AssertionError("抑止中または準備失敗の対象ではモデルを起動しない")
 
     def dispatch():
-        return run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected)  # pylint: disable=protected-access
+        return run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected)
 
     assert dispatch() == 0 and not calls
     assert session_review.pending()[0]["failure_version"] == "1.0"
@@ -137,7 +136,7 @@ def test_legacy_failure_version_is_saved_once_and_new_generation_is_preserved(tm
 
 
 def test_missing_record_does_not_discard_reregistered_generation(tmp_path, monkeypatch):
-    run_skill_batch_test._target(tmp_path, "one")  # pylint: disable=protected-access
+    run_skill_batch_test._target(tmp_path, "one")
     transcript = tmp_path / "one.jsonl"
     transcript.unlink()
     discard = session_review.discard_pending
@@ -152,7 +151,7 @@ def test_missing_record_does_not_discard_reregistered_generation(tmp_path, monke
         return discard(target)
 
     monkeypatch.setattr(session_review, "discard_pending", reregister)
-    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), lambda args: 99) == 0  # pylint: disable=protected-access
+    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), lambda args: 99) == 0
     assert len(generations) == 1
     assert session_review.pending()[0]["generation"] != generations[0]
     assert not session_review.pending()[0].get("failure_key")
@@ -160,7 +159,7 @@ def test_missing_record_does_not_discard_reregistered_generation(tmp_path, monke
 
 @pytest.mark.usefixtures("leaf_git_commands")
 def test_removed_codex_rollouts_do_not_fail_batch_preparation(tmp_path, monkeypatch):
-    notes = run_skill_batch_test._notes()  # pylint: disable=protected-access
+    notes = run_skill_batch_test._notes()
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "default-codex"))
     for session_id in ("removed-first", "removed-second"):
         transcript = tmp_path / "isolated-codex" / "sessions" / "2026" / "11" / "26" / f"rollout-date-{session_id}.jsonl"
@@ -173,16 +172,15 @@ def test_removed_codex_rollouts_do_not_fail_batch_preparation(tmp_path, monkeypa
     def dispatch_model(_args):
         pytest.fail("記録が残っていない対象でモデルを起動した")
 
-    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), dispatch_model) == 0  # pylint: disable=protected-access
+    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), dispatch_model) == 0
     assert not session_review.pending()
-    assert not run_skill_batch_test._failure_awis(notes)  # pylint: disable=protected-access
+    assert not run_skill_batch_test._failure_awis(notes)
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.cpu_limit(1.25, reason="実Gitと`atk run-script session-review-prepare`で別のCodexホームから報告確定まで検証する。")
 @pytest.mark.parametrize("archived", [False, True])
 def test_batch_resolves_registered_rollout_in_other_codex_home(tmp_path, monkeypatch, archived):
-    # pylint: disable=protected-access
     notes = run_skill_batch_test._notes()
     session_id = "01a216c7-fe50-7361-878c-f507d87b537a"
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "runner-codex"))
@@ -225,8 +223,8 @@ def test_batch_resolves_registered_rollout_in_other_codex_home(tmp_path, monkeyp
 )
 @pytest.mark.parametrize("phase", ["prepare", "model"])
 def test_failure_body_survives_manifest_and_log_removal(tmp_path, phase):
-    notes = run_skill_batch_test._notes()  # pylint: disable=protected-access
-    run_skill_batch_test._target(tmp_path, "one")  # pylint: disable=protected-access
+    notes = run_skill_batch_test._notes()
+    run_skill_batch_test._target(tmp_path, "one")
     target = session_review.pending()[0]
     transcript = tmp_path / "one.jsonl"
     log = tmp_path / "model.log"
@@ -248,8 +246,8 @@ def test_failure_body_survives_manifest_and_log_removal(tmp_path, phase):
         session_review.write(path, {**session_review.read(path), "log_path": str(log)})
         return 7
 
-    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), fail) == (1 if phase == "prepare" else 7)  # pylint: disable=protected-access
-    report = run_skill_batch_test._failure_awis(notes)[0]  # pylint: disable=protected-access
+    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), fail) == (1 if phase == "prepare" else 7)
+    report = run_skill_batch_test._failure_awis(notes)[0]
     for manifest in (session_review.directory() / "runs").glob("*.json"):
         manifest.unlink()
     log.unlink(missing_ok=True)
@@ -279,9 +277,9 @@ def test_failure_body_survives_manifest_and_log_removal(tmp_path, phase):
 
 @pytest.mark.usefixtures("leaf_git_commands")
 def test_unreported_failure_is_recovered_before_any_retry(tmp_path, monkeypatch):
-    notes = run_skill_batch_test._notes()  # pylint: disable=protected-access
-    run_skill_batch_test._target(tmp_path, "one")  # pylint: disable=protected-access
-    prepared = run_skill_batch_test._fail_prepare_for(monkeypatch, {"one"})  # pylint: disable=protected-access
+    notes = run_skill_batch_test._notes()
+    run_skill_batch_test._target(tmp_path, "one")
+    prepared = run_skill_batch_test._fail_prepare_for(monkeypatch, {"one"})
     original = run_skill_batch.add.add_entries
 
     def unavailable(*args, **kwargs):
@@ -291,30 +289,30 @@ def test_unreported_failure_is_recovered_before_any_retry(tmp_path, monkeypatch)
         raise AssertionError("未報告失敗の回復でモデルを再起動しない")
 
     monkeypatch.setattr(run_skill_batch.add, "add_entries", unavailable)
-    assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 1  # pylint: disable=protected-access
+    assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 1
     pending = session_review.pending()[0]
     assert pending["failure_unreported"] and not session_review.failure_reported(pending["failure_key"])
     monkeypatch.setattr(run_skill_batch.add, "add_entries", original)
-    assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 1  # pylint: disable=protected-access
+    assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 1
     assert not session_review.pending()[0]["failure_unreported"]
     assert session_review.failure_reported(pending["failure_key"])
-    assert len(run_skill_batch_test._failure_awis(notes)) == 1  # pylint: disable=protected-access
+    assert len(run_skill_batch_test._failure_awis(notes)) == 1
     assert prepared == ["one"]
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
 def test_dangling_record_link_remains_a_prepare_failure(tmp_path):
-    notes = run_skill_batch_test._notes()  # pylint: disable=protected-access
-    run_skill_batch_test._target(tmp_path, "one")  # pylint: disable=protected-access
+    notes = run_skill_batch_test._notes()
+    run_skill_batch_test._target(tmp_path, "one")
     transcript = tmp_path / "one.jsonl"
     transcript.unlink()
     try:
         transcript.symlink_to(tmp_path / "missing.jsonl")
     except OSError as error:
         pytest.skip(f"このホストでリンク作成権限が無い: {error}")
-    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), lambda args: 99) == 1  # pylint: disable=protected-access
+    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), lambda args: 99) == 1
     assert len(session_review.pending()) == 1
-    assert len(run_skill_batch_test._failure_awis(notes)) == 1  # pylint: disable=protected-access
+    assert len(run_skill_batch_test._failure_awis(notes)) == 1
 
 
 def test_model_failure_keeps_diagnostics_beyond_log_tail(tmp_path):
@@ -353,7 +351,7 @@ def test_model_failure_keeps_diagnostics_beyond_log_tail(tmp_path):
 
 def test_failure_details_keep_previous_scope_and_redact_error(tmp_path):
     """準備に渡す前回の処理範囲を本文へ固定し、失敗理由の秘匿値を伏せる。"""
-    run_skill_batch_test._target(tmp_path, "one")  # pylint: disable=protected-access
+    run_skill_batch_test._target(tmp_path, "one")
     target = session_review.pending()[0]
     scope = {"records": {"main": {"through_line": 12, "digest": "d" * 64}}}
     session_review.write(
@@ -462,7 +460,7 @@ def test_terminal_progress_is_not_reproduced_in_batch_or_meta_failure(tmp_path, 
     path = tmp_path / "log.txt"
     with path.open("w", encoding="utf-8") as log:
         progress = Progress(log, terminal)
-        run_skill._copy_stream(source, "stdout", log, threading.Lock(), progress, engine)  # pylint: disable=protected-access
+        run_skill._copy_stream(source, "stdout", log, threading.Lock(), progress, engine)
         log.write("終了状態: exit code 3\n")
     assert text in terminal.getvalue()
     assert "[progress] 転載しない発話の続き" in path.read_text(encoding="utf-8")
@@ -482,8 +480,8 @@ def test_terminal_progress_is_not_reproduced_in_batch_or_meta_failure(tmp_path, 
 
 @pytest.mark.usefixtures("leaf_git_commands")
 def test_reissuing_legacy_batch_failure_does_not_copy_terminal_projection(tmp_path, monkeypatch):
-    notes = run_skill_batch_test._notes()  # pylint: disable=protected-access
-    run_skill_batch_test._target(tmp_path, "one")  # pylint: disable=protected-access
+    notes = run_skill_batch_test._notes()
+    run_skill_batch_test._target(tmp_path, "one")
     log = tmp_path / "legacy.log"
     model_text = "旧ログの会話先頭\n[stderr] 旧ログの会話続き"
     tool = {"type": "tool_use", "id": "same-call", "name": "Read", "input": {}}
@@ -512,14 +510,14 @@ def test_reissuing_legacy_batch_failure_does_not_copy_terminal_projection(tmp_pa
         pytest.fail("保存だけの再試行でモデルを再起動した")
 
     monkeypatch.setattr(run_skill_batch.add, "add_entries", unavailable)
-    args = run_skill_batch_test._args("manual")  # pylint: disable=protected-access
+    args = run_skill_batch_test._args("manual")
     assert run_skill_batch.dispatch(args, fail) == 3
     assert session_review.pending()[0]["failure_unreported"]
-    assert not run_skill_batch_test._failure_awis(notes)  # pylint: disable=protected-access
+    assert not run_skill_batch_test._failure_awis(notes)
     monkeypatch.setattr(run_skill_batch.add, "add_entries", add_entries)
     version, oid = "0.0.2", "b" * 40
     assert run_skill_batch.dispatch(args, unexpected) == 1
-    [report] = run_skill_batch_test._failure_awis(notes)  # pylint: disable=protected-access
+    [report] = run_skill_batch_test._failure_awis(notes)
     body = report.read_text(encoding="utf-8")
     assert "0.0.1" in body and "a" * 40 in body
     assert "旧版のエラー" in body and "終了状態: exit code 3" in body

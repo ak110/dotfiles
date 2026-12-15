@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import hashlib
 import pathlib
 import sys

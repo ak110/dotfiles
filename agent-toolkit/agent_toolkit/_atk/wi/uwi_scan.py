@@ -1,6 +1,7 @@
 import pathlib
 import typing
 
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_PROCESSABLE_STATES, WI_TYPE_UWI, normalized_wi_type
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
@@ -27,10 +28,16 @@ class ActiveUwiScan(typing.NamedTuple):
 def is_report(text: str) -> bool:
     """回答を求めない報告（`question_type: report`）かを返す。
 
-    報告は回答の有無の判定と未回答の集計から外す。  pyfltr: allow-comment
+    報告は回答の有無の判定と未回答の集計から外す。
+    スレッド形式で返信の後にエージェントが聞き直した報告は、問いを持つため質問と同じく扱う。
+    pyfltr: allow-comment
     """
     parsed = parse_frontmatter(text)
-    return parsed is not None and parsed[0].get("question_type") == QUESTION_TYPE_REPORT
+    if parsed is None or parsed[0].get("question_type") != QUESTION_TYPE_REPORT:
+        return False
+    body = _thread_body(text)
+    thread = uwi_thread.parse_or_none(body) if body is not None else None
+    return thread is None or thread.latest_question_index() is None
 
 
 def answer_label(text: str) -> str:
@@ -41,6 +48,69 @@ def answer_label(text: str) -> str:
 
 
 def is_uwi_answered(text: str) -> bool:
+    """回答待ちでないUWIかを返す（依存の`blocked`、`--answered`、未回答の通知の判定）。
+
+    スレッド形式では、最新のエージェントの問いの後にユーザーの投稿があれば回答済みとする（問いのない報告は返信の有無）。
+    標識はあるのに解析できないスレッドは未回答として扱う。
+    pyfltr: allow-comment
+    """
+    body = _thread_body(text)
+    if body is not None:
+        thread = uwi_thread.parse_or_none(body)
+        return thread is not None and thread.answered()
+    return _legacy_answered(text)
+
+
+def has_pending_user_post(text: str) -> bool:
+    """未処理のユーザー投稿があるUWIかを返す（処理候補への取り込みと、回答到着の通知の判定）。
+
+    スレッド形式では最後のエージェントの投稿より後のユーザーの投稿、旧形式では回答済みかで判定する。
+    pyfltr: allow-comment
+    """
+    body = _thread_body(text)
+    if body is not None:
+        thread = uwi_thread.parse_or_none(body)
+        return thread is not None and bool(thread.pending_user_posts())
+    return _legacy_answered(text)
+
+
+def is_thread_text(text: str) -> bool:
+    """スレッド形式のUWIの全文かを返す。  pyfltr: allow-comment"""
+    return _thread_body(text) is not None
+
+
+def has_user_post(text: str) -> bool:
+    """ユーザーの投稿（旧形式では回答）を含むUWIかを返す。  pyfltr: allow-comment"""
+    body = _thread_body(text)
+    if body is not None:
+        thread = uwi_thread.parse_or_none(body)
+        return thread is not None and thread.has_user_post()
+    return _legacy_answered(text)
+
+
+def pending_delivery_key(filename: str, text: str) -> str | None:
+    """届けていない未処理のユーザー投稿を表す鍵を返す。なければ`None`。
+
+    スレッド形式は最新の未処理のユーザー投稿ごとに`<ファイル名>#<投稿ID>`、旧形式は回答済みならファイル名とする。
+    pyfltr: allow-comment
+    """
+    body = _thread_body(text)
+    if body is not None:
+        thread = uwi_thread.parse_or_none(body)
+        pending = thread.pending_user_posts() if thread is not None else ()
+        return uwi_thread.delivery_key(filename, pending[-1]) if pending else None
+    return filename if _legacy_answered(text) else None
+
+
+def _thread_body(text: str) -> str | None:
+    """スレッド形式なら本文を返す。標識のない旧形式ではfrontmatterを解析し直さない。  pyfltr: allow-comment"""
+    if not uwi_thread.is_thread(text):
+        return None
+    body = uwi_thread.body_of(text)
+    return body if uwi_thread.is_thread(body) else None
+
+
+def _legacy_answered(text: str) -> bool:
     idx = text.find(_ANSWER_HEADING)
     if idx < 0:
         return False
@@ -108,7 +178,7 @@ def scan_active_uwis(root: pathlib.Path, target_repo: str) -> ActiveUwiScan:
             if entry_type is None or not isinstance(entry_repo, str):
                 complete = False
                 continue
-            if entry_type != WI_TYPE_UWI or frontmatter.get("question_type") == QUESTION_TYPE_REPORT:
+            if entry_type != WI_TYPE_UWI or is_report(text):
                 continue
             if canonical_target is None or _git_remote.canonical_repo(entry_repo, resolver_cache) != canonical_target:
                 continue

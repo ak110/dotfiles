@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import datetime
 import json
 import uuid
@@ -183,7 +181,7 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
     [(False, 2, ""), (True, 1, ""), (True, 2, ""), (True, 1, "between"), (True, 1, "after")],
 )
 def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, same_head, initial_round, supplement):
-    from agent_toolkit._common import session_record_paths  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_record_paths
 
     first_head = "a" * 40
     final_head = first_head if same_head else "b" * 40
@@ -378,7 +376,7 @@ def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_pa
 
 
 def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_path, monkeypatch):
-    from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_registry
 
     wi = "20261129-022850-001.md"
     key = "github.com/example/foo"
@@ -451,10 +449,10 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
 
 
 def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, capsys):
-    from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi.formatters import NewWorkItem  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import session_state  # pylint: disable=import-outside-toplevel
+    from agent_toolkit import atk
+    from agent_toolkit._atk.wi import listing
+    from agent_toolkit._atk.wi.formatters import NewWorkItem
+    from agent_toolkit._common import session_state
 
     sid = str(uuid.uuid4())
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)

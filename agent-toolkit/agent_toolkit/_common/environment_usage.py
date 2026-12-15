@@ -31,7 +31,7 @@ def lock(environment: Path, *, exclusive: bool = False) -> Generator[BinaryIO]:
         if os.name == "nt":
             _windows_lock(handle, exclusive=exclusive)
         else:
-            import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+            import fcntl  # noqa: PLC0415
 
             fcntl.flock(handle.fileno(), (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
             os.set_inheritable(handle.fileno(), True)
@@ -43,7 +43,7 @@ def _windows_lock(handle: BinaryIO, *, exclusive: bool) -> None:
     """LockFileExの共有ロックを使い、複数の起動を直列化しない。"""
     if sys.platform != "win32":
         raise OSError("Windows専用のファイルロックです")
-    import msvcrt  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+    import msvcrt  # noqa: PLC0415
 
     class Overlapped(ctypes.Structure):
         """同期ファイルハンドルで使う、offset 0のOVERLAPPED。"""

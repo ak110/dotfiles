@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access
-
 import datetime
 import json
 import os
@@ -15,34 +11,35 @@ from typing import Any
 
 import pytest
 from agent_toolkit._testing import git_repository, isolation
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_stash  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_stashing  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
-    _REAL_UPDATE_GIT_WITH_RECOVERY,
-    _assert_saved_changes_survive_gc,
-    _create_git_pair,
-    _dirty_snapshot,
-    _fake_popen,
-    _fake_run,
-    _git,
-    _patch_real_pull,
-    _prepare_dirty,
-    _TimeoutPopen,
-    _track_mise_lock,
-)
-from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_git  # noqa: E402
+    import update_dotfiles_process  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
+    import update_dotfiles_stash  # noqa: E402
+    import update_dotfiles_stashing  # noqa: E402
+    from update_dotfiles_test_helpers import (  # noqa: E402
+        _REAL_UPDATE_GIT_WITH_RECOVERY,
+        _assert_saved_changes_survive_gc,
+        _create_git_pair,
+        _dirty_snapshot,
+        _fake_popen,
+        _fake_run,
+        _git,
+        _patch_real_pull,
+        _prepare_dirty,
+        _TimeoutPopen,
+        _track_mise_lock,
+    )
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402
+    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402
+    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -55,7 +52,7 @@ def test_save_worktree_uses_repository_launcher(monkeypatch: pytest.MonkeyPatch)
         _fake_popen({}, calls, stdout_by_command={sys.executable: "refs/worktree/test\n"}),
     )
 
-    assert update_dotfiles_stashing.save_worktree("test") == "refs/worktree/test"  # pylint: disable=protected-access
+    assert update_dotfiles_stashing.save_worktree("test") == "refs/worktree/test"
     assert calls[0][0] == sys.executable
     assert pathlib.Path(calls[0][1]) == pathlib.Path(update_dotfiles.__file__).with_name("update_dotfiles_stash.py")
     assert calls[0][2:] == ["save", "--label=test"]
@@ -110,7 +107,7 @@ def test_save_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch,
     """ランチャー起動不能はtracebackを抑止して文脈付き失敗にする。"""
     monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: (_ for _ in ()).throw(FileNotFoundError("missing")))
 
-    assert update_dotfiles_stashing.save_worktree("test") is None  # pylint: disable=protected-access
+    assert update_dotfiles_stashing.save_worktree("test") is None
     captured = capsys.readouterr()
     assert "未コミット内容の退避操作を開始できませんでした" in captured.err
     assert "Traceback" not in captured.err
@@ -431,6 +428,107 @@ class TestMiseLockDiscard:
         status = _git(local, "status", "--porcelain=v1").splitlines()
         assert "A  staged.txt" in status
         assert not [line for line in status if line.endswith("mise.lock")]
+
+    @staticmethod
+    def _track_generated_manifest(
+        local: pathlib.Path,
+        seed: pathlib.Path,
+        v1: str = '{"v": 1}\n',
+        v2: str = '{"v": 2}\n',
+    ) -> pathlib.Path:
+        manifest = pathlib.Path("agent-toolkit/.mcp.codex.json")
+        (seed / manifest).parent.mkdir(parents=True, exist_ok=True)
+        (seed / manifest).write_text(v1, encoding="utf-8")
+        _git(seed, "add", manifest.as_posix())
+        _git(seed, "commit", "-m", "add generated codex mcp")
+        _git(seed, "push")
+        _git(local, "pull", "--quiet")
+        (seed / manifest).write_text(v2, encoding="utf-8")
+        _git(seed, "add", manifest.as_posix())
+        _git(seed, "commit", "-m", "update generated codex mcp")
+        _git(seed, "push")
+        return manifest
+
+    def test_generated_manifest_only_is_discarded_without_stash_or_conflict(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        local, seed, _remote = _create_git_pair(tmp_path)
+        manifest = self._track_generated_manifest(
+            local,
+            seed,
+            v1='{"mcpServers": {"agents_server": {"env": {"OLD": "1"}}}}\n',
+            v2='{"mcpServers": {"agents_server": {"env": {"NEW": "2"}}}}\n',
+        )
+
+        (local / manifest).write_text('{"mcpServers": {"agents_server": {"env": {"REWRITTEN": "0"}}}}\n', encoding="utf-8")
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+        _patch_real_pull(monkeypatch, local)
+
+        result = _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30)
+
+        captured = capsys.readouterr()
+        assert result == 0
+        assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree") == ""
+        assert _git(local, "for-each-ref", "--format=%(refname)", "refs/heads/update-dotfiles-recovery-*") == ""
+        assert _git(local, "status", "--porcelain=v1") == ""
+        assert (local / manifest).read_text(encoding="utf-8") == '{"mcpServers": {"agents_server": {"env": {"NEW": "2"}}}}\n'
+        assert "未コミット内容の復元に失敗" not in captured.err
+        assert "競合から回復" not in captured.err
+
+    def test_other_changes_are_stashed_and_restored_without_generated_manifest(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+    ) -> None:
+        local, seed, _remote = _create_git_pair(tmp_path)
+        manifest = self._track_generated_manifest(local, seed)
+
+        (local / manifest).write_text('{"v": 0}\n', encoding="utf-8")
+        (local / "tracked.txt").write_text("user edit\n", encoding="utf-8")
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+        _patch_real_pull(monkeypatch, local)
+
+        result = _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30)
+
+        assert result == 0
+        assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
+        assert (local / manifest).read_text(encoding="utf-8") == '{"v": 2}\n'
+        assert (local / "tracked.txt").read_text(encoding="utf-8") == "user edit\n"
+
+    def test_published_head_discards_generated_manifest_change(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+    ) -> None:
+        local, seed, _remote = _create_git_pair(tmp_path)
+        manifest = self._track_generated_manifest(local, seed)
+        published = _git(seed, "rev-parse", "HEAD")
+        _git(local, "fetch", "origin")
+
+        (local / manifest).write_text('{"v": 0}\n', encoding="utf-8")
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+
+        result = _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30, published_head=published)
+
+        assert result == 0
+        assert _git(local, "rev-parse", "HEAD") == published
+        assert (local / manifest).read_text(encoding="utf-8") == '{"v": 2}\n'
+        assert _git(local, "status", "--porcelain=v1") == ""
+
+    def test_tracked_output_targets_cover_all_generated_manifest_outputs(self) -> None:
+        from pytools._internal import codex_plugin_manifests
+
+        root = pathlib.Path(__file__).resolve().parent.parent
+        outputs = {path.as_posix() for path in codex_plugin_manifests._outputs(root)}
+        optional = {path.as_posix() for path in codex_plugin_manifests.OPTIONAL_TARGETS}
+        tracked = {path.as_posix() for path in codex_plugin_manifests.TRACKED_OUTPUT_TARGETS}
+        runtime_targets = set(update_dotfiles_runtime.GENERATED_MANIFESTS)
+        assert runtime_targets == tracked
+        assert outputs <= runtime_targets
+        assert optional <= runtime_targets
 
 
 @pytest.mark.parametrize(

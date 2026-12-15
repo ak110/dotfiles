@@ -45,7 +45,7 @@ def test_typeless_entry_guides_to_report_instead_of_edit(tmp_path: pathlib.Path,
     common_next_action = _next_action_of(capsys)
 
     with pytest.raises(SystemExit):
-        _mutations_content._build_noninteractive_edit_content(path, _TYPELESS_ENTRY, "# 新しい本文\n")  # pylint: disable=protected-access
+        _mutations_content._build_noninteractive_edit_content(path, _TYPELESS_ENTRY, "# 新しい本文\n")
     capsys.readouterr()
 
     assert f"`atk wi show {path.name}`" in common_next_action

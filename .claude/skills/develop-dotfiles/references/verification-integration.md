@@ -21,6 +21,8 @@
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
    レーン固有の検証は、統合時の検証が覆わない検証（受入の操作、統合時の検証がpytestで実行しない、変更モジュールを使う試験など）とし、なければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
+   変更モジュールを使う試験は`scripts/lane_pytest_impact.py`の選定で実行する（`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」の手順4）。
+   その実行の結果か、終了3の後に通した全件・候補CIの結果を`verification`へ含める。
    担当は統合の種類によらず、レーン固有の検証を統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
    統合の種類で変わるのは、その後のCLIの実行だけである。
    既定の統合ではmanifestの`verification`に入れず、CLIは実行しない。

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # 模擬CLIと公開Managerへ同じ通知用Conditionを渡す。
-# pylint: disable=protected-access
 import asyncio
 import datetime
 import json
@@ -78,9 +77,8 @@ async def test_started_claude_keeps_wait_target_despite_stage_model_change(
                 assert session.usage_limit is not None
                 assert resume_waits.resume_on_usage_recovery(session, session.usage_limit)
                 await owner.activate_async()
-                async with asyncio.timeout(5):
-                    while not resumed.queries:
-                        await asyncio.sleep(0.01)
+                while not resumed.queries:
+                    await asyncio.sleep(0.01)
                 resumed.messages.put_nowait(ResultMessage("状態: completed\n結果: 再開後の結果"))
                 result = await owner.wait()
                 assert result["status"] == "completed" and result["session_id"] == started["session_id"]
@@ -339,14 +337,13 @@ async def test_weekly_retry_continues_same_session_on_api(
             cli.messages.put_nowait(_retry())
         if source == "after-retry":
             cli.messages.put_nowait(_limit("seven_day"))
-        async with asyncio.timeout(5):
-            while not resumed.queries:
-                await asyncio.sleep(0)
+        while not resumed.queries:
+            await asyncio.sleep(0)
         assert cli.disconnected
         assert owner.sessions[session_id].claude_connection == "payg"
         completed = "状態: completed\n結果: APIで残る作業を完了した"
         resumed.messages.put_nowait(ResultMessage(completed))
-        owner._wait_timeouts["main"] = 5  # pylint: disable=protected-access
+        owner._wait_timeouts["main"] = 5
         result = await owner.wait()
         assert (result["session_id"], result["agent_message"]) == (session_id, completed)
 
@@ -405,9 +402,8 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
         started = await owner.start("claude:opus/medium", request, str(tmp_path))
         session = owner.sessions[started["session_id"]]
         clients[0].complete_material()
-        async with asyncio.timeout(5):
-            while session.agent_message != completed_work:
-                await asyncio.sleep(0)
+        while session.agent_message != completed_work:
+            await asyncio.sleep(0)
         assert (await owner.send_message(session.session_id, followup))["delivery"] == "steered"
         assert len(clients[0].queries) == 2
         await owner.activate_async()
@@ -499,7 +495,7 @@ async def test_retry_kill_verifies_cli_process_exit(tmp_path: pathlib.Path, monk
     with late_descendant.held_process(tmp_path) as process:
         cli = _RetryCLI("retry-flow")
         # ClaudeSDKClientのtransportが所有する、起動済みのCLI processと同じ境界を渡す。
-        cli._transport = SimpleNamespace(_process=process)  # pylint: disable=protected-access
+        cli._transport = SimpleNamespace(_process=process)
         async with (
             manager.AgentsServerManager(None) as owner,
             claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
@@ -548,7 +544,7 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
         await connect_started.wait()
         if switch_fails:
             release_connect.set()
-            owner._wait_timeouts["main"] = math.inf  # pylint: disable=protected-access
+            owner._wait_timeouts["main"] = math.inf
             result = await owner.wait()
             assert result["status"] == "failed"
             assert "初期化失敗" in result["error"]["message"]

@@ -10,11 +10,11 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F401
     _DETAIL_DISTANCE_FROM_END_JS,
     _SCROLL_DETAIL_TO_END_JS,
     _append_jsonl,
@@ -23,7 +23,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
     _show_all_events,
     _wait_record_notification,
 )
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _CountedRoute,
     _hold_event_subscription,
@@ -162,14 +162,13 @@ async def test_session_list_refreshes_are_not_issued_concurrently(screen_harness
 
             await page.wait_for_function("count => window.testSessionRefreshCount > count", arg=received)
             if index == 0:
-                await asyncio.wait_for(entered.wait(), timeout=5)
+                await entered.wait()
         received = await page.evaluate("window.testSessionRefreshCount")
 
         response = await page.request.get(screen_harness.base_url + "/api/sessions/list")
         assert response.ok
-        async with asyncio.timeout(10):
-            while screen_harness.sessions_context.state.local_rescan_running:
-                await asyncio.sleep(0.01)
+        while screen_harness.sessions_context.state.local_rescan_running:
+            await asyncio.sleep(0.01)
         await page.wait_for_function("count => window.testSessionRefreshCount > count", arg=received)
         assert concurrency["total"] == 1
         release.set()

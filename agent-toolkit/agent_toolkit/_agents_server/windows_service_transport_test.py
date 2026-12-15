@@ -85,6 +85,30 @@ def test_accept_timeout_keeps_listening_instance() -> None:
             assert peer.recv_bytes() == b"ping"
 
 
+def test_peer_closed_before_accept_is_discarded_and_next_peer_is_served() -> None:
+    """受理の前に相手が閉じた接続を片付け、同じ待受で次の接続に応答する。  pyfltr: allow-comment
+
+    終了後は待受を残さない。
+
+    変更前は、ConnectNamedPipeが返すWinError 232が受付から伝わり、管理サービスが終了した
+    （CI run 49096940440、job 151026526028のupdate-dotfiles-upgrade (windows)）。
+    """
+    address = rf"\\.\pipe\agent-toolkit-test-{uuid.uuid4()}"
+    with transport.listen(address) as listener:
+        connection.Client(address, family="AF_PIPE", authkey=None).close()
+        with pytest.raises(transport.PeerDisconnected):
+            listener.accept(timeout=5)
+        with connection.Client(address, family="AF_PIPE", authkey=None) as client, listener.accept(timeout=5) as peer:
+            client.send_bytes(b"ping")
+            assert peer.poll(5)
+            assert peer.recv_bytes() == b"ping"
+            peer.send_bytes(b"pong")
+            assert client.poll(5)
+            assert client.recv_bytes() == b"pong"
+    with pytest.raises(FileNotFoundError):
+        connection.Client(address, family="AF_PIPE", authkey=None)
+
+
 def test_listed_process_alive_matches_open_identity_of_running_process() -> None:
     identity = transport.process_identity(os.getpid())
     pid, created = identity.split(":")

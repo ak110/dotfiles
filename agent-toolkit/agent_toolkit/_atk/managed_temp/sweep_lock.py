@@ -13,13 +13,13 @@ from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._common import file_lock
 
 if sys.platform == "win32":
-    import _winapi  # pylint: disable=import-error  # Windows専用
+    import _winapi
 
     _FILE_ADD_FILE = 2
     _FILE_SHARE_READ_DELETE = 1 | 4
     _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 else:
-    import fcntl  # pylint: disable=import-error  # POSIX専用
+    import fcntl
 
 
 @contextlib.contextmanager

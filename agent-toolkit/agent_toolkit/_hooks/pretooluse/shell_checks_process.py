@@ -166,22 +166,10 @@ def _git_process_kill_match(segment: str, raw_tokens: Sequence[str]) -> bool:
     if subcommand is None or subcommand[0] not in {"grep", "log"}:
         return True
     name, arguments = subcommand
-    prefix = raw_tokens[: len(raw_tokens) - len(arguments)]
-    if any(_PROCESS_KILL_BY_PATTERN_RE.search(token) for token in prefix):
-        return True
     safe_indices = (
         _git_grep_literal_pattern_indices(arguments) if name == "grep" else _git_log_literal_search_indices(arguments)
     )
-    return any(
-        (
-            _PROCESS_KILL_BY_PATTERN_RE.search(token)
-            or name == "grep"
-            and token.startswith("-O")
-            and _PROCESS_KILL_BY_PATTERN_RE.search(token[2:])
-        )
-        and index not in safe_indices
-        for index, token in enumerate(arguments)
-    )
+    return any(_PROCESS_KILL_BY_PATTERN_RE.search(token) and index not in safe_indices for index, token in enumerate(arguments))
 
 
 def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:

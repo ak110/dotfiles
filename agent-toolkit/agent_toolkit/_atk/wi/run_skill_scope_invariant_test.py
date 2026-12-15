@@ -6,18 +6,18 @@ import pytest
 
 from agent_toolkit._atk.run_skill_test import _engine_env, _records, _run, _startup_input
 from agent_toolkit._atk.wi import entries, frontmatter
-from agent_toolkit._atk.wi.uwi_test import _invoke_uwi_add, _make_uwi_add_fake, _setup_notes
+from agent_toolkit._atk.wi.uwi_test import _invoke_question_add, _make_uwi_add_fake, _setup_notes
 from agent_toolkit._common import session_activity, session_review, skill_modes
 from agent_toolkit._testing.run_skill_support import without_resume_guide
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_json
 
 # pytestがモジュールの属性から取得する共有fixtureを公開する。
 __all__ = ["_engine_env"]
 
 
 def _save_question(tmp_path, repository, scope):
-    question = f"この操作の事前承認を求める。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
-    response = _invoke_uwi_add(tmp_path, str(repository), "--source", "run-skill", "--scope", scope, body=question)
+    question = question_json("この操作を事前に承認しますか？", choices=("承認する", "承認しない"))
+    response = _invoke_question_add(tmp_path, str(repository), "--source", "run-skill", "--scope", scope, question=question)
     assert response.code == 0
 
 
@@ -112,7 +112,7 @@ def test_general_run_skill_uwi_uses_documented_scope_for_the_same_mode(
     saved = parsed[0]
     assert saved["scope"] == skill_modes.invocation_scope(skill, arguments)
     assert saved["source"] == "run-skill" and "run_skill_report" not in saved
-    assert saved["question_type"] == "yes-no"
+    assert saved["question_type"] == "choice"
     assert saved["scope"] == skill_modes.invocation_scope(skill, arguments.split()[0] + " 次回の自由記述")
     assert saved["scope"] != skill_modes.invocation_scope(skill, other_arguments)
     assert (saved["scope"] == skill_modes.invocation_scope(skill, None)) is (mode is None)

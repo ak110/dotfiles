@@ -18,8 +18,6 @@ from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._common import file_lock, process_tree
 from agent_toolkit._common.next_action import ActionableError
 
-# pylint: disable=protected-access
-
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
@@ -58,7 +56,12 @@ def _read(path: pathlib.Path) -> list[dict[str, Any]]:
     ],
 )
 async def test_registered_tool_records_only_known_values(
-    metrics_path: pathlib.Path, name: str, arguments: dict[str, Any], expected: str, mode: str | None
+    metrics_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    name: str,
+    arguments: dict[str, Any],
+    expected: str,
+    mode: str | None,
 ) -> None:
     server = mcp_transport.AgentsServerMCP("agents_server", instructions="")
 
@@ -120,6 +123,14 @@ async def test_registered_tool_records_only_known_values(
     assert end_row["phase"] == "end"
     assert start_row.get("mode") == mode and "mode" not in end_row
     assert end_row["result"] == expected
+    exception_type = {"crash": "RuntimeError", "unclassified": "ActionableError"}.get(name)
+    assert end_row.get("exception_type") == exception_type
+    warnings = [record.getMessage() for record in caplog.records if "予期しない失敗" in record.getMessage()]
+    if exception_type is None:
+        assert warnings == []
+    else:
+        [warning] = warnings
+        assert f"tool={name} type={exception_type} reason=" in warning
     assert end_row["elapsed_ms"] >= 0
     assert start_row["tool"] == ("未登録" if name == "unregistered-secret" else name)
     assert start_row["version"]
@@ -198,8 +209,8 @@ with pathlib.Path(sys.argv[1]).open("a+", encoding="utf-8") as file:
     ) as owner:
         try:
             assert owner.stdout is not None
-            assert await asyncio.wait_for(asyncio.to_thread(owner.stdout.readline), 10) == "locked\n"
-            actual = await asyncio.wait_for(asyncio.to_thread(lambda: asyncio.run(invoke())), 5)
+            assert await asyncio.to_thread(owner.stdout.readline) == "locked\n"
+            actual = await asyncio.to_thread(lambda: asyncio.run(invoke()))
             assert actual == await server.call_tool("echo", {})
             assert owner.poll() is None
             assert not metrics_path.exists()
