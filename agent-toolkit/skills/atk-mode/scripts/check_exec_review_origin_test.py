@@ -3,7 +3,7 @@ import json
 import pathlib
 
 import pytest
-from agent_toolkit._atk import run_script
+from agent_toolkit._atk import outcome, run_script
 
 
 def test_emit_review_template_uses_contract_order_and_does_not_pass_as_evidence(
@@ -46,6 +46,46 @@ def test_emit_review_template_uses_contract_order_and_does_not_pass_as_evidence(
 
 def _run(*args: str) -> int:
     return run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=list(args)))
+
+
+@pytest.mark.parametrize(("prelude", "status"), [("警告", 0), ("余分な行", 1), ("警告だけ", 0)])
+def test_template_accepts_wi_show_output_with_atk_warnings_only(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], prelude: str, status: int
+) -> None:
+    """標準エラーをまとめて保存した`atk wi show`の出力を原本に渡しても、警告の組だけなら雛形を出す。
+
+    見出しの無い警告だけの原本は、変更前と同じく前置きを除かずに扱い、例外で落ちない。
+    pyfltr: allow-comment
+    """
+    outcome.report_warning(
+        "ローカルのWIを表示するため、結果が古い可能性がある。裏の最終取得: 未取得",
+        next_action="最新の一覧が必要なら --pull を指定する",
+    )
+    warning = capsys.readouterr().err
+    original = tmp_path / "20261201-160001-001.md"
+    display = (
+        f"## target_repo: github.com/example/repo\n### {original.name} [processing]\n"
+        + "---\ntype: awi\nsource: fixture\n---\n# 原本\n\n"
+        + "## 反映内容と反映先\n\n- 公開操作を追加する。\n\n## 完成条件\n\n1. 操作の結果を返す。\n"
+    )
+    prefixed = {"警告": warning + display, "余分な行": "余分な行\n" + display, "警告だけ": warning.removesuffix("\n")}
+    original.write_text(prefixed[prelude], encoding="utf-8")
+    contract = tmp_path / "contract.md"
+    contract.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        f"| {original.name} | 1 | 補足条件 | 操作の結果を返す。 | 完成条件1 |\n"
+        f"| {original.name} | 反映1 | 主要完成状態 | 公開操作を追加する。 | 反映内容1 |\n",
+        encoding="utf-8",
+    )
+    assert _run("--emit-template", "--review-contract", str(contract), str(original)) == status
+    captured = capsys.readouterr()
+    if status == 0:
+        assert captured.out.splitlines() == [
+            f"{original.name} 完成条件{number}: 未達 — 根拠: 未記入" for number in ("1", "反映1")
+        ]
+    else:
+        assert "frontmatterが本文の先頭に無い" in captured.err
 
 
 def _quoted_original(path: pathlib.Path) -> pathlib.Path:
