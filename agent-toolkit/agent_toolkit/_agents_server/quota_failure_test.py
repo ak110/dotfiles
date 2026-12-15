@@ -129,3 +129,39 @@ def test_structured_details_do_not_change_engine_availability(
         return engine_availability.unavailable_reason(session), engine_availability.waits_for_usage_limit(value)
 
     assert reason(error) == reason(_legacy(error))
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"message": "x", "apiErrorStatus": 401},
+        {"message": "x", "apiErrorStatus": 403},
+        {"message": "API Error: authentication_error"},
+        {"message": "Invalid auth: invalid_api_key"},
+        {"message": "Not logged in"},
+        {"codexErrorInfo": "unauthorized"},
+        {"codexErrorInfo": {"responseStreamConnectionFailed": {"httpStatusCode": 401}}},
+        {"message": "x", "cause": {"message": "y", "apiErrorStatus": 401}},
+        {"message": "x", quota_failure.CONNECTION_DETAILS_KEY: {"payg": {"reason": "authentication"}}},
+    ],
+)
+def test_authentication_failure_is_published_without_becoming_a_quota_failure(error: dict) -> None:
+    field = quota_failure.status_field("failed", error, "claude")
+    assert field == {quota_failure.JOURNAL_KEY: {"kind": quota_failure.AUTHENTICATION}}
+    value = field[quota_failure.JOURNAL_KEY]
+    assert quota_failure.is_authentication(value) and quota_failure.from_public(value) is None
+    assert quota_failure.status_field("completed", error, "claude") == {}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [None, {"message": "process exited 1"}, {"message": samples.RATE_LIMIT_MESSAGE, "apiErrorStatus": 429}],
+)
+def test_other_failures_are_not_published(error: dict | None) -> None:
+    assert quota_failure.status_field("failed", error, "claude") == {}
+
+
+def test_quota_judgement_takes_precedence_over_authentication() -> None:
+    error = {"message": samples.WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429, "cause": {"apiErrorStatus": 401}}
+    value = quota_failure.public_judgement(error, "claude")
+    assert value is not None and value["kind"] == quota_failure.USAGE_LIMIT

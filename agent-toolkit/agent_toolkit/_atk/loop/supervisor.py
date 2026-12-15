@@ -28,6 +28,7 @@ from agent_toolkit._atk.loop import (
     periodic,
     retention,
     state_file,
+    supervisor_limits,
     supervisor_payg,
     supervisor_records,
     supervisor_streaks,
@@ -245,8 +246,9 @@ class Supervisor(Inbox):
         # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
         # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。  # pyfltr: allow-comment
         if info.status not in ("completed", None):
-            if (quota := self._failure_quota(now, info)) is not None:
-                return self._quota_failed(now, distribution, quota)
+            info = self._judged(now, info)
+            if info.quota is not None:
+                return self._quota_failed(now, distribution, info.quota)
             return self._begin_handoff(
                 now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True, info=info
             )
@@ -306,8 +308,8 @@ class Supervisor(Inbox):
         else:
             self._failure_ended(WAKE_RECEIPT)
 
-    def _failure_quota(self, now: float, info: SessionInfo) -> quota_failure.Failure | None:
-        """失敗したオーケストレーターの利用上限・残高不足の判定。なければNone。  pyfltr: allow-comment
+    def _judged(self, now: float, info: SessionInfo) -> SessionInfo:
+        """失敗したオーケストレーターの照会へ、利用上限・残高不足・認証の失敗の判定を補う。  pyfltr: allow-comment
 
         結果が未回収なら照会（状態ファイルの行）が判定を持つ。rootの待機が回収した後は照会に残らず、回収した待機が
         待機記録の行へ判定を記録している。この点検の取り込みの後に回収された場合に備え、照会で失敗を見たら取り込み直す。
@@ -316,13 +318,14 @@ class Supervisor(Inbox):
         assert st.orchestrator is not None
         if info.quota is None and st.orchestrator not in st.quota_seen:
             self._ingest(now)
-        seen = quota_failure.from_public(st.quota_seen.pop(st.orchestrator, None))
-        quota = info.quota or seen
+        seen = st.quota_seen.pop(st.orchestrator, None)
+        quota = info.quota or quota_failure.from_public(seen)
         if quota is not None and quota.engine is None and info.engine is not None:
             quota = dataclasses.replace(quota, engine=info.engine)
         if seen is not None:
             self._save()
-        return quota
+        authentication_failed = info.authentication_failed or quota_failure.is_authentication(seen)
+        return dataclasses.replace(info, quota=quota, authentication_failed=authentication_failed)
 
     def _quota_failed(self, now: float, distribution: str, quota: quota_failure.Failure) -> Outcome:
         """オーケストレーターが利用上限・残高不足で止まった。失敗には数えない。  pyfltr: allow-comment
@@ -422,7 +425,7 @@ class Supervisor(Inbox):
         assert st.failure_pause_until is not None
         if now < st.failure_pause_until:
             return "continue"
-        st.failure_pause_until = None
+        st.failure_pause_until = st.failure_pause_cause = None
         self._save()
         (self.directory / "stopped.json").unlink(missing_ok=True)
         print("停止の上限による休止を終え、オーケストレーターの起動を再び試す", flush=True)
@@ -633,16 +636,19 @@ class Supervisor(Inbox):
         elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now) and not requires_release:
             self.ops.stop(st.orchestrator)
             # 休止の後も止まり続けるなら、ユーザーが原因を確かめられるよう1回だけ通知する。  # pyfltr: allow-comment
+            # 利用上限に起因する停止は枠のリセットで戻るため、記録と表示だけにする。  # pyfltr: allow-comment
+            cause = supervisor_limits.cause(st)
             self._failure_continues(
                 now,
                 STOPS,
                 STOPS_LABEL,
                 "起動しても止まる",
-                reason,
+                cause or reason,
+                notify_user=cause is None,
                 hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で止まった理由を確かめる",
                 stale_after=supervisor_streaks.STOPS_FAILURE_STALE_SECONDS,
             )
-            return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")
+            return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}", cause)
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
         if requires_release:
             st.pending_handoff["release"] = "waiting"
@@ -710,15 +716,17 @@ class Supervisor(Inbox):
         """停止か起動の失敗を数え、窓の中で上限に達したかを返す。`info`は止まった会話の照会。  pyfltr: allow-comment"""
         st = self.state
         supervisor_payg.record_stop(st, now, info)
+        supervisor_limits.record_stop(st, now, info)
         st.failures = [at for at in st.failures if now - at < FAILURE_WINDOW_SECONDS] + [now]
         self._save()
         return len(st.failures) >= FAILURE_LIMIT
 
-    def _failed(self, now: float, detail: str) -> Outcome:
+    def _failed(self, now: float, detail: str, cause: str | None = None) -> Outcome:
         """停止の上限に達した。失敗を数え直し、`FAILURE_PAUSE_SECONDS`だけ起動を休んでから再び試す。  pyfltr: allow-comment"""
         st = self.state
-        st.failures, st.payg_stops = [], []
-        st.failure_pause_until = now + FAILURE_PAUSE_SECONDS
+        st.failures, st.payg_stops, st.limit_stops = [], [], []
+        st.failure_pause_until, st.failure_pause_cause = now + FAILURE_PAUSE_SECONDS, cause
+        detail += f"。原因: {cause}" if cause is not None else ""
         self._save()
         atomic_write(
             self.directory / "stopped.json",

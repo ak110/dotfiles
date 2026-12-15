@@ -11,7 +11,8 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
     """後任の起動を待っている理由と、次に起動を試す時刻。  pyfltr: allow-comment"""
     waits: list[str] = []
     if isinstance(until := state.get("failure_pause_until"), (int, float)):
-        waits.append(f"停止が続いたため起動を休止（{display_time.format_display_time(until)}に再び試す）")
+        cause = f"原因: {cause}、" if (cause := state.get("failure_pause_cause")) else ""
+        waits.append(f"停止が続いたため起動を休止（{cause}{display_time.format_display_time(until)}に再び試す）")
     if isinstance(until := state.get("launch_wait_until"), (int, float)):
         engines = "・".join(state.get("launch_wait_engines") or []) or "全engine"
         waits.append(

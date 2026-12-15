@@ -967,3 +967,21 @@ async def test_allocation_review_launch_skips_only_the_pace_guard(tmp_path, monk
         with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
             await manager.start("review_fast", "作業", str(tmp_path))
         assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)
+
+
+@pytest.mark.parametrize(
+    ("weekly", "five_hour", "expected"),
+    [(100.0, 10.0, 86400), (50.0, 100.0, 3600), (100.0, 100.0, 86400), (99.0, 99.0, None)],
+    ids=["weekly", "five-hour", "both-latest", "below"],
+)
+def test_limit_reached_reset_reads_only_reached_windows(
+    monkeypatch: pytest.MonkeyPatch, weekly: float, five_hour: float, expected: int | None
+) -> None:
+    now = 1_999_999_980  # リセットの時刻は分の単位で記録される。  # pyfltr: allow-comment
+    _record_claude_weekly(monkeypatch, percent=weekly, remaining_seconds=86400, five_hour_percent=five_hour, now=now)
+    assert claude_quota_guard.limit_reached_reset(now=now) == (None if expected is None else now + expected)
+    assert claude_quota_guard.limit_reached_reset(now=now + 86400) is None, "リセットの後は到達とみなさない"
+
+
+def test_limit_reached_reset_without_an_observation_is_unknown() -> None:
+    assert claude_quota_guard.limit_reached_reset(now=2_000_000_000) is None

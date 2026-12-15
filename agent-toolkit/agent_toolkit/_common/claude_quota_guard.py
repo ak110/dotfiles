@@ -196,6 +196,20 @@ def observed(*, now: float | None = None) -> Reading:
     return _weekly_reading(*_observed_windows(current), current)
 
 
+def limit_reached_reset(*, now: float | None = None) -> float | None:
+    """週次か5時間の全体の枠の上限到達を観測していれば、到達した枠のうち最も遅いリセット時刻を返す。  pyfltr: allow-comment"""
+    current = time.time() if now is None else now
+    observation = _observed_windows(current)
+    resets = [
+        resets_at
+        for window in (usage_forecast.claude_weekly_window(*observation), usage_forecast.claude_five_hour_window(*observation))
+        if window is not None
+        and (resets_at := _number(window.get("resets_at"))) is not None
+        and usage_forecast.forecast(window, now=current).kind == "reached"
+    ]
+    return max(resets, default=None)
+
+
 def stale(window: Mapping[str, Any] | None, *, now: float | None = None) -> bool:
     if window is None:
         return True

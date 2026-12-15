@@ -306,13 +306,8 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     # 認証・権限の不受理は同じ接続での再試行では解消しない。起動前の認証失敗に加え、API接続では
     # 一度成功した後のturnの不受理も次の候補へ移す根拠にする（使用順の次の候補での継続）。
     auth_error = (
-        (not session.availability_checked or current in claude_connection.API_KINDS or current == "api")
-        and isinstance(failure, dict)
-        and (
-            failure.get("apiErrorStatus") in {401, 403}
-            or any(marker in str(failure).casefold() for marker in ("authentication_error", "invalid_api_key", "not logged in"))
-        )
-    )
+        not session.availability_checked or current in claude_connection.API_KINDS or current == "api"
+    ) and quota_failure.authentication(failure)
     if result.get("status") != "failed" or not (auth_error or credit_error or limit is not None and limit.is_wait_target):
         clear_usage_limit_wait(session)
         return False

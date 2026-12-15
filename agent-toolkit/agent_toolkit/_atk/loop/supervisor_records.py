@@ -55,6 +55,8 @@ class SessionInfo:
     """会話のengine（`atk agents show`の`engine`）。待機記録から読んだ判定に、拒否されたengineを補う。  pyfltr: allow-comment"""
     connection: str | None = None
     """turnを終えた会話が使った接続の種別（`payg`、`subscription`など）。分からなければNone。  pyfltr: allow-comment"""
+    authentication_failed: bool = False
+    """失敗が認証・権限の不受理によると分かっている。ユーザーの操作が要る。  pyfltr: allow-comment"""
 
 
 def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:
@@ -73,6 +75,13 @@ def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:
     if failure is not None and failure.engine is None and engine is not None:
         failure = dataclasses.replace(failure, engine=engine)
     return failure
+
+
+def authentication_failed(value: Mapping[str, Any]) -> bool:
+    """`atk agents show`の結果が、認証の失敗で終わった会話を示すか。  pyfltr: allow-comment"""
+    return quota_failure.is_authentication(value.get("quota_failure")) or (
+        value.get("status") == "failed" and quota_failure.authentication(value.get("error"))
+    )
 
 
 def _usage_wait(error: object, engine: str | None) -> quota_failure.Failure | None:
@@ -351,8 +360,12 @@ class State:
     """今のオーケストレーターの起動で、従量課金だけで試すよう渡したengine。  pyfltr: allow-comment"""
     payg_stops: list[list[Any]] = dataclasses.field(default_factory=list)
     """`failures`のうち、従量課金だけで試した接続で動いた会話の停止（時刻とengineの組）。  pyfltr: allow-comment"""
+    limit_stops: list[list[Any]] = dataclasses.field(default_factory=list)
+    """`failures`のうち、利用上限に起因する停止（時刻、engine、復旧を見込む時刻の組）。  pyfltr: allow-comment"""
+    failure_pause_cause: str | None = None
+    """休止の原因が利用上限の時の、原因と復旧の見込み。表示だけに使う。  pyfltr: allow-comment"""
     quota_seen: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
-    """オーケストレーターの会話ごとに、待機記録の行から読んだ利用上限・残高不足の判定（`quota_failure`の公開形）。
+    """オーケストレーターの会話ごとに、待機記録の行から読んだ利用上限・残高不足・認証の失敗の判定（`quota_failure`の公開形）。
 
     結果を回収した後の照会には判定が残らないため、照会で失敗を見た時にこれを使う。交代で次の会話を採用したら消す。
     pyfltr: allow-comment

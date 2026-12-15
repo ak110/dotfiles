@@ -19,7 +19,14 @@ from agent_toolkit._agents_server import api_credits, codex_quota, engine_availa
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
-from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, connection_limit, runtime_environment
+from agent_toolkit._common import (
+    codex_fast_mode,
+    codex_usage_limit,
+    codex_weekly,
+    connection_limit,
+    quota_failure,
+    runtime_environment,
+)
 
 if TYPE_CHECKING:
     from agent_toolkit._common.usage_allocation import ResetRight
@@ -509,5 +516,5 @@ def fallback_failure(error: Any, *, subscription: bool) -> bool:
         engine_availability.error_info_reason(error) is not None
         or engine_availability.rejected_parameter(error) == "model"
         or engine_availability.unavailable_api_status(error) is not None
-        or error.get("codexErrorInfo") == "unauthorized"
+        or error.get("codexErrorInfo") == quota_failure.CODEX_UNAUTHORIZED
     )

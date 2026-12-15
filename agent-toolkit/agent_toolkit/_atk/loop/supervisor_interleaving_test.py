@@ -26,7 +26,7 @@ import pytest
 
 from agent_toolkit._atk import payg_launch
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_audit, supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop import supervisor_audit, supervisor_limits, supervisor_payg, supervisor_records
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure, service_load
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
@@ -45,6 +45,7 @@ _RECOVERY_STEP = 300.0
 _RECOVERY_STEPS = 48
 """環境が回復してから4時間以内に、動くオーケストレーターへ全ての項目が届くことを求める。  pyfltr: allow-comment"""
 _GUARD_RELEASE = 600.0
+_LIMIT_RELEASE = 86400.0
 _AUDIT_PAYG_SUBMISSIONS: collections.Counter[str] = collections.Counter()
 """監査役の起動の送信を、従量課金の指定の有無と見限った鍵の照会で数える。全枝を数える。  pyfltr: allow-comment"""
 
@@ -483,6 +484,7 @@ def _fingerprint(node: _Node) -> str:
         "audit_failure_count",
         "audit_last_failure_at",
         "audit_last_failure_reason",
+        "failure_pause_cause",
     ):
         raw.pop(name)
 
@@ -548,6 +550,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _explore(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool) -> _Explorer:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
+    monkeypatch.setattr(supervisor_limits, "observed_reset", lambda _engine, now: now + _LIMIT_RELEASE if payg else None)
     _mutate(monkeypatch)
     _AUDIT_PAYG_SUBMISSIONS.clear()
     started = time.monotonic()

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import dataclasses
 import datetime
 import io
 import json
@@ -35,10 +36,10 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import claude_connection, config_resolution, usage_limit_policy, usage_refresh
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk.loop import children, runner, supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop import children, orchestrator_status, runner, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._common import quota_failure, state_paths
+from agent_toolkit._common import quota_failure, state_paths, usage_settings
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import install_backend
@@ -161,6 +162,9 @@ class _Server:
         command = list(args)
         if command[:2] == ["agents", "show"]:
             value = self.show(command[2])
+        elif command[1] in ("kill", "stop"):
+            self.run(self.manager.stop(json.loads(command[3])["session_id"]))
+            value = {}
         elif command[:2] == ["agents", "start-status"]:
             value = self.run(self._call("start_status", json.loads(command[3])))
         elif command[:2] == ["agents", "start-submit"]:
@@ -654,6 +658,78 @@ async def _payg_orchestrator(
     assert "claude" in supervisor.state.rejected_engines and "claude" not in supervisor.state.rejected_payg
     claude.modes.clear()
     return supervisor, claude
+
+
+class _ConnectedBackend(StartedBackend):
+    """agents_serverが選んだ接続を会話に残す候補。  pyfltr: allow-comment"""
+
+    connection = "payg"
+
+    async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
+        session = await super().start(*args, **kwargs)
+        session.claude_connection = self.connection
+        return session
+
+
+def _record_claude_weekly(percent: float) -> None:
+    usage_settings.record_metadata("claude", {"account": "limit-test", "contract": "max"})
+    rows = [
+        {"kind": "session", "percent": 10.0, "resets_at": int(NOW + 5 * 3600)},
+        {"kind": "weekly_all", "percent": percent, "resets_at": int(NOW + 4 * 86400)},
+    ]
+    usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, contract="max")
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize(
+    ("connection", "percent", "error", "notices"),
+    [
+        ("payg", 100.0, {"message": "process exited 1"}, 0),
+        ("credits", 100.0, {"message": "process exited 1"}, 0),
+        ("payg", 100.0, {"message": "invalid x-api-key", "apiErrorStatus": 401}, 1),
+        ("subscription", 100.0, {"message": "process exited 1"}, 1),
+        ("payg", 50.0, {"message": "process exited 1"}, 1),
+    ],
+    ids=["payg", "credits", "authentication", "subscription", "no-limit"],
+)
+async def test_orchestrator_that_keeps_stopping_during_the_limit_is_not_notified(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    connection: str,
+    percent: float,
+    error: dict[str, Any],
+    notices: int,
+) -> None:
+    """2026-12-14、週次上限の間に従量課金の会話が止まり続け、ユーザーの操作が要らないUWIが届いた。
+
+    失敗はrootの待機が回収し、認証の失敗の判定は待機記録の行から届く。  pyfltr: allow-comment
+    """
+    async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):
+        backend = _ConnectedBackend(server.manager.sessions, "claude")
+        backend.connection = connection
+        install_backend(server.manager, "claude", backend)
+        _allow_payg(monkeypatch, "50")
+        _record_claude_weekly(percent)
+        monkeypatch.setattr(ops, "stop", lambda session_id: (FakeOps.stop(ops, session_id), ops.real.stop(session_id)))
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+        assert await _step(supervisor, NOW) == "continue"
+        at, pauses = NOW, []
+        while at < NOW + 3 * supervisor_records.FAILURE_NOTICE_SECONDS:
+            at += 300
+            current = supervisor.state.orchestrator
+            if current in server.manager.sessions and server.manager.sessions[current].status == "running":
+                await asyncio.to_thread(server.fail, current, error)
+                await asyncio.to_thread(server.collect, current)
+            assert await _step(supervisor, at) == "continue"
+            if supervisor.state.failure_pause_until is not None:
+                pauses.append("".join(orchestrator_status.launch_waits(dataclasses.asdict(supervisor.state))))
+        assert pauses and len(ops.notified) == notices
+        output = capsys.readouterr().out
+        assert "失敗し続けている" in output
+        release = sv.clock(int(NOW + 4 * 86400))
+        for text in (*pauses, output):
+            assert (f"claudeのサブスクリプションの利用上限（復旧の見込み {release}）" in text) is (notices == 0)
 
 
 @pytest.mark.usefixtures("subscription_only_backend")

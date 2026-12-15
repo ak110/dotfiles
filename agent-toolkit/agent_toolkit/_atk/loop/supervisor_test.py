@@ -40,6 +40,8 @@ class FakeOps:
         """
         self.connections: dict[str, tuple[str, str]] = {}
         """会話が使ったengineと接続の種別。  pyfltr: allow-comment"""
+        self.unauthenticated: set[str] = set()
+        """認証の失敗で終わったと照会で分かる会話。  pyfltr: allow-comment"""
         self.arguments: list[dict[str, Any]] = []
         """起動のたびに渡した引数。  pyfltr: allow-comment"""
         self.server_start: Callable[[str, Mapping[str, Any]], supervisor_records.Launch | None] | None = None
@@ -115,6 +117,7 @@ class FakeOps:
             self.turn_started.get(session_id),
             session_id in self.held,
             *self.connections.get(session_id, (None, None)),
+            session_id in self.unauthenticated,
         )
 
     def send(self, session_id: str, text: str) -> str | None:
