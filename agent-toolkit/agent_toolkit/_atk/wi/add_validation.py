@@ -202,15 +202,29 @@ def check_agent_awi_sections(
     source: str | None,
     intake_name: str | None = None,
     allow_legacy: bool = False,
+    check_layout: bool = True,
 ) -> None:
+    """エージェントが起草したAWIの本文の見出しとプレースホルダーを確かめる。
+
+    `check_layout`が偽なら、本文の欠落の兆候（H1、必須節、空の節）だけを確かめる。
+    一括取り込みとserveの本文編集は、保存済みの項目やユーザーの入力を受けるため、起草の書式
+    （節の並び、引用の見出しの位置、未置換のプレースホルダー）では拒否しない。
+    pyfltr: allow-comment
+    """
     if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=source):
         return
-    reject_unfilled_placeholders(body, frontmatter, entry_type=entry_type, source=source, intake_name=intake_name)
-    problems = _plan_structure.awi_body_problems(body, allow_legacy=allow_legacy)
+    if check_layout:
+        reject_unfilled_placeholders(body, frontmatter, entry_type=entry_type, source=source, intake_name=intake_name)
+    problems = _plan_structure.awi_body_problems(body, allow_legacy=allow_legacy, check_layout=check_layout)
     if not problems:
         return
     order = "、".join(_plan_structure.REQUEST_H2_ORDER)
     required = "、".join(_plan_structure.REQUEST_H2_REQUIRED)
+    if not check_layout and intake_name is not None:
+        raise WebInputError(
+            f"{intake_name}: " + "。".join(problems),
+            next_action=f"元の本文と比べて欠けた部分を補い、保存し直す。新形式はH1を1つ置き、{required}へ本文を書く",
+        )
     if intake_name is not None:
         raise WebInputError(
             f"{intake_name}: " + "。".join(problems),

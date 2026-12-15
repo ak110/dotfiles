@@ -12,6 +12,8 @@ from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.serve import process_loop_status, wi_operations, wi_routes
 from agent_toolkit._atk.wi import add, branches, entries, listing, listing_candidates, readiness, sync, uwi_thread
+from agent_toolkit._atk.wi import mutations as wi_mutations
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 
@@ -257,6 +259,43 @@ def test_web_add_preserves_legacy_proposal_deduplication(tmp_path: pathlib.Path)
     assert not operations.add([metadata + "# 別の本文を同じIDで再送"], entry_type="awi", target_repo="github.com/example/repo")
     assert [path.name for path in entries.iter_entry_paths(tmp_path)] == [name]
     assert "最初の本文" in entries.entry_path(tmp_path, name).read_text(encoding="utf-8")
+
+
+_APPENDED_LAYOUT = (
+    "# 題名\n\n## 反映内容と反映先\n\n変更\n\n## 完成条件\n\n- 条件\n\n"
+    "## 処理結果\n\n- 経過\n\n## 原因分析\n\n- 原因: 実装誤り\n\n### ユーザー指摘の逐語引用\n\n> {{原文}}\n"
+)
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    ("edited_body", "rejected"),
+    [("本文だけ直す", None), ("必須節", "非空の必須節"), ("H1", "H1には"), ("空の節", "本文が空の節")],
+)
+def test_web_edit_checks_only_missing_parts_of_agent_awi(
+    tmp_path: pathlib.Path, edited_body: str, rejected: str | None
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
+    path = entries.entry_path(notes, "20261214-151508-001.md")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    original = (
+        "---\ntarget_repo: github.com/example/repo\ntype: awi\nstate: inbox\nsource: intervene\n---\n\n" + _APPENDED_LAYOUT
+    )
+    path.write_text(original, encoding="utf-8")
+    edited = original.replace("変更\n", "変更した本文\n")
+    if rejected is not None:
+        edited = {
+            "必須節": edited.replace("## 反映内容と反映先\n\n変更した本文\n\n", ""),
+            "H1": edited.replace("# 題名\n\n", ""),
+            "空の節": edited.replace("- 条件\n\n", ""),
+        }[edited_body]
+        with pytest.raises(WebInputError, match=rejected):
+            wi_operations.Operations(notes).edit("inbox", path.name, edited, original)
+        return
+    assert wi_operations.Operations(notes).edit("inbox", path.name, edited, original)
+    assert path.read_text(encoding="utf-8") == edited
+    with pytest.raises(WebInputError, match="未置換のプレースホルダー"):
+        wi_mutations.edit_entry_content(notes, state="inbox", filename=path.name, content=edited.replace("条件", "別の条件"))
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

@@ -5,7 +5,7 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import frontmatter, layout
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY, question_json
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
@@ -83,26 +83,6 @@ def test_key_references_keep_their_current_resolution(
 )
 def test_human_awi_and_uwi_keep_placeholders(add: Callable[..., int], message: str, options: tuple[str, ...]) -> None:
     assert add(message, *options) == 0
-
-
-def test_batch_rejects_placeholder_in_prose(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    notes = _setup_notes(tmp_path)
-    git_repository.init_repository(notes)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    entry = frontmatter.serialize_frontmatter(
-        {"type": "awi", "target_repo": "github.com/example/repo", "source": "agent"}, f"\n{AGENT_AWI_BODY}\n\n{_PROSE}\n"
-    )
-    batch = tmp_path / "batch.md"
-    batch.write_text(f"### 20240101-000000-001.md\n{entry}", encoding="utf-8")
-
-    with pytest.raises(SystemExit) as result:
-        atk.main(["wi", "add", "--batch", "--body-file", str(batch)], home=tmp_path, now=_FIXED_DT)
-
-    assert result.value.code == 1
-    assert _REJECTED in capsys.readouterr().err
-    assert not list(layout.iter_entry_paths(notes))
 
 
 @pytest.fixture(name="stored")

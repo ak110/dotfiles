@@ -125,7 +125,9 @@ def _validate_entry(name: str, raw_text: str) -> BatchEntry:
         _wi_repo.resolve_repo_id_or_raise(target_repo, warn_non_origin=True)
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(f"AWI本文が実質空です: {name}", next_action="本文を記入して再投入する")
-    check_agent_awi_sections(body, frontmatter, entry_type=str(entry_type), source=None, intake_name=name, allow_legacy=True)
+    check_agent_awi_sections(
+        body, frontmatter, entry_type=str(entry_type), source=None, intake_name=name, allow_legacy=True, check_layout=False
+    )
     return BatchEntry(original_name=name, raw_text=raw_text, frontmatter=frontmatter, body=body)
 
 
