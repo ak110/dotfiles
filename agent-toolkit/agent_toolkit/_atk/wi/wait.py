@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -25,9 +26,14 @@ def index_stamp(path: Path) -> str | None:
     """目印を取得できない場合はNoneを返す。前回と同じ目印としては扱わない。  pyfltr: allow-comment"""
     try:
         stat = path.stat()
+        with path.open("rb") as handle:
+            tail_bytes = min(stat.st_size, 32)
+            if tail_bytes > 0:
+                handle.seek(-tail_bytes, os.SEEK_END)
+            tail = handle.read(tail_bytes).hex()
     except OSError:
         return None
-    return f"{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ctime_ns}"
+    return f"{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ctime_ns}:{tail}"
 
 
 def prepare_args(args: argparse.Namespace) -> None:

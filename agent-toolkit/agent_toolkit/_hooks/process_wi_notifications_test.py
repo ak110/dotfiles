@@ -332,3 +332,37 @@ def test_thread_answered_before_start_is_not_new_but_later_posts_are(
     notice = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert name in notice and "新たに回答されたUWI" in notice
     assert process_wi_notifications.build_notice(_SESSION) is None, "同じ投稿は1回だけ届ける"
+
+
+def test_build_notice_detects_same_second_same_size_commit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from agent_toolkit._atk.wi import uwi_thread
+
+    notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
+    index = notes / ".git" / "index"
+    real_stat = pathlib.Path.stat
+
+    def coarse_stat(self: pathlib.Path, *, follow_symlinks: bool = True) -> object:
+        st = real_stat(self, follow_symlinks=follow_symlinks)
+        if self == index:
+            return SimpleNamespace(
+                st_ino=100,
+                st_size=st.st_size,
+                st_mtime_ns=1700000000 * 10**9,
+                st_ctime_ns=1700000000 * 10**9,
+            )
+        return st
+
+    monkeypatch.setattr(pathlib.Path, "stat", coarse_stat)
+    question = uwi_thread.QuestionInput("どちらにしますか？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), None, None)
+    thread = uwi_thread.new_question_thread(question)
+    thread = thread.with_posts([*thread.posts, uwi_thread.user_post("A")])
+    name = _save_thread(notes, 8, thread)
+    _record_start(notes)
+    assert process_wi_notifications.build_notice(_SESSION) is None
+    thread = thread.with_posts([*thread.posts, uwi_thread.question_post(question), uwi_thread.user_post("B")])
+    _save_thread(notes, 8, thread)
+    _commit(notes)
+    notice = process_wi_notifications.build_notice(_SESSION)
+    assert notice is not None and name in str(notice.text) and "新たに回答されたUWI" in str(notice.text)
