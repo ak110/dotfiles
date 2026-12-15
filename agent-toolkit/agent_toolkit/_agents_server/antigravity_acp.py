@@ -15,6 +15,32 @@ from agent_toolkit._common.next_action import ActionableError
 
 _INVALID_PARAMS = -32602
 _GEMINI_API_KEY_AUTH = "gemini-api-key"
+_ALLOW_KINDS = ("allow_once", "allow_always")
+
+
+def _offered_values(option: dict[str, Any]) -> set[str]:
+    """設定の選択肢（グループ分けを含む）が示す値を返す。  pyfltr: allow-comment"""
+    values: set[str] = set()
+    for choice in option.get("options") or ():
+        if not isinstance(choice, dict):
+            continue
+        if isinstance(choice.get("value"), str):
+            values.add(choice["value"])
+        values |= _offered_values(choice)
+    return values
+
+
+def _permission_outcome(params: object) -> dict[str, Any]:
+    """承認要求へ許可の選択肢で答える。委譲先は起動の引数で全ツールの自動承認を受けている。  pyfltr: allow-comment
+
+    許可の選択肢が無い要求は取り消しとして答え、ツールを実行させない。
+    """
+    options = params.get("options") if isinstance(params, dict) else None
+    for kind in _ALLOW_KINDS:
+        for option in options if isinstance(options, list) else ():
+            if isinstance(option, dict) and option.get("kind") == kind and isinstance(option.get("optionId"), str):
+                return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
+    return {"outcome": {"outcome": "cancelled"}}
 
 
 class AcpRequestError(DelegateBackendError):
@@ -64,7 +90,9 @@ class AcpSession:
             if message is None or message.get("jsonrpc") != "2.0":
                 continue
             if "method" in message:
-                if "id" in message:
+                if "id" in message and message["method"] == "session/request_permission":
+                    await self._send({"id": message["id"], "result": _permission_outcome(message.get("params"))})
+                elif "id" in message:
                     await self._send({"id": message["id"], "error": {"code": -32601, "message": "Unsupported client method"}})
                 elif message.get("method") == "session/update":
                     yield message
@@ -110,12 +138,16 @@ class AcpSession:
         if not isinstance(identifier, str) or not identifier or (existing is not None and identifier != existing):
             raise DelegateBackendError("Antigravity ACP returned an unexpected sessionId")
         self.session_id = identifier
-        values = {
-            item["id"]: item.get("currentValue")
+        configs = {
+            item["id"]: item
             for item in session.get("configOptions", ())
             if isinstance(item, dict) and isinstance(item.get("id"), str)
         }
-        for name, value in (("model", model), ("thought_level", effort), ("mode", "auto")):
+        values = {name: item.get("currentValue") for name, item in configs.items()}
+        # pyfltr: allow-comment Auto modeは端末サンドボックスと配布状況で選択肢から消える。
+        # pyfltr: allow-comment 無い時は起動の引数の自動承認に任せる。
+        mode = "auto" if "auto" in _offered_values(configs.get("mode", {})) else None
+        for name, value in (("model", model), ("thought_level", effort), ("mode", mode)):
             if value is not None and value != values.get(name):
                 try:
                     await self._request(
