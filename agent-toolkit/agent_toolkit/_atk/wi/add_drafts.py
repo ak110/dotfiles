@@ -369,12 +369,26 @@ class DraftBasis:
             raise WebInputError(f"{error.reason}（宛先: {ref}、{self.label()}）", next_action=error.next_action) from error
         missing: list[str] = []
         overlaps: list[str] = []
+        resolved: dict[str, frozenset[str]] = {}
+
+        def read_paths(reference: str) -> frozenset[str]:
+            # ディレクトリの言及は検索範囲や反映先を示すため照合せず、スキルの入口だけを前提とする。  pyfltr: allow-comment
+            if reference not in resolved:
+                kinds = {git("cat-file", "-t", f"{commit}:{reference}").stdout.strip() for commit in (tip, base)}
+                if "tree" not in kinds:
+                    resolved[reference] = frozenset({reference})
+                else:
+                    entry = f"{reference}/SKILL.md"
+                    present = any(git("cat-file", "-e", f"{commit}:{entry}").returncode == 0 for commit in (tip, base))
+                    resolved[reference] = frozenset({entry} if present else ())
+            return resolved[reference]
+
         for position, body in enumerate(bodies):
-            referenced = referenced_paths(body, roots, root_files)
-            if not referenced:
+            files = frozenset().union(*(read_paths(name) for name in referenced_paths(body, roots, root_files)))
+            if not files:
                 missing.append(f"{position + 1}件目")
                 continue
-            overlapped = [path for path in advance.paths if any(_covers(name, path) for name in referenced)]
+            overlapped = [path for path in advance.paths if path in files]
             if overlapped:
                 overlaps.append(f"{position + 1}件目の原稿: " + "、".join(overlapped))
         if overlaps:
@@ -481,16 +495,6 @@ def referenced_paths(body: str, roots: collections.abc.Set[str], root_files: col
         elif path.split("/", 1)[0] in roots:
             found.add(path)
     return frozenset(found)
-
-
-def _covers(reference: str, path: str) -> bool:
-    """参照がファイルなら同じパス、ディレクトリならその直下のファイルを覆う。  pyfltr: allow-comment
-
-    本文が名指しするファイルは読んだ前提であり、ディレクトリの言及は反映先や検索範囲を示すことが多い。
-    配下のすべての変更を重なりとすると、`agent-toolkit/skills`のような広い言及だけで無関係な変更が拒否の理由になるため、
-    ディレクトリは直下の追加・削除・変更だけを前提の変化として扱う。
-    """
-    return path == reference or (path.startswith(f"{reference}/") and "/" not in path[len(reference) + 1 :])
 
 
 @dataclasses.dataclass(frozen=True)
