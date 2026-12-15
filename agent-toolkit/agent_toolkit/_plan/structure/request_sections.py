@@ -32,14 +32,14 @@ def _is_legacy(sections: list[tuple[str, bool]], allow_legacy: bool) -> bool:
     return allow_legacy and any(name in REQUEST_H2_LEGACY for name, _ in sections)
 
 
-def awi_body_problems(text: str, *, allow_legacy: bool = False) -> list[str]:
+def awi_body_problems(text: str, *, allow_legacy: bool = False, check_layout: bool = True) -> list[str]:
     sections = request_sections(text)
-    problems = request_section_problems(sections, allow_legacy=allow_legacy)
+    problems = request_section_problems(sections, allow_legacy=allow_legacy, check_order=check_layout)
     if not _is_legacy(sections, allow_legacy):
         headings = markdown_headings.top_level_atx_headings(text, 1)
         if len(headings) != 1 or not headings[0][1].strip():
             problems.insert(0, f"H1には空でない見出しが1つ必要です（{len(headings)}件）")
-    if nested := _nested_quotation_headings(text):
+    if check_layout and (nested := _nested_quotation_headings(text)):
         problems.append(
             f"{REQUEST_H2_QUOTATION}をH3以下の見出しに置いています（{'、'.join(nested)}）。"
             f"引用は出所を添えてH2「{REQUEST_H2_QUOTATION}」に置くか、"
@@ -67,7 +67,9 @@ def _nested_quotation_headings(text: str) -> list[str]:
     return invalid
 
 
-def request_section_problems(sections: list[tuple[str, bool]], *, allow_legacy: bool = False) -> list[str]:
+def request_section_problems(
+    sections: list[tuple[str, bool]], *, allow_legacy: bool = False, check_order: bool = True
+) -> list[str]:
     filled = {name for name, has_body in sections if has_body}
     appeared = [name for name, _has_body in sections if name in _READ_ORDER]
     problems: list[str] = []
@@ -81,6 +83,6 @@ def request_section_problems(sections: list[tuple[str, bool]], *, allow_legacy: 
     ]:
         problems.append(f"本文が空の節があります: {'、'.join(empty)}")
     order_indexes = [_READ_ORDER.index(name) for name in appeared]
-    if order_indexes != sorted(order_indexes):
+    if check_order and order_indexes != sorted(order_indexes):
         problems.append(f"H2の順序が規定と異なります: {'、'.join(appeared)}")
     return problems

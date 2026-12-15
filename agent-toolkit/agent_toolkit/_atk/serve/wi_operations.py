@@ -815,6 +815,7 @@ class Operations:
                 storage=self._storage,
                 expected_content=expected_content,
                 allow_terminal=True,
+                check_layout=False,
             )
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
