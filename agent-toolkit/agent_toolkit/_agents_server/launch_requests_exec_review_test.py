@@ -94,6 +94,49 @@ def test_exec_review_legacy_wi_names(tmp_path: pathlib.Path, separator: str, sav
 @pytest.mark.parametrize(
     "record, expected",
     [
+        pytest.param(None, {_WI_FIRST, _WI_SECOND, _WI_REFERENCE}, id="plan-only"),
+        pytest.param("記録なし", {_WI_FIRST, _WI_SECOND, _WI_REFERENCE}, id="no-record"),
+        pytest.param(_WI_EXCLUDED, {_WI_FIRST, _WI_SECOND, _WI_REFERENCE, _WI_EXCLUDED}, id="outside-plan-added"),
+        pytest.param(f"{_WI_FIRST}、{_WI_SECOND}", {_WI_FIRST, _WI_SECOND}, id="partial-integration"),
+        pytest.param(f"{_WI_FIRST}、{_WI_EXCLUDED}", {_WI_FIRST, _WI_EXCLUDED}, id="partial-with-outside"),
+    ],
+)
+@pytest.mark.parametrize("basis", ["計画", "計画、WI"])
+def test_exec_review_wi_names_with_plan(tmp_path: pathlib.Path, basis: str, record: str | None, expected: set[str]) -> None:
+    """`WI記録`が計画の関連WIを名指しすれば計画側をその分に限定し、計画にないWIは加える。  pyfltr: allow-comment"""
+    plan = tmp_path / "plan.md"
+    plan.write_text(
+        f"---\nlaunch_route: implement\ntarget_repo: {tmp_path}\nrelated_wis:\n"
+        + "".join(f"  - {name}\n" for name in (_WI_FIRST, _WI_SECOND, _WI_REFERENCE))
+        + "---\n\n# 計画\n",
+        encoding="utf-8",
+    )
+    params = {"レビュー基準": basis, "計画": str(plan)}
+    if record is not None:
+        params["WI記録"] = record
+    assert launch_requests_materials.exec_review_wi_names(params) == expected
+
+
+def test_exec_review_plan_basis_reads_only_explicit_targets(tmp_path: pathlib.Path) -> None:
+    """基準が`計画`だけの時、説明だけの記録は計画の全件を保ち、壊れた`対象WI:`の行は拒否する。  pyfltr: allow-comment"""
+    plan = tmp_path / "plan.md"
+    plan.write_text(
+        f"---\nlaunch_route: implement\ntarget_repo: {tmp_path}\nrelated_wis:\n"
+        f"  - {_WI_FIRST}\n  - {_WI_SECOND}\n---\n\n# 計画\n",
+        encoding="utf-8",
+    )
+    params = {"レビュー基準": "計画", "計画": str(plan), "WI記録": f"参考: {_WI_FIRST}"}
+    assert launch_requests_materials.exec_review_wi_names(params) == {_WI_FIRST, _WI_SECOND}
+    params["WI記録"] = f"参考: {_WI_SECOND}\n対象WI: {_WI_FIRST}"
+    assert launch_requests_materials.exec_review_wi_names(params) == {_WI_FIRST}
+    params["WI記録"] = f"対象WI: {_WI_FIRST} を確認する"
+    with pytest.raises(ActionableError, match="WIファイル名だけ"):
+        launch_requests_materials.exec_review_wi_names(params)
+
+
+@pytest.mark.parametrize(
+    "record, expected",
+    [
         pytest.param("対象WI:", "行が空", id="empty"),
         pytest.param(f"対象WI: {_WI_FIRST}\n対象WI: {_WI_SECOND}", "行が重複", id="duplicate"),
         pytest.param(f"参考: {_WI_FIRST}", "WIファイル名だけ", id="prose"),
@@ -129,7 +172,9 @@ async def test_exec_review_invalid_wi_record_preflight(
 
 
 @pytest.mark.parametrize("source", ["queue", "saved-originals"])
-@pytest.mark.parametrize("case", ["valid", "valid-direct", "missing-body", "missing-condition", "plan-and-wi"])
+@pytest.mark.parametrize(
+    "case", ["valid", "valid-direct", "missing-body", "missing-condition", "plan-and-wi", "plan-partial", "plan-only-partial"]
+)
 @pytest.mark.asyncio
 async def test_exec_review_explicit_wi_targets_preflight(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str, case: str
@@ -171,13 +216,21 @@ async def test_exec_review_explicit_wi_targets_preflight(
         plan = tmp_path / "plan.md"
         plan.write_text(f"# 計画\n## 概要\n### 計画メタ情報\n- 関連WI:\n  - {_WI_FIRST}: 要求\n", encoding="utf-8")
         params.update({"レビュー基準": "計画、WI", "計画": str(plan)})
+    if case in {"plan-partial", "plan-only-partial"}:
+        plan = tmp_path / "plan.md"
+        plan.write_text(
+            "# 計画\n## 概要\n### 計画メタ情報\n- 関連WI:\n"
+            + "".join(f"  - {name}: 要求\n" for name in (_WI_FIRST, _WI_SECOND, _WI_REFERENCE)),
+            encoding="utf-8",
+        )
+        params.update({"レビュー基準": "計画、WI" if case == "plan-partial" else "計画", "計画": str(plan)})
     if source == "saved-originals":
         manifest = tmp_path / "originals.json"
         manifest.write_text(json.dumps(originals), encoding="utf-8")
         params["評価用WI原本"] = str(manifest)
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
-    if case in {"valid", "valid-direct", "plan-and-wi"}:
+    if case in {"valid", "valid-direct", "plan-and-wi", "plan-partial", "plan-only-partial"}:
         response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
         assert response["session_id"] == "review"
         sender.assert_awaited_once()

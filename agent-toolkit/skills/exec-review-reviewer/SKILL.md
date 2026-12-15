@@ -113,11 +113,12 @@ review-standardsの「指摘内容」とレビュー手順書の「返却前の�
 1. 開始時点は、`開始時のHEAD`があればその値、なければ`計画`を含むときは実装着手前の作業ツリー、`CI記録`だけのときは`原因commitOID`の親commitとする。
    差分を取る直前に、開始時点とレビュー対象HEADを具体的なcommitへ解決する。
 2. 基準ごとの要求を読む。
-   - `計画`: 処理対象WI一覧の`related_wis`が列挙したWIの本文。
+   - `計画`: 処理対象WI一覧の`related_wis`のうち、手順3の対象WIの本文。
      本文の節を持つ保存済みの計画では、write-planが定める旧形式の対応で読む計画のH1直下の要約と要求を書く節も含める。
    - `CI記録`: 7項目の各項目。
    - `WI`: 要求、完成条件、由来、採否。
-3. 対象WIは、`WI記録`の名前だけの一覧か`対象WI:`の明示行と、計画の`related_wis`の和集合とする（`processing`、`adopted`、`rejected`などの状態によらない）。
+3. 対象WIは、`agent-toolkit:exec-review-reviewer/references/reviewer-inputs.md`「入力」の定義で決める（`processing`、`adopted`、`rejected`などの状態によらない）。
+   `WI記録`から読むのは、名前だけの一覧か`対象WI:`の明示行とする。
    残りの説明や参考・除外の記述から対象を増やさない。
    計画の由来と採否は再利用し、原文との具体的な反証がある単位だけ根拠を示して訂正する。
 4. 対象WIの本文は、`評価用WI原本`があればその一覧から、なければ対象worktreeで`atk wi show`で取得する（複数件の取得はmanage-wiの手順に従う）。
