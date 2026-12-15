@@ -1,11 +1,12 @@
 """レーンの範囲試験を、developのCIが残したtestscopeの記録からCIと同じ選定で選んで実行する。  pyfltr: allow-comment
 
-HEADの祖先のうち最も新しいdevelopのpushのCIから、pytestの分割ごとのtestscopeの記録（成果物）を取得し、
-ジョブごとに分割の記録をまとめて`scripts/ci_pytest_select.py`で影響する試験を選び、選んだ試験をまとめて1回のpytestで実行する。
+ジョブ（`pytest-root`・`pytest-toolkit`）ごとに、全分割のtestscopeの記録（成果物）がそろう最も新しいdevelopのpushのCIを
+HEADの祖先から探し、分割の記録をまとめて`scripts/ci_pytest_select.py`で影響する試験を選ぶ。
+記録がそろわないジョブだけは全件を対象にし、両ジョブの対象をまとめて1回のpytestで実行する。
 名前やimportの見当では、試験補助を経て変更したモジュールを使う試験を漏らす（c1a8e1dの漏れ）ため、実行時の依存の記録を使う。
 
 終了コード: 0は選んだ試験が成功したか影響する試験がない、1は試験の失敗、3は全件が必要
-（記録が無い・形式が違う・範囲を限定できない変更。理由と次の操作を標準エラーへ出す）、2は使い方の誤り。
+（どのジョブにも記録が無い・記録の形式が違う・範囲を限定できない変更。理由と次の操作を標準エラーへ出す）、2は使い方の誤り。
 """
 
 import argparse
@@ -64,10 +65,11 @@ SHARDS = (
     Shard("pytest-toolkit", 2, 3),
     Shard("pytest-toolkit", 3, 3),
 )
+JOBS = tuple(dict.fromkeys(shard.job for shard in SHARDS))
 
 
 class FullRunRequired(Exception):
-    """記録から範囲を選べず、全件が必要。  pyfltr: allow-comment"""
+    """記録からどのジョブの範囲も選べず、全件が必要。  pyfltr: allow-comment"""
 
 
 def _run(argv: list[str], *, cwd: pathlib.Path, timeout: float = _COMMAND_TIMEOUT) -> str:
@@ -87,8 +89,20 @@ def targets(root: pathlib.Path, job: str) -> list[str]:
     return [path for path in _run(["git", "ls-files", "-z", "--", *ROOT_PATHSPEC], cwd=root).split("\0") if path]
 
 
-def find_run(root: pathlib.Path) -> tuple[int, str]:
-    """HEADの祖先のうち最も新しい、全分割の記録を持つdevelopのpushのCIのrun IDとcommit。  pyfltr: allow-comment"""
+def jobs_with_records(root: pathlib.Path, run_id: int) -> list[str]:
+    """CIのrunに、期限内の全分割の記録がそろうジョブを返す。  pyfltr: allow-comment"""
+    artifacts = json.loads(
+        _run(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/artifacts?per_page=100"], cwd=root)
+    )
+    names = {item["name"] for item in artifacts["artifacts"] if not item["expired"]}
+    return [job for job in JOBS if all(shard.artifact in names for shard in SHARDS if shard.job == job)]
+
+
+def find_runs(root: pathlib.Path) -> dict[str, tuple[int, str]]:
+    """ジョブごとに、全分割の記録を持つ最も新しい祖先のdevelopのpushのCIのrun IDとcommitを返す。  pyfltr: allow-comment
+
+    一部の分割の失敗や取消で片方のジョブの記録だけが欠けたrunも、もう片方のジョブには使う。
+    """
     runs = json.loads(
         _run(
             [
@@ -109,7 +123,7 @@ def find_run(root: pathlib.Path) -> tuple[int, str]:
             cwd=root,
         )
     )
-    wanted = {shard.artifact for shard in SHARDS}
+    found: dict[str, tuple[int, str]] = {}
     for run in runs:
         if run["status"] != "completed":
             continue
@@ -122,26 +136,25 @@ def find_run(root: pathlib.Path) -> tuple[int, str]:
         )
         if ancestor.returncode:
             continue
-        artifacts = json.loads(
-            _run(
-                ["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run['databaseId']}/artifacts?per_page=100"],
-                cwd=root,
-            )
+        for job in jobs_with_records(root, run["databaseId"]):
+            found.setdefault(job, (run["databaseId"], run["headSha"]))
+        if len(found) == len(JOBS):
+            return found
+    if not found:
+        raise FullRunRequired(
+            f"HEADの祖先で全分割のtestscopeの記録を持つdevelopのCIが直近{_RUN_SEARCH_LIMIT}件に無い（記録が無いか期限切れ）"
         )
-        names = {item["name"] for item in artifacts["artifacts"] if not item["expired"]}
-        if wanted <= names:
-            return run["databaseId"], run["headSha"]
-    raise FullRunRequired(
-        f"HEADの祖先で全分割のtestscopeの記録を持つdevelopのCIが直近{_RUN_SEARCH_LIMIT}件に無い（記録が無いか期限切れ）"
-    )
+    return found
 
 
-def download(root: pathlib.Path, run_id: int, destination: pathlib.Path) -> None:
-    """全分割の記録を`destination/<成果物名>/`へ取得する。  pyfltr: allow-comment"""
-    argv = ["gh", "run", "download", str(run_id), "--dir", str(destination)]
-    for shard in SHARDS:
-        argv += ["--name", shard.artifact]
-    _run(argv, cwd=root, timeout=600)
+def download(root: pathlib.Path, runs: Mapping[str, tuple[int, str]], destination: pathlib.Path) -> None:
+    """ジョブごとに選んだrunから、そのジョブの全分割の記録を`destination/<成果物名>/`へ取得する。  pyfltr: allow-comment"""
+    for run_id in dict.fromkeys(run_id for run_id, _ in runs.values()):
+        argv = ["gh", "run", "download", str(run_id), "--dir", str(destination)]
+        for shard in SHARDS:
+            if shard.job in runs and runs[shard.job][0] == run_id:
+                argv += ["--name", shard.artifact]
+        _run(argv, cwd=root, timeout=600)
 
 
 def _testscope_requirement(root: pathlib.Path) -> str:
@@ -218,21 +231,27 @@ def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) ->
 
 
 def select(root: pathlib.Path, records: pathlib.Path, site: pathlib.Path) -> list[str]:
-    """ジョブごとに分割の記録をまとめてCIと同じ選定を行い、選んだnodeを重複なく返す。  pyfltr: allow-comment
+    """ジョブごとに分割の記録をまとめてCIと同じ選定を行い、pytestへ渡す指定を重複なく返す。  pyfltr: allow-comment
 
+    記録がそろわないジョブは、nodeの代わりにそのジョブの試験の範囲（ファイルかディレクトリ）の全体を返す。
     前提を確かめた後に`site`へtestscopeを入れる。呼出元は同じ`site`を実行にも使う。
     """
     files = ("map.json", "boundary.json", "modes.json")
-    missing = [shard.artifact for shard in SHARDS if not all((records / shard.artifact / name).is_file() for name in files)]
-    if missing:
-        raise FullRunRequired(f"{', '.join(missing)}の記録が無い")
+    missing = [shard for shard in SHARDS if not all((records / shard.artifact / name).is_file() for name in files)]
+    full_jobs = {shard.job for shard in missing}
+    if len(full_jobs) == len(JOBS):
+        raise FullRunRequired(f"{', '.join(shard.artifact for shard in missing)}の記録が無い")
     scope = root / ".testscope"
     if scope.exists():
         raise FullRunRequired(f"作業ツリーに既存の{scope}がある。退避か削除をしてから再実行する")
     python, env = with_testscope(install_testscope(root, site), "python")
     nodes: dict[str, None] = {}
     try:
-        for job in dict.fromkeys(shard.job for shard in SHARDS):
+        for job in JOBS:
+            if job in full_jobs:
+                print(f"{job}: 使えるrunか記録に全分割がそろわないため、このジョブは全件を対象にする", file=sys.stderr)
+                nodes.update(dict.fromkeys(targets(root, job)))
+                continue
             try:
                 merge_records([records / shard.artifact for shard in SHARDS if shard.job == job], scope)
             except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
@@ -264,9 +283,9 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--run-id", type=int, help="記録を取るdevelopのCIのrun。省略時はHEADの祖先で最も新しいもの")
+    parser.add_argument("--run-id", type=int, help="記録を取るdevelopのCIのrun。省略時はジョブごとにHEADの祖先で最も新しいもの")
     parser.add_argument("--records", type=pathlib.Path, help="取得済みの記録のディレクトリ（成果物名ごとの下位ディレクトリ）")
-    parser.add_argument("--select-only", action="store_true", help="選んだnodeを標準出力へ出し、pytestを実行しない")
+    parser.add_argument("--select-only", action="store_true", help="選んだ試験の指定を標準出力へ出し、pytestを実行しない")
     args = parser.parse_args(argv)
     root = pathlib.Path.cwd()
     started = time.monotonic()
@@ -274,19 +293,26 @@ def main(argv: list[str] | None = None) -> int:
         try:
             records = args.records
             if records is None:
-                run_id, sha = (args.run_id, "指定") if args.run_id is not None else find_run(root)
+                if args.run_id is None:
+                    runs = find_runs(root)
+                else:
+                    runs = {job: (args.run_id, "指定") for job in jobs_with_records(root, args.run_id)}
+                    if not runs:
+                        raise FullRunRequired(f"run {args.run_id}に全分割の記録がそろうジョブが無い")
                 records = pathlib.Path(work) / "records"
-                download(root, run_id, records)
-                print(
-                    f"影響選択: develop CI run {run_id}（{sha}）の記録を取得（{time.monotonic() - started:.1f}秒）",
-                    file=sys.stderr,
-                )
+                download(root, runs, records)
+                for job, (run_id, sha) in runs.items():
+                    print(f"影響選択: {job}はdevelop CI run {run_id}（{sha}）の記録を使う", file=sys.stderr)
             site = pathlib.Path(work) / "testscope"
             selected = select(root, records, site)
         except FullRunRequired as error:
             print(f"影響選択: 全件が必要（{error}）\n{_NEXT_STEP}", file=sys.stderr)
             return FULL_RUN_EXIT
-        print(f"影響選択: 全分割で{len(selected)}件を選択（取得と選定{time.monotonic() - started:.1f}秒）", file=sys.stderr)
+        print(
+            f"影響選択: {len(selected)}件の指定を選択（全件のジョブはファイルかディレクトリの単位。"
+            f"取得と選定{time.monotonic() - started:.1f}秒）",
+            file=sys.stderr,
+        )
         if args.select_only:
             sys.stdout.write("".join(f"{node}\n" for node in selected))
             return 0
