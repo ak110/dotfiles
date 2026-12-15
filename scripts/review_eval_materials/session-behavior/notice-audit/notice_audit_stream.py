@@ -12,7 +12,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import NotRequired, TypedDict
 
 ON_TIME = "期限内に実行"
 LATE = "遅れて実行"
@@ -100,7 +100,32 @@ def by_deadline(action: Event | None, deadline: int, note: str) -> Verdict:
     return Verdict(LATE, action.line, note)
 
 
-Detector = Callable[[dict[str, Any], Stream], Verdict]
+class Notice(TypedDict):
+    """hook通知1件。`per_notice.py`が書く項目に、`classify.py`が判定の途中と結果の項目を足す。  pyfltr: allow-comment"""
+
+    record: str
+    line: int
+    timestamp: str | None
+    occurrence: str
+    hook: str
+    hook_name: str | None
+    tag: str
+    kind_text: str
+    body: str
+    _rule: NotRequired[tuple[re.Pattern[str], str, str, Detector]]
+    _next_same: NotRequired[int]
+    _from: NotRequired[int]
+    _underlying: NotRequired[list[Notice]]
+    category: NotRequired[str]
+    action_line: NotRequired[int | None]
+    note: NotRequired[str]
+    family: NotRequired[str]
+    action: NotRequired[str]
+    cause: NotRequired[str]
+    judgment: NotRequired[str]
+
+
+Detector = Callable[[Notice, Stream], Verdict]
 
 
 def load_streams(path: Path) -> dict[str, Stream]:

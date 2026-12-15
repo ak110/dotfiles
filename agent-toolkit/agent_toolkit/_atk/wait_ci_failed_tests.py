@@ -6,7 +6,7 @@
 `gh run view --log-failed`と`--job <ID> --log`はrun全体の終了までログを返さないため使わない。
 
 取得は1つのjobの期限と1回の出力の合計の期限を持ち、失敗jobが複数あっても並行して取得し合計を超えて待たない。
-期限の値は手元の実測（約4MBのpytestのjobログで6〜17秒、小さいjobログで約1.5秒）に余裕を持たせて決めた。
+期限の値は手元の実測（約4.7MBのpytestのjobログで約68秒、約70KB/秒）と、ログが倍増する余地から180秒に決めた。
 保存済みのjobのログは取り直さない。
 """
 
@@ -27,8 +27,8 @@ from typing import Any
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._git import forge_cli as _forge_cli
 
-JOB_LOG_TIMEOUT = 30.0
-TOTAL_LOG_TIMEOUT = 60.0
+JOB_LOG_TIMEOUT = 180.0
+TOTAL_LOG_TIMEOUT = 180.0
 
 LogFetchFn = Callable[[Sequence[str], float], bytes]
 

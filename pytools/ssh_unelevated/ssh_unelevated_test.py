@@ -262,9 +262,12 @@ def test_runner_records_output_and_exit_code(
         pytest.param("pwsh", marks=_requires_pwsh),
         pytest.param(
             "powershell",
-            marks=pytest.mark.skipif(
-                sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要"
-            ),
+            marks=[
+                pytest.mark.windows,
+                pytest.mark.skipif(
+                    sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要"
+                ),
+            ],
         ),
     ],
 )

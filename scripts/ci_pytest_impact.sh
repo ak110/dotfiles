@@ -35,6 +35,4 @@ test -s .testscope/boundary.json
 test -s .testscope/modes.json
 if [[ "${PYTEST_RECORD:-}" == true ]]; then
     echo "impact_record=true" >>"$GITHUB_OUTPUT"
-else
-    echo "impact_baseline=true" >>"$GITHUB_OUTPUT"
 fi

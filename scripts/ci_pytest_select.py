@@ -34,6 +34,9 @@ _UNSCOPED_NAMES = frozenset({"conftest.py", ".gitignore"})
 _RESULT_NEUTRAL = frozenset(
     {".pyfltr-comment-baseline.json", "agent-toolkit/agent_toolkit/_testing/test_durations.json", golden_paths.LEDGER_PATH}
 )
+# atk serveの静的資産はNodeやブラウザの子プロセス（boundary.json）か、import時のassets.py経由で読まれる。  pyfltr: allow-comment
+_SERVE_STATIC_PREFIX = "agent-toolkit/agent_toolkit/_atk/serve/static/"
+_SERVE_ASSETS_PATH = "agent-toolkit/agent_toolkit/_atk/serve/assets.py"
 
 
 def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> tuple[list[str] | None, str]:
@@ -58,7 +61,7 @@ def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> t
     if found.full:
         return None, found.full
     unscoped = [f for f in found.changed if pathlib.PurePosixPath(f).name in _UNSCOPED_NAMES]
-    unobserved = [f for f in found.unobserved if f not in _RESULT_NEUTRAL]
+    unobserved = [f for f in found.unobserved if f not in _RESULT_NEUTRAL and not f.startswith(_SERVE_STATIC_PREFIX)]
     if unobserved or unscoped:
         return None, f"影響範囲を限定できないファイルの変更: {', '.join(unobserved + unscoped)}"
     collected = _collected_nodes(root, targets, shard)
@@ -67,6 +70,9 @@ def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> t
     unrecorded = {_file(node) for node in collected if node not in mapping["tests"]}
     affected = {_file(node) for node in found.tests}
     boundary_files = {_file(node) for node in boundary} if found.changed else set()
+    static_asset_files = (
+        _dep_files(mapping, _SERVE_ASSETS_PATH) if any(f.startswith(_SERVE_STATIC_PREFIX) for f in found.changed) else set()
+    )
     changed = set(found.changed)
     files = {
         path
@@ -75,6 +81,7 @@ def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> t
         or path in unrecorded
         or path in affected
         or path in boundary_files
+        or path in static_asset_files
         or any(path == prefix or path.startswith(prefix.rstrip("/") + "/") for prefix in found.paths)
     }
     selected = [node for node in collected if _file(node) in files]
@@ -117,6 +124,25 @@ def _golden_nodes(
 
 def _file(node: str) -> str:
     return node.split("::", 1)[0]
+
+
+def _dep_files(mapping: dict[str, object], relative_path: str) -> set[str]:
+    deps = mapping.get("deps")
+    tests = mapping.get("tests")
+    if not isinstance(deps, list) or not isinstance(tests, dict):
+        return set()
+    dep_ids = {
+        index
+        for index, dep in enumerate(deps)
+        if isinstance(dep, str)
+        and (
+            dep.split("::", 1)[0] == relative_path
+            or (len(dep) > 2 and dep[1] == ":" and dep[2:].split("::", 1)[0] == relative_path)
+        )
+    }
+    if not dep_ids:
+        return set()
+    return {_file(node) for node, ids in tests.items() if isinstance(ids, list) and any(item in dep_ids for item in ids)}
 
 
 def _collected_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> list[str] | None:

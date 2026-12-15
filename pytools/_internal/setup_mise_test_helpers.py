@@ -14,19 +14,46 @@ _EXPECTED_ENV_OVERRIDES = {
     "MISE_FETCH_REMOTE_VERSIONS_TIMEOUT": "120s",
 }
 
+
+class _CallRecord(typing.TypedDict):
+    """スタブが記録する`run_subprocess`の呼び出し。試験が照合する引数だけを持つ。  pyfltr: allow-comment"""
+
+    cmd: list[str]
+    args: list[str]
+    env_overrides: dict[str, str] | None
+    timeout: float | None
+    cwd: Path | None
+
+
+class _RegistryWrite(typing.TypedDict):
+    name: str
+    value: str
+    type: int
+
+
+class _WindowsState(typing.TypedDict):
+    """Windows分岐の試験でレジストリのスタブが読み書きする状態。  pyfltr: allow-comment"""
+
+    existing: tuple[str | None, int]
+    system: str
+    writes: list[_RegistryWrite]
+    broadcasts: int
+    shims_dir: Path
+
+
 _LOCKED_ENV = {"MISE_LOCKED": "1", "MISE_LOCKED_SCOPES": "project"}
 
 _EXPECTED_INSTALL_ENV_OVERRIDES = _EXPECTED_ENV_OVERRIDES | _LOCKED_ENV
 
 
-def _expected_env(record: dict[str, typing.Any]) -> dict[str, str]:
+def _expected_env(record: _CallRecord) -> dict[str, str]:
     """呼び出しの種類ごとの期待する環境変数を返す。lockedモードは`install`だけに与える。"""
     return _EXPECTED_INSTALL_ENV_OVERRIDES if record["args"] == ["install"] else _EXPECTED_ENV_OVERRIDES
 
 
 class _MiseSubprocessStub:
     def __init__(self) -> None:
-        self.records: list[dict[str, typing.Any]] = []
+        self.records: list[_CallRecord] = []
 
         self.handlers: dict[
             tuple[str, ...],
@@ -61,7 +88,7 @@ class _MiseSubprocessStub:
                 return handler(list(cmd))
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
-    def calls_for(self, *prefix: str) -> list[dict[str, typing.Any]]:
+    def calls_for(self, *prefix: str) -> list[_CallRecord]:
         return [r for r in self.records if tuple(r["args"][: len(prefix)]) == prefix]
 
 
@@ -114,7 +141,7 @@ def _windows_env(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     mise_stub: _MiseSubprocessStub,
-) -> dict[str, typing.Any]:
+) -> _WindowsState:
     """Windows 分岐のテスト用 fixture。
 
     `_ensure_windows_user_path_has_shims` が利用する `winutils` 関数群と
@@ -130,7 +157,7 @@ def _windows_env(
     shims_dir.mkdir(parents=True)
     monkeypatch.setenv("LOCALAPPDATA", str(localappdata))
 
-    state: dict[str, typing.Any] = {
+    state: _WindowsState = {
         "existing": ("", _WinregFake.REG_SZ),
         "system": "",
         "writes": [],

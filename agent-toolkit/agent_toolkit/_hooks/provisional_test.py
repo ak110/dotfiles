@@ -53,6 +53,7 @@ def test_delivery(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsy
     assert _read(output)["先行適用"][_PATH]["rule"] == "集計日を書く"
     assert "集計日を書く" not in output
     assert "回答だけの依頼" in output
+    assert "次の2ファイルは依頼文の読取範囲にかかわらず読取対象" in output
     assert (
         str(plugin_resources.plugin_root() / "skills" / "work-contract" / "SKILL.md")
         in json.loads(output)["hookSpecificOutput"]["additionalContext"]

@@ -47,6 +47,17 @@ _TEST_PREMISE_PATHS = frozenset({"agent-toolkit/agent_toolkit/_testing/pytest_pl
 # 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。  pyfltr: allow-comment
 _SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
 _SCREEN_SCRIPT_RUNNER = "_run_node_ui"
+_SCREEN_BROWSER_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("agents",), ("browser_agents*_test.py",)),
+    (("plans", "app_plans"), ("browser_plans*_test.py",)),
+    (("process_loop",), ("browser_process_loop*_test.py",)),
+    (("session", "sessions", "app_sessions"), ("browser_session*_test.py",)),
+    (("settings", "app_settings"), ("browser_settings*_test.py",)),
+    (("usage",), ("browser_usage*_test.py",)),
+    (("wi_push",), ("browser_wi*_test.py", "browser_web_push*_test.py")),
+    (("wi", "app_wi"), ("browser_wi*_test.py",)),
+    (("shell",), ("browser_shell*_test.py", "browser_preload_test.py", "browser_layout_stability_test.py")),
+)
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
 
@@ -557,7 +568,38 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         if code := _run_tests(root, executable, others, targets, patterns, label=label):
             return code
         # 前回はpytestの段で失敗して印付きの試験の段へ進んでいないため、印付きの試験は絞らずに選ぶ。  pyfltr: allow-comment
-        return _run_marked_tests(root, executable, others, changed_tests, label=label)
+        marked_tests = [*changed_tests, *(path for path in _screen_browser_tests(root, paths) if path not in changed_tests)]
+        return _run_marked_tests(root, executable, others, marked_tests, label=label)
+
+
+def _screen_browser_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
+    """変わったファイルにserveの静的資産があれば、対応する実ブラウザー試験のファイルを返す。
+
+    画面固有のスクリプト・CSSは対応するグループの`browser_*_test.py`を選び、共通資産や未知のファイルは全件を選ぶ。
+    pyfltr: allow-comment
+    """
+    directory = root / _SCREEN_SCRIPT_DIRECTORY
+    static_files = [pathlib.Path(path) for path in paths if pathlib.Path(path).is_relative_to(directory)]
+    if not static_files:
+        return []
+    serve_dir = directory.parent
+    patterns: set[str] = set()
+    for path in static_files:
+        stem = path.stem
+        matched = next(
+            (
+                globs
+                for prefixes, globs in _SCREEN_BROWSER_GROUPS
+                if any(stem == p or stem.startswith(p + "_") for p in prefixes)
+            ),
+            None,
+        )
+        if matched is None:
+            patterns = {"browser_*_test.py"}
+            break
+        patterns.update(matched)
+    found = {str(test_path) for pattern in patterns for test_path in serve_dir.glob(pattern) if test_path.is_file()}
+    return sorted(found)
 
 
 def _screen_script_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
@@ -659,6 +701,15 @@ def _head(root: pathlib.Path) -> str:
     )
 
 
+class _PyfltrRun(typing.TypedDict):
+    """前回の標準出力に並ぶpyfltrの1回の実行。各行はpyfltrが定める外部のJSONで、項目を固定しない。  pyfltr: allow-comment"""
+
+    header: dict[str, typing.Any]
+    commands: list[dict[str, typing.Any]]
+    diagnostics: list[dict[str, typing.Any]]
+    summary: dict[str, typing.Any] | None
+
+
 def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None, str]:
     """前回の標準出力から失敗した試験ファイルとpytestのrun_idを返す。
 
@@ -669,7 +720,7 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
     identity = next((line[len(_INPUTS_LINE) :] for line in lines if line.startswith(_INPUTS_LINE)), None)
     if identity != _inputs_identity():
         return None, "HEADの外の入力（pyfltrの全体設定の内容、pyfltrかPythonのバージョン）が前回と同じと照合できない"
-    runs: list[dict[str, typing.Any]] = []
+    runs: list[_PyfltrRun] = []
     for line in lines:
         try:
             item = json.loads(line)
@@ -680,7 +731,7 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
         if item.get("kind") == "header":
             runs.append({"header": item, "commands": [], "diagnostics": [], "summary": None})
         elif runs and item.get("kind") in {"command", "diagnostic"}:
-            runs[-1]["commands" if item["kind"] == "command" else "diagnostics"].append(item)
+            (runs[-1]["commands"] if item["kind"] == "command" else runs[-1]["diagnostics"]).append(item)
         elif runs and item.get("kind") == "summary":
             runs[-1]["summary"] = item
     lints, pytest_run = runs[:-1], runs[-1] if runs else None
@@ -713,7 +764,9 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
     failures = sum(len(item.get("messages") or [None]) for item in diagnostics)
     if limit is not None and failures >= limit:
         return None, f"前回のpytestが失敗{failures}件で--maxfail={limit}の打ち切りに達した可能性がある"
-    failed = {str(path if (path := pathlib.Path(name)).is_absolute() else root / path) for name in files}
+    failed = {
+        str(path if (path := pathlib.Path(name)).is_absolute() else root / path) for name in files if isinstance(name, str)
+    }
     return {path for path in failed if pathlib.Path(path).is_file()}, str(pytest_run["header"].get("run_id", "不明"))
 
 

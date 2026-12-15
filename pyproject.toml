@@ -399,8 +399,9 @@ targets = [
     ".claude-plugin/marketplace.json",
     "**/.claude-plugin/plugin.json",
     "**/.claude-plugin/marketplace.json",
+    "agent-toolkit/hooks/*.d.ts",
 ]
-# マニフェストだけでなくプラグインの構成を調べる。
+# マニフェストだけでなくプラグインの構成とtypes参照先の型定義を調べる。
 fast = false
 
 [tool.pyfltr.custom-commands.function-hooks-types]

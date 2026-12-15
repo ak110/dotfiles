@@ -62,7 +62,9 @@ def item_line(item: Mapping[str, Any]) -> str:
         return (
             f"{head} 担当 {item.get('session')} がturnの途中で通知を送った。本文 {item.get('body') or '（保存できなかった）'}"
             "\n  本文の事項へ対処する。担当のturnは続いており、終了は別の項目で届く。"
-        ) + _improvement_note(item)
+            + _improvement_note(item)
+            + _predecessor_note(item)
+        )
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
     if notices := item.get("notices"):
@@ -74,7 +76,15 @@ def item_line(item: Mapping[str, Any]) -> str:
         line += "\n  失敗の診断（同じ追送を再送してよいかの判断に使う）: " + json.dumps(diagnostic, ensure_ascii=False)
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
-    return line + _improvement_note(item)
+    return line + _improvement_note(item) + _predecessor_note(item)
+
+
+def _predecessor_note(item: Mapping[str, Any]) -> str:
+    if not (predecessor := item.get("unconfirmed_predecessor")):
+        return ""
+    return (
+        f"\n  前任（{predecessor}）へ送ったが受理を確かめられなかった。atk agents showなどで処置済みかを確かめてから着手する。"
+    )
 
 
 def _improvement_note(item: Mapping[str, Any]) -> str:

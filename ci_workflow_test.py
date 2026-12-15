@@ -311,14 +311,17 @@ def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, objec
     assert workflow_steps(result)[-1]["run"] == "python3 scripts/ci_result.py"
 
 
-def test_root_pytest_impact_cache_is_isolated_by_shard(workflow_data: dict[str, object]) -> None:
-    steps = workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["pytest-root"]))
-    restore = workflow_mapping(next(step["with"] for step in steps if step.get("id") == "impact-history"))
-    save = workflow_mapping(next(step["with"] for step in steps if str(step.get("uses", "")).startswith("actions/cache/save@")))
-    prefix = str(restore["restore-keys"])
-    assert "${{ matrix.shard }}" in prefix
-    assert restore["key"] == prefix + "${{ github.event.before }}"
-    assert save["key"] == prefix + "${{ github.sha }}"
+def test_pytest_impact_fetches_merged_artifacts_without_actions_cache(workflow_data: dict[str, object]) -> None:
+    jobs = workflow_jobs(workflow_data)
+    for job_name in ("pytest-root", "pytest-toolkit"):
+        job = workflow_mapping(jobs[job_name])
+        permissions = workflow_mapping(job["permissions"])
+        assert permissions.get("actions") == "read"
+        steps = workflow_steps(job)
+        fetch = next(step for step in steps if step.get("id") == "impact-history")
+        assert fetch.get("run") == f"python3 scripts/ci_pytest_fetch.py {job_name}"
+        assert "uses" not in fetch
+        assert not any(str(step.get("uses", "")).startswith("actions/cache/") for step in steps)
 
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:

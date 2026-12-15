@@ -1,0 +1,308 @@
+"""スーパーバイザーの起こしの組み立て・送信・確証待ちの調停。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING
+
+from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop.supervisor_inbox import Inbox
+from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, periodic_line
+from agent_toolkit._atk.loop.supervisor_records import (
+    DELIVERED,
+    DELIVERY_DEADLINE_SECONDS,
+    IN_TURN_RETRY_SECONDS,
+    SEND_FAILED,
+    SEND_FAILURE_LIMIT_SECONDS,
+    Outcome,
+    SessionInfo,
+    WakeAttempt,
+    WakeResult,
+    deliverable,
+)
+from agent_toolkit._atk.wi import process_loop_release
+from agent_toolkit._common import context_policy, progress_service_load
+
+WAKE_RECEIPT = "wake_receipt"
+
+
+class Wakes(Inbox):
+    """起こしの組み立て・送信・受理の照会。`Supervisor`が継承する。  pyfltr: allow-comment"""
+
+    if TYPE_CHECKING:
+
+        def _begin_handoff(
+            self,
+            now: float,
+            distribution: str,
+            reason: str,
+            *,
+            note: str | None = None,
+            failure: bool = False,
+            info: SessionInfo | None = None,
+        ) -> Outcome: ...
+
+    def _stamp_pending(self, now: float) -> None:
+        """溜まった時刻を持たない項目へ今の時刻を付ける。配送の期限と監査役の途絶の判定に使う。  pyfltr: allow-comment"""
+        stamped = False
+        for item in self.state.pending:
+            if "queued_at" not in item:
+                item["queued_at"] = now
+                stamped = True
+        if stamped:
+            self._save()
+
+    def _overdue(self, now: float) -> bool:
+        held = self.state.held_wake_items()
+        stamps = [
+            float(item["queued_at"])
+            for item in self.state.pending
+            if item["id"] not in held and deliverable(item) and "queued_at" in item
+        ]
+        return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
+
+    def _release_finished_periodic_wakes(self) -> None:
+        st = self.state
+        changed = False
+        for attempt in st.wake_attempts.values():
+            if attempt["session"] == st.orchestrator and attempt["periodic"]:
+                attempt["periodic"].clear()
+                changed = True
+        if changed:
+            self._save()
+
+    def _reconcile_wakes(self, now: float) -> None:
+        st = self.state
+        for ident, attempt in list(st.wake_attempts.items()):
+            if attempt["session"] != st.orchestrator:
+                items = set(attempt["items"])
+                for item in st.pending:
+                    if item["id"] in items and item["id"].startswith(("end-", "notice-")):
+                        item["unconfirmed_predecessor"] = attempt["session"]
+                print(
+                    f"退いたオーケストレーター宛ての確証待ちを打ち切る（宛先: {attempt['session']}、配送ID: {ident}、"
+                    f"項目: {', '.join(attempt['items']) or 'なし'}、理由: 宛先が今のオーケストレーターと異なる）",
+                    flush=True,
+                )
+                del st.wake_attempts[ident]
+                self._save()
+                continue
+            if ident == "legacy":
+                continue
+            result = self.ops.wake_status(attempt["session"], ident)
+            if result != WakeResult.UNCONFIRMED:
+                self._settle_wake(ident, result, attempt)
+        if st.wake_attempts:
+            attempts = ", ".join(
+                f"{attempt['session']} / {ident} / {', '.join(attempt['items']) or '項目なし'}"
+                for ident, attempt in st.wake_attempts.items()
+            )
+            self._failure_continues(
+                now,
+                WAKE_RECEIPT,
+                "オーケストレーターを起こす伝言の受理照会",
+                "配送の成否を確定できない",
+                attempts,
+                notify_user=False,
+                hint="当該の宛先と配送IDの受理か、確定未配送の記録を次の点検で確認する。時刻や会話状態だけでは再送しない",
+            )
+        else:
+            self._failure_ended(WAKE_RECEIPT)
+
+    def _wake(self, now: float, distribution: str, info: SessionInfo, *, in_turn: bool = False) -> Outcome:
+        """`in_turn`は会話が実行中（モデルのturnの途中か結果の保留中）の送信。  pyfltr: allow-comment
+
+        届かなくても交代せずに送り直しを待つ。
+        """
+        st = self.state
+        assert st.orchestrator is not None
+        held = st.held_wake_items()
+        items = [item for item in st.pending if item["id"] not in held]
+        # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
+        # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
+        # 伝言のない結果だけでは起こさない。  # pyfltr: allow-comment
+        lines = [item_line(item) for item in items if "audit" not in item]
+        audits = [item_line(item) for item in items if "audit" in item]
+        loud = any("audit" in item and not item.get("quiet") for item in items)
+        rotation = st.rotation_notice
+        if rotation is not None and any(
+            attempt["rotation"] == rotation["predecessor"] for attempt in st.wake_attempts.values()
+        ):
+            rotation = None
+        if rotation is not None:
+            note = rotation.get("note") or "（無し）"
+            line = f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。引き継ぎ: {note}"
+            if rotation.get("note"):
+                line += (
+                    "\n  初回に引き継ぎと新着の改善点を処置済みも含む受付（atk run-script improvement-intake -- list）"
+                    "と照合し、未登録分だけをcaptureし、未処置分をdecideする。"
+                )
+            lines.insert(0, line)
+        cutoff, slot = process_loop_release.release_cutoff(now)
+        cutoff_due = st.last_wake_at < cutoff <= now and not any(
+            attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values()
+        )
+        if cutoff_due:
+            lines.append(
+                f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
+                "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」で、この便のリリースを決める。"
+            )
+        due = self._due_jobs(now)
+        sent_periodic: dict[str, float | None] = {}
+        if lines or loud or any(item.standalone for item in due):
+            for item in due:
+                job, done = item.job, item.last
+                sent_periodic[job.key] = done
+                lines.append(periodic_line(job, done))
+                if job.key == periodic.SHORTFALL_JOB:
+                    lines += self.ops.throughput_shortfall(now)
+        tokens_over = context_policy.boundary_due(info.tokens)
+        load_seen = self._load_notice(lines) if lines or loud else None
+        if lines or loud:
+            lines += [integration_line(*group) for group in self.ops.integration_queue()]
+        token_notice = (
+            (bool(lines) or loud)
+            and tokens_over
+            and not st.token_notice
+            and not any(
+                attempt["session"] == st.orchestrator and attempt["token_notice"] for attempt in st.wake_attempts.values()
+            )
+        )
+        if token_notice:
+            lines.append(
+                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
+                "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
+            )
+        probe = (
+            not lines
+            and not loud
+            and info.status is None
+            and not any(attempt["session"] == st.orchestrator for attempt in st.wake_attempts.values())
+        )
+        if probe:
+            lines.append("- 確認: 解放された会話が送信で再開できるかを確かめるために起こした。新しい契機は無い。")
+        if not lines and not loud:
+            return "continue"
+        lines += audits
+        attempt = WakeAttempt(
+            session=st.orchestrator,
+            items=[item["id"] for item in items],
+            at=now,
+            periodic=sent_periodic,
+            rotation=rotation["predecessor"] if rotation is not None else None,
+            cutoff=cutoff if cutoff_due else None,
+            load_seen=load_seen or {},
+            token_notice=token_notice,
+        )
+        text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines)
+        if in_turn:
+            return self._steer(text, attempt)
+        return self._send_wake(text, attempt, distribution, info)
+
+    def _steer(self, text: str, attempt: WakeAttempt) -> Outcome:
+        now = attempt["at"]
+        delivery = self.ops.send(attempt["session"], text)
+        self._track_send_failure(now, delivery == SEND_FAILED)
+        if delivery in DELIVERED:
+            self._accept_wake(attempt)
+        else:
+            self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
+            print(f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る", flush=True)
+        self._save()
+        return "continue"
+
+    def _send_wake(self, text: str, attempt: WakeAttempt, distribution: str, info: SessionInfo) -> Outcome:
+        st = self.state
+        now = attempt["at"]
+        st.wake_sequence += 1
+        ident = f"{st.supervisor_id}-wake-{st.wake_sequence}-{uuid.uuid4().hex}"
+        st.wake_attempts[ident] = attempt
+        prior_release_required = st.wake_release_required
+        st.wake_release_required = True
+        self._save()
+        result = self.ops.send_wake(attempt["session"], text, ident)
+        self._track_send_failure(now, result == WakeResult.RETRY)
+        if result == WakeResult.UNCONFIRMED:
+            print(
+                f"起こす伝言の成否を保留する（宛先: {attempt['session']}、配送ID: {ident}）。次の点検で同じ配送を照会する",
+                flush=True,
+            )
+            return "continue"
+        st.wake_release_required = prior_release_required
+        self._settle_wake(ident, result, attempt)
+        if result == WakeResult.HANDOFF:
+            return self._begin_handoff(
+                now, distribution, "オーケストレーターへ起こす伝言を届けられない（未配送確定）", failure=True, info=info
+            )
+        if result == WakeResult.RETRY:
+            if st.send_failed_since is None:
+                st.send_failed_since = now
+                self._save()
+            if now - st.send_failed_since >= SEND_FAILURE_LIMIT_SECONDS:
+                minutes = SEND_FAILURE_LIMIT_SECONDS // 60
+                return self._begin_handoff(
+                    now,
+                    distribution,
+                    f"オーケストレーターへの送信が{minutes}分失敗し続けた（再開できない）",
+                    failure=True,
+                    info=info,
+                )
+        return "continue"
+
+    def _track_send_failure(self, now: float, failed: bool) -> None:
+        if failed:
+            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED, show_reason=False)
+        else:
+            self._failure_ended("send")
+
+    def _settle_wake(self, ident: str, result: WakeResult, attempt: WakeAttempt) -> None:
+        if result == WakeResult.ACCEPTED:
+            self._accept_wake(attempt)
+        del self.state.wake_attempts[ident]
+        self._save()
+
+    def _accept_wake(self, attempt: WakeAttempt) -> None:
+        st = self.state
+        now = attempt["at"]
+        delivered = set(attempt["items"])
+        self._apply_kept([item for item in st.pending if item["id"] in delivered], now)
+        st.pending = [item for item in st.pending if item["id"] not in delivered]
+        for key in attempt["periodic"]:
+            st.periodic_sent[key] = max(st.periodic_sent.get(key, now), now)
+        for key, seq in attempt["load_seen"].items():
+            if not st.load_seen or key in st.load_seen or now >= st.last_wake_at:
+                st.load_seen = {key: max(st.load_seen.get(key, seq), seq)}
+        st.last_wake_at = max(st.last_wake_at, now)
+        if attempt["session"] == st.orchestrator:
+            st.send_failed_since = None
+            st.in_turn_retry_at = None
+            if st.rotation_notice is not None and st.rotation_notice["predecessor"] == attempt["rotation"]:
+                st.rotation_notice = None
+            st.token_notice = st.token_notice or attempt["token_notice"]
+
+    def _load_notice(self, lines: list[str]) -> dict[str, int] | None:
+        """agents_serverが過大と判定した負荷区間を、他の契機で起こす伝言に1回だけ添える。
+
+        判定は`service_load.Window`が持ち、スーパーバイザーは判定しない。負荷の告知だけでは起こさず、
+        過大でない区間（正常、過大でない0イベント）、未計測の区間、世代交代は伝言に載せない。0イベントでも過大なら載せる。
+        読むのは起こすときだけで、定期の読み取りを増やさない。
+        配送が確定したときに返した読み位置を保存し、知らせなかった区間も含めて同じ区間を二度読まない。  pyfltr: allow-comment
+        """
+        sample = self.ops.read_service_load()
+        if sample is None or not sample.windows:
+            return None
+        key = f"{sample.generation}:{sample.process}"
+        st = self.state
+        seen = max(st.load_seen.get(key, 0), *(attempt["load_seen"].get(key, 0) for attempt in st.wake_attempts.values()), 0)
+        fresh = [row for row in sample.windows if row.sequence > seen]
+        if not fresh:
+            return None
+        excessive = [row for row in fresh if row.exceeded_metrics()]
+        if excessive:
+            lines.append(
+                f"- agents_serverの負荷が担当数・イベント数に見合わない区間が{len(excessive)}件あった。"
+                f"最新: {progress_service_load.format_window(excessive[-1])}。作業と公開は止めない。原因を調べるならAWIにする。"
+                f"詳細: atk run-script progress-check-detail -- --category service_load --generation {sample.generation}"
+                f" --process {sample.process} --first {excessive[0].sequence} --last {excessive[-1].sequence}"
+            )
+        return {key: fresh[-1].sequence}

@@ -1,13 +1,18 @@
 """setup_miseのwindowsの試験。"""
 
 import os
-import typing
 from pathlib import Path
 
 import pytest
 
 from pytools._internal import setup_mise as _setup_mise
-from pytools._internal.setup_mise_test_helpers import _expected_env, _ls_response, _MiseSubprocessStub, _WinregFake
+from pytools._internal.setup_mise_test_helpers import (
+    _expected_env,
+    _ls_response,
+    _MiseSubprocessStub,
+    _WindowsState,
+    _WinregFake,
+)
 from pytools._internal.setup_mise_test_helpers import _mise_stub as _mise_stub
 from pytools._internal.setup_mise_test_helpers import _windows_env as _windows_env
 
@@ -15,7 +20,7 @@ from pytools._internal.setup_mise_test_helpers import _windows_env as _windows_e
 class TestRunWindowsPathSetup:
     """Windows 分岐: ユーザー PATH への shims 追加と既存検出を `run()` 経由で検証する。"""
 
-    def test_appends_shims_when_missing(self, windows_env: dict[str, typing.Any]):
+    def test_appends_shims_when_missing(self, windows_env: _WindowsState):
         windows_env["existing"] = (r"C:\Windows", _WinregFake.REG_SZ)
         _setup_mise.run()
         writes = windows_env["writes"]
@@ -26,17 +31,17 @@ class TestRunWindowsPathSetup:
         assert writes[0]["type"] == _WinregFake.REG_EXPAND_SZ
         assert windows_env["broadcasts"] == 1
 
-    def test_avoids_duplicate_separator(self, windows_env: dict[str, typing.Any]):
+    def test_avoids_duplicate_separator(self, windows_env: _WindowsState):
         windows_env["existing"] = (r"C:\Windows;", _WinregFake.REG_EXPAND_SZ)
         _setup_mise.run()
         assert windows_env["writes"][0]["value"] == r"C:\Windows;%LOCALAPPDATA%\mise\shims"
 
-    def test_appends_from_empty(self, windows_env: dict[str, typing.Any]):
+    def test_appends_from_empty(self, windows_env: _WindowsState):
         windows_env["existing"] = ("", _WinregFake.REG_EXPAND_SZ)
         _setup_mise.run()
         assert windows_env["writes"][0]["value"] == r"%LOCALAPPDATA%\mise\shims"
 
-    def test_already_registered_literal_entry(self, windows_env: dict[str, typing.Any]):
+    def test_already_registered_literal_entry(self, windows_env: _WindowsState):
         windows_env["existing"] = (
             r"C:\Windows;%LOCALAPPDATA%\mise\shims",
             _WinregFake.REG_EXPAND_SZ,
@@ -45,20 +50,20 @@ class TestRunWindowsPathSetup:
         assert not windows_env["writes"]
         assert windows_env["broadcasts"] == 0
 
-    def test_already_registered_expanded_case_insensitive(self, windows_env: dict[str, typing.Any]):
+    def test_already_registered_expanded_case_insensitive(self, windows_env: _WindowsState):
 
         expanded = str(windows_env["shims_dir"]).upper()
         windows_env["existing"] = (f"C:\\WINDOWS;{expanded}", _WinregFake.REG_EXPAND_SZ)
         _setup_mise.run()
         assert not windows_env["writes"]
 
-    def test_already_registered_in_system_path(self, windows_env: dict[str, typing.Any]):
+    def test_already_registered_in_system_path(self, windows_env: _WindowsState):
         windows_env["existing"] = (r"C:\Windows", _WinregFake.REG_EXPAND_SZ)
         windows_env["system"] = str(windows_env["shims_dir"])
         _setup_mise.run()
         assert not windows_env["writes"]
 
-    def test_not_present_when_other_paths(self, windows_env: dict[str, typing.Any]):
+    def test_not_present_when_other_paths(self, windows_env: _WindowsState):
         windows_env["existing"] = (
             r"C:\Windows;C:\Users\x\AppData\Local\Programs\Python",
             _WinregFake.REG_EXPAND_SZ,
@@ -70,7 +75,7 @@ class TestRunWindowsPathSetup:
 class TestWindowsProcessPathPriority:
     def test_appends_shims_after_existing_node_path(
         self,
-        windows_env: dict[str, typing.Any],
+        windows_env: _WindowsState,
         monkeypatch: pytest.MonkeyPatch,
     ):
         node_path = r"C:\DATA\Apps\node"
@@ -82,7 +87,7 @@ class TestWindowsProcessPathPriority:
 
     def test_sets_shims_without_separator_when_path_empty(
         self,
-        windows_env: dict[str, typing.Any],
+        windows_env: _WindowsState,
         monkeypatch: pytest.MonkeyPatch,
     ):
         monkeypatch.setenv("PATH", "")
@@ -93,7 +98,7 @@ class TestWindowsProcessPathPriority:
 
     def test_appends_mise_binary_directory_missing_from_path(
         self,
-        windows_env: dict[str, typing.Any],
+        windows_env: _WindowsState,
         monkeypatch: pytest.MonkeyPatch,
     ):
         links = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "WinGet" / "Links"
@@ -112,7 +117,7 @@ class TestWindowsMiseSubprocessEnvironment:
 
     def test_prepends_default_dotnet_root(
         self,
-        windows_env: dict[str, typing.Any],
+        windows_env: _WindowsState,
         mise_stub: _MiseSubprocessStub,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -129,12 +134,13 @@ class TestWindowsMiseSubprocessEnvironment:
         expected_root = str(mise_data_dir / "dotnet-root")
         for record in mise_stub.records:
             env_overrides = record["env_overrides"]
+            assert env_overrides is not None
             assert env_overrides["MISE_DOTNET_ROOT"] == expected_root
             assert env_overrides["PATH"].split(";") == [expected_root, system_dotnet]
 
     def test_respects_explicit_dotnet_root_without_duplication(
         self,
-        windows_env: dict[str, typing.Any],
+        windows_env: _WindowsState,
         mise_stub: _MiseSubprocessStub,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -147,6 +153,7 @@ class TestWindowsMiseSubprocessEnvironment:
 
         for record in mise_stub.records:
             env_overrides = record["env_overrides"]
+            assert env_overrides is not None
             assert env_overrides["MISE_DOTNET_ROOT"] == custom_root
             assert env_overrides["PATH"].split(";") == [custom_root, r"C:\Program Files\dotnet"]
 

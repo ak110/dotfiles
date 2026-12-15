@@ -1,6 +1,8 @@
 import argparse
 import json
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -77,4 +79,47 @@ def test_wait_already_answered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr(wait, "index_path", lambda _notes: index)
     args = argparse.Namespace(uwi=[_NAME], new_since=None, target_repo=None, timeout=0)
     assert wait.cmd_wait(args, tmp_path) == 0
+    assert json.loads(capsys.readouterr().out) == {"type": "uwi", "filename": _NAME}
+
+
+def test_wait_detects_same_second_same_size_index_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    index = tmp_path / "index"
+    index.write_bytes(b"0" * 40)
+    os.utime(index, (1700000000, 1700000000))
+    _item(tmp_path, _NAME, "uwi")
+    monkeypatch.setattr(wait, "index_path", lambda _notes: index)
+    real_stat = Path.stat
+
+    def coarse_stat(self: Path, *, follow_symlinks: bool = True) -> object:
+        st = real_stat(self, follow_symlinks=follow_symlinks)
+        if self == index:
+            return SimpleNamespace(
+                st_ino=100,
+                st_size=st.st_size,
+                st_mtime_ns=1700000000 * 10**9,
+                st_ctime_ns=1700000000 * 10**9,
+            )
+        return st
+
+    monkeypatch.setattr(Path, "stat", coarse_stat)
+    before = wait.index_stamp(index)
+    clock = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal clock
+        clock += seconds
+        if clock == 1:
+            _item(tmp_path, _NAME, "uwi", answer="回答済み")
+            index.write_bytes(b"1" * 40)
+            os.utime(index, (1700000000, 1700000000))
+
+    monkeypatch.setattr(wait.time, "monotonic", lambda: clock)
+    monkeypatch.setattr(wait.time, "sleep", sleep)
+    monkeypatch.setattr(wait.background_sync, "schedule", lambda _notes: None)
+    args = argparse.Namespace(uwi=[_NAME], new_since=None, target_repo=None, timeout=3)
+    rc = wait.cmd_wait(args, tmp_path)
+    assert wait.index_stamp(index) != before
+    assert rc == 0
     assert json.loads(capsys.readouterr().out) == {"type": "uwi", "filename": _NAME}

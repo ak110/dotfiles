@@ -10,7 +10,6 @@ HEADの祖先から探し、分割の記録をまとめて`scripts/ci_pytest_sel
 """
 
 import argparse
-import dataclasses
 import io
 import json
 import os
@@ -22,7 +21,12 @@ import time
 import tomllib
 from collections.abc import Mapping
 
+import testscope_merge
 from agent_toolkit._common import process_tree
+
+Shard = testscope_merge.Shard
+SHARDS = testscope_merge.SHARDS
+JOBS = testscope_merge.JOBS
 
 FULL_RUN_EXIT = 3
 # `ci.yaml`の`pytest-root`・`pytest-toolkit`の分割と対象。違いは`lane_pytest_impact_test.py`が検出する。  pyfltr: allow-comment
@@ -39,36 +43,6 @@ _NEXT_STEP = (
     "次の操作: 範囲を狭めずに、`uv run --frozen python scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか、"
     "手元で`make test`を実行する。"
 )
-
-
-@dataclasses.dataclass(frozen=True)
-class Shard:
-    """CIのpytestの1分割と、その記録の成果物名。  pyfltr: allow-comment"""
-
-    job: str
-    index: int
-    count: int
-
-    @property
-    def artifact(self) -> str:
-        return f"{self.job}-testscope-{self.index}-of-{self.count}"
-
-    @property
-    def spec(self) -> str:
-        return f"{self.index}/{self.count}"
-
-
-SHARDS = (
-    Shard("pytest-root", 1, 2),
-    Shard("pytest-root", 2, 2),
-    Shard("pytest-toolkit", 1, 6),
-    Shard("pytest-toolkit", 2, 6),
-    Shard("pytest-toolkit", 3, 6),
-    Shard("pytest-toolkit", 4, 6),
-    Shard("pytest-toolkit", 5, 6),
-    Shard("pytest-toolkit", 6, 6),
-)
-JOBS = tuple(dict.fromkeys(shard.job for shard in SHARDS))
 
 
 class FullRunRequired(Exception):
@@ -202,35 +176,11 @@ def with_testscope(
 
 
 def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) -> None:
-    """同じcommitで記録した分割の記録を、分割なしの1つの記録へまとめる。  pyfltr: allow-comment
-
-    分割は`test_durations.json`の所要で試験を配るため、試験を足すと多くの試験が別の分割へ移り、
-    分割ごとの記録との照合では移った試験がすべて未記録として選ばれる。まとめた記録を分割なしで照合して避ける。
-    """
-    maps = [json.loads((directory / "map.json").read_text(encoding="utf-8")) for directory in directories]
-    first = maps[0]
-    keys = ("version", "commit", "python", "snap")
-    if any(any(mapping.get(key) != first.get(key) for key in keys) for mapping in maps[1:]):
-        raise FullRunRequired("分割の記録の版・commit・Python・内容の記録が一致しない")
-    index: dict[str, int] = {}
-    tests: dict[str, list[int]] = {}
-    pkgs: dict[str, str] = {}
-    durations: dict[str, float] = {}
-    for mapping in maps:
-        for node, ids in mapping["tests"].items():
-            tests[node] = [index.setdefault(mapping["deps"][i], len(index)) for i in ids]
-        pkgs.update(mapping.get("pkgs") or {})
-        durations.update(mapping.get("dur") or {})
-    deps = sorted(index, key=index.__getitem__)
-    boundaries = [json.loads((directory / "boundary.json").read_text(encoding="utf-8")) for directory in directories]
-    if any(boundary.get("version") != boundaries[0].get("version") for boundary in boundaries):
-        raise FullRunRequired("分割の記録の届かない子プロセスの記録の版が一致しない")
-    nodes = sorted({node for boundary in boundaries for node in boundary["nodes"]})
-    destination.mkdir(parents=True)
-    merged = {**first, "deps": deps, "tests": tests, "pkgs": pkgs, "dur": durations}
-    (destination / "map.json").write_text(json.dumps(merged), encoding="utf-8")
-    (destination / "boundary.json").write_text(json.dumps({**boundaries[0], "nodes": nodes}), encoding="utf-8")
-    shutil.copyfile(directories[0] / "modes.json", destination / "modes.json")
+    """同じcommitで記録した分割の記録を、分割なしの1つの記録へまとめる。  pyfltr: allow-comment"""
+    try:
+        testscope_merge.merge_records(directories, destination)
+    except ValueError as error:
+        raise FullRunRequired(str(error)) from error
 
 
 def select(root: pathlib.Path, records: pathlib.Path, site: pathlib.Path) -> list[str]:

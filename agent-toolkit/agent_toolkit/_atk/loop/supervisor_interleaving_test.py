@@ -91,11 +91,13 @@ class _World:
         """会話は動いているが、照会にはまだ`pending`と答える起動の鍵。  pyfltr: allow-comment"""
         self.entries: list[dict[str, Any]] = []
         self.delivered: set[str] = set()
-        self.wake_deliveries: dict[str, int] = {}
+        self.wake_deliveries: dict[tuple[str, str], int] = {}
+        self.wake_sent_to: dict[str, set[str]] = {}
         self.receipts: set[tuple[str, str]] = set()
         self.held_wake_destinations: set[str] = set()
         self.held_wake_items: set[str] = set()
         self.forwarded_held_item = False
+        self.missing_predecessor_note = False
         self.conflicting_launch = False
         self.supervisor_id = ""
         self.choices: _Choices | None = None
@@ -200,6 +202,10 @@ class _World:
     def _receive(self, session_id: str, text: str) -> list[str]:
         ids = [f"end-{entry['seq']}" for entry in self.entries if f"end-{entry['seq']}]" in text]
         self.forwarded_held_item |= any(ident in self.held_wake_items for ident in ids)
+        for ident in ids:
+            previous = self.wake_sent_to.get(ident, set()) - {session_id}
+            if previous and not any(f"前任（{pred}）へ送ったが受理を確かめられなかった" in text for pred in previous):
+                self.missing_predecessor_note = True
         self.delivered.update(entry["row"]["session_id"] for entry in self.entries if f"end-{entry['seq']}]" in text)
         session = self.sessions[session_id]
         session.status = "running"
@@ -219,13 +225,20 @@ class _World:
         if self.sessions[session_id].status is None:
             return supervisor_records.WakeResult.HANDOFF
         kind = self._pick("wake", "reply_started", "reply_handoff_required", sv.SEND_FAILED, "timed_out", "lost_response")
+        sent_ids = [f"end-{entry['seq']}" for entry in self.entries if f"end-{entry['seq']}]" in text]
+        if kind in ("timed_out", "lost_response"):
+            for ident in sent_ids:
+                self.wake_sent_to.setdefault(ident, set()).add(session_id)
         if kind in ("reply_started", "lost_response"):
             for ident in self._receive(session_id, text):
-                self.wake_deliveries[ident] = self.wake_deliveries.get(ident, 0) + 1
+                key = (session_id, ident)
+                self.wake_deliveries[key] = self.wake_deliveries.get(key, 0) + 1
             self.receipts.add((session_id, delivery_id))
         return supervisor_records.wake_result(kind)
 
     def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
+        if self.sessions[session_id].status is None:
+            return supervisor_records.WakeResult.UNCONFIRMED
         if (session_id, delivery_id) not in self.receipts or self._pick("receipt", "accepted", "unreachable") == "unreachable":
             return supervisor_records.WakeResult.UNCONFIRMED
         return supervisor_records.WakeResult.ACCEPTED
@@ -345,7 +358,12 @@ class _Explorer:
         node.world.held_wake_destinations = (
             {node.state.orchestrator} if node.state.wake_release_required and node.state.orchestrator else set()
         )
-        node.world.held_wake_items = node.state.held_wake_items()
+        node.world.held_wake_items = {
+            item
+            for attempt in node.state.wake_attempts.values()
+            if attempt["session"] == node.state.orchestrator
+            for item in attempt["items"]
+        }
         # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
         self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
         outcome = self.supervisor.step(node.world.now, "gen")
@@ -401,8 +419,12 @@ class _Explorer:
         if st.launch_wait_until is not None and st.launch_wait_until > world.now and supervisor_payg.usable(st, world.now):
             self._violate("性質8: 従量課金で起動できるのに、使える候補が無いとして待った", node)
 
-        if world.forwarded_held_item or any(count > 1 for count in world.wake_deliveries.values()):
-            self._violate("性質9: 判定保留又は受理済みの起こしを送り直した", node)
+        if (
+            world.forwarded_held_item
+            or world.missing_predecessor_note
+            or any(count > 1 for count in world.wake_deliveries.values())
+        ):
+            self._violate("性質9: 同じ宛先へ二重に届けた、又は退いた宛先の確証待ちの注記が欠けた", node)
         if world.conflicting_launch:
             self._violate("性質10: 判定保留の起こしの前任の解放より先に後任を起動した", node)
         if world.wrong_audit_payg:
@@ -440,10 +462,64 @@ class _Explorer:
                 current.status = "completed"
             self._step(child)
             current = child.world.sessions.get(child.state.orchestrator or "")
-            if "probe" in child.world.delivered and current is not None and current.status == "running":
+            has_worker = any(entry["row"]["session_id"] == "worker" for entry in child.world.entries)
+            retired_wakes = any(
+                attempt["session"] != child.state.orchestrator for attempt in child.state.wake_attempts.values()
+            )
+            current_held = {
+                ident
+                for attempt in child.state.wake_attempts.values()
+                if attempt["session"] == child.state.orchestrator
+                for ident in attempt["items"]
+            }
+            worker_held_by_current = any(
+                item.get("session") == "worker" and item["id"] in current_held for item in child.state.pending
+            )
+            if (
+                "probe" in child.world.delivered
+                and (not has_worker or "worker" in child.world.delivered or worker_held_by_current)
+                and not retired_wakes
+                and current is not None
+                and current.status == "running"
+            ):
                 return
         child.trace = (*node.trace, "以後の外部の操作は全て成功")
         self._violate("性質7: 環境が回復しても、オーケストレーターへ項目が届かなかった", child)
+
+    def _probe_handoff_recovery(self, node: _Node) -> None:
+        """確証待ちを抱えたまま交代した時、解放済み前任宛ての確証待ちを打ち切り後任へ届け終えること。  pyfltr: allow-comment"""
+        if not node.state.wake_attempts or node.state.orchestrator is None:
+            return
+        predecessor = node.state.orchestrator
+        child = copy.deepcopy(node)
+        child.world.hidden.clear()
+        handoff = self.directory / "handoff.json"
+        handoff.write_text(json.dumps({"session_id": predecessor, "note": "回復確認の交代"}), encoding="utf-8")
+        try:
+            for _ in range(_RECOVERY_STEPS):
+                child.world.now += _RECOVERY_STEP
+                current = child.world.sessions.get(child.state.orchestrator or "")
+                if current is not None and current.status == "running" and current.quota is None:
+                    current.status = "completed"
+                self._step(child)
+                self._judge(child)
+                current = child.world.sessions.get(child.state.orchestrator or "")
+                has_worker = any(entry["row"]["session_id"] == "worker" for entry in child.world.entries)
+                retired_wakes = any(
+                    attempt["session"] != child.state.orchestrator for attempt in child.state.wake_attempts.values()
+                )
+                if (
+                    child.state.orchestrator not in (None, predecessor)
+                    and not retired_wakes
+                    and (not has_worker or "worker" in child.world.delivered)
+                    and current is not None
+                    and current.status == "running"
+                ):
+                    return
+        finally:
+            handoff.unlink(missing_ok=True)
+        child.trace = (*node.trace, f"交代({predecessor}→後任)後に以後の外部の操作は全て成功")
+        self._violate("性質7: 交代後に退いた宛先の確証待ちが打ち切られず、後任へ項目が届かなかった", child)
 
     def explore(self, depth: int, deviations: int) -> int:
         """点検`depth`回までの列のうち、出来事と失敗が合わせて`deviations`個以内のものを全て調べる。  pyfltr: allow-comment"""
@@ -467,6 +543,7 @@ class _Explorer:
                                 self._judge(child)
                                 self._probe_stop(child)
                                 self._probe_recovery(child)
+                                self._probe_handoff_recovery(child)
             frontier = following
         return len(seen)
 
@@ -510,8 +587,10 @@ def _fingerprint(node: _Node) -> str:
             sorted(world.hidden),
             rows,
             sorted(world.delivered),
-            world.wake_deliveries,
+            sorted((f"{session}:{ident}", count) for (session, ident), count in world.wake_deliveries.items()),
+            sorted((ident, sorted(sessions)) for ident, sessions in world.wake_sent_to.items()),
             world.forwarded_held_item,
+            world.missing_predecessor_note,
             world.conflicting_launch,
             world.wrong_audit_payg,
         ],

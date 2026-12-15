@@ -468,6 +468,7 @@ def _run_subject(args: argparse.Namespace) -> int:
                 "record": str(args.record.resolve()),
                 "record_lines": [first_line, _last_appended_line(args.record, size_before, first_line)],
                 "outside_writes": outside,
+                **(subject_write_guard.trial_observations(records) if args.engine == "claude" else {}),
                 "execution_errors": errors,
             },
             ensure_ascii=False,

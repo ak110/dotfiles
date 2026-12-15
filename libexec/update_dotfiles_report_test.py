@@ -172,6 +172,7 @@ def test_sync_report_finish_redacts_every_entry(tmp_path: pathlib.Path, monkeypa
     )
 
     saved = runtime.sync_report.read()["stderr_tail"]
+    assert isinstance(saved, str)
 
     assert saved.endswith('更新ロックの例外 password="[REDACTED]"')
     assert len(saved) <= runtime.sync_report.STDERR_TAIL_MAX_CHARS

@@ -349,3 +349,51 @@ def test_an_unreadable_report_leaves_the_review_count_undetermined(
     saved[-1].write_text("{", encoding="utf-8")
     timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None, review_sessions=[])
     assert timeline["review_count"] is None
+
+
+def test_integrated_omitted_agent_docs_total_is_filled_from_previous_reports(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    schema = lane_report.LaneReport.model_json_schema()
+    outcome_schema = schema["$defs"]["IntegrationOutcome"]
+    assert "agent_docs_total" not in outcome_schema.get("required", [])
+    assert "省略時" in outcome_schema["properties"]["agent_docs_total"]["description"]
+
+    _git(lane["repo"], "merge", "-q", "--ff-only", "lane-branch")
+    record = json.loads(lane["record"].read_text())
+    lane["record"].write_text(json.dumps({**record, "integration": {"phase": "finalized"}}))
+    first_outcome = {k: v for k, v in _OUTCOME.items() if k != "agent_docs_total"}
+    code, output, saved = _report(
+        lane,
+        capsys,
+        phase="integrated",
+        integrated_head=lane["head"],
+        outcome={**first_outcome, "agent_docs": ["b.md", "a.md", "a.md"]},
+    )
+    assert code == 0, output
+    first = lane_report.read_report(saved[-1])
+    assert first.outcome is not None
+    assert first.outcome.agent_docs_total == ("a.md", "b.md")
+
+    code, output, saved = _report(
+        lane,
+        capsys,
+        phase="integrated",
+        integrated_head=lane["head"],
+        outcome={**first_outcome, "agent_docs": ["c.md", "a.md"]},
+    )
+    assert code == 0, output
+    second = lane_report.read_report(saved[-1])
+    assert second.outcome is not None
+    assert second.outcome.agent_docs_total == ("a.md", "b.md", "c.md")
+
+    # 明示してagent_docsの要素が欠ける場合は現行どおり拒否する。  pyfltr: allow-comment
+    code, output, _ = _report(
+        lane,
+        capsys,
+        phase="integrated",
+        integrated_head=lane["head"],
+        outcome={**_OUTCOME, "agent_docs": ["d.md"], "agent_docs_total": ["a.md"]},
+    )
+    assert code == 1
+    assert "agent_docs_totalがoutcome.agent_docsを含まない" in output

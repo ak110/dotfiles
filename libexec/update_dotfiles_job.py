@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 import uuid
-from typing import Any, BinaryIO, cast
+from typing import Any, BinaryIO, NotRequired, TypedDict, cast
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 if __name__ == "__main__":
@@ -48,7 +48,25 @@ def state_root(platform: str = sys.platform) -> pathlib.Path:
     )
 
 
-def separation_options(platform: str = sys.platform) -> dict[str, Any]:
+class SeparationOptions(TypedDict):
+    """workerを起動元から分離する`subprocess.Popen`の引数。OSごとにどちらか一方だけを持つ。  pyfltr: allow-comment"""
+
+    creationflags: NotRequired[int]
+    start_new_session: NotRequired[bool]
+
+
+class JobInput(TypedDict):
+    arguments: list[str]
+    thread_id: str | None
+    started_at: str
+
+
+class JobResult(TypedDict):
+    exit_code: int
+    finished_at: str
+
+
+def separation_options(platform: str = sys.platform) -> SeparationOptions:
     """起動元のセッションまたはWindows Job Objectからworkerを分離する。"""
     if platform == "win32":
         # Win32 CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB。
@@ -68,13 +86,13 @@ def _job_path(identifier: str) -> pathlib.Path:
     return path
 
 
-def _write_json(path: pathlib.Path, value: dict[str, Any]) -> None:
+def _write_json(path: pathlib.Path, value: JobInput | JobResult) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8")
     temporary.replace(path)
 
 
-def _read_published_json(path: pathlib.Path) -> dict[str, Any]:
+def _read_published_json(path: pathlib.Path) -> JobResult:
     """`_write_json`が公開したJSONを読む。
 
     Windowsでは置換で公開した直後の名前を、置換したプロセスが閉じるまで開けない（PermissionError）。
@@ -83,11 +101,17 @@ def _read_published_json(path: pathlib.Path) -> dict[str, Any]:
     deadline = time.monotonic() + 5
     while True:
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            loaded = json.loads(path.read_text(encoding="utf-8"))
         except PermissionError:
             if not _sharing_violation(path) or time.monotonic() >= deadline:
                 raise
             time.sleep(0.05)
+            continue
+        exit_code = loaded.get("exit_code") if isinstance(loaded, dict) else None
+        finished_at = loaded.get("finished_at") if isinstance(loaded, dict) else None
+        if isinstance(exit_code, bool) or not isinstance(exit_code, int) or not isinstance(finished_at, str):
+            raise ValueError(f"jobの結果に終了コードか終了時刻がありません: {path}")
+        return {"exit_code": exit_code, "finished_at": finished_at}
 
 
 def _sharing_violation(path: pathlib.Path) -> bool:

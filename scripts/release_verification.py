@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import json_lines, process_tree
 from agent_toolkit._common.state_paths import state_dir
@@ -128,7 +128,33 @@ def _environment(repo: pathlib.Path, command: str, version: str) -> str | None:
         return None
 
 
+class _PytestOptions(TypedDict):
+    known: Literal[True]
+    basetemp: None
+    workers: None
+    maxfail: None
+
+
+class _VerificationInput(TypedDict):
+    """pyfltrの実行記録が持つ検証の入力。公開に使う検証と同じ指定で実行されたかの照合に使う。  pyfltr: allow-comment"""
+
+    mode: Literal["run"]
+    targets: list[str]
+    commands: list[str]
+    enable: None
+    disable: None
+    always_targets: Literal[True]
+    changed_since: Literal[False]
+    only_failed: Literal[False]
+    from_run: Literal[False]
+    non_pytest_tool_options_supplied: Literal[False]
+    additional_options_known: Literal[True]
+    no_fix: Literal[False]
+    pytest_options: _PytestOptions
+
+
 def _records(output: str) -> Iterator[dict[str, Any]]:
+    """pyfltrの外部のJSONLを読む。項目はpyfltrのバージョンで増えるため固定しない。  pyfltr: allow-comment"""
     for line in json_lines.split_lines(output):
         record = json.loads(line)
         if not isinstance(record, dict):
@@ -136,7 +162,7 @@ def _records(output: str) -> Iterator[dict[str, Any]]:
         yield record
 
 
-def _verification_input(command: str) -> dict[str, Any]:
+def _verification_input(command: str) -> _VerificationInput:
     return {
         "mode": "run",
         "targets": [],

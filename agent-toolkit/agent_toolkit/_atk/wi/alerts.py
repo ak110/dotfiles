@@ -24,6 +24,7 @@ from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wait_ci_failed_tests as _wait_ci_failed_tests
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi.constants import WI_STATES, WI_TYPE_AWI
@@ -275,7 +276,9 @@ def _github_failure_diagnostics(repo: str, run_id: str) -> str:
         return (
             str(job.get("name")),
             summary,
-            lambda: _run_alert_text_command(command, timeout=GH_SUBPROCESS_TIMEOUT, operation="gh api（jobログ）"),
+            lambda: _run_alert_text_command(
+                command, timeout=_wait_ci_failed_tests.JOB_LOG_TIMEOUT, operation="gh api（jobログ）"
+            ),
         )
 
     return _diagnostics_section([job_entry(job) for job in failed])

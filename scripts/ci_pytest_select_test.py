@@ -347,6 +347,7 @@ def test_generated_files_that_no_test_reads_do_not_request_a_full_run(recorded: 
     ("relative", "content"),
     [
         ("conftest.py", "import pytest\n"),
+        (".gitignore", "*.tmp\n"),
         ("pytest.ini", "[pytest]\naddopts = -q\n"),
         ("settings.toml", "key = 1\n"),
     ],
@@ -358,6 +359,36 @@ def test_change_that_cannot_be_scoped_requests_a_full_run(recorded: pathlib.Path
 
     assert (exit_code, selected) == (3, []), message
     assert "全件を実行する" in message
+
+
+@pytest.mark.timeout(60)
+def test_serve_static_js_change_selects_boundary_and_assets_tests_without_full_run(tmp_path: pathlib.Path) -> None:
+    extra = {
+        "agent-toolkit/agent_toolkit/_atk/serve/assets.py": "SCRIPTS = {'app.js': 'v1'}\n",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/app.js": "export const version = 1;\n",
+        "assets_dep_test.py": (
+            "import importlib.util\n"
+            "import pathlib\n\n\n"
+            "def test_reads_assets():\n"
+            "    path = pathlib.Path('agent-toolkit/agent_toolkit/_atk/serve/assets.py')\n"
+            "    spec = importlib.util.spec_from_file_location('serve_assets', path)\n"
+            "    assert spec is not None and spec.loader is not None\n"
+            "    module = importlib.util.module_from_spec(spec)\n"
+            "    spec.loader.exec_module(module)\n"
+            "    assert module.SCRIPTS['app.js'] == 'v1'\n"
+        ),
+    }
+    root = init_repository(tmp_path / "repo", files=_files(extra=extra), commit_message="init")
+    _record(root)
+    (root / "agent-toolkit/agent_toolkit/_atk/serve/static/app.js").write_text("export const version = 2;\n", encoding="utf-8")
+
+    exit_code, selected, message = _select(root)
+
+    assert exit_code == 0, message
+    assert {"patched_test.py::test_patched_which", "spawn_test.py::test_child", "assets_dep_test.py::test_reads_assets"} <= set(
+        selected
+    )
+    assert "calc_test.py::test_add" not in selected
 
 
 @pytest.mark.timeout(60)
@@ -417,8 +448,10 @@ def test_ci_step_records_then_fails_when_a_test_added_to_a_recorded_file_fails(
         root = init_repository(work / "repo", files=_files(prefix), commit_message="init")
         recording = _run_ci_step(root, work, job, shard)
         assert recording.returncode == 0, recording.stdout + recording.stderr
-        assert "impact_baseline=true" in (work / "runner" / "output").read_text(encoding="utf-8")
+        assert "impact_record=true" not in (work / "runner" / "output").read_text(encoding="utf-8")
+        assert (root / ".testscope" / "map.json").is_file()
         assert (root / ".testscope" / "boundary.json").is_file()
+        assert (root / ".testscope" / "modes.json").is_file()
         with (root / target).open("a", encoding="utf-8") as stream:
             stream.write(f"\n\ndef test_added():\n    assert {not failing}\n")
         runs.append(_run_ci_step(root, work, job, shard))
@@ -448,7 +481,6 @@ def test_ci_step_on_develop_records_every_test_even_with_a_previous_record(
     assert f"{prefix}calc_test.py::test_add PASSED" in recording.stdout
     values = output.read_text(encoding="utf-8")
     assert "impact_record=true" in values
-    assert "impact_baseline=true" not in values
     assert json.loads((root / ".testscope" / "map.json").read_text(encoding="utf-8"))["tests"]
 
 

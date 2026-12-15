@@ -563,6 +563,22 @@ def test_native_worker_output_contract(
                     child.wait(timeout=15)
 
 
+@pytest.mark.parametrize("result", [{"finished_at": "2026-11-19T00:00:00+00:00"}, {"exit_code": "0", "finished_at": "x"}, []])
+def test_job_retrieval_rejects_result_without_exit_code(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], result: object
+) -> None:
+    """終了コードか終了時刻を欠く結果は成功とみなさず、取得の失敗として伝える。  pyfltr: allow-comment"""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", str(tmp_path))
+    job = update_dotfiles_job.state_root() / str(uuid.uuid4())
+    job.mkdir(parents=True)
+    for name in ("stdout.log", "stderr.log"):
+        (job / name).write_bytes(b"")
+    (job / "result.json").write_text(json.dumps(result), "utf-8")
+    assert update_dotfiles_job.main(["job", job.name]) == 1
+    assert "jobの結果に終了コードか終了時刻がありません" in capsys.readouterr().err
+
+
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="置換で公開中の名前を開けない共有違反はWindowsの挙動")
 def test_job_retrieval_waits_for_result_publication(

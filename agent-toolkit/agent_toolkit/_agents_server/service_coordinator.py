@@ -432,7 +432,17 @@ class ServiceCoordinator(ServiceSessionControl):
         if current["generation"] != self.generation:
             self._schedule_move(session.session_id)
 
+    def _has_held_replies(self, session: Any) -> bool:
+        found = self._conversation(session.session_id)
+        if found is None:
+            return False
+        backend = found[1].manager._backends.get(session.engine)
+        held = getattr(backend, "_held_replies", None)
+        return isinstance(held, dict) and session.session_id in held
+
     def _ended_turn(self, session: Any) -> bool:
+        if self._has_held_replies(session):
+            return False
         return session.turn_completed or self._ended.get(session.session_id) == (session.turn_seq, session.turn_id)
 
     def _schedule_move(self, identifier: str, *, retry: bool = False) -> None:

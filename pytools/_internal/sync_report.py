@@ -17,7 +17,7 @@ import json
 import os
 import pathlib
 import tempfile
-from typing import Any
+from typing import Literal, TypedDict
 
 import platformdirs
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
@@ -26,6 +26,22 @@ SCHEMA = 1
 REPORT_PATH = pathlib.Path(platformdirs.user_state_dir("agent-toolkit", appauthor=False)) / "sync-report.json"
 STDERR_TAIL_MAX_LINES = 20
 STDERR_TAIL_MAX_CHARS = 2000
+
+SyncStatus = Literal["running", "succeeded", "failed"]
+
+
+class FailedStep(TypedDict):
+    name: str
+    reason: str | None
+    detail: str | None
+
+
+class PostApplyReport(TypedDict):
+    updated: int
+    skipped: int
+    failed: int
+    failed_steps: list[FailedStep]
+    notices: list[str]
 
 
 def now_text() -> str:
@@ -36,7 +52,8 @@ def truncate_tail(text: str) -> str | None:
     return diagnostic_excerpt(text, tail_lines=STDERR_TAIL_MAX_LINES, tail_chars=STDERR_TAIL_MAX_CHARS) or None
 
 
-def read() -> dict[str, Any]:
+def read() -> dict[str, object]:
+    """保存済みの記録を読む。旧形式や壊れた記録も読むため、外部の入力として項目を固定しない。  pyfltr: allow-comment"""
     try:
         loaded = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
     except OSError, ValueError:
@@ -44,7 +61,7 @@ def read() -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
-def _write(payload: dict[str, Any]) -> None:
+def _write(payload: dict[str, object]) -> None:
     """記録を置き換える。書き込めない環境でも呼び出し元の処理は継続させる。
 
     読み手が途中状態のJSONを受け取らないよう、同じディレクトリへ書いてから置き換える。
@@ -89,7 +106,7 @@ def write_start(run_id: str, started_at: str) -> None:
 def write_finish(
     run_id: str,
     *,
-    status: str,
+    status: SyncStatus,
     exit_code: int,
     failed_stage: str | None,
     stderr_tail: str | None,
@@ -115,7 +132,7 @@ def write_finish(
     _write(payload)
 
 
-def write_post_apply(run_id: str, post_apply: dict[str, Any]) -> None:
+def write_post_apply(run_id: str, post_apply: PostApplyReport) -> None:
     """post-apply段の結果を記録する。
 
     `chezmoi apply`を単独で実行した場合は`update-dotfiles`の記録がないため、

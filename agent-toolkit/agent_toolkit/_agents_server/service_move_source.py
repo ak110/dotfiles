@@ -33,8 +33,8 @@ class MoveSource:
 
     async def save_control_state(self, manager: Any) -> None:
         identifier = self.session.session_id
-        if self.client is not None and self.session.engine == "claude":
-            tasks = [task for task, name in self.backend._task_sessions.items() if name == identifier]
+        if self.backend is not None and isinstance(task_sessions := getattr(self.backend, "_task_sessions", None), dict):
+            tasks = [task for task, name in task_sessions.items() if name == identifier]
             await asyncio.gather(*tasks)
         await manager.save_control_state()
 

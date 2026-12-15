@@ -81,6 +81,7 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 共有実行枠を1回取り、次の順に`pyfltr ci`を起動し、どれかが失敗したら後を起動しない。
 
 1. lint: 統合先から候補HEADまでに変わったファイルに、下の規則で選んだ試験ファイルを加えて渡す。
+   `agent-toolkit/hooks/*.d.ts`が変わったときは`claude-plugin-validate`が親の`plugin.json`を検証する。
 2. pytest: 統合先から候補HEADまでに変わった（追加・変更の）`*_test.py`と常時対象だけを、既定の`-m`（`browser`・`perf_controls`・`live_agents`の印の試験を除く）で実行する。
    常時対象は`pyproject.toml`の`pytest-always-targets`で指定する。
    `*_invariant_test.py`のほか、`agent-toolkit/agent_toolkit/`の次の3本を実行する。
@@ -89,6 +90,7 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
    `agent-toolkit/agent_toolkit/_atk/serve/static/`配下が変わったときは、模擬DOMで画面のスクリプトを動かすNodeの画面試験（`_run_node_ui`を使う試験）も変わった試験と同じく実行する。
    画面のスクリプトと模擬DOMの食い違いはimportで選べず、push後のCIで初めて見つかったためである（2026年12月8日、develop `e2aed6acd`の25件。15ファイルで約65秒、負荷平均10）。
 3. 印付きの試験: 2の変わった試験のうち`browser`か`perf_controls`の印を持つものを、印を含めて実行する。
+   `agent-toolkit/agent_toolkit/_atk/serve/static/`配下の変更では対応する`browser_*_test.py`（画面固有は対応グループ、共通資産は全件）も対象に加える。
    `live_agents`の印の試験は実行せず、印の式は収集と実行の両方に使う。
    印付きの試験の収集が失敗（時間切れ・異常終了）したら、該当なしとせず統合時の検証を失敗にする。
 
