@@ -142,13 +142,33 @@ def _push_upstream_change(local: pathlib.Path, seed: pathlib.Path) -> str:
     return _git(seed, "rev-parse", "HEAD")
 
 
+class _PacedTime:
+    def __init__(self, on_sleep: Any = None) -> None:
+        self.offset = 0.0
+        self.on_sleep = on_sleep
+
+    def monotonic(self) -> float:
+        return time.monotonic() + self.offset
+
+    def sleep(self, seconds: float) -> None:
+        if self.on_sleep is not None:
+            self.on_sleep()
+        self.offset += seconds
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(time, name)
+
+
 def test_update_waits_for_lockless_git_to_exit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     local, seed, _remote = _create_git_pair(tmp_path)
     upstream = _push_upstream_change(local, seed)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
-    process = _start_lockless_git(tmp_path, local, linger=1.5)
+    process = _start_lockless_git(tmp_path, local, linger=30)
+    # 待機に入るまでgitを生存させ、最初の待機で終了させる。  pyfltr: allow-comment
+    # 経過は仮想の時計で数え、起動の遅さに左右されない。  pyfltr: allow-comment
+    monkeypatch.setattr(update_dotfiles_git, "time", _PacedTime(_lockless_release(tmp_path).touch))
     try:
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
         assert process.poll() is not None
@@ -169,15 +189,15 @@ def test_update_skips_when_lockless_git_outlives_wait(
     _push_upstream_change(local, seed)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
     monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: pytest.fail("pull開始"))
-    process = _start_lockless_git(tmp_path, local, linger=30)
+    process = _start_lockless_git(tmp_path, local, linger=60)
+    paced = _PacedTime()
+    monkeypatch.setattr(update_dotfiles_git, "time", paced)
     try:
-        started = time.monotonic()
-        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=1) == 1
-        elapsed = time.monotonic() - started
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10) == 1
         assert process.poll() is None
     finally:
         _finish_lockless_git(tmp_path, process)
-    assert 0.9 <= elapsed < 10
+    assert paced.offset >= 1
     stderr = capsys.readouterr().err
     assert "ロックを持たない実行中のgitの終了を待っています" in stderr
     assert update_dotfiles_git.skip_message("既存のGit操作が進行中", True, None) in stderr

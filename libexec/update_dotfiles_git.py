@@ -219,7 +219,8 @@ _LOG_GUIDANCE = "update-dotfiles logsで永続ログと原因を確認し、解�
 def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, published_head: str | None = None) -> int:
     """最初の変更前に所有を確認し、Git更新区間を標準indexロックで保護する。
 
-    `timeout`はロックの待機と更新の合計の上限であり、待機に使った時間は更新へ渡す上限から差し引く。
+    `timeout`はロックを持たないgitの終了待ち、ロックの待機、更新の合計の上限であり、  pyfltr: allow-comment
+    待機に使った時間は更新へ渡す上限から差し引く。
     """
     started = time.monotonic()
     value = update_dotfiles_process.git_value("rev-parse", "--git-path", "index")
