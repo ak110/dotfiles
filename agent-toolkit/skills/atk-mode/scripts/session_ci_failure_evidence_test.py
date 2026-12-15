@@ -94,7 +94,7 @@ def test_later_failure_is_not_counted_as_a_first_failure(monkeypatch: pytest.Mon
 @pytest.mark.parametrize(
     ("job_name", "expected_name"),
     [
-        ("pytest-toolkit (3.15, 1/3)", "pytest-toolkit-junit-1-of-3"),
+        ("pytest-toolkit (3.15, 1/4)", "pytest-toolkit-junit-1-of-4"),
         ("pytest (3.15, 2/2)", "pytest-root-junit-2-of-2"),
         ("pytest (3.15)", "pytest-root-junit"),
     ],

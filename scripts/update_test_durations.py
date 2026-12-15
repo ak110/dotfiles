@@ -6,8 +6,8 @@ from pathlib import Path
 
 
 def read_durations(paths: list[Path]) -> dict[str, float]:
-    if len(paths) not in {4, 5} or len({path.resolve() for path in paths}) != len(paths):
-        raise ValueError("toolkitの3本とブラウザーE2Eの1本か2本を重複なしで指定してください")
+    if len(paths) not in {5, 6} or len({path.resolve() for path in paths}) != len(paths):
+        raise ValueError("toolkitの4本とブラウザーE2Eの1本か2本を重複なしで指定してください")
     durations: dict[str, float] = {}
     for path in paths:
         try:
