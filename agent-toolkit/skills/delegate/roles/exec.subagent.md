@@ -86,7 +86,7 @@ startup_documents:
   `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review-fix/SKILL.md`「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
 - 実行レビューを`review_contract`付きで起動する前は対象WIの有無を確かめる。
   対象WIがあるときは条件表を手で組まず`atk run-script review-contract-table -- <対象WI名>... --output <絶対パス>`で書き出す。
-  対象WI名は`WI記録`と計画の`related_wis`の全件とし、出力先は自セッションのmanaged-tempに置く。
+  対象WI名は`agent-toolkit:exec-review-reviewer/references/reviewer-inputs.md`「入力」の定義による全件とし、出力先は自セッションのmanaged-tempに置く。
   原本を明示した起動では `--originals` にも同じ一覧を渡す。
   表が不要で他の条項もなければ、表や表付きの判定行の雛形を作らずに起動する。
   対象WIがなければ表の生成は行わない。

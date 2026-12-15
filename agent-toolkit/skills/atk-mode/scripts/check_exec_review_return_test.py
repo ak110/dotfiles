@@ -112,6 +112,72 @@ def test_requires_condition_rows_from_the_selected_wi_version(tmp_path, capsys):
     assert "重複" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("defect", ["none", "verdict", "contract"])
+@pytest.mark.parametrize("basis", ["計画", "計画、WI"])
+def test_partial_integration_checks_only_the_integrated_wis(tmp_path, capsys, basis, defect):
+    """計画の関連WIが6件で`WI記録`が2件の部分統合では、2件の条件行だけを全て照合する。  pyfltr: allow-comment"""
+    names = [f"20261210-180500-00{index}.md" for index in range(1, 7)]
+    integrated = names[:2]
+    originals = {}
+    for name in names:
+        saved = tmp_path / name
+        saved.write_text(
+            "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 反映内容と反映先\n- 対象\n## 完成条件\n- 確認\n",
+            encoding="utf-8",
+        )
+        originals[name] = str(saved)
+    manifest = tmp_path / "originals.json"
+    manifest.write_text(json.dumps(originals), encoding="utf-8")
+    plan = tmp_path / "plan.md"
+    plan.write_text(
+        f"---\nlaunch_route: implement\ntarget_repo: {tmp_path}\nrelated_wis:\n"
+        + "".join(f"  - {name}\n" for name in names)
+        + "---\n\n# 計画\n",
+        encoding="utf-8",
+    )
+    plan.with_suffix(".exec-review.tsv").touch()
+    contracted = integrated[:1] if defect == "contract" else integrated
+    contract = tmp_path / "contract.md"
+    contract.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n| --- | --- | --- | --- | --- |\n"
+        + "".join(
+            f"| {name} | R1 | 主要完成状態 | 対象 | 反映内容1 |\n| {name} | 1 | 補足条件 | 確認 | 完成条件1 |\n"
+            for name in contracted
+        ),
+        encoding="utf-8",
+    )
+    original = pathlib.Path(_original(tmp_path, "該当文書なし（git grep 終了1）"))
+    judged = integrated[:1] if defect == "verdict" else integrated
+    original.write_text(
+        original.read_text(encoding="utf-8")
+        + "".join(f"{name} 完成条件R1: 達成 — 根拠: 対象\n{name} 完成条件1: 達成 — 根拠: 確認\n" for name in judged),
+        encoding="utf-8",
+    )
+    args = [
+        str(original),
+        "--cwd",
+        str(tmp_path),
+        "--plan",
+        str(plan),
+        "--review-contract",
+        str(contract),
+        "--originals",
+        str(manifest),
+        "--review-basis",
+        basis,
+        "--wi-record",
+        "、".join(integrated),
+    ]
+    if defect == "none":
+        assert check_exec_review_return.main(args) == 0
+        assert "合格" in capsys.readouterr().out
+        return
+    assert check_exec_review_return.main(args) == 1
+    error = capsys.readouterr().err
+    assert integrated[1] in error
+    assert not any(name in error for name in names[2:])
+
+
 def test_save_rejects_the_verification_original_as_draft(tmp_path, capsys):
     original = tmp_path / "verification.md"
     original.write_bytes(b"verification")

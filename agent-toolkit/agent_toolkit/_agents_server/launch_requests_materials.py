@@ -574,7 +574,7 @@ def _review_wi_record_error(reason: str) -> LaunchInputError:
     )
 
 
-def _review_wi_record_names(record: str) -> set[str]:
+def _review_wi_record_names(record: str, *, allow_notes: bool) -> set[str]:
     value = record.strip()
     path = pathlib.Path(value)
     if "\n" not in value and "\r" not in value and path.is_absolute():
@@ -595,20 +595,32 @@ def _review_wi_record_names(record: str) -> set[str]:
         raise _review_wi_record_error("`対象WI:` の行が空")
     names = _REVIEW_WI_SEPARATOR.split(targets[0] if targets else record.strip())
     if any(_REVIEW_WI_NAME.fullmatch(name) is None for name in names):
+        if allow_notes and not targets:
+            return set()
         raise _review_wi_record_error("`対象WI:` の行または記録全体がWIファイル名だけの列挙ではない")
     return set(names)
 
 
 def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
+    """起動前の検査と返却の検査が共有する、実行レビューの対象WIの集合を返す。  pyfltr: allow-comment
+
+    `WI記録`が計画の関連WIを1件以上名指しするときは部分統合とみなし、計画からは名指ししたWIだけを対象にする。
+    `WI記録`の計画にないWIは、計画と併用しても対象へ加える。
+    `レビュー基準`が`計画`だけでも、渡された`WI記録`を読む（無視すると部分統合の指定が黙って失われる）。
+    その時、対象を明示しない説明だけの記録は名指しなしとして扱い、計画の全件を対象にする。
+    """
     basis = params.get("レビュー基準")
     bases = _REVIEW_BASES if basis is None else tuple(item.strip() for item in _REVIEW_BASIS_SEPARATOR.split(basis))
-    names: set[str] = set()
+    planned: set[str] = set()
     if "計画" in bases and (plan := params.get("計画")):
         for path in _material_paths("計画", plan):
-            names.update(related_wis.plan_related_wis(path.read_text(encoding="utf-8"), path))
-    if "WI" in bases and (record := params.get("WI記録")):
-        names.update(_review_wi_record_names(record))
-    return names
+            planned.update(related_wis.plan_related_wis(path.read_text(encoding="utf-8"), path))
+    recorded: set[str] = set()
+    if ("計画" in bases or "WI" in bases) and (record := params.get("WI記録")):
+        recorded = _review_wi_record_names(record, allow_notes="WI" not in bases)
+    if planned & recorded:
+        return recorded
+    return planned | recorded
 
 
 def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.Path, str]]:
