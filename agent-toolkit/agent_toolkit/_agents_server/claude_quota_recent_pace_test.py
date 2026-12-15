@@ -4,6 +4,7 @@ import pytest
 
 from agent_toolkit._agents_server import backends, manager_start
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
+from agent_toolkit._atk.loop import cli
 from agent_toolkit._common import claude_quota_guard
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
@@ -35,6 +36,32 @@ def test_stopped_consumption_after_heavy_start_allows_new_launch(monkeypatch: py
     manager_start.check_claude_quota("execute")
 
 
+@pytest.mark.parametrize(("first_hours", "first_percent"), [(15.0, 32.5), (12.0, 32.5)])
+def test_gap_in_observations_keeps_the_recent_baseline(
+    monkeypatch: pytest.MonkeyPatch, first_hours: float, first_percent: float
+) -> None:
+    # 起動要求の無い夜間などで観測が10時間以上空いても、週の平均へ戻らない。  pyfltr: allow-comment
+    _observe(monkeypatch, first_hours, first_percent)
+    assert not _decision(_observe(monkeypatch, 25.0, 33.0)).blocked
+
+
+def test_process_loop_status_shows_the_reason_and_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    _observe(monkeypatch, 15.0, 32.5)
+    assert cli.claude_guard_line(_observe(monkeypatch, 19.6, 33.0)) == "Claudeのペース保護: 新規起動を止めていない"
+    now = _observe(monkeypatch, 20.1, 45.0)
+    line = cli.claude_guard_line(now)
+    assert "新規起動を停止中" in line and "理由 ペース" in line and "解除見込み" in line
+    assert "不明" in cli.claude_guard_line(now + 3600)
+    assert "理由 上限到達" in cli.claude_guard_line(_observe(monkeypatch, 21.0, 100.0))
+
+
+def test_process_loop_status_just_after_the_reset_does_not_ask_for_a_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 窓の開始直後は見込みを出せないが、観測は新しく起動も止めていない。  pyfltr: allow-comment
+    now = _observe(monkeypatch, 1.0, 2.0)
+    manager_start.check_claude_quota("execute")
+    assert cli.claude_guard_line(now) == "Claudeのペース保護: 新規起動を止めていない"
+
+
 def test_recent_consumption_that_exhausts_the_week_still_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     # 直近4.6時間で13%増えた速度では、余裕幅が0になる時刻より前に上限へ達する。  pyfltr: allow-comment
     _observe(monkeypatch, 15.0, 20.0)
@@ -63,7 +90,7 @@ def test_without_recent_baseline_the_weekly_average_is_used(monkeypatch: pytest.
 
 def test_launches_pass_until_a_fast_observation_arrives(monkeypatch: pytest.MonkeyPatch) -> None:
     # 保護は並行数を数えない。観測が更新されない間の起動は続けて受け付ける。  pyfltr: allow-comment
-    # 並行数の上限は期間配分と同時数の上限が持つ。  pyfltr: allow-comment
+    # 並行数の上限は`agents_concurrency`が持つ。  pyfltr: allow-comment
     _observe(monkeypatch, 15.0, 32.5)
     now = _observe(monkeypatch, 19.6, 33.0)
     for _ in range(3):

@@ -313,7 +313,8 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 新しい作業には使わない。
 ユーザーが残りの枠の消費を指示した場合は、`atk config usage --json`で対象アカウントのClaude全体週次枠（`weekly_all`か`seven_day`）の`resets_at`を確かめる。
 他の一時指定と期限を共有するため、対象と期限への影響を確認し、既存の承認手順に従い`atk config temporary set claude_weekly_reserve off --until <全体週次枠の次回リセットの時差付き日時>`を使う。
-`atk wi process-loop status`の保護の表示が理由「上限到達」以外で新規起動を止め、着手できるAWIが残り、その停止が進捗点検で3時間以上続いたか解除見込みが3時間以上先なら、指示を待たずに同じ一時指定を`atk config approval-request`で提案する。
+process-loopのオーケストレーターは、次の条件がそろえば、指示を待たずに同じ一時指定を`atk config approval-request`で提案する。
+条件は、`atk wi process-loop status`の`Claudeのペース保護:`の行が理由「上限到達」以外の停止を示し、着手できるAWIが残り、停止が進捗点検で3時間以上続いたか解除見込みが3時間以上先であることとする。
 理由には週次の残量、停止の理由と続いた時間、解除見込み、影響（手動利用の取り置きも外れる、並行数を配分しないと枯渇しうる）を書く。
 提案は同じ週次窓で1回とし、未回答なら重ねず、「許可しない」の後は求め直さず、「許可する」の後は実行して反映を確かめる。
 律速の工程を優先し、レビューを束ね、待つだけの往復を減らす。

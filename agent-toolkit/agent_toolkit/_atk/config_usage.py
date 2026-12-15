@@ -840,7 +840,7 @@ def dispatch(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
             f"閾値={_threshold_text(claude_guard)}、見込み={claude_guard['forecast']}"
             + (
-                "（週の90%経過までは使用率が閾値以上または平均ペースで90%経過より前に100%へ達する見込みのとき"
+                "（週の90%経過までは使用率が閾値以上または直近の消費速度で90%経過より前に100%へ達する見込みのとき"
                 "Claudeのサブスク接続による新規起動を止める"
                 f"{'。現在停止中' if claude_guard['blocked'] else '。現在停止していない'}。{_OTHER_CANDIDATES}）"
                 if claude_guard["enabled"]

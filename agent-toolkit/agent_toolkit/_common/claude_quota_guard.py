@@ -163,13 +163,16 @@ def _sampled_at(window: Mapping[str, Any]) -> float | None:
 
 
 def weekly_history(window: Mapping[str, Any], now: float) -> list[Point]:
-    """同じ週次窓の直近の観測（観測時刻、使用率）。読めなければ空。  pyfltr: allow-comment"""
+    """同じ週次窓の観測（観測時刻、使用率）。読めなければ空。  pyfltr: allow-comment
+
+    観測は起動の判定などで取り直した時だけ増えるため、間が空いても基準を失わないよう窓の開始から読む。
+    """
     account = window.get("account")
     resets_at = _number(window.get("resets_at"))
     if not isinstance(account, str) or not account or resets_at is None:
         return []
     try:
-        rows = usage_observation.claude_weekly_history(account, observed_since=now - 2 * RECENT_SECONDS)
+        rows = usage_observation.claude_weekly_history(account, observed_since=min(now, resets_at) - WEEK_SECONDS)
     except OSError, ValueError, sqlite3.Error:
         return []
     points = []

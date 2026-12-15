@@ -267,6 +267,11 @@ PACE_EXEMPT_TASK_ROLES = frozenset({"allocation-review", "allocation-reset-check
 """
 
 
+def pace_exempt_role(task_role: str | None) -> bool:
+    """役割名か役割文書のファイル名が、ペースの見込みでは止めない役割か。  pyfltr: allow-comment"""
+    return task_role is not None and task_role.removesuffix(_TASK_DOCUMENT_SUFFIX) in PACE_EXEMPT_TASK_ROLES
+
+
 def supervisor_launch(mode: str, model_type: Any, label: str | None) -> bool:
     """スーパーバイザーによるオーケストレーターの起動要求か。`orchestrate`を受理する条件。  pyfltr: allow-comment"""
     return (

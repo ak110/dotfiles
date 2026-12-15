@@ -426,6 +426,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         with (
             startup_features.selection(predecessor.startup_profile),
             state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
+            SUPERVISOR_LAUNCH.set(launch_requests.pace_exempt_role(predecessor.task_role)),
         ):
             response = await self._start_with_admission(
                 successor_type,

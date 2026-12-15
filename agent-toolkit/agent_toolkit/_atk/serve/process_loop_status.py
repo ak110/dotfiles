@@ -166,24 +166,26 @@ def _rotation_times(state: dict[str, Any]) -> list[float] | None:
     return result
 
 
-def _usage(now: float) -> dict[str, str | bool | None]:
-    def guard() -> str | bool | None:
-        threshold = config.claude_reserve_threshold()
-        if threshold is None:
-            return False
-        window, prediction = claude_quota_guard.observed(now=now)
-        if window is None or claude_quota_guard.stale(window, now=now):
-            return None
-        configured = threshold
-        threshold = claude_quota_guard.effective_threshold(configured, window, now=now)
-        decision = claude_quota_guard.evaluate(prediction, threshold=threshold, window=window, now=now)
-        if decision.blocked:
-            reason = {"reached": "上限到達", "threshold": "閾値", "pace": "ペース"}.get(decision.reason or "", "不明")
-            released = claude_quota_guard.released_at(window, threshold=configured, now=now)
-            until = "" if released is None else f"、解除見込み {display_time.format_display_time(released, weekday=True)}"
-            return f"週次枠の保護（理由 {reason}、閾値 {threshold:g}%{until}）"
-        return False if prediction.kind in {"zero", "sufficient", "exhausted"} else None
+def claude_guard_state(now: float) -> str | bool | None:
+    """Claudeの週次のペース保護が止めていれば理由と解除見込みの文、いなければ偽、観測が古ければNone。  pyfltr: allow-comment"""
+    threshold = config.claude_reserve_threshold()
+    if threshold is None:
+        return False
+    window, prediction = claude_quota_guard.observed(now=now)
+    if window is None or claude_quota_guard.stale(window, now=now):
+        return None
+    configured = threshold
+    threshold = claude_quota_guard.effective_threshold(configured, window, now=now)
+    decision = claude_quota_guard.evaluate(prediction, threshold=threshold, window=window, now=now)
+    if decision.blocked:
+        reason = {"reached": "上限到達", "threshold": "閾値", "pace": "ペース"}.get(decision.reason or "", "不明")
+        released = claude_quota_guard.released_at(window, threshold=configured, now=now)
+        until = "" if released is None else f"、解除見込み {display_time.format_display_time(released, weekday=True)}"
+        return f"週次枠の保護（理由 {reason}、閾値 {threshold:g}%{until}）"
+    return None if prediction.kind in {"missing", "expired"} else False
 
+
+def _usage(now: float) -> dict[str, str | bool | None]:
     def codex_reserve_state() -> str | bool | None:
         margin = config.codex_reserve_margin()
         if margin is None:
@@ -194,7 +196,7 @@ def _usage(now: float) -> dict[str, str | bool | None]:
         return reserve.describe() if reserve.reached else False
 
     codex = codex_reserve_state()
-    return {"Claude": guard(), "Codex": codex}
+    return {"Claude": claude_guard_state(now), "Codex": codex}
 
 
 def _alternatives(usage: dict[str, str | bool | None], now: float) -> dict[str, list[str] | None]:
