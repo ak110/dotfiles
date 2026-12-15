@@ -8,8 +8,10 @@ pyfltr: allow-comment
 """
 
 import ast
+import io
 import pathlib
 import re
+import tokenize
 
 from agent_toolkit.atk_help_test import _walk_commands
 
@@ -23,21 +25,63 @@ pyfltr: allow-comment
 """
 
 
-def _strings(tree: ast.AST) -> list[tuple[int, str]]:
-    """文字列定数とf-string（埋め込みは`_EMBEDDED`に置き換える）を行番号付きで返す。  pyfltr: allow-comment"""
-    joined_parts: set[int] = set()
+def _strings(source: str) -> list[tuple[int, str]]:
+    """文字列リテラルとf-string（埋め込みは`_EMBEDDED`に置き換える）のうち参照を含み得るものを返す。  pyfltr: allow-comment"""
     found: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.JoinedStr):
-            text = "".join(
-                part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else _EMBEDDED
-                for part in node.values
-            )
-            joined_parts.update(id(part) for part in node.values)
-            found.append((node.lineno, text))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in joined_parts:
-            found.append((node.lineno, node.value))
+    parts: list[tuple[bool, str]] = []
+    start_line = 0
+    in_fstring = 0
+    brace_depth = 0
+    candidate = False
+
+    def flush() -> None:
+        nonlocal candidate
+        if parts and candidate:
+            chunks: list[str] = []
+            for is_raw_literal, text in parts:
+                if is_raw_literal:
+                    value = ast.literal_eval(text)
+                    if isinstance(value, str):
+                        chunks.append(value)
+                else:
+                    chunks.append(text)
+            joined = "".join(chunks)
+            if "`atk " in joined:
+                found.append((start_line, joined))
+        parts.clear()
+        candidate = False
+
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        token_type = token.type
+        if token_type == tokenize.FSTRING_START:
+            if in_fstring == 0 and not parts:
+                start_line = token.start[0]
+            in_fstring += 1
+        elif token_type == tokenize.FSTRING_MIDDLE:
+            if in_fstring == 1:
+                if "`" in token.string or "atk" in token.string:
+                    candidate = True
+                parts.append((False, token.string))
+        elif token_type == tokenize.FSTRING_END:
+            in_fstring -= 1
+        elif in_fstring > 0:
+            if token_type == tokenize.OP and token.string == "{":
+                if brace_depth == 0 and in_fstring == 1:
+                    parts.append((False, _EMBEDDED))
+                brace_depth += 1
+            elif token_type == tokenize.OP and token.string == "}":
+                brace_depth -= 1
+        elif token_type == tokenize.STRING:
+            if not parts:
+                start_line = token.start[0]
+            if "`" in token.string or "atk" in token.string:
+                candidate = True
+            parts.append((True, token.string))
+        elif token_type in (tokenize.NL, tokenize.COMMENT):
+            continue
+        else:
+            flush()
+    flush()
     return found
 
 
@@ -73,13 +117,16 @@ def test_guidance_references_existing_atk_options() -> None:
         name: {option for action in parser._actions for option in action.option_strings}  # pylint: disable=protected-access
         for name, parser, _summary in _walk_commands()
     }
-    problems = [
-        f"{path.relative_to(_PACKAGE)}:{line}: {problem}"
-        for path in sorted(_PACKAGE.rglob("*.py"))
-        if not path.name.endswith("_test.py") and "_testing" not in path.parts
-        for line, text in _strings(ast.parse(path.read_text(encoding="utf-8")))
-        for problem in _mismatches(text, commands)
-    ]
+    problems: list[str] = []
+    for path in sorted(_PACKAGE.rglob("*.py")):
+        if path.name.endswith("_test.py") or "_testing" in path.parts:
+            continue
+        source = path.read_text(encoding="utf-8")
+        if "`atk " not in source:
+            continue
+        for line, text in _strings(source):
+            for problem in _mismatches(text, commands):
+                problems.append(f"{path.relative_to(_PACKAGE)}:{line}: {problem}")
     assert not problems, "\n".join(problems)
 
 
@@ -95,3 +142,7 @@ def test_mismatch_detection_reports_unknown_option() -> None:
     assert _mismatches(f"`atk config set {_EMBEDDED} --missing`", nested) == [
         "atk config setに--missingが無い: atk config set \x00 --missing"
     ]
+    extracted = _strings(
+        'a = "x `atk wi " "edit --unknown`"\nb = f"`atk config {sub} --missing`"\nc = b"`atk wi --bytes-ignored`"\n'
+    )
+    assert extracted == [(1, "x `atk wi edit --unknown`"), (2, "`atk config \x00 --missing`")]
