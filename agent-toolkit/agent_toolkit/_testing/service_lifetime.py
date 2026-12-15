@@ -14,12 +14,17 @@ import psutil
 from agent_toolkit._common import process_identity, process_tree, windows_job
 
 _RECOVERY_SECONDS = 40
+_JANITOR_ENTRY = (
+    "import pathlib, sys; sys.stdin.buffer.read(); "
+    "from agent_toolkit._testing import service_lifetime; "
+    "service_lifetime._recover(pathlib.Path(sys.argv[1]))"
+)
 
 
 @contextlib.contextmanager
 def guard(state_base: Path) -> Generator[None]:
     with subprocess.Popen(
-        [sys.executable, "-m", "agent_toolkit._testing.service_lifetime", str(state_base.resolve())],
+        [sys.executable, "-c", _JANITOR_ENTRY, str(state_base.resolve())],
         stdin=subprocess.PIPE,
         close_fds=True,
         start_new_session=os.name != "nt",
@@ -53,13 +58,14 @@ def _serves(arguments: list[str], services: Path) -> bool:
 
 def _targets(state_base: Path) -> list[tuple[int, psutil.Process, process_identity.ProcessIdentity]]:
     services = state_base / "agent-toolkit" / "services"
+    services_text = str(services)
     state_variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"
     found = []
     for listed in psutil.process_iter():
         try:
             process = psutil.Process(listed.pid)
             arguments = process.cmdline()
-            if not arguments:
+            if not arguments or not any(services_text in arg or "agents_server_mcp.py" in arg for arg in arguments):
                 continue
             priority: int | None = None
             if _serves(arguments, services):
@@ -76,11 +82,15 @@ def _targets(state_base: Path) -> list[tuple[int, psutil.Process, process_identi
 
 
 def _recover(state_base: Path) -> None:
+    initial = _targets(state_base)
+    if not initial:
+        return
     # pyfltr: allow-comment 転送側とランチャーを先に止め、後続の走査で直前に起動されたサービス本体も検出する。
     for priority in range(3):
         with process_tree.ProcessIdentityPins() as pins:
             owned = []
-            for order, process, identity in _targets(state_base):
+            candidates = initial if priority == 0 else _targets(state_base)
+            for order, process, identity in candidates:
                 if order != priority:
                     continue
                 try:
