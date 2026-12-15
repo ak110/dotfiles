@@ -129,7 +129,8 @@ def ci_fixes(
     if not {f"レビュー開始時点: {start}", f"レビューHEAD: {head}", "状態: completed", "未解決の指摘数: 0"} <= set(review):
         raise ValueError(
             f"CI修正の独立コンテキストレビューを確認できない: {start}..{head}。"
-            f"レビュー記録に「レビュー開始時点: {start}」（修正レーンのverified_base）・「レビューHEAD: {head}」"
+            f"レビュー記録に「レビュー開始時点: {start}」（未送信のCI修正のうち最初の統合のverified_base）・"
+            f"「レビューHEAD: {head}」"
             "（integrated_head）・「状態: completed」・「未解決の指摘数: 0」の各行が要る"
         )
     commits = [fix.commit for fix in evidence.fixes]

@@ -1,10 +1,10 @@
 ---
-verified-digest: 17a692562590aecbd95a0be679fe79266dace1cc30547dd311d7eaff987f7a79
+verified-digest: 8ab2cd73bf6856b09cb0817a1647ccaf80e6240177b1a577b5e8b25de01cc6c0
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
   レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、
-  統合（`lane_integration.py`）、回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
+  統合（`lane_integration.py`、未送信の最終化の履歴は`lane_publication.py`）、回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残しが起きないかを確かめる時に起動する。
 verifies:
@@ -14,6 +14,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/lane_worktree_cleanup.py
   - agent-toolkit/agent_toolkit/_atk/lane_retirement.py
   - agent-toolkit/agent_toolkit/_atk/lane_integration.py
+  - agent-toolkit/agent_toolkit/_atk/lane_publication.py
   - agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
 ---
 
@@ -105,8 +106,12 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 履歴の読み取りは`lane_cleanup_test.py`で確かめる。
 WIの採否・差し戻し・着手（private-notesの更新）と回収を並行させるシナリオはない。
 2026年12月14日、未送信の最終化済みレーンへ子孫のcommitを追加統合する経路と、延期WIの`WI:` trailerの統合前の照合（`lane_integration.py`、WI 20261214-002010-001）を足した後に全10シナリオ（56通り）を再実行し、違反はなかった。
-追加統合の判定は統合先HEADの読み取りだけを足し、統合先の更新は既存の`target_locked`の中の照合に任せる。
-統合先が判定の後に進んだ場合の拒否は`process_flow_publication_e2e_test.py`で確かめ、追加統合と他レーンの統合を並行させるシナリオはない。
+2026年12月15日、未送信の前回の最終化記録を所有登録の履歴（`unsent_finalizations`）へ移し、同じレーンの次の統合を受け付ける変更を入れた（`lane_integration.py`・`lane_create.py`、WI 20261215-051128-001）。
+上の追加統合の判定（`_appends_unsent`）を撤去した後に全10シナリオ（56通り）を再実行し、違反はなかった。
+統合では履歴を今回の統合状態と同じ1回の保存で書き、手順は増えない。
+`lane_create`では、未送信の最終化を持つ割当からWIを外す時だけ、割当の保存の前に保存を1回追加した。
+この追加の保存は割当の排他の中にあり、どのシナリオも未送信の最終化からWIを外さないため、この順序は網羅検査を通らない。
+履歴の書き込みと他レーンの統合・回収を並行させるシナリオはなく、統合先が進んだ後の再統合と公開前検査は`process_flow_unsent_history_e2e_test.py`で確かめる。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
