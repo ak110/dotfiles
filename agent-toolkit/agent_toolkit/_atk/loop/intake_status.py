@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterator
 from typing import NamedTuple
 
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import display_time, state_paths
 lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
 
 _CLOSED_STATUSES = frozenset({"discarded", "covered", "registered"})
@@ -103,7 +103,7 @@ def display_line() -> str:
     parts = [f"未処置・保留 {left}件（処置なし {summary.unprocessed}件、保留 {summary.waiting}件）"]
     if summary.earliest is not None:
         label = "確認できた範囲で最早の見直し時刻" if summary.unknown_review_times else "最早の見直し時刻"
-        parts.append(f"{label}: {summary.earliest.isoformat(sep=' ')}")
+        parts.append(f"{label}: {display_time.format_display_time_with_offset(summary.earliest)}")
     if summary.unknown_review_times:
         parts.append(f"見直し時刻未確認 {summary.unknown_review_times}件")
     return f"改善点の受付: {'、'.join(parts)}"
