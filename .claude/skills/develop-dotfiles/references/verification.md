@@ -49,8 +49,8 @@
   会話・委譲の環境変数入力の追加では`agent-toolkit/session_environment_invariant_test.py`を含める。
 - WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、
   `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`を実行する。
-  画面試験（`-m browser`）はこの実行に入らない（統合時検証では`_atk/serve/static/`変更時に対応する`browser_*_test.py`を自動実行する。選定は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証の実装と観測」）。
-  `_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」を行う。
+  画面試験（`-m browser`）はこの実行に入らない（統合時検証では`_atk/serve/static/`変更時に対応する`browser_*_test.py`を自動実行する。選定は`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合時の検証の実装と観測」）。
+  `_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/dotfiles-browser-verification/references/browser.md`「レーンのブラウザー受入」を行う。
 - 期待値を持つテスト: `agent-toolkit/agent_toolkit/_hooks/`のエンドユーザー向け通知を変えたら各hookの`<hook名>_test.py`を実行し、通知や復旧案内の撤去では生成関数名と旧文言の両方で別ファイルのmockと期待値も探す。
   serveのAPIの辞書へ項目を足す変更では辞書全体を完全一致で比べるテスト（`agent-toolkit/agent_toolkit/_atk/serve/assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など）を含める。
   hooks設定を新たに読む処理ではその処理を実行するテストのfixture、目的文や説明文の変更では旧文言を期待値に持つテスト（`agent-toolkit/agent_toolkit/_atk/agy_launch_test.py`など）を含める。
@@ -71,12 +71,14 @@
 - Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`）: 変更パスを渡した`pyfltr run`で`function-hooks-types`を実行する。
   CIは生成型を用意しない。
   検査はPATH上の`claude`と同じバージョンの`plugin-authoring`の型を一時領域から自動で探し、見つからないときは出力が実行中のセッションのバージョンに応じた次の操作と、使える別バージョンの型のパスを示す（一時設定と型はcommitしない）。
-  使用したすべての型が同じバージョンだと確かめられない成功は暫定であり、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」の手順2のとおり確かめ直す。
+  使用したすべての型が同じバージョンだと確かめられない成功は暫定とする。
+  `.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」の手順2のとおり確かめ直す。
   モジュールのテストは`claude plugin test <worktree>/agent-toolkit`（引数はプラグインのルート）で実行する。
 - CIのコンテナージョブで`uv sync`が読む入力を変えたら、`make ci-deps-check`を実行する。
   入力は`.python-version`、`ci.yaml`のmatrixのPythonのバージョンと「ネイティブ依存インストール」ステップ、直下の`uv.lock`と`pyproject.toml`の依存の宣言・`[tool.uv]`で、lockだけの更新を含む。
   Dockerが必要で、1バージョンあたり約1分かかる。
-- Windowsの実装・fixtureを変え、Linuxで同じ境界を観測できない場合は、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」の手順4へ進む。
+- Windowsの実装・fixtureを変え、Linuxで同じ境界を観測できない場合は手順4へ進む。
+  参照先は`.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」にある。
 
 ### pytest分割の所要記録更新
 

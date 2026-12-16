@@ -12,7 +12,7 @@
 ## 統合の最終検証
 
 統合時とpush前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選ぶ。
-本節と`.claude/skills/develop-dotfiles/references/verification-publishing.md`の公開前の手順は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
+本節と`.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`の公開前の手順は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
 - 統合時の検証は、統合準備と統合時のどちらも同じHEADの成功を再利用しない。
   試験の選定条件と例外、失敗後に対象を絞る条件と全体へ戻る条件、所要の観測は本書「統合時の検証の実装と観測」に従う。
