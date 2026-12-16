@@ -580,7 +580,11 @@ class AgentsServerManager(manager_start.ManagerStart):
                 await self._status_writer.retain_result_async(session)
             try:
                 await launch_requests.reject_stale_role_reply(session)
-                result = await self._send_with_resources(session, prompt, delivery_id=delivery_id)
+                result = (
+                    await self._send_with_resources(session, prompt, delivery_id=delivery_id)
+                    if delivery_id is not None
+                    else await self._send_with_resources(session, prompt)
+                )
             except SessionOwnerGoneError:
                 async with resume_lock:
                     if self.sessions.get(session_id) is not session:
