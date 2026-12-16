@@ -9,6 +9,7 @@ from typing import Any
 
 import pyfltr_precommit
 import pytest
+import verification_records
 from _pyfltr_precommit_test_support import _repository
 from agent_toolkit._common import delegated_session
 from agent_toolkit._testing.git_repository import commit_all, run_git
@@ -27,7 +28,7 @@ def _no_network_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _assume_impact_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
     """範囲試験の記録照合はverification_records_test.pyで確かめるため、本ファイルの既定では通す。  pyfltr: allow-comment"""
-    monkeypatch.setattr(pyfltr_precommit.verification_records, "has_impact_success", lambda _root, _head: True)
+    monkeypatch.setattr(verification_records, "has_impact_success", lambda _root, _head: True)
 
 
 @pytest.mark.parametrize(

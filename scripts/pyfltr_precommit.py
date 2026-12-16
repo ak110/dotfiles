@@ -16,9 +16,7 @@ import sys
 import tomllib
 import typing
 
-lazy import _pyfltr_precommit_pipefail
 lazy import pyfltr.verification_sync
-lazy import verification_records
 lazy import yaml
 lazy from agent_toolkit._atk import run_command
 lazy from agent_toolkit._common import delegated_session, inherited_venv, json_lines, process_tree
@@ -166,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
 def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     if args.static_record is not None:
         return _record_static(pyfltr, args.files, args.static_record)
+    import _pyfltr_precommit_pipefail  # noqa: PLC0415
+
     _pyfltr_precommit_pipefail.observe(args.files)
     if (saved := os.environ.get(_STATIC_RECORD_ENV)) is not None and _has_static_result(pyfltr, args.files, saved):
         return 0
@@ -447,6 +447,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     )
     if tests:
         import _pyfltr_precommit_statusline  # noqa: PLC0415
+        import verification_records  # noqa: PLC0415
 
         if statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS):
             return statusline
@@ -487,12 +488,16 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     if not paths and not deleted:
         print(f"{label}: 検査対象の変更ファイルなし")
         if not tests:
+            import verification_records  # noqa: PLC0415
+
             verification_records.record_review_static_for_head(root, commit)
         return 0
     config = load_config(config_dir=root)
     excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
     if not tests:
         if (code := _run_review_static(root, executable, excluded, paths, config, label=label)) == 0:
+            import verification_records  # noqa: PLC0415
+
             verification_records.record_review_static_for_head(root, commit)
         return code
     changed_tests = [path for path in paths if path.endswith("_test.py")]
