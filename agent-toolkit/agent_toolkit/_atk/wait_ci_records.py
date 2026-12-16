@@ -15,6 +15,7 @@ from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._git import forge_cli as _forge_cli
 from agent_toolkit._git import remote as _git_remote
+lazy from agent_toolkit._atk import wait_ci_gitlab_diagnostics as _gitlab_diagnostics
 
 # 以下の終了コードはCLIの公開インターフェース（ユーザーが`echo $?`等で参照する契約）であり、
 # private実装詳細ではないためアンダースコア接頭辞を付けない。
@@ -150,7 +151,11 @@ def _finish(code: int, next_action: str) -> int:
 _INFERRED_GITLAB_HOST = contextvars.ContextVar("wait_ci_inferred_gitlab_host", default=False)
 
 
-def _forge_error_next_action(repository: str) -> str:
+def _forge_error_next_action(repository: str, error: RunListError | None = None, *, fallback: str | None = None) -> str:
+    if isinstance(error, GitLabNotFound):
+        return _gitlab_diagnostics.not_found_next_action(repository)
+    if fallback is not None:
+        return fallback
     if _INFERRED_GITLAB_HOST.get():
         host = _git_remote.parse_remote_location(repository).hostname
         return f"`{host}` のglabホスト別設定で認証とネットワーク到達を確かめ、同じ引数で再実行する"
@@ -181,6 +186,10 @@ def _emit_cancelled_jobs(runs: list[RunRecord], jobs: list[JobRecord], forge: st
 
 class RunListError(RuntimeError):
     """CI実行一覧・ジョブ一覧の取得または応答検証の失敗。呼び出し側でretry判定に使う。"""
+
+
+class GitLabNotFound(RunListError):
+    pass
 
 
 @dataclasses.dataclass(frozen=True)

@@ -14,6 +14,10 @@ GitLabの参照先: [Projects API](https://docs.gitlab.com/api/projects/)、[独
 `wait_ci.py`は`--ref`で指定した宛先のブランチかタグの短縮名を、GitHubでは`gh run list --branch`へ、GitLabでは`glab ci list --ref`へ渡す。
 `--baseline`での待機と再起動はbaselineの保存値を使うため、これらを省く。
 `--forge gitlab`を明示して`--repo`のホストを省いた場合は、`GITLAB_HOST`、`GITLAB_URI`、`GL_HOST`の順に使い、どれも設定していなければglabの設定を使う。
+GitLabの `--repo` にHTTP(S) URLを書くと、ホスト名とポートの組がAPI接続先とglabのホスト別設定のキーになる。
+glabにホスト名だけで登録し、別に `api_host` へポート付きの接続先を書いた場合、URLの形ではその登録の認証設定を使えない。
+404になったら `--repo` のホストをglabの登録と比べる。
+登録が一意に確認できた場合は、`--repo gitlab.example.test/team/project` のように登録ホスト名で指定する。
 
 ## wait_ciの起動例
 
