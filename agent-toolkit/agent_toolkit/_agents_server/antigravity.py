@@ -91,6 +91,24 @@ def result_values(session: SessionState, payload: dict[str, Any]) -> dict[str, A
     return {"status": "failed", "agent_message": agent_message, "error": {"message": message}}
 
 
+async def _record_third_party_limit(session: SessionState) -> None:
+    """third-party上限の失敗を、同じ系統のagyのモデルをリセットまで外す利用枠の観測として残す。  pyfltr: allow-comment
+
+    候補ごとの除外の記録は工程と候補で分かれるため、同じ上限を共有する他のモデルと工程の起動を止められない。
+    """
+    error = engine_availability.failure_error(session)
+    if error is None or not isinstance(window := error.get("usageLimit"), dict):
+        return
+    notice = str(error.get("message") or "")
+    resets_at = engine_availability.usage_limit_resets_at(window)
+    if resets_at is None or not antigravity_cli.third_party_notice(notice):
+        return
+    try:
+        await run_file_operation(antigravity_cli.record_third_party_limit, session.model, notice, resets_at.timestamp())
+    except (OSError, ValueError) as error:
+        logging.getLogger(__name__).warning("agyのthird-party上限の観測を省略し、候補ごとの除外だけで続ける: %s", error)
+
+
 class AntigravityManager(CliTurnManager):
     ENGINE = "agy"
     NAME = "Antigravity CLI"
@@ -283,6 +301,7 @@ class AntigravityManager(CliTurnManager):
             if session.context_tokens is None and isinstance(usage, dict):
                 context_usage.record_context_usage(session, usage.get("totalTokens"), session.context_window)
             finalize_turn(session, result_values(session, body))
+            await _record_third_party_limit(session)
             if session.result_contract_recovery_pending:
                 # 形式回復が保持した今回の本文を、孫待機用の旧状態で上書きしない。
                 await self._notify_waiters()

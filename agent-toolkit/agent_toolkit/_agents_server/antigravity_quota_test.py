@@ -314,3 +314,66 @@ def test_each_agy_family_window_is_updated_only_by_its_own_observation() -> None
         [window("3p-5h", third_party, 0.0, now + 18_000, now)], setting_signature="test", active_seconds=0.0
     )
     assert usage_refresh.antigravity_exhausted_until(third_party, now=now) is None, "予定より前の回復も最新の観測を使う"
+
+
+# agy（2026-12-16、euryale）が`agy:claude-opus-5-5`の起動直後に返した本文。`quota`の語を含まない。 pyfltr: allow-comment
+_THIRD_PARTY_NOTICE = (
+    "\n⚠ 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 2h38m53s.\n"
+)
+
+
+def test_third_party_usage_limit_notice_is_a_quota_failure() -> None:
+    before = datetime.datetime.now(datetime.UTC)
+    session = _quota_session(_THIRD_PARTY_NOTICE)
+    assert session.status == "failed"
+    resets_at = engine_availability.usage_limit_resets_at(session.error["usageLimit"])
+    expected = before + datetime.timedelta(hours=2, minutes=38, seconds=53)
+    assert resets_at is not None and expected <= resets_at < expected + datetime.timedelta(minutes=1)
+    reason = antigravity.AntigravityManager.unavailable_reason(session)
+    assert reason is not None and candidate_exclusions.quota_exclusion("agy", reason)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_third_party_limit_excludes_the_same_group_until_the_reset(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """上限を受けた候補だけでなく、同じ上限を共有する他のモデル・工程の候補もリセットまで外す。  pyfltr: allow-comment
+
+    2026-12-16、`/usage`が残81.96%を示す間に`agy:claude-opus-5-5`のレーン担当4件が起動直後に上限で失敗した。
+    """
+    now = time.time()
+    _observe_agy(18.04, now + 3 * 86400, observed_at=now)
+    _install_fake_agy(tmp_path, monkeypatch, [_THIRD_PARTY_NOTICE])
+    candidate = ("agy", "claude-opus-5-5", "medium")
+    with monkeypatch.context() as first_start:
+        first_start.setattr(asyncio, "create_subprocess_exec", asyncio.subprocess.create_subprocess_exec)
+        first_start.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 10.0)
+        first_start.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [candidate])
+        async with server_manager.AgentsServerManager() as manager:
+            response = await manager.start("execute", "作業", str(tmp_path))
+            assert response["status"] == "failed"
+    expected = now + 2 * 3600 + 38 * 60 + 53
+    later = time.time()
+    assert usage_refresh.antigravity_exhausted_until("claude-sonnet-5-5", now=later) == pytest.approx(expected, abs=60)
+    assert usage_refresh.antigravity_exhausted_until("gemini-4-neon", now=later) is None, "Gemini系は外さない"
+    sonnet = ("agy", "claude-sonnet-5-5", "medium")
+    gemini = ("agy", "gemini-4-neon", "medium")
+    async with _manager_with_fake("claude") as (manager, _claude):
+        agy = FakeBackend(manager.sessions, "agy", "reply_started")
+        _install_backend(manager, "agy", agy)
+        monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [sonnet])
+        with pytest.raises(session_errors.CandidatesQuotaExhausted) as raised:
+            await manager.start("review", "確認", str(tmp_path))
+        failure = session_errors.start_failure(raised.value)
+        assert failure is not None and failure["kind"] == "quota_exhausted"
+        (item,) = failure["excluded"]
+        assert item["reason"].startswith(antigravity_cli.QUOTA_REASON_PREFIX) and "次回リセット=" in item["reason"]
+        assert datetime.datetime.fromisoformat(item["resets_at"]).timestamp() == pytest.approx(expected, abs=60)
+        assert not agy.start_calls, "同じ系統の別モデル・別工程は起動を試さない"
+
+        monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [sonnet, gemini])
+        started = await manager.start("review", "確認", str(tmp_path))
+        assert started["engine"] == "agy" and started["model"] == "gemini-4-neon"
+        assert [call[0] for call in agy.start_calls] == ["gemini-4-neon"]
+    assert usage_refresh.antigravity_exhausted_until("claude-sonnet-5-5", now=expected + 60) is None, "リセット後は再び試す"
