@@ -15,7 +15,7 @@ import re
 
 import pytest
 
-from agent_toolkit._atk.loop import cli, message_box, runner, supervisor_lines
+from agent_toolkit._atk.loop import cli, message_box, runner, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import judgment as judgment_module
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401
@@ -526,3 +526,33 @@ def test_directive_recovers_after_read_error(
     supervisor.step(NOW + 700, "gen-2")
     assert supervisor.state.orchestrator not in (None, first)
     assert f"[{ident}]" in ops.contracts[-1] and "公開は検収後" in ops.contracts[-1]
+
+
+@pytest.mark.parametrize("path", ["turn_end", "in_turn"])
+def test_user_and_note_only_messages_carry_the_receipt_step_on_both_delivery_paths(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started, path: str
+) -> None:
+    """ユーザーの指示と注記だけの伝言には受領時の操作の行が付き、担当のturn終了には付かない。
+
+    通常の配送（turnの区切り）と実行中の追送（期限を超えた割り込み）の両方で同じ文面が届く。
+    2026-12-14に、是正の伝言を判断の置き換えだけで処理済みにし、交代で是正が消えた事例による。
+    pyfltr: allow-comment
+    """
+    supervisor, orchestrator = started()
+    tell("なんでこのタイミングでMR作ってるの？")
+    tell("--note", "時機外のMR。保留してbugfixで原因と再発防止まで進めて")
+    ops.end("worker-a")
+    if path == "turn_end":
+        text = _deliver(supervisor, ops, NOW + 10)
+    else:
+        supervisor.step(NOW + 10, "gen-1")
+        assert not ops.sent, "期限前はturnの途中へ割り込まない"
+        ops.replies.append("steered")
+        supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+        assert len(ops.sent) == 1
+        text = ops.sent[-1][1]
+        assert supervisor.state.orchestrator == orchestrator
+    assert text.count(supervisor_lines.RECEIPT_LINE.strip()) == 2
+    blocks = text.split("\n- [")
+    end_block = next(block for block in blocks if "worker-a" in block)
+    assert "受領時の操作" not in end_block
