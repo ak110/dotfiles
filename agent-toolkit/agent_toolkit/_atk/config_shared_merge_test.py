@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import threading
 from typing import Any
@@ -356,6 +357,22 @@ def test_shared_settings_stay_readable_while_other_conflict_stops_sync(clones, m
     err = capsys.readouterr().err
     assert "memo.md" in err
     assert _OFFLINE_VALUE not in err
+
+
+def test_shared_settings_rebase_ignores_parent_editor(clones, monkeypatch: pytest.MonkeyPatch) -> None:
+    remote, notes, other = clones
+    _save_offline(notes, remote, {"review_model": _OFFLINE_VALUE})
+    original_message = git_repository.git_output(notes, "log", "-1", "--format=%B")
+    _push_from_other(other, {"write_model": _REMOTE_VALUE})
+    monkeypatch.setenv("GIT_EDITOR", "false")
+
+    _recover(notes, "push", monkeypatch)
+
+    shared = _shared(remote)
+    assert (shared["review_model"], shared["write_model"]) == (_OFFLINE_VALUE, _REMOTE_VALUE)
+    assert git_repository.git_output(remote, "log", "-1", "--format=%B", "main") == original_message
+    assert not git_sync.is_rebase_in_progress(notes)
+    assert os.environ["GIT_EDITOR"] == "false"
 
 
 def test_rebase_left_by_old_version_on_shared_settings_resumes_on_next_sync(clones) -> None:
