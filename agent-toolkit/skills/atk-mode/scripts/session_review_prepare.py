@@ -671,7 +671,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         + improvement_text
         + reflection_text
     )
-    hook_timings = _hook_timing_stats(session_id)
+    hook_timings = _hook_timing_stats(session_id, identity)
     hook_timings_path = bundle_dir / "hook-timings.jsonl"
     hook_timings_path.write_text(json.dumps(hook_timings, ensure_ascii=False) + "\n", encoding="utf-8")
     stats.append(hook_timings)

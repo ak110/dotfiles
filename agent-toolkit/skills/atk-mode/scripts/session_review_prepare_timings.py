@@ -4,14 +4,16 @@ import collections
 import json
 import math
 import statistics
+from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk.managed_temp import review_timings
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.json_lines import split_lines
 
 
-def _hook_timing_stats(session_id: str) -> dict[str, Any]:
+def _hook_timing_stats(session_id: str, identity: Mapping[str, object]) -> dict[str, Any]:
     result: dict[str, Any] = {
         "kind": "stats-hook-timings",
         "session_id": session_id,
@@ -21,19 +23,22 @@ def _hook_timing_stats(session_id: str) -> dict[str, Any]:
         "groups": [],
     }
     directory = managed_temp.find_session_temp(session_id)
-    if directory is None:
-        return result
-    path = directory / "hook-timings.jsonl"
+    path = directory / review_timings.FILENAME if directory is not None else None
     try:
+        if path is None:
+            raise FileNotFoundError
         path.stat()
-        with (directory / "hook-timings.lock").open("a+b") as lock:
+        with (path.parent / "hook-timings.lock").open("a+b") as lock:
             file_lock.acquire_lock(lock)
             try:
                 raw = path.read_bytes()
             finally:
                 file_lock.release_lock(lock)
     except FileNotFoundError:
-        return result
+        retained = review_timings.retained(identity)
+        if retained is None:
+            return result
+        path, raw = retained
     except OSError as error:
         return {
             **result,
@@ -42,7 +47,7 @@ def _hook_timing_stats(session_id: str) -> dict[str, Any]:
             "diagnostic": str(error),
             "next_action": (
                 f"`{path}`と親ディレクトリの読取権限、および同じ場所のhook-timings.lockの作成・書込権限を確認せよ。"
-                "復旧できる場合は同じ入力引数で`atk run-script session-review-prepare --`を再実行せよ。"
+                "`atk run-script session-review-prepare --`の同じ入力で再実行せよ。"
                 "復旧できない場合はhookの統計を除いて振り返りを続け、取得できなかった範囲を報告せよ。"
             ),
         }

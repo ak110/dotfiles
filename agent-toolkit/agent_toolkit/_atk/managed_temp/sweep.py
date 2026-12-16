@@ -22,7 +22,16 @@ import stat
 import subprocess
 import typing
 
-from agent_toolkit._atk.managed_temp import creation, git_cleanup, legacy_state, paths, permissions, resources, trial_registry
+from agent_toolkit._atk.managed_temp import (
+    creation,
+    git_cleanup,
+    legacy_state,
+    paths,
+    permissions,
+    resources,
+    review_timings,
+    trial_registry,
+)
 from agent_toolkit._atk.managed_temp import finished_sessions as _finished
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
@@ -795,6 +804,7 @@ def _sweep_locked(
         return SweepResult([], ())
     times = CleanupTimes(state_root, cutoff_ns)
     if daily or (pressure_due and not caches_only and _below_floor(temp_root)):
+        review_timings.retain_pending()
         with contextlib.suppress(OSError):
             plugin_root_leases.sweep_plugin_root_records()
     protected_sessions = {
