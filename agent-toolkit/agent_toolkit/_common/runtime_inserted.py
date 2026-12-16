@@ -157,6 +157,6 @@ def reflection_candidate_lines(text: str) -> Iterator[tuple[int, str]]:
             elif body is not None and body.startswith(REFLECTION_CANDIDATE_MARKER):
                 yield index, body
         else:
-            marker = re.fullmatch(r"`{3,}|~{3,}", line.strip())
-            if marker and marker[0][0] == fence[0] and len(marker[0]) >= len(fence):
+            marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})[ \t]*", line)
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence):
                 fence = None

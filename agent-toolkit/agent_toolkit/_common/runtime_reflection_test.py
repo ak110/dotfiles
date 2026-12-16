@@ -8,6 +8,8 @@ def test_reflection_candidate_examples_and_source_positions():
             "> " + marker,
             "```md",
             marker,
+            "    ```",
+            marker,
             "```txt",
             marker,
             "```",
@@ -18,4 +20,4 @@ def test_reflection_candidate_examples_and_source_positions():
             "- " + marker,
         ]
     )
-    assert list(runtime_inserted.reflection_candidate_lines(report)) == [(10, marker)]
+    assert list(runtime_inserted.reflection_candidate_lines(report)) == [(12, marker)]
