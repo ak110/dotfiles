@@ -71,7 +71,44 @@ def test_saves_a_report_whose_head_is_the_lane_tip(lane: dict[str, Any], capsys:
     code, output, saved = _report(lane, capsys)
     assert code == 0
     assert [json.loads(path.read_text())["phase"] for path in saved] == ["plan_ready"]
-    assert str(saved[0]) in output
+    assert pathlib.Path(json.loads(output)["report"]) == saved[0]
+
+
+@pytest.mark.parametrize("kind", ["conflict", "environment", "question", "other", "context_handoff"])
+def test_blocked_report_keeps_its_kind(lane: dict[str, Any], capsys: pytest.CaptureFixture[str], kind: str) -> None:
+    blocker = {"kind": kind, "detail": "次の担当へ作業を渡す"}
+    code, output, saved = _report(lane, capsys, phase="blocked", blocker=blocker)
+    assert code == 0, output
+    assert len(saved) == 1
+    assert json.loads(saved[0].read_bytes())["blocker"] == blocker
+    report = lane_report.read_report(saved[0])
+    assert report.blocker is not None and report.blocker.kind == kind
+
+
+def test_reads_legacy_other_blocked_report(tmp_path: pathlib.Path) -> None:
+    report = tmp_path / "legacy-blocked.json"
+    report.write_text(
+        json.dumps(
+            {
+                "lane_id": "lane-01",
+                "phase": "blocked",
+                "head": "a" * 40,
+                "summary": "容量の区切りで交代",
+                "blocker": {"kind": "other", "detail": "交代のため引き継ぐ"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = lane_report.read_report(report)
+    assert loaded.blocker is not None and loaded.blocker.kind == "other"
+
+
+def test_blocked_cli_help_says_when_to_report_context_handoff(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["lane", "report", "--help"])
+    output = capsys.readouterr().out
+    assert ended.value.code == 0
+    assert "容量の区切り" in output and "blocker.kindにcontext_handoff" in output
 
 
 def test_a_report_saved_inside_a_delegation_notifies_the_owner_once(

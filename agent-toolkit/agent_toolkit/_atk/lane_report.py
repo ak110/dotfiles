@@ -74,7 +74,7 @@ class VerificationEvidence(_Strict):
 
 
 class Blocker(_Strict):
-    kind: Literal["conflict", "environment", "question", "other"]
+    kind: Literal["conflict", "environment", "question", "other", "context_handoff"]
     detail: Text
 
 
@@ -524,7 +524,14 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
 def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--record", type=pathlib.Path, required=True, help="atk lane createが返した所有登録の絶対パス。")
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--file", metavar="PATH", help="報告のJSONを書いたUTF-8のファイル。`-`は標準入力から読む。")
+    source.add_argument(
+        "--file",
+        metavar="PATH",
+        help=(
+            "報告のJSONを書いたUTF-8ファイル。標準入力は `-`。"
+            "会話の容量の区切りで後任へ引き継ぐ場合は、blockedのblocker.kindにcontext_handoffを指定する。"
+        ),
+    )
     source.add_argument("--schema", action="store_true", help="報告のJSON Schemaを表示する。")
     parser.add_argument(
         "--force",
