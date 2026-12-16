@@ -1,7 +1,7 @@
 # WI処理の運用概要
 
 このファイルは、作業項目を処理する利用形態ごとに誰が起動し誰が結果を受け取るか、要求から公開・振り返りまでの担当、作業用の文書の定義元を示す。
-工程別の入出力は `agent-toolkit:toolkit-workflow-reference/references/workflow-phases.md` にある。
+工程別の入出力は `agent-toolkit:workflow-map/references/workflow-phases.md` にある。
 
 ## 利用形態と起動主体
 
