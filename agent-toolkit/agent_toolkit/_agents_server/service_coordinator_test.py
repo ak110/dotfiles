@@ -60,6 +60,7 @@ def _coordinator(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, cur
         _pending_resumes={},
         _active_sends={},
         _backends={"codex": backend},
+        has_held_replies=Mock(return_value=False),
         save_control_state=AsyncMock(),
     )
     conversation = Conversation(manager, CallerContext({}, tmp_path))

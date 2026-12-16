@@ -76,8 +76,8 @@ async def test_reply_cleanup_preserves_a_result_published_before_delivery_return
             assert error is None and claimed is not None
         send = manager._send_with_resources
 
-        async def finish_before_response(current, prompt):
-            delivery = await send(current, prompt)
+        async def finish_before_response(current, prompt, *, delivery_id=None):
+            delivery = await send(current, prompt, delivery_id=delivery_id)
             _complete(session, message="新しい本文")
             await writer.flush_async()
             return delivery

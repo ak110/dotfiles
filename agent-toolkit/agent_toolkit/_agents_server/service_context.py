@@ -486,7 +486,7 @@ class ServiceManagers:
         return bool(
             manager._pending_resumes
             or manager._recovery_attempts
-            or manager.has_held_replies() is True
+            or manager.has_held_replies()
             or any(not session.terminal or session.awaiting_auto_resume for session in manager.sessions.values())
         )
 

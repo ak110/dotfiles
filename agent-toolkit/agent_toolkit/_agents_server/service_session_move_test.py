@@ -84,7 +84,14 @@ async def test_disconnected_collection_during_generation_change(
 
         monkeypatch.setattr(backend, "adopt_session", restore)
     later = Conversation(
-        Mock(sessions={}, expired_sessions={}, _recovery_attempts={}, _pending_resumes={}), CallerContext({}, tmp_path)
+        Mock(
+            sessions={},
+            expired_sessions={},
+            _recovery_attempts={},
+            _pending_resumes={},
+            has_held_replies=Mock(return_value=False),
+        ),
+        CallerContext({}, tmp_path),
     )
     try:
         if order == "close":
@@ -164,6 +171,7 @@ async def test_agy_session_with_held_replies_keeps_old_owner_and_queues_followup
     backend._held_replies = {session.session_id: ["先行の預かり"]}
     conversation = coordinator.managers.conversations["parent"]
     conversation.manager._backends["agy"] = backend
+    conversation.manager.has_held_replies.side_effect = lambda sid=None: sid is None or sid == session.session_id
     monkeypatch.setattr(coordinator.registry, "current", lambda: {"generation": "G2", "epoch": 2, "process": "2:new"})
     await coordinator.gate.observe_current({"generation": "G2", "epoch": 2, "process": "2:new"})
 
