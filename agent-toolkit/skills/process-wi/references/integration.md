@@ -31,6 +31,17 @@
 
 <!-- input-contract:lane-integration:end -->
 
+### AWI終了区分
+
+統合の指示の`AWI終了区分`に指定する値と、レーン担当がmanifestの対象WIの行へ置くコマンドの対応は次のとおりとする。
+
+- `終了しない`: `commands: []`で状態を変えず、`processed_wis`に入れない。
+- `延期adopt`: `commands: []`で`processed_wis`に入れない。
+  統合の前に保存する再開記録は`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の延期adoptの項に従う。
+- `上流待ちで差し戻す`: オーケストレーターが添えた上流のファイル名を使い、`commands`に`atk wi set-dependencies <WI> --add <上流のファイル名>`と`atk wi return-to-inbox <WI>`を置き、`processed_wis`に入れる。
+  指定書式は`<元WI>: 上流待ちで差し戻す（<上流WI>）`とする（`agent-toolkit:process-wi-selection/SKILL.md`「レーン分けと配分」）。
+- 値を指定しない項目: 実行レビューの結果に従い、`atk wi adopt`か`atk wi reject`を置いて`processed_wis`に入れる。
+
 <!-- return-contract:lane-integration:start -->
 <!-- 生成元: skills/delegate/roles/lane-integration.subagent.md「出力」。手動編集しない。 -->
 ### 統合の返却契約

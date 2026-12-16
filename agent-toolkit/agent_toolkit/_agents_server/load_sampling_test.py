@@ -279,3 +279,119 @@ async def test_async_peer_counts_its_calls_in_the_current_window() -> None:
         right.close()
     values = totals.rotate()
     assert load_breakdown.PER_CALL_THREAD_PREFIX in values.thread_cpu_ns
+
+
+@_SAMPLING
+def test_sampler_records_site_read_bytes_and_count(tmp_path: pathlib.Path) -> None:
+    """標本採取がCPUを使ったスレッドの読み込み量と回数も関数別・スレッド別に記録する。  pyfltr: allow-comment"""
+    data = tmp_path / "payload.bin"
+    data.write_bytes(b"x" * 200_000)
+    totals = load_breakdown.Totals()
+    sampler = load_breakdown.ThreadSampler(totals)
+    stop = threading.Event()
+    started = threading.Event()
+
+    def reader_loop() -> None:
+        started.set()
+        while not stop.is_set():
+            _ = len(data.read_bytes()) + sum(range(1000))
+
+    worker = threading.Thread(target=reader_loop, name="asyncio_7")
+    worker.start()
+    try:
+        assert started.wait()
+        sampler.sample_once()
+        time.sleep(0.3)
+        sampler.sample_once()
+    finally:
+        stop.set()
+        worker.join()
+    values = totals.rotate()
+    assert values.thread_read_bytes.get("asyncio", 0) >= 200_000
+    assert values.thread_read_count.get("asyncio", 0) >= 1
+    assert sum(values.site_read_bytes.values()) >= 200_000
+    assert sum(values.site_read_count.values()) >= 1
+
+
+def test_result_state_caches_unchanged_file_and_invalidates_on_unlink(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """不変の結果ファイルは2回目以降のresult_stateで読み直さず、削除後は即座にconsumedを返す。  pyfltr: allow-comment"""
+    path = tmp_path / "session-a.json"
+    end = (2, "2026-12-17T00:00:00+09:00")
+    retained_results.publish_result(
+        path,
+        {"status": "completed", "turn_seq": end[0], "finalized_at": end[1], "owner_status_file": "root.json"},
+    )
+    reads = 0
+    original_read = retained_results._read
+
+    def counting_read(target: pathlib.Path, *, allow_missing_status: bool = False) -> dict[str, Any] | None:
+        nonlocal reads
+        reads += 1
+        return original_read(target, allow_missing_status=allow_missing_status)
+
+    monkeypatch.setattr(retained_results, "_read", counting_read)
+    assert retained_results.result_state(path, end) == "published"
+    assert reads == 1
+    assert retained_results.result_state(path, end) == "published"
+    assert reads == 1
+    path.unlink()
+    assert retained_results.result_state(path, end) == "consumed"
+
+
+@pytest.mark.asyncio
+async def test_move_failure_sets_backoff_and_suppresses_immediate_retry(tmp_path: pathlib.Path) -> None:
+    """移譲タスクが失敗したセッションは直後のtickで毎秒再試行せず、バックオフ期間を置く。  pyfltr: allow-comment"""
+    import asyncio
+    from unittest.mock import MagicMock
+
+    from agent_toolkit._agents_server import service_coordinator
+
+    coord: Any = object.__new__(service_coordinator.ServiceCoordinator)
+    coord._move_backoff = {}
+    coord._moving = {}
+    coord._ended = {}
+    coord._ended_sdk_clients = {}
+    coord._received = {}
+    coord._incoming = {}
+    coord._contexts = set()
+    coord._pending_adoptions = {}
+    coord._pending_restores = {}
+    coord._uncertain = {}
+    coord._updates = {}
+    coord._runtime = None
+    coord._reaper = None
+    coord.generation = "old-gen"
+    coord.target = {"generation": "old-gen", "process": "1:1"}
+    session = SimpleNamespace(session_id="sess-loop", engine="codex")
+    conversation = SimpleNamespace(manager=SimpleNamespace(sessions={"sess-loop": session}, _backends={}), active=True)
+    coord.managers = SimpleNamespace(conversations={"parent": conversation})
+    coord.registry = MagicMock()
+    coord._current = lambda: {"generation": "new-gen", "process": "2:2"}
+    coord._retry_adoptions = MagicMock(side_effect=lambda: asyncio.sleep(0))
+    coord._reclaim_from_older = MagicMock(side_effect=lambda _c: asyncio.sleep(0, result=False))
+    coord._conversation = lambda _sid: conversation
+    coord._ended_turn = lambda _s: True
+    coord._client = lambda _b, _sid: None
+    coord.gate = SimpleNamespace(observe_current=MagicMock(side_effect=lambda _c: asyncio.sleep(0)))
+    boundary_calls: list[str] = []
+    coord.boundary = lambda s, _c: boundary_calls.append(s.session_id)
+
+    async def fail_move() -> dict[str, Any]:
+        raise RuntimeError("登録簿の所有が移譲元と一致しません")
+
+    task = asyncio.create_task(fail_move())
+    with pytest.raises(RuntimeError):
+        await task
+    coord._moving["sess-loop"] = task
+    orig_restore = service_coordinator.restore_generation
+    service_coordinator.restore_generation = MagicMock(side_effect=lambda _r: asyncio.sleep(0))
+    try:
+        await coord.tick()
+    finally:
+        service_coordinator.restore_generation = orig_restore
+
+    assert "sess-loop" in coord._move_backoff
+    assert coord._move_backoff["sess-loop"][0] == 1
+    assert boundary_calls == []
