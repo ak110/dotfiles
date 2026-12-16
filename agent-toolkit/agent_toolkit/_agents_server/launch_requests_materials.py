@@ -485,13 +485,8 @@ def prepare_lane_owner_inputs(
     return params
 
 
-_FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-
-
 def full_review_head(value: str, cwd: str | None, *, undelivered: str) -> str:
     value = value.strip()
-    if _FULL_OID.fullmatch(value):
-        return value
     next_action = f"対象の作業ツリーで`git rev-parse {value or '<対象HEAD>'}`を実行し、`対象HEAD`へ完全OIDを渡して再発行する"
     result = git_command.run(
         ["rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}"],
