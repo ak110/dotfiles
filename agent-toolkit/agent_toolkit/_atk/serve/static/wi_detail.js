@@ -11,7 +11,8 @@ import {
   renderWaitingProgress
 } from "./wi_waiting.js";
 import {
-  api, clearDialogMessages, closeDialog, deliverOperationMessage, openDetailDialog, setFieldError, setGlobalError,
+  api, clearDetailInputFailure, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage,
+  openDetailDialog, setFieldError, setGlobalError,
   setTextMessage
 } from "./wi_feedback.js";
 import {
@@ -478,7 +479,7 @@ export const DELETE_CONFLICT_MESSAGE =
 function reportExternalDetailFailure(error, deleteConfirmationInvalidated) {
   const invalidated = invalidateDeleteConfirmation() || deleteConfirmationInvalidated;
   const recovery = invalidated ? ` ${DELETE_RECONFIRM_MESSAGE}` : '';
-  setTextMessage('detail-alert', `${error.message}${recovery}`);
+  setTextMessage('detail-alert', detailFailureMessage(error, '', recovery));
 }
 
 function detailInputChanged() {
@@ -549,7 +550,7 @@ export function refreshUserCommentMode(entry, message) {
   displayEntry(entry);
   input.value = value;
   setDetailMode('user-comment');
-  setTextMessage('detail-alert', message);
+  setTextMessage('detail-alert', message, {inputMode: 'user-comment'});
   input.focus();
 }
 
@@ -703,6 +704,7 @@ function cancelDetailEdit() {
   const unsaved = editing ? byId('edit-content').value !== entry.content :
     byId('user-comment-input').value !== (entry.user_comment || '');
   if (unsaved && !window.confirm('入力した変更を破棄しますか？')) return;
+  clearDetailInputFailure(editing ? 'edit' : 'user-comment');
   setDetailMode('view');
   const origin = byId(editing ? 'edit-button' : 'user-comment-button');
   if (!editing) byId('detail-more').open = true;
@@ -711,6 +713,7 @@ function cancelDetailEdit() {
 
 byId('cancel-decision-button').addEventListener('click', () => {
   const action = byId('decision-panel').dataset.action;
+  clearDetailInputFailure(`decide-${action}`);
   setDetailMode('view');
   if (action === 'reject') byId('detail-more').open = true;
   byId(`${action}-button`).focus();

@@ -387,6 +387,57 @@ process.stdout.write(JSON.stringify({body: JSON.parse(call.options.body), toast:
     )
 
 
+def test_late_creation_error_uses_destination_dialog_diagnostic() -> None:
+    result = _run_node_ui(
+        r"""
+async function exercise(code, openDetail) {
+  elements['create-dialog'].open = true;
+  dialogStack.push('create-dialog');
+  elements['create-content'].value = '---\ntarget_repo: example/repo\n---\n\n合成の本文';
+  let markStarted;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  let complete;
+  fetchHandler = async (url, options) => {
+    if (url.endsWith('/api/entries') && options.method === 'POST') {
+      markStarted();
+      return new Promise(resolve => { complete = resolve; });
+    }
+    return {ok: true, status: 200, statusText: 'OK', json: async () => ({entries: [], warnings: []})};
+  };
+  const sending = createEntry({preventDefault() {}});
+  await started;
+  closeDialog(elements['create-dialog']);
+  if (openDetail) {
+    elements['detail-dialog'].open = true;
+    dialogStack.push('detail-dialog');
+  }
+  const payload = {error: '合成の理由', next_action: '合成の復旧案内'};
+  if (code) payload.code = code;
+  complete({ok: false, status: 403, statusText: 'Forbidden', json: async () => payload});
+  await sending;
+  if (openDetail) {
+    const message = elements['detail-alert'].textContent;
+    closeDialog(elements['detail-dialog']);
+    return message;
+  }
+  return elements['operation-notice-message'].textContent;
+}
+const failureDetail = await exercise(null, true);
+const syncDetail = await exercise('sync_incomplete', true);
+const failureOutside = await exercise(null, false);
+const syncOutside = await exercise('sync_incomplete', false);
+process.stdout.write(JSON.stringify({failureDetail, syncDetail, failureOutside, syncOutside}));
+"""
+    )
+    message = "合成の理由。次の操作: 合成の復旧案内"
+    assert result == {
+        "failureDetail": f"項目を追加できませんでした。 {message} ［WI / node-test / /notes］",
+        "syncDetail": f"{message} ［WI / node-test / /notes］",
+        "failureOutside": f"項目を追加できませんでした。 ［WI / node-test / /notes / 項目登録］{message}",
+        "syncOutside": f"［WI / node-test / /notes / 項目登録］{message}",
+    }
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry_type", ["awi", "uwi"])
 @pytest.mark.parametrize("text", [_BATCH_TEXT, _SINGLE_SHOW_TEXT], ids=["show-all", "show-single"])
