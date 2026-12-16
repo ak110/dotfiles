@@ -422,6 +422,7 @@ def test_post_apply_completes_real_handover_deferral_and_reconnects(
         assert not retried.deferred and cache.is_file()
         current = registry.current()
         assert current is not None and current["generation"] == generation and current["process"] == next_ready["process"]
+        assert processes[0].wait(20) == 0
         assert asyncio.run(service_rpc.request(current, "owns", _OWNED))
         client_environment = {**service_environment, "CODEX_THREAD_ID": _PARENT}
         assert not client_environment.get(service_distribution.UPDATE_ENV)
