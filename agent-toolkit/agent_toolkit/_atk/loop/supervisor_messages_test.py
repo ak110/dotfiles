@@ -228,6 +228,49 @@ def test_agent_release_needs_reason_and_is_not_announced_as_user_withdrawal(
     assert kept not in _contract(tmp_path)
 
 
+def test_removal_condition_is_required_from_agents_and_kept_until_release(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, _ = started()
+    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
+    code, out = tell("更新は3時間に1回にする", "--keep")
+    assert code == cli.USAGE_ERROR and "外す条件が無い" in out
+    assert tell("更新は3時間に1回にする", "--until", "手順の反映")[0] == cli.USAGE_ERROR
+    assert _messages(tmp_path) == 0, "拒否した時は何も書かない"
+
+    kept = _id(tell("更新は3時間に1回にする", "--keep", "--until", "手順の反映")[1])
+    assert "外す条件: 手順の反映" in _deliver(supervisor, ops, NOW + 10)
+    replacement = _id(tell("更新は4時間に1回にする", "--replace", kept)[1])
+    _deliver(supervisor, ops, NOW + 20)
+    contract = _contract(tmp_path)
+    assert f"[{replacement}]" in contract and "外す条件: 手順の反映" in contract, "置き換えは外す条件を引き継ぐ"
+
+    undelivered = _id(tell("レビューを先に終える", "--keep", "--until", "12/20の期限")[1])
+    tell("レビューを後にする", "--replace", undelivered)
+    _deliver(supervisor, ops, NOW + 30)
+    contract = _contract(tmp_path)
+    assert "レビューを後にする\n  外す条件: 12/20の期限" in contract, "未配達の指示の置き換えも外す条件を引き継ぐ"
+
+
+def test_only_the_current_orchestrator_may_release_from_a_delegated_conversation(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator = started()
+    kept = _id(tell("指示A", "--keep")[1])
+    _deliver(supervisor, ops, NOW + 10)
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
+    monkeypatch.setattr(cli, "_own_session", lambda: "worker-a")
+    assert tell("--release", kept, "--note", "規範へ反映済み")[0] == cli.USAGE_ERROR
+
+    monkeypatch.setattr(cli, "_own_session", lambda: orchestrator)
+    assert tell("指示B", "--keep", "--until", "期限")[0] == cli.USAGE_ERROR, "オーケストレーターはユーザーの指示を足せない"
+    assert tell("--release", kept)[0] == cli.USAGE_ERROR, "理由は省けない"
+    assert tell("--release", kept, "--note", "規範へ反映済み")[0] == 0
+    assert "規範へ反映済み" in _deliver(supervisor, ops, NOW + 20)
+    assert kept not in _contract(tmp_path)
+
+
 def test_replace_rewrites_only_the_replaced_kept_item(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
     supervisor, _ = started()
     _, out = tell("指示A", "--keep")

@@ -1,5 +1,5 @@
 ---
-verified-digest: 519889d0affa2406137b5bfa0750cb01f05204f4342e22029c6b084af15d4865
+verified-digest: 02db113281da88ef3575d8b17b69deede29fb5a093c8d2caa7b599602730e21c
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -132,7 +132,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 網羅モデルは配布物の更新を起こさない前提（本書の「対応と前提」）であり、変更はモデルが列挙しない分岐に閉じる。
 このため`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 最小稼働時間の境界と他の交代理由への非影響は`supervisor_test.py`が直接確かめる。
-2026年12月16日、`supervisor_inbox.py`の伝言の取り消しへ理由を載せた。
+2026年12月16日、`supervisor_inbox.py`の伝言の取り消しへ理由を、続けて守る指示へ外す条件を載せた。
 網羅モデルは伝言の受付を起こさない前提（本書の「対応と前提」）のため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 取り消しの知らせは`supervisor_messages_test.py`が直接確かめる。
 
