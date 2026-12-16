@@ -216,9 +216,9 @@ def test_early_delete_hypothesis_cache(
         assert code == 1 and result["retained"], (result, err)
         assert path.read_bytes() == before and cache.is_dir() and worktree.exists()
         if case == "link":
-            assert outside.read_bytes() == b"outside"
+            assert (tmp_path / "keep.txt").read_bytes() == b"outside"
         if case == "junction":
-            assert (outside / "keep.txt").read_bytes() == b"outside"
+            assert (tmp_path / "outside" / "keep.txt").read_bytes() == b"outside"
         if case == "late-ignored":
             assert (cache / "manual").read_bytes() == b"late"
 
