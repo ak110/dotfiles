@@ -24,21 +24,26 @@ from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-def test_ui_ux_start_requires_existing_screen_comparison(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("missing", ["同種の既存画面", "対象HEAD"])
+def test_ui_ux_start_requires_comparison_and_fixed_head(tmp_path: pathlib.Path, missing: str) -> None:
     document = launch_requests.resolve_task_document_path("ui-ux-review")
     (tmp_path / "screen-policy.md").write_text("## ユーザー像\n", encoding="utf-8")
     inputs = {
         "対象worktree": str(tmp_path),
+        "対象HEAD": "c" * 40,
         "変更画面": '["/settings"]',
+        "同種の既存画面": "/profileを開く",
         "主要シナリオ": "通知設定を保存する",
         "ユーザー像": str(tmp_path / "screen-policy.md"),
         "検証環境": "http://127.0.0.1:8000",
         "引き継ぎ記録先": str(tmp_path / "handoff.md"),
         "round": "1",
     }
-    with pytest.raises(ValueError, match="同種の既存画面"):
-        launch_requests._validate_required_prompt_inputs(document, inputs)
-    assert launch_requests._validate_required_prompt_inputs(document, {**inputs, "同種の既存画面": "/profileを開く"}) is None
+    with pytest.raises(ValueError, match=missing):
+        launch_requests._validate_required_prompt_inputs(
+            document, {key: value for key, value in inputs.items() if key != missing}
+        )
+    assert launch_requests._validate_required_prompt_inputs(document, inputs) is None
 
 
 @pytest.mark.asyncio
