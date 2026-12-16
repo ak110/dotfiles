@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pathlib
 import runpy
 import socket
@@ -26,18 +27,55 @@ def _wait_release(root: pathlib.Path, label: str) -> None:
         time.sleep(0.01)
 
 
-def _entry(root: pathlib.Path, label: str, argv: list[str]) -> None:
+_WAIT_MARKER_ENV = "ATK_VERIFICATION_TEST_WAIT_MARKER"
+
+
+def observe_wait_completion(marker: pathlib.Path) -> None:
     original = execution_slot.hold
 
     def observed_hold(*, on_wait: Any = None, **kwargs: Any) -> Any:
         def waiting(owner: execution_slot.SlotOwner | None) -> None:
-            (root / f"{label}.waiting").touch()
             if on_wait is not None:
                 on_wait(owner)
+            marker.touch()
 
         return original(on_wait=waiting, **kwargs)
 
     execution_slot.hold = observed_hold
+
+
+def pyfltr_subprocess_wait_observer(root: pathlib.Path) -> Callable[[dict[str, str], str], dict[str, str]]:
+    bootstrap = root / "pyfltr-wait-observer"
+    bootstrap.mkdir()
+    (bootstrap / "sitecustomize.py").write_text(
+        f"""\
+import os
+from pathlib import Path
+import sys
+
+if Path(sys.argv[0]).stem.casefold() == "pyfltr":
+    from agent_toolkit._testing.verification_acceptance_support import observe_wait_completion
+    observe_wait_completion(Path(os.environ[{_WAIT_MARKER_ENV!r}]))
+""",
+        encoding="utf-8",
+    )
+
+    def environment(base: dict[str, str], label: str) -> dict[str, str]:
+        pythonpath = [str(bootstrap)]
+        if inherited := base.get("PYTHONPATH"):
+            pythonpath.append(inherited)
+        return {
+            **base,
+            "PYTHONPATH": os.pathsep.join(pythonpath),
+            _WAIT_MARKER_ENV: str(root / f"{label}.waiting"),
+        }
+
+    return environment
+
+
+def _entry(root: pathlib.Path, label: str, argv: list[str]) -> None:
+    if _WAIT_MARKER_ENV not in os.environ:
+        observe_wait_completion(root / f"{label}.waiting")
     if argv[0] == "-m":
         sys.argv = argv[1:]
         runpy.run_module(argv[1], run_name="__main__", alter_sys=True)
