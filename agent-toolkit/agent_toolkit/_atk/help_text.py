@@ -386,8 +386,8 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk trial-worktree finish": {
         "summary": "試行用worktreeの使用を終え、処分条件を満たせば回収する",
-        "description": "試行用worktreeの使用を終え、処分条件を満たせば回収する。\n\n目的: 所有者の使用終了を記録し、Gitの登録・refと稼働中の利用を照合してから、Gitでworktreeを除去し専用refを削除する。\n利用場面: 試行の消費工程（検証、結果の受領、採点など）がすべて終わったとき。\n対象と出力: 回収結果をJSONで返す。\n前提: --discardは試行の中の追跡ファイルの変更・未追跡ファイル・未統合の合成コミットを捨ててよいときだけ指定する。--discardで記録した状態から後で変わった内容は保持する。--holdで作った試行は--consumedが必要。\n復元・後始末: 保持された試行は理由を解消して同じfinishを再実行するか、日次掃引の再試行に任せる。",
-        "epilog": "実行例:\n\n  atk trial-worktree finish <id> --expected-path <作成先の絶対パス>\n  atk trial-worktree finish <id> --consumed --discard --expected-path <作成先の絶対パス>",
+        "description": "試行用worktreeの使用を終え、処分条件を満たせば回収する。\n\n目的: 所有者の使用終了を記録し、Gitの登録・refと稼働中の利用を照合してから、Gitでworktreeを除去し専用refを削除する。\n利用場面: 試行の消費工程（検証、結果の受領、採点など）がすべて終わったとき。\n対象と出力: 位置引数にcreateが返した32桁の16進IDまたは登録済みの作成先パスを受け取り、回収結果をJSONで返す。\n前提: --discardは試行の中の追跡ファイルの変更・未追跡ファイル・未統合の合成コミットを捨ててよいときだけ指定する。--discardで記録した状態から後で変わった内容は保持する。--holdで作った試行は--consumedが必要。\n復元・後始末: 保持された試行は理由を解消して同じfinishを再実行するか、日次掃引の再試行に任せる。",
+        "epilog": "実行例:\n\n  atk trial-worktree finish <id> --expected-path <作成先の絶対パス>\n  atk trial-worktree finish <作成先の絶対パス> --consumed --discard",
     },
     "atk worktree-stash": {
         "summary": "worktree固有refへ変更を退避する",
@@ -457,7 +457,7 @@ HELP["atk lane integrate"]["description"] += (
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、なければCLIが取る。"
     "--run-verificationを付けた--restart-reviewで、前の統合で同じ段が同じargvのまま失敗し（時間切れ・シグナルを除く）、そのHEADが今のHEADの真の祖先で実行条件が同じなら、"
     "環境変数AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORDで前回の実行記録を渡し、結果のnarrowed_fromに残す。"
-    "検証コマンドはこれを使って前回の失敗と差分に関わる試験へ範囲を絞れる。"
+    "検証コマンドはこれを使って前回の失敗と差分に関わる試験へ範囲を限定できる。"
     "\n事前の検査: 統合準備の報告の前に、用意したmanifestと承認を求めるHEADで--check-onlyを付けて実行する。"
     "manifestの形とWI集合、採否のargv（atk wi adopt・rejectの引数を実行時と同じ解析と検証にかける）、"
     "--reviewed-headとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"

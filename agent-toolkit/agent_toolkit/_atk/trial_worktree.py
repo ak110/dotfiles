@@ -655,16 +655,35 @@ def _caller_is(owner: process_identity.ProcessIdentity) -> bool:
     return owner.matches(caller) or any(owner.matches(process) for process in process_identity.parents(caller))
 
 
+def _resolve_finish_record(state: pathlib.Path, identifier: str) -> pathlib.Path:
+    if registry.ID.fullmatch(identifier):
+        return registry.record_file(state, identifier)
+    try:
+        target = paths.contained_target(identifier)
+    except ValueError, paths.ManagedTempError:
+        target = None
+    if target is not None:
+        found = registry.find_by_path(state, target)
+        if found is not None:
+            return found
+    raise ValueError(
+        f"試行IDが不正、または登録済みの試行パスではない: {identifier}。"
+        "createが返した32桁の16進IDか登録済みの試行パスを指定する"
+        f"（確認: `git worktree list` または {registry.directory(state)}）"
+    )
+
+
 def finish(
     trial_id: str, *, discard: bool = False, consumed: bool = False, expected_path: pathlib.Path | None = None
 ) -> Result:
     root, state = paths.temp_root(), paths.state_root()
-    file = registry.record_file(state, trial_id)
-    path = file
-    try:
-        with sweep_lock.sweep_access(root, state) as locked:
-            if not locked:
-                raise ValueError("managed-tempの掃引中。終了後に再実行する")
+    path: pathlib.Path | None = None
+    with sweep_lock.sweep_access(root, state) as locked:
+        if not locked:
+            return Result(pathlib.Path(trial_id), False, "managed-tempの掃引中。終了後に再実行する")
+        file = _resolve_finish_record(state, trial_id)
+        path = file
+        try:
             record = registry.load(file)
             path = record.trial.path
             if expected_path is not None and paths.contained_target(expected_path) != path:
@@ -679,8 +698,8 @@ def finish(
                 )
                 registry.save(file, record)
             return _recover(file, record, discard=discard)
-    except _RECOVERY_ERRORS as error:
-        return Result(path, False, str(error))
+        except _RECOVERY_ERRORS as error:
+            return Result(path, False, str(error))
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
@@ -696,7 +715,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     start.add_argument("--owner-pid", type=int, help="所有プロセスのPID。省略すると祖先の対話CLI本体。")
     end = help_text.add_command(children, "finish", **help_text.HELP["atk trial-worktree finish"])
-    end.add_argument("trial_id", metavar="ID", help="createが返したid。")
+    end.add_argument("trial_id", metavar="ID_OR_PATH", help="createが返した32桁の16進id、または登録済みの作成先パス。")
     end.add_argument("--discard", action="store_true", help="試行内の変更・未追跡ファイル・合成コミットを捨ててよい。")
     end.add_argument("--consumed", action="store_true", help="--holdで作った試行の消費完了を示す。")
     end.add_argument("--expected-path", type=pathlib.Path, help="IDの取り違えを防ぐため、試行のパスを照合する。")

@@ -28,7 +28,7 @@ SessionStartは、セッションごとに一時root直下へ専用のディレ�
 | 所有の印 | `atk run-script work-dir -- <作成した絶対パス>`。既定の所有者は祖先のClaude Code・Codexの対話CLI本体。作業を続ける別のプロセスは `--owner-pid` で指定 |
 | 印の対象外 | `atk-output-`・`quality-experiment`・`work-contract`・`handoff`で始まる名前と `pytest-verification-` |
 | 試行の作成 | `atk trial-worktree create <作成先の絶対パス> --repo <元のworktree> --base <完全OID>`。 `--branch` は `refs/heads/atk-trial/<id>` を作成、 `--hold` は消費待ちを登録、 `--discard` は中断時に変更ごと回収できるよう登録 |
-| 試行の回収 | `atk trial-worktree finish <id> --expected-path <作成先>`。 `--consumed` は消費済み、 `--discard` は未保存の変更や合成コミットを含めて回収を許可 |
+| 試行の回収 | `atk trial-worktree finish <id\|作成先パス> [--expected-path <作成先>]`。 `--consumed` は消費済み、 `--discard` は未保存の変更や合成コミットを含めて回収を許可 |
 | 作業用ディレクトリの回収 | `rm -r -- <作成した絶対パス>`。Windows PowerShellでは `Remove-Item -LiteralPath <作成した絶対パス> -Recurse -Force` |
 
 空き不足時の掃引では、所有の印を付けた領域は所有者の終了後に中身ごと回収されうる。
