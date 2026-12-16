@@ -345,6 +345,11 @@ CI関連かは、ワークフロー・ジョブの選択と実行、入力値、
 
 判定前に`agent-toolkit:confirmation-presentation/SKILL.md`の同名の節を読み、適用する。
 
+### 無回答を合意としない
+
+ユーザーの無回答を合意として扱わない。
+判断前に`agent-toolkit:confirmation-presentation/SKILL.md`の同名の節を読み、適用する。
+
 ## エージェント宛てメッセージの標識
 
 エージェントに直接渡る出力（`reason`、`additionalContext`、終了コード2のstderr）は、全体を`atk-auto`要素で囲む。
