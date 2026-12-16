@@ -311,6 +311,7 @@ class _BrowserOperations(wi_operations.Operations):
         question_type: str | None = None,
         choices: list[str] | None = None,
         target_branch: str | None = None,
+        confirm_plan: bool = False,
     ) -> list[str]:
         self.add_calls.append({"messages": messages, "target_repo": target_repo})
         return super().add(
@@ -321,6 +322,7 @@ class _BrowserOperations(wi_operations.Operations):
             question_type=question_type,
             choices=choices,
             target_branch=target_branch,
+            confirm_plan=confirm_plan,
         )
 
     def add_batch(self, text: str) -> dict[str, object]:
