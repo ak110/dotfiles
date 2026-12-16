@@ -74,7 +74,9 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
      `-o addopts=''`では`-p no:cacheprovider`も付け、並列化だけを止めるのは`-n 0`とする（`-p no:xdist`は収集前に終了4）。
    - リポジトリの外（managed-tempなど）に置いた一時の試験は設定と隔離が読まれない。
      ルートをcwdにして`uv run --frozen pytest -n 0 -c pyproject.toml --rootdir . -p conftest <一時の試験の絶対パス>`で起動する（ブラウザー試験は`-m browser`を加える）。
-   - 回収予定のレーンで出力を残す場合は、対象ディレクトリがない状態で`uv run --frozen python scripts/capture_lane_generated.py <hypothesis|statusline|claude-types>`を使う。
+   - 回収予定のレーンでstatuslineかClaude Code同梱の型の生成物を残す場合は、対象ディレクトリがない状態で`uv run --frozen python scripts/capture_lane_generated.py <statusline|claude-types>`を使う。
+     `.hypothesis` は通常のpytestで構わない。
+     署名や構成が生成物の条件に合わない場合、早期回収はそのレーンを保持する。
 6. commitする（操作例3で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く）。
    commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分がない状態で操作例4の`--review-static`を実行し、成功記録を渡す（レーンとimplementのどちらも通る）。
    関所は変更ファイルのlint（textlint、文書量の上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、代用できるのは同じHEADの`--review-static`の成功記録だけである。
