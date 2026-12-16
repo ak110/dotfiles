@@ -483,3 +483,39 @@ def test_finish_accepts_registered_trial_path_and_rejects_mismatched_expected_pa
         atk.main(["trial-worktree", "finish", str(other)])
     err = capsys.readouterr().err
     assert "32桁の16進ID" in err and "git worktree list" in err and "trial-worktrees" in err
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIXのENAMETOOLONGを実パス解決で再現する")
+@pytest.mark.parametrize("mentions_trial", [False, True])
+def test_finish_handles_overlong_non_shell_process_argument(repo, scan_processes, monkeypatch, mentions_trial):
+    trial = trial_worktree.create(repo, _target("overlong-arg"), branch=True)
+    padding = "x" * 5000
+    payload = (
+        f'{{"DBUS_SESSION_BUS_ADDRESS":"unix:path=/run/user/1000/bus",'
+        f'"TARGET":"{trial.path / "tracked.txt"}","PAD":"{padding}"}}'
+        if mentions_trial
+        else f'{{"DBUS_SESSION_BUS_ADDRESS":"unix:path=/run/user/1000/bus","PAD":"{padding}"}}'
+    )
+    username = lane_activity.psutil.Process().username()
+
+    class Process:
+        pid = -99
+        info = {"username": username}
+
+        def cwd(self):
+            return str(repo)
+
+        def cmdline(self):
+            return [sys.executable, "worker.py", payload]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_activity.psutil, "process_iter", lambda *_args, **_kwargs: iter((Process(),)))
+        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        result = trial_worktree.finish(trial.id)
+
+    if mentions_trial:
+        assert not result.removed and "資源を参照中: pid=-99" in result.reason
+        assert trial.path.is_dir()
+    else:
+        assert result.removed
+        _assert_removed(repo, trial)
