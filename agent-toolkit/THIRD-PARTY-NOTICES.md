@@ -30,8 +30,8 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
   - `skills/verify-changes/SKILL.md`（簡単に成功しすぎたときは観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
   - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
-  - `skills/publish-changes/`（`SKILL.md`・`references/ci.md`）（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
-  - `skills/refine-prompt/SKILL.md`、`skills/refine-prompt/references/refine-prompt-trials.md`。
+  - `skills/publish-changes/SKILL.md` と `skills/publish-ci/references/ci.md`（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
+  - `skills/refine-prompt/SKILL.md`、`skills/prompt-trials/SKILL.md`、`skills/prompt-trials/references/refine-prompt-trials.md`。
     評価の入力に評価と分かる語や他の候補の存在を含めない。
     成果物から採点する。
     盲検の採点担当が1回で採点する。
