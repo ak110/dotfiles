@@ -277,6 +277,10 @@ def _worktree_changes(root: Path) -> dict[str, bytes | str | None]:
     return changes
 
 
+def _diagnostic(path: str, message: str) -> None:
+    print(f"{path}:0: {message}", file=sys.stderr)
+
+
 def _changes_after_sync(before: dict[str, bytes | str | None]) -> int:
     after = _worktree_changes(REPO_ROOT)
     missing = object()
@@ -284,10 +288,10 @@ def _changes_after_sync(before: dict[str, bytes | str | None]) -> int:
     if not changed:
         return 0
     for path in changed:
-        print(
-            f"{path}:0: 同期で生成物を更新。次の操作: uv run --frozen python scripts/sync_generated_files.pyで同期し、"
+        _diagnostic(
+            path,
+            "同期で生成物を更新。次の操作: uv run --frozen python scripts/sync_generated_files.pyで同期し、"
             "更新された生成物をcommitしてください。",
-            file=sys.stderr,
         )
     return 1
 
@@ -307,18 +311,22 @@ def main(argv: list[str] | None = None) -> int:
         sync_input_contracts()
         sync_context_settings()
     except (OSError, KeyError, ValueError) as error:
-        print(f"契約本文の同期に失敗: {error}。次の操作: 正本の節と配置先の生成境界を修正してください。", file=sys.stderr)
+        _diagnostic(
+            "scripts/sync_generated_files.py",
+            f"契約本文の同期に失敗: {error}。次の操作: 正本の節と配置先の生成境界を修正してください。",
+        )
         return 1
     failures: list[str] = []
     for generator in GENERATORS:
         if run_generator(generator) != 0:
             failures.append(generator)
     if failures:
-        print(
-            "生成に失敗: " + ", ".join(failures) + "。次の操作: 上記の生成器の失敗理由を修正し、"
-            "uv run --frozen python scripts/sync_generated_files.pyを再実行してください。",
-            file=sys.stderr,
-        )
+        for path in failures:
+            _diagnostic(
+                path,
+                "生成に失敗。次の操作: この生成器の失敗理由を修正し、"
+                "uv run --frozen python scripts/sync_generated_files.pyを再実行してください。",
+            )
         return 1
     if before is None:
         return 0
@@ -329,9 +337,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _worktree_check_failed(error: OSError | subprocess.SubprocessError) -> int:
-    print(
+    _diagnostic(
+        "scripts/sync_generated_files.py",
         f"同期の差分確認に失敗: {error}。次の操作: Gitで作業ツリーの状態を確認してから同期を再実行してください。",
-        file=sys.stderr,
     )
     return 1
 

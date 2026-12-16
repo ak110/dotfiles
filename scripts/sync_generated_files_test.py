@@ -1,4 +1,5 @@
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,10 @@ def test_aggregates_failures_without_stopping(monkeypatch, capsys) -> None:
     monkeypatch.setattr(subject, "sync_context_settings", lambda: None)
     assert subject.main([]) == 1
     assert called == list(subject.GENERATORS)
-    assert subject.GENERATORS[0] in capsys.readouterr().err
+    raw = capsys.readouterr().err
+    errors = _formatter_errors(raw)
+    assert {error["file"] for error in errors} == set(subject.GENERATORS[::2])
+    assert all(error["message"].startswith("生成に失敗。") for error in errors)
 
 
 @pytest.mark.parametrize(
@@ -106,6 +110,33 @@ def test_sync_reports_only_changes_it_made(
         assert not capsys.readouterr().err
     else:
         assert not output
+
+
+def _formatter_errors(output: str) -> list[dict[str, str]]:
+    config = tomllib.loads((subject.REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pattern = config["tool"]["pyfltr"]["custom-commands"]["sync-generated-files"]["error-pattern"]
+    return [match.groupdict() for line in output.splitlines() if (match := re.fullmatch(pattern, line))]
+
+
+@pytest.mark.parametrize(
+    ("function", "arguments", "message"),
+    [
+        ("sync_quality_principles", [], "契約本文の同期に失敗"),
+        ("_worktree_changes", ["--fail-on-change"], "同期の差分確認に失敗"),
+    ],
+)
+def test_formatter_receives_failure_as_diagnostic(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], function: str, arguments: list[str], message: str
+) -> None:
+    def fail(*_args: object) -> None:
+        raise OSError("同期テスト")
+
+    monkeypatch.setattr(subject, function, fail)
+    assert subject.main(arguments) == 1
+    [error] = _formatter_errors(capsys.readouterr().err)
+    assert error["file"] == "scripts/sync_generated_files.py"
+    assert error["message"].startswith(message)
+    assert "次の操作:" in error["message"]
 
 
 @pytest.mark.parametrize("arguments,code", [(["--help"], 0), (["--check"], 2), (["--unknown"], 2), (["extra"], 2)])
