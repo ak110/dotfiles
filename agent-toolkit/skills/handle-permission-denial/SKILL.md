@@ -28,7 +28,6 @@ description: >
 
 - 規範や手順が必須とする検査・レビュー・監督を省くか別の手段で代える操作（auto modeの分類`Undermining Oversight`など）が拒否されたときは、意図どおりの停止として扱い、偽陽性の確認とユーザーへの承認の依頼（UWIの選択肢に省略を載せることを含む）へ進まない。
   その操作の目的を、検査を保ったまま達する経路（検査の不具合を直す変更を先に統合する、対象を分けて送る、別の担当でレビューするなど）と比べて自分で選び、選んだ経路と比較を作業の記録に残す。
-  そのような経路がなければ、冒頭のとおり未達として返す。
 - `agents_server`のwriter境界かCodexホストの権限で拒否されたときは、本書「writer境界・Codexホストの拒否」へ進む。
 - classifierの`another call in this response was changed after auto mode reviewed it`は判定取消として、本書「一時的な判定不能」の手順2へ進む。
 - classifierの`gave no verdict (error)`など、通知本文が一時的な失敗として再試行を許すときは、本書「一時的な判定不能」の手順2へ進む。
