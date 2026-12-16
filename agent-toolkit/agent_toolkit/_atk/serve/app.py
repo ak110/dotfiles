@@ -135,7 +135,7 @@ def create_app(
         uninstall=not config.encrypted_transport,
     )
     app.asgi_app = _runtime.ShutdownAwareAsgi(  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
-        pytilpack.quart.ProxyFix(app), state.shutdown_requested
+        pytilpack.quart.ProxyFix(app, x_host=1), state.shutdown_requested
     )
     return app
 
