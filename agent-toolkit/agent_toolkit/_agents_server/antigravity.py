@@ -291,8 +291,11 @@ class AntigravityManager(CliTurnManager):
 
     async def _deliver_held_replies(self, session: SessionState) -> None:
         session_id = session.session_id
+        queue = self._held_replies.get(session_id)
+        in_flight: list[str | _HeldReply] = []
+        starting_turn_seq = session.turn_seq
         try:
-            while queue := self._held_replies.get(session_id):
+            while queue:
                 turn = next((task for task in self._tasks if self._task_sessions.get(task) == session_id), None)
                 if turn is not None and not turn.done():
                     # 待つ側の取り消しで先行turnを止めないよう、turnの完了だけを観測する。  pyfltr: allow-comment
@@ -308,15 +311,22 @@ class AntigravityManager(CliTurnManager):
                         reason="預かった追送を渡す前にsessionが解放された",
                     )
                     return
-                items = list(queue)
-                prompts = [item.prompt if isinstance(item, _HeldReply) else item for item in items]
                 if self.before_held_reply is not None:
                     await self.before_held_reply(session)
-                await self._send_now(session, "\n\n".join(prompts))
-                session.reset_progress()
+                items = list(queue)
                 del queue[: len(items)]
+                if not queue and self._held_replies.get(session_id) is queue:
+                    self._held_replies.pop(session_id, None)
+                prompts = [item.prompt if isinstance(item, _HeldReply) else item for item in items]
+                starting_turn_seq = session.turn_seq
+                in_flight = items
+                await self._send_now(session, "\n\n".join(prompts))
+                in_flight = []
         except asyncio.CancelledError:
-            remaining = list(self._held_replies.get(session_id, ()))
+            remaining = [
+                *(in_flight if session.turn_seq == starting_turn_seq else ()),
+                *(queue if queue is not None and self._held_replies.get(session_id) is queue else ()),
+            ]
             if remaining:
                 self.LOG.warning(
                     "預かった追送を渡す前に預かりタスクが取り消された: session_id=%s count=%d",
@@ -332,10 +342,14 @@ class AntigravityManager(CliTurnManager):
             raise
         except Exception as error:  # noqa: BLE001  # 呼出元へ返せないため、未配送をsessionのerrorと配送記録で示す
             self.LOG.exception("預かった追送で次のturnを開始できない: session_id=%s", session_id)
-            remaining = list(self._held_replies.get(session_id, ()))
+            remaining = [
+                *(in_flight if session.turn_seq == starting_turn_seq else ()),
+                *(queue if queue is not None and self._held_replies.get(session_id) is queue else ()),
+            ]
             self._record_undelivered_held_replies(session, remaining, stage="held_start_failed", reason=str(error))
         finally:
-            self._held_replies.pop(session_id, None)
+            if queue is not None and self._held_replies.get(session_id) is queue:
+                self._held_replies.pop(session_id, None)
             await self._notify_waiters()
 
     @staticmethod

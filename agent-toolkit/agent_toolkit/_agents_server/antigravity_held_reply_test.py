@@ -217,6 +217,17 @@ async def test_disconnected_conversation_is_not_retired_while_held_replies_wait(
         # 親CLIが既に終了し、MCP接続も空になった状態を再現する。  # pyfltr: allow-comment
         conversation.hosts[999999] = process_identity.ProcessIdentity(pid=999999, create_time=1.0)
         backend = conversation.manager._backend("agy")
+        assert isinstance(backend, antigravity.AntigravityManager)
+        before_delivery = asyncio.Event()
+        allow_delivery = asyncio.Event()
+
+        async def hold_before_delivery(current: shared_state.SessionState) -> None:
+            assert current.terminal and current.turn_seq == 1
+            assert conversation.manager.has_held_replies(current.session_id)
+            before_delivery.set()
+            await allow_delivery.wait()
+
+        backend.before_held_reply = hold_before_delivery
         session = await backend.start("長い作業", str(tmp_path))
         async with asyncio.timeout(10):
             while not session.model_output_observed:
@@ -227,11 +238,11 @@ async def test_disconnected_conversation_is_not_retired_while_held_replies_wait(
             assert conversation.manager.has_held_replies(session.session_id)
             assert managers.holds_work(conversation)
             gate.touch()
-            while not session.terminal:
-                await asyncio.sleep(0.005)
-            # 先行turn完了直後に会話回収が実行されても、預かりが残る間は回収されない。  # pyfltr: allow-comment
+            await before_delivery.wait()
+            # 先行turn完了後・預かり配送開始前に会話回収が実行されても、預かりが残る間は回収されない。  # pyfltr: allow-comment
             await managers.close_conversation(key, disconnected_only=True)
             assert key in managers.conversations
+            allow_delivery.set()
             while not (session.terminal and session.turn_seq == 2):
                 await asyncio.sleep(0.01)
         assert not conversation.manager.has_held_replies(session.session_id)
@@ -239,6 +250,11 @@ async def test_disconnected_conversation_is_not_retired_while_held_replies_wait(
         assert len(prompts) == 2
         assert prompts[1] is not None and "追送A" in prompts[1] and "追送B" in prompts[1]
         assert session.status == "completed"
+        await managers.close_conversation(key)
+        for delivery_id in ("held-a", "held-b"):
+            receipt = conversation.manager._deliveries().receipt(session.session_id, delivery_id)
+            assert receipt is not None and receipt["mark"] == "accepted"
+        assert session.error is None
     finally:
         await managers.close_conversation(key)
 
