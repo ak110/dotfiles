@@ -1,5 +1,6 @@
 """利用枠の対象ごとのまとまりと、時刻の分からない枠の次回リセットの行を実ブラウザーで確かめる。  pyfltr: allow-comment"""
 
+import datetime
 import os
 import pathlib
 import time
@@ -32,8 +33,8 @@ _GROUP_BOXES = """groups => groups.map(group =>
 )"""
 
 
-def _record_scoped_claude_limits(monkeypatch: pytest.MonkeyPatch) -> None:
-    now = int(time.time())
+def _record_scoped_claude_limits(monkeypatch: pytest.MonkeyPatch, *, now: int | None = None) -> None:
+    now = int(time.time()) if now is None else now
     fable = {"model": {"display_name": "Fable"}, "surface": None}
     limits = [
         {
@@ -91,10 +92,14 @@ async def test_same_usage_redraw_keeps_metric_section_node(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """同じ利用枠データの再描画ではmetric-sectionをDOMから差し替えずに保つ。  pyfltr: allow-comment"""
-    _record_scoped_claude_limits(monkeypatch)
+    # pyfltr: allow-comment claude_reset_atの60秒丸めと実時計の0.1%・時間境界またぎを切り離すため、
+    # pyfltr: allow-comment 分境界の基準時刻と固定時計を使い、境界から離れた1秒経過で再描画を検証する。
+    base = (int(time.time()) // 60) * 60
+    _record_scoped_claude_limits(monkeypatch, now=base)
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 900})
     await screen_harness.prepare_values()
+    await page.clock.set_fixed_time(datetime.datetime.fromtimestamp(base + 1, tz=datetime.UTC))
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     groups = page.locator("#usage-content .metric-quota-group")
@@ -102,6 +107,7 @@ async def test_same_usage_redraw_keeps_metric_section_node(
     await expect(groups.first).to_be_visible()
     section_selector = "#usage-content .metric-section:not(#usage-antigravity)"
     await page.evaluate(f"window.__usageSectionBefore = document.querySelector({section_selector!r})")
+    await page.clock.set_fixed_time(datetime.datetime.fromtimestamp(base + 2, tz=datetime.UTC))
     async with page.expect_response(lambda response: response.url.endswith("/api/usage") and response.status == 200):
         await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
     await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")

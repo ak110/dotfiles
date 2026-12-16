@@ -175,9 +175,10 @@ class ServiceCoordinator(ServiceSessionControl):
         except (OSError, EOFError, RuntimeError) as abort_error:
             outcome = f"未確認（{type(abort_error).__name__}: {abort_error}）"
         alive = service_transport.process_alive(previous["process"])
+        abort_acknowledged = isinstance(outcome, str) and outcome in {"aborted", "released"}
         next_action = (
             "現行の受付先をそのまま使う。受理済みの操作が終わった後に、接続し直すか更新の公開を再試行する"
-            if outcome in {"aborted", "released"}
+            if abort_acknowledged
             else (
                 "旧世代のstderr.logと応答を確かめる。応答しなければ旧世代へSIGTERMを送り、終了を確かめてから接続し直す"
                 if alive
@@ -190,6 +191,7 @@ class ServiceCoordinator(ServiceSessionControl):
             f"準備の取消: {outcome}。公開前のため会話は移しておらず、旧世代が受付と書き込みの所有を保ちます。"
             f"原因: {type(error).__name__}: {error}。次の操作: {next_action}",
             next_action=next_action,
+            abort_acknowledged_for=(previous["generation"], previous["process"]) if abort_acknowledged else None,
         )
 
     async def _commit(self, previous: dict, token: str) -> None:

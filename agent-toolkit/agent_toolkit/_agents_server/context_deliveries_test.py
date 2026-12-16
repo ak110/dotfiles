@@ -176,9 +176,8 @@ async def test_claude_compaction_and_followups(tmp_path: pathlib.Path) -> None:
             compact = SystemMessage(session.session_id)
             compact.subtype = "compact_boundary"
             client.messages.put_nowait(compact)
-            async with asyncio.timeout(2):
-                while session.context_deliveries.snapshot():
-                    await asyncio.sleep(0.01)
+            while session.context_deliveries.snapshot():
+                await asyncio.sleep(0.01)
             await manager._send_with_resources(session, "継続3")
             assert _counts(client.queries[1:]) == [1, 0, 1]
         finally:

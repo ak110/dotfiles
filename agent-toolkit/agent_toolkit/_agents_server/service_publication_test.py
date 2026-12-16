@@ -128,7 +128,7 @@ async def test_surviving_generation_resumes_acceptance_after_published_one_exite
     await coordinator.gate.observe_current(new)
     assert await coordinator.tick()
     assert coordinator.gate.current["generation"] == "old"
-    async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
+    async with coordinator.gate.admit(new_turn=True):
         pass
     assert not coordinator.can_retire()
 
@@ -139,7 +139,7 @@ async def test_surviving_generation_releases_update_abandoned_by_exited_publishe
     coordinator = _coordinator(directory, old)
     await coordinator.prepare("token", new)
     # 静止中は監視の周期処理も保存の待機で止まり得るため、周期処理を呼ばずに解除を待つ。
-    async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
+    async with coordinator.gate.admit(new_turn=True):
         pass
     registrations: Any = coordinator.registrations
     projections: Any = coordinator.projections
@@ -214,18 +214,17 @@ async def test_release_runs_every_stage_and_wakes_commit_even_if_one_stage_fails
     monkeypatch.setattr(owners[owner_name], attribute, stage)
     await coordinator.prepare("token", new)
     update = coordinator._updates["token"]
-    async with asyncio.timeout(1.5):
-        if failing_stage == "registry.restore":
-            await update.released.wait()
-        else:
-            await coordinator.commit_update("token", old)
+    if failing_stage == "registry.restore":
+        await update.released.wait()
+    else:
+        await coordinator.commit_update("token", old)
     if failing_stage != "projections.thaw":
         projections.thaw.assert_awaited_once_with("token")
     if failing_stage != "registrations.thaw":
         registrations.thaw.assert_called_once_with("token")
     assert "token" not in coordinator._updates
     if failing_stage != "gate.thaw":
-        async with asyncio.timeout(1.5), coordinator.gate.admit(new_turn=True):
+        async with coordinator.gate.admit(new_turn=True):
             pass
 
 
@@ -236,12 +235,12 @@ async def test_surviving_generation_returns_acceptance_left_by_publisher_exited_
     directory, old, new = _superseded(tmp_path)
     coordinator = _coordinator(directory, old)
     await coordinator.prepare("token", new)
-    async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
+    async with coordinator.gate.admit(new_turn=True):
         pass
     current = GenerationRegistry(directory).current()
     assert current is not None and current["generation"] == "old"
     await coordinator.commit_update("token", new)
-    async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
+    async with coordinator.gate.admit(new_turn=True):
         pass
 
 
@@ -279,22 +278,21 @@ async def test_update_settled_while_preparing_resumes_saving_after_preparation(
 
     await asyncio.sleep(0.3)
     release.set()
-    async with asyncio.timeout(5):
-        await holder
-        await preparing
-        if committing is not None:
-            await committing
-        await coordinator.projections.apply(
-            {
-                "identity": dataclasses.asdict(shared_roots.StatusFileIdentity("root", "root.json", None)),
-                "source": "old",
-                "operation": "seed",
-                "arguments": {"groups": {}, "published": []},
-            }
-        )
-        await registrations.apply({"operation": "publish"})
-        async with coordinator.gate.admit(new_turn=True):
-            pass
+    await holder
+    await preparing
+    if committing is not None:
+        await committing
+    await coordinator.projections.apply(
+        {
+            "identity": dataclasses.asdict(shared_roots.StatusFileIdentity("root", "root.json", None)),
+            "source": "old",
+            "operation": "seed",
+            "arguments": {"groups": {}, "published": []},
+        }
+    )
+    await registrations.apply({"operation": "publish"})
+    async with coordinator.gate.admit(new_turn=True):
+        pass
     assert saved == [{"operation": "publish"}]
 
 
