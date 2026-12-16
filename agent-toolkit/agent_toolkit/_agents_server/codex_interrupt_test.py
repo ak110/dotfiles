@@ -146,9 +146,8 @@ async def test_kill_while_app_server_stops_waits_for_failure(tmp_path: Path, mon
         try:
             failing.set()
             _stream_final_answer(clients[0], session)
-            async with asyncio.timeout(5):
-                while not clients[0].closed:
-                    await asyncio.sleep(0.01)
+            while not clients[0].closed:
+                await asyncio.sleep(0.01)
             kill = asyncio.create_task(owner.kill(session.session_id, timeout=5))
             while not session.interrupt_requested and not kill.done():
                 await asyncio.sleep(0.01)

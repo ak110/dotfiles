@@ -3,17 +3,19 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import logging
 import os
 import pathlib
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 from pydantic import TypeAdapter
 
 from agent_toolkit._agents_server import delegation_ownership as ownership
-from agent_toolkit._agents_server import launch_requests, manager_start, mcp_tools, plugin_root, service_rpc
+from agent_toolkit._agents_server import launch_requests, manager_start, mcp_tools, plugin_root, service_rpc, shared_roots
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import public_start_response
 from agent_toolkit._agents_server.service_force import (
@@ -137,6 +139,36 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
         async def _owns(self, owner: dict, parent: str, identifier: str) -> bool: ...
         async def _check_handoff_send(self, parent: str, manager: AgentsServerManager, identifier: str) -> None: ...
 
+    async def _handoff_owners(
+        self,
+        parent: str,
+        identifier: str,
+        *,
+        manager: AgentsServerManager | None = None,
+        environment: Mapping[str, str] | None = None,
+    ) -> set[str]:
+        """追送・照会先の引き継ぎ記録を所有しうる会話。物理の親、その会話の委譲元、移譲先の所有者の3つ。  pyfltr: allow-comment
+
+        process-loopのオーケストレーターは、MCPでは委譲元（スーパーバイザー）の会話で起動し、
+        CLIでは自身の会話から追送・照会するため、引き継ぎ記録の`owner`と物理の親が一致しない。
+        2026-12-14に、この経路の追送が「引き継ぎ起動が確定していない」で拒否され、4レーンが約3.5時間止まった。
+        """
+        owners = {parent}
+        target_manager = manager
+        if target_manager is None and (conversation := self.managers.conversations.get(parent)) is not None:
+            target_manager = conversation.manager
+        if target_manager is not None:
+            if (launcher := await run_file_operation(target_manager.launcher_session_id)) is not None:
+                owners.add(launcher)
+        elif environment is not None and (identity := shared_roots.resolve_status_file_identity(environment)) is not None:
+            if identity.host_session_id is not None:
+                owners.add(identity.host_session_id)
+            elif not identity.root_session_id.startswith(shared_roots.PROCESS_ROOT_PREFIX):
+                owners.add(identity.root_session_id)
+        if (transfer := await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)) is not None:
+            owners.add(transfer.owner)
+        return owners
+
     async def _call_local(
         self,
         context: Any,
@@ -164,13 +196,19 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                     ),
                 )
         if params.name in {"start_submit", "start_status"}:
-            owner, _env, _native_codex = self.managers.caller_identity(caller, params)
+            owner, env, _native_codex = self.managers.caller_identity(caller, params)
             if not owner:
                 raise ActionableError(
                     "再接続で照合できる呼出元の会話IDがありません",
                     next_action="MCP接続元の会話IDを確認する。会話IDを提供できないホストは同期のstartを使う",
                 )
-            return await self.start_requests.call(owner, params, self._start_detached, admit=self._admit_start)
+            return await self.start_requests.call(
+                owner,
+                params,
+                self._start_detached,
+                admit=self._admit_start,
+                handoff_owners=functools.partial(self._handoff_owners, owner, environment=env),
+            )
         async with contextlib.AsyncExitStack() as scopes:
             try:
                 caller_manager = await scopes.enter_async_context(self.managers.scope(params))
@@ -388,9 +426,11 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                     await self._recheck_send_epoch(identifier, send_epoch)
 
                     handoff_record: dict[str, Any] = {}
+                    handoff_claimed = False
+                    handoff_finished = False
 
                     async def reserve_handoff(cwd: str) -> None:
-                        nonlocal handoff_record
+                        nonlocal handoff_record, handoff_claimed
                         assert isinstance(predecessor, str)
                         async with ownership.operation_lock(state_root, predecessor):
                             await self._require_handoff_owner(
@@ -409,13 +449,15 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                                     f"前任 {predecessor} の後任を別の要求が起動中です",
                                     next_action="同じ前任から重ねて起動しない。`show`で前任を照会し、後任の確定を待つ",
                                 )
+                            handoff_claimed = claim == "claimed"
                             retry = arguments.get("handoff_retry_failed")
                             try:
                                 handoff_record = await self.start_requests.reserve_handoff(
                                     parent, predecessor, cwd, retry_failed=retry if isinstance(retry, str) else None
                                 )
                             except BaseException:
-                                if claim == "claimed":
+                                if handoff_claimed:
+                                    handoff_claimed = False
                                     await run_file_operation(
                                         session_registry.finish_handoff, predecessor, None, state_root=state_root
                                     )
@@ -433,6 +475,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
                     async def finish_handoff(response: dict[str, Any]) -> None:
+                        nonlocal handoff_finished
                         assert isinstance(predecessor, str) and handoff_record
                         published = response["status"] in {"running", "completed"}
                         if published or response["status"] == "failed":
@@ -442,6 +485,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                                 response["session_id"] if published else None,
                                 state_root=state_root,
                             )
+                            handoff_finished = True
                         if published:
                             successor = response["session_id"]
                             origin.started_children.add(successor)
@@ -460,63 +504,68 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
                     resolved_documents: list[pathlib.Path] = []
-                    with (
-                        launch_requests.ON_TASK_DOCUMENT_RESOLVED.set(
-                            resolved_documents.append if params.name == "start" else None
-                        ),
-                        manager_start.START_RESOURCE_GUARD.set(guard if epoch is not None else None),
-                        manager_start.HANDOFF_RESERVE.set(reserve_handoff if isinstance(predecessor, str) else None),
-                        manager_start.HANDOFF_CANDIDATE.set(record_candidate if isinstance(predecessor, str) else None),
-                        manager_start.HANDOFF_FINISH.set(finish_handoff if isinstance(predecessor, str) else None),
-                        mcp_tools._SELECTED_MANAGER.set(manager),
-                    ):
-                        operation = mcp_tools.mcp._call_registered_tool(context, params)
-                        if force_id is not None and unconfirmed_launcher is None:
-                            result = await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
-                        else:
-                            result = await operation
-                    if params.name in {"show", "send_message"} and manager is not caller_manager:
-                        result = _with_caller_root(result, caller_manager)
-                    if handoff_record and isinstance(predecessor, str) and handoff_record["state"] == "pending":
-                        handoff_record["state"] = "unknown"
-                        await self.start_requests.update_handoff(predecessor, handoff_record)
-                    if params.name == "show" and isinstance(identifier, str):
-                        return _show_handoff(result, origin, identifier, attempt, registered)
-                    if params.name == "start":
-                        if isinstance(result, CallToolResult):
-                            origin.last_start_rejection, result = note_start_result(
-                                origin.last_start_rejection,
-                                arguments,
-                                result,
-                                resolved_role=resolved_documents[-1] if resolved_documents else None,
-                            )
-                        else:
-                            origin.last_start_rejection = None
-                    if params.name == "start" and isinstance(result, CallToolResult) and not result.is_error:
-                        details = result.structured_content or {}
-                        successor = details.get("session_id")
-                        if isinstance(successor, str) and successor in manager.sessions:
-                            await guard(manager.sessions[successor])
-                            origin.started_children.add(successor)
-                            if (
-                                isinstance(predecessor, str)
-                                and predecessor not in origin.handoff_successors
-                                and details.get("status") in {"running", "completed"}
-                            ):
-                                await run_file_operation(
-                                    session_registry.finish_handoff, predecessor, successor, state_root=state_root
+                    try:
+                        with (
+                            launch_requests.ON_TASK_DOCUMENT_RESOLVED.set(
+                                resolved_documents.append if params.name == "start" else None
+                            ),
+                            manager_start.START_RESOURCE_GUARD.set(guard if epoch is not None else None),
+                            manager_start.HANDOFF_RESERVE.set(reserve_handoff if isinstance(predecessor, str) else None),
+                            manager_start.HANDOFF_CANDIDATE.set(record_candidate if isinstance(predecessor, str) else None),
+                            manager_start.HANDOFF_FINISH.set(finish_handoff if isinstance(predecessor, str) else None),
+                            mcp_tools._SELECTED_MANAGER.set(manager),
+                        ):
+                            operation = mcp_tools.mcp._call_registered_tool(context, params)
+                            if force_id is not None and unconfirmed_launcher is None:
+                                result = await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
+                            else:
+                                result = await operation
+                        if params.name in {"show", "send_message"} and manager is not caller_manager:
+                            result = _with_caller_root(result, caller_manager)
+                        if params.name == "show" and isinstance(identifier, str):
+                            return _show_handoff(result, origin, identifier, attempt, registered)
+                        if params.name == "start":
+                            if isinstance(result, CallToolResult):
+                                origin.last_start_rejection, result = note_start_result(
+                                    origin.last_start_rejection,
+                                    arguments,
+                                    result,
+                                    resolved_role=resolved_documents[-1] if resolved_documents else None,
                                 )
-                                self.managers.publish_handoff_children(origin, predecessor, successor, prepared)
-                    if (
-                        force_id is not None
-                        and unconfirmed_launcher is not None
-                        and isinstance(result, CallToolResult)
-                        and not result.is_error
-                    ):
-                        await self._force_children(
-                            force_id, float(arguments.get("timeout", 270)), unconfirmed_launcher=unconfirmed_launcher
-                        )
-                    return result
+                            else:
+                                origin.last_start_rejection = None
+                        if params.name == "start" and isinstance(result, CallToolResult) and not result.is_error:
+                            details = result.structured_content or {}
+                            successor = details.get("session_id")
+                            if isinstance(successor, str) and successor in manager.sessions:
+                                await guard(manager.sessions[successor])
+                                origin.started_children.add(successor)
+                                if (
+                                    isinstance(predecessor, str)
+                                    and predecessor not in origin.handoff_successors
+                                    and details.get("status") in {"running", "completed"}
+                                ):
+                                    await run_file_operation(
+                                        session_registry.finish_handoff, predecessor, successor, state_root=state_root
+                                    )
+                                    handoff_finished = True
+                                    self.managers.publish_handoff_children(origin, predecessor, successor, prepared)
+                        if (
+                            force_id is not None
+                            and unconfirmed_launcher is not None
+                            and isinstance(result, CallToolResult)
+                            and not result.is_error
+                        ):
+                            await self._force_children(
+                                force_id, float(arguments.get("timeout", 270)), unconfirmed_launcher=unconfirmed_launcher
+                            )
+                        return result
+                    finally:
+                        if handoff_record and isinstance(predecessor, str) and handoff_record["state"] == "pending":
+                            handoff_record["state"] = "unknown"
+                            await self.start_requests.update_handoff(predecessor, handoff_record)
+                        if handoff_claimed and not handoff_finished and isinstance(predecessor, str):
+                            await run_file_operation(session_registry.finish_handoff, predecessor, None, state_root=state_root)
 
     def _admit_start(self) -> None:
         if self.registration_lost():

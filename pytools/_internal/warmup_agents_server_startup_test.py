@@ -15,6 +15,7 @@ import pytest
 from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_publication_test import (
+    _OWNED,
     _PARENT,
     _SESSION,
     _launch_previous_generation,
@@ -232,13 +233,22 @@ def test_published_service_outlives_startup_check(
     if defer:
 
         def blocked(*_args: Any, **_kwargs: Any) -> None:
-            raise service_rpc.HandoverDeferred("旧版の準備が終わらないため、現行の受付先をそのまま使う")
+            raise service_rpc.HandoverDeferred(
+                "旧版の準備が終わらないため、現行の受付先をそのまま使う",
+                abort_acknowledged_for=(previous["generation"], previous["process"]),
+            )
 
+        cache = _warmup.post_apply_cache.record_path("agents-server-startup")
+        assert not cache.exists()
         with monkeypatch.context() as deferred:
             deferred.setattr(service_forward, "publish_service", blocked)
-            failed, _ = post_apply.run([("agents_server", _warmup.run)])
-        assert not failed[0].ok
-        assert "段階=publish" in (failed[0].reason or "") and "現行の受付先" in (failed[0].reason or "")
+            results, recommendations = post_apply.run([("agents_server", _warmup.run)])
+        with pytest.raises(SystemExit) as exited:
+            post_apply.main(runner=lambda: (results, recommendations))
+        assert exited.value.code == 0, results[0].reason
+        assert results[0].deferred and not cache.exists()
+        (notice,) = (entry for entry in results[0].notices if not entry.warning)
+        assert "次の接続" in notice.message and "操作は不要" in notice.message
         assert registry.current() == previous and service_transport.process_alive(previous["process"])
         assert _warmup.service_distribution.isolated_scope(registry.directory, updated) is not None
     results, _ = post_apply.run([("agents_server", _warmup.run)])
@@ -264,6 +274,8 @@ async def test_real_deferred_update_retries_the_develop_publication_after_master
     service_environment: dict[str, str],
 ) -> None:
     checkout = git.init_repository(pathlib.Path.home() / "dotfiles")
+    assert checkout.is_relative_to(tmp_path)
+    git.run_git(checkout, "config", "--local", "core.longpaths", "true")
     marker = checkout / "libexec" / "update_dotfiles.py"
     marker.parent.mkdir()
     marker.touch()
@@ -316,8 +328,8 @@ async def test_real_deferred_update_retries_the_develop_publication_after_master
         old = await _launch_previous_generation(tmp_path, registry.directory, "COMPLETED", processes, mode="hold_turn")
         await _wait_for_child_file(tmp_path / "turn-held", processes[0])
         prior = registry.current()
-        failed = await _CHECK_STARTUP(_launch_command(develop_root))
-        assert not failed.ok and "段階=publish" in failed.message and "引継ぎ準備が成立しない" in failed.message
+        deferred = await _CHECK_STARTUP(_launch_command(develop_root))
+        assert deferred.ok and deferred.handover_deferred, deferred.message
         assert registry.current() == prior
         assert service_distribution.isolated_scope(registry.directory, develop_root) is not None
         assert service_transport.process_alive(old["process"])
@@ -341,6 +353,84 @@ async def test_real_deferred_update_retries_the_develop_publication_after_master
             assert not result.is_error and result.structured_content is not None, result
             assert result.structured_content["session_id"] == _SESSION
             assert result.structured_content["queried_server_instance"] == current["server_instance"]
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32", reason="Windowsの通常受付と更新後処理を実際に通す")
+@pytest.mark.timeout(100)
+@pytest.mark.cpu_limit(12.0, reason="新旧の管理サービス・更新の再試行・MCP再接続を通す（Windowsで所有CPU 8.86秒）。")
+def test_post_apply_completes_real_handover_deferral_and_reconnects(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    service_environment: dict[str, str],
+) -> None:
+    checkout = tmp_path / "installed"
+    updated = checkout / "agent-toolkit"
+    shutil.copytree(_PLUGIN_ROOT, updated, ignore=shutil.ignore_patterns(".venv", "__pycache__", "node_modules", "*_test.py"))
+    prepare_plugin_environment(updated, dict(service_environment), timeout=_REAL_MCP_PREPARE_TIMEOUT)
+    assert checkout.is_relative_to(tmp_path)
+    monkeypatch.setattr(_common, "find_dotfiles_root", lambda: checkout)
+    monkeypatch.setattr(_warmup, "_registered_checkout", lambda: checkout)
+    monkeypatch.setattr(_warmup, "_targets", lambda: [updated / "agent_toolkit" / "agents_server_mcp.py"])
+    monkeypatch.setattr(_warmup.plugin_warmup, "_find_python", lambda _uv: pathlib.Path(sys.executable))
+    monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
+    monkeypatch.setattr(_warmup.plugin_warmup, "cleanup_prepared", lambda *_args, **_kwargs: None)
+    registry = GenerationRegistry(service_transport.namespace(CallerContext(service_environment, tmp_path)))
+    generation, _ = service_forward.code_identity(updated, registry.directory)
+    cache = _warmup.post_apply_cache.record_path("agents-server-startup")
+    assert cache.resolve().is_relative_to(tmp_path)
+
+    def apply() -> post_apply._StepResult:
+        observed: list[post_apply._StepResult] = []
+
+        def runner():
+            results, recommendations = post_apply.run([("agents_server", _warmup.run)])
+            observed.extend(results)
+            return results, recommendations
+
+        with pytest.raises(SystemExit) as exited:
+            post_apply.main(runner=runner)
+        (result,) = observed
+        assert exited.value.code == 0, result.reason
+        return result
+
+    processes: list[subprocess.Popen] = []
+    try:
+        old = asyncio.run(_launch_previous_generation(tmp_path, registry.directory, "COMPLETED", processes, mode="hold_turn"))
+        asyncio.run(_wait_for_child_file(tmp_path / "turn-held", processes[0]))
+        prior = registry.current()
+        assert prior is not None and prior["process"] == old["process"] and prior["generation"] != generation
+
+        deferred = apply()
+
+        assert deferred.deferred and not cache.exists()
+        assert any(not notice.warning and "操作は不要" in notice.message for notice in deferred.notices)
+        assert registry.current() == prior
+        assert asyncio.run(service_rpc.request(old, "owns", _OWNED))
+        next_ready = registry.read_ready(generation)
+        assert next_ready is not None and next_ready["process"] != old["process"]
+
+        asyncio.run(_wait_for_child_file(tmp_path / "later-admitted", processes[0]))
+        (tmp_path / "finish-hold").touch()
+        (tmp_path / "finish-turn").touch()
+        retried = apply()
+        assert not retried.deferred and cache.is_file()
+        current = registry.current()
+        assert current is not None and current["generation"] == generation and current["process"] == next_ready["process"]
+        assert processes[0].wait(20) == 0
+        assert asyncio.run(service_rpc.request(current, "owns", _OWNED))
+        client_environment = {**service_environment, "CODEX_THREAD_ID": _PARENT}
+        assert not client_environment.get(service_distribution.UPDATE_ENV)
+        assert not client_environment.get(service_distribution.SCOPE_ENV)
+        reconnected = asyncio.run(_show_on_reconnect(updated, client_environment, tmp_path))
+        assert not reconnected.is_error and reconnected.structured_content is not None
+        assert reconnected.structured_content["session_id"] == _SESSION
+        assert reconnected.structured_content["queried_server_instance"] == current["server_instance"]
     finally:
         for process in processes:
             if process.poll() is None:

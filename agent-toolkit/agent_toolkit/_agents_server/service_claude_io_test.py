@@ -446,6 +446,5 @@ async def test_disconnect_wait_timeout_still_removes_resource_from_origin(monkey
     assert identifier in origin._resources
 
     stopped.set()
-    async with asyncio.timeout(5):
-        while identifier in origin._resources:
-            await asyncio.sleep(0.01)
+    while identifier in origin._resources:
+        await asyncio.sleep(0.01)

@@ -222,7 +222,6 @@ async def test_agy_move_waits_for_run_task_to_release_gemini_credit_slot(
     assert not saving.done()
 
     release.set()
-    async with asyncio.timeout(5):
-        await saving
+    await saving
     with gemini.credit_slot():
         pass

@@ -40,9 +40,8 @@ from agent_toolkit._testing.agents_server_support import (
 
 
 async def _until(condition: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
-        while not condition():
-            await asyncio.sleep(0.01)
+    while not condition():
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")

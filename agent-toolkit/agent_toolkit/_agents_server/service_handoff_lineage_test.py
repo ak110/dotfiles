@@ -271,3 +271,37 @@ async def test_transferred_predecessor_rejects_send_after_handoff(service: _Serv
     denied = await second("send_message", session_id=predecessor, prompt="前任への指示")
     assert denied.is_error and f"前任 {predecessor} への追送は未配送です" in str(denied.content)
     assert service.backends["first"].send_calls == 0
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_physical_conversation_reads_handoff_start_status(service: _Service) -> None:
+    """委譲元が起動した引き継ぎを実際の会話からstart_statusで照会でき、無関係な会話はnot_foundになる。  pyfltr: allow-comment"""
+    owner = service.join("supervisor")
+    predecessor = await _start(owner, service, "supervisor", "前任")
+    started = await owner("start", handoff_from=predecessor, handoff_record_only=True)
+    assert not started.is_error, started.content
+    request_id = f"handoff-{predecessor}"
+
+    owner_status = await owner("start_status", request_id=request_id)
+    assert not owner_status.is_error
+    assert owner_status.structured_content is not None
+    assert owner_status.structured_content["request_status"] == "started"
+
+    physical, _ = _join_cli(service, _cli_caller(service, "orchestrator", "supervisor"))
+    physical_status = await physical("start_status", request_id=request_id)
+    assert not physical_status.is_error
+    assert physical_status.structured_content == owner_status.structured_content
+
+    unregistered_caller = _cli_caller(service, "orchestrator-cli", "supervisor")
+    with runtime_environment.bind(unregistered_caller):
+        cli_status = await service.service.call_tool(
+            None, CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+        )
+    assert isinstance(cli_status, CallToolResult) and not cli_status.is_error
+    assert cli_status.structured_content == owner_status.structured_content
+
+    stranger, _ = _join_cli(service, _cli_caller(service, "stranger", "stranger"))
+    denied = await stranger("start_status", request_id=request_id)
+    assert not denied.is_error
+    assert denied.structured_content == {"request_id": request_id, "request_status": "not_found"}

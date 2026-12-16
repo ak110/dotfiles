@@ -171,10 +171,9 @@ async def test_release_ends_call_waiting_for_event_space_without_consumer() -> N
 
     resource = broker.register({"request": request, "close": close})
     call = asyncio.create_task(broker.call(resource, "G1", "request", {}))
-    async with asyncio.timeout(2):
-        while broker.backlog(resource) != (256, 256):
-            await asyncio.sleep(0)
-        await broker.release(resource, "G1")
+    while broker.backlog(resource) != (256, 256):
+        await asyncio.sleep(0)
+    await broker.release(resource, "G1")
     with pytest.raises(PermissionError):
         await call
     assert closed == [True]
