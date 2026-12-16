@@ -59,7 +59,7 @@ Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-stan
   同じ理由で同時に変わる判断は、責務の持ち主の実装を使えるか確かめる。
 - 現行の挙動はコード本体と実行結果から確かめ、守るべき契約は要求・公開仕様・方針から確かめる。
   docstringが実装や公開契約と一致しない場合は不整合として扱う。
-- 値の存在・時機・形式などの前提を変える変更では、commitの前にその値を読む側を全件挙げて結果を確かめる（指摘の修正ではreview-standardsの手順8、不具合ではbugfixに従う）。
+- 値の存在・時機・形式などの前提を変える変更では、commitの前にその値を読む側を全件挙げて結果を確かめる（指摘の修正では`agent-basics:reviewee-standards/SKILL.md`「安全な修正」の手順8、不具合ではbugfixに従う）。
 
 ### 記述順序と命名
 

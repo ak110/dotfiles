@@ -118,7 +118,7 @@
   - ボタンと確認ダイアログの確定の操作名を、「OK」「はい」でなく押した結果が分かる語にする。
     ネイティブGUIの角丸・重なり順は、OS・ツールキットの既定に任せてよい
 - 参照先:
-  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`
+  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と`agent-basics/skills/web-ui-standards/SKILL.md`
   - 同じリポジトリの`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`の`--radius-*`と`--layer-*`
 - 適用済みの見分け方: Webの部品のスタイルに角丸・重なり順の直書きがなく、各画面のタブに内容の分かる題名とファビコンが出る。
   確定の操作名に汎用の語がない
