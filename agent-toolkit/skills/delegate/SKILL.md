@@ -204,7 +204,8 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 ユーザーが程度の語（「軽微」「十分」など）で示した基準は、解釈で結果が変わるなら対象・主体・時機・除外の形に具体化し、確認の要否はconfirm-with-userスキルで決める。
 
 ホスト組み込みの委譲本文は`atk run-script delegation-prompt`の`prompt`で1行目の命令と役割文書の入力を作る（要求JSONは`--help`）。
-ここへ共通の行（`委譲先の入口`、`応答言語`、該当する場合は資源ごとの`是正済み資源`）を足す。これらは役割文書の入力に含めない。
+ここへ共通の行（`委譲先の入口`、`応答言語`、該当する場合は資源ごとの`是正済み資源`）を足す。
+これらは役割文書の入力に含めない。
 `agents_server`の継続は`send_message`に差分だけを渡す。
 `supplement`で必須入力や認可を代用しない。
 終了済み担当の`send_message`には`previous_result_body: "path"`を指定する。
