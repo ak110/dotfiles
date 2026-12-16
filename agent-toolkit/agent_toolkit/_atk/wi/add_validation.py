@@ -180,6 +180,18 @@ def reject_appendix_headings(message: str) -> None:
     )
 
 
+def reject_observation_resume_heading(message: str) -> None:
+    heading = _constants.OBSERVATION_RESUME_HEADING
+    if heading not in message:
+        return
+    for section in _observation_record.sections(message):
+        if section.heading != heading and section.heading.startswith(heading):
+            raise WebInputError(
+                f"見出し「## {section.heading}」が観測の再開記録の所定の見出しと一致しない",
+                next_action=f"補足を外して見出しを`## {heading}`に直し、同じ操作で保存し直す",
+            )
+
+
 def reject_appended_reflection(message: str) -> None:
     now = datetime.datetime.now(datetime.UTC).timestamp()
     if not (problems := _observation_record.appended_reflection_problems(message, now)):
@@ -533,6 +545,8 @@ def _validate_add_entries(
         input_name = f"入力{index}"
         try:
             frontmatter, body = parse_entry_message(message, entry_type=entry_type)
+            if entry_type == WI_TYPE_AWI:
+                reject_observation_resume_heading(body)
         except WebInputError as error:
             raise WebInputError(f"{input_name}: {error.reason}", next_action=error.next_action) from error
         for key in _RETIRED_ADD_KEYS:
