@@ -59,7 +59,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    試験補助を経て変更したモジュールを使う試験も選ばれる。
    名前やimportで選んだ試験はこの選定の代わりにしない。
    終了3（記録が無い・形式が違う・範囲を限定できない変更）では範囲を狭めず、`scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか`make test`を実行する。
-   候補のCI全体を待つかは`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
+   候補のCI全体を待つかは`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗した試験だけは`--only-failed --from-run <初回のrun_id>`で実行する。
@@ -79,7 +79,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パスなど）は解決できず候補にも出ないことがあるため、そうした箇所は自分で確かめる。
    post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
-7. 統合の最終検証は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」に従う。
+7. 統合の最終検証は`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」に従う。
 
 ## テストとCIの所要基準
 

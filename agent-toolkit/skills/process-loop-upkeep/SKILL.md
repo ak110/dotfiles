@@ -171,12 +171,25 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 3. 起票先は結果の`repo`と登録先の認可を照らし、`agent-toolkit:draft-wi/SKILL.md`「重複判定」に従って同じ原因のWIに観測を追記するか関連付け、なければ不具合のAWIを起こす。
    秘匿値を転記せず、起票先か関連付けたWI、継続を確かめる候補をturnの出力に残す。
 
+### GLATasksのタスク取り込み（`glatasks`、12時間ごと）
+
+1. `atk wi glatasks check --json`を1回実行する。
+2. `status`が`unconfigured`、または未着手タスクが0件（`count == 0`）のときは、担当セッションを起動せずに`atk wi process-loop periodic-done glatasks`で記録して終える。
+3. `status`が`auth_required`のときは、同じ未回答の再連携依頼UWIがなければ`atk serve`の設定画面からGLATasksとのOAuth再連携を求めるUWIを1件登録し、`atk wi process-loop periodic-done glatasks`で記録する。
+4. 未着手タスクが1件以上あるときは、1件ごとにセッションを起動せず、1回の委譲（`chores`担当など）へ取得したタスク一覧をまとめて渡す。
+   委譲先は各タスクについて次の順に処理する。
+   - 処理開始時に`atk wi glatasks update --list-id <list_id> --task-id <task_id> --status running`でタスクを処理中へ更新する。
+   - タスク本文（URLや要望メモ）を確認して対象リポジトリを判定し、`atk wi add --confirm-plan --target-repo <repo> --source glatasks --body-file <原稿>`で「方針を確認してから進めるAWI」として登録する。
+   - AWIの登録が完了したら`atk wi glatasks update --list-id <list_id> --task-id <task_id> --status completed --append-note "AWI: <ファイル名>"`で完了へ更新する。
+5. すべてのタスクの処理が終わったら`atk wi process-loop periodic-done glatasks`で記録する。
+
 ### 追従一覧の適用（`followup`、24時間ごと）
 
 1. `atk config repos list`から、`process_loop`が有効でこのホストに作業ツリーがあり、編集が`deny`でない対象を選ぶ。
    `~/.claude/rules/myprojects.md`「プロジェクト一覧」の姉妹は既存の追従AWIで扱うため除く。
    一覧がないホストでは、別途追従することを確かめた対象だけを除く。
-2. `~/.claude/skills/operate-ak110-projects/references/followup-procedure.md`「確認記録」に従い、このホストの既定先の記録と同じ資料ディレクトリの`followup-ledger-`で始まるファイルの項目IDを対象ごとに比べる。
+2. `~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`「確認記録」に従い、このホストの既定先の記録と一覧の項目IDを対象ごとに比べる。
+   一覧は`apply-followup-ledger`・`followup-ledger-testing`・`followup-ledger-reviews`の各`references/`配下にある`followup-ledger-`で始まるファイルとする。
    未記録と、保留で`recheck_after`を過ぎた項目か質問のUWIに回答があった項目だけを未確認とする。
    読取失敗は未記録とみなさず原因を報告する。
 3. 未確認があり、その対象のinboxとprocessingにH1が「追従一覧の未適用項目を適用する」で始まるAWIがなければ、この表題で1件だけ起票する。

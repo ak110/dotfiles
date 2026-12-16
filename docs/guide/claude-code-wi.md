@@ -41,8 +41,12 @@
 
 ```bash
 atk wi add --body-file <本文ファイル>
+atk wi add --confirm-plan --body-file <本文ファイル>
 atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<その時刻の根拠>' --body-file <本文ファイル>
 ```
+
+- 方針を確認してから進めるAWI（`--confirm-plan`）: frontmatterに`confirm_plan: true`を付けて登録する。
+  `process-loop`や`process-wi`が詳細化と実装の前に方針案をUWIスレッドで提示し、合意を得てから進める（UWI・`--batch`・`--detailed`とは併用できない）
 
 - 抑制期限（cooldown）の使い方: 利用枠の回復時刻や公開の予定日のように時刻が分かる待ちに使う（競合の解消やCI修正のように作業で解ける条件には使わない）。
   上流の版の公開のように時刻が分からない出来事を待つときは、本文に`## 再確認の手順`（条件を確かめるコマンドか手順）を書いて`--recheck`を付けると、24時間後の期限の後の選定でオーケストレーターが手順を実行して確かめ、成り立たなければ再び24時間待つ。
@@ -330,6 +334,3 @@ private-notesにremoteのupstreamがなければcommitだけを行い、別ホ�
 新たにcommitされる差分は、実行前に`git -C "$(atk config get private_notes)" status --short`で確かめられる。
 未送信のcommitはこの表示に含まれない。
 upstreamがあるときは、未送信のcommitの一覧を`git -C "$(atk config get private_notes)" log --oneline '@{u}..'`で確かめられる。
-各commitの変更は`git -C "$(atk config get private_notes)" log -p --diff-merges=separate '@{u}..'`で確かめられる（マージは親ごとの差分を示し、どちらの版を残したかも分かる）。
-差分の合計（`git diff '@{u}...HEAD'`）では、追加して後のcommitで消した内容は見えないが、送る履歴には残る。
-upstreamがないときは何も送らないため、確かめる対象は作業ツリーの差分だけである。

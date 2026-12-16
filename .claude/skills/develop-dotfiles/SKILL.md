@@ -72,7 +72,7 @@ commitのtypeを判定するときは `docs/development/commit-types.md` の判�
 
 ## atk serveの画面と実ブラウザー
 
-画面や通知を設計・委譲・レビューする前と、実ブラウザーで検証する前に、表示方針、隔離、停止と失敗時の調査を確認する（`.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」）。
+画面や通知を設計・委譲・レビューする前と、実ブラウザーで検証する前に、表示方針、隔離、停止と失敗時の調査を確認する（`.claude/skills/dotfiles-browser-verification/references/browser.md`「atk serveの画面と実ブラウザー」）。
 
 ## 文書の語調の診断
 
@@ -109,7 +109,7 @@ commitのtypeを判定するときは `docs/development/commit-types.md` の判�
 
 ### レーンのブラウザー受入
 
-画面の変更を統合準備へ渡す前に、受入の対象と収集・実行の方法を確認する（`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
+画面の変更を統合準備へ渡す前に、受入の対象と収集・実行の方法を確認する（`.claude/skills/dotfiles-browser-verification/references/browser.md`「レーンのブラウザー受入」）。
 
 ## テストとCIの所要基準
 
@@ -117,27 +117,28 @@ commitのtypeを判定するときは `docs/development/commit-types.md` の判�
 
 ## 統合準備での行数検査
 
-マージする候補を確定する前に、行数検査と成功記録の受理条件を確認する（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合準備での行数検査」）。
+マージする候補を確定する前に、行数検査と成功記録の受理条件を確認する（`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合準備での行数検査」）。
 
 ## 統合の最終検証
 
-統合を準備・実行する前に、候補CIの要否、レーン固有と統合時の検証、報告と再開の条件を確認する（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
+統合を準備・実行する前に、候補CIの要否、レーン固有と統合時の検証、報告と再開の条件を確認する（`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」）。
 
 ### 合成直後の短い検査
 
-レーンの合成や競合解消の直後に、広い検証に進む前の検査を確認する（`.claude/skills/develop-dotfiles/references/verification-integration.md`「合成直後の短い検査」）。
+レーンの合成や競合解消の直後に、広い検証に進む前の検査を確認する（`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「合成直後の短い検査」）。
 
 ## 公開前の検証
 
-公開の前に、リリース方式、フックの導入と検証の順序を確認する（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」）。
+公開の前に、リリース方式、フックの導入と検証の順序を確認する（`.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`「公開前の検証」）。
 
 ## push前のチェックとCIだけが実行するチェック
 
-push前に、手元で必要な検査とCIに任せる検査、失敗時の対応を確認する（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」）。
+push前に、手元で必要な検査とCIに任せる検査、失敗時の対応を確認する。
+手順は`.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」にある。
 
 ## CI試験の初回結果を確認する
 
-CIの結果を受け取るときに、初回の失敗を調査・記録する条件を確認する（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「CI試験の初回結果を確認する」）。
+CIの結果を受け取るときに、初回の失敗を調査・記録する条件を確認する（`.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`「CI試験の初回結果を確認する」）。
 
 ## Windowsの更新を最後まで試す
 

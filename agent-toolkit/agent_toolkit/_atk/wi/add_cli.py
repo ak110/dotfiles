@@ -310,6 +310,7 @@ def _cmd_add(
     initial_state = WI_STATE_HOLD if hold else WI_STATE_PROCESSING if start else WI_STATE_INBOX
     owner = _lease.acquire(now) if start and not args.dry_run else None
     detailed = bool(getattr(args, "detailed", False))
+    confirm_plan = bool(getattr(args, "confirm_plan", False))
     default_timing = "next-run" in timings and getattr(args, "process_wi_timing", None) is None
     sources = _draft_sources(body_files) if body_files else ["エディター入力"]
     try:
@@ -371,6 +372,7 @@ def _cmd_add(
                         initial_state=initial_state,
                         insertions=insertions,
                         detailed=detailed,
+                        confirm_plan=confirm_plan,
                         draft_namespace=namespace,
                         dry_run=True,
                     )
@@ -413,6 +415,7 @@ def _cmd_add(
             draft_basis=draft_basis,
             draft_namespace=namespace,
             detailed=detailed,
+            confirm_plan=confirm_plan,
             agent_cli=is_agent_environment(),
             prepare_storage=prepare_storage,
             home=home,

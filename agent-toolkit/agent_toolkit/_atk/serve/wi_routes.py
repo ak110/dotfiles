@@ -105,6 +105,8 @@ def _ignored_single_fields(data: dict[str, typing.Any]) -> list[str]:
         ignored.append("question_type")
     if data.get("choices"):
         ignored.append("choices")
+    if data.get("confirm_plan"):
+        ignored.append("confirm_plan")
     return ignored
 
 
@@ -423,7 +425,17 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
     async def add_entry() -> tuple[quart.Response, int]:
         data = _json_object(
             await _request_json(),
-            allowed={"type", "messages", "target_repo", "target_branch", "scope", "question_type", "choices", "raw_text"},
+            allowed={
+                "type",
+                "messages",
+                "target_repo",
+                "target_branch",
+                "scope",
+                "question_type",
+                "choices",
+                "raw_text",
+                "confirm_plan",
+            },
             required={"type", "messages"},
         )
         if data["type"] not in wi_constants.WI_TYPES:
@@ -431,6 +443,9 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         raw_text = data.get("raw_text")
         if raw_text is not None and not isinstance(raw_text, str):
             raise _wi_operations.WebApiInputError("raw_textは文字列で指定してください")
+        confirm_plan = data.get("confirm_plan", False)
+        if not isinstance(confirm_plan, bool):
+            raise _wi_operations.WebApiInputError("confirm_planはbooleanで指定してください")
 
         if raw_text is not None and awi_batch.is_show_batch_format(raw_text):
             result = await workers.run(ops.add_batch, raw_text)
@@ -449,6 +464,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             scope=data.get("scope"),
             question_type=question_type,
             choices=_strings(data["choices"], "choices") if "choices" in data else None,
+            confirm_plan=confirm_plan,
         )
         return quart.jsonify(filenames=filenames), 201
 

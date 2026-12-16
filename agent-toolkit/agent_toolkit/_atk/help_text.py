@@ -525,6 +525,36 @@ HELP["atk wi verify-merge"]["description"] += (
     "独立コンテキストレビューは実行した検査の同等性を確かめ、未解決0件の対象OIDの返却へ、行頭の空白を除いた次の行を入れる。\n"
     "  同等検証記録SHA-256: <記録ファイルのSHA-256>\n"
 )
+HELP["atk wi glatasks"] = {
+    "summary": "GLATasksの対象リストの未着手タスク照会と状態更新を行う",
+    "description": (
+        "目的: 設定されたGLATasksの対象リストから未着手タスク（active）を取得し、処理開始・完了時に状態を更新する。\n"
+        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksのタスクを方針確認付きAWIへ取り込むとき。"
+    ),
+    "epilog": "実行例:\n\n  atk wi glatasks check --json\n  atk wi glatasks update --list-id 1 --task-id 10 --status running",
+}
+HELP["atk wi glatasks check"] = {
+    "summary": "設定されたGLATasksの対象リストから未着手タスク（active）を取得する",
+    "description": (
+        "目的: glatasks_urlとglatasks_list_nameで指定したリストからstatus=activeのタスクを取得する。\n"
+        "対象と出力: 未設定または取得成功は終了コード0、未連携・トークン失効は終了コード2、その他の接続・設定エラーは終了コード1。"
+        "非0で終了する実行は標準エラーへ失敗の理由を書く。"
+    ),
+    "epilog": "実行例:\n\n  atk wi glatasks check\n  atk wi glatasks check --json",
+}
+HELP["atk wi glatasks update"] = {
+    "summary": "GLATasksのタスクの状態（running・completed・active等）を更新する",
+    "description": (
+        "目的: GLATasks上の指定タスクの状態を更新し、必要なら本文末尾へAWIファイル名などの1行を追記する。\n"
+        "対象と出力: 状態変更が成立した実行は標準出力の1行目へ`成功: `で始まる行を書く。"
+        "非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
+    ),
+    "epilog": (
+        "実行例:\n\n"
+        "  atk wi glatasks update --list-id 1 --task-id 10 --status running\n"
+        "  atk wi glatasks update --list-id 1 --task-id 10 --status completed --append-note 'AWI: <ファイル名>'"
+    ),
+}
 HELP["atk wi show"]["description"] += (
     "\n\n外部更新後の取得:\n"
     "1. ユーザーからキュー項目の外部更新（回答、投入、コメント、編集、状態遷移など）を知らされたら強制同期して取得する。\n"

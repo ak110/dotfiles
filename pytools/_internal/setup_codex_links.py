@@ -20,6 +20,8 @@ CODEX_HOME = Path.home() / ".codex"
 # 配布先はすべてディレクトリで、Windowsではディレクトリジャンクションで実現する。
 _LINKS: dict[str, str] = {
     "skills/apply-followup-ledger": ".chezmoi-source/dot_claude/skills/apply-followup-ledger",
+    "skills/followup-ledger-reviews": ".chezmoi-source/dot_claude/skills/followup-ledger-reviews",
+    "skills/followup-ledger-testing": ".chezmoi-source/dot_claude/skills/followup-ledger-testing",
     "skills/operate-ak110-projects": ".chezmoi-source/dot_claude/skills/operate-ak110-projects",
     "docs": ".chezmoi-source/dot_claude/docs",
 }

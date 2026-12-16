@@ -18,7 +18,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロ�
 
 | 対象 | スキル |
 | --- | --- |
-| `agent-toolkit/`・`agent-basics/`と`.claude-plugin/marketplace.json`の編集、バージョンの更新、権限設定の配置 | `agent-toolkit-edit` |
+| `agent-toolkit/`・`agent-basics/`と`.claude-plugin/marketplace.json`の編集、バージョンの更新、権限設定の配置 | `agent-toolkit-edit`（配布・hook・役割文書は`agent-toolkit-conventions`、評価セット比較は`agent-toolkit-eval-sets`） |
 | エージェント向け文書の改訂と追従、自セッションへの適用 | `edit-dotfiles-norms` |
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装 | `pytools-edit` |
@@ -33,7 +33,7 @@ dotfilesや姉妹プロジェクトで扱うかどうかで内容の採否を決
 
 | 操作 | スキル |
 | --- | --- |
-| 環境・worktreeの準備、依存更新、整形、検証の選定と実行、commit方針、ホスト本体のバイナリの検索 | `develop-dotfiles` |
+| 環境・worktreeの準備、依存更新、整形、検証の選定と実行、commit方針、ホスト本体のバイナリの検索 | `develop-dotfiles`（統合・公開前検証は`dotfiles-integration-verification`、画面・実ブラウザー検証は`dotfiles-browser-verification`） |
 | dotfilesを含む `process-wi` の所要目標と完了条件の適用 | `develop-dotfiles` |
 | `atk` のCLIを変更し、実際の操作で確かめる | `verify` |
 | `develop` と `master` のリリース運用、周期に沿った判定と実施 | `release-dotfiles` |

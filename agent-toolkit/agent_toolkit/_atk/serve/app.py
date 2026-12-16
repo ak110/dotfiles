@@ -8,6 +8,7 @@ import quart
 
 from agent_toolkit._atk.serve import (
     agent_routes,
+    glatasks_routes,
     process_loop_intervene,
     process_loop_status,
     process_loop_tell,
@@ -110,6 +111,7 @@ def create_app(
     process_loop_intervene.register(app, sessions)
     process_loop_tell.register(app, runtime.operations.private_notes)
     settings_routes.register_settings_routes(app, config)
+    glatasks_routes.register(app)
     usage_routes.register_usage_routes(app)
     web_push.register(
         app,
@@ -128,7 +130,7 @@ def create_app(
         app.asgi_app = _runtime.respond_before_encryption(app.asgi_app, state.shutdown_requested)  # type: ignore[method-assign]
     app.asgi_app = pytilpack.quart.EncryptedTransport(  # type: ignore[method-assign,assignment]
         app,
-        exclude_paths=[versions.IDENTITY_PATH],
+        exclude_paths=[versions.IDENTITY_PATH, glatasks_routes.CALLBACK_PATH],
         service_worker_script_file=web_push.WORKER_SCRIPT if config.encrypted_transport else None,
         uninstall=not config.encrypted_transport,
     )

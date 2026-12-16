@@ -81,6 +81,7 @@ with open(helper_path, encoding="utf-8") as file:
         ["agents-list-all"],
         ["process-loop-running"],
         ["process-loop-reports"],
+        ["process-loop-directives"],
         ["process-loop-transcript", "-", "5"],
     ],
 )
@@ -109,6 +110,8 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
         assert payload == {"running": False}
     elif operation[0] == "process-loop-reports":
         assert payload == {"reports": []}
+    elif operation[0] == "process-loop-directives":
+        assert payload == {"kept": [], "directives": []}
     elif operation[0] == "process-loop-transcript":
         assert payload == {"events": [], "before": None, "running": False}
     else:

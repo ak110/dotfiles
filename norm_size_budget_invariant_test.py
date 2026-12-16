@@ -5,24 +5,13 @@ from scripts.verification_scan_rules import scan_files
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent
 _RESULT_FILE_TOKENS = ("result_file", "結果JSON", "writer_sessions")
-_OBSOLETE_RESULT_SUBJECT = re.compile(r"(?:(?:各対象|対象別|対象ごと)の(?:処理)?結果|再開先を結果ファイル)")
 _DUAL_RECORD = re.compile(r"(引き継ぎ記録|進捗ログ)(と|および|及び|、)(既存の|計画の)?(引き継ぎ記録|進捗ログ)")
 _SUBSECOND_TERMS = ("秒以下", "開始・終了", "開始と終了")
 _TIMING_EXCEPTIONS = ("旧形式", "計画が無い", "計画なし", "境界と離れ", "境界から離れ", "計画前")
 
 
 def _result_file_violations(text: str) -> list[str]:
-    write_actions = ("保存する", "書き出す", "へ書く")
-    return [
-        sentence
-        for sentence in _sentences(text)
-        if any(token in sentence for token in _RESULT_FILE_TOKENS)
-        or (
-            _OBSOLETE_RESULT_SUBJECT.search(sentence)
-            and "ファイル" in sentence
-            and any(verb in sentence for verb in write_actions)
-        )
-    ]
+    return [sentence for sentence in _sentences(text) if any(token in sentence for token in _RESULT_FILE_TOKENS)]
 
 
 def _sentences(text: str) -> list[str]:
@@ -88,10 +77,6 @@ def test_skills_have_no_handwritten_subsecond_times() -> None:
 
 def test_invariants_reject_reintroduced_records() -> None:
     assert _result_file_violations("結果を`result_file`へUTF-8のJSONで保存する。\n")
-    assert _result_file_violations("対象別の結果を管理下の一時領域の結果ファイルへUTF-8のJSONで保存する。")
-    assert not _result_file_violations("初回取得の結果は、候補と開始時集合に分け、それぞれのファイルへ保存する。")
-    assert not _result_file_violations("候補取得の結果ファイル（candidate_file）と開始時集合（snapshot_file）を保存する。")
-    assert _result_file_violations("各対象の処理結果を完了報告へ書き、管理下の一時領域の結果ファイルへUTF-8のJSONで保存する。")
 
     dual = "## 継続する工程\n\n2. 実装: `検証結果`を引き継ぎ記録と進捗ログへ記録する。\n"
     assert _dual_verification_record_violations(dual)

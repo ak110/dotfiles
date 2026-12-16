@@ -80,6 +80,7 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk review-table respond",
         "atk review-table recheck",
         "atk review-table validate",
+        "atk wi glatasks update",
     }
 )
 """状態変更報告型のリーフサブコマンド。成功行を標準出力の1行目へ書く。"""
@@ -126,6 +127,7 @@ READ_ONLY_COMMANDS = frozenset(
         "atk wi show",
         "atk wi attachments",
         "atk wi verify-merge",
+        "atk wi glatasks check",
         "atk wi grep",
         "atk wi process-loop status",
         "atk wi process-loop logs",

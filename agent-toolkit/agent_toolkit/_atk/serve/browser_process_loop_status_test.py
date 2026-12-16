@@ -100,6 +100,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(page.locator("#process-loop-transcript")).to_be_hidden()
         await expect(notice).to_contain_text("まだ報告はありません")
         overview = page.get_by_role("tab", name="概要")
+        directives = page.get_by_role("tab", name="指示")
         log = page.get_by_role("tab", name="ログ")
         await expect(overview).to_have_attribute("aria-selected", "true")
         for theme in ("light", "dark"):
@@ -110,9 +111,14 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"tabs-{theme}.png")
         await overview.press("ArrowRight")
+        await expect(directives).to_be_focused()
+        await expect(directives).to_have_attribute("aria-selected", "true")
+        await directives.press("ArrowRight")
         await expect(log).to_be_focused()
         await expect(log).to_have_attribute("aria-selected", "true")
         await log.press("ArrowLeft")
+        await expect(directives).to_be_focused()
+        await directives.press("ArrowLeft")
         await expect(overview).to_be_focused()
         history.write_text(json.dumps([first]), encoding="utf-8")
         await page.clock.fast_forward(11_000)

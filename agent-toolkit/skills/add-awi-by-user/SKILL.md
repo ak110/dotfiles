@@ -64,7 +64,7 @@ description: >
    - 原稿確定・不採用・登録0件の前にintake-requestの手順6を再点検する。
      選好を要する不採用はintake-requestの手順7で確認し、未調査や根拠の薄い候補の撤回だけなら残る検討へ戻る。
    - 起草者は`agent-toolkit:draft-wi`「保存前の確認」と、起草者と前提を共有しない担当の起動契約`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の「入力」に従う。
-     新規原稿では`agent-toolkit:draft-wi/SKILL.md`の「由来と`source`」で決めた値をfrontmatterに入れてから、検収者へ渡す。
+     新規原稿では`agent-toolkit:wi-provenance/SKILL.md`の「由来と`source`」で決めた値をfrontmatterに入れてから、検収者へ渡す。
      更新では保存済みの値を保つ。
      独立検収者から、原稿の冒頭を確認した範囲と検収結果を受け取る。
      保存する原稿は1件ごとに、初回は同じ親契約で独立検収する。
@@ -91,6 +91,7 @@ description: >
 
 - intake-requestの手順7（方針の報告と認識合わせ）: 方針はユーザーへ報告せず、詳細化した本文の`## 調査結果と判断根拠`へ書く。
   未確認の外部仕様とユーザーにしか決められない判断は、confirm-with-userの「認識合わせ」とレーンの通知契約に従ってメインへ渡し、依存する項目だけ回答を待つ。
+  ただしfrontmatterに`confirm_plan: true`を持つAWIでは、詳細化の前に`write-plan`「方針確認の関門」に従って必ずUWIスレッドで方針案の合意を得る。
 - 外部資料を起点とするときのintake-request「依頼の種類と確認」の独立した確認: 読み替えずに行う。
 - 本書「手順」の1（作業契約、既存AWIの一時的な押さえ）と「指摘の分類と処置」の協調モードの部分（`send_to_user`での送達、追加発話の扱い）: 当てない。
   押さえはレーン担当の`atk wi start-processing`が担う。

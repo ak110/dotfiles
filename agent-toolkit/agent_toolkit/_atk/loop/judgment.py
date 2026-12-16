@@ -7,7 +7,6 @@ import pathlib
 import time
 from typing import Any
 
-from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -47,6 +46,8 @@ def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
 
 
 def lane_wis() -> dict[str, frozenset[str]] | None:
+    from agent_toolkit._atk import lane_records  # noqa: PLC0415
+
     try:
         registrations = lane_records.list_resources()
         if registrations["errors"]:
