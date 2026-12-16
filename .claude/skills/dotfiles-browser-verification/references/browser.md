@@ -58,7 +58,8 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 | ブラウザーバイナリ | `~/.cache/ms-playwright` |
 | Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
 
-同じ合成データでWIの処理候補を調べるには、`cli`の起動に使ったディレクトリを`<D>`として、別の端末から操作する。
+同じ合成データでWIの処理候補を調べるには、別の端末を開き、`cli`を起動したときと同じ作業ツリーのルートに移動する。
+以下の`<D>`には、起動時に`cli`へ渡した隔離先の絶対パスを指定する。
 `uv run --frozen python -m agent_toolkit._testing.serve_browser_manual atk <D> -- <atkの引数>`で、起動中の画面と同じ設定と記録を使える。
 
 1. 上の`<atkの引数>`に`wi list --state=processable --selection-candidates --configured-repos --skip-pull --jsonl`を渡して実行する。
