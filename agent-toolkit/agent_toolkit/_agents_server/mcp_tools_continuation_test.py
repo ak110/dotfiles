@@ -544,6 +544,7 @@ async def test_continuation_recovery_without_readable_declaration(
             "### 指摘2\n扱い: 不採用\n根拠: 原要求の対象外\n",
             False,
         ),
+        ("前回指摘: 1件\n扱い: 修正済み\n検収結果: 2節で起動した\n", False),
         ("前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n", False),
         (
             "要求識別子: A\n前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n\n"
@@ -556,6 +557,7 @@ async def test_continuation_recovery_without_readable_declaration(
     ids=[
         "same-line",
         "same-line-with-details",
+        "previous-findings-count",
         "no-previous-findings",
         "mixed-requests",
         "missing-identifiers-reach-reviewer",
