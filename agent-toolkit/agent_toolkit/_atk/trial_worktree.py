@@ -454,6 +454,7 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
         raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
     tracked_paths = set(tracked)
     tracked_dirs = {parent for item in tracked for parent in item.parents if parent.is_relative_to(path)}
+    covered_paths = set(covered)
     covered_dirs = {parent for item in covered for parent in item.parents if parent.is_relative_to(path)}
     extra: list[bytes] = []
     for directory, subdirs, files in os.walk(path, onerror=_fail_walk):
@@ -461,22 +462,29 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
         names = {entry.casefold() for entry in (*subdirs, *files)}
         if parent != path and (".git" in names or {"head", "objects", "refs"} <= names):
             raise ValueError("試行に入れ子のGitリポジトリがある")
+        subdir_set = set(subdirs)
+        kept_subdirs: list[str] = []
         for name in (*subdirs, *files):
             child = parent / name
-            if name in subdirs and child.is_junction():
+            is_dir = name in subdir_set
+            if is_dir and child.is_junction():
                 raise ValueError("試行の中にjunctionがある")
             if child in tracked_dirs:
                 if paths.is_link(child.lstat()):
                     raise ValueError("追跡ディレクトリがリンクに変化している")
-            elif (
-                child not in tracked_paths
-                and child != path / ".git"
-                and child not in covered_dirs
-                and not any(child.is_relative_to(item) for item in covered)
-            ):
+                if is_dir:
+                    kept_subdirs.append(name)
+            elif child in covered_paths:
+                continue
+            elif child not in tracked_paths and child != path / ".git" and child not in covered_dirs:
                 if not allow_dirty:
                     raise _Retained("Gitが示さない未追跡の内容（空のディレクトリなど）を含む")
                 extra.append(os.fsencode(child.relative_to(path)))
+                if is_dir:
+                    kept_subdirs.append(name)
+            elif is_dir:
+                kept_subdirs.append(name)
+        subdirs[:] = kept_subdirs
     digest = hashlib.sha256()
     digest.update(index)
     digest.update(status)

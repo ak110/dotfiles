@@ -519,3 +519,38 @@ def test_finish_handles_overlong_non_shell_process_argument(repo, scan_processes
     else:
         assert result.removed
         _assert_removed(repo, trial)
+
+
+def test_finish_prunes_ignored_directory_walk_and_keeps_change_detection(repo, monkeypatch):
+    (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
+    git_repository.commit_all(repo, "ignore venv")
+    trial = trial_worktree.create(repo, _target("ignored-venv"), branch=True)
+    ignored = trial.path / ".venv"
+    for index in range(20):
+        nested = ignored / f"pkg-{index}"
+        nested.mkdir(parents=True)
+        (nested / "module.py").write_text("x = 1\n", encoding="utf-8")
+
+    walked: list[pathlib.Path] = []
+    real_walk = os.walk
+
+    def recording_walk(top, *args, **kwargs):
+        for dirpath, dirnames, filenames in real_walk(top, *args, **kwargs):
+            walked.append(pathlib.Path(dirpath))
+            yield dirpath, dirnames, filenames
+
+    monkeypatch.setattr(os, "walk", recording_walk)
+
+    # 無視対象ディレクトリ以外の空ディレクトリは引き続き検出して保留する。  # pyfltr: allow-comment
+    empty_dir = trial.path / "empty-dir"
+    empty_dir.mkdir()
+    retained = trial_worktree.finish(trial.id)
+    assert not retained.removed and "空のディレクトリ" in retained.reason
+    assert not any(visited.is_relative_to(ignored) for visited in walked)
+
+    empty_dir.rmdir()
+    walked.clear()
+    removed = trial_worktree.finish(trial.id, discard=True)
+    assert removed.removed
+    assert not any(visited.is_relative_to(ignored) for visited in walked)
+    _assert_removed(repo, trial)
