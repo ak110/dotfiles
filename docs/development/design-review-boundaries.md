@@ -33,12 +33,12 @@
 役割ごとに別スキルへ分ける案は、両役割が同じ場面で一方だけを起動するため、起動手順と常時ロードされる`description`を二重に持つだけとなり採用しない。
 
 レビュー担当とレビューイーの手順は、`agent-basics:review-standards/SKILL.md`「役割ごとの着手」で選ぶ。
-再指摘の判断は「レビュー担当の判定」の「再レビューの場合」、指摘の採否と修正範囲は「レビューイーの採否と修正」の手順5〜8にある。
-役割を取り違えないように手順は別の節に置き、「解決案の比較」と「検収手段の到達可能性」は両者が使う。
+再指摘の判断は`agent-basics:review-standards/SKILL.md`「再レビューの場合」、指摘の採否と修正範囲は`agent-basics:reviewee-standards/SKILL.md`「レビューイーの採否と修正」の手順5〜8にある。
+役割を取り違えないように手順を分け、「解決案の比較」と「検収手段の到達可能性」は両者が使う。
 例は`agent-basics:review-standards/references/reviewer.md`（失敗を指摘しない場合）と`agent-basics:reviewee-standards/references/reviewee.md`（指摘への対応で再レビューが増えた場合）に分ける。
-メインは指摘の採否を常に確定するため、同スキルを起動する。
+メインは指摘の採否を常に確定するため、`agent-basics:review-standards`と`agent-basics:reviewee-standards`を起動する。
 単純案の比較のうち、一般判断向けの局所運用案は`agent-basics:quality-principles`の原則2（`agent-basics:quality-principles-details/references/qcd.md`）と入口`agent-toolkit:atk-mode`で扱う。
-局所修正を続けず方式を見直す条件は「レビューイーの採否と修正」の手順11にある。
+局所修正を続けず方式を見直す条件は`agent-basics:reviewee-standards/SKILL.md`「レビューイーの採否と修正」の手順11にある。
 
 重複を残して文言だけを統一する案は、各文書の改訂で再び文言差が生じるため採用しない。
 役割中立の判断手順を`agent-basics:reviewee-standards/references/reviewee.md`へ移す案は、レビュー担当から役割中立の判断手順へ到達できなくなるため採用しない。
@@ -77,7 +77,7 @@
 
 2026年12月13日、初回のレビューで、手本と同じ欠陥が新しい実装に見つかった。
 担当は指摘箇所だけを修正対象にし、既存の側はユーザーの指摘で初めて対象にした。
-`agent-basics:bugfix`「検査とレビューの初回と2回目以降」が類似見直しを含む7つの問いを省かせ、`agent-basics:review-standards`の手順8が類型から範囲を決めさせていた。
+`agent-basics:bugfix`「検査とレビューの初回と2回目以降」が類似見直しを含む7つの問いを省かせ、`agent-basics:reviewee-standards/SKILL.md`「安全な修正」の手順8が類型から範囲を決めさせていた。
 初回も採否と出どころを確かめ、同じ欠陥を一緒に直すよう両者をそろえた。
 通常の初回の修正で出どころを1回たどれば、手本を選ぶたびに点検する費用はかからない。
 

@@ -49,7 +49,7 @@ toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェ
 
 参照先の実在とagent-toolkitの名前空間・コマンドへの依存は`agent_basics_standalone_invariant_test.py`が検出するが、新しく持ち込んだ未定義の用語はこの確認で捉える。
 
-`agent-basics/skills/bugfix/`の`SKILL.md`か確認観点を変えるときは、各確認観点の末尾の「この観点が防ぐ失敗例」を変更後の本文へ当てる。
+`agent-basics/skills/bugfix/`または`agent-basics/skills/bugfix-prevention-and-ci/`の`SKILL.md`か確認観点を変えるときは、各確認観点の末尾の「この観点が防ぐ失敗例」を変更後の本文へ当てる。
 `SKILL.md`と、その条件が指す確認観点だけを渡した独立した文脈へ失敗例の場面を示し、同じ誤りへ進まないことを確かめる。
 文章を足す変更では、`agent-basics:bugfix-prevention-and-ci/SKILL.md`「案を比べる」に従い、同じ変更で消すか統合する文章を示す。
 

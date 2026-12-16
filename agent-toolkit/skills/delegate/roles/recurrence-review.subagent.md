@@ -14,7 +14,8 @@ startup_documents:
 
 この担当は、ユーザーの是正を受けて書いたbugfixの記録を、作成者と前提を共有せずに読み、原因に作用しない再発防止がユーザーへ報告されるのを防ぐ。
 記録の修正、採否、報告は委譲元が担う。
-基準は`agent-basics:bugfix/SKILL.md`の「記録」と「再発防止の選び方」であり、効果不足の例は起動本文に届く`agent-basics:bugfix-prevention-and-ci/references/prevention.md`にある。
+基準は`agent-basics:bugfix/SKILL.md`の「記録」と`agent-basics:bugfix-prevention-and-ci/SKILL.md`の「再発防止の選び方」にある。
+効果不足の例は起動本文に届く`agent-basics:bugfix-prevention-and-ci/references/prevention.md`にある。
 
 ## 入力
 

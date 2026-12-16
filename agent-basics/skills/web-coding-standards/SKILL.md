@@ -8,7 +8,7 @@ description: >
 
 # Webフロントエンド・ORMのコード基準
 
-このスキルは、`agent-basics:coding-standards`から分割したWebフロントエンドおよびTypeScript/ORM固有のコード基準を保持する。
+TypeScript・React・Svelte／SvelteKit・Alpine.js・Tailwind CSS・Drizzle ORMのコードと設定を書く・直す・レビューし、Webフロントエンドと型安全なデータ層の品質を保つ。
 共通の実装基準・ファイル編集・文字の扱いは`agent-basics:coding-standards`を参照する。
 
 ## 対象別の参照資料

@@ -11,14 +11,15 @@ description: >
 # コードの基準
 
 このスキルは、コードを読み手と実行環境の両方にとって正しく保守しやすい形で書くための実装の基準を示す。
-既存ファイルを安全に編集する手順、言語・ライブラリ・CIごとの固有の決まりも持つ。
+既存ファイルを安全に編集する手順、文字の扱い、機械チェックスクリプトの基準も持つ。
+言語・フレームワーク・CI固有の基準は`agent-basics:web-coding-standards`・`agent-basics:shell-ci-coding-standards`・`agent-basics:backend-coding-standards`が扱う。
 
 ## 適用する基準の選び方
 
 初めてコードを編集する前に「実装の共通基準」の編集前の読解、命名、簡潔さを使う。
 既存ファイルの編集・上書きと機械変換では「既存ファイルの編集」、文字コード・改行・BOMやUnicode比較では「文字の扱い」を使う。
 依存や付番の起草・計画・実装・レビューは`agent-basics:dependency-standards`を使う（既存依存の削除・統合・置換・自前実装への置き換えを含む）。
-扱う言語、ライブラリ、CI、検査の節と次の表の参照資料を選び、関係しない節と資料は適用しない。
+関係する共通の節と次の表にある言語・ライブラリ・CI別の参照資料を選び、関係しない節と資料は適用しない。
 最初にPythonを編集するときは`agent-basics:backend-coding-standards/references/python.md`「import・型・docstring」を使う。
 pytilpackへ依存するプロジェクトでPythonの汎用処理を新規実装する前は、対象にimportがなくても`agent-basics:backend-coding-standards/SKILL.md`「pytilpack」を使う。
 Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-standardsが扱う。
@@ -99,7 +100,7 @@ Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-stan
 ### データと計算
 
 - 計算と外部入出力を分ける関数境界は、design-standardsの責務帰属（SRP）分析の観点に従う。
-- 状態の表現と所有者: 排他的な段階を型へまとめる条件は、design-standardsの状態と業務ルールの条件に従う。
+- 状態の表現と所有者: 排他的な段階を型へまとめる条件は、`agent-basics:design-data-contracts/SKILL.md`「状態と業務ルールの条件」に従う。
   型に閉じるデータと更新の契機を確かめ、他の段階からの参照や所有者以外からの直接の書き換えを除く。
   独立した軸は別の状態として保ち、OS、ファイル、外部サービスなど別の主体が一次の状態を持つ値は、その主体から読む。
   型の明示と、並行更新や複数資源の原子性は別の問題として扱い、遷移条件の検査と更新は同じ排他の範囲で行う。
@@ -179,7 +180,7 @@ Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-stan
   縮退では主機能の入力、必要な成果、安全性、所有権を保ち、使えない補助機能を明示して無効にし、所有する資源を回収する。
   縮退は回復に含め、不可欠な処理の不正やプログラムの欠陥を隠す用途は対象から除く。
 - 失敗の種類に合う回復（一時障害の解消を待つ、引数を直す、必要な資料を取得するなど）を選び、権限の拒否は必要な認可の手続きへ渡す。
-- 再試行を足す・変えるときは、design-standardsの非同期ジョブ・リトライ設計に従う。
+- 再試行を足す・変えるときは、`agent-basics:design-runtime-services/SKILL.md`「非同期ジョブ・リトライ設計」に従う。
 - 終了処理の待ちがタイムアウトしたときは、所有する対象に停止と資源の回収を試みる。
   回収の成否にかかわらず本来の失敗を報告し、回収できなかった対象があれば区別して示す。
   同じ終了待ちが複数箇所にあるときは、停止・待機・回収を1つの関数にまとめる（終了処理の例外が本来のエラーを上書きすると、呼出側が原因を判別できなくなる）。

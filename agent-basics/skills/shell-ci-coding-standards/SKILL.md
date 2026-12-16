@@ -8,7 +8,7 @@ description: >
 
 # シェル・CI・Dockerfileのコード基準
 
-このスキルは、`agent-basics:coding-standards`から分割したシェル・CI設定・Dockerfile固有のコード基準を保持する。
+Bash・PowerShell・Windowsバッチ・Dockerfile・GitHub Actions・GitLab CIのスクリプトと設定を書く・直す・レビューし、実行環境差による破損やCI・コンテナーの不具合を防ぐ。
 共通の実装基準・ファイル編集・文字の扱いは`agent-basics:coding-standards`を参照する。
 
 ## 対象別の参照資料

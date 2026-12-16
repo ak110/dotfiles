@@ -11,4 +11,4 @@ MCP仕様は現行のバージョン`2026-07-28`がこの索引の対象であ�
 - ホスト固有: Anthropic Engineeringの「Introducing advanced tool use」（Claude Developer PlatformのBeta機能）、Claude Codeの文書「Connect Claude Code to tools via MCP」
 
 `mcp-server-dev`は公式マーケットプレイス（`anthropics/claude-plugins-official`）のプラグインで、有効化しなくても[GitHubの同じ配下](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/mcp-server-dev/skills)から読める。
-審査条件の扱いはdesign-standards本文「MCPサーバーの設計指針」にある。
+審査条件の扱いは`agent-basics:design-runtime-services/SKILL.md`「MCPサーバーの設計指針」にある。

@@ -82,7 +82,7 @@
   - Webの部品では、文字の計算値が役割に応じた段または下限を満たすようにする。
     ネイティブGUIでは、既存のデザインシステム、ユーザーの指定、OS・ツールキットの既定値を参照し、用途がある等幅指定などを一律に変えない
 - 参照先:
-  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`
+  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と`agent-basics/skills/web-ui-standards/SKILL.md`
   - 同じリポジトリの`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`の文字サイズのトークン
 - 適用済みの見分け方: 描画したWebの部品は役割に応じた段または下限を満たす。
   ネイティブGUIは対象OSで文字と表示倍率の設定を尊重し、倍率を変えても文字を読めて操作できる

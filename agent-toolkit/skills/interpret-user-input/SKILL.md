@@ -139,7 +139,7 @@ atk-mode「発話を受けた最初の応答」で是正を判定した後、エ
   その値がユーザーの先に決めた目的・要件・選好と異なれば、「ユーザーが目的や選好を変えたなら、要件の変更として扱う」の箇条に従う。
   confirm-with-userの「確認要否の判定」へ回すのは、未確定の選好・要件と必要な認可だけにする。
 - 要求と技術的な評価の区別、発話が示す推定の確かめ方は、resolve-user-inputで確かめる。
-  提案を要件へ上げない規定は`agent-basics:reviewee-standards/references/reviewee.md`に、指定された手段を削る・置き換える・既存の仕組みで解く案と比べる規定はintake-requestの「手順」の4にある。
+  提案を要件へ上げない規定は`agent-basics:reviewee-standards/SKILL.md`「レビュー指摘の位置付け」に、指定された手段を削る・置き換える・既存の仕組みで解く案と比べる規定はintake-requestの「手順」の4にある。
 
 ### 承認
 

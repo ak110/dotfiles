@@ -8,7 +8,7 @@ description: >
 
 # Web画面の実装と検収の基準
 
-このスキルは、`agent-basics:ui-ux-standards`から分割したHTML・CSS・クライアント側JavaScriptによるWeb画面の実装・性能・検収基準を保持する。
+HTML・CSS・クライアント側JavaScriptでWeb画面や単体HTMLを実装・検収し、Web標準適合・アクセシビリティ・描画性能（CWV）を保つ。
 画面設計の共通基準・実描画確認・通知・ロゴは`agent-basics:ui-ux-standards`を参照する。
 
 ## Web画面の実装と検収

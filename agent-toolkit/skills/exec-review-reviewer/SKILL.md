@@ -219,7 +219,7 @@ review-standardsの「指摘内容」とレビュー手順書の「返却前の�
 
 ## 実行レビューの判定
 
-review-standardsを起動し、「実行レビューの判定」を使う。
+`agent-basics:review-standards`と`agent-basics:execution-review-standards`を起動し、「実行レビューの判定」を使う。
 検証・受入シナリオ・提出された探索記録の用語が指す成果物は `agent-toolkit:exec-review-reviewer/SKILL.md` の対応表で確かめる。
 
 ## 読者別探索

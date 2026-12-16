@@ -8,7 +8,7 @@ description: >
 
 # Python・Rust・C#のコード基準
 
-このスキルは、`agent-basics:coding-standards`から分割したPython・pytilpack・SQLAlchemy・Rust・C#固有のコード基準を保持する。
+Python・pytilpack・SQLAlchemy・Rust・C#のコードとテストを書く・直す・レビューし、言語・ライブラリ固有の不具合と保守負担を防ぐ。
 共通の実装基準・ファイル編集・文字の扱いは`agent-basics:coding-standards`を参照する。
 
 ## 対象別の参照資料

@@ -10,8 +10,9 @@ description: >
 
 # エージェント向け文書の基準
 
-このスキルは、エージェントがユーザーの要求に沿った判断を必要な時点で行えるように、エージェント向け文書とhookを書くための基準を示す。
-規範の置き場所、追記と削減の判定、スキル・役割文書・hookそれぞれの書き方を持つ。
+このスキルは、エージェントがユーザーの要求に沿った判断を必要な時点で行えるように、エージェント向け文書（AGENTS.md、CLAUDE.md、rules、スキル）を書くための基準を示す。
+規範の置き場所、追記と削減の判定、スキルの書き方を持つ。
+役割文書は`agent-basics:agent-role-standards`、hookの遮断・警告設計は`agent-basics:agent-hook-design`、hook実装とホスト調査は`agent-basics:agent-hook-implementation`が扱う。
 文章としての基準はwriting-standardsも合わせて使う。
 
 ## 書き始める

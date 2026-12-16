@@ -8,7 +8,7 @@ description: >
 
 # hookの実装とホスト調査の基準
 
-このスキルは、`agent-basics:agent-document-standards`から分割したhookの実装とホスト機能の調査基準を保持する。
+Claude Code・Codex・Antigravityなどのhookを実装・変更・レビューし、ホスト機能の仕様と入出力契約を正確に確かめてhookの誤動作や未発火を防ぐ。
 遮断と警告の設計判断は`agent-basics:agent-hook-design`、エージェント向け文書の全体基準は`agent-basics:agent-document-standards`を参照する。
 
 ## hookの実装とホストの調査
@@ -132,7 +132,7 @@ Claude Code 2.1.304以降で`cc-plugin-sec-default`が有効な管理環境（Te
 
 #### 遮断の条件と再帰呼び出し対策
 
-遮断と警告の使い分けは本書「遮断と警告の選択」に従う。
+遮断と警告の使い分けは`agent-basics:agent-hook-design/SKILL.md`「遮断と警告の選択」に従う。
 `Stop`と`SubagentStop`では、報告の書式・未回収結果・言語などの診断を警告し、通常の終了や応答の配送を止めない。
 委譲先からの返却が空なら、その事実を委譲元へ通知する。
 
