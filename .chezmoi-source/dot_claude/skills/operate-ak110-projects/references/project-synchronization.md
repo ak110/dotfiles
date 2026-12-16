@@ -42,12 +42,12 @@
 
 | 区分 | 主題 | 一覧 |
 | --- | --- | --- |
-| 設定 | Markdownと文書 | `references/followup-ledger-settings-markdown.md` |
-| 設定 | 依存と開発ツール | `references/followup-ledger-settings-dependencies.md` |
-| 設定 | CIとテスト | `references/followup-ledger-settings-testing.md` |
-| 設定 | 品質基準とスキル | `references/followup-ledger-settings-skills.md` |
-| 見直し | 並行処理・常駐・公開・時刻・画面の実行時の振る舞い | `references/followup-ledger-reviews-runtime.md` |
-| 見直し | その他 | `references/followup-ledger-reviews.md` |
+| 設定 | Markdownと文書 | `apply-followup-ledger/references/followup-ledger-settings-markdown.md` |
+| 設定 | 依存と開発ツール | `apply-followup-ledger/references/followup-ledger-settings-dependencies.md` |
+| 設定 | CIとテスト | `followup-ledger-testing/references/followup-ledger-settings-testing.md` |
+| 設定 | 品質基準とスキル | `apply-followup-ledger/references/followup-ledger-settings-skills.md` |
+| 見直し | 並行処理・常駐・公開・時刻・画面の実行時の振る舞い | `followup-ledger-testing/references/followup-ledger-reviews-runtime.md` |
+| 見直し | その他 | `followup-ledger-reviews/references/followup-ledger-reviews.md` |
 
 項目の形式は、項目ID、実施日、内容、理由、当てはまる条件、適用方法、参照先、適用済みの見分け方からなる。
 現行の設定例はpyfltrの `docs/guide/recommended.md` と `docs/guide/recommended-nonpython.md` にある。
