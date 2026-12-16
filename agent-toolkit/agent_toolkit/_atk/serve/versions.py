@@ -229,13 +229,35 @@ def published_plugin(repo: pathlib.Path, revision: str | None, branch: str | Non
         return None
 
 
-def serve_running(host: str, port: int) -> str | None:
+def _identity_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("稼働中の版の応答に重複した欄がある")
+    return result
+
+
+def _reject_identity_constant(value: str) -> object:
+    raise ValueError(f"稼働中の版のJSONに非有限値がある: {value}")
+
+
+def serve_running(host: str, port: int, *, strict: bool = False) -> str | None:
     connection = http.client.HTTPConnection({"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host), port, timeout=5)
     try:
         connection.request("GET", IDENTITY_PATH)
         with connection.getresponse() as response:
             if response.status == 200:
-                result = json.loads(response.read(4096))
+                if strict:
+                    payload = response.read(4097)
+                    if len(payload) > 4096 or response.length not in (None, 0):
+                        return None
+                    try:
+                        result = json.loads(
+                            payload, object_pairs_hook=_identity_object, parse_constant=_reject_identity_constant
+                        )
+                    except RecursionError:
+                        return None
+                else:
+                    result = json.loads(response.read(4096))
                 return full_oid(result.get("revision")) if isinstance(result, dict) else None
     except OSError, http.client.HTTPException, ValueError:
         pass
@@ -325,6 +347,27 @@ def _matching_other_publication(repo: pathlib.Path, target: str, branch: str | N
     return other if check.running == published_plugin(repo, target, other) else None
 
 
+def comparison_checkout(cwd: pathlib.Path) -> pathlib.Path | None:
+    try:
+        repo = cwd.resolve(strict=True)
+        if (repo / _DOTFILES_MARKER).is_file() and pathlib.Path(_git(repo, "rev-parse", "--show-toplevel")).resolve() == repo:
+            return repo
+    except _GIT_ERRORS:
+        pass
+    return None
+
+
+def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch"] | None:
+    if not checks or any(
+        check.status == "unavailable"
+        or check.contains_published is None
+        or (check.contains_published is True and check.at_checkout_head is None)
+        for check in checks
+    ):
+        return None
+    return "mismatch" if any(check.status == "mismatch" for check in checks) else "match"
+
+
 def show_versions(
     repo: pathlib.Path,
     *,
@@ -333,20 +376,28 @@ def show_versions(
     agents: tuple[bool, str | None],
     isolated_agents: tuple[str, str | None] | None = None,
     published_branch: str | None = None,
+    comparison_json: bool = False,
 ) -> int:
     if published is None:
         target, branch = latest_publication(repo)
     else:
         target = published
         branch = published_branch
+    observed_serve = None
+    if serve_address is not None:
+        observed_serve = serve_running(*serve_address, strict=True) if comparison_json else serve_running(*serve_address)
     checks = check_versions(
         repo,
         target,
         published_branch=branch,
-        serve_revision=serve_running(*serve_address) if serve_address else None,
+        serve_revision=observed_serve,
         include_serve=serve_address is not None,
         agents=agents,
     )
+    if comparison_json:
+        match = _comparison_status(checks)
+        print(json.dumps({"status": match, "published": target, "branch": branch, "checkout": str(repo)}))
+        return 0 if match is not None else 1
     print(f"公開バージョン: {revision_version(repo, target, branch) or '取得不能'}")
     unresolved = False
     for check in checks:

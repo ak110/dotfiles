@@ -46,6 +46,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--skip-agents-server", action="store_true", help="agents_serverが未導入のホストでversionsの対象から外す"
     )
+    parser.add_argument("--comparison-json", action="store_true", help=argparse.SUPPRESS)
     parser.set_defaults(serve_parser=parser)
     parser.add_argument(
         "--host",
@@ -79,6 +80,8 @@ def dispatch(
         return serve_cli.show_versions(
             args, home=home, agents_version=agents_version, isolated_agents_version=isolated_agents_version
         )
+    if args.comparison_json:
+        args.serve_parser.error("--comparison-jsonは`atk serve versions`で指定してください。")
     if args.published is not None or args.published_branch is not None or args.skip_serve or args.skip_agents_server:
         args.serve_parser.error(
             "--published・--published-branch・--skip-serve・--skip-agents-serverは`atk serve versions`で指定してください。"

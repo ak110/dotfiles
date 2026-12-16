@@ -27,6 +27,10 @@ def _completed(argv: list[str], returncode: int = 0, stdout: str = "", stderr: s
     return subprocess.CompletedProcess(argv, returncode, stdout=stdout, stderr=stderr)
 
 
+def _mismatch(*_args: object) -> dotfiles_update._VersionResult:  # noqa: SLF001
+    return dotfiles_update._VersionResult("mismatch", 0, "不一致")  # noqa: SLF001
+
+
 def test_select_develop_candidate_skips_unverified_first_attempt(tmp_path: pathlib.Path) -> None:
     tip = "a" * 40
     rerun_only = "b" * 40
@@ -63,11 +67,13 @@ def test_select_develop_candidate_skips_unverified_first_attempt(tmp_path: pathl
         if argv[:2] == ["gh", "api"] and "/attempts/1" in argv[2]:
             run_id = int(argv[2].split("/runs/")[1].split("/")[0])
             return _completed(argv, 0, json.dumps(attempts[run_id]))
-        if "versions" in argv:
-            return _completed(argv, 1, "mismatch\n")
         raise AssertionError(f"unexpected command: {argv}")
 
-    result = dotfiles_update.select_candidate(tmp_path, run=fake_run)
+    result = dotfiles_update.select_candidate(
+        tmp_path,
+        run=fake_run,
+        version_probe=_mismatch,
+    )
     assert result.status == "update"
     assert result.branch == "develop"
     assert result.candidate == good
@@ -84,21 +90,23 @@ def test_apply_update_runs_once_per_candidate_and_skips_when_no_candidate(tmp_pa
             return _completed(argv, 0)
         if argv[:3] == ["git", "rev-parse", "--verify"]:
             return _completed(argv, 0, f"{candidate}\n")
-        if "versions" in argv:
-            return _completed(argv, 1, "outdated\n")
         if argv[0] == "update-dotfiles":
             update_calls.append(argv)
             return _completed(argv, 1, stderr="update error\n")
         raise AssertionError(f"unexpected command: {argv}")
 
     attempted: set[str] = set()
-    first = dotfiles_update.apply_update(tmp_path, attempted=attempted, run=fake_run, command="update-dotfiles")
+    first = dotfiles_update.apply_update(
+        tmp_path, attempted=attempted, run=fake_run, command="update-dotfiles", version_probe=_mismatch
+    )
     assert first.status == "failed"
     assert first.candidate == candidate
     assert update_calls == [["update-dotfiles", "--published-head", candidate]]
 
     attempted.add(candidate)
-    second = dotfiles_update.apply_update(tmp_path, attempted=attempted, run=fake_run, command="update-dotfiles")
+    second = dotfiles_update.apply_update(
+        tmp_path, attempted=attempted, run=fake_run, command="update-dotfiles", version_probe=_mismatch
+    )
     assert second.status == "failed"
     assert len(update_calls) == 1
 
@@ -207,3 +215,75 @@ def test_dotfiles_candidate_cli_reports_failure_on_stderr(
     assert "状態: error" in captured.out
     assert "失敗: " in captured.err
     assert "次の操作: " in captured.err
+
+
+@pytest.mark.parametrize(
+    "case", ["nonzero", "empty", "wrong-oid", "wrong-branch", "wrong-checkout", "duplicate", "complex", "timeout", "launch"]
+)
+def test_version_error_does_not_start_the_updater(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    published = "a" * 40
+    mismatch = {"status": "mismatch", "published": published, "branch": "master", "checkout": str(tmp_path.resolve())}
+
+    def failed_probe(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if case == "timeout":
+            raise subprocess.TimeoutExpired("fixture", 1)
+        if case == "launch":
+            raise OSError("fixture")
+        stdout = {
+            "nonzero": json.dumps(mismatch),
+            "empty": "",
+            "wrong-oid": json.dumps({**mismatch, "published": "b" * 40}),
+            "wrong-branch": json.dumps({**mismatch, "branch": "develop"}),
+            "wrong-checkout": json.dumps({**mismatch, "checkout": str(tmp_path / "other")}),
+            "duplicate": json.dumps(mismatch)[:-1] + ', "status": "mismatch"}',
+            "complex": json.dumps({**mismatch, "status": ["mismatch"]}),
+        }[case]
+        return _completed([], int(case == "nonzero"), stdout)
+
+    def git_only(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+        if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+            return _completed(argv, stdout="origin/master")
+        if argv[:2] == ["git", "fetch"]:
+            return _completed(argv)
+        if argv[:3] == ["git", "rev-parse", "--verify"]:
+            return _completed(argv, stdout=published)
+        raise AssertionError(argv)
+
+    monkeypatch.setattr(dotfiles_update.children, "atk", failed_probe)
+    selection = dotfiles_update.select_candidate(tmp_path, run=git_only)
+    assert selection.status == "error" and selection.candidate == published and selection.reason
+    assert dotfiles_update.apply_update(tmp_path, attempted=set(), command="never", run=git_only).status == "no_candidate"
+
+
+def test_updater_exit_and_failed_post_probe_remain_distinct(tmp_path: pathlib.Path) -> None:
+    published = "a" * 40
+    calls: list[str] = []
+    probes = iter(
+        [
+            _mismatch(),
+            dotfiles_update._VersionResult("error", 1, "合成した版照合の失敗"),  # noqa: SLF001
+        ]
+    )
+
+    def fake_run(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+        if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+            return _completed(argv, stdout="origin/master")
+        if argv[:2] == ["git", "fetch"]:
+            return _completed(argv)
+        if argv[:3] == ["git", "rev-parse", "--verify"]:
+            return _completed(argv, stdout=published)
+        assert argv == ["fixture-update", "--published-head", published]
+        calls.append(argv[0])
+        return _completed(argv)
+
+    def probe(_repo: pathlib.Path, candidate: str, branch: str) -> dotfiles_update._VersionResult:  # noqa: SLF001
+        assert (candidate, branch) == (published, "master")
+        return next(probes)
+
+    result = dotfiles_update.apply_update(
+        tmp_path, attempted=set(), run=fake_run, version_probe=probe, command="fixture-update"
+    )
+    assert calls == ["fixture-update"]
+    assert result.status == "updated" and result.exit_code == 0
+    assert result.versions_exit_code == 1 and "合成した版照合の失敗" in result.reason
+    assert "・一致" not in result.reason

@@ -381,7 +381,7 @@ def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
     write_jsonl(codex / "2026/10/06/rollout-publisher.jsonl", entries)
     calls = []
 
-    def collect(run_url: str) -> dict[str, Any]:
+    def collect(run_url: str, **_kwargs: Any) -> dict[str, Any]:
         calls.append(run_url)
         return {"commit": "b" * 40, "jobs": [{"job": "unit-tests", "steps": ["pytest"]}]}
 
@@ -593,8 +593,8 @@ def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(
     for since, until, run in periods:
         found = []
         for mode in [("--ci-failure-evidence",), ("--only", "ci")]:
-            monkeypatch.setattr(session_ci_failure_evidence, "collect", lambda _url: {"jobs": []})
-            monkeypatch.setattr(cost_metrics, "collect_ci_failure", lambda _url: {"jobs": []})
+            monkeypatch.setattr(session_ci_failure_evidence, "collect", lambda _url, **_kwargs: {"jobs": []})
+            monkeypatch.setattr(cost_metrics, "collect_ci_failure", lambda _url, **_kwargs: {"jobs": []})
             rows = _run(dataset, capsys, "--since", since, "--until", until, *mode)
             groups = [g for row in rows if row["kind"] == "cost-metrics-week" for g in row["first_pass"] if g["stage"] == "ci"]
             units = [unit for group in groups for unit in group["units"]]
