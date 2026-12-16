@@ -92,7 +92,7 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     ) -> tuple[str, pathlib.Path]:
         # 排他が無ければ両方が同じ空き番号を見てから登録する時点まで進める。  # pyfltr: allow-comment
         with contextlib.suppress(threading.BrokenBarrierError):
-            barrier.wait()
+            barrier.wait(timeout=2)
         return original(repo, scope, occupied, limit)
 
     monkeypatch.setattr(lane_create, "_free_slot", racing_free_slot)

@@ -86,7 +86,9 @@ def _expects_timeout(ancestors: list[ast.AST]) -> bool:
         if isinstance(ancestor, ast.With | ast.AsyncWith):
             for item in ancestor.items:
                 text = ast.unparse(item.context_expr)
-                if ("raises" in text or "suppress" in text) and ("Timeout" in text or "Empty" in text):
+                if ("raises" in text or "suppress" in text) and (
+                    "Timeout" in text or "Empty" in text or "BrokenBarrier" in text
+                ):
                     return True
         if isinstance(ancestor, ast.Try) and any(
             handler.type is not None and ("Timeout" in ast.unparse(handler.type) or "Empty" in ast.unparse(handler.type))

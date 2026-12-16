@@ -6,7 +6,12 @@ from agent_toolkit._testing.agents_server_support import FakeBackend
 
 
 async def wait_for_checkpoint(entered: asyncio.Event) -> None:
-    await entered.wait()
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+    except TimeoutError:
+        # 通知後も、待機の再開より先にハング検知の期限が到来し得る。  # pyfltr: allow-comment
+        if not entered.is_set():
+            raise
 
 
 class WindowsReplaceError(OSError):
