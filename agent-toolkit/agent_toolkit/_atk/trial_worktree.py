@@ -408,7 +408,68 @@ def _content_digest(target: pathlib.Path, metadata: os.stat_result) -> bytes:
     raise ValueError(f"ファイルの実体が不明: {target}")
 
 
-def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool) -> tuple[tuple[str, str], bool]:
+@dataclasses.dataclass(frozen=True)
+class _Snapshot:
+    state: tuple[str, str]
+    dirty: bool
+    has_submodules: bool = False
+
+
+def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty: bool) -> tuple[bytes, bool]:
+    if not registry.exists(sub_path):
+        if not allow_dirty:
+            raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+        return b"missing\0", True
+    metadata = sub_path.lstat()
+    if paths.is_link(metadata) or sub_path.is_junction():
+        raise ValueError("追跡ディレクトリがリンクに変化している")
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise ValueError(f"サブモジュールの実体がディレクトリではない: {sub_path}")
+    if not registry.exists(sub_path / ".git"):
+        entries = sorted(entry.name for entry in sub_path.iterdir())
+        if not entries:
+            return b"uninit\0", False
+        if not allow_dirty:
+            raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+        digest = hashlib.sha256()
+        for name in entries:
+            digest.update(os.fsencode(name) + b"\0")
+        return b"uninit-nonempty\0" + digest.digest(), True
+    sub_head = registry.oid(_line(sub_path, "rev-parse", "--verify", "HEAD"))
+    sub_status = _git(
+        sub_path,
+        "-c",
+        "core.fsmonitor=false",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+        "--no-renames",
+    ).stdout
+    sub_dirty = sub_head != expected_oid or bool(sub_status)
+    if sub_dirty and not allow_dirty:
+        raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+    digest = hashlib.sha256()
+    digest.update(sub_head.encode("ascii") + b"\0")
+    digest.update(sub_status + b"\0")
+    if sub_dirty:
+        digest.update(_git(sub_path, "diff", "HEAD").stdout + b"\0")
+        for entry in filter(None, sub_status.split(b"\0")):
+            if entry[:2] == b"??":
+                item = sub_path / os.fsdecode(entry[3:]).rstrip("/")
+                try:
+                    item_meta = item.lstat()
+                except FileNotFoundError:
+                    digest.update(b"M")
+                else:
+                    if not stat.S_ISDIR(item_meta.st_mode):
+                        digest.update(f"{item_meta.st_mode:06o}".encode("ascii"))
+                        digest.update(_content_digest(item, item_meta))
+    return b"init\0" + digest.digest(), sub_dirty
+
+
+def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool) -> _Snapshot:
     """処分の判定に使う状態を返す。 pyfltr: allow-comment
 
     無視対象は試行の中で生じた生成物として名前だけを照合し、処分の明示なしでも捨ててよい。
@@ -420,12 +481,17 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
         raise _Retained("試行でGit操作が進行中")
     index = _git(path, "ls-files", "-v", "--stage", "-z").stdout
     tracked: list[pathlib.Path] = []
+    submodules: list[tuple[pathlib.Path, str]] = []
     for entry in filter(None, index.split(b"\0")):
         header, name = entry.split(b"\t", 1)
-        tag, mode, _object, stage = header.split(b" ")
-        if tag != b"H" or stage != b"0" or mode not in {b"100644", b"100755", b"120000"}:
-            raise ValueError("submodule、競合または追跡状態が不明なファイルを含む")
-        tracked.append(path / name.decode("utf-8", errors="surrogateescape"))
+        tag, mode, obj, stage = header.split(b" ")
+        if tag != b"H" or stage != b"0" or mode not in {b"100644", b"100755", b"120000", b"160000"}:
+            raise ValueError("競合または追跡状態が不明なファイルを含む")
+        entry_path = path / name.decode("utf-8", errors="surrogateescape")
+        if mode == b"160000":
+            submodules.append((entry_path, obj.decode("ascii")))
+        else:
+            tracked.append(entry_path)
     status = _git(
         path,
         "-c",
@@ -452,8 +518,15 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
     head = registry.oid(_line(path, "rev-parse", "--verify", "HEAD"))
     if not allow_dirty and (changed or untracked or head != record.initial):
         raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+    submodule_digests: list[bytes] = []
+    submodule_dirty = False
+    for sub_path, expected_oid in submodules:
+        sub_digest, sub_is_dirty = _inspect_submodule(sub_path, expected_oid, allow_dirty=allow_dirty)
+        submodule_digests.append(os.fsencode(sub_path.relative_to(path)) + b"\0" + sub_digest)
+        submodule_dirty = submodule_dirty or sub_is_dirty
     tracked_paths = set(tracked)
-    tracked_dirs = {parent for item in tracked for parent in item.parents if parent.is_relative_to(path)}
+    submodule_paths = {sub_path for sub_path, _oid in submodules}
+    tracked_dirs = {parent for item in (*tracked, *submodule_paths) for parent in item.parents if parent.is_relative_to(path)}
     covered_paths = set(covered)
     covered_dirs = {parent for item in covered for parent in item.parents if parent.is_relative_to(path)}
     extra: list[bytes] = []
@@ -469,6 +542,8 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
             is_dir = name in subdir_set
             if is_dir and child.is_junction():
                 raise ValueError("試行の中にjunctionがある")
+            if child in submodule_paths:
+                continue
             if child in tracked_dirs:
                 if paths.is_link(child.lstat()):
                     raise ValueError("追跡ディレクトリがリンクに変化している")
@@ -490,6 +565,8 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
     digest.update(status)
     for name in sorted(extra):
         digest.update(name + b"\0")
+    for sub_digest in sorted(submodule_digests):
+        digest.update(sub_digest + b"\0")
     # Gitのフィルタが同一視する後発の変更も保護する。  # pyfltr: allow-comment
     for item in (*tracked, *untracked):
         try:
@@ -499,7 +576,7 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
             continue
         digest.update(f"{metadata.st_mode:06o}".encode("ascii"))
         digest.update(_content_digest(item, metadata))
-    return (head, digest.hexdigest()), bool(status)
+    return _Snapshot((head, digest.hexdigest()), bool(status) or submodule_dirty, bool(submodules))
 
 
 def _proof_matches(admin: pathlib.Path, trial: registry.Trial) -> bool:
@@ -587,7 +664,8 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         if record.phase == "creating":
             raise ValueError("試行の作成完了を確認できない")
         allow_dirty = discard or record.discard or record.snapshot is not None
-        snapshot, dirty = _snapshot(record, admin, allow_dirty=allow_dirty)
+        snap = _snapshot(record, admin, allow_dirty=allow_dirty)
+        snapshot, dirty = snap.state, snap.dirty
         if record.snapshot is not None and record.snapshot != snapshot:
             raise _Retained("試行が記録した処分状態から変化した")
         if trial.ref is not None:
@@ -604,11 +682,11 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         if current != entry or _admin(record) != admin or not _proof_matches(admin, trial):
             raise ValueError("処分前に試行のGit登録が変化した")
         _ensure_unused(record, owner)
-        if _snapshot(record, admin, allow_dirty=True)[0] != record.snapshot:
+        if _snapshot(record, admin, allow_dirty=True).state != record.snapshot:
             raise ValueError("処分直前に試行の状態が変化した")
         if trial.ref is not None and _ref_oid(repo, trial.ref) != snapshot[0]:
             raise ValueError("処分直前に専用refが変化した")
-        force = ("--force",) if dirty else ()
+        force = ("--force", "--force") if snap.has_submodules else (("--force",) if dirty else ())
         _git(repo, "worktree", "remove", *force, "--", str(trial.path))
     elif reason := _external_references(trial.path, owner):
         # 所有者が終了しても、Gitが登録を書き出す前の子プロセスは残り得る。  # pyfltr: allow-comment

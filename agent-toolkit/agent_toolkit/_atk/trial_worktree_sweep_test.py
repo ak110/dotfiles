@@ -554,3 +554,26 @@ def test_finish_prunes_ignored_directory_walk_and_keeps_change_detection(repo, m
     assert removed.removed
     assert not any(visited.is_relative_to(ignored) for visited in walked)
     _assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("mode", ["uninitialized", "clean", "dirty"])
+def test_finish_handles_submodule_trial_worktree(repo, tmp_path, mode):
+    sub_origin = git_repository.init_repository(tmp_path / "sub-origin")
+    (sub_origin / "sub.txt").write_text("initial\n", encoding="utf-8")
+    git_repository.commit_all(sub_origin, "sub initial")
+
+    git_repository.run_git(repo, "-c", "protocol.file.allow=always", "submodule", "add", str(sub_origin), "deps/sub")
+    git_repository.commit_all(repo, "add submodule")
+
+    trial = trial_worktree.create(repo, _target(f"sub-{mode}"), branch=True)
+    if mode in {"clean", "dirty"}:
+        git_repository.run_git(trial.path, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "deps/sub")
+    if mode == "dirty":
+        (trial.path / "deps" / "sub" / "sub.txt").write_text("modified\n", encoding="utf-8")
+        retained = trial_worktree.finish(trial.id)
+        assert not retained.removed and "初期OIDからの変更" in retained.reason
+        assert trial.path.is_dir()
+
+    removed = trial_worktree.finish(trial.id, discard=True)
+    assert removed.removed
+    _assert_removed(repo, trial)
