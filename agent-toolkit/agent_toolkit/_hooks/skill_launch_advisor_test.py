@@ -19,6 +19,7 @@ from agent_toolkit._testing.pretooluse_support import _run, _run_hook_in_process
 _SESSION = "7d0e6f3a-55c1-4a8e-9f4e-2b8c1d0a9e11"
 _ROOT_CAUSE = "bugfix-root-cause"
 _CORRECTION = "bugfix-correction"
+_CLASSIFICATION = "correction-classification-missing"
 _INTAKE = "intake-request-launch"
 _RECORD = "correction-record"
 _START = "mcp__plugin_agent-toolkit_agents_server__start"
@@ -278,6 +279,64 @@ def test_send_to_user_classification_is_warned(tmp_path: pathlib.Path, monkeypat
     receipt["message"]["content"][0]["content"] = [{"type": "text", "text": '{"ok":true}'}]
     case.append(_call(_REPORT, {"message": "発話の理解: 戻り値の指摘\n分類: 是正"}, "report"), receipt)
     assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 1
+
+
+def _reply(case: Case, identifier: str, response: str, *, confirmed: bool = True) -> None:
+    receipt = _result(identifier, failed=not confirmed)
+    receipt["message"]["content"][0]["content"] = [{"type": "text", "text": '{"ok":true}' if confirmed else '{"ok":false}'}]
+    case.append(_call(_REPORT, {"message": response}, identifier), receipt)
+
+
+def test_delivered_reply_without_classification_warns_once_for_each_utterance(tmp_path, monkeypatch):
+    case = Case(tmp_path, monkeypatch)
+    for human_id in ("h1", "h2"):
+        case.turn(human_id)
+        _reply(case, human_id, "発話の理解: 戻り値についての指摘です。")
+        warning = case.pre("Bash", {"command": "ls"})
+        assert _count(warning, _CLASSIFICATION) == 1
+        assert _count(warning, _CORRECTION) == 0
+        assert _count(case.pre("Bash", {"command": "ls"}), _CLASSIFICATION) == 0
+        assert _CLASSIFICATION not in json.dumps(case.stop("確認しました。"))
+
+
+def test_missing_classification_does_not_borrow_prior_turn_or_prevent_repair(tmp_path, monkeypatch):
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1")
+    _reply(case, "r1", "発話の理解: 質問です。\n分類: 質問")
+    assert _count(case.pre("Bash", {"command": "ls"}), _CLASSIFICATION) == 0
+    case.turn("h2")
+    _reply(case, "r2", "発話の理解: 戻り値が違うという指摘です。\n> 分類: 是正")
+    assert _count(case.pre("Bash", {"command": "ls"}), _CLASSIFICATION) == 1
+    _reply(case, "r3", "発話の理解: 戻り値が違うという指摘です。\n分類: 是正")
+    warning = case.pre("Bash", {"command": "ls"})
+    assert _count(warning, _CLASSIFICATION) == 0
+    assert _count(warning, _CORRECTION) == 1
+
+
+def test_missing_classification_does_not_warn_before_a_reply_is_delivered(tmp_path, monkeypatch):
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "調べています。")
+    case.append(_call(_REPORT, {"message": "発話の理解: 質問です。"}, "pending"))
+    assert _count(case.pre("Bash", {"command": "ls"}), _CLASSIFICATION) == 0
+    _reply(case, "failed", "発話の理解: 質問です。", confirmed=False)
+    assert _count(case.pre("Bash", {"command": "ls"}), _CLASSIFICATION) == 0
+
+
+@pytest.mark.parametrize(("response", "count"), [("ご質問の答えです。", 1), ("分類: 質問\nご質問の答えです。", 0), ("…", 0)])
+def test_first_reply_in_final_answer_checks_classification_without_blocking(tmp_path, monkeypatch, response, count):
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1")
+    result = case.stop(response)
+    assert result.get("decision") != "block"
+    assert _count(result.get("hookSpecificOutput", {}).get("additionalContext", ""), _CLASSIFICATION) == count
+
+
+def test_missing_classification_does_not_warn_on_other_hosts_or_in_subagents(tmp_path, monkeypatch):
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1")
+    _reply(case, "r1", "発話の理解: 質問です。")
+    for extra in ({"agent_id": "child"}, {"turn_id": "t1"}, {"runtime": "agy"}):
+        assert _count(case.pre("Bash", {"command": "ls"}, **extra), _CLASSIFICATION) == 0
 
 
 def test_stop_warns_without_blocking_and_only_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

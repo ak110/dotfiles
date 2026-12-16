@@ -90,6 +90,10 @@ ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
     "`## 原因分析`を書く前に、この文脈で`agent-basics:bugfix`の起動を確認できない。",
     "`agent-basics:bugfix`を起動し、その手順で原因と類似見直しの範囲を確かめてから原因分析を書いてください。",
 )
+CORRECTION_CLASSIFICATION_MISSING = NoticeText(
+    "直近のユーザー発話への応答に、有効な`分類:`の行を確認できない。",
+    "`agent-toolkit:atk-mode`「発話を受けた最初の応答」に従い、発話の理解に`分類:`の行を添えてください。",
+)
 CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
     "`分類:`に是正を含む応答の後、直近のユーザー発話以降に`agent-basics:bugfix`の起動を確認できない。",
     "`agent-toolkit:interpret-user-input`の「不具合・仕様不備の指摘」で論点を確認し、該当する指摘は診断の前に"
