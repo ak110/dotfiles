@@ -118,6 +118,43 @@ def test_process_loop_status_labels_the_earliest_confirmed_review_without_guessi
     assert "見直し時刻未確認 1件" in line and "2026-12-11" not in line
 
 
+@pytest.mark.parametrize("precedes_fence", ["", "> 前回の引用\n"])
+@pytest.mark.parametrize("fence", ["~~~", "```"])
+@pytest.mark.parametrize("blank_inside", ["", "\n"])
+@pytest.mark.parametrize("has_actual", [False, True])
+def test_process_loop_status_uses_only_the_review_time_outside_a_fenced_example(
+    intake_directory: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    precedes_fence: str,
+    fence: str,
+    blank_inside: str,
+    has_actual: bool,
+) -> None:
+    example = "見直し時刻: 2026-12-18T10:00:00+09:00"
+    actual = "\n見直し時刻: 2026-12-20T11:00:00+09:00" if has_actual else ""
+    reason = f"{precedes_fence}{fence}text\n{blank_inside}{example}\n{fence}{actual}"
+    line = _status_intake_line(capsys, intake_directory, json.dumps({"id": _waiting(reason)}, ensure_ascii=False))
+    assert "2026-12-18" not in line
+    if has_actual:
+        assert "最早の見直し時刻: 2026-12-20 11:00:00+09:00" in line
+        assert "未確認" not in line
+    else:
+        assert "見直し時刻未確認 1件" in line and "最早" not in line
+
+
+@pytest.mark.parametrize(("open_tag", "close_tag"), [("<blockquote>", "</blockquote>"), ("<pre>", "</pre>")])
+def test_process_loop_status_preserves_the_plain_review_line_after_an_html_example(
+    intake_directory: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    open_tag: str,
+    close_tag: str,
+) -> None:
+    reason = f"{open_tag}\n見直し時刻: 2026-12-18T10:00:00+09:00\n{close_tag}\n\n見直し時刻: 2026-12-20T11:00:00+09:00"
+    line = _status_intake_line(capsys, intake_directory, json.dumps({"id": _waiting(reason)}, ensure_ascii=False))
+    assert "最早の見直し時刻: 2026-12-20 11:00:00+09:00" in line
+    assert "2026-12-18" not in line and "未確認" not in line
+
+
 @pytest.mark.parametrize(
     ("payload", "expected"),
     [
