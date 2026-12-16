@@ -16,6 +16,7 @@ import sys
 import tomllib
 import typing
 
+lazy import _pyfltr_precommit_statusline
 lazy import pyfltr.verification_sync
 lazy import yaml
 lazy from agent_toolkit._atk import run_command
@@ -510,6 +511,8 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         .stdout.strip()
         .decode("ascii")
     )
+    if tests and (statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS)):
+        return statusline
     changes = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--diff-filter=AMT", commit, "HEAD", "--"],
         root,

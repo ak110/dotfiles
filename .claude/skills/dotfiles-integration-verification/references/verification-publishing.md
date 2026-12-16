@@ -39,7 +39,9 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す（8件以下なら共有枠を待たない）。
    CIがこの検査を無効にするのは、`claude` CLIをCIへ安定して導入できないためである（commit `e65d480537`）。
    CIとローカルの担当の一覧は本書「CIで持つ検証」にある。
-   `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
+   statusline配下に差分のある統合は統合時検証とCIの`statusline-version`で確かめる。
+   公開の担当が同じ統合を検証し直す必要はない。
+   `plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
 4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、公開branchへ反映する前に認可済みの候補branchの既存CIでWindows側を確かめる。
    Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:testing-standards/SKILL.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
 
@@ -47,6 +49,10 @@ Windows実機のテストにはテスト側へ`windows` markerを付ける。
 CIの領域選択を変えるときは、選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須check名と失敗の伝播を保つ（Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない）。
 
 ## CI試験の初回結果を確認する
+
+`develop`へpushしたCIの待機は、push前に保存したbaselineを使い、`atk run-script wait-ci -- --baseline <絶対パス> --timeout 1200`とする。
+12分かかった実績（run 49299098729）とキュー待ちの余裕を見込んだ指定で、CIの所要の改善判断値は変えない。
+呼び出し元の実行上限が短い時はバックグラウンドで待機を起動し、終了の通知を待つ。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
 
