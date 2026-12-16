@@ -632,11 +632,18 @@ def _raw_review_inputs(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Pa
     return original, contract
 
 
-def test_raw_template_keeps_quoted_and_body_numbering(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("with_clause", [False, True])
+def test_raw_template_keeps_quoted_and_body_numbering(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], with_clause: bool
+) -> None:
     original, contract = _raw_review_inputs(tmp_path)
+    if with_clause:
+        with contract.open("a", encoding="utf-8") as stream:
+            stream.write("\n## 条項1\n\n対象を限定する。\n")
     assert _run("--emit-template", "--review-contract", str(contract), str(original)) == 0
     rows = capsys.readouterr().out
-    assert rows.splitlines() == [
+    clauses = ["条項1: 未達 — 根拠: 未記入"] if with_clause else []
+    assert rows.splitlines() == clauses + [
         f"{original.name} 原文要求1「状態を示す。」: 未達 — 根拠: 未記入",
         f"{original.name} 原文要求2「操作: 起動する。」: 未達 — 根拠: 未記入",
         f"{original.name} 原文要求3「停止する。」: 未達 — 根拠: 未記入",

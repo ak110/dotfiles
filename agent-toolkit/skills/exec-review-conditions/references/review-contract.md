@@ -15,7 +15,9 @@
 ```
 
 見出しは`## 条項N`（Nは1以上の半角数字）とし、説明は本文の`- 条項:`に書く。
-`check-exec-review-origin --emit-template`の雛形では、条項を説明なしの番号で示す。この節の対象は条項。原文形式の本文はexec-review-conditions/SKILL.mdの雛形手順を参照する。
+`check-exec-review-origin --emit-template`の雛形では、条項を説明なしの番号で示す。
+この節の対象は条項。
+原文形式の本文の原文要求は`agent-toolkit:exec-review-conditions`の雛形手順に従う。
 
 直接入力する単一条項は、条項・内容・出典の3行を渡す。
 雛形、返却、採用ではこれを `条項1` として扱う。
