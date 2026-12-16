@@ -47,7 +47,7 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 ## 設定キーとWIのfrontmatterを増やす判断
 
 計画の根拠と実行レビューの判定に、元の要求、既存の値や既定の動作で足りない理由、実際に読む処理を示す。
-設定は`agent-basics:design-standards/SKILL.md`「エンドユーザー接点と公開インターフェース」に従う。
+設定は`agent-basics:design-data-contracts/SKILL.md`「エンドユーザー接点と公開インターフェース」に従う。
 WIのfrontmatterは、履歴を保つ、元の情報源に接続できないときに読む、外部との契約を満たすなど、値を保存する必要と保持期間、削除・移行の要否を確かめる。
 元の情報源から再計算できるだけの項目は設けない。
 既存の読取契約が同じ値の保存を求める場合は、元の情報源と異なる値を通さない。
@@ -117,7 +117,7 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できないと�
   識別子の改名のたびにルールが外れ、正当な操作が拒否されるためである。
 - 秘匿ファイルの読み取りを禁じる`permissions.deny`は共通の配布原本に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
   ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、すべてのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
-  globの一致の仕方は`agent-basics:agent-document-standards/SKILL.md`「PermissionRequest」にある。
+  globの一致の仕方は`agent-basics:agent-hook-implementation/SKILL.md`「PermissionRequest」にある。
 - プラグインの有効化は、永続の設定ファイルへの追記だけで済むときは`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。
   反映の前にCLIの操作が必要なプラグインだけを、`pytools/_internal/install_claude_plugins.py`のautoの一覧に入れる。
 

@@ -8,7 +8,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 誤検出、発火ごとのトークンと実行時間、保守費用が便益に見合わないチェックは置かず、明らかなエージェントの行動誤りを入力から機械的に判定でき費用が小さいチェックは、元へ戻せる誤りを防ぐものでも置く。
 不可逆な操作の防止、データ破損の防止、常駐運用の終了保証は、1回の発火でも結果が残るため置く理由になる。
 規範の配送と権限の自動許可も、発火・重複・受信量・再取得と保守の費用を比較する。
-現行の規定は`agent-basics/skills/agent-document-standards/SKILL.md`「遮断・警告フックの成立条件」にある。
+現行の規定は`agent-basics/skills/agent-hook-design/SKILL.md`「遮断・警告フックの成立条件」にある。
 
 操作の後に対象の公開仕様が定める手段で元の状態へ戻せないことを不可逆と呼ぶ。
 操作の種類の名前や過去の分類表の語に頼らず、その手段の有無を公開仕様で確かめて判定する。
@@ -46,7 +46,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `repository_protection.py` | 実害保護、block | 別の環境へ渡すべき変更をその場で直接編集・commitする事故を防ぐ。`atk config repos`の明示登録の編集可否だけで判定し、解除の手段を同じ通知で示す |
 | `completion_exit_gate.py`・`run_skill_report_gate.py`・`delivered_repost_gate.py` | 終了工程、Stopの判定 | 完了報告の後の自動終了、`atk run-skill`の報告保存、途中の本文の送り方を確かめ、ユーザーが終了を尋ね直す手戻りを防ぐ。判断の経緯は[Stopの判定](design-hooks-stop-handler.md)と[終了工程の証拠](design-hooks-termination-evidence.md)にある |
 | `norm_excuse_gate.py` | warn | 既存の規範を理由に再発防止を見送る報告を知らせ、起きた誤りへの対処が見送られるのを防ぐ（[確認と承認](concepts-confirmation-decisions.md#確認と承認)の決定）。言い回しは遮断しない |
-| `correction_prevention_advisor.py` | warn | 是正を受けたturnの最終応答と`send_to_user`の送達本文に、種類の語と要旨で始まる`再発防止:`の行がなければ知らせる。言い回しでなく行の有無で見て、是正への再発防止の書き漏れを防ぐ。`被覆`・`引き継ぎ`の要旨にはWI名・commitのOID・原稿キーの参照のどれかの所在を求め（AWIの保存時の検査と同じ判定）、所在の実在と他の中身は判定せず、記録を読めない時とClaude Codeのメイン以外では判定しない |
+| `correction_prevention_advisor.py` | warn | 是正を受けてから`recurrence-review`が終わるまでの間（間の承認ターンをまたぐ場合を含む）、最終応答と`send_to_user`の送達本文に種類の語と要旨で始まる`再発防止:`の行がなければ知らせる。検収が未起動のときはファイル変更・WI保存などを行ったターンや完了報告で、先に`recurrence-review`を起動し合格後に行を書くよう案内する（案を示して返事を待つ段階では出さない）。検収を起動済みで未回収の担当やバックグラウンド処理を待って終えるターンでは出さず、結果を受け取った後に行が欠落していれば行の記載を案内する。`被覆`・`引き継ぎ`の要旨にはWI名・commitのOID・原稿キーの参照のどれかの所在を求め（AWIの保存時の検査と同じ判定）、所在の実在と他の中身は判定せず、記録を読めない時とClaude Codeのメイン以外では判定しない |
 | `improvement_status_advisor.py` | warn | 原因を調べないままの`不要`と区分のない後回しを送達・終了の前に知らせ、報告すべき改善点が登録されずに失われるのを防ぐ |
 | `permission_denial_notice.py` | 回復可能な支援、warn | 権限拒否の後に質問・報告・終了へ進む前に既存の確認手順を一度示し、拒否の迂回や確認漏れを防ぐ。新しい許可や再試行はしない |
 | `clock_claims.py` | 事実の支援、warn | 報告や引数に書いた現在時刻を同じ主体の時刻観測と比べ、推測した時刻を事実として残すのを防ぐ |
@@ -77,7 +77,7 @@ UserPromptSubmitの180秒ごとの固定手順の再配送は撤去した。
 ### 事前に防ぐ型と遮断後に対処する型
 
 blockとwarnは、実行主体が操作の前に条件を満たす事前に防ぐ型と、hookが判定を担い通知が解消手段を示す遮断後に対処する型に分け、費用の小さい型を選ぶ。
-規定の本文は`agent-basics/skills/agent-document-standards/references/claude-hooks-block-warn.md`にある。
+規定の本文は`agent-basics/skills/agent-hook-design/references/claude-hooks-block-warn.md`にある。
 事前に防ぐ型の費用は、対象の操作のたびに規範が求める事前工程の呼び出しの合計である。
 遮断後に対処する型の費用は、実際の遮断回数に、遮断された呼び出しと通知に従った取得の分を掛けた量である。
 CodexのBash全文取得は、閾値が出力上限から導かれていなかった間、SKILL.mdなどを読む前に`wc -l`・`wc -c`で行数と容量を測る事前工程を操作のたびに生んでいた。
@@ -111,4 +111,4 @@ hookの静的な解析はシェル構文、作業ディレクトリの遷移、�
 
 2026年10月1日、3日、5日および6日の各節が維持するとした「規範の想起を目的とするチェックをhookに置かない」方針は、この旧基準（元へ戻せない結果を防ぐものだけを残す）から導かれた。
 旧基準は2026年10月2日のユーザーの発話で現行の費用比較へ改められた。
-以後の採否は`agent-basics:agent-document-standards/SKILL.md`「遮断・警告フックの成立条件」で判定する。
+以後の採否は`agent-basics:agent-hook-design/SKILL.md`「遮断・警告フックの成立条件」で判定する。

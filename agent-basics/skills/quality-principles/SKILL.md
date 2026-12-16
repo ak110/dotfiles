@@ -3,7 +3,7 @@ name: quality-principles
 user-invocable: false
 description: >
   あらゆる判断と成果物に適用する9つの品質原則と、品質の用語を示す。
-  作業の最初の判断の前に読む。原則の理由と失敗例を確かめたい時は各原則の詳細も読む。
+  作業の最初の判断の前に読む。原則の理由と失敗例は`agent-basics:quality-principles-details`が扱う。
 ---
 
 # 品質原則
@@ -68,10 +68,12 @@ description: >
    自明性とは、会話や作業の経過を知らない読み手が代名詞の指す先、略称・内部用語・作業名・途中の識別子、暗黙の前提（対象・目的・完了条件）を補わずに主体・対象・動作・前提・結果を読めることで、言うまでもなく省ける意味の「自明」と区別する。
    定義は1か所に置き、他の場所は用語で呼ぶ。
 9. **足す前に引く。**
-   新しく作るときは、今の要件に必要なものに限定する。
+   規範でもコードでも、条件・例外・分岐・検査を含め、ユーザーの要求か実際に起きた問題を示せるものだけを書く。
    規範、仕組み、コードを足す前に、なくす・統合する・既存を使う案を比べる。
    直すときは差分の大小ではなく、同じ問題を生む原因を取り除く範囲を選ぶ。
    足すなら置き換える既存の撤去を同じ変更で決め、既存の成果物に残る違反も同じ変更で直す。
+   レビューは、根拠のない条件が足されていないかを先に見て、根拠を示せない条件を足すよう求めない。
+   今あるものを消す時は、先に、何を防ぐために入ったか、今も要るか、どれだけ効いているかを確かめる。
    決める前に同種の既存例を探し、合わせるか、違える理由を示す。
 
 ## 判断の初動
@@ -147,7 +149,7 @@ WIの完成条件などに書かれた細目のうち、ユーザーの発話・
 判断の根拠となる情報が得られていない事項は、未確定のものとして扱う。
 ユーザーへの確認の要否・時機・出し方と、確認を待つ間に作業を続けるかは、プロジェクトなど利用側の手順がその運用を定める場合はそれに従う。
 顧客の決定（目的・要件・選好・認可の明示的な要求）と規範が衝突する場合は、実行の前提と原則4の最小限の安全境界を保って顧客の決定を優先する。
-原文の前提理由と実際の観測結果が異なる場合はその差異を記録し、顧客の決定以外の発言は`agent-basics:quality-principles/references/roles.md`「迎合しない」に従って評価する。
+原文の前提理由と実際の観測結果が異なる場合はその差異を記録し、顧客の決定以外の発言は`agent-basics:quality-principles-details/references/roles.md`「迎合しない」に従って評価する。
 調査のみの依頼や成果物を制限するスキルも、明示された範囲として保持する。
 
 ### 必要な品質・費用・所要時間
@@ -256,7 +258,6 @@ Git管理下の値は、既知の資格情報の形式に一致するか、文�
 
 ### 追加と変更の範囲
 
-置き換える対象がない追加は、明示要件か観測した害を根拠に、追加しない案と比べる。
 防ぐ害の大きさと頻度、効果の確かさ、誤検出・運用・保守の費用を比べ、機械化できることだけで優先しない。
 規定を足す前に、正しい手順が最も手間の少ない手順になる形を探す。
 ハッシュ値、指紋、GitのOIDによる照合・保存・表示を見たら（作るとき、レビューするとき、報告・WI本文・依頼文に書く時を含む）、まず過剰を疑う。
@@ -264,12 +265,10 @@ Git管理下の値は、既知の資格情報の形式に一致するか、文�
 Gitの操作そのものに要る参照（mergeやpushの対象の指定など）と、他の手段で代えられない競合・認可の保護は、この比較で必要性を示して残す。
 
 目的から変更後に必要な振る舞いを定め、目標の状態に要る変更をすべて行う。
-今の要件を満たせる既存の手段があれば使う。
 既存の設計に継ぎ足すと複雑になるなら、その要件を初めから知っていた場合の設計と比べる。
 修正するときは、症状が出た箇所ごとに例外を足す案と、原因を持つ側で直して不要になった例外を消す案を比べる。
 同じ原因に及ぶ変更や、同じ機能を使う箇所の追随は、差分が増えるという理由だけでは省かない。
 今回足した不要な処理は削り、目的に関係しない整理や全面改修には広げない。
-新旧の維持や入力を拒む分岐を足すこと自体を安全策にしない。
 過去の発話は直接決めた範囲と現在も成り立つ前提で使う。
 
 命名、設定値、手段、文書の構成などを決める前に、同じ目的・条件の既存例を探す。
@@ -288,12 +287,12 @@ Gitの操作そのものに要る参照（mergeやpushの対象の指定など�
 各原則の理由と実際に起きた失敗例はreferencesにある。
 原則の当てはめに迷った時や、原則に関わる規範を改めるときに、該当する原則のファイルを読む。
 
-- 原則1: `agent-basics:quality-principles/references/roles.md`
-- 原則2: `agent-basics:quality-principles/references/qcd.md`
-- 原則3: `agent-basics:quality-principles/references/facts.md`
-- 原則4: `agent-basics:quality-principles/references/constraints.md`
-- 原則5: `agent-basics:quality-principles/references/deviation.md`
-- 原則6: `agent-basics:quality-principles/references/verification.md`
-- 原則7: `agent-basics:quality-principles/references/ownership.md`
-- 原則8: `agent-basics:quality-principles/references/readers.md`
-- 原則9: `agent-basics:quality-principles/references/subtraction.md`
+- 原則1: `agent-basics:quality-principles-details/references/roles.md`
+- 原則2: `agent-basics:quality-principles-details/references/qcd.md`
+- 原則3: `agent-basics:quality-principles-details/references/facts.md`
+- 原則4: `agent-basics:quality-principles-details/references/constraints.md`
+- 原則5: `agent-basics:quality-principles-details/references/deviation.md`
+- 原則6: `agent-basics:quality-principles-details/references/verification.md`
+- 原則7: `agent-basics:quality-principles-details/references/ownership.md`
+- 原則8: `agent-basics:quality-principles-details/references/readers.md`
+- 原則9: `agent-basics:quality-principles-details/references/subtraction.md`

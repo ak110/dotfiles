@@ -36,7 +36,7 @@ description: >
 | WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わるときだけ、対応する`docs/guide/`の節も読む |
 | process-loop（`atk wi process-loop`）を変える | `docs/development/design-process-loop-llm-orchestrator.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーが決めた目的と制約は`docs/development/concepts-process-loop.md` |
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
-| `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
+| `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:shell-ci-coding-standards/references/powershell.md` |
 | レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | `.claude/skills/agent-toolkit-eval-sets/references/review-eval-set.md` の事例対応と評価の手順 |
 | 確認要否を定める条文を変える | `.claude/skills/agent-toolkit-eval-sets/references/confirmation-eval-set.md` の対象条文、課題と比較手順 |
 

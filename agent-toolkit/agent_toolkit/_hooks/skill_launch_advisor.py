@@ -27,12 +27,18 @@ import json
 import os
 import pathlib
 import re
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from agent_toolkit._hooks.notice import NoticeText
 
 lazy from agent_toolkit._common import full_reads
 lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects
-lazy from agent_toolkit._common.completion_exit import has_delivered_result
-lazy from agent_toolkit._common.correction_evidence import classified, latest_turn, unquoted_lines
+lazy from agent_toolkit._common.claude_turn import human_prompt_text
+lazy from agent_toolkit._common.completion_exit import delivered_messages, has_delivered_result
+lazy from agent_toolkit._common.correction_evidence import _reverse_lines, classified, latest_turn, unquoted_lines
+lazy from agent_toolkit._common.prevention_kinds import states_summary
 lazy from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -57,7 +63,25 @@ _WORK = "add-awi-by-user"
 _SKILL_ENTRY_NAMES = frozenset({"SKILL.md", "antigravity-full-instructions.md"})
 _RECURRENCE_ROLE = "recurrence-review"
 _RECURRENCE_LINE = re.compile(r"^\s*(?:[-*] )?再発防止[：:][ \t]*\S")
+_PREVENTION_LABEL = re.compile(r"^\s*(?:[-*+][ \t]+|[0-9]+[.)][ \t]+)?[*_]*再発防止[*_]*[ \t]*[:：]")
 _CLI_START = re.compile(r"\bagents\s+start(?:-submit)?\b")
+_CLI_SEND = re.compile(r"\bagents\s+send[-_]message\b")
+_SESSION_ID_TEXT = re.compile(r"""(?:["']?session_id["']?\s*[:=]\s*["']?)([0-9a-zA-Z_-]+)""")
+_MUTATION_TOOLS = frozenset({"Edit", "Write", "NotebookEdit", "MultiEdit"})
+_WI_MUTATION_SUBCOMMANDS = frozenset(
+    {"add", "edit", "adopt", "reject", "rm", "set-dependencies", "return-to-inbox", "commit", "hold", "answer"}
+)
+_GIT_MUTATION_SUBCOMMANDS = frozenset({"commit", "push", "merge", "cherry-pick"})
+
+
+class CorrectionSpan(NamedTuple):
+    human_id: str
+    entries: list[dict]
+    current_entries: list[dict]
+    review_started: bool
+    has_mutation: bool
+
+
 _X_POST_URL = re.compile(
     r"\Ahttps?://(?:(?:www\.|mobile\.)?(?:x|twitter)\.com/[^/?#]+/status(?:es)?/(\d+)"
     r"|api\.fxtwitter\.com/(?:2/(?:status|thread)|[^/?#]+/status)/(\d+))",
@@ -187,11 +211,110 @@ def _starts_recurrence_review(name: object, args: object) -> bool:
     return isinstance(role, str) and _RECURRENCE_ROLE in role
 
 
-def _recurrence_notice(session_id: str, last_message: object, entries: list[dict], human_id: str) -> str:
-    if not has_delivered_result(entries) and not (
-        isinstance(last_message, str) and any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(last_message))
-    ):
-        return ""
+def _sends_to_recurrence_review(name: object, args: object, review_sessions: set[str]) -> bool:
+    if not review_sessions or not isinstance(name, str) or not isinstance(args, dict):
+        return False
+    if name in ATK_SHELL_TOOLS:
+        command = args.get("command")
+        return (
+            isinstance(command, str)
+            and _CLI_SEND.search(command) is not None
+            and any(sid in command for sid in review_sessions)
+        )
+    if not any(name == namespace + "send_message" for namespace in MCP_NAMESPACES):
+        return False
+    sid = args.get("session_id")
+    return isinstance(sid, str) and sid in review_sessions
+
+
+def _extract_session_id_from_content(content: object) -> str | None:
+    texts: list[str] = []
+    if isinstance(content, str):
+        texts.append(content)
+    elif isinstance(content, list):
+        texts.extend(block["text"] for block in content if isinstance(block, dict) and isinstance(block.get("text"), str))
+    for text in texts:
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            sid = parsed.get("session_id")
+            if isinstance(sid, str) and sid:
+                return sid
+            inner = parsed.get("result")
+            if isinstance(inner, dict) and isinstance(inner.get("session_id"), str) and inner["session_id"]:
+                return inner["session_id"]
+        if match := _SESSION_ID_TEXT.search(text):
+            return match.group(1)
+    return None
+
+
+def _collect_review_sessions(turns: list[tuple[str, list[dict]]]) -> set[str]:
+    start_ids: set[str] = set()
+    sessions: set[str] = set()
+    for _, entries in reversed(turns):
+        for entry in entries:
+            message = entry.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            for block in content if isinstance(content, list) else ():
+                if not isinstance(block, dict):
+                    continue
+                btype = block.get("type")
+                if btype == "tool_use" and _starts_recurrence_review(block.get("name"), block.get("input")):
+                    tid = block.get("id")
+                    if isinstance(tid, str) and tid:
+                        start_ids.add(tid)
+                elif (
+                    btype == "tool_result"
+                    and block.get("tool_use_id") in start_ids
+                    and (sid := _extract_session_id_from_content(block.get("content")))
+                ):
+                    sessions.add(sid)
+    return sessions
+
+
+def _has_review_activity(entries: list[dict], review_sessions: set[str]) -> bool:
+    for entry in entries:
+        message = entry.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else ():
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            name, args = block.get("name"), block.get("input")
+            if _starts_recurrence_review(name, args) or _sends_to_recurrence_review(name, args, review_sessions):
+                return True
+    return False
+
+
+def _is_mutation_tool(name: object, args: object) -> bool:
+    if not isinstance(name, str) or not isinstance(args, dict):
+        return False
+    if name in _MUTATION_TOOLS:
+        return True
+    if name not in ATK_SHELL_TOOLS:
+        return False
+    command = args.get("command")
+    if not isinstance(command, str) or not command.strip():
+        return False
+    if name == "Bash":
+        commands = [atk_advisory_tokens(invocation) for invocation in extract_bash_effects(command)]
+    else:
+        commands = [segment.tokens for segment in extract_execution_segments(command) if segment.resolved]
+    for tokens in commands:
+        if not tokens or {"--help", "-h"} & set(tokens):
+            continue
+        if is_atk_command(tokens):
+            if len(tokens) >= 3 and tokens[1] == "wi" and tokens[2] in _WI_MUTATION_SUBCOMMANDS:
+                return True
+            if tokens[1:4] == ("wi", "process-loop", "tell"):
+                return True
+        if tokens[0] == "git" and len(tokens) >= 2 and tokens[1] in _GIT_MUTATION_SUBCOMMANDS:
+            return True
+    return False
+
+
+def _has_mutation(entries: list[dict]) -> bool:
     for entry in entries:
         message = entry.get("message")
         content = message.get("content") if isinstance(message, dict) else None
@@ -199,17 +322,128 @@ def _recurrence_notice(session_id: str, last_message: object, entries: list[dict
             if (
                 isinstance(block, dict)
                 and block.get("type") == "tool_use"
-                and _starts_recurrence_review(block.get("name"), block.get("input"))
+                and _is_mutation_tool(block.get("name"), block.get("input"))
             ):
-                return ""
-    if not _claim(session_id, "recurrence", human_id):
+                return True
+    return False
+
+
+def _has_valid_prevention_line(text: str) -> bool:
+    return any(
+        (label := _PREVENTION_LABEL.match(line)) is not None and states_summary(line[label.end() :])
+        for line in unquoted_lines(text)
+    )
+
+
+def _entries_have_valid_prevention(entries: list[dict]) -> bool:
+    for _, _, text in delivered_messages(entries):
+        if _has_valid_prevention_line(text):
+            return True
+    for entry in entries:
+        if entry.get("type") != "assistant":
+            continue
+        message = entry.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else ():
+            if (
+                isinstance(block, dict)
+                and block.get("type") == "text"
+                and isinstance(block.get("text"), str)
+                and _has_valid_prevention_line(block["text"])
+            ):
+                return True
+    return False
+
+
+def _read_turns(path: str) -> list[tuple[str, list[dict]]] | None:
+    """transcriptの非sidechainエントリを新しい順のターン列 `(human_id, entries)` で返す。  pyfltr: allow-comment"""
+    turns: list[tuple[str, list[dict]]] = []
+    current: list[dict] = []
+    try:
+        for line in _reverse_lines(path):
+            entry = json.loads(line.decode("utf-8"))
+            if not isinstance(entry, dict):
+                return None
+            if entry.get("isSidechain"):
+                continue
+            if human_prompt_text(entry) is not None:
+                value = entry.get("uuid")
+                current.reverse()
+                turns.append((value if isinstance(value, str) and value else "", current))
+                current = []
+            else:
+                current.append(entry)
+    except OSError, ValueError, RecursionError:
+        return None
+    return turns
+
+
+def active_correction_span(path: str, last_message: object = None) -> CorrectionSpan | None:
+    """直近の未完了な是正ターンから現在までの区間を返す。間の承認ターンをまたいでも維持する。  pyfltr: allow-comment"""
+    turns = _read_turns(path)
+    if not turns:
+        return None
+    corr_idx: int | None = None
+    for idx, (_, entries) in enumerate(turns):
+        is_corr = _classified_as_correction(entries, last_message) if idx == 0 else classified(entries)
+        if is_corr:
+            corr_idx = idx
+            break
+    if corr_idx is None:
+        return None
+    human_id = turns[corr_idx][0]
+    if not human_id:
+        return None
+    review_sessions = _collect_review_sessions(turns)
+    span_turns = list(reversed(turns[: corr_idx + 1]))
+    prior_entries = [entry for _, ents in span_turns[:-1] for entry in ents]
+    if corr_idx > 0 and _has_review_activity(prior_entries, review_sessions) and _entries_have_valid_prevention(prior_entries):
+        return None
+    span_entries = [entry for _, ents in span_turns for entry in ents]
+    current_entries = turns[0][1]
+    return CorrectionSpan(
+        human_id=human_id,
+        entries=span_entries,
+        current_entries=current_entries,
+        review_started=_has_review_activity(span_entries, review_sessions),
+        has_mutation=_has_mutation(current_entries),
+    )
+
+
+def recurrence_preflight_warning(payload: dict, draft: object) -> NoticeText | None:
+    """send_to_user_preflightの下書きに`再発防止:`があり検収未起動なら警告文を返す。  pyfltr: allow-comment"""
+    if (
+        not is_main_agent_context(payload)
+        or is_codex_payload(payload)
+        or is_antigravity_payload(payload)
+        or not isinstance(draft, str)
+        or not any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(draft))
+    ):
+        return None
+    path = payload.get("transcript_path")
+    if not isinstance(path, str) or not path:
+        return None
+    span = active_correction_span(path)
+    if span is None or span.review_started:
+        return None
+    return RECURRENCE_REVIEW_NOT_STARTED
+
+
+def _recurrence_notice(session_id: str, last_message: object, span: CorrectionSpan) -> str:
+    if span.review_started:
+        return ""
+    if not has_delivered_result(span.current_entries) and not (
+        isinstance(last_message, str) and any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(last_message))
+    ):
+        return ""
+    if not _claim(session_id, "recurrence", span.human_id):
         return ""
     return notice.warning_formatter(RECURRENCE_SOURCE)(
         RECURRENCE_REVIEW_NOT_STARTED,
         cause=RECURRENCE_SOURCE,
         session_id=session_id,
         removable_cause=True,
-        fingerprint_input=human_id,
+        fingerprint_input=span.human_id,
     )
 
 
@@ -222,13 +456,21 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
     notice.set_warning_session_id(session_id)
     last_message = payload.get("last_assistant_message")
-    if (turn := _correction_turn(payload, session_id, last_message)) is None:
-        return "approve", ""
-    texts = [
-        _correction_notice(session_id, turn[1]),
-        _recurrence_notice(session_id, last_message, *turn),
-    ]
-    text = "\n".join(text for text in texts if text)
+    texts: list[str] = []
+    if (turn := _correction_turn(payload, session_id, last_message)) is not None:
+        texts.append(_correction_notice(session_id, turn[1]))
+    path = payload.get("transcript_path")
+    if (
+        session_id
+        and is_main_agent_context(payload)
+        and not is_codex_payload(payload)
+        and not is_antigravity_payload(payload)
+        and isinstance(path, str)
+        and _position(path)
+        and (span := active_correction_span(path, last_message)) is not None
+    ):
+        texts.append(_recurrence_notice(session_id, last_message, span))
+    text = "\n".join(part for part in texts if part)
     return ("notify", text) if text else ("approve", "")
 
 

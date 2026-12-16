@@ -26,7 +26,7 @@ description: >
   同梱されない`scripts/`と`libexec/`には依存させない。
 - 単純なコマンドラッパーは`scripts/new_bin_cmd.py <name> <command...>`で`bin/<name>`と`bin/<name>.cmd`の対を生成する。
 - 起動頻度の高いフックやstatusline相当のスクリプトは、Windowsでの`uv run`の起動の費用を考え、ネイティブバイナリ化を第一候補にする（先例は`rust/claude-statusline/`）。
-- `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:coding-standards/references/rust.md`に従う。
+- `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:backend-coding-standards/references/rust.md`に従う。
 
 ## 実装規約
 

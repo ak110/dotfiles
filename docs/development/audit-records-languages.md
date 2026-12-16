@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/coding-standards/references/alpinejs.md：CSP対応とセキュリティ：2026年12月12日
+## agent-basics/skills/web-coding-standards/references/alpinejs.md：CSP対応とセキュリティ：2026年12月12日
 
 - 観測日: 2026年12月12日。
   公式のCSPビルドの資料は、非対応の例に`x-html`と、`x-init`のインライン式から呼ぶ`$el.insertAdjacentHTML()`を挙げる。
@@ -12,14 +12,14 @@
   [同版のCSPビルドの`x-html`実装](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/csp/src/directives/x-html.js)で、`html`ディレクティブが挿入せずエラーを通知することを確かめる。
   別の版を調べるときは、対象版で同じ資料と実装を確認する。
 
-## agent-basics/skills/coding-standards/references/drizzle.md：仕様と例：2026年9月16日
+## agent-basics/skills/web-coding-standards/references/drizzle.md：仕様と例：2026年9月16日
 
 2026年9月16日、参考実利用バージョンの取得元を確認した。
 `~/glatasks/package.json`は`drizzle-orm`を`^0.45.2`、`drizzle-kit`を`^0.31.10`で指定する。
 再検証は同ファイルから、この2つの依存のバージョン指定を取得する。
 いずれかの依存が更新されたときに再検証する。
 
-## agent-basics/skills/coding-standards/references/gitlab-ci.md：lint / 検証：2026年12月12日
+## agent-basics/skills/shell-ci-coding-standards/references/gitlab-ci.md：lint / 検証：2026年12月12日
 
 - 観測日: 2026年12月12日。
   公式APIの資料では、CI lintの入口は`POST /projects/:id/ci/lint`（送ったYAMLを検査）と`GET /projects/:id/ci/lint`（リポジトリの構成を検査）だけである。
@@ -50,13 +50,13 @@
 em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`にかけたところ、引用ブロックでは検出され、フェンス付きコードブロックでは検出されなかった。
 再検証は同じ3つのサンプルファイルを再度作成し、同じ手順で検出の有無を対にして確認する。
 
-## agent-basics/skills/coding-standards/references/python.md：実行環境：2026年8月17日
+## agent-basics/skills/backend-coding-standards/references/python.md：実行環境：2026年8月17日
 
 2026年8月17日、Linux・uv 0.12.3で、依存メタデータが同一でパスだけが異なるPEP 723スクリプトを`uv run --script`で実行すると、スクリプトごとにvenvを再構築することを確認した。
 パッケージと解決結果のキャッシュは共有され、ウォーム状態での再構築は1秒未満だった。
 再検証は同じ`# /// script`ブロックを持つスクリプトを2つのパスへ置き、`uv --version`を記録したうえで順に実行し、uvのキャッシュディレクトリ配下の環境の数と所要時間を比べる。
 
-## agent-basics/skills/coding-standards/references/python.md：静的解析の誤検出と抑制：2026年10月20日
+## agent-basics/skills/backend-coding-standards/references/python.md：静的解析の誤検出と抑制：2026年10月20日
 
 - 観測日: 既存調査記録を2026年10月20日に確認した。
   元の観測日は未確認。
@@ -67,7 +67,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
   Windowsでは`fcntl`側の診断を対照取得する。
   pylintの`checkers/imports.py`にある`_ignore_import_failure`がOS分岐を除外しないことも確認する
 
-## agent-basics/skills/coding-standards/references/python.md：テストコード（pytest）：2026年10月20日
+## agent-basics/skills/backend-coding-standards/references/python.md：テストコード（pytest）：2026年10月20日
 
 - 観測日: 既存調査記録を2026年10月20日に確認した。
   元の観測日は未確認。
@@ -80,7 +80,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 - 再検証手段: Windows仮想環境の`sys.executable`で子を起動し、`Popen.pid`と子の`os.getpid()`の標準出力を比べる。
   子の自己申告PIDとの一致を求める試験と、`Popen.pid`をプロセスの木の根として停止・生存確認に使うテストを分けて確認する
 
-## agent-basics/skills/coding-standards/references/sqlalchemy.md：問い合わせと属性代入の順序：2026年9月14日
+## agent-basics/skills/backend-coding-standards/references/sqlalchemy.md：問い合わせと属性代入の順序：2026年9月14日
 
 2026年9月14日、SQLAlchemy 2.0.52の公式文書で、`autoflush`を無効にしていない`Session`がORM対応の問い合わせ前に保留変更をflushすることと、`Session.flush()`で明示的にflushできることを確認した。
 2026年9月13日のAWIは、SQLAlchemy 2.0.51を使うアプリケーションで、保留中のUPDATEが一意制約へ違反するケースと、保留中のINSERTが`NOT NULL`制約へ違反するケースを確認した記録を持つ。
@@ -89,7 +89,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 あわせて、保留中のUPDATEとINSERTの後にORMへ問い合わせるテストで、問い合わせ前に各制約違反が送出されることを確認する。
 問い合わせを属性代入前かつ入力検証後へ移し、保留変更の反映が必要な箇所だけ明示的にflushした状態で、入力エラーと同じ処理単位の読み取りを対にして確認する。
 
-## agent-basics/skills/coding-standards/references/svelte.md：attachmentとDOMの同期：2026年12月12日
+## agent-basics/skills/web-coding-standards/references/svelte.md：attachmentとDOMの同期：2026年12月12日
 
 - 観測日: 2026年12月12日。
   公式資料はattachmentを「available in Svelte 5.29 and newer」とし、attachmentはeffectの中で動き、同期的に読んだリアクティブな値だけを追跡して再実行する。
@@ -99,13 +99,13 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
   [`$effect`の依存の説明](https://svelte.dev/docs/svelte/$effect#Understanding-dependencies)で、同期的に読む値と`await`の後などで読む値の扱いを比べる。
   [Svelte 5.29.0の`attachments.js`](https://github.com/sveltejs/svelte/blob/svelte%405.29.0/packages/svelte/src/internal/client/dom/elements/attachments.js)の`attach`で、関数の取得と実行が`effect`の内側にあることを確かめる。
 
-## agent-basics/skills/agent-document-standards/SKILL.md：Claude Codeのfrontmatter：2026年8月19日
+## agent-basics/skills/agent-role-standards/SKILL.md：Claude Codeのfrontmatter：2026年8月19日
 
 2026年8月19日、`skills`で宣言したスキルの本文がサブエージェントへ注入される際に、所在ディレクトリの絶対パスの表示が付随することをサブエージェントの記録で確認した。
 公式ドキュメントはこの表示を記載していない。
 再検証は`skills`を宣言した定義から起動したサブエージェントの記録を読み、注入されたスキル本文の直前または直後に所在の絶対パスが現れるかを確認する。
 
-## agent-basics/skills/agent-document-standards/SKILL.md：コンテキスト境界：2026年9月13日
+## agent-basics/skills/agent-role-standards/SKILL.md：コンテキスト境界：2026年9月13日
 
 2026年9月13日時点で、`main`と名前付きエージェントを列挙した名簿はClaude Code v2.1.206以降で付くことを確認した。
 再検証は`tools`に`SendMessage`を含む定義を、ほかの名前付きエージェントが稼働するセッションから起動し、サブエージェントの記録に名簿が現れるかと`claude --version`のバージョンを確認する。
@@ -118,7 +118,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 入れ子を独立した節へ移して各項目を1行に戻すと、再び一致0件であった。
 再検証は同じ順序付きリストについて入れ子を含む写しと含まない写しを作成し、`--commands=textlint`を指定した同じコマンドで一致件数を比べる。
 
-## agent-basics/skills/agent-document-standards/SKILL.md：子Claudeへ環境値を渡す：2026年10月22日
+## agent-basics/skills/agent-hook-implementation/SKILL.md：子Claudeへ環境値を渡す：2026年10月22日
 
 Claude Codeの[公式環境変数資料](https://code.claude.com/docs/en/env-vars)と[settings資料](https://code.claude.com/docs/en/settings)を参照する。
 settingsのenvは変数を削除できず、空の値はBash・MCPサーバー・hookへ継承される。

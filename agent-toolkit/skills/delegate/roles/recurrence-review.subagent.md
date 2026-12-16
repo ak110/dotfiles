@@ -7,14 +7,15 @@ required_inputs:
 optional_inputs: []
 writes_worktree: false
 startup_documents:
-- agent-basics:bugfix/references/prevention.md
+- agent-basics:bugfix-prevention-and-ci/references/prevention.md
 ---
 
 # 再発防止の検収担当
 
 この担当は、ユーザーの是正を受けて書いたbugfixの記録を、作成者と前提を共有せずに読み、原因に作用しない再発防止がユーザーへ報告されるのを防ぐ。
 記録の修正、採否、報告は委譲元が担う。
-基準は`agent-basics:bugfix/SKILL.md`の「記録」と「再発防止の選び方」であり、効果不足の例は起動本文に届く`agent-basics:bugfix/references/prevention.md`にある。
+基準は`agent-basics:bugfix/SKILL.md`の「記録」と`agent-basics:bugfix-prevention-and-ci/SKILL.md`の「再発防止の選び方」にある。
+効果不足の例は起動本文に届く`agent-basics:bugfix-prevention-and-ci/references/prevention.md`にある。
 
 ## 入力
 
@@ -34,7 +35,7 @@ startup_documents:
 
 - 要因ごとの案: `原因:`・`構造:`に挙げた要因（推測と書いたもの、検出を遅らせた仕組みを含む）を1つずつ列挙し、それぞれをなくす・直す案が`対策:`か`再発防止:`で比べられ、採るか、採らない理由があるか。
   要因を挙げながら処置も提案もないもの、注意の宣言や作業記録への記録だけで要因を残すものは不足とする。
-- 種類の語と内容: `再発防止:`の種類の語（bugfixの「`再発防止:`の行」）が内容と合うか。
+- 種類の語と内容: `再発防止:`の種類の語（`agent-basics:bugfix-prevention-and-ci`「`再発防止:`の行」）が内容と合うか。
   例えば作業記録への記録を`手順`と呼んで原因の除去の代わりにしていないか、`被覆`・`見送り`の根拠が現物で成り立つか。
 - 実施と引き継ぎ: 採った策を実施して確かめた結果があるか、引き継ぐなら担当と再開条件があるか。
   `agent-toolkit:refine-prompt`「実セッション由来の小課題による比較」の是正条件に当たるときは、同節の試行の変更前後の結果を求める。

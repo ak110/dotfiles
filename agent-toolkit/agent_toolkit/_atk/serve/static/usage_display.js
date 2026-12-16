@@ -161,7 +161,8 @@ export function windowTrack(row, title, fraction, duration, resetAt, now, reache
   }
   if (hasElapsed) {
     const marker = element("span", `期間の経過 ${Math.round(100 * elapsed)}%`, "metric-marker");
-    bar.style.setProperty("--metric-marker-position", `${100 * elapsed}%`);
+    // pyfltr: allow-comment 経過位置は0.1%刻みへ丸め、同データ再描画でisEqualNodeがDOM差し替えを抑えられるようにする。
+    bar.style.setProperty("--metric-marker-position", `${Math.round(1000 * elapsed) / 10}%`);
     const needle = element("span", "", "metric-needle");
     needle.setAttribute("aria-hidden", "true");
     bar.append(needle, marker);

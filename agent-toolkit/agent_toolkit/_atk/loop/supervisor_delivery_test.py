@@ -365,12 +365,13 @@ def test_lines_compacted_before_ingestion_are_reported(tmp_path: pathlib.Path, o
 
 def test_a_crash_right_after_adoption_keeps_the_generation_index(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
+    base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 10, "gen-2")
+    supervisor.step(base + 10, "gen-2")
     ops.status[orchestrator] = "completed"
     ops.crash_after = "stop"
     with pytest.raises(Crash):
-        supervisor.step(NOW + 10 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
+        supervisor.step(base + 10 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
 
     again = sv.Supervisor(tmp_path / "supervisor", ops)
     state = json.loads((tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))

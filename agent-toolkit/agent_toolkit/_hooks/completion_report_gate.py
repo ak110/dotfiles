@@ -22,6 +22,7 @@ lazy from agent_toolkit._hooks import (
     context_boundary,
     notice_text,
     run_skill_report_gate,
+    skill_launch_advisor,
     work_contract,
 )
 lazy from agent_toolkit._hooks import completion_progress as progress
@@ -127,14 +128,23 @@ def _issue(
 def completion_prerequisite(payload: dict, session_id: str, text: object = None) -> str | None:
     if not session_id:
         return _notice(COMPLETION_NO_SESSION, tag="warn", removable_cause=False)
+    repeat_id = str(payload.get("tool_use_id", ""))
+    parts: list[str] = []
     try:
         _, issue = _issue(payload, session_id, text if isinstance(text, str) else "", sending=True)
     except Exception as error:  # noqa: BLE001 -- 送達前の照会失敗では送信を遮断しない
         _log_check_error(session_id, "prerequisite", error)
-        return None
-    if not issue:
-        return None
-    return _notice(issue, tag="warn", removable_cause=True, repeat_identity=str(payload.get("tool_use_id", "")))
+        issue = None
+    if issue:
+        parts.append(_notice(issue, tag="warn", removable_cause=True, repeat_identity=repeat_id))
+    try:
+        recurrence_issue = skill_launch_advisor.recurrence_preflight_warning(payload, text)
+    except Exception as error:  # noqa: BLE001 -- 送達前の照会失敗では送信を遮断しない
+        _log_check_error(session_id, "recurrence_preflight", error)
+        recurrence_issue = None
+    if recurrence_issue:
+        parts.append(_notice(recurrence_issue, tag="warn", removable_cause=True, repeat_identity=repeat_id))
+    return "\n\n".join(parts) if parts else None
 
 
 def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[str, str]:

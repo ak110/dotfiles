@@ -149,7 +149,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した目的・要
 ## モデルとホストの更新時の点検
 
 規範を編集する作業の開始時に、自分のモデルIDとホスト（Claude Code、Codex）のバージョンを、`docs/development/audit-records.md`の最新の「規範の点検記録」と比べる。
-公式ガイドが`agent-basics:agent-document-standards/references/claude-hooks.md`に挙がっていることは、点検済みの根拠にしない。
+公式ガイドが`agent-basics:agent-hook-implementation/references/claude-hooks.md`に挙がっていることは、点検済みの根拠にしない。
 
 ### モデルIDの記録がない時
 
