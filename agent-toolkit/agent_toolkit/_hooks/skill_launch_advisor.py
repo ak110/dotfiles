@@ -1,8 +1,10 @@
-"""是正の分類の後と、AWIを起草するときの、スキルの未起動を一度だけ案内する。  pyfltr: allow-comment
+"""応答の分類と、是正やAWIの起草で使うスキルの未起動を案内する。  pyfltr: allow-comment
 
 判定は入力から確定できる条件（`分類:`の行、作業の起動、`atk wi add`の実行、スキルの起動の観測）に限る。
 どの案内も遮断せず、是正の案内は直近のユーザー発話ごと、AWIの案内は作業の起動ごとに1回とする。
 
+- 分類の欠落（Claude Codeのメインだけ）: 直近の発話の後に届けた応答か最終応答があり、`分類:`の行が無いときに
+  書式を案内する。未送達の下書きは数えず、発話の文面から是正かどうかは推定しない。
 - 是正（Claude Codeのメインだけ）: `send_to_user`の本文か応答に`分類:`の行があり、最後の行の値が是正を含むときに、
   直近のユーザー発話の後に`agent-basics:bugfix`の起動を観測しないまま次のツールを呼ぶか、ターンを終えると案内する。
   Codexは応答本文をStopの`last_assistant_message`でしか受け取れず、Stopの非遮断の通知をモデルへ返す経路がないため対象外とする
@@ -48,6 +50,7 @@ lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_cont
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice_text import (
     CORRECTION_BUGFIX_NOT_STARTED,
+    CORRECTION_CLASSIFICATION_MISSING,
     INTAKE_REQUEST_NOT_STARTED,
     RECURRENCE_REVIEW_NOT_STARTED,
 )
@@ -55,6 +58,7 @@ lazy from agent_toolkit._hooks.pretooluse import intake_edit, operation_skills
 lazy from agent_toolkit._hooks.transcript_scan import read_correction_turn
 
 CORRECTION_SOURCE = "bugfix-correction"
+_CLASSIFICATION_SOURCE = "correction-classification-missing"
 FETCH_SOURCES_SOURCE = "fetch-sources-x-post"
 RECURRENCE_SOURCE = "recurrence-review"
 INTAKE_SOURCE = "intake-request-launch"
@@ -136,11 +140,16 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
         operation_skills.observe_skill(session_id, subject, name, human_id=human_id, position=_position(path))
 
 
+def _response_categories(response: str) -> tuple[str, ...]:
+    for line in reversed(list(unquoted_lines(response))):
+        if categories := interpretation_categories(line):
+            return categories
+    return ()
+
+
 def _classified_as_correction(entries: list[dict], last_message: object) -> bool:
-    if isinstance(last_message, str):
-        for line in reversed(list(unquoted_lines(last_message))):
-            if categories := interpretation_categories(line):
-                return CORRECTION_CATEGORY in categories
+    if isinstance(last_message, str) and (categories := _response_categories(last_message)):
+        return CORRECTION_CATEGORY in categories
     return classified(entries)
 
 
@@ -157,7 +166,7 @@ def _claim(session_id: str, kind: str, value: str) -> bool:
     return bool(update_state(session_id, remember))
 
 
-def _correction_turn(payload: dict, session_id: str, last_message: object) -> tuple[list[dict], str] | None:
+def _current_claude_turn(payload: dict, session_id: str) -> tuple[list[dict], str] | None:
     """Claude Codeのメインで、直近のユーザー発話の後の記録と発話の識別子を返す。  pyfltr: allow-comment"""
     if not session_id or not is_main_agent_context(payload) or is_codex_payload(payload) or is_antigravity_payload(payload):
         return None
@@ -165,7 +174,7 @@ def _correction_turn(payload: dict, session_id: str, last_message: object) -> tu
     if not isinstance(path, str) or not _position(path):
         return None
     current = read_correction_turn(path)
-    if current is None or not current[2] or not _classified_as_correction(current[1], last_message):
+    if current is None or not current[2]:
         return None
     return current[1], current[2]
 
@@ -188,14 +197,39 @@ def _correction_notice(session_id: str, human_id: str) -> str:
     )
 
 
-def correction_notice(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> str:
-    # pyfltr: allow-comment -- 起動そのものと、内側の呼び出しを個別に判定するREPLの外側の呼び出しは対象外とする。
-    if tool_name == "REPL" or (
-        tool_name == "Skill" and operation_skills.canonical_skill_name(tool_input.get("skill")) == operation_skills.BUGFIX_SKILL
-    ):
+def _missing_classification_notice(entries: list[dict], last_message: object, session_id: str, human_id: str) -> str:
+    replies = [text for _, _, text in delivered_messages(entries)]
+    if isinstance(last_message, str) and last_message.replace("…", "").strip():
+        replies.append(last_message)
+    if not replies or any(_response_categories(text) for text in replies):
         return ""
-    turn = _correction_turn(payload, session_id, None)
-    return _correction_notice(session_id, turn[1]) if turn else ""
+    if not _claim(session_id, "classification-missing", human_id):
+        return ""
+    return notice.warning_formatter(_CLASSIFICATION_SOURCE)(
+        CORRECTION_CLASSIFICATION_MISSING,
+        cause=_CLASSIFICATION_SOURCE,
+        session_id=session_id,
+        removable_cause=True,
+        fingerprint_input=human_id,
+    )
+
+
+def correction_notices(payload: dict, tool_name: str, tool_input: dict, session_id: str, *, include_bugfix: bool) -> list[str]:
+    # pyfltr: allow-comment -- REPLの外側ではなく、内側のツール呼び出しを判定する。
+    if tool_name == "REPL" or (turn := _current_claude_turn(payload, session_id)) is None:
+        return []
+    entries, human_id = turn
+    texts = [_missing_classification_notice(entries, None, session_id, human_id)]
+    if (
+        include_bugfix
+        and not (
+            tool_name == "Skill"
+            and operation_skills.canonical_skill_name(tool_input.get("skill")) == operation_skills.BUGFIX_SKILL
+        )
+        and _classified_as_correction(entries, None)
+    ):
+        texts.append(_correction_notice(session_id, human_id))
+    return [part for part in texts if part]
 
 
 def _starts_recurrence_review(name: object, args: object) -> bool:
@@ -457,8 +491,11 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     notice.set_warning_session_id(session_id)
     last_message = payload.get("last_assistant_message")
     texts: list[str] = []
-    if (turn := _correction_turn(payload, session_id, last_message)) is not None:
-        texts.append(_correction_notice(session_id, turn[1]))
+    if (turn := _current_claude_turn(payload, session_id)) is not None:
+        entries, human_id = turn
+        texts.append(_missing_classification_notice(entries, last_message, session_id, human_id))
+        if _classified_as_correction(entries, last_message):
+            texts.append(_correction_notice(session_id, human_id))
     path = payload.get("transcript_path")
     if (
         session_id
