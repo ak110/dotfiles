@@ -77,6 +77,8 @@ _QUOTE_OPENERS = ("「", "『", "“", '"', "'")
 _MASKED_CODE = "\x00"
 """文書の絶対パス以外を内容とするインラインコードの置き換え。コード中の命令例を実行の命令と区別する。"""
 _CONTINUATION_PREFIX = "  "
+_CORRECTED_RESOURCE_INPUT = "是正済み資源"
+_BUILTIN_COMMON_INPUTS = frozenset({"委譲先の入口", "応答言語", _CORRECTED_RESOURCE_INPUT})
 
 
 @functools.cache
@@ -124,29 +126,41 @@ def _check_agent_prompt(prompt: str) -> Decision:
     if isinstance(declaration, str):
         return Decision()
     accepted = declaration.accepted
+    documented_inputs = sorted(accepted | _BUILTIN_COMMON_INPUTS)
+    role_lines: list[str] = []
+    seen_common: set[str] = set()
     violations: list[str] = []
     if not lines or not task_documents.is_builtin_task_prompt_header(lines[0], document):
         violations.append(lines[0] if lines else "")
     in_value = False
     for line in lines[1:]:
         if in_value and (line.startswith(_CONTINUATION_PREFIX) or not line):
+            role_lines.append(line)
             continue
         match = _INPUT_LINE_PATTERN.match(line)
-        if match is not None and match.group("name") in accepted:
-            in_value = True
-            continue
+        name = match["name"] if match is not None else ""
         in_value = False
+        if name in _BUILTIN_COMMON_INPUTS:
+            identity = line.rstrip() if name == _CORRECTED_RESOURCE_INPUT else name
+            if identity not in seen_common:
+                seen_common.add(identity)
+                role_lines.append("")
+                continue
+        elif name in accepted:
+            in_value = True
+            role_lines.append(line)
+            continue
         violations.append(line)
     if not violations:
         try:
-            params = task_documents.parse_named_inputs(lines[1:])
+            params = task_documents.parse_named_inputs(role_lines)
             launch_requests_inputs.check_declared_inputs(document, declaration, params)
         except ValueError as error:
             return Decision(
                 notices=(
                     _llm_notice(
                         notice_render.task_launch_missing_inputs(
-                            error=str(error), expected_first=expected_first, accepted=sorted(accepted)
+                            error=str(error), expected_first=expected_first, accepted=documented_inputs
                         ),
                         tag="warn",
                         removable_cause=True,
@@ -158,7 +172,7 @@ def _check_agent_prompt(prompt: str) -> Decision:
         notices=(
             _llm_notice(
                 notice_render.task_launch_extra_lines(
-                    document=str(document), expected_first=expected_first, accepted=sorted(accepted), violations=violations
+                    document=str(document), expected_first=expected_first, accepted=documented_inputs, violations=violations
                 ),
                 tag=_WARN_TAG,
                 subject=prompt,

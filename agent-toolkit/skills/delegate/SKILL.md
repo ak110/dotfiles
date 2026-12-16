@@ -83,7 +83,8 @@ Claude Codeの`Agent`経由で入口が案内だけの場合は、SubagentStart�
   - 本書「会話を引き継ぐ委譲」でforkを選んだ。
 
   上2つの代替時は、切り替えた工程、本来のengine・モデル・effort、理由を報告し、モデルは本書「工程別モデル設定」の手順5で選ぶ。
-  依頼文には`agent-toolkit:delegate/references/subagent.md`と役割文書の絶対パスを書き、役割文書を指定するときは会話を引き継がない形（Codexでは`fork_turns: "none"`）で起動する。
+  役割文書の絶対パスは依頼文の1行目の命令に入れ、`委譲先の入口: <subagent.mdの絶対パス>`の1行で`agent-toolkit:delegate/references/subagent.md`を渡す。
+  役割文書を指定するときは会話を引き継がない形（Codexでは`fork_turns: "none"`）で起動する。
 - Webページを読むときは、シェルを使える会話では`agent-basics:fetch-sources`の`pytilpack fetch`を先に使う。
   Claude Codeの組み込みの`web-fetch`は、シェルを使えないときや要約で十分なときの手段とし、要約モデルを経由するため逐語引用の原本には使わない。
 - 認可の範囲でCodex CLIを直接使うときは本書「Codex CLIの非対話の直接起動」に従う。
@@ -202,7 +203,8 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 ユーザーが程度の語（「軽微」「十分」など）で示した基準は、解釈で結果が変わるなら対象・主体・時機・除外の形に具体化し、確認の要否はconfirm-with-userスキルで決める。
 
-ホスト組み込みの委譲本文は`atk run-script delegation-prompt`の`prompt`をそのまま使う（要求JSONは`--help`）。
+ホスト組み込みの委譲本文は`atk run-script delegation-prompt`の`prompt`で1行目の命令と役割文書の入力を作る（要求JSONは`--help`）。
+ここへ共通の行（`委譲先の入口`、`応答言語`、該当する場合は資源ごとの`是正済み資源`）を足す。これらは役割文書の入力に含めない。
 `agents_server`の継続は`send_message`に差分だけを渡す。
 `supplement`で必須入力や認可を代用しない。
 終了済み担当の`send_message`には`previous_result_body: "path"`を指定する。
