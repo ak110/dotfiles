@@ -37,19 +37,54 @@ def uncertain_reply(identifier: str | int) -> dict:
     }
 
 
-def stalled_response(identifier: str | int, method: str, target: dict, error: str, stall_seconds: float) -> dict:
+def stalled_response(
+    identifier: str | int,
+    method: str,
+    target: dict,
+    error: str,
+    stall_seconds: float,
+    *,
+    tool_name: str | None = None,
+    has_start_observation: bool = False,
+) -> dict:
+    label = f"{method}({tool_name})" if method == "tools/call" and tool_name else method
     message = (
-        f"{method}の応答が{stall_seconds:g}秒以上無く、接続先の管理サービス（generation={target.get('generation')}; "
+        f"{label}の応答が{stall_seconds:g}秒以上無く、接続先の管理サービス（generation={target.get('generation')}; "
         f"process={target.get('process')}）が生存確認に応答しません（{error}）。配送と実行は未確定です。"
     )
-    next_action = (
-        "同じ要求は再送しないでください。上記processの接続先世代が停止・無応答かをOSのプロセス一覧"
-        "（Linuxは`ps -o pid,stat,etime -p <pid>`）で確かめ、応答が再開すれば`atk agents show <session_id>`で"
-        "対象sessionの状態を確認してください。応答しないままならそのプロセスを処置してください。"
+    recovery_tail = (
+        "上記processの接続先世代が停止・無応答かをOSのプロセス一覧（Linuxは`ps -o pid,stat,etime -p <pid>`）で確かめ、"
+        "応答しないままならそのプロセスを処置してください。"
         "このプロセスは自身のMCP接続の中継先です。"
         "旧世代（`list`の`server_generations`で`current: false`）なら、処置後は現行世代へ自動で接続し直します。"
         "現行世代なら処置するとこのMCP接続も終了し、ホストでの再接続（Claude Codeでは`/mcp`）が必要になります"
     )
+    if tool_name == "send_message":
+        next_action = SEND_MESSAGE_UNCERTAIN_ACTION
+    elif tool_name == "start" and has_start_observation:
+        next_action = (
+            "同じ入力の`start`を出し直してください。先の要求で担当が起動済みか起動中でも同じ`session_id`が返り、"
+            f"二重に起動されません。{recovery_tail}"
+        )
+    elif tool_name == "start":
+        next_action = (
+            "同じ`start`は再送しないでください。応答が再開したら`atk agents list`で"
+            f"担当が起動済みか確認してから操作してください。{recovery_tail}"
+        )
+    elif tool_name in {"kill", "stop"}:
+        next_action = (
+            f"同じ`session_id`へ`{tool_name}`を出し直して状態を確定してください"
+            f"（終了済み・中断済みでも安全に結果を確認できます）。{recovery_tail}"
+        )
+    else:
+        next_action = (
+            "同じ要求は再送しないでください。上記processの接続先世代が停止・無応答かをOSのプロセス一覧"
+            "（Linuxは`ps -o pid,stat,etime -p <pid>`）で確かめ、応答が再開すれば`atk agents show <session_id>`で"
+            "対象sessionの状態を確認してください。応答しないままならそのプロセスを処置してください。"
+            "このプロセスは自身のMCP接続の中継先です。"
+            "旧世代（`list`の`server_generations`で`current: false`）なら、処置後は現行世代へ自動で接続し直します。"
+            "現行世代なら処置するとこのMCP接続も終了し、ホストでの再接続（Claude Codeでは`/mcp`）が必要になります"
+        )
     return {
         "jsonrpc": "2.0",
         "id": identifier,

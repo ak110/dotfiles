@@ -147,6 +147,7 @@ class Forwarder:
         self.condition = threading.Condition()
         self.peer: Any = None
         self.pending: dict[str | int, str] = {}
+        self._pending_tool_calls: dict[str | int, tuple[str, bool]] = {}
         self.initialize: dict | None = None
         self._pending_initialization: dict[str | int, dict] = {}
         self.initialized = False
@@ -225,16 +226,28 @@ class Forwarder:
                 return True
             expired = [(key, item) for key, item in self.delivery_deadlines.items() if item.at <= time.monotonic()]
             abandoned = [
-                (key, self.pending.pop(key)) for key in stale if key in self.pending and key not in self.delivery_deadlines
+                (key, self.pending.pop(key), self._pending_tool_calls.pop(key, (None, False)))
+                for key in stale
+                if key in self.pending and key not in self.delivery_deadlines
             ]
-            for identifier, _method in abandoned:
+            for identifier, _method, _tool_info in abandoned:
                 self.sent_at.pop(identifier, None)
                 self._pending_initialization.pop(identifier, None)
                 self.abandoned.add(identifier)
         for identifier, deadline in expired:
             self._expire_delivery(identifier, deadline)
-        for identifier, method in abandoned:
-            self.output(service_forward_delivery.stalled_response(identifier, method, target, error, _STALL_SECONDS))
+        for identifier, method, (tool_name, has_start_observation) in abandoned:
+            self.output(
+                service_forward_delivery.stalled_response(
+                    identifier,
+                    method,
+                    target,
+                    error,
+                    _STALL_SECONDS,
+                    tool_name=tool_name,
+                    has_start_observation=has_start_observation,
+                )
+            )
         return True
 
     def _expire_delivery(self, identifier: str | int, deadline: service_forward_delivery.DeliveryDeadline) -> None:
@@ -249,6 +262,7 @@ class Forwarder:
                 return
             self.delivery_deadlines.pop(identifier)
             self.pending.pop(identifier, None)
+            self._pending_tool_calls.pop(identifier, None)
             self.sent_at.pop(identifier, None)
             self.abandoned.add(identifier)
         self.output(service_forward_delivery.uncertain_reply(identifier))
@@ -262,6 +276,7 @@ class Forwarder:
         with self.condition:
             unresolved = tuple(self.pending.items())
             self.pending.clear()
+            self._pending_tool_calls.clear()
             self.condition.notify_all()
             self.sent_at.clear()
             self._clear_delivery_deadlines()
@@ -345,6 +360,7 @@ class Forwarder:
                 self.startup_messages = [(queued, done) for queued, done in self.startup_messages if queued is not message]
             if self.pending.pop(identifier, None) is not None and sent:
                 self.abandoned.add(identifier)
+            self._pending_tool_calls.pop(identifier, None)
             self.sent_at.pop(identifier, None)
             self._pending_initialization.pop(identifier, None)
             if (deadline := self.delivery_deadlines.pop(identifier, None)) is not None:
@@ -448,6 +464,16 @@ class Forwarder:
                 self.local_replies.add(message["id"])
             else:
                 self.pending[message["id"]] = method
+                params = message.get("params")
+                if method == "tools/call" and isinstance(params, dict) and isinstance(tool_name := params.get("name"), str):
+                    arguments = params.get("arguments")
+                    has_observation = (
+                        tool_name == "start"
+                        and isinstance(arguments, dict)
+                        and isinstance(arguments.get("start_observation"), str)
+                        and bool(arguments["start_observation"].strip())
+                    )
+                    self._pending_tool_calls[message["id"]] = (tool_name, has_observation)
                 self.sent_at[message["id"]] = time.monotonic()
                 if self.target is not None and (timeout := service_forward_delivery.wait_seconds(message)) is not None:
                     identifier = message["id"]
@@ -559,6 +585,7 @@ class Forwarder:
             if "method" not in message and "id" in message:
                 with self.condition:
                     self.pending.pop(message["id"], None)
+                    self._pending_tool_calls.pop(message["id"], None)
                     self.sent_at.pop(message["id"], None)
                     self.progress += 1
                     initialize = self._pending_initialization.pop(message["id"], None)

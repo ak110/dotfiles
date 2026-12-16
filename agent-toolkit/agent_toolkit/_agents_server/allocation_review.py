@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import plugin_root, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import delegated_session, runtime_environment
+from agent_toolkit._common import delegated_session, runtime_environment, storage_locations
 lazy from agent_toolkit._atk import config_resolution, usage_control
 lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
@@ -25,6 +25,18 @@ _COMPLETED = "判断を保存せずに終了（completed）"
 _LOG = logging.getLogger(__name__)
 _REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
+
+
+def auto_review_enabled(env: Mapping[str, str] | None = None) -> bool:
+    """管理サービスの起動時に期間配分の自動見直しを有効にするかを返す。  pyfltr: allow-comment
+
+    保存先を隔離した起動（`AGENT_TOOLKIT_STORAGE_ROOT`）では、検証の要求にない自動の担当で
+    実ユーザーの利用枠を使わないよう既定で無効とし、明示指定がある時だけ有効にする。
+    """
+    environment = os.environ if env is None else env
+    if environment.get(storage_locations.STORAGE_ROOT_ENV):
+        return environment.get(storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV) == "1"
+    return True
 
 
 def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None], None]:

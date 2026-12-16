@@ -527,7 +527,9 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 - 止めるときは対象ごとに根拠を記録する（Claude Codeは`atk run-script record-stall-detection`が終了0を返した対象だけを止められる）。
 - 別の世代やプロセスが所有する対象を処置する前に、委譲先の成果（引き継ぎ記録、結果ファイル、差分）を保全し、自身のMCPの接続先（`list`の`queried_server_instance`、`server_generations`の`queried: true`）を止めない。
 - 追送の`reply_ambiguous`と応答の喪失は再送せず、本書「追送の配送が未確定の場合」で確かめる。
-  `kill`の応答が不明なら`atk agents wait`で対象turnを確かめる。
+  `kill`・`stop`が管理サービスの無応答で未確定となった場合は、同じ`session_id`へ出し直して確定する。
+  `start`が未確定となった場合、PreToolUse hookが`start_observation`を付与・再利用する経路（Claude CodeのMCP `start`）では、同じ入力（同じ呼出主体・同じ引数）で出し直せば先の起動と同じ`session_id`が返り二重に起動しない。
+  `atk agents start` CLIやhook非対応のホストなど`start_observation`を引き継がない経路では、同じ`start`を再送せず`atk agents list`で起動有無を確かめる。
   オーケストレーターは未配送と成否不明の宛先を進捗点検に残す。
 - MCPの接続だけが失われた間は、`atk agents`の`start`・`send-message`・`kill`・`stop`で続ける。
   分離された管理領域を選んで「管理サービスが起動していない」と拒否されたら、拒否文の「分離した理由」が示す共有の管理サービスの`atk`で同じ操作を1回だけ送り直す。
@@ -564,7 +566,11 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 
 ## 管理サービスへの操作が応答しない場合
 
-確認できない終了状態と予約の受付は未確認として扱い、受付が不明な要求は再送しない。
+確認できない終了状態と予約の受付は未確認として扱う。
+`kill`・`stop`が管理サービスの応答遅延や無応答で未確定となった場合は、同じ`session_id`へ出し直して確定する。
+`start`が未確定となった場合、PreToolUse hookが`start_observation`を引き継ぐ経路（Claude CodeのMCP `start`）では同じ入力で出し直して確定できる（同じ呼出主体・同じ入力なら先の起動と合流し、同じ`session_id`が返る）。
+`atk agents start` CLIやhook非対応のホストなど`start_observation`を引き継がない経路では、同じ`start`を再送せず`atk agents list`で起動有無を確かめる。
+`send_message`など配送が冪等でない要求は再送せず、「追送の配送が未確定の場合」に従う。
 
 - 停止が要れば、管理サービス自身の記録が示す起動単位（プロセス名や経過時間ではない）で対象を確かめ、停止の認可を得る。
 - 再起動後はホストのMCP接続を更新して同じIDを照会する。

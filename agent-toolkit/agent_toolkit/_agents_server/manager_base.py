@@ -94,6 +94,8 @@ class ManagerBase:
         self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
         self._active_sends: dict[str, set[asyncio.Task[Any]]] = {}
+        self._in_flight_starts: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._completed_start_responses: dict[str, dict[str, Any]] = {}
         self._force_stopping: set[str] = set()
         self._candidate_tasks: set[asyncio.Task[None]] = set()
         self._diagnostic_tasks: set[asyncio.Task[None]] = set()

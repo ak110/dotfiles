@@ -18,6 +18,8 @@
 - `AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV`: Xの共有接続envを上書きする複数行の`KEY=VALUE`。
   設定の確認時は秘密値だけを伏せ、起動時は`_common/env_values.py`で読み取る。
 - `AGENT_TOOLKIT_STOP_GATE_DEBUG`: デバッグ出力用フラグ。
+- `AGENT_TOOLKIT_ALLOW_ISOLATED_ALLOCATION_REVIEW`: `AGENT_TOOLKIT_STORAGE_ROOT`で保存先を隔離した管理サービスで、既定では無効な期間配分の自動見直し（`allocation-review`）を明示的に有効にする（値`1`）。
+  `service_forward.ensure_service`が管理サービスの環境へ引き継ぐ。
 - `AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP`: 受信したpayloadのダンプ出力先。
 - `AGENT_TOOLKIT_RESTART_SPEC`: AWI処理の常駐実行で、次に起動するセッションの指定情報を起動側処理へ渡すための一時ファイルパス。
 - `AGENT_TOOLKIT_DELEGATED_SESSION`: Claude Code（backend）の委譲先として起動したセッションであることを示す印（値`1`）。
