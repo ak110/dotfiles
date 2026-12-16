@@ -1,5 +1,3 @@
-"""JUnitが報告した試験名は、手元の同一コミットで宣言を確認できた場合だけ再利用する。"""
-
 import ast
 import functools
 import hashlib
@@ -27,7 +25,6 @@ def _dotfiles() -> Path | None:
 def _declarations(commit: str, module: str) -> dict[str, str]:
     if (repo := _dotfiles()) is None:
         return {}
-    # 部分複製で足りないオブジェクトを取得せず、作業中のファイルや現在のHEADを代用しない。
     result = command.run(
         ["--no-replace-objects", "cat-file", "blob", f"{commit}:{module}"],
         cwd=repo,

@@ -1,5 +1,3 @@
-"""初回の失敗ジョブのうち、定型の試験結果だけを再利用する。"""
-
 import hashlib
 import json
 import re
@@ -88,8 +86,6 @@ def _verified(result: Any, commit: str, *, reading: bool) -> dict[str, Any] | No
 
 @dataclass
 class JobCache:
-    """1回の収集専用。並列の収集同士は状態を共有しない。"""
-
     attempts: int
     hit: bool = False
 
