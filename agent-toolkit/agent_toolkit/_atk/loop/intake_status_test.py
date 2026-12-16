@@ -69,6 +69,23 @@ def test_process_loop_status_shows_intake_counts_and_earliest_review_across_offs
 
 
 @pytest.mark.parametrize(
+    "known",
+    [
+        "観測「引用」済み。見直し時刻: 2026-12-18T10:00:00+09:00",
+        "観測「引用」済み。\n見直し時刻: 2026-12-18T10:00:00+09:00",
+        "「古い例。見直し時刻: 2026-12-11T00:00+09:00。」\n見直し時刻: 2026-12-18T10:00:00+09:00",
+        "以前の例。\n~~~\n見直し時刻: 2026-12-11T00:00+09:00\n~~~\n見直し時刻: 2026-12-18T10:00:00+09:00",
+    ],
+)
+def test_process_loop_status_accepts_a_clear_review_clause_outside_examples(
+    intake_directory: pathlib.Path, capsys: pytest.CaptureFixture[str], known: str
+) -> None:
+    line = _status_intake_line(capsys, intake_directory, json.dumps({"id": _waiting(known)}, ensure_ascii=False))
+    assert "最早の見直し時刻: 2026-12-18 10:00:00+09:00" in line
+    assert "未確認" not in line and "2026-12-11" not in line
+
+
+@pytest.mark.parametrize(
     "uncertain",
     [
         "観測時刻: 2026-12-11T00:00+09:00",
@@ -78,6 +95,10 @@ def test_process_loop_status_shows_intake_counts_and_earliest_review_across_offs
         "「引用。見直し時刻: 2026-12-11T00:00+09:00。」",
         "メモ。\n> 見直し時刻: 2026-12-11T00:00+09:00",
         "~~~\n見直し時刻: 2026-12-11T00:00+09:00\n~~~",
+        "例を示す。\n\n    見直し時刻: 2026-12-11T00:00+09:00",
+        "例を示す。\n\n\t見直し時刻: 2026-12-11T00:00+09:00",
+        "``例。`コード`。見直し時刻: 2026-12-11T00:00+09:00。``",
+        "「説明。『引用。\n見直し時刻: 2026-12-11T00:00+09:00』。」",
         "見直し時刻: 2026-12-11T00:00+09:99",
         "見直し時刻: 2026-12-11T00:00+09:00にするかは未定",
     ],

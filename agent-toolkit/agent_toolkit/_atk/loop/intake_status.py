@@ -4,14 +4,17 @@ import datetime
 import json
 import pathlib
 import re
+from collections.abc import Iterator
 from typing import NamedTuple
 
 from agent_toolkit._common import state_paths
 
 _CLOSED_STATUSES = frozenset({"discarded", "covered", "registered"})
 _REVIEW_LABEL = re.compile(r"(?:次回の?|次の)?見直し(?:時刻|予定)?[ \t]*[:：は][ \t]*(.*)")
-_REVIEW_SEGMENT = re.compile(r"[。;；\r\n]")
-_QUOTE_OR_CODE = re.compile(r"""[「」『』“”‘’`"']|^[ \t]*(?:>|~~~)""", flags=re.MULTILINE)
+_QUOTE_ENDS = {"「": "」", "『": "』", "“": "”", "‘": "’", '"': '"', "'": "'"}
+_QUOTE_OR_SEPARATOR = re.compile(r"""`+|[「」『』“”‘’"'。;；]""")
+_BLOCKQUOTE_OR_INDENT = re.compile(r"^(?: {0,3}>| {4}| {0,3}\t)")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
 _ZONED_ISO = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
     r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
@@ -25,10 +28,40 @@ class _Summary(NamedTuple):
     unknown_review_times: int
 
 
+def _plain_segments(reason: str) -> Iterator[str]:
+    quotes: list[str] = []
+    fence = ""
+    for line in reason.splitlines():
+        marker = _FENCE.match(line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            continue
+        if marker and not quotes:
+            fence = marker[1]
+            continue
+        if _BLOCKQUOTE_OR_INDENT.match(line):
+            continue
+        start = 0
+        for token in _QUOTE_OR_SEPARATOR.finditer(line):
+            char = token[0]
+            top = quotes[-1] if quotes else ""
+            literal = top.startswith(('"', "'", "`"))
+            if char == top:
+                quotes.pop()
+            elif not literal and (char in _QUOTE_ENDS or char.startswith("`")):
+                quotes.append(_QUOTE_ENDS.get(char, char))
+            elif not quotes and char in "。;；":
+                yield line[start : token.start()]
+                start = token.end()
+        if not quotes:
+            yield line[start:]
+
+
 def _review_time(reason: object) -> datetime.datetime | None:
-    if not isinstance(reason, str) or _QUOTE_OR_CODE.search(reason):
+    if not isinstance(reason, str):
         return None
-    labelled = [match[1] for segment in _REVIEW_SEGMENT.split(reason) if (match := _REVIEW_LABEL.fullmatch(segment.strip()))]
+    labelled = [match[1] for segment in _plain_segments(reason) if (match := _REVIEW_LABEL.fullmatch(segment.strip()))]
     if len(labelled) != 1 or not _ZONED_ISO.fullmatch(labelled[0]):
         return None
     try:
