@@ -295,7 +295,7 @@ Stopから戻ったときも、実行できる残件を報告より先に処置�
 完了・中止・置換・技術的不成立の報告の最後に該当時だけ欄を置く。
 自律モードは報告用UWIでなく最後の応答に書く。
 報告後のトラブルに対する既存の応答があればそこへ併記する。
-書く主体・時機・行の形は [振り返り候補](../review-session/references/reflection-candidates.md) に従う。
+書く主体・時機・行の形は `agent-toolkit:review-session/references/reflection-candidates.md`「振り返り候補」に従う。
 
 ## 逸脱の報告
 
