@@ -510,6 +510,11 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         .stdout.strip()
         .decode("ascii")
     )
+    if tests:
+        import _pyfltr_precommit_statusline  # noqa: PLC0415
+
+        if statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS):
+            return statusline
     changes = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--diff-filter=AMT", commit, "HEAD", "--"],
         root,

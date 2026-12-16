@@ -41,8 +41,9 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
 `release-statusline.yaml`は公開済みの`master`と差分のあるrelease branchごとに、マージより前に`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
-レーン担当は更新の根拠を計画か引き継ぎ記録へ残し、統合の検証は`statusline-version`のCIジョブ（`develop`へのpushとリリースPRで実行される）が確かめる。
-このCIジョブはmasterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
+レーン担当は更新の根拠を計画か引き継ぎ記録へ残す。
+配下に差分がある時は統合時検証で版を確かめ、`statusline-version`のCIジョブでも`develop`へのpushとリリースPRで検証する。
+このCIジョブだけでは、masterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
 依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
 
 ## 手順

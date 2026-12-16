@@ -9,8 +9,8 @@
 マージより前にタグ`statusline-v<version>`とGitHub Releaseを作成する。バージョンを据え置くと既存タグと衝突するため、
 テストコードとテスト入力だけの変更、`Cargo.lock`だけの変更もバージョン更新の対象とする。
 
-指定なしの起動（バージョン更新の検査）は、CIの`statusline-version` jobと、公開前のローカル検証で
-明示的に有効化するpyfltrの`statusline-version`の双方が呼ぶ。
+指定なしの起動（バージョン更新の検査）は、統合時の`pyfltr_precommit.py --integration`とCIの
+`statusline-version` jobが呼ぶ。ローカルでpyfltrの`statusline-version`を明示的に有効化して実行することもできる。
 
 - 比較基点: 環境変数`BASE_SHA`があればその値、なければ`git fetch --no-tags origin master`の後の
   `git merge-base FETCH_HEAD <比較先>`とする
