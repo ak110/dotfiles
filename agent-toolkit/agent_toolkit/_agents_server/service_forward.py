@@ -33,6 +33,7 @@ from agent_toolkit._common import (
     runtime_environment,
     service_alive,
     service_distribution,
+    storage_locations,
     windows_job,
 )
 from agent_toolkit._common.atomic_file import atomic_write
@@ -224,6 +225,22 @@ class _ReadyDenials:
         )
 
 
+def _isolated_distribution_owner(caller: runtime_environment.CallerContext, root: pathlib.Path) -> pathlib.Path | None:
+    """隔離保存先の配布物別領域で、呼出元と異なる配布元が領域の所有者である場合にそのパスを返す。  pyfltr: allow-comment"""
+    if not caller.environment.get(storage_locations.STORAGE_ROOT_ENV):
+        return None
+    scope = caller.environment.get(service_distribution.SCOPE_ENV)
+    if not scope or not scope.startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX):
+        return None
+    raw = scope.removeprefix(service_distribution.DISTRIBUTION_SCOPE_PREFIX)
+    if not raw:
+        return None
+    owner = pathlib.Path(raw)
+    if os.path.normcase(str(service_distribution.source_root(root))) == os.path.normcase(str(owner.resolve())):
+        return None
+    return owner
+
+
 def ensure_service(
     caller: runtime_environment.CallerContext,
     root: pathlib.Path,
@@ -243,9 +260,29 @@ def ensure_service(
         and not caller.environment.get(service_distribution.SCOPE_ENV)
     )
     directory = service_transport.namespace(caller)
-    source = root
-    requested, version = code_identity(source, directory)
     registry = GenerationRegistry(directory)
+    isolated_owner = None if for_update else _isolated_distribution_owner(caller, root)
+    owner_available = isolated_owner is not None and (isolated_owner / "agent_toolkit").is_dir()
+    if isolated_owner is not None:
+        current = registry.current()
+        if owner_available:
+            source = isolated_owner.resolve()
+            requested, version = code_identity(source, directory)
+        elif current is not None:
+            source = pathlib.Path(current["root"])
+            requested, version = current["generation"], current["version"]
+        else:
+            raise FileNotFoundError(
+                with_next_action(
+                    f"隔離した保存先の配布物領域（{isolated_owner}）に受付中の管理サービスが無く、"
+                    f"領域の配布元も存在しません（接続元の配布物 {root} では代替しません）。",
+                    "領域の配布元のパスを復元してから再接続するか、共有する検証なら"
+                    "`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`へ任意の名前を指定して接続し直す",
+                )
+            )
+    else:
+        source = root
+        requested, version = code_identity(source, directory)
     normal_deferred = (
         not publish
         and unavailable_process is None
@@ -256,6 +293,8 @@ def ensure_service(
     # pyfltr: allow-comment 接続口の閉鎖で起動をやり直すときは、取得済みのrootから退役したコードを再予約しない。
     if for_update:
         target = registry.reserve(requested, source, version, for_update=True)
+    elif isolated_owner is not None:
+        target = registry.current() or registry.reserve(requested, source, version)
     else:
         target = (registry.current() if unavailable_process is not None else None) or registry.reserve(
             requested, source, version
@@ -315,6 +354,15 @@ def ensure_service(
                 if time.monotonic() >= deadline:
                     raise TimeoutError("接続を受け付けない管理サービスの終了を確認できません")
                 time.sleep(0.05)
+            if isolated_owner is not None and not owner_available:
+                raise FileNotFoundError(
+                    with_next_action(
+                        f"隔離した保存先の配布物領域（{isolated_owner}）の管理サービスは稼働しておらず、"
+                        f"領域の配布元も存在しません（接続元の配布物 {root} では代替しません）。",
+                        "領域の配布元のパスを復元してから再接続するか、共有する検証なら"
+                        "`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`へ任意の名前を指定して接続し直す",
+                    )
+                )
             if generation == requested:
                 root = source
             python = plugin_environment.prepared_python(root, caller.environment) or python or pathlib.Path(sys.executable)
@@ -323,6 +371,7 @@ def ensure_service(
                 retained=(
                     codex_spawn_diagnostics.ENV,
                     plugin_environment.RUNTIME_DATA_ENV,
+                    storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV,
                     "CLAUDE_PLUGIN_DATA",
                     "PLUGIN_DATA",
                 ),

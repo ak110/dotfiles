@@ -104,3 +104,66 @@ def test_merge_settings_closes_fd_and_unlinks_temp_on_fdopen_error(
     assert len(closed) == 1
     settings_dir = state_root / "agents-server" / "r1" / "claude-settings"
     assert list(settings_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind", ["subscription", "credits", "payg", "inherit"])
+def test_provider_routing_and_auth_skip_vars_are_isolated(tmp_path: pathlib.Path, kind: str) -> None:
+    api = tmp_path / "api.env"
+    api.write_text("ANTHROPIC_API_KEY=selected-key\n", encoding="utf-8")
+    provider_vars = {
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1",
+        "ANTHROPIC_AWS_BASE_URL": "https://aws.example",
+        "ANTHROPIC_AWS_WORKSPACE_ID": "ws-1",
+        "ANTHROPIC_AWS_API_KEY": "aws-key",
+        "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH": "1",
+        "CLAUDE_CODE_USE_MANTLE": "1",
+        "CLAUDE_CODE_SKIP_MANTLE_AUTH": "1",
+        "ANTHROPIC_BEDROCK_BASE_URL": "https://bedrock.example",
+        "ANTHROPIC_BEDROCK_MANTLE_BASE_URL": "https://mantle.example",
+        "CLAUDE_CODE_USE_BEDROCK": "1",
+        "CLAUDE_CODE_SKIP_BEDROCK_AUTH": "1",
+        "CLAUDE_CODE_USE_VERTEX": "1",
+        "CLAUDE_CODE_SKIP_VERTEX_AUTH": "1",
+        "ANTHROPIC_VERTEX_BASE_URL": "https://vertex.example",
+        "ANTHROPIC_VERTEX_PROJECT_ID": "proj-1",
+        "CLAUDE_CODE_USE_FOUNDRY": "1",
+        "CLAUDE_CODE_SKIP_FOUNDRY_AUTH": "1",
+        "ANTHROPIC_FOUNDRY_API_KEY": "foundry-key",
+        "ANTHROPIC_FOUNDRY_AUTH_TOKEN": "foundry-token",
+        "ANTHROPIC_FOUNDRY_BASE_URL": "https://foundry.example",
+        "ANTHROPIC_FOUNDRY_RESOURCE": "res-1",
+    }
+    parent = {**provider_vars, "UNRELATED": "kept"}
+    connection = claude_connection.Connection(kind, str(api) if kind in claude_connection.API_KINDS else None, (str(api),))
+    environment = claude_connection.connection_environment(parent, connection)
+    assert environment["UNRELATED"] == "kept"
+    if kind == "inherit":
+        for key, value in provider_vars.items():
+            assert environment.get(key) == value
+        return
+    for key in provider_vars:
+        assert key not in environment
+    if kind in claude_connection.API_KINDS:
+        assert environment["ANTHROPIC_API_KEY"] == "selected-key"
+
+
+def test_auth_env_covers_wait_schedule_and_mcp_provider_vars() -> None:
+    from agent_toolkit._common import mcp_environment, wait_schedule
+
+    assert set(wait_schedule._CREDENTIAL_ENV) <= claude_connection.AUTH_ENV
+    assert set(wait_schedule._PROVIDER_ENV) <= claude_connection.AUTH_ENV
+
+    provider_suffixes = ("_BASE_URL", "_API_KEY", "_AUTH_TOKEN", "_WORKSPACE_ID", "_PROJECT_ID", "_RESOURCE")
+    mcp_provider_vars = {
+        name
+        for name in mcp_environment._PUBLIC_ENVIRONMENT_VARIABLES
+        if (
+            (
+                name.startswith("CLAUDE_CODE_USE_")
+                and name not in {"CLAUDE_CODE_USE_NATIVE_FILE_SEARCH", "CLAUDE_CODE_USE_POWERSHELL_TOOL"}
+            )
+            or (name.startswith("CLAUDE_CODE_SKIP_") and name.endswith("_AUTH"))
+            or (name.startswith("ANTHROPIC_") and name.endswith(provider_suffixes))
+        )
+    }
+    assert mcp_provider_vars <= claude_connection.AUTH_ENV

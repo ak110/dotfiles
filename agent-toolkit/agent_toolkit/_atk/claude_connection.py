@@ -32,9 +32,10 @@ isolation_keys = settings.isolation_keys
 _API_AUTH_KEYS = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
-    "CLAUDE_CODE_USE_BEDROCK",
-    "CLAUDE_CODE_USE_VERTEX",
-    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_AWS_API_KEY",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+    *settings.PROVIDER_ENV,
 )
 """API接続のenvファイルが値を持つ必要がある、認証または接続方式の変数。"""
 

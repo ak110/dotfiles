@@ -317,3 +317,23 @@ def test_delivery_settles_while_later_send_is_blocked(monkeypatch, delivery, sta
     finally:
         release.set()
         sender.join()
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "expected"),
+    [
+        ("start", {"start_observation": "a" * 32}, "同じ入力の`start`を出し直して"),
+        ("start", {}, "同じ`start`は再送しないでください"),
+        ("kill", {"session_id": "child"}, "同じ`session_id`へ`kill`を出し直して"),
+        ("stop", {"session_id": "child"}, "同じ`session_id`へ`stop`を出し直して"),
+    ],
+    ids=["start-with-observation", "start-without-observation", "kill", "stop"],
+)
+def test_stalled_tools_call_returns_tool_specific_next_action(
+    delivery, tool: str, arguments: dict[str, Any], expected: str
+) -> None:
+    bridge, _, _, _, observed, failed_probe, generic_error, _ = delivery
+    bridge._dispatch({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})
+    assert failed_probe.wait()
+    assert generic_error.wait()
+    assert expected in observed[0]["error"]["data"]["next_action"]

@@ -35,6 +35,7 @@ import subprocess
 
 lazy import pytilpack.jsonc
 
+from agent_toolkit._common import claude_connection as _claude_connection
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common.delegated_session import is_delegated
 
@@ -65,14 +66,8 @@ _BUCKET_TTL_SETTING = {
     "subagent": "subagentPromptCacheTtl",
 }
 _ACCEPTED_TTL_VALUES = ("5m", "1h")
-_CREDENTIAL_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
-_PROVIDER_ENV = (
-    "CLAUDE_CODE_USE_BEDROCK",
-    "CLAUDE_CODE_USE_MANTLE",
-    "CLAUDE_CODE_USE_VERTEX",
-    "CLAUDE_CODE_USE_FOUNDRY",
-    "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-)
+_CREDENTIAL_ENV = _claude_connection.CREDENTIAL_ENV
+_PROVIDER_ENV = _claude_connection.PROVIDER_ENV
 
 
 def _user_settings_ttl(request_bucket: str) -> str | None:

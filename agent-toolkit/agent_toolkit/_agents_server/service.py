@@ -484,7 +484,11 @@ async def run(
                         "epoch": GenerationRegistry(directory).generations().get(generation, {}).get("epoch", 0),
                     }
                     coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
-                    managers.review_on_start = allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
+                    managers.review_on_start = (
+                        allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
+                        if allocation_review.auto_review_enabled()
+                        else None
+                    )
                     coordinator.mcp_connections = lambda: sum(1 for state in peer_states.values() if state.sender is not None)
 
                     async def observe_load(active: int) -> None:
