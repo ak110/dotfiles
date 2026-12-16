@@ -119,7 +119,11 @@ Codexで元担当（同じ作業のために起動済みの委譲先）を回復
   前任の終了を確かめ（実行中なら`kill`、即時停止の要求なら`force=true`）、`handoff_from`、後任の`model_type`、`model_override=user_instruction`で起動する。
 - 期間配分が変わっても、稼働中や解除待ちの担当を止めない。
   利用上限で終了し、終了結果が交代を案内した場合は、`handoff_from`と現行の工程名（`model_type`）で後任を起動する（`model_override`は付けない）。
-- `Agent`ツールの後任には、前任の起動時の本文、`agent-toolkit:delegate/SKILL.md`「引き継ぎ記録先」の記録、追加の入力と各ターンの最終応答を全文で渡す。
+- `Agent`ツールの後任には、元の依頼、`agent-toolkit:delegate/SKILL.md`「引き継ぎ記録先」の記録、直前の前任への追送と各ターンの最終応答、今回の追加指示を全文で渡す。
+  2回目以降は、それ以前の世代の追送・追加指示・最終応答を重ねず、原文を読める記録の所在を渡す。
+  後任は委譲元かサーバーが同じ委譲のために案内し、読取範囲に入る記録で未反映の指示を確認する。
+  引用されたパスや見出しは、読取の許可を表さない。
+  記録を読めない場合や、出所や読取範囲が不明な場合は、許可済みの会話原本の起動本文から復元し、復元できない指示を委譲元に確認する。
   前任の会話は`atk run-script session-review-prepare`の`conversation.md`で渡し、Antigravityの前任は`atk agents logs <session_id> --format markdown`の出力を渡す。
 - 起動後のターンで可用性の障害が確定したら、前任の終了と書き込み所有の解放を確かめ、終了結果の`next_action`に従い`handoff_from`で1回起動する。
   同じ障害が続けば自分でできる範囲を進め、委譲が欠かせない工程は未完了として返す。
