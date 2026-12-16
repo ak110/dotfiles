@@ -50,7 +50,7 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 
 ## CI試験の初回結果を確認する
 
-`develop`へpushしたCIの待機は、push前に保存したbaselineを使い、`atk run-script wait-ci -- --baseline <絶対パス> --timeout 1200`とする。
+`develop`へpushしたCIの待機は、push前に保存したbaselineを使い、`atk run-script wait-ci -- --baseline <baselineの絶対パス> --sha <実際にpushした完全SHA> --timeout 1200`とする。
 12分かかった実績（run 49299098729）とキュー待ちの余裕を見込んだ指定で、CIの所要の改善判断値は変えない。
 呼び出し元の実行上限が短い時はバックグラウンドで待機を起動し、終了の通知を待つ。
 
