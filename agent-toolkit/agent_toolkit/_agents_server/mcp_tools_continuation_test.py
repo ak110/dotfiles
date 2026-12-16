@@ -365,7 +365,8 @@ async def test_exec_review_start_delivers_verification_return_without_handoff_re
 ) -> None:
     _write_review_plan(tmp_path)
     _recording_candidates(monkeypatch)
-    target_head = "a" * 40
+    init_repository(tmp_path)
+    target_head = commit_all(tmp_path, "実行レビュー対象")
     return_path = tmp_path / "実装の返却.md"
     return_path.write_text(f"検証結果: {target_head} 終了0\n", encoding="utf-8")
     params = {
@@ -457,7 +458,8 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
         await mcp_tools.send_message(started["session_id"], expected.replace("round: 6", "round: 7"))
         assert delivery_payload(backend.prompts[-1]) == expected.replace("round: 6", "round: 7")
         return_paths = []
-        target_head = "b" * 40
+        init_repository(tmp_path)
+        target_head = commit_all(tmp_path, "再レビュー対象")
         for name in ("修正の返却.md", "別計画の返却.md"):
             path = tmp_path / name
             path.write_text(f"検証結果: {target_head} 終了0\n", encoding="utf-8")
