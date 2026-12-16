@@ -38,6 +38,13 @@ dotfilesの公開担当の返却の検収は`agent-toolkit:process-loop-upkeep/r
 4. 見送り。
    `stalled`のうち着手できる`inbox`は見送り回数を添えて決着（採用・不採用・UWIへの依存）へ進める。
    `processing`は所有者に決着を促し、`hold`は処置しない。
+5. 続けて守る指示と記録した判断の棚卸し。
+   作業契約の「有効なユーザーの指示」と`judgment.json`の判断を全件読み、要らなくなったものを外す。
+   - 判断は、規範に反映された、対象が終わった、前提が変わったもののどれかなら`atk wi process-loop judgment directive --clear --id <ID>`で外す。
+     複数の話題を持つ判断は、有効な話題だけに書き直す。
+   - ユーザーの指示は、同じ内容の規範が配布済み、外す条件か期限が成立、1回の依頼で完了のどれかを原本で確かめた時だけ、`atk wi process-loop tell --release <ID> --note '<理由と根拠の所在>'`で外す。
+     規範にない継続の方針は、AWIで規範へ入れ、配布を確かめるまで残す。
+   - ユーザーの指示を外したら、指示の本文・理由・根拠の所在の一覧を報告のUWI（`--question-type report`）で知らせる。
 
 指標1・3は要因ごとに数字と原因を添え、`agent-toolkit:draft-wi`で反映内容がその要因を減らす既存AWIにだけつなぎ、なければ修正のAWIを1件だけ起こす。
 前回つないだ分も含め、未公開なら新しく起こさず、そのAWIを`agent-toolkit:process-loop/SKILL.md`「選定」で先に選ぶ。

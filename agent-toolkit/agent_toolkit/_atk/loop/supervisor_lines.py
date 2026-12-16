@@ -57,6 +57,8 @@ def item_line(item: Mapping[str, Any]) -> str:
             line += f"\n  - [{item['id']}]は[{item['replaces']}]を置き換える。前の伝言に基づいて担当へ伝えた指示も直す。"
         if item.get("keep"):
             line += f"\n  - 続けて守る指示。契約の「{KEPT_HEADING[3:]}」に残り、取り消しまで交代の後も有効である。"
+            if item.get("until"):
+                line += f"外す条件: {item['until']}"
         if item.get("note"):
             line += f"\n  - {NOTE_HEADING}: {item['note']}"
         return line
@@ -106,7 +108,8 @@ def _improvement_note(item: Mapping[str, Any]) -> str:
 def kept_line(row: Mapping[str, Any]) -> str:
     said = f"、{clock(float(row['said_at']))}の発話" if isinstance(row.get("said_at"), (int, float)) else ""
     text = str(row["text"]).replace("\n", "\n  ")
-    return f"- [{row['id']}]（{clock(float(row['at']))}に受付{said}）{text}"
+    until = f"\n  外す条件: {row['until']}" if row.get("until") else ""
+    return f"- [{row['id']}]（{clock(float(row['at']))}に受付{said}）{text}{until}"
 
 
 def clock(at: float) -> str:

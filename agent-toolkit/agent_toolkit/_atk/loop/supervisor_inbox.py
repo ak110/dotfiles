@@ -200,7 +200,7 @@ class Inbox(Audits):
         inherited = None
         if isinstance(target, str) and view.withdrawn(target):
             replaced, keep = view.inherited(target)
-            inherited = {"id": target, "replaces": replaced, "keep": keep}
+            inherited = {"id": target, "replaces": replaced, "keep": keep, "until": (view.record(target) or {}).get("until")}
         self._queue_message(ident, raw, inherited)
 
     def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: dict[str, Any] | None) -> None:
@@ -218,7 +218,7 @@ class Inbox(Audits):
                 st.pending.append({"id": ident, "release": released} | ({"note": raw["note"]} if raw.get("note") else {}))
             return
         item: dict[str, Any] = {"id": ident}
-        for key in ("text", "note", "said_at"):
+        for key in ("text", "note", "said_at", "until"):
             if raw.get(key) is not None:
                 item[key] = raw[key]
         if isinstance(target, str):
@@ -229,6 +229,8 @@ class Inbox(Audits):
                 item["replaces"] = replaced
             was_kept = (withdrawn or {}).get("keep") or any(row["id"] == target for row in st.kept)
             item["keep"] = bool(raw.get("keep") or was_kept)
+            if "until" not in item and (until := (withdrawn or {}).get("until")):
+                item["until"] = until
         elif raw.get("keep"):
             item["keep"] = True
         st.pending.append(item)
@@ -240,12 +242,13 @@ class Inbox(Audits):
         for item in items:
             target = item.get("release") or item.get("replaces")
             index = next((i for i, row in enumerate(st.kept) if row["id"] == target), None)
-            if index is not None:
-                st.kept.pop(index)
+            replaced = st.kept.pop(index) if index is not None else {}
             if item.get("keep") and "text" in item and all(row["id"] != item["id"] for row in st.kept):
                 row = {"id": item["id"], "text": item["text"], "at": now}
                 if item.get("said_at") is not None:
                     row["said_at"] = item["said_at"]
+                if until := item.get("until") or replaced.get("until"):
+                    row["until"] = until
                 st.kept.insert(len(st.kept) if index is None else index, row)
         if st.kept != before:
             self._write_contract()
