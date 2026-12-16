@@ -779,6 +779,11 @@ def _summary(text: str, limit: int = 80) -> str:
 def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:
     manual = tuple(key for key in periodic.KEYS if key != "report")
     parser.add_argument("jobs", nargs="+", choices=manual, metavar="JOB", help=f"済ませた定期の仕事（{'・'.join(manual)}）")
+    parser.add_argument(
+        "--wi",
+        metavar="FILENAME",
+        help="効率の点検（efficiency）でつないだWIのファイル名。次のefficiencyの記録で置き換わる",
+    )
 
 
 def cmd_periodic_done(args: argparse.Namespace) -> int:
@@ -786,9 +791,10 @@ def cmd_periodic_done(args: argparse.Namespace) -> int:
 
     スーパーバイザーはこの時刻から次の期日を数える。
     """
-    periodic.record(runner.root(), _own_session(), list(args.jobs))
+    periodic.record(runner.root(), _own_session(), list(args.jobs), wi=args.wi)
+    linked = f"、つないだWI: {args.wi}" if args.wi else ""
     outcome.report_success(
-        f"定期の仕事の実施を記録した（{'・'.join(args.jobs)}）。次の期日は今から{periodic.interval_text(list(args.jobs))}"
+        f"定期の仕事の実施を記録した（{'・'.join(args.jobs)}{linked}）。次の期日は今から{periodic.interval_text(list(args.jobs))}"
     )
     return 0
 

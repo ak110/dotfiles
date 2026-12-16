@@ -97,6 +97,15 @@ def outcome(result: subprocess.CompletedProcess[str], limit: int = 300) -> tuple
 
 
 @dataclasses.dataclass(frozen=True)
+class QueueAttention:
+    """キューの再判定の伝言に載せる`atk status`の要対応の集計。  pyfltr: allow-comment"""
+
+    processing_long: int
+    observation_unknown: int
+    oldest_wis: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True)
 class AgentsServer:
     """agents_serverの層の部品。`_atk`からimportできないため、起動層（`atk.py`）が渡す。  pyfltr: allow-comment"""
 
@@ -110,9 +119,15 @@ class AgentsServer:
 
     pyfltr: allow-comment
     """
+    queue_attention: Callable[[pathlib.Path, float], QueueAttention | None] | None = None
+    """`atk status`と同じ判定で長い処理中・観測の根拠不足の件数と古い最大3件を返す。  pyfltr: allow-comment"""
 
 
 _server: AgentsServer | None = None
+
+
+def queue_attention_collector() -> Callable[[pathlib.Path, float], QueueAttention | None] | None:
+    return None if _server is None else _server.queue_attention
 
 
 @contextlib.contextmanager

@@ -150,7 +150,27 @@ def _parse(raw: object) -> tuple[dict[str, float], bool]:
     return done, complete
 
 
-def record(directory: pathlib.Path, session_id: str | None, keys: list[str], at: float | None = None) -> None:
+def efficiency_wi(directory: pathlib.Path) -> str | None:
+    """直近の効率の点検（`efficiency`）でつないだWIのファイル名。未記録・読取不能はNone。  pyfltr: allow-comment"""
+    try:
+        raw = json.loads((directory / FILE).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    item = raw.get("efficiency")
+    wi = item.get("wi") if isinstance(item, dict) else None
+    return wi if isinstance(wi, str) and wi else None
+
+
+def record(
+    directory: pathlib.Path,
+    session_id: str | None,
+    keys: list[str],
+    at: float | None = None,
+    *,
+    wi: str | None = None,
+) -> None:
     """現在のオーケストレーターが、済ませた仕事の実施時刻を記録する。  pyfltr: allow-comment
 
     他の会話からは記録を変えずに失敗する。
@@ -160,6 +180,11 @@ def record(directory: pathlib.Path, session_id: str | None, keys: list[str], at:
     unknown = [key for key in keys if key not in KEYS]
     if unknown or not keys:
         raise ValueError(f"定期の仕事の名前は{'・'.join(KEYS)}のどれかを指定する")
+    if wi is not None:
+        if "efficiency" not in keys:
+            raise ValueError("--wiはefficiencyの記録と一緒に指定する")
+        if not wi or "/" in wi or "\\" in wi:
+            raise ValueError("--wiにはWIのファイル名を指定する")
     stamp = time.time() if at is None else at
     lock_path = directory / "periodic.lock"
     with lock_path.open("a+b") as handle:
@@ -172,7 +197,10 @@ def record(directory: pathlib.Path, session_id: str | None, keys: list[str], at:
             if not isinstance(current, dict):
                 current = {}
             for key in keys:
-                current[key] = {"at": stamp, "session_id": session_id}
+                entry: dict[str, Any] = {"at": stamp, "session_id": session_id}
+                if key == "efficiency" and wi is not None:
+                    entry["wi"] = wi
+                current[key] = entry
             atomic_write(directory / FILE, json.dumps(current, ensure_ascii=False))
         finally:
             file_lock.release_lock(handle)
