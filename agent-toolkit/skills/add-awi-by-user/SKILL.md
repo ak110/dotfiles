@@ -64,7 +64,7 @@ description: >
    - 原稿確定・不採用・登録0件の前にintake-requestの手順6を再点検する。
      選好を要する不採用はintake-requestの手順7で確認し、未調査や根拠の薄い候補の撤回だけなら残る検討へ戻る。
    - 起草者は`agent-toolkit:draft-wi`「保存前の確認」と、起草者と前提を共有しない担当の起動契約`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の「入力」に従う。
-     新規原稿では`agent-toolkit:draft-wi/SKILL.md`の「由来と`source`」で決めた値をfrontmatterに入れてから、検収者へ渡す。
+     新規原稿では`agent-toolkit:wi-provenance/SKILL.md`の「由来と`source`」で決めた値をfrontmatterに入れてから、検収者へ渡す。
      更新では保存済みの値を保つ。
      独立検収者から、原稿の冒頭を確認した範囲と検収結果を受け取る。
      保存する原稿は1件ごとに、初回は同じ親契約で独立検収する。

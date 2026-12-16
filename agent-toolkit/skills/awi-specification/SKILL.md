@@ -10,7 +10,7 @@ description: >
 
 通常AWIの起草者と検収者が、変更内容、成立の根拠、完成の判定を本文から一意に読めるようにする。
 起草・保存の工程と本文の節の構成は`agent-toolkit:draft-wi`、要求の由来・承認・逐語引用は`agent-toolkit:wi-provenance`が持つ。
-鉤括弧だけで示す節名は、本書、`agent-toolkit:draft-wi/SKILL.md`、`agent-toolkit:wi-provenance/SKILL.md`のうちその見出しの本文を持つ文書の節を指す（draft-wiの「分けた節の案内」は移した先を示すだけである）。
+鉤括弧だけで示す節名は、本書、`agent-toolkit:draft-wi/SKILL.md`、`agent-toolkit:wi-provenance/SKILL.md`のうちその見出しの本文を持つ文書の節を指す。
 
 ## 反映内容と反映先
 

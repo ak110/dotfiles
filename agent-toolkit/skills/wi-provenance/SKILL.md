@@ -10,7 +10,7 @@ description: >
 
 起草・検収・処理の担当が、ユーザーが求めた範囲とエージェントが補った条件を要求ごとに分け、出所を再取得できるようにする。
 起草・保存の工程は`agent-toolkit:draft-wi`、通常AWIの成立性と完成条件は`agent-toolkit:awi-specification`が持つ。
-鉤括弧だけで示す節名は、本書、`agent-toolkit:draft-wi/SKILL.md`、`agent-toolkit:awi-specification/SKILL.md`のうちその見出しの本文を持つ文書の節を指す（draft-wiの「分けた節の案内」は移した先を示すだけである）。
+鉤括弧だけで示す節名は、本書、`agent-toolkit:draft-wi/SKILL.md`、`agent-toolkit:awi-specification/SKILL.md`のうちその見出しの本文を持つ文書の節を指す。
 
 ## 由来と承認の形式
 
