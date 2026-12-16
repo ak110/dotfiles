@@ -67,6 +67,12 @@ def test_integration_checks_only_changed_statusline_version(
 
     monkeypatch.setattr(_pyfltr_precommit_statusline.process_tree, "run_with_timeout", run)
     launched: list[str] = []
+    actual_which = pyfltr_precommit.shutil.which
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil,
+        "which",
+        lambda name, **kwargs: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kwargs),
+    )
 
     def lint(*_args: object, **_kwargs: object) -> int:
         launched.append("lint")
