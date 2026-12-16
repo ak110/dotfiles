@@ -135,11 +135,12 @@ def create_backend(
     log_directory: pathlib.Path | None,
     validate_session_id: IdentityValidator | None = None,
     before_held_reply: Callable[[SessionState], Awaitable[None]] | None = None,
+    on_held_reply_undelivered: Callable[[str, str, str, str], None] | None = None,
 ) -> Backend:
     """engine名に対応するbackendを生成する。
 
     `expire_session`はClaudeのbackendだけが使う。  pyfltr: allow-comment
-    `log_directory`と`before_held_reply`はAntigravityのbackendだけが使う。  pyfltr: allow-comment
+    `log_directory`・`before_held_reply`・`on_held_reply_undelivered`はAntigravityのbackendだけが使う。  pyfltr: allow-comment
     """
     if engine == CODEX_ENGINE:
         return codex_backend.AppServerManager(
@@ -168,6 +169,7 @@ def create_backend(
             validate_session_id=validate_session_id,
         )
         backend.before_held_reply = before_held_reply
+        backend.on_held_reply_undelivered = on_held_reply_undelivered
         return backend
     if engine == "opencode":
         return opencode_backend.OpenCodeManager(

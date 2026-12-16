@@ -1,13 +1,16 @@
 ---
-verified-digest: e9505d0aa5cf6d8bae1325a7f67dcf057d810784677bc4530a421a26e8439e00
+verified-digest: 7d4d9808d97070dd402ebef9fe9098d46e480629d42a73f61f8fef06927c0360
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
-  agents_serverの担当の引き取り、後任の予約、照会の所有境界、waitの取り出し・案内の記録・応答配送を変える時と、
+  agents_serverの担当の引き取り、`session_registry.py`の後任の予約と確定、`service_context.py`の照会範囲の引継ぎ、
+  waitの取り出し・案内の記録・応答配送を変える時と、
   これらのコードに触れた変更を検査せずに統合した後に、委譲1件と移譲2回までの順序を確かめる時に使う。
 verifies:
   - agent-toolkit/agent_toolkit/_agents_server/delegation_ownership.py
   - agent-toolkit/agent_toolkit/_agents_server/service_handoff.py
+  - agent-toolkit/agent_toolkit/_common/session_registry.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_context.py
   - agent-toolkit/agent_toolkit/_agents_server/service_session_control.py
   - agent-toolkit/agent_toolkit/_agents_server/service_session_local.py
   - agent-toolkit/agent_toolkit/_agents_server/service_start_requests.py
@@ -135,7 +138,12 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   他の書込主体に残る結果の回収・0件の判定値・重複の防止は`_agents_server/wait_origins_test.py`で確かめる。
   実際の待機から点検への取り込みと、材料が変わらない時の起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
 
+2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて「実行」のモデルと実装の回帰試験を再実行し、合計48件が成功した。
+モデルと合成した記録の試験で、実サービスでの所有移譲を確認したものではない。
+
 ## 追従
+
+検証対象の操作で共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
 
 対象を変更したときは、`agent-basics:formal-verification`の追従の手順に従う。
 正常な予約と拒否、2回の所有移譲、照会の前後、取消と応答消失からの再取得に実際に到達したことを確かめ、負の対照が構文エラーでなく元の性質違反で失敗することを確かめる。

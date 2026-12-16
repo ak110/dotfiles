@@ -153,6 +153,16 @@ hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`
 
 スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えたときは、`.claude/skills/verify/references/startup-body-references.md`を全文読んで従う。
 
+### WIの処理候補
+
+1. 新しい隔離環境で「操作」の手順1〜3に従い、識別用のoriginが`https://github.com/example/verify`の使い捨てのリポジトリ`<S>/target`を作る。
+   系統は登録せず、投入と一覧のどちらにも`--target-branch`を渡さない。
+2. `<S>/work/body.md`へH1と本文を持つ原稿を書き、`<sandbox> run <S> select-add atk wi add --target-repo <S>/target --body-file <S>/work/body.md`でAWIを1件投入する。
+3. `<sandbox> run <S> select-local atk wi list --state=processable --selection-candidates --target-repo <S>/target --skip-pull --jsonl`を実行する。
+   終了コード0で、投入したWIが`"ready":true`の1行として出る。
+   この一覧はローカルの作業ツリーを使う。
+   `--target-repo github.com/example/verify`のようにURLを渡すと「ローカルパスとして存在しない」で終了コード2になる。
+
 ### WIの投入から採用まで
 
 AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用で終える。

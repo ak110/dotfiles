@@ -118,6 +118,54 @@ def test_timeline_reports_stage_times_waits_and_counts(tmp_path: pathlib.Path, m
     assert timeline["review_count"] == 2
 
 
+@pytest.mark.parametrize(
+    ("latest", "show_handoff"),
+    [
+        ("context_handoff", True),
+        ("other", False),
+        ("other_lane", False),
+        ("wrong_phase", False),
+        ("corrupt", False),
+        ("missing", False),
+        ("newer_phase", False),
+    ],
+)
+def test_timeline_only_displays_current_valid_capacity_handoff(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, latest: str, show_handoff: bool
+) -> None:
+    record, record_path = _setup(tmp_path, monkeypatch)
+    reports = lane_timeline.lane_report.reports_directory(record_path)
+    prior = reports / f"{LANE}-{(NOW - 60) * 1_000_000_000}-blocked.json"
+    raw = {
+        "lane_id": LANE,
+        "phase": "blocked",
+        "head": HEAD,
+        "summary": "担当を交代",
+        "blocker": {"kind": "context_handoff", "detail": "表示に載せない状況の詳細"},
+    }
+    prior.write_text(json.dumps(raw), encoding="utf-8")
+    phase = "plan_ready" if latest == "newer_phase" else "blocked"
+    current = reports / f"{LANE}-{(NOW - 30) * 1_000_000_000}-{phase}.json"
+    entries = [*lane_timeline.report_entries(record_path, LANE), (NOW - 30, phase, current)]
+    if latest == "other":
+        raw["blocker"] = {"kind": "other", "detail": "旧来の任意の理由"}
+    if latest == "other_lane":
+        raw["lane_id"] = "lane-other"
+    if latest == "wrong_phase":
+        raw["phase"] = "plan_ready"
+    if latest != "missing":
+        current.write_text("{" if latest == "corrupt" else json.dumps(raw), encoding="utf-8")
+    timeline = lane_timeline.collect(record, record_path, NOW, {}, entries)
+    stages = timeline["stages"]
+    assert stages[-1]["phase"] == phase
+    assert ("blocker_kind" in stages[-1]) is show_handoff
+    assert "blocker_kind" not in stages[-2]
+    assert ("blocked (context_handoff)" in "\n".join(snapshot._timeline_lines(timeline))) is show_handoff
+    assert "表示に載せない状況の詳細" not in json.dumps(timeline, ensure_ascii=False)
+    retired = lane_timeline.collect(record, pathlib.Path(), NOW, {}, entries)
+    assert "blocker_kind" not in retired["stages"][-1]
+
+
 def test_timeline_marks_missing_records_as_unrecorded(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     record, record_path = _setup(tmp_path, monkeypatch)
     for path in lane_records.integration_directory(record).rglob("record.json"):

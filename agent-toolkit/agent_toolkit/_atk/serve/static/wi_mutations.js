@@ -2,7 +2,8 @@ import {
   MUTABLE_STATES, PROCESSABLE_STATES, TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, repositoryName, wiState
 } from "./wi_state.js";
 import {
-  api, clearDialogMessages, deliverOperationMessage, firstInvalid, openDialog, runPending, setFieldError,
+  api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
+  firstInvalid, openDialog, runPending, setFieldError,
   setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
@@ -62,13 +63,12 @@ function reportUnconfirmedSave(key, error, button) {
   return true;
 }
 
-function mutationFailureMessage(key, failure, error) {
+function mutationFailureRecovery(key, error) {
   const recoveryRequired = error.payload?.code === 'edit_conflict' || wiState.detailRefreshRequired;
-  if (!recoveryRequired) return failure;
+  if (!recoveryRequired) return '';
   wiState.detailRefreshRequired = true;
   syncDetailMutationAvailability();
-  const recovery = `${key}は外部で更新されました。${DETAIL_CONFLICT_RECOVERY}`;
-  return `${failure} ${recovery}`;
+  return ` ${key}は外部で更新されました。${DETAIL_CONFLICT_RECOVERY}`;
 }
 
 // 操作の対象と開いている詳細の同一性は、操作で変わり得る状態を除き、詳細を開いた単位とファイル名で判定する。
@@ -128,19 +128,18 @@ async function runDetailMutation(pendingKey, pendingOptions, request, successMes
     }
     if (error.payload?.code === 'sync_incomplete' &&
         sessionGeneration === wiState.detailSessionGeneration && wiState.currentEntry?.filename === filename) {
-      const message = error.message;
       wiState.detailReloadDeferred = false;
       if (pendingKey === 'delete') {
         closeDetailDialog({force: true});
         await loadEntries({showLoading: false, timing: operation.timing});
-        deliverOperationMessage(message, true);
+        deliverOperationFailure(error);
       } else {
-        wiState.syncIncompleteNotice = {sessionGeneration, filename, message};
+        wiState.syncIncompleteNotice = {sessionGeneration, filename, message: detailFailureMessage(error)};
         // 応答はローカル保存済みを保証する。保存した値を表示へ切り替え、後続の編集では通常の入力保持へ戻す。
         setDetailMode('view');
         await reloadOpenDetailFromExternalChange({timing: operation.timing});
         await loadEntries({showLoading: false, timing: operation.timing});
-        deliverOperationMessage(message, true);
+        deliverOperationFailure(error);
       }
       operation.end('sync-incomplete');
       return;
@@ -192,9 +191,11 @@ export async function saveEntry() {
       }
     }
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
-    const failure = `${key}を保存できませんでした。 ${error.message}`;
     if (!reportUnconfirmedSave(key, error, byId('save-entry-button'))) {
-      deliverOperationMessage(mutationFailureMessage(key, failure, error), true);
+      const recovery = mutationFailureRecovery(key, error);
+      deliverOperationFailure(error, {
+        prefix: `${key}を保存できませんでした。 `, recovery, inputMode: wiState.detailRefreshRequired ? '' : 'edit'
+      });
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('edit-content').focus();
   }
@@ -257,14 +258,13 @@ export async function saveAnswer({next = false} = {}) {
       }
     }
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
-    const failure = `${key}へ${word}できませんでした。 ${error.message}`;
     if (advance) {
       wiState.waitingAdvancePending = false;
       syncDetailMutationAvailability();
     }
     const button = byId(advance ? 'save-next-answer-button' : 'save-answer-button');
     if (!reportUnconfirmedSave(key, error, button)) {
-      deliverOperationMessage(mutationFailureMessage(key, failure, error), true);
+      deliverOperationFailure(error, {prefix: `${key}へ${word}できませんでした。 `, recovery: mutationFailureRecovery(key, error)});
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('answer-input').focus();
   } finally {
@@ -299,7 +299,7 @@ export async function confirmReport({next = false} = {}) {
       `${key}を確認済みにしました。`, advance ? waitingAdvancer({...entry}, sessionGeneration) : null));
   } catch (error) {
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
-    deliverOperationMessage(mutationFailureMessage(key, `${key}を確認済みにできませんでした。 ${error.message}`, error), true);
+    deliverOperationFailure(error, {prefix: `${key}を確認済みにできませんでした。 `, recovery: mutationFailureRecovery(key, error)});
   } finally {
     if (advance) wiState.waitingAdvancePending = false;
     syncDetailMutationAvailability();
@@ -335,9 +335,11 @@ export async function saveUserComment() {
     if (error.payload?.code === 'edit_conflict' &&
         await (reloadUserCommentAfterConflict(key, sessionGeneration, matchesSaved))) return;
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
-    const failure = `${key}のユーザーコメントを保存できませんでした。 ${error.message}`;
     if (!reportUnconfirmedSave(key, error, byId('save-user-comment-button'))) {
-      deliverOperationMessage(failure, true);
+      deliverOperationFailure(error, {
+        prefix: `${key}のユーザーコメントを保存できませんでした。 `,
+        inputMode: wiState.detailRefreshRequired ? '' : 'user-comment'
+      });
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) input.focus();
   }
@@ -366,7 +368,10 @@ export async function transitionDetail(action) {
       button: byId(action === 'adopt' || action === 'reject' ? `confirm-${action}-button` : `${action}-button`)
     }, timing => api(`/api/entries/${action}`, {method: 'POST', body: JSON.stringify(payload), timing}), `${key}を${completedAction}。`));
   } catch (error) {
-    deliverOperationMessage(`${key}を処理できませんでした。 ${error.message}`, true);
+    deliverOperationFailure(error, {
+      prefix: `${key}を処理できませんでした。 `,
+      inputMode: !wiState.detailRefreshRequired && (action === 'adopt' || action === 'reject') ? `decide-${action}` : ''
+    });
   }
 }
 
@@ -409,15 +414,15 @@ export async function deleteEntry(event) {
       container: byId('delete-form'), button: byId('delete-submit-button')
     }, timing => api('/api/entries/remove', {method: 'POST', body: JSON.stringify(payload), timing}), `${key}を削除しました。`));
   } catch (error) {
-    const failure = `${key}を削除できませんでした。 ${error.message}`;
+    const prefix = `${key}を削除できませんでした。 `;
     if (error.payload?.code === 'edit_conflict' && byId('detail-dialog').open) {
       invalidateDeleteConfirmation();
       wiState.detailRefreshRequired = true;
       syncDetailMutationAvailability();
-      setTextMessage('detail-alert', `${failure} ${DELETE_CONFLICT_MESSAGE}`);
+      setTextMessage('detail-alert', detailFailureMessage(error, prefix, ` ${DELETE_CONFLICT_MESSAGE}`));
       byId('detail-dialog-body').focus();
     } else {
-      deliverOperationMessage(failure, true);
+      deliverOperationFailure(error, {prefix});
       if (byId('delete-dialog').open) byId('delete-close-button').focus();
     }
   }

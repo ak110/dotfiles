@@ -53,15 +53,26 @@ export async function api(path, {timing = {}, ...options} = {}) {
     }
     return payload;
   } catch (error) {
-    error.message = diagnostic('WI', SERVE_HOST, `${WI_ROOT} / ${target}`, error.message);
+    error.wiReason = error.message;
+    error.message = diagnostic('WI', SERVE_HOST, `${WI_ROOT} / ${target}`, error.wiReason);
     throw error;
   }
 }
 
-export function setTextMessage(id, message) {
+export function detailFailureMessage(error, prefix = '', recovery = '') {
+  const message = `${prefix}${error.wiReason ?? error.message}${recovery}`;
+  return error.wiReason === undefined ? message : `${message} ${diagnostic('WI', SERVE_HOST, WI_ROOT, '')}`;
+}
+
+export function setTextMessage(id, message, {inputMode = ''} = {}) {
   const element = byId(id);
   element.textContent = message;
   element.hidden = !message;
+  if (id === 'detail-alert') element.dataset.inputMode = inputMode;
+}
+
+export function clearDetailInputFailure(mode) {
+  if (byId('detail-alert').dataset.inputMode === mode) setTextMessage('detail-alert', '');
 }
 
 function setOperationReferenceText(element, message, filenames) {
@@ -162,7 +173,14 @@ function topmostDialog() {
   return null;
 }
 
-export function deliverOperationMessage(message, isError = false, filenames = []) {
+export function deliverOperationFailure(error, {prefix = '', recovery = '', inputMode = ''} = {}) {
+  const message = topmostDialog()?.id === 'detail-dialog'
+    ? detailFailureMessage(error, prefix, recovery)
+    : `${prefix}${error.message}${recovery}`;
+  deliverOperationMessage(message, true, [], {inputMode});
+}
+
+export function deliverOperationMessage(message, isError = false, filenames = [], {inputMode = ''} = {}) {
   const dialog = topmostDialog();
   if (!dialog) {
     showToast(message, isError, filenames);
@@ -174,6 +192,7 @@ export function deliverOperationMessage(message, isError = false, filenames = []
   const target = byId(`${name}-${isError ? 'alert' : 'status'}`);
   setOperationReferenceText(target, message, filenames);
   target.hidden = !message;
+  if (name === 'detail' && isError) target.dataset.inputMode = inputMode;
   setTextMessage(`${name}-${isError ? 'status' : 'alert'}`, '');
 }
 

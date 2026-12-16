@@ -66,10 +66,15 @@ def _section_problems(fields: list[tuple[str, str]]) -> list[str]:
             blocks.append({"扱い": value})
         elif blocks:
             blocks[-1].setdefault(name, value)
-    if previous_findings:
-        if previous_findings == ["なし"] and not blocks:
-            return []
-        return ["`前回指摘: なし`は前回指摘が0件の原稿にだけ、同じ原稿の`扱い:`と併用せず1回示す"]
+    if "" in previous_findings:
+        return ["`前回指摘:`の値は欄名と同じ行に書く（0件なら`前回指摘: なし`）"]
+    no_findings = sum(value.startswith("なし") for value in previous_findings)
+    if no_findings:
+        if blocks:
+            return ["`前回指摘: なし`は、同じ原稿の`扱い:`と併用できません"]
+        if no_findings > 1:
+            return ["`前回指摘: なし`で始まる0件の申告は1回だけ書く"]
+        return []
     if not blocks:
         return ["`扱い:`の行がありません"]
     problems = []

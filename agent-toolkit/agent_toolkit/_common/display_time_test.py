@@ -39,3 +39,17 @@ def test_iso_text_is_shown_in_local_time_and_unparsable_text_is_kept():
     assert display_time.format_display_iso("2026-12-01T13:50:05+09:00", seconds=True) == local
     assert display_time.format_display_iso("壊れた値") == "壊れた値"
     assert display_time.format_display_iso("") == "不明"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("2026-12-01T13:50:05.001001+09:00", "2026-12-01 13:50:05.001001+09:00"),
+        ("2026-12-01T01:20:05-03:30", "2026-12-01 01:20:05-03:30"),
+        ("2026-12-01T04:50:05Z", "2026-12-01 04:50:05+00:00"),
+        ("2026-12-01T04:50:05", "不明"),
+    ],
+)
+def test_display_time_with_offset_preserves_source_offset_and_full_precision(source: str, expected: str) -> None:
+    value = datetime.datetime.fromisoformat(source)
+    assert display_time.format_display_time_with_offset(value) == expected

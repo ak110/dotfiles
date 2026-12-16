@@ -14,12 +14,34 @@ import pytest
 
 from agent_toolkit._agents_server import launch_requests_materials, mcp_tools
 from agent_toolkit._agents_server.launch_requests_continuation import continuation_prompt
+from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _actionable_message, _observed_input_params
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+@pytest.mark.parametrize("length", [40, 64])
+def test_prepare_exec_review_rejects_missing_full_head(tmp_path: pathlib.Path, length: int) -> None:
+    repo = init_repository(tmp_path, commit_message="initial")
+    missing_head = "f" * length
+    document = repo / "exec-review.subagent.md"
+
+    with pytest.raises(LaunchInputError, match="委譲先は起動していない") as error:
+        launch_requests_materials.prepare_exec_review_head(document, {"対象HEAD": missing_head}, str(repo))
+
+    assert f"git rev-parse {missing_head}" in error.value.next_action
+
+
+def test_prepare_exec_review_preserves_existing_full_head(tmp_path: pathlib.Path) -> None:
+    repo = init_repository(tmp_path, commit_message="initial")
+    head = git_output(repo, "rev-parse", "HEAD")
+    document = repo / "exec-review.subagent.md"
+    inputs = {"対象HEAD": head, "round": "1"}
+
+    assert launch_requests_materials.prepare_exec_review_head(document, inputs, str(repo)) == inputs
 
 
 @pytest.mark.parametrize("review_kind", ["初回レビュー", "再レビュー", "引き継ぎ再レビュー"])

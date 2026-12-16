@@ -390,7 +390,20 @@ def _print_named_staleness(args: argparse.Namespace, private_notes: pathlib.Path
         print(json.dumps({"filename": name, "staleness": _staleness(text, worktree, now, base=base)}, ensure_ascii=False))
 
 
+def _filter_closed_range(
+    selected: list[_wi_entries.EntryRecord],
+    since: datetime.datetime | None,
+    until: datetime.datetime | None,
+) -> list[_wi_entries.EntryRecord]:
+    if since is None and until is None:
+        return selected
+    return [entry for entry in selected if _wi_filters.closed_matches(entry[2], entry[3], entry[4], since, until)]
+
+
 def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+    since = getattr(args, "closed_since", None)
+    until = getattr(args, "closed_until", None)
+    ranged = since is not None or until is not None
     filenames = getattr(args, "staleness_for", None)
     candidate_only = getattr(args, "selection_candidates", False)
     if candidate_only and (
@@ -414,8 +427,10 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if filenames:
         _validate_named_staleness_options(args)
     baseline = _wi_snapshot.read(args.new_since) if getattr(args, "new_since", None) is not None else None
-    background_sync.prepare_read(private_notes, skip=args.skip_pull, force=getattr(args, "pull", False))
-    if not args.skip_pull and (
+    force_pull = getattr(args, "pull", False)
+    skip_pull = args.skip_pull or (ranged and not force_pull)
+    background_sync.prepare_read(private_notes, skip=skip_pull, force=force_pull)
+    if not skip_pull and (
         (reconciled := _lease.reconcile(private_notes, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()))
         and (guidance := _lease.unleased_guidance(reconciled.unleased))
     ):
@@ -426,7 +441,9 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     texts = EntryTexts()
     undecodable: list[pathlib.Path] = []
     all_entries = tuple(
-        _wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts, indexed=True, on_undecodable=undecodable.append)
+        _wi_entries.iter_entries(
+            private_notes, WI_STATES, None, texts=texts, indexed=not ranged, on_undecodable=undecodable.append
+        )
     )
     _wi_entries.warn_undecodable(undecodable)
     configured = getattr(args, "configured_repos", False)
@@ -452,8 +469,8 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
 
     output = getattr(args, "snapshot_output", None)
     snapshots = configured_repo_snapshot(private_notes, repositories, entries=all_entries) if configured else ()
-    candidate_list = baseline is None and "processable" in args.status
-    recorded = _wi_snapshot.record_list_start(
+    candidate_list = not ranged and baseline is None and "processable" in args.status
+    recorded = (not ranged or output is not None) and _wi_snapshot.record_list_start(
         private_notes,
         all_entries,
         configured_start=configured_start,
@@ -492,6 +509,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                     or _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(entry[4], entry[2]), args.merge_branch)
                 )
             ]
+            selected = _filter_closed_range(selected, since, until)
             total += len(selected)
             if args.count:
                 continue
@@ -550,6 +568,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _print_candidates((RepositorySnapshot(repository, tuple(selected), readiness, private_notes),))
         return
 
+    selected = _filter_closed_range(selected, since, until)
     if args.count:
         print(len(selected))
         return

@@ -1,4 +1,5 @@
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ import sync_generated_files as subject
 from agent_toolkit._agents_server.launch_requests import validate_start_inputs
 from agent_toolkit._common import agents_server_tools, context_policy, task_documents
 from agent_toolkit._testing.delegation_contract_support import _generated_input_errors
+from agent_toolkit._testing.git_repository import init_repository
 
 
 def test_runs_all_generators_in_order(monkeypatch) -> None:
@@ -38,7 +40,106 @@ def test_aggregates_failures_without_stopping(monkeypatch, capsys) -> None:
     monkeypatch.setattr(subject, "sync_context_settings", lambda: None)
     assert subject.main([]) == 1
     assert called == list(subject.GENERATORS)
-    assert subject.GENERATORS[0] in capsys.readouterr().err
+    raw = capsys.readouterr().err
+    errors = _formatter_errors(raw)
+    assert {error["file"] for error in errors} == set(subject.GENERATORS[::2])
+    assert all(error["message"].startswith("生成に失敗。") for error in errors)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "generator_exit", "expected"),
+    [(["--fail-on-change"], 0, 1), ([], 0, 0), (["--fail-on-change"], 1, 1)],
+)
+def test_sync_reports_only_changes_it_made(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arguments: list[str],
+    generator_exit: int,
+    expected: int,
+) -> None:
+    repo = init_repository(
+        tmp_path,
+        files={
+            "unrelated.txt": "original",
+            "役割 文書.txt": "before",
+            "generated.txt": "before",
+            "restored.txt": "canonical",
+            "removed.txt": "obsolete",
+        },
+        commit_message="生成物の旧版を保存",
+    )
+    (repo / "unrelated.txt").write_text("work in progress", encoding="utf-8")
+    (repo / "役割 文書.txt").write_text("stale", encoding="utf-8")
+    (repo / "restored.txt").write_text("stale", encoding="utf-8")
+
+    def update_contracts() -> None:
+        (repo / "役割 文書.txt").write_text("canonical", encoding="utf-8")
+
+    def update_generated(_path: str) -> int:
+        (repo / "generated.txt").write_text("canonical", encoding="utf-8")
+        (repo / "restored.txt").write_text("canonical", encoding="utf-8")
+        (repo / "added.txt").write_text("new", encoding="utf-8")
+        (repo / "removed.txt").unlink(missing_ok=True)
+        return generator_exit
+
+    monkeypatch.setattr(subject, "REPO_ROOT", repo)
+    monkeypatch.setattr(subject, "sync_quality_principles", update_contracts)
+    monkeypatch.setattr(subject, "sync_return_contracts", lambda: None)
+    monkeypatch.setattr(subject, "sync_input_contracts", lambda: None)
+    monkeypatch.setattr(subject, "sync_context_settings", lambda: None)
+    monkeypatch.setattr(subject, "run_generator", update_generated)
+    assert subject.main(arguments) == expected
+    output = capsys.readouterr().err
+    assert (repo / "役割 文書.txt").read_text(encoding="utf-8") == "canonical"
+    assert (repo / "generated.txt").read_text(encoding="utf-8") == "canonical"
+
+    if generator_exit:
+        assert "生成に失敗" in output
+        assert "同期で生成物を更新" not in output
+    elif arguments:
+        assert [
+            error["file"] for error in _formatter_errors(output) if error["message"].startswith("同期で生成物を更新。")
+        ] == [
+            "added.txt",
+            "generated.txt",
+            "removed.txt",
+            "restored.txt",
+            "役割 文書.txt",
+        ]
+        assert "uv run --frozen python scripts/sync_generated_files.py" in output
+        assert subject.main(arguments) == 0
+        assert not capsys.readouterr().err
+    else:
+        assert not output
+
+
+def _formatter_errors(output: str) -> list[dict[str, str]]:
+    config = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    pattern = config["tool"]["pyfltr"]["custom-commands"]["sync-generated-files"]["error-pattern"]
+    return [match.groupdict() for line in output.splitlines() if (match := re.fullmatch(pattern, line))]
+
+
+@pytest.mark.parametrize(
+    ("function", "arguments", "message"),
+    [
+        ("sync_quality_principles", [], "契約本文の同期に失敗"),
+        ("_worktree_changes", ["--fail-on-change"], "同期の差分確認に失敗"),
+    ],
+)
+def test_formatter_receives_failure_as_diagnostic(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], function: str, arguments: list[str], message: str
+) -> None:
+    def fail(*_args: object) -> None:
+        raise OSError("同期テスト")
+
+    monkeypatch.setattr(subject, function, fail)
+    assert subject.main(arguments) == 1
+    [error] = _formatter_errors(capsys.readouterr().err)
+    assert error["file"] == "scripts/sync_generated_files.py"
+    assert error["severity"] == "error"
+    assert error["message"].startswith(message)
+    assert "次の操作:" in error["message"]
 
 
 @pytest.mark.parametrize("arguments,code", [(["--help"], 0), (["--check"], 2), (["--unknown"], 2), (["extra"], 2)])

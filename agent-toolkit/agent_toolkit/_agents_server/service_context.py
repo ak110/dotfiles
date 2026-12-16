@@ -482,10 +482,11 @@ class ServiceManagers:
 
     @staticmethod
     def _unfinished(manager: AgentsServerManager) -> bool:
-        """実行中のturn、自動再開待ち、再開・復旧の途中のどれかを持つか。  pyfltr: allow-comment"""
+        """実行中のturn、自動再開待ち、預かり追送、再開・復旧の途中のどれかを持つか。  pyfltr: allow-comment"""
         return bool(
             manager._pending_resumes
             or manager._recovery_attempts
+            or manager.has_held_replies()
             or any(not session.terminal or session.awaiting_auto_resume for session in manager.sessions.values())
         )
 

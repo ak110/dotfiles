@@ -1,0 +1,113 @@
+import json
+import re
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
+    _browser_harness_fixture,
+    _screen_harness_fixture,
+)
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_fixture,
+    _BrowserHarness,
+)
+from agent_toolkit._testing.serve_browser_wi_support import _FREE_FORM_UWI, _entry_path
+
+pytestmark = [pytest.mark.browser]
+
+_STORAGE_LABEL = "/home/demo/projects/fixtures/wi/notes"
+_REASON = "権限がありません"
+_NEXT_ACTION = "編集できる状態にしてから再試行してください。"
+
+
+async def _set_example_storage_label(route: playwright.async_api.Route) -> None:
+    response = await route.fetch()
+    html = await response.text()
+
+    def set_label(match: re.Match[str]) -> str:
+        bootstrap = json.loads(match[2])
+        bootstrap["wi_root"] = _STORAGE_LABEL
+        return match[1] + json.dumps(bootstrap, ensure_ascii=False) + match[3]
+
+    altered, matches = re.subn(r'(id="serve-bootstrap" type="application/json">)(.*?)(</script>)', set_label, html)
+    assert matches == 1
+    await route.fulfill(response=response, body=altered)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("answer", [False, True], ids=["body", "answer"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_detail_reason_and_action_precede_storage_in_browser(
+    browser_harness: _BrowserHarness, width: int, answer: bool
+) -> None:
+    page = browser_harness.page
+    await page.set_viewport_size({"width": width, "height": 840})
+    path = _entry_path(browser_harness.root, "target.md")
+    path.write_text(_FREE_FORM_UWI, encoding="utf-8")
+    url = f"{browser_harness.base_url}/?filename=target.md"
+    await page.route(url, _set_example_storage_label)
+    await page.goto(url)
+    detail = page.locator("#detail-dialog")
+    await detail.wait_for(state="visible")
+    if answer:
+        route_pattern, field, submit, action = "**/api/entries/answer", "#answer-input", "#save-answer-button", "へ回答"
+        await detail.locator(field).fill("合成の回答")
+    else:
+        await detail.locator("#detail-more summary").click()
+        await detail.locator("#edit-button").click()
+        route_pattern, field, submit, action = "**/api/entries/target.md", "#edit-content", "#save-entry-button", "を保存"
+        await detail.locator(field).fill(_FREE_FORM_UWI + "\n合成の追記\n")
+
+    async def fail_save(route: playwright.async_api.Route) -> None:
+        if route.request.method in {"PUT", "POST"}:
+            await route.fulfill(status=403, json={"error": _REASON, "next_action": _NEXT_ACTION})
+        else:
+            await route.continue_()
+
+    await page.route(route_pattern, fail_save)
+    await detail.locator(submit).click()
+    alert = detail.locator("#detail-alert")
+    expect = playwright.async_api.expect
+    expected = (
+        f"target.md{action}できませんでした。 {_REASON}。次の操作: {_NEXT_ACTION} ［WI / browser-test / {_STORAGE_LABEL}］"
+    )
+    await expect(alert).to_have_text(expected)
+    await expect(alert).to_be_in_viewport()
+    positions = await alert.evaluate(
+        """(element, labels) => {
+          const text = element.firstChild;
+          return labels.map(label => {
+            const start = text.textContent.indexOf(label);
+            const range = document.createRange();
+            range.setStart(text, start);
+            range.setEnd(text, start + 1);
+            const {left, top} = range.getBoundingClientRect();
+            return [top, left];
+          });
+        }""",
+        [_REASON, "次の操作", "［WI /"],
+    )
+    assert positions[0] < positions[1] < positions[2]
+    await expect(page.locator("#operation-notice")).to_be_hidden()
+    if not answer:
+        page.once("dialog", lambda confirmation: confirmation.accept())
+        await detail.locator("#cancel-detail-edit-button").click()
+        await expect(alert).to_be_hidden()
+        assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_outside_detail_toast_keeps_api_location_prefix(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    url = f"{browser_harness.base_url}/?filename=missing-permission.md"
+    await page.route(url, _set_example_storage_label)
+    await page.route(
+        "**/api/entries/missing-permission.md",
+        lambda route: route.fulfill(status=403, json={"error": _REASON, "next_action": _NEXT_ACTION}),
+    )
+    await page.goto(url)
+    await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_hidden()
+    await playwright.async_api.expect(page.locator("#operation-notice-message")).to_have_text(
+        f"［WI / browser-test / {_STORAGE_LABEL} / missing-permission.md］{_REASON}。次の操作: {_NEXT_ACTION}"
+    )

@@ -16,6 +16,7 @@ from agent_toolkit._atk.wait_ci_records import (
     _GH_JSON_FIELDS,
     _INFERRED_GITLAB_HOST,
     FollowTarget,
+    GitLabNotFound,
     JobRecord,
     RepositoryTarget,
     RunDiscovery,
@@ -147,6 +148,7 @@ def _gh_wait_pages(
     if not isinstance(pages, list) or not pages:
         raise RunListError(f"{endpoint}: GitHub APIのページが取得できない")
     rows: dict[int, dict[str, Any]] = {}
+    duplicate_checks: set[int] = set()
     totals: set[int] = set()
     issues: list[str] = []
     for page in pages:
@@ -158,7 +160,14 @@ def _gh_wait_pages(
             if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] <= 0:
                 issues.append(f"{endpoint}: 項目のIDを確認できない")
                 continue
-            rows[item["id"]] = item
+            item_id = item["id"]
+            if key == "check_runs" and (item_id in rows or item_id in duplicate_checks):
+                duplicate_checks.add(item_id)
+                rows.pop(item_id, None)
+            else:
+                rows[item_id] = item
+    if duplicate_checks:
+        issues.append(f"{endpoint}: 取得したページに重複したcheck runのIDあり")
     if limit is not None and (len(rows) >= limit or any(total >= limit for total in totals)):
         issues.append(f"{endpoint}: 検索上限{limit}件に到達")
     if totals != {len(rows)}:
@@ -236,27 +245,55 @@ def _gh_wait_suite_runs(
                 validated[run["databaseId"]] = run
         except RunListError as error:
             issues.append(str(error))
+    pending_registration: tuple[str, ...] = ()
     if not rows or issues:
-        if not rows:
-            issues.append(f"check suite {suite}: workflow run一覧から実行を確定できない")
         try:
             jobs, problems = _gh_wait_pages(
-                target, f"check-suites/{suite}/check-runs?filter=all&per_page=100", "check_runs", timeout
+                target, f"check-suites/{suite}/check-runs?filter=all&per_page=100", "check_runs", timeout, limit=1000
             )
             issues.extend(problems)
-            ids = {_gh_linked_run_id(target, job) for job in jobs}
-            for run_id in sorted(run for run in ids if run is not None and run not in validated):
+            if not rows and not jobs and not issues:
+                pending_registration = (f"check suite {suite}: 実行とcheck-runの登録反映待ち",)
+            ids: set[int] = set()
+            for job in jobs:
+                check_suite = job.get("check_suite")
+                head_sha = job.get("head_sha")
+                if (
+                    not isinstance(check_suite, dict)
+                    or type(check_suite.get("id")) is not int
+                    or check_suite["id"] != suite
+                    or not isinstance(head_sha, str)
+                    or head_sha.lower() != sha.lower()
+                ):
+                    issues.append(f"check suite {suite}: check-run {job['id']} の所属suiteかSHAを確認できない")
+                    continue
+                run_id = _gh_linked_run_id(target, job)
+                if run_id is None:
+                    issues.append(f"check suite {suite}: check-run {job['id']} のworkflow run IDを確認できない")
+                else:
+                    ids.add(run_id)
+            for run_id in sorted(ids - validated.keys()):
                 try:
                     item = _gh_wait_api(target, f"actions/runs/{run_id}", timeout)
-                    if not isinstance(item, dict) or item.get("id") != run_id:
+                    if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] != run_id:
                         raise RunListError(f"workflow run {run_id}: 個別照会のIDが一致しない")
+                    repository = item.get("repository")
+                    full_name = repository.get("full_name") if isinstance(repository, dict) else None
+                    head_sha = item.get("head_sha")
+                    if (
+                        not isinstance(full_name, str)
+                        or full_name.casefold() != target.project_path.casefold()
+                        or not isinstance(head_sha, str)
+                        or head_sha.lower() != sha.lower()
+                    ):
+                        raise RunListError(f"workflow run {run_id}: 個別照会のrepoまたはSHAが一致しない")
                     if (run := _gh_wait_record(item, target, suite, ref, sha)) is not None:
                         validated[run_id] = run
                 except RunListError as error:
                     issues.append(str(error))
         except RunListError as error:
             issues.append(str(error))
-    return RunDiscovery(list(validated.values()), tuple(dict.fromkeys(issues)))
+    return RunDiscovery(list(validated.values()), tuple(dict.fromkeys(issues)), pending_registration)
 
 
 def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_unpublished: bool) -> RunDiscovery:
@@ -286,6 +323,7 @@ def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_
             return RunDiscovery([])
         return RunDiscovery(list(candidates.values()), (*issues, str(error)))
     issues.extend(problems)
+    pending_registration: list[str] = []
     for suite in suites:
         app = suite.get("app")
         if not isinstance(app, dict) or not isinstance(app.get("slug"), str):
@@ -302,7 +340,8 @@ def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_
         for run in result.runs:
             candidates.setdefault(run["databaseId"], run)
         issues.extend(result.issues)
-    return RunDiscovery(list(candidates.values()), tuple(dict.fromkeys(issues)))
+        pending_registration.extend(result.pending_registration)
+    return RunDiscovery(list(candidates.values()), tuple(dict.fromkeys(issues)), tuple(dict.fromkeys(pending_registration)))
 
 
 def _waiting_run_list_fn(
@@ -610,7 +649,13 @@ def _run_forge_json_command(
         if failure.kind == "decode":
             return RunListError(f"{description} returned non-UTF-8 output: {failure.detail}")
         if failure.kind == "exit":
-            return RunListError(f"{description} failed (exit={failure.returncode}): {failure.stderr.strip()}")
+            kind = (
+                GitLabNotFound
+                if command[0] == "glab"
+                and re.search(r"\b(?:HTTP\s+404\b|404\s+(?:[a-z]+\s+)?Not Found\b)", failure.stderr, re.IGNORECASE)
+                else RunListError
+            )
+            return kind(f"{description} failed (exit={failure.returncode}): {failure.stderr.strip()}")
         return RunListError(f"{description} returned invalid JSON: {failure.detail}")
 
     return _json_command.run(command, subprocess_timeout, error_factory=error_factory, env=env, retry_read=True)

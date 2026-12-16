@@ -176,13 +176,44 @@ def _repo(record: registry.Record) -> pathlib.Path:
     return record.common
 
 
-def _ensure_available(record: registry.Record) -> None:
+def _ensure_owners_gone(record: registry.Record) -> None:
     if record.owner is not None and record.owner.exists():
         raise _Retained("試行の所有プロセスが生存している")
     if any(consumer.exists() for consumer in record.consumers):
         raise _Retained("試行の消費プロセスが生存している")
+
+
+def _ensure_available(record: registry.Record) -> None:
+    _ensure_owners_gone(record)
     if record.hold and record.phase != "creating":
         raise _Retained("試行の消費完了が明示されていない")
+
+
+def _integrated_branch_refs(repo: pathlib.Path) -> list[str]:
+    refs: list[str] = []
+    origin_head = _git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", allowed=(0, 1))
+    if origin_head.returncode == 0:
+        ref = origin_head.stdout.decode("utf-8", errors="surrogateescape").strip()
+        if ref:
+            refs.append(ref)
+    remotes = _git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin", allowed=(0, 1))
+    if remotes.returncode == 0:
+        for line in remotes.stdout.decode("utf-8", errors="surrogateescape").splitlines():
+            if line and line != "refs/remotes/origin/HEAD" and line not in refs:
+                refs.append(line)
+    entries = worktrees.list_worktrees(repo, timeout=command.LOCAL_QUERY_TIMEOUT_SECONDS)
+    if entries and not entries[0].bare and entries[0].head_ref:
+        main_ref = entries[0].head_ref
+        if main_ref.startswith("refs/heads/") and not main_ref.startswith(registry.REF_PREFIX) and main_ref not in refs:
+            refs.append(main_ref)
+    return refs
+
+
+def _is_integrated_into_tracked_branch(repo: pathlib.Path, head: str) -> bool:
+    for ref in _integrated_branch_refs(repo):
+        if _git(repo, "merge-base", "--is-ancestor", head, ref, allowed=(0, 1)).returncode == 0:
+            return True
+    return False
 
 
 class _InvocationReferences:
@@ -408,7 +439,74 @@ def _content_digest(target: pathlib.Path, metadata: os.stat_result) -> bytes:
     raise ValueError(f"ファイルの実体が不明: {target}")
 
 
-def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool) -> tuple[tuple[str, str], bool]:
+@dataclasses.dataclass(frozen=True)
+class _Snapshot:
+    state: tuple[str, str]
+    dirty: bool
+    has_submodules: bool = False
+
+
+def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty: bool) -> tuple[bytes, bool]:
+    if not registry.exists(sub_path):
+        if not allow_dirty:
+            raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+        return b"missing\0", True
+    metadata = sub_path.lstat()
+    if paths.is_link(metadata) or sub_path.is_junction():
+        raise ValueError("追跡ディレクトリがリンクに変化している")
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise ValueError(f"サブモジュールの実体がディレクトリではない: {sub_path}")
+    if not registry.exists(sub_path / ".git"):
+        entries = sorted(entry.name for entry in sub_path.iterdir())
+        if not entries:
+            return b"uninit\0", False
+        if not allow_dirty:
+            raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+        digest = hashlib.sha256()
+        for name in entries:
+            digest.update(os.fsencode(name) + b"\0")
+        return b"uninit-nonempty\0" + digest.digest(), True
+    sub_head = registry.oid(_line(sub_path, "rev-parse", "--verify", "HEAD"))
+    sub_status = _git(
+        sub_path,
+        "-c",
+        "core.fsmonitor=false",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+        "--no-renames",
+    ).stdout
+    sub_dirty = sub_head != expected_oid or bool(sub_status)
+    if sub_dirty and not allow_dirty:
+        raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+    digest = hashlib.sha256()
+    digest.update(sub_head.encode("ascii") + b"\0")
+    digest.update(sub_status + b"\0")
+    if sub_dirty:
+        digest.update(_git(sub_path, "diff", "HEAD").stdout + b"\0")
+        for entry in filter(None, sub_status.split(b"\0")):
+            if entry[:2] == b"??":
+                item = sub_path / os.fsdecode(entry[3:]).rstrip("/")
+                try:
+                    item_meta = item.lstat()
+                except FileNotFoundError:
+                    digest.update(b"M")
+                else:
+                    if not stat.S_ISDIR(item_meta.st_mode):
+                        digest.update(f"{item_meta.st_mode:06o}".encode("ascii"))
+                        digest.update(_content_digest(item, item_meta))
+    return b"init\0" + digest.digest(), sub_dirty
+
+
+def _snapshot(
+    record: registry.Record,
+    admin: pathlib.Path,
+    *,
+    allow_dirty: bool,
+    allow_integrated_head: bool = False,
+) -> _Snapshot:
     """処分の判定に使う状態を返す。 pyfltr: allow-comment
 
     無視対象は試行の中で生じた生成物として名前だけを照合し、処分の明示なしでも捨ててよい。
@@ -420,12 +518,17 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
         raise _Retained("試行でGit操作が進行中")
     index = _git(path, "ls-files", "-v", "--stage", "-z").stdout
     tracked: list[pathlib.Path] = []
+    submodules: list[tuple[pathlib.Path, str]] = []
     for entry in filter(None, index.split(b"\0")):
         header, name = entry.split(b"\t", 1)
-        tag, mode, _object, stage = header.split(b" ")
-        if tag != b"H" or stage != b"0" or mode not in {b"100644", b"100755", b"120000"}:
-            raise ValueError("submodule、競合または追跡状態が不明なファイルを含む")
-        tracked.append(path / name.decode("utf-8", errors="surrogateescape"))
+        tag, mode, obj, stage = header.split(b" ")
+        if tag != b"H" or stage != b"0" or mode not in {b"100644", b"100755", b"120000", b"160000"}:
+            raise ValueError("競合または追跡状態が不明なファイルを含む")
+        entry_path = path / name.decode("utf-8", errors="surrogateescape")
+        if mode == b"160000":
+            submodules.append((entry_path, obj.decode("ascii")))
+        else:
+            tracked.append(entry_path)
     status = _git(
         path,
         "-c",
@@ -450,10 +553,18 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
         else:
             changed = True
     head = registry.oid(_line(path, "rev-parse", "--verify", "HEAD"))
-    if not allow_dirty and (changed or untracked or head != record.initial):
+    if not allow_dirty and (changed or untracked or (head != record.initial and not allow_integrated_head)):
         raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+    submodule_digests: list[bytes] = []
+    submodule_dirty = False
+    for sub_path, expected_oid in submodules:
+        sub_digest, sub_is_dirty = _inspect_submodule(sub_path, expected_oid, allow_dirty=allow_dirty)
+        submodule_digests.append(os.fsencode(sub_path.relative_to(path)) + b"\0" + sub_digest)
+        submodule_dirty = submodule_dirty or sub_is_dirty
     tracked_paths = set(tracked)
-    tracked_dirs = {parent for item in tracked for parent in item.parents if parent.is_relative_to(path)}
+    submodule_paths = {sub_path for sub_path, _oid in submodules}
+    tracked_dirs = {parent for item in (*tracked, *submodule_paths) for parent in item.parents if parent.is_relative_to(path)}
+    covered_paths = set(covered)
     covered_dirs = {parent for item in covered for parent in item.parents if parent.is_relative_to(path)}
     extra: list[bytes] = []
     for directory, subdirs, files in os.walk(path, onerror=_fail_walk):
@@ -461,27 +572,38 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
         names = {entry.casefold() for entry in (*subdirs, *files)}
         if parent != path and (".git" in names or {"head", "objects", "refs"} <= names):
             raise ValueError("試行に入れ子のGitリポジトリがある")
+        subdir_set = set(subdirs)
+        kept_subdirs: list[str] = []
         for name in (*subdirs, *files):
             child = parent / name
-            if name in subdirs and child.is_junction():
+            is_dir = name in subdir_set
+            if is_dir and child.is_junction():
                 raise ValueError("試行の中にjunctionがある")
+            if child in submodule_paths:
+                continue
             if child in tracked_dirs:
                 if paths.is_link(child.lstat()):
                     raise ValueError("追跡ディレクトリがリンクに変化している")
-            elif (
-                child not in tracked_paths
-                and child != path / ".git"
-                and child not in covered_dirs
-                and not any(child.is_relative_to(item) for item in covered)
-            ):
+                if is_dir:
+                    kept_subdirs.append(name)
+            elif child in covered_paths:
+                continue
+            elif child not in tracked_paths and child != path / ".git" and child not in covered_dirs:
                 if not allow_dirty:
                     raise _Retained("Gitが示さない未追跡の内容（空のディレクトリなど）を含む")
                 extra.append(os.fsencode(child.relative_to(path)))
+                if is_dir:
+                    kept_subdirs.append(name)
+            elif is_dir:
+                kept_subdirs.append(name)
+        subdirs[:] = kept_subdirs
     digest = hashlib.sha256()
     digest.update(index)
     digest.update(status)
     for name in sorted(extra):
         digest.update(name + b"\0")
+    for sub_digest in sorted(submodule_digests):
+        digest.update(sub_digest + b"\0")
     # Gitのフィルタが同一視する後発の変更も保護する。  # pyfltr: allow-comment
     for item in (*tracked, *untracked):
         try:
@@ -491,7 +613,7 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
             continue
         digest.update(f"{metadata.st_mode:06o}".encode("ascii"))
         digest.update(_content_digest(item, metadata))
-    return (head, digest.hexdigest()), bool(status)
+    return _Snapshot((head, digest.hexdigest()), bool(status) or submodule_dirty, bool(submodules))
 
 
 def _proof_matches(admin: pathlib.Path, trial: registry.Trial) -> bool:
@@ -558,10 +680,12 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
 
 def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = False) -> Result:
     trial = record.trial
-    _ensure_available(record)
+    _ensure_owners_gone(record)
     owner = _recovering_owner(record)
     repo = _repo(record)
     entry = _verify_entry(record, repo)
+    if entry is None:
+        _ensure_available(record)
     if entry is not None:
         _ensure_unused(record, owner)
         admin = _admin(record)
@@ -578,8 +702,20 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise _Retained("試行所有の証拠が一致しない")
         if record.phase == "creating":
             raise ValueError("試行の作成完了を確認できない")
-        allow_dirty = discard or record.discard or record.snapshot is not None
-        snapshot, dirty = _snapshot(record, admin, allow_dirty=allow_dirty)
+        head_oid = registry.oid(_line(trial.path, "rev-parse", "--verify", "HEAD"))
+        integrated = _is_integrated_into_tracked_branch(repo, head_oid)
+        if record.hold and record.phase != "creating":
+            if not integrated:
+                raise _Retained("試行の消費完了が明示されていない")
+            try:
+                snap = _snapshot(record, admin, allow_dirty=False, allow_integrated_head=True)
+            except _Retained as error:
+                raise _Retained("試行の消費完了が明示されていない") from error
+            record = dataclasses.replace(record, hold=False)
+        else:
+            allow_dirty = discard or record.discard or record.snapshot is not None
+            snap = _snapshot(record, admin, allow_dirty=allow_dirty, allow_integrated_head=integrated)
+        snapshot, dirty = snap.state, snap.dirty
         if record.snapshot is not None and record.snapshot != snapshot:
             raise _Retained("試行が記録した処分状態から変化した")
         if trial.ref is not None:
@@ -589,18 +725,18 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
                 registry.save(file, dataclasses.replace(record, snapshot=snapshot))
             raise _Retained("Gitでロック中")
         if record.phase != "removing":
-            record = dataclasses.replace(record, phase="removing", owner=None, snapshot=snapshot)
+            record = dataclasses.replace(record, phase="removing", owner=None, hold=False, snapshot=snapshot)
             registry.save(file, record)
         _ensure_available(record)
         current = _verify_entry(record, repo)
         if current != entry or _admin(record) != admin or not _proof_matches(admin, trial):
             raise ValueError("処分前に試行のGit登録が変化した")
         _ensure_unused(record, owner)
-        if _snapshot(record, admin, allow_dirty=True)[0] != record.snapshot:
+        if _snapshot(record, admin, allow_dirty=True).state != record.snapshot:
             raise ValueError("処分直前に試行の状態が変化した")
         if trial.ref is not None and _ref_oid(repo, trial.ref) != snapshot[0]:
             raise ValueError("処分直前に専用refが変化した")
-        force = ("--force",) if dirty else ()
+        force = ("--force", "--force") if snap.has_submodules else (("--force",) if dirty else ())
         _git(repo, "worktree", "remove", *force, "--", str(trial.path))
     elif reason := _external_references(trial.path, owner):
         # 所有者が終了しても、Gitが登録を書き出す前の子プロセスは残り得る。  # pyfltr: allow-comment
@@ -655,16 +791,35 @@ def _caller_is(owner: process_identity.ProcessIdentity) -> bool:
     return owner.matches(caller) or any(owner.matches(process) for process in process_identity.parents(caller))
 
 
+def _resolve_finish_record(state: pathlib.Path, identifier: str) -> pathlib.Path:
+    if registry.ID.fullmatch(identifier):
+        return registry.record_file(state, identifier)
+    try:
+        target = paths.contained_target(identifier)
+    except ValueError, paths.ManagedTempError:
+        target = None
+    if target is not None:
+        found = registry.find_by_path(state, target)
+        if found is not None:
+            return found
+    raise ValueError(
+        f"試行IDが不正、または登録済みの試行パスではない: {identifier}。"
+        "createが返した32桁の16進IDか登録済みの試行パスを指定する"
+        f"（確認: `git worktree list` または {registry.directory(state)}）"
+    )
+
+
 def finish(
     trial_id: str, *, discard: bool = False, consumed: bool = False, expected_path: pathlib.Path | None = None
 ) -> Result:
     root, state = paths.temp_root(), paths.state_root()
-    file = registry.record_file(state, trial_id)
-    path = file
-    try:
-        with sweep_lock.sweep_access(root, state) as locked:
-            if not locked:
-                raise ValueError("managed-tempの掃引中。終了後に再実行する")
+    path: pathlib.Path | None = None
+    with sweep_lock.sweep_access(root, state) as locked:
+        if not locked:
+            return Result(pathlib.Path(trial_id), False, "managed-tempの掃引中。終了後に再実行する")
+        file = _resolve_finish_record(state, trial_id)
+        path = file
+        try:
             record = registry.load(file)
             path = record.trial.path
             if expected_path is not None and paths.contained_target(expected_path) != path:
@@ -679,8 +834,8 @@ def finish(
                 )
                 registry.save(file, record)
             return _recover(file, record, discard=discard)
-    except _RECOVERY_ERRORS as error:
-        return Result(path, False, str(error))
+        except _RECOVERY_ERRORS as error:
+            return Result(path, False, str(error))
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
@@ -696,7 +851,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     start.add_argument("--owner-pid", type=int, help="所有プロセスのPID。省略すると祖先の対話CLI本体。")
     end = help_text.add_command(children, "finish", **help_text.HELP["atk trial-worktree finish"])
-    end.add_argument("trial_id", metavar="ID", help="createが返したid。")
+    end.add_argument("trial_id", metavar="ID_OR_PATH", help="createが返した32桁の16進id、または登録済みの作成先パス。")
     end.add_argument("--discard", action="store_true", help="試行内の変更・未追跡ファイル・合成コミットを捨ててよい。")
     end.add_argument("--consumed", action="store_true", help="--holdで作った試行の消費完了を示す。")
     end.add_argument("--expected-path", type=pathlib.Path, help="IDの取り違えを防ぐため、試行のパスを照合する。")

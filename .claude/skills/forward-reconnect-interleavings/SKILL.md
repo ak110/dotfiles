@@ -1,5 +1,5 @@
 ---
-verified-digest: 76c4c412fccdd4560ade653bbf9d0514f23eb01da4f2e7bcbefd85f0b553e8c1
+verified-digest: d2ed49fd5ae5b0e7cf5fac2189a97f59bbe672ec9c4b253fe4d29b76c38801ef
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -7,6 +7,7 @@ description: >
   `forward`の再接続と接続前の再試行、`ensure_service`の予約・起動ロック・起動、
   `service_forward_link.py`の接続確立・終了）と、
   `service_generations.py`の`GenerationRegistry`の`reserve`・`publish`・`retire`の扱い、
+  `agents_generation_index.py`の世代索引の排他・保存、
   `service_coordinator.py`の`ServiceCoordinator.tick`による同じ世代の受付の取り戻し（旧版の世代へ戻された受付を含む）、
   接続切替（redirect）のACKの後の`Forwarder.receive`の抜け方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
@@ -15,6 +16,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_agents_server/service_forward.py
   - agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py
   - agent-toolkit/agent_toolkit/_agents_server/service_generations.py
+  - agent-toolkit/agent_toolkit/_common/agents_generation_index.py
   - agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py
   - agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ---
@@ -143,6 +145,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 性質7の30通りはすべて、最後の点検で常駐の世代が受付先に戻り、退役の印がない（2026-12-10、合計49件の試験が成功。2026-12-14に`redirect-open`・`redirect-close`を加えた後は合計53件が成功）。
 
+2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて「実行」を再検査し、53件が成功した。
+接続と起動は試験の代用処理を使い、実サービスの再接続は検査していない。
+
 ## 検査が働く証拠
 
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
@@ -188,6 +193,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 性質を変えるのは、意図した契約の変更の根拠（docstring、設計資料、試験、commitの説明）がある場合だけにする。
 
 ## 追従
+
+検証対象の操作で共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   検証成功後だけ、`cd "<同じworktreeの絶対パス>" && uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`で記録を進める。

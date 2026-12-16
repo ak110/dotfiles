@@ -162,6 +162,17 @@ class DeliveryRecords:
     def not_delivered(self, session_id: str, delivery_id: str, attempt: str) -> None:
         self.settle(session_id, delivery_id, "not_delivered", attempt=attempt)
 
+    def record_held_not_delivered(self, session_id: str, delivery_id: str, *, stage: str, reason: str) -> dict[str, str]:
+        with self._lock(session_id):
+            marks = dict(self._read(session_id))
+            wake = delivery_class.wake_attempt(delivery_id)
+            record: dict[str, str] = {"mark": "not_delivered", "stage": stage, "reason": reason}
+            if wake is not None:
+                record["attempt"] = wake
+            marks[delivery_id] = record
+            self._write(session_id, marks)
+            return self._receipt(record)
+
     def settle(
         self,
         session_id: str,

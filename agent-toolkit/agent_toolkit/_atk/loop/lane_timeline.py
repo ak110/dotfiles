@@ -41,6 +41,21 @@ def report_entries(record_path: pathlib.Path, lane: str) -> list[tuple[float, st
     return sorted(entries, key=lambda item: item[0])
 
 
+def _is_context_handoff(path: pathlib.Path, record_path: pathlib.Path, lane: str) -> bool:
+    if not record_path.is_absolute() or path.parent != lane_report.reports_directory(record_path):
+        return False
+    try:
+        report = lane_report.read_report(path)
+    except OSError, UnicodeError, ValueError:
+        return False
+    return (
+        report.lane_id == lane
+        and report.phase == "blocked"
+        and report.blocker is not None
+        and report.blocker.kind == "context_handoff"
+    )
+
+
 def _verification_runs(record: dict[str, Any]) -> list[dict[str, Any]] | None:
     # 時刻は実行ごとにコピーした`record.json`の更新時刻（実行の終了後に書かれる）とする。  # pyfltr: allow-comment
     try:
@@ -160,6 +175,10 @@ def collect(
     entries = report_entries(record_path, lane) if entries is None else entries
     stages: list[dict[str, Any]] = [{"phase": "started", "at": stamp_of(record.get("lane_started_at"))}]
     stages.extend({"phase": phase, "at": stamp} for stamp, phase, _path in entries)
+    if entries:
+        _stamp, phase, path = entries[-1]
+        if phase == "blocked" and _is_context_handoff(path, record_path, lane):
+            stages[-1]["blocker_kind"] = "context_handoff"
     previous: float | None = None
     for stage in stages:
         at = stage["at"]

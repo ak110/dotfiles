@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import os
@@ -11,9 +12,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_records, status_resources
+from agent_toolkit._atk.loop import children, periodic, snapshot, supervisor
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import periodic, snapshot, supervisor
 from agent_toolkit._atk.loop.runner import AgentsOperations
 from agent_toolkit._atk.loop.supervisor_test import FakeOps
 from agent_toolkit._atk.serve import process_loop_status
@@ -379,3 +380,83 @@ def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib
     assert all(name not in line for name in registered)
     monkeypatch.setattr(loop_judgment, "lane_wis", lambda: None)
     assert "未取得" in snapshot.queue_lines(directory, notes, now=now)[0]
+
+
+def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """効率の点検でつないだWIはinboxの間キュー再判定に毎回載り、判断置換や交代で消えず、着手・終了で消える。
+
+    pyfltr: allow-comment
+    """
+    notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
+    monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
+    monkeypatch.setattr(loop_judgment, "lane_wis", dict)
+    target = "20261207-100200-001.md"
+
+    parser = argparse.ArgumentParser()
+    loop_cli.build_periodic_done_parser(parser)
+    parsed = parser.parse_args(["efficiency", "--wi", target])
+    assert parsed.jobs == ["efficiency"] and parsed.wi == target
+
+    with pytest.raises(ValueError, match="efficiency"):
+        periodic.record(directory, "orch-session-2", ["queue"], at=now, wi=target)
+    with pytest.raises(ValueError, match="ファイル名"):
+        periodic.record(directory, "orch-session-2", ["efficiency"], at=now, wi="2026/12/x.md")
+
+    periodic.record(directory, "orch-session-2", ["efficiency"], at=now, wi=target)
+    assert periodic.efficiency_wi(directory) == target
+
+    # 判断記録の追加・置換やオーケストレーター交代後も載り続ける。  # pyfltr: allow-comment
+    first_dir = loop_judgment.add_directive(directory, "orch-session-2", "判断A")
+    loop_judgment.replace_directive(directory, "orch-session-2", first_dir, "判断B")
+    state_path = directory / "state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["orchestrator"] = "orch-session-3"
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    lines = snapshot.queue_lines(directory, notes, now=now)
+    assert any(f"効率の点検でつないだWI: {target}（inbox）" in line for line in lines)
+
+    wi_path = notes / "2026" / "12" / target
+    for state_name in ("processing", "adopted", "rejected"):
+        write_wi(wi_path, frontmatter=f"target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: {state_name}", body="# 対象")
+        after = snapshot.queue_lines(directory, notes, now=now)
+        assert not any("効率の点検でつないだWI" in line for line in after)
+
+    write_wi(wi_path, frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: inbox", body="# 対象")
+    periodic.record(directory, "orch-session-3", ["efficiency"], at=now + 10)
+    assert periodic.efficiency_wi(directory) is None
+    assert not any("効率の点検でつないだWI" in line for line in snapshot.queue_lines(directory, notes, now=now + 10))
+
+
+def test_queue_attention_line_formats_counts_zero_and_unavailable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """キューの再判定の要対応行が件数と古い最大3件を示し、0件なら出ず、取得失敗時は未取得を示す。  pyfltr: allow-comment"""
+    notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
+    monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
+    monkeypatch.setattr(loop_judgment, "lane_wis", dict)
+
+    found = children.QueueAttention(
+        processing_long=4,
+        observation_unknown=2,
+        oldest_wis=("20261210-010000-001.md", "20261211-010000-001.md", "20261212-010000-001.md"),
+    )
+    lines = snapshot.queue_lines(directory, notes, now=now, attention_collector=lambda _n, _t: found)
+    attention_lines = [line for line in lines if "要対応（atk status）" in line]
+    assert len(attention_lines) == 1
+    (line,) = attention_lines
+    assert "長い処理中4件・観測の根拠不足2件" in line
+    assert "古い順: 20261210-010000-001.md、20261211-010000-001.md、20261212-010000-001.md" in line
+    assert "項目ごとに観測するか、待ちの手段・担当を設定するか、inboxへ戻すか終了するかを処置する" in line
+
+    empty = children.QueueAttention(processing_long=0, observation_unknown=0, oldest_wis=())
+    assert not any(
+        "要対応（atk status）" in item
+        for item in snapshot.queue_lines(directory, notes, now=now, attention_collector=lambda _n, _t: empty)
+    )
+    assert any(
+        "要対応（atk status）: 未取得" in item
+        for item in snapshot.queue_lines(directory, notes, now=now, attention_collector=lambda _n, _t: None)
+    )

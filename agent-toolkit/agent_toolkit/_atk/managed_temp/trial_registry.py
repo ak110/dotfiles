@@ -71,6 +71,17 @@ def record_file(state: pathlib.Path, trial_id: str) -> pathlib.Path:
     return directory(state) / f"{trial_id}.json"
 
 
+def find_by_path(state: pathlib.Path, target: pathlib.Path) -> pathlib.Path | None:
+    for file in files(state):
+        try:
+            record = load(file)
+        except OSError, ValueError:
+            continue
+        if record.trial.path == target:
+            return file
+    return None
+
+
 def save(file: pathlib.Path, record: Record) -> None:
     value = {
         "version": 1,

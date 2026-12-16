@@ -321,7 +321,14 @@ pushする作業ツリーでSHAを解決するにはpush先が `--repo` と一�
 ### 待機の起動と回収
 
 push後は、baselineごとに `atk run-script wait-ci -- --baseline <baselineの絶対パス> --sha <実際にpushしたSHA>` を実行する。
-push前のbaselineがない場合と、他の主体がpushしたcommitを待つ場合は、40桁の完全長SHAを`--wait-sha`へ、managed-tempの中の待機専用のJSONを`--failure-record`へ渡す。
+push前のbaselineがない場合と、他の主体がpushしたcommitを待つ場合は、GitHubでは次のように起動する。
+待機専用のJSONはmanaged-tempに置く。
+
+```sh
+atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
+```
+
+GitLabでは「CIの待機」の接続指定と`agent-toolkit:publish-changes/references/ci.md`「wait_ciの起動例」に従う。
 実行IDを明示しない場合は、同じリポジトリとrefに属する対象SHAのすべてのrunを判定する。
 GitLabで今回のパイプラインをAPIなどで明示起動済みなら、起動時の応答で得た `--pipeline-id` を渡す。
 この場合は、Lintでpush対象外と判定される設定でも指定の実行と子を監視する。
@@ -374,7 +381,8 @@ baselineを使う場合の記録の分け方は `agent-toolkit:publish-changes/r
 - 4、5、130: 待機を終え、順に「run未登録」「CI定義なし」「中断」とする。
 - 6: 委譲先として公開しているときは、その時点で委譲元へ即時通知（入力SHA、run、失敗したjob、診断と、取れた範囲の失敗した試験名とログの保存先）を送る。
   試験名やログがなくても、補わずにその旨を書き、ログの調査を待たずに送る。
-  そのうえで得られた失敗の分類と対処を先に行い、並行して元の待機と同じ形と引数（`--baseline`か、`--wait-sha`と`--failure-record`か）で監視を再開する。
+  そのうえで得られた失敗の分類と対処を先に行い、並行して元の待機と同じ形式・引数全体で監視を再開する。
+  記録の絶対パスを保ち、`--wait-sha`形式の`--repo`・`--ref`・`--source-ref`も省かない。
 - 7: ヘルプで受理形式を確かめ、引数を直して再起動する。
 - 8: 本書「公開先に対応するCI定義の判定」の「CI実行対象外」として扱う。
 
@@ -429,8 +437,8 @@ VRTの差分画像やtest-resultsなどのartifactも取得する。
    失敗の全体を取得できないときは、先にその原因を除く。
 6. 再pushのたびに新しいbaselineで監視し、前回失敗したジョブが新しいpushの監視の対象に含まれることを確かめる。
    含まれない場合は、process-wiのCI修正の手順（修正commitが必要なCI失敗を修正するエージェント）の修正系列の定めに従う。
-7. 原因の調査でCIのジョブを手動で再実行した場合も、元の待機と同じ形と引数で`atk run-script wait-ci`を呼び直して監視させる。
-   形は`--baseline <baselineの絶対パス>`か、`--wait-sha <SHA> --failure-record <記録の絶対パス>`と他の元の引数である。
+7. 原因の調査でCIのジョブを手動で再実行した場合も、元の待機と同じ形式・引数全体で`atk run-script wait-ci`を呼び直して監視させる。
+   記録の絶対パスを保ち、`--wait-sha`形式の`--repo`・`--ref`・`--source-ref`も省かない。
    再実行の成功は診断の結果である。
    結果が揺れると確かめたときは、原因箇所によらず手順2の分類に従い、`agent-basics:bugfix-prevention-and-ci/SKILL.md`「揺れる失敗の直し方」で直す。
    - 同じ公開系列で直す場合は、次の候補へ進む前に原因を直し、元の発生条件と保つべき保証で対象の試験を通す。

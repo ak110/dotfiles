@@ -328,3 +328,53 @@ def test_native_async_offsets_keep_original_bytes(tmp_path: pathlib.Path) -> Non
     )
     path.write_text(first + "\n" + second + "\n", encoding="utf-8")
     assert background_tasks.async_launch_offsets(str(path))["agy-1-0"] == len((first + "\n").encode())
+
+
+def test_run_command_background_task_string_allows_manage_task_kill(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    task_id = "5ff69175-2cf8-4c9a-9a6f-5301aedb1658/task-84"
+    post = _payload(
+        tmp_path,
+        toolCall={
+            "name": "run_command",
+            "args": {"CommandLine": '"sleep 10"'},
+            "result": (
+                f"Tool is running as a background task with task id: {task_id}\n"
+                f"Task logs are available at: {tmp_path}/task-84.log"
+            ),
+        },
+    )
+    assert _run(post, "PostToolUse", capsys) == {}
+    state = session_state.read_state(post["conversationId"])
+    assert task_id in state["background_task_ids"]
+
+    allow_kill = _payload(tmp_path, toolCall={"name": "manage_task", "args": {"Action": "kill", "TaskId": task_id}})
+    assert _run(allow_kill, "PreToolUse", capsys) == {"decision": "allow"}
+
+    deny_kill = _payload(
+        tmp_path,
+        toolCall={
+            "name": "manage_task",
+            "args": {"Action": "kill", "TaskId": "5ff69175-2cf8-4c9a-9a6f-5301aedb1658/task-999"},
+        },
+    )
+    denied = _run(deny_kill, "PreToolUse", capsys)
+    assert denied["decision"] == "deny"
+
+
+def test_schedule_background_task_string_allows_manage_task_kill(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    task_id = "5ff69175-2cf8-4c9a-9a6f-5301aedb1658/task-12"
+    post = _payload(
+        tmp_path,
+        toolCall={
+            "name": "schedule",
+            "args": {"Prompt": '"確認"', "DurationSeconds": 60},
+            "result": f"Tool is running as a background task with task id: {task_id}",
+        },
+    )
+    assert _run(post, "PostToolUse", capsys) == {}
+    allow_kill = _payload(tmp_path, toolCall={"name": "manage_task", "args": {"Action": "kill", "TaskId": task_id}})
+    assert _run(allow_kill, "PreToolUse", capsys) == {"decision": "allow"}

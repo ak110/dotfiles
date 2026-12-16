@@ -270,12 +270,11 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             skill_warnings = _operation_skills.notices(payload, tool_name, tool_input, session_id)
             pending_notices.extend(skill_warnings)
             # pyfltr: allow-comment -- 同じ操作へ是正の記録やbugfixの案内を既に出したときは、是正のbugfixの案内を重ねない。
-            if (
-                not correction_warning
-                and not skill_warnings
-                and (warning := skill_launch_advisor.correction_notice(payload, tool_name, tool_input, session_id))
-            ):
-                pending_notices.append(warning)
+            pending_notices.extend(
+                skill_launch_advisor.correction_notices(
+                    payload, tool_name, tool_input, session_id, include_bugfix=not correction_warning and not skill_warnings
+                )
+            )
             if warning := skill_launch_advisor.intake_notice(payload, tool_name, tool_input, session_id):
                 pending_notices.append(warning)
             if warning := skill_launch_advisor.fetch_sources_notice(payload, tool_name, tool_input, session_id):

@@ -143,17 +143,32 @@ def format_forecast(prediction: usage_forecast.ForecastResult, decision: GuardDe
     return base
 
 
+def format_release_estimate(released: float | None, *, explain: bool) -> str:
+    if released is None:
+        return ""
+    stamp = display_time.format_display_time(released, weekday=True)
+    assumption = "（使用率がこれ以上増えない場合。増えると再び停止することがある）" if explain else ""
+    return f"解除見込み {stamp}{assumption}"
+
+
+def with_forecast_rate_assumption(text: str, *, forecast_kind: str) -> str:
+    return f"{text}（見込みに使った消費速度が続く場合）" if forecast_kind == "exhausted" else text
+
+
 def format_block_reason(window: Mapping[str, Any], prediction: usage_forecast.ForecastResult, decision: GuardDecision) -> str:
     used = decision.used_percent
     used_text = f"{used:g}%" if used is not None else "不明"
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
     if decision.reason == "pace" and decision.exhausted_at is not None and decision.decay_end_at is not None:
-        at_text = display_time.format_display_time(decision.exhausted_at, weekday=True)
+        at_text = with_forecast_rate_assumption(
+            display_time.format_display_time(decision.exhausted_at, weekday=True),
+            forecast_kind=prediction.kind,
+        )
         end_text = display_time.format_display_time(decision.decay_end_at, weekday=True)
         return REASON_PREFIX + (
             f"（到達見込み={at_text}、余裕幅が0になる時刻={end_text}、使用率={used_text}、次回リセット={reset_text}）"
         )
-    forecast_text = usage_forecast.format_forecast_ja(prediction)
+    forecast_text = with_forecast_rate_assumption(usage_forecast.format_forecast_ja(prediction), forecast_kind=prediction.kind)
     return (
         REASON_PREFIX
         + f"（使用率={used_text}、閾値={decision.threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）"
@@ -290,14 +305,18 @@ def stale(window: Mapping[str, Any] | None, *, now: float | None = None) -> bool
     return resets_at is not None and resets_at <= current
 
 
-def status(*, enabled: bool, threshold: float, now: float | None = None) -> dict[str, Any]:
+def status(
+    *, enabled: bool, threshold: float, now: float | None = None, include_release_estimate: bool = False
+) -> dict[str, Any]:
+    if include_release_estimate and now is None:
+        now = time.time()
     window, prediction = observed(now=now)
     configured = threshold
     threshold = effective_threshold(configured, window, now=now)
     decision = evaluate(prediction, threshold=threshold, window=window, now=now)
     used_percent = _number(window.get("used_percent")) if window is not None else None
     resets_at = _number(window.get("resets_at")) if window is not None else None
-    return {
+    result: dict[str, Any] = {
         "enabled": enabled,
         "threshold": threshold,
         "configured_threshold": configured,
@@ -308,6 +327,16 @@ def status(*, enabled: bool, threshold: float, now: float | None = None) -> dict
         "resets_at": resets_at,
         "blocked": enabled and decision.blocked,
     }
+    if (
+        include_release_estimate
+        and enabled
+        and decision.blocked
+        and now is not None
+        and window is not None
+        and not stale(window, now=now)
+    ):
+        result["release_estimate"] = format_release_estimate(released_at(window, threshold=configured, now=now), explain=True)
+    return result
 
 
 _BLOCK_RECORD_FILENAME = "claude-quota-blocks.json"

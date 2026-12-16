@@ -5,6 +5,7 @@ import enum
 import errno
 import os
 import pathlib
+import re
 import time
 from collections.abc import Callable, Iterator
 
@@ -341,6 +342,24 @@ def _resolve_process_path(candidate: pathlib.Path, *, strict: bool, shell_body: 
         return pathlib.Path(os.path.realpath(failed.parent, strict=os.path.ALLOW_MISSING))
 
 
+_OVERLONG_ARGUMENT_SPLIT = re.compile(r"[\s\"'`,;={}\[\]<>|()]+|(?<![A-Za-z]):")
+
+
+def _overlong_argument_paths(argument: str, *, strict: bool) -> Iterator[pathlib.Path]:
+    for token in _OVERLONG_ARGUMENT_SPLIT.split(argument):
+        if not token:
+            continue
+        candidate = pathlib.Path(token)
+        drive = candidate.drive.casefold()
+        if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
+            continue
+        try:
+            yield _resolve_process_path(candidate, strict=strict, shell_body=True)
+        except OSError as error:
+            if error.errno != errno.ENAMETOOLONG:
+                raise
+
+
 def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) -> Iterator[pathlib.Path]:
     candidate = pathlib.Path(argument.split("=", 1)[-1])
     # Windowsではパスの解決がパイプを開くため、予約されたUNCの共有名を対象にしない。  # pyfltr: allow-comment
@@ -350,9 +369,12 @@ def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) ->
     try:
         yield _resolve_process_path(candidate, strict=strict, shell_body=False)
     except OSError as error:
-        if not shell_body or error.errno != errno.ENAMETOOLONG:
+        if error.errno != errno.ENAMETOOLONG:
             raise
-        yield from _overlong_shell_paths(argument)
+        if shell_body:
+            yield from _overlong_shell_paths(argument)
+        else:
+            yield from _overlong_argument_paths(argument, strict=strict)
 
 
 def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:

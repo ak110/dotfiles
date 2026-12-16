@@ -15,6 +15,7 @@ from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._git import forge_cli as _forge_cli
 from agent_toolkit._git import remote as _git_remote
+lazy from agent_toolkit._atk import wait_ci_gitlab_diagnostics as _gitlab_diagnostics
 
 # 以下の終了コードはCLIの公開インターフェース（ユーザーが`echo $?`等で参照する契約）であり、
 # private実装詳細ではないためアンダースコア接頭辞を付けない。
@@ -78,6 +79,7 @@ RunListFn = Callable[[str], list[RunRecord]]
 class RunDiscovery:
     runs: list[RunRecord]
     issues: tuple[str, ...] = ()
+    pending_registration: tuple[str, ...] = ()
 
 
 WaitRunListFn = Callable[[str], list[RunRecord] | RunDiscovery]
@@ -116,6 +118,11 @@ _NEXT_ACTION_NO_RUNS = (
 )
 
 
+_NEXT_ACTION_REGISTRATION_PENDING = (
+    "対象の完全SHAで登録の反映を確かめ、必要なら `--registration-grace` を延ばして同じ引数で再実行する"
+)
+
+
 _NEXT_ACTION_SUCCESS = (
     "公開を担当しているなら、続くリリースの判定と公開後の操作を"
     "`agent-toolkit:publish-changes/SKILL.md`「プロジェクト固有の公開後の操作とリリース」で決める"
@@ -148,9 +155,14 @@ def _finish(code: int, next_action: str) -> int:
 
 
 _INFERRED_GITLAB_HOST = contextvars.ContextVar("wait_ci_inferred_gitlab_host", default=False)
+_FIXED_CI_RECORD = contextvars.ContextVar("wait_ci_fixed_record", default=False)
 
 
-def _forge_error_next_action(repository: str) -> str:
+def _forge_error_next_action(repository: str, error: RunListError | None = None, *, fallback: str | None = None) -> str:
+    if isinstance(error, GitLabNotFound):
+        return _gitlab_diagnostics.not_found_next_action(repository, fixed_record=_FIXED_CI_RECORD.get())
+    if fallback is not None:
+        return fallback
     if _INFERRED_GITLAB_HOST.get():
         host = _git_remote.parse_remote_location(repository).hostname
         return f"`{host}` のglabホスト別設定で認証とネットワーク到達を確かめ、同じ引数で再実行する"
@@ -181,6 +193,10 @@ def _emit_cancelled_jobs(runs: list[RunRecord], jobs: list[JobRecord], forge: st
 
 class RunListError(RuntimeError):
     """CI実行一覧・ジョブ一覧の取得または応答検証の失敗。呼び出し側でretry判定に使う。"""
+
+
+class GitLabNotFound(RunListError):
+    pass
 
 
 @dataclasses.dataclass(frozen=True)

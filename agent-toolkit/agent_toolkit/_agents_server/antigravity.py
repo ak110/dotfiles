@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
 import hashlib
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -33,6 +34,12 @@ from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import ActionableError
 
 _AUTO_APPROVE = "--dangerously-skip-permissions"
+
+
+@dataclasses.dataclass(frozen=True)
+class _HeldReply:
+    prompt: str
+    delivery_id: str | None = None
 
 
 def _delegation_binary(environment: dict[str, str]) -> str:
@@ -123,9 +130,15 @@ class AntigravityManager(CliTurnManager):
         self._acp: dict[str, AcpSession] = {}
         self._rules: dict[str, str] = {}
         self._new_text: set[str] = set()
-        self._held_replies: dict[str, list[str]] = {}
+        self._held_replies: dict[str, list[str | _HeldReply]] = {}
         self._api_key_processes: set[asyncio.subprocess.Process] = set()
         self.before_held_reply: Callable[[SessionState], Awaitable[None]] | None = None
+        self.on_held_reply_undelivered: Callable[[str, str, str, str], None] | None = None
+
+    def has_held_replies(self, session_id: str | None = None) -> bool:
+        if session_id is not None:
+            return bool(self._held_replies.get(session_id))
+        return any(self._held_replies.values())
 
     @staticmethod
     def unavailable_reason(session: SessionState) -> str | None:
@@ -216,7 +229,7 @@ class AntigravityManager(CliTurnManager):
             session.interrupt_requested = False
             await self._notify_waiters()
 
-    async def send_message(self, session: SessionState, prompt: str) -> dict[str, Any]:
+    async def send_message(self, session: SessionState, prompt: str, *, delivery_id: str | None = None) -> dict[str, Any]:
         """実行中のturnへの追送は取り消さずに預かり、それ以外は保留した待機結果を引き継いで同じ会話へ配送する。
 
         ACPには実行中のturnへ指示を足す手段がなく、2本目の`session/prompt`は先行turnを置き換えるため、
@@ -227,7 +240,7 @@ class AntigravityManager(CliTurnManager):
             # 預かりが残る間は、終了済みのsessionへの追送も預かりの後ろへ並べて受付順を保つ。  pyfltr: allow-comment
             if session.session_id in self._held_replies or (not session.terminal and session.session_id in self._acp):
                 await launch_requests.reject_stale_role_reply(session)
-                self._hold_reply(session, prompt)
+                self._hold_reply(session, prompt, delivery_id=delivery_id)
                 return {"delivery": "queued", "previous_result": {}}
         return await self._send_now(session, prompt)
 
@@ -242,18 +255,47 @@ class AntigravityManager(CliTurnManager):
                 held.restore(session)
             raise
 
-    def _hold_reply(self, session: SessionState, prompt: str) -> None:
+    def _hold_reply(self, session: SessionState, prompt: str, *, delivery_id: str | None = None) -> None:
         queue = self._held_replies.setdefault(session.session_id, [])
-        queue.append(prompt)
+        queue.append(_HeldReply(prompt, delivery_id))
         if len(queue) == 1:
             task = asyncio.create_task(self._deliver_held_replies(session))
             self._tasks.add(task)
             task.add_done_callback(self._forget_task)
 
+    def _record_undelivered_held_replies(
+        self, session: SessionState, items: Sequence[str | _HeldReply], *, stage: str, reason: str
+    ) -> None:
+        if not items:
+            return
+        if self.on_held_reply_undelivered is not None:
+            for item in items:
+                if isinstance(item, _HeldReply) and item.delivery_id is not None:
+                    try:
+                        self.on_held_reply_undelivered(session.session_id, item.delivery_id, stage, reason)
+                    except (OSError, TimeoutError, ValueError) as record_error:
+                        self.LOG.warning(
+                            "未配送の預かり追送を配送記録へ保存できない: session_id=%s delivery_id=%s error=%s",
+                            session.session_id,
+                            item.delivery_id,
+                            record_error,
+                        )
+        undelivered = len(items)
+        session.error = {
+            **(session.error or {}),
+            "heldRepliesNotDelivered": undelivered,
+            "message": f"預かった追送{undelivered}件で次のturnを開始できず、配送していない: {reason}",
+            "nextAction": "`atk agents wait`で先行turnの結果を受け取り、預けた追送を同じ本文で再送する",
+        }
+        session.touch()
+
     async def _deliver_held_replies(self, session: SessionState) -> None:
         session_id = session.session_id
+        queue = self._held_replies.get(session_id)
+        in_flight: list[str | _HeldReply] = []
+        starting_turn_seq = session.turn_seq
         try:
-            while queue := self._held_replies.get(session_id):
+            while queue:
                 turn = next((task for task in self._tasks if self._task_sessions.get(task) == session_id), None)
                 if turn is not None and not turn.done():
                     # 待つ側の取り消しで先行turnを止めないよう、turnの完了だけを観測する。  pyfltr: allow-comment
@@ -262,27 +304,52 @@ class AntigravityManager(CliTurnManager):
                     self.LOG.warning(
                         "預かった追送を渡す前にsessionが解放された: session_id=%s count=%d", session_id, len(queue)
                     )
+                    self._record_undelivered_held_replies(
+                        session,
+                        list(queue),
+                        stage="held_session_released",
+                        reason="預かった追送を渡す前にsessionが解放された",
+                    )
                     return
-                prompts = list(queue)
                 if self.before_held_reply is not None:
                     await self.before_held_reply(session)
+                items = list(queue)
+                del queue[: len(items)]
+                if not queue and self._held_replies.get(session_id) is queue:
+                    self._held_replies.pop(session_id, None)
+                prompts = [item.prompt if isinstance(item, _HeldReply) else item for item in items]
+                starting_turn_seq = session.turn_seq
+                in_flight = items
                 await self._send_now(session, "\n\n".join(prompts))
-                session.reset_progress()
-                del queue[: len(prompts)]
+                in_flight = []
         except asyncio.CancelledError:
+            remaining = [
+                *(in_flight if session.turn_seq == starting_turn_seq else ()),
+                *(queue if queue is not None and self._held_replies.get(session_id) is queue else ()),
+            ]
+            if remaining:
+                self.LOG.warning(
+                    "預かった追送を渡す前に預かりタスクが取り消された: session_id=%s count=%d",
+                    session_id,
+                    len(remaining),
+                )
+                self._record_undelivered_held_replies(
+                    session,
+                    remaining,
+                    stage="held_cancelled",
+                    reason="預かった追送を渡す前に管理処理が取り消された",
+                )
             raise
-        except Exception as error:  # noqa: BLE001  # 呼出元へ返せないため、未配送をsessionのerrorで示す
+        except Exception as error:  # noqa: BLE001  # 呼出元へ返せないため、未配送をsessionのerrorと配送記録で示す
             self.LOG.exception("預かった追送で次のturnを開始できない: session_id=%s", session_id)
-            undelivered = len(self._held_replies.get(session_id, ()))
-            session.error = {
-                **(session.error or {}),
-                "heldRepliesNotDelivered": undelivered,
-                "message": f"預かった追送{undelivered}件で次のturnを開始できず、配送していない: {error}",
-                "nextAction": "`atk agents wait`で先行turnの結果を受け取り、預けた追送を同じ本文で再送する",
-            }
-            session.touch()
+            remaining = [
+                *(in_flight if session.turn_seq == starting_turn_seq else ()),
+                *(queue if queue is not None and self._held_replies.get(session_id) is queue else ()),
+            ]
+            self._record_undelivered_held_replies(session, remaining, stage="held_start_failed", reason=str(error))
         finally:
-            self._held_replies.pop(session_id, None)
+            if queue is not None and self._held_replies.get(session_id) is queue:
+                self._held_replies.pop(session_id, None)
             await self._notify_waiters()
 
     @staticmethod

@@ -65,11 +65,30 @@ def _finalizations(work: pathlib.Path, path: pathlib.Path, record: dict[str, Any
     return [*entries, *current]
 
 
+def _worktree_identity(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    """共通Gitディレクトリと、作業ツリー固有のGitディレクトリを返す。  pyfltr: allow-comment"""
+    common_dir, git_dir = lane_records.git(
+        path, "rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir"
+    ).splitlines()
+    admin = pathlib.Path(git_dir).resolve()
+    if path != admin and pathlib.Path(lane_records.git(path, "rev-parse", "--show-toplevel")).resolve() != path:
+        raise ValueError(f"作業ツリーのルートかGitディレクトリを指定する: {path}")
+    return pathlib.Path(common_dir).resolve(), admin
+
+
+def _same_worktree(left: pathlib.Path, right: pathlib.Path) -> bool:
+    try:
+        left, right = left.resolve(), right.resolve()
+        return left == right or _worktree_identity(left) == _worktree_identity(right)
+    except OSError, ValueError, subprocess.TimeoutExpired:
+        return False
+
+
 def _finalized(
     work: pathlib.Path, path: pathlib.Path, state: dict[str, Any], assigned: set[str], branch: str, candidate: str
 ) -> tuple[list[str], set[str]]:
     saved = state["input"]
-    if saved["branch"] != branch or pathlib.Path(saved["target"]).resolve() != work:
+    if saved["branch"] != branch or not _same_worktree(pathlib.Path(saved["target"]), work):
         raise ValueError("今回のGit統合の宛先が公開先と一致しない")
     head = state["integrated_head"]
     if not _OID.fullmatch(head) or not lane_records.is_ancestor(work, head, candidate):
@@ -356,7 +375,7 @@ def retain_unsent_finalization(
         return False
     problem = _movable(state)
     if problem is None and (
-        (target is not None and pathlib.Path(saved["target"]).resolve() != target.resolve())
+        (target is not None and not _same_worktree(pathlib.Path(saved["target"]), target))
         or (branch is not None and saved["branch"] != branch)
     ):
         problem = f"今回の宛先（{target} {branch}）が前回の統合先（{saved['target']} {saved['branch']}）と異なる"
@@ -710,7 +729,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "uses・provided・remainingは後続、先行、最新の再開記録の該当箇所。reasonに残件を必要としない理由、"
         "observation_onlyに残件だけの依存名の配列、changesに利用する実装と文書のcommit（完全OID）・path・line（追加行）の配列を書く",
     )
-    parser.add_argument("--work-dir", type=pathlib.Path, metavar="DIR", required=True, help="公開先branchの作業ツリー")
+    parser.add_argument(
+        "--work-dir",
+        type=pathlib.Path,
+        metavar="DIR",
+        required=True,
+        help="公開先branchの作業ツリー。統合先とは同じリポジトリの同じ作業ツリーか照合する。"
+        "サブモジュールでは作業ツリーとGitディレクトリのどちらも指定できる。",
+    )
     parser.add_argument("--repository", required=True, help="認可を確認した公開先リポジトリの正規化済み識別子")
     parser.add_argument("--branch", required=True, help="今回の公開先branch")
     parser.add_argument(

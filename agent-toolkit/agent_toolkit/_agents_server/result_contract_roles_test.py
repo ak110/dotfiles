@@ -240,6 +240,7 @@ def _ui_ux_session(screens: list[str] | None = None) -> state.SessionState:
         str(role),
         {
             "対象worktree": str(role.parent),
+            "対象HEAD": "c" * 40,
             "変更画面": json.dumps(_SCREENS[:1] if screens is None else screens, ensure_ascii=False),
             "同種の既存画面": "なし（検索語: 設定、範囲: 全画面）",
             "主要シナリオ": "既定のホストを設定して保存する",

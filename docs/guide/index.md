@@ -8,8 +8,8 @@ dotfilesとagent-toolkitの導入・設定・日常操作の手順を目的別�
 - [agent-basicsのREADME](../../agent-basics/README.md): 品質スキルの単独導入と併用
 - [agent-toolkit導入ガイド](claude-code-guide.md): dotfiles環境での導入、モデル別ランチャー、詳細ガイド一覧、更新と移行
 - [作業パターン（推奨ワークフロー）](claude-code-workflows.md): 対話型・自律型・まとめ処理型・定期実行型の選び方
-- [WIの登録と回答](claude-code-wi.md): AWI登録、UWI回答、検証OS・ブランチ系統、`process-loop`の運用
-- [atk serveの画面と選定設定](claude-code-serve.md): ローカルWeb UIでのWI確認・利用枠・設定・Web Push通知・添付
+- [WIの登録と回答](claude-code-wi.md): AWI登録、UWI回答、検証OS・ブランチ系統、`process-loop`の運用、GLATasksからの取り込み
+- [atk serveの画面と選定設定](claude-code-serve.md): ローカルWeb UIでのWI確認、利用枠、設定、GLATasks連携、Web Push通知、添付
 - [設定確認と工程別モデル](claude-code-models.md): 工程別モデル、エンジン順、effort調整、利用枠、費用集計
 - [接続の使い分け](claude-code-connections.md) / [接続の設定例](claude-code-connection-examples.md): サブスク・クレジット・従量課金APIの自動切替と認証
 - [Claude CodeとVSCodeの設定](claude-code-settings.md): `settings.json`、Code Mode、Mods、`atk config`の設定共有

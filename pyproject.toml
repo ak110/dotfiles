@@ -278,7 +278,8 @@ pytest-always-targets = [
 [tool.pyfltr.custom-commands.sync-generated-files]
 type = "formatter"
 path = "uv"
-args = ["run", "--frozen", "python", "-E", "scripts/sync_generated_files.py"]
+args = ["run", "--frozen", "python", "-E", "scripts/sync_generated_files.py", "--fail-on-change"]
+error-pattern = '^(?P<file>.+?):(?P<line>0): (?P<severity>error): (?P<message>(?:同期で生成物を更新|契約本文の同期に失敗|生成に失敗|同期の差分確認に失敗).+)$'
 targets = [
     "AGENTS.md",
     "pyproject.toml",
@@ -531,7 +532,7 @@ type = "linter"
 path = "scripts/check_statusline_version.py"
 pass-filenames = false
 # prekのpre-commitが実行する`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう、fastにしない。
-# 公開担当が公開前のローカル検証で`--enable=statusline-version`を指定して起動する。
+# 統合時検証はstatusline配下に差分がある時だけ同じスクリプトを呼ぶ。
 # pyfltrのPath.matchは`**`を任意階層として扱わないため、Git管理下にある深さを明示する。
 targets = ["rust/claude-statusline/*", "rust/claude-statusline/src/*"]
 fast = false

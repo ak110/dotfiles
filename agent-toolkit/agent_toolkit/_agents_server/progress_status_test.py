@@ -668,23 +668,23 @@ def test_observation_deadline_only_suppresses_a_confirmed_assignment_until_its_d
         assert "反映後の観測の確認期限" in progress_status.format_text(report)
 
 
-def test_overrun_without_a_live_lane_shows_the_registered_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    def record(lane: str, wis: list[str], **extra: object) -> dict[str, object]:
-        selection = {"lane_wis": wis, "processed_wis": [], "integrated": False}
-        return {"record": {"lane": lane, "display_lane": lane, "session_id": "sup-1", "selection": selection, **extra}}
-
-    records = [
-        record("lane-10", ["20261207-111900-001.md", "20261207-111900-002.md"]),
-        record("lane-03", ["20261207-111900-002.md"], recovery={"phase": "done"}),
-    ]
-    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records})
+def test_overrun_without_a_live_lane_shows_the_legacy_registration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    repo = ConfiguredRepository("github.com/example/repo", tmp_path, tmp_path / ".git")
+    record = {
+        "lane": "lane-10",
+        "session_id": "sup-1",
+        "common_dir": str(repo.common_dir),
+        "selection": {"lane_wis": ["20261207-111900-001.md"], "processed_wis": [], "integrated": False},
+    }
+    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": [{"record": record}], "errors": []})
     report = progress_status.Report(freshness={"checked_at": "2026-12-07T10:21:00+00:00"})
-    for wi in ("20261207-111900-001.md", "20261207-120000-001.md"):
-        report.issue("time_overrun", "github.com/example/repo", wi=wi, elapsed_seconds=28912, median_seconds=11037, lanes=[])
-    progress_status._registered_overrun_lanes(report)  # noqa: SLF001
-    text = progress_status.format_text(report)
-    assert "20261207-111900-001.md（経過28912秒、中央値11037秒、lane-10）" in text
-    assert "20261207-120000-001.md（経過28912秒、中央値11037秒、レーン未確認）" in text
+    report.issue("time_overrun", repo.key, wi="20261207-111900-001.md", elapsed_seconds=28912, median_seconds=11037, lanes=[])
+    progress_status._registered_overrun_lanes(report, (repo,), progress_evidence.Assignments())  # noqa: SLF001
+    assert report.attention[0]["lanes"] == [{"lane": "lane-10", "session_id": "sup-1", "state": "retained"}]
+    assert record["selection"]["lane_wis"] == ["20261207-111900-001.md"]
+    assert "wis" not in record
 
 
 def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib.Path) -> None:
@@ -716,3 +716,57 @@ def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib
     finally:
         child.kill()
         child.wait(10)
+
+
+def test_collect_queue_attention_matches_atk_status_counts_and_oldest_three(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """collect_queue_attentionとatk status（collect）が同じ時刻で一致する件数と古い順最大3件を返す。  pyfltr: allow-comment"""
+    now = 1_796_640_000.0
+    notes = tmp_path / "private-notes"
+    (notes / "2026" / "12").mkdir(parents=True)
+    repo = ConfiguredRepository("github.com/ak110/dotfiles", tmp_path, tmp_path / ".git", "develop")
+
+    def _entry(name: str, age_hours: int, *, observation_unknown: bool = False) -> tuple[pathlib.Path, str, str, str, str]:
+        acquired = datetime.datetime.fromtimestamp(now - age_hours * 3600, tz=datetime.UTC).isoformat()
+        fm = (
+            "target_repo: github.com/ak110/dotfiles\n"
+            "type: awi\n"
+            "state: processing\n"
+            f"owner:\n  id: id-{name}\n  host: other-host\n  kind: delegate\n  session: s-{name}\n  acquired: '{acquired}'\n"
+        )
+        extra = (
+            "\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 実装commit: " + "a" * 40
+            if observation_unknown
+            else ""
+        )
+        text = f"---\n{fm}---\n\n# {name}{extra}\n"
+        path = notes / "2026" / "12" / name
+        path.write_text(text, encoding="utf-8")
+        return (path, f"2026/12/{name}", text, "processing", "awi")
+
+    entries = (
+        _entry("20261210-010000-001.md", 72),
+        _entry("20261211-010000-001.md", 60, observation_unknown=True),
+        _entry("20261212-010000-001.md", 48),
+        _entry("20261213-010000-001.md", 30),
+        _entry("20261214-010000-001.md", 12, observation_unknown=True),
+    )
+    scope = RepositorySnapshot(repo, entries, ReadinessResult(), tmp_path)
+    monkeypatch.setattr(listing, "status_snapshot", lambda *_a, **_kw: ProgressWiSnapshot(None, (scope,), (repo,)))
+    monkeypatch.setattr(progress_status, "_coordinator", lambda: (None, {}))
+    monkeypatch.setattr(lease, "host_name", lambda: "local-host")
+
+    status_report = progress_status.collect(notes, None, pull=False, home=tmp_path, now=now)
+    expected_long = sum(1 for row in status_report.attention if row["kind"] == "processing_long")
+    expected_obs = sum(1 for row in status_report.unconfirmed if row["source"] == "observation")
+    attention = progress_status.collect_queue_attention(notes, now=now)
+    assert attention is not None
+    assert attention.processing_long == expected_long == 4
+    assert attention.observation_unknown == expected_obs == 2
+    assert attention.oldest_wis == ("20261210-010000-001.md", "20261211-010000-001.md", "20261212-010000-001.md")
+
+    empty_scope = RepositorySnapshot(repo, (), ReadinessResult(), tmp_path)
+    monkeypatch.setattr(listing, "status_snapshot", lambda *_a, **_kw: ProgressWiSnapshot(None, (empty_scope,), (repo,)))
+    empty = progress_status.collect_queue_attention(notes, now=now)
+    assert empty is not None and empty.processing_long == 0 and empty.observation_unknown == 0 and empty.oldest_wis == ()

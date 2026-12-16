@@ -2,7 +2,8 @@ import {
   byId, wiState
 } from "./wi_state.js";
 import {
-  api, clearDialogMessages, closeDialog, deliverOperationMessage, firstInvalid, openDialog, runPending, setFieldError
+  api, clearDialogMessages, closeDialog, deliverOperationFailure, deliverOperationMessage, firstInvalid,
+  openDialog, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
   SERVE_HOST, WI_ROOT, beginOperation, diagnostic
@@ -177,7 +178,7 @@ export async function createEntry(event) {
     if (error.payload?.code === 'sync_incomplete') {
       outcome = 'sync-incomplete';
       await clearFilters({timing: operation.timing});
-      deliverOperationMessage(error.message, true);
+      deliverOperationFailure(error);
       return;
     }
     outcome = 'error';
@@ -191,7 +192,7 @@ export async function createEntry(event) {
       else byId('create-content').focus();
       return;
     }
-    deliverOperationMessage(`項目を追加できませんでした。 ${error.message}`, true);
+    deliverOperationFailure(error, {prefix: '項目を追加できませんでした。 '});
     if (byId('create-dialog').open) byId('create-content').focus();
   } finally {
     operation.end(outcome);

@@ -452,6 +452,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
     additional_inputs = {
         "ui-ux-review": {
             "対象worktree": str(tmp_path),
+            "対象HEAD": "c" * 40,
             "変更画面": '["screen.html"]',
             "同種の既存画面": "なし",
             "主要シナリオ": "操作",
@@ -484,6 +485,7 @@ async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path
     policy.write_text("## ユーザー像\n", encoding="utf-8")
     inputs = {
         "対象worktree": str(tmp_path),
+        "対象HEAD": "b" * 40,
         "変更画面": '["screen.html"]',
         "同種の既存画面": "なし",
         "主要シナリオ": "操作",
@@ -495,6 +497,7 @@ async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path
     if role == "ui-ux-review":
         await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
         assert manager.start.await_args.args[0] == "review"
+        assert f"対象HEAD: {inputs['対象HEAD']}" in manager.start.await_args.args[1].splitlines()
         return
     with pytest.raises(ActionableError, match=f"accepted role name: {role}（役割名に対応する文書が無い）"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)

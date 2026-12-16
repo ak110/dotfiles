@@ -1,9 +1,10 @@
 ---
-verified-digest: a743312947e6e167d783825112ae74d43c0b7760dab9b9d90674b026895ac330
+verified-digest: f86cd127e93856220e72ada1510105e0c7d69925292674f1d038bb8903658d9f
 name: git-sync-interleavings
 user-invocable: false
 description: >
-  private-notesのGit同期のロック、pull、push、commit、分岐とrebase、WIの適用直前の照合を変える時と、
+  private-notesのGit同期のロック、pull、push、commit、分岐とrebase、WIの適用直前の照合、
+  `_atk/wi/mutations/targets.py`の保存順序、`_atk/wi/legacy.py`の旧形式の移行を変える時と、
   それらへ触れた変更を検査せずに統合した後に、
   並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
 verifies:
@@ -16,6 +17,8 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync_test.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions.py
+  - agent-toolkit/agent_toolkit/_atk/wi/mutations/targets.py
+  - agent-toolkit/agent_toolkit/_atk/wi/legacy.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transition_preflight.py
   - agent-toolkit/agent_toolkit/_git/command.py
   - agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
@@ -147,6 +150,9 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 その性質試験の負の対照（置換位置と期待する失敗）と所要の記録は、`docs/development/audit-records-languages.md`にある。
 見出しは「agent-basics/skills/formal-verification/references/build-check.md：操作列と独立モデルの例：2026年12月6日」である。
 
+2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて背景・一括の同期26件、Git同期と共有の受付の全シナリオ9件、受付待ちとpush再試行の直接試験19件が成功した。
+Gitリポジトリと送り先は試験の一時領域に限った。
+
 ## 既知の反例
 
 現在登録している既知の反例はない（`_KNOWN_FINDINGS`は空）。
@@ -238,6 +244,8 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
 性質の判定は`_judge`と`_follow_up`にあり、性質を変えるのは意図した契約の変更の根拠（テストまたはcommitの説明）がある場合だけにする。
 
 ## 追従
+
+検証対象の操作で共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。

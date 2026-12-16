@@ -1,10 +1,11 @@
 ---
-verified-digest: 1658ec3e3a949fc607938374b41fd70ae6792687db78d6780661a2bf360c3677
+verified-digest: a9c6be5e89515b45bd915e0467e7989cfc068b817f29a4a81bc59788637df502
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
   レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、
-  統合（`lane_integration.py`、未送信の最終化の履歴は`lane_publication.py`）、回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
+  統合（`lane_integration.py`、未送信の最終化の履歴は`lane_publication.py`）、統合工程・計画保存・入力差替え（`lane_integration_steps.py`・`lane_plan_save.py`・`lane_integration_input.py`）、
+  作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残しが起きないかを確かめる時に起動する。
 verifies:
@@ -15,6 +16,10 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/lane_retirement.py
   - agent-toolkit/agent_toolkit/_atk/lane_integration.py
   - agent-toolkit/agent_toolkit/_atk/lane_publication.py
+  - agent-toolkit/agent_toolkit/_atk/lane_integration_steps.py
+  - agent-toolkit/agent_toolkit/_atk/lane_plan_save.py
+  - agent-toolkit/agent_toolkit/_atk/lane_integration_input.py
+  - agent-toolkit/agent_toolkit/_atk/lane_activity.py
   - agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
 ---
 
@@ -124,6 +129,11 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 同日、これらを公開前検査で統合先と別の送信先を照合する変更（`lane_publication.py`の`_destination`、WI 20261215-160916-001）と合わせた後にも全10シナリオ（56通り）を再実行し、違反はなかった。
 送信先の照合は公開前検査の読み取りだけで、登録・排他・Gitの状態を書く経路を変えない。
 
+2026年12月16日、公開前検査と未送信の最終化を移す判定で統合先の作業ツリーを照合する変更（`lane_publication.py`、WI 20261215-200934-001）を入れた。
+Linuxで全10シナリオ（56通り）を再実行し、違反はなかった（31.63秒）。
+Windowsでは変更前後ともに、状態を復元する試験準備の `FileExistsError`（WinError 183）で止まり、順序の判定結果は得られなかった。
+サブモジュールでの作業ツリーとGitディレクトリの判定は、別の公開CLI通し試験で確かめた。
+
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
 | `limit`（上限1） | A: `lane-<X>`を`--wi X`で作成、B: `lane-<Y>`を`--wi Y`で作成 | 4通り | どちらか一方だけが作成 |
@@ -136,6 +146,9 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 | `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 3通り | 統合の後の回収 2通り、回収の判定が先で保持 1通り |
 | `failed-reuse-vs-create` | `--wi X --wi Y`でXだけを統合・最終化し、branchが統合先より先行した`lane-<X>`を、Aが`--wi Z`で再開して早送りで失敗し、Bが`lane-<Y>`を`--wi Z`で作成 | 4通り | Aは拒否、Bの作成 3通り、Aが先に保存したZのためBも拒否 1通り（Aの失敗後の再実行で作成できる） |
 | `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 6通り、回収の後にAが新しく作成 1通り |
+
+2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて「実行」の全シナリオを再検査し、10件が成功した。
+実運用のレーンは対象にせず、試験の一時レーンと記録を使った。
 
 ## 検査が働く証拠
 
@@ -177,6 +190,8 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 性質の判定は`_violations`にあり、性質を変えるのは意図した契約の変更の根拠（試験、設計文書、commitの説明）がある場合だけにする。
 
 ## 追従
+
+検証対象の操作で共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。

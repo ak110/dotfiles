@@ -144,7 +144,7 @@ def _confirmed_non_reading(executable: str, args: Any, tokens: Any) -> bool:
         return any(arg in {"--help", "-h"} for arg in args) and not any(
             char in str(arg) for arg in args for char in _DYNAMIC_CHARS
         )
-    if executable == "cut":
+    if executable in {"cut", "wc"}:
         return all(str(arg).startswith("-") for arg in args)
     return executable in _NON_READING_COMMANDS
 

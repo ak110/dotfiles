@@ -362,13 +362,16 @@ class CodexRepliesMixin:
     ) -> dict[str, Any] | None:
         arguments = {"threadId": session.session_id, "includeTurns": True}
         try:
-            async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
-                if getattr(client, "closed", False) or getattr(client, "reader_failure", None) is not None:
-                    async with contextlib.AsyncExitStack() as resources:
-                        reader = await self._ensure_client()
-                        resources.push_async_callback(self._discard_client, reader)
+            if getattr(client, "closed", False) or getattr(client, "reader_failure", None) is not None:
+                async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
+                    reader = await self._ensure_client()
+                try:
+                    async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
                         response = await reader.request("thread/read", arguments)
-                else:
+                finally:
+                    await self._discard_client(reader)
+            else:
+                async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
                     response = await client.request("thread/read", arguments)
         except Exception as error:  # noqa: BLE001  # 照会の失敗では配送の保留を解かない
             _LOG.info("Codex 追送照合を保留しました: exception_type=%s", type(error).__name__)

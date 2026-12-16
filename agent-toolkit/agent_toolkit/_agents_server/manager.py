@@ -90,6 +90,9 @@ class AgentsServerManager(manager_start.ManagerStart):
             )
         return self._delivery_store
 
+    def _record_held_reply_undelivered(self, session_id: str, delivery_id: str, stage: str, reason: str) -> None:
+        self._deliveries().record_held_not_delivered(session_id, delivery_id, stage=stage, reason=reason)
+
     async def __aenter__(self) -> Self:
         return self
 
@@ -344,7 +347,7 @@ class AgentsServerManager(manager_start.ManagerStart):
                     return self._known_delivery(known, current, session_id, delivery_id)
         abandoned_token = responses.ABANDONED_RESUME.set(None)
         try:
-            response = await self._deliver_message(session_id, delivery_prompt)
+            response = await self._deliver_message(session_id, delivery_prompt, delivery_id=delivery_id)
         except asyncio.CancelledError:
             session = self.sessions.get(session_id)
             if delivery_id is not None and attempt is not None:
@@ -527,7 +530,7 @@ class AgentsServerManager(manager_start.ManagerStart):
                 return recover is not None and await recover(quota, current.cwd, current.launch_kind, role)
         return False
 
-    async def _deliver_message(self, session_id: str, prompt: str) -> dict[str, Any]:
+    async def _deliver_message(self, session_id: str, prompt: str, *, delivery_id: str | None = None) -> dict[str, Any]:
         validate_prompt(prompt)
         await self._wait_for_resource_release(session_id)
         if self._status_writer is not None:
@@ -577,7 +580,7 @@ class AgentsServerManager(manager_start.ManagerStart):
                 await self._status_writer.retain_result_async(session)
             try:
                 await launch_requests.reject_stale_role_reply(session)
-                result = await self._send_with_resources(session, prompt)
+                result = await self._send_with_resources(session, prompt, delivery_id=delivery_id)
             except SessionOwnerGoneError:
                 async with resume_lock:
                     if self.sessions.get(session_id) is not session:

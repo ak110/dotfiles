@@ -166,7 +166,7 @@ def _rotation_times(state: dict[str, Any]) -> list[float] | None:
     return result
 
 
-def claude_guard_state(now: float) -> str | bool | None:
+def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bool | None:
     """Claudeの週次のペース保護が止めていれば理由と解除見込みの文、いなければ偽、観測が古ければNone。  pyfltr: allow-comment"""
     threshold = config.claude_reserve_threshold()
     if threshold is None:
@@ -180,7 +180,8 @@ def claude_guard_state(now: float) -> str | bool | None:
     if decision.blocked:
         reason = {"reached": "上限到達", "threshold": "閾値", "pace": "ペース"}.get(decision.reason or "", "不明")
         released = claude_quota_guard.released_at(window, threshold=configured, now=now)
-        until = "" if released is None else f"、解除見込み {display_time.format_display_time(released, weekday=True)}"
+        estimate = claude_quota_guard.format_release_estimate(released, explain=explain_release)
+        until = f"、{estimate}" if estimate else ""
         return f"週次枠の保護（理由 {reason}、閾値 {threshold:g}%{until}）"
     return None if prediction.kind in {"missing", "expired"} else False
 

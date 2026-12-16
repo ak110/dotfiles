@@ -77,14 +77,23 @@ _BROWSER_SUPPORT_MODULE = "agent_toolkit._testing.serve_browser_manual"
 
 def _manual_browser_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="隔離した子プロセスでブラウザーの手動確認を起動する。")
-    parser.add_argument("mode", choices=("cli", "fixture"))
+    parser.add_argument("mode", choices=("cli", "fixture", "atk"))
     parser.add_argument("root", type=Path)
     parser.add_argument("--port", type=int, default=28766)
     parser.add_argument("--isolated-child", action="store_true", help=argparse.SUPPRESS)
-    args = parser.parse_args(argv)
+    split = argv.index("--") if "--" in argv else len(argv)
+    args = parser.parse_args(argv[:split])
     root = args.root.resolve()
+    marker = root / ".manual-cli"
+    if args.mode == "atk":
+        if not argv[split + 1 :]:
+            parser.error("-- の後にatkの引数を指定する")
+        if not marker.is_file() or not (root / "private-notes" / ".git").is_dir():
+            parser.error("cliで起動したディレクトリを指定する")
+    elif split != len(argv):
+        parser.error("-- の後に引数を渡せるのはatkだけ")
     if not args.isolated_child:
-        if not root.is_dir() or any(root.iterdir()):
+        if args.mode != "atk" and (not root.is_dir() or any(root.iterdir())):
             parser.error("別に作成した空の一時ディレクトリを指定する")
         with isolation.isolated_development_state(root):
             environment = {**os.environ, "CLAUDE_CONFIG_DIR": str(root / "claude"), "CODEX_HOME": str(root / "codex")}
@@ -98,6 +107,7 @@ def _manual_browser_main(argv: list[str]) -> int:
                     "--port",
                     str(args.port),
                     "--isolated-child",
+                    *argv[split:],
                 ],
                 env=environment,
             ) as child:
@@ -110,6 +120,13 @@ def _manual_browser_main(argv: list[str]) -> int:
                         child.terminate()
                         return child.wait(timeout=10)
 
+    if args.mode == "atk":
+        from agent_toolkit import atk  # noqa: PLC0415
+
+        _manual_cli_inputs(root, args.port)
+        os.chdir(root)
+        atk.main(argv[split + 1 :])
+        return 0
     if args.mode == "cli":
         from agent_toolkit import atk  # noqa: PLC0415
         from agent_toolkit._atk.serve import cli  # noqa: PLC0415
@@ -121,6 +138,8 @@ def _manual_browser_main(argv: list[str]) -> int:
         notes, serve = _manual_cli_inputs(root, args.port)
         plans = Path(serve.plans.root).expanduser() if serve.plans.root else notes / "plans"
         _seed_manual_browser(notes, plans, root)
+        _seed_manual_repositories(root, notes)
+        marker.touch()
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(cli, "_weekly_loop", _wait_without_host_weekly_work)
             atk.main(["serve", "--host", "127.0.0.1", "--port", str(args.port)])
@@ -171,7 +190,7 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
 
     patch.setattr(process_loop_intervene, "run_with_timeout", run_atk)
     config_settings.save_config({"remote_hosts": json.dumps([_REMOTE_HOST])})
-    _seed_manual_repositories(root)
+    _seed_manual_repositories(root, root)
     local_snapshot = config_screen.settings_snapshot(root)
 
     def remote_snapshot(_host: str, **_kwargs: object) -> tuple[dict[str, typing.Any], None]:
@@ -200,7 +219,7 @@ _MANUAL_REPOSITORIES = {
 }
 
 
-def _seed_manual_repositories(root: Path) -> None:
+def _seed_manual_repositories(root: Path, notes: Path) -> None:
     """リポジトリを設定へ登録し、合成のWIの宛先をその登録へそろえる。  pyfltr: allow-comment
 
     設定のリポジトリの節、作業項目画面、process-loopの介入の対象が、同じ登録から同じ略称を出すかを確かめられるようにする。
@@ -212,7 +231,7 @@ def _seed_manual_repositories(root: Path) -> None:
                 git_repository.init_repository(root / "work" / repo.rsplit("/", 1)[-1], origin=f"https://{repo}")
             )
         config_screen.update_settings(payload)
-    for path in root.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"):
+    for path in notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"):
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:

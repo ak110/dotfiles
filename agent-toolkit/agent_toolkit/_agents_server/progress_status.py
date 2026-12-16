@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from functools import cache, partial
 from typing import Any
 
+import yaml
+
 from agent_toolkit._agents_server import (
     progress_evidence,
     progress_evidence_lifecycle,
@@ -22,12 +24,14 @@ from agent_toolkit._agents_server import (
     shared_roots,
 )
 from agent_toolkit._atk import lane_records, status_resources
+from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.loop.children import QueueAttention
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, snapshot, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common import display_time, released_leftovers, session_activity, session_state
+from agent_toolkit._common import display_time, released_leftovers, session_activity, session_state, wi_layout
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
@@ -115,7 +119,7 @@ def _repository(
         overdue, missing = observed.overruns
         for wi, elapsed, median, samples, fallback in overdue:
             lanes = [
-                {"lane": lane.label, "session_id": session}
+                {"lane": lane.label, "session_id": session, "state": "active"}
                 for (target, session), lane in assigned.lane_records.items()
                 if target == key and wi in lane.pending and session in observed.live_lanes
             ]
@@ -402,33 +406,132 @@ def _coordinator() -> tuple[str | None, Mapping[str, str]]:
     return session, {"CLAUDE_CODE_SESSION_ID": session}
 
 
-def _registered_overrun_lanes(report: Report) -> None:
-    """照会した会話が所有しないレーン（process-loopのスーパーバイザーが所有するレーンなど）を、見込み超過の行へ補う。
+@dataclasses.dataclass(frozen=True)
+class _OverrunRegistration:
+    common_dir: pathlib.Path
+    branch: str | None
+    pending: frozenset[str] | None = None
 
-    稼働中のレーン担当と対応付けられなかった見込み超過のWIだけを、レーンの所有登録の選定から未統合のレーンへ対応付ける。
-    判定は変えず、どのレーンで止まっているかを示すためだけに使う。  pyfltr: allow-comment
-    """
-    rows = [row for row in report.attention if row["kind"] == "time_overrun" and not row["lanes"]]
+
+def _registered_overrun_lanes(
+    report: Report, repositories: tuple[ConfiguredRepository, ...], assigned: progress_evidence.Assignments
+) -> None:
+    rows = [row for row in report.attention if row["kind"] == "time_overrun"]
     if not rows:
         return
+    targets = {row["target"] for row in rows}
+    scopes: dict[pathlib.Path, list[ConfiguredRepository]] = collections.defaultdict(list)
+    for repo in repositories:
+        if repo.key in targets:
+            scopes[repo.common_dir].append(repo)
+
     try:
-        records = lane_records.list_resources()["records"]
-    except OSError:
-        return
-    owners: dict[str, list[dict[str, str]]] = {}
-    for entry in records:
+        registrations = lane_records.list_resources()
+        incomplete = bool(registrations.get("errors"))
+    except OSError, ValueError:
+        registrations = {"records": []}
+        incomplete = True
+    uncertain: set[str] = set()
+    matches: dict[tuple[str, str], list[tuple[pathlib.Path | None, dict[str, str | None]]]] = collections.defaultdict(list)
+    worktrees: dict[pathlib.Path, _OverrunRegistration] = {}
+    for entry in registrations["records"]:
         record = entry["record"]
-        selection = record.get("selection")
-        if lane_records.recovered(record) or not isinstance(selection, dict) or selection.get("integrated"):
+        common = record.get("common_dir")
+        if not isinstance(common, str) or not pathlib.Path(common).is_absolute():
+            incomplete = True
             continue
-        done = set(selection.get("processed_wis") or ())
-        for wi in selection.get("lane_wis") or ():
-            if isinstance(wi, str) and wi not in done:
-                owners.setdefault(wi, []).append(
-                    {"lane": lane_records.display_lane(record), "session_id": str(record.get("session_id"))}
-                )
+        common_dir = pathlib.Path(common)
+        candidates = scopes.get(common_dir, ())
+        raw_branch = record.get("base_branch")
+        branch = raw_branch if isinstance(raw_branch, str) and raw_branch else None
+        raw_worktree = record.get("worktree")
+        worktree = pathlib.Path(raw_worktree) if isinstance(raw_worktree, str) else None
+        inactive = lane_records.recovered(record) or record.get("ready") is False
+        if worktree is not None:
+            worktrees[worktree] = _OverrunRegistration(common_dir, branch, frozenset() if inactive else None)
+        if not candidates or inactive:
+            continue
+        eligible = {repo.key for repo in candidates if repo.branch is None or repo.branch == branch}
+        if branch is None:
+            uncertain.update(repo.key for repo in candidates if repo.branch is not None)
+        if not eligible:
+            continue
+        try:
+            pending = _registered_pending_wis(record)
+            label = lane_records.display_lane(record)
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError("表示するレーンの名がない")
+        except OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError:
+            uncertain.update(eligible)
+            continue
+        if worktree is not None:
+            worktrees[worktree] = _OverrunRegistration(common_dir, branch, frozenset(pending))
+        owner = record.get("session_id")
+        indication = {"lane": label, "session_id": owner if isinstance(owner, str) else None, "state": "retained"}
+        for target in eligible:
+            for wi in pending:
+                matches[target, wi].append((worktree, indication))
+
+    by_target = {repo.key: repo for repo in repositories}
     for row in rows:
-        row["lanes"] = owners.get(row["wi"], [])
+        target = row["target"]
+        repo = by_target.get(target)
+        active = [
+            lane
+            for lane in row["lanes"]
+            if repo is None or _active_lane_matches_scope(repo, row["wi"], lane["session_id"], assigned, worktrees)
+        ]
+        shown = {lane["lane"] for lane in active}
+        live_worktrees = {assigned.lane_worktrees.get((target, lane["session_id"])) for lane in active}
+        for worktree, lane in sorted(matches[target, row["wi"]], key=lambda item: str(item[1]["lane"])):
+            if lane["lane"] not in shown and (worktree is None or worktree not in live_worktrees):
+                active.append(lane)
+                shown.add(lane["lane"])
+        row["lanes"] = active
+        row["lane_assignment"] = (
+            "assigned" if active else "unknown" if incomplete or target in uncertain or repo is None else "unassigned"
+        )
+
+
+def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
+    _require_wi_lists(record, "wis", "processed_wis")
+    legacy = record.get("selection")
+    if "wis" not in record and legacy is not None:
+        if not isinstance(legacy, dict):
+            raise ValueError("旧形式の選定記録を解釈できない")
+        _require_wi_lists(legacy, "lane_wis", "processed_wis")
+        if legacy.get("integrated") is True:
+            return set()
+    selection = lane_records.allocation(dict(record))
+    if selection["integrated"]:
+        return set()
+    selected, processed = selection["lane_wis"], selection["processed_wis"]
+    if any(not isinstance(wi, str) or not wi_layout.DATED_NAME.fullmatch(wi) for wi in (*selected, *processed)):
+        raise ValueError("割当のWI名が正しくない")
+    return set(selected) - set(processed)
+
+
+def _require_wi_lists(record: dict[str, Any], *fields: str) -> None:
+    if any(field in record and not isinstance(record[field], list) for field in fields):
+        raise ValueError("割当のWIの記録はリストである必要がある")
+
+
+def _active_lane_matches_scope(
+    repo: ConfiguredRepository,
+    wi: str,
+    session_id: str,
+    assigned: progress_evidence.Assignments,
+    worktrees: Mapping[pathlib.Path, _OverrunRegistration],
+) -> bool:
+    worktree = assigned.lane_worktrees.get((repo.key, session_id))
+    registration = worktrees.get(worktree) if worktree is not None else None
+    if registration is None:
+        return True
+    return (
+        registration.common_dir == repo.common_dir
+        and (repo.branch is None or registration.branch is None or registration.branch == repo.branch)
+        and (registration.pending is None or wi in registration.pending)
+    )
 
 
 def collect(
@@ -487,7 +590,7 @@ def collect(
             continue
         observed = progress_findings.inspect_scope(scope, assigned, now, processing_times)
         _repository(report, scope, observed, assigned, now, owners)
-    _registered_overrun_lanes(report)
+    _registered_overrun_lanes(report, progress.registered, assigned)
     active_commands = progress_evidence_lifecycle.worktree_activity(assigned)
     _sessions(
         report,
@@ -543,7 +646,12 @@ def format_text(report: Report) -> str:
     for item in report.attention:
         detail = " ".join(str(item[key]) for key in ("target", "wi", "session_id", "service", "description") if key in item)
         if item["kind"] == "time_overrun":
-            lanes = ", ".join(lane["lane"] for lane in item["lanes"]) or "レーン未確認"
+            lanes = ", ".join(
+                f"{lane['lane']}（保持登録・稼働未確認）" if lane.get("state") == "retained" else lane["lane"]
+                for lane in item["lanes"]
+            )
+            if not lanes:
+                lanes = "レーンなし" if item.get("lane_assignment") == "unassigned" else "レーン未確認"
             detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒、{lanes}）"
         elif item["kind"] == "observation_deadline":
             reason = {
@@ -584,6 +692,58 @@ def format_text(report: Report) -> str:
         lines.append(f"未確認: {len(report.unconfirmed)}件")
         lines.extend(f"- {item.get('target', item['source'])}: {item['reason']}" for item in report.unconfirmed)
     return "\n".join(lines)
+
+
+def collect_queue_attention(private_notes: pathlib.Path, *, now: float) -> QueueAttention | None:
+    """`atk status`と同じ判定で`processing_long`と`observation`未確認の件数と経過の長い最大3件を返す。
+
+    キューや登録対象の読み込みに失敗した時はNoneを返す。  pyfltr: allow-comment
+    """
+    report = Report()
+    checked_at = datetime.datetime.fromtimestamp(now, datetime.UTC)
+    try:
+        progress = listing.status_snapshot(private_notes, None, pull=False)
+    except ActionableError, OSError, ValueError, subprocess.CalledProcessError:
+        return None
+    if not progress.registered:
+        return QueueAttention(processing_long=0, observation_unknown=0, oldest_wis=())
+    session_id, env = _coordinator()
+    assigned = (
+        progress_evidence.assignments(session_id, progress, session_state.read_state(session_id), now, environment=env)
+        if session_id
+        else progress_evidence.Assignments()
+    )
+    processing_times = cache(progress_history.processing_times)
+    owners = listing.OwnerView(checked_at)
+    elapsed_by_wi: dict[str, int] = {}
+    for scope in progress.repositories:
+        if scope.problem:
+            return None
+        observed = progress_findings.inspect_scope(scope, assigned, now, processing_times)
+        _repository(report, scope, observed, assigned, now, owners)
+        for path, _, text, state, _ in scope.entries:
+            if state != constants.WI_STATE_PROCESSING:
+                continue
+            parsed = frontmatter.parse_frontmatter(text)
+            owner = owners.describe(path.name, parsed[0] if parsed is not None else {})
+            if owner is not None:
+                elapsed = int(str(owner["elapsed_seconds"]))
+                elapsed_by_wi[path.name] = max(elapsed_by_wi.get(path.name, -1), elapsed)
+    long_items = [row for row in report.attention if row["kind"] == "processing_long"]
+    obs_items = [row for row in report.unconfirmed if row["source"] == "observation"]
+    for row in long_items:
+        wi = str(row["wi"])
+        elapsed = int(str(row["elapsed_seconds"]))
+        elapsed_by_wi[wi] = max(elapsed_by_wi.get(wi, -1), elapsed)
+    unique_wis = sorted(
+        {str(row["wi"]) for row in (*long_items, *obs_items) if row.get("wi")},
+        key=lambda name: (name not in elapsed_by_wi, -elapsed_by_wi.get(name, -1), name),
+    )
+    return QueueAttention(
+        processing_long=len(long_items),
+        observation_unknown=len(obs_items),
+        oldest_wis=tuple(unique_wis[:3]),
+    )
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
