@@ -210,6 +210,24 @@ def test_release_withdraws_undelivered_and_announces_delivered_messages(
     assert _messages(tmp_path) == 4, "拒否した時は何も書かない"
 
 
+def test_agent_release_needs_reason_and_is_not_announced_as_user_withdrawal(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, _ = started()
+    kept = _id(tell("更新は3時間に1回にする", "--keep")[1])
+    _deliver(supervisor, ops, NOW + 10)
+    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
+    code, out = tell("--release", kept)
+    assert code == cli.USAGE_ERROR and "取り消しに理由が無い" in out
+    assert _messages(tmp_path) == 1, "拒否した時は何も書かない"
+
+    assert tell("--release", kept, "--note", "手順へ反映したので残す指定だけを外す")[0] == 0
+    text = _deliver(supervisor, ops, NOW + 20)
+    assert f"[{kept}]を取り消した" in text and "手順へ反映したので残す指定だけを外す" in text
+    assert "ユーザーが伝言" not in text and "担当への指示を保つ" in text
+    assert kept not in _contract(tmp_path)
+
+
 def test_replace_rewrites_only_the_replaced_kept_item(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
     supervisor, _ = started()
     _, out = tell("指示A", "--keep")
