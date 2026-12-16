@@ -50,7 +50,8 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
    使う場合は、検証するcommitを`git bundle`に入れ、認可を得た接続で`scp`を使ってWindows上の一時領域に渡す。
    bundleから作った一時複製で対象HEADを照合し、`uv sync --frozen`の後、変更した試験だけを実行する。
    検証結果を保存した後に、自分の一時複製とbundleを片付ける。
-   使わない場合はWindows未検証を検証結果に明記してレビューへ渡す。Windows CIで合否を確定する扱いは変えない。
+   使わない場合はWindows未検証を検証結果に明記してレビューへ渡す。
+   Windows CIで合否を確定する扱いは変えない。
 
 Windows実機のテストにはテスト側へ`windows` markerを付ける。
 CIの領域選択を変えるときは、選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須check名と失敗の伝播を保つ（Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない）。
