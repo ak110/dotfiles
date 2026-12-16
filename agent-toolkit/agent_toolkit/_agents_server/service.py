@@ -758,11 +758,16 @@ def main() -> int:
     """内部起動の状態領域・世代だけを受け取り、設定や認証値を保存しない。"""
     if len(sys.argv) != 3:
         raise ValueError("管理サービスの内部起動には状態領域と世代が必要")
+    directory = pathlib.Path(sys.argv[1])
+    generation = sys.argv[2]
+    if not directory.is_absolute() or directory.parent.name != "services":
+        raise ValueError("管理サービスには絶対パスの状態領域が必要")
+
     root = pathlib.Path(__file__).resolve().parents[2]
     if (root.parent / ".agent-toolkit-plugin-root.json").is_file():
         with plugin_root_leases.plugin_root_lock(root.parent):
             plugin_root_leases.register_plugin_root_use(root.parent)
-    logging_config.configure_logging()
+    logging_config.configure_logging(state_root=directory.parent.parent)
     plugin_root.retain_existing_copies()
     # 委譲先のSDKとApp Serverは本プロセスの環境を継承し、キーの削除を表現できない。
     # 起動層が設定した共有依存環境やコード配置の値を、委譲先へ渡る前に呼出元の値へ戻す。
@@ -775,8 +780,8 @@ def main() -> int:
         restore_recording = logging_config.install_signal_recording()
         try:
             await run(
-                pathlib.Path(sys.argv[1]),
-                sys.argv[2],
+                directory,
+                generation,
                 shutdown_requested=shutdown_requested,
                 unpublished_grace=35.0 if os.environ.get(service_transport.AUTO_PUBLISH_ENV) == "1" else None,
             )

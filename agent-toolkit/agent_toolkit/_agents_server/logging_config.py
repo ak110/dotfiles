@@ -145,7 +145,7 @@ def flush_logging() -> None:
             handler.flush()
 
 
-def configure_logging() -> pathlib.Path:
+def configure_logging(*, state_root: pathlib.Path | None = None) -> pathlib.Path:
     log_level = os.environ.get("AGENT_TOOLKIT_AGENTS_LOG_LEVEL", "WARNING")
     server_logger = logging.getLogger("agent-toolkit.agents-server")
     server_logger.setLevel(logging.INFO)
@@ -156,7 +156,7 @@ def configure_logging() -> pathlib.Path:
         stderr_handler.setFormatter(logging.Formatter("%(levelname)s:%(name)s:%(message)s"))
         server_logger.addHandler(stderr_handler)
 
-    log_path = _state_paths.state_dir() / "agents-server.log"
+    log_path = (state_root if state_root is not None else _state_paths.state_dir()) / "agents-server.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     for handler in tuple(server_logger.handlers):
         if not isinstance(handler, _LogFileHandler):
