@@ -58,6 +58,16 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 | ブラウザーバイナリ | `~/.cache/ms-playwright` |
 | Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
 
+同じ合成データでWIの処理候補を調べるには、`cli`の起動に使ったディレクトリを`<D>`として、別の端末から操作する。
+`uv run --frozen python -m agent_toolkit._testing.serve_browser_manual atk <D> -- <atkの引数>`で、起動中の画面と同じ設定と記録を使える。
+
+1. 上の`<atkの引数>`に`wi list --state=processable --selection-candidates --configured-repos --skip-pull --jsonl`を渡して実行する。
+   `<D>/private-notes/2026/10/unknown.md`には`type`がなく、一覧が終了コード2で止まる。
+   これは壊れたWIを検出するための動作である。
+2. 選定を確かめるときだけ、この隔離先の合成ファイル`<D>/private-notes/2026/10/unknown.md`だけを削除して、同じコマンドを実行する。
+   `invalid.md`はUTF-8として読めず警告付きで一覧から除かれるので残す。
+   終了コード0で、`example.test/team/alpha`宛てのWIが`"ready":true`で出る。
+
 手動の起動は`timeout <秒> uv run ...`で包んで背景で起動し、同じシェルで直後に`$!`でその`timeout`のPIDを控える。
 止める前に`ps`でそのPIDの子孫（`uv`、`python`、`--isolated-child`付きの`python`）のPIDも控え、`timeout`のPIDだけへ`kill`を送り、控えた全PIDが終わったことを確かめてから一時領域を回収する。
 パターン一致の`pkill`・`killall`はhookが遮断する。
