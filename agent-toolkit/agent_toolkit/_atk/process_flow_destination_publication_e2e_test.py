@@ -186,7 +186,7 @@ def test_publication_accepts_both_submodule_worktree_and_git_dir(flow: _Flow) ->
     assert code == 0 and result["phase"] == "finalized", error
     record = pathlib.Path(lane["record_path"])
     saved = json.loads(record.read_text(encoding="utf-8"))
-    assert pathlib.Path(saved["integration"]["input"]["target"]) == git_dir
+    assert pathlib.Path(saved["integration"]["input"]["target"]) == flow.repo.resolve()
 
     for path in (flow.repo, git_dir):
         code, out, error = _check_publication(flow, base, head, "--record", str(record), "--wi", wi, "--work-dir", str(path))
