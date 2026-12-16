@@ -32,7 +32,11 @@ lazy from agent_toolkit._hooks.notice_text import (
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 
 _SEND_CONTRACT = '<atk-auto source="send-to-user-contract" kind="notice">'
-_delivery_notice = notice.formatter("delivered_repost_gate")
+_SOURCE = "delivered_repost_gate"
+_delivery_notice = notice.formatter(_SOURCE, count_repeats=True)
+_UNCONFIRMED_SCOPE = "unconfirmed-scope-before-edit"
+_AFTER_TEXT_ONLY = "after-text-only-response"
+_SHARED_WITH_TOOL = "shared-with-tool"
 
 
 def send_required(entries: list[dict]) -> bool:
@@ -299,15 +303,23 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     ):
         return None
     turn = _progress_turn(path, session_id)
-    if payload.get("tool_name") in tool_input.CLAUDE_EDIT_TOOLS and (attempt := _unconfirmed_scope_attempt(turn)) is not None:
-        pending_uwi = _awaits_answer(uwi_watch.awaiting(session_state.read_state(session_id)))
-        item = SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI if pending_uwi else SCOPE_DELIVERY_UNCONFIRMED
-        item = item._replace(body=f"{item.body} 対象の送信: {attempt!r}。")
-        return _delivery_notice(item, subject="unconfirmed-scope-before-edit", repeat_identity=attempt) or None
+    if payload.get("tool_name") in tool_input.CLAUDE_EDIT_TOOLS:
+        if (attempt := _unconfirmed_scope_attempt(turn)) is not None:
+            pending_uwi = _awaits_answer(uwi_watch.awaiting(session_state.read_state(session_id)))
+            item = SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI if pending_uwi else SCOPE_DELIVERY_UNCONFIRMED
+            item = item._replace(body=f"{item.body} 対象の送信: {attempt!r}。")
+            return (
+                _delivery_notice(item, subject=_UNCONFIRMED_SCOPE, repeat_identity=attempt, repeat_cause=_UNCONFIRMED_SCOPE)
+                or None
+            )
+        notice.mark_treated(_SOURCE, _UNCONFIRMED_SCOPE, session_id=session_id)
     if _latest_delivery_error(turn) is True:
         return None
     if _visible_response_id(turn, tool_use_id) is None:
         if not _follows_text_only_response(turn, tool_use_id):
             return None
-        return _delivery_notice(REPORT_DELIVERY_CONTINUED_AFTER_TEXT, subject="after-text-only-response") or None
-    return _delivery_notice(REPORT_DELIVERY_SHARED_WITH_TOOL) or None
+        return (
+            _delivery_notice(REPORT_DELIVERY_CONTINUED_AFTER_TEXT, subject=_AFTER_TEXT_ONLY, repeat_cause=_AFTER_TEXT_ONLY)
+            or None
+        )
+    return _delivery_notice(REPORT_DELIVERY_SHARED_WITH_TOOL, repeat_cause=_SHARED_WITH_TOOL) or None

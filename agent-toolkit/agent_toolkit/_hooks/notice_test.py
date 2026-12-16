@@ -9,6 +9,7 @@ from agent_toolkit._hooks.notice import (
     consume_warning_blocks,
     emit_response,
     formatter,
+    mark_treated,
     notice_cycle,
     record_delivery,
     resolve_notice,
@@ -301,3 +302,98 @@ def test_discarded_candidate_can_be_delivered_on_next_invocation(capsys) -> None
     emit_response({"hookSpecificOutput": {"additionalContext": second}})
     assert not warning("取得案内", **arguments)
     assert not capsys.readouterr().err
+
+
+def test_counted_warning_shows_repeat_count_until_the_cause_is_resolved() -> None:
+    """同じ原因の警告は、配送した2回目以降に回数と未処置を示し、原因の解除で数え直す。  pyfltr: allow-comment"""
+    session_id = "notice-repeat-count"
+    format_warning = warning_formatter("test/repeat")
+
+    def warn(target: str, *, counted: bool = True) -> str:
+        text = format_warning(
+            "警告本文",
+            fix="対処の操作",
+            cause="same-cause",
+            session_id=session_id,
+            removable_cause=True,
+            fingerprint_input=target,
+            count_repeats=counted,
+        )
+        record_delivery(text)
+        return text
+
+    first = warn("a")
+    second = warn("b")
+    third = warn("c")
+    assert "回目" not in first
+    assert "この原因の警告は2回目" in second and "処置を確認できない" in second
+    assert second.index("処置を確認できない") < second.index("対処の操作")
+    assert "この原因の警告は3回目" in third
+    assert warn("c") == "", "配送済みの同じ警告は再送しない"
+    resolve_notice(session_id, "test/repeat", "same-cause")
+    assert "回目" not in warn("d")
+
+
+def test_undelivered_warning_is_not_counted_and_uncounted_sources_keep_the_text() -> None:
+    session_id = "notice-repeat-undelivered"
+    format_warning = warning_formatter("test/repeat")
+
+    def warn(target: str, *, counted: bool) -> str:
+        return format_warning(
+            "警告本文",
+            fix="対処の操作",
+            cause="other-cause",
+            session_id=session_id,
+            removable_cause=True,
+            fingerprint_input=target,
+            count_repeats=counted,
+        )
+
+    begin_delivery()
+    warn("a", counted=True)
+    begin_delivery()
+    assert "回目" not in warn("b", counted=True), "配送しなかった警告は数えない"
+    record_delivery(warn("b", counted=True))
+    plain = warn("c", counted=False)
+    assert "回目" not in plain
+
+
+def test_repeat_count_ignores_the_subject_fingerprint_of_the_cause() -> None:
+    """原因に付けた対象の指紋が違っても、同じ通知元・原因の反復として数える。  pyfltr: allow-comment"""
+    format_notice = formatter("test/subject", count_repeats=True)
+    with notice_cycle("notice-repeat-subject", "pretooluse", "main"):
+
+        def _check_same_rule(subject: str) -> str:
+            text = format_notice("警告本文", fix="対処の操作", tag="warn", subject=subject, removable_cause=True)
+            record_delivery(text)
+            return text
+
+        assert "回目" not in _check_same_rule("command one")
+        assert "この原因の警告は2回目" in _check_same_rule("command two")
+
+
+def test_treated_cause_is_not_reported_as_untreated_on_the_next_repeat() -> None:
+    session_id = "notice-repeat-reset"
+    format_warning = warning_formatter("test/reset")
+
+    def warn(target: str) -> str:
+        text = format_warning(
+            "警告本文",
+            fix="対処の操作",
+            cause="reset-cause",
+            session_id=session_id,
+            removable_cause=True,
+            fingerprint_input=target,
+            count_repeats=True,
+        )
+        record_delivery(text)
+        return text
+
+    warn("a")
+    assert "2回目" in warn("b")
+    mark_treated("test/reset", "reset-cause", session_id=session_id)
+    assert warn("b") == "", "配送済みの同じ警告は処置の後も再送しない"
+    third = warn("c")
+    assert "3回目" in third and "処置したが" in third and "処置を確認できない" not in third
+    fourth = warn("d")
+    assert "4回目" in fourth and "処置を確認できない" in fourth

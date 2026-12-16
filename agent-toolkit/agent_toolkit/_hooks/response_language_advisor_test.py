@@ -90,6 +90,38 @@ def test_claude_stop_defers_language_advice_until_the_next_event(tmp_path, capsy
     assert "response-language-followup" not in capsys.readouterr().out
 
 
+def test_language_followup_shows_the_repeat_count_on_the_second_occurrence(tmp_path, capsys, monkeypatch):
+    """処置されないまま同じ会話で再び届く言語の追送は、回数と未処置を示す。  pyfltr: allow-comment"""
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("response_language_advisor",))
+    payload = {"session_id": tmp_path.name, "cwd": str(tmp_path)}
+    stop_input = json.dumps(
+        {
+            **payload,
+            "background_tasks": [{"type": "Bash", "id": "pending-task"}],
+            "last_assistant_message": "The investigation will resume when the background task finishes.",
+        }
+    )
+    next_event = json.dumps({**payload, "tool_name": "Read", "tool_input": {"file_path": str(tmp_path / "notes.md")}})
+    outputs = []
+    for _ in range(2):
+        stop.evaluate(stop_input)
+        capsys.readouterr()
+        assert pretooluse.main(next_event) == 0
+        outputs.append(capsys.readouterr().out)
+    assert "response-language-followup" in outputs[0] and "回目" not in outputs[0]
+    assert "この原因の警告は2回目" in outputs[1] and "処置を確認できない" in outputs[1]
+    stop.evaluate(
+        json.dumps({**payload, "last_assistant_message": "調査の結果を日本語でまとめました。原因は設定の読み違いです。"})
+    )
+    stop.evaluate(stop_input)
+    capsys.readouterr()
+    assert pretooluse.main(next_event) == 0
+    third = capsys.readouterr().out
+    assert "3回目" in third and "処置したが" in third and "処置を確認できない" not in third, "日本語の応答を処置として扱う"
+
+
 @pytest.mark.parametrize("actor", ["main", "subagent", "delegated", "owner", "codex"])
 def test_recovery_preserves_delegated_return_contract(actor, monkeypatch):
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)

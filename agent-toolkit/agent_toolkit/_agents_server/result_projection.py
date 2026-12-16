@@ -10,6 +10,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import logging_config, turn_state
 from agent_toolkit._common import runtime_inserted, session_registry
+from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
 from agent_toolkit._common.session_layout import valid_session_id
 from agent_toolkit._common.session_state import read_state
@@ -414,6 +415,16 @@ def refresh_error_diagnostics(error: Any) -> Any:
     if not isinstance(error, Mapping) or not isinstance(error.get("diagnostics"), Mapping):
         return error
     return {**error, "diagnostics": logging_config.refresh_diagnostics_reference(error["diagnostics"])}
+
+
+def terminal_error_field(status: str | None, error: Any) -> dict[str, Any]:
+    """CLIの`atk agents show`が状態ファイルから失敗の原因を読めるよう、終了したsessionの`error`を伏せて残す欄。
+
+    pyfltr: allow-comment
+    """
+    if status not in turn_state.TERMINAL_STATUSES or not nonempty_error(error):
+        return {}
+    return {"error": refresh_error_diagnostics(redact_diagnostic_values(error))}
 
 
 def public_notice(payload: Mapping[str, str], *, include_identity: bool = False) -> dict[str, str]:
