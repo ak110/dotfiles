@@ -10,7 +10,7 @@ const outputPolicy = {
       "short": "送信済み。本文は再掲しないでください。"
     },
     "review_receipt": {
-      "full": "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、`agent-basics:review-standards/SKILL.md`「レビューイーの採否と修正」に従ってください。見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。",
+      "full": "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、`agent-basics:reviewee-standards/SKILL.md`「レビューイーの採否と修正」に従ってください。見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。",
       "short": "結果と根拠を照合し、指摘の採否を確定してください。"
     },
     "reader_fit_receipt": {

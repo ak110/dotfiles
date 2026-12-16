@@ -15,7 +15,7 @@ lazy from agent_toolkit._agents_server.result_projection import RESULT_GUIDANCE_
 
 _GUIDANCE = {
     "agent-basics:review-standards/SKILL.md": "SKILL.md",
-    "agent-basics:review-standards/references/reviewee.md": "reviewee.md",
+    "agent-basics:reviewee-standards/references/reviewee.md": "reviewee.md",
 }
 _MCP_DELIVERY_TOOLS = frozenset(prefix + "send_message" for prefix in MCP_NAMESPACES)
 
@@ -25,10 +25,9 @@ def _review_document(path: pathlib.Path) -> bool:
     if posix.endswith("/skills/delegate/roles/reader-fit-review.parent.md"):
         return True
     entry = path if path.name == "SKILL.md" else path.parent.parent / "SKILL.md"
-    return (path.name == "SKILL.md" or posix.endswith("/references/reviewee.md")) and skill_entry(entry) == (
-        "agent-basics",
-        "review-standards",
-    )
+    if path.name == "SKILL.md":
+        return skill_entry(entry) in {("agent-basics", "review-standards"), ("agent-basics", "reviewee-standards")}
+    return posix.endswith("/references/reviewee.md") and skill_entry(entry) == ("agent-basics", "reviewee-standards")
 
 
 def _wait_delivery(text: str) -> tuple[set[str], set[str]]:
@@ -93,7 +92,12 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
     elif is_mcp_delivery(tool_name):
         presented = _mcp_delivery(response)
     read = {path.name: True for path in full_reads(tool_name, tool_input, response, cwd, _review_document)}
-    if tool_name == "Skill" and tool_input.get("skill") in ("agent-basics:review-standards", "review-standards"):
+    if tool_name == "Skill" and tool_input.get("skill") in (
+        "agent-basics:review-standards",
+        "review-standards",
+        "agent-basics:reviewee-standards",
+        "reviewee-standards",
+    ):
         read["SKILL.md"] = True
     if not required and not read and not presented:
         return []

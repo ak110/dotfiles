@@ -4,4 +4,4 @@
 
 - Claude CodeにあるフックをCodexへも極力実装する（2026年8月のユーザーの発話）。
 - 配布するフックのホストごとの対応状況（対応・部分対応・非対応と非対応理由）を、導入ホストごとの実際の機能差をエンドユーザーが確認できるようにガイドから示す。
-- 共有する範囲、遮断と警告の選択、置くかどうかは、エージェントが`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の設計」と[フックのホスト対応](design-hooks-host-support.md)で決める。
+- 共有する範囲、遮断と警告の選択、置くかどうかは、エージェントが`agent-basics:agent-hook-design/SKILL.md`「遮断と警告の設計」と[フックのホスト対応](design-hooks-host-support.md)で決める。

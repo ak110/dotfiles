@@ -13,7 +13,7 @@
 - 適用方法:
   - 同じ資源を操作する経路を列挙し、IDの昇順など入力に依存しない順でロックを取る
   - 待たない取得だけで循環待ちが起きない経路は理由を残して除く
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/SKILL.md`「DBトランザクション設計」
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-data-contracts/SKILL.md`「DBトランザクション設計」
 - 適用済みの見分け方: 同じ資源の取得を待つ全経路が、入力の並びによらず共通の順序でロックを取る。
   除いた経路には待たず循環待ちにならない根拠がある
 
@@ -27,7 +27,7 @@
 - 適用方法:
   - 要求ごとに増えるMap・キュー・リスナー・接続に件数か期限の上限を置き、非同期の要求処理の中のブロッキングI/Oを非同期の手段か別スレッドへ移す
   - 長時間接続は切断の検知、再接続時の取りこぼしの扱い、接続数の上限を確かめる
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/references/design-runtime.md`
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-runtime-services/references/design-runtime.md`
 - 適用済みの見分け方: リクエストごとに増える資源に上限か回収があり、I/O待ちがイベントループを止めない。
   長時間接続があれば切断を検知し、再接続時の取りこぼしを扱い、接続数に上限がある
 
@@ -41,7 +41,7 @@
 - 適用方法:
   - 公開証明書の発行や公開DNSの設定より前に、必要な認証を設定し、既定の資格情報を変更し、管理画面を保護して、更新を適用する
   - SNIが一致しない接続を既定の仮想ホストで拒否する設定は補助策として採否を決める
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/SKILL.md`「公開前の保護」
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-runtime-services/SKILL.md`「公開前の保護」
 - 適用済みの見分け方: 認証、既定の資格情報の変更、管理画面の保護、更新の4点を、公開証明書の発行や公開DNSの設定より前に済ませた記録がある。
   現行の本番構成でも4点を満たす
 
@@ -53,7 +53,7 @@
 - 理由: 内部の実装を変えるだけで失敗し、守るべき公開契約の退行は検出しない試験を減らす
 - 当てはまる条件: 自動試験に、呼出回数（`call_count`、`toHaveBeenCalledTimes`、`vi.getTimerCount()`など）の検証がある
 - 適用方法: 外部コマンドの起動回数、再試行回数、キャッシュ、資源の解放など公開契約の回数は残し、機能の結果の検証と同じ試験に混ざった内部の回数は独立した性能契約の試験へ分けるか外す
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/testing-standards/references/testing-design.md`
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/test-scope-selection/references/testing-design.md`
 - 適用済みの見分け方: 呼出回数の検証が、公開契約の回数か、名前と説明に性能契約と書いた独立の試験にだけある
 
 ## 時刻に依存する試験へ基準時刻を渡す
@@ -82,7 +82,7 @@
   - Webの部品では、文字の計算値が役割に応じた段または下限を満たすようにする。
     ネイティブGUIでは、既存のデザインシステム、ユーザーの指定、OS・ツールキットの既定値を参照し、用途がある等幅指定などを一律に変えない
 - 参照先:
-  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`
+  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と`agent-basics/skills/web-ui-standards/SKILL.md`
   - 同じリポジトリの`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`の文字サイズのトークン
 - 適用済みの見分け方: 描画したWebの部品は役割に応じた段または下限を満たす。
   ネイティブGUIは対象OSで文字と表示倍率の設定を尊重し、倍率を変えても文字を読めて操作できる
@@ -118,7 +118,7 @@
   - ボタンと確認ダイアログの確定の操作名を、「OK」「はい」でなく押した結果が分かる語にする。
     ネイティブGUIの角丸・重なり順は、OS・ツールキットの既定に任せてよい
 - 参照先:
-  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`
+  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と`agent-basics/skills/web-ui-standards/SKILL.md`
   - 同じリポジトリの`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`の`--radius-*`と`--layer-*`
 - 適用済みの見分け方: Webの部品のスタイルに角丸・重なり順の直書きがなく、各画面のタブに内容の分かる題名とファビコンが出る。
   確定の操作名に汎用の語がない

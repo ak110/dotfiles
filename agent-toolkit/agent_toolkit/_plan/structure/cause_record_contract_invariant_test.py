@@ -27,7 +27,7 @@ def test_record_labels_match_bugfix_documents() -> None:
 
 def test_prevention_kinds_match_prevention_document() -> None:
     """`再発防止:`の行の種類の語は、定義元の`SKILL.md`「`再発防止:`の行」の語と一致する。  pyfltr: allow-comment"""
-    text = (_BUGFIX / "SKILL.md").read_text(encoding="utf-8")
+    text = (_BUGFIX.parent / "bugfix-prevention-and-ci" / "SKILL.md").read_text(encoding="utf-8")
     section = text.split("\n### `再発防止:`の行\n", 1)[1].split("\n## ", 1)[0]
     items = [line.split("（", 1)[0] for line in section.splitlines() if line.startswith("- ")]
     assert [kind for item in items for kind in re.findall(r"`([^`]+)`", item)] == list(prevention_kinds.PREVENTION_KINDS)
