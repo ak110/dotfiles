@@ -13,6 +13,7 @@ import time
 
 from agent_toolkit._atk.loop import children
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 _RETRY_SECONDS = 30.0
 UNKNOWN = "unknown session"
@@ -54,16 +55,35 @@ class Waiter:
                 self._report_absent()
         self.process = None
         if wanted and time.time() >= self.not_before:
+            self._start(session_id)
+        return finished
+
+    def _start(self, session_id: str) -> None:
+        try:
             self.log.parent.mkdir(parents=True, exist_ok=True)
-            with self.log.open("wb") as stream:
+            stream = self.log.open("wb")
+        except OSError as error:
+            self._retry_after_launch_failure("待機用ログを用意", error)
+            return
+        with stream:
+            argv = children.argv(["agents", "wait"])
+            env = children.environment(session_id, status_host=self.status_host)
+            try:
                 self.process = subprocess.Popen(
-                    children.argv(["agents", "wait"]),
-                    env=children.environment(session_id, status_host=self.status_host),
+                    argv,
+                    env=env,
                     stdin=subprocess.DEVNULL,
                     stdout=stream,
                     stderr=subprocess.STDOUT,
                 )
-        return finished
+            except OSError as error:
+                self._retry_after_launch_failure("子を起動", error)
+
+    def _retry_after_launch_failure(self, operation: str, error: OSError) -> None:
+        self.not_before = time.time() + _RETRY_SECONDS
+        detail = " ".join(redact_secrets(error.strerror or str(error)).splitlines())
+        code = f"[Errno {error.errno}] " if error.errno is not None else ""
+        print(f"ERROR process-loop: atk agents waitの{operation}できなかった: {code}{detail}", flush=True)
 
     def _report_absent(self) -> None:
         """0件と判定した理由と判定値をjournald（標準出力）へ1行で残す。前回と同じ行なら出さない。  pyfltr: allow-comment
