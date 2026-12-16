@@ -19,7 +19,7 @@
   - `skills/poteto-help/SKILL.md`「For a help question, don't start the work」。
     取り込み先は`AGENTS.md`。
   - `skills/poteto-mode/playbooks/eval.md`「never from the candidate's own claims」。
-    取り込み先は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`。
+    取り込み先は`.claude/skills/agent-toolkit-eval-sets/references/review-eval-set.md`。
 - 改変: 各語句を日本語へ翻訳し、取り込み先の手順の判断基準へ組み込んだ。
 - 履歴: `skills/poteto-mode/playbooks/opening-a-pr.md`「one-minute briefing」を参照した `.claude/skills/release-dotfiles/SKILL.md` の旧手順4の文面は `37fca88d6e` で置き換えた。
   短い変更説明は現在の手順5が参照する文章規範で扱う。

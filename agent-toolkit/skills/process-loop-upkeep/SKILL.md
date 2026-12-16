@@ -188,7 +188,8 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 1. `atk config repos list`から、`process_loop`が有効でこのホストに作業ツリーがあり、編集が`deny`でない対象を選ぶ。
    `~/.claude/rules/myprojects.md`「プロジェクト一覧」の姉妹は既存の追従AWIで扱うため除く。
    一覧がないホストでは、別途追従することを確かめた対象だけを除く。
-2. `~/.claude/skills/operate-ak110-projects/references/followup-procedure.md`「確認記録」に従い、このホストの既定先の記録と同じ資料ディレクトリの`followup-ledger-`で始まるファイルの項目IDを対象ごとに比べる。
+2. `~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`「確認記録」に従い、このホストの既定先の記録と一覧の項目IDを対象ごとに比べる。
+   一覧は`apply-followup-ledger`・`followup-ledger-testing`・`followup-ledger-reviews`の各`references/`配下にある`followup-ledger-`で始まるファイルとする。
    未記録と、保留で`recheck_after`を過ぎた項目か質問のUWIに回答があった項目だけを未確認とする。
    読取失敗は未記録とみなさず原因を報告する。
 3. 未確認があり、その対象のinboxとprocessingにH1が「追従一覧の未適用項目を適用する」で始まるAWIがなければ、この表題で1件だけ起票する。

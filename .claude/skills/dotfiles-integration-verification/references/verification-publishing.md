@@ -90,4 +90,4 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 
 ## 統合時の検証の実装と観測
 
-統合時に選ぶ試験と再実行の条件は `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証の実装と観測」に従う。
+統合時に選ぶ試験と再実行の条件は `.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合時の検証の実装と観測」に従う。

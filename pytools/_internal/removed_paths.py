@@ -29,6 +29,34 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(
             Path("skills/operate-ak110-projects/references/followup-ledger-settings.md"), datetime.date(2026, 11, 19)
         ),
+        # pyfltr: allow-comment 追従一覧と手順を別スキルへ分割したため、旧ファイルを消す。
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/followup-procedure.md"), datetime.date(2026, 12, 16)
+        ),
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/followup-ledger-settings-dependencies.md"),
+            datetime.date(2026, 12, 16),
+        ),
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/followup-ledger-settings-markdown.md"),
+            datetime.date(2026, 12, 16),
+        ),
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/followup-ledger-settings-skills.md"),
+            datetime.date(2026, 12, 16),
+        ),
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/followup-ledger-settings-testing.md"),
+            datetime.date(2026, 12, 16),
+        ),
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/followup-ledger-reviews-runtime.md"),
+            datetime.date(2026, 12, 16),
+        ),
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/followup-ledger-reviews.md"),
+            datetime.date(2026, 12, 16),
+        ),
         # 02-claude-code.md / 03-styles.md / 04-terminology.md →
         # 03-claude-code.md / 04-styles.md / 05-terminology.md リネームに伴い旧ファイルを削除する。
         cleanup_paths.RemovedPath(Path("rules/agent-toolkit/02-claude-code.md"), datetime.date(2026, 7, 14)),

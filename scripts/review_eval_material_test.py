@@ -498,7 +498,7 @@ def test_material_case_definition_is_validated(tmp_path, monkeypatch, capsys, ch
 def test_every_case_has_selection_rule() -> None:
     document = (
         pathlib.Path(review_eval.__file__).resolve().parent.parent
-        / ".claude/skills/agent-toolkit-edit/references/review-eval-set.md"
+        / ".claude/skills/agent-toolkit-eval-sets/references/review-eval-set.md"
     )
     text = "\n" + document.read_text(encoding="utf-8")
     section = text.split("\n# レビュー評価の事例対応\n", 1)[1].split("\n## ", 1)[0]

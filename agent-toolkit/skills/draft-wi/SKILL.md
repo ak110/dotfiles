@@ -20,7 +20,7 @@ CLIの引数・受理条件・拒否条件は各コマンドの`--help`が持ち
 
 通常の起草で読むのは「手順」「保存前の確認」と、手順が名指しする本書の節である。
 次の節は分けたスキルにあり、表の場面でだけ起動する。
-鉤括弧だけで示す節名は、本書と下表の2つのスキルのうちその見出しの本文を持つ文書の節を指す（本書「分けた節の案内」の見出しは移した先を示すだけである）。
+鉤括弧だけで示す節名は、本書と下表の2つのスキルのうちその見出しの本文を持つ文書の節を指す。
 
 | 場面 | 起動するスキルと節 |
 | --- | --- |
@@ -587,64 +587,3 @@ WI作成専用のセッションでは、件数によらずメイン自身が調
 当たらない原稿と軽い引き継ぎ（「起票目的別の調査出口」）は、メインが`agent-toolkit:review-wi-draft/SKILL.md`「WI原稿の意味の確認」で意味を確かめ、原文と反映内容、構造、表記、重複を読み比べて機械検査を経て保存する。
 他の作業に付随して投入する場合は、コンテキストを分けた担当が起草し、委譲元が意味を検収する。
 同じ起草者が並行して準備した複数の原稿は、`agent-toolkit:delegate/roles/wi-draft-review.parent.md`「入力」の複数原稿の対応表で共通の準備を共有し、方針の段階から本文の段階へ進む場合は同書の`本文確認`を使う。
-
-## 分けた節の案内
-
-次の節は他のスキルへ移した。
-本書のこれらの節名を指す既存の参照は、各見出しが示す移動先の節を読む。
-
-### 判断の印
-
-`agent-toolkit:awi-specification/SKILL.md`「判断の印」にある。
-
-### 直接影響範囲
-
-`agent-toolkit:awi-specification/SKILL.md`「直接影響範囲」にある。
-
-### 継続的な方針の保存
-
-`agent-toolkit:awi-specification/SKILL.md`「継続的な方針の保存」「先行適用」にある。
-
-### 配置規約と導入目的の調査
-
-`agent-toolkit:awi-specification/SKILL.md`「配置規約と導入目的の調査」にある。
-
-### 完成条件
-
-`agent-toolkit:awi-specification/SKILL.md`「完成条件」にある。
-
-### 要件の成立性
-
-`agent-toolkit:awi-specification/SKILL.md`「要件の成立性」にある。
-
-### 原因と定義の所有者
-
-`agent-toolkit:awi-specification/SKILL.md`「原因と定義の所有者」にある。
-
-### 採否と実現方式の確定
-
-`agent-toolkit:awi-specification/SKILL.md`「採否と実現方式の確定」にある。
-
-### 実現方式の成立
-
-`agent-toolkit:awi-specification/SKILL.md`「実現方式の成立」にある。
-
-### 由来と承認
-
-`agent-toolkit:wi-provenance/SKILL.md`「由来と承認」にある。
-
-### 由来と`source`
-
-`agent-toolkit:wi-provenance/SKILL.md`「由来と`source`」にある。
-
-### 承認
-
-`agent-toolkit:wi-provenance/SKILL.md`「承認」にある。
-
-### ユーザー専用の記入欄と是正要求
-
-`agent-toolkit:wi-provenance/SKILL.md`「ユーザー専用の記入欄と是正要求」にある。
-
-### 出所と観測の取得
-
-`agent-toolkit:wi-provenance/SKILL.md`「出所と観測の取得」にある。

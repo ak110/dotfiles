@@ -4,7 +4,10 @@
 巡回の対象は適用AWIを受けたレーンが担当し、巡回外やWIを登録できないプロジェクトではユーザーが`apply-followup-ledger`を起動する。
 ユーザーが明示したときは、届くプロジェクトにも使える。
 届く姉妹プロジェクトへ広げる通常の経路は追従AWIである。
-一覧は本書と同じディレクトリにある、名前が `followup-ledger-reviews` で始まる見直しの2ファイルと、`followup-ledger-settings-` で始まる主題別の4ファイルである。
+一覧は同じスキル格納先の3スキルへ分かれている。
+設定3ファイルは`apply-followup-ledger/references/`、CI・テスト設定と実行時見直し2ファイルは`followup-ledger-testing/references/`にある。
+その他の見直し1ファイルは`followup-ledger-reviews/references/`にある。
+全体の索引は`operate-ak110-projects/references/project-synchronization.md`「一覧の所在と項目」にある。
 
 ## 確認記録
 
