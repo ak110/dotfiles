@@ -215,6 +215,25 @@ def register(
             return json_no_store({"host": host, "state": "unavailable"})
         return json_no_store({"host": host, "state": "ok" if reports else "none", "reports": reports})
 
+    @app.get("/api/process-loop/directives")
+    async def process_loop_directives() -> quart.Response:
+        root = directory()
+        host = loop_observations.active(store)
+        op = process_loop_remote.DIRECTIVES
+        try:
+            result = (
+                store.get("loop-directives").value or {}
+                if host is not None
+                else await asyncio.to_thread(process_loop_remote.payload, op, {}, root)
+            )
+            kept = result["kept"]
+            directives = result["directives"]
+            if not isinstance(kept, list) or (directives is not None and not isinstance(directives, list)):
+                raise ValueError("指示の形式が不正")
+        except Exception:  # noqa: BLE001
+            return json_no_store({"host": host, "state": "unavailable"})
+        return json_no_store({"host": host, "state": "ok", "kept": kept, "directives": directives})
+
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:
         arguments = quart.request.args

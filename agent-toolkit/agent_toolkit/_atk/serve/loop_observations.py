@@ -44,6 +44,12 @@ def register_history(store: retained.Observations, context: SessionsContext) -> 
             return {}
         return await remote.read(context, host, remote.REPORTS, {})
 
+    async def directives(_host: str) -> dict[str, Any]:
+        host = active(store)
+        if not host:
+            return {}
+        return await remote.read(context, host, remote.DIRECTIVES, {})
+
     async def transcript(_host: str) -> dict[str, Any]:
         host = active(store)
         if not host:
@@ -72,6 +78,7 @@ def register_history(store: retained.Observations, context: SessionsContext) -> 
 
     context.state.record_changed = record_changed
     store.register("loop-reports", reports, 10)
+    store.register("loop-directives", directives, 10)
     store.register("loop-log", transcript, None)
 
 

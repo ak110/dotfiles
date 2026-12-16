@@ -13,7 +13,13 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
-from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_UWI, is_detailed
+from agent_toolkit._atk.wi.constants import (
+    WI_PROCESSABLE_STATES,
+    WI_STATES,
+    WI_TYPE_UWI,
+    is_confirm_plan,
+    is_detailed,
+)
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_body_summary
 from agent_toolkit._atk.wi.readiness import ReadinessResult
@@ -61,6 +67,7 @@ class RepositorySnapshot:
                 "prerequisites": prerequisites.get(path.name, ()),
                 "source": parse_source(text),
                 "detailed": is_detailed(metadata),
+                "confirm_plan": is_confirm_plan(metadata),
                 "depends_on": metadata.get("depends_on", []),
                 "summary": uwi_body_summary(text, sys.maxsize) if kind == WI_TYPE_UWI else body_summary(text, sys.maxsize),
                 "body": text,

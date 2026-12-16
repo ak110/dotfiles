@@ -50,6 +50,25 @@ def tell(private_notes: pathlib.Path, text: str, *, keep: bool) -> dict[str, typ
     }
 
 
+def release(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any]:
+    """解除まで続けて守る指示を解除する伝言を保存してpushする。  pyfltr: allow-comment"""
+    if not ident.startswith(_IDENT_PREFIX):
+        raise TellError("伝言のIDではありません")
+    if not message_box.available(private_notes):
+        raise TellError(f"private-notesのGitリポジトリがありません: {private_notes}")
+    record = loop_cli.tell_record(None, release=ident)
+    if isinstance(record, str):
+        raise TellError(record)
+    posted = message_box.post(private_notes, record)
+    return {
+        "id": message_box.ident_of(posted.stem, record),
+        "release": ident,
+        "state": "undelivered",
+        "pushed": posted.pushed,
+        "has_remote": posted.has_remote,
+    }
+
+
 def status(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any] | None:
     """`tell --status`と同じく取得し直した受付で、伝言の配達の状態を返す。受付になければNone。  pyfltr: allow-comment"""
     record, mark, followers = message_box.status(private_notes, ident)
@@ -100,3 +119,17 @@ def register(app: quart.Quart, private_notes: pathlib.Path) -> None:
         if row is None:
             return {"error": f"伝言{ident}は共有の受付にありません"}, 404
         return json_no_store(row)
+
+    @app.post("/api/process-loop/tell/<ident>/release")
+    async def tell_release(ident: str) -> tuple[dict[str, typing.Any], int]:
+        if quart.request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            return {"error": "別のサイトから送れません"}, 403
+        if not ident.startswith(_IDENT_PREFIX):
+            return {"error": "伝言のIDではありません"}, 400
+        try:
+            sent = await asyncio.to_thread(release, private_notes, ident)
+        except TellError as error:
+            return {"error": str(error)}, 409
+        except Exception as error:  # noqa: BLE001  # HTTP境界。保存の失敗を画面の理由へ変換する
+            return {"error": f"解除の伝言を保存できません: {error}"}, 502
+        return sent, 202

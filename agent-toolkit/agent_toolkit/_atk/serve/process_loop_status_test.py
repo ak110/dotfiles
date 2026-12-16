@@ -254,7 +254,7 @@ def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
         ]
         return {"errors": [], "records": rows}
 
-    monkeypatch.setattr(judgment.lane_records, "list_resources", resources)
+    monkeypatch.setattr(lane_records, "list_resources", resources)
     monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
     monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
     monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})

@@ -147,7 +147,9 @@ class Observations:
                 sample.wake.set()
 
     async def reset_supervisor(self) -> None:
-        await self._remove({key for key in self.samples if key[0] in {"loop-status", "loop-reports", "loop-log"}})
+        await self._remove(
+            {key for key in self.samples if key[0] in {"loop-status", "loop-reports", "loop-directives", "loop-log"}}
+        )
         await self.configure()
 
     async def _observe(self, kind: str, host: str, sample: Sample) -> None:

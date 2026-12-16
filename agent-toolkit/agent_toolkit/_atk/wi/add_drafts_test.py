@@ -191,6 +191,27 @@ def test_cli_saves_detailed_awi_on_hold(drafts: tuple[pathlib.Path, Callable[...
     assert metadata["detailed"] == "true"
 
 
+def test_cli_confirm_plan_saves_marker_and_rejects_invalid_combinations(
+    drafts: tuple[pathlib.Path, Callable[..., int]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes, add = drafts
+
+    assert add(_draft("A"), options=("--confirm-plan",)) == 0
+    _, metadata, _ = _saved(notes)["A"]
+    assert metadata["confirm_plan"] in (True, "true")
+
+    draft_with_key = _draft("B").replace("---\n", "---\nconfirm_plan: true\n", 1)
+    assert add(draft_with_key) == 1
+    assert "--confirm-plan" in capsys.readouterr().err
+
+    assert add(_draft("C"), options=("--confirm-plan", "--detailed")) == 2
+    assert "--confirm-plan" in capsys.readouterr().err
+
+    assert add(_draft("D"), options=("--type", "uwi", "--confirm-plan")) == 2
+    assert "--confirm-plan" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("proposal", ["answer/20261101-000000-001.md", "implement/plan-list/1"])
 def test_cli_retry_reports_existing_proposal_without_saving_again(
     drafts: tuple[pathlib.Path, Callable[..., int]],

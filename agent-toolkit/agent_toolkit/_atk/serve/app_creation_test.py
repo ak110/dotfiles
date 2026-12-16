@@ -57,6 +57,39 @@ async def test_add_choice_requires_two_options(tmp_path: pathlib.Path, monkeypat
 
 
 @pytest.mark.asyncio
+async def test_add_confirm_plan_awi_and_rejects_uwi(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_single_add_operations(monkeypatch)
+    client = _serve_app(tmp_path).test_client()
+
+    created = await client.post(
+        "/api/entries",
+        json={
+            "type": "awi",
+            "target_repo": "github.com/example/repo",
+            "messages": ["# 方針確認テスト\n\n## 反映内容と反映先\n\nテスト\n"],
+            "confirm_plan": True,
+        },
+    )
+    assert created.status_code == 201
+    filename = (await created.get_json())["filenames"][0]
+    saved = _saved_files(tmp_path)[filename]
+    assert "confirm_plan: true" in saved
+
+    rejected = await client.post(
+        "/api/entries",
+        json={
+            "type": "uwi",
+            "target_repo": "github.com/example/repo",
+            "messages": ["確認ですか？"],
+            "question_type": "yes-no",
+            "confirm_plan": True,
+        },
+    )
+    assert rejected.status_code == 400
+    assert "confirm_plan" in (await rejected.get_json())["error"]
+
+
+@pytest.mark.asyncio
 async def test_batch_api_input_error_returns_reason_and_next_action(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

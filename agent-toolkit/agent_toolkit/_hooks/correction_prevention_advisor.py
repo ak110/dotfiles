@@ -11,12 +11,18 @@
 import re
 from collections.abc import Iterable
 
-from agent_toolkit._common.completion_exit import delivered_messages
-from agent_toolkit._common.correction_evidence import classified, unquoted_lines
+from agent_toolkit._common.completion_exit import delivered_messages, has_delivered_result
+from agent_toolkit._common.correction_evidence import unquoted_lines
 from agent_toolkit._common.prevention_kinds import KINDS_GUIDANCE, states_summary
-from agent_toolkit._hooks.agent_id import is_main_agent_context
+from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.stop_session import parse_stop_session
-from agent_toolkit._hooks.transcript_scan import read_correction_turn
+lazy from agent_toolkit._common import session_state
+lazy from agent_toolkit._hooks import (
+    agents_server_observations,
+    background_task_outputs,
+    background_tasks,
+    skill_launch_advisor,
+)
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice import resolve_notice, warning_formatter
 lazy from agent_toolkit._hooks.notice_render import correction_prevention
@@ -39,6 +45,15 @@ def _report_texts(final: str, entries: list[dict]) -> Iterable[str]:
         yield text
 
 
+def _has_pending_wait(payload: dict, session_id: str, path: str) -> bool:
+    state = session_state.read_state(session_id)
+    if agents_server_observations.pending_session_ids(state, resolve_hook_agent_id(payload), conversation_id=session_id):
+        return True
+    if background_tasks.pending_async_task_ids(path, session_id, background_tasks=payload.get("background_tasks")):
+        return True
+    return bool(background_task_outputs.pending_bash_task_ids(path, session_id))
+
+
 def evaluate(payload_text: str) -> tuple[str, str]:
     resolved = parse_stop_session(payload_text, lambda: None)
     if resolved is None:
@@ -57,18 +72,22 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         or not path
     ):
         return "approve", ""
-    current = read_correction_turn(path)
-    if current is None or not current[2]:
+    span = skill_launch_advisor.active_correction_span(path, final)
+    if span is None:
         return "approve", ""
-    _, entries, human_id = current
-    if not classified(entries) or any(has_prevention_line(text) for text in _report_texts(final, entries)):
+    if any(has_prevention_line(text) for text in _report_texts(final, span.entries)):
         resolve_notice(session_id, _SOURCE, _CAUSE)
         return "approve", ""
+    if span.review_started:
+        if _has_pending_wait(payload, session_id, path):
+            return "approve", ""
+    elif not span.has_mutation and not has_delivered_result(span.current_entries):
+        return "approve", ""
     warning = warning_formatter(_SOURCE)(
-        correction_prevention(kinds_guidance=KINDS_GUIDANCE),
+        correction_prevention(kinds_guidance=KINDS_GUIDANCE, review_started=span.review_started),
         cause=_CAUSE,
         session_id=session_id,
         removable_cause=True,
-        fingerprint_input=human_id,
+        fingerprint_input=span.human_id,
     )
     return ("notify", warning) if warning else ("approve", "")

@@ -129,6 +129,8 @@ MUTABLE_KEY_DEFAULTS = {
     "repositories": "{}",
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
+    "glatasks_url": "",
+    "glatasks_list_name": "",
     # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server-start.md  pyfltr: allow-comment
     "agents_concurrency": "1.5x",
     "progress_report_minutes": "0",
@@ -465,6 +467,8 @@ _SETTING_DESCRIPTIONS = {
         for work in weekly_work.DEFINITIONS.values()
     },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
+    "glatasks_url": "タスクを取り込むGLATasksのベースURL（空欄で無効）",
+    "glatasks_list_name": "GLATasksから方針確認付きAWIとして取り込む対象のリスト名",
     "agents_concurrency": "委譲先の同時実行数の上限",
     "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
     "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",
@@ -492,6 +496,10 @@ def setting_format(key: str) -> str:
         return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:
         return "1行1つのKEY=VALUE。行を削除すると変数を削除"
+    if key == "glatasks_url":
+        return "http://またはhttps://で始まるURL。空欄で無効"
+    if key == "glatasks_list_name":
+        return "対象のリスト名。空欄で無効"
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
     if key in PAYG_BUDGET_KEYS:
@@ -629,6 +637,12 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         config_repositories.parse_local(value)
     elif key == "agents_concurrency":
         parse_agents_concurrency(value)
+    elif key == "glatasks_url":
+        if value and not re.fullmatch(r"https?://\S+", value.strip()):
+            raise ValueError("http://またはhttps://で始まるURL、または空欄を指定する")
+    elif key == "glatasks_list_name":
+        if "\n" in value or "\r" in value:
+            raise ValueError("改行を含まないリスト名、または空欄を指定する")
     elif key == "progress_report_minutes":
         if not value.isascii() or not value.isdecimal():
             raise ValueError(setting_format(key))

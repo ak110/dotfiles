@@ -113,3 +113,17 @@ async def test_status_shows_withdrawn_and_reports_an_unreachable_remote(tmp_path
     response = await client.get(f"/api/process-loop/tell/{sent['id']}")
     assert response.status_code == 502
     assert (await response.get_json())["error"].startswith("private-notesを取得できません")
+
+
+@pytest.mark.asyncio
+async def test_release_endpoint_posts_release_message_and_rejects_invalid_id(tmp_path: pathlib.Path) -> None:
+    notes = clone(tmp_path, "serve")
+    client = _client(notes)
+    sent = await (await client.post("/api/process-loop/tell", json={"text": "続けて守る指示", "keep": True})).get_json()
+    released = await client.post(f"/api/process-loop/tell/{sent['id']}/release")
+    assert released.status_code == 202
+    body = await released.get_json()
+    assert body["release"] == sent["id"]
+    assert body["id"].startswith("release-")
+    bad = await client.post("/api/process-loop/tell/invalid-id/release")
+    assert bad.status_code == 400
