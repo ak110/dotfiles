@@ -668,23 +668,23 @@ def test_observation_deadline_only_suppresses_a_confirmed_assignment_until_its_d
         assert "反映後の観測の確認期限" in progress_status.format_text(report)
 
 
-def test_overrun_without_a_live_lane_shows_the_registered_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    def record(lane: str, wis: list[str], **extra: object) -> dict[str, object]:
-        selection = {"lane_wis": wis, "processed_wis": [], "integrated": False}
-        return {"record": {"lane": lane, "display_lane": lane, "session_id": "sup-1", "selection": selection, **extra}}
-
-    records = [
-        record("lane-10", ["20261207-111900-001.md", "20261207-111900-002.md"]),
-        record("lane-03", ["20261207-111900-002.md"], recovery={"phase": "done"}),
-    ]
-    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records})
+def test_overrun_without_a_live_lane_shows_the_legacy_registration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    repo = ConfiguredRepository("github.com/example/repo", tmp_path, tmp_path / ".git")
+    record = {
+        "lane": "lane-10",
+        "session_id": "sup-1",
+        "common_dir": str(repo.common_dir),
+        "selection": {"lane_wis": ["20261207-111900-001.md"], "processed_wis": [], "integrated": False},
+    }
+    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": [{"record": record}], "errors": []})
     report = progress_status.Report(freshness={"checked_at": "2026-12-07T10:21:00+00:00"})
-    for wi in ("20261207-111900-001.md", "20261207-120000-001.md"):
-        report.issue("time_overrun", "github.com/example/repo", wi=wi, elapsed_seconds=28912, median_seconds=11037, lanes=[])
-    progress_status._registered_overrun_lanes(report)  # noqa: SLF001
-    text = progress_status.format_text(report)
-    assert "20261207-111900-001.md（経過28912秒、中央値11037秒、lane-10）" in text
-    assert "20261207-120000-001.md（経過28912秒、中央値11037秒、レーン未確認）" in text
+    report.issue("time_overrun", repo.key, wi="20261207-111900-001.md", elapsed_seconds=28912, median_seconds=11037, lanes=[])
+    progress_status._registered_overrun_lanes(report, (repo,), progress_evidence.Assignments())  # noqa: SLF001
+    assert report.attention[0]["lanes"] == [{"lane": "lane-10", "session_id": "sup-1", "state": "retained"}]
+    assert record["selection"]["lane_wis"] == ["20261207-111900-001.md"]
+    assert "wis" not in record
 
 
 def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib.Path) -> None:
