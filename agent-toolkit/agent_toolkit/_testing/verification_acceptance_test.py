@@ -16,7 +16,6 @@ from unittest import mock
 
 import pytest
 import watchdog.observers
-from pyfltr.command import execution_slot
 
 from agent_toolkit._atk.lane_test import prepare_lane_verification
 from agent_toolkit._common import atomic_file, process_tree
@@ -367,9 +366,14 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pat
         ),
         contextlib.ExitStack() as stack,
     ):
+        observe_subprocess = verification_acceptance_support.pyfltr_subprocess_wait_observer(tmp_path)
         waiting = {
             "verification-directory": stack.enter_context(
-                _process(_driver("entry", tmp_path, "verification-directory", *verification, "."), verification_env, project)
+                _process(
+                    _driver("entry", tmp_path, "verification-directory", *verification, "."),
+                    observe_subprocess(verification_env, "verification-directory"),
+                    project,
+                )
             ),
             "directory": stack.enter_context(
                 _process(_driver("entry", tmp_path, "directory", "-m", "pyfltr", *short, "."), environment, project)
@@ -392,20 +396,15 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pat
                 )
             ),
             "run-command-directory": stack.enter_context(
-                _process(_driver("entry", tmp_path, "rc-directory", *run_command, *short, "."), environment, project)
+                _process(
+                    _driver("entry", tmp_path, "run-command-directory", *run_command, *short, "."),
+                    observe_subprocess(environment, "run-command-directory"),
+                    project,
+                )
             ),
         }
-        for label in ("directory", "full-probe"):
-            _wait(tmp_path / f"{label}.waiting", waiting[label])
-        # 子プロセスでpyfltrを動かす2つは待機の印を残せないため、全要求が待ち行列に並ぶまで解放しない。  pyfltr: allow-comment
-        locks = tmp_path / "pyfltr-cache" / "locks"
-        deadline = time.monotonic() + 30
-        while execution_slot.waiter_count(locks) < len(waiting):
-            assert all(process.poll() is None for process in waiting.values()), {
-                label: process.returncode for label, process in waiting.items()
-            }
-            assert time.monotonic() < deadline, f"枠の待ち行列: {execution_slot.waiter_count(locks)}件"
-            time.sleep(0.01)
+        for label, process in waiting.items():
+            _wait(tmp_path / f"{label}.waiting", process)
         release_holders()
         for label, process in waiting.items():
             stdout, stderr = process.communicate(timeout=60)
