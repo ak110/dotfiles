@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import sys
 
+import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
@@ -136,6 +137,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     if not remote:
         if (url := _succeeded(repository, branch, candidate)) is not None:
             print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
+            verification_records.record_impact_success(pathlib.Path.cwd(), candidate, source="ci-candidate")
             return 0
         baseline.parent.mkdir(parents=True, exist_ok=True)
         baseline.unlink(missing_ok=True)
@@ -153,6 +155,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     _delete(branch, baseline, candidate)
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
+        verification_records.record_impact_success(pathlib.Path.cwd(), candidate, source="ci-candidate")
     else:
         print(f"ci-candidate: 候補 {candidate} はCIに成功しなかった（終了{code}）。失敗を直したcommitで再実行する。")
     return code

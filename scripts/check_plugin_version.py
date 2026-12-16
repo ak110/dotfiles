@@ -25,9 +25,13 @@ import subprocess
 import sys
 from collections.abc import Iterable
 
+import verification_records
+
 _MARKETPLACE = ".claude-plugin/marketplace.json"
 _MANIFEST = ".claude-plugin/plugin.json"
 _ZERO_OID = re.compile(r"0+")
+_REVIEW_STATIC_EXEMPT_BRANCHES = frozenset({"develop", "master", "main"})
+_REVIEW_STATIC_EXEMPT_PREFIXES = ("release/", "ci-candidate/")
 
 
 class CheckError(Exception):
@@ -175,6 +179,43 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
     return failures
 
 
+def _integration_refs(repo_root: pathlib.Path) -> list[str]:
+    refs: list[str] = []
+    for ref in ("refs/heads/develop", "refs/remotes/origin/develop"):
+        if _git(repo_root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0:
+            refs.append(ref)
+    return refs
+
+
+def _is_ancestor(repo_root: pathlib.Path, ancestor: str, descendant: str) -> bool:
+    return _git(repo_root, "merge-base", "--is-ancestor", ancestor, descendant).returncode == 0
+
+
+def _check_review_static_push(repo_root: pathlib.Path, local_oid: str, remote_ref: str) -> str | None:
+    if not remote_ref.startswith("refs/heads/") or _ZERO_OID.fullmatch(local_oid):
+        return None
+    branch = remote_ref.removeprefix("refs/heads/")
+    if branch in _REVIEW_STATIC_EXEMPT_BRANCHES or branch.startswith(_REVIEW_STATIC_EXEMPT_PREFIXES):
+        return None
+    integration_refs = _integration_refs(repo_root)
+    if any(_is_ancestor(repo_root, local_oid, ref) for ref in integration_refs):
+        return None
+    bases = verification_records.matching_review_static_bases(repo_root, local_oid)
+    valid = any(
+        base != local_oid
+        and _is_ancestor(repo_root, base, local_oid)
+        and any(_is_ancestor(repo_root, base, ref) for ref in integration_refs)
+        for base in bases
+    )
+    if valid:
+        return None
+    return (
+        f"{remote_ref}: commit {local_oid[:12]} に対する--review-staticの有効な成功記録が無い"
+        "（基点が統合先に含まれる成功記録が必要）。"
+        "`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>` を実行してから再pushしてください。"
+    )
+
+
 def check_push(repo_root: pathlib.Path, lines: Iterable[str]) -> list[str]:
     failures: list[str] = []
     for line in lines:
@@ -184,9 +225,11 @@ def check_push(repo_root: pathlib.Path, lines: Iterable[str]) -> list[str]:
         _local_ref, local_oid, remote_ref, remote_oid = fields
         if any(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", oid) is None for oid in (local_oid, remote_oid)):
             raise CheckError("Gitのpre-push入力に完全なOIDが必要")
-        if remote_ref != "refs/heads/master" or _ZERO_OID.fullmatch(local_oid):
+        if remote_ref == "refs/heads/master" and not _ZERO_OID.fullmatch(local_oid):
+            failures.extend(f"{remote_ref}: {failure}" for failure in check(repo_root, base=remote_oid, current=local_oid))
             continue
-        failures.extend(f"{remote_ref}: {failure}" for failure in check(repo_root, base=remote_oid, current=local_oid))
+        if failure := _check_review_static_push(repo_root, local_oid, remote_ref):
+            failures.append(failure)
     return failures
 
 

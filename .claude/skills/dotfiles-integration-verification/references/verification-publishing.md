@@ -65,10 +65,14 @@ jobとstepの時刻から準備・試験・保存にかかった時間を記録�
 
 ## 公開前フックの仕様
 
-`make setup` はバージョン検査のGit pre-pushフックを導入する。
-フックは作業ツリーではなく、送信先が `refs/heads/master` の非削除行の新旧OIDを検査する。
+`make setup` はGit pre-pushフック（`scripts/check_plugin_version.py --pre-push`）を導入する。
 既存の別のpre-pushフックは上書きしない。
-送信先の `master` に比較基点がないときは検査を失敗にする。
+フックは作業ツリーではなくGitが渡す各行の新旧OIDを使い、送信先ごとに次を確かめる。
+
+- `refs/heads/master`（非削除行）: 配布物に差分があるプラグインのバージョンが上がっていることを確かめ、比較基点が無いときは失敗にする。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`以外のブランチ（implementの一時ブランチ。修正や統合先のmerge後の再pushを含む）: 送るcommitに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
+  有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
+- `develop`・`master`・`main`・`release/*`・`ci-candidate/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
 
 ## CIで持つ検証
 

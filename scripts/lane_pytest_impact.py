@@ -22,6 +22,7 @@ import tomllib
 from collections.abc import Mapping
 
 import testscope_merge
+import verification_records
 from agent_toolkit._common import process_tree
 
 Shard = testscope_merge.Shard
@@ -242,6 +243,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = pathlib.Path.cwd()
     started = time.monotonic()
+    initial_snapshot: tuple[str, str] | None = None
+    if not args.select_only:
+        initial_snapshot = verification_records.worktree_snapshot(root)
+        if initial_snapshot is not None and verification_records.has_tracked_diff(root):
+            print(
+                "影響選択: 追跡ファイルに未commitの差分があるため範囲試験を実行できない。\n"
+                "次の操作: 変更をcommitして候補HEADを固定してから、"
+                "`uv run --frozen python scripts/lane_pytest_impact.py`を再実行する。",
+                file=sys.stderr,
+            )
+            return 1
     with tempfile.TemporaryDirectory(prefix="lane-pytest-impact-") as work:
         try:
             records = args.records
@@ -269,17 +281,38 @@ def main(argv: list[str] | None = None) -> int:
         if args.select_only:
             sys.stdout.write("".join(f"{node}\n" for node in selected))
             return 0
-        if not selected:
-            return 0
-        node_file = pathlib.Path(work) / "selected"
-        node_file.write_text("".join(f"{node}\n" for node in selected), encoding="utf-8")
-        junit = pathlib.Path(work) / "junit.xml"
-        pytest, env = with_testscope(site, "pytest", "--maxfail=0", f"--junitxml={junit}", f"@{node_file}")
-        code = process_tree.run_with_timeout(pytest, cwd=root, env=env, check=False).returncode
-        golden = ["uv", "run", "--frozen", "python", "scripts/golden_paths.py", "check-junit", str(junit)]
-        golden_code = process_tree.run_with_timeout([*golden, "--selected", str(node_file)], cwd=root, check=False).returncode
-        print(f"影響選択: 取得・選定・実行の合計{time.monotonic() - started:.1f}秒", file=sys.stderr)
-        return 1 if code or golden_code else 0
+        if selected:
+            node_file = pathlib.Path(work) / "selected"
+            node_file.write_text("".join(f"{node}\n" for node in selected), encoding="utf-8")
+            junit = pathlib.Path(work) / "junit.xml"
+            pytest, env = with_testscope(site, "pytest", "--maxfail=0", f"--junitxml={junit}", f"@{node_file}")
+            code = process_tree.run_with_timeout(pytest, cwd=root, env=env, check=False).returncode
+            golden = ["uv", "run", "--frozen", "python", "scripts/golden_paths.py", "check-junit", str(junit)]
+            golden_code = process_tree.run_with_timeout(
+                [*golden, "--selected", str(node_file)], cwd=root, check=False
+            ).returncode
+            print(f"影響選択: 取得・選定・実行の合計{time.monotonic() - started:.1f}秒", file=sys.stderr)
+            if code or golden_code:
+                return 1
+        if initial_snapshot is not None:
+            final_snapshot = verification_records.worktree_snapshot(root)
+            if final_snapshot != initial_snapshot:
+                start_head, start_status = initial_snapshot
+                end_head, end_status = final_snapshot or ("不明", "")
+                if end_head != start_head:
+                    reason = f"実行中にHEADが変わった（開始: {start_head[:12]}、終了: {end_head[:12]}）"
+                else:
+                    reason = "実行中に作業ツリーの状態が変わった"
+                    if start_status != end_status:
+                        reason += "（git status --porcelainが一致しない）"
+                print(
+                    f"影響選択: {reason}ため結果を確定できない。\n"
+                    "次の操作: 候補HEADを固定した状態で、`uv run --frozen python scripts/lane_pytest_impact.py`を再実行する。",
+                    file=sys.stderr,
+                )
+                return 1
+            verification_records.record_impact_success(root, initial_snapshot[0], source="lane-pytest-impact")
+        return 0
 
 
 if __name__ == "__main__":

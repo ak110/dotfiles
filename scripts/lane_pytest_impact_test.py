@@ -67,6 +67,7 @@ def test_no_develop_run_with_records_requires_a_full_run(tmp_path: pathlib.Path,
     )
     fake_gh.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_directory}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(lane_pytest_impact.verification_records, "has_tracked_diff", lambda _root: False)
     monkeypatch.chdir(pathlib.Path(__file__).parent.parent)
 
     assert lane_pytest_impact.main([]) == lane_pytest_impact.FULL_RUN_EXIT
@@ -276,6 +277,8 @@ def test_selected_tests_run_in_the_project_environment_with_testscope_and_auto_s
 
     monkeypatch.setattr(lane_pytest_impact, "select", fake_select)
     monkeypatch.setattr(lane_pytest_impact.process_tree, "run_with_timeout", fake_run)
+    monkeypatch.setattr(lane_pytest_impact.verification_records, "has_tracked_diff", lambda _root: False)
+    monkeypatch.setattr(lane_pytest_impact.verification_records, "record_impact_success", lambda *_args, **_kwargs: None)
     monkeypatch.chdir(root)
 
     assert lane_pytest_impact.main(["--records", str(tmp_path)]) == 0

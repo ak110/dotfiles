@@ -29,6 +29,8 @@
   少数ファイルでの起動例は本書「操作例1」にある。
 
 統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
+本節の短い検証だけでは実行レビューへ渡せず、次節「実行の記録と検証範囲」の手順4・6が要る。
+依頼文が全体検証をpush後のCIに任せていても、手順4の範囲試験と手順6の`--review-static`は省けない（全体検証は`make test`などの全件の検査を指す）。
 
 ### 実行の記録と検証範囲
 
@@ -54,17 +56,20 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    ソースの初回編集では除外設定に当たらない代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。
 4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行し、失敗を直したら同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
-   Pythonのファイルを変えたレーンは、加えて`uv run --frozen python scripts/lane_pytest_impact.py`を実行する。
+   Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）を変えたレーンは、加えて`uv run --frozen python scripts/lane_pytest_impact.py`を実行する。
    developのCIが残した実行時の依存の記録を分割をまとめて使い、CIの作業ブランチのpushと同じ選定コード（`scripts/ci_pytest_select.py`）で試験を選んで実行する。
    試験補助を経て変更したモジュールを使う試験も選ばれる。
    名前やimportで選んだ試験はこの選定の代わりにしない。
-   終了3（記録が無い・形式が違う・範囲を限定できない変更）では範囲を狭めず、`scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか`make test`を実行する。
+   `pytest-root`と`pytest-toolkit`の片方だけに依存の記録が無い時は終了3にならず、そのジョブを全件にして実行するため所要が延びる。
+   終了3（全ジョブに記録が無い・形式が違う・範囲を限定できない変更）では範囲を狭めず、`scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか`make test`を実行する。
+   成功記録は同じリポジトリの全作業ツリーで共有するGit共通領域へ保存され、統合時の検証（`--integration`）が候補HEADと照合する。
    候補のCI全体を待つかは`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗した試験だけは`--only-failed --from-run <初回のrun_id>`で実行する。
      `--from-run`を省くとホスト全体の直近の実行を参照し、自分の失敗が残っていても終了0になる。
    - 単一の試験や切り分けは直接pytestで確かめ、収集件数を見る。
+     修正前の失敗の件数を数える時は`--maxfail=0`を付ける（既定の`--maxfail=5`では5件で止まり件数を誤る）。
      `-o`・`-p`はpytest固有で、`pyfltr run`へ渡すと終了2になる。
      `-o addopts=''`では`-p no:cacheprovider`も付け、並列化だけを止めるのは`-n 0`とする（`-p no:xdist`は収集前に終了4）。
    - リポジトリの外（managed-tempなど）に置いた一時の試験は設定と隔離が読まれない。
