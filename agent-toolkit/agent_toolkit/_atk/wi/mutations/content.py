@@ -522,6 +522,7 @@ def cmd_append(
     _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
     _add_validation.reject_appendix_headings(message)
     if entry_type == WI_TYPE_AWI:
+        _add_validation.reject_observation_resume_heading(message)
         _add_validation.reject_appended_reflection(message)
     if entry_type == WI_TYPE_AWI and (duplicate := _duplicate_leading_h2(normalized, message)) is not None:
         _outcome.report_failure(
