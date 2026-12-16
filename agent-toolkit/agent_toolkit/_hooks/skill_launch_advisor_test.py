@@ -725,3 +725,63 @@ def test_send_to_user_preflight_warns_without_consuming_stop_claim(
     payload2 = case2.base()
     warning2 = completion_report_gate.completion_prerequisite(payload2, payload2["session_id"], _PREVENTION_REPORT)
     assert warning2 is None or _RECURRENCE not in warning2
+
+
+_DRAFT_WI = "draft-wi-unread-add"
+
+
+@pytest.mark.parametrize(
+    ("command", "warned"),
+    [
+        ("atk wi add --body-file /tmp/awi.md --source agent", True),
+        ("atk wi add --type awi --body-file /tmp/awi.md", True),
+        ("atk wi add --dry-run --body-file /tmp/awi.md", False),
+        ("atk wi add --type uwi --body-file /tmp/report.md --question-type report", False),
+        ("atk wi add --type=uwi --body-file /tmp/report.md", False),
+        ("atk wi add --type uwi --question-file /tmp/question.json", False),
+        ("atk wi add --help", False),
+        ("atk wi edit 20261214-000000-001.md --body-file /tmp/awi.md", False),
+    ],
+)
+def test_awi_save_without_draft_wi_warns_with_recovery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str, warned: bool
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    text = case.pre("Bash", {"command": command})
+    assert _count(text, _DRAFT_WI) == int(warned)
+    if warned:
+        assert "直接起草と独立した検収の選択" in text and "add-awi-by-user" in text and "atk wi edit" in text
+
+
+def test_awi_save_notice_is_once_per_context_and_returns_after_compaction(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    command = {"command": "atk wi add --body-file /tmp/awi.md"}
+    assert _count(case.pre("Bash", command, tool_use_id="toolu_1"), _DRAFT_WI) == 1
+    assert _count(case.pre("Bash", command, tool_use_id="toolu_2"), _DRAFT_WI) == 0
+    case.compact()
+    assert _count(case.pre("Bash", command, tool_use_id="toolu_3"), _DRAFT_WI) == 1
+
+
+@pytest.mark.parametrize("route", ["skill", "short_name", "read"])
+def test_started_draft_wi_suppresses_the_awi_save_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    skill = case.skill_file("agent-toolkit", "draft-wi")
+    if route == "skill":
+        case.start_skill("agent-toolkit:draft-wi")
+    elif route == "short_name":
+        case.start_skill("draft-wi")
+    else:
+        case.post("Read", {"file_path": str(skill)}, {"file": {"content": skill.read_text(encoding="utf-8")}})
+    assert _count(case.pre("Bash", {"command": "atk wi add --body-file /tmp/awi.md"}), _DRAFT_WI) == 0
+
+
+def test_draft_wi_started_by_another_subject_does_not_suppress_the_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.post("Skill", {"skill": "agent-toolkit:draft-wi"}, {"success": True}, agent_id="child")
+    assert _count(case.pre("Bash", {"command": "atk wi add --body-file /tmp/awi.md"}), _DRAFT_WI) == 1

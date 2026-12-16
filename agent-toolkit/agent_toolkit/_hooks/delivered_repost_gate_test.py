@@ -504,3 +504,34 @@ def test_scope_notice_is_not_repeated_after_a_different_receipt(tmp_path, monkey
 
     entries += [_HUMAN, _call(_SEND_TO_USER, "new-scope", {"message": _SCOPE_BODY}), _result("new-scope", error=True)]
     assert notice()
+
+
+def test_scope_notice_shows_the_repeat_count_and_the_treatment_after_a_confirmed_receipt(tmp_path, monkeypatch, capsys):
+    """範囲の送達を確かめないままの編集を繰り返すと2回目に回数を示し、確かめた後の編集を処置として扱う。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
+    path = tmp_path / "transcript.jsonl"
+    entries = [_SEND_NOTICE, _HUMAN, _call(_SEND_TO_USER, "scope", {"message": _SCOPE_BODY}), _result("scope", error=True)]
+
+    def context() -> str:
+        path.write_text("\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries) + "\n", encoding="utf-8")
+        payload = {"session_id": "scope-repeat", "tool_name": "Edit", "transcript_path": str(path), "tool_use_id": "next"}
+        assert dispatch.main(json.dumps(payload)) == 0
+        return json.loads(capsys.readouterr().out or "{}").get("hookSpecificOutput", {}).get("additionalContext", "")
+
+    first = context()
+    assert "送達結果を確認できていません" in first and "回目" not in first
+    entries += [_HUMAN, _call(_SEND_TO_USER, "scope-2", {"message": _SCOPE_BODY + "（2）"}), _result("scope-2", error=True)]
+    assert "この原因の警告は2回目" in context()
+    entries += [
+        _call(_SEND_TO_USER, "scope-ok", {"message": _SCOPE_BODY + "（2）"}),
+        _result("scope-ok", content='{"ok":true}'),
+    ]
+    assert "送達結果を確認できていません" not in context()
+    counts = session_state.read_state("scope-repeat")["warn_notice_counts"]
+    assert [values[-1] for key, values in counts.items() if key.endswith("|unconfirmed-scope-before-edit")] == ["treated"]
+    entries += [_HUMAN, _call(_SEND_TO_USER, "scope-3", {"message": _SCOPE_BODY + "（3）"}), _result("scope-3", error=True)]
+    third = context()
+    assert "送達結果を確認できていません" in third and "処置したが" in third
