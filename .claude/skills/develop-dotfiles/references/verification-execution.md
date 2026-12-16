@@ -20,13 +20,25 @@
   xdistを使わず少数の試験専用の枠（ホスト全体で1つ）で動く。
 - 少数ファイルの静的検査: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で、作業ディレクトリ内の通常ファイル8件以下を対象にする。
   `--commands`のすべてを`--short-static`へも並べる。
-  dotfilesで指定するツールは`ruff-format`、`ruff-check`、`file-lines`、`claude-plugin-validate`とする。
+  dotfilesで指定するツールは`ruff-format`、`ruff-check`、`ty`、`file-lines`、`claude-plugin-validate`とする。
   `ruff-format`は`--no-fix`でも整形を書き込むため、変更したPythonファイルの整形もこの形で行う。
   `claude-plugin-validate`は変更した`plugin.json`か`marketplace.json`を渡す。
   `textlint`と`markdownlint`は枠外で動かないため、文書の検査は通常の枠を使う。
   `file-lines`は全体を読む`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`には使わない。
   成功記録を他の工程へ渡すときは、作業ツリーの環境のpyfltr（`.venv/bin/pyfltr`など）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
   少数ファイルでの起動例は本書「操作例1」にある。
+
+変更したPythonファイルが9件以上なら、Linuxでは次の例で8件ずつ静的検査へ渡す。`BASE`に検証前の比較基点を設定する。
+
+```bash
+set -o pipefail
+{ git diff --name-only --diff-filter=ACMRT -z "$BASE" -- '*.py' &&
+  git ls-files -z --others --exclude-standard -- '*.py'; } |
+  xargs -0 -r -n 8 pyfltr run --no-fix --no-always-targets --commands=ruff-check,ty --short-static=ruff-check,ty --
+```
+
+NUL区切りにより、空白を含むファイル名も分割しない。
+ここで変更ファイルの型を調べ、変更していない利用先まで含む型の崩れは`--review-static`の全体の型検査で確かめる。
 
 統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
 本節の短い検証だけでは実行レビューへ渡せず、次節「実行の記録と検証範囲」の手順4・6が要る。

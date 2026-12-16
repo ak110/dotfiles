@@ -1,6 +1,9 @@
 """`run_interleaving_mutants`の判定と変異の一覧の試験。  pyfltr: allow-comment"""
 
+import contextlib
 import subprocess
+from collections.abc import Iterator
+from types import SimpleNamespace
 
 import pytest
 import run_interleaving_mutants as runner
@@ -12,22 +15,22 @@ _APPLIED_LINE = f"{APPLIED}: {_MUTANT.name}\n"
 
 
 @pytest.mark.parametrize(
-    ("returncode", "output", "expected"),
+    ("returncode", "output", "verdict", "expected"),
     [
-        (1, _APPLIED_LINE + _MUTANT.violation + "\n1 failed", None),
-        (1, _APPLIED_LINE + "AttributeError\n1 failed", "期待する性質の違反"),
-        (0, _APPLIED_LINE + "6 passed", "検査が通った"),
-        (1, "1 failed", "適用されなかった"),
-        (1, "MissingTarget: 差し替え先がない", "差し替え先が見つからない"),
-        (2, _APPLIED_LINE + "Interrupted", "終了コード2"),
-        (None, _APPLIED_LINE, "終わらなかった"),
+        (1, _APPLIED_LINE + _MUTANT.violation + "\n1 failed", runner.Verdict.DETECTED, ""),
+        (1, _APPLIED_LINE + "AttributeError\n1 failed", runner.Verdict.INCONCLUSIVE, "期待する性質の違反"),
+        (0, _APPLIED_LINE + "6 passed", runner.Verdict.MISSED, "検査が通った"),
+        (1, "1 failed", runner.Verdict.INCONCLUSIVE, "適用されなかった"),
+        (1, "MissingTarget: 差し替え先がない", runner.Verdict.INCONCLUSIVE, "差し替え先が見つからない"),
+        (2, _APPLIED_LINE + "Interrupted", runner.Verdict.INCONCLUSIVE, "終了コード2"),
+        (None, _APPLIED_LINE, runner.Verdict.INCONCLUSIVE, "終わらなかった"),
     ],
 )
 def test_judge_counts_only_expected_violations_after_applying_the_mutant(
-    returncode: int | None, output: str, expected: str | None
+    returncode: int | None, output: str, verdict: runner.Verdict, expected: str
 ) -> None:
-    reason = runner.judge(_MUTANT, returncode, output)
-    assert reason is None if expected is None else expected in (reason or "")
+    actual, reason = runner.judge(_MUTANT, returncode, output)
+    assert actual is verdict and (expected in reason if expected else not reason)
 
 
 def test_every_exhaustive_check_has_a_mutant() -> None:
@@ -55,3 +58,61 @@ def test_unknown_name_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:
         runner.main(["no-such-mutant"])
     assert raised.value.code == 2
     assert "no-such-mutant" in capsys.readouterr().err
+
+
+def test_slot_wait_precedes_both_mutant_watchdogs_and_the_measured_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mutants = runner.MUTANTS[:2]
+    events: list[str] = []
+    clock = 0.0
+
+    @contextlib.contextmanager
+    def hold(**_kwargs: object) -> Iterator[None]:
+        nonlocal clock
+        assert not events
+        clock += runner.TIMEOUT_SECONDS + 1
+        events.append("acquired")
+        yield
+        events.append("released")
+
+    def run(argv: list[str], *, env: dict[str, str], timeout: int, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal clock
+        assert events[0] == "acquired" and "released" not in events
+        mutant = next(mutant for mutant in mutants if env.get(mutant.variable) == mutant.name)
+        assert timeout == 600 and clock > timeout
+        events.append(mutant.name)
+        clock += 1
+        return subprocess.CompletedProcess(argv, 1, f"{APPLIED}: {mutant.name}\n{mutant.violation}")
+
+    monkeypatch.setattr(runner.execution_slot, "hold", hold)
+    monkeypatch.setattr(runner.process_tree, "run_with_timeout", run)
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: clock))
+    assert runner.main([mutant.name for mutant in mutants]) == 0
+    assert events == ["acquired", *(mutant.name for mutant in mutants), "released"]
+    output = capsys.readouterr().out
+    assert output.count("検出: ") == 2
+    assert "未検出0件、判定不能0件、実行時間2.0秒" in output
+
+
+def test_cli_separates_timeout_and_launch_failure_from_undetected_mutant(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    expired, missed, unavailable = runner.MUTANTS[:3]
+
+    def run(mutant: runner.Mutant) -> tuple[int | None, str]:
+        if mutant == expired:
+            return None, ""
+        if mutant == unavailable:
+            raise OSError("試験用の起動エラー")
+        assert mutant == missed
+        return 0, f"{APPLIED}: {mutant.name}"
+
+    monkeypatch.setattr(runner.execution_slot, "hold", lambda **_kwargs: contextlib.nullcontext())
+    monkeypatch.setattr(runner, "_run", run)
+    assert runner.main([expired.name, missed.name, unavailable.name]) == 1
+    output = capsys.readouterr().out
+    assert f"title=網羅検査の結果を判定できない::{expired.path}の変異{expired.name}: 600秒以内に検査が終わらなかった" in output
+    assert f"title=網羅検査が変異を検出できない::{missed.path}の変異{missed.name}" in output
+    assert "検査を起動できなかった: 試験用の起動エラー" in output
+    assert "未検出1件、判定不能2件" in output
