@@ -42,6 +42,12 @@ def item_line(item: Mapping[str, Any]) -> str:
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
             f"atk wi show {item['uwi_answered']}で回答を読み、その回答を待っていた作業へ反映する。"
         )
+    if "release" in item and "note" in item:
+        return (
+            f"{head} 送り手が伝言[{item['release']}]を取り消した。理由（送り手の注記）: {item['note']}"
+            "\n  - ユーザーが指示を撤回したと理由にあるときだけ、その伝言に基づいて担当へ伝えた指示も取り消す。"
+            "それ以外では、その指示に基づく規範・手順と担当への指示を保つ。"
+        )
     if "release" in item:
         return f"{head} ユーザーが伝言[{item['release']}]を取り消した。その伝言に基づいて担当へ伝えた指示も取り消す。"
     if "text" in item:

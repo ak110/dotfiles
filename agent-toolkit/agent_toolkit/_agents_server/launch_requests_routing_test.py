@@ -410,7 +410,7 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, route: str
 ) -> None:
     other = "codex" if engine == "claude" else "claude"
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", f"{engine}:wi-owner/high")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", f"{engine}:wi-owner/high")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", f"{other}:orchestrator/high")
     async with _manager_with_fake(engine) as (current, _backend):
         install_backend(current, other, FakeBackend(current.sessions, other))
@@ -420,7 +420,7 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
         response = await mcp_tools.start(cwd=str(tmp_path), subagent_md_path=str(task), extra_params=params)
         session = current.sessions[response["session_id"]]
         assert (session.engine, session.model, session.effort) == (engine, "wi-owner", "high")
-        assert session.model_type == "execute"
+        assert session.model_type == "chores"
         assert session.launch_kind == "delegate"
         assert _atk_config.parse_unresolved_model_candidates("orchestrate")[0] == (other, "orchestrator", "high")
 
@@ -429,11 +429,11 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
     ("role", "expected"),
     [
         ("exec", "execute"),
-        ("add-wi", "execute"),
+        ("add-wi", "chores"),
         ("copilot-review-audit", "execute"),
         ("defect-investigation", "execute"),
         ("lane-integration", "execute"),
-        ("publication", "execute"),
+        ("publication", "chores"),
         ("exec-review", "review"),
         ("ui-ux-review", "review"),
         ("wi-draft-review", "review"),
@@ -531,7 +531,7 @@ async def test_publication_start_migrates_only_toolkit_roles(
         return
 
     await mcp_tools.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
-    assert manager.start.await_args.args[0] == "execute"
+    assert manager.start.await_args.args[0] == "chores"
     assert manager.start.await_args.kwargs["startup_document"] == publication.resolve()
     assert manager.start.await_args.kwargs["label"] == "publication"
     assert manager.start.await_args.kwargs["startup_inputs"] == inputs

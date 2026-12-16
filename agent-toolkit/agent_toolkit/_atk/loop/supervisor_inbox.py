@@ -215,7 +215,7 @@ class Inbox(Audits):
             # 取り下げた置き換えが指していた配達済みの指示も、ユーザーは取り消している。  # pyfltr: allow-comment
             released = target if withdrawn is None else withdrawn.get("replaces")
             if released is not None:
-                st.pending.append({"id": ident, "release": released})
+                st.pending.append({"id": ident, "release": released} | ({"note": raw["note"]} if raw.get("note") else {}))
             return
         item: dict[str, Any] = {"id": ident}
         for key in ("text", "note", "said_at"):

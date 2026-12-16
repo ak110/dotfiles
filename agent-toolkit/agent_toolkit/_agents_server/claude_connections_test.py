@@ -74,7 +74,7 @@ async def test_public_wi_owner_prefers_subscription_with_both_authentications(
     config.save_mutable_settings({"claude_payg_env": f"ANTHROPIC_API_KEY={secret}\nCUSTOM_CONNECTION={secret}\n"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:opus/high")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:sonnet/low")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", "codex:gpt-6-sol/medium")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-value-not-for-logs")
     monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
@@ -102,9 +102,9 @@ async def test_public_wi_owner_prefers_subscription_with_both_authentications(
             session = manager.sessions[result["session_id"]]
             assert (session.engine, session.model, session.effort, session.model_type) == (
                 "claude",
-                "opus",
-                "high",
-                "execute",
+                "sonnet",
+                "low",
+                "chores",
             )
             assert session.claude_connection == "subscription"
     assert len(options) == 1

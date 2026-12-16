@@ -39,6 +39,8 @@ def test_cold_start_puts_codex_first_except_orchestration(stage):
     first = candidates.split(",", 1)[0]
     if stage == "orchestrate":
         assert first.startswith("claude:")
+    elif stage == "chores":
+        assert first == "claude:sonnet[1m]/low", candidates
     elif stage != "write":
         assert first.startswith("codex:luna/" if stage.endswith("_fast") else "codex:astra/"), candidates
 

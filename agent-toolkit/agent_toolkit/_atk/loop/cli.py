@@ -19,6 +19,7 @@ from typing import Any
 import filelock
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import (
     children,
     judgment,
@@ -287,7 +288,9 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--keep", action="store_true", help="解除まで続けて守る指示にする。交代の後の全ての後任へ渡る")
     target = parser.add_mutually_exclusive_group()
-    target.add_argument("--release", metavar="ID", help="送った伝言をIDで取り消す（TEXTは渡さない）")
+    target.add_argument(
+        "--release", metavar="ID", help="送った伝言をIDで取り消す（TEXTは渡さず、エージェントは理由を--noteに書く）"
+    )
     target.add_argument("--replace", metavar="ID", help="送った伝言をIDで指し、TEXTの新しい伝言で置き換える")
     target.add_argument(
         "--status", metavar="ID", help="伝言の配達の印を、private-notesを取得して示す（併せて渡せるのは--waitだけ）"
@@ -332,9 +335,11 @@ def tell_record(
     text = (text or "").strip()
     note = (note or "").strip()
     if release is not None:
-        if text or note or said_at or keep:
-            return "取り消しには本文や他の指定を渡さない"
+        if text or said_at or keep:
+            return "取り消しには--note以外の指定を渡さない"
         record["release"] = release
+        if note:
+            record["note"] = note
         return record
     if not text and not note:
         return "伝える本文が空"
@@ -387,13 +392,19 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
                 return _report_unconfirmed(args.status, *_missing_storage(notes))
             return _tell_wait(notes, args.status, deadline)
         return _tell_status(wi_sync.ensure_environment(home), args.status)
+    if args.release is not None and not (args.note or "").strip() and is_agent_environment():
+        outcome.report_failure(
+            "エージェントによる取り消しに理由が無い",
+            next_action="ユーザーが指示を撤回したのか、規範へ反映したなど別の理由かを--noteに書いて実行し直す",
+        )
+        return USAGE_ERROR
     record = tell_record(
         args.text, note=args.note, said_at=args.said_at, keep=args.keep, release=args.release, replace=args.replace
     )
     if isinstance(record, str):
         outcome.report_failure(
             record,
-            next_action="伝えるユーザーの指示を本文に、送り手が決めた事実を--noteに渡す（取り消しは--release <ID>だけ）",
+            next_action="伝えるユーザーの指示を本文に、送り手が決めた事実を--noteに渡す（取り消しは--releaseと--noteだけ）",
         )
         return USAGE_ERROR
     private_notes = wi_sync.ensure_environment(home)
