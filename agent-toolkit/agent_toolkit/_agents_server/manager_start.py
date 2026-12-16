@@ -671,7 +671,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         if engine == "agy" and engine_availability.model_rejection({"message": reason}):
                             reason = engine_availability.ENGINE_MODEL_REJECTED_REASON
                             await run_file_operation(launch_models.record_rejection, model_type, launch_kind, candidate, scope)
-                        else:
+                        elif start_not_created_evidence(exc) is None:
                             uncertain_start = True
                         excluded[candidate] = reason
                         pass_excluded.add(candidate)

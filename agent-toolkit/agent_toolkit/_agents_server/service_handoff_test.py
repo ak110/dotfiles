@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -198,10 +199,15 @@ async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypa
                 "claude:first/high: 利用不可",
             ]
         assert "handoff_candidate" not in observed.structured_content
-        assert (await call("start", handoff_from=predecessor, handoff_record_only=True)).is_error
+        reg_file = session_registry.registry_directory(state_root) / f"{predecessor}.json"
+        assert "handoff_successor" not in json.loads(reg_file.read_text(encoding="utf-8"))
+        duplicate = await call("start", handoff_from=predecessor, handoff_record_only=True)
+        assert duplicate.is_error and "別の要求が起動中です" not in str(duplicate.content)
         retry = {"handoff_from": predecessor, "handoff_record_only": True, "handoff_retry_failed": request_id}
         started = await call("start", **retry)
         assert started.is_error is not confirmed_failure
+        if not confirmed_failure:
+            assert "別の要求が起動中です" not in str(started.content)
         assert (await call("start", **retry)).is_error
         assert len(backend.start_calls) == 1 + int(confirmed_failure)
         registered = session_registry.handoff_successor(predecessor, state_root=state_root)

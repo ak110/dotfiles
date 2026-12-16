@@ -904,3 +904,44 @@ async def test_start_handoff_recovers_agy_after_quota_reset_and_still_excludes_n
         assert successor.engine == expected_engine
         assert len(agy_backend.start_calls) == (2 if case == "quota_expired" else 1)
         assert len(claude_backend.start_calls) == (0 if case == "quota_expired" else 1)
+
+
+def test_prepare_and_compose_prompt_include_collected_wait_results(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path
+) -> None:
+    """前任がagents-waitで回収済みの子の結果の所在を、record_onlyと通常handoffの両本文へ載せる。  pyfltr: allow-comment"""
+    del record_extractor
+    monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "storage"))
+    handoff = tmp_path / "handoff.md"
+    handoff.write_text("進捗と残工程", encoding="utf-8")
+    session = state.SessionState(
+        "codex-parent",
+        str(tmp_path),
+        engine="codex",
+        model_type="execute",
+        status="completed",
+        prompt=f"原依頼\n引き継ぎ記録先: {handoff}",
+    )
+
+    empty_record = session_handoff.prepare_prompt(session, record_only=True)
+    assert "前任が回収済みの子の結果" not in empty_record
+
+    wait_dir = session_handoff.managed_temp.resolve_session_temp(session.session_id) / "agents-wait"
+    wait_dir.mkdir(parents=True, exist_ok=True)
+    first_child = wait_dir / "child-alpha.md"
+    second_child = wait_dir / "child-alpha-2.md"
+    other_child = wait_dir / "child-beta.md"
+    ignored = wait_dir / "notes.txt"
+    first_child.write_text("レビュー1", encoding="utf-8")
+    second_child.write_text("レビュー2", encoding="utf-8")
+    other_child.write_text("レビュー3", encoding="utf-8")
+    ignored.write_text("対象外", encoding="utf-8")
+
+    record_prompt = session_handoff.prepare_prompt(session, record_only=True)
+    full_prompt = session_handoff.prepare_prompt(session, record_only=False)
+    for body in (record_prompt, full_prompt):
+        assert "前任が回収済みの子の結果（`agents-wait`）:" in body
+        assert f"- child-alpha: {first_child.resolve()}" in body
+        assert f"- child-alpha: {second_child.resolve()}" in body
+        assert f"- child-beta: {other_child.resolve()}" in body
+        assert "notes.txt" not in body
