@@ -62,7 +62,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    名前やimportで選んだ試験はこの選定の代わりにしない。
    `pytest-root`と`pytest-toolkit`の片方だけに依存の記録が無い時は終了3にならず、そのジョブを全件にして実行するため所要が延びる。
    終了3（全ジョブに記録が無い・形式が違う・範囲を限定できない変更）では範囲を狭めず、`scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか`make test`を実行する。
-   成功記録は同じリポジトリの全作業ツリーで共有するGit共通領域へ保存され、統合時の検証（`--integration`）が候補HEADと照合する。
+   成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する。
    候補のCI全体を待つかは`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。

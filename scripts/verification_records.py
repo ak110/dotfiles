@@ -18,7 +18,6 @@ _IMPACT_FILE = "impact.json"
 _REVIEW_STATIC_FILE = "review-static.json"
 _MAX_RECORDS = 64
 _RETENTION_SECONDS = 14 * 24 * 3600
-_GIT_TIMEOUT = 60
 
 
 def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -30,7 +29,6 @@ def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=_GIT_TIMEOUT,
     )
 
 

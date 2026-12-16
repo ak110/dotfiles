@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Literal
 
 from agent_toolkit._atk.loop import children
+from agent_toolkit._common import process_tree
 from agent_toolkit._git import remote as git_remote
 
 _RUN_SEARCH_LIMIT = 30
@@ -44,7 +45,7 @@ CommandRunner = Callable[[list[str], pathlib.Path, float], subprocess.CompletedP
 
 
 def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    return process_tree.run_with_timeout(
         argv,
         cwd=cwd,
         stdin=subprocess.DEVNULL,

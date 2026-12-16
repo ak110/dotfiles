@@ -475,8 +475,9 @@ class AgentsOperations:
 
     def recover_distribution(self, attempted: set[str]) -> Any:
         from agent_toolkit._atk.loop import dotfiles_update  # noqa: PLC0415
+        from agent_toolkit._common import storage_locations  # noqa: PLC0415
 
-        repo = pathlib.Path.home() / "dotfiles"
+        repo = storage_locations.home() / "dotfiles"
         if not (repo / ".git").exists():
             return None
         return dotfiles_update.apply_update(repo, attempted=attempted)

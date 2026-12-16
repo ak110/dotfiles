@@ -827,8 +827,9 @@ def build_dotfiles_candidate_parser(parser: argparse.ArgumentParser) -> None:
 def cmd_dotfiles_candidate(args: argparse.Namespace) -> int:
     """自ホストのdotfilesの検収済み公開候補を選定して出力する。  pyfltr: allow-comment"""
     from agent_toolkit._atk.loop import dotfiles_update  # noqa: PLC0415
+    from agent_toolkit._common import storage_locations  # noqa: PLC0415
 
-    repo = (args.repo or (pathlib.Path.home() / "dotfiles")).expanduser()
+    repo = (args.repo or (storage_locations.home() / "dotfiles")).expanduser()
     result = dotfiles_update.select_candidate(
         repo,
         fetch=not args.no_fetch,
