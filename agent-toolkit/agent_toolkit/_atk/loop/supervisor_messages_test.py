@@ -79,6 +79,29 @@ def _deliver(supervisor: sv.Supervisor, ops: FakeOps, at: float) -> str:
     return ops.sent[-1][1]
 
 
+def _rotate_three_times(
+    supervisor: sv.Supervisor, ops: FakeOps, directory: pathlib.Path, first: str, base: float
+) -> tuple[str, str, str]:
+    """配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  pyfltr: allow-comment"""
+    ops.status[first] = "completed"
+    supervisor.step(base + 20, "gen-2")
+    ops.status[first] = "completed"
+    supervisor.step(base + 20 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
+    second = supervisor.state.orchestrator
+    assert second not in (None, first)
+    ops.status[second] = "failed"
+    supervisor.step(base + 700, "gen-2")
+    third = supervisor.state.orchestrator
+    assert third not in (None, first, second)
+    (directory / "handoff.json").write_text(json.dumps({"session_id": third}), encoding="utf-8")
+    ops.status[third] = "completed"
+    supervisor.step(base + 710, "gen-2")
+    fourth = supervisor.state.orchestrator
+    assert fourth not in (None, first, second, third)
+    assert second is not None and third is not None and fourth is not None
+    return second, third, fourth
+
+
 def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
     """続けて守る指示は、理由の違う交代を続けても後任の契約に残り、取り消しで消える。  pyfltr: allow-comment"""
     supervisor, first = started()
@@ -94,27 +117,15 @@ def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathl
     said = datetime.datetime.fromisoformat("2026-12-07T11:19+09:00").timestamp()
     assert f"{supervisor_lines.clock(said)}の発話" in _contract(tmp_path) and f"{supervisor_lines.clock(said)}の発話" in text  # noqa: SLF001
 
-    # 配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  # pyfltr: allow-comment
-    ops.status[first] = "completed"
-    supervisor.step(NOW + 20, "gen-2")
-    supervisor.step(NOW + 20 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
-    second = supervisor.state.orchestrator
-    assert second not in (None, first)
-    ops.status[second] = "failed"
-    supervisor.step(NOW + 700, "gen-2")
-    third = supervisor.state.orchestrator
-    assert third not in (None, first, second)
-    (tmp_path / "supervisor" / "handoff.json").write_text(json.dumps({"session_id": third}), encoding="utf-8")
-    ops.status[third] = "completed"
-    supervisor.step(NOW + 710, "gen-2")
-    assert supervisor.state.orchestrator not in (None, first, second, third)
+    base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
+    _rotate_three_times(supervisor, ops, tmp_path / "supervisor", first, base)
     assert len(ops.contracts) >= 4
     assert all(f"[{kept}]" in contract and "当面はdotfilesのWIだけを選ぶ" in contract for contract in ops.contracts[-3:])
     assert all(once not in contract for contract in ops.contracts)
 
     code, _ = tell("--release", kept)
     assert code == 0
-    text = _deliver(supervisor, ops, NOW + 720)
+    text = _deliver(supervisor, ops, base + 720)
     assert f"[{kept}]を取り消した" in text
     assert kept not in _contract(tmp_path)
     assert tell("--release", kept)[0] == cli.USAGE_ERROR, "取り消し済みのIDは拒否する"
@@ -276,29 +287,15 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
         judgment("someone-else", "directive", "--text", "他の会話からは記録しない")
 
-    # 配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  # pyfltr: allow-comment
-    ops.status[first] = "completed"
-    supervisor.step(NOW + 20, "gen-2")
-    supervisor.step(NOW + 20 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
-    second = supervisor.state.orchestrator
-    assert second not in (None, first)
-    ops.status[second] = "failed"
-    supervisor.step(NOW + 700, "gen-2")
-    third = supervisor.state.orchestrator
-    assert third not in (None, first, second)
-    (directory / "handoff.json").write_text(json.dumps({"session_id": third}), encoding="utf-8")
-    ops.status[third] = "completed"
-    supervisor.step(NOW + 710, "gen-2")
-    fourth = supervisor.state.orchestrator
-    assert fourth not in (None, first, second, third)
+    base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
+    _, _, fourth = _rotate_three_times(supervisor, ops, directory, first, base)
     assert len(ops.contracts) >= 4
     assert all(f"[{ident}]" in contract and "候補のCI全体の条件を取り消す" in contract for contract in ops.contracts[-3:])
 
-    assert fourth is not None
     released = judgment(fourth, "directive", "--clear", "--id", ident)
     assert ident in released and "候補のCI全体の条件を取り消す" in released
     ops.status[fourth] = "failed"
-    supervisor.step(NOW + 1400, "gen-2")
+    supervisor.step(base + 1400, "gen-2")
     assert supervisor.state.orchestrator not in (None, fourth)
     assert ident not in ops.contracts[-1]
     with pytest.raises(ValueError, match=ident):
