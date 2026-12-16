@@ -229,13 +229,35 @@ def published_plugin(repo: pathlib.Path, revision: str | None, branch: str | Non
         return None
 
 
-def serve_running(host: str, port: int) -> str | None:
+def _identity_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("稼働中の版の応答に重複した欄がある")
+    return result
+
+
+def _reject_identity_constant(value: str) -> object:
+    raise ValueError(f"稼働中の版のJSONに非有限値がある: {value}")
+
+
+def serve_running(host: str, port: int, *, strict: bool = False) -> str | None:
     connection = http.client.HTTPConnection({"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host), port, timeout=5)
     try:
         connection.request("GET", IDENTITY_PATH)
         with connection.getresponse() as response:
             if response.status == 200:
-                result = json.loads(response.read(4096))
+                if strict:
+                    payload = response.read(4097)
+                    if len(payload) > 4096:
+                        return None
+                    try:
+                        result = json.loads(
+                            payload, object_pairs_hook=_identity_object, parse_constant=_reject_identity_constant
+                        )
+                    except RecursionError:
+                        return None
+                else:
+                    result = json.loads(response.read(4096))
                 return full_oid(result.get("revision")) if isinstance(result, dict) else None
     except OSError, http.client.HTTPException, ValueError:
         pass
@@ -361,11 +383,14 @@ def show_versions(
     else:
         target = published
         branch = published_branch
+    observed_serve = None
+    if serve_address is not None:
+        observed_serve = serve_running(*serve_address, strict=True) if comparison_json else serve_running(*serve_address)
     checks = check_versions(
         repo,
         target,
         published_branch=branch,
-        serve_revision=serve_running(*serve_address) if serve_address else None,
+        serve_revision=observed_serve,
         include_serve=serve_address is not None,
         agents=agents,
     )

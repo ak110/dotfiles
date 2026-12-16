@@ -33,14 +33,16 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
     published = git.commit_all(repo, "second")
     git.run_git(repo, "push", "-u", "origin", "master")
 
-    responses: list[str | None] = [published, older, None]
+    responses = [json.dumps({"revision": revision}).encode() for revision in (published, older, None)] + [
+        f'{{"revision": "{published}", "revision": "{older}"}}'.encode(),
+        json.dumps({"revision": older}).encode() + b" " * 4096,
+    ]
     paths: list[str] = []
 
     class Identity(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             paths.append(self.path)
-            revision = responses.pop(0)
-            payload = json.dumps({"revision": revision}).encode()
+            payload = responses.pop(0)
             self.send_response(200)
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -85,7 +87,7 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
         worker = threading.Thread(target=server.serve_forever)
         worker.start()
         try:
-            for status in ("up_to_date", "update", "error"):
+            for status in ("up_to_date", "update", "error", "error", "error"):
                 result = subprocess.run(
                     args, cwd=repo, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=45, check=False
                 )
@@ -98,9 +100,9 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
                     assert data["reason"]
         finally:
             server.shutdown()
-            worker.join(timeout=5)
+            worker.join()
             assert not worker.is_alive()
-    assert paths == ["/api/runtime-identity"] * 3
+    assert paths == ["/api/runtime-identity"] * 5
     assert git.git_output(repo, "rev-parse", "HEAD") == published
     assert not git.git_output(repo, "status", "--porcelain")
     assert git.git_output(other, "rev-parse", "HEAD") == head_other
