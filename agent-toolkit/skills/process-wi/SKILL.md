@@ -148,7 +148,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 
 ### 2. 詳細化と計画
 
-この工程を始める前に`agent-toolkit:process-wi-lane/SKILL.md`の同名の節を読み、手順を適用する。
+この工程を始める前に`agent-toolkit:process-wi-lane/SKILL.md`の同名の節を読み、`plan_ready`の報告を含む手順を適用する。
 
 ### 3. 実装
 
