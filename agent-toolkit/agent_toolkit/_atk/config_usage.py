@@ -809,7 +809,11 @@ def dispatch(
         account=codex_account,
     )
     threshold = config_resolution.claude_reserve_threshold()
-    claude_guard = claude_quota_guard.status(enabled=threshold is not None, threshold=100.0 if threshold is None else threshold)
+    claude_guard = claude_quota_guard.status(
+        enabled=threshold is not None,
+        threshold=100.0 if threshold is None else threshold,
+        include_release_estimate=not args.json,
+    )
     if not args.json:
         for line in stage_model_lines():
             print(line)
@@ -862,13 +866,20 @@ def dispatch(
                 else "（期間配分の方針が取り置かないため、閾値以上でも止めない）"
             )
         )
+        forecast = claude_quota_guard.with_forecast_rate_assumption(
+            claude_guard["forecast"], forecast_kind=claude_guard["forecast_kind"]
+        )
+        release = claude_guard.get("release_estimate")
+        stop_text = "現在停止中" if claude_guard["blocked"] else "現在停止していない"
+        if release:
+            stop_text = f"{stop_text}。{release}"
         print(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
-            f"閾値={_threshold_text(claude_guard)}、見込み={claude_guard['forecast']}"
+            f"閾値={_threshold_text(claude_guard)}、見込み={forecast}"
             + (
                 "（週の90%経過までは使用率が閾値以上または直近の消費速度で90%経過より前に100%へ達する見込みのとき"
                 "Claudeのサブスク接続による新規起動を止める"
-                f"{'。現在停止中' if claude_guard['blocked'] else '。現在停止していない'}。{_OTHER_CANDIDATES}）"
+                f"。{stop_text}。{_OTHER_CANDIDATES}）"
                 if claude_guard["enabled"]
                 else "（一時指定でペース保護を解除中）"
                 if temporary_settings().get("claude_weekly_reserve") == "off"
