@@ -405,11 +405,12 @@ def _split_runs(marker: re.Pattern[str], text: str) -> list[tuple[str, str, str,
         (False, 17, False, False, True, False),
         (True, 0, False, False, False, True),
         (False, 0, False, False, False, True),
+        ("other_patch", 0, False, False, False, False),
     ],
 )
 def test_windows_python_bootstrap_process_ownership(
     tmp_path: Path,
-    blocked: bool,
+    blocked: bool | Literal["other_patch"],
     upgrade_exit: int,
     preview: bool,
     inventory_error: bool | Literal["catalog"],
@@ -528,12 +529,19 @@ public class Program {
     installed_uv.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(fake_uv, installed_uv)
     driver = tmp_path / "driver.ps1"
+    other_patch = blocked == "other_patch"
+    is_blocked = blocked is True
     commands = (
         ["arbitrary-python", "arbitrary-python", "pytools.media_remote"]
-        if blocked and not up_to_date
-        else ["arbitrary-python" if blocked else "pytools.media_remote"]
+        if is_blocked and not up_to_date
+        else (
+            ["C:\\remote-helper-uv\\python.exe atk_serve_plans_remote_helper.py serve"]
+            if other_patch
+            else ["arbitrary-python" if is_blocked else "pytools.media_remote"]
+        )
     )
     environment["DEFERRED_STATE"] = str(tmp_path / "state/agent-toolkit/python-upgrade-deferred.txt")
+    environment["PROCESS_PYTHON_DIR"] = older if other_patch else "cpython-3.15-windows-x86_64-none"
     command_list = ",".join(f"'{command}'" for command in commands)
     # POSIXでWin32 Jobを模擬せず呼ばない。段APIの契約を実native Processで検証し、Windowsでは実Jobを使う。
     posix_stage = POSIX_UPDATE_STAGE_JOB if os.name != "nt" else ""
@@ -548,7 +556,8 @@ public class Program {
         "function global:Get-CimInstance { param([string]$ClassName, [int]$OperationTimeoutSec)\n"
         "if ($env:CIM_FAIL -eq '1') { throw 'inventory unavailable' }\n"
         "foreach ($id in 101,102) { [pscustomobject]@{ ProcessId=$id; ParentProcessId=0; Name='python.exe'; "
-        'ExecutablePath="$env:PYTHON_BASE\\cpython-3.15.2\\python.exe"; CommandLine=$global:BootstrapCommand } }\n'
+        'ExecutablePath="$env:PYTHON_BASE\\$env:PROCESS_PYTHON_DIR\\python.exe"; '
+        "CommandLine=$global:BootstrapCommand } }\n"
         "}\n"
         'function global:Stop-Process { param([int]$Id,[switch]$Force) Add-Content $env:BOOTSTRAP_LOG "stop:$Id" }\n'
         "Write-Output ('bootstrap powershell: ' + (Get-Command powershell.exe -CommandType Application).Source)\n"
@@ -562,7 +571,8 @@ public class Program {
         "Write-UpdateStoppedResumeResult (Invoke-UpdateStoppedResume)\n"
         "}\n"
         "$kept = '-'\n"
-        "if ([IO.File]::Exists($env:DEFERRED_STATE)) { $kept = [IO.File]::ReadAllText($env:DEFERRED_STATE).Trim() }\n"
+        "if ([IO.File]::Exists($env:DEFERRED_STATE)) { "
+        "$kept = ([IO.File]::ReadAllLines($env:DEFERRED_STATE) | Select-Object -First 1).Trim() }\n"
         '[Console]::Error.WriteLine("##RUN $code $kept $([IO.File]::Exists($env:BOOTSTRAP_LOG))")\n'
         "}\nexit $code\n",
         encoding="utf-8-sig",
@@ -579,9 +589,9 @@ public class Program {
         )
 
     deferred = tmp_path / "state/agent-toolkit/python-upgrade-deferred.txt"
-    if up_to_date:
+    if up_to_date or other_patch:
         deferred.parent.mkdir(parents=True)
-        deferred.write_text("9", encoding="utf-8")
+        deferred.write_text("9\nagents_server (python.exe, PID=999)\n" if other_patch else "9", encoding="utf-8")
     result = invoke()
     assert result.returncode == (1 if missing else 0), result.stderr + result.stdout
     marker = re.compile(r"##RUN (-?\d+) (\S+) (True|False)\r?\n")
@@ -589,7 +599,7 @@ public class Program {
     assert len(runs) == len(commands), result.stderr
     assert "Checking for updates" not in result.stdout + result.stderr
     assert "Checking for updates" in (deferred.parent / "uv-uvの自己更新.log").read_text(encoding="utf-8")
-    if not blocked and not inventory_error and not up_to_date:
+    if not is_blocked and not inventory_error and not up_to_date:
         suffix = "-failed" if upgrade_exit else ""
         assert "latest supported patch" not in result.stdout + result.stderr
         assert "latest supported patch" in (deferred.parent / f"uv-管理Pythonの更新{suffix}.log").read_text(encoding="utf-8")
@@ -606,7 +616,11 @@ public class Program {
         assert "見送り" not in result.stderr, result.stderr
         assert not deferred.exists()
         assert not (deferred.parent / "uv-管理Pythonの更新.log").exists()
-    elif blocked:
+    elif other_patch:
+        assert "見送り" not in result.stderr, result.stderr
+        assert not deferred.exists()
+        assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3"]
+    elif is_blocked:
         (
             (first, _, _, first_logged),
             (second, _, second_state, second_logged),
@@ -614,7 +628,8 @@ public class Program {
         ) = runs
         assert not first_logged and not second_logged
         assert "連続1回" in first
-        assert "PID=101" in first and "PID=102" in first
+        assert "その他 (python.exe, PID=101)" in first and "その他 (python.exe, PID=102)" in first
+        assert "arbitrary-python" not in first
         assert ("pre-release" in first) is preview
         assert "連続2回" in second
         assert second_state == "2"
@@ -630,6 +645,52 @@ public class Program {
     elif not missing:
         assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3", "restart"]
         assert ("pre-release" in result.stderr) is preview
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が見つからない")
+def test_locking_process_detail_classifies_kinds_and_hides_command_line(tmp_path: Path) -> None:
+    assert POWERSHELL is not None
+    script = tmp_path / "classify.ps1"
+    script.write_text(
+        f". '{REPO_ROOT / 'libexec/locking_process.ps1'}'\n"
+        "$secret = 'SECRET_TOKEN_DO_NOT_LEAK'\n"
+        "$samples = @(\n"
+        "  [pscustomobject]@{ ProcessId=11; Name='pythonw.exe'; "
+        'CommandLine="pythonw -m pytools.desktop_commander_mcp bridge --token $secret" },\n'
+        "  [pscustomobject]@{ ProcessId=12; Name='pythonw.exe'; "
+        'CommandLine="pythonw -m pytools.desktop_commander_mcp proxy --token $secret" },\n'
+        "  [pscustomobject]@{ ProcessId=13; Name='pythonw.exe'; "
+        'CommandLine="pythonw -m pytools.desktop_commander_mcp.server --token $secret" },\n'
+        "  [pscustomobject]@{ ProcessId=14; Name='python.exe'; "
+        'CommandLine="python C:\\a\\agent_toolkit\\_agents_server\\service.py $secret" },\n'
+        "  [pscustomobject]@{ ProcessId=15; Name='python.exe'; "
+        'CommandLine="python C:\\a\\agent-toolkit-agy\\scripts\\launch.py --token $secret" },\n'
+        "  [pscustomobject]@{ ProcessId=16; Name='python.exe'; "
+        'CommandLine="C:\\remote-helper-uv\\python.exe atk_serve_plans_remote_helper.py serve $secret" },\n'
+        "  [pscustomobject]@{ ProcessId=17; Name='python.exe'; "
+        'CommandLine="python custom_script.py --token $secret" }\n'
+        ")\n"
+        "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n"
+        "Format-LockingProcessDetail -Processes $samples\n",
+        encoding="utf-8-sig",
+    )
+    classified = subprocess.run(
+        [str(POWERSHELL), "-NoProfile", "-File", str(script)],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+        timeout=15,
+    ).stdout.strip()
+    assert classified == (
+        "DesktopCommanderBridge (pythonw.exe, PID=11), "
+        "McpAuthProxy (pythonw.exe, PID=12), "
+        "McpAuthProxy (pythonw.exe, PID=13), "
+        "agents_server (python.exe, PID=14), "
+        "agent-toolkitのlaunch.py (python.exe, PID=15), "
+        "atkの遠隔補助 (python.exe, PID=16), "
+        "その他 (python.exe, PID=17)"
+    )
+    assert "SECRET_TOKEN_DO_NOT_LEAK" not in classified
 
 
 _MOUSE_PROMPT_EDITIONS = ("WindowsPowerShell", "PowerShell")
@@ -743,12 +804,15 @@ def test_mouse_prompt_preserves_profiles_and_redirected_output(tmp_path: Path) -
     )
     assert result.stdout.strip() == b"original"
     assert not result.stderr
-    signed = b"# SIG # Begin signature block"
-    profiles[0].write_bytes(signed)
-    (failed,) = _install_mouse_prompt(tmp_path, [allowed])
-    assert failed["failed"]
-    assert profiles[0].read_bytes() == signed
-    assert profiles[1].read_bytes() == once[1]
+    for protected_content in (b"# SIG # Begin signature block", b"function prompt {}\x00"):
+        profiles[0].write_bytes(protected_content)
+        profiles[1].unlink()
+        (outcome,) = _install_mouse_prompt(tmp_path, [allowed])
+        assert not outcome["failed"], outcome
+        assert "追記できません" in outcome["output"]
+        assert str(profiles[0]) in outcome["output"]
+        assert profiles[0].read_bytes() == protected_content
+        assert profiles[1].read_bytes() == once[1]
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が見つからない")
