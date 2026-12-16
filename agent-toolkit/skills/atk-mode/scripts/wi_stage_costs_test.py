@@ -657,9 +657,12 @@ def test_quota_efficiency_reports_model_quota_and_integration_ready(
             if command.strip():
                 db.execute(command)
         t1 = datetime.datetime(2026, 12, 6, 0, 30, tzinfo=datetime.UTC).timestamp()
-        t2 = datetime.datetime(2026, 12, 6, 5, 30, tzinfo=datetime.UTC).timestamp()
+        t2 = datetime.datetime(2026, 12, 6, 3, 0, tzinfo=datetime.UTC).timestamp()
+        t3 = datetime.datetime(2026, 12, 6, 5, 30, tzinfo=datetime.UTC).timestamp()
         reset = datetime.datetime(2026, 12, 13, 0, 0, tzinfo=datetime.UTC).timestamp()
-        for seq, (stamp, used) in enumerate([(t1, 10.0), (t2, 12.0)], 1):
+        for seq, (stamp, reset_val, used) in enumerate(
+            [(t1, reset, 10.0), (t2, reset + 2.0, 12.0), (t3, reset + 1.0, 12.0)], 1
+        ):
             payload = json.dumps(
                 {
                     "window": {
@@ -669,7 +672,7 @@ def test_quota_efficiency_reports_model_quota_and_integration_ready(
                         "scope": "all",
                         "contract": "pro",
                         "duration_seconds": 604800.0,
-                        "resets_at": reset,
+                        "resets_at": reset_val,
                         "used_percent": used,
                         "observed_at": stamp,
                     }

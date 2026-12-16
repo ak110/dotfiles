@@ -148,7 +148,9 @@ def _quota_bucket_for_window(window: dict[str, Any]) -> str | None:
 
 def _quota_bucket_for_model(model: str) -> str | None:
     lowered = model.lower()
-    if "claude" in lowered or "opus" in lowered or "sonnet" in lowered or "haiku" in lowered or "fable" in lowered:
+    if any(token in lowered for token in ("claude", "opus", "sonnet", "haiku", "fable")):
+        if lowered.endswith(("-low", "-medium", "-high")):
+            return "agy:3p"
         return "claude"
     if any(token in lowered for token in ("gpt", "codex", "astra", "sol", "luna", "terra", "o1", "o3", "o4")):
         return "codex"
@@ -199,7 +201,8 @@ def weekly_quota_percent_used(
         consumed = 0.0
         prev_reset, prev_used = points[0][1], points[0][2]
         for _stamp, reset_val, used in points[1:]:
-            if reset_val != prev_reset or used < prev_used:
+            reset_jumped = reset_val is not None and prev_reset is not None and reset_val - prev_reset > 3600.0
+            if reset_jumped or used < prev_used:
                 # 週枠がリセットされた後は新しい枠の0%からの消費として加算する。  pyfltr: allow-comment
                 consumed += max(0.0, used)
             else:
