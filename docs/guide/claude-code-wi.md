@@ -265,7 +265,7 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 
 状態を手動で更新するときは、取得結果のリストIDとタスクIDを渡す。
 `--status`に指定できる状態は`active`、`archived`、`completed`、`running`。
-`--append-note`を付けると備考の末尾に1行を追記する。
+`--append-note`で渡した文字列がタスク本文にまだ含まれていなければ、末尾に1行追記する。
 たとえばリストIDが`10`、タスクIDが`101`のタスクを、備考を加えて処理中にする。
 
 ```sh
