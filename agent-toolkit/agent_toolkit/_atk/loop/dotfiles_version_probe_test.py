@@ -37,6 +37,7 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
         f'{{"revision": "{published}", "revision": "{older}"}}'.encode(),
         json.dumps({"revision": older}).encode() + b" " * 4096,
     ]
+    responses.append(json.dumps({"revision": older}).encode())
     paths: list[str] = []
 
     class Identity(BaseHTTPRequestHandler):
@@ -44,7 +45,10 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
             paths.append(self.path)
             payload = responses.pop(0)
             self.send_response(200)
-            self.send_header("Content-Length", str(len(payload)))
+            # The first response is valid close-framed HTTP; the last ends before its declared length.
+            if len(paths) != 1:
+                declared_length = len(payload) + int(not responses)
+                self.send_header("Content-Length", str(declared_length))
             self.end_headers()
             self.wfile.write(payload)
 
@@ -87,7 +91,7 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
         worker = threading.Thread(target=server.serve_forever)
         worker.start()
         try:
-            for status in ("up_to_date", "update", "error", "error", "error"):
+            for status in ("up_to_date", "update", "error", "error", "error", "error"):
                 result = subprocess.run(
                     args, cwd=repo, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=45, check=False
                 )
@@ -102,7 +106,7 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
             server.shutdown()
             worker.join()
             assert not worker.is_alive()
-    assert paths == ["/api/runtime-identity"] * 5
+    assert paths == ["/api/runtime-identity"] * 6
     assert git.git_output(repo, "rev-parse", "HEAD") == published
     assert not git.git_output(repo, "status", "--porcelain")
     assert git.git_output(other, "rev-parse", "HEAD") == head_other

@@ -248,7 +248,7 @@ def serve_running(host: str, port: int, *, strict: bool = False) -> str | None:
             if response.status == 200:
                 if strict:
                     payload = response.read(4097)
-                    if len(payload) > 4096:
+                    if len(payload) > 4096 or response.length not in (None, 0):
                         return None
                     try:
                         result = json.loads(
