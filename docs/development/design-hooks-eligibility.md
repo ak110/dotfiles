@@ -46,7 +46,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `repository_protection.py` | 実害保護、block | 別の環境へ渡すべき変更をその場で直接編集・commitする事故を防ぐ。`atk config repos`の明示登録の編集可否だけで判定し、解除の手段を同じ通知で示す |
 | `completion_exit_gate.py`・`run_skill_report_gate.py`・`delivered_repost_gate.py` | 終了工程、Stopの判定 | 完了報告の後の自動終了、`atk run-skill`の報告保存、途中の本文の送り方を確かめ、ユーザーが終了を尋ね直す手戻りを防ぐ。判断の経緯は[Stopの判定](design-hooks-stop-handler.md)と[終了工程の証拠](design-hooks-termination-evidence.md)にある |
 | `norm_excuse_gate.py` | warn | 既存の規範を理由に再発防止を見送る報告を知らせ、起きた誤りへの対処が見送られるのを防ぐ（[確認と承認](concepts-confirmation-decisions.md#確認と承認)の決定）。言い回しは遮断しない |
-| `correction_prevention_advisor.py` | warn | 是正を受けたturnの最終応答と`send_to_user`の送達本文に、種類の語と要旨で始まる`再発防止:`の行がなければ知らせる。言い回しでなく行の有無で見て、是正への再発防止の書き漏れを防ぐ。`被覆`・`引き継ぎ`の要旨にはWI名・commitのOID・原稿キーの参照のどれかの所在を求め（AWIの保存時の検査と同じ判定）、所在の実在と他の中身は判定せず、記録を読めない時とClaude Codeのメイン以外では判定しない |
+| `correction_prevention_advisor.py` | warn | 是正を受けてから`recurrence-review`が終わるまでの間（間の承認ターンをまたぐ場合を含む）、最終応答と`send_to_user`の送達本文に種類の語と要旨で始まる`再発防止:`の行がなければ知らせる。検収が未起動のときはファイル変更・WI保存などを行ったターンや完了報告で、先に`recurrence-review`を起動し合格後に行を書くよう案内する（案を示して返事を待つ段階では出さない）。検収を起動済みで未回収の担当やバックグラウンド処理を待って終えるターンでは出さず、結果を受け取った後に行が欠落していれば行の記載を案内する。`被覆`・`引き継ぎ`の要旨にはWI名・commitのOID・原稿キーの参照のどれかの所在を求め（AWIの保存時の検査と同じ判定）、所在の実在と他の中身は判定せず、記録を読めない時とClaude Codeのメイン以外では判定しない |
 | `improvement_status_advisor.py` | warn | 原因を調べないままの`不要`と区分のない後回しを送達・終了の前に知らせ、報告すべき改善点が登録されずに失われるのを防ぐ |
 | `permission_denial_notice.py` | 回復可能な支援、warn | 権限拒否の後に質問・報告・終了へ進む前に既存の確認手順を一度示し、拒否の迂回や確認漏れを防ぐ。新しい許可や再試行はしない |
 | `clock_claims.py` | 事実の支援、warn | 報告や引数に書いた現在時刻を同じ主体の時刻観測と比べ、推測した時刻を事実として残すのを防ぐ |

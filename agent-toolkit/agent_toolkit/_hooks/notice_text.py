@@ -489,6 +489,9 @@ ASSEMBLY: dict[str, str] = {
     "{kinds_guidance}",
     "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
     "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
+    "CORRECTION_PREVENTION_REVIEW_FIRST_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の"
+    "手順4）、先に`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、合格してから"
+    "`再発防止: <種類の語>: <要旨>`の1行を報告に書いてください。合格前の応答や待機の伝言には書かないでください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
     "CLOCK_NOTATION_FIX": "時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",

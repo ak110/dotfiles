@@ -55,10 +55,62 @@ def _delivered(text: str) -> list[dict]:
     ]
 
 
-def _write(path: pathlib.Path, *, classification: str = "分類: 是正", extra: list[dict] | None = None, tail: str = "") -> None:
+def _edit_call(tool_use_id: str = "e1") -> list[dict]:
+    return [
+        {
+            "type": "assistant",
+            "message": {"content": [{"type": "tool_use", "name": "Edit", "id": tool_use_id, "input": {"file_path": "/a.py"}}]},
+        },
+        {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": False, "content": "ok"}]},
+        },
+    ]
+
+
+def _review_start(tool_use_id: str = "r1", review_session_id: str = "rev-1") -> list[dict]:
+    return [
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "mcp__plugin_agent-toolkit_agents_server__start",
+                        "id": tool_use_id,
+                        "input": {"mode": "task", "subagent_md_path": "recurrence-review"},
+                    }
+                ]
+            },
+        },
+        {
+            "type": "user",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": tool_use_id,
+                        "is_error": False,
+                        "content": [{"type": "text", "text": json.dumps({"session_id": review_session_id})}],
+                    }
+                ]
+            },
+        },
+    ]
+
+
+def _write(
+    path: pathlib.Path,
+    *,
+    classification: str = "分類: 是正",
+    extra: list[dict] | None = None,
+    tail: str = "",
+    changed: bool = True,
+) -> None:
     entries = [
         {"type": "user", "origin": {"kind": "human"}, "uuid": "h1", "message": {"content": _UTTERANCE}},
         _assistant_text(f"発話の理解: 再発防止の不足の指摘。\n{classification}"),
+        *(_edit_call() if changed else []),
         *(extra or []),
     ]
     path.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries) + tail, encoding="utf-8")
@@ -166,3 +218,87 @@ def test_warning_after_large_record(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "transcript.jsonl"
     _write(path, extra=[{"type": "api-request-blob", "data": "a" * (2**20 + 1)}])
     assert _warns(path, "以上です。")
+
+
+def test_unstarted_review_guides_review_first_and_skips_proposal_turn(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "transcript.jsonl"
+    _write(path, changed=False)
+    assert not _warns(path, "方針案です。この方向で進めてよいでしょうか。")
+
+    _write(path, changed=True)
+    decision, body = correction_prevention_advisor.evaluate(_payload(path, "直しました。"))
+    assert decision == "notify"
+    assert "recurrence-review.parent.md" in body
+    assert "合格前の応答や待機の伝言には書かない" in body
+    assert "handle-rule-failure" in body
+
+
+def test_correction_persists_across_approval_turn_until_mutation(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "transcript.jsonl"
+    entries = [
+        {"type": "user", "origin": {"kind": "human"}, "uuid": "h1", "message": {"content": _UTTERANCE}},
+        _assistant_text("発話の理解: 再発防止の指摘。\n分類: 是正\n方針案を示します。"),
+        {"type": "user", "origin": {"kind": "human"}, "uuid": "h2", "message": {"content": "OK"}},
+        _assistant_text("発話の理解: 方針案の承認。\n分類: 承認"),
+        *_edit_call("e2"),
+    ]
+    path.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
+    decision, body = correction_prevention_advisor.evaluate(_payload(path, "変更しました。"))
+    assert decision == "notify"
+    assert "recurrence-review.parent.md" in body
+
+
+def test_review_started_suppresses_while_pending_and_uses_original_fix_after(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._hooks import agents_server_observations
+
+    pending = ["rev-1"]
+    monkeypatch.setattr(agents_server_observations, "pending_session_ids", lambda *_a, **_kw: list(pending))
+
+    path = tmp_path / "transcript.jsonl"
+    _write(path, extra=_review_start())
+    assert not _warns(path, "検収の結果を待ちます。")
+
+    pending.clear()
+    decision, body = correction_prevention_advisor.evaluate(_payload(path, "修正を完了しました。"))
+    assert decision == "notify"
+    assert "recurrence-review.parent.md" not in body
+    assert "報告に含めてください" in body
+    assert "handle-rule-failure" in body
+
+
+def test_send_message_to_existing_review_session_counts_as_review(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "transcript.jsonl"
+    entries = [
+        {"type": "user", "origin": {"kind": "human"}, "uuid": "h1", "message": {"content": _UTTERANCE}},
+        _assistant_text("発話の理解: 指摘1。\n分類: 是正"),
+        *_edit_call("e1"),
+        *_review_start("r1", "rev-1"),
+        _assistant_text("直しました。\n再発防止: 自動検出: 試験を追加した"),
+        {"type": "user", "origin": {"kind": "human"}, "uuid": "h2", "message": {"content": "別の指摘です"}},
+        _assistant_text("発話の理解: 指摘2。\n分類: 是正"),
+        *_edit_call("e2"),
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "mcp__plugin_agent-toolkit_agents_server__send_message",
+                        "id": "sm1",
+                        "input": {"session_id": "rev-1", "message": "追加の検収をお願いします"},
+                    }
+                ]
+            },
+        },
+        {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "sm1", "is_error": False, "content": "ok"}]},
+        },
+    ]
+    path.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
+    decision, body = correction_prevention_advisor.evaluate(_payload(path, "修正を完了しました。"))
+    assert decision == "notify"
+    assert "recurrence-review.parent.md" not in body
+    assert "報告に含めてください" in body
