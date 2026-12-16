@@ -44,7 +44,7 @@ def item_line(item: Mapping[str, Any]) -> str:
         )
     if "release" in item and "note" in item:
         return (
-            f"{head} エージェントが伝言[{item['release']}]を取り消した。理由（送り手の注記）: {item['note']}"
+            f"{head} 送り手が伝言[{item['release']}]を取り消した。理由（送り手の注記）: {item['note']}"
             "\n  - ユーザーが指示を撤回したと理由にあるときだけ、その伝言に基づいて担当へ伝えた指示も取り消す。"
             "それ以外では、その指示に基づく規範・手順と担当への指示を保つ。"
         )
