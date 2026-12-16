@@ -17,7 +17,11 @@ GitLabの参照先: [Projects API](https://docs.gitlab.com/api/projects/)、[独
 GitLabの `--repo` にHTTP(S) URLを書くと、ホスト名とポートの組がAPI接続先とglabのホスト別設定のキーになる。
 glabにホスト名だけで登録し、別に `api_host` へポート付きの接続先を書いた場合、URLの形ではその登録の認証設定を使えない。
 404になったら `--repo` のホストをglabの登録と比べる。
-登録が一意に確認できた場合は、`--repo gitlab.example.test/team/project` のように登録ホスト名で指定する。
+既存の待機記録がなく、登録が一意に確認できた場合は、`--repo gitlab.example.test/team/project` のように登録ホスト名で指定する。
+`--baseline` や `--failure-record` がある待機は、`--repo` の表記も保存内容と一致する必要がある。
+記録を編集せず、保存時の接続指定で照会できるようにしてから再開する。
+別の接続指定を使う必要がある場合は、対象のプロジェクト・公開先ref・送信元ref・完全SHAと、元の待機対象だった実行IDが一致することを別に確認する。
+一致を確認できた実行だけを待つときは、`--wait-sha` と `--pipeline-id` に確認した値を指定し、新しい `--failure-record` を使う。
 
 ## wait_ciの起動例
 

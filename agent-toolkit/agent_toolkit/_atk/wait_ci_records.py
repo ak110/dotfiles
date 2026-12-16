@@ -149,11 +149,12 @@ def _finish(code: int, next_action: str) -> int:
 
 
 _INFERRED_GITLAB_HOST = contextvars.ContextVar("wait_ci_inferred_gitlab_host", default=False)
+_FIXED_CI_RECORD = contextvars.ContextVar("wait_ci_fixed_record", default=False)
 
 
 def _forge_error_next_action(repository: str, error: RunListError | None = None, *, fallback: str | None = None) -> str:
     if isinstance(error, GitLabNotFound):
-        return _gitlab_diagnostics.not_found_next_action(repository)
+        return _gitlab_diagnostics.not_found_next_action(repository, fixed_record=_FIXED_CI_RECORD.get())
     if fallback is not None:
         return fallback
     if _INFERRED_GITLAB_HOST.get():

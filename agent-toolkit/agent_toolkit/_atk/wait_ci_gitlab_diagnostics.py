@@ -41,8 +41,13 @@ def _glab_hosts() -> dict[str, yaml.Node] | None:
         return None
 
 
-def not_found_next_action(repository: str) -> str:
-    general = f"{_CHECK_HOST}。`glab auth status`で認証とネットワーク到達を確かめて再実行する"
+def not_found_next_action(repository: str, *, fixed_record: bool) -> str:
+    preserve = (
+        "既存の待機記録では `--repo` を差し替えられない。記録を変更せず、保存時の接続指定で照会できるようにしてから再開する。"
+        if fixed_record
+        else ""
+    )
+    general = f"{preserve}{_CHECK_HOST}。`glab auth status`で認証とネットワーク到達を確かめる"
     try:
         target = remote.parse_remote_location(repository)
     except ValueError:
@@ -64,6 +69,8 @@ def not_found_next_action(repository: str) -> str:
     mismatch = f"`--repo` の接続先 `{authority}` はglabの登録ホスト名と一致しない。"
     if len(candidates) == 1 and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z0-9.-]+(?::[0-9]+)?", candidates[0]):
         name = candidates[0]
+        if fixed_record:
+            return f"{mismatch}API接続先が一致する登録ホスト名は `{name}`。{preserve}"
         if re.fullmatch(r"[a-zA-Z0-9_.\-/]+", target.project_path):
             return f"{mismatch}登録ホスト名で `--repo {name}/{target.project_path}` と指定して再実行する"
-    return f"{mismatch}{_CHECK_HOST}。"
+    return f"{mismatch}{preserve}{_CHECK_HOST}。"

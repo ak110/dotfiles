@@ -132,6 +132,45 @@ def test_follow_grace_keeps_gitlab_404_diagnostic(
     assert calls == ["config"]
 
 
+@pytest.mark.parametrize("record_option", ["--baseline", "--failure-record"])
+def test_gitlab_404_preserves_fixed_record_binding(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    record_option: str,
+) -> None:
+    calls = _setup_fake_glab(tmp_path, monkeypatch, {"lab.example.test": _AUTHORITY}, code=1, stderr=b"HTTP 404")
+    record = tmp_path / "existing.json"
+    original = json.dumps(
+        {
+            "version": 2,
+            "forge": "gitlab",
+            "repository": _REPO,
+            "ref": "main",
+            "source_ref": "main",
+            "sha": _SHA,
+            "run_ids": [],
+        }
+    ).encode()
+    record.write_bytes(original)
+    mode = ("--wait-sha", _SHA) if record_option == "--failure-record" else ()
+    args = _args(record_option, str(record), "--poll-interval", "0.001", "--registration-grace", "0.05", *mode)
+    assert wait_ci.main(args) == wait_ci.EXIT_GH_ERROR
+    err = capsys.readouterr().err
+    assert "API接続先が一致する登録ホスト名は `lab.example.test`" in err
+    assert "既存の待機記録では `--repo` を差し替えられない" in err
+    assert "--repo lab.example.test/team/project" not in err
+    assert calls.count("config") == 1
+    previous = calls[:]
+    args[1] = "lab.example.test/team/project"
+    assert wait_ci.main(args) == wait_ci.EXIT_GH_ERROR
+    assert calls == previous
+    assert record.read_bytes() == original
+    assert "baseline" in capsys.readouterr().err
+    assert wait_ci.main(_args("--write-baseline", str(tmp_path / "new.json"))) == wait_ci.EXIT_GH_ERROR
+    assert "--repo lab.example.test/team/project" in capsys.readouterr().err
+
+
 def _args(*mode: str) -> list[str]:
     source = [] if "--wait-sha" in mode else ["--sha", _SHA]
     return ["--repo", _REPO, "--forge", "gitlab", "--ref", "main", "--source-ref", "main", *source, *mode]
