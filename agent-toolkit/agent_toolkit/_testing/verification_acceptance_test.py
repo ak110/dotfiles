@@ -84,8 +84,9 @@ def _wait(
     while not path.exists():
         returncode = process.poll()
         if returncode is not None:
-            detail = observed.describe(returncode) if observed is not None else str(process.communicate())
-            raise RuntimeError(f"同期点より前に終了した: {path}\n{detail}")
+            if observed is None:
+                raise RuntimeError(f"同期点より前に終了した: {process.communicate()}")
+            raise RuntimeError(f"同期点より前に終了した: {path}\n{observed.describe(returncode)}")
         if time.monotonic() >= deadline:
             detail = f"\n{observed.describe(process.poll())}" if observed is not None else ""
             raise TimeoutError(f"同期点へ到達しない: {path}{detail}")
@@ -186,12 +187,13 @@ def test_observed_wait_reports_owned_process_and_streams(
         str(exited),
     ]
     with _observed_process(argv, _environment(tmp_path), tmp_path, tmp_path, "owned-probe") as probe:
-        _wait(ready, probe.process, observed=probe)
         missing = tmp_path / "absent.waiting"
         if exited:
             assert probe.process.wait() == 7
+            assert ready.is_file()
             error = RuntimeError
         else:
+            _wait(ready, probe.process, observed=probe)
             clock = mock.Mock(monotonic=mock.Mock(side_effect=[0.0, 31.0]))
             monkeypatch.setattr(sys.modules[__name__], "time", clock)
             error = TimeoutError
