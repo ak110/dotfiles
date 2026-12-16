@@ -7,4 +7,4 @@
 
 | 名前 | 定義元 |
 | --- | --- |
-| レビュー限定基準 | `agent-basics:review-standards/references/review-only-criteria.md` |
+| レビュー限定基準 | `agent-basics:review-standards/SKILL.md`「レビュー限定基準」 |
