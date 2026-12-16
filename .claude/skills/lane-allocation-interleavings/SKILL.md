@@ -160,13 +160,13 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 ## 検査が働く証拠
 
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
-検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+未検出と判定不能（時間切れなど）を分け、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
 
 変異は、変数`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
 - `conversation-owner`: `lane_records.processing_wis`を、操作する会話がレーンを作った会話と違えば保持の理由を返す版（下の記録の既知の誤り）へ差し替える。
   期待する失敗は、`handover`で本書「性質と害」の性質5が破れる（BもCも回収できない）ことである。
-  通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲（`AGENT_TOOLKIT_LANE_INTERLEAVINGS=all`）で`handover`だけを実行する（約2秒、2026年12月13日、Linux）。
+  通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲（`AGENT_TOOLKIT_LANE_INTERLEAVINGS=all`）で`handover`だけを実行する（共有枠の待ちを除いて約2秒、2026年12月13日、Linux）。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
