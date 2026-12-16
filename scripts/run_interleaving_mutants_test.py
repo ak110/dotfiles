@@ -2,7 +2,7 @@
 
 import contextlib
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Generator
 from types import SimpleNamespace
 
 import pytest
@@ -68,7 +68,7 @@ def test_slot_wait_precedes_both_mutant_watchdogs_and_the_measured_run(
     clock = 0.0
 
     @contextlib.contextmanager
-    def hold(**_kwargs: object) -> Iterator[None]:
+    def hold(**_kwargs: object) -> Generator[None]:
         nonlocal clock
         assert not events
         clock += runner.TIMEOUT_SECONDS + 1
