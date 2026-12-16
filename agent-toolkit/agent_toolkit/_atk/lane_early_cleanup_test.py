@@ -61,6 +61,11 @@ constants_from_module(fractions)
         "file-limit",
         "tree-limit",
         "manifest-limit",
+        "manifest-duplicate-root",
+        "manifest-duplicate-files",
+        "manifest-duplicate-entry",
+        "manifest-nonfinite",
+        "manifest-extra-field",
         "example-dir",
         "unicode-leaf",
         "unicode-data",
@@ -115,7 +120,7 @@ def test_early_delete_hypothesis_cache(
             return opened(self, *args, **kwargs)
 
         monkeypatch.setattr(pathlib.Path, "open", open_file)
-    elif case in {"legacy", "invalid-legacy", "legacy-extra", "legacy-unrecognized", "legacy-empty-dir", "manifest-limit"}:
+    elif case.startswith("legacy") or case.startswith("manifest-") or case == "invalid-legacy":
         if case == "legacy-empty-dir":
             (cache / "examples" / "0000000000000000").mkdir()
         if case == "legacy-unrecognized":
@@ -129,6 +134,17 @@ def test_early_delete_hypothesis_cache(
             (cache / "another").write_bytes(b"keep")
         elif case == "manifest-limit":
             monkeypatch.setattr(lane_worktree_cleanup, "_HYPOTHESIS_MANIFEST_BYTES", marker.stat().st_size - 1)
+        elif case == "manifest-duplicate-root":
+            marker.write_bytes(b'{"root":"other",' + marker.read_bytes()[1:])
+        elif case == "manifest-duplicate-files":
+            marker.write_bytes(b'{"files":{},' + marker.read_bytes()[1:])
+        elif case == "manifest-duplicate-entry":
+            raw = marker.read_bytes()
+            marker.write_bytes(raw.replace(b'"files": {', b'"files": {".gitignore":"not a digest",'))
+        elif case == "manifest-nonfinite":
+            marker.write_bytes(b'{"unknown":NaN,' + marker.read_bytes()[1:])
+        elif case == "manifest-extra-field":
+            marker.write_bytes(b'{"unknown":0,' + marker.read_bytes()[1:])
     elif case == "entry-limit":
         monkeypatch.setattr(lane_worktree_cleanup, "_HYPOTHESIS_MAX_ENTRIES", 3)
     elif case == "file-limit":

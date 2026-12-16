@@ -258,6 +258,17 @@ def _hypothesis_signature_matches(path: pathlib.Path) -> bool:
         return source.read(len(_HYPOTHESIS_SIGNATURE_CRLF) + 1) in (_HYPOTHESIS_SIGNATURE, _HYPOTHESIS_SIGNATURE_CRLF)
 
 
+def _hypothesis_manifest_object(pairs: list[tuple[str, typing.Any]]) -> dict[str, typing.Any]:
+    decoded = dict(pairs)
+    if len(decoded) != len(pairs):
+        raise ValueError("生成記録に重複したキーがある")
+    return decoded
+
+
+def _reject_hypothesis_manifest_constant(_text: str) -> typing.NoReturn:
+    raise ValueError("生成記録にJSONで表せない数値がある")
+
+
 def _hypothesis_manifest(path: pathlib.Path) -> dict[str, str] | None:
     marker = path / PROJECTION_MANIFEST
     try:
@@ -271,10 +282,14 @@ def _hypothesis_manifest(path: pathlib.Path) -> dict[str, str] | None:
     if len(raw) != metadata.st_size:
         return None
     try:
-        decoded = json.loads(raw)
+        decoded = json.loads(
+            raw, object_pairs_hook=_hypothesis_manifest_object, parse_constant=_reject_hypothesis_manifest_constant
+        )
     except UnicodeError, ValueError, RecursionError:
         return None
-    files = decoded.get("files") if isinstance(decoded, dict) and decoded.get("root") == path.name else None
+    if not isinstance(decoded, dict) or decoded.keys() != {"root", "files"} or decoded["root"] != path.name:
+        return None
+    files = decoded["files"]
     if not isinstance(files, dict) or not files or len(files) > _HYPOTHESIS_MAX_ENTRIES or PROJECTION_MANIFEST.name in files:
         return None
     if any(
