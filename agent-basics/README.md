@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claud
 ```powershell
 # install-claude.ps1を取得してから実行する。
 Invoke-WebRequest https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude.ps1 -OutFile install-claude.ps1
-pwsh -NoProfile -File ./install-claude.ps1 -BasicsOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File ./install-claude.ps1 -BasicsOnly
 ```
 
 Bash版の単独導入はPython 3を前提とする。

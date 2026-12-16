@@ -73,7 +73,9 @@ foreach ($edition in @{ Name = 'WindowsPowerShell'; Executable = 'powershell' },
     if ($null -ne $content) {
         if (($content -split '\r?\n') -contains $loader) { continue }
         if ($protected) {
-            throw "署名または文字コードを確認してください。プロファイルを変更できません: $path"
+            Write-Warning ("署名付きか文字コードを判別できないプロファイルのため、マウス報告解除の読み込み行を追記できません: $path`n" +
+                "マウス報告解除を有効にするには、mouse_prompt.ps1を読み込む行を手で加え、署名付きなら署名し直してください。")
+            continue
         }
     }
     [void][IO.Directory]::CreateDirectory($directory)

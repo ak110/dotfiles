@@ -116,7 +116,7 @@ if ($needsReinstall) {
     if ($unrestorableProcs.Count -gt 0) {
         $reinstallDeferred = $true
         $env:DOTFILES_PYTOOLS_INSTALL_STATE = 'deferred'
-        $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = ($unrestorableProcs | ForEach-Object { "$($_.Name) (PID=$($_.ProcessId))" }) -join ', '
+        $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = Format-LockingProcessDetail -Processes $unrestorableProcs
         Write-Host '  [pytools] 再起動できないプロセスが更新対象を使用中 → 再インストールを次回へ延期。次の操作: 表示された使用中プロセスを終了し、update-dotfilesを再実行してください。'
     } else {
         foreach ($p in $restorableProcs) {
