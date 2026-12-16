@@ -7,7 +7,6 @@ import pathlib
 import socket
 import subprocess
 import sys
-import time
 import uuid
 from typing import Any
 
@@ -26,13 +25,9 @@ _SENTINEL = b"fake default log\n"
 
 def _request(directory: pathlib.Path, generation: str, process: subprocess.Popen[bytes], env: dict[str, str]) -> None:
     address = service_transport.endpoint(directory, generation)
-    deadline = time.monotonic() + 12
+    assert process.stdout is not None
+    assert process.stdout.readline() == f"{generation}\n".encode(), "synthetic service did not announce readiness"
     ready = directory / f"{generation}.json"
-    while not ready.is_file():
-        assert process.poll() is None, "synthetic service exited before readiness"
-        assert time.monotonic() < deadline, "synthetic service did not become ready"
-        time.sleep(0.02)
-
     target = json.loads(ready.read_bytes())
     assert target["generation"] == generation and target["endpoint"] == address
     with service_transport.connect(address, target["process"]) as peer:
@@ -85,19 +80,25 @@ def test_service_log_follows_namespace(tmp_path: pathlib.Path, isolated: bool) -
             [sys.executable, "-I", __file__, str(directory), generation, str(tmp_path)],
             cwd=tmp_path,
             env=service_env,
-            stdout=diagnostics,
-            stderr=subprocess.STDOUT,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=diagnostics,
         ) as worker,
     ):
+        assert worker.stdin is not None
         try:
             _request(directory, generation, worker, env)
-        finally:
-            (tmp_path / "stop").touch()
+        except BaseException:
+            worker.stdin.close()
             try:
                 worker.wait(timeout=7)
             except subprocess.TimeoutExpired:
                 worker.kill()
                 worker.wait(timeout=5)
+            raise
+        else:
+            worker.stdin.close()
+            worker.wait()
     assert worker.returncode == 0, (tmp_path / "worker.log").read_text(encoding="utf-8", errors="replace")
     observed = directory.parent.parent / fake_log.name
     if isolated:
@@ -175,21 +176,32 @@ def _worker() -> int:
         finally:
             self_pipe = False
 
+    write_ready = GenerationRegistry.write_ready
+
+    def announce(registry: GenerationRegistry, target: dict[str, Any]) -> None:
+        assert registry.directory == pathlib.Path(directory) and target["generation"] == generation
+        write_ready(registry, target)
+        sys.stdout.buffer.write(f"{generation}\n".encode())
+        sys.stdout.buffer.flush()
+
     async def supervised(*args: Any, **kwargs: Any) -> None:
         stop = asyncio.Event()
 
         async def watch() -> None:
-            for _ in range(400):
-                if (workspace / "stop").is_file():
-                    break
-                await asyncio.sleep(0.05)
+            await asyncio.to_thread(sys.stdin.buffer.read, 1)
             stop.set()
 
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(watch())
-            await real_run(*args, stop=stop, **kwargs)
+            try:
+                await real_run(*args, stop=stop, **kwargs)
+            finally:
+                if not stop.is_set():
+                    sys.stdout.buffer.write(b"synthetic service stopped\n")
+                    sys.stdout.buffer.flush()
 
     with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(GenerationRegistry, "write_ready", announce)
         patch.setattr(socket, "socketpair", event_loop_pipe)
         patch.setattr(service_transport, "listen", local_listener)
         patch.setattr(service_transport, "connect", unexpected_connect)
