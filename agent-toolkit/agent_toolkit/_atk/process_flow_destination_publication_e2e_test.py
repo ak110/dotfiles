@@ -11,6 +11,8 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import lane_publication
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
@@ -159,3 +161,44 @@ def test_remote_ref_head_distinguishes_absence_from_failure(tmp_path: pathlib.Pa
     assert git_remote.remote_ref_head(work, "origin", _FEATURE, timeout=30) is None
     with pytest.raises(ValueError, match="照会できない"):
         git_remote.remote_ref_head(work, str(tmp_path / "missing.git"), _MAIN, timeout=30)
+
+
+@pytest.mark.cpu_limit(3.0, reason="一時Gitリポジトリのサブモジュールと作業ツリーを使って公開前照合を確かめる。")
+def test_publication_accepts_both_submodule_worktree_and_git_dir(flow: _Flow) -> None:
+    parent = flow.repo
+    source = git_repository.init_repository(
+        flow.tmp / "source", initial_branch="main", files={"src/model.py": "x = 1\n"}, commit_message="基点"
+    )
+    git_repository.run_git(parent, "-c", "protocol.file.allow=always", "submodule", "add", str(source), "sub")
+    flow.repo = parent / "sub"
+    git_repository.run_git(flow.repo, "remote", "set-url", "origin", "https://github.com/test/repo.git")
+    git_repository.run_git(flow.repo, "config", "remote.origin.skipFetchAll", "true")
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    wi = _add_awi(flow, "変更")
+    lane = _publication_lane(flow, wi)
+    flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    head = _implement(flow, lane, wi)
+    manifest = _manifest(flow, [{"name": wi, "commands": [_adopt(flow, wi, head)]}], processed_wis=[wi])
+    git_dir = pathlib.Path(git_repository.git_output(flow.repo, "rev-parse", "--absolute-git-dir"))
+    code, result, error = _integrate(flow, lane, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", error
+    record = pathlib.Path(lane["record_path"])
+    saved = json.loads(record.read_text(encoding="utf-8"))
+    assert pathlib.Path(saved["integration"]["input"]["target"]) == git_dir
+
+    for path in (flow.repo, git_dir):
+        code, out, error = _check_publication(flow, base, head, "--record", str(record), "--wi", wi, "--work-dir", str(path))
+        assert code == 0, error
+        assert json.loads(out)["wis"] == [wi]
+
+    linked = flow.tmp / "linked"
+    git_repository.run_git(flow.repo, "worktree", "add", "-b", "another", str(linked), head)
+    assert git_repository.git_output(linked, "rev-parse", "--path-format=absolute", "--git-common-dir") == git_dir.as_posix()
+    for path in (parent, linked):
+        code, _, error = _check_publication(flow, base, head, "--record", str(record), "--wi", wi, "--work-dir", str(path))
+        assert code == 1, error
+        with pytest.raises(ActionableError, match="が前回の統合先"):
+            lane_publication.retain_unsent_finalization(saved, target=path, branch="main")
+    assert lane_publication.retain_unsent_finalization(saved, target=flow.repo, branch="main")
