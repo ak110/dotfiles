@@ -40,6 +40,7 @@ from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
 from agent_toolkit._review import review_table_format
 from session_ci_failure_evidence import collect as collect_ci_failure
+from session_ci_job_cache import JobCache
 from session_evidence_catalog import _workflow_evidence
 from session_evidence_extract import _CollectedRecord, _load_records, _parse_timestamp, _Record, _Runtime
 from session_evidence_hook_notices import _hook_notice_events
@@ -576,22 +577,38 @@ def _add_ci_failure_evidence(
     if cache is None:
         cache = {}
     units = [unit for unit in _ci_units(weeks) if unit["first_outcome"] == "failure" and unit.get("run_url")]
-    pending = dict.fromkeys(unit["run_url"] for unit in units if unit["run_url"] not in cache)
+    pending: dict[str, JobCache | None] = {}
+    for unit in units:
+        url = unit["run_url"]
+        if url in cache:
+            continue
+        attempts = unit.get("attempts")
+        completed = unit.get("latest_outcome") in ("success", "failure", "cancelled", "not-performed")
+        if completed and isinstance(attempts, int) and not isinstance(attempts, bool) and attempts > 0:
+            pending[url] = JobCache(attempts)
+        else:
+            pending[url] = None
     if progress and pending:
         _collect_ci_evidence(pending, cache)
     else:
         for url in pending:
-            cache[url] = collect_ci_failure(url)
+            cache[url] = _ci_evidence(url, pending[url])
     for unit in units:
         unit["ci_failure_evidence"] = cache[unit["run_url"]]
 
 
-def _collect_ci_evidence(pending: dict[str, None], cache: dict[str, dict[str, Any]]) -> None:
+def _ci_evidence(url: str, job_cache: JobCache | None) -> dict[str, Any]:
+    if job_cache is None:
+        return collect_ci_failure(url)
+    return collect_ci_failure(url, job_cache=job_cache)
+
+
+def _collect_ci_evidence(pending: dict[str, JobCache | None], cache: dict[str, dict[str, Any]]) -> None:
     cancelled = threading.Event()
 
     def collect(url: str) -> dict[str, Any]:
         with process_tree.cancel_scope(cancelled):
-            return collect_ci_failure(url)
+            return _ci_evidence(url, pending[url])
 
     _ci_progress(f"初回失敗の証拠を取得中 (0/{len(pending)} 件)")
     next_report = time.monotonic() + 20
@@ -601,7 +618,8 @@ def _collect_ci_evidence(pending: dict[str, None], cache: dict[str, dict[str, An
         for done, future in enumerate(concurrent.futures.as_completed(futures), 1):
             cache[futures[future]] = future.result()
             if done == len(pending) or time.monotonic() >= next_report:
-                _ci_progress(f"初回失敗の証拠の取得処理 ({done}/{len(pending)} 件)")
+                hits = sum(1 for url, record in pending.items() if url in cache and record and record.hit)
+                _ci_progress(f"初回失敗の証拠の取得処理 ({done}/{len(pending)} 件、保存から {hits} 件、取得 {done - hits} 件)")
                 next_report = time.monotonic() + 20
     finally:
         cancelled.set()
