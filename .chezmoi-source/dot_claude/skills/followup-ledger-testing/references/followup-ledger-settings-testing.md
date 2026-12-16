@@ -198,5 +198,5 @@ pyfltr 3.33.2にそろえた [別runのPylint](https://github.com/ak110/dotfiles
 - 適用方法:
   - 値を`env:`の変数へ移し、`run:`では`"$VAR"`で参照する
   - `case`の分岐や`echo`の表示も同じ形にする
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/coding-standards/references/github-actions.md`
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/shell-ci-coding-standards/references/github-actions.md`
 - 適用済みの見分け方: 式が参照する値の出所を確かめ、信頼できない値は`run:`に直接展開されず、`env:`に渡してシェルで引用する

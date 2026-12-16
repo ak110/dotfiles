@@ -57,7 +57,7 @@ Claude Codeのpermissionsとauto mode classifierによる実際の拒否に適�
 
 権限はpermissionsルール（deny、ask、allowの順で最初に一致したもの）、作業ディレクトリ内の編集などの自動承認、auto mode classifierの順で評価される。
 PreToolUseフックの`permissionDecision: "allow"`より前にpermissionsの評価が確定するため、拒否ルールに当たる操作は拒否ルールそのものを見直して解決する。
-permissionsの設定が出す確認ダイアログの扱いはagent-document-standardsの「PermissionRequest」に従う。
+permissionsの設定が出す確認ダイアログの扱いは`agent-basics:agent-hook-implementation`「PermissionRequest」に従う。
 
 ## 偽陽性と判断できる拒否への対応
 
@@ -121,7 +121,7 @@ permissionsの明示的なdeny・askも上書きしない。
    今回の操作への承認を得たときは、今回限りの回答でもその場での継続回答でも、操作を先に終えてから対策を選ぶ。
    今回の回答は求めず、従前から記録されている恒常的な認可だけで進めるときは、同じ範囲に収めた許可ルールを直してから試す。
    - 文面: 個別の識別子を操作の種別へ一般化する。
-     書き方はagent-document-standardsの「カスタムルール記述の注意点」に従う。
+     書き方は`agent-basics:agent-hook-implementation`「カスタムルール記述の注意点」に従う。
      追記前後の規則と信頼境界は本書「カスタムルール追加のワークフロー」で検収する。
      既存の規則が対象をすべて網羅するときは追記を省く。
    - 環境に固有のルール（マシンの構成、ローカルの設定、接続先などを前提とする規則）: 配布元のソースの有無によらず、`~/.claude/settings.json`の`autoMode.allow`へ直接追記する。
@@ -140,7 +140,7 @@ permissionsの明示的なdeny・askも上書きしない。
 
 ## カスタムルール追加のワークフロー
 
-ルールの区分と文面はagent-document-standardsの「auto modeのカスタムルール」を用いる。
+ルールの区分と文面は`agent-basics:agent-hook-implementation`「auto modeのカスタムルール」を用いる。
 コマンドの出力は`agent-toolkit:handle-permission-denial/references/auto-mode-rule-addition.md`の一覧で確認できる。
 
 1. `claude auto-mode config`で有効なルールを確かめ、配布側の設定ファイルのsource、`claude auto-mode defaults`が示す標準ルール、`clears when ...`の例外条件と比べて、誤って拒否されている領域を特定する。

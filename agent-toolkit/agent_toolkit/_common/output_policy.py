@@ -6,7 +6,7 @@ from typing import TypedDict, cast
 REVIEW_RECEIPT_STATE = "exec_review_receipt_sources"
 REVIEW_RECEIPT_DOCUMENTS = {
     "agent-basics:review-standards/SKILL.md": "SKILL.md",
-    "agent-basics:review-standards/references/reviewee.md": "reviewee.md",
+    "agent-basics:reviewee-standards/references/reviewee.md": "reviewee.md",
     "agent-toolkit:delegate/roles/reader-fit-review.parent.md#「受領」": "reader-fit-review.parent.md",
 }
 

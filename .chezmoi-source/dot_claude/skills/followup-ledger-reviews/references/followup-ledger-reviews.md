@@ -127,7 +127,7 @@
 - 当てはまる条件: パスや識別子など機械向けの値の比較に、現在のロケールに依存する大文字小文字変換を使っている
 - 適用方法: 対象の文字に必要な比較規則を選び、表示用の言語処理と分ける。
   例えばJavaScriptでASCIIのパスを照合する箇所ではロケールに依存しない変換を使い、トルコ語の環境で `FILE.txt` を `file` で検索できることをテストする
-- 参照先: `github.com/ak110/dotfiles` の `pytools/dirsize_browser_test.py` と `agent-basics/skills/coding-standards/references/typescript.md`
+- 参照先: `github.com/ak110/dotfiles` の `pytools/dirsize_browser_test.py` と `agent-basics/skills/web-coding-standards/references/typescript.md`
 - 適用済みの見分け方: 機械向けの値の比較規則がユーザーのロケールに左右されず、規則が異なるロケールで同じ検索結果をテストできる
 
 ## 起動時の循環importを静的に確認する
@@ -192,7 +192,7 @@
 - 当てはまる条件: 自前でWebAuthnの登録・認証を受け付ける。
   外部IdPへの委任だけなら対象外
 - 適用方法: 通常登録・追加・自動作成・認証・管理・復旧を分け、各操作のセッションと対象アカウント、単回のchallenge、受理するorigin・RP ID・署名方式・UVの条件を設定と検証処理で照合する
-- 参照先: `agent-basics:design-standards/references/webauthn.md`
+- 参照先: `agent-basics:design-data-contracts/references/webauthn.md`
 - 適用済みの見分け方: 各経路に必要な検証を現物で確認でき、失効した鍵や端末紛失から正しい所有者が復旧できる。
   条件付き登録に限った例外は通常登録・認証には適用されない
 
@@ -221,7 +221,7 @@
 - 理由: 現物を読めば済む確認にハッシュや行番号の転記を求めると、内容の誤りは防げずに保存のやり直しと保守の負担だけが増える
 - 当てはまる条件: コード・CLI・hook・CI・手順書・テンプレートが、ハッシュ値・指紋・OIDを生成して照合・保存・表示する。
   Gitの操作そのものに要る参照、外部契約が求める署名・検証、依存のロックファイルの値は対象外
-- 適用方法: 該当箇所ごとに具体的に防ぐ害と、照合せずに現物を読む・既存の識別子やバージョンを使う案を比べ（`agent-basics:quality-principles/references/subtraction.md`の原則9）、害を示せない照合・記録・表示を撤去する
+- 適用方法: 該当箇所ごとに具体的に防ぐ害と、照合せずに現物を読む・既存の識別子やバージョンを使う案を比べ（`agent-basics:quality-principles-details/references/subtraction.md`の原則9）、害を示せない照合・記録・表示を撤去する
 - 参照先: `github.com/ak110/dotfiles`の`agent-toolkit/agent_toolkit/_atk/wi/add_quoted_draft_test.py`（原要求の検収JSONと冒頭の再照合を撤去した後の保存経路）
 - 適用済みの見分け方: 残したハッシュ・指紋・OIDの照合ごとに、防ぐ害と照合なしの案で代えられない理由を説明できる
 

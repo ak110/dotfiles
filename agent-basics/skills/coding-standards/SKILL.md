@@ -2,11 +2,10 @@
 name: coding-standards
 user-invocable: false
 description: >
-  コード・スクリプト・CI設定・Dockerfileを書く・直す・レビューする時、既存ファイルを編集・上書きする時と
-  複数ファイルを機械変換する時、文字コード・改行・BOMを扱う時に使う。
-  `.gitlab-ci.yml`を編集・確認する時とGitLab CIのキーワード仕様・lintの実行方法を参照する時、私設GitLabへの`glab`の照会でTLS検証エラーが出た時、
-  `import pytilpack`を含むコードを読み書きする時、pytilpackのAPI・CLIを参照する時、
-  pytilpackへ依存するプロジェクトでPythonの汎用的な処理を新しく実装する時も使う。
+  コードの共通実装基準、既存ファイルの編集・上書き・複数ファイルの機械変換、文字コード・改行・BOM、
+  機械チェックスクリプトを書く・直す・レビューする時に使う。
+  言語・CI固有の基準は`agent-basics:web-coding-standards`、`agent-basics:shell-ci-coding-standards`、
+  `agent-basics:backend-coding-standards`が扱う。
 ---
 
 # コードの基準
@@ -20,8 +19,8 @@ description: >
 既存ファイルの編集・上書きと機械変換では「既存ファイルの編集」、文字コード・改行・BOMやUnicode比較では「文字の扱い」を使う。
 依存や付番の起草・計画・実装・レビューは`agent-basics:dependency-standards`を使う（既存依存の削除・統合・置換・自前実装への置き換えを含む）。
 扱う言語、ライブラリ、CI、検査の節と次の表の参照資料を選び、関係しない節と資料は適用しない。
-最初にPythonを編集するときは`agent-basics:coding-standards/references/python.md`「import・型・docstring」を使う。
-pytilpackへ依存するプロジェクトでPythonの汎用処理を新規実装する前は、対象にimportがなくても「pytilpack」を使う。
+最初にPythonを編集するときは`agent-basics:backend-coding-standards/references/python.md`「import・型・docstring」を使う。
+pytilpackへ依存するプロジェクトでPythonの汎用処理を新規実装する前は、対象にimportがなくても`agent-basics:backend-coding-standards/SKILL.md`「pytilpack」を使う。
 Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-standardsが扱う。
 
 言語・ツールに固有の誤りを防ぐ基準は対象ごとの参照資料にある。
@@ -29,22 +28,22 @@ Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-stan
 
 | 対象 | 読む時点 | 参照資料 |
 | --- | --- | --- |
-| Python（pytest、静的解析の抑制を含む） | Pythonのコード・テスト・CLIを書く・直す時、静的解析の診断を抑える時 | `agent-basics:coding-standards/references/python.md` |
-| TypeScript（vitestを含む） | TypeScriptのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/typescript.md` |
-| Rust | Rustのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/rust.md` |
-| C# | C#のコードとテストを書く・直す時 | `agent-basics:coding-standards/references/csharp.md` |
-| Bash | Bashのスクリプトを書く・直す時（外部入力を扱う処理や削除を含む） | `agent-basics:coding-standards/references/bash.md` |
-| PowerShell | `.ps1`などを書く・直す時、改行・BOMを決める時、COMを操作する時 | `agent-basics:coding-standards/references/powershell.md` |
-| Windowsバッチ | Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時と、`.cmd`・`.bat`を書く・直す時 | `agent-basics:coding-standards/references/windows-batch.md` |
-| Dockerfile | Dockerfileとコンテナーの実行設定を書く・直す時 | `agent-basics:coding-standards/references/dockerfiles.md` |
-| GitHub Actions | GitHub Actionsのworkflowを書く・直す時と、CI・公開の構成を決める時 | `agent-basics:coding-standards/references/github-actions.md` |
-| GitLab CI | `.gitlab-ci.yml`を書く・直す・検証する時と、私設GitLabへの`glab`の照会がTLS検証エラーになった時 | `agent-basics:coding-standards/references/gitlab-ci.md` |
-| Alpine.js | Alpine.jsを使うかを選ぶ時と、それを使うコードを書く・直す時 | `agent-basics:coding-standards/references/alpinejs.md` |
-| Tailwind CSS | Tailwind CSSの設定とクラスを書く・直す時 | `agent-basics:coding-standards/references/tailwindcss.md` |
-| Svelte／SvelteKit | Svelte／SvelteKitのコンポーネント・load関数・サーバー側の処理を書く・直す時 | `agent-basics:coding-standards/references/svelte.md` |
-| React | Reactのコンポーネントを書く・直す時 | `agent-basics:coding-standards/references/react.md` |
-| SQLAlchemy | SQLAlchemyで問い合わせや属性の更新を書く・直す時 | `agent-basics:coding-standards/references/sqlalchemy.md` |
-| Drizzle ORM／Drizzle Kit | Drizzleのスキーマ・マイグレーション・クエリを書く・直す時 | `agent-basics:coding-standards/references/drizzle.md` |
+| Python（pytest、静的解析の抑制を含む） | Pythonのコード・テスト・CLIを書く・直す時、静的解析の診断を抑える時 | `agent-basics:backend-coding-standards/references/python.md` |
+| TypeScript（vitestを含む） | TypeScriptのコードとテストを書く・直す時 | `agent-basics:web-coding-standards/references/typescript.md` |
+| Rust | Rustのコードとテストを書く・直す時 | `agent-basics:backend-coding-standards/references/rust.md` |
+| C# | C#のコードとテストを書く・直す時 | `agent-basics:backend-coding-standards/references/csharp.md` |
+| Bash | Bashのスクリプトを書く・直す時（外部入力を扱う処理や削除を含む） | `agent-basics:shell-ci-coding-standards/references/bash.md` |
+| PowerShell | `.ps1`などを書く・直す時、改行・BOMを決める時、COMを操作する時 | `agent-basics:shell-ci-coding-standards/references/powershell.md` |
+| Windowsバッチ | Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時と、`.cmd`・`.bat`を書く・直す時 | `agent-basics:shell-ci-coding-standards/references/windows-batch.md` |
+| Dockerfile | Dockerfileとコンテナーの実行設定を書く・直す時 | `agent-basics:shell-ci-coding-standards/references/dockerfiles.md` |
+| GitHub Actions | GitHub Actionsのworkflowを書く・直す時と、CI・公開の構成を決める時 | `agent-basics:shell-ci-coding-standards/references/github-actions.md` |
+| GitLab CI | `.gitlab-ci.yml`を書く・直す・検証する時と、私設GitLabへの`glab`の照会がTLS検証エラーになった時 | `agent-basics:shell-ci-coding-standards/references/gitlab-ci.md` |
+| Alpine.js | Alpine.jsを使うかを選ぶ時と、それを使うコードを書く・直す時 | `agent-basics:web-coding-standards/references/alpinejs.md` |
+| Tailwind CSS | Tailwind CSSの設定とクラスを書く・直す時 | `agent-basics:web-coding-standards/references/tailwindcss.md` |
+| Svelte／SvelteKit | Svelte／SvelteKitのコンポーネント・load関数・サーバー側の処理を書く・直す時 | `agent-basics:web-coding-standards/references/svelte.md` |
+| React | Reactのコンポーネントを書く・直す時 | `agent-basics:web-coding-standards/references/react.md` |
+| SQLAlchemy | SQLAlchemyで問い合わせや属性の更新を書く・直す時 | `agent-basics:backend-coding-standards/references/sqlalchemy.md` |
+| Drizzle ORM／Drizzle Kit | Drizzleのスキーマ・マイグレーション・クエリを書く・直す時 | `agent-basics:web-coding-standards/references/drizzle.md` |
 
 ## 実装の共通基準
 
@@ -358,21 +357,6 @@ CRLF、BOM付き、UTF-8以外のファイルを書込ツールで正しく作�
 - UTF-8以外の既存ファイルは、`iconv -f <元の文字コード> -t utf-8`で変換して`Read`と`Edit`を行い、`iconv -f utf-8 -t <元の文字コード>`で戻す（新規作成も同じ）。
   変換を往復させないときは、Pythonでバイト列を元の文字コードのまま置換し、行末のCRLFも保つ。
 - `.gitattributes`の`eol=crlf`が管理するのは改行だけで、BOMは別に戻す。
-
-## pytilpack
-
-仕様と用例は`agent-basics:coding-standards/references/pytilpack.md`にある。
-
-モジュール・CLI・API・extrasを調べるときは、公開索引とガイドの一覧で候補とextrasを選び、詳細は利用バージョンのソースで確かめる。
-資料が取得できなければバージョンとAPIを未確認として残し、CLIを操作できなければ資料に基づく説明に限る。
-
-### 汎用処理を自作する前の確認
-
-依存しているプロジェクトでリトライ、キャッシュ、日時・パス・JSONの補助など他でも使える処理を新規に書く前は、索引から既存機能を調べる。
-編集するファイルのimportや新規・既存は問わず、依存していないプロジェクトにはこの確認のために導入しない。
-該当機能があれば使い、必要なextrasを依存に加える。
-なければプロジェクト内へ実装して続け、完了報告に「pytilpackになかった汎用処理」の項を設けて、処理の内容と実装した場所をユーザーへ伝える。
-導入は`uv add pytilpack`を使い、外部ライブラリ向けの機能にはextrasを指定する。
 
 ## 機械チェックスクリプト
 

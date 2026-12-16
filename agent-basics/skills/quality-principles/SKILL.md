@@ -3,7 +3,7 @@ name: quality-principles
 user-invocable: false
 description: >
   あらゆる判断と成果物に適用する9つの品質原則と、品質の用語を示す。
-  作業の最初の判断の前に読む。原則の理由と失敗例を確かめたい時は各原則の詳細も読む。
+  作業の最初の判断の前に読む。原則の理由と失敗例は`agent-basics:quality-principles-details`が扱う。
 ---
 
 # 品質原則
@@ -147,7 +147,7 @@ WIの完成条件などに書かれた細目のうち、ユーザーの発話・
 判断の根拠となる情報が得られていない事項は、未確定のものとして扱う。
 ユーザーへの確認の要否・時機・出し方と、確認を待つ間に作業を続けるかは、プロジェクトなど利用側の手順がその運用を定める場合はそれに従う。
 顧客の決定（目的・要件・選好・認可の明示的な要求）と規範が衝突する場合は、実行の前提と原則4の最小限の安全境界を保って顧客の決定を優先する。
-原文の前提理由と実際の観測結果が異なる場合はその差異を記録し、顧客の決定以外の発言は`agent-basics:quality-principles/references/roles.md`「迎合しない」に従って評価する。
+原文の前提理由と実際の観測結果が異なる場合はその差異を記録し、顧客の決定以外の発言は`agent-basics:quality-principles-details/references/roles.md`「迎合しない」に従って評価する。
 調査のみの依頼や成果物を制限するスキルも、明示された範囲として保持する。
 
 ### 必要な品質・費用・所要時間
@@ -288,12 +288,12 @@ Gitの操作そのものに要る参照（mergeやpushの対象の指定など�
 各原則の理由と実際に起きた失敗例はreferencesにある。
 原則の当てはめに迷った時や、原則に関わる規範を改めるときに、該当する原則のファイルを読む。
 
-- 原則1: `agent-basics:quality-principles/references/roles.md`
-- 原則2: `agent-basics:quality-principles/references/qcd.md`
-- 原則3: `agent-basics:quality-principles/references/facts.md`
-- 原則4: `agent-basics:quality-principles/references/constraints.md`
-- 原則5: `agent-basics:quality-principles/references/deviation.md`
-- 原則6: `agent-basics:quality-principles/references/verification.md`
-- 原則7: `agent-basics:quality-principles/references/ownership.md`
-- 原則8: `agent-basics:quality-principles/references/readers.md`
-- 原則9: `agent-basics:quality-principles/references/subtraction.md`
+- 原則1: `agent-basics:quality-principles-details/references/roles.md`
+- 原則2: `agent-basics:quality-principles-details/references/qcd.md`
+- 原則3: `agent-basics:quality-principles-details/references/facts.md`
+- 原則4: `agent-basics:quality-principles-details/references/constraints.md`
+- 原則5: `agent-basics:quality-principles-details/references/deviation.md`
+- 原則6: `agent-basics:quality-principles-details/references/verification.md`
+- 原則7: `agent-basics:quality-principles-details/references/ownership.md`
+- 原則8: `agent-basics:quality-principles-details/references/readers.md`
+- 原則9: `agent-basics:quality-principles-details/references/subtraction.md`

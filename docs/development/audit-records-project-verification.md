@@ -61,7 +61,7 @@ marker保持側は終了0、除去側はzstandard 0.25.0のビルドに到達し
 この違いを設定隔離の成功だけから履歴準備の成立へ読み替えない。
 CI run `37887505483`の失敗と`37889681072`の成功はリポジトリ外の確認記録に由来し、本記録の作成時にCIは再照会していない。
 
-## agent-basics/skills/ui-ux-standards/SKILL.md：Web画面の実装と検収：2026年12月13日
+## agent-basics/skills/web-ui-standards/SKILL.md：Web画面の実装と検収：2026年12月13日
 
 対象はdotfilesの `b89aeefee9fdc358920739b98db8660616c6b84b`、実行環境はLinuxのPlaywright付属のChromium 159.0.8154.6（ヘッドレス）。
 

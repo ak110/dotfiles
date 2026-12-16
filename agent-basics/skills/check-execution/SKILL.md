@@ -22,7 +22,7 @@ description: >
 次の条件が成立したら、判断や操作の前にその資料を全文読む。
 条件が成立しない資料は読まない。
 
-- 要求の結果を観測する手段と環境を選ぶ前は、`agent-basics:testing-standards/SKILL.md`「検証単位の選定」を読む。
+- 要求の結果を観測する手段と環境を選ぶ前は、`agent-basics:test-scope-selection/SKILL.md`「検証単位の選定」を読む。
   testing-standardsはテストを書くときに起動するため、テストを書かない検証ではこの節に届かず、観測の境界を誤って保証を広げるからである。
 - 変更の挙動を画面・CLI・サービスの実際の操作で確かめるときに、アプリを操作して確かめる手順のスキルがプロジェクトにない時と、その手順が想定外の結果になったときは、verify-skillを起動する。
 - 検証を選ぶ変更が状態遷移・並行処理・再試行・構文解析・認可の境界・停止性・等価であるべき書き換え・固定幅整数の計算に触れる時（形式検証を当てるかの判定）、その性質を有界の範囲で確かめる検査として残すとき、その検査の対象のコードを変えたときは、formal-verificationを起動する。
@@ -126,7 +126,7 @@ description: >
 
 ## ローカルとCIの分担
 
-CI・公開手順そのものを変更するときは、`agent-basics:coding-standards/references/github-actions.md`「CIと公開の設計」（GitHub Actions以外のCIでも同じ比較に使う）で、検証の並べ方と既存結果の再利用を比較する。
+CI・公開手順そのものを変更するときは、`agent-basics:shell-ci-coding-standards/references/github-actions.md`「CIと公開の設計」（GitHub Actions以外のCIでも同じ比較に使う）で、検証の並べ方と既存結果の再利用を比較する。
 
 | 公開先・実行条件 | ローカルで選ぶ対象 |
 | --- | --- |

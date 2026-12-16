@@ -52,7 +52,7 @@ process-wiのすべてのレーンで計画を作るのは、add-awi-by-userのA
 
 計画ファイル固有の要件の追加先は同書へ置く。
 要求の書き方の定義元は`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」とその条件別の節の1か所である。
-対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`agent-basics:testing-standards/references/testing-design.md`が所有する。
+対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`agent-basics:test-scope-selection/references/testing-design.md`が所有する。
 利用目的と後続行動を入口からの操作と期待結果の対応付けへ含め、要求の字面と内部構造だけで期待結果が決まることを防ぐ。
 別の管理表や専用評価工程を設ける案は、既存の計画・実装・レビューで判断を共有できるため採らない。
 凍結済み計画の書き換えを要件にしない。

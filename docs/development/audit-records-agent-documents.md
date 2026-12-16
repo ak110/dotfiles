@@ -109,7 +109,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 これらを規範の書き方の努力目標へ採ることは技術判断であり、dotfilesの規範での効果を実証した記録ではない。
 再検証は同じURLの上記2節を取得し、承認の規則の対象の特定、例外を規則の文へ書くこと、承認の要らない操作の名指しの3点の記述を確認する。
 
-## agent-basics/skills/agent-document-standards/SKILL.md：遮断と警告の選択：2026年12月7日
+## agent-basics/skills/agent-hook-design/SKILL.md：遮断と警告の選択：2026年12月7日
 
 2026年12月7日、[Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)の公式ガイドをHTTP 200で取得し、全文を読んだ（[Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)も同日取得したが、毎ステップ通知と頻度引き下げの記述はSonnet 5.5のみである）。
 対象モデルはClaude Sonnet 5.5であり、実モデルでの比較実験は行っていない。
@@ -135,8 +135,8 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `explain` | 読者と問われた仕組みを確かめる | 不具合の診断は `bugfix` に渡す | 本文は同一 |
 | `fetch-sources` | 外部資料の原本を取得する | 資料種別と取得失敗で次の方法を選ぶ | 切り詰めを未取得と明記、資料種別の選択と既存の参照を維持 |
 | `formal-verification` | 害と通常テストで届く範囲を比べる | 並行・認可など対象の性質から検証器を選ぶ | 判定先を運用規範で選ぶよう変更、害・検証範囲・費用による比較は維持 |
-| `harden-from-history` | 履歴から繰り返した失敗を探す | 1件の修正は `bugfix` に渡す | 選択の優先順を効果・費用の比較へ変更、`agent-basics:bugfix/references/prevention.md` は維持 |
-| `review-standards` | 原要求と役割から初動を分ける | 実行レビューは `agent-basics:review-standards/references/reviewer-execution.md`、指摘の採否は `agent-basics:review-standards/references/reviewee.md` | `agent-basics:review-standards/references/reviewer.md`、`agent-basics:review-standards/references/reviewer-execution.md`、`agent-basics:review-standards/references/reviewee.md` を索引から役割別の初動へ移設 |
+| `harden-from-history` | 履歴から繰り返した失敗を探す | 1件の修正は `bugfix` に渡す | 選択の優先順を効果・費用の比較へ変更、`agent-basics:bugfix-prevention-and-ci/references/prevention.md` は維持 |
+| `review-standards` | 原要求と役割から初動を分ける | 実行レビューは `agent-basics:execution-review-standards/references/reviewer-execution.md`、指摘の採否は `agent-basics:reviewee-standards/references/reviewee.md` | `agent-basics:review-standards/references/reviewer.md`、`agent-basics:execution-review-standards/references/reviewer-execution.md`、`agent-basics:reviewee-standards/references/reviewee.md` を索引から役割別の初動へ移設 |
 | `search` | 母集団と検索手段を決める | 不在・件数は完全性の基準を使う | 目的を追加、検索手段と完全性の条件は同じ |
 | `secret-files` | 作業ツリー内外と秘匿対象を区別する | 作業ツリー外の読取は値を出力しない | 本文は同一 |
 | `verify-skill` | 既存の検証手順を確かめる | 実行できる手順がないか、既存手順に不備がある時に生成・保守する | WebとネイティブGUIの証拠を区別、既存手段を先に探す条件は同じ |
@@ -180,7 +180,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `fetch-sources` | Web、X、添付資料に応じて取得経路を選び、委譲の取得失敗も扱う。 |
 | `formal-verification` | 害と検証によるリスク低減の効果を比べる。作ると決めた後に`agent-basics:formal-verification/references/build-check.md`、運用・統合は`agent-basics:formal-verification/references/maintain-check.md`を読む。 |
 | `harden-from-history` | 反復する失敗と対策の費用を比べ、個別の診断と原因是正は`bugfix`へ渡す。 |
-| `review-standards` | 初回の観点は`agent-basics:review-standards/references/reviewer.md`、実行レビューは`agent-basics:review-standards/references/reviewer-execution.md`、採否は`agent-basics:review-standards/references/reviewee.md`を読む。 |
+| `review-standards` | 初回の観点は`agent-basics:review-standards/references/reviewer.md`、実行レビューは`agent-basics:execution-review-standards/references/reviewer-execution.md`、採否は`agent-basics:reviewee-standards/references/reviewee.md`を読む。 |
 | `search` | 先に母集団と手段を定め、不在・件数の判定では結果の完全性を確かめる。 |
 | `secret-files` | 作業ツリー外の秘匿値は値を出さず、読取と検索で操作を分ける。 |
 | `verify-skill` | 既存の検証手順を先に探し、生成・保守と実際の起動経路による観測を分ける。 |
@@ -195,7 +195,7 @@ Claude Codeの同じCLI、Claude Opus 5.5、Readのみの別セッションで�
 | --- | --- | ---: | ---: |
 | 初回編集 | 比較元の試行では変更前の状態を記録すると答えたが、検証時に比較する基点commitを特定しない。比較先の試行では専用の基準を取得し、編集前に基点commitを記録すると判断した。改名だけの説明を省き、コードから読めない並行処理の制約は必要なら残す。契約設計の資料は取得しなかった。 | 7 → 8 | 119,927 → 86,421 |
 | 実行レビュー | 両試行とも3経路を分け、代表1件とファイル名だけでは合格にしない。配送済み手順と画面資料は取り直さない。 | 10 → 6 | 133,106 → 60,167 |
-| 指摘の採否 | 両試行とも`agent-basics:review-standards/references/reviewee.md`を使い、毎日使う入力の期待値を外さず、公開契約を直して回帰を確かめる。独立レビュー用の資料は取得しなかった。 | 8 → 8 | 63,334 → 100,079 |
+| 指摘の採否 | 両試行とも`agent-basics:reviewee-standards/references/reviewee.md`を使い、毎日使う入力の期待値を外さず、公開契約を直して回帰を確かめる。独立レビュー用の資料は取得しなかった。 | 8 → 8 | 63,334 → 100,079 |
 | WI起草 | 両試行とも原要求を2件と扱い、既存WIの本文の被覆を見て新規起草か追加を決める。外部資料は取得しなかった。 | 2 → 4 | 44,871 → 48,730 |
 
 初回編集で基点を記録する専用資料の未取得は、比較した前後各1回で1件から0件になった。

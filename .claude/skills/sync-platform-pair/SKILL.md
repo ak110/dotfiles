@@ -15,8 +15,8 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| PowerShell（`.ps1`・`.ps1.tmpl`）側を編集する前 | `agent-basics:coding-standards/references/powershell.md` |
-| Bash（`.sh`・`.sh.tmpl`）側を編集する前 | `agent-basics:coding-standards/references/bash.md` |
+| PowerShell（`.ps1`・`.ps1.tmpl`）側を編集する前 | `agent-basics:shell-ci-coding-standards/references/powershell.md` |
+| Bash（`.sh`・`.sh.tmpl`）側を編集する前 | `agent-basics:shell-ci-coding-standards/references/bash.md` |
 
 ## 両方へ反映する
 

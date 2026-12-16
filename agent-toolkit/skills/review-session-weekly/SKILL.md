@@ -27,7 +27,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 4. `atk wi grep --state=all --target-repo=all`と`atk wi show`で過去の対策を全期間で読む。
    効果と区分は`agent-toolkit:review-session/SKILL.md`「原因と対策」で判定する。
    会話の照会は反復の束の適用証拠を得る箇所だけにし、`session-review-evidence` で必要な位置を得る。
-5. 同じ害の束ごとに、bugfixの「案を比べる」で対策を選び直す。
+5. 同じ害の束ごとに、`agent-basics:bugfix-prevention-and-ci`「案を比べる」で対策を選び直す。
    文言・出し方と仕組みごとに、既存集計と適用証拠から、効果・弊害・費用の見積もりと実績のずれを比べる。
    効果不足は是正案へつなぐ。
    同じ束に対する未着手の対策AWI（`source`が設定されたもの）を統合候補とする。
@@ -133,7 +133,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
    結合は同じWIのcommitで同時に変わるファイルの組（co-change）を`git log`で集計し、同じ要求の変更が繰り返し波及する組の理由を確かめる。
    読み手の判断に影響する不一致は`docs/development/`やエージェント向け文書と現行のコード・設定の比較でも確かめられる。
    今の要件と制約で最初から設計するなら存在しない層・抽象・互換ラッパー・置き換え前の実装を洗い出す。
-   Web画面では、標準のHTML・CSS・ブラウザーAPIや既存の依存で置き換えられる自作の処理、重複した状態、不要な再描画、`agent-basics:ui-ux-standards/SKILL.md`「Web画面の実装と検収」の性能基準に反する実装も洗い出し、`legacy-scan`を使ったときは検出結果を現物と照合する。
+   Web画面では、標準のHTML・CSS・ブラウザーAPIや既存の依存で置き換えられる自作の処理、重複した状態、不要な再描画、`agent-basics:web-ui-standards/SKILL.md`「Web画面の実装と検収」の性能基準に反する実装も洗い出し、`legacy-scan`を使ったときは検出結果を現物と照合する。
    外部の呼び出し元が不明な置き換え前の機能は調査した範囲を添え、削除可否をユーザーが判断する候補として報告用UWIへ挙げる。
    型・lint・テストで設計規約を守る案も含め、是正案はQCDの改善が見込めるときだけ出す。
    遅い・重い試験の上位（`agent-basics:testing-standards/SKILL.md`「速度」）と既存依存（`agent-basics:dependency-standards/SKILL.md`「既存依存の見直し」）も点検する。

@@ -18,7 +18,7 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 - `pytools/claude_hook/pretooluse.py`（個人のhook）は、chezmoiで自分のアカウントの`~/.claude/settings.json`にだけマージされる。
   新しいツール名を対象にするときは、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
 - `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
-  定義は`agent-basics:agent-document-standards/SKILL.md`「hookスクリプトの基本プロトコル」にある。
+  定義は`agent-basics:agent-hook-implementation/SKILL.md`「hookスクリプトの基本プロトコル」にある。
   配布先で導入エラーになる配置は新しい配布物に残さず、以前のバージョンの実体の保持か更新時の移行処理で、更新前の配置を参照する呼び出しを保つ。
 - 同じイベントへhookを足すときのエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
   入力契約の違いなどで統合が難しいときは、理由を書いてエントリを分ける。
@@ -43,11 +43,11 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 ## 複数hook共存時の識別子
 
 `atk-auto`のタグの`source`属性には、agent-toolkit由来のメッセージなら接頭辞を付けない生成元名を、それ以外の生成元なら`<所有者>/<生成元>`の形を書く。
-XMLタグの境界と属性の書き方は`agent-basics:agent-document-standards/SKILL.md`「エージェント宛てメッセージの標識」に従う。
+XMLタグの境界と属性の書き方は`agent-basics:agent-hook-design/SKILL.md`「エージェント宛てメッセージの標識」に従う。
 
 ## 遮断と警告の選択
 
-遮断か警告か、反復の通知の抑え方は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」が定め、本リポジトリの実装は次のとおりである。
+遮断か警告か、反復の通知の抑え方は`agent-basics:agent-hook-design/SKILL.md`「遮断と警告の選択」が定め、本リポジトリの実装は次のとおりである。
 
 - 反復の抑止は`agent_toolkit._hooks.notice`の`formatter`と`warning_formatter`が行い、単位は同じ会話、呼び出し主体、操作範囲である。
 - 既存の呼び出し元が渡す`removable_cause`、`escalate_on_repeat`、`summary`は、入力の受理形式を保つために受け付けるが、回数の通知と遮断への格上げの判定には使わない。
@@ -66,7 +66,7 @@ hookは規範・資料の本文を配送せず、起動するスキルの名前�
   値の並べ方と表示範囲は`notice_render`に置き、定型文を実行側へ書き戻さない。
 - block通知は`block_formatter`、warn通知は`formatter`か`warning_formatter`で整形し、定義で解消手段の`fix`を本文と分ける。
   `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
-- `agent-basics:agent-document-standards/SKILL.md`「通知本文の整形」は、次の本文にも適用する。
+- `agent-basics:agent-hook-design/SKILL.md`「通知本文の整形」は、次の本文にも適用する。
   TypeScript製のhookの定型は`agent-toolkit/hooks/automated_message.ts`に置き、`automatedMessage`で包む。
   Pythonの`agent-toolkit/agent_toolkit/_common/next_action.py`が組み立てる次の操作にも同じ基準を使う。
 - 通知の反復と配送の記録は`agent_toolkit._hooks.notice`で管理する。

@@ -40,7 +40,7 @@ description: >
    ディレクトリの境界や層・所有者の決まりがあれば、依存グラフの解析かlintでimportの境界を機械で検査する案を比べる。
    使われないコードの検出も、誤検出と維持の費用に見合えば既存の検査へ組み込む。
    既存の違反が多く一括で直せない規則は、変更で違反を増やしたときだけ失敗させる段階導入を、一括で直す案と比べて選ぶ。
-   基準: coding-standards「lintと機械チェック」「機械チェックスクリプト」、`agent-basics:coding-standards/references/python.md`「静的解析の誤検出と抑制」。
+   基準: coding-standards「lintと機械チェック」「機械チェックスクリプト」、`agent-basics:backend-coding-standards/references/python.md`「静的解析の誤検出と抑制」。
 3. **試験**: 使う人が観測する挙動を確かめ、挙動が壊れても通る試験がない。
    常に動く必要がある経路と、主体（サービス・プロセス・外部API）の間で渡す値の契約が、試験とCIで守られている。
    基準: testing-standards（見つけたい失敗の種類からの手法の選び方、変異試験、主体間の契約）、design-standards「試験の構成」、lock-golden-paths。
@@ -50,7 +50,7 @@ description: >
    並行・時刻・外部入力に依る挙動は、乱数・時刻・実行順を固定して再現でき、試験とCIの結果が実行ごとに揺れない（決定的シミュレーション、記録と再生）。
    当てるかは害と費用で決め、formal-verificationのモデルベーステスト・トレース検証と並べて比べる。
    サービスを運用するプロジェクトでは、本番の失敗をエージェントが観測できる経路（ログ、エラー監視、トレース）がある。
-   基準: coding-standards「例外の捕捉と縮退」、review-standardsのレビュー観点「障害検知」、design-standards「運用中の検知と回復」、testing-standards「安定性: flakyテスト防止」。
+   基準: coding-standards「例外の捕捉と縮退」、review-standardsのレビュー観点「障害検知」、`agent-basics:design-runtime-services`「運用中の検知と回復」、testing-standards「安定性: flakyテスト防止」。
 6. **フィードバックループと開発環境**: 誤りを入れてから気付くまでが短い。
    1つのコマンドで開発環境を準備でき、手元とCIが同じコマンドで同じ検査を走らせる。
    エージェントが副作用なく試せる隔離環境（一時ディレクトリ、コンテナー、試験用の資格情報など）がある。
@@ -91,7 +91,7 @@ description: >
 | 秘匿値や脆弱な依存を手作業でしか見つけられなかった | 8 |
 | 試験やCIの結果が再実行で変わった | 5 |
 
-個々の誤り・遅さ・規則の追記への処置は、その場面の手順（bugfix「再発防止の選び方」、check-executionの所要の確認、agent-document-standards「規範追記時の判定」）が扱う。
+個々の誤り・遅さ・規則の追記への処置は、その場面の手順（`agent-basics:bugfix-prevention-and-ci`「再発防止の選び方」、check-executionの所要の確認、agent-document-standards「規範追記時の判定」）が扱う。
 この節は、それとは別に、層の仕組み（lint、型検査、1コマンドの準備、確認の手順など）そのものがないことに気付くためにある。
 層ごと欠けていて、本書冒頭の比較で足す価値があれば、その作業で変更が認められていて小さく足せるときは足し、それ以外はプロジェクトの作業項目の手順で残すか報告する。
 全層の点検へ広げない。
