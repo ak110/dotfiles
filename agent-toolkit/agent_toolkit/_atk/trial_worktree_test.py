@@ -470,14 +470,13 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
 
     if recheck:
         assert iterations > 1
-    if reference in {"outside", "nested-outside"}:
+    if reference in {"outside", "nested-outside", "normal-argument"}:
         assert result == trial_worktree.Result(trial.path, True)
         _assert_removed(repo, trial)
     else:
         assert not result.removed
         shell = f"確認できないため、回収を保留した（pid=-41、{lane_activity.Uncertainty.SHELL.value}）"
         expected = {
-            "normal-argument": f"確認できないため、回収を保留した（pid=-41、{lane_activity.Uncertainty.PATH.value}）",
             "unknown": shell,
             "unparsable": shell,
             "nested-unknown": shell,
