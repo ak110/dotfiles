@@ -37,6 +37,7 @@ writes_worktree: true
    `--run-verification`を指定した統合では、`--force`を併用してもリポジトリの必須検査を実行し、失敗すれば統合を止める。
    その際も硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）は守る。
 3. `adopt`と`reject`のメモは`agent-toolkit:manage-wi/SKILL.md`「終了」に従って書く。
+   `AWI終了区分`の各値に応じたmanifestの行は、`agent-toolkit:process-wi/references/integration.md`「AWI終了区分」の一覧に従って作る。
 4. 所有登録の`phase: finalized`を確かめてから返す（手動統合した場合は`atk lane report --force`でGit上の統合事実を照合して所有登録を`finalized`へ整合させる）。
 
 ### 複数レーンの集約

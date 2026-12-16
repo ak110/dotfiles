@@ -1,5 +1,5 @@
 ---
-verified-digest: a887522494ec72abe2d114fdfcec651ff178f36849aa0cd3b5d480955a1fcff6
+verified-digest: 210d85362b30c02e307e97a9f6f8165cba81424c1f6926292425c25bb8ef6fab
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -118,6 +118,8 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 この追加の保存は割当の排他の中にあり、どのシナリオも未送信の最終化からWIを外さないため、この順序は網羅検査を通らない。
 履歴の書き込みと他レーンの統合・回収を並行させるシナリオはなく、統合先が進んだ後の再統合と公開前検査は`process_flow_unsent_history_e2e_test.py`で確かめる。
 2026年12月15日、統合前の照合で部分統合の後も処理を続けるWIを延期の不一致と分けて拒否する変更（`lane_integration.py`、WI 20261215-030416-002）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
+2026年12月17日、`check-lane-publication`が最終化済みmanifestの`commands`で上流待ちへ差し戻した`混在`のWIとその追加依存を判別する変更（`lane_publication.py`）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
+割当・排他・回収の経路は変えておらず、差し戻しWIの統合から公開前検収までの通し試験は`process_flow_returned_publication_e2e_test.py`で確かめる。
 変更は拒否の理由の分岐だけで、登録・排他・Gitの状態の読み書きの経路は変えていない。
 どのシナリオの成果commitも`WI:` trailerを持たないため、この拒否の分岐を通らない。
 分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件の試験で確かめる。
