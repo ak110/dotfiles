@@ -1,4 +1,31 @@
-from agent_toolkit._agents_server import service_wire
+import json
+from typing import cast
+
+import pytest
+
+from agent_toolkit._agents_server import service_rpc, service_wire
+
+
+@pytest.mark.parametrize(
+    ("payload", "acknowledged"),
+    [
+        ("{}", False),
+        ('{"abort_acknowledged": false}', False),
+        ('{"abort_acknowledged": true}', False),
+        ('{"abort_acknowledged": true, "abort_acknowledged_for": ["old","pid"]}', True),
+        ('{"abort_acknowledged": true, "abort_acknowledged_for": ["old"]}', False),
+        ('{"abort_acknowledged": true, "abort_acknowledged_for": ["old",9]}', False),
+        ('{"abort_acknowledged": true, "abort_acknowledged_for": ["old",""]}', False),
+        ('{"abort_acknowledged": "true", "abort_acknowledged_for": ["old","pid"]}', False),
+        ('{"abort_acknowledged": 1, "abort_acknowledged_for": ["old","pid"]}', False),
+    ],
+)
+def test_handover_abort_acknowledgment_is_backward_compatible(payload: str, acknowledged: bool) -> None:
+    reply = {"category": "handover_deferred", "error": "deferred", **json.loads(payload)}
+    with pytest.raises(service_rpc.HandoverDeferred, match="^deferred$") as failure:
+        service_rpc._result(cast("service_wire.RpcReply", reply))
+    assert failure.value.abort_acknowledged is acknowledged
+    assert failure.value.abort_acknowledged_for == (("old", "pid") if acknowledged else None)
 
 
 def test_control_messages_keep_previous_wire_shapes() -> None:

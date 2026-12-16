@@ -8,7 +8,7 @@ import sys
 
 import anyio
 import pytest
-from agent_toolkit._agents_server import service_forward, service_transport
+from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     process_tree,
@@ -200,7 +200,83 @@ def test_shared_warmup_defers_to_an_isolated_probe_unless_the_peer_is_reachable(
     assert (service_distribution.isolated_scope(registry.directory, root) is None) is not compatible
 
 
-def test_multiple_distributions_only_publish_the_newest_for_shared_use(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "healthy",
+        "missing",
+        "unconfirmed",
+        "unresponsive",
+        "changed-before-ping",
+        "changed-after-ping",
+        "restored-epoch",
+        "wrong-ack",
+        "other-error",
+    ],
+)
+def test_publish_deferral_requires_the_same_responsive_acceptance(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    condition: str,
+) -> None:
+    root = tmp_path / "root"
+    _write_script(root / "agent_toolkit" / "_agents_server" / "service.py")
+    command = [sys.executable, str(_probe_server(tmp_path, "ready")), "--project", str(root)]
+    old = {"generation": "old", "process": "old-process", "endpoint": "fixture", "epoch": 1}
+    replacement = {**old, "process": "other-process"}
+    current = None if condition == "missing" else old
+    probes: list[dict[str, object]] = []
+    check_command = _warmup.plugin_warmup.check_command
+
+    async def start_service(started: list[str], *, environment: dict[str, str], timeout: float):
+        return await check_command([started[0], "-c", "pass"], environment=environment, timeout=timeout)
+
+    def publish(*_args: object, **_kwargs: object) -> dict:
+        nonlocal current
+        if condition == "other-error":
+            raise RuntimeError("別の公開失敗")
+        if condition == "changed-before-ping":
+            current = replacement
+        if condition == "restored-epoch":
+            current = {**old, "epoch": 2}
+        identity = {"unconfirmed": None, "wrong-ack": ("other", "other-process")}.get(condition, ("old", "old-process"))
+        raise service_rpc.HandoverDeferred("引継ぎを延期", abort_acknowledged_for=identity)
+
+    def ping(target: dict[str, object], deadline: float) -> bool:
+        nonlocal current
+        assert target == old and deadline > 0
+        probes.append(target)
+        if condition == "changed-after-ping":
+            current = replacement
+        return condition != "unresponsive"
+
+    monkeypatch.setattr(_warmup.plugin_warmup, "check_command", start_service)
+    monkeypatch.setattr(GenerationRegistry, "current", lambda _registry: current)
+    monkeypatch.setattr(service_forward, "update_can_use_shared_acceptance", lambda _registry: True)
+    monkeypatch.setattr(service_forward, "publish_service", publish)
+    monkeypatch.setattr(_warmup, "_probe_current_acceptance", ping)
+
+    outcome = asyncio.run(_CHECK_STARTUP(command))
+
+    if condition == "healthy":
+        assert outcome.ok and outcome.handover_deferred, outcome.message
+        assert not outcome.shared_deferred
+    else:
+        expected = "別の公開失敗" if condition == "other-error" else "引継ぎを延期"
+        assert not outcome.ok and "段階=publish" in outcome.message and expected in outcome.message
+    should_probe = condition not in {
+        "missing",
+        "unconfirmed",
+        "changed-before-ping",
+        "restored-epoch",
+        "wrong-ack",
+        "other-error",
+    }
+    assert probes == ([old] if should_probe else [])
+
+
+@pytest.mark.parametrize("handover_deferred", [False, True])
+def test_multiple_distributions_only_publish_the_newest_for_shared_use(tmp_path, monkeypatch, handover_deferred):
     commands = []
     for name, version in (("develop", "2.340.0.11109"), ("old-checkout", "2.328.0"), ("master", "2.340.0")):
         root = tmp_path / name
@@ -217,14 +293,15 @@ def test_multiple_distributions_only_publish_the_newest_for_shared_use(tmp_path,
 
     async def startup(command, *, publish_shared=True, permit_alias=False):
         calls.append((pathlib.Path(command[2]).name, publish_shared, permit_alias))
-        return _STARTUP_OUTCOME(True, "起動確認済み")
+        return _STARTUP_OUTCOME(True, "起動確認済み", handover_deferred=publish_shared and handover_deferred)
 
     monkeypatch.setattr(_warmup.plugin_warmup, "check_command", dependency)
     monkeypatch.setattr(_warmup, "_check_startup", startup)
     checked = asyncio.run(_warmup._check_targets(commands))
     for outcome in checked:
         assert isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok
-    assert calls == [("develop", True, False), ("old-checkout", False, True), ("master", False, True)]
+    allow_alias = not handover_deferred
+    assert calls == [("develop", True, False), ("old-checkout", False, allow_alias), ("master", False, allow_alias)]
 
 
 def test_only_a_verified_distribution_of_the_published_generation_joins_the_shared_receiver(tmp_path, monkeypatch):
