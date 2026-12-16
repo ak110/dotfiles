@@ -6,7 +6,7 @@ import json
 import logging
 import pathlib
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Annotated, Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, ToolAnnotations
@@ -154,8 +154,11 @@ class StartRequests:
         return successor if isinstance(successor, str) else None
 
     async def _owned_record(self, owner: str, path: pathlib.Path) -> dict[str, Any] | None:
+        return await self._owned_record_any({owner}, path)
+
+    async def _owned_record_any(self, owners: Collection[str], path: pathlib.Path) -> dict[str, Any] | None:
         record = await run_file_operation(_read, path)
-        return record if record is not None and record["owner"] == owner else None
+        return record if record is not None and record["owner"] in owners else None
 
     async def update_handoff(self, predecessor: str, record: dict[str, Any]) -> None:
         await run_file_operation(atomic_write, self.directory / self.handoff_id(predecessor), json.dumps(record))
@@ -214,6 +217,7 @@ class StartRequests:
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
         *,
         admit: Callable[[], None] | None = None,
+        handoff_owners: Callable[[str], Awaitable[Collection[str]]] | None = None,
     ) -> CallToolResult:
         inputs = params.arguments or {}
         request_id = inputs.get("request_id")
@@ -226,7 +230,9 @@ class StartRequests:
                 raise ActionableError("start_statusの引数はrequest_idだけです", next_action=_USE_SAME_ID)
             if handoff is not None:
                 key, attempt = handoff
-                record = await self._owned_record(owner, self.directory / key)
+                predecessor = key.removeprefix(_HANDOFF_PREFIX)
+                owners = await handoff_owners(predecessor) if handoff_owners is not None else {owner}
+                record = await self._owned_record_any(owners, self.directory / key)
                 if record is not None and _abandoned(record):
                     record = await run_file_operation(self._settle_abandoned, self.directory / key)
                 if record is None or attempt > record.get("attempt", 1):
