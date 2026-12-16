@@ -900,6 +900,11 @@ def test_forwarder_recovers_when_published_generation_closes(
                     assert current is not None and current["process"] == first["process"]
                     gate.unlink()
                     assert processes[0].wait(timeout=15) == 0
+                while True:
+                    line = stdout.readline()
+                    assert line, f"再接続通知の前に転送プロセスが終了した（終了コード {forwarder.wait()}）"
+                    if json.loads(line).get("method") == "notifications/tools/list_changed":
+                        break
                 reply = request({"jsonrpc": "2.0", "id": 3, "method": "ping"})
                 assert reply == {"jsonrpc": "2.0", "id": 3, "result": {}}
                 reply = request(
