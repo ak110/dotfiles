@@ -24,10 +24,12 @@ def _real_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     isolation.allow_usage_refresh(monkeypatch)
 
 
-_BOXES = """group => [...group.querySelectorAll(':scope > h4, :scope > article.metric-row')].map(node => {
-    const box = node.getBoundingClientRect();
-    return {tag: node.tagName, left: box.left, top: box.top, bottom: box.bottom};
-})"""
+_GROUP_BOXES = """groups => groups.map(group =>
+    [...group.querySelectorAll(':scope > h4, :scope > article.metric-row')].map(node => {
+        const box = node.getBoundingClientRect();
+        return {tag: node.tagName, left: box.left, top: box.top, bottom: box.bottom};
+    })
+)"""
 
 
 @pytest.mark.parametrize("width", [1280, 390])
@@ -64,8 +66,9 @@ async def test_quota_rows_sit_under_their_target(
     groups = page.locator("#usage-content .metric-quota-group")
     await expect(groups).to_have_count(2)
     await expect(groups.locator("> h4")).to_have_text(["全体", "Fable"])
-    whole = await groups.nth(0).evaluate(_BOXES)
-    scoped = await groups.nth(1).evaluate(_BOXES)
+    await expect(groups.first).to_be_visible()
+    # pyfltr: allow-comment 再描画でDOMが差し替わっても切り離された要素を測らないよう、1回の評価で取得する。
+    whole, scoped = await groups.evaluate_all(_GROUP_BOXES)
     for boxes in (whole, scoped):
         heading, *rows = boxes
         assert rows, boxes
@@ -110,9 +113,9 @@ async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
     # pyfltr: allow-comment 期限を過ぎた時刻は次回として示さず、不明とする。
     expired = card.get_by_role("group", name="Claude Models").locator("article.metric-row")
     await expect(expired.locator(".metric-details dd")).to_have_text("不明")
-    positions = [
-        await row.locator(".metric-details dt").evaluate("node => node.getBoundingClientRect().left") for row in (weekly, short)
-    ]
-    assert positions[0] == positions[1], positions
+    positions = await gemini.locator("article.metric-row .metric-details dt").evaluate_all(
+        "nodes => nodes.map(node => node.getBoundingClientRect().left)"
+    )
+    assert len(positions) == 2 and positions[0] > 0 and positions[0] == positions[1], positions
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await card.screenshot(path=pathlib.Path(directory) / f"usage-antigravity-reset-{width}.png")
