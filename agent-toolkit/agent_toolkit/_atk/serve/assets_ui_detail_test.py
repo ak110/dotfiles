@@ -193,18 +193,20 @@ process.stdout.write(JSON.stringify({
         assert "最新の内容へ必要な変更だけを反映" in result[name]["alert"]
         assert result[name]["disabled"] is True
         assert result[name]["mode"] == ("view" if name.startswith("answer") else "edit")
-    assert "保存できませんでした。 ［WI / node-test / /notes / entry.md］一般失敗" in result["saveGeneral"]["alert"]
-    assert "回答できませんでした。 ［WI / node-test / /notes / 回答保存］一般失敗" in result["answerGeneral"]["alert"]
+    assert result["saveGeneral"]["alert"].startswith("entry.mdを保存できませんでした。 一般失敗")
+    assert result["answerGeneral"]["alert"].startswith("question.mdへ回答できませんでした。 一般失敗")
+    for name in ("saveGeneral", "answerGeneral", "saveConflict", "answerConflict"):
+        assert result[name]["alert"].endswith(" ［WI / node-test / /notes］")
     assert result["saveGeneral"]["input"] == "ユーザーの保存本文"
     assert result["answerGeneral"]["input"] == "ユーザーの回答"
     assert result["savePermission"] == {
-        "alert": "entry.mdを保存できませんでした。 ［WI / node-test / /notes / entry.md］権限がありません",
+        "alert": "entry.mdを保存できませんでした。 権限がありません ［WI / node-test / /notes］",
         "disabled": False,
         "input": "ユーザーの保存本文",
         "mode": "edit",
     }
     assert result["answerPermission"] == {
-        "alert": "question.mdへ回答できませんでした。 ［WI / node-test / /notes / 回答保存］権限がありません",
+        "alert": "question.mdへ回答できませんでした。 権限がありません ［WI / node-test / /notes］",
         "disabled": False,
         "input": "ユーザーの回答",
         "mode": "view",

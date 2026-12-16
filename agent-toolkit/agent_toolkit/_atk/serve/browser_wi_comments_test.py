@@ -64,12 +64,20 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
     assert input_box["y"] + input_box["height"] <= save_box["y"]
     assert input_box["x"] + input_box["width"] == pytest.approx(save_box["x"] + save_box["width"], abs=1)
     await comment.fill("未保存のコメント")
+    await page.route(
+        "**/api/entries/user-comment",
+        lambda route: route.fulfill(status=403, json={"error": "コメントを保存できません"}),
+    )
+    await save.click()
+    await expect(detail.locator("#detail-alert")).to_contain_text("コメントを保存できません")
     page.once("dialog", lambda confirmation: confirmation.dismiss())
     await detail.get_by_role("button", name="キャンセル").click()
     await expect(comment).to_have_value("未保存のコメント")
+    await expect(detail.locator("#detail-alert")).to_be_visible()
     page.once("dialog", lambda confirmation: confirmation.accept())
     await detail.get_by_role("button", name="キャンセル").click()
     await expect(comment).to_be_hidden()
+    await expect(detail.locator("#detail-alert")).to_be_hidden()
     await expect(detail.get_by_role("button", name="ユーザーコメント", exact=True)).to_be_focused()
     assert "未保存のコメント" not in path.read_text(encoding="utf-8")
 

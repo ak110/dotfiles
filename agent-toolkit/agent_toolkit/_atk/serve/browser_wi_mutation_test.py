@@ -33,23 +33,30 @@ pytestmark = [
 ]
 
 
+@pytest.mark.parametrize("action,label", [("adopt", "採用"), ("reject", "却下")])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_cancel_reject_keeps_the_work_item_and_restores_focus(browser_harness: _BrowserHarness) -> None:
+async def test_cancel_decision_keeps_the_work_item_and_restores_focus(
+    browser_harness: _BrowserHarness, action: str, label: str
+) -> None:
     page = browser_harness.page
-    entry = _entry_path(browser_harness.root, "cancel-reject.md")
+    entry = _entry_path(browser_harness.root, "cancel-decision.md")
     content = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n# 取消対象\n"
     entry.write_text(content, encoding="utf-8")
     await page.goto(browser_harness.base_url + "/")
-    await page.locator('.entry-select[data-key="cancel-reject.md"]').click()
+    await page.locator('.entry-select[data-key="cancel-decision.md"]').click()
     detail = page.locator("#detail-dialog")
     await detail.locator("#detail-more").evaluate("node => node.open = true")
-    reject = detail.get_by_role("button", name="却下", exact=True)
-    await reject.click()
+    start_decision = detail.locator(f"#{action}-button")
+    await start_decision.click()
     await detail.locator("#decision-note").fill("この内容を保存しない")
-    await detail.get_by_role("button", name="キャンセル", exact=True).press("Enter")
+    await page.route(f"**/api/entries/{action}", lambda route: route.fulfill(status=403, json={"error": f"{label}できません"}))
+    await detail.locator(f"#confirm-{action}-button").click()
     expect = playwright.async_api.expect
+    await expect(detail.locator("#detail-alert")).to_contain_text(f"{label}できません")
+    await detail.get_by_role("button", name="キャンセル", exact=True).press("Enter")
+    await expect(detail.locator("#detail-alert")).to_be_hidden()
     await expect(detail.locator("#decision-panel")).to_be_hidden()
-    await expect(reject).to_be_focused()
+    await expect(start_decision).to_be_focused()
     assert entry.read_text(encoding="utf-8") == content
 
 
@@ -307,6 +314,10 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
     await playwright.async_api.expect(alert).to_contain_text("最新の内容へ必要な変更だけを反映")
     assert await page.locator(field).input_value() == user_input
     assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI.replace("方針はどうするか？", "他プロセスが変えた質問")
+    if field == "#edit-content":
+        page.once("dialog", lambda confirmation: confirmation.accept())
+        await detail.locator("#cancel-detail-edit-button").click()
+        await playwright.async_api.expect(alert).to_contain_text("閉じる前にコピーして退避してください。")
 
 
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844), (320, 480)])

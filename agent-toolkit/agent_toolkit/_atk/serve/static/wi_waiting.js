@@ -6,7 +6,7 @@ import {
   applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
 import {
-  api, deliverOperationMessage
+  api, deliverOperationFailure, deliverOperationMessage
 } from "./wi_feedback.js";
 import {
   buildQuery, renderEntries
@@ -75,9 +75,12 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
       }
     }
   } catch (error) {
-    if (stillCurrent()) deliverOperationMessage(
-      `${savedMessage}次の項目を取得できませんでした。入力を保持しています。「${byId('skip-answer-button').textContent}」で再試行してください。 ${error.message}`, true
-    );
+    if (stillCurrent()) {
+      const retry = byId('skip-answer-button').textContent;
+      deliverOperationFailure(error, {
+        prefix: `${savedMessage}次の項目を取得できませんでした。入力を保持しています。「${retry}」で再試行してください。 `
+      });
+    }
   } finally {
     endUserListOperation(listOperation);
   }
