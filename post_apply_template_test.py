@@ -405,11 +405,12 @@ def _split_runs(marker: re.Pattern[str], text: str) -> list[tuple[str, str, str,
         (False, 17, False, False, True, False),
         (True, 0, False, False, False, True),
         (False, 0, False, False, False, True),
+        ("other_patch", 0, False, False, False, False),
     ],
 )
 def test_windows_python_bootstrap_process_ownership(
     tmp_path: Path,
-    blocked: bool,
+    blocked: bool | Literal["other_patch"],
     upgrade_exit: int,
     preview: bool,
     inventory_error: bool | Literal["catalog"],
@@ -528,12 +529,19 @@ public class Program {
     installed_uv.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(fake_uv, installed_uv)
     driver = tmp_path / "driver.ps1"
+    other_patch = blocked == "other_patch"
+    is_blocked = blocked is True
     commands = (
         ["arbitrary-python", "arbitrary-python", "pytools.media_remote"]
-        if blocked and not up_to_date
-        else ["arbitrary-python" if blocked else "pytools.media_remote"]
+        if is_blocked and not up_to_date
+        else (
+            ["C:\\remote-helper-uv\\python.exe atk_serve_plans_remote_helper.py serve"]
+            if other_patch
+            else ["arbitrary-python" if is_blocked else "pytools.media_remote"]
+        )
     )
     environment["DEFERRED_STATE"] = str(tmp_path / "state/agent-toolkit/python-upgrade-deferred.txt")
+    environment["PROCESS_PYTHON_DIR"] = older if other_patch else "cpython-3.15-windows-x86_64-none"
     command_list = ",".join(f"'{command}'" for command in commands)
     # POSIXでWin32 Jobを模擬せず呼ばない。段APIの契約を実native Processで検証し、Windowsでは実Jobを使う。
     posix_stage = POSIX_UPDATE_STAGE_JOB if os.name != "nt" else ""
@@ -548,7 +556,7 @@ public class Program {
         "function global:Get-CimInstance { param([string]$ClassName, [int]$OperationTimeoutSec)\n"
         "if ($env:CIM_FAIL -eq '1') { throw 'inventory unavailable' }\n"
         "foreach ($id in 101,102) { [pscustomobject]@{ ProcessId=$id; ParentProcessId=0; Name='python.exe'; "
-        'ExecutablePath="$env:PYTHON_BASE\\cpython-3.15-windows-x86_64-none\\python.exe"; '
+        'ExecutablePath="$env:PYTHON_BASE\\$env:PROCESS_PYTHON_DIR\\python.exe"; '
         "CommandLine=$global:BootstrapCommand } }\n"
         "}\n"
         'function global:Stop-Process { param([int]$Id,[switch]$Force) Add-Content $env:BOOTSTRAP_LOG "stop:$Id" }\n'
@@ -581,9 +589,9 @@ public class Program {
         )
 
     deferred = tmp_path / "state/agent-toolkit/python-upgrade-deferred.txt"
-    if up_to_date:
+    if up_to_date or other_patch:
         deferred.parent.mkdir(parents=True)
-        deferred.write_text("9", encoding="utf-8")
+        deferred.write_text("9\nagents_server (python.exe, PID=999)\n" if other_patch else "9", encoding="utf-8")
     result = invoke()
     assert result.returncode == (1 if missing else 0), result.stderr + result.stdout
     marker = re.compile(r"##RUN (-?\d+) (\S+) (True|False)\r?\n")
@@ -591,7 +599,7 @@ public class Program {
     assert len(runs) == len(commands), result.stderr
     assert "Checking for updates" not in result.stdout + result.stderr
     assert "Checking for updates" in (deferred.parent / "uv-uvの自己更新.log").read_text(encoding="utf-8")
-    if not blocked and not inventory_error and not up_to_date:
+    if not is_blocked and not inventory_error and not up_to_date:
         suffix = "-failed" if upgrade_exit else ""
         assert "latest supported patch" not in result.stdout + result.stderr
         assert "latest supported patch" in (deferred.parent / f"uv-管理Pythonの更新{suffix}.log").read_text(encoding="utf-8")
@@ -608,7 +616,11 @@ public class Program {
         assert "見送り" not in result.stderr, result.stderr
         assert not deferred.exists()
         assert not (deferred.parent / "uv-管理Pythonの更新.log").exists()
-    elif blocked:
+    elif other_patch:
+        assert "見送り" not in result.stderr, result.stderr
+        assert not deferred.exists()
+        assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3"]
+    elif is_blocked:
         (
             (first, _, _, first_logged),
             (second, _, second_state, second_logged),
@@ -679,105 +691,6 @@ def test_locking_process_detail_classifies_kinds_and_hides_command_line(tmp_path
         "その他 (python.exe, PID=17)"
     )
     assert "SECRET_TOKEN_DO_NOT_LEAK" not in classified
-
-
-@pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が見つからない")
-def test_update_bootstrap_ignores_other_patch_directory_and_clears_deferred_state(tmp_path: Path) -> None:
-    assert POWERSHELL is not None
-    log = tmp_path / "uv.log"
-    bootstrap_root = tmp_path / "c_root"
-    python_base = r"C:\appdata\uv\python"
-    deferred = tmp_path / "state/agent-toolkit/python-upgrade-deferred.txt"
-    deferred.parent.mkdir(parents=True)
-    deferred.write_text("5\nagents_server (python.exe, PID=999)\n", encoding="utf-8")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    fake_uv = bin_dir / ("uv.cmd" if os.name == "nt" else "uv")
-    powershell_stub = bin_dir / ("powershell.cmd" if os.name == "nt" else "powershell.exe")
-    if os.name == "nt":
-        fake_uv.write_text(
-            "@echo off\r\n"
-            'if "%1 %2"=="python install" echo install:%3>>"%BOOTSTRAP_LOG%"\r\n'
-            'if "%1 %2"=="python dir" echo %PYTHON_BASE%\r\n'
-            'if "%1 %2"=="python list" (\r\n'
-            '  echo %* | findstr /c:"--only-downloads" >nul && echo %PYTHON_DOWNLOADS% || echo %PYTHON_INSTALLED%\r\n'
-            ")\r\n"
-            'if "%1 %2"=="python find" echo %PYTHON_BASE%\\cpython-3.15.3-windows-x86_64-none\\python.exe\r\n'
-            "exit /b 0\r\n",
-            encoding="ascii",
-        )
-        powershell_stub.write_text("@echo off\r\nexit /b 0\r\n", encoding="ascii")
-    else:
-        fake_uv.write_text(
-            "#!/usr/bin/env bash\n"
-            'if [[ "$1 $2" == "python install" ]]; then printf "install:%s\\n" "$3" >> "$BOOTSTRAP_LOG"; fi\n'
-            'if [[ "$1 $2" == "python dir" ]]; then printf "%s\\n" "$PYTHON_BASE"; fi\n'
-            'if [[ "$1 $2" == "python list" ]]; then\n'
-            '  list="$PYTHON_INSTALLED"; [[ " $* " == *" --only-downloads "* ]] && list="$PYTHON_DOWNLOADS"\n'
-            '  printf "%s\\n" "$list"\n'
-            "fi\n"
-            'if [[ "$1 $2" == "python find" ]]; then '
-            'printf "%s\\n" "$PYTHON_BASE\\cpython-3.15.3-windows-x86_64-none\\python.exe"; fi\n'
-            "exit 0\n",
-            encoding="utf-8",
-        )
-        fake_uv.chmod(0o755)
-        powershell_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-        powershell_stub.chmod(0o755)
-    driver = tmp_path / "driver.ps1"
-    posix_stage = POSIX_UPDATE_STAGE_JOB if os.name != "nt" else ""
-    driver.write_text(
-        posix_stage + "if ($env:BOOTSTRAP_IS_WINDOWS -ne '1') { "
-        "New-PSDrive -Name C -PSProvider FileSystem -Root $env:BOOTSTRAP_ROOT | Out-Null }\n"
-        "$env:APPDATA = 'C:\\appdata'\n"
-        "function global:Join-Path { param([string]$Path,[string]$ChildPath)\n"
-        "if ($Path -like 'C:*') { return $Path.TrimEnd('\\') + '\\' + $ChildPath }; "
-        "Microsoft.PowerShell.Management\\Join-Path $Path $ChildPath }\n"
-        "function global:Get-CimInstance { param([string]$ClassName, [int]$OperationTimeoutSec)\n"
-        "[pscustomobject]@{ ProcessId=201; ParentProcessId=0; Name='python.exe'; "
-        'ExecutablePath="$env:PYTHON_BASE\\cpython-3.15.2-windows-x86_64-none\\python.exe"; '
-        "CommandLine='C:\\remote-helper-uv\\python.exe atk_serve_plans_remote_helper.py serve' }\n"
-        "}\n"
-        "& $env:BOOTSTRAP_SCRIPT $env:BOOTSTRAP_UV\n"
-        "exit $LASTEXITCODE\n",
-        encoding="utf-8-sig",
-    )
-    environment = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        "LOCALAPPDATA": str(tmp_path / "state"),
-        "USERPROFILE": str(tmp_path / "home"),
-        "BOOTSTRAP_ROOT": str(bootstrap_root),
-        "BOOTSTRAP_IS_WINDOWS": "1" if os.name == "nt" else "0",
-        "BOOTSTRAP_SCRIPT": str(REPO_ROOT / "libexec/update_bootstrap.ps1"),
-        "BOOTSTRAP_UV": str(fake_uv),
-        "BOOTSTRAP_LOG": str(log),
-        "PYTHON_BASE": python_base,
-        "PYTHON_DOWNLOADS": json.dumps([{"key": "cpython-3.15.3-windows-x86_64-none", "path": None}]),
-        "PYTHON_INSTALLED": json.dumps(
-            [
-                {
-                    "key": "cpython-3.15.2-windows-x86_64-none",
-                    "path": f"{python_base}\\cpython-3.15.2-windows-x86_64-none\\python.exe",
-                }
-            ]
-        ),
-    }
-    environment.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
-    bootstrap_root.mkdir()
-    result = subprocess.run(
-        [str(POWERSHELL), "-NoProfile", "-File", str(driver)],
-        env=environment,
-        capture_output=True,
-        encoding="utf-8",
-        check=False,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert "見送りました" not in result.stderr
-    assert "完了できませんでした" not in result.stderr, result.stderr
-    assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3"]
-    assert not deferred.exists()
 
 
 _MOUSE_PROMPT_EDITIONS = ("WindowsPowerShell", "PowerShell")
