@@ -707,6 +707,32 @@ def test_config_usage_shows_agy_groups_with_remaining_and_reset(tmp_path, monkey
     }
 
 
+def test_config_usage_shows_reached_agy_third_party_limit_until_reset(tmp_path, monkeypatch, capsys) -> None:
+    """`/usage`が残量を示しても、起動で受けたthird-party上限をリセットまで到達済みとして示す。  pyfltr: allow-comment
+
+    2026-12-16、`/usage`が残81.96%を示す間にagyのClaude系の起動4件が上限で失敗した。
+    """
+    now = 1_796_700_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    observe_agy_usage(monkeypatch)
+    notice = (
+        "5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 2h38m53s."
+    )
+    antigravity_cli.record_third_party_limit("claude-opus-5-5", notice, now + 9533)
+    observe_agy_usage(monkeypatch)
+
+    assert _main(tmp_path, "config", "usage") == 0
+
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("agy · 5時間 · third-party上限")]
+    assert len(lines) == 1, "`/usage`の取り直しでも上限の枠を消さない"
+    assert lines[0].startswith("agy · 5時間 · third-party上限: 観測残量=0%、次回リセット=")
+    assert "、見込み=上限に到達、" in lines[0]
+    windows = {window["window_id"]: window for window in usage_observation.latest_windows("agy", antigravity_cli.USAGE_ACCOUNT)}
+    limit = windows[antigravity_cli.THIRD_PARTY_LIMIT_WINDOW]
+    assert limit["group"] == "claude-opus-5-5,claude-sonnet-5-5", "Gemini系を含めず、同じ系統のモデルを外す"
+    assert limit["rejected"] and limit["resets_at"] == now + 9533
+
+
 def test_serve_usage_snapshot_leaves_agy_to_its_direct_display(monkeypatch) -> None:
     """`atk serve`の画面はagyを直接取得して出すため、観測の窓を重ねない。  pyfltr: allow-comment"""
     observe_agy_usage(monkeypatch)

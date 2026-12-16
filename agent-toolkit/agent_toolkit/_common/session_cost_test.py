@@ -306,3 +306,16 @@ def test_hydrogen_medium_standard_api_cost() -> None:
     assert cost["unknown_models"] == {}
     assert cost["estimated_usd"] == pytest.approx(0.1725)
     assert "https://aistudio.google.com/docs/pricing#gemini-4-hydrogen" in cost["pricing"]["sources"]
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [("claude-opus-5-5-medium", 0.46), ("claude-sonnet-5-5-medium", 0.23), ("claude-sonnet-5-5-low", 0.23)],
+)
+def test_agy_claude_effort_suffix_uses_standard_api_cost(model: str, expected: float) -> None:
+    """agyの記録は推論強度の接尾辞付きのモデル名で残る（2026-12-16、単価不明70件の検知）。  pyfltr: allow-comment"""
+    usage = {"input_tokens": 100_000, "cache_read_tokens": 200_000, "output_tokens": 1000}
+    entry = {"step_update": {"step_type": "agent_response", "model": model, "usage": usage}}
+    cost = session_cost.estimate_family([session_cost.CostRecord("root", "agy", [entry])])
+    assert cost["unknown_models"] == {}
+    assert cost["estimated_usd"] == pytest.approx(expected)
