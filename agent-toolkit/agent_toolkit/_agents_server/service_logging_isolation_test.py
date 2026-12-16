@@ -33,15 +33,11 @@ def _request(directory: pathlib.Path, generation: str, process: subprocess.Popen
         assert time.monotonic() < deadline, "synthetic service did not become ready"
         time.sleep(0.02)
 
-    def receive(peer: Any) -> dict:
-        assert peer.poll(5), "synthetic service did not answer"
-        return service_transport.receive(peer)
-
     target = json.loads(ready.read_bytes())
     assert target["generation"] == generation and target["endpoint"] == address
     with service_transport.connect(address, target["process"]) as peer:
         service_transport.send(peer, service_wire.hello(env, str(directory), uuid.uuid4().hex, None))
-        assert receive(peer) == service_wire.READY
+        assert service_transport.receive(peer) == service_wire.READY
         service_transport.send(
             peer,
             {
@@ -51,12 +47,12 @@ def _request(directory: pathlib.Path, generation: str, process: subprocess.Popen
                 "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
             },
         )
-        assert receive(peer)["id"] == 1
+        assert service_transport.receive(peer)["id"] == 1
         service_transport.send(peer, {"jsonrpc": "2.0", "method": "notifications/initialized"})
         service_transport.send(
             peer, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list", "arguments": {}}}
         )
-        result = receive(peer)
+        result = service_transport.receive(peer)
         assert result["id"] == 2 and result["result"]["isError"]
         assert _MARKER in result["result"]["content"][0]["text"]
 
