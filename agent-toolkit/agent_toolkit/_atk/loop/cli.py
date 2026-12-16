@@ -22,6 +22,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import (
     children,
+    intake_status,
     judgment,
     message_box,
     orchestrator_identity,
@@ -172,6 +173,7 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     print(claude_guard_line(time.time()))
     if private_notes is not None:
         print_throughput(private_notes, time.time())
+    print(intake_status.display_line())
     print(f"記録: {directory}")
 
 

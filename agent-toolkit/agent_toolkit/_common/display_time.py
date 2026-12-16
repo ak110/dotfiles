@@ -29,6 +29,10 @@ def format_display_time(
     return f"{date} {clock}"
 
 
+def format_display_time_with_offset(value: datetime.datetime) -> str:
+    return value.isoformat(sep=" ") if value.utcoffset() is not None else "不明"
+
+
 def format_display_iso(text: str, *, seconds: bool = False, unknown: str = "不明") -> str:
     try:
         parsed = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
