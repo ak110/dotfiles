@@ -296,6 +296,10 @@ _ENUMERATED_READS = [
     "cd /s; f=launch/$(ls -t launch | head -1); head -c 3000 $f",
     'd=/x/y; f=$d/conversation.md; cat "$f"',
     "for f in a.exec-review.tsv b.exec-review.tsv; do cat $f; done",
+    # 2026-12-16のbatch（c0003）: 列挙の結果を`for`で回す形、名前だけを数える列挙、`bash -c`の台本。  pyfltr: allow-comment
+    "f=$(find ~/.local/state/a -name 'calls.jsonl' | head -3); for x in $f; do grep start $x | tail -8 | cut -c1-700; done",
+    "find ~/.cache/a -maxdepth 2 -name hook-timings.jsonl | wc -l",
+    "bash -c 'f=$(find /x -name '\\''calls.jsonl'\\'' | head -3); echo $f; for x in $f; do grep s $x; done'",
 ]
 
 _ENUMERATED_DEFINITION_READS = [
@@ -304,6 +308,8 @@ _ENUMERATED_DEFINITION_READS = [
     f'd=/x/{task_documents.ROLE_DOCUMENT_DIRECTORY}; grep -rl -- "$k" "$d" | while read f; do cat "$f"; done',
     "f=$(ls /x)/a.subagent.md; cat $f",
     f"cat $(ls /x/{task_documents.ROLE_DOCUMENT_DIRECTORY}/*)",
+    "f=$(find /x -name '*.subagent.md' | head -3); for x in $f; do grep start $x; done",
+    "bash -c 'f=$(find /x -name '\\''*.md'\\''); for x in $f; do cat $x; done'",
 ]
 
 _NO_DEFINITION_READS = [
@@ -379,6 +385,7 @@ _NESTED_DEFINITION_READS = [
     'echo "$(cat /p/x.subagent.md)"',
     "x=$(cat /p/x.subagent.md)",
     "{ cat /p/x.subagent.md; } > o",
+    "bash -c 'cat /p/x.subagent.md; echo done'",
 ]
 
 

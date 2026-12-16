@@ -183,6 +183,13 @@ def analyze(
     for source in sources:
         names = set()
         words_list = [command.words for command in commands if command.source == source]
+        # 名前だけを出す列挙（`find … -name X | wc -l`）も、条件が役割文書になり得なければ外す。  pyfltr: allow-comment
+        base = _base_directory(words_list)
+        safe_commands.update(
+            (source, tuple(words))
+            for words in words_list
+            if all(_enumerator_safe(variant, base, may_name, role_directories) for variant in values[source].variants(words))
+        )
         for match in _WHILE_READ.finditer(source):
             head = re.split(r";|&&|\|\||\n", source[: match.start()])[-1]
             pipeline = [command.words for command in session_evidence_execution.shell_simple_commands(head)]
@@ -212,7 +219,8 @@ def target_safe(
             value = "x"
         else:
             supplies = values.supplies(name)
-            if not supplies or len(set(supplies)) != 1 or MARK not in supplies[0]:
+            # `for x in $f`の`x`は、置換を受けた`f`の値を1語ずつ受けるため、`f`をたどって判定する。  pyfltr: allow-comment
+            if not supplies or len(set(supplies)) != 1 or (MARK not in supplies[0] and not _VARIABLE.fullmatch(supplies[0])):
                 return False
             value = supplies[0]
         replaced = replaced[: match.start()] + value + replaced[match.end() :]
