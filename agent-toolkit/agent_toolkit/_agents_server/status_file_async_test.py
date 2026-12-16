@@ -48,7 +48,7 @@ async def test_terminal_notification_finishes_io_before_result_becomes_available
 
         def read_outputs(_paths: tuple[str, ...], **_kwargs: Any) -> set[str]:
             loop.call_soon_threadsafe(entered.set)
-            assert release.wait(5)
+            assert release.wait()
             return set()
 
         monkeypatch.setattr(wait_output_tracking, "_read_background_outputs", read_outputs)
@@ -84,7 +84,7 @@ def _block_named_replace(monkeypatch: pytest.MonkeyPatch, name: str) -> tuple[as
     def block_replace(source: str, destination: pathlib.Path, **_kwargs: Any) -> None:
         if destination.name == name:
             loop.call_soon_threadsafe(entered.set)
-            assert release.wait(5)
+            assert release.wait()
         replace(source, destination)
 
     monkeypatch.setattr(atomic_file.os, "replace", block_replace)
@@ -200,7 +200,7 @@ async def test_registration_updates_during_retry_do_not_mark_new_turn_saved(
         if first:
             first = False
             loop.call_soon_threadsafe(entered.set)
-            assert release.wait(5)
+            assert release.wait()
         replace(source, destination)
 
     monkeypatch.setattr(atomic_file.os, "replace", block_replace)
@@ -237,7 +237,7 @@ async def test_close_after_cancelled_flush_waits_for_worker_and_removes_projecti
                 first = False
                 loop.call_soon_threadsafe(entered.set)
                 try:
-                    assert release.wait(5)
+                    assert release.wait()
                     if worker_fails:
                         raise PermissionError("キャンセル中の保存失敗")
                     replace(source, destination)
@@ -285,7 +285,7 @@ async def test_collecting_one_end_preserves_a_later_end_with_the_same_turn_numbe
     def chosen(*args, **kwargs):
         found = choose(*args, **kwargs)
         loop.call_soon_threadsafe(entered.set)
-        assert release.wait(5)
+        assert release.wait()
         return found
 
     monkeypatch.setattr(retained_results, "_oldest_owned", chosen)
@@ -365,7 +365,7 @@ async def test_expiry_does_not_restore_result_collected_during_registration_rele
         def block_replace(source: str, destination: pathlib.Path, **_kwargs: Any) -> None:
             if destination == registry_path:
                 loop.call_soon_threadsafe(entered.set)
-                assert release.wait(5)
+                assert release.wait()
             replace(source, destination)
 
         monkeypatch.setattr(atomic_file.os, "replace", block_replace)

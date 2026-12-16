@@ -54,14 +54,14 @@ def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest
     dispatch = threading.Thread(target=bridge._dispatch, args=(request,), daemon=True)
     dispatch.start()
     try:
-        assert writing.wait(5)
+        assert writing.wait()
         assert bridge.condition.acquire(blocking=False), "stdout出力中に状態ロックが保持されている"
         bridge.condition.release()
         bridge.close()
         assert stopped.is_set()
     finally:
         release.set()
-        dispatch.join(5)
+        dispatch.join()
         bridge.close()
     assert not dispatch.is_alive()
 
@@ -214,7 +214,7 @@ def test_sigterm_exits_when_stdout_pipe_is_full(tmp_path: pathlib.Path, mode: st
                     stderr.seek(0)
                     pytest.fail(f"待機中のstdout書き込みを確認できませんでした: {stderr.read()}")
                 process.send_signal(signal.SIGTERM)
-                code = process.wait(timeout=10)
+                code = process.wait()
                 if mode == "discovery":
                     assert (tmp_path / "discovery-reaped").exists()
                 stderr.seek(0)
@@ -244,7 +244,7 @@ def _stop(bridge: service_forward_link.Forwarder) -> None:
     with bridge.condition:
         bridge.closed = True
         bridge.condition.notify_all()
-    bridge.watchdog.join(5)
+    bridge.watchdog.join()
     os.close(bridge._stdin)
 
 
@@ -279,7 +279,7 @@ def test_request_to_live_generation_is_not_abandoned(monkeypatch: pytest.MonkeyP
     probed = threading.Event()
     monkeypatch.setattr(service_forward_link, "_probe", lambda _target: probed.set())
     bridge.watchdog.start()
-    assert probed.wait(5)
+    assert probed.wait()
     _stop(bridge)
     assert not outputs
     assert bridge.pending == {1: "tools/call"}
@@ -452,7 +452,7 @@ def test_reconnect_replays_only_a_successful_initialize(monkeypatch, outcome):
             host_request(1, "tools/list", modern_params)
         host_request(2, "initialize", {"protocolVersion": "2025-11-25"})
         write_host({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        assert delivered.wait(5)
+        assert delivered.wait()
         with pytest.raises(EOFError):
             bridge.receive(first)
         assert first.era == ("legacy" if outcome == "accepted" else "modern")
@@ -466,7 +466,7 @@ def test_reconnect_replays_only_a_successful_initialize(monkeypatch, outcome):
         delivered.clear()
         host_request(3, "tools/list", params)
         host_request(4, "tools/call", {**params, "name": "start", "arguments": {}})
-        assert delivered.wait(5)
+        assert delivered.wait()
         with pytest.raises(EOFError):
             bridge.receive(second)
         transferred = {message["id"]: message for message in outputs if message.get("id") in (3, 4)}
@@ -474,7 +474,7 @@ def test_reconnect_replays_only_a_successful_initialize(monkeypatch, outcome):
         assert transferred[4]["result"] == {"structuredContent": {"session_id": "started-after-switch"}}
     finally:
         os.close(host)
-        bridge.reader.join(5)
+        bridge.reader.join()
         bridge.close()
 
 

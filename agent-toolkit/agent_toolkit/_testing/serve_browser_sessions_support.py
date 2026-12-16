@@ -201,10 +201,9 @@ _DETAIL_DISTANCE_FROM_END_JS = (
 
 async def _wait_record_notification(harness: _ScreenHarness, queue: asyncio.Queue[str], path: Path) -> None:
     try:
-        async with asyncio.timeout(5):
-            while True:
-                event = json.loads(await queue.get())
-                if event.get("type") == "record" and event.get("path") == str(path):
-                    return
+        while True:
+            event = json.loads(await queue.get())
+            if event.get("type") == "record" and event.get("path") == str(path):
+                return
     finally:
         await serve_sessions.unsubscribe(harness.sessions_context.state, queue)

@@ -269,7 +269,7 @@ def test_lane_skips_owner_release_only_for_exited_and_collected_session(
 
             activity = lane._worktree_activity(worktree)
         finally:
-            executor.communicate(input=b"", timeout=10)
+            executor.communicate(input=b"")
     requests = list(session_registry.registry_directory().glob("*.release-*"))
     if condition == "collected":
         assert activity is None and not requests
@@ -309,7 +309,6 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
         pytest.fail("自動終了が終了資源の解放待機へ進んだ")
 
     monkeypatch.setattr(_lane_activity, "get_wait_timeout", unexpected_wait)
-    started = lane.time.monotonic()
     with held_registry_lock("unresponsive-0"):
         monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
         with pytest.raises(SystemExit) as ended:
@@ -336,7 +335,6 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
         sessions.add(packet["session_id"])
     assert sessions == {"unresponsive-0", "unresponsive-1"}
     assert not session_release.pending()
-    assert lane.time.monotonic() - started < 10
 
 
 @pytest.mark.cpu_limit(

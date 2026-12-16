@@ -43,7 +43,7 @@ def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
             owner = service_forward_start(caller, source)
             with service_transport.connect(owner["endpoint"], owner["process"]) as peer:
                 service_transport.send(peer, _hello(environment, tmp_path, "prune-test"))
-                assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+                assert peer.poll(None) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
                 service_shutdown_order_test._initialize_mcp(peer, "prune-test")  # noqa: SLF001
                 with agents_generation_index.locked_index(directory) as data:
                     data["generations"][owner["generation"]].update(process=service_transport.process_identity(overwriter.pid))
@@ -57,7 +57,7 @@ def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
                 assert processes[0].poll() is None
             report = service_prune.prune(directory, wait_seconds=15.0)
             assert len(report.stopped) == 1, report
-            assert processes[0].wait(timeout=5) == 0
+            assert processes[0].wait() == 0
     finally:
         overwriter.kill()
         overwriter.wait()

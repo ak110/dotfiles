@@ -88,7 +88,7 @@ class TestSignalHandling:
             finally:
                 if proc.poll() is None:
                     proc.kill()
-                    proc.wait(timeout=5)
+                    proc.wait()
         assert "reentrant call" not in stderr_text, stderr_text
         assert proc.returncode == wait_ci.EXIT_INTERRUPTED
         assert "次の操作: 同じ引数で再実行すると待機を再開できる" in stderr_text

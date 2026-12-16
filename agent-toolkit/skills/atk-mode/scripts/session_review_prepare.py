@@ -654,10 +654,22 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         if improvement_rows
         else ""
     )
+    reflection_rows = [
+        (event["record"], event["line"], line) for event in timeline for line in event.get("reported_reflection_candidates", ())
+    ]
+    reflection_text = (
+        f"\n## 取り込んだ振り返り候補\n\n{len(reflection_rows)}件。"
+        "全量はbundle/timeline.jsonlのreported_reflection_candidates。\n"
+        + "\n".join(_clip_utf8(f"- {record}:{line}: {body}", 150) for record, line, body in reflection_rows[:10])
+        + "\n"
+        if reflection_rows
+        else ""
+    )
     candidate_text = (
         _candidates_document(candidates, summary, timeline, detail_command, single_failures)
         + unconfirmed_text
         + improvement_text
+        + reflection_text
     )
     hook_timings = _hook_timing_stats(session_id)
     hook_timings_path = bundle_dir / "hook-timings.jsonl"
@@ -733,6 +745,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         "partial": any(event["kind"] == "record-gap" for event in unresolved),
         "recovered_record_lines": recovered,
         "improvement_lines": list(dict.fromkeys(line for event in timeline for line in event.get("reported_improvements", []))),
+        "reflection_candidate_lines": list(dict.fromkeys(body for _, _, body in reflection_rows)),
         "elapsed_seconds": total.get("elapsed_seconds"),
         "compaction_count": compaction.get("count", 0),
     }

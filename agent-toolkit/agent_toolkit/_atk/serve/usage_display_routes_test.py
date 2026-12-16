@@ -112,7 +112,7 @@ async def test_rate_read_is_cached_and_does_not_hold_usage_read(usage_client, mo
         nonlocal calls
         calls += 1
         started.set()
-        if not release.wait(4):
+        if not release.wait():
             raise TimeoutError("レート取得の試験を終了できませんでした")
         return rate
 
@@ -318,7 +318,7 @@ async def test_display_refresh_waits_for_cli_and_reuses_only_matching_context(
         if getattr(local, "context", None) == cli_context:
             calls.append("cli")
             cli_started.set()
-            assert release_cli.wait(10)
+            assert release_cli.wait()
             return ["Claude: CLIで取得できない"]
         calls.append("display")
         return ["Codex: 画面で取得できない"]
@@ -451,7 +451,7 @@ async def test_antigravity_disconnect_keeps_ownership_of_the_active_read(usage_c
         if started.is_set():
             overlap.set()
         started.set()
-        assert release.wait(5)
+        assert release.wait()
         return []
 
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", read)
@@ -622,7 +622,7 @@ async def test_remote_account_setting_is_not_shown_with_a_read_started_before_sa
         value = saved["value"]
         if not started.is_set():
             loop.call_soon_threadsafe(started.set)
-            assert release.wait(10)
+            assert release.wait()
             finished.set()
         return {"usage": {"guard": value}}
 

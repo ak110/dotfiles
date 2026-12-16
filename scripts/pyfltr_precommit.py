@@ -20,8 +20,6 @@ lazy import pyfltr.verification_sync
 lazy import yaml
 lazy from agent_toolkit._atk import run_command
 lazy from agent_toolkit._common import delegated_session, inherited_venv, json_lines, process_tree
-lazy from agent_toolkit._common.shell_segments import extract_execution_pipelines
-lazy from agent_toolkit._common.shell_tokens import strip_redirections
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._testing import pytest_timeout_floor
 lazy from pyfltr.command import execution_slot, targets
@@ -60,71 +58,6 @@ _SCREEN_BROWSER_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
 )
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
-
-
-def _early_reader(tokens: tuple[str, ...]) -> str | None:
-    if not tokens:
-        return None
-    name = pathlib.PurePosixPath(tokens[0]).name
-    if name == "head":
-        return name
-    if name != "grep":
-        return None
-    args = iter(tokens[1:])
-    for token in args:
-        if token == "--":
-            break
-        if token in {"--quiet", "--silent", "--max-count"} or token.startswith("--max-count="):
-            return name
-        if token in {"--regexp", "--file", "--after-context", "--before-context", "--context", "--devices", "--directories"}:
-            next(args, None)
-        elif token.startswith("-") and not token.startswith("--"):
-            letters = token[1:]
-            for index, letter in enumerate(letters):
-                if letter in "qm":
-                    return name
-                if letter in "efABCDd":
-                    if index == len(letters) - 1:
-                        next(args, None)
-                    break
-    return None
-
-
-def _pipefail_candidate(source: str) -> str | None:
-    if "pipefail" not in source:
-        return None
-    enabled = False
-    for pipeline in extract_execution_pipelines(source, expand_shell=False):
-        segments = [strip_redirections(part.tokens) for part in pipeline]
-        if len(segments) == 1:
-            tokens = segments[0]
-            if len(tokens) == 3 and tokens[0] == "set" and tokens[1].endswith("o") and tokens[2] == "pipefail":
-                enabled = tokens[1].startswith("-")
-        elif enabled:
-            for tokens in segments[1:]:
-                if reader := _early_reader(tokens):
-                    return reader
-    return None
-
-
-def _observe_pipefail(files: list[str]) -> None:
-    root = pathlib.Path.cwd().resolve()
-    for name in files:
-        if not name.endswith((".sh", ".bash", ".sh.tmpl")):
-            continue
-        try:
-            path = (root / name).resolve()
-            if not path.is_relative_to(root):
-                continue
-            reader = _pipefail_candidate(path.read_text(encoding="utf-8"))
-        except OSError, UnicodeError:
-            continue
-        if reader is not None:
-            print(
-                f"{name}: pipefailと後段{reader}の早期終了が重なる候補。"
-                "前段の結果を確認し、必要なら全入力を読むか生成と検索を分ける。",
-                file=sys.stderr,
-            )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -231,7 +164,9 @@ def main(argv: list[str] | None = None) -> int:
 def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     if args.static_record is not None:
         return _record_static(pyfltr, args.files, args.static_record)
-    _observe_pipefail(args.files)
+    import _pyfltr_precommit_pipefail  # noqa: PLC0415
+
+    _pyfltr_precommit_pipefail.observe(args.files)
     if (saved := os.environ.get(_STATIC_RECORD_ENV)) is not None and _has_static_result(pyfltr, args.files, saved):
         return 0
     return _run_fast(args.files, env=_static_environment())
@@ -512,9 +447,12 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     )
     if tests:
         import _pyfltr_precommit_statusline  # noqa: PLC0415
+        import verification_records  # noqa: PLC0415
 
         if statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS):
             return statusline
+        if impact_error := verification_records.check_integration_impact_record(root, commit):
+            return impact_error
     changes = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--diff-filter=AMT", commit, "HEAD", "--"],
         root,
@@ -549,11 +487,19 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         )
     if not paths and not deleted:
         print(f"{label}: 検査対象の変更ファイルなし")
+        if not tests:
+            import verification_records  # noqa: PLC0415
+
+            verification_records.record_review_static_for_head(root, commit)
         return 0
     config = load_config(config_dir=root)
     excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
     if not tests:
-        return _run_review_static(root, executable, excluded, paths, config, label=label)
+        if (code := _run_review_static(root, executable, excluded, paths, config, label=label)) == 0:
+            import verification_records  # noqa: PLC0415
+
+            verification_records.record_review_static_for_head(root, commit)
+        return code
     changed_tests = [path for path in paths if path.endswith("_test.py")]
     changed_tests += [path for path in _screen_script_tests(root, paths) if path not in changed_tests]
     print(f"{_INPUTS_LINE}{_inputs_identity()}", flush=True)

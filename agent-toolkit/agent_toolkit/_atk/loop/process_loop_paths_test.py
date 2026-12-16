@@ -83,7 +83,7 @@ class _Agents:
     def throughput_shortfall(self, now: float) -> list[str]:
         return []
 
-    def open_failure(self, proposal: str, title: str) -> str:
+    def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
         raise AssertionError(title)
 
     def close_failure(self, proposal: str, name: str | None) -> None:

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import subprocess
 import sys
 from typing import Any
 
@@ -9,7 +11,12 @@ import pytest
 
 from agent_toolkit._atk import lane_activity, lane_records, lane_worktree_cleanup
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
+from agent_toolkit._testing.lane_integration_support import (
+    _cleanup_integration_manifest,
+    _finalize_lane_for_cleanup,
+    _integration_args,
+    _integration_selection,
+)
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -18,6 +25,202 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+
+
+_GENERATE_HYPOTHESIS_CACHE = """\
+import fractions
+
+from hypothesis.configuration import storage_directory
+from hypothesis.database import DirectoryBasedExampleDatabase
+from hypothesis.internal.charmap import charmap, intervals_from_codec
+from hypothesis.internal.constants_ast import constants_from_module
+
+examples = storage_directory("examples")
+examples.create_if_missing()
+DirectoryBasedExampleDatabase(examples.path).save(b"toy-key", b"toy-value")
+charmap()
+intervals_from_codec("ascii")
+constants_from_module(fractions)
+"""
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "signature",
+        "short-signature",
+        "extra-signature",
+        "unreadable-signature",
+        "legacy",
+        "invalid-legacy",
+        "legacy-extra",
+        "legacy-unrecognized",
+        "legacy-empty-dir",
+        "entry-limit",
+        "file-limit",
+        "tree-limit",
+        "manifest-limit",
+        "manifest-duplicate-root",
+        "manifest-duplicate-files",
+        "manifest-duplicate-entry",
+        "manifest-nonfinite",
+        "manifest-extra-field",
+        "example-dir",
+        "unicode-leaf",
+        "unicode-data",
+        "link",
+        "junction",
+        "dirty",
+        "pending",
+        "live",
+        "other",
+        "late-ignored",
+    ],
+)
+def test_early_delete_hypothesis_cache(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    idle_lane: None,
+    case: str,
+) -> None:
+    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selection, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    assert worktree.resolve().is_relative_to(tmp_path.resolve())
+    (worktree / ".gitignore").write_text("/.hypothesis/\n/another-cache/\n", encoding="utf-8")
+    (worktree / "feature.txt").write_text("統合済み\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "統合対象")
+    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
+    code, result, err = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert code == 0 and result["phase"] == "finalized", err
+    cache = worktree / ".hypothesis"
+    subprocess.run(
+        [sys.executable, "-c", _GENERATE_HYPOTHESIS_CACHE],
+        check=True,
+        cwd=worktree,
+        env={**os.environ, "HYPOTHESIS_STORAGE_DIRECTORY": str(cache)},
+    )
+    assert (cache / ".gitignore").is_file() and (cache / "constants").is_dir() and (cache / "unicode_data").is_dir()
+    path = pathlib.Path(record["record_path"])
+    signature = cache / ".gitignore"
+    if case == "signature":
+        signature.write_bytes(b"*\n")
+    elif case == "short-signature":
+        signature.write_bytes(signature.read_bytes().splitlines()[0] + b"\n")
+    elif case == "extra-signature":
+        signature.write_bytes(signature.read_bytes() + b"manual\n")
+    elif case == "unreadable-signature":
+        opened = pathlib.Path.open
+
+        def open_file(self: pathlib.Path, *args: Any, **kwargs: Any) -> Any:
+            if self == signature:
+                raise PermissionError("権限なし")
+            return opened(self, *args, **kwargs)
+
+        monkeypatch.setattr(pathlib.Path, "open", open_file)
+    elif case.startswith("legacy") or case.startswith("manifest-") or case == "invalid-legacy":
+        if case == "legacy-empty-dir":
+            (cache / "examples" / "0000000000000000").mkdir()
+        if case == "legacy-unrecognized":
+            (cache / "another").write_bytes(b"keep")
+        files = {p.relative_to(cache): (p.read_bytes(), 0o644) for p in cache.rglob("*") if p.is_file()}
+        marker = cache / lane_worktree_cleanup.PROJECTION_MANIFEST
+        marker.write_bytes(lane_worktree_cleanup.projection_manifest(cache.name, files)[0])
+        if case == "invalid-legacy":
+            marker.write_bytes(b"{}")
+        elif case == "legacy-extra":
+            (cache / "another").write_bytes(b"keep")
+        elif case == "manifest-limit":
+            monkeypatch.setattr(lane_worktree_cleanup, "_HYPOTHESIS_MANIFEST_BYTES", marker.stat().st_size - 1)
+        elif case == "manifest-duplicate-root":
+            marker.write_bytes(b'{"root":"other",' + marker.read_bytes()[1:])
+        elif case == "manifest-duplicate-files":
+            marker.write_bytes(b'{"files":{},' + marker.read_bytes()[1:])
+        elif case == "manifest-duplicate-entry":
+            raw = marker.read_bytes()
+            marker.write_bytes(raw.replace(b'"files": {', b'"files": {".gitignore":"not a digest",'))
+        elif case == "manifest-nonfinite":
+            marker.write_bytes(b'{"unknown":NaN,' + marker.read_bytes()[1:])
+        elif case == "manifest-extra-field":
+            marker.write_bytes(b'{"unknown":0,' + marker.read_bytes()[1:])
+    elif case == "entry-limit":
+        monkeypatch.setattr(lane_worktree_cleanup, "_HYPOTHESIS_MAX_ENTRIES", 3)
+    elif case == "file-limit":
+        monkeypatch.setattr(lane_worktree_cleanup, "_HYPOTHESIS_FILE_BYTES", 32)
+    elif case == "tree-limit":
+        monkeypatch.setattr(lane_worktree_cleanup, "_HYPOTHESIS_TREE_BYTES", 32)
+    elif case == "example-dir":
+        (cache / "examples" / "manual").mkdir()
+        (cache / "examples" / "manual" / "manual").write_bytes(b"keep")
+    elif case == "unicode-leaf":
+        (version,) = (cache / "unicode_data").iterdir()
+        (version / "project-notes.json.gz").write_bytes(b"keep")
+    elif case == "unicode-data":
+        (version,) = (cache / "unicode_data").iterdir()
+        (version / "charmap.json.gz").write_bytes(b"wrong content")
+    elif case == "link":
+        outside = tmp_path / "keep.txt"
+        outside.write_bytes(b"outside")
+        try:
+            (cache / "constants" / "0000000000000000").symlink_to(outside)
+        except OSError:
+            if sys.platform == "win32":
+                pytest.skip("Windowsでシンボリックリンクを作成できない")
+            raise
+    elif case == "junction":
+        if sys.platform != "win32":
+            pytest.skip("Windowsのjunctionだけを対象にする")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_bytes(b"outside")
+        junction = cache / "examples" / "0000000000000000"
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(junction), str(outside)], check=True, capture_output=True)
+        assert junction.is_junction()
+    elif case == "dirty":
+        (worktree / "feature.txt").write_bytes(b"uncommitted")
+    elif case == "pending":
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        saved["selection_file"] = None
+        saved["wis"].append("20261023-000000-002.md")
+        lane_records.save(path, saved)
+    elif case == "live":
+        monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_k: "使用中")
+    elif case == "other":
+        (worktree / "another-cache").mkdir()
+        (worktree / "another-cache" / "keep").write_bytes(b"keep")
+    elif case == "late-ignored":
+        eligibility = lane_worktree_cleanup.eligibility
+        checks = 0
+
+        def judge(*args: Any, **kwargs: Any) -> lane_worktree_cleanup.WorktreeData:
+            nonlocal checks
+            checks += 1
+            if checks == 2:
+                (cache / "manual").write_bytes(b"late")
+            return eligibility(*args, **kwargs)
+
+        monkeypatch.setattr(lane_worktree_cleanup, "eligibility", judge)
+
+    before = path.read_bytes()
+    if case == "valid":
+        saved = json.loads(before)
+        default = lane_worktree_cleanup.inspect_registered_worktree(saved, worktree, lane_records.worktrees(repo))
+        assert ".hypothesis" in str(default.reason)
+    code, result, err = _invoke(capsys, "delete", "--early", "--record", str(path))
+    if case in {"valid", "legacy"}:
+        assert code == 0 and result["removed"] == ["lane-01"], (result, err)
+        assert not worktree.exists() and not path.exists()
+    else:
+        assert code == 1 and result["retained"], (result, err)
+        assert path.read_bytes() == before and cache.is_dir() and worktree.exists()
+        if case == "link":
+            assert (tmp_path / "keep.txt").read_bytes() == b"outside"
+        if case == "junction":
+            assert (tmp_path / "outside" / "keep.txt").read_bytes() == b"outside"
+        if case == "late-ignored":
+            assert (cache / "manual").read_bytes() == b"late"
 
 
 @pytest.mark.parametrize("name", ["feature.txt", "new.txt"])

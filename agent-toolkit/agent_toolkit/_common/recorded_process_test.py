@@ -65,7 +65,7 @@ def test_root_exit_with_unreclaimed_descendant_is_failure_and_retry_reclaims(
         monkeypatch.setattr(process_tree, "stop_tree", real_stop_tree)
 
         assert recorded_process.stop_recorded_executor(identity) is None
-        assert child.wait(timeout=10) is not None
+        assert child.wait() is not None
         assert not reclaim_records.path(identity.pid, identity.create_time).exists()
 
 
@@ -88,7 +88,7 @@ def test_unconfirmed_generation_stop_is_kept_until_record_is_removed(
         # 生存する所有対象は回収し直すが、起点から辿れない子孫の有無は再試行で確かめられない。
         second = recorded_process.stop_recorded_executor(identity)
         assert second is not None and str(record_path) in second
-        assert child.wait(timeout=10) is not None
+        assert child.wait() is not None
         assert reclaim_records.pending(identity.pid, identity.create_time)
         third = recorded_process.stop_recorded_executor(identity)
         assert third is not None and str(record_path) in third

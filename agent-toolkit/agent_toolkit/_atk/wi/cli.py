@@ -411,6 +411,7 @@ def dispatch(
             "tell": lambda: _loop_cli.cmd_tell(args, home),
             "judgment": lambda: _loop_cli.cmd_judgment(args),
             "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),
+            "dotfiles-candidate": lambda: _loop_cli.cmd_dotfiles_candidate(args),
             "handoff": lambda: _loop_cli.cmd_handoff(args),
             "exec": lambda: _loop_cli.cmd_exec(args),
             "stop": _loop_cli.cmd_stop,

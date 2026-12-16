@@ -35,7 +35,7 @@ def ended_owner_token(monkeypatch: pytest.MonkeyPatch) -> str:
     このトークンに限って`ownership.owner_alive`を死亡と答えさせ、他のトークンの判定は変えない。
     """
     with subprocess.Popen([sys.executable, "-c", "pass"]) as owner:
-        owner.wait(timeout=10)
+        owner.wait()
     token = f"{owner.pid} "
     judged = managed_temp_ownership.owner_alive
 

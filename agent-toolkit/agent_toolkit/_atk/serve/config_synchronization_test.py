@@ -100,7 +100,7 @@ async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, m
                 return None
             calls.append("sync")
             loop.call_soon_threadsafe(started.set)
-            assert allow_finish.wait(timeout=5)
+            assert allow_finish.wait()
             finished.set()
             return True
 
@@ -213,7 +213,7 @@ async def test_shutdown_cancels_unstarted_sync_in_running_worker(
         def background_sync(self, begin: typing.Callable[[], bool]) -> bool | None:
             loop.call_soon_threadsafe(worker_entered.set)
             try:
-                assert release_worker.wait(timeout=10)
+                assert release_worker.wait()
                 return super().background_sync(begin)
             finally:
                 loop.call_soon_threadsafe(worker_finished.set)

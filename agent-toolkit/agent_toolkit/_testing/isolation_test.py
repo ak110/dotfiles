@@ -631,7 +631,7 @@ def test_own_process_tree_lists_only_descendants_without_reading_other_processes
         finally:
             assert child.stdin is not None
             child.stdin.close()
-            child.wait(timeout=10)
+            child.wait()
 
 
 @pytest.mark.parametrize(
@@ -740,7 +740,7 @@ def test_children_of_the_test_process_are_listed_by_psutil_itself() -> None:
         finally:
             assert child.stdin is not None
             child.stdin.close()
-            child.wait(timeout=10)
+            child.wait()
 
 
 def test_loopback_connections_are_not_refused() -> None:

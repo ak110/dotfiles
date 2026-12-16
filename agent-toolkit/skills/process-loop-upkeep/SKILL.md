@@ -105,20 +105,14 @@ WIは拡張子まで含むファイル名に表題を添える。
 
 処理中のリポジトリがdotfilesかどうか、このホストが公開を担当するかによらず行い、自ホストだけを更新する。
 
-1. `git rev-parse --abbrev-ref @{upstream}`で追跡ref（例: `origin/develop`）を確かめ、追跡先を`git fetch`する。
-   Gitの履歴は取得した追跡refで読み、GitHubの`--branch`と版照会の`--published-branch`にはリモート名を含まない枝名（例: `develop`）を使う。
-2. dotfilesの`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従って公開候補の完全OIDを選ぶ。
-   - `develop`: `gh run list -R <owner/repo> --commit <完全OID> --branch develop --event push --workflow CI`で照会する。
-     各runの`gh api repos/<owner/repo>/actions/runs/<run ID>/attempts/1`で、該当するpushの初回試行が完了・成功したことを確かめる。
-     対象が0件、取得不能、初回が未完了・失敗・取消であれば、そのOIDは選ばない。
-     先端が未検収なら、追跡refの祖先のうち同じ根拠を満たす最新のOIDを選ぶ。
-     成功したrunの一覧から祖先候補を探した場合も、反映前に同じ条件で初回を確認する。
-   - `master`: 既存のリリースの検収を終えた最新のOIDを使う。
-     リリースの検収が済んでいない先端や祖先を、CIの成功だけで候補にしない。
-
-   候補で`atk serve versions --published <OID> --published-branch <枝名>`を実行する。
-   前回の`update-dotfiles`が終了0で、照会が成功したか、`atk serve`の公開OIDの包含を確認できてHEADとの差だけが残る場合は更新しない。
-3. 実行するときは、担当への指示を出し終えた区切りでオーケストレーター自身が`update-dotfiles --published-head <候補>`（Windowsは通常ユーザー権限の`update-dotfiles.cmd`）を実行し、終了コードと手順2の照会の一致を確かめる。
+1. `atk wi process-loop dotfiles-candidate --json`で追跡先のfetch・検収済み公開候補の選定・`atk serve versions`との照合を実行する（スーパーバイザーの自動更新と同じ共通実装を使う）。
+   - `develop`: 追跡refの祖先のうち、pushイベントのCI初回試行が完了・成功した最新の完全OIDを選ぶ。
+   - `master`: リリース検収済みの追跡refの先端を選ぶ。
+2. 状態が`up_to_date`なら更新しない。
+   `no_candidate`か`error`なら更新せず、理由を記録して次の期日で再確認する。
+   `update`なら手順3へ進む。
+3. 実行するときは、担当への指示を出し終えた区切りでオーケストレーター自身が`update-dotfiles --published-head <候補>`（Windowsは通常ユーザー権限の`update-dotfiles.cmd`）を実行する。
+   終了コードと`atk serve versions --published <候補> --published-branch <枝名>`の一致を確かめる。
    同時の実行は`update-dotfiles`自身の排他に任せる。
    `atk serve`の稼働版が公開OIDを含む場合でも、起動時のコミットが公開OIDと異なり、作業ツリーのHEADとも異なれば照会は終了1となる。
    HEADとの差だけが残る場合は更新・再起動を繰り返さず、全サービスの検収も未達のままとする。

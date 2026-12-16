@@ -209,7 +209,7 @@ def test_discard_declared_at_creation_lets_retry_remove_changes_after_owner_exit
         undeclared = trial_worktree.create(repo, _target("undeclared"), owner=identity)
         for trial in (declared, undeclared):
             (trial.path / "note.txt").write_text("試験の出力", encoding="utf-8")
-        owner.communicate(timeout=10)
+        owner.communicate()
     _wait_gone(identity)
     results = {result.path: result for result in _retry()}
     assert results[declared.path].removed
@@ -227,7 +227,7 @@ def test_held_group_trial_keeps_unintegrated_work_after_owner_exit_until_consume
         assert group.ref is not None
         (group.path / "tracked.txt").write_text("群の成果\n", encoding="utf-8")
         produced = git_repository.commit_all(group.path, "群の成果")
-        owner.communicate(timeout=10)
+        owner.communicate()
     _wait_gone(identity)
     assert not _one_retry().removed
     assert git_repository.git_output(repo, "rev-parse", group.ref) == produced
@@ -257,7 +257,7 @@ def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(re
         held = trial_worktree.create(repo, area / "held", owner=identity, hold=True)
         (held.path / "uncommitted.txt").write_text("未統合の変更", encoding="utf-8")
         owners.append(identity)
-        owner.communicate(timeout=10)
+        owner.communicate()
     _wait_gone(identity)
     (area / sweep.OWNER_FILE).write_text(str(owners[0].pid), encoding="ascii")
 
@@ -304,7 +304,7 @@ def test_cli_creates_and_finishes_trial_owned_by_given_process(repo, capsys):
         result = json.loads(captured.out)
         assert captured.err == "" and result["path"] == str(target) and result["removed"] is False
         assert "所有プロセス" in result["reason"]
-        owner.communicate(timeout=10)
+        owner.communicate()
     _wait_gone(identity)
     with pytest.raises(SystemExit) as finished:
         atk.main(["trial-worktree", "finish", created["id"], "--expected-path", str(target)])
@@ -456,7 +456,7 @@ def test_sweep_retention_diagnostics_replace_previous_results(repo, monkeypatch)
         held = trial_worktree.create(repo, _target("held"), owner=identity, hold=True)
         (held.path / "uncommitted.txt").write_text("未保存", encoding="utf-8")
         finished = trial_worktree.create(repo, _target("done"), owner=identity)
-        owner.communicate(timeout=10)
+        owner.communicate()
     _wait_gone(identity)
     report = paths.state_root() / ".sweep" / "last-trial-sweep.json"
     result = sweep.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep)
@@ -593,7 +593,7 @@ def test_sweep_auto_recovers_clean_integrated_trial_after_owner_exit(repo, monke
         (trial.path / "tracked.txt").write_text(f"統合済み成果-{hold}\n", encoding="utf-8")
         git_repository.commit_all(trial.path, "統合される成果")
         git_repository.run_git(repo, "merge", "--ff-only", trial.ref)
-        owner.communicate(timeout=10)
+        owner.communicate()
     _wait_gone(identity)
 
     results = _retry()
@@ -619,7 +619,7 @@ def test_sweep_retains_unintegrated_dirty_or_active_trial(repo, monkeypatch, obs
             results = _retry()
             assert len(results) == 1 and not results[0].removed and "所有プロセスが生存" in results[0].reason
             assert trial.path.is_dir()
-        owner.communicate(timeout=10)
+        owner.communicate()
     _wait_gone(identity)
     if obstacle != "owner_alive":
         results = _retry()

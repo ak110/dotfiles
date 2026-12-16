@@ -810,3 +810,59 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     data = snapshot.collect()
     print(snapshot.dumps_json(data) if args.json else snapshot.format_text(data))
     return 0
+
+
+def build_dotfiles_candidate_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--repo",
+        type=pathlib.Path,
+        default=None,
+        help="dotfilesのローカル作業ツリーのパス（省略時は~/dotfiles）",
+    )
+    parser.add_argument("--no-fetch", action="store_true", help="git fetchを省略して手元の追跡refから選定する")
+    parser.add_argument(
+        "--no-versions",
+        action="store_true",
+        help="atk serve versionsによる現行配布物との比較を省略する（省略時、候補があれば状態はupdateになる）",
+    )
+    parser.add_argument("--json", action="store_true", help="機械可読なJSONで出力する")
+
+
+def cmd_dotfiles_candidate(args: argparse.Namespace) -> int:
+    """自ホストのdotfilesの検収済み公開候補を選定して出力する。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.loop import dotfiles_update  # noqa: PLC0415
+    from agent_toolkit._common import storage_locations  # noqa: PLC0415
+
+    repo = (args.repo or (storage_locations.home() / "dotfiles")).expanduser()
+    result = dotfiles_update.select_candidate(
+        repo,
+        fetch=not args.no_fetch,
+        check_versions=not args.no_versions,
+    )
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "status": result.status,
+                    "candidate": result.candidate,
+                    "branch": result.branch,
+                    "reason": result.reason,
+                },
+                ensure_ascii=False,
+            )
+        )
+    else:
+        print(f"状態: {result.status}")
+        if result.branch:
+            print(f"系統: {result.branch}")
+        if result.candidate:
+            print(f"候補: {result.candidate}")
+        if result.reason:
+            print(f"理由: {result.reason}")
+    if result.status == "error":
+        outcome.report_failure(
+            result.reason or "自ホストのdotfilesの公開候補を選定できない",
+            next_action="対象の作業ツリーのupstreamとghの認証を確かめて再実行する",
+        )
+        return 1
+    return 0

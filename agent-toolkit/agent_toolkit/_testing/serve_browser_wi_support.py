@@ -299,7 +299,7 @@ async def _saved_mutation_commit_failure(
                 return
             list_reloaded.clear()
             response = await route.fetch()
-            await asyncio.wait_for(list_reloaded.wait(), timeout=10)
+            await list_reloaded.wait()
             await route.fulfill(response=response)
             mutation_finished.set()
 
@@ -309,9 +309,9 @@ async def _saved_mutation_commit_failure(
     async with page.expect_response(lambda response: response.request.method != "GET" and response.status == 500) as pending:
         await page.locator(submit).click()
     assert (await (await pending.value).json())["code"] == "sync_incomplete"
-    await asyncio.wait_for(list_reloaded.wait(), timeout=10)
+    await list_reloaded.wait()
     if timing == "during":
-        await asyncio.wait_for(mutation_finished.wait(), timeout=10)
+        await mutation_finished.wait()
     if operation in {"create", "batch"}:
         alert = page.locator("#create-alert")
         await playwright.async_api.expect(alert).to_contain_text("登録済み")

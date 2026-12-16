@@ -632,13 +632,11 @@ def test_job_retrieval_does_not_wait_on_denied_result(
     user = f"*{windows_security.user_sid()}"
     # 本文の読取（RD）だけを拒否する。READ_CONTROLまで拒否すると、後で拒否の項目を外せない。
     subprocess.run(["icacls", str(result), "/deny", f"{user}:(RD)"], check=True, capture_output=True, timeout=30)
+    monkeypatch.setattr(update_dotfiles_job.time, "sleep", lambda _seconds: pytest.fail("権限の拒否を共有違反として読み直した"))
     try:
-        started = time.monotonic()
         assert update_dotfiles_job.main(["job", job.name]) == 1
-        elapsed = time.monotonic() - started
     finally:
         subprocess.run(["icacls", str(result), "/remove:d", user], check=True, capture_output=True, timeout=30)
-    assert elapsed < 2, f"権限の拒否を共有違反として{elapsed:.1f}秒読み直した"
     assert "更新jobを取得・開始できません" in capsys.readouterr().err
 
 

@@ -67,7 +67,6 @@ def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data
         ],
         check=False,
         capture_output=True,
-        timeout=10,
     )
     assert result.returncode == 0, result.stderr
     assert lane_launch_cache.recognized(cache)

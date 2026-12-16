@@ -49,11 +49,11 @@ async def _owned_async_child(*args: Any, **kwargs: Any) -> AsyncGenerator[asynci
         try:
             if process.stdin is not None:
                 process.stdin.close()
-            await asyncio.wait_for(process.communicate(), timeout=5)
+            await process.communicate()
         except BaseException:
             if process.returncode is None:
                 process.kill()
-            await asyncio.wait_for(process.communicate(), timeout=5)
+            await process.communicate()
             raise
 
 

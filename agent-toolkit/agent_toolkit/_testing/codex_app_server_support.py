@@ -38,11 +38,10 @@ class FakeAppServer:
         return [record for record in records if event is None or record["event"] == event]
 
     async def complete_turn(self, thread_id: str, turn_id: str) -> None:
-        async with asyncio.timeout(10):
-            while not (
-                ready := [row for row in self.events("turn/ready") if row["thread"] == thread_id and row["turn"] == turn_id]
-            ):
-                await asyncio.sleep(0.01)
+        while not (
+            ready := [row for row in self.events("turn/ready") if row["thread"] == thread_id and row["turn"] == turn_id]
+        ):
+            await asyncio.sleep(0.01)
         pathlib.Path(ready[-1]["release"]).touch()
 
     def server_pid(self, thread_id: str) -> int:

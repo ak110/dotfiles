@@ -23,6 +23,13 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
         waits.append(f"利用上限の解除待ち（{display_time.format_display_time(until)}に起動を試す）")
     if isinstance(handoff := state.get("pending_handoff"), dict):
         waits.append(f"交代の途中（理由: {handoff.get('reason') or '不明'}）")
+    if isinstance(dist := state.get("distribution_update_status"), dict) and dist.get("status") in {
+        "failed",
+        "no_candidate",
+        "up_to_date",
+    }:
+        reason = dist.get("reason") or "理由不明"
+        waits.append(f"起動失敗時の配布物更新（{dist.get('status')}）: {reason}")
     return waits
 
 

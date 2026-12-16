@@ -76,7 +76,7 @@ def test_same_session_updates_share_lock_across_tempdirs(monkeypatch: pytest.Mon
     failures: list[str] = []
 
     def writer() -> None:
-        ready.wait(timeout=5)
+        ready.wait()
         for _ in range(20):
 
             def increment(current: dict) -> dict:
@@ -91,7 +91,7 @@ def test_same_session_updates_share_lock_across_tempdirs(monkeypatch: pytest.Mon
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=5)
+        thread.join()
     for thread in threads:
         assert not thread.is_alive()
     assert not failures
@@ -122,7 +122,7 @@ def test_transcript_preparation_keeps_shared_lock_available(monkeypatch: pytest.
 
     def read_bytes(path: str, *, offset: int = 0) -> bytes | None:
         reading.set()
-        assert release.wait(timeout=5)
+        assert release.wait()
         return original(path, offset=offset)
 
     def mutate() -> None:
@@ -134,14 +134,14 @@ def test_transcript_preparation_keeps_shared_lock_available(monkeypatch: pytest.
     mutation = threading.Thread(target=mutate)
     preparation.start()
     try:
-        assert reading.wait(timeout=5)
+        assert reading.wait()
         mutation.start()
-        assert mutation_done.wait(timeout=2)
+        assert mutation_done.wait()
     finally:
         release.set()
-        preparation.join(timeout=5)
+        preparation.join()
         if mutation.ident is not None:
-            mutation.join(timeout=5)
+            mutation.join()
     assert not preparation.is_alive()
     assert not mutation.is_alive()
     assert inherited == [True]
@@ -443,19 +443,19 @@ class TestSweepStaleStates:
 
         def _refresh(current: dict) -> dict:
             update_started.set()
-            assert allow_update.wait(timeout=5)
+            assert allow_update.wait()
             return {**current, "refreshed": True}
 
         update = threading.Thread(target=update_state, args=(session_id, _refresh))
         update.start()
-        assert update_started.wait(timeout=5)
+        assert update_started.wait()
         sweep = threading.Thread(target=sweep_stale_states, name="state-sweep")
         sweep.start()
-        assert sweep_waiting_for_lock.wait(timeout=5)
+        assert sweep_waiting_for_lock.wait()
         allow_update.set()
 
-        update.join(timeout=5)
-        sweep.join(timeout=5)
+        update.join()
+        sweep.join()
         assert not update.is_alive()
         assert not sweep.is_alive()
         assert read_state(session_id) == {"expired": True, "refreshed": True}

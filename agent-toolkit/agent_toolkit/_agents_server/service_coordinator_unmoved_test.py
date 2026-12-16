@@ -60,7 +60,7 @@ def _cleanup():
     for child in children:
         if child.poll() is None:
             child.kill()
-            child.wait(10)
+            child.wait()
 
 
 @pytest.mark.asyncio

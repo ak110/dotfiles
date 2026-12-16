@@ -133,6 +133,32 @@ def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
     return "; ".join(f"{engine}: {re.sub(r'[0-9]+', '#', reason)}" for engine, reason in sorted(other.items())) or launch.state
 
 
+def launch_failure_auth(launch: Launch, excluded: Iterable[str] = ()) -> dict[str, Any]:
+    """起動の不成立の原因が認証の失敗かを、数字置換前の生の除外理由から分類する。  pyfltr: allow-comment"""
+    skipped = set(excluded)
+    auth_engines: set[str] = set()
+    other_found = False
+    for item in _launch_exclusions(launch):
+        if item.engine in skipped or item.quota:
+            continue
+        if quota_failure.authentication_reason(item.reason):
+            auth_engines.add(item.engine)
+        else:
+            other_found = True
+    if not auth_engines:
+        return {"kind": "none", "engines": []}
+    return {"kind": "mixed" if other_found else "all", "engines": sorted(auth_engines)}
+
+
+def stops_failure_auth(state: State) -> dict[str, Any]:
+    """休止に入る時に数えた停止のうち、認証の失敗が占める割合を分類する。  pyfltr: allow-comment"""
+    if not state.failures or not state.auth_stops:
+        return {"kind": "none", "engines": []}
+    engines = sorted({str(engine) for _, engine in state.auth_stops if engine})
+    kind = "all" if len(state.auth_stops) >= len(state.failures) else "mixed"
+    return {"kind": kind, "engines": engines}
+
+
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
 
@@ -217,7 +243,7 @@ class Operations(Protocol):
     def wake_status(self, session_id: str, delivery_id: str) -> WakeResult: ...
     def release_predecessor(self, session_id: str) -> bool: ...
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
-    def open_failure(self, proposal: str, title: str) -> str: ...
+    def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
     def close_failure(self, proposal: str, name: str | None) -> None: ...
     def read_service_load(self) -> service_load.Snapshot | None: ...
     def registered_lanes(self) -> set[str] | None:
@@ -362,6 +388,12 @@ class State:
     """`failures`のうち、従量課金だけで試した接続で動いた会話の停止（時刻とengineの組）。  pyfltr: allow-comment"""
     limit_stops: list[list[Any]] = dataclasses.field(default_factory=list)
     """`failures`のうち、利用上限に起因する停止（時刻、engine、復旧を見込む時刻の組）。  pyfltr: allow-comment"""
+    auth_stops: list[list[Any]] = dataclasses.field(default_factory=list)
+    """`failures`のうち、認証の失敗と判定した停止（時刻、engineの組）。  pyfltr: allow-comment"""
+    distribution_update_attempted: list[str] = dataclasses.field(default_factory=list)
+    """起動失敗の継続中に`update-dotfiles`を試行済みの公開候補OID。同じ候補で繰り返さない。  pyfltr: allow-comment"""
+    distribution_update_status: dict[str, Any] | None = None
+    """起動失敗の継続中に行った自ホスト配布物更新の直近の結果。statusとlogsの表示に使う。  pyfltr: allow-comment"""
     failure_pause_cause: str | None = None
     """休止の原因が利用上限の時の、原因と復旧の見込み。表示だけに使う。  pyfltr: allow-comment"""
     quota_seen: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)

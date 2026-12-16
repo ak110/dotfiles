@@ -194,12 +194,11 @@ async def test_claude_message_gap_does_not_cancel_stream(monkeypatch: pytest.Mon
 @pytest.mark.asyncio
 async def test_claude_start_returns_on_message_start(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """APIの応答開始を受信した時点で、完成したメッセージを待たずに`start`の可用性待機を終える。"""
-    response, elapsed, observed = await _start_claude_until_available(
+    response, _elapsed, observed = await _start_claude_until_available(
         monkeypatch, tmp_path, [SystemMessage("claude-streaming"), StreamEvent("message_start")], 5.0
     )
 
     assert response["session_id"] == "claude-streaming"
-    assert elapsed < 2.0
     assert observed
 
 

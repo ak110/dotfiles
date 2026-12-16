@@ -8,7 +8,7 @@ dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなC
 このリポジトリのコマンド（`update-dotfiles`など）はユーザーが使うツールである。
 `atk`の入口（サブコマンド・オプション・画面）を変える・残す・撤去するときや、その要否を判断するときは、`docs/development/concepts-user-entrypoints.md`を読む。
 設計・実装・レビューでは、同じユーザーの悪意あるプロセスやUACを越える攻撃を脅威モデルに含めない。
-Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロジェクトのモジュールや依存を使うなら `uv run --frozen python` で起動する。
+Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-project python`、プロジェクトのモジュールや依存を使うなら `uv run --frozen python` で起動する。
 規範中の `python -c` は呼び方の例であり、実行ファイル `python` の存在を前提にしない。
 
 ## 変更する対象から選ぶ

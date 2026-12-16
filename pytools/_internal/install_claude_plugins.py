@@ -170,7 +170,7 @@ def _install_plugins(
         if raw_data is None:
             raw_data = _get_installed_plugins_raw()
             if raw_data is None:
-                logger.info(
+                logger.warning(
                     log_format.format_status(
                         "plugins",
                         "インストール済み plugin 一覧の取得に失敗したためスキップ。`update-dotfiles`を再実行する",
@@ -474,7 +474,7 @@ def _prerequisites_ok() -> bool:
         )
         return False
     if common.resolve_executable("uv", preferred_directories=(Path.home() / ".local" / "bin",)) is None:
-        logger.info(
+        logger.warning(
             log_format.format_status(
                 "plugins",
                 "uv CLI 未検出のためスキップ (plugin hook はuvプロジェクトを使う)。"
@@ -573,7 +573,7 @@ def _read_target_info(dotfiles_root: Path) -> tuple[dict[str, str], set[str]]:
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
-        logger.info(
+        logger.warning(
             log_format.format_status(
                 "plugins",
                 f"marketplace.json の読み込みに失敗: {e}。"
@@ -624,7 +624,7 @@ def _uninstall_deprecated(name: str, raw_data: object) -> bool:
     if result is not None and result.returncode == 0:
         logger.info(log_format.format_status(name, "deprecated のためアンインストールしました"))
         return True
-    logger.info(
+    logger.warning(
         log_format.format_status(
             name,
             f"アンインストールに失敗: {common.format_cli_error(result)}。"
@@ -654,7 +654,7 @@ def _install_plugin(name: str) -> bool:
             timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
         )
         if result is None or result.returncode != 0:
-            logger.info(
+            logger.warning(
                 log_format.format_status(
                     name,
                     f"install に失敗: {common.format_cli_error(result)}。"
@@ -679,7 +679,7 @@ def _update_plugin(name: str) -> bool:
             timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
         )
         if result is None or result.returncode != 0:
-            logger.info(
+            logger.warning(
                 log_format.format_status(
                     name,
                     f"update に失敗: {common.format_cli_error(result)}。"

@@ -29,7 +29,6 @@ def test_function_hook_paths_does_not_load_lane(tmp_path, monkeypatch):
         capture_output=True,
         check=True,
         text=True,
-        timeout=10,
     )
     assert result.stdout.split() == ["marker-path-only.txt", "request-path-only.txt"]
 

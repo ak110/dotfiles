@@ -95,7 +95,6 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=10,
     )
 
     assert completed.returncode == 0, completed.stderr
@@ -542,7 +541,7 @@ def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeyp
             return super().write(text)
 
     def slow_scan(*_args: object) -> dict[str, object]:
-        return {"entries": [], "agents_list_answered_during_scan": answered.wait(timeout=5)}
+        return {"entries": [], "agents_list_answered_during_scan": answered.wait()}
 
     monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
     monkeypatch.setattr(helper, "_list_payload", slow_scan)
@@ -574,7 +573,7 @@ def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_col
 
     def payload(op: str, _args: object) -> dict[str, object]:
         if op == helper.process_loop_remote.STATUS:
-            during = all(event.wait(timeout=5) for event in answered.values())
+            during = all(event.wait() for event in answered.values())
             return {"status": {"reads_answered_during_collect": during}}
         if op == helper.process_loop_remote.RUNNING:
             return {"running": True}

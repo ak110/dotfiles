@@ -25,9 +25,7 @@ def _native_uv(environ: dict[str, str]) -> Path | None:
             return resolved
         shim = resolved
     if shim is not None:
-        result = subprocess.run(
-            [str(shim), "which", "uv"], env=environ, capture_output=True, check=False, text=True, timeout=10
-        )
+        result = subprocess.run([str(shim), "which", "uv"], env=environ, capture_output=True, check=False, text=True)
         if result.returncode == 0 and (candidate := result.stdout.strip()):
             resolved = Path(candidate).resolve()
             if resolved != shim and resolved.name != "mise" and shutil.which(str(resolved)):

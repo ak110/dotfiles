@@ -20,7 +20,7 @@ async def test_worker_finishes_before_cancellation_and_reflection_stays_on_loop(
     def operation() -> int:
         assert threading.get_ident() != owner_thread
         loop.call_soon_threadsafe(entered.set)
-        assert release.wait(5)
+        assert release.wait()
         return 7
 
     def reflect(result: int) -> None:

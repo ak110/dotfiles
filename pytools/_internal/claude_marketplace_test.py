@@ -112,6 +112,7 @@ class TestRewriteKnownMarketplacesEntry:
         self,
         monkeypatch: pytest.MonkeyPatch,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
+        caplog: pytest.LogCaptureFixture,
     ):
         """atomic write が失敗すると repair_marketplace が False を返す。"""
         known, _settings = marketplace_paths
@@ -125,6 +126,7 @@ class TestRewriteKnownMarketplacesEntry:
         monkeypatch.setattr(_common.os, "replace", fail_replace)
 
         assert _claude_marketplace.repair_marketplace() is False
+        assert any(record.levelname == "WARNING" and "修復に失敗" in record.message for record in caplog.records)
 
 
 class TestRewriteSettingsExtraKnownEntry:
@@ -196,6 +198,7 @@ class TestRewriteSettingsExtraKnownEntry:
         self,
         monkeypatch: pytest.MonkeyPatch,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
+        caplog: pytest.LogCaptureFixture,
     ):
         """atomic write が失敗すると repair_marketplace が False を返す。"""
         known, settings = marketplace_paths
@@ -209,6 +212,7 @@ class TestRewriteSettingsExtraKnownEntry:
         monkeypatch.setattr(_common.os, "replace", fail_replace)
 
         assert _claude_marketplace.repair_marketplace() is False
+        assert any(record.levelname == "WARNING" and "修復に失敗" in record.message for record in caplog.records)
 
     def test_invalid_json_returns_false(
         self,
@@ -257,7 +261,7 @@ class TestRefreshMarketplace:
         assert update_calls, "marketplace update が呼ばれていない"
         assert _claude_common.MARKETPLACE_NAME in update_calls[0]
 
-    def test_cli_failure_returns_false(self, monkeypatch: pytest.MonkeyPatch):
+    def test_cli_failure_returns_false(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
         """CLI が失敗しても例外を発生させず False を返す (best-effort)。"""
         monkeypatch.setattr(
             _common,
@@ -266,6 +270,7 @@ class TestRefreshMarketplace:
         )
 
         assert _claude_marketplace.refresh_marketplace() is False
+        assert any(record.levelname == "WARNING" and "refresh に失敗" in record.message for record in caplog.records)
 
     def test_cli_unavailable_returns_false(self, monkeypatch: pytest.MonkeyPatch):
         """CLI 実行そのものが失敗 (None 返) しても False を返す。"""
@@ -414,6 +419,7 @@ class TestEnsureMarketplace:
         self,
         monkeypatch: pytest.MonkeyPatch,
         marketplace_paths: tuple[pathlib.Path, pathlib.Path],
+        caplog: pytest.LogCaptureFixture,
     ):
         """file_check == None で marketplace add も失敗すれば False を返す。"""
         _known, _settings = marketplace_paths
@@ -424,6 +430,7 @@ class TestEnsureMarketplace:
         monkeypatch.setattr(_common, "run_subprocess", fake_run)
 
         assert _claude_marketplace.ensure_marketplace() is False
+        assert any(record.levelname == "WARNING" and "登録に失敗" in record.message for record in caplog.records)
 
     def test_dotfiles_root_not_found_skips(
         self,

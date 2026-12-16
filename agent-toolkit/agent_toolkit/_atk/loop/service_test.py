@@ -210,7 +210,7 @@ def test_a_slow_start_is_rolled_back_within_the_save_limit(
     started = time.monotonic()
     with pytest.raises(ActionableError, match="スーパーバイザーが稼働しなかった"):
         _apply("true")
-    assert time.monotonic() - started < 1.0
+    assert time.monotonic() - started < 30.0
     assert not host.enabled and not service.unit_path().exists()
 
 

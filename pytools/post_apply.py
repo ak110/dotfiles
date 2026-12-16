@@ -188,6 +188,7 @@ class _StepResult:
     deferred: bool = False
 
     reclaim_failed: bool = False
+    warned: bool = False
 
 
 @dataclass(frozen=True)
@@ -454,6 +455,13 @@ def main(
         updated = [r for r in results if r.ok and r.changed]
         skipped = [r for r in results if r.ok and not r.changed]
         notices = _pytools_install_notices() + [notice for result in results for notice in result.notices]
+        warned = list(dict.fromkeys(result.name for result in results if result.ok and result.warned))
+        if warned:
+            notices.append(
+                post_apply_outcome.PostApplyNotice(
+                    f"警告が出た工程: {'、'.join(warned)}。各工程の警告にある原因を解消し、`update-dotfiles`を再実行する"
+                )
+            )
         _record_sync_report(updated=updated, skipped=skipped, failed=failed, notices=notices)
         logger.info(
             "完了: 更新 %d 件 / スキップ %d 件 / 失敗 %d 件",
@@ -630,6 +638,7 @@ def _execute_captured_step(label: str, step: _StepSpec) -> _StepOutcome:
     try:
         logger.info("%s", label, extra=log_format.LOG_ONLY)
         result, recommendations, duration = _execute_step(step)
+        result.warned = any(record.levelno >= logging.WARNING for record in records)
         return _StepOutcome(result, recommendations, duration, records)
     finally:
         _step_log_state.active = False

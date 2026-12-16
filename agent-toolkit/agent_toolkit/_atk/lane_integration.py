@@ -581,7 +581,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         f"統合先をレーンへmergeした新HEAD（{pending_merge_head}）が未検証のため統合先を更新していない。"
                         "必要な検証をレーンの作業ツリーで実行してから、新HEADを--reviewed-headへ渡して"
                         "--restart-reviewで再実行するか、コマンド内で自動検証する場合は--run-verificationを付けて再実行する"
-                        "（検証不要と確認済みなら--forceで続行する）"
+                        "（検証不要と確認済みなら--forceで続行する。--run-verificationを併用すると必須検査は実行する）"
                     ),
                 )
             if pending_merge_head and not run_verification and force:
@@ -605,13 +605,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 elif not required:
                     skipped.append("--run-verificationを指定したが、manifestのverificationとproject_verificationが空だった")
                 if required:
-                    if force:
-                        bypass_warnings.append(f"project_verification（{len(required)}件）を--forceによりスキップした")
-                        skipped.append(f"project_verification（{len(required)}件）を--forceにより実行しなかった")
-                    else:
-                        _lane_integration_steps.verify(
-                            record, state, required, worktree, prefix="verification-project", reuse_records=False
-                        )
+                    _lane_integration_steps.verify(
+                        record, state, required, worktree, prefix="verification-project", reuse_records=False
+                    )
                 if skipped:
                     _record_verification_skipped(state, "。".join(skipped))
                     _lane_records.save(path, record)

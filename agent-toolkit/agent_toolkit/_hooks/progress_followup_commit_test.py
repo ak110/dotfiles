@@ -180,7 +180,7 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
             assert _QUESTION in capsys.readouterr().out
             assert holder.poll() is None
         finally:
-            _, err = holder.communicate(timeout=5)
+            _, err = holder.communicate()
             assert holder.returncode == 0, err
     assert json.loads(_detail("--json")) == data
     git_repository.commit_all(notes, f"chore: add {_SECOND}")

@@ -23,7 +23,7 @@ def test_wait_observer_sees_atomic_result_replacement(tmp_path: pathlib.Path) ->
     with agents_wait_changes.observe({results}, set(), accepts=_accept_all) as wakeup:
         assert wakeup is not None
         atomic_write(result, '{"status":"completed"}')
-        assert wakeup.wait(4)
+        assert wakeup.wait()
         assert result.read_text(encoding="utf-8") == '{"status":"completed"}'
 
 
@@ -57,10 +57,10 @@ def test_wait_observer_subscribes_to_new_directory_generations(tmp_path: pathlib
             if generation:
                 directory.rename(tmp_path / "retired")
             directory.mkdir()
-            assert wakeup.wait(2)
+            assert wakeup.wait()
             wakeup.clear()
             atomic_write(directory / "child.json", "{}")
-            assert wakeup.wait(2)
+            assert wakeup.wait()
             wakeup.clear()
 
 

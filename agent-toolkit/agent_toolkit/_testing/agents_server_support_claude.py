@@ -171,7 +171,7 @@ class DelayedClaudeClient(FakeClaudeClient):
                 for index, message in enumerate(messages):
                     if index:
                         self.requested.put_nowait(index)
-                        await asyncio.wait_for(self.release.get(), timeout=5)
+                        await self.release.get()
                     yield message
             except asyncio.CancelledError:
                 self.cancelled.set()

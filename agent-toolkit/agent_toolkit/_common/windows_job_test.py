@@ -60,7 +60,7 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
             job.terminate()
             job.close()
             closed = True
-            root.wait(timeout=10)
+            root.wait()
             late_descendant.assert_released(tmp_path)
             release.touch()
             deadline = time.monotonic() + 10
@@ -81,7 +81,7 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
                 finally:
                     if root.poll() is None:
                         root.kill()
-                    root.wait(timeout=10)
+                    root.wait()
 
 
 @pytest.mark.windows
@@ -103,12 +103,12 @@ def test_job_rejects_mismatched_handle_and_leaves_unrelated_process_alive(tmp_pa
                         root.pid,
                     )
                     job.terminate()
-                    root.wait(timeout=10)
+                    root.wait()
                     assert unrelated.poll() is None
                 finally:
                     unrelated.kill()
-                    unrelated.wait(timeout=10)
+                    unrelated.wait()
         finally:
             if root.poll() is None:
                 root.kill()
-            root.wait(timeout=10)
+            root.wait()

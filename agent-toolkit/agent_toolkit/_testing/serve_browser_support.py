@@ -274,7 +274,7 @@ class _BrowserOperations(wi_operations.Operations):
         self.user_comment_calls += 1
         if self.delay_user_comment:
             self.user_comment_started.set()
-            if not self.user_comment_release.wait(timeout=5):
+            if not self.user_comment_release.wait():
                 raise TimeoutError("ユーザーコメント保存の解放を待機できませんでした")
             self.delay_user_comment = False
         return super().user_comment(state, filename, comment, expected_content)
@@ -284,7 +284,7 @@ class _BrowserOperations(wi_operations.Operations):
         result = super().edit(state, filename, content, expected_content)
         if self.delay_edit:
             self.edit_started.set()
-            if not self.edit_release.wait(timeout=5):
+            if not self.edit_release.wait():
                 raise TimeoutError("編集処理の解放を待機できませんでした")
             self.delay_edit = False
         return result
@@ -296,7 +296,7 @@ class _BrowserOperations(wi_operations.Operations):
             self.remove_calls += 1
             if self.delay_remove:
                 self.remove_started.set()
-                if not self.remove_release.wait(timeout=5):
+                if not self.remove_release.wait():
                     raise TimeoutError("削除処理の解放を待機できませんでした")
                 self.delay_remove = False
         return result

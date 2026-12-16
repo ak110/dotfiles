@@ -480,7 +480,7 @@ def test_pytest_holds_slot_until_all_tests_finish(tmp_path: pathlib.Path, worker
             finally:
                 if waiter.poll() is None:
                     waiter.kill()
-                    waiter.wait(timeout=5)
+                    waiter.wait()
     assert waiter.returncode == 0
     assert child.returncode == {"pass": 0, "fail": 1, "interrupt": 2}[mode], output
     if mode != "interrupt":
@@ -570,7 +570,7 @@ def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pat
             try:
                 deadline = time.monotonic() + 30
                 while not ready.is_file():
-                    assert child.poll() is None, child.communicate(timeout=5)[0]
+                    assert child.poll() is None, child.communicate()[0]
                     assert time.monotonic() < deadline, worktree
                     time.sleep(0.05)
                 fixture = pathlib.Path(ready.read_text(encoding="utf-8"))
@@ -584,7 +584,7 @@ def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pat
             finally:
                 if child.poll() is None:
                     child.kill()
-                    child.wait(timeout=5)
+                    child.wait()
 
     with active_fixture(worktrees[1]) as right:
         with active_fixture(worktrees[0]) as left:

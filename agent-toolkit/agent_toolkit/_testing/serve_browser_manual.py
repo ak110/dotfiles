@@ -57,7 +57,7 @@ def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]
     )
     if not (notes / ".git").is_dir():
         raise ValueError("ブラウザー検証のWIは独立したローカルGitリポジトリにする")
-    remotes = subprocess.run(["git", "-C", str(notes), "remote"], check=True, capture_output=True, timeout=10)  # noqa: S607
+    remotes = subprocess.run(["git", "-C", str(notes), "remote"], check=True, capture_output=True)  # noqa: S607
     if remotes.stdout.strip():
         raise ValueError("ブラウザー検証のWIにはリモートを設定しない")
     serve = config.resolve_config(host="127.0.0.1", port=port)

@@ -71,7 +71,7 @@ async def test_read_routes_remain_available_during_entry_removal(
 
         def normalized_wi_type(value: object) -> str | None:
             started.set()
-            assert release.wait(timeout=5), "ファイル削除後の解放がありません"
+            assert release.wait(), "ファイル削除後の解放がありません"
             return original_normalized_wi_type(value)
 
         monkeypatch.setattr(_wi_constants, "normalized_wi_type", normalized_wi_type)

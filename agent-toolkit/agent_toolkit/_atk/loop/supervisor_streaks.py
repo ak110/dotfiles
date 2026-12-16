@@ -64,6 +64,7 @@ class FailureStreaks:
         notify_user: bool = True,
         hint: str = AGENTS_HINT,
         stale_after: float = FAILURE_STALE_SECONDS,
+        auth: Mapping[str, Any] | None = None,
     ) -> None:
         """`key`の操作が`reason`で失敗した。同じ理由の失敗が上限の時間続いたら1回だけ通知する。  pyfltr: allow-comment
 
@@ -73,7 +74,9 @@ class FailureStreaks:
         """
         streaks = self.state.failure_streaks
         streak: dict[str, Any] | None = streaks.get(key)
-        shown = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
+        shown: dict[str, Any] = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
+        if auth is not None:
+            shown["auth"] = dict(auth)
         if streak is None or streak.get("reason") != reason or not alive(streak, now):
             if streak is not None:
                 self._failure_ended(key)
@@ -102,14 +105,47 @@ class FailureStreaks:
                 flush=True,
             )
         if notify:
+            if key == "launch" and not streak.get("distribution_checked"):
+                recover = getattr(self.ops, "recover_distribution", None)
+                if callable(recover):
+                    try:
+                        updated = recover(set(self.state.distribution_update_attempted))
+                    except (Exception, SystemExit) as error:  # noqa: BLE001
+                        print(f"起動失敗時の配布物更新を確認できない: {error}", flush=True)
+                        updated = None
+                    if updated is not None:
+                        streak["distribution_checked"] = True
+                        if (
+                            updated.candidate
+                            and updated.status in {"updated", "failed"}
+                            and updated.candidate not in self.state.distribution_update_attempted
+                        ):
+                            self.state.distribution_update_attempted.append(updated.candidate)
+                        self.state.distribution_update_status = {
+                            "at": now,
+                            "status": updated.status,
+                            "candidate": updated.candidate,
+                            "branch": updated.branch,
+                            "reason": updated.reason,
+                        }
+                        print(
+                            f"起動の失敗が続いたため自ホストの配布物更新を確認した（{updated.status}）: {updated.reason}",
+                            flush=True,
+                        )
+                        if updated.status == "updated":
+                            self._save()
+                            return
+                        streak["update"] = {"status": updated.status, "reason": updated.reason}
+                        self._save()
             title = f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{reason}）" if show_reason else "")
             ident = f"failure-{key}-{int(since * 1000)}"
             if "proposal" in streak or self._without_turn() or key in {"launch", "launch_query", "stops"}:
                 if "proposal" not in streak:
                     streak.update(proposal=f"{self.state.supervisor_id}/{ident}", title=title)
                     self._save()
+                context = {"auth": streak.get("auth"), "update": streak.get("update")}
                 try:
-                    streak["uwi"] = self.ops.open_failure(str(streak["proposal"]), str(streak["title"]))
+                    streak["uwi"] = self.ops.open_failure(str(streak["proposal"]), str(streak["title"]), context=context)
                 except (Exception, SystemExit) as error:  # noqa: BLE001
                     print(f"失敗のUWIを保存できない。次の点検で再試行する: {error}", flush=True)
                     return

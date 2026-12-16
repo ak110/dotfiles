@@ -58,7 +58,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     def refresh_for_display(*, force: bool = False):
         if force:
             started.set()
-            if not release.wait(timeout=10):
+            if not release.wait():
                 raise TimeoutError
         return {
             "refresh_context": usage_settings.context_id(),
@@ -492,7 +492,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
             return []
         if mode == "failed":
             blocked.set()
-            if not release.wait(timeout=5):
+            if not release.wait():
                 raise TimeoutError
             raise ValueError("provider fixture failed")
         return [

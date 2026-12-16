@@ -26,7 +26,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
         return post_apply_outcome.PostApplyOutcome()
     launcher = Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
     if running := setup_cli_common.find_windows_cli_processes("claude", native=(launcher,)):
-        logger.info(
+        logger.warning(
             log_format.format_status(
                 "claude",
                 f"導入を次回へ延期: {setup_cli_common.describe_processes(running, 'Claude Code')}。"

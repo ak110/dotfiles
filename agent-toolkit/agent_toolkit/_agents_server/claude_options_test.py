@@ -241,7 +241,6 @@ async def test_sdk_start_and_resume_deliver_executable_cli_without_old_path(
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=10,
             check=False,
         )
         assert result.returncode == 7, result.stderr

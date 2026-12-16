@@ -255,7 +255,7 @@ def test_other_session_records_while_host_probe_blocks(
 
     def blocking_probe() -> session_activity.HostProcess:
         probing.set()
-        assert release.wait(10)
+        assert release.wait()
         return host
 
     monkeypatch.setattr(session_activity, "host_process", blocking_probe)
@@ -266,7 +266,7 @@ def test_other_session_records_while_host_probe_blocks(
             state_root=tmp_path,
         )
         try:
-            assert probing.wait(10)
+            assert probing.wait()
             other = pool.submit(
                 session_activity.record_activity,
                 {"session_id": "other", "hook_event_name": event},

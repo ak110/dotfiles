@@ -68,7 +68,7 @@ def test_retained_root_cohort_can_finish_normally(monkeypatch, listed_after_exit
         assert parent.pid in {process.pid for process in known}
         assert parent.stdin is not None
         parent.stdin.close()
-        assert parent.wait(timeout=10) == 0
+        assert parent.wait() == 0
         monkeypatch.setattr(process_scan, "scan_descendants", lambda *_args, **_kwargs: pytest.fail("終了済み所有の再走査"))
         observed = psutil.Process.is_running
         with (
@@ -124,7 +124,7 @@ def test_owned_stop_after_parent_exit_preserves_known_or_unconfirmed_ownership(o
             assert child.pid in {target.pid for target in known}
             parent.stdin.write("exit\n")
             parent.stdin.flush()
-            assert parent.wait(timeout=10) == 0
+            assert parent.wait() == 0
             if ownership == "finished":
                 assert not process_tree.stop_tree(
                     None, known=known, pins=pins, timeout=process_tree.RECLAIM_TIMEOUT_SECONDS
@@ -355,7 +355,7 @@ def test_stop_tree_reclaims_children_of_exited_parent_with_retained_handle(tmp_p
             with process_scan.retain_windows_process(parent) as retained:
                 assert retained
                 parent.kill()
-                parent.wait(timeout=5)
+                parent.wait()
                 # 負荷の高いWindows CIでは、強制終了した子の消滅までに1秒を超えることがある（約2.2秒を観測）。
                 # 実プロセスの解放は製品と同じ上限まで待つ。
                 result = process_tree.stop_tree(parent, timeout=process_tree.RECLAIM_TIMEOUT_SECONDS)
@@ -441,7 +441,7 @@ def test_process_scope_exception_reclaims_known_cohort(tmp_path, monkeypatch, pa
             assert any(target.pid != parent.pid for target in known)
             if parent_exits:
                 parent.kill()
-                parent.wait(timeout=10)
+                parent.wait()
             if residual:
                 monkeypatch.setattr(process_tree, "stop_owned_process", leave_owned)
             raise ValueError("本体失敗")
@@ -761,7 +761,7 @@ def test_stop_tree_keeps_posix_graceful_exit_and_reclaims_children_started_in_gr
         _wait_for_ready_marker(tmp_path / "ready")
 
         result = process_tree.stop_tree(psutil.Process(process.pid), timeout=late_descendant.READY_TIMEOUT_SECONDS)
-        process.wait(timeout=5)
+        process.wait()
     assert (tmp_path / "graceful").exists()
     assert not result.unresolved
     if spawn_in_grace:

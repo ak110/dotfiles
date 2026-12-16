@@ -258,7 +258,7 @@ async def test_cancelled_close_finishes_worker_and_deactivates_writer(
 
         def block_replace(source: str, destination: pathlib.Path, **_kwargs: Any) -> None:
             loop.call_soon_threadsafe(entered.set)
-            assert release.wait(5)
+            assert release.wait()
             replace(source, destination)
 
         monkeypatch.setattr(atomic_file.os, "replace", block_replace)
@@ -341,11 +341,11 @@ async def test_close_waits_for_other_candidate_worker_after_first_save_failure(
             payload = json.loads(pathlib.Path(source).read_text(encoding="utf-8"))
             if payload["entries"][-1]["model"] == "first":
                 loop.call_soon_threadsafe(entered.set)
-                assert fail.wait(5)
+                assert fail.wait()
                 raise PermissionError("先行候補の保存失敗")
             loop.call_soon_threadsafe(later_entered.set)
             try:
-                assert release.wait(5)
+                assert release.wait()
                 if closed.is_set():
                     wrote_after_close.set()
                 replace(source, target)
@@ -430,11 +430,11 @@ async def test_scheduled_writer_drain_waits_for_other_worker_after_first_failure
         calls += 1
         if calls == 1:
             loop.call_soon_threadsafe(entered.set)
-            assert fail.wait(5)
+            assert fail.wait()
             raise RuntimeError("先行予約flushの保存失敗")
         loop.call_soon_threadsafe(later_entered.set)
         try:
-            assert release.wait(5)
+            assert release.wait()
             if deactivated.is_set():
                 wrote_after_close.set()
             replace(source, target)

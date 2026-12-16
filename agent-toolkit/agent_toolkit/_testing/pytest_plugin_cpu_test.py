@@ -182,7 +182,7 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
         clocks[ident] += 0.3 if mode in {"nested", "spanning", "initializer-child"} else 0.6
         if mode == "spanning":
             ready.set()
-            assert proceed.wait(10)
+            assert proceed.wait()
             clocks[ident] += 0.3
         elif mode in {"nested", "initializer-child"}:
 
@@ -191,13 +191,13 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
 
             child = threading.Thread(target=child_work)
             child.start()
-            child.join(10)
+            child.join()
             assert not child.is_alive()
         elif mode in {"exception", "initializer-error"}:
             raise ValueError("仕事は失敗してもCPUを所有する")
 
     def foreign_work():
-        assert proceed.wait(10)
+        assert proceed.wait()
         work()
 
     def thread_clocks():
@@ -229,7 +229,7 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
                 clocks[main] += 0.01
                 if foreign is not None:
                     proceed.set()
-                    foreign.join(10)
+                    foreign.join()
                     assert not foreign.is_alive()
                 elif mode.startswith("initializer"):
                     with concurrent.futures.ThreadPoolExecutor(max_workers=1, initializer=work) as initialized:
@@ -242,7 +242,7 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
                 elif mode in {"pool", "exception", "spanning"}:
                     future = executor.submit(work)
                     if mode == "spanning":
-                        assert ready.wait(10)
+                        assert ready.wait()
                     elif mode == "exception":
                         with pytest.raises(ValueError):
                             future.result(timeout=10)
@@ -251,7 +251,7 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
                 else:
                     thread = threading.Thread(target=work)
                     thread.start()
-                    thread.join(10)
+                    thread.join()
                     assert not thread.is_alive()
                 with pytest.raises(StopIteration):
                     hook.send(None)
@@ -295,7 +295,7 @@ def test_active_worker_uses_the_same_clock_as_the_worker(monkeypatch) -> None:
             pass
         used_cpu = time.thread_time() - started
         ready.set()
-        assert proceed.wait(10)
+        assert proceed.wait()
 
     thread = threading.Thread(name="worker (probe)", target=work)
     monkeypatch.setattr(
@@ -306,12 +306,12 @@ def test_active_worker_uses_the_same_clock_as_the_worker(monkeypatch) -> None:
     with cpu_accounting.activate(budget):
         thread.start()
     try:
-        assert ready.wait(10)
+        assert ready.wait()
         observed = cpu_accounting.snapshot(budget)["worker"]
         assert observed == pytest.approx(used_cpu, abs=0.01)
     finally:
         proceed.set()
-        thread.join(10)
+        thread.join()
     assert not thread.is_alive()
     assert cpu_accounting.snapshot(budget)["worker"] >= observed
 
@@ -328,7 +328,7 @@ def test_unavailable_worker_clock_uses_the_existing_accounting(monkeypatch, meth
 
     def work() -> None:
         ready.set()
-        assert proceed.wait(10)
+        assert proceed.wait()
         finished.set()
 
     thread = threading.Thread(target=work)
@@ -342,11 +342,11 @@ def test_unavailable_worker_clock_uses_the_existing_accounting(monkeypatch, meth
     with cpu_accounting.activate(budget):
         thread.start()
     try:
-        assert ready.wait(10)
+        assert ready.wait()
         assert cpu_accounting.snapshot(budget)["worker"] == 0.5
     finally:
         proceed.set()
-        thread.join(10)
+        thread.join()
     assert finished.is_set() and not thread.is_alive()
 
 

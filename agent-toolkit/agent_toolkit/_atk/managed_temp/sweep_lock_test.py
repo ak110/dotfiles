@@ -84,7 +84,6 @@ def test_full_disk_reclaims_only_caches_when_lock_cannot_be_created(
             capture_output=True,
             text=True,
             check=True,
-            timeout=10,
         )
         assert attempt.stdout.strip() == "False"
 

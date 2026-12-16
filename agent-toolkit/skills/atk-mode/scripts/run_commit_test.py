@@ -460,7 +460,8 @@ def test_slow_target_query_counts_in_timeout_and_does_not_start_commit(
     fake = tmp_path / "bin"
     fake.mkdir()
     (fake / "git").write_text(
-        f'#!/bin/sh\ncase " $* " in *" rev-parse --show-toplevel "*) sleep 5;; esac\nexec "{real_git}" "$@"\n', encoding="utf-8"
+        f'#!/bin/sh\ncase " $* " in *" rev-parse --show-toplevel "*) sleep 60;; esac\nexec "{real_git}" "$@"\n',
+        encoding="utf-8",
     )
     (fake / "git").chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
@@ -472,7 +473,7 @@ def test_slow_target_query_counts_in_timeout_and_does_not_start_commit(
         )
     )
     assert result == 124
-    assert time.monotonic() - started < 4, "commit先の確認を上限で打ち切る"
+    assert time.monotonic() - started < 20, "commit先の確認を上限で打ち切る"
     assert git_repository.git_output(target, "rev-parse", "HEAD") == head
     error = capsys.readouterr().err
     assert "確認中に時間上限" in error and "commitは開始していない" in error

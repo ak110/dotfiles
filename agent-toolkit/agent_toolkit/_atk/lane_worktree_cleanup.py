@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import codecs
 import csv
 import dataclasses
 import hashlib
@@ -8,12 +9,14 @@ import json
 import os
 import pathlib
 import re
+import stat
 import typing
 from collections.abc import Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement
+from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_publication, lane_retirement
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._git import worktrees as git_worktrees
 
@@ -194,6 +197,169 @@ def _hashed_output_blocker(worktree: pathlib.Path, relative: pathlib.Path) -> pa
     return relative if pending else None
 
 
+_HYPOTHESIS_SIGNATURE = (
+    b"# This .gitignore file was automatically created by Hypothesis. Hypothesis gitignores\n"
+    b"# .hypothesis by default, because we generally recommend that .hypothesis not be checked\n"
+    b"# into version control.\n"
+    b"#\n"
+    b"# If you *would* like to check .hypothesis into version control, you should delete this\n"
+    b"# file. Hypothesis will not re-create this .gitignore unless .hypothesis is deleted (and\n"
+    b"# if it does, that's a bug - please report it!)\n"
+    b"\n"
+    b"*\n"
+)
+_HYPOTHESIS_SIGNATURE_CRLF = _HYPOTHESIS_SIGNATURE.replace(b"\n", b"\r\n")
+_HYPOTHESIS_DIGEST = re.compile(r"[0-9a-f]{16}")
+_UNICODE_VERSION = re.compile(r"[0-9]{1,3}(?:\.[0-9]{1,3}){2}")
+_UNICODE_CODEC_CACHE = re.compile(r"codec-v2-([a-z0-9][a-z0-9_-]{0,63})\.json\.gz")
+_HYPOTHESIS_SUBDIRS = frozenset({"examples", "constants", "unicode_data"})
+
+
+def _hypothesis_unicode_file(path: pathlib.Path) -> bool:
+    if path.name != "charmap.json.gz":
+        match = _UNICODE_CODEC_CACHE.fullmatch(path.name)
+        if match is None:
+            return False
+        try:
+            if codecs.lookup(match[1]).name != match[1]:
+                return False
+        except LookupError:
+            return False
+    with path.open("rb") as source:
+        return source.read(3) == b"\x1f\x8b\x08"
+
+
+def _hypothesis_entry(path: pathlib.Path, relative: pathlib.Path, *, directory: bool) -> bool:
+    parts = relative.parts
+    if len(parts) == 1:
+        return relative.name in _HYPOTHESIS_SUBDIRS if directory else relative.name == ".gitignore"
+    if parts[0] == "examples":
+        return _HYPOTHESIS_DIGEST.fullmatch(parts[1]) is not None and (
+            len(parts) == 2 if directory else len(parts) == 3 and _HYPOTHESIS_DIGEST.fullmatch(parts[2]) is not None
+        )
+    if parts[0] == "constants":
+        return not directory and len(parts) == 2 and _HYPOTHESIS_DIGEST.fullmatch(parts[1]) is not None
+    if parts[0] != "unicode_data" or _UNICODE_VERSION.fullmatch(parts[1]) is None:
+        return False
+    return len(parts) == 2 if directory else len(parts) == 3 and _hypothesis_unicode_file(path)
+
+
+_HYPOTHESIS_MAX_ENTRIES = 10_000
+_HYPOTHESIS_FILE_BYTES = 16 * 1024 * 1024
+_HYPOTHESIS_TREE_BYTES = 64 * 1024 * 1024
+_HYPOTHESIS_MANIFEST_BYTES = 1024 * 1024
+
+
+def _hypothesis_signature_matches(path: pathlib.Path) -> bool:
+    metadata = path.lstat()
+    if temp_paths.is_link(metadata) or not stat.S_ISREG(metadata.st_mode):
+        return False
+    with path.open("rb") as source:
+        return source.read(len(_HYPOTHESIS_SIGNATURE_CRLF) + 1) in (_HYPOTHESIS_SIGNATURE, _HYPOTHESIS_SIGNATURE_CRLF)
+
+
+def _hypothesis_manifest_object(pairs: list[tuple[str, typing.Any]]) -> dict[str, typing.Any]:
+    decoded = dict(pairs)
+    if len(decoded) != len(pairs):
+        raise ValueError("生成記録に重複したキーがある")
+    return decoded
+
+
+def _reject_hypothesis_manifest_constant(_text: str) -> typing.NoReturn:
+    raise ValueError("生成記録にJSONで表せない数値がある")
+
+
+def _hypothesis_manifest(path: pathlib.Path) -> dict[str, str] | None:
+    marker = path / PROJECTION_MANIFEST
+    try:
+        metadata = marker.lstat()
+    except FileNotFoundError:
+        return {}
+    if temp_paths.is_link(metadata) or not stat.S_ISREG(metadata.st_mode) or metadata.st_size > _HYPOTHESIS_MANIFEST_BYTES:
+        return None
+    with marker.open("rb") as source:
+        raw = source.read(metadata.st_size + 1)
+    if len(raw) != metadata.st_size:
+        return None
+    try:
+        decoded = json.loads(
+            raw, object_pairs_hook=_hypothesis_manifest_object, parse_constant=_reject_hypothesis_manifest_constant
+        )
+    except UnicodeError, ValueError, RecursionError:
+        return None
+    if not isinstance(decoded, dict) or decoded.keys() != {"root", "files"} or decoded["root"] != path.name:
+        return None
+    files = decoded["files"]
+    if not isinstance(files, dict) or not files or len(files) > _HYPOTHESIS_MAX_ENTRIES or PROJECTION_MANIFEST.name in files:
+        return None
+    if any(
+        len(name) > 256
+        or len(parts := name.split("/")) > 3
+        or any(part in {"", ".", ".."} for part in parts)
+        or not isinstance(value, str)
+        or re.fullmatch(r"[a-f0-9]{64}", value) is None
+        for name, value in files.items()
+    ):
+        return None
+    return files
+
+
+def _hypothesis_digest_matches(path: pathlib.Path, size: int, expected: str | None) -> bool:
+    if expected is None:
+        return False
+    with path.open("rb") as source:
+        raw = source.read(size + 1)
+    return len(raw) == size and hashlib.sha256(raw).hexdigest() == expected
+
+
+def _hypothesis_cache(path: pathlib.Path) -> bool:
+    metadata = path.lstat()
+    if (
+        temp_paths.is_link(metadata)
+        or not stat.S_ISDIR(metadata.st_mode)
+        or not _hypothesis_signature_matches(path / ".gitignore")
+    ):
+        return False
+    pending = _hypothesis_manifest(path)
+    if pending is None:
+        return False
+    recorded = bool(pending)
+    projected_dirs = {parent.as_posix() for name in pending for parent in pathlib.PurePosixPath(name).parents}
+    folders = [path]
+    count = total = 0
+    while folders:
+        folder = folders.pop()
+        folder_info = folder.lstat()
+        if temp_paths.is_link(folder_info) or not stat.S_ISDIR(folder_info.st_mode):
+            return False
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                count += 1
+                if count > _HYPOTHESIS_MAX_ENTRIES or entry.name.casefold() == ".git":
+                    return False
+                child = pathlib.Path(entry.path)
+                info = entry.stat(follow_symlinks=False)
+                directory = stat.S_ISDIR(info.st_mode)
+                if temp_paths.is_link(info) or (not directory and not stat.S_ISREG(info.st_mode)):
+                    return False
+                if not directory:
+                    total += info.st_size
+                    if info.st_size > _HYPOTHESIS_FILE_BYTES or total > _HYPOTHESIS_TREE_BYTES:
+                        return False
+                key = child.relative_to(path)
+                if recorded and key == PROJECTION_MANIFEST and not directory:
+                    continue
+                if not _hypothesis_entry(child, key, directory=directory):
+                    return False
+                if directory:
+                    if recorded and key.as_posix() not in projected_dirs:
+                        return False
+                    folders.append(child)
+                elif recorded and not _hypothesis_digest_matches(child, info.st_size, pending.pop(key.as_posix(), None)):
+                    return False
+    return not pending
+
+
 def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     relative = pathlib.Path(raw)
     if not raw.endswith("/") or relative.is_absolute() or ".." in relative.parts:
@@ -324,6 +490,7 @@ def inspect_worktree(
     read_only: bool = False,
     gitdir: pathlib.Path | None = None,
     status: list[str] | None = None,
+    recognize_hypothesis_cache: bool = False,
 ) -> WorktreeData:
     result = WorktreeData()
     path = worktree.resolve()
@@ -390,7 +557,10 @@ def inspect_worktree(
             ignored.add(raw)
         else:
             try:
-                if raw.endswith("/") and raw.removesuffix("/") in _HASH_ONLY_ROOTS:
+                if raw == ".hypothesis/" and recognize_hypothesis_cache:
+                    if not _hypothesis_cache(worktree / relative):
+                        ignored.add(raw)
+                elif raw.endswith("/") and raw.removesuffix("/") in _HASH_ONLY_ROOTS:
                     blocker = _hashed_output_blocker(worktree, relative)
                     if blocker is not None:
                         ignored.add(blocker.as_posix())
@@ -480,7 +650,8 @@ def sharing_records(
         and item["record"].get("common_dir") == record["common_dir"]
         and (
             (
-                not _lane_records.recovered(item["record"])
+                not _lane_records.recovered(record)
+                and not _lane_records.recovered(item["record"])
                 and pathlib.Path(item["record"].get("worktree", "")).resolve() == worktree
             )
             or item["record"].get("branch") == record["branch"]
@@ -499,6 +670,7 @@ def eligibility(
     early: bool = False,
     discard: bool = False,
     force: bool = False,
+    read_only: bool = False,
 ) -> WorktreeData:
     """登録済みレーンの回収の可否を返す。  pyfltr: allow-comment
 
@@ -565,7 +737,10 @@ def eligibility(
     if state.worktree_path:
         try:
             activity = _lane_activity.worktree_activity(
-                worktree, wait_release=wait_release, stop_released_delegates=discard or force
+                worktree,
+                wait_release=wait_release,
+                stop_released_delegates=not read_only and (discard or force),
+                read_only=read_only,
             )
         except _lane_records.record_errors() as error:
             if force:
@@ -585,7 +760,10 @@ def eligibility(
         or record["branch"] in lane_retirement.upstream_branches(repo)
     ):
         return WorktreeData(["統合先またはupstreamを設定したbranchを回収しない"])
-    if state.branch and any(branch == record["branch"] and path != str(worktree) for path, branch in trees.items()):
+    if state.branch and any(
+        branch == record["branch"] and (_lane_records.recovered(record) or path != str(worktree))
+        for path, branch in trees.items()
+    ):
         return WorktreeData([CHECKED_OUT_REASON])
     if state.worktree_registered:
         if state.worktree_path:
@@ -644,11 +822,16 @@ def eligibility(
         if remaining:
             return WorktreeData(["未処置の割当は早期回収しない"])
         if state.worktree_path:
-            checked = inspect_worktree(worktree, trees, record=record, read_only=True)
+            checked = inspect_worktree(worktree, trees, record=record, read_only=True, recognize_hypothesis_cache=True)
             checked.early_head = data.early_head
             return checked
         return data
     if current["integrated"]:
+        if _lane_records.recovered(record) and not force and (unsent := lane_publication.unsent_reason(record)):
+            data.reasons.append(
+                f"公開前のため所有登録を保持する（{unsent}）。公開の検収後に`atk lane delete --lane {record['lane']}`で回収する"
+            )
+            return data
         data.discard_contents()
         return data
     if force:

@@ -11,9 +11,7 @@ from agent_toolkit._common.service_code_identity import code_digest
 
 
 def git(repo: pathlib.Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, encoding="utf-8", capture_output=True, timeout=10
-    ).stdout.strip()
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, encoding="utf-8", capture_output=True).stdout.strip()
 
 
 def publish(repo: pathlib.Path, version: str) -> str:

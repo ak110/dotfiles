@@ -184,7 +184,7 @@ async def test_handoff_submit_answers_before_the_predecessor_conversation_is_ext
         entered.set()
         if extraction == "failed":
             raise ActionableError("前任の会話抽出が失敗しました", next_action="抽出が成立してから再発行する")
-        assert release.wait(10), "抽出の保留が解けない"
+        assert release.wait(), "抽出の保留が解けない"
         return predecessor.prompt
 
     monkeypatch.setattr(session_handoff, "prepare_prompt", extract)

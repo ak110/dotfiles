@@ -46,7 +46,7 @@ def test_sweep_unregisters_finished_worktrees_and_reclaims_verification(
                 {"hook_event_name": "SessionStart", "session_id": "finished"},
                 process=session_activity.HostProcess("claude", identity),
             )
-        owner.communicate(timeout=10)
+        owner.communicate()
     area = managed_temp.resolve_session_temp("finished")
     if owner_source == "marker":
         (area / sweep.OWNER_FILE).write_text(dead, encoding="ascii")

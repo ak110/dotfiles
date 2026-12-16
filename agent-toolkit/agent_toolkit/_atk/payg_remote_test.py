@@ -92,7 +92,7 @@ def test_last_five_across_registered_hosts(network):
     barrier = Barrier(2)
 
     def start(h):
-        barrier.wait(timeout=10)
+        barrier.wait()
         try:
             network.launch(h, h)
         except payg_spending.Refused:
@@ -338,7 +338,7 @@ def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path
 
     def claim(host):
         network.current.set(host)
-        barrier.wait(timeout=10)
+        barrier.wait()
         return usage_control.review("claim", None)["claim"]
 
     with ThreadPoolExecutor(2) as pool:

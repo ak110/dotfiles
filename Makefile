@@ -131,6 +131,7 @@ format: sync
 # 自動修正が必要な場合は`make format`を使う。
 test: sync
 	env --unset=UV_PYTHON UV_NO_SYNC=true uv run --frozen pyfltr run --no-fix
+	uv run --frozen python scripts/verification_records.py record-impact --source make-test
 
 # 実ブラウザーテストを日常実行
 test-browser: sync

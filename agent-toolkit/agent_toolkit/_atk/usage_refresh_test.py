@@ -318,7 +318,7 @@ def test_concurrent_claude_refresh_for_one_account_reads_usage_once(
     def run(argv, **_kwargs):
         requests.append(argv)
         if "auth" in argv:
-            auth_ready.wait(5)
+            auth_ready.wait()
             return SimpleNamespace(
                 returncode=0, stdout='{"email":"same@example.test","organization":"test","subscriptionType":"pro"}'
             )
@@ -666,14 +666,14 @@ def test_concurrent_launch_refreshes_share_one_fetch(monkeypatch: pytest.MonkeyP
     def fetch() -> None:
         calls.append("fetch")
         started.set()
-        assert release.wait(5)
+        assert release.wait()
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         owner = executor.submit(usage_refresh.refresh_for_launch, "agy", fetch)
-        assert started.wait(5)
+        assert started.wait()
         joined = [executor.submit(usage_refresh.refresh_for_launch, "agy", fetch) for _ in range(3)]
         for _ in joined:
-            assert waiting.acquire(timeout=5)
+            assert waiting.acquire()
         release.set()
         results = [owner.result(5), *(future.result(5) for future in joined)]
     assert calls == ["fetch"], "同時の取り直しは取得を1回に合流する"

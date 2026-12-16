@@ -4,6 +4,8 @@ import datetime
 import json
 import pathlib
 import socket
+from collections.abc import Mapping
+from typing import Any
 
 from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_scan, uwi_thread
@@ -15,15 +17,49 @@ def _repository() -> str:
     return json.loads(manifest.read_text(encoding="utf-8"))["repository"]
 
 
-def open_question(notes: pathlib.Path, proposal: str, title: str) -> str:
-    host = socket.gethostname()
-    if any(
-        marker in title.casefold()
-        for marker in ("認証の失敗", "認証の期限", "再認証", "ログインが必要", "login required", "unauthorized")
-    ):
-        action = "認証を求められたサービスだけに再ログインしてください。"
+def _action_lines(context: Mapping[str, Any] | None) -> str:
+    ctx = context or {}
+    raw_auth = ctx.get("auth")
+    auth: Mapping[str, Any] = raw_auth if isinstance(raw_auth, Mapping) else {}
+    auth_kind = auth.get("kind") or "none"
+    engines = [str(item) for item in auth.get("engines") or () if item]
+    target = "・".join(engines) if engines else "該当するengine"
+    lines: list[str] = []
+    if auth_kind == "all":
+        lines.append(f"{target}へ再ログインしてください。それで直らなければAPIキーとアカウントの権限を確かめてください。")
+    elif auth_kind == "mixed":
+        lines.append(
+            f"{target}へ再ログインしてください。それで直らなければAPIキーとアカウントの権限を確かめてください。"
+            "認証の失敗以外の理由も残っています。"
+        )
     else:
-        action = "復旧のために操作する必要はありません。"
+        lines.append(
+            "原因を特定できていません。自動で再試行を続けます。"
+            "`atk wi process-loop logs`に認証の失敗が出ていれば再ログインが必要です。"
+        )
+    update = ctx.get("update") if isinstance(ctx.get("update"), Mapping) else None
+    if update is not None:
+        status = update.get("status")
+        reason = str(update.get("reason") or "理由不明")
+        if status == "failed":
+            lines.append(f"配布物の自動更新に失敗しました（{reason}）。必要に応じて`update-dotfiles`を手動で実行してください。")
+        elif status in {"no_candidate", "up_to_date"}:
+            lines.append(
+                f"取り込める新しい配布物の候補がありません（{reason}）。"
+                "上流の修正を待っているか、必要なら`update-dotfiles`の実行とログを確認してください。"
+            )
+    return "\n".join(lines)
+
+
+def open_question(
+    notes: pathlib.Path,
+    proposal: str,
+    title: str,
+    *,
+    context: Mapping[str, Any] | None = None,
+) -> str:
+    host = socket.gethostname()
+    action = _action_lines(context)
     question = uwi_thread.QuestionInput(
         question="この障害について、復旧後の担当に伝えたいことはありますか？",
         choices=(

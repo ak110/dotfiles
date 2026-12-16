@@ -12,11 +12,12 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Generator
+from dataclasses import dataclass
+from typing import TextIO
 from unittest import mock
 
 import pytest
 import watchdog.observers
-from pyfltr.command import execution_slot
 
 from agent_toolkit._atk.lane_test import prepare_lane_verification
 from agent_toolkit._common import atomic_file, process_tree
@@ -46,7 +47,7 @@ async def test_ready_is_published_after_complete_json(tmp_path, monkeypatch):
         assert unrelated.is_alive()
     finally:
         unrelated.stop()
-        unrelated.join(timeout=5)
+        unrelated.join()
         assert not unrelated.is_alive()
     assert len(observed) == 1 and observed[0]["port"] > 0
     assert json.loads((tmp_path / "serve.ready").read_text(encoding="utf-8")) == observed[0]
@@ -73,13 +74,22 @@ print('記録用検証の診断', file=sys.stderr)
 """
 
 
-def _wait(path: pathlib.Path, process: subprocess.Popen[str]) -> None:
+def _wait(
+    path: pathlib.Path,
+    process: subprocess.Popen[str],
+    *,
+    observed: _ObservedProcess | None = None,
+) -> None:
     deadline = time.monotonic() + 30
     while not path.exists():
-        if process.poll() is not None:
-            raise RuntimeError(f"同期点より前に終了した: {process.communicate()}")
+        returncode = process.poll()
+        if returncode is not None:
+            if observed is None:
+                raise RuntimeError(f"同期点より前に終了した: {process.communicate()}")
+            raise RuntimeError(f"同期点より前に終了した: {path}\n{observed.describe(returncode)}")
         if time.monotonic() >= deadline:
-            raise TimeoutError(f"同期点へ到達しない: {path}")
+            detail = f"\n{observed.describe(process.poll())}" if observed is not None else ""
+            raise TimeoutError(f"同期点へ到達しない: {path}{detail}")
         time.sleep(0.01)
 
 
@@ -97,19 +107,104 @@ def _release_probe(events: pathlib.Path) -> None:
 
 
 @contextlib.contextmanager
-def _process(argv: list[str], environment: dict[str, str], cwd: pathlib.Path) -> Generator[subprocess.Popen[str]]:
+def _process(
+    argv: list[str],
+    environment: dict[str, str],
+    cwd: pathlib.Path,
+    *,
+    stdout: int | TextIO = subprocess.PIPE,
+    stderr: int | TextIO = subprocess.PIPE,
+) -> Generator[subprocess.Popen[str]]:
     # 停止確認が失敗した場合も、Popen.__exit__の無期限waitで診断を妨げない。
     with process_tree.process_scope(
         argv,
         cwd=cwd,
         env=environment,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=stdout,
+        stderr=stderr,
         text=True,
         encoding="utf-8",
         errors="replace",
     ) as process:
         yield process
+
+
+@dataclass(frozen=True)
+class _ObservedProcess:
+    process: subprocess.Popen[str]
+    stdout: pathlib.Path
+    stderr: pathlib.Path
+
+    def describe(self, returncode: int | None) -> str:
+        state = "実行中" if returncode is None else f"終了済み (終了コード {returncode})"
+        stdout = _diagnostic_tail(self.stdout)
+        stderr = _diagnostic_tail(self.stderr)
+        return f"プロセス: PID {self.process.pid} {state}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
+
+    def output(self) -> tuple[str, str]:
+        return (
+            self.stdout.read_text(encoding="utf-8", errors="replace"),
+            self.stderr.read_text(encoding="utf-8", errors="replace"),
+        )
+
+
+def _diagnostic_tail(path: pathlib.Path) -> str:
+    with path.open("rb") as stream:
+        end = stream.seek(0, os.SEEK_END)
+        stream.seek(max(0, end - 16_384))
+        text = stream.read(16_384).decode("utf-8", errors="replace")
+    return "（先頭を省略）\n" + text if end > 16_384 else text
+
+
+@contextlib.contextmanager
+def _observed_process(
+    argv: list[str], environment: dict[str, str], cwd: pathlib.Path, root: pathlib.Path, label: str
+) -> Generator[_ObservedProcess]:
+    stdout = root / f"{label}.out"
+    stderr = root / f"{label}.err"
+    with (
+        stdout.open("w", encoding="utf-8") as out,
+        stderr.open("w", encoding="utf-8") as err,
+        _process(argv, environment, cwd, stdout=out, stderr=err) as process,
+    ):
+        yield _ObservedProcess(process, stdout, stderr)
+
+
+@pytest.mark.parametrize("exited", [False, True])
+def test_observed_wait_reports_owned_process_and_streams(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, exited: bool
+) -> None:
+    ready = tmp_path / "output-ready"
+    argv = [
+        sys.executable,
+        "-c",
+        "import pathlib, sys, threading; "
+        "print('x' * 131072, flush=True); "
+        "print('owned stdout', flush=True); print('owned stderr', file=sys.stderr, flush=True); "
+        "pathlib.Path(sys.argv[1]).touch(); "
+        "sys.exit(7) if sys.argv[2] == 'True' else threading.Event().wait()",
+        str(ready),
+        str(exited),
+    ]
+    with _observed_process(argv, _environment(tmp_path), tmp_path, tmp_path, "owned-probe") as probe:
+        missing = tmp_path / "absent.waiting"
+        if exited:
+            assert probe.process.wait() == 7
+            assert ready.is_file()
+            error = RuntimeError
+        else:
+            _wait(ready, probe.process, observed=probe)
+            clock = mock.Mock(monotonic=mock.Mock(side_effect=[0.0, 31.0]))
+            monkeypatch.setattr(sys.modules[__name__], "time", clock)
+            error = TimeoutError
+        with pytest.raises(error) as captured:
+            _wait(missing, probe.process, observed=probe)
+        diagnostic = str(captured.value)
+        assert str(missing) in diagnostic and f"PID {probe.process.pid}" in diagnostic
+        assert ("終了コード 7" if exited else "実行中") in diagnostic
+        assert "標準出力:" in diagnostic and "owned stdout" in diagnostic
+        assert "標準エラー:" in diagnostic and "owned stderr" in diagnostic
+        assert "先頭を省略" in diagnostic and "x" * 16_385 not in diagnostic
 
 
 @pytest.mark.parametrize("failing_stream", ["stdout", "stderr"])
@@ -267,7 +362,7 @@ def test_pytest_collect_only_does_not_wait_for_execution_slot(tmp_path: pathlib.
         assert "sample_test.py::test_sample" in stdout
         assert not (tmp_path / "collect.waiting").exists()
         (tmp_path / "holder.release").touch()
-        assert holder.wait(timeout=10) == 0
+        assert holder.wait() == 0
 
 
 def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pathlib.Path) -> None:
@@ -287,11 +382,11 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
             time.sleep(0.01)
         assert not (tmp_path / "third.ready").exists()
         (tmp_path / "first.release").touch()
-        assert first.wait(timeout=10) == 0
+        assert first.wait() == 0
         _wait(tmp_path / "third.ready", third)
         for label, process in (("second", second), ("third", third)):
             (tmp_path / f"{label}.release").touch()
-            assert process.wait(timeout=10) == 0
+            assert process.wait() == 0
 
 
 @contextlib.contextmanager
@@ -367,51 +462,38 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pat
         ),
         contextlib.ExitStack() as stack,
     ):
-        waiting = {
-            "verification-directory": stack.enter_context(
-                _process(_driver("entry", tmp_path, "verification-directory", *verification, "."), verification_env, project)
+        observe_subprocess = verification_acceptance_support.pyfltr_subprocess_wait_observer(tmp_path)
+        commands = {
+            "verification-directory": ([*verification, "."], observe_subprocess(verification_env, "verification-directory")),
+            "directory": (["-m", "pyfltr", *short, "."], environment),
+            "full-probe": (
+                [
+                    "-m",
+                    "pyfltr",
+                    *check,
+                    "--commands=ruff-check,full-probe",
+                    "--short-static=ruff-check,full-probe",
+                    "sample.py",
+                ],
+                environment,
             ),
-            "directory": stack.enter_context(
-                _process(_driver("entry", tmp_path, "directory", "-m", "pyfltr", *short, "."), environment, project)
-            ),
-            "full-probe": stack.enter_context(
-                _process(
-                    _driver(
-                        "entry",
-                        tmp_path,
-                        "full-probe",
-                        "-m",
-                        "pyfltr",
-                        *check,
-                        "--commands=ruff-check,full-probe",
-                        "--short-static=ruff-check,full-probe",
-                        "sample.py",
-                    ),
-                    environment,
-                    project,
-                )
-            ),
-            "run-command-directory": stack.enter_context(
-                _process(_driver("entry", tmp_path, "rc-directory", *run_command, *short, "."), environment, project)
-            ),
+            "run-command-directory": ([*run_command, *short, "."], observe_subprocess(environment, "run-command-directory")),
         }
-        for label in ("directory", "full-probe"):
-            _wait(tmp_path / f"{label}.waiting", waiting[label])
-        # 子プロセスでpyfltrを動かす2つは待機の印を残せないため、全要求が待ち行列に並ぶまで解放しない。  pyfltr: allow-comment
-        locks = tmp_path / "pyfltr-cache" / "locks"
-        deadline = time.monotonic() + 30
-        while execution_slot.waiter_count(locks) < len(waiting):
-            assert all(process.poll() is None for process in waiting.values()), {
-                label: process.returncode for label, process in waiting.items()
-            }
-            assert time.monotonic() < deadline, f"枠の待ち行列: {execution_slot.waiter_count(locks)}件"
-            time.sleep(0.01)
+        waiting = {
+            label: stack.enter_context(
+                _observed_process(_driver("entry", tmp_path, label, *argv), env, project, tmp_path, label)
+            )
+            for label, (argv, env) in commands.items()
+        }
+        for label, probe in waiting.items():
+            _wait(tmp_path / f"{label}.waiting", probe.process, observed=probe)
         release_holders()
-        for label, process in waiting.items():
-            stdout, stderr = process.communicate(timeout=60)
+        for label, probe in waiting.items():
+            returncode = probe.process.wait(timeout=60)
+            stdout, stderr = probe.output()
             # ディレクトリには指摘のあるファイルが含まれる。  pyfltr: allow-comment
             expected = 0 if label == "full-probe" else 1
-            assert process.returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
+            assert returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             if label == "run-command-directory":
                 assert stderr.count("--short-staticを指定したが") == 1, stderr
             if label == "verification-directory":
@@ -606,7 +688,7 @@ def test_public_verification_entries_share_one_execution_interval(
             _wait(tmp_path / f"{label}.waiting", running[label])
         assert not events.exists()
         (tmp_path / "holder.release").touch()
-        assert holder.wait(timeout=10) == 0
+        assert holder.wait() == 0
         for _ in commands:
             _release_probe(events)
         for label, process in running.items():

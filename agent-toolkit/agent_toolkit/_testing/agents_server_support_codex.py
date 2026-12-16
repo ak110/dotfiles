@@ -266,7 +266,7 @@ async def _start_blocked_codex_resume(
 ) -> None:
     """turn開始を確認した後、別の継続要求の短い期限切れを起こす。"""
     manager._start_resume(manager.expired_sessions[session_id], "準備指示", None)
-    await asyncio.wait_for(client.turn_start_received.wait(), timeout=1)
+    await client.turn_start_received.wait()
     with pytest.raises(TimeoutError, match=f"send_message timed out: {session_id}"):
         await manager.send_message(session_id, "再開指示", timeout=0.01)
     assert client.active_turn is True

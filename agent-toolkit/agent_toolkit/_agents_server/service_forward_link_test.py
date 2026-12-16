@@ -46,7 +46,7 @@ def test_input_eof_during_initialize(tmp_path, local, order, monkeypatch):
         pump.start()
         os.close(writer)
         bridge.reader.start()
-        assert waiting.wait(3)
+        assert waiting.wait()
         for identifier in order:
             service_transport.send(server, {"jsonrpc": "2.0", "id": identifier, "result": {}})
             with bridge.condition:
@@ -54,8 +54,8 @@ def test_input_eof_during_initialize(tmp_path, local, order, monkeypatch):
                     lambda key=identifier: key not in bridge.pending and key not in bridge.local_replies,
                     timeout=3,
                 )
-        bridge.reader.join(3)
-        pump.join(3)
+        bridge.reader.join()
+        pump.join()
         assert bridge.input_closed and not pump.is_alive()
         assert [message["id"] for message in messages] == [i for i in order if not local or i != 2]
         if not order:

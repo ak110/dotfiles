@@ -391,7 +391,7 @@ async def test_owner_lost_executor_stops_before_same_id_resume(
                 assert result["agent_message"] == "旧CLI終了後の成果"
                 assert backend.resume_calls == [identifier]
                 assert not backend.start_calls
-            process.wait(timeout=5)
+            process.wait()
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -744,7 +744,6 @@ def test_new_process_recovers_tree_after_every_original_process_disappears(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=15,
         check=True,
     )
     original = json.loads(seed.stdout)
@@ -760,7 +759,6 @@ def test_new_process_recovers_tree_after_every_original_process_disappears(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=15,
         check=True,
     )
     recovered = json.loads(resumed.stdout)

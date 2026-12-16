@@ -35,7 +35,9 @@ class TestRunSendToMissing:
 
 
 class TestRunTargetMissing:
-    def test_target_missing_skips_without_subprocess(self, windows_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
+    def test_target_missing_skips_without_subprocess(
+        self, windows_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ):
         sendto = windows_home / "AppData" / "Roaming" / "Microsoft" / "Windows" / "SendTo"
         sendto.mkdir(parents=True)
 
@@ -49,6 +51,7 @@ class TestRunTargetMissing:
         assert setup_sendto_shortcuts.run().changed is False
         assert not calls
         assert not (sendto / "TouchFile.lnk").exists()
+        assert any(record.levelname == "WARNING" and "ターゲット未配置" in record.message for record in caplog.records)
 
 
 class TestRunShortcutCreation:

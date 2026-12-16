@@ -423,6 +423,9 @@ class Supervisor(Handoffs):
         st = self.state
         supervisor_payg.record_stop(st, now, info)
         supervisor_limits.record_stop(st, now, info)
+        st.auth_stops = [stop for stop in st.auth_stops if now - stop[0] < FAILURE_WINDOW_SECONDS]
+        if info is not None and info.authentication_failed:
+            st.auth_stops.append([now, info.engine or ""])
         st.failures = [at for at in st.failures if now - at < FAILURE_WINDOW_SECONDS] + [now]
         self._save()
         return len(st.failures) >= FAILURE_LIMIT
@@ -430,7 +433,7 @@ class Supervisor(Handoffs):
     def _failed(self, now: float, detail: str, cause: str | None = None) -> Outcome:
         """停止の上限に達した。失敗を数え直し、`FAILURE_PAUSE_SECONDS`だけ起動を休んでから再び試す。  pyfltr: allow-comment"""
         st = self.state
-        st.failures, st.payg_stops, st.limit_stops = [], [], []
+        st.failures, st.payg_stops, st.limit_stops, st.auth_stops = [], [], [], []
         st.failure_pause_until, st.failure_pause_cause = now + FAILURE_PAUSE_SECONDS, cause
         detail += f"。原因: {cause}" if cause is not None else ""
         self._save()

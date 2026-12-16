@@ -249,7 +249,7 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
             file_lock.acquire_lock(handle)
             try:
                 loop.call_soon_threadsafe(locked.set)
-                release.wait(3)
+                release.wait()
             finally:
                 file_lock.release_lock(handle)
 

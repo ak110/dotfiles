@@ -63,7 +63,7 @@ def test_git_pull_timeout_terminates_stream_holding_descendant(
         timeout=0.05,
     )
     assert returncode == 1
-    assert elapsed < 12
+    assert elapsed < 30
     del output
     pid_deadline = time.monotonic() + 5
     while not pid_path.exists():

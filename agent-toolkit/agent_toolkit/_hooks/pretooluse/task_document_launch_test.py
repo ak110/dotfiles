@@ -10,6 +10,7 @@ import subprocess
 
 import pytest
 
+from agent_toolkit._hooks.pretooluse.task_document_launch import check_task_document_launch
 from agent_toolkit._testing.pretooluse_support import (
     _PLUGIN_ROOT,
     _ROLES_DIR,
@@ -64,6 +65,38 @@ def test_role_launch_hook_requires_same_named_inputs(tool_name: str, tmp_path: p
     assert result.returncode == 0 and not result.stderr
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
+
+
+@pytest.mark.parametrize(
+    ("extra", "complete", "wanted"),
+    [
+        ("", True, None),
+        ("起動経路: 代替\n", True, "起動経路: 代替"),
+        ("応答言語: 英語\n", True, "応答言語: 英語"),
+        ("応答言語補足: 代替\n", True, "応答言語補足: 代替"),
+        ("担当種別: レーン担当\n", True, "入力本文の12行目"),
+        ("是正済み資源: one\n", True, "是正済み資源: one"),
+        ("  宣言していない続き\n", True, "宣言していない続き"),
+        ("", False, "引き継ぎ記録先"),
+    ],
+)
+def test_canonical_common_fields_are_not_role_inputs(
+    tmp_path: pathlib.Path, extra: str, complete: bool, wanted: str | None
+) -> None:
+    inputs = f'担当種別: レーン担当\n書込担当一覧: ["session-main"]\n{_lane_inputs(tmp_path)}'
+    if complete:
+        inputs += f"引き継ぎ記録先: {tmp_path / 'handoff.md'}\n"
+    common = f"委譲先の入口: {tmp_path / 'subagent.md'}\n応答言語: 日本語\n是正済み資源: one\n是正済み資源: two\n"
+    prompt = f"{_EXEC_DOCUMENT}の手順を実行せよ。\n{inputs}{common}{extra}"
+    result = check_task_document_launch("Agent", {"prompt": prompt})
+    text = "\n".join(result.notices)
+    assert result.block is None and not result.allow and result.ask is None
+    if wanted is None:
+        assert not text
+    else:
+        assert wanted in text and 'kind="warn"' in text
+        assert "会話を引き継" not in text
+        assert "是正済み資源: two" not in text
 
 
 def _invoke(tool_name: str, prompt: str, tmp_path: pathlib.Path, mode: str | None = None) -> subprocess.CompletedProcess[str]:

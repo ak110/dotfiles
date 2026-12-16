@@ -202,11 +202,11 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
 
     def intermittent_fetch(args: list[str], *positional: Any, **kwargs: Any) -> Any:
         if args[0] == "fetch" and kwargs.get("cwd") == tmp_path:
-            assert page_ready.wait(timeout=10)
+            assert page_ready.wait()
             if len(failures) < 2:
                 failures.append(128)
                 raise subprocess.CalledProcessError(128, args, stderr=b"Connection reset by peer")
-            assert link_restored.wait(timeout=10)
+            assert link_restored.wait()
         return git_run(args, *positional, **kwargs)
 
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))

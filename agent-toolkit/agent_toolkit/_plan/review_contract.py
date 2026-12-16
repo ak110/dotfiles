@@ -721,31 +721,36 @@ def origin_units(original: str) -> list[list[str]]:
     ]
 
 
-def _raw_origin_units(original: str) -> set[str]:
+def _raw_origin_units(original: str) -> list[str]:
     original = normalize_newlines(original).lstrip("\ufeff")
     parsed = parse_frontmatter(original)
     metadata, body = parsed if parsed is not None else ({}, original)
     sections = {name for name, _has_body in h2_sections(body)}
     if "完成条件" in sections or metadata.get("source"):
-        return set()
+        return []
     if parsed is not None and normalized_wi_type(metadata.get("type")) != "awi":
-        return set()
+        return []
     if parsed is None and sections & {"反映内容と反映先", "適用範囲", "実現性", "ユーザー指摘の逐語引用"}:
-        return set()
+        return []
     lines = body.split("\n")
     tokens = MarkdownIt().parse(body)
     excluded_sections = {"処理結果", "ユーザー指摘の逐語引用", "ユーザーコメント", "回答"}
     excluded = False
-    units: set[str] = set()
+    units: list[str] = []
     for index, token in enumerate(tokens):
         if token.type == "heading_open" and token.level == 0 and token.tag == "h2":
             excluded = tokens[index + 1].content in excluded_sections
         if not excluded and token.type == "paragraph_open" and token.map is not None:
             start, end = token.map
-            units.update(_requirement_units("\n".join(lines[start:end])))
+            units.extend(_requirement_units("\n".join(lines[start:end])))
             if end > start + 1:
-                units.update(unit for line in lines[start:end] for unit in _requirement_units(line))
-    return units
+                units.extend(unit for line in lines[start:end] for unit in _requirement_units(line))
+    return list(dict.fromkeys(units))
+
+
+def raw_origin_requirement_ids(original: str) -> dict[str, str]:
+    first = 1 + sum(map(len, origin_units(original)))
+    return {str(index): unit for index, unit in enumerate(_raw_origin_units(original), first)}
 
 
 _EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複|reject)"
@@ -844,13 +849,20 @@ def _validate_passage(
     return errors
 
 
-def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pending_observation: bool = False) -> None:
+def validate_origin_verdicts(
+    result: str,
+    originals: Mapping[str, str],
+    *,
+    pending_observation: bool = False,
+    corrected_raw: Mapping[str, Set[str]] | None = None,
+) -> None:
     quotes: dict[str, dict[int, list[tuple[str, str]]]] = {}
     requirements: dict[str, dict[str, tuple[str, str, str]]] = {}
     exclusions: dict[str, dict[int, dict[int, list[str]]]] = {}
     whole_blocks: dict[str, dict[int, list[str]]] = {}
     rejected = rejected_wis(result)
     errors = []
+    corrected_raw = corrected_raw or {}
     for line in result.splitlines():
         if match := re.fullmatch(
             r"(\S+) 引用照合([1-9][0-9]*)(?:-([1-9][0-9]*))?: (達成|未達|根拠不足|除外) — 根拠: (\S.*)", line
@@ -888,19 +900,35 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             name, index, quote, verdict, evidence = match.groups()
             rows = requirements.setdefault(name, {})
             accepted = verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence))
-            if name in originals and (index in rows or not accepted):
+            if name in originals and (index in rows or (not accepted and index not in corrected_raw.get(name, ()))):
                 hint = pending_separator_hint(verdict, evidence) if pending_observation else ""
                 errors.append(f"{name} 原文要求{index}: 重複または{verdict}{hint}")
             rows[index] = (" ".join(quote.split()), verdict, evidence)
     for name, original in originals.items():
         passages = origin_units(original)
         recorded = requirements.get(name, {})
-        raw_units = _raw_origin_units(original)
+        raw_ids = raw_origin_requirement_ids(original)
+        repaired = corrected_raw.get(name, ())
+        if repaired:
+            if name in rejected or not set(repaired) <= raw_ids.keys():
+                errors.append(f"{name}: 修正後証拠を原文形式の本文へ対応付けられない")
+            quoted_count = sum(map(len, passages))
+            for number in recorded:
+                if int(number) > quoted_count and number not in raw_ids:
+                    errors.append(f"{name} 原文要求{number}: 雛形に無い判定")
+            for number, unit in raw_ids.items():
+                if number not in recorded or recorded[number][0] != unit:
+                    errors.append(f"{name} 原文要求{number}: 雛形の原文単位に一致する判定が無い")
+        raw_units = set(raw_ids.values())
         if raw_units and name not in rejected:
             if not any(
                 quote in raw_units
-                and (verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence)))
-                for quote, verdict, evidence in recorded.values()
+                and (
+                    verdict == "達成"
+                    or number in repaired
+                    or (pending_observation and pending_observation_verdict(verdict, evidence))
+                )
+                for number, (quote, verdict, evidence) in recorded.items()
             ):
                 status_label = "受理可能な判定行" if pending_observation else "達成行"
                 errors.append(f"{name}: 原文形式の本文に一致する原文要求の{status_label}が無い")

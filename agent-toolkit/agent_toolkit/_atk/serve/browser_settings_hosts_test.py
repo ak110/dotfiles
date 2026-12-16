@@ -122,7 +122,7 @@ async def test_an_older_failed_save_does_not_replace_the_newer_input(
 
     def update(host: str, payload: dict, expected: object = None) -> None:
         if payload.get("value") == "broken":
-            assert release.wait(10)
+            assert release.wait()
             raise ValueError("SSH先のatkが設定を保存できませんでした")
         real_update(host, payload, expected)
 

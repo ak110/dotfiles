@@ -98,7 +98,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
     uv = common.resolve_uv_path()
     if uv is None:
-        logger.info(
+        logger.warning(
             log_format.format_status(
                 "atk-serve",
                 "uvが見つからないため設定を見送る。"

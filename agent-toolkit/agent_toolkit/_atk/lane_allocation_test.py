@@ -262,7 +262,7 @@ def test_retired_lock_is_reacquired_on_a_fresh_file(tmp_path: pathlib.Path) -> N
         assert thread.is_alive()
         record.write_text("{}", encoding="utf-8")
         lane_records.retire_record(record, held)
-    thread.join(5)
+    thread.join()
     assert observed == [True]
     assert record.is_file()
 
@@ -280,14 +280,14 @@ def test_retired_lock_does_not_remove_the_lock_taken_right_after_release(
         release(stream)
         if threading.current_thread().name == "A":
             b.start()
-            assert b_entered.wait(5)
+            assert b_entered.wait()
 
     monkeypatch.setattr(file_lock, "release_lock", release_then_let_b_in)
 
     def hold_b() -> None:
         with lane_records.lane_locked(record):
             b_entered.set()
-            b_finish.wait(5)
+            b_finish.wait()
 
     def hold_c() -> None:
         with lane_records.lane_locked(record):
@@ -302,14 +302,14 @@ def test_retired_lock_does_not_remove_the_lock_taken_right_after_release(
     c = threading.Thread(target=hold_c, name="C")
     a = threading.Thread(target=retire_a, name="A")
     a.start()
-    a.join(5)
+    a.join()
     c.start()
     try:
         assert not c_entered.wait(1)
     finally:
         b_finish.set()
-        b.join(5)
-        c.join(5)
+        b.join()
+        c.join()
     assert c_entered.is_set()
 
 

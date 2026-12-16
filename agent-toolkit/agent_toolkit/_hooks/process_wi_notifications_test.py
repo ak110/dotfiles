@@ -205,7 +205,7 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     finally:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=10)
+            process.wait()
     now = time.time()
     notice = process_wi_notifications.build_notice(_SESSION)
     assert notice is not None and remote_item in notice.text.body

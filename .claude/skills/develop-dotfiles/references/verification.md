@@ -89,6 +89,6 @@ toolkitの8分割かブラウザーE2Eの3分割に偏りがあれば、両方�
 ## pytest分割の計測例
 
 ```bash
-python3 scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2e-junit-*/*.xml \
+uv run --no-project python scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2e-junit-*/*.xml \
   --output agent-toolkit/agent_toolkit/_testing/test_durations.json
 ```
