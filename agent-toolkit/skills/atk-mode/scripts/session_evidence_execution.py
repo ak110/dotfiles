@@ -454,14 +454,28 @@ def _parse_shell_simple_commands(command: str) -> list[SimpleCommand]:
         return [SimpleCommand((), command, False)]
     text, bodies = masked
     result = [simple for body in bodies for simple in shell_simple_commands(body)]
-    for segment in shell_segments.extract_execution_segments(text):
-        tokens = segment.raw_tokens or segment.tokens
-        if not tokens:
-            if not segment.resolved:
-                result.append(SimpleCommand((), text, False))
+    for _, raw in shell_segments.split_bash_commands(text):
+        # `bash -c`の台本は、置換と代入の値を同じ台本の中でたどれるよう、同じ解析へ通す。  pyfltr: allow-comment
+        if (script := _shell_script(raw)) is not None:
+            result.extend(shell_simple_commands(script))
             continue
+        for segment in shell_segments.extract_execution_segments(raw):
+            tokens = segment.raw_tokens or segment.tokens
+            if not tokens:
+                if not segment.resolved:
+                    result.append(SimpleCommand((), text, False))
+                continue
 
-        words = _strip_syntax_words(list(tokens))
-        if words:
-            result.append(SimpleCommand(tuple(words), text, True))
+            words = _strip_syntax_words(list(tokens))
+            if words:
+                result.append(SimpleCommand(tuple(words), text, True))
     return result
+
+
+def _shell_script(raw: str) -> str | None:
+    try:
+        tokens = [str(token) for token in shell_tokens.split_words(raw)]
+    except ValueError:
+        return None
+    segment = shell_segments.resolve_execution_segment(tokens)
+    return shell_segments.shell_c_argument(segment.tokens) if segment.resolved else None
