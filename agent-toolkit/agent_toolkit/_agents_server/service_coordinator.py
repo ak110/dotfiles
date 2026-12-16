@@ -670,7 +670,7 @@ class ServiceCoordinator(ServiceSessionControl):
             if not registered_here and current is not self.target and not self._updates:
                 registered_here = await self._reclaim_acceptance(current)
             return not self._updates and (registered_here or not self.registration_lost())
-        now = asyncio.get_running_loop().time()
+        now = asyncio.get_running_loop().time() if self._move_backoff else 0.0
         for conversation in tuple(self.managers.conversations.values()):
             for session in tuple(conversation.manager.sessions.values()):
                 backoff = self._move_backoff.get(session.session_id)
