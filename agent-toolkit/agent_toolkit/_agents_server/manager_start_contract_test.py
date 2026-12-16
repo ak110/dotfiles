@@ -355,7 +355,7 @@ async def test_engine_dependency_exhaustion_is_request_local(tmp_path: pathlib.P
         )
 
 
-async def _start_execute_task(cwd: pathlib.Path) -> dict[str, Any]:
+async def _start_chores_task(cwd: pathlib.Path) -> dict[str, Any]:
     return await mcp_tools.start(
         cwd=str(cwd),
         subagent_md_path="add-wi",
@@ -372,14 +372,14 @@ async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatc
     monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
     async with manager.AgentsServerManager(None) as current:
         probes = {engine: UnavailableProbeBackend(current.sessions, engine) for engine in ("codex", "claude")}
         for engine, probe in probes.items():
             agents_server_support.install_backend(current, engine, probe)
         monkeypatch.setattr(mcp_tools, "_MANAGER", current)
         with pytest.raises(session_errors.ActionableRuntimeError) as raised:
-            await _start_execute_task(tmp_path)
+            await _start_chores_task(tmp_path)
         message = agents_server_support._actionable_message(raised.value)
         assert "no available model candidates" in message
         assert message.count("candidateDependencyUnavailable") == 2
@@ -388,7 +388,7 @@ async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatc
         assert not current.sessions
         assert all(not probe.start_calls for probe in probes.values())
         recorded = unavailable_candidates.load_unavailable_candidates(
-            "execute", "delegate", now=datetime.datetime.now(datetime.UTC)
+            "chores", "delegate", now=datetime.datetime.now(datetime.UTC)
         )
         assert set(recorded.values()) == {"candidateDependencyUnavailable"}
         assert {candidate[0] for candidate in recorded} == {"codex", "claude"}
@@ -422,7 +422,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
     monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
 
     async def no_reserve_check(_model_type: str | None) -> None:
         return None
@@ -443,7 +443,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
             agents_server_support.install_backend(current, "codex", limited)
             agents_server_support.install_backend(current, "claude", selected)
             monkeypatch.setattr(mcp_tools, "_MANAGER", current)
-            response = await _start_execute_task(tmp_path)
+            response = await _start_chores_task(tmp_path)
             assert response["session_id"] == "claude-session" and response["engine"] == "claude"
             excluded = response["excluded_candidates"]
             assert [item["engine"] for item in excluded] == ["codex"]

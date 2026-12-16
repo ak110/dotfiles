@@ -125,12 +125,13 @@ async def test_role_override_warning_keeps_requested_candidate(
             model_type=override,
             **_OVERRIDE,
         )
-        assert requested == [override or "execute"]
+        default_stage = "chores" if role == "add-wi" else "execute"
+        assert requested == [override or default_stage]
         warnings = [item for item in response.get("warnings", []) if item["scope"] == "model-override"]
-        assert bool(warnings) == (override not in (None, "execute"))
+        assert bool(warnings) == (override not in (None, default_stage))
         if warnings:
             assert override is not None
-            assert "execute" in warnings[0]["message"]
+            assert default_stage in warnings[0]["message"]
             assert override in warnings[0]["message"]
             assert "区分=user_instruction" in warnings[0]["message"]
             assert "根拠=" not in warnings[0]["message"]

@@ -57,7 +57,7 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
     assert role is not None
     allowed = phase in {"registry-explicit", "explicit", "unchanged", "effort-changed", "registry-effort-changed"}
     monkeypatch.setenv(
-        "AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL",
+        "AGENT_TOOLKIT_CONFIG_CHORES_MODEL",
         "codex:configured/high,claude:sonnet/medium"
         if allowed
         else ("claude:sonnet/high" if phase == "old-effort" else "codex:configured/high"),
@@ -66,7 +66,7 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
         session = state.SessionState(
             "thread-1", str(tmp_path), engine="claude", model_type="orchestrate", model="sonnet", effort="medium"
         )
-        original = role.read_text(encoding="utf-8").replace("model_type: execute", "model_type: orchestrate", 1)
+        original = role.read_text(encoding="utf-8").replace("model_type: chores", "model_type: orchestrate", 1)
         declaration = task_documents.read_declaration(role, original)
         assert isinstance(declaration, task_documents.TaskDocumentDeclaration)
         assert declaration.model_type == "orchestrate"
@@ -78,11 +78,11 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
             whole_contract_path=str(whole),
         )
         session.prompt = launch_requests.with_launcher_record(
-            generated.replace("model_type: execute", "model_type: orchestrate", 1),
+            generated.replace("model_type: chores", "model_type: orchestrate", 1),
             {"session_id": "launcher"},
         )
         if phase == "registry-explicit":
-            session.model_type = "chores"
+            session.model_type = "execute"
         if phase != "active":
             _complete(session, message="直前の結果")
         if phase == "explicit":
@@ -91,7 +91,7 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
             session.effort = "high"
             session.effort_history = (("2026-11-27T00:00:00Z", "medium", "high", "launcher"),)
         if phase in {"unchanged", "old-model", "registry-old-model", "effort-changed", "registry-effort-changed", "old-effort"}:
-            session.model_type = "execute"
+            session.model_type = "chores"
             session.explicit_role_model = False
         if phase.startswith("registry"):
             session_registry.publish(
@@ -118,9 +118,9 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
                 assert backend.send_calls == 1
         else:
             diagnostic = (
-                "現行の工程executeの候補に含まれない"
+                "現行の工程choresの候補に含まれない"
                 if phase.endswith("old-model") or phase == "old-effort"
-                else "orchestrate.*execute"
+                else "orchestrate.*chores"
             )
             with pytest.raises(ActionableError, match=diagnostic) as exc:
                 await manager.send_message(session.session_id, "続行")
