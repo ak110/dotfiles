@@ -1,0 +1,169 @@
+import datetime
+import json
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk.wi import background_sync, entries, lease, snapshot
+from agent_toolkit._atk.wi.layout import entry_path
+from agent_toolkit._common import state_paths
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.atk_support import _setup_notes
+
+_REPO = "github.com/example/foo"
+_SINCE = "--closed-since=2026-12-14T00:00:00+09:00"
+_UNTIL = "--closed-until=2026-12-15T00:00:00+09:00"
+
+
+def _case(notes, index, state, *, stamp=None, metadata=None, kind="awi", extra=""):
+    name = f"20261214-000000-{index:03d}.md"
+    path = entry_path(notes, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    extra_key = f"adopted_at: '{metadata}'\n" if metadata is not None else ""
+    path.write_text(
+        f"---\ntype: {kind}\nstate: {state}\ntarget_repo: {_REPO}\n{extra_key}---\n\n# 見本{index}\n", encoding="utf-8"
+    )
+    if stamp is not None:
+        entries.stamp_result(path, outcome=state, now=datetime.datetime.fromisoformat(stamp))
+    if extra:
+        with path.open("a", encoding="utf-8") as file:
+            file.write(extra)
+    return path
+
+
+def _list(home, capsys, *args, expected_code=0):
+    target = [] if "--configured-repos" in args else [f"--target-repo={_REPO}"]
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "list", *target, *args], home=home)
+    stdout, stderr = capsys.readouterr()
+    assert result.value.code == expected_code, stderr
+    return stdout, stderr
+
+
+def _rows(text):
+    return {json.loads(line)["filename"] for line in text.splitlines()}
+
+
+@pytest.fixture
+def closed_notes(tmp_path):
+    notes = _setup_notes(tmp_path)
+    _case(notes, 1, "adopted", stamp="2026-12-20T00:00:00Z", metadata="2026-12-13T15:00:00Z")
+    _case(notes, 2, "adopted", stamp="2026-12-14T05:00:00+01:00", kind="uwi", extra="\n## 参考\n\n注記\n")
+    _case(notes, 3, "rejected", stamp="2026-12-14T23:59:59+09:00", metadata="2026-12-29T00:00:00Z")
+    _case(notes, 4, "adopted", stamp="2026-12-14T15:00:00Z")
+    _case(notes, 5, "rejected", stamp="2026-12-13T14:59:59Z")
+    _case(notes, 6, "inbox", extra="\n## 処理結果\n\n- 採否: adopted\n- 処理日時: 2026-12-14T12:00:00+09:00\n")
+    _case(notes, 7, "adopted", stamp="2026-12-14T12:00:00+09:00", metadata="bad")
+    _case(notes, 8, "rejected")
+    _case(notes, 9, "rejected", extra="\n## 処理結果\n\n- 採否: rejected\n- 処理日時: 2026-12-14T12:00:00\n")
+    _case(notes, 10, "rejected", extra="\n## 処理結果\n\n- 採否: adopted\n- 処理日時: 2026-12-14T12:00:00+09:00\n")
+    _case(
+        notes, 11, "rejected", extra="\n## 処理結果\n\n- 採否: rejected\n\n```md\n- 処理日時: 2026-12-14T12:00:00+09:00\n```\n"
+    )
+    _case(notes, 12, "rejected", stamp="2026-12-14T12:00:00+09:00", extra="- 処理日時: 2026-12-14T13:00:00+09:00\n")
+    _case(notes, 13, "rejected", stamp="2026-12-14T12:00:00+09:00", extra="- 採否: rejected\n")
+    _case(notes, 14, "adopted", stamp="2026-12-14T12:00:00+09:00", metadata="")
+    _case(
+        notes,
+        15,
+        "rejected",
+        stamp="2026-12-14T12:00:00+09:00",
+        extra="\n## 処理結果\n\n- 採否: rejected\n\n## 他の節\n\n- 処理日時: 2026-12-14T12:00:00+09:00\n",
+    )
+    return notes
+
+
+def _names(*indexes):
+    return {f"20261214-000000-{i:03d}.md" for i in indexes}
+
+
+@pytest.mark.parametrize(
+    ("range_args", "state_args", "result"),
+    [
+        ([_SINCE, _UNTIL], [], _names(1, 2, 3)),
+        ([_SINCE, _UNTIL], ["--state=adopted"], _names(1, 2)),
+        ([_SINCE, _UNTIL], ["--state=processing,rejected"], _names(3)),
+        ([_SINCE], [], _names(1, 2, 3, 4)),
+        ([_UNTIL], [], _names(1, 2, 3, 5)),
+    ],
+)
+def test_closed_range_json_and_default_state(tmp_path, capsys, closed_notes, range_args, state_args, result):
+    raw, _ = _list(tmp_path, capsys, "--jsonl", *range_args, *state_args)
+    assert _rows(raw) == result
+
+
+def test_summary_count_and_snapshot_use_existing_meanings(tmp_path, capsys, closed_notes, monkeypatch):
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    worktree = git_repository.init_repository(tmp_path / "repo", origin=f"https://{_REPO}.git")
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({_REPO: {"edit": "allow", "path": str(worktree), "process_loop": True}})
+    )
+    captured = tmp_path / "before.json"
+    raw, _ = _list(tmp_path, capsys, "--summary-only", _SINCE, _UNTIL, "--snapshot-output", str(captured))
+    assert _rows(raw) == _names(1, 2, 3)
+    assert (_REPO, "20261214-000000-006.md") in snapshot.read(captured)
+    for output, expected in (("--summary-only", _names(1, 2)), ("--jsonl", _names(1, 2)), ("--count", "2")):
+        result, _ = _list(tmp_path, capsys, "--configured-repos", "--state=adopted", output, _SINCE, _UNTIL)
+        assert (result.strip() if isinstance(expected, str) else _rows(result)) == expected
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--closed-since=2026-12-14"],
+        ["--closed-until=2026-12-14T12:00:00"],
+        ["--closed-since=2026-12-14T00:00:00+09:00", "--closed-until=2026-12-13T15:00:00Z"],
+        [_SINCE, "--closed-until=2026-12-13T14:59:59Z"],
+        [_SINCE, "--selection-candidates", "--state=processable"],
+        [_SINCE, "--staleness-for=20261214-000000-001.md"],
+    ],
+)
+def test_invalid_closed_range_is_rejected_before_any_queue_read(tmp_path, capsys, monkeypatch, args):
+    monkeypatch.setattr(background_sync, "prepare_read", lambda *_args, **_kwargs: pytest.fail("read started"))
+    out, err = _list(tmp_path, capsys, *args, expected_code=2)
+    assert out == ""
+    assert "--closed-" in err
+
+
+def test_default_closed_selection_does_not_mutate_synthetic_notes(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    notes = git_repository.init_repository(tmp_path / "private-notes", origin=str(tmp_path / "synthetic-origin.git"))
+    selected = _case(notes, 1, "adopted", stamp="2026-12-14T12:00:00+09:00")
+    active = _case(notes, 2, "inbox")
+    head = git_repository.commit_all(notes, "synthetic history")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    monkeypatch.setattr(state_paths, "state_dir", lambda: runtime)
+    monkeypatch.setattr(background_sync, "schedule", lambda *_args: pytest.fail("implicit sync"))
+    monkeypatch.setattr(lease, "reconcile", lambda *_args, **_kwargs: pytest.fail("reconcile"))
+    monkeypatch.setattr(snapshot, "record_list_start", lambda *_args, **_kwargs: pytest.fail("implicit start record"))
+    monkeypatch.setattr(entries.entry_index, "EntryIndex", lambda *_args, **_kwargs: pytest.fail("persistent index"))
+    config = notes / ".git/config"
+    before = [file.read_bytes() for file in (selected, active, config)]
+    result, _ = _list(tmp_path, capsys, "--state=processable,adopted", "--count", _SINCE, _UNTIL)
+    assert result.strip() == "1"
+    assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout.strip() == head
+    assert not git_repository.run_git(notes, "status", "--porcelain").stdout.strip()
+    assert before == [file.read_bytes() for file in (selected, active, config)]
+    assert not list(runtime.iterdir())
+
+
+def test_explicit_pull_is_forwarded_in_ranged_listing(tmp_path, capsys, closed_notes, monkeypatch):
+    calls = []
+    monkeypatch.setattr(background_sync, "prepare_read", lambda notes, *, skip, force: calls.append((notes, skip, force)))
+    monkeypatch.setattr(lease, "reconcile", lambda *_args, **_kwargs: None)
+    output, _ = _list(tmp_path, capsys, "--pull", "--count", _SINCE, _UNTIL)
+    assert output.strip() == "3"
+    assert calls == [(closed_notes, False, True)]
+
+
+def test_day_window_reduces_synthetic_history_output(tmp_path, capsys):
+    notes = _setup_notes(tmp_path)
+    for count in range(36):
+        day = count // 3 + 10
+        _case(notes, count + 1, "adopted", stamp=f"2026-12-{day:02d}T12:00:00+09:00")
+    complete, _ = _list(tmp_path, capsys, "--skip-pull", "--state=adopted", "--summary-only")
+    day, _ = _list(tmp_path, capsys, "--state=adopted", "--summary-only", _SINCE, _UNTIL)
+    assert len(_rows(complete)) == 36
+    assert _rows(day) == _names(13, 14, 15)
+    assert len(day.encode("utf-8")) < len(complete.encode("utf-8")) // 10

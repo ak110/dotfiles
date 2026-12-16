@@ -183,7 +183,12 @@ def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
         return
     args._status_explicit = args.status is not None
     args.type = args.type or ["all"]
-    args.status = args.status or ["active"]
+    closed_range = args.wi_subcommand == "list" and (
+        getattr(args, "closed_since", None) is not None or getattr(args, "closed_until", None) is not None
+    )
+    args.status = args.status or (
+        [_wi_constants.WI_STATE_ADOPTED, _wi_constants.WI_STATE_REJECTED] if closed_range else ["active"]
+    )
     args.answered = args.answered or ["all"]
 
 
@@ -301,6 +306,13 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         return
     if args.command == "wi" and args.wi_subcommand == "list" and args.snapshot_output and args.new_since:
         args.subparser.error("--snapshot-outputと--new-sinceは併用できません。開始時集合は初回だけ保存する。")
+    if args.command == "wi" and args.wi_subcommand == "list":
+        since = getattr(args, "closed_since", None)
+        until = getattr(args, "closed_until", None)
+        if since is not None and until is not None and since >= until:
+            args.subparser.error("--closed-untilは--closed-sinceより後の日時を指定してください。")
+        if (since is not None or until is not None) and (args.selection_candidates or args.staleness_for):
+            args.subparser.error("--closed-since・--closed-untilは--selection-candidates・--staleness-forと併用できません。")
     if args.command == "wi" and args.wi_subcommand == "grep":
         if args.pattern is not None and args.regexp is not None:
             args.subparser.error("PATTERNと-eは併用できません。すべての検索語を-e PATTERNで反復指定する。")

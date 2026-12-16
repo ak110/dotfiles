@@ -1,9 +1,19 @@
 import argparse
+import datetime
 from collections.abc import Collection, Iterable, Mapping
 
+from agent_toolkit._atk.wi import headings
 from agent_toolkit._atk.wi import user_comment as _wi_user_comment
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
-from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES, WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import (
+    WI_ACTIVE_STATES,
+    WI_PROCESSABLE_STATES,
+    WI_STATE_ADOPTED,
+    WI_STATE_REJECTED,
+    WI_STATES,
+    WI_TYPE_AWI,
+    WI_TYPE_UWI,
+)
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
 from agent_toolkit._git import remote as _git_remote
@@ -39,6 +49,49 @@ def resolve_states(statuses: str | Iterable[str]) -> tuple[str, ...]:
             else:
                 selected.add(status)
     return tuple(state for state in WI_STATES if state in selected)
+
+
+def _closed_timestamp(value: object) -> datetime.datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.utcoffset() is not None else None
+
+
+def parse_closed_timestamp(value: str) -> datetime.datetime:
+    parsed = _closed_timestamp(value)
+    if parsed is None:
+        raise argparse.ArgumentTypeError("時差付きのISO 8601の日時を指定してください（例: 2026-12-14T00:00:00+09:00）。")
+    return parsed
+
+
+def closed_matches(
+    text: str,
+    state: str,
+    entry_type: str | None,
+    since: datetime.datetime | None,
+    until: datetime.datetime | None,
+) -> bool:
+    if state not in (WI_STATE_ADOPTED, WI_STATE_REJECTED) or (parsed := parse_frontmatter(text)) is None:
+        return False
+    metadata, body = parsed
+    if state == WI_STATE_ADOPTED and entry_type == WI_TYPE_AWI and "adopted_at" in metadata:
+        timestamp = _closed_timestamp(metadata["adopted_at"])
+    else:
+        timestamp = _result_timestamp(body, state)
+    return timestamp is not None and (since is None or timestamp >= since) and (until is None or timestamp < until)
+
+
+def _result_timestamp(body: str, state: str) -> datetime.datetime | None:
+    lines = [item.partition("\n")[0] for item in headings.last_h2_section_items(body, "処理結果")]
+    outcome_prefix = "- 採否: "
+    time_prefix = "- 処理日時: "
+    outcomes = [line.removeprefix(outcome_prefix) for line in lines if line.startswith(outcome_prefix)]
+    times = [line.removeprefix(time_prefix) for line in lines if line.startswith(time_prefix)]
+    return _closed_timestamp(times[0]) if outcomes == [state] and len(times) == 1 else None
 
 
 def answered_matches(entry_type: str | None, text: str, answered_filters: str | Iterable[str]) -> bool:
