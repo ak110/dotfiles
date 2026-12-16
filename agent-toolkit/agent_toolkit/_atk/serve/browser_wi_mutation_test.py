@@ -314,10 +314,17 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
     await playwright.async_api.expect(alert).to_contain_text("最新の内容へ必要な変更だけを反映")
     assert await page.locator(field).input_value() == user_input
     assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI.replace("方針はどうするか？", "他プロセスが変えた質問")
-    if field == "#edit-content":
-        page.once("dialog", lambda confirmation: confirmation.accept())
-        await detail.locator("#cancel-detail-edit-button").click()
-        await playwright.async_api.expect(alert).to_contain_text("閉じる前にコピーして退避してください。")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_edit_conflict_cancel_keeps_external_reload_warning(browser_harness: _BrowserHarness) -> None:
+    await _detail_conflict(browser_harness, "#edit-button", "#edit-content", "#save-entry-button", "を保存できませんでした。")
+    page = browser_harness.page
+    detail = page.locator("#detail-dialog")
+    page.once("dialog", lambda confirmation: confirmation.accept())
+    await detail.locator("#cancel-detail-edit-button").click()
+    await playwright.async_api.expect(detail.locator("#edit-content")).to_be_hidden()
+    await playwright.async_api.expect(detail.locator("#detail-alert")).to_contain_text("閉じる前にコピーして退避してください。")
 
 
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844), (320, 480)])
