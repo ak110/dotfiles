@@ -429,7 +429,7 @@ class _Orchestrator:
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 
-    def open_failure(self, proposal: str, title: str) -> str:
+    def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
         pytest.fail(f"質問を作らない: {proposal} {title}")
 
     def close_failure(self, proposal: str, name: str | None) -> None:
