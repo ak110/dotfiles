@@ -361,11 +361,11 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk lane list": {
         "summary": "全sessionのレーン登録と前回の回収結果を一覧表示する",
-        "description": "全sessionのレーン登録と前回の回収結果を一覧表示する（`atk lane delete --list`と同じ読み取り専用操作）。\n\n目的: 稼働中・残存中のレーン登録を安全に確認する。\n利用場面: レーンの割り当て状況や残存資源を確認するとき。\n対象と出力: 登録一覧をJSONで標準出力へ返す。削除は行わない。\n前提: `--repo`を指定すると登録外候補も分類して返す。\n復元・後始末: 読み取り専用のため不要。",
-        "epilog": "実行例:\n\n  atk lane list\n  atk lane list --repo /path/to/repo",
+        "description": "全sessionのレーン登録と前回の回収結果を一覧表示する（`atk lane delete --list`と同じ読み取り専用操作）。\n\n目的: 稼働中・残存中のレーン登録を安全に確認する。\n利用場面: レーンの割り当て状況や残存資源を確認するとき、上限が埋まった時に各割当の保持理由を確認するとき。\n対象と出力: 登録一覧をJSONで標準出力へ返す。削除は行わない。`--summary`を付けると割当ごとの状態と`atk lane delete`での扱い（保持理由など）を読み取りだけで1件1行のJSONで返す。\n前提: 指定のない出力では`--repo`で登録外候補も分類して返す。`--summary`と併せた`--repo`はその統合先の割当だけに限定する。\n復元・後始末: 読み取り専用のため不要。",
+        "epilog": "実行例:\n\n  atk lane list\n  atk lane list --summary --repo /path/to/repo\n  atk lane list --repo /path/to/repo",
     },
     "atk lane suspend": {
-        "summary": "部分統合済みのレーンを中断して番号を空ける",
+        "summary": "部分統合済みまたは最終化済み・未送信のレーンを中断して番号を空ける",
         "description": "部分統合済みのレーンを中断して番号を空ける（`atk lane recover`と同じ操作）。\n\n目的: 成果と割当を保持したまま作業ツリーを解放し、レーン番号を空ける。\n利用場面: 部分統合済みの1レーンを一時中断するとき。\n対象と出力: 中断結果をJSONで返す。\n前提: `--lane`に対象の割当識別子を指定する。\n復元・後始末: 再開は`atk lane create`で行う。",
         "epilog": "実行例:\n\n  atk lane suspend --lane lane-01",
     },

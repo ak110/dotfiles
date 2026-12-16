@@ -173,8 +173,9 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
         held.append(f"{slot}: {owner or '登録の無い作業ツリー'}")
     raise ValueError(
         f"上限{limit}の内側に空き番号が無い（{'; '.join(held)}）。上限外の番号では作らない。"
-        "`atk lane delete --list`で各割当の保持理由を確かめ、"
+        "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
         "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
+        "公開待ちの最終化済みレーンは`atk lane recover --lane <割当識別子>`で作業ツリーを外して番号を空けられる。"
         "延期adoptだけが残る最終化済みの割当は、先に延期のWIへ観測担当を記録する"
         "（選定原本が無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行い、"
         "あれば`pick-wi-check --handoff-observation <WI> --output <選定原本>`の後に回収する）"
@@ -372,7 +373,9 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 if worktree.exists():
                     raise ValueError(f"作成先が既にある: {worktree}。未使用の作成先を指定する")
                 if _lane_records.resource_name(display, scope) in occupied or str(worktree) in occupied:
-                    raise ValueError(f"指定番号{display}または作成先は使用中。`atk lane delete --list`で保持理由を確かめる")
+                    raise ValueError(
+                        f"指定番号{display}または作成先は使用中。`atk lane delete --list --summary`で保持理由を確かめる"
+                    )
             else:
                 worktree = fixed
                 if str(worktree) in occupied or _lane_records.resource_name(display, scope) in occupied:

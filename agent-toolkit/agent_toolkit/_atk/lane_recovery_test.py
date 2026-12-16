@@ -443,7 +443,10 @@ def test_recover_keeps_registrations_that_cannot_be_suspended(
     for command in ("recover", "suspend"):
         code, result, stderr = _invoke(capsys, command, "--lane", "lane-01")
         assert stderr.startswith("警告: 中断できない登録を保持した\n次の操作: ")
-        assert code == 1 and "未処置WIが残るレーンだけを中断できる" in result["retained"][0]["reason"]
+        assert (
+            code == 1
+            and "未処置WIが残るレーン、または最終化済みで未送信のレーンだけを中断できる" in result["retained"][0]["reason"]
+        )
         assert pathlib.Path(record["record_path"]).read_bytes() == before
         assert pathlib.Path(record["worktree"]).is_dir()
 

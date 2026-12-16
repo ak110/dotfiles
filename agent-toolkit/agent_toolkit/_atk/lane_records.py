@@ -372,6 +372,9 @@ def resource_state(record: dict[str, typing.Any], *, lookup: pathlib.Path | None
     origin = pathlib.Path(record["repo"])
     repo = origin if lookup is None else lookup
     validate_repository(record, repo)
+    if recovered(record):
+        # 中断済みの登録は作業ツリーを持たず、固定パスが再利用されても自分の作業ツリーとして扱わない。  # pyfltr: allow-comment
+        return ResourceState(False, False, record["branch"] in branches(repo))
     worktree = pathlib.Path(record["worktree"])
     if repo == origin:
         registered = str(worktree) in worktrees(repo)

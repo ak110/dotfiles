@@ -12,7 +12,7 @@ import typing
 from collections.abc import Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement
+from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_publication, lane_retirement
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._git import worktrees as git_worktrees
@@ -480,7 +480,8 @@ def sharing_records(
         and item["record"].get("common_dir") == record["common_dir"]
         and (
             (
-                not _lane_records.recovered(item["record"])
+                not _lane_records.recovered(record)
+                and not _lane_records.recovered(item["record"])
                 and pathlib.Path(item["record"].get("worktree", "")).resolve() == worktree
             )
             or item["record"].get("branch") == record["branch"]
@@ -499,6 +500,7 @@ def eligibility(
     early: bool = False,
     discard: bool = False,
     force: bool = False,
+    read_only: bool = False,
 ) -> WorktreeData:
     """登録済みレーンの回収の可否を返す。  pyfltr: allow-comment
 
@@ -565,7 +567,10 @@ def eligibility(
     if state.worktree_path:
         try:
             activity = _lane_activity.worktree_activity(
-                worktree, wait_release=wait_release, stop_released_delegates=discard or force
+                worktree,
+                wait_release=wait_release,
+                stop_released_delegates=not read_only and (discard or force),
+                read_only=read_only,
             )
         except _lane_records.record_errors() as error:
             if force:
@@ -585,7 +590,10 @@ def eligibility(
         or record["branch"] in lane_retirement.upstream_branches(repo)
     ):
         return WorktreeData(["統合先またはupstreamを設定したbranchを回収しない"])
-    if state.branch and any(branch == record["branch"] and path != str(worktree) for path, branch in trees.items()):
+    if state.branch and any(
+        branch == record["branch"] and (_lane_records.recovered(record) or path != str(worktree))
+        for path, branch in trees.items()
+    ):
         return WorktreeData([CHECKED_OUT_REASON])
     if state.worktree_registered:
         if state.worktree_path:
@@ -649,6 +657,11 @@ def eligibility(
             return checked
         return data
     if current["integrated"]:
+        if _lane_records.recovered(record) and not force and (unsent := lane_publication.unsent_reason(record)):
+            data.reasons.append(
+                f"公開前のため所有登録を保持する（{unsent}）。公開の検収後に`atk lane delete --lane {record['lane']}`で回収する"
+            )
+            return data
         data.discard_contents()
         return data
     if force:

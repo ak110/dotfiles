@@ -434,6 +434,28 @@ def unpublished_reason(work: pathlib.Path, branch: str, head: str) -> str | None
     return None
 
 
+def unsent_reason(record: dict[str, Any]) -> str | None:
+    """所有登録が持つ最終化済み統合（履歴を含む）のうち未送信のものがあれば、その理由を返す。  pyfltr: allow-comment"""
+    entries: list[dict[str, Any]] = []
+    state = record.get("integration")
+    if isinstance(state, dict) and state.get("phase") == "finalized":
+        entries.append(state)
+    history = record.get(UNSENT_FINALIZATIONS)
+    if isinstance(history, list):
+        entries.extend(entry for entry in history if isinstance(entry, dict))
+    for entry in entries:
+        raw_input = entry.get("input")
+        saved: dict[str, Any] = raw_input if isinstance(raw_input, dict) else {}
+        head = entry.get("integrated_head")
+        if not isinstance(head, str) or not _OID.fullmatch(head):
+            continue
+        work = pathlib.Path(saved.get("target") or record["repo"])
+        branch = str(saved.get("branch") or record["base_branch"])
+        if reason := unpublished_reason(work, branch, head):
+            return reason
+    return None
+
+
 def check(args: argparse.Namespace) -> dict[str, Any]:
     work = args.work_dir.resolve(strict=True)
     paths = [raw.resolve(strict=True) for raw in args.record]

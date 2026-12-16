@@ -99,7 +99,16 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
     list_parser = help_text.add_command(children, "list", **help_text.HELP["atk lane list"])
-    list_parser.add_argument("--repo", type=pathlib.Path, help="登録外資源の照会先。登録済みレーンだけを一覧する時は省く。")
+    list_parser.add_argument(
+        "--repo",
+        type=pathlib.Path,
+        help="登録外資源の照会先。--summaryと併せると、その統合先の登録済み割当だけに限定する。",
+    )
+    list_parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="割当ごとの状態とatk lane deleteでの扱い（保持理由など）を読み取りだけで1件1行のJSONで返す。",
+    )
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
     delete_parser.add_argument(
         "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
@@ -113,6 +122,14 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="回収する1つの登録の絶対パス（`--list`のrecord_path）。同じ統合先に同じ割当識別子の登録が複数ある時に使う。",
     )
     delete_parser.add_argument("--list", action="store_true", help="全ての割当の登録を読み、削除しない。")
+    delete_parser.add_argument(
+        "--summary",
+        action="store_true",
+        help=(
+            "--listと併せて指定する。割当ごとの状態とatk lane deleteでの扱い（保持理由など）を"
+            "読み取りだけで1件1行のJSONで返す。"
+        ),
+    )
     delete_parser.add_argument(
         "--handoff-observation",
         action="append",
@@ -307,6 +324,13 @@ def _print_result(result: object) -> None:
 def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | None = None) -> int:
     if args.lane_subcommand == "list" or (args.lane_subcommand == "delete" and getattr(args, "list", False)):
         try:
+            if getattr(args, "summary", False):
+                callers = _lane_records.caller_sessions(getattr(args, "session_id", None))
+                repo_filter = args.repo.resolve() if getattr(args, "repo", None) else None
+                entries, has_indeterminate = _lane_cleanup.summarize_resources(callers, repo=repo_filter)
+                for entry in entries:
+                    _print_result(entry)
+                return 1 if has_indeterminate else 0
             listed = _lane_records.list_resources()
             if getattr(args, "repo", None):
                 if listed["errors"]:
@@ -335,6 +359,8 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         elif args.lane_subcommand in {"recover", "suspend"}:
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
+            if getattr(args, "summary", False):
+                raise ValueError("--summaryは--listと併せて指定する")
             if args.lane is not None and args.record is not None:
                 raise ValueError("--laneと--recordはどちらか一方を指定する")
             force = bool(getattr(args, "force", False))

@@ -14,8 +14,8 @@ import time
 import typing
 
 from agent_toolkit._atk import lane_activity as _lane_activity
+from agent_toolkit._atk import lane_publication, lane_report, lane_retirement, lane_worktree_cleanup, managed_temp
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import lane_report, lane_retirement, lane_worktree_cleanup, managed_temp
 from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
 from agent_toolkit._atk.lane_worktree_cleanup import _hashed_output_blocker as _hashed_output_blocker
 from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as _matches_projection_file
@@ -149,14 +149,19 @@ def cleanup(
                 state = _lane_records.resource_state(record, lookup=repo)
                 data = judge(record, repo, state, record_path=path)
                 bypass_warnings.extend(data.bypass_warnings)
-                # 中断した割当は保持の理由がある間だけ再開を待ち、なくなれば回収する。  # pyfltr: allow-comment
+                # 中断した割当は保持の理由がある間だけ再開や公開を待ち、なくなれば回収する。  # pyfltr: allow-comment
                 if _lane_records.recovered(record) and not state.absent and data.reason:
-                    result["recovered"].append({"record_path": str(path), **record["recovery"]})
+                    result["recovered"].append({"record_path": str(path), **record["recovery"], "reason": data.reason})
                     continue
                 if reason_text := data.reason:
                     result["retained"].append({"record_path": str(path), "lane": record["lane"], "reason": reason_text})
                     continue
-                if not early and not state.worktree_path and (repo == pathlib.Path(record["repo"]) or state.absent):
+                if (
+                    not early
+                    and not _lane_records.recovered(record)
+                    and not state.worktree_path
+                    and (repo == pathlib.Path(record["repo"]) or state.absent)
+                ):
                     result["missing"].append(
                         {
                             "lane": record["lane"],
@@ -513,11 +518,15 @@ def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str
 
 
 def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
-    """部分統合済みの割当の成果（branch）を保持したまま作業ツリーを外し、番号を空ける。  pyfltr: allow-comment"""
+    """部分統合済み・未送信最終化済みの割当の成果と登録を保ち作業ツリーを外す。  pyfltr: allow-comment"""
     if record.get("recovery") is None:
         current = _lane_records.allocation(record)
-        if current["integrated"] or not current["processed_wis"] or record.get("integration", {}).get("phase") != "finalized":
-            raise ValueError("一部の統合と計画保存を終え、未処置WIが残るレーンだけを中断できる")
+        finalized = record.get("integration", {}).get("phase") == "finalized"
+        unsent = finalized and current["integrated"] and lane_publication.unsent_reason(record) is not None
+        if not finalized or not current["processed_wis"] or (current["integrated"] and not unsent):
+            raise ValueError(
+                "一部の統合と計画保存を終えて未処置WIが残るレーン、または最終化済みで未送信のレーンだけを中断できる"
+            )
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if _lane_records.common(repo) != record["common_dir"]:
@@ -554,6 +563,17 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         raise ValueError("中断の開始後に元branchのHEADが変わった。成果を確認して同じ操作を再実行する")
     _lane_records.save(path, record)
     if registered:
+        if not record["teardown_done"] and os.path.lexists(worktree) and record["commands"].get("delete"):
+            _lane_records.procedure(record, "delete")
+            record["teardown_done"] = True
+            _lane_records.save(path, record)
+            trees = _lane_records.worktrees(repo)
+            if str(worktree) in trees and os.path.lexists(worktree):
+                data = lane_worktree_cleanup.inspect_registered_worktree(
+                    record, worktree, trees, inspect_ignored=not use_remove_hook
+                )
+                if reason := data.reason:
+                    raise ValueError(reason)
         if use_remove_hook:
             worktree_hooks.remove(
                 repo,
@@ -571,6 +591,112 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
             _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
     recovery["phase"] = "done"
     _lane_records.save(path, record)
+
+
+def summarize_resources(
+    callers: frozenset[str], *, repo: pathlib.Path | None = None
+) -> tuple[list[dict[str, typing.Any]], bool]:
+    """全所有登録を資源を変えずに読み取りだけで判定し、1割当1件の要約と判定不能の有無を返す。  pyfltr: allow-comment"""
+    listed = _lane_records.list_resources()
+    target_repo = None if repo is None else repo.resolve()
+    entries: list[dict[str, typing.Any]] = []
+    has_indeterminate = False
+
+    for error_item in listed["errors"]:
+        has_indeterminate = True
+        entries.append(
+            {
+                "lane": pathlib.Path(error_item["record_path"]).stem,
+                "display_lane": None,
+                "repo": None,
+                "base_branch": None,
+                "wis_count": None,
+                "processed_count": None,
+                "integration_phase": None,
+                "recovered": False,
+                "delete_action": "indeterminate",
+                "reason": str(error_item["reason"]),
+                "next_action": "所有登録の原本と読取権限を確認する",
+                "record_path": str(error_item["record_path"]),
+            }
+        )
+
+    for item in listed["records"]:
+        path = pathlib.Path(item["record_path"])
+        raw = item["record"]
+        rec_repo = raw.get("repo")
+        if target_repo is not None and (not isinstance(rec_repo, str) or pathlib.Path(rec_repo).resolve() != target_repo):
+            continue
+        alloc = _lane_records.allocation(dict(raw)) if isinstance(raw.get("lane"), str) else None
+        integration = raw.get("integration")
+        phase = integration.get("phase") if isinstance(integration, dict) else None
+        is_recovered = _lane_records.recovered(raw)
+        base_entry: dict[str, typing.Any] = {
+            "lane": raw.get("lane") or path.stem,
+            "display_lane": _lane_records.display_lane(raw) if isinstance(raw.get("lane"), str) else None,
+            "repo": rec_repo,
+            "base_branch": raw.get("base_branch"),
+            "wis_count": len(alloc["lane_wis"]) if alloc is not None else None,
+            "processed_count": len(alloc["processed_wis"]) if alloc is not None else None,
+            "integration_phase": phase,
+            "recovered": is_recovered,
+            "record_path": str(path),
+        }
+        try:
+            with _lane_records.lane_locked(path, blocking=False):
+                record = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
+                    raise ValueError("所有登録に有効なlaneが無い")
+                if path.stem != record["lane"]:
+                    raise ValueError("登録のファイル名と割当識別子が異なる")
+                lookup = _lane_records.cleanup_repository(record)
+                state = _lane_records.resource_state(record, lookup=lookup)
+                data = lane_worktree_cleanup.eligibility(
+                    record,
+                    lookup,
+                    state,
+                    record_path=path,
+                    wait_release=False,
+                    callers=callers,
+                    read_only=True,
+                )
+        except _lane_records.record_errors() as error:
+            has_indeterminate = True
+            next_action = (
+                error.next_action
+                if isinstance(error, managed_temp.ManagedTempError)
+                else "ロックの解放やリポジトリ・登録の状態を確認してから再実行する"
+            )
+            entries.append({**base_entry, "delete_action": "indeterminate", "reason": str(error), "next_action": next_action})
+            continue
+
+        if is_recovered and state.absent:
+            entries.append({**base_entry, "delete_action": "recovered_absent"})
+        elif is_recovered and not state.absent and data.reason:
+            entries.append({**base_entry, "delete_action": "recovered_waiting", "reason": data.reason})
+        elif data.reason:
+            entry: dict[str, typing.Any] = {**base_entry, "delete_action": "retained", "reason": data.reason}
+            if (
+                not is_recovered
+                and phase == "finalized"
+                and alloc is not None
+                and alloc["processed_wis"]
+                and (not alloc["integrated"] or lane_publication.unsent_reason(record) is not None)
+            ):
+                entry["can_recover"] = True
+            entries.append(entry)
+        else:
+            entry = {**base_entry, "delete_action": "removable"}
+            if (
+                not is_recovered
+                and phase == "finalized"
+                and alloc is not None
+                and alloc["integrated"]
+                and lane_publication.unsent_reason(record) is not None
+            ):
+                entry["can_recover"] = True
+            entries.append(entry)
+    return entries, has_indeterminate
 
 
 def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None) -> dict[str, typing.Any]:

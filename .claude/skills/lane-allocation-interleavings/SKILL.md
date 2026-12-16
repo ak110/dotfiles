@@ -1,5 +1,5 @@
 ---
-verified-digest: a9c6be5e89515b45bd915e0467e7989cfc068b817f29a4a81bc59788637df502
+verified-digest: f057075f3ef3be8d6f5edf3870b535a0286847994d9afd4d1432ecc65153304d
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -149,6 +149,11 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 
 2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて「実行」の全シナリオを再検査し、10件が成功した。
 実運用のレーンは対象にせず、試験の一時レーンと記録を使った。
+2026年12月16日、最終化済み・未送信の全WI処置済みレーンを`atk lane recover`で中断できる変更を加えた。
+同時に`atk lane list --summary`と`atk lane delete --list --summary`の読み取り専用要約出力も加えた。
+対象は`lane_cleanup.py`・`lane_records.py`・`lane_worktree_cleanup.py`・`lane_publication.py`・`lane_create.py`である。
+その後、Linuxで全10シナリオ（56通り、15.61秒）と変異`conversation-owner`（1.7秒）を再実行し、違反はなく変異も検出された。
+最終化済み・未送信レーンの中断・公開前検査・再利用・公開後回収は`lane_recover_published_test.py`、要約出力の読み取り専用性と分類一致は`lane_list_summary_test.py`で確かめた。
 
 ## 検査が働く証拠
 
