@@ -303,7 +303,9 @@ async def test_evidence_with_disconnected_reader(
                 await stop_reader()
             await backend._handle_client_failure(reader_error, client)
             turn_id = session.turn_id
-            assert deadlines[1] == 5
+            expected_lookup_deadlines = [state.SESSION_INITIALIZATION_TIMEOUT, 5] if disconnect == "before_lookup" else [5]
+            recovery_start = 1 + len(expected_lookup_deadlines)
+            assert deadlines[1:recovery_start] == expected_lookup_deadlines
             assert session.status == ("running" if scenario == "active" else "completed")
             assert session.turn_completed == (observed == "completed")
             assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_duplicate"
@@ -314,10 +316,78 @@ async def test_evidence_with_disconnected_reader(
                 await asyncio.wait_for(finished.wait(), 15)
                 assert session.result_available and session.turn_id == turn_id
                 assert (await manager.wait())["status"] == "completed"
-                assert deadlines[2] == state.SESSION_INITIALIZATION_TIMEOUT
-                assert deadlines[3:] and set(deadlines[3:]) == {5}
+                assert deadlines[recovery_start] == state.SESSION_INITIALIZATION_TIMEOUT
+                assert deadlines[recovery_start + 1 :] and set(deadlines[recovery_start + 1 :]) == {5}
                 assert all(id(reader) not in backend._unassigned_clients for reader in readers)
             assert session.status == "completed" and len(fake.events("turn/start")) == 2
+
+
+@pytest.mark.parametrize("case", ["slow_setup", "read_timeout"])
+@pytest.mark.usefixtures("subscription_only_backend")
+async def test_disconnected_started_reply_separates_setup_read_and_cleanup_timeouts(
+    case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
+        session_id = (await manager.start("plan", "先のturn", str(tmp_path)))["session_id"]
+        session = await _wait_terminal(manager, session_id, fake)
+        client = backend._clients[session_id]
+        request = client.request
+        reader_error = OSError("切断の対照")
+        fake.log_path.with_suffix(".reply-scenario").write_text("reader_failed_completed", encoding="utf-8")
+        ensure = backend._ensure_client
+        discard = backend._discard_client
+        deadlines: list[float] = []
+        active_limits: list[float] = []
+        cleanup_limits: list[list[float]] = []
+
+        @contextlib.asynccontextmanager
+        async def timeout(seconds: float):
+            deadlines.append(seconds)
+            active_limits.append(seconds)
+            expire = case == "read_timeout" and len(deadlines) == 3
+            try:
+                async with asyncio.timeout(0 if expire else seconds):
+                    yield
+            finally:
+                active_limits.pop()
+
+        async def connect():
+            # 接続準備が5秒超・初期化上限未満である状況を実時間待ちなしで再現する。  pyfltr: allow-comment
+            if case == "slow_setup" and min(active_limits, default=0) <= codex_replies.REPLY_EVIDENCE_TIMEOUT:
+                raise TimeoutError
+            return await ensure()
+
+        async def cleanup(reader):
+            cleanup_limits.append(list(active_limits))
+            return await discard(reader)
+
+        async def lose_reader(method, params=None, **kwargs):
+            result = await request(method, params, **kwargs)
+            if method == "turn/start":
+                reader_task = client._reader_task
+                assert reader_task is not None
+                reader_task.cancel()
+                await asyncio.gather(reader_task, return_exceptions=True)
+                monkeypatch.setattr(client, "_reader_failure", reader_error)
+            return result
+
+        monkeypatch.setattr(codex_replies, "asyncio", SimpleNamespace(**(vars(asyncio) | {"timeout": timeout})))
+        monkeypatch.setattr(backend, "_ensure_client", connect)
+        monkeypatch.setattr(backend, "_discard_client", cleanup)
+        monkeypatch.setattr(client, "request", lose_reader)
+
+        result = await manager.send_message(session_id, "切断後の追送", delivery_id=f"disconnected-{case}")
+        assert deadlines[:3] == [
+            codex_replies.REPLY_START_RESPONSE_TIMEOUT,
+            state.SESSION_INITIALIZATION_TIMEOUT,
+            codex_replies.REPLY_EVIDENCE_TIMEOUT,
+        ]
+        assert cleanup_limits == [[]]
+        if case == "slow_setup":
+            assert result["delivery"] == "reply_started"
+            assert session.status == "completed"
+        else:
+            assert result["delivery"] == "reply_ambiguous"
 
 
 async def test_reply_completion_does_not_replace_unreaped_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
