@@ -96,7 +96,7 @@ _MISSING_PATH_ENTRY = re.compile(r"PATH 整理: ユーザー PATH に存在し�
 
 _UPDATE_LOG_LINE = re.compile(r" run=(?P<run>\S+) (?P<level>[A-Z]+) (?P<message>.*)$")
 _PATH_STEP = "ユーザー PATH 整理 (Windows)"
-_PATH_STEP_LABEL = re.compile(rf"\[\d+/\d+\] {re.escape(_PATH_STEP)}(?: (?P<duration>\(\d+\.\d+秒\)))?")
+_PATH_STEP_LABEL = re.compile(rf"\[(?P<step_id>\d+/\d+)\] {re.escape(_PATH_STEP)}(?: (?P<duration>\(\d+\.\d+秒\)))?")
 _PATH_REPAIR_HINT = "再導入の予定が無ければWindowsの「環境変数」でユーザーのPathからこのエントリーを削除する"
 _PATH_ORIGINAL_WARNING = re.compile(_MISSING_PATH_ENTRY.pattern + re.escape(_PATH_REPAIR_HINT))
 _PATH_WARNING_SUMMARY = f"警告が出た工程: {_PATH_STEP}。各工程の警告にある原因を解消し、`update-dotfiles`を再実行する"
@@ -112,12 +112,16 @@ def _windows_path_summary_indexes(lines: list[str], home: pathlib.Path) -> set[i
         state = states.get(run)
         if level == "INFO":
             if (step := _PATH_STEP_LABEL.fullmatch(text)) is not None:
-                if step["duration"] is None:
-                    states[run] = "started"
-                elif state == "started":
-                    states[run] = "path"
-                else:
-                    states.pop(run, None)
+                states.pop(run, None)
+                if step["duration"] is not None and index:
+                    previous = _UPDATE_LOG_LINE.search(lines[index - 1])
+                    if (
+                        previous is not None
+                        and previous["run"] == run
+                        and previous["level"] == "INFO"
+                        and previous["message"].strip() == f"[{step['step_id']}] {_PATH_STEP}"
+                    ):
+                        states[run] = "path"
             elif text.startswith("完了: "):
                 if state == "evidence":
                     states[run] = "complete"
