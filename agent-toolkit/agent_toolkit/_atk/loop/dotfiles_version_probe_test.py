@@ -45,9 +45,10 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
             paths.append(self.path)
             payload = responses.pop(0)
             self.send_response(200)
-            # The first response is valid close-framed HTTP; the last ends before its declared length.
-            if len(paths) != 1:
-                declared_length = len(payload) + int(not responses)
+            close_framed = len(paths) == 1
+            if not close_framed:
+                ends_early = not responses
+                declared_length = len(payload) + int(ends_early)
                 self.send_header("Content-Length", str(declared_length))
             self.end_headers()
             self.wfile.write(payload)
