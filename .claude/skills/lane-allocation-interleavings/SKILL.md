@@ -1,10 +1,11 @@
 ---
-verified-digest: bb4b5e08fa1206de1606b62b061ff1511820c68d90da796b3b5a6a75fcd67ca1
+verified-digest: a9c6be5e89515b45bd915e0467e7989cfc068b817f29a4a81bc59788637df502
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
   レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、
-  統合（`lane_integration.py`、未送信の最終化の履歴は`lane_publication.py`）、回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
+  統合（`lane_integration.py`、未送信の最終化の履歴は`lane_publication.py`）、統合工程・計画保存・入力差替え（`lane_integration_steps.py`・`lane_plan_save.py`・`lane_integration_input.py`）、
+  作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残しが起きないかを確かめる時に起動する。
 verifies:
@@ -15,6 +16,10 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/lane_retirement.py
   - agent-toolkit/agent_toolkit/_atk/lane_integration.py
   - agent-toolkit/agent_toolkit/_atk/lane_publication.py
+  - agent-toolkit/agent_toolkit/_atk/lane_integration_steps.py
+  - agent-toolkit/agent_toolkit/_atk/lane_plan_save.py
+  - agent-toolkit/agent_toolkit/_atk/lane_integration_input.py
+  - agent-toolkit/agent_toolkit/_atk/lane_activity.py
   - agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
 ---
 
@@ -142,6 +147,9 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 | `failed-reuse-vs-create` | `--wi X --wi Y`でXだけを統合・最終化し、branchが統合先より先行した`lane-<X>`を、Aが`--wi Z`で再開して早送りで失敗し、Bが`lane-<Y>`を`--wi Z`で作成 | 4通り | Aは拒否、Bの作成 3通り、Aが先に保存したZのためBも拒否 1通り（Aの失敗後の再実行で作成できる） |
 | `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 6通り、回収の後にAが新しく作成 1通り |
 
+2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて「実行」の全シナリオを再検査し、10件が成功した。
+実運用のレーンは対象にせず、試験の一時レーンと記録を使った。
+
 ## 検査が働く証拠
 
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
@@ -182,6 +190,8 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 性質の判定は`_violations`にあり、性質を変えるのは意図した契約の変更の根拠（試験、設計文書、commitの説明）がある場合だけにする。
 
 ## 追従
+
+検証対象の操作で共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
