@@ -118,8 +118,6 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 この追加の保存は割当の排他の中にあり、どのシナリオも未送信の最終化からWIを外さないため、この順序は網羅検査を通らない。
 履歴の書き込みと他レーンの統合・回収を並行させるシナリオはなく、統合先が進んだ後の再統合と公開前検査は`process_flow_unsent_history_e2e_test.py`で確かめる。
 2026年12月15日、統合前の照合で部分統合の後も処理を続けるWIを延期の不一致と分けて拒否する変更（`lane_integration.py`、WI 20261215-030416-002）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
-2026年12月17日、`check-lane-publication`が最終化済みmanifestの`commands`で上流待ちへ差し戻した`混在`のWIとその追加依存を判別する変更（`lane_publication.py`）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
-割当・排他・回収の経路は変えておらず、差し戻しWIの統合から公開前検収までの通し試験は`process_flow_returned_publication_e2e_test.py`で確かめる。
 変更は拒否の理由の分岐だけで、登録・排他・Gitの状態の読み書きの経路は変えていない。
 どのシナリオの成果commitも`WI:` trailerを持たないため、この拒否の分岐を通らない。
 分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件の試験で確かめる。
@@ -158,6 +156,8 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 最終化済み・未送信レーンの中断・公開前検査・再利用・公開後回収は`lane_recover_published_test.py`、要約出力の読み取り専用性と分類一致は`lane_list_summary_test.py`で確かめた。
 同日、`--run-verification`の指定時に`--force`でも必須検査を省かない変更（`lane_integration.py`、WI 20261216-061614-001）を上の変更と合わせて取り込んだ。
 その後、Linuxで全10シナリオ（18.87秒）と変異`conversation-owner`（2.0秒）を再実行し、違反はなく変異も検出された。
+2026年12月17日、`check-lane-publication`が最終化済みmanifestの`commands`で上流待ちへ差し戻した`混在`のWIとその追加依存を判別する変更（`lane_publication.py`）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
+割当・排他・回収の経路は変えておらず、差し戻しWIの統合から公開前検収までの通し試験は`process_flow_returned_publication_e2e_test.py`で確かめる。
 
 ## 検査が働く証拠
 
