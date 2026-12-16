@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import yaml
 from agent_toolkit._common import display_time, process_tree
+from session_ci_job_cache import JobCache
 
 _GITHUB_RUN = re.compile(r"https://github\.com/([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)/actions/runs/([0-9]+)")
 _OID = re.compile(r"[0-9a-f]{40}")
@@ -276,7 +277,7 @@ def _add_junit(repo: str, run_id: str, jobs: list[dict[str, Any]]) -> None:
             job["junit"] = {"missing": "JUnitを読み取れない"}
 
 
-def collect(run_url: str, *, metadata_only: bool = False) -> dict[str, Any]:
+def collect(run_url: str, *, metadata_only: bool = False, job_cache: JobCache | None = None) -> dict[str, Any]:
     match = _GITHUB_RUN.fullmatch(run_url)
     if match is None:
         return {"missing": "取得に対応するGitHub Actions実行URLではない"}
@@ -312,16 +313,27 @@ def collect(run_url: str, *, metadata_only: bool = False) -> dict[str, Any]:
             return evidence
         if attempt.get("conclusion") not in _FAILURE:
             return {**evidence, "excluded": "初回試行は失敗していない"}
-        evidence["jobs"], evidence["aggregation_jobs"] = _failure_jobs(
-            repo, _github(f"{endpoint}/jobs?per_page=100", paginate=True), commit
-        )
-        _add_junit(repo, run_id, evidence["jobs"])
+        if attempt.get("status") != "completed" or repo != "ak110/dotfiles":
+            job_cache = None
+        saved = job_cache.read(run_url, commit) if job_cache else None
+        if saved is None:
+            jobs, aggregated = _failure_jobs(repo, _github(f"{endpoint}/jobs?per_page=100", paginate=True), commit)
+            _add_junit(repo, run_id, jobs)
+            saved = {"jobs": jobs, "aggregation_jobs": aggregated}
+        else:
+            jobs = saved["jobs"]
+            aggregated = saved["aggregation_jobs"]
+        evidence["jobs"] = [dict(job) for job in jobs]
+        evidence["aggregation_jobs"] = aggregated
         for job in evidence["jobs"]:
             for field in ("started_at", "completed_at"):
                 if isinstance(job.get(field), str):
                     job[field] = display_time.local_iso(job[field])
         try:
-            evidence["pre_commit"] = _hook_configuration(repo, commit)
+            config = _hook_configuration(repo, commit)
+            evidence["pre_commit"] = config
+            if job_cache and not job_cache.hit and "missing" not in config.get("pyfltr", {}):
+                job_cache.save(run_url, commit, saved)
         except OSError, ValueError, subprocess.SubprocessError, yaml.YAMLError:
             evidence["pre_commit"] = {"missing": "失敗commitの.pre-commit-config.yamlを取得できない"}
     except OSError, TypeError, ValueError, subprocess.SubprocessError:

@@ -140,6 +140,8 @@ def _load_legacy(root: Path) -> dict[str, Any]:
     try:
         value = json.loads((root / "usage-observations.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
+        if _database_path(root).is_file():
+            return _FORMAT
         return {"observations": [], "latest": {}, "mixed": False}
     if value == _FORMAT:
         return value

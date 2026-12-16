@@ -362,21 +362,60 @@ def _live_child_session_cwds(structured: dict) -> list[tuple[str, str]]:
 
 
 _START_OBSERVATIONS_KEY = "agents_server_start_observations"
+_PENDING_START_OBSERVATIONS_KEY = "agents_server_pending_start_observations"
+
+
+def _start_request_fingerprint(actor: str, tool_input: dict) -> str:
+    cleaned = {key: value for key, value in tool_input.items() if key != session_launchers.START_OBSERVATION_KEY}
+    payload = json.dumps({"actor": actor, "input": cleaned}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def start_observation_input(session_id: str, tool_input: dict, actor: str) -> dict | None:
-    """起動応答が届かなくても、同じ呼出主体の起動を後で特定できるようにする。"""
     cwd = tool_input.get("cwd")
     if not shared_layout.valid_session_id(session_id) or not _is_nonempty_absolute_cwd(cwd):
         return None
-    token = secrets.token_hex(16)
+    fingerprint = _start_request_fingerprint(actor, tool_input)
+    selected_token: str | None = None
 
     def remember(state: dict) -> dict:
+        nonlocal selected_token
+        pending = state.get(_PENDING_START_OBSERVATIONS_KEY)
+        pending_map = dict(pending) if isinstance(pending, dict) else {}
+        existing = pending_map.get(fingerprint)
+        token = existing if isinstance(existing, str) and existing else secrets.token_hex(16)
+        selected_token = token
+        pending_map.pop(fingerprint, None)
+        pending_map[fingerprint] = token
+        state[_PENDING_START_OBSERVATIONS_KEY] = dict(list(pending_map.items())[-128:])
         observations = {**state.get(_START_OBSERVATIONS_KEY, {}), token: actor}
         state[_START_OBSERVATIONS_KEY] = dict(list(observations.items())[-128:])
         return state
 
-    return {**tool_input, session_launchers.START_OBSERVATION_KEY: token} if update_state(session_id, remember) else None
+    if not update_state(session_id, remember) or selected_token is None:
+        return None
+    return {**tool_input, session_launchers.START_OBSERVATION_KEY: selected_token}
+
+
+def _clear_pending_start_observation(session_id: str, actor: str, tool_input: dict) -> None:
+    fingerprint = _start_request_fingerprint(actor, tool_input)
+    observed = tool_input.get(session_launchers.START_OBSERVATION_KEY)
+
+    def clear(state: dict) -> dict | None:
+        pending = state.get(_PENDING_START_OBSERVATIONS_KEY)
+        if not isinstance(pending, dict):
+            return None
+        updated = {
+            key: value
+            for key, value in pending.items()
+            if key != fingerprint and (not isinstance(observed, str) or value != observed)
+        }
+        if len(updated) == len(pending):
+            return None
+        state[_PENDING_START_OBSERVATIONS_KEY] = updated
+        return state
+
+    update_state(session_id, clear)
 
 
 def _record_child_session_cwds(session_id: str, structured: dict, tool_input: dict, owner_agent_id: str) -> None:
@@ -709,6 +748,7 @@ def observe_tool(
         return warnings
     fallback_status_host_session = session_id if tool_name.startswith("mcp__agents_server__") else None
     if tool_name in _AGENTS_SERVER_START_TOOLS:
+        _clear_pending_start_observation(session_id, owner_agent_id, tool_input)
         cwd_value = _agents_server_recorded_cwd(session_id, payload, structured, tool_name)
         if isinstance(tool_input.get("handoff_from"), str):
             restored_type = structured.get("model_type")

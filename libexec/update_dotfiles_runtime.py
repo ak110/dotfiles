@@ -131,12 +131,19 @@ def _python_upgrade_warning() -> str | None:
     if not _WINDOWS:
         return None
     try:
-        raw = LOG_PATH.with_name("python-upgrade-deferred.txt").read_text(encoding="utf-8-sig").strip()
+        lines = LOG_PATH.with_name("python-upgrade-deferred.txt").read_text(encoding="utf-8-sig").splitlines()
+        raw = lines[0].strip() if lines else ""
         count = int(raw) if raw.isdecimal() else 0
+        detail = lines[1].strip() if len(lines) > 1 else ""
     except OSError, ValueError:
         return None
     if count < 3:
         return None
+    if detail:
+        return (
+            f"管理Pythonの更新を連続{count}回見送りました（使用中: {detail}）。"
+            "使用が終わってからupdate-dotfilesを再実行してください。"
+        )
     return f"管理Pythonの更新を連続{count}回見送りました。使用が終わってからupdate-dotfilesを再実行してください。"
 
 

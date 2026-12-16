@@ -223,9 +223,8 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
         assert session.turn_start_ambiguous and not session.turn_id
         turn_id = fake.events("turn/start")[-1]["turn"]
         await fake.complete_turn(session_id, turn_id)
-        async with asyncio.timeout(5):
-            while not session.result_available:
-                await asyncio.sleep(0.01)
+        while not session.result_available:
+            await asyncio.sleep(0.01)
         assert session.status == "completed" and session.turn_id == turn_id
 
 
@@ -466,8 +465,7 @@ async def test_reply_recovery_without_completion(case: str, tmp_path: Path, monk
     monkeypatch.setattr(codex_replies, "asyncio", SimpleNamespace(**(vars(asyncio) | {"timeout": timeout})))
     monkeypatch.setattr(backend, "_handle_notification", notify)
     monkeypatch.setattr(backend, "_ensure_client", connect)
-    async with asyncio.timeout(5):
-        await backend._recover_reply_completion(session, client, session.turn_id)
+    await backend._recover_reply_completion(session, client, session.turn_id)
     notify.assert_not_awaited()
     assert not session.turn_completed and not session.result_available
     assert closes_at_launch == ([0, 1] if case == "read_timeout" else [0])

@@ -81,8 +81,6 @@ try {
         $directoryCode = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'dir') -Probe
         if ($directoryCode -ne 0 -or -not $script:lastStageOutput) { throw '管理Pythonの導入先を取得できないため更新を見送ります。' }
         $pythonRoot = $script:lastStageOutput
-        $locking = @(Get-PytoolsEnvLockingProcess -Directory $pythonRoot -ExcludeIds $excluded | Where-Object { $_.IsMediaRemote -or $_.ExecutablePath -match '\\cpython-3\.15[^\\]*\\' })
-        $unrestorable = @($locking | Where-Object { -not $_.IsMediaRemote })
         $state = Join-Path $env:LOCALAPPDATA 'agent-toolkit\python-upgrade-deferred.txt'
         $downloads = @(Get-ManagedPythonEntry '--only-downloads' | ForEach-Object { $_.key })
         if ($downloads.Count -ne 1 -or $downloads[0] -notmatch '^cpython-(3\.15\.[0-9]+(?:(?:a|b|rc)[0-9]+)?)-') {
@@ -90,6 +88,12 @@ try {
         }
         $requirement = "cpython-$($Matches[1])"
         $expectedPython = Join-Path (Join-Path $pythonRoot $downloads[0]) 'python.exe'
+        $targetKeyPattern = '\\(?:' + [regex]::Escape($downloads[0]) + '|cpython-3\.15-[^\\]+)\\'
+        $matchOptions = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
+        $locking = @(Get-PytoolsEnvLockingProcess -Directory $pythonRoot -ExcludeIds $excluded | Where-Object {
+            $_.IsMediaRemote -or ($_.ExecutablePath -and [regex]::IsMatch($_.ExecutablePath, $targetKeyPattern, $matchOptions))
+        })
+        $unrestorable = @($locking | Where-Object { -not $_.IsMediaRemote })
         $installed = @(Get-ManagedPythonEntry '--only-installed' | Where-Object {
             $_.key -eq $downloads[0] -and $_.path -and
             [string]::Equals(
@@ -100,11 +104,14 @@ try {
             Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
         } elseif ($unrestorable.Count) {
             $count = 0
-            if (Test-Path $state) { [void][int]::TryParse((Get-Content $state -Raw), [ref]$count) }
+            if (Test-Path $state) {
+                $firstLine = @(Get-Content $state -Encoding UTF8 | Select-Object -First 1)
+                if ($firstLine.Count) { [void][int]::TryParse("$($firstLine[0])".Trim(), [ref]$count) }
+            }
             $count++
+            $detail = Format-LockingProcessDetail -Processes $unrestorable
             [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $state))
-            Set-Content -Path $state -Value $count -Encoding UTF8
-            $detail = ($unrestorable | ForEach-Object { "$($_.Name) (PID=$($_.ProcessId))" }) -join ', '
+            Set-Content -Path $state -Value @("$count", $detail) -Encoding UTF8
             $pythonDeferred = $true
             Write-UpdateError ("管理Pythonの更新を見送りました（連続${count}回）: $detail。導入済みの管理Pythonで続行し次回再試行します。")
         } else {

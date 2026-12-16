@@ -32,6 +32,32 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
 3. 次の「状態確認」が成功したら使える状態とする。
    CLIはコマンドごとに終わり、常駐するプロセスを起動しない。
 
+### 隔離保存先でagents_serverを起動する場合の前提
+
+隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）でagents_serverを起動する検証では、起動前に次の2点を守る。
+
+- 検証対象の配布物だけを動かすときは、`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`に領域の名前を指定しない。
+  未指定時は配布物別の領域（`distribution:<配布元>`）となり、同じ保存先へ別の配布物（主作業ツリーのagy用など）がつないでも、別の配布物は自分の世代を予約せず検証対象の配布物の管理サービスだけが会話を扱う。
+  任意の名前を指定すると、同じ名前を渡した他の配布物とも管理サービスを共有し、新しい版へ切り替わる。
+- 実認証のClaude Code委譲を起動して実環境と同じ週次ペース保護の判定にする場合は、隔離先の管理サービスを起動する前に観測DBを写す。
+  実環境の`usage-observations.sqlite3`（`~/.local/state/agent-toolkit/usage-observations.sqlite3`など）を`<R>/state/agent-toolkit/usage-observations.sqlite3`へ複製する。
+  複製は元DBへ書き込まずWALも取り込めるSQLiteのbackup APIで行う。
+  複製しないと隔離先のDBに直近3時間の観測履歴が無いため、週平均へのフォールバックで実環境と異なるペース保護が掛かり得る。
+
+```bash
+mkdir -p <R>/state/agent-toolkit
+uv run --no-project python -c '
+import pathlib, sqlite3, sys
+src = sqlite3.connect(f"file:{pathlib.Path(sys.argv[1]).resolve()}?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[2])
+try:
+    src.backup(dst)
+finally:
+    dst.close()
+    src.close()
+' ~/.local/state/agent-toolkit/usage-observations.sqlite3 <R>/state/agent-toolkit/usage-observations.sqlite3
+```
+
 ## 状態確認
 
 実ユーザーの記録へのcommitやpushを防ぐため、最初の操作の前と想定外の結果の後に`<sandbox> doctor <S>`を実行する。
@@ -99,7 +125,7 @@ private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のま
 1. 隔離した側の担当の作業がすべて終わったことを確かめる。
    `grep -rl '"terminal": *false' <R>/state/agent-toolkit/agents-server/sessions`が、作業中（実行中のturnか自動再開待ち）の担当の記録を示す。
    出力がなくなるまで待つ。
-   新しい保存先では、起動していない点検の担当（`label`が`allocation-review`）も自動で始まり、数分動くことがある。
+   隔離した保存先では、期間配分の見直しの担当（`allocation-review`）は既定で起動しない（`AGENT_TOOLKIT_ALLOW_ISOLATED_ALLOCATION_REVIEW=1`を明示したときだけ起動する）。
    自分が起動した担当を待たずに止めるときは、その担当を起動したMCPのクライアントから`kill`を呼ぶ。
    別の会話やシェルの`atk agents kill`では止められず、`<R>`を指定しない実行は実環境の担当へ向かう。
    作業中の担当があると、管理サービスはSIGTERMの後もその終了を待つ（正常な動作）。
@@ -107,8 +133,7 @@ private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のま
    動き続ける転送側は、止めた管理サービスを起動し直す。
 3. `pgrep -af '<R>/state/agent-toolkit/services/agents-serve[r]'`の出力を控える。
    `--agents-service`を含む行が起動元、含まない行が管理サービスである。
-   検証中に別の配布物（主作業ツリーのagy用など）の組が加わり、会話を引き取ることがある。
-   すべての組を対象にする。
+   任意の名前を領域に指定して別の配布物と共有した場合を含め、表示されたすべての組を対象にする。
    検索を実行するシェル自身が一致しないよう、`[r]`の形のまま使う。
    `ps -o pid=,lstart=,comm= --ppid <管理サービスのPID>`で、組ごとに担当のCLIのPIDと開始時刻も控える。
    管理サービスの行がなければ既に終了しており、手順4と5は要らない。

@@ -395,6 +395,9 @@ async def _rpc(
         response = {"error": str(error), "category": "not_sent", "next_action": error.next_action}
     except service_rpc.HandoverDeferred as error:
         response = {"error": str(error), "category": "handover_deferred", "next_action": error.next_action}
+        if error.abort_acknowledged_for is not None:
+            response["abort_acknowledged"] = True
+            response["abort_acknowledged_for"] = list(error.abort_acknowledged_for)
     except Exception as error:  # noqa: BLE001  # RPC境界。失敗を応答のerrorへ変換する
         response = {"error": f"{type(error).__name__}: {error}"}
         if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):
@@ -484,7 +487,11 @@ async def run(
                         "epoch": GenerationRegistry(directory).generations().get(generation, {}).get("epoch", 0),
                     }
                     coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
-                    managers.review_on_start = allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
+                    managers.review_on_start = (
+                        allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
+                        if allocation_review.auto_review_enabled()
+                        else None
+                    )
                     coordinator.mcp_connections = lambda: sum(1 for state in peer_states.values() if state.sender is not None)
 
                     async def observe_load(active: int) -> None:

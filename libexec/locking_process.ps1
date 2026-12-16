@@ -27,6 +27,40 @@ function Get-PytoolsEnvLockingProcess {
     }
 }
 
+function Get-LockingProcessKind {
+    param([object] $Process)
+    $cmd = if ($Process.PSObject.Properties['CommandLine'] -and $Process.CommandLine) { [string]$Process.CommandLine } else { '' }
+    $opts = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
+    if ($cmd.IndexOf('pytools.desktop_commander_mcp', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        if ($cmd.IndexOf('pytools.desktop_commander_mcp.server', [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+            [regex]::IsMatch($cmd, '(?:^|\s)proxy(?:\s|$)', $opts)) {
+            return 'McpAuthProxy'
+        }
+        if ([regex]::IsMatch($cmd, '(?:^|\s)bridge(?:\s|$)', $opts)) {
+            return 'DesktopCommanderBridge'
+        }
+        return 'DesktopCommander'
+    }
+    if ([regex]::IsMatch($cmd, 'agent_toolkit[/\\]_agents_server[/\\]service\.py|agents_server_mcp\.py', $opts)) {
+        return 'agents_server'
+    }
+    if ($cmd.IndexOf('agent-toolkit', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+        $cmd.IndexOf('launch.py', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        return 'agent-toolkitのlaunch.py'
+    }
+    if ($cmd.IndexOf('remote-helper-uv', [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $cmd.IndexOf('atk_serve_plans_remote_helper.py', [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $cmd.IndexOf('atk_serve_sessions_remote_helper.py', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        return 'atkの遠隔補助'
+    }
+    return 'その他'
+}
+
+function Format-LockingProcessDetail {
+    param([object[]]$Processes)
+    ($Processes | ForEach-Object { "$(Get-LockingProcessKind $_) ($($_.Name), PID=$($_.ProcessId))" }) -join ', '
+}
+
 function Invoke-PytoolsMediaRemoteStop {
     param([object[]]$Processes)
     foreach ($listed in $Processes) {

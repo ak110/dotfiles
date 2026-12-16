@@ -10,9 +10,18 @@ import subprocess
 import sys
 from typing import Any
 
-from agent_toolkit._agents_server import backends, handoff_next_action, lane_naming, plugin_root, record_paths
+from agent_toolkit._agents_server import (
+    backends,
+    handoff_next_action,
+    lane_naming,
+    plugin_root,
+    record_paths,
+    shared_layout,
+    wait_body_observation,
+)
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk.managed_temp.creation import find_session_temp
 from agent_toolkit._common import delegated_session, plugin_environment, process_tree, runtime_environment
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
@@ -170,6 +179,45 @@ def _record_instruction(path: pathlib.Path) -> str:
     )
 
 
+_WAIT_BODY_NAME = re.compile(r"^(?P<session_id>.+?)(?:-[1-9][0-9]{0,3})?\.md$")
+
+
+def _collected_wait_results(session_id: str) -> list[tuple[str, pathlib.Path]]:
+    """前任が`atk agents wait`で回収した子の結果本文ファイルを列挙する。  pyfltr: allow-comment"""
+    area = find_session_temp(session_id)
+    if area is None:
+        return []
+    directory = area / wait_body_observation.BODY_DIRECTORY
+    if directory.is_symlink() or not directory.is_dir():
+        return []
+    try:
+        entries = sorted(directory.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return []
+    collected: list[tuple[str, pathlib.Path]] = []
+    for path in entries:
+        if path.is_symlink() or not path.is_file():
+            continue
+        matched = _WAIT_BODY_NAME.fullmatch(path.name)
+        if matched is None:
+            continue
+        child_id = matched.group("session_id")
+        if not shared_layout.valid_session_id(child_id):
+            continue
+        collected.append((child_id, path.resolve()))
+    return collected
+
+
+def _collected_wait_lines(session_id: str) -> list[str]:
+    collected = _collected_wait_results(session_id)
+    if not collected:
+        return []
+    return [
+        "前任が回収済みの子の結果（`agents-wait`）:",
+        *(f"- {child_id}: {path}" for child_id, path in collected),
+    ]
+
+
 def _continued_prompt(original: str, path: str | None) -> str:
     if path is None:
         return original
@@ -222,6 +270,7 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
     ]
     if record is not None:
         lines.append(f"会話の原本: {record.resolve()}")
+    lines.extend(_collected_wait_lines(session.session_id))
     if session.followup_prompts:
         # Codexの原本に未反映の配送済み追送も後任へ渡す。pyfltr: allow-comment
         directory = managed_temp.create_output_temp("session-handoff")
@@ -259,6 +308,7 @@ def compose_prompt(
         "会話の流れ・追送・各turnの最終応答を読み、引き継ぎ記録を読めた場合はその記述とも比べ、現在の確定事項と残工程を復元する。",
         "完了済みの操作と作成済みの成果物を現物で確かめ、最新の指示で中止された範囲と既に完了・続行済みの範囲は再実行せず、"
         "残る認可内の工程だけを続ける。",
+        *_collected_wait_lines(session.session_id),
         "",
         "### 委譲元から前任へ配送した追送（全文）",
     ]

@@ -1,5 +1,5 @@
 ---
-verified-digest: a887522494ec72abe2d114fdfcec651ff178f36849aa0cd3b5d480955a1fcff6
+verified-digest: 210d85362b30c02e307e97a9f6f8165cba81424c1f6926292425c25bb8ef6fab
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -156,17 +156,19 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 最終化済み・未送信レーンの中断・公開前検査・再利用・公開後回収は`lane_recover_published_test.py`、要約出力の読み取り専用性と分類一致は`lane_list_summary_test.py`で確かめた。
 同日、`--run-verification`の指定時に`--force`でも必須検査を省かない変更（`lane_integration.py`、WI 20261216-061614-001）を上の変更と合わせて取り込んだ。
 その後、Linuxで全10シナリオ（18.87秒）と変異`conversation-owner`（2.0秒）を再実行し、違反はなく変異も検出された。
+2026年12月17日、`check-lane-publication`が最終化済みmanifestの`commands`で上流待ちへ差し戻した`混在`のWIとその追加依存を判別する変更（`lane_publication.py`）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
+割当・排他・回収の経路は変えておらず、差し戻しWIの統合から公開前検収までの通し試験は`process_flow_returned_publication_e2e_test.py`で確かめる。
 
 ## 検査が働く証拠
 
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
-検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+未検出と判定不能（時間切れなど）を分け、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
 
 変異は、変数`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
 - `conversation-owner`: `lane_records.processing_wis`を、操作する会話がレーンを作った会話と違えば保持の理由を返す版（下の記録の既知の誤り）へ差し替える。
   期待する失敗は、`handover`で本書「性質と害」の性質5が破れる（BもCも回収できない）ことである。
-  通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲（`AGENT_TOOLKIT_LANE_INTERLEAVINGS=all`）で`handover`だけを実行する（約2秒、2026年12月13日、Linux）。
+  通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲（`AGENT_TOOLKIT_LANE_INTERLEAVINGS=all`）で`handover`だけを実行する（共有枠の待ちを除いて約2秒、2026年12月13日、Linux）。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。

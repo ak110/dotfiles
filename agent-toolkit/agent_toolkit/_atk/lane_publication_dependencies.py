@@ -5,14 +5,104 @@ from __future__ import annotations
 import argparse
 import pathlib
 import re
+from collections.abc import Iterable
+from typing import Any
 
 from agent_toolkit._atk import lane_ci_fix_evidence, lane_deferred, lane_records, lane_report
 from agent_toolkit._atk.lane_published_part import PublishedPart
 from agent_toolkit._atk.wi import entries
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_HOLD, WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import command as git_command
+
+
+def _atk_wi_subcommand(argv: object) -> tuple[str, list[str]] | None:
+    if not isinstance(argv, list) or len(argv) < 3 or not all(isinstance(part, str) for part in argv):
+        return None
+    tool = pathlib.PurePath(argv[0]).name.lower()
+    if tool in {"atk", "atk.cmd", "atk.ps1", "atk.exe"}:
+        args = argv[1:]
+    elif (
+        tool.startswith("python")
+        and argv[1:3] == ["-m", "agent_toolkit.atk"]
+        or tool.startswith("python")
+        and len(argv) >= 5
+        and argv[1] == "-c"
+        and "atk.main" in argv[2]
+    ):
+        args = argv[3:]
+    else:
+        return None
+    if len(args) < 2 or args[0] != "wi":
+        return None
+    return args[1], args[2:]
+
+
+def _returns_wi_to_inbox(args: list[str], wi: str) -> bool:
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    for flag in (
+        "--cooldown-until",
+        "--cooldown-reason",
+        "--force-lease",
+        "--type",
+        "--state",
+        "--status",
+        "--answered",
+        "--source",
+        "--target-repo",
+    ):
+        parser.add_argument(flag)
+    for flag in ("--recheck", "--all", "--yes", "--skip-pull"):
+        parser.add_argument(flag, action="store_true")
+    parser.add_argument("filenames", nargs="*")
+    try:
+        parsed, rest = parser.parse_known_args(args)
+    except argparse.ArgumentError, SystemExit:
+        return False
+    return not rest and not parsed.all and wi in parsed.filenames
+
+
+def _added_dependencies(args: list[str], wi: str) -> set[str]:
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    parser.add_argument("--depends-on", action="append", default=[])
+    parser.add_argument("--add", action="append", default=[])
+    parser.add_argument("--remove", action="append", default=[])
+    parser.add_argument("--target-repo")
+    parser.add_argument("filename", nargs="?")
+    try:
+        parsed, rest = parser.parse_known_args(args)
+    except argparse.ArgumentError, SystemExit:
+        return set()
+    if rest or parsed.filename != wi:
+        return set()
+    return {dep for dep in parsed.add if isinstance(dep, str) and dep}
+
+
+def returned_to_inbox(rows: dict[str, Any], processed: Iterable[str]) -> dict[str, set[str]]:
+    """manifestのcommandsで`return-to-inbox`した処置済みWIと、同じ行で`--add`した上流依存を返す。  pyfltr: allow-comment"""
+    returned: dict[str, set[str]] = {}
+    for wi in processed:
+        row = rows.get(wi)
+        if not isinstance(row, dict):
+            continue
+        commands = row.get("commands")
+        if not isinstance(commands, list):
+            continue
+        has_return = False
+        added: set[str] = set()
+        for argv in commands:
+            parsed = _atk_wi_subcommand(argv)
+            if parsed is None:
+                continue
+            subcommand, sub_args = parsed
+            if subcommand == "return-to-inbox" and _returns_wi_to_inbox(sub_args, wi):
+                has_return = True
+            elif subcommand == "set-dependencies":
+                added.update(_added_dependencies(sub_args, wi))
+        if has_return:
+            returned[wi] = added
+    return returned
 
 
 def read_wi(
@@ -131,11 +221,13 @@ def check_dependencies(
     revision: str,
     parts: dict[tuple[str, str], PublishedPart],
     files: dict[pathlib.Path, bytes],
+    returned: dict[str, set[str]] | None = None,
 ) -> list[str]:
     used: set[tuple[str, str]] = set()
     visiting: set[str] = set()
     checked: set[tuple[str, bool, str | None, bool]] = set()
     selected = set(names)
+    returned_map = returned or {}
     if included - selected:
         raise ValueError(
             f"公開差分に別のWIが含まれる: {', '.join(sorted(included - selected))}。"
@@ -171,7 +263,15 @@ def check_dependencies(
                 or not lane_deferred._matches_observation(text, previous[wi])
             ):
                 raise ValueError(f"前便の延期と最新の観測再開記録が一致しない: {wi}")
+        elif wi in returned_map and status in {WI_STATE_INBOX, WI_STATE_HOLD} and wi in selected and wi in included:
+            pass
         elif status not in {"adopted", "rejected"} and not (status == "processing" and wi in selected and wi in included):
+            if status in {WI_STATE_INBOX, WI_STATE_HOLD} and wi in selected and wi in included:
+                raise ValueError(
+                    f"WIが終了済みまたは今回の候補に含まれることを確認できない: {wi}。"
+                    "上流待ちで差し戻す場合は、統合の受理の後ではなく統合のmanifestのcommandsに"
+                    "`atk wi set-dependencies <WI> --add <上流WI>`と`atk wi return-to-inbox <WI>`を置いて最終化する"
+                )
             raise ValueError(f"WIが終了済みまたは今回の候補に含まれることを確認できない: {wi}")
         dependencies = data.get("depends_on", [])
         schedule = data.get("schedule")
@@ -181,12 +281,13 @@ def check_dependencies(
             raise ValueError(f"WIの先行集合が不正: {wi}")
         if part and not set(part.observation_only) <= set(dependencies):
             raise ValueError(f"観測だけに使う依存が先行の原本にない: {wi}")
+        returned_deps = returned_map.get(wi, set())
         for name in dependencies:
             visit(
                 name,
                 repair=repair or name in repaired,
                 parent=wi,
-                observation=observation or (part is not None and name in part.observation_only),
+                observation=observation or (part is not None and name in part.observation_only) or (name in returned_deps),
             )
 
         if wi in corrections and (kind != "awi" or status != WI_STATE_ADOPTED):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import datetime
 import functools
 import json
@@ -268,45 +269,101 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         explicit_role_model: bool = False,
         task_role: str | None = None,
     ) -> dict[str, Any]:
-        async with _confirm_prelaunch_failure():
-            with confirm_before_creation("start_inputs"):
-                validate_prompt(prompt)
-                validate_cwd(cwd)
-            with confirm_before_creation("launch_admission"):
-                ticket = await admission.acquire(
-                    await run_file_operation(self.launcher_session_id), state_root=self._state_root(), model_type=model_type
-                )
-        creation = _CreationProgress()
+        observation = session_launchers.START_OBSERVATION.get()
+        if observation is not None:
+            in_flight = self._in_flight_starts.get(observation)
+            if in_flight is not None:
+                return dict(await asyncio.shield(in_flight))
+            existing = self._existing_start_observation_response(observation)
+            if existing is not None:
+                return existing
+            future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+            future.add_done_callback(lambda item: item.exception() if not item.cancelled() else None)
+            self._in_flight_starts[observation] = future
+        else:
+            future = None
         try:
-            retry_after_override = True
-            while True:
-                response = await self._start_admitted(
-                    model_type,
-                    prompt,
-                    cwd,
-                    launch_kind=launch_kind,
-                    label=label,
-                    excluded_candidates=excluded_candidates,
-                    last_candidate=last_candidate,
-                    startup_document=startup_document,
-                    startup_inputs=startup_inputs,
-                    explicit_role_model=explicit_role_model,
-                    task_role=task_role,
-                    retry_after_override=retry_after_override,
-                    creation=creation,
-                )
-                if response is not None:
-                    break
-                retry_after_override = False
-        except Exception as error:
-            # 委譲先を作りうる段階の前に抜けた例外へ、作成前の失敗の印を付ける。  pyfltr: allow-comment
-            if not creation.possible and start_not_created_evidence(error) is None:
-                mark_start_not_created(error, "candidate_preparation")
+            async with _confirm_prelaunch_failure():
+                with confirm_before_creation("start_inputs"):
+                    validate_prompt(prompt)
+                    validate_cwd(cwd)
+                with confirm_before_creation("launch_admission"):
+                    ticket = await admission.acquire(
+                        await run_file_operation(self.launcher_session_id),
+                        state_root=self._state_root(),
+                        model_type=model_type,
+                    )
+            creation = _CreationProgress()
+            try:
+                retry_after_override = True
+                while True:
+                    response = await self._start_admitted(
+                        model_type,
+                        prompt,
+                        cwd,
+                        launch_kind=launch_kind,
+                        label=label,
+                        excluded_candidates=excluded_candidates,
+                        last_candidate=last_candidate,
+                        startup_document=startup_document,
+                        startup_inputs=startup_inputs,
+                        explicit_role_model=explicit_role_model,
+                        task_role=task_role,
+                        retry_after_override=retry_after_override,
+                        creation=creation,
+                    )
+                    if response is not None:
+                        break
+                    retry_after_override = False
+            except Exception as error:
+                # 委譲先を作りうる段階の前に抜けた例外へ、作成前の失敗の印を付ける。  pyfltr: allow-comment
+                if not creation.possible and start_not_created_evidence(error) is None:
+                    mark_start_not_created(error, "candidate_preparation")
+                raise
+            finally:
+                ticket.release()
+            response.update(ticket.response_fields())
+        except BaseException as error:
+            if future is not None and not future.done():
+                future.set_exception(error)
             raise
+        else:
+            if observation is not None and future is not None:
+                self._completed_start_responses.pop(observation, None)
+                self._completed_start_responses[observation] = dict(response)
+                if len(self._completed_start_responses) > 128:
+                    oldest = next(iter(self._completed_start_responses))
+                    self._completed_start_responses.pop(oldest, None)
+                if not future.done():
+                    future.set_result(dict(response))
+            return response
         finally:
-            ticket.release()
-        response.update(ticket.response_fields())
-        return response
+            if observation is not None and future is not None:
+                self._in_flight_starts.pop(observation, None)
+
+    def _existing_start_observation_response(self, observation: str) -> dict[str, Any] | None:
+        saved = self._completed_start_responses.get(observation)
+        if saved is not None:
+            response = dict(saved)
+            session = self.sessions.get(response["session_id"])
+            if session is not None:
+                response["status"] = session.status
+            return response
+        for session in self.sessions.values():
+            if session.start_observation == observation:
+                response = {
+                    "session_id": session.session_id,
+                    "status": session.status,
+                    "engine": session.engine,
+                    "model_type": session.model_type,
+                    "model": session.model,
+                    "effort": session.effort,
+                    "label": session.label,
+                }
+                if self._status_writer is not None:
+                    response["root_session_id"] = self._status_writer.root_session_id
+                return response
+        return None
 
     async def _restart_with_gemini_credits(
         self, session: SessionState, start: Callable[[], Awaitable[SessionState]]
@@ -614,7 +671,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         if engine == "agy" and engine_availability.model_rejection({"message": reason}):
                             reason = engine_availability.ENGINE_MODEL_REJECTED_REASON
                             await run_file_operation(launch_models.record_rejection, model_type, launch_kind, candidate, scope)
-                        else:
+                        elif start_not_created_evidence(exc) is None:
                             uncertain_start = True
                         excluded[candidate] = reason
                         pass_excluded.add(candidate)

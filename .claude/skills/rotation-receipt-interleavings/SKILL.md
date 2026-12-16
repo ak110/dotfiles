@@ -1,5 +1,5 @@
 ---
-verified-digest: ea83be13509fb4a976073d281a25c028c8163078a105d07c9cc1239b2cd49fcb
+verified-digest: 26beaa582c30747360a4e595fe66a7b30a9e19177cbd554ad89a19a68b3edf03
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -71,6 +71,9 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 2026年12月15日、待機記録の行の`quota_failure`へ認証の失敗の判定も載せる変更の後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
 行に載せる判定の中身はモデルの外で、`_agents_server/quota_failure_test.py`と`_agents_server/process_loop_quota_test.py`が直接確かめる。
 2026年12月16日、この変更（WI 20261214-134438-001）を上の12月15日の各変更を含むdevelopへ合わせた後にも上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験39件と変異の検出も成功した。
+2026年12月17日、`handoff_from`失敗時の`pending`予約解放（WI 20261215-114755-001）と`start_status`の引き継ぎ確認の所有者範囲の共用（WI 20261215-120400-001）の後に上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
+後任予約の失敗時解放と`start_status`の所有者確認はモデルの外で、`_agents_server/service_handoff_successor_test.py`と`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 

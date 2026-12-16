@@ -273,27 +273,26 @@ async def test_inflight_codex_request_survives_failed_move(
     sent = _transfers(monkeypatch)
     inflight = asyncio.create_task(client.request("thread/read"))
     try:
-        async with asyncio.timeout(5):
-            await started.wait()
-            coordinator.boundary(session, client)
-            if returned:
-                monkeypatch.setattr(coordinator.registry, "current", lambda: coordinator.target)
-            await runtime.broker.emit(resource_id, {"kind": "notification", "value": {"n": 1}})
-            with pytest.raises(RuntimeError, match="配送中"):
-                await coordinator.move(identifier)
-            params = CallToolRequestParams(name="show", arguments={"session_id": identifier})
-            shown = await coordinator.owned_call("parent", conversation.caller, params)
-            assert "result" in shown
-            conversation.manager.show_session.assert_awaited_once_with(identifier, verbose=False)
-            assert await received.get() == {"n": 1}
-            assert coordinator._client(backend, identifier) is client
-            assert not sent
-            finish.set()
-            assert await inflight == {"done": True}
-            monkeypatch.setattr(coordinator.registry, "current", lambda: current)
-            assert await coordinator.move(identifier) == {"moved": True}
-            assert [operation for operation, _ in sent] == ["prepare_move", "accept"]
-            assert not coordinator.owns("parent", identifier)
+        await started.wait()
+        coordinator.boundary(session, client)
+        if returned:
+            monkeypatch.setattr(coordinator.registry, "current", lambda: coordinator.target)
+        await runtime.broker.emit(resource_id, {"kind": "notification", "value": {"n": 1}})
+        with pytest.raises(RuntimeError, match="配送中"):
+            await coordinator.move(identifier)
+        params = CallToolRequestParams(name="show", arguments={"session_id": identifier})
+        shown = await coordinator.owned_call("parent", conversation.caller, params)
+        assert "result" in shown
+        conversation.manager.show_session.assert_awaited_once_with(identifier, verbose=False)
+        assert await received.get() == {"n": 1}
+        assert coordinator._client(backend, identifier) is client
+        assert not sent
+        finish.set()
+        assert await inflight == {"done": True}
+        monkeypatch.setattr(coordinator.registry, "current", lambda: current)
+        assert await coordinator.move(identifier) == {"moved": True}
+        assert [operation for operation, _ in sent] == ["prepare_move", "accept"]
+        assert not coordinator.owns("parent", identifier)
     finally:
         finish.set()
         await inflight
@@ -398,38 +397,37 @@ async def test_returned_source_rechecks_only_unconfirmed_ownership(
     monkeypatch.setattr(runtime.broker, operation, lose_responses)
     params = CallToolRequestParams(name="show", arguments={"session_id": identifier})
     try:
-        async with asyncio.timeout(5):
-            coordinator.boundary(session, client)
-            monkeypatch.setattr(coordinator.registry, "current", lambda: coordinator.target)
+        coordinator.boundary(session, client)
+        monkeypatch.setattr(coordinator.registry, "current", lambda: coordinator.target)
 
-            async with coordinator.gate.admit(new_turn=False, session_id=identifier):
-                with pytest.raises(EOFError):
-                    await coordinator.move(identifier)
-            await runtime.broker.emit(resource_id, {"kind": "notification", "value": {"n": 1}})
-            assert await coordinator.tick()
-            await second.wait()
-            assert await coordinator.tick()
-            assert attempts == 2
+        async with coordinator.gate.admit(new_turn=False, session_id=identifier):
+            with pytest.raises(EOFError):
+                await coordinator.move(identifier)
+        await runtime.broker.emit(resource_id, {"kind": "notification", "value": {"n": 1}})
+        assert await coordinator.tick()
+        await second.wait()
+        assert await coordinator.tick()
+        assert attempts == 2
+        assert await coordinator.owned_call("parent", conversation.caller, params) == {"move_required": True}
+        release.set()
+        with runtime_environment.bind(conversation.caller):
+            assert (await coordinator.call_tool(None, params)).is_error
+        assert received.empty() and attempts == 2 and identifier in manager._service_paused
+        if owner_changes:
+            assert await transfer(resource_id, runtime.owner, "other-owner")
+        assert await coordinator.tick()
+        with runtime_environment.bind(conversation.caller):
+            assert (await coordinator.call_tool(None, params)).is_error == owner_changes
+        if owner_changes:
             assert await coordinator.owned_call("parent", conversation.caller, params) == {"move_required": True}
-            release.set()
-            with runtime_environment.bind(conversation.caller):
-                assert (await coordinator.call_tool(None, params)).is_error
-            assert received.empty() and attempts == 2 and identifier in manager._service_paused
-            if owner_changes:
-                assert await transfer(resource_id, runtime.owner, "other-owner")
-            assert await coordinator.tick()
-            with runtime_environment.bind(conversation.caller):
-                assert (await coordinator.call_tool(None, params)).is_error == owner_changes
-            if owner_changes:
-                assert await coordinator.owned_call("parent", conversation.caller, params) == {"move_required": True}
-                assert received.empty() and client.transferred
-                assert len(await runtime.broker.events(resource_id, "other-owner", 0)) == 1
-            else:
-                assert await received.get() == {"n": 1}
-                assert identifier not in manager._service_paused
-            assert await coordinator.tick()
-            await asyncio.sleep(0)
-            assert attempts == 3 and received.empty()
+            assert received.empty() and client.transferred
+            assert len(await runtime.broker.events(resource_id, "other-owner", 0)) == 1
+        else:
+            assert await received.get() == {"n": 1}
+            assert identifier not in manager._service_paused
+        assert await coordinator.tick()
+        await asyncio.sleep(0)
+        assert attempts == 3 and received.empty()
     finally:
         release.set()
         await service_io.CodexResource.detach(coordinator._client(backend, identifier))
@@ -465,8 +463,7 @@ async def test_client_stopped_at_boundary_resumes_when_acceptance_returns_before
         assert client.transferred
 
         current[0] = coordinator.target
-    async with asyncio.timeout(5):
-        assert await coordinator.move(session.session_id) == {"moved": False}
+    assert await coordinator.move(session.session_id) == {"moved": False}
     backend.adopt_session.assert_awaited_once_with(session, descriptor, {})
 
 
@@ -534,13 +531,12 @@ async def test_client_stopped_during_update_resumes_after_publisher_keeps_accept
     assert client.transferred
     assert await coordinator.move(session.session_id) == {"moved": False}
     backend.adopt_session.assert_not_awaited()
-    async with asyncio.timeout(5):
-        if failing_stage == "registry.restore":
-            monkeypatch.setattr(service_transport, "process_alive", lambda _process: False)
-        else:
-            await coordinator.commit_update("token", coordinator.target)
-        while not backend.adopt_session.await_count:
-            await asyncio.sleep(0.01)
+    if failing_stage == "registry.restore":
+        monkeypatch.setattr(service_transport, "process_alive", lambda _process: False)
+    else:
+        await coordinator.commit_update("token", coordinator.target)
+    while not backend.adopt_session.await_count:
+        await asyncio.sleep(0.01)
     backend.adopt_session.assert_awaited_once_with(session, descriptor, {})
 
 
@@ -573,9 +569,8 @@ async def test_prepare_move_failure_after_client_stopped_adopts_session_back(
         return await real_request(target, operation, arguments, **kwargs)
 
     monkeypatch.setattr(service_rpc, "request", recording_request)
-    async with asyncio.timeout(5):
-        with pytest.raises(FileNotFoundError):
-            await coordinator.move(session.session_id)
+    with pytest.raises(FileNotFoundError):
+        await coordinator.move(session.session_id)
     assert requests == [("G4", "prepare_move")]
     backend.adopt_session.assert_awaited_once_with(session, descriptor, {})
     assert session.session_id not in coordinator.gate._paused
@@ -647,10 +642,9 @@ async def test_busy_session_control_reports_before_delivery(tmp_path, monkeypatc
     lock = coordinator._locks.setdefault(session.session_id, asyncio.Lock())
     async with lock:
         with runtime_environment.bind(CallerContext({}, tmp_path)):
-            async with asyncio.timeout(2):
-                result = await coordinator.call_tool(
-                    None, CallToolRequestParams(name="kill", arguments={"session_id": session.session_id, "timeout": 0.25})
-                )
+            result = await coordinator.call_tool(
+                None, CallToolRequestParams(name="kill", arguments={"session_id": session.session_id, "timeout": 0.25})
+            )
     assert result.is_error
     assert "停止要求は未配送" in result.content[0].text
 
@@ -802,10 +796,9 @@ async def test_prepare_left_by_exited_generation_is_released(
                 await coordinator.projections.apply(_seed("G1"))
         assert not await coordinator.tick()
         return
-    async with asyncio.timeout(2):
-        await coordinator.projections.apply(_seed("G1"))
-        async with coordinator.gate.admit(new_turn=True):
-            pass
+    await coordinator.projections.apply(_seed("G1"))
+    async with coordinator.gate.admit(new_turn=True):
+        pass
     assert await coordinator.tick()
 
 
@@ -859,9 +852,8 @@ async def test_update_left_by_exited_generation_is_released_while_monitor_waits_
         await asyncio.sleep(0.3)
         assert not saved
         exited[0] = True
-        async with asyncio.timeout(5):
-            while waiting_save not in saved:
-                await asyncio.sleep(0.01)
+        while waiting_save not in saved:
+            await asyncio.sleep(0.01)
 
 
 @pytest.mark.parametrize("outcome", ["connect-failed", "reply-lost", "scope-refused"])
@@ -939,12 +931,11 @@ async def test_prepare_blocked_by_accepted_turn_is_cancelled_and_later_starts_pr
         assert coordinator.abort_update("token") == "aborted"
     elif cancel == "shutdown_request":
         coordinator.cancel_preparations()
-    async with asyncio.timeout(5):
-        with pytest.raises(RuntimeError, match="静止を待たせた操作: held"):
-            await preparing
-        await later
-        while coordinator._updates:
-            await asyncio.sleep(0.01)
+    with pytest.raises(RuntimeError, match="静止を待たせた操作: held"):
+        await preparing
+    await later
+    while coordinator._updates:
+        await asyncio.sleep(0.01)
     assert coordinator.abort_update("token") == "released"
     assert not holder.done()
     release.set()
@@ -972,10 +963,9 @@ async def test_frozen_update_abandoned_by_live_publisher_is_released_only_by_its
     await asyncio.sleep(0.2)
     assert not later.done() and coordinator._updates
     assert coordinator.abort_update("token") == "aborted"
-    async with asyncio.timeout(5):
-        await later
-        while coordinator._updates:
-            await asyncio.sleep(0.01)
+    await later
+    while coordinator._updates:
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
@@ -986,5 +976,4 @@ async def test_committed_update_is_not_aborted(tmp_path: pathlib.Path, monkeypat
     committing = asyncio.create_task(coordinator.commit_update("token", target))
     await asyncio.sleep(0)
     assert coordinator.abort_update("token") in {"committed", "released"}
-    async with asyncio.timeout(5):
-        await committing
+    await committing

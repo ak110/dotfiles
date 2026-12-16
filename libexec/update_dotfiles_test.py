@@ -317,14 +317,24 @@ def test_missing_persistent_log_continues_updates(
     assert json.loads(sync_report_path.read_text(encoding="utf-8"))["failed_stage"] == "永続ログの開始"
 
 
-@pytest.mark.parametrize(("count", "warn"), [("2", False), ("3", True), ("9", True), ("invalid", False)])
+@pytest.mark.parametrize(
+    ("content", "count", "detail", "warn"),
+    [
+        ("2\n", "2", "", False),
+        ("3\n", "3", "", True),
+        ("9\nagents_server (python.exe, PID=53320)\n", "9", "agents_server (python.exe, PID=53320)", True),
+        ("invalid\n", "invalid", "", False),
+    ],
+)
 @pytest.mark.parametrize("failed", [False, True])
 def test_deferred_python_does_not_mask_update_result(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     sync_report_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
+    content: str,
     count: str,
+    detail: str,
     warn: bool,
     failed: bool,
 ) -> None:
@@ -336,7 +346,7 @@ def test_deferred_python_does_not_mask_update_result(
     monkeypatch.setattr(update_dotfiles_runtime, "chezmoi_executable", lambda: "chezmoi")
     state = update_dotfiles_runtime.LOG_PATH.with_name("python-upgrade-deferred.txt")
     state.parent.mkdir(exist_ok=True)
-    state.write_text(count + "\n", encoding="utf-8-sig")
+    state.write_text(content, encoding="utf-8-sig")
     if failed:
         monkeypatch.setenv("UPDATE_DOTFILES_BOOTSTRAP_FAILURES", "uvの自己更新: exit=17\n")
     assert update_dotfiles.main([]) == int(failed)
@@ -348,6 +358,10 @@ def test_deferred_python_does_not_mask_update_result(
     if warn:
         (warning,) = result["warnings"]
         assert f"連続{count}回" in warning and "update-dotfilesを再実行" in warning
+        if detail:
+            assert f"使用中: {detail}" in warning
+        else:
+            assert "使用中:" not in warning
         assert warning in stderr
     else:
         assert "warnings" not in result

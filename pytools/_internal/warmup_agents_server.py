@@ -11,15 +11,18 @@ hookとMCPに同じデータ領域が提供される場合は同じ配布物の�
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
+import subprocess
+import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
+from agent_toolkit._agents_server import service_forward, service_forward_link, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import config_settings
 from agent_toolkit._common import (
@@ -58,6 +61,11 @@ _ELEVATED_NOTICE = post_apply_outcome.PostApplyNotice(
     message="管理者権限（昇格）で実行したため、agents_serverの管理サービスを起動・公開していません。"
     "非昇格の端末で`update-dotfiles`を再実行してください（新しい会話の開始時にも起動します）。",
     command="update-dotfiles",
+)
+_HANDOVER_NOTICE = post_apply_outcome.PostApplyNotice(
+    "agents_serverの受付先は今の版のままです。新しい版への切替は、次の接続か次回のupdate-dotfilesで再試行します。"
+    "操作は不要です。",
+    warning=False,
 )
 logger = logging.getLogger(__name__)
 
@@ -139,6 +147,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     outcomes = asyncio.run(checks)
     logger.info("依存の確認・共有受付の起動と公開: %.3f秒", time.monotonic() - started, extra=log_format.LOG_ONLY)
     inherited_job_targets: list[str] = []
+    handover_deferred = False
     reclaim_errors = [outcome for outcome in outcomes if isinstance(outcome, process_tree.ReclaimError)]
     for command, outcome in zip(commands, outcomes, strict=True):
         if isinstance(outcome, BaseException):
@@ -152,6 +161,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         if startup is not None:
             if startup.inherited_job:
                 inherited_job_targets.append(command[-1])
+            handover_deferred |= startup.handover_deferred
             if startup.ok:
                 logger.info(log_format.format_status(_TAG, startup.message), extra=log_format.LOG_ONLY)
             else:
@@ -170,6 +180,8 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             next_action=post_apply_outcome.CHECK_UPDATE_LOG,
             notices=notices,
         )
+    if handover_deferred:
+        return post_apply_outcome.PostApplyOutcome(deferred=True, notices=(*notices, _HANDOVER_NOTICE))
     if not elevated:
         post_apply_cache.save("agents-server-startup", key)
     plugin_warmup.cleanup_prepared(prepared, approved_commands=commands)
@@ -184,6 +196,7 @@ class _StartupOutcome:
     message: str
     inherited_job: bool = False
     shared_deferred: bool = False
+    handover_deferred: bool = False
 
 
 type _Outcome = tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException
@@ -247,7 +260,11 @@ async def _check_targets(
         outcomes[index] = outcome = await check(index)
         if shared_root is not None and roots[index] == shared_root:
             shared_ok = (
-                isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok and not outcome[1].shared_deferred
+                isinstance(outcome, tuple)
+                and outcome[1] is not None
+                and outcome[1].ok
+                and not outcome[1].shared_deferred
+                and not outcome[1].handover_deferred
             )
     async with asyncio.TaskGroup() as group:
         tasks = {index: group.create_task(check(index, permit_alias=shared_ok)) for index in isolated}
@@ -329,9 +346,13 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
             if root is not None and publish_shared:
                 phase = "publish"
                 caller = runtime_environment.CallerContext(environment, Path.cwd())
-                await asyncio.to_thread(
-                    service_forward.publish_service, caller, root, timeout=_STARTUP_TIMEOUT, approved=approved
-                )
+                if await asyncio.to_thread(_publish_or_defer, caller, root, approved):
+                    return _StartupOutcome(
+                        True,
+                        f"MCPのinitialize・tools/list・終了を確認。管理サービスの公開は延期: {command[-1]}",
+                        inherited_job,
+                        handover_deferred=True,
+                    )
             elif deferred_registry is not None and root is not None and approved is not None:
                 phase = "distribution-approval"
                 if service_distribution.identity(root) != approved:
@@ -372,6 +393,73 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
         f"MCPのinitialize・tools/list・終了{published}を確認 ({time.monotonic() - started:.1f}秒): {command[-1]}{note}",
         inherited_job,
         shared_deferred,
+    )
+
+
+def _publish_or_defer(caller: runtime_environment.CallerContext, root: Path, approved: tuple[str, str] | None) -> bool:
+    directory = service_transport.namespace(service_transport.plugin_caller(caller, root))
+    registry = GenerationRegistry(directory)
+    previous = registry.current()
+    deadline = time.monotonic() + _STARTUP_TIMEOUT
+    try:
+        service_forward.publish_service(caller, root, timeout=_STARTUP_TIMEOUT, approved=approved)
+    except service_rpc.HandoverDeferred as deferred:
+        if (
+            previous is None
+            or deferred.abort_acknowledged_for != (previous["generation"], previous["process"])
+            or not _same_acceptance(previous, registry.current())
+        ):
+            raise
+        if (
+            not _probe_current_acceptance(previous, deadline)
+            or not _same_acceptance(previous, registry.current())
+            or time.monotonic() >= deadline
+        ):
+            raise
+        logger.info("管理サービスの公開を延期: %s", deferred, extra=log_format.LOG_ONLY)
+        return True
+    return False
+
+
+def _probe_current_acceptance(target: Mapping[str, object], deadline: float) -> bool:
+    now = time.monotonic()
+    cutoff = min(deadline, now + service_forward_link.PROBE_SECONDS)
+    wait_until = cutoff - process_tree.RECLAIM_TIMEOUT_SECONDS
+    if wait_until <= now:
+        return False
+    payload = json.dumps({key: target[key] for key in ("generation", "process", "endpoint")})
+    try:
+        with process_tree.process_scope(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                "from pytools._internal.warmup_agents_server import _probe_worker; _probe_worker()",
+            ],
+            stdin=subprocess.PIPE,
+            encoding="utf-8",
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) as child:
+            remaining = wait_until - time.monotonic()
+            if remaining <= 0:
+                return False
+            child.communicate(payload, timeout=remaining)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logger.info("現行の受付先への応答確認に失敗: %s", type(error).__name__, extra=log_format.LOG_ONLY)
+        return False
+    return child.returncode == 0 and time.monotonic() < cutoff
+
+
+def _probe_worker() -> None:
+    target = json.load(sys.stdin)
+    reply = service_rpc.request_sync(target, "ping", {}, timeout=service_forward_link.PROBE_SECONDS)
+    raise SystemExit(0 if reply == {"generation": target["generation"]} else 1)
+
+
+def _same_acceptance(previous: dict[str, object], current: dict[str, object] | None) -> bool:
+    return current is not None and all(
+        current.get(key) == previous.get(key) for key in ("generation", "process", "endpoint", "epoch", "server_instance")
     )
 
 
