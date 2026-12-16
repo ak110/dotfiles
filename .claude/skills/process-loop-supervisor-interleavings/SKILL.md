@@ -1,5 +1,5 @@
 ---
-verified-digest: f862f64d577a35ad66249923ea35e817d4708942068d4bee2831bc21e25fe5fd
+verified-digest: 3ebd0edbc675e525ff98a7db11e0fddb131e1cb864e454b9bd23bef0cfee3f58
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -113,6 +113,9 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 ## 範囲と結果
 
+2026年12月16日、起動失敗継続時の自ホスト配布物更新（`recover_distribution`）と認証失敗の原因分類（`auth_stops`・`open_failure`の`context`）を加えた。
+その後、Linuxで`short`（従量課金なし・あり、状態282、点検2,591回・2,567回、1.9秒）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめた。
+モデルの前提どおり配布物更新は起こさず、状態遷移と性質1〜11の判定は変わらないため、配布物更新と認証分類は`dotfiles_update_test.py`と`failure_questions_test.py`で直接確かめ、`wide`・`deep`は直前の全範囲実行の結果を使った。
 2026年12月15日、利用上限に起因する停止の記録と、その休止でUWIを登録しない判定を加えた後、Linuxで全範囲を実行した（6件、1,301秒）。
 性質1〜11に違反はなく、点検回数は各範囲で次の段落の値と一致した。
 利用上限に起因する停止が3回続く手順は範囲に入らないため、休止の原因の判定そのものは`supervisor_limits_test.py`が確かめる。

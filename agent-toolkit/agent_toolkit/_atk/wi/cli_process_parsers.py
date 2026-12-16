@@ -45,4 +45,7 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     _loop_cli.build_periodic_done_parser(
         _atk_help.add_command(loop_sub, "periodic-done", **_atk_help.HELP["atk wi process-loop periodic-done"])
     )
+    _loop_cli.build_dotfiles_candidate_parser(
+        _atk_help.add_command(loop_sub, "dotfiles-candidate", **_atk_help.HELP["atk wi process-loop dotfiles-candidate"])
+    )
     _atk_help.add_command(loop_sub, "stop", **_atk_help.HELP["atk wi process-loop stop"])

@@ -255,7 +255,7 @@ class _World:
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 
-    def open_failure(self, proposal: str, title: str) -> str:
+    def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
         if self._pick("question", "saved", "failed") == "failed":
             raise OSError(title)
         return proposal
@@ -562,6 +562,9 @@ def _fingerprint(node: _Node) -> str:
         "audit_last_failure_at",
         "audit_last_failure_reason",
         "failure_pause_cause",
+        "auth_stops",
+        "distribution_update_attempted",
+        "distribution_update_status",
     ):
         raw.pop(name)
 

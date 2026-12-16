@@ -276,6 +276,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "現在のオーケストレーターが、スーパーバイザーから期日として渡された定期の仕事を済ませたことを記録する。\n\n目的: スーパーバイザーが仕事ごとの前回の実施から次の期日を数え、作業が続く間も定期の仕事を期日どおりに渡せるようにする。\n利用場面: オーケストレーターが`dotfiles-update`（自ホストのdotfilesの更新）・`alerts`（CI失敗とIssue・PRの確認）・`publication`（公開待ちと放置されたレーンの点検）・`queue`（キューの再判定）・`operations`（ログ点検）・`followup`（追従一覧の確認）・`efficiency`（効率の点検）を済ませたとき。\n対象と出力: process-loopの状態ディレクトリの`periodic.json`へ、指定した仕事ごとに今の時刻を書く。スーパーバイザーは次の起こしからこの時刻からoperationsは3時間、followupとefficiencyは24時間、他は30分間、その仕事を伝言に入れない。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: 不要。記録しなければスーパーバイザーは次の起こしで同じ仕事を再び渡す。",
         "epilog": "実行例:\n\n  atk wi process-loop periodic-done alerts\n  atk wi process-loop periodic-done dotfiles-update queue\n  atk wi process-loop periodic-done operations followup",
     },
+    "atk wi process-loop dotfiles-candidate": {
+        "summary": "自ホストのdotfilesの検収済み公開候補を選定する",
+        "description": "自ホストのdotfilesの追跡系統から検収済みの公開候補（完全OID）を選び、現行の配布物と照合する。\n\n目的: 定期の自ホスト更新とスーパーバイザーの自動更新で、developの初回CI成功祖先とmasterの追跡先端を同じ基準で選定する。\n利用場面: オーケストレーターが定期の`dotfiles-update`で更新候補を調べるとき、または手動で更新候補を確かめるとき。\n対象と出力: 追跡先を`git fetch`し、developはpushイベントのCI初回試行が完了・成功した追跡refの最新の祖先、masterは追跡refの先端を選ぶ。`atk serve versions`で現行配布物と照合し、状態（update・up_to_date・no_candidate・error）、系統、候補OID、理由を標準出力へ書く（`--json`でJSON出力）。リポジトリの作業ツリーと配布物は変更しない。\n前提: 対象の作業ツリーにupstreamが設定され、develop系統では`gh`でGitHub Actionsを照会できること。\n復元・後始末: 読み取り専用（fetchのみ）のため不要。",
+        "epilog": "実行例:\n\n  atk wi process-loop dotfiles-candidate\n  atk wi process-loop dotfiles-candidate --json",
+    },
     "atk wi process-loop stop": {
         "summary": "process-loopのスーパーバイザーとオーケストレーターを止める",
         "description": "process-loopのスーパーバイザーとオーケストレーターを止める。\n\n目的: オーケストレーターを区切りで止め、スーパーバイザーも終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 停止の求めを書く。スーパーバイザーはオーケストレーターのturnの区切りで止まる。このホストのスーパーバイザーが止まっていれば何もせず終了コード0で終わる（別のホストのスーパーバイザーは止めない。止めるには`tell`でオーケストレーターに頼むか、そのホストで`stop`を実行する）。サービスとして常駐させている場合、サービスは有効のまま残り、PCの再起動後に再び起動する。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。\n復元・後始末: 次の`atk wi process-loop run`で再開する。サービスは`systemctl --user start atk-process-loop.service`か、設定`process_loop_service`の`true`の再保存で再開する。",

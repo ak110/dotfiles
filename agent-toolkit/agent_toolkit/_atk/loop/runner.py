@@ -473,10 +473,18 @@ class AgentsOperations:
             _report_failure(f"処理量と工程別の所要を集計できない: {error}")
             return [f"  - 処理量: 実績と工程別の所要を集計できなかった（{error}）。atk wi process-loop snapshotで確かめる。"]
 
-    def open_failure(self, proposal: str, title: str) -> str:
+    def recover_distribution(self, attempted: set[str]) -> Any:
+        from agent_toolkit._atk.loop import dotfiles_update  # noqa: PLC0415
+
+        repo = pathlib.Path.home() / "dotfiles"
+        if not (repo / ".git").exists():
+            return None
+        return dotfiles_update.apply_update(repo, attempted=attempted)
+
+    def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
         from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
 
-        return failure_questions.open_question(_private_notes.default_private_notes(), proposal, title)
+        return failure_questions.open_question(_private_notes.default_private_notes(), proposal, title, context=context)
 
     def close_failure(self, proposal: str, name: str | None) -> None:
         from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415

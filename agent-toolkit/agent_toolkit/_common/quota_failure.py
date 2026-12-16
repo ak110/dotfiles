@@ -24,6 +24,7 @@ CODEX_UNAUTHORIZED = "unauthorized"
 """Codexの`codexErrorInfo`が認証の失敗を示す値。  pyfltr: allow-comment"""
 _AUTHENTICATION_STATUS = frozenset({401, 403})
 _AUTHENTICATION_MARKERS = ("authentication_error", "invalid_api_key", "not logged in")
+_AUTHENTICATION_REASON_MARKERS = (*_AUTHENTICATION_MARKERS, "unauthorized")
 REASONS = frozenset({USAGE_LIMIT, CREDIT_SHORTAGE, AUTHENTICATION})
 
 JOURNAL_KEY = "quota_failure"
@@ -197,6 +198,18 @@ def public_judgement(error: object, engine: str | None = None) -> dict[str, Any]
     if (failure := classify(error, engine=engine)) is not None:
         return failure.public()
     return {"kind": AUTHENTICATION} if authentication(error) else None
+
+
+def authentication_reason(reason: str) -> bool:
+    """起動除外の理由など単一の理由文字列が認証の失敗を示すかを返す。
+
+    HTTP 401・403は理由の全体が一致する時だけとし、文中の数字には当てない。  pyfltr: allow-comment
+    """
+    stripped = reason.strip()
+    if stripped in {"401", "403"}:
+        return True
+    lowered = stripped.casefold()
+    return any(marker in lowered for marker in _AUTHENTICATION_REASON_MARKERS)
 
 
 def is_authentication(value: object) -> bool:

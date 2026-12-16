@@ -234,6 +234,7 @@ class Handoffs(Wakes):
             launch.detail,
             hint="atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
             stale_after=supervisor_streaks.LAUNCH_FAILURE_STALE_SECONDS,
+            auth=supervisor_records.launch_failure_auth(launch, skipped),
         )
         if self._record_failure(now):
             return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
@@ -294,6 +295,7 @@ class Handoffs(Wakes):
                 notify_user=cause is None,
                 hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で止まった理由を確かめる",
                 stale_after=supervisor_streaks.STOPS_FAILURE_STALE_SECONDS,
+                auth=supervisor_records.stops_failure_auth(st),
             )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}", cause)
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
@@ -341,6 +343,7 @@ class Handoffs(Wakes):
         st.generation += 1
         st.distribution = distribution
         st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
+        st.distribution_update_status = None
         st.token_notice = False
         st.send_failed_since = None
         st.wake_release_required = False
