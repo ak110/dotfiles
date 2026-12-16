@@ -26,8 +26,8 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/intake-request/SKILL.md`の手順4（問題の候補と見分ける兆候、専門用語での言い直し、隣接分野、依頼を広げずに深める問い、実験で決まる選択の試作）。
   - `skills/write-plan/SKILL.md`（調査だけの依頼は計画もcommitも作らずに終える）。
   - `skills/write-plan/`（`SKILL.md`・`references/plan-format.md`）（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
-  - `skills/report-to-user/SKILL.md`（進捗・判断・報告の原本を1つの作業記録にする）。
-  - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
+  - `skills/report-to-user/SKILL.md`、`skills/report-progress/SKILL.md`、`skills/report-transition/SKILL.md`（進捗・判断・報告の原本を1つの作業記録にする）。
+  - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`）と`skills/report-evidence-and-uwi/SKILL.md`（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
   - `skills/verify-changes/SKILL.md`（簡単に成功しすぎたときは観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
   - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
   - `skills/publish-changes/SKILL.md` と `skills/publish-ci/references/ci.md`（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
