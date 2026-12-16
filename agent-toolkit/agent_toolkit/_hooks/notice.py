@@ -14,6 +14,8 @@ lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import message_format as _message_format
 
 _WARN_TAG = "warn"
+_REPEAT_FIELD = "warn_notice_counts"
+"""通知ごとの配送済みの指紋。同じ原因の警告が処置されないまま何回届いたかを数える。  pyfltr: allow-comment"""
 _warning_context: dict[str, object] = {"session_id": "", "blocks": []}
 _delivery_candidates: list[dict[str, str]] = []
 _output_context = {"deferred": 0}
@@ -211,34 +213,38 @@ def resolve_notice(session_id: str, hook_id: str, cause: str, *, subject: str | 
 
 def resolve_notice_in_state(state: dict, hook_id: str, cause: str, *, subject: str | None = None) -> dict | None:
     """呼出側の状態更新と同じロック内で、指定した原因の通知を解除する。"""
-    prefix = _warning_context.get("cycle") or f"{hook_id}|main|"
-    key = f"{prefix}{hook_id}|{cause}"
-    notices = state.get("notice_fingerprints")
-    if not isinstance(notices, dict):
-        return None
+    key = _notice_key(hook_id, cause)
     marker = f"|{subject}|{hook_id}|"
-    keys = (
-        {name for name in notices if name == key}
-        if subject is None
-        else {name for name in notices if marker in name and name.rsplit(marker, 1)[1].split("|", 1)[0] == cause}
-    )
-    if not keys:
-        return None
-    state["notice_fingerprints"] = {name: value for name, value in notices.items() if name not in keys}
-    return state
+    changed = False
+    for field in ("notice_fingerprints", _REPEAT_FIELD):
+        notices = state.get(field)
+        if not isinstance(notices, dict):
+            continue
+        field_key = key if field == "notice_fingerprints" else _notice_key(hook_id, cause.split("|", 1)[0])
+        keys = (
+            {name for name in notices if name == field_key}
+            if subject is None
+            else {name for name in notices if marker in name and name.rsplit(marker, 1)[1].split("|", 1)[0] == cause}
+        )
+        if keys:
+            state[field] = {name: value for name, value in notices.items() if name not in keys}
+            changed = True
+    return state if changed else None
 
 
 def forget_subject_notices(session_id: str, subject: str) -> None:
 
     def forget(state: dict) -> dict | None:
-        notices = state.get("notice_fingerprints")
-        if not isinstance(notices, dict):
-            return None
-        kept = {name: value for name, value in notices.items() if name.split("|", 2)[1:2] != [subject]}
-        if len(kept) == len(notices):
-            return None
-        state["notice_fingerprints"] = kept
-        return state
+        changed = False
+        for field in ("notice_fingerprints", _REPEAT_FIELD):
+            notices = state.get(field)
+            if not isinstance(notices, dict):
+                continue
+            kept = {name: value for name, value in notices.items() if name.split("|", 2)[1:2] != [subject]}
+            if len(kept) != len(notices):
+                state[field] = kept
+                changed = True
+        return state if changed else None
 
     update_state(session_id, forget)
 
@@ -262,6 +268,26 @@ def notice_cycle(session_id: str, scope: str, subject: str) -> Generator[None]:
         _warning_context.update(previous)
 
 
+def _notice_key(hook_id: str, cause: str) -> str:
+    prefix = _warning_context.get("cycle") or f"{hook_id}|main|"
+    return f"{prefix}{hook_id}|{cause}"
+
+
+def _recorded(state: dict, field: str, key: str) -> list:
+    mapping = state.get(field, {})
+    values = mapping.get(key, []) if isinstance(mapping, dict) else []
+    return values if isinstance(values, list) else []
+
+
+def _with_repeat_note(body: str, count: int) -> str:
+    if count < 2:
+        return body
+    return (
+        f"{body}\n同じ会話でこの原因の警告は{count}回目で、前回の警告の後も同じ原因の操作が続いている（処置を確認できない）。"
+        "次の操作より先に、下の対処を行ってください。"
+    )
+
+
 def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力を別に識別する
     session_id: str,
     hook_id: str,
@@ -274,28 +300,59 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     repeat_identity: str | None = None,
     unabridged_body: str | None = None,
     details: str = "",
-) -> bool:
+    count_repeats: bool = False,
+) -> str:
+    """配送する通知文を返し、同じ通知を配送済みなら空文字列を返す。
+
+    `count_repeats`では、同じ原因の通知の配送済みの件数を数え、2回目以降の本文へ回数と未処置を示す。
+    原因に付けた対象の指紋（`|`より後）は数えるときに除き、対象が違っても同じ原因の反復として数える。
+    pyfltr: allow-comment
+    """
     if not session_id:
-        return True
-    prefix = _warning_context.get("cycle") or f"{hook_id}|main|"
-    key = f"{prefix}{hook_id}|{cause}"
+        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
+    key = _notice_key(hook_id, cause)
     fields = [body if unabridged_body is None else unabridged_body, fix] if repeat_identity is None else [repeat_identity]
     if fingerprint_input is not None:
         fields.append(fingerprint_input)
     if details and repeat_identity is None:
         fields.append(details)
     fingerprint = hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode("utf-8")).hexdigest()
+    state = read_state(session_id)
+    if fingerprint in _recorded(state, "notice_fingerprints", key):
+        return ""
+    repeat_key = _notice_key(hook_id, cause.split("|", 1)[0])
+    if count_repeats:
+        body = _with_repeat_note(body, len(_recorded(state, _REPEAT_FIELD, repeat_key)) + 1)
     text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
-    return _claim_text(session_id, key, fingerprint, text, replace=repeat_identity is not None)
+    stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint, replace=repeat_identity is not None)
+    if count_repeats:
+        stage_delivery(text, session_id, _REPEAT_FIELD, repeat_key, fingerprint)
+    return text
 
 
-def _claim_text(session_id: str, key: str, fingerprint: str, text: str, *, replace: bool = False) -> bool:
-    notices = read_state(session_id).get("notice_fingerprints", {})
-    values = notices.get(key, []) if isinstance(notices, dict) else []
-    if isinstance(values, list) and fingerprint in values:
-        return False
-    stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint, replace=replace)
-    return True
+def repeat_counted(session_id: str, hook_id: str, cause: str, body: str) -> str:
+    """配送の確認を経ずに組み立てる警告の本文へ、同じ原因の回数と未処置の注記を加える。
+
+    呼び出しを1回の配送として数える。  pyfltr: allow-comment
+    """
+    if not session_id:
+        return body
+    count = 0
+
+    def record(state: dict) -> dict:
+        nonlocal count
+        mapping = state.get(_REPEAT_FIELD)
+        mapping = dict(mapping) if isinstance(mapping, dict) else {}
+        values = list(_recorded(state, _REPEAT_FIELD, key))
+        values.append(str(len(values)))
+        count = len(values)
+        mapping[key] = values
+        state[_REPEAT_FIELD] = mapping
+        return state
+
+    key = _notice_key(hook_id, cause)
+    update_state(session_id, record)
+    return _with_repeat_note(body, count)
 
 
 def new_notices(session_id: str, actor: str, scope: str, texts: Sequence[str]) -> list[str]:
@@ -326,7 +383,12 @@ def _with_fix(body: str, fix: str | None) -> str:
     return body if fix is None else f"{body}\n{fix}"
 
 
-def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
+def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = False) -> Callable[..., str]:
+    """`count_repeats`は、同じ原因の2回目以降の本文へ回数と未処置を示す通知元で指定する（呼び出しごとにも指定できる）。
+
+    文面が同じ通知を会話で1回に抑える配送側の重複除去を、注記で別の文面に変えて通すため、
+    処置されないまま反復した事例のある通知元に限って指定する。  pyfltr: allow-comment
+    """
 
     def format_notice(  # noqa: PLR0913 -- 通知の種別ごとに必須となる引数をキーワードで受け取る
         body: str | NoticeText,
@@ -339,6 +401,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
         subject: str = "",
         repeat_identity: str | None = None,
         details: str = "",
+        count_repeats: bool = count_repeats,
     ) -> str:
         unabridged_body = None
         if isinstance(body, NoticeText):
@@ -365,9 +428,14 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
                 unabridged_body=unabridged_body,
                 repeat_identity=repeat_identity,
                 details=details,
+                count_repeats=count_repeats,
             )
         session_id = _warning_context.get("session_id")
-        if tag != "block" and not _claim_notice(
+        if tag == "block":
+            return _message_format.llm_notice(
+                _with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None
+            )
+        return _claim_notice(
             session_id if isinstance(session_id, str) else "",
             hook_id,
             cause,
@@ -377,9 +445,8 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
             repeat_identity=repeat_identity,
             unabridged_body=unabridged_body,
             details=details,
-        ):
-            return ""
-        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
+            count_repeats=count_repeats,
+        )
 
     return format_notice
 
@@ -414,6 +481,7 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
         unabridged_body: str | None = None,
         repeat_identity: str | None = None,
         details: str = "",
+        count_repeats: bool = False,
     ) -> str:
         if isinstance(body, NoticeText):
             body, fix, unabridged_body = body
@@ -422,7 +490,7 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
         if fix is None or not fix.strip():
             raise ValueError("warn通知のfixは空文字列以外で指定する必要がある")
         del removable_cause, escalate_on_repeat, summary
-        if not _claim_notice(
+        return _claim_notice(
             session_id,
             hook_id,
             cause,
@@ -433,8 +501,7 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
             repeat_identity=repeat_identity,
             unabridged_body=unabridged_body,
             details=details,
-        ):
-            return ""
-        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=_WARN_TAG, details=details, structured=True)
+            count_repeats=count_repeats,
+        )
 
     return format_warning

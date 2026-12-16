@@ -32,7 +32,7 @@ lazy from agent_toolkit._hooks.notice_text import (
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 
 _SEND_CONTRACT = '<atk-auto source="send-to-user-contract" kind="notice">'
-_delivery_notice = notice.formatter("delivered_repost_gate")
+_delivery_notice = notice.formatter("delivered_repost_gate", count_repeats=True)
 
 
 def send_required(entries: list[dict]) -> bool:

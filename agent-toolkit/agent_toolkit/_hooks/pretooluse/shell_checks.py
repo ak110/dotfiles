@@ -122,6 +122,7 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
             tag=_WARN_TAG,
             subject=command,
             removable_cause=True,
+            count_repeats=True,
         )
     return None
 

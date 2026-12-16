@@ -11,7 +11,7 @@ import json
 from agent_toolkit._common import response_language_check
 from agent_toolkit._common.response_language_check import CheckOutcome, check_text
 from agent_toolkit._hooks.agent_id import is_main_agent_context
-from agent_toolkit._hooks.notice import formatter
+from agent_toolkit._hooks.notice import formatter, repeat_counted
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import deferred_stop_notices
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work
@@ -22,12 +22,16 @@ lazy from agent_toolkit._hooks.notice_render import language_completion
 lazy from agent_toolkit._hooks.notice_text import LANGUAGE_FINAL_REPLY
 
 _notice = formatter("response-language")
+_FOLLOWUP_SOURCE = "response-language-followup"
 
 
 def deferred_language_notice(payload: dict) -> str | None:
     if deferred_stop_notices.take(payload, "language"):
-        body = "\n".join(filter(None, (LANGUAGE_FINAL_REPLY.body, LANGUAGE_FINAL_REPLY.fix)))
-        return llm_notice(body, "response-language-followup", tag="warn")
+        session = payload.get("session_id")
+        body = repeat_counted(
+            session if isinstance(session, str) else "", _FOLLOWUP_SOURCE, "followup", LANGUAGE_FINAL_REPLY.body
+        )
+        return llm_notice("\n".join(filter(None, (body, LANGUAGE_FINAL_REPLY.fix))), _FOLLOWUP_SOURCE, tag="warn")
     return None
 
 
