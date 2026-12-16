@@ -350,8 +350,8 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
         try:
             discover_runs = _waiting_run_list_fn(forge, args.repo, args.ref, args.subprocess_timeout, allow_unpublished=True)
             discovery = _discover(discover_runs(sha))
-            if discovery.issues:
-                raise RunListError("run候補の取得が不完全: " + "; ".join(discovery.issues))
+            if problems := discovery.issues + discovery.pending_registration:
+                raise RunListError("run候補の取得が不完全: " + "; ".join(problems))
             baseline = CiBaseline(
                 forge=forge,
                 repository=args.repo,
