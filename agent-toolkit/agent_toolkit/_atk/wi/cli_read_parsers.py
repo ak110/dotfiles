@@ -15,6 +15,7 @@ lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import filters as _wi_filters
 
 _SUMMARY_OUTCOME_HELP = "採用・不採用ならoutcomeにメモの先頭行を最大120字で添える。"
+_CLOSED_TIME_HELP = "日時はISO 8601拡張形式で、Tで区切り、時差はZか±hh:mmを指定する（秒と小数6桁までは省略可）。"
 
 
 def _add_mq_read_parsers(sub: Any) -> None:
@@ -60,7 +61,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
         action="append",
         default=None,
         help=(
-            "frontmatterの状態で表示範囲を限定する（カンマ区切りまたは反復で複数指定可）。省略時はactiveを表示する。"
+            "frontmatterの状態で表示範囲を限定する（カンマ区切りまたは反復で複数指定可）。期間指定なしで省略した時はactive。期間指定時に省略した時は採用・不採用の両方。"
             "`active`は`inbox`・`processing`・`hold`、`processable`は`inbox`・`processing`を指す。"
             "回答状況での限定は`--answered`で別途行う。"
         ),
@@ -71,6 +72,18 @@ def _add_mq_read_parsers(sub: Any) -> None:
         action="append",
         default=None,
         help="UWIの回答状況で限定する。省略時は全ての回答状況を含める。`yes`・`no`指定時はAWIを除外する。",
+    )
+    list_.add_argument(
+        "--closed-since",
+        type=_wi_filters.parse_closed_timestamp,
+        metavar="DATETIME",
+        help="採用・不採用の時刻が指定した日時以降の項目を表示する。" + _CLOSED_TIME_HELP,
+    )
+    list_.add_argument(
+        "--closed-until",
+        type=_wi_filters.parse_closed_timestamp,
+        metavar="DATETIME",
+        help="採用・不採用の時刻が指定した日時より前の項目を表示する。" + _CLOSED_TIME_HELP,
     )
     _arguments.add_source_arg(list_, multiple=True)
     _add_target_branch_filter_arg(list_)
@@ -92,7 +105,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
             "`yes`はマージ用AWIだけ、`no`はそれ以外（UWIを含む）を対象にする。省略時は`all`。"
             "implementでマージ用へ更新しても`source`は由来の記録として元の値のまま残るため、"
             "取り込み待ちのAWIは`--source=implement`ではなくこの指定で探す。"
-            "`--state`の省略時はactiveなので、`--merge-branch yes`だけで取り込み待ちを一覧できる。"
+            "`--state`と日時の指定を省くとactiveなので、`--merge-branch yes`だけで取り込み待ちを一覧できる。"
         ),
     )
     list_.add_argument(
