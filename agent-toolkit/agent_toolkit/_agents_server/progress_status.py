@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.loop.children import QueueAttention
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, snapshot, waits
@@ -584,6 +585,58 @@ def format_text(report: Report) -> str:
         lines.append(f"未確認: {len(report.unconfirmed)}件")
         lines.extend(f"- {item.get('target', item['source'])}: {item['reason']}" for item in report.unconfirmed)
     return "\n".join(lines)
+
+
+def collect_queue_attention(private_notes: pathlib.Path, *, now: float) -> QueueAttention | None:
+    """`atk status`と同じ判定で`processing_long`と`observation`未確認の件数と経過の長い最大3件を返す。
+
+    キューや登録対象の読み込みに失敗した時はNoneを返す。  pyfltr: allow-comment
+    """
+    report = Report()
+    checked_at = datetime.datetime.fromtimestamp(now, datetime.UTC)
+    try:
+        progress = listing.status_snapshot(private_notes, None, pull=False)
+    except ActionableError, OSError, ValueError, subprocess.CalledProcessError:
+        return None
+    if not progress.registered:
+        return QueueAttention(processing_long=0, observation_unknown=0, oldest_wis=())
+    session_id, env = _coordinator()
+    assigned = (
+        progress_evidence.assignments(session_id, progress, session_state.read_state(session_id), now, environment=env)
+        if session_id
+        else progress_evidence.Assignments()
+    )
+    processing_times = cache(progress_history.processing_times)
+    owners = listing.OwnerView(checked_at)
+    elapsed_by_wi: dict[str, int] = {}
+    for scope in progress.repositories:
+        if scope.problem:
+            return None
+        observed = progress_findings.inspect_scope(scope, assigned, now, processing_times)
+        _repository(report, scope, observed, assigned, now, owners)
+        for path, _, text, state, _ in scope.entries:
+            if state != constants.WI_STATE_PROCESSING:
+                continue
+            parsed = frontmatter.parse_frontmatter(text)
+            owner = owners.describe(path.name, parsed[0] if parsed is not None else {})
+            if owner is not None:
+                elapsed = int(str(owner["elapsed_seconds"]))
+                elapsed_by_wi[path.name] = max(elapsed_by_wi.get(path.name, -1), elapsed)
+    long_items = [row for row in report.attention if row["kind"] == "processing_long"]
+    obs_items = [row for row in report.unconfirmed if row["source"] == "observation"]
+    for row in long_items:
+        wi = str(row["wi"])
+        elapsed = int(str(row["elapsed_seconds"]))
+        elapsed_by_wi[wi] = max(elapsed_by_wi.get(wi, -1), elapsed)
+    unique_wis = sorted(
+        {str(row["wi"]) for row in (*long_items, *obs_items) if row.get("wi")},
+        key=lambda name: (name not in elapsed_by_wi, -elapsed_by_wi.get(name, -1), name),
+    )
+    return QueueAttention(
+        processing_long=len(long_items),
+        observation_unknown=len(obs_items),
+        oldest_wis=tuple(unique_wis[:3]),
+    )
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:

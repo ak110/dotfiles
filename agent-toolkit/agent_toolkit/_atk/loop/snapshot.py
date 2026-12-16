@@ -6,11 +6,12 @@ import pathlib
 import re
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report, status_resources
 from agent_toolkit._atk.loop import (
+    children,
     judgment,
     lane_review_rounds,
     lane_timeline,
@@ -749,10 +750,54 @@ def format_text(data: Mapping[str, Any]) -> str:
 SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
 
 
-def queue_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
+def _efficiency_wi_line(directory: pathlib.Path, entries: list[entry_index.IndexedEntry] | None) -> str | None:
+    linked = periodic.efficiency_wi(directory)
+    if linked is None:
+        return None
+    if entries is None:
+        return f"  - 効率の点検でつないだWI（{linked}）: 状態は未取得。atk wi showで確かめる。"
+    matched = next((row for row in entries if row.path.name == linked), None)
+    if matched is None or matched.state != "inbox":
+        return None
+    return f"  - 効率の点検でつないだWI: {linked}（inbox）。枠が空いたら通常のWIより先に着手する。"
+
+
+def _attention_line(
+    private_notes: pathlib.Path,
+    *,
+    now: float,
+    collector: Callable[[pathlib.Path, float], children.QueueAttention | None] | None,
+) -> str | None:
+    if collector is None:
+        return None
+    attention = collector(private_notes, now)
+    if attention is None:
+        return "  - 要対応（atk status）: 未取得。atk statusで確かめる。"
+    if not attention.processing_long and not attention.observation_unknown:
+        return None
+    parts = []
+    if attention.processing_long:
+        parts.append(f"長い処理中{attention.processing_long}件")
+    if attention.observation_unknown:
+        parts.append(f"観測の根拠不足{attention.observation_unknown}件")
+    oldest = f"（古い順: {'、'.join(attention.oldest_wis)}）" if attention.oldest_wis else ""
+    return (
+        f"  - 要対応（atk status）: {'・'.join(parts)}{oldest}。"
+        "項目ごとに観測するか、待ちの手段・担当を設定するか、inboxへ戻すか終了するかを処置する。"
+    )
+
+
+def queue_lines(
+    directory: pathlib.Path,
+    private_notes: pathlib.Path,
+    *,
+    now: float,
+    attention_collector: Callable[[pathlib.Path, float], children.QueueAttention | None] | None = None,
+) -> list[str]:
     """採用数とは独立に、再配分を判断する材料をキューの再判定に添える。  pyfltr: allow-comment"""
     lines = []
-    queue = _scan_queue(private_notes, now, _scan_entries(private_notes))
+    entries = _scan_entries(private_notes)
+    queue = _scan_queue(private_notes, now, entries)
     if queue is None or queue["unassigned"] is None:
         lines.append("  - 未割当WI: 未取得。候補一覧とレーン登録で確かめる。")
     else:
@@ -761,6 +806,11 @@ def queue_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: fl
         ]
         if pending:
             lines.append(f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。")
+    if (efficiency_line := _efficiency_wi_line(directory, entries)) is not None:
+        lines.append(efficiency_line)
+    collector = attention_collector if attention_collector is not None else children.queue_attention_collector()
+    if (attention_line := _attention_line(private_notes, now=now, collector=collector)) is not None:
+        lines.append(attention_line)
     directives = judgment.directives(directory)
     if directives is None:
         lines.append("  - 臨時回復の判断は未取得。作業契約とWIで確かめる。")

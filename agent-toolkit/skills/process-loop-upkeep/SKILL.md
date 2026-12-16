@@ -50,6 +50,7 @@ dotfilesの公開担当の返却の検収は`agent-toolkit:process-loop-upkeep/r
 前回つないだ分も含め、未公開なら新しく起こさず、そのAWIを`agent-toolkit:process-loop/SKILL.md`「選定」で先に選ぶ。
 公開済みでも同じ要因の費用か件数が下がらなければ`agent-basics:bugfix`で原因を掘り直す。
 条件に当たらなければ起票せず、点検後は`atk wi process-loop periodic-done efficiency`で記録する。
+つないだWIがあるときは`atk wi process-loop periodic-done efficiency --wi <WIファイル名>`でWI名を一緒に記録する（そのWIが`inbox`にある間は30分ごとの「キューの再判定」の伝言に毎回載り、次の`efficiency`の記録で置き換わる）。
 
 ### 画面への点検報告
 
