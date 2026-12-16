@@ -11,7 +11,7 @@ import hashlib
 import re
 from typing import Any
 
-PRICE_DATE = "2026-12-14"
+PRICE_DATE = "2026-12-16"
 OPENAI_SOURCE = "https://developers.openai.com/api/docs/pricing"
 CLAUDE_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 
@@ -64,8 +64,9 @@ MODEL_PRICES = {
     **{name: _claude(8, 0.20, 40) for name in ("claude-fable-5-2", "claude-mythos-5-2")},
     "claude-fable-5-1": _claude(10, 0.25, 50),
     "claude-mythos-5-1": _claude(10, 0.25, 50),
-    "claude-opus-5-5": _claude(4, 0.20, 20),
-    "claude-sonnet-5-5": _claude(2, 0.10, 10),
+    # agyの記録は推論強度の接尾辞を付けたモデル名で残る。  pyfltr: allow-comment
+    **{name: _claude(4, 0.20, 20) for name in ("claude-opus-5-5", "claude-opus-5-5-medium")},
+    **{name: _claude(2, 0.10, 10) for name in ("claude-sonnet-5-5", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-low")},
     "claude-haiku-5-5": ModelPrice((0.10, 0.20, 0.01, 0.50), CLAUDE_SOURCE, 100_000, (0.50, 1, 0.05, 2.50), 0.125),
     **{
         name: _claude(5, 0.50, 25)
