@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -251,9 +252,55 @@ def run_generator(path: str) -> int:
     return subprocess.run([sys.executable, "-E", path], cwd=REPO_ROOT, check=False).returncode
 
 
+def _worktree_changes(root: Path) -> dict[str, bytes | str | None]:
+    """状態の差分だけでは書き換え前後とも変更済みのファイルを判別できない。  pyfltr: allow-comment"""
+    status = subprocess.run(
+        ["git", "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
+        cwd=root,
+        check=True,
+        stdout=subprocess.PIPE,
+        timeout=30,
+    )
+    changes: dict[str, bytes | str | None] = {}
+    for row in status.stdout.split(b"\0"):
+        if not row:
+            continue
+        relative = os.fsdecode(row[3:])
+        path = root / relative
+        if path.is_symlink():
+            changes[relative] = os.readlink(path)
+        elif path.is_file():
+            with path.open("rb") as stream:
+                changes[relative] = hashlib.file_digest(stream, "sha256").digest()
+        else:
+            changes[relative] = None
+    return changes
+
+
+def _changes_after_sync(before: dict[str, bytes | str | None]) -> int:
+    after = _worktree_changes(REPO_ROOT)
+    missing = object()
+    changed = sorted(path for path in before.keys() | after.keys() if before.get(path, missing) != after.get(path, missing))
+    if not changed:
+        return 0
+    for path in changed:
+        print(
+            f"{path}:0: 同期で生成物を更新。次の操作: uv run --frozen python scripts/sync_generated_files.pyで同期し、"
+            "更新された生成物をcommitしてください。",
+            file=sys.stderr,
+        )
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """全生成器を固定順で実行し、失敗を集約する。"""
-    argparse.ArgumentParser(description=__doc__).parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fail-on-change", action="store_true", help="同期で生成物を更新したときは変更したパスを示して終了1")
+    args = parser.parse_args(argv)
+    try:
+        before = _worktree_changes(REPO_ROOT) if args.fail_on_change else None
+    except (OSError, subprocess.SubprocessError) as error:
+        return _worktree_check_failed(error)
     try:
         sync_quality_principles()
         sync_return_contracts()
@@ -273,7 +320,20 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    return 0
+    if before is None:
+        return 0
+    try:
+        return _changes_after_sync(before)
+    except (OSError, subprocess.SubprocessError) as error:
+        return _worktree_check_failed(error)
+
+
+def _worktree_check_failed(error: OSError | subprocess.SubprocessError) -> int:
+    print(
+        f"同期の差分確認に失敗: {error}。次の操作: Gitで作業ツリーの状態を確認してから同期を再実行してください。",
+        file=sys.stderr,
+    )
+    return 1
 
 
 if __name__ == "__main__":

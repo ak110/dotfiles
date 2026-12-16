@@ -278,7 +278,8 @@ pytest-always-targets = [
 [tool.pyfltr.custom-commands.sync-generated-files]
 type = "formatter"
 path = "uv"
-args = ["run", "--frozen", "python", "-E", "scripts/sync_generated_files.py"]
+args = ["run", "--frozen", "python", "-E", "scripts/sync_generated_files.py", "--fail-on-change"]
+error-pattern = '^(?P<file>.+):(?P<line>0): (?P<message>同期で生成物を更新。.+)$'
 targets = [
     "AGENTS.md",
     "pyproject.toml",
