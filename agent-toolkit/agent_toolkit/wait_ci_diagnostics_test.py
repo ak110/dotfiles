@@ -13,6 +13,7 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import wait_ci
+from agent_toolkit._atk import wait_ci_forge
 from agent_toolkit._testing.wait_ci_support import (
     _git_repository,
     _job,
@@ -334,3 +335,201 @@ def test_wait_monitors_supplemental_runs_again_during_completion() -> None:
 
     assert _run_wait(discover, registration_grace=0, job_list_fn=jobs, baseline_ids=frozenset({1})) == wait_ci.EXIT_SUCCESS
     assert monitored == [2, 2, 3]
+
+
+@pytest.mark.parametrize("follow", [False, True], ids=["initial", "follow-cancelled"])
+@pytest.mark.parametrize(
+    ("case", "expected", "attempt_count"),
+    [
+        ("registered", wait_ci.EXIT_SUCCESS, 8),
+        ("registration-grace", wait_ci.EXIT_GH_ERROR, 7),
+        ("timeout-first", wait_ci.EXIT_TIMEOUT, 4),
+        ("real-error-with-pending", wait_ci.EXIT_GH_ERROR, 3),
+    ],
+)
+def test_wait_ci_distinguishes_registration_delay_and_real_fetch_failure(
+    monkeypatch: pytest.MonkeyPatch, follow: bool, case: str, expected: int, attempt_count: int
+) -> None:
+    sha1, sha2 = "a" * 40, "b" * 40
+    want = sha2 if follow else sha1
+    suite = {"id": 30, "app": {"slug": "github-actions"}, "head_sha": want, "head_branch": "main"}
+    lookups = 0
+
+    def response(command, _timeout, _description):
+        nonlocal lookups
+        if command[:3] == ["gh", "run", "list"]:
+            lookups += 1
+            assert command[command.index("--commit") + 1] == want
+            return []
+        endpoint = command[4]
+        if "/check-suites?" in endpoint:
+            rows = [suite, {**suite, "id": 31}] if case == "real-error-with-pending" else [suite]
+            return [{"total_count": len(rows), "check_suites": rows}]
+        if "check_suite_id=" in endpoint:
+            return [{"total_count": 0, "workflow_runs": []}]
+        if "check-suites/31/check-runs" in endpoint:
+            raise wait_ci.RunListError("合成の取得エラー")
+        if "/check-runs?" in endpoint:
+            rows = (
+                [
+                    {
+                        "id": 19,
+                        "head_sha": want,
+                        "check_suite": {"id": 30},
+                        "details_url": "https://github.com/owner/repository/actions/runs/10/job/19",
+                    }
+                ]
+                if case == "registered" and lookups >= 5
+                else []
+            )
+            return [{"total_count": len(rows), "check_runs": rows}]
+        assert endpoint.endswith("/actions/runs/10")
+        return {
+            "id": 10,
+            "head_sha": want,
+            "head_branch": "main",
+            "repository": {"full_name": "owner/repository"},
+            "check_suite_id": 30,
+            "event": "push",
+            "status": "completed",
+            "conclusion": "success",
+        }
+
+    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", response)
+    discover = wait_ci_forge._waiting_run_list_fn("github", "owner/repository", "main", 10.0)
+
+    def runs(sha):
+        if follow and sha == sha1:
+            return [_run(conclusion="cancelled", db_id=1, head_sha=sha1)]
+        return discover(sha)
+
+    clock = 0.0
+
+    def sleep(seconds):
+        nonlocal clock
+        clock += seconds
+
+    cap = (9.0 if follow else 3.0) if case == "timeout-first" else 90.0
+    code = wait_ci.wait_for_ci(
+        sha1,
+        cap,
+        1.0,
+        6.0,
+        follow,
+        10.0,
+        repository="owner/repository",
+        ref="refs/heads/main",
+        baseline_ids=frozenset(),
+        forge="github",
+        sleep_fn=sleep,
+        now_fn=lambda: clock,
+        run_list_fn=runs,
+        job_list_fn=lambda _run: [],
+        follow_target_fn=lambda _sha: wait_ci.FollowTarget("descendant", (sha2,)),
+    )
+    assert code == expected
+    assert lookups == attempt_count
+
+
+@pytest.mark.parametrize("follow", [False, True], ids=["initial", "follow-cancelled"])
+@pytest.mark.parametrize("lookup_elapsed", [0.0, 9.0], ids=["poll-overshoot", "lookup-overshoot"])
+@pytest.mark.parametrize(
+    ("remaining", "expected"),
+    [
+        (3.0, wait_ci.EXIT_TIMEOUT),
+        (6.0, wait_ci.EXIT_GH_ERROR),
+        (7.0, wait_ci.EXIT_GH_ERROR),
+    ],
+    ids=["timeout-first", "tie", "registration-first"],
+)
+def test_registration_pending_stops_at_first_deadline(
+    follow: bool, lookup_elapsed: float, remaining: float, expected: int
+) -> None:
+    from agent_toolkit._atk.wait_ci_records import RunDiscovery
+
+    sha1, sha2 = "a" * 40, "b" * 40
+    clock = 0.0
+    ticks = []
+    lookups = 0
+    grace = 6.0
+    follow_start = grace if follow else 0.0
+
+    def runs(sha):
+        nonlocal clock, lookups
+        if follow and sha == sha1:
+            return [_run(conclusion="cancelled", db_id=1, head_sha=sha1)]
+        assert sha == (sha2 if follow else sha1)
+        lookups += 1
+        if lookups == 2:
+            clock += lookup_elapsed
+        return RunDiscovery([], pending_registration=("合成の登録反映待ち",))
+
+    def sleep(seconds):
+        nonlocal clock
+        ticks.append(seconds)
+        clock += seconds
+
+    code = wait_ci.wait_for_ci(
+        sha1,
+        follow_start + remaining,
+        8.0,
+        grace,
+        follow,
+        10.0,
+        repository="owner/repository",
+        ref="refs/heads/main",
+        baseline_ids=frozenset(),
+        sleep_fn=sleep,
+        now_fn=lambda: clock,
+        run_list_fn=runs,
+        job_list_fn=lambda _run: [],
+        follow_target_fn=lambda _sha: wait_ci.FollowTarget("descendant", (sha2,)),
+    )
+    assert code == expected
+    assert ticks == ([grace] if follow else []) + [min(grace, remaining)]
+    assert clock == follow_start + min(grace, remaining) + lookup_elapsed
+    assert lookups == 2
+
+
+def test_completion_does_not_accept_completed_runs_when_other_registration_is_pending(capsys):
+    from agent_toolkit._atk.wait_ci_records import RunDiscovery
+
+    calls = 0
+
+    def discover(_sha):
+        nonlocal calls
+        calls += 1
+        return RunDiscovery(
+            [_run()],
+            pending_registration=("別suiteの登録反映待ち",) if calls > 1 else (),
+        )
+
+    code = _run_wait(discover, registration_grace=0)
+    assert code == wait_ci.EXIT_GH_ERROR and calls == 4
+    output = capsys.readouterr()
+    assert "別suiteの登録反映待ち" in output.out + output.err
+    assert "run未登録" not in output.out + output.err
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_baseline_does_not_save_while_a_suite_has_pending_registration(tmp_path, monkeypatch, partial):
+    from agent_toolkit._atk.wait_ci_records import RunDiscovery
+
+    baseline = tmp_path / "baseline.json"
+    discover = RunDiscovery([_run()] if partial else [], pending_registration=("suiteの登録反映待ち",))
+    monkeypatch.setattr(wait_ci, "_waiting_run_list_fn", lambda *_args, **_kwargs: lambda _sha: discover)
+    assert (
+        wait_ci.main(
+            [
+                "--forge=github",
+                "--repo=owner/repository",
+                "--ref=refs/heads/main",
+                "--source-ref=HEAD",
+                "--sha=" + "a" * 40,
+                "--write-baseline",
+                str(baseline),
+            ]
+        )
+        == wait_ci.EXIT_GH_ERROR
+    )
+    assert not baseline.exists()

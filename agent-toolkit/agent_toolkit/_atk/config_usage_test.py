@@ -10,8 +10,11 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config, config_resolution, config_usage, usage_refresh
+from agent_toolkit._atk.loop import cli as loop_cli
+from agent_toolkit._atk.serve import process_loop_status, wi_operations
 from agent_toolkit._common import (
     antigravity_cli,
+    claude_quota_guard,
     display_time,
     model_pricing,
     payg_budget,
@@ -366,6 +369,66 @@ def _assert_stops_only_subscription(line: str) -> None:
     stop, _, rest = line.partition("を止める")
     assert "サブスク接続" in stop
     assert "他の候補" in rest and "従量課金" in rest and "止めない" in rest
+
+
+def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = 2_000_000_000.0
+    released = now + 7200.0
+    window = {"used_percent": 50.0, "observed_at": now, "resets_at": now + 3 * 86400.0}
+    prediction = usage_forecast.LimitTime("exhausted", at=now + 3600.0)
+    calls = []
+
+    def release(current, *, threshold, now):
+        calls.append((current, threshold, now))
+        return released
+
+    monkeypatch.setattr(config_usage.time, "time", lambda: now)
+    monkeypatch.setattr(config_resolution, "claude_reserve_threshold", lambda: 90.0)
+    monkeypatch.setattr(process_loop_status.config, "claude_reserve_threshold", lambda: 90.0)
+    monkeypatch.setattr(claude_quota_guard, "observed", lambda **kwargs: (window, prediction))
+    monkeypatch.setattr(claude_quota_guard, "released_at", release)
+
+    monkeypatch.setattr(loop_cli.runner, "root", lambda: tmp_path / "synthetic-supervisor")
+    monkeypatch.setattr(loop_cli.state_file, "is_running", lambda _path: True)
+    monkeypatch.setattr(loop_cli.state_file, "read_heartbeat", lambda _path: {"pid": 123})
+    monkeypatch.setattr(loop_cli.state_file, "read", lambda _path: {})
+    monkeypatch.setattr(loop_cli.service, "status_line", lambda: None)
+    monkeypatch.setattr(loop_cli.lease, "host_name", lambda: "synthetic-host")
+    monkeypatch.setattr(loop_cli, "print_throughput", lambda *_args: None)
+    assert _main(tmp_path, "wi", "process-loop", "status") == 0
+    status_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claudeのペース保護"))
+    assert _main(tmp_path, "config", "usage") == 0
+    budget_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
+    expected = display_time.format_display_time(released, weekday=True)
+    for line in (status_line, budget_line):
+        assert f"解除見込み {expected}" in line and "使用率がこれ以上増えない場合" in line
+    assert "上限に達する見込み" in budget_line and "見込みに使った消費速度が続く場合" in budget_line
+    assert calls == [(window, 90.0, now), (window, 90.0, now)]
+
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    guard = json.loads(capsys.readouterr().out)["claude_weekly_quota_guard"]
+    assert guard == claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
+    assert "解除見込み" not in guard["forecast"] and "見込みに使った消費速度が続く場合" not in guard["forecast"]
+    assert len(calls) == 2
+    monkeypatch.setattr(wi_operations, "Operations", lambda _notes: object())
+    monkeypatch.setattr(
+        process_loop_status,
+        "collect",
+        lambda _ops, _path, observed_at, _previous: {"usage": process_loop_status._usage(observed_at)},
+    )
+    assert _main(tmp_path, "wi", "process-loop", "status", "--json", "--at", str(int(now))) == 0
+    status_usage = json.loads(capsys.readouterr().out)["usage"]["Claude"]
+    assert isinstance(status_usage, str)
+    assert f"解除見込み {expected}" in status_usage and "使用率がこれ以上増えない場合" not in status_usage
+
+    window["observed_at"] = now - claude_quota_guard.STALE_SECONDS - 1
+    assert "不明" in loop_cli.claude_guard_line(now)
+    assert _main(tmp_path, "config", "usage") == 0
+    stale_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
+    assert "解除見込み" not in stale_line
+    assert len(calls) == 3
 
 
 def test_usage_output_includes_claude_quota_guard(

@@ -173,7 +173,14 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         assert op == process_loop_remote.STATUS
         requests.append(args)
-        return {"status": {"at": args["at"], "lanes": 4, "ready": 2}}
+        return {
+            "status": {
+                "at": args["at"],
+                "lanes": 4,
+                "ready": 2,
+                "usage": {"Claude": "合成の解除見込み", "Codex": False},
+            }
+        }
 
     context = _context(tmp_path, remote_hosts=["busy"])
     context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True, answer=answer))
@@ -188,6 +195,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
         await app.shutdown()
 
     assert status["host"] == "busy" and status["lanes"] == 4
+    assert "usage" not in status and "合成の解除見込み" not in json.dumps(status, ensure_ascii=False)
     assert [args["at"] % process_loop_status.INTERVAL for args in requests] == [0]
 
 

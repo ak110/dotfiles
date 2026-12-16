@@ -214,3 +214,20 @@ def test_window_duration_seconds_follows_the_window_kind(window_id: str | None, 
 )
 def test_known_window_duration_seconds_leaves_unknown_kinds_unknown(window_id: str | None, expected: int | None) -> None:
     assert usage_forecast.known_window_duration_seconds(window_id) == expected
+
+
+@pytest.mark.parametrize(
+    ("used", "expected_reason", "projection_label"),
+    [(50.0, "pace", "到達見込み="), (99.0, "threshold", "上限に達する見込み")],
+)
+def test_block_message_explains_the_projection_without_changing_the_decision(used, expected_reason, projection_label):
+    now = 2_000_000_000.0
+    window = {"used_percent": used, "observed_at": now, "resets_at": now + 3 * 86400}
+    prediction = usage_forecast.LimitTime("exhausted", at=now + 3600)
+    decision = claude_quota_guard.evaluate(prediction, threshold=90.0, window=window, now=now)
+    assert decision.blocked and decision.reason == expected_reason
+
+    reason = claude_quota_guard.format_block_reason(window, prediction, decision)
+    assert reason.startswith(claude_quota_guard.REASON_PREFIX)
+    assert projection_label in reason and "見込みに使った消費速度が続く場合" in reason
+    assert decision == claude_quota_guard.evaluate(prediction, threshold=90.0, window=window, now=now)
