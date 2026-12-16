@@ -180,7 +180,7 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
 def claude_guard_line(now: float) -> str:
     from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
 
-    guard = process_loop_status.claude_guard_state(now)
+    guard = process_loop_status.claude_guard_state(now, explain_release=True)
     if isinstance(guard, str):
         text = f"新規起動を停止中。{guard}"
     elif guard is None:
