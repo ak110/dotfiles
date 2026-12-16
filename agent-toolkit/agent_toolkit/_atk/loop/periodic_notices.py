@@ -18,6 +18,11 @@ NOTICES = {
         "process-loop-upkeepの「画面への点検報告」に従いatk wi process-loop judgment reportで記録する",
     ),
     "operations": ("サービスのログ点検", "atk ops checkで異常をまとめ、既存WIと照合して起票か追記をする"),
+    "glatasks": (
+        "GLATasksのタスク取り込み",
+        "atk wi glatasks check --jsonで未着手タスクを確認し、"
+        "1件以上あれば1回の委譲でまとめて方針確認付きAWIへ登録してタスク状態を更新する",
+    ),
     "followup": ("追従一覧の確認", "巡回対象の姉妹以外で未確認の項目を数え、重複を除いて適用AWIを起こす"),
     "efficiency": ("efficiency（効率の点検）", "枯渇・費用・採用の内訳・見送りを調べ、最大の要因を直すAWIを優先する"),
     "queue": (

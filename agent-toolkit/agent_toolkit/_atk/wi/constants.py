@@ -189,6 +189,17 @@ def is_detailed(data: typing.Mapping[str, object]) -> bool:
     return data.get(DETAILED_KEY) in (True, "true")
 
 
+CONFIRM_PLAN_KEY = "confirm_plan"
+"""詳細化と実装の前に方針案をUWIスレッドで合意するAWIを示すfrontmatterのキー。  pyfltr: allow-comment
+
+`atk wi add --confirm-plan`と`atk serve`の新規追加だけが付ける。
+"""
+
+
+def is_confirm_plan(data: typing.Mapping[str, object]) -> bool:
+    return data.get(CONFIRM_PLAN_KEY) in (True, "true")
+
+
 DETAILED_SOURCES = ("add-awi-by-user", "process-user-comments", "implement")
 """投入前レビューを経た本文を保存する起票経路。  pyfltr: allow-comment
 

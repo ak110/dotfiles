@@ -18,6 +18,7 @@ function resetCreateForm() {
   byId('create-scope').value = '';
   byId('create-question-type').value = 'yes-no';
   byId('create-choices').value = '';
+  byId('create-confirm-plan').checked = false;
   setFieldError(byId('create-content'), byId('create-content-error'), '');
   setFieldError(byId('create-target'), byId('create-target-error'), '');
   setFieldError(byId('create-choices'), byId('create-choices-error'), '');
@@ -29,7 +30,9 @@ export function updateCreateFields() {
   const isBatch = kind === 'batch';
   const showFormatHint = !isBatch && isShowFormatCandidate(byId('create-content').value);
   const isUwi = kind === 'uwi';
+  const isAwi = kind === 'awi';
   const isChoice = isUwi && !showFormatHint && byId('create-question-type').value === 'choice';
+  byId('awi-fields').hidden = !isAwi || showFormatHint;
   byId('uwi-fields').hidden = !isUwi || showFormatHint;
   byId('choice-fields').hidden = !isChoice;
   // 一括登録は各エントリのfrontmatterの値だけを用いるため、対象リポジトリ欄を隠す。
@@ -98,6 +101,7 @@ const IGNORED_SINGLE_FIELD_LABELS = {
   scope: '確認範囲',
   question_type: '回答形式',
   choices: '選択肢',
+  confirm_plan: '方針を確認してから進める',
 };
 
 function createResultMessage(isBatch, result) {
@@ -143,6 +147,9 @@ export async function createEntry(event) {
     if (targetRepo) payload.target_repo = targetRepo;
     if (!byId('create-branch-fields').hidden && byId('create-branch').value) {
       payload.target_branch = byId('create-branch').value;
+    }
+    if (type === 'awi' && byId('create-confirm-plan').checked) {
+      payload.confirm_plan = true;
     }
     if (type === 'uwi') {
       const scope = byId('create-scope').value.trim();

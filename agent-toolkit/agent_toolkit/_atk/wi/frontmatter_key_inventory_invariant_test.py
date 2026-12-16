@@ -15,6 +15,10 @@ _FIELD_USES = {
         "期限が解ける契機を残し、作業で解ける条件や根拠の無い期限を一覧で見つけて外せるようにする",
     ),
     "depends_on": ("readiness", "処理を前提項目の終了まで待たせる"),
+    "confirm_plan": (
+        "addとlisting_candidates・process-wiの方針確認関門",
+        "詳細化と実装の前にUWIスレッドで方針案の合意を求めるAWIを示す",
+    ),
     "detailed": ("計画検査のwi_list_target_checks", "計画を作る時点の詳細化を終えたAWIを示す。手入力しない"),
     "github_source": ("alertsとgithub_submission_approval", "外部報告の再登録を防ぎ、承認したAWIの出所を記録する"),
     "cooldown_count": ("waits", "着手したAWIの期限付きの見送りを2回までにする。手入力しない"),

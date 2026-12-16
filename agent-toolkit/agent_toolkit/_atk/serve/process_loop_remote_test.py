@@ -122,7 +122,7 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
     assert first["events"][0]["html"] == "<p>応答1</p>\n"
     assert [event["text"] for event in second["events"]] == ["応答0"] and second["before"] is None
     assert peers["down"].ops == []
-    assert sorted(single) == ([] if resident else [[], ["-", str(process_loop_transcript.MAX_PAGE_LIMIT)]])
+    assert sorted(single) == ([] if resident else [[], [], ["-", str(process_loop_transcript.MAX_PAGE_LIMIT)]])
 
 
 @pytest.mark.asyncio
@@ -354,3 +354,25 @@ async def test_running_timeout_preserves_history_until_confirmed_stop(tmp_path: 
         store.request("loop-host")
         await _until(lambda: sample.value == {"host": None, "running": False})
         assert not store.get("loop-log").value and not store.get("loop-reports").value
+
+
+@pytest.mark.asyncio
+async def test_directives_endpoint_returns_local_kept_and_judgment_directives(tmp_path: pathlib.Path) -> None:
+    local = _supervisor(tmp_path / "local", running=True)
+    state_path = local / "state.json"
+    state_data = json.loads(state_path.read_text(encoding="utf-8"))
+    state_data["kept"] = [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}]
+    state_path.write_text(json.dumps(state_data), encoding="utf-8")
+    (local / "judgment.json").write_text(
+        json.dumps({"directives": [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}]}),
+        encoding="utf-8",
+    )
+    client = _transcript_app(_context(tmp_path, remote_hosts=[]), local)
+    async with serving(client.app):
+        response = await client.get("/api/process-loop/directives")
+        assert response.status_code == 200
+        body = await response.get_json()
+        assert body["state"] == "ok"
+        assert body["host"] is None
+        assert body["kept"] == [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}]
+        assert body["directives"] == [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}]

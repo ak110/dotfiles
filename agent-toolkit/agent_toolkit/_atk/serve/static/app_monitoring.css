@@ -170,3 +170,35 @@
 
 .monitor-permission-caption { overflow-wrap: anywhere; }
 .monitor-permission-suggestion p { margin-block: 0 var(--space-1); }
+
+.process-loop-directive-group + .process-loop-directive-group {
+  margin-block-start: var(--space-5);
+}
+.process-loop-directive-list {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.process-loop-directive-item {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  padding: var(--space-3);
+  background: var(--color-surface);
+}
+.process-loop-directive-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+.process-loop-directive-release {
+  margin-inline-start: auto;
+}
+.process-loop-directive-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

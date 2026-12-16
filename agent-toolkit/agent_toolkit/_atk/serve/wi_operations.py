@@ -868,11 +868,14 @@ class Operations:
         question_type: str | None = None,
         choices: list[str] | None = None,
         target_branch: str | None = None,
+        confirm_plan: bool = False,
     ) -> list[str]:
         if entry_type not in wi_constants.WI_TYPES:
             raise WebApiInputError("typeが不正です")
         if entry_type == wi_constants.WI_TYPE_AWI and (scope or question_type or choices):
             raise WebApiInputError(f"scope・question_type・choicesはtype={wi_constants.WI_TYPE_UWI}でのみ指定できます")
+        if entry_type != wi_constants.WI_TYPE_AWI and confirm_plan:
+            raise WebApiInputError(f"confirm_planはtype={wi_constants.WI_TYPE_AWI}でのみ指定できます")
         if entry_type == wi_constants.WI_TYPE_UWI:
             if question_type not in wi_constants.NEW_QUESTION_TYPES:
                 raise WebApiInputError(
@@ -899,6 +902,7 @@ class Operations:
             choices=",".join(choices) if choices else None,
             storage=self._storage,
             target_branch=target_branch,
+            confirm_plan=confirm_plan,
             resolve_draft_links=False,
         )
 

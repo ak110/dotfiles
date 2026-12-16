@@ -290,6 +290,12 @@
             <label for="create-branch">系統</label>
             <select id="create-branch" name="target_branch"></select>
           </div>
+          <div id="awi-fields" class="dialog-field">
+            <label class="display-option" for="create-confirm-plan">
+              <input id="create-confirm-plan" name="confirm_plan" type="checkbox">
+              方針を確認してから進める
+            </label>
+          </div>
           <div id="uwi-fields" class="dialog-form-fields" hidden>
             <div class="dialog-field"><label for="create-scope">確認範囲（任意）</label>
             <input id="create-scope" name="scope"></div>
@@ -419,6 +425,7 @@
       <div class="process-loop-status-tools">
       <div role="tablist" aria-label="表示の切り替え">
         <button id="process-loop-overview-button" role="tab" type="button" aria-selected="true" aria-controls="process-loop-overview">概要</button>
+        <button id="process-loop-directives-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-directives" tabindex="-1">指示</button>
         <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
       </div>
       <span id="process-loop-status-at" hidden class="secondary-text"></span>
@@ -455,6 +462,22 @@
         </div>
         <p id="process-loop-report-state" role="status">取得中…</p>
         <article id="process-loop-report" class="markdown-body"></article>
+      </section>
+      <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column">
+        <p id="process-loop-directives-state" role="status">取得中…</p>
+        <p id="process-loop-directives-result" class="notice" role="status" tabindex="-1" hidden></p>
+        <div id="process-loop-directives-body" hidden>
+          <section class="process-loop-directive-group" aria-labelledby="process-loop-kept-heading">
+            <h3 id="process-loop-kept-heading">解除まで続けて守る指示</h3>
+            <p id="process-loop-kept-empty" class="secondary-text" hidden>登録されている指示はありません。</p>
+            <ul id="process-loop-kept-list" class="process-loop-directive-list"></ul>
+          </section>
+          <section class="process-loop-directive-group" aria-labelledby="process-loop-judgment-heading">
+            <h3 id="process-loop-judgment-heading">オーケストレーターが記録した判断</h3>
+            <p id="process-loop-judgment-empty" class="secondary-text" hidden>記録されている判断はありません。</p>
+            <ul id="process-loop-judgment-list" class="process-loop-directive-list"></ul>
+          </section>
+        </div>
       </section>
       <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="reading-column markdown-body" aria-busy="true"></article>
     </main>
