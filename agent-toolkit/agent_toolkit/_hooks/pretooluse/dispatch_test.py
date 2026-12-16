@@ -296,6 +296,15 @@ def test_non_recommended_policy_alignment_and_async_pass(tmp_path: pathlib.Path)
     )
 
 
+def test_question_without_subject_guides_plain_text_for_policy_precheck(tmp_path: pathlib.Path) -> None:
+    reason = _question_decision(
+        tmp_path,
+        {"question": "このようにするつもりだが進めてよいか。ほかに要望はあるか。", "options": [{"label": "進める"}]},
+    )
+    assert "有効な確認区分と対象がないため送信を止めました" in reason
+    assert "方針の事前確認は、取り下げずに通常の本文で聞く" in reason
+
+
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "request_user_input", "request_user_input_async"])
 @pytest.mark.parametrize("old_wait", [False, True])
 def test_clear_policy_correction_permits_wi_and_commit(

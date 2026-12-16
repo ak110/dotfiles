@@ -722,8 +722,14 @@ def main(argv: list[str] | None = None) -> int:
             import efficiency_metrics
 
             notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
-            state = state_paths.state_dir() / "process-loop" / "supervisor" / "state.json"
-            print(json.dumps(efficiency_metrics.metrics(notes, state, since, until), ensure_ascii=False))
+            current_state_dir = state_paths.state_dir()
+            state = current_state_dir / "process-loop" / "supervisor" / "state.json"
+            print(
+                json.dumps(
+                    efficiency_metrics.metrics(notes, state, since, until, state_dir=current_state_dir),
+                    ensure_ascii=False,
+                )
+            )
             return 0
         if args.only == "mcp":
             mcp_rows, mcp_coverage = measure_mcp_tool_calls(

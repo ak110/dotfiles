@@ -23,7 +23,7 @@ import wi_review_findings
 from agent_toolkit._common import background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
-from wi_stage_costs_period import period_price
+from wi_stage_costs_period import period_price, quota_efficiency
 from wi_stage_costs_records import (
     _LANE_ROLE,
     _STAGES,
@@ -458,20 +458,29 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
             summary[mode]["self_reviews"] = wi_review_findings.self_review_costs(
                 items, receipts, lambda session_id: _cached(cache, session_id, homes)
             )
+    api_cost_result = period_price(
+        sessions,
+        homes,
+        cache,
+        period,
+        {sid for sid, _ in orchestrator_rows},
+        {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
+        processed,
+        {wi["name"] for wi in price_unassigned},
+        pruned,
+        args.wi_dir is not None and args.wi_dir.is_dir(),
+    )
+    integration_ready_count = sum(
+        1
+        for lane in lanes
+        for sid in lane["lane_sessions"]
+        for stamp, phase in _cached(cache, sid, homes).markers
+        if phase == "integration_ready" and period[0] <= stamp < period[1]
+    )
     return {
         "kind": "wi-stage-costs-period",
-        "api_cost": period_price(
-            sessions,
-            homes,
-            cache,
-            period,
-            {sid for sid, _ in orchestrator_rows},
-            {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
-            processed,
-            {wi["name"] for wi in price_unassigned},
-            pruned,
-            args.wi_dir is not None and args.wi_dir.is_dir(),
-        ),
+        "api_cost": api_cost_result,
+        "quota_efficiency": quota_efficiency(args.state_dir, period[0], period[1], api_cost_result, integration_ready_count),
         "since": _iso(period[0]),
         "until": _iso(period[1]),
         "warnings": warnings,

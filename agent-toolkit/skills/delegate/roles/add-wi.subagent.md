@@ -1,6 +1,6 @@
 ---
 mode: delegate
-model_type: execute
+model_type: chores
 result_heads:
 - "状態: drafted"
 required_inputs:

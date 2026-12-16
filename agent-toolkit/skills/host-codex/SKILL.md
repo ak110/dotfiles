@@ -174,12 +174,12 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 
 ## ユーザー確認と終了
 
-1. 確認するかはconfirm-with-userで決め、目的と認可の内側で手段だけが残る事項は自分で確定して報告する。
+1. 確認するかはconfirm-with-userで決め、対話の着手前の方針の事前確認（intake-request）は例外なく通常の本文で行い、目的と認可の内側で手段だけが残る事項は方針の中で示して自分で確定する。
 2. 質問の手段はconfirm-with-userで選ぶ。
-   - 推奨案を含む問いもconfirm-with-userで必要性を確かめ、方針の認識合わせでは実回答と対象を対応付ける。
+   - 推奨案を含む問いもconfirm-with-userで必要性を確かめ、方針の事前確認では実回答と対象を対応付ける。
      特定の見出し・ラベルや修飾の長さだけで送信を拒否しない。
    - Plan modeで同期型の`request_user_input`を使えるときは、回答まで待つ。
-   - `request_user_input_async`への後続の回答は元の質問へ対応付け、方針の認識合わせの問いと修正回答の後に問い直す条件・改訂版の届け方はintake-requestの手順7に従う。
+   - `request_user_input_async`への後続の回答は元の質問へ対応付け、方針の事前確認と修正回答の後に問い直す条件・改訂版の届け方はintake-requestの手順7に従う。
    - 回答と承認の判定はconfirm-with-userの未確定判断の保留と暫定判断に従う。
 3. 回答期限のないDefault modeでは、協調モードの確認を本節の2で選んだ手段で示して回答を待つ。
    自律モードは期限のない環境としてconfirm-with-userの手段の選択に従い、権限拒否への確認はhandle-permission-denialに従う。

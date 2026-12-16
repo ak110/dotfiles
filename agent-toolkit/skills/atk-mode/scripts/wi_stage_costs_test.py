@@ -621,3 +621,69 @@ def test_adoption_before_integration_boundary(tmp_path: pathlib.Path, capsys: py
     api = report()["api_cost"]
     assert api["adopted_wis"] == [WI_1, WI_2]
     assert api["usd_per_adopted"] is None
+
+
+def test_quota_efficiency_reports_model_quota_and_integration_ready(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import contextlib
+    import sqlite3
+
+    from agent_toolkit._common import usage_observation
+
+    homes = {name: tmp_path / name for name in ("state", "claude", "codex")}
+    notes = tmp_path / "notes"
+    since = "2026-12-06T00:00:00Z"
+    until = "2026-12-06T06:00:00Z"
+    at_1 = "2026-12-06T01:00:00Z"
+    at_2 = "2026-12-06T04:00:00Z"
+    _register(homes["state"], LANE, task_role="exec.subagent.md")
+    _wi(notes, WI_1, "adopted", at_2)
+    _wi(notes, WI_2, "adopted", at_2)
+    model = {"timestamp": at_1, "type": "turn_context", "payload": {"model": "gpt-6.3-astra"}}
+    _rollout(
+        homes["codex"],
+        LANE,
+        [
+            model,
+            _usage(at_1, 10, 11),
+            _report(at_1, LANE, "integration_ready"),
+            _finalized(at_2, LANE, [WI_1, WI_2]),
+        ],
+    )
+    db_path = homes["state"] / "usage-observations.sqlite3"
+    with contextlib.closing(sqlite3.connect(db_path)) as db, db:
+        for command in usage_observation._SCHEMA.split(";"):
+            if command.strip():
+                db.execute(command)
+        t1 = datetime.datetime(2026, 12, 6, 0, 30, tzinfo=datetime.UTC).timestamp()
+        t2 = datetime.datetime(2026, 12, 6, 5, 30, tzinfo=datetime.UTC).timestamp()
+        reset = datetime.datetime(2026, 12, 13, 0, 0, tzinfo=datetime.UTC).timestamp()
+        for seq, (stamp, used) in enumerate([(t1, 10.0), (t2, 12.0)], 1):
+            payload = json.dumps(
+                {
+                    "window": {
+                        "engine": "codex",
+                        "account": "acct",
+                        "window_id": "codex:primary",
+                        "scope": "all",
+                        "contract": "pro",
+                        "duration_seconds": 604800.0,
+                        "resets_at": reset,
+                        "used_percent": used,
+                        "observed_at": stamp,
+                    }
+                }
+            )
+            db.execute(
+                "INSERT INTO history VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (seq, '["codex","acct","codex:primary","all"]', "codex", stamp, 1, seq, None, payload),
+            )
+    result = _run(homes, capsys, "period", "--wi-dir", str(notes), "--since", since, "--until", until)
+    qe = result["quota_efficiency"]
+    assert qe["adopted"] == 2
+    assert qe["adopted_per_3h"] == pytest.approx(1.0)
+    assert qe["integration_ready_count"] == 1
+    assert qe["wis_per_integration_ready"] == pytest.approx(2.0)
+    assert qe["weekly_quota_percent_used"] == {"codex": 2.0}
+    assert qe["by_model"]["gpt-6.3-astra"]["adopted_per_weekly_percent"] == pytest.approx(1.0)

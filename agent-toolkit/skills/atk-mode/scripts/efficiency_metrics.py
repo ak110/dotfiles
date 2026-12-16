@@ -9,20 +9,46 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._atk.wi import frontmatter, layout, waits
-from agent_toolkit._common import wi_layout
+from agent_toolkit._common import claude_quota_guard, wi_layout
 
 
-def exhaustion(events: list[dict[str, Any]], since: float, until: float) -> dict[str, Any]:
-    by_cause: dict[str, float] = collections.defaultdict(float)
-    total = 0.0
+def exhaustion(
+    events: list[dict[str, Any]],
+    since: float,
+    until: float,
+    *,
+    block_intervals: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    spans: list[tuple[float, float, list[str]]] = []
     for index, event in enumerate(events):
         if not event["causes"]:
             continue
         end = events[index + 1]["at"] if index + 1 < len(events) else until
-        elapsed = max(0, min(end, until) - max(event["at"], since))
-        if elapsed:
+        start_c = max(float(event["at"]), since)
+        end_c = min(float(end), until)
+        if end_c > start_c:
+            spans.append((start_c, end_c, list(event["causes"])))
+    for interval in block_intervals or ():
+        start_c = max(float(interval["start"]), since)
+        end_c = min(float(interval["end"]), until)
+        if end_c > start_c:
+            spans.append((start_c, end_c, [str(interval["cause"])]))
+    if not spans:
+        return {"seconds": 0.0, "overlapping_seconds_by_cause": {}}
+    points = sorted({point for start_c, end_c, _ in spans for point in (start_c, end_c)})
+    by_cause: dict[str, float] = collections.defaultdict(float)
+    total = 0.0
+    for left, right in zip(points, points[1:], strict=False):
+        if right <= left:
+            continue
+        active_causes: set[str] = set()
+        for start_c, end_c, causes in spans:
+            if start_c <= left and right <= end_c:
+                active_causes.update(causes)
+        if active_causes:
+            elapsed = right - left
             total += elapsed
-            for cause in event["causes"]:
+            for cause in active_causes:
                 by_cause[cause] += elapsed
     return {"seconds": total, "overlapping_seconds_by_cause": dict(by_cause)}
 
@@ -40,7 +66,14 @@ def _header(path: Path) -> dict[str, Any]:
     return parsed[0] if parsed else {}
 
 
-def metrics(notes: Path, state: Path, since: datetime.datetime, until: datetime.datetime) -> dict[str, Any]:
+def metrics(
+    notes: Path,
+    state: Path,
+    since: datetime.datetime,
+    until: datetime.datetime,
+    *,
+    state_dir: Path | None = None,
+) -> dict[str, Any]:
     supervisor = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {}
     counts = {"feature": 0, "bug": 0, "unknown": 0}
     groups: collections.Counter[tuple[str, str]] = collections.Counter()
@@ -77,15 +110,33 @@ def metrics(notes: Path, state: Path, since: datetime.datetime, until: datetime.
             components = data.get("adopted_components")
             for component in set(map(str, components)) if isinstance(components, list) and components else {"不明"}:
                 groups[str(data.get("source") or "不明"), component] += 1
+    blocks = (
+        claude_quota_guard.load_quota_blocks(since.timestamp(), until.timestamp(), state_root=state_dir)
+        if state_dir is not None
+        else []
+    )
+    last_3h_since = until.timestamp() - 10800
+    last_3h_blocks = (
+        claude_quota_guard.load_quota_blocks(last_3h_since, until.timestamp(), state_root=state_dir)
+        if state_dir is not None
+        else []
+    )
+    period_3h = (until - since).total_seconds() / 10800.0
+    total_adopted = sum(counts.values())
     return {
         "kind": "efficiency",
         "since": since.isoformat(),
         "until": until.isoformat(),
         "scope": "採用日時（記録前は起票日時）、マージ用を除く。見送りは現在未処理の全期間。",
-        "exhaustion": exhaustion(supervisor.get("exhaustion", []), since.timestamp(), until.timestamp()),
-        "last_3h_exhaustion": exhaustion(supervisor.get("exhaustion", []), until.timestamp() - 10800, until.timestamp()),
+        "exhaustion": exhaustion(
+            supervisor.get("exhaustion", []), since.timestamp(), until.timestamp(), block_intervals=blocks
+        ),
+        "last_3h_exhaustion": exhaustion(
+            supervisor.get("exhaustion", []), last_3h_since, until.timestamp(), block_intervals=last_3h_blocks
+        ),
         "undated_adoptions": undated,
         "adopted": counts,
+        "adopted_per_3h": round(total_adopted / period_3h, 3) if period_3h > 0 else None,
         "bugs_exceed_features": counts["bug"] + counts["unknown"] > counts["feature"],
         "top_bug_groups_including_unknown": [
             {"source": source, "component": component, "count": count} for (source, component), count in groups.most_common(5)

@@ -35,14 +35,14 @@ MODEL_DEFAULTS = {
     "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
     "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low",
-    "chores_model": "codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low,agy:claude-sonnet-5-5/low",
+    "chores_model": "claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:claude-sonnet-5-5/low",
     "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low",
     "write_model": "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium",
 }
 
 """工程別モデルの初回候補。期間配分の移行で保存値を一度だけ読み、保存値がない工程はこの値を使う。  pyfltr: allow-comment
 
-冷開始ではCodexのサブスク枠を先に使うため、オーケストレーターと執筆以外の工程はCodexを先頭に置く。オーケストレーターはユーザーが好むClaudeを先にする。
+冷開始では、オーケストレーターはユーザーが好むClaude、choresは定型作業を軽いClaudeモデルへ回すためSonnetを先頭に置き、執筆以外の他の工程はCodexのサブスク枠を先に使う。
 agyのClaude系（Antigravityのサブスクの「Claude and GPT models」の枠）は、
 Claude・Codex・agyのGemini系が尽きた時にも担当を起動できるよう、オーケストレーターと執筆以外の工程の末尾に置く。執筆の既定はユーザーが全ホスト共通に設定した候補列と同じ値を保つ。
 Codexの系列は現在の品質の選好（SolよりAstra）を表す初回の値で、判断が保存されれば判断の候補を使う。
