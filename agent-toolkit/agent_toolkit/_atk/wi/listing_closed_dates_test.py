@@ -167,3 +167,28 @@ def test_day_window_reduces_synthetic_history_output(tmp_path, capsys):
     assert len(_rows(complete)) == 36
     assert _rows(day) == _names(13, 14, 15)
     assert len(day.encode("utf-8")) < len(complete.encode("utf-8")) // 10
+
+
+@pytest.mark.parametrize("invalid", ["2026-12-14!00:00:00+09:00", "2026-12-14T00:00:00+08:60", "20261214T000000+0900"])
+@pytest.mark.parametrize("bound", ["--closed-since", "--closed-until"])
+def test_invalid_date_syntax_is_rejected_by_cli(tmp_path, capsys, monkeypatch, invalid, bound):
+    monkeypatch.setattr(background_sync, "prepare_read", lambda *_args, **_kwargs: pytest.fail("invalid query began reading"))
+    output, error = _list(tmp_path, capsys, f"{bound}={invalid}", expected_code=2)
+    assert not output and bound in error
+
+
+@pytest.mark.parametrize(
+    ("state", "metadata", "result_lines"),
+    [
+        ("adopted", "2026-12-14!12:00:00+09:00", "- 採否: adopted\n- 処理日時: 2026-12-14T12:00:00+09:00\n"),
+        ("rejected", None, "- 採否: rejected\n- 処理日時: 2026-12-14!12:00:00+09:00\n"),
+        ("rejected", None, "- 採否: rejected\n- 処理日時: 2026-12-14T12:00:00+09:00\n- 処理日時:\n"),
+        ("rejected", None, "- 採否: rejected\n- 処理日時: 2026-12-14T12:00:00+09:00\n- 採否:\n"),
+    ],
+)
+def test_invalid_date_syntax_or_empty_duplicate_is_not_a_closure(tmp_path, capsys, state, metadata, result_lines):
+    notes = _setup_notes(tmp_path)
+    _case(notes, 1, state, metadata=metadata, extra=f"\n## 処理結果\n\n{result_lines}")
+    for flag, expected in (("--count", "0"), ("--summary-only", ""), ("--jsonl", "")):
+        output, _ = _list(tmp_path, capsys, flag, _SINCE, _UNTIL)
+        assert output.strip() == expected

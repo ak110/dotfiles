@@ -1,5 +1,6 @@
 import argparse
 import datetime
+import re
 from collections.abc import Collection, Iterable, Mapping
 
 from agent_toolkit._atk.wi import headings
@@ -51,8 +52,14 @@ def resolve_states(statuses: str | Iterable[str]) -> tuple[str, ...]:
     return tuple(state for state in WI_STATES if state in selected)
 
 
+_CLOSED_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
+    r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+
+
 def _closed_timestamp(value: object) -> datetime.datetime | None:
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not _CLOSED_TIMESTAMP.fullmatch(value):
         return None
     try:
         parsed = datetime.datetime.fromisoformat(value)
@@ -64,7 +71,9 @@ def _closed_timestamp(value: object) -> datetime.datetime | None:
 def parse_closed_timestamp(value: str) -> datetime.datetime:
     parsed = _closed_timestamp(value)
     if parsed is None:
-        raise argparse.ArgumentTypeError("時差付きのISO 8601の日時を指定してください（例: 2026-12-14T00:00:00+09:00）。")
+        raise argparse.ArgumentTypeError(
+            "日付と時刻をTで区切り、時差付きのISO 8601拡張形式で指定してください（例: 2026-12-14T00:00:00+09:00）。"
+        )
     return parsed
 
 
@@ -87,10 +96,10 @@ def closed_matches(
 
 def _result_timestamp(body: str, state: str) -> datetime.datetime | None:
     lines = [item.partition("\n")[0] for item in headings.last_h2_section_items(body, "処理結果")]
-    outcome_prefix = "- 採否: "
-    time_prefix = "- 処理日時: "
-    outcomes = [line.removeprefix(outcome_prefix) for line in lines if line.startswith(outcome_prefix)]
-    times = [line.removeprefix(time_prefix) for line in lines if line.startswith(time_prefix)]
+    outcome_prefix = "- 採否:"
+    time_prefix = "- 処理日時:"
+    outcomes = [line.removeprefix(outcome_prefix).strip() for line in lines if line.startswith(outcome_prefix)]
+    times = [line.removeprefix(time_prefix).strip() for line in lines if line.startswith(time_prefix)]
     return _closed_timestamp(times[0]) if outcomes == [state] and len(times) == 1 else None
 
 

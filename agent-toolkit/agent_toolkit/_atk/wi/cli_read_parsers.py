@@ -15,6 +15,7 @@ lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import filters as _wi_filters
 
 _SUMMARY_OUTCOME_HELP = "採用・不採用ならoutcomeにメモの先頭行を最大120字で添える。"
+_CLOSED_TIME_HELP = "日時はISO 8601拡張形式で、Tで区切り、時差はZか±hh:mmを指定する（秒と小数6桁までは省略可）。"
 
 
 def _add_mq_read_parsers(sub: Any) -> None:
@@ -76,13 +77,13 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--closed-since",
         type=_wi_filters.parse_closed_timestamp,
         metavar="DATETIME",
-        help="採用・不採用の時刻が指定した日時以降の項目を表示する。日時には時差を指定する。",
+        help="採用・不採用の時刻が指定した日時以降の項目を表示する。" + _CLOSED_TIME_HELP,
     )
     list_.add_argument(
         "--closed-until",
         type=_wi_filters.parse_closed_timestamp,
         metavar="DATETIME",
-        help="採用・不採用の時刻が指定した日時より前の項目を表示する。日時には時差を指定する。",
+        help="採用・不採用の時刻が指定した日時より前の項目を表示する。" + _CLOSED_TIME_HELP,
     )
     _arguments.add_source_arg(list_, multiple=True)
     _add_target_branch_filter_arg(list_)
