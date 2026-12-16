@@ -242,6 +242,24 @@ CLIでは`atk config set gemini_credits_api_key <値>`で登録・更新し、`a
 - 取得失敗とWindowsホスト: 取得できないホストは各分類の上部に理由と「再取得」を表示し、他ホストの編集は続けられる（未対応バージョンの`atk`は更新が必要。詳細は[設定取得の設計](../development/design-serve-shell.md#画面統合)）。
   Windowsの設定操作は非昇格で行うため、`atk serve`のホストに`ssh-unelevated`があり、接続先でユーザーがログオンしている必要がある
 
+#### GLATasksのOAuth連携
+
+GLATasks連携は既定で無効。
+`glatasks_url`と`glatasks_list_name`は共有設定で、どちらかが空欄なら[定期取り込み](claude-code-wi.md#glatasksからタスクを取り込む)は動かない。
+
+1. 「設定」の「週次・自動実行」を開く。
+2. `glatasks_url`に`http://`または`https://`で始まるGLATasksのベースURLを入れる。
+   `glatasks_list_name`にGLATasks側のリスト名を入れ、それぞれ「保存」を押す。
+3. 同じ分類の「GLATasks OAuth連携」カードで「GLATasksと連携」を押し、GLATasksの認可画面で許可する。
+   連携情報は`atk serve`を起動したホストのローカル設定ディレクトリの`glatasks-auth.json`に保存され、共有されない。
+   取り込みやCLIを実行するホストごとに、そのホストの`atk serve`で連携する。
+
+`glatasks_url`を変えるとカードに「要再連携」が出るので、「GLATasksと連携」で新しいURLを認可する。
+定期取り込みでトークンが失効し、自動更新できないことが分かると、再連携を求めるUWIがinboxに届く。
+カードの「再連携する」（未連携なら「GLATasksと連携」）から、改めて認可する。
+連携をやめる場合は、各ホストのカードで「連携を解除」を押して保存済みのトークンを削除する。
+定期取り込みも止めるには、共有設定のURLかリスト名を空欄にして保存する。
+
 ### セッション・処理対象WI一覧
 
 #### セッション詳細
