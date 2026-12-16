@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import pathlib
+import threading
 import time
 from collections.abc import Generator, Iterator
 from typing import Any
@@ -207,15 +208,62 @@ def legacy_publication(path: pathlib.Path, *, missing: ResultEnd | None = None) 
     return result_end(payload) if payload is not None else missing
 
 
+_RESULT_END_CACHE_LIMIT = 256
+_RESULT_END_CACHE_LOCK = threading.Lock()
+_RESULT_END_CACHE: dict[pathlib.Path, tuple[tuple[int, int, int], ResultEnd | None, str | None]] = {}
+
+
+def _cached_result_end(candidate: pathlib.Path) -> tuple[bool, ResultEnd | None, str | None]:
+    """結果ファイルの`stat()`が不変ならJSON読み直しを省き、`(実在, ResultEnd, 読取失敗理由)`を返す。  pyfltr: allow-comment"""
+    try:
+        info = candidate.stat()
+    except FileNotFoundError:
+        with _RESULT_END_CACHE_LOCK:
+            _RESULT_END_CACHE.pop(candidate, None)
+        return False, None, None
+    except OSError as error:
+        return True, None, f"{candidate}: {error}"
+    stamp = info.st_ino, info.st_mtime_ns, info.st_size
+    with _RESULT_END_CACHE_LOCK:
+        cached = _RESULT_END_CACHE.get(candidate)
+        if cached is not None and cached[0] == stamp:
+            return True, cached[1], cached[2]
+    try:
+        payload = _read(candidate)
+    except _UnreadableResult as error:
+        entry: tuple[tuple[int, int, int], ResultEnd | None, str | None] = (stamp, None, str(error))
+        found = True
+    else:
+        if payload is None:
+            with _RESULT_END_CACHE_LOCK:
+                _RESULT_END_CACHE.pop(candidate, None)
+            return False, None, None
+        entry = (stamp, result_end(payload), None)
+        found = True
+    with _RESULT_END_CACHE_LOCK:
+        if len(_RESULT_END_CACHE) >= _RESULT_END_CACHE_LIMIT and candidate not in _RESULT_END_CACHE:
+            _RESULT_END_CACHE.pop(next(iter(_RESULT_END_CACHE)))
+        _RESULT_END_CACHE[candidate] = entry
+    return found, entry[1], entry[2]
+
+
 @load_breakdown.measure("result_state")
 def result_state(path: pathlib.Path, end: ResultEnd) -> str:
     published = _published(path, end).exists()
     unreadable: list[str] = []
-    if next(_entries(path, end=end, unreadable=unreadable), None) is not None:
-        if not published:
-            mark_published(path, end)
-        return "published"
-    if unreadable and (published or path.with_suffix(f".{_suffix(end)}.json").exists()):
+    candidates = (path.with_suffix(f".{_suffix(end)}.json"), path)
+    for candidate in candidates:
+        found, observed_end, error = _cached_result_end(candidate)
+        if not found:
+            continue
+        if error is not None:
+            unreadable.append(error)
+            continue
+        if observed_end == end:
+            if not published:
+                mark_published(path, end)
+            return "published"
+    if unreadable and (published or candidates[0].exists()):
         return "unreadable"
 
     return "consumed" if published else "unpublished"

@@ -259,6 +259,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 - `integrated_head`が所有登録の統合HEADと一致する。
 - `outcome.plans`が`計画ファイル名一覧`と順序まで一致し、作業先から消え、private-notesに保存された。
 - `outcome.adopted`・`outcome.rejected`のWIがその状態にあり、`終了しない`と延期の項目は元の状態のままである。
+  `上流待ちで差し戻す`の項目は、添えた上流の依存が加わり`inbox`にある。
 - `outcome.deferred`のcommitが統合先branchに含まれる。
   外部条件待ちで戻したと報告されたWIは「反映後の観測と効果記録」に従って差し戻しの状態と保存値も確認する。
   `outcome.deferred`だけで待ちが保存されたとは扱わない。

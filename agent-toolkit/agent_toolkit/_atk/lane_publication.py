@@ -485,6 +485,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     excluded: set[str] = set()
     covered: set[str] = set()
     corrections: set[str] = set()
+    returned: dict[str, set[str]] = {}
     notes = locations.private_notes_root()
     revision = lane_records.git(notes, "rev-parse", "HEAD")
     files: dict[pathlib.Path, bytes] = {}
@@ -540,6 +541,8 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         if carried := _carried_wis(work, path, processed, state["integrated_head"], args.base, trailers, files):
             processed = [wi for wi in processed if wi not in carried]
             excluded.update(carried)
+        for wi, deps in lane_publication_dependencies.returned_to_inbox(rows, processed).items():
+            returned.setdefault(wi, set()).update(deps)
         group = list(processed)
         sent = commits & outgoing
         contribution = contributions[path]
@@ -669,7 +672,19 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     prior_reports: dict[pathlib.Path, set[pathlib.Path]] = {}
     parts = lane_publication_dependencies.published_parts(args, work, notes, revision, files, prior_reports)
     requirements = lane_publication_dependencies.check_dependencies(
-        work, repository, args.base, publication, set(trailers), corrections, previous, repaired, notes, revision, parts, files
+        work,
+        repository,
+        args.base,
+        publication,
+        set(trailers),
+        corrections,
+        previous,
+        repaired,
+        notes,
+        revision,
+        parts,
+        files,
+        returned,
     )
     _check_origin(work, repository, args.branch)
     if (
@@ -690,6 +705,10 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("照合中に当回の統合報告が変わった")
     if lane_records.git(notes, "rev-parse", "HEAD") != revision:
         raise ValueError("照合中にprivate-notesの先端が変わった")
+    observations: list[dict[str, Any]] = [
+        part.model_dump(include={"consumer", "prior", "remaining", "observation_only"}) for part in parts.values()
+    ]
+    observations.extend({"wi": wi, "observation_only": sorted(deps)} for wi, deps in sorted(returned.items()) if deps)
     return {
         "repository": repository,
         "ref": sent_ref,
@@ -699,15 +718,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         "wis": publication,
         "prerequisites": requirements,
         **({"carried_over": sorted(excluded)} if excluded else {}),
-        **(
-            {
-                "observations": [
-                    part.model_dump(include={"consumer", "prior", "remaining", "observation_only"}) for part in parts.values()
-                ]
-            }
-            if parts
-            else {}
-        ),
+        **({"observations": observations} if observations else {}),
     }
 
 

@@ -1,5 +1,5 @@
 ---
-verified-digest: a887522494ec72abe2d114fdfcec651ff178f36849aa0cd3b5d480955a1fcff6
+verified-digest: 210d85362b30c02e307e97a9f6f8165cba81424c1f6926292425c25bb8ef6fab
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -156,6 +156,8 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 最終化済み・未送信レーンの中断・公開前検査・再利用・公開後回収は`lane_recover_published_test.py`、要約出力の読み取り専用性と分類一致は`lane_list_summary_test.py`で確かめた。
 同日、`--run-verification`の指定時に`--force`でも必須検査を省かない変更（`lane_integration.py`、WI 20261216-061614-001）を上の変更と合わせて取り込んだ。
 その後、Linuxで全10シナリオ（18.87秒）と変異`conversation-owner`（2.0秒）を再実行し、違反はなく変異も検出された。
+2026年12月17日、`check-lane-publication`が最終化済みmanifestの`commands`で上流待ちへ差し戻した`混在`のWIとその追加依存を判別する変更（`lane_publication.py`）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
+割当・排他・回収の経路は変えておらず、差し戻しWIの統合から公開前検収までの通し試験は`process_flow_returned_publication_e2e_test.py`で確かめる。
 
 ## 検査が働く証拠
 
