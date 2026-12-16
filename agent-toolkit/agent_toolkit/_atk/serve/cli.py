@@ -175,6 +175,11 @@ def show_versions(
         args.serve_parser.error("--publishedには公開コミットの完全OIDを指定してください。")
     if args.published_branch and args.published is None:
         args.serve_parser.error("--published-branchは--publishedとともに指定してください。")
+    comparison_json = getattr(args, "comparison_json", False)
+    if comparison_json and (
+        args.published is None or args.published_branch is None or args.skip_serve or args.skip_agents_server
+    ):
+        args.serve_parser.error("--comparison-jsonには--publishedと--published-branchが必要です。照合対象は省略できません。")
     excluded_by_config = not args.skip_serve and _config.resolve_mutable_setting("serve_installed") == "false"
     if excluded_by_config and args.skip_agents_server:
         args.serve_parser.error("設定でatk serveが対象外のため、--skip-agents-serverを外してください。")
@@ -183,15 +188,15 @@ def show_versions(
         _next_action.report("dotfilesのcheckoutを特定できません。", next_action="dotfilesの作業ツリーのatkで照会する")
         return 1
     serve_address = None
-    if excluded_by_config:
+    if excluded_by_config and not comparison_json:
         print("atk serve: 設定（serve_installed=false）により照合の対象外")
-    elif not args.skip_serve:
+    if not excluded_by_config and not args.skip_serve:
         config = _atk_serve_config.resolve_config(host=args.host, port=args.port)
         serve_address = (config.host, config.port)
     agents = (not args.skip_agents_server, None)
     if not args.skip_agents_server and agents_version:
         agents = agents_version()
-        if not agents[0]:
+        if not agents[0] and not comparison_json:
             print("agents_server: 未起動（MCP接続を持つ会話が無い間は常駐しない）のため照合の対象外")
     return versions.show_versions(
         repo,
@@ -199,5 +204,8 @@ def show_versions(
         published_branch=args.published_branch,
         serve_address=serve_address,
         agents=agents,
-        isolated_agents=isolated_agents_version() if not args.skip_agents_server and isolated_agents_version else None,
+        isolated_agents=isolated_agents_version()
+        if not comparison_json and not args.skip_agents_server and isolated_agents_version
+        else None,
+        comparison_json=comparison_json,
     )

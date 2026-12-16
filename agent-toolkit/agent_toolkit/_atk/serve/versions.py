@@ -325,6 +325,17 @@ def _matching_other_publication(repo: pathlib.Path, target: str, branch: str | N
     return other if check.running == published_plugin(repo, target, other) else None
 
 
+def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch"] | None:
+    if not checks or any(
+        check.status == "unavailable"
+        or check.contains_published is None
+        or (check.contains_published is True and check.at_checkout_head is None)
+        for check in checks
+    ):
+        return None
+    return "mismatch" if any(check.status == "mismatch" for check in checks) else "match"
+
+
 def show_versions(
     repo: pathlib.Path,
     *,
@@ -333,6 +344,7 @@ def show_versions(
     agents: tuple[bool, str | None],
     isolated_agents: tuple[str, str | None] | None = None,
     published_branch: str | None = None,
+    comparison_json: bool = False,
 ) -> int:
     if published is None:
         target, branch = latest_publication(repo)
@@ -347,6 +359,10 @@ def show_versions(
         include_serve=serve_address is not None,
         agents=agents,
     )
+    if comparison_json:
+        match = _comparison_status(checks)
+        print(json.dumps({"status": match, "published": target, "branch": branch}))
+        return 0 if match is not None else 1
     print(f"公開バージョン: {revision_version(repo, target, branch) or '取得不能'}")
     unresolved = False
     for check in checks:

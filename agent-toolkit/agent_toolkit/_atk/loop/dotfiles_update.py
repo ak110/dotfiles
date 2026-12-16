@@ -44,6 +44,16 @@ class UpdateResult:
 CommandRunner = Callable[[list[str], pathlib.Path, float], subprocess.CompletedProcess[str]]
 
 
+@dataclasses.dataclass(frozen=True)
+class _VersionResult:
+    status: Literal["match", "mismatch", "error"]
+    exit_code: int | None
+    reason: str
+
+
+VersionProbe = Callable[[pathlib.Path, str, str], _VersionResult]
+
+
 def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
     return process_tree.run_with_timeout(
         argv,
@@ -138,13 +148,38 @@ def _select_master_candidate(repo: pathlib.Path, upstream: str, run: CommandRunn
     return completed.stdout.strip(), ""
 
 
-def _versions_up_to_date(repo: pathlib.Path, candidate: str, branch: str, run: CommandRunner) -> tuple[bool, int]:
-    completed = run(
-        children.argv(["serve", "versions", "--published", candidate, "--published-branch", branch]),
-        repo,
-        _COMMAND_TIMEOUT,
-    )
-    return completed.returncode == 0, completed.returncode
+def _comparison_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("版の照合結果に重複した欄がある")
+    return result
+
+
+def _versions_up_to_date(repo: pathlib.Path, candidate: str, branch: str) -> _VersionResult:
+    argv = ["serve", "versions", "--published", candidate, "--published-branch", branch, "--comparison-json"]
+    try:
+        completed = children.atk(argv, session_id=None, timeout=_COMMAND_TIMEOUT, cwd=repo)
+    except subprocess.TimeoutExpired:
+        return _VersionResult("error", None, "配布物の版の照合が時間切れになった")
+    except OSError, subprocess.SubprocessError:
+        return _VersionResult("error", None, "配布物の版を照合する子プロセスを実行できない")
+    if completed.returncode != 0:
+        return _VersionResult("error", completed.returncode, f"配布物の版を照合できない（終了{completed.returncode}）")
+    try:
+        payload = json.loads(completed.stdout, object_pairs_hook=_comparison_object)
+    except ValueError:
+        payload = None
+    if (
+        isinstance(payload, dict)
+        and set(payload) == {"status", "published", "branch"}
+        and payload["published"] == candidate
+        and payload["branch"] == branch
+    ):
+        if payload.get("status") == "match":
+            return _VersionResult("match", completed.returncode, "一致")
+        if payload.get("status") == "mismatch":
+            return _VersionResult("mismatch", completed.returncode, "不一致")
+    return _VersionResult("error", completed.returncode, "配布物の版の照合結果を確認できない")
 
 
 def select_candidate(
@@ -153,6 +188,7 @@ def select_candidate(
     fetch: bool = True,
     run: CommandRunner = _default_run,
     check_versions: bool = True,
+    version_probe: VersionProbe = _versions_up_to_date,
 ) -> CandidateResult:
     """追跡系統の検収済み公開候補の完全OIDを選び、現行配布物より新しいかを返す。  pyfltr: allow-comment"""
     up = run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], repo, _COMMAND_TIMEOUT)
@@ -182,8 +218,10 @@ def select_candidate(
     if candidate is None:
         return CandidateResult("no_candidate", branch=branch, reason=reason)
     if check_versions:
-        up_to_date, _code = _versions_up_to_date(repo, candidate, branch, run)
-        if up_to_date:
+        verification = version_probe(repo, candidate, branch)
+        if verification.status == "error":
+            return CandidateResult("error", candidate=candidate, branch=branch, reason=verification.reason)
+        if verification.status == "match":
             return CandidateResult(
                 "up_to_date", candidate=candidate, branch=branch, reason="現行の配布物は公開候補に一致している"
             )
@@ -201,9 +239,10 @@ def apply_update(
     attempted: set[str],
     run: CommandRunner = _default_run,
     command: str | None = None,
+    version_probe: VersionProbe = _versions_up_to_date,
 ) -> UpdateResult:
     """検収済みの新しい公開候補があれば`update-dotfiles --published-head <候補>`を1回実行する。  pyfltr: allow-comment"""
-    selected = select_candidate(repo, fetch=True, run=run, check_versions=True)
+    selected = select_candidate(repo, fetch=True, run=run, version_probe=version_probe)
     if selected.status == "up_to_date":
         return UpdateResult("up_to_date", candidate=selected.candidate, branch=selected.branch, reason=selected.reason)
     if selected.status != "update" or selected.candidate is None or selected.branch is None:
@@ -224,7 +263,7 @@ def apply_update(
             reason="update-dotfilesコマンドが見つからない",
         )
     updated = run([executable, "--published-head", selected.candidate], repo, _UPDATE_TIMEOUT)
-    versions_ok, versions_code = _versions_up_to_date(repo, selected.candidate, selected.branch, run)
+    verification = version_probe(repo, selected.candidate, selected.branch)
     if updated.returncode != 0:
         detail = (updated.stderr or updated.stdout).strip().splitlines()
         summary = detail[-1] if detail else f"終了コード{updated.returncode}"
@@ -232,18 +271,15 @@ def apply_update(
             "failed",
             candidate=selected.candidate,
             branch=selected.branch,
-            reason=f"update-dotfilesが終了{updated.returncode}で失敗（{summary}、atk serve versions終了{versions_code}）",
+            reason=f"update-dotfilesが終了{updated.returncode}で失敗（{summary}、版の照合: {verification.reason}）",
             exit_code=updated.returncode,
-            versions_exit_code=versions_code,
+            versions_exit_code=verification.exit_code,
         )
     return UpdateResult(
         "updated",
         candidate=selected.candidate,
         branch=selected.branch,
-        reason=(
-            f"候補{selected.candidate[:12]}へ更新した"
-            f"（update-dotfiles終了0、atk serve versions終了{versions_code}{'・一致' if versions_ok else ''}）"
-        ),
+        reason=(f"候補{selected.candidate[:12]}へ更新した（update-dotfiles終了0、版の照合: {verification.reason}）"),
         exit_code=0,
-        versions_exit_code=versions_code,
+        versions_exit_code=verification.exit_code,
     )
