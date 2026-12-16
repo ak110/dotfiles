@@ -505,7 +505,7 @@ def test_process_activity_skips_arguments_that_cannot_be_resolved(
 )
 def test_overlong_shell_text_only_recovers_when_body_position_is_known(tmp_path, monkeypatch, shell_arguments, classified):
     prefix = tmp_path.resolve()
-    body = f"fixture={prefix / ('x' * 5410)}\n:"
+    body = f'fixture={prefix / ("x" * 5410)}\ncat "$TARGET"'
     process = SimpleNamespace(
         pid=12345,
         info={"username": lane.psutil.Process().username()},
@@ -515,11 +515,11 @@ def test_overlong_shell_text_only_recovers_when_body_position_is_known(tmp_path,
     monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
     unresolved: list[tuple[int, _lane_activity.Uncertainty]] = []
     observations = list(_lane_activity._external_process_paths(unresolved=unresolved))
-    expected = [(prefix, "外部プロセスが使用中: pid=12345")]
-    if classified:
-        expected.append((prefix, "外部プロセスが資源を参照中: pid=12345"))
-    assert observations == expected
-    assert unresolved == ([] if classified else [(12345, _lane_activity.Uncertainty.PATH)])
+    assert observations == [
+        (prefix, "外部プロセスが使用中: pid=12345"),
+        (prefix, "外部プロセスが資源を参照中: pid=12345"),
+    ]
+    assert unresolved == ([(12345, _lane_activity.Uncertainty.SHELL)] if classified else [])
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXシェルのコマンド本文の走査を検証する")
