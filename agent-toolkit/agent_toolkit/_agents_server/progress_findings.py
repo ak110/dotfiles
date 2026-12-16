@@ -300,7 +300,7 @@ class ScopeEvidence:
 
 
 def observation_deadlines(
-    scope: RepositorySnapshot, assigned: progress_evidence.Assignments, observations: frozenset[str], now: float
+    scope: RepositorySnapshot, observations: frozenset[str], now: float
 ) -> tuple[frozenset[str], tuple[tuple[str, str], ...]]:
     from functools import partial
 
@@ -310,11 +310,7 @@ def observation_deadlines(
     scheduled = set()
     problems = []
     for path, _, text, state, _kind in scope.entries:
-        if (
-            state != constants.WI_STATE_PROCESSING
-            or path.name not in observations
-            or assigned.for_wi(scope.repository.key, path.name) is not True
-        ):
+        if state != constants.WI_STATE_PROCESSING or path.name not in observations:
             continue
         lines = observation_record.latest_lines(text) or ()
         if next((line.rstrip() for line in lines if line.strip()), "") != constants.OBSERVATION_ONLY_RESUME_LINE:
@@ -345,7 +341,7 @@ def inspect_scope(
     key = scope.repository.key
     selected = frozenset(name for target, name in assigned.observation_only if target == key)
     observations = frozenset(listing.recorded_observation_wis(scope, selected=selected))
-    scheduled_observations, deadline_problems = observation_deadlines(scope, assigned, observations, now)
+    scheduled_observations, deadline_problems = observation_deadlines(scope, observations, now)
     reflections = progress_evidence_lifecycle.read_reflections(scope, observations, now)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates)
     unassigned = {
@@ -576,7 +572,7 @@ def collect_progress_findings(
             old_integrated_rows.append((key, wi, status))
         for wi in sorted(observations):
             reflected, waiting, available = records.get(wi, (None, None, None))
-            if wi not in ready and scope.readiness.blocked_reasons.get(wi):
+            if wi in observed.scheduled_observations or (wi not in ready and scope.readiness.blocked_reasons.get(wi)):
                 waiting = True
             owner = assigned.for_wi(key, wi)
             if owner is False and not complete:
