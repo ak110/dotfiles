@@ -436,7 +436,7 @@ class ServiceCoordinator(ServiceSessionControl):
         found = self._conversation(session.session_id)
         if found is None:
             return False
-        return found[1].manager.has_held_replies(session.session_id)
+        return found[1].manager.has_held_replies(session.session_id) is True
 
     def _ended_turn(self, session: Any) -> bool:
         if self._has_held_replies(session):
