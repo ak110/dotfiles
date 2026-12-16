@@ -406,6 +406,13 @@ def _coordinator() -> tuple[str | None, Mapping[str, str]]:
     return session, {"CLAUDE_CODE_SESSION_ID": session}
 
 
+@dataclasses.dataclass(frozen=True)
+class _OverrunRegistration:
+    common_dir: pathlib.Path
+    branch: str | None
+    pending: frozenset[str] | None = None
+
+
 def _registered_overrun_lanes(
     report: Report, repositories: tuple[ConfiguredRepository, ...], assigned: progress_evidence.Assignments
 ) -> None:
@@ -426,7 +433,7 @@ def _registered_overrun_lanes(
         incomplete = True
     uncertain: set[str] = set()
     matches: dict[tuple[str, str], list[tuple[pathlib.Path | None, dict[str, str | None]]]] = collections.defaultdict(list)
-    worktrees: dict[pathlib.Path, tuple[pathlib.Path, str | None]] = {}
+    worktrees: dict[pathlib.Path, _OverrunRegistration] = {}
     for entry in registrations["records"]:
         record = entry["record"]
         common = record.get("common_dir")
@@ -439,9 +446,10 @@ def _registered_overrun_lanes(
         branch = raw_branch if isinstance(raw_branch, str) and raw_branch else None
         raw_worktree = record.get("worktree")
         worktree = pathlib.Path(raw_worktree) if isinstance(raw_worktree, str) else None
+        inactive = lane_records.recovered(record) or record.get("ready") is False
         if worktree is not None:
-            worktrees[worktree] = (common_dir, branch)
-        if not candidates or lane_records.recovered(record) or record.get("ready") is False:
+            worktrees[worktree] = _OverrunRegistration(common_dir, branch, frozenset() if inactive else None)
+        if not candidates or inactive:
             continue
         eligible = {repo.key for repo in candidates if repo.branch is None or repo.branch == branch}
         if branch is None:
@@ -451,9 +459,13 @@ def _registered_overrun_lanes(
         try:
             pending = _registered_pending_wis(record)
             label = lane_records.display_lane(record)
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError("表示するレーンの名がない")
         except OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError:
             uncertain.update(eligible)
             continue
+        if worktree is not None:
+            worktrees[worktree] = _OverrunRegistration(common_dir, branch, frozenset(pending))
         owner = record.get("session_id")
         indication = {"lane": label, "session_id": owner if isinstance(owner, str) else None, "state": "retained"}
         for target in eligible:
@@ -467,7 +479,7 @@ def _registered_overrun_lanes(
         active = [
             lane
             for lane in row["lanes"]
-            if repo is None or _active_lane_matches_scope(repo, lane["session_id"], assigned, worktrees)
+            if repo is None or _active_lane_matches_scope(repo, row["wi"], lane["session_id"], assigned, worktrees)
         ]
         shown = {lane["lane"] for lane in active}
         live_worktrees = {assigned.lane_worktrees.get((target, lane["session_id"])) for lane in active}
@@ -482,9 +494,14 @@ def _registered_overrun_lanes(
 
 
 def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
+    _require_wi_lists(record, "wis", "processed_wis")
     legacy = record.get("selection")
-    if "wis" not in record and isinstance(legacy, dict) and legacy.get("integrated") is True:
-        return set()
+    if "wis" not in record and legacy is not None:
+        if not isinstance(legacy, dict):
+            raise ValueError("旧形式の選定記録を解釈できない")
+        _require_wi_lists(legacy, "lane_wis", "processed_wis")
+        if legacy.get("integrated") is True:
+            return set()
     selection = lane_records.allocation(dict(record))
     if selection["integrated"]:
         return set()
@@ -494,18 +511,27 @@ def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
     return set(selected) - set(processed)
 
 
+def _require_wi_lists(record: dict[str, Any], *fields: str) -> None:
+    if any(field in record and not isinstance(record[field], list) for field in fields):
+        raise ValueError("割当のWIの記録はリストである必要がある")
+
+
 def _active_lane_matches_scope(
     repo: ConfiguredRepository,
+    wi: str,
     session_id: str,
     assigned: progress_evidence.Assignments,
-    worktrees: Mapping[pathlib.Path, tuple[pathlib.Path, str | None]],
+    worktrees: Mapping[pathlib.Path, _OverrunRegistration],
 ) -> bool:
     worktree = assigned.lane_worktrees.get((repo.key, session_id))
     registration = worktrees.get(worktree) if worktree is not None else None
     if registration is None:
         return True
-    common_dir, branch = registration
-    return common_dir == repo.common_dir and (repo.branch is None or branch is None or branch == repo.branch)
+    return (
+        registration.common_dir == repo.common_dir
+        and (repo.branch is None or registration.branch is None or registration.branch == repo.branch)
+        and (registration.pending is None or wi in registration.pending)
+    )
 
 
 def collect(
