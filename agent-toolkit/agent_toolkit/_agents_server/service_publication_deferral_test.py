@@ -69,6 +69,7 @@ async def test_publication_deferred_by_unfinished_turn_keeps_previous_owner_and_
         async with asyncio.timeout(60):
             with pytest.raises(service_rpc.HandoverDeferred, match=r"準備の取消: (aborted|released)") as deferred:
                 await deliver(new, "publish", {})
+            assert deferred.value.abort_acknowledged_for == (old["generation"], old["process"])
             assert "静止を待たせた操作: held" in str(deferred.value)
             assert deferred.value.next_action is not None and "現行の受付先をそのまま使う" in deferred.value.next_action
             assert "commit_update" not in sent and "abort_update" in sent
