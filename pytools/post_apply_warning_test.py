@@ -1,5 +1,3 @@
-"""完了時の警告を、実際の導入やサービス操作をせずに画面と同期記録で確かめる。"""
-
 import contextlib
 import json
 import logging
