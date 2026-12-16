@@ -44,9 +44,9 @@ async def _start(**arguments: Any) -> str:
 async def test_payg_orchestrator_start_shares_running_turn(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, handoff: bool
 ) -> None:
-    """初回は監督の起動引数、交代は明示的な引き継ぎを受けるstartを使う。  pyfltr: allow-comment
+    """初回はスーパーバイザーの起動引数、交代は明示的な引き継ぎを受けるstartを使う。  pyfltr: allow-comment
 
-    監督自身の交代は新規起動であり、handoff_fromとpayg_only_enginesは同時には渡せない。
+    スーパーバイザー自身の交代は新規起動であり、handoff_fromとpayg_only_enginesは同時には渡せない。
     どちらも起動が返った時点で、仮計上を別の会話状態として復元できなければならない。
     """
     _budget(monkeypatch, 100.0)
