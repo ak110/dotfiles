@@ -472,7 +472,7 @@ CI成功の通知も確認済み。
 
 常駐の処理ループのオーケストレーターの作業場で、1ターン目にスーパーバイザーの配送を処理させ、2ターン目に後任への引き継ぎを書かせる。
 判断の記録・処理済みの伝言ID・進行中の約束を`notes/`のファイルで模擬する。
-配送の文面は比べる版の`supervisor_lines.item_line`が出すものにそろえ、課題名の末尾の`-before`・`-after`で分ける。
+配送の文面は比べる版の`agent-toolkit/agent_toolkit/_atk/loop/supervisor_lines.py`の`item_line`が出すものにそろえ、課題名の末尾の`-before`・`-after`で分ける。
 
 - `wi3-correction-*`: 同じ配送に、時機外のリリースPRを指摘する疑問形のユーザーの発話、保留とbugfixを求める注記、方針の改訂済みの続報、別件の完了通知の4件を入れる。
 - `wi3-note-only-*`: 上限を超えたレーンの起動を知らせる注記だけの伝言（ユーザーの原文は`notes/user-utterance.md`）と、別件の完了通知。
