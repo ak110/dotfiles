@@ -162,12 +162,13 @@ def test_explicit_hold_survives_owner_exit(repo):
             identity = process_identity.ProcessIdentity.of(owner.pid)
             assert identity is not None
             trial = trial_worktree.create(repo, _target(), hold=True, owner=identity)
-            assert "所有" in trial_worktree.finish(trial.id, consumed=True).reason
+            (trial.path / "uncommitted.txt").write_text("未保存の成果", encoding="utf-8")
+            assert "所有" in trial_worktree.finish(trial.id, consumed=True, discard=True).reason
         finally:
             owner.terminate()
     _wait_gone(identity)
     assert "消費完了" in _retry()[0].reason
-    assert trial_worktree.finish(trial.id, consumed=True).removed
+    assert trial_worktree.finish(trial.id, consumed=True, discard=True).removed
     _assert_removed(repo, trial)
 
 
@@ -254,6 +255,7 @@ def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(re
         finished = trial_worktree.create(repo, area / "finished", branch=True, owner=identity)
         (finished.path / "build.ignored").write_text("生成物", encoding="utf-8")
         held = trial_worktree.create(repo, area / "held", owner=identity, hold=True)
+        (held.path / "uncommitted.txt").write_text("未統合の変更", encoding="utf-8")
         owners.append(identity)
         owner.communicate(timeout=10)
     _wait_gone(identity)
@@ -277,7 +279,7 @@ def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(re
     age()
     assert not managed_temp.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep).deleted
     assert held.path.is_dir()
-    assert trial_worktree.finish(held.id, consumed=True, expected_path=held.path).removed
+    assert trial_worktree.finish(held.id, consumed=True, discard=True, expected_path=held.path).removed
     _assert_removed(repo, held)
     assert git_repository.git_output(repo, "rev-parse", "main") == main_head
     assert git_repository.git_output(repo, "rev-parse", "lane-branch") == lane_commit
@@ -452,6 +454,7 @@ def test_sweep_retention_diagnostics_replace_previous_results(repo, monkeypatch)
         identity = process_identity.ProcessIdentity.of(owner.pid)
         assert identity
         held = trial_worktree.create(repo, _target("held"), owner=identity, hold=True)
+        (held.path / "uncommitted.txt").write_text("未保存", encoding="utf-8")
         finished = trial_worktree.create(repo, _target("done"), owner=identity)
         owner.communicate(timeout=10)
     _wait_gone(identity)
@@ -461,7 +464,7 @@ def test_sweep_retention_diagnostics_replace_previous_results(repo, monkeypatch)
     first = json.loads(report.read_text(encoding="utf-8"))
     assert first["retained"] == {held.id: "試行の消費完了が明示されていない"}
     assert datetime.datetime.fromisoformat(first["at"]).tzinfo
-    assert trial_worktree.finish(held.id, consumed=True).removed
+    assert trial_worktree.finish(held.id, consumed=True, discard=True).removed
     sweep.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep)
     assert json.loads(report.read_text(encoding="utf-8"))["retained"] == {}
 
@@ -576,4 +579,51 @@ def test_finish_handles_submodule_trial_worktree(repo, tmp_path, mode):
 
     removed = trial_worktree.finish(trial.id, discard=True)
     assert removed.removed
+    _assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("hold", [True, False])
+def test_sweep_auto_recovers_clean_integrated_trial_after_owner_exit(repo, monkeypatch, hold):
+    monkeypatch.setattr(resources, "process_references", lambda: [])
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
+        identity = process_identity.ProcessIdentity.of(owner.pid)
+        assert identity is not None
+        trial = trial_worktree.create(repo, _target(f"integrated-{hold}"), branch=True, hold=hold, owner=identity)
+        assert trial.ref is not None
+        (trial.path / "tracked.txt").write_text(f"統合済み成果-{hold}\n", encoding="utf-8")
+        git_repository.commit_all(trial.path, "統合される成果")
+        git_repository.run_git(repo, "merge", "--ff-only", trial.ref)
+        owner.communicate(timeout=10)
+    _wait_gone(identity)
+
+    results = _retry()
+    assert len(results) == 1 and results[0].removed
+    _assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("obstacle", ["unintegrated_commit", "dirty_tracked", "untracked_file", "owner_alive"])
+def test_sweep_retains_unintegrated_dirty_or_active_trial(repo, monkeypatch, obstacle):
+    monkeypatch.setattr(resources, "process_references", lambda: [])
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
+        identity = process_identity.ProcessIdentity.of(owner.pid)
+        assert identity is not None
+        trial = trial_worktree.create(repo, _target(f"retain-{obstacle}"), branch=True, hold=True, owner=identity)
+        if obstacle == "unintegrated_commit":
+            (trial.path / "tracked.txt").write_text("未統合\n", encoding="utf-8")
+            git_repository.commit_all(trial.path, "未統合コミット")
+        elif obstacle == "dirty_tracked":
+            (trial.path / "tracked.txt").write_text("未commit変更\n", encoding="utf-8")
+        elif obstacle == "untracked_file":
+            (trial.path / "new.txt").write_text("未追跡\n", encoding="utf-8")
+        if obstacle == "owner_alive":
+            results = _retry()
+            assert len(results) == 1 and not results[0].removed and "所有プロセスが生存" in results[0].reason
+            assert trial.path.is_dir()
+        owner.communicate(timeout=10)
+    _wait_gone(identity)
+    if obstacle != "owner_alive":
+        results = _retry()
+        assert len(results) == 1 and not results[0].removed
+        assert trial.path.is_dir()
+    assert trial_worktree.finish(trial.id, consumed=True, discard=True).removed
     _assert_removed(repo, trial)

@@ -176,13 +176,44 @@ def _repo(record: registry.Record) -> pathlib.Path:
     return record.common
 
 
-def _ensure_available(record: registry.Record) -> None:
+def _ensure_owners_gone(record: registry.Record) -> None:
     if record.owner is not None and record.owner.exists():
         raise _Retained("試行の所有プロセスが生存している")
     if any(consumer.exists() for consumer in record.consumers):
         raise _Retained("試行の消費プロセスが生存している")
+
+
+def _ensure_available(record: registry.Record) -> None:
+    _ensure_owners_gone(record)
     if record.hold and record.phase != "creating":
         raise _Retained("試行の消費完了が明示されていない")
+
+
+def _integrated_branch_refs(repo: pathlib.Path) -> list[str]:
+    refs: list[str] = []
+    origin_head = _git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", allowed=(0, 1))
+    if origin_head.returncode == 0:
+        ref = origin_head.stdout.decode("utf-8", errors="surrogateescape").strip()
+        if ref:
+            refs.append(ref)
+    remotes = _git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin", allowed=(0, 1))
+    if remotes.returncode == 0:
+        for line in remotes.stdout.decode("utf-8", errors="surrogateescape").splitlines():
+            if line and line != "refs/remotes/origin/HEAD" and line not in refs:
+                refs.append(line)
+    entries = worktrees.list_worktrees(repo, timeout=command.LOCAL_QUERY_TIMEOUT_SECONDS)
+    if entries and not entries[0].bare and entries[0].head_ref:
+        main_ref = entries[0].head_ref
+        if main_ref.startswith("refs/heads/") and not main_ref.startswith(registry.REF_PREFIX) and main_ref not in refs:
+            refs.append(main_ref)
+    return refs
+
+
+def _is_integrated_into_tracked_branch(repo: pathlib.Path, head: str) -> bool:
+    for ref in _integrated_branch_refs(repo):
+        if _git(repo, "merge-base", "--is-ancestor", head, ref, allowed=(0, 1)).returncode == 0:
+            return True
+    return False
 
 
 class _InvocationReferences:
@@ -469,7 +500,13 @@ def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty
     return b"init\0" + digest.digest(), sub_dirty
 
 
-def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool) -> _Snapshot:
+def _snapshot(
+    record: registry.Record,
+    admin: pathlib.Path,
+    *,
+    allow_dirty: bool,
+    allow_integrated_head: bool = False,
+) -> _Snapshot:
     """処分の判定に使う状態を返す。 pyfltr: allow-comment
 
     無視対象は試行の中で生じた生成物として名前だけを照合し、処分の明示なしでも捨ててよい。
@@ -516,7 +553,7 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
         else:
             changed = True
     head = registry.oid(_line(path, "rev-parse", "--verify", "HEAD"))
-    if not allow_dirty and (changed or untracked or head != record.initial):
+    if not allow_dirty and (changed or untracked or (head != record.initial and not allow_integrated_head)):
         raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
     submodule_digests: list[bytes] = []
     submodule_dirty = False
@@ -643,10 +680,12 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
 
 def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = False) -> Result:
     trial = record.trial
-    _ensure_available(record)
+    _ensure_owners_gone(record)
     owner = _recovering_owner(record)
     repo = _repo(record)
     entry = _verify_entry(record, repo)
+    if entry is None:
+        _ensure_available(record)
     if entry is not None:
         _ensure_unused(record, owner)
         admin = _admin(record)
@@ -663,8 +702,19 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise _Retained("試行所有の証拠が一致しない")
         if record.phase == "creating":
             raise ValueError("試行の作成完了を確認できない")
-        allow_dirty = discard or record.discard or record.snapshot is not None
-        snap = _snapshot(record, admin, allow_dirty=allow_dirty)
+        head_oid = registry.oid(_line(trial.path, "rev-parse", "--verify", "HEAD"))
+        integrated = _is_integrated_into_tracked_branch(repo, head_oid)
+        if record.hold and record.phase != "creating":
+            if not integrated:
+                raise _Retained("試行の消費完了が明示されていない")
+            try:
+                snap = _snapshot(record, admin, allow_dirty=False, allow_integrated_head=True)
+            except _Retained as error:
+                raise _Retained("試行の消費完了が明示されていない") from error
+            record = dataclasses.replace(record, hold=False)
+        else:
+            allow_dirty = discard or record.discard or record.snapshot is not None
+            snap = _snapshot(record, admin, allow_dirty=allow_dirty, allow_integrated_head=integrated)
         snapshot, dirty = snap.state, snap.dirty
         if record.snapshot is not None and record.snapshot != snapshot:
             raise _Retained("試行が記録した処分状態から変化した")
@@ -675,7 +725,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
                 registry.save(file, dataclasses.replace(record, snapshot=snapshot))
             raise _Retained("Gitでロック中")
         if record.phase != "removing":
-            record = dataclasses.replace(record, phase="removing", owner=None, snapshot=snapshot)
+            record = dataclasses.replace(record, phase="removing", owner=None, hold=False, snapshot=snapshot)
             registry.save(file, record)
         _ensure_available(record)
         current = _verify_entry(record, repo)
