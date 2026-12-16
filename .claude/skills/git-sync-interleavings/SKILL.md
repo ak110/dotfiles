@@ -250,4 +250,4 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
   WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`_atk_update`を合わせる。
-- 2026年12月1日〜14日の追従実行履歴は`docs/development/audit-records-interleavings.md`にある。
+- 2026年12月1日〜14日の追従実行履歴は`docs/development/audit-records-interleavings.md`「.claude/skills/git-sync-interleavings/SKILL.md：追従：2026年12月1日〜14日」にある。

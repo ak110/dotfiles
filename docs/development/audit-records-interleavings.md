@@ -2,7 +2,7 @@
 
 形式検証スキル（`.claude/skills/*-interleavings/SKILL.md`）の対象変更に伴う過去の追従検証の実行記録を収録する。
 
-## `.claude/skills/git-sync-interleavings/SKILL.md`：追従履歴：2026年12月1日〜14日
+## .claude/skills/git-sync-interleavings/SKILL.md：追従：2026年12月1日〜14日
 
 - 2026年12月1日から5日までの対象の変更（共有設定の合成、時刻の表示、一括指定の復元と境界分離、受信の分離、着手識別子、`push_with_retry`、`upstream_advanced`など）の後は、全6シナリオ（1,639通り）を再実行した。
   当時の既知の反例（`separate-clones`の98通り）のほかに違反はなかった。
