@@ -303,6 +303,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "コマンドの不具合や誤判定時に、うっかり対策のチェック（--reviewed-head不一致、WI: trailer欠落、"
             "input_digest不一致、選定原本の事前検査、稼働担当検出、merge後の未検証停止）を警告へ降格して続行する。"
+            "--run-verificationを併用した場合もリポジトリの必須検査は実行し、失敗すれば統合を止める。"
             "未commit変更・レーン側の未追跡ファイル・統合の差分と衝突する統合先の未追跡ファイル・Git中断状態・統合先HEAD前進・ff不可・他会話のリース保護は維持する。"
         ),
     )
