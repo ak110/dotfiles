@@ -11,6 +11,6 @@ description: >
 
 | 場面 | 判定の前に読む資料 |
 | --- | --- |
-| WIの種類と起動・公開・引き継ぎの担当を調べる | references/workflow-overview.md |
-| 工程の入力と返却を確認する | references/workflow-phases.md |
-| 文書の置き場所、起動時・圧縮後・委譲先への読込を確かめる | references/agent-documents.md |
+| WIの種類と起動・公開・引き継ぎの担当を調べる | `agent-toolkit:workflow-map/references/workflow-overview.md` |
+| 工程の入力と返却を確認する | `agent-toolkit:workflow-map/references/workflow-phases.md` |
+| 文書の置き場所、起動時・圧縮後・委譲先への読込を確かめる | `agent-toolkit:workflow-map/references/agent-documents.md` |

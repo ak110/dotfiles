@@ -86,7 +86,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 
 ## 選定
 
-判定前に`agent-toolkit:process-wi-selection/SKILL.md`の同名の節を読み、適用する。
+選定工程では、判定前に`agent-toolkit:process-wi-selection/SKILL.md`の同名の節を読み、適用する。
 
 ## レーン分けと配分
 
