@@ -54,6 +54,7 @@ from agent_toolkit._atk.wait_ci_polling import (
     wait_for_ci,
 )
 from agent_toolkit._atk.wait_ci_records import (
+    _FIXED_CI_RECORD,
     _INFERRED_GITLAB_HOST,
     _NEXT_ACTION_INTERRUPTED,
     _NEXT_ACTION_SHA_RESOLUTION,
@@ -366,7 +367,7 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
             next_action = (
                 "`--write-baseline`の保存先ディレクトリが存在し書き込めることを確かめて再実行する"
                 if isinstance(exc, OSError)
-                else _forge_error_next_action(args.repo)
+                else _forge_error_next_action(args.repo, exc)
             )
             return _finish(EXIT_GH_ERROR, next_action)
         print(f"[wait_ci] baseline保存: {args.write_baseline} ({len(baseline.run_ids)}件)")
@@ -442,7 +443,7 @@ def _wait_from_record(args: argparse.Namespace, baseline: CiBaseline, path: path
             except OSError as exc:
                 print(f"[wait_ci] 待機記録の準備に失敗: {exc}", file=sys.stderr)
                 return _finish(EXIT_GH_ERROR, "対象に一致する書込可能な待機記録を指定して再実行する")
-    with _failed_tests.enabled(args.repo, _failure_log_dir(path)):
+    with _FIXED_CI_RECORD.set(path is not None), _failed_tests.enabled(args.repo, _failure_log_dir(path)):
         return wait_for_ci(
             baseline.sha,
             args.timeout,

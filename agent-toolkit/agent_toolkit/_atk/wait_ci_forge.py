@@ -16,6 +16,7 @@ from agent_toolkit._atk.wait_ci_records import (
     _GH_JSON_FIELDS,
     _INFERRED_GITLAB_HOST,
     FollowTarget,
+    GitLabNotFound,
     JobRecord,
     RepositoryTarget,
     RunDiscovery,
@@ -610,7 +611,13 @@ def _run_forge_json_command(
         if failure.kind == "decode":
             return RunListError(f"{description} returned non-UTF-8 output: {failure.detail}")
         if failure.kind == "exit":
-            return RunListError(f"{description} failed (exit={failure.returncode}): {failure.stderr.strip()}")
+            kind = (
+                GitLabNotFound
+                if command[0] == "glab"
+                and re.search(r"\b(?:HTTP\s+404\b|404\s+(?:[a-z]+\s+)?Not Found\b)", failure.stderr, re.IGNORECASE)
+                else RunListError
+            )
+            return kind(f"{description} failed (exit={failure.returncode}): {failure.stderr.strip()}")
         return RunListError(f"{description} returned invalid JSON: {failure.detail}")
 
     return _json_command.run(command, subprocess_timeout, error_factory=error_factory, env=env, retry_read=True)

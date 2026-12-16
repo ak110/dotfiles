@@ -197,7 +197,7 @@ def _wait_for_completion(
             prefix = "後続run取得失敗" if follow_mode else "run list error"
             _print(elapsed, f"{prefix} (attempt {consecutive_failures}): {exc}")
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository)), [], elapsed
+                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc)), [], elapsed
             sleep_fn(poll_interval)
             continue
         elapsed = now_fn() - start
@@ -333,7 +333,7 @@ def wait_for_ci(
                 listed = _glab_published_pipelines(repository, ref, sha, subprocess_timeout)
             except RunListError as exc:
                 _print(0.0, f"GitLabの監視対象の照会に失敗: {exc}")
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository))
+                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc))
             if all(item["id"] in baseline_ids for item in listed):
                 target = _parse_repository(repository)
                 project = f"{target.authority}/{target.project_path}" if target.hostname is not None else target.project_path
@@ -360,7 +360,7 @@ def wait_for_ci(
     )
 
     while True:
-        last_call_failed = False
+        failure: RunListError | None = None
         try:
             runs, jobs, superseded_ids, issues = _fetch_snapshot(sha, run_list_fn, job_list_fn, excluded_ids=baseline_ids)
             expected_ids -= superseded_ids
@@ -373,15 +373,15 @@ def wait_for_ci(
             consecutive_failures = 0
         except RunListError as exc:
             consecutive_failures += 1
-            last_call_failed = True
+            failure = exc
             _print(now_fn() - start, f"run list error (attempt {consecutive_failures}): {exc}")
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return _finish(EXIT_GH_ERROR, discovery_recovery)
+                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc, fallback=discovery_recovery))
         elapsed = now_fn() - start
         if elapsed >= registration_grace:
-            if last_call_failed:
+            if failure is not None:
                 _print(elapsed, "CI実行一覧またはジョブ一覧の取得失敗により期待run集合を確定できないまま登録猶予が経過")
-                return _finish(EXIT_GH_ERROR, discovery_recovery)
+                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure, fallback=discovery_recovery))
             if not expected_ids:
                 _print(elapsed, f"run未登録のまま登録猶予{registration_grace:.0f}秒超過")
                 return _finish(EXIT_NO_RUNS, _NEXT_ACTION_NO_RUNS)
@@ -470,9 +470,8 @@ def _follow_cancelled(
     expected_ids: set[int] = set()
     grace_start: float | None = None
     consecutive_failures = 0
-    last_call_failed = False
     while True:
-        last_call_failed = False
+        failure: RunListError | None = None
         try:
             target = follow_target_fn(original_sha)
             if target.relation == "diverged":
@@ -495,19 +494,19 @@ def _follow_cancelled(
             consecutive_failures = 0
         except RunListError as exc:
             consecutive_failures += 1
-            last_call_failed = True
+            failure = exc
             elapsed = now_fn() - start
             _print(elapsed, f"後続run取得失敗 (attempt {consecutive_failures}): {exc}")
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository))
+                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc))
         elapsed = now_fn() - start
         if follow_shas and grace_start is None:
             grace_start = now_fn()
             _print(elapsed, f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始")
         if grace_start is not None and (now_fn() - grace_start) >= registration_grace:
-            if last_call_failed:
+            if failure is not None:
                 _print(elapsed, "後続run取得失敗により期待run集合を確定できないまま登録猶予が経過")
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository))
+                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure))
             _print(elapsed, f"後続run集合確定（SHA{len(follow_shas)}件・run{len(expected_ids)}件）")
             break
         if elapsed >= remaining_timeout:
