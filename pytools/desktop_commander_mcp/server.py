@@ -1,6 +1,7 @@
 # 出所: https://github.com/kuraneko1/gemini-desktop-commander-mcp の proxy/server.py
 # （commit c47a6a8496ab16252b587a8db16ce51964c2d896）。
-# dotfilesでの変更は、承認画面のCSPからform-actionを外した1か所だけで、該当箇所にコメントを付けた。
+# dotfilesでの変更は、承認画面のCSPからform-actionを外したことと、上流への中継で失われたセッションを
+# 作り直す（_sessions.py）ことの2つで、該当箇所にコメントを付けた。
 # 許諾表示（MIT License）:
 #
 # MIT License
@@ -64,7 +65,6 @@ import base64
 import hashlib
 import hmac
 import html as _htmlmod
-import http.client
 import json
 import os
 import re
@@ -73,6 +73,8 @@ import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from pytools.desktop_commander_mcp._sessions import SESSION_HEADER, UpstreamSessions
 
 LISTEN_HOST = os.environ.get("MCP_PROXY_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("MCP_PROXY_PORT", "8020"))
@@ -267,6 +269,8 @@ HOP_BY_HOP = {
 }
 
 _lock = threading.Lock()
+# dotfilesでの変更: 上流への中継を、失われたセッションを作り直すUpstreamSessionsに任せる。
+_upstream = UpstreamSessions(UPSTREAM_HOST, UPSTREAM_PORT)
 
 
 def _read_secret(path):
@@ -911,10 +915,9 @@ class Handler(BaseHTTPRequestHandler):
         fwd = {k: v for k, v in self.headers.items()
                if k.lower() not in HOP_BY_HOP and k.lower() != "cookie"}
         fwd["Connection"] = "close"
+        session = self.headers.get(SESSION_HEADER)
         try:
-            conn = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=120)
-            conn.request(self.command, "/mcp", body=body, headers=fwd)
-            resp = conn.getresponse()
+            conn, resp, head = _upstream.forward(self.command, body, fwd)
         except OSError as e:
             print(f"{self.address_string()} upstream error: {e}")
             return _send_json(self, 502, {"error": "upstream unavailable"})
@@ -923,9 +926,13 @@ class Handler(BaseHTTPRequestHandler):
             for k, v in resp.getheaders():
                 if k.lower() in HOP_BY_HOP:
                     continue
+                if session and k.lower() == SESSION_HEADER.lower():
+                    v = session  # 作り直した後も、クライアントには元のIDを見せる。
                 self.send_header(k, v)
             self.send_header("Connection", "close")
             self.end_headers()
+            if head:
+                self.wfile.write(head)
             while True:
                 chunk = resp.read(65536)
                 if not chunk:
