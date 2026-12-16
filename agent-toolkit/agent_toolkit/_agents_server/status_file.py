@@ -14,7 +14,7 @@ import pathlib
 import time
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, load_breakdown, retained_results
+from agent_toolkit._agents_server import context_usage, load_breakdown, result_projection, retained_results
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.notice_inbox import PendingNotice, consume_notices, read_notices
 from agent_toolkit._agents_server.retained_results import read_retained_result, take_result
@@ -979,6 +979,7 @@ def _serialize_retained_session(session: SessionState | SessionResumeState) -> d
         "output_updated_at": session.output_updated_at,
         **context_usage.fields(session.context_tokens, session.context_window),
         **quota_failure.status_field(session.status, session.error, session.engine),
+        **result_projection.terminal_error_field(session.status, session.error),
     }
 
 

@@ -121,7 +121,6 @@ class AntigravityManager(CliTurnManager):
     NAME = "Antigravity CLI"
     LOG = logging.getLogger("agent-toolkit.agents-server.antigravity")
     INTERACTIVE_STDIO = True
-    RUN_TIMEOUT = 3600
     RECORD_INPUT = True
     system_prompt = staticmethod(_system_prompt)
 

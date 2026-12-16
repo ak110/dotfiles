@@ -330,6 +330,8 @@ def retained_session(root_session_id: str, session_id: str, *, owner_status_file
     )
     if "agent_message" in result:
         session["agent_message"] = result["agent_message"]
+    if result_projection.nonempty_error(result.get("error")):
+        session["error"] = result["error"]
     add_output_activity(session)
     return session
 
