@@ -94,6 +94,54 @@ _MISSING_RELEASE = re.compile(
 _MISSING_PATH_ENTRY = re.compile(r"PATH 整理: ユーザー PATH に存在しないエントリーを検出: \S.* \(展開: (?P<expanded>.+?)\)。")
 
 
+_UPDATE_LOG_LINE = re.compile(r" run=(?P<run>\S+) (?P<level>[A-Z]+) (?P<message>.*)$")
+_PATH_STEP = "ユーザー PATH 整理 (Windows)"
+_PATH_STEP_LABEL = re.compile(rf"\[(?P<step_id>\d+/\d+)\] {re.escape(_PATH_STEP)}(?: (?P<duration>\(\d+\.\d+秒\)))?")
+_PATH_REPAIR_HINT = "再導入の予定が無ければWindowsの「環境変数」でユーザーのPathからこのエントリーを削除する"
+_PATH_ORIGINAL_WARNING = re.compile(_MISSING_PATH_ENTRY.pattern + re.escape(_PATH_REPAIR_HINT))
+_PATH_WARNING_SUMMARY = f"警告が出た工程: {_PATH_STEP}。各工程の警告にある原因を解消し、`update-dotfiles`を再実行する"
+
+
+def _windows_path_summary_indexes(lines: list[str], home: pathlib.Path) -> set[int]:
+    states: dict[str, str] = {}
+    accepted = set()
+    for index, line in enumerate(lines):
+        if (match := _UPDATE_LOG_LINE.search(line)) is None:
+            continue
+        run, level, text = match["run"], match["level"], match["message"].strip()
+        state = states.get(run)
+        if level == "INFO":
+            if (step := _PATH_STEP_LABEL.fullmatch(text)) is not None:
+                states.pop(run, None)
+                if step["duration"] is not None and index:
+                    previous = _UPDATE_LOG_LINE.search(lines[index - 1])
+                    if (
+                        previous is not None
+                        and previous["run"] == run
+                        and previous["level"] == "INFO"
+                        and previous["message"].strip() == f"[{step['step_id']}] {_PATH_STEP}"
+                    ):
+                        states[run] = "path"
+            elif text.startswith("完了: "):
+                if state == "evidence":
+                    states[run] = "complete"
+                else:
+                    states.pop(run, None)
+            elif text.startswith(("post-apply開始", "post-apply終了: ", "[")):
+                states.pop(run, None)
+        elif level == "WARNING":
+            if text == _PATH_WARNING_SUMMARY:
+                if states.pop(run, None) == "complete":
+                    accepted.add(index)
+            elif (
+                state in {"path", "evidence"}
+                and _PATH_ORIGINAL_WARNING.fullmatch(text) is not None
+                and _is_expected_log_warning(text, home, "windows")
+            ):
+                states[run] = "evidence"
+    return accepted
+
+
 def _is_expected_log_warning(
     message: str, home: pathlib.Path, platform_name: str, unpublished_release_tags: frozenset[str] = frozenset()
 ) -> bool:
@@ -153,8 +201,10 @@ def verify_update_logs(
                     records = published if match["published"] else isolated
                     records.setdefault(match["run"], set()).add(match["target"])
     for path, lines in logs.items():
+        path_summaries = _windows_path_summary_indexes(lines, home) if platform_name == "windows" else set()
         for index, line in enumerate(lines):
-            if (match := re.search(r" run=(?P<run>\S+) (?P<level>WARNING|ERROR|CRITICAL) (?P<message>.*)$", line)) is None:
+            match = _UPDATE_LOG_LINE.search(line)
+            if match is None or match["level"] not in {"WARNING", "ERROR", "CRITICAL"} or index in path_summaries:
                 continue
             if match["level"] == "WARNING" and _is_expected_log_warning(
                 match["message"].strip(), home, platform_name, unpublished_release_tags

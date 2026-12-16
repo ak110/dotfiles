@@ -148,7 +148,9 @@ def test_run_does_not_migrate_when_verification_fails(monkeypatch, tmp_path: Pat
     assert setup_claude_cli.run() == post_apply_outcome.PostApplyOutcome()
 
 
-def test_run_skips_all_work_when_windows_process_is_running(monkeypatch, tmp_path: Path) -> None:
+def test_run_skips_all_work_when_windows_process_is_running(
+    monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     running = [setup_cli_common.CliProcess(1, setup_cli_common.Evidence.STARTED, "claude.exe")]
     monkeypatch.setattr(setup_claude_cli.setup_cli_common, "find_windows_cli_processes", lambda *args, **kwargs: running)
@@ -159,6 +161,7 @@ def test_run_skips_all_work_when_windows_process_is_running(monkeypatch, tmp_pat
     )
 
     assert not setup_claude_cli.run().changed
+    assert any(record.levelname == "WARNING" and "導入を次回へ延期" in record.message for record in caplog.records)
 
 
 @pytest.mark.parametrize(

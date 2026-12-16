@@ -212,6 +212,7 @@ class TestReadTargetInfo:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
+        caplog: pytest.LogCaptureFixture,
     ):
         """marketplace.json がない場合は対象 plugin なしでスキップし、claude CLI を一切呼ばない。"""
         monkeypatch.setattr(_install_claude_plugins, "_read_installed_plugins_from_file", lambda: None)
@@ -229,3 +230,6 @@ class TestReadTargetInfo:
         changed = _install_claude_plugins.run().changed
         assert changed is False
         assert not calls
+        assert any(
+            record.levelname == "WARNING" and "marketplace.json の読み込みに失敗" in record.message for record in caplog.records
+        )
