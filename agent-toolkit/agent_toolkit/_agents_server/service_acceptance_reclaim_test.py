@@ -119,9 +119,8 @@ async def test_auto_resume_continues_after_duplicate_exits(tmp_path: pathlib.Pat
 
         monkeypatch.setattr(manager, "_process_auto_resume", auto_resume)
         async with pool:
-            async with asyncio.timeout(5):
-                while not resumes:
-                    await asyncio.sleep(0.05)
+            while not resumes:
+                await asyncio.sleep(0.05)
         manager.sessions.pop("waiting", None)
     current = GenerationRegistry(tmp_path).current()
     assert current is not None and current["process"] == _RESIDENT

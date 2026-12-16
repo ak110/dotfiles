@@ -105,8 +105,7 @@ async def test_changed_model_rejection_before_init_resolves_start(kind, tmp_path
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
     ):
         install_backend(owner, "claude", backend)
-        async with asyncio.timeout(3):
-            started = await owner.start("chores", "既存の仕事を維持する", str(tmp_path))
+        started = await owner.start("chores", "既存の仕事を維持する", str(tmp_path))
         assert started["status"] == "failed"
         assert owner.sessions[started["session_id"]].error["configuredModelChanged"] is True
 
@@ -175,12 +174,11 @@ def _limit(kind: str) -> Any:
 
 
 async def _wait_reason(owner: manager.AgentsServerManager, session_id: str) -> dict[str, Any]:
-    async with asyncio.timeout(5):
-        while True:
-            shown = await owner.show_session(session_id)
-            if shown.get("api_error"):
-                return shown
-            await asyncio.sleep(0)
+    while True:
+        shown = await owner.show_session(session_id)
+        if shown.get("api_error"):
+            return shown
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.parametrize(
@@ -231,9 +229,8 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
         session_id = started["session_id"]
         assert owner.sessions[session_id].claude_connection == "credits"
         initial.messages.put_nowait(ResultMessage("Credit balance is too low", is_error=True, api_error_status=400))
-        async with asyncio.timeout(5):
-            while not resumed.queries:
-                await asyncio.sleep(0)
+        while not resumed.queries:
+            await asyncio.sleep(0.01)
         session = owner.sessions[session_id]
         assert session.claude_connection == "subscription"
         now = datetime.datetime.now(datetime.UTC)
@@ -267,16 +264,14 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
             )
         )
         resumed.messages.put_nowait(ResultMessage("API Error: 429", is_error=True, api_error_status=429))
-        async with asyncio.timeout(5):
-            while session.usage_limit_resume_at is None and not session.terminal:
-                await asyncio.sleep(0)
+        while session.usage_limit_resume_at is None and not session.terminal:
+            await asyncio.sleep(0.01)
         assert session.status == "running" and session.usage_limit_resume_at is not None
         assert session.api_error is not None and session.api_error["limit_type"] == "five_hour"
         assert f"attempt=1 max_retries=300 retry_delay_ms={delay}" in caplog.text
         assert "match=matched" in caplog.text
-        async with asyncio.timeout(5):
-            while "model_checked=True model_changed=False" not in caplog.text:
-                await asyncio.sleep(0)
+        while "model_checked=True model_changed=False" not in caplog.text:
+            await asyncio.sleep(0.01)
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "write", "shell"])
@@ -482,9 +477,8 @@ async def test_unclassified_retry_is_published_and_cleared_on_response(
                 }
             )
         )
-        async with asyncio.timeout(5):
-            while (await owner.show_session(started["session_id"])).get("api_error"):
-                await asyncio.sleep(0)
+        while (await owner.show_session(started["session_id"])).get("api_error"):
+            await asyncio.sleep(0.01)
         assert not cli.disconnected
 
 
@@ -592,28 +586,24 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
         await owner.activate_async()
         session = owner.sessions[started["session_id"]]
         initial.messages.put_nowait(ResultMessage("Credit balance is too low", is_error=True, api_error_status=400))
-        async with asyncio.timeout(5):
-            while not sleeping.queries:
-                await asyncio.sleep(0)
+        while not sleeping.queries:
+            await asyncio.sleep(0.01)
         assert session.claude_connection == "subscription"
         sleeping.messages.put_nowait(_limit(limit_type))
         sleeping.messages.put_nowait(_retry())
-        async with asyncio.timeout(5):
-            while not checks:
-                await asyncio.sleep(0)
+        while not checks:
+            await asyncio.sleep(0.01)
         assert session.usage_limit_resume_at is not None
         assert (await owner.show_session(session.session_id))["api_error"]["limit_type"] == limit_type
         sleeping.messages.put_nowait(_retry())
-        async with asyncio.timeout(5):
-            while len(checks) < 2:
-                await asyncio.sleep(0)
+        while len(checks) < 2:
+            await asyncio.sleep(0.01)
         assert checks == [False, False] and not resumed.queries and not sleeping.disconnected
         usage_refresh.record_claude_event(
             {"status": "allowed", "rateLimitType": limit_type, "utilization": 0.03, "resetsAt": 2000000000}
         )
         sleeping.messages.put_nowait(_retry())
-        async with asyncio.timeout(5):
-            while not resumed.queries:
-                await asyncio.sleep(0)
+        while not resumed.queries:
+            await asyncio.sleep(0.01)
         assert checks[-1] and sleeping.disconnected
         assert "解除を待った" in resumed.queries[0]

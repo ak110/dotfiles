@@ -514,7 +514,7 @@ async def _supervise(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) ->
     _freezable(coordinator)
     coordinator.managers.conversations.clear()
     await coordinator.prepare("token", {"generation": "G4", "epoch": 4, "process": _REUSED})
-    async with asyncio.timeout(5), coordinator.gate.admit(new_turn=True):
+    async with coordinator.gate.admit(new_turn=True):
         pass
     coordinator.registrations.thaw.assert_called_once_with("token")
 

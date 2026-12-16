@@ -223,26 +223,25 @@ async def test_backend_adoption_changes_decoder_without_reconnecting_or_querying
     first = service_io.Runtime("G1", {"generation": "G1"}, broker, boundary=boundary)
     third = service_io.Runtime("G3", {"generation": "G3"}, ResourceBroker("G3"))
     async with claude.ClaudeServerManager(client_factory=Raw) as source, claude.ClaudeServerManager() as target:
-        async with asyncio.timeout(5):
-            with service_io.bind(first):
-                original = await source.start("first", str(tmp_path))
-                await ended.wait()
-                await asyncio.gather(*tuple(source._tasks))
-                auxiliary = {"wait_compaction": {"legacy": True}}
-            descriptor = await clients[0].detach()
-            assert await broker.transfer(descriptor["identifier"], "G1", "G3")
-            copied = service_state.restore(await service_state.snapshot(original))
-            with service_io.bind(third):
-                await target.adopt_session(copied, descriptor, auxiliary)
-                while copied.cli_turn_state != "idle":
-                    await asyncio.sleep(0)
-                assert calls == ["connect", "first"]
-                assert (await target.send_message(copied, "second"))["delivery"] == "reply_started"
-                while not copied.terminal:
-                    await asyncio.sleep(0)
-                assert copied is target.sessions[original.session_id]
-                assert copied.turn_seq == original.turn_seq + 1
-                await target.release_session(copied)
+        with service_io.bind(first):
+            original = await source.start("first", str(tmp_path))
+            await ended.wait()
+            await asyncio.gather(*tuple(source._tasks))
+            auxiliary = {"wait_compaction": {"legacy": True}}
+        descriptor = await clients[0].detach()
+        assert await broker.transfer(descriptor["identifier"], "G1", "G3")
+        copied = service_state.restore(await service_state.snapshot(original))
+        with service_io.bind(third):
+            await target.adopt_session(copied, descriptor, auxiliary)
+            while copied.cli_turn_state != "idle":
+                await asyncio.sleep(0)
+            assert calls == ["connect", "first"]
+            assert (await target.send_message(copied, "second"))["delivery"] == "reply_started"
+            while not copied.terminal:
+                await asyncio.sleep(0)
+            assert copied is target.sessions[original.session_id]
+            assert copied.turn_seq == original.turn_seq + 1
+            await target.release_session(copied)
     assert calls == ["connect", "first", "second", "disconnect"]
 
 

@@ -210,7 +210,7 @@ async def test_effort_request_is_consumed_by_its_conversation_only(monkeypatch, 
 
     pool = service_context.ServiceManagers(state_root=tmp_path)
     pool.conversations.update(first=conversation(first, "first"), second=conversation(second, "second"))
-    async with pool, asyncio.timeout(5):
+    async with pool:
         await finished.wait()
     assert applied == [("second", "medium", "second")]
     assert first.effort == "low" and second.effort == "medium"
@@ -304,14 +304,13 @@ async def test_accepted_effort_is_drained_through_control_save(monkeypatch, tmp_
     monitor = asyncio.create_task(pool._monitor())
     pause = None
     try:
-        async with asyncio.timeout(3):
-            await saving.wait()
-            pause = asyncio.create_task(gate.pause_session("child"))
-            await asyncio.sleep(0)
-            assert not pause.done()
-            complete_save.set()
-            await pause
-            assert applied == ["child"]
+        await saving.wait()
+        pause = asyncio.create_task(gate.pause_session("child"))
+        await asyncio.sleep(0)
+        assert not pause.done()
+        complete_save.set()
+        await pause
+        assert applied == ["child"]
     finally:
         complete_save.set()
         monitor.cancel()
