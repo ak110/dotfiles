@@ -545,11 +545,12 @@ def _rotations(supervisor: sv.Supervisor) -> list[str]:
 
 def test_distribution_updates_in_a_burst_rotate_once_after_they_settle(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    _boundary(supervisor, ops, NOW + 10, "gen-2")
+    base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
+    _boundary(supervisor, ops, base + 10, "gen-2")
     assert not ops.stopped, "最初に不一致を見た区切りでは交代しない"
     for index, minute in enumerate((3, 6), start=3):
-        _boundary(supervisor, ops, NOW + 10 + minute * 60, f"gen-{index}")
-    last_change = NOW + 10 + 6 * 60
+        _boundary(supervisor, ops, base + 10 + minute * 60, f"gen-{index}")
+    last_change = base + 10 + 6 * 60
     _boundary(supervisor, ops, last_change + sv.DISTRIBUTION_QUIET_SECONDS - 1, "gen-4")
     assert not ops.stopped, "最後の変化から静かになるまで交代しない"
     _boundary(supervisor, ops, last_change + sv.DISTRIBUTION_QUIET_SECONDS, "gen-4")
@@ -562,7 +563,7 @@ def test_distribution_updates_in_a_burst_rotate_once_after_they_settle(tmp_path:
 
 def test_distribution_updates_that_never_settle_rotate_after_the_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    first = NOW + 10
+    first = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS + 10
     now = first
     for index in range(2, 100):
         now = first + (index - 2) * 300
@@ -580,16 +581,43 @@ def test_distribution_updates_that_never_settle_rotate_after_the_limit(tmp_path:
     assert len(ops.stopped) == 1, "続く変化は新しい不一致として扱う"
 
 
+def test_distribution_update_waits_for_minimum_generation_age(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    _boundary(supervisor, ops, NOW + 10, "gen-2")
+    _boundary(supervisor, ops, NOW + 10 + sv.DISTRIBUTION_LIMIT_SECONDS, "gen-2")
+    assert not ops.stopped, "上限を過ぎても最小稼働時間に達するまでは交代しない"
+    _boundary(supervisor, ops, NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS - 60, "gen-2")
+    assert not ops.stopped, "119分では交代しない"
+    _boundary(supervisor, ops, NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS - 1, "gen-2")
+    assert not ops.stopped, "最小稼働時間の1秒前では交代しない"
+    _boundary(supervisor, ops, NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS, "gen-2")
+    assert ops.stopped == [orchestrator]
+    assert _rotations(supervisor) == ["配布物の更新"]
+    assert supervisor.state.distribution == "gen-2" and supervisor.state.distribution_seen is None
+
+
+def test_distribution_update_near_minimum_age_still_waits_for_quiet(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    near = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS - 300
+    _boundary(supervisor, ops, near, "gen-2")
+    _boundary(supervisor, ops, NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS, "gen-2")
+    assert not ops.stopped, "最小稼働時間に達しても最後の変化から静かになるまで交代しない"
+    _boundary(supervisor, ops, near + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
+    assert ops.stopped == [orchestrator]
+    assert _rotations(supervisor) == ["配布物の更新"]
+
+
 def test_distribution_back_to_the_adopted_value_clears_the_record(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, _ = _started(tmp_path, ops)
-    _boundary(supervisor, ops, NOW + 10, "gen-2")
-    _boundary(supervisor, ops, NOW + 20, "gen-1")
+    base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
+    _boundary(supervisor, ops, base + 10, "gen-2")
+    _boundary(supervisor, ops, base + 20, "gen-1")
     assert supervisor.state.distribution_seen is None
-    _boundary(supervisor, ops, NOW + 10 + sv.DISTRIBUTION_LIMIT_SECONDS, "gen-1")
+    _boundary(supervisor, ops, base + 10 + sv.DISTRIBUTION_LIMIT_SECONDS, "gen-1")
     assert not ops.stopped
 
 
-@pytest.mark.parametrize("cause", ["failed", "handoff", "ceiling"])
+@pytest.mark.parametrize("cause", ["failed", "handoff", "ceiling", "usage_limit"])
 def test_other_rotations_do_not_wait_and_adopt_the_current_distribution(
     tmp_path: pathlib.Path, ops: FakeOps, cause: str
 ) -> None:
@@ -601,11 +629,15 @@ def test_other_rotations_do_not_wait_and_adopt_the_current_distribution(
         )
     if cause == "ceiling":
         ops.tokens[orchestrator] = context_policy.ROTATION_CEILING_TOKENS + 1
-    ops.status[orchestrator] = "failed" if cause == "failed" else "completed"
+    if cause == "usage_limit":
+        ops.quota[orchestrator] = quota_failure.Failure(
+            kind=quota_failure.USAGE_LIMIT, engine="claude", resets_at=None, waits=False
+        )
+    ops.status[orchestrator] = "failed" if cause in ("failed", "usage_limit") else "completed"
     supervisor.step(NOW + 20, "gen-2")
     assert ops.stopped == [orchestrator]
     assert supervisor.state.distribution == "gen-2" and supervisor.state.distribution_seen is None
-    _boundary(supervisor, ops, NOW + 20 + sv.DISTRIBUTION_LIMIT_SECONDS, "gen-2")
+    _boundary(supervisor, ops, NOW + 20 + sv.DISTRIBUTION_MIN_AGE_SECONDS + sv.DISTRIBUTION_LIMIT_SECONDS, "gen-2")
     assert len(ops.stopped) == 1, "続けて配布物の更新の交代は起きない"
 
 
@@ -618,9 +650,9 @@ def test_stop_request_keeps_the_distribution_record_across_restarts(tmp_path: pa
 
     again = sv.Supervisor(tmp_path / "supervisor", ops)
     assert again.state.distribution_first_at == NOW + 10
-    _boundary(again, ops, NOW + 10 + sv.DISTRIBUTION_QUIET_SECONDS - 1, "gen-2")
+    _boundary(again, ops, NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS - 1, "gen-2")
     assert not ops.stopped
-    _boundary(again, ops, NOW + 10 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
+    _boundary(again, ops, NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS, "gen-2")
     assert ops.stopped == [orchestrator]
 
 

@@ -19,6 +19,7 @@ from typing import Any
 import filelock
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import (
     children,
     judgment,
@@ -286,8 +287,15 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
         help="ユーザーの発話か合意の時刻（ISO 8601。例: 2026-12-07T11:19。時差の無い値は手元の時刻）",
     )
     parser.add_argument("--keep", action="store_true", help="解除まで続けて守る指示にする。交代の後の全ての後任へ渡る")
+    parser.add_argument(
+        "--until",
+        metavar="TEXT",
+        help="--keepの指示を外す条件（反映を待つAWI、期限など）。24時間ごとの棚卸しが読む。エージェントは--keepに必ず付ける",
+    )
     target = parser.add_mutually_exclusive_group()
-    target.add_argument("--release", metavar="ID", help="送った伝言をIDで取り消す（TEXTは渡さない）")
+    target.add_argument(
+        "--release", metavar="ID", help="送った伝言をIDで取り消す（TEXTは渡さず、エージェントは理由を--noteに書く）"
+    )
     target.add_argument("--replace", metavar="ID", help="送った伝言をIDで指し、TEXTの新しい伝言で置き換える")
     target.add_argument(
         "--status", metavar="ID", help="伝言の配達の印を、private-notesを取得して示す（併せて渡せるのは--waitだけ）"
@@ -324,6 +332,7 @@ def tell_record(
     note: str | None = None,
     said_at: str | None = None,
     keep: bool = False,
+    until: str | None = None,
     release: str | None = None,
     replace: str | None = None,
 ) -> dict[str, object] | str:
@@ -331,15 +340,20 @@ def tell_record(
     record: dict[str, object] = {"at": time.time()}
     text = (text or "").strip()
     note = (note or "").strip()
+    until = (until or "").strip()
     if release is not None:
-        if text or note or said_at or keep:
-            return "取り消しには本文や他の指定を渡さない"
+        if text or said_at or keep or until:
+            return "取り消しには--note以外の指定を渡さない"
         record["release"] = release
+        if note:
+            record["note"] = note
         return record
     if not text and not note:
         return "伝える本文が空"
     if not text and (keep or said_at or replace):
         return "注記だけの伝言には--keep・--said-at・--replaceを渡さない"
+    if until and not keep:
+        return "--untilは--keepと一緒に渡す"
     if text:
         record["text"] = text
     if note:
@@ -351,6 +365,8 @@ def tell_record(
             return f"時刻を読めない: {said_at}（--said-atにISO 8601の時刻、例: 2026-12-07T11:19を渡す）"
     if keep:
         record["keep"] = True
+    if until:
+        record["until"] = until
     if replace is not None:
         record["replaces"] = replace
     return record
@@ -365,7 +381,8 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     どのホストのスーパーバイザーも受付を取得し、配達の印を最初にpushした1つだけがオーケストレーターのturnの区切りで届ける。
     取り消しと置き換えも受付を通し、未配達の対象は取り下げの印で配達させず、配達済みなら定型の知らせを送る。
     """
-    if delegated_session.is_delegated(os.environ):
+    inventory = args.release is not None and state_file.current(runner.root(), _own_session()) is not None
+    if delegated_session.is_delegated(os.environ) and not inventory:
         outcome.report_failure(
             "オーケストレーターへ伝えられるのはユーザーが起動した会話だけ",
             next_action="ユーザーに/interveneの会話から伝えてもらう",
@@ -387,13 +404,31 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
                 return _report_unconfirmed(args.status, *_missing_storage(notes))
             return _tell_wait(notes, args.status, deadline)
         return _tell_status(wi_sync.ensure_environment(home), args.status)
+    if args.release is not None and not (args.note or "").strip() and is_agent_environment():
+        outcome.report_failure(
+            "エージェントによる取り消しに理由が無い",
+            next_action="ユーザーが指示を撤回したのか、規範へ反映したなど別の理由かを--noteに書いて実行し直す",
+        )
+        return USAGE_ERROR
+    if args.keep and not (args.until or "").strip() and is_agent_environment():
+        outcome.report_failure(
+            "続けて守る指示に外す条件が無い",
+            next_action="--untilに、規範への反映を待つAWIや期限など、外してよくなる条件を書いて実行し直す",
+        )
+        return USAGE_ERROR
     record = tell_record(
-        args.text, note=args.note, said_at=args.said_at, keep=args.keep, release=args.release, replace=args.replace
+        args.text,
+        note=args.note,
+        said_at=args.said_at,
+        keep=args.keep,
+        until=args.until,
+        release=args.release,
+        replace=args.replace,
     )
     if isinstance(record, str):
         outcome.report_failure(
             record,
-            next_action="伝えるユーザーの指示を本文に、送り手が決めた事実を--noteに渡す（取り消しは--release <ID>だけ）",
+            next_action="伝えるユーザーの指示を本文に、送り手が決めた事実を--noteに渡す（取り消しは--releaseと--noteだけ）",
         )
         return USAGE_ERROR
     private_notes = wi_sync.ensure_environment(home)

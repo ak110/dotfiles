@@ -137,7 +137,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
-   - 完了条件: 各対象ホストで、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービスで一致を返す。
+   - 完了条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービスで一致を返す。
      同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`、受付が未起動の`agents_server`など）は理由を記録する。
      照合対象の不一致・取得不能は未達とし、`update-dotfiles`の終了0だけで反映成功としない。
 8. 結果を分けて報告する。

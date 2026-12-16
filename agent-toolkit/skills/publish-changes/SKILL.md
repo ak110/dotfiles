@@ -403,7 +403,7 @@ VRTの差分画像やtest-resultsなどのartifactも取得する。
 
 1. 原因を取り違えないため、上記の方法で証拠を取得する。
    非決定的な失敗の兆候による対象ジョブの再実行と、取れる証拠の暫定の保存は、plan modeの開始の前に行う。
-2. 各失敗の原因箇所と今回の変更への帰属を、`agent-basics:bugfix/SKILL.md`「分類」に従って別々に調べる。
+2. 各失敗の原因箇所と今回の変更への帰属を、`agent-basics:bugfix-prevention-and-ci/SKILL.md`「分類」に従って別々に調べる。
    ログだけでは切り分けられず、別の作業ツリーでPython環境の同期を伴う検査を再現するときは、`agent-toolkit:run-commands/SKILL.md`「試行用worktree」で対象SHAを取り出す。
    プロジェクトの環境準備手順で、同期前に書き込み先が試行専用であることを確かめ、検査と子コマンドにもその環境を使う。
    終了状態と出力を記録して試行を回収する。
@@ -411,7 +411,7 @@ VRTの差分画像やtest-resultsなどのartifactも取得する。
    分類の結果（VRTでは差分の分類を含む）は既存のCIの記録か進捗へ記し、計画を作る場合は計画の調査の工程へ記す。
    `agent-toolkit:atk-mode`の作業`process-wi`の公開工程では、公開工程が管理する原因分析の結果へ記す。
    修正範囲を決める前に、`agent-toolkit:process-wi/SKILL.md`に従い、関連する先行結果と比べる。
-3. `agent-basics:bugfix/SKILL.md`「対処」に従い、帰属で次の操作を分ける。
+3. `agent-basics:bugfix-prevention-and-ci/SKILL.md`「対処」に従い、帰属で次の操作を分ける。
    - 今回の変更に帰属する失敗か公開を妨げる欠陥は、原因箇所が環境でも、既存AWIの有無を条件にせず同じ公開系列で直す。
    - 今回の変更と無関係で別件とする場合は、`atk wi list --type=awi --status=active`で同じ事象を扱うAWIを探す。
      該当があれば`atk wi show <ファイル名> --skip-pull`で緩和策を読み、対処の選択肢と比べる。
@@ -432,7 +432,7 @@ VRTの差分画像やtest-resultsなどのartifactも取得する。
 7. 原因の調査でCIのジョブを手動で再実行した場合も、元の待機と同じ形と引数で`atk run-script wait-ci`を呼び直して監視させる。
    形は`--baseline <baselineの絶対パス>`か、`--wait-sha <SHA> --failure-record <記録の絶対パス>`と他の元の引数である。
    再実行の成功は診断の結果である。
-   結果が揺れると確かめたときは、原因箇所によらず手順2の分類に従い、`agent-basics:bugfix/SKILL.md`「揺れる失敗の直し方」で直す。
+   結果が揺れると確かめたときは、原因箇所によらず手順2の分類に従い、`agent-basics:bugfix-prevention-and-ci/SKILL.md`「揺れる失敗の直し方」で直す。
    - 同じ公開系列で直す場合は、次の候補へ進む前に原因を直し、元の発生条件と保つべき保証で対象の試験を通す。
    - 自セッションの変更と無関係で今回の修正範囲に含めない場合は、手順3で既存のAWIを探し、なければ登録する。
    原因が未確定なら、再実行の診断と切り分けを続ける。

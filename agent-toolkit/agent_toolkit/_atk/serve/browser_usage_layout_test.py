@@ -24,17 +24,15 @@ def _real_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     isolation.allow_usage_refresh(monkeypatch)
 
 
-_BOXES = """group => [...group.querySelectorAll(':scope > h4, :scope > article.metric-row')].map(node => {
-    const box = node.getBoundingClientRect();
-    return {tag: node.tagName, left: box.left, top: box.top, bottom: box.bottom};
-})"""
+_GROUP_BOXES = """groups => groups.map(group =>
+    [...group.querySelectorAll(':scope > h4, :scope > article.metric-row')].map(node => {
+        const box = node.getBoundingClientRect();
+        return {tag: node.tagName, left: box.left, top: box.top, bottom: box.bottom};
+    })
+)"""
 
 
-@pytest.mark.parametrize("width", [1280, 390])
-async def test_quota_rows_sit_under_their_target(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
-) -> None:
-    """全体の5時間・週とFableの週を、見出しの下の字下げとまとまりの間隔で見分けられる。  pyfltr: allow-comment"""
+def _record_scoped_claude_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     now = int(time.time())
     fable = {"model": {"display_name": "Fable"}, "surface": None}
     limits = [
@@ -56,6 +54,14 @@ async def test_quota_rows_sit_under_their_target(
     usage_settings.record_metadata("claude", {"account": "local-claude", "contract": "team"})
     usage_refresh.record_claude_report({"rate_limits": {"limits": limits}}, contract="team")
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_quota_rows_sit_under_their_target(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    """全体の5時間・週とFableの週を、見出しの下の字下げとまとまりの間隔で見分けられる。  pyfltr: allow-comment"""
+    _record_scoped_claude_limits(monkeypatch)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await screen_harness.prepare_values()
@@ -64,8 +70,9 @@ async def test_quota_rows_sit_under_their_target(
     groups = page.locator("#usage-content .metric-quota-group")
     await expect(groups).to_have_count(2)
     await expect(groups.locator("> h4")).to_have_text(["全体", "Fable"])
-    whole = await groups.nth(0).evaluate(_BOXES)
-    scoped = await groups.nth(1).evaluate(_BOXES)
+    await expect(groups.first).to_be_visible()
+    # pyfltr: allow-comment 再描画でDOMが差し替わっても切り離された要素を測らないよう、1回の評価で取得する。
+    whole, scoped = await groups.evaluate_all(_GROUP_BOXES)
     for boxes in (whole, scoped):
         heading, *rows = boxes
         assert rows, boxes
@@ -78,6 +85,32 @@ async def test_quota_rows_sit_under_their_target(
     assert between > inner, (inner, between)
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.locator("#usage-content").screenshot(path=pathlib.Path(directory) / f"usage-quota-groups-{width}.png")
+
+
+async def test_same_usage_redraw_keeps_metric_section_node(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同じ利用枠データの再描画ではmetric-sectionをDOMから差し替えずに保つ。  pyfltr: allow-comment"""
+    _record_scoped_claude_limits(monkeypatch)
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 1280, "height": 900})
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    groups = page.locator("#usage-content .metric-quota-group")
+    await expect(groups).to_have_count(2)
+    await expect(groups.first).to_be_visible()
+    section_selector = "#usage-content .metric-section:not(#usage-antigravity)"
+    await page.evaluate(f"window.__usageSectionBefore = document.querySelector({section_selector!r})")
+    async with page.expect_response(lambda response: response.url.endswith("/api/usage") and response.status == 200):
+        await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
+    await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    kept = await page.evaluate(
+        f"window.__usageSectionBefore !== null"
+        f" && window.__usageSectionBefore.isConnected"
+        f" && document.querySelector({section_selector!r}) === window.__usageSectionBefore"
+    )
+    assert kept is True
 
 
 @pytest.mark.parametrize("width", [1280, 390])
@@ -110,9 +143,9 @@ async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
     # pyfltr: allow-comment 期限を過ぎた時刻は次回として示さず、不明とする。
     expired = card.get_by_role("group", name="Claude Models").locator("article.metric-row")
     await expect(expired.locator(".metric-details dd")).to_have_text("不明")
-    positions = [
-        await row.locator(".metric-details dt").evaluate("node => node.getBoundingClientRect().left") for row in (weekly, short)
-    ]
-    assert positions[0] == positions[1], positions
+    positions = await gemini.locator("article.metric-row .metric-details dt").evaluate_all(
+        "nodes => nodes.map(node => node.getBoundingClientRect().left)"
+    )
+    assert len(positions) == 2 and positions[0] > 0 and positions[0] == positions[1], positions
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await card.screenshot(path=pathlib.Path(directory) / f"usage-antigravity-reset-{width}.png")

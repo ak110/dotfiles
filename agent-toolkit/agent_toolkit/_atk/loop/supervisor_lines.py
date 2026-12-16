@@ -42,6 +42,12 @@ def item_line(item: Mapping[str, Any]) -> str:
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
             f"atk wi show {item['uwi_answered']}で回答を読み、その回答を待っていた作業へ反映する。"
         )
+    if "release" in item and "note" in item:
+        return (
+            f"{head} 送り手が伝言[{item['release']}]を取り消した。理由（送り手の注記）: {item['note']}"
+            "\n  - ユーザーが指示を撤回したと理由にあるときだけ、その伝言に基づいて担当へ伝えた指示も取り消す。"
+            "それ以外では、その指示に基づく規範・手順と担当への指示を保つ。"
+        )
     if "release" in item:
         return f"{head} ユーザーが伝言[{item['release']}]を取り消した。その伝言に基づいて担当へ伝えた指示も取り消す。"
     if "text" in item:
@@ -51,6 +57,8 @@ def item_line(item: Mapping[str, Any]) -> str:
             line += f"\n  - [{item['id']}]は[{item['replaces']}]を置き換える。前の伝言に基づいて担当へ伝えた指示も直す。"
         if item.get("keep"):
             line += f"\n  - 続けて守る指示。契約の「{KEPT_HEADING[3:]}」に残り、取り消しまで交代の後も有効である。"
+            if item.get("until"):
+                line += f"外す条件: {item['until']}"
         if item.get("note"):
             line += f"\n  - {NOTE_HEADING}: {item['note']}"
         return line
@@ -100,7 +108,8 @@ def _improvement_note(item: Mapping[str, Any]) -> str:
 def kept_line(row: Mapping[str, Any]) -> str:
     said = f"、{clock(float(row['said_at']))}の発話" if isinstance(row.get("said_at"), (int, float)) else ""
     text = str(row["text"]).replace("\n", "\n  ")
-    return f"- [{row['id']}]（{clock(float(row['at']))}に受付{said}）{text}"
+    until = f"\n  外す条件: {row['until']}" if row.get("until") else ""
+    return f"- [{row['id']}]（{clock(float(row['at']))}に受付{said}）{text}{until}"
 
 
 def clock(at: float) -> str:

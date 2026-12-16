@@ -24,10 +24,11 @@ dotfilesの公開担当の返却の検収は`agent-toolkit:process-loop-upkeep/r
 前週からの悪化を待たず、次の条件ごとに毎回処置する。
 
 1. 起動の枯渇。
-   `exhaustion.seconds`が正なら、接続別の原因と秒数（同時に止まった接続は重なる）を確認し、指標2で最大の費用を占める会話の種類か工程を1つ直す。
-2. 費用。
-   `atk run-script wi-stage-costs -- period --since <since> --until <until> --wi-dir <private-notes>`で役割・工程・roundと、レーンの会話ごとの圧縮位置・回数・平均文脈を調べる。
-   変更前後で集計条件をそろえ、採用と却下を含む`per_wi`と分けて、`api_cost`の総額・採用数・採用単価・モデル別の読込と書込・欠測を処理量、案件構成、再レビューと並べる。
+   `exhaustion.seconds`（担当の起動がClaude週次枠の保護で拒まれた時間を含む）が正なら、接続別の原因と秒数（同時に止まった接続は重なる）を確認し、指標2で枠の消費と処理量の両方で劣る最大の要因を1つ直す。
+2. 費用と利用枠の効率。
+   `atk run-script wi-stage-costs -- period --since <since> --until <until> --wi-dir <private-notes>`で役割・工程・roundと、レーンの会話ごとの圧縮位置・回数・平均文脈、`quota_efficiency`を調べる。
+   変更前後で集計条件をそろえ、採用と却下を含む`per_wi`と分けて、モデル別の週枠1%あたりの採用件数、3時間あたりの採用件数、統合準備1回あたりのWI数、`api_cost`の総額・採用数・採用単価・モデル別の読込と書込・欠測を、案件構成、再レビューと並べる。
+   割高の判定は、API換算額だけで行わず、枠の消費と処理量の両方で劣る時に限る。
    採用ゼロ、帰属不明（`unassigned_adoptions`）、費用欠測、読込だけが減って総額が増えた場合は改善とせず、週差だけで因果を断定しない。
 3. マージ用を除く採用の構成。
    不具合と未分類の合計が要望を超えたら、`source`と部品の上位5組から1組選ぶ。
@@ -37,8 +38,15 @@ dotfilesの公開担当の返却の検収は`agent-toolkit:process-loop-upkeep/r
 4. 見送り。
    `stalled`のうち着手できる`inbox`は見送り回数を添えて決着（採用・不採用・UWIへの依存）へ進める。
    `processing`は所有者に決着を促し、`hold`は処置しない。
+5. 続けて守る指示と記録した判断の棚卸し。
+   作業契約の「有効なユーザーの指示」と`judgment.json`の判断を全件読み、要らなくなったものを外す。
+   - 判断は、規範に反映された、対象が終わった、前提が変わったもののどれかなら`atk wi process-loop judgment directive --clear --id <ID>`で外す。
+     複数の話題を持つ判断は、有効な話題だけに書き直す。
+   - ユーザーの指示は、同じ内容の規範が配布済み、外す条件か期限が成立、1回の依頼で完了のどれかを原本で確かめた時だけ、`atk wi process-loop tell --release <ID> --note '<理由と根拠の所在>'`で外す。
+     規範にない継続の方針は、AWIで規範へ入れ、配布を確かめるまで残す。
+   - ユーザーの指示を外したら、指示の本文・理由・根拠の所在の一覧を報告のUWI（`--question-type report`）で知らせる。
 
-指標1・3は要因ごとに数字と原因を添え、`agent-toolkit:draft-wi`で既存AWIにつなぎ、なければ修正のAWIを1件だけ起こす。
+指標1・3は要因ごとに数字と原因を添え、`agent-toolkit:draft-wi`で反映内容がその要因を減らす既存AWIにだけつなぎ、なければ修正のAWIを1件だけ起こす。
 前回つないだ分も含め、未公開なら新しく起こさず、そのAWIを`agent-toolkit:process-loop/SKILL.md`「選定」で先に選ぶ。
 公開済みでも同じ要因の費用か件数が下がらなければ`agent-basics:bugfix`で原因を掘り直す。
 条件に当たらなければ起票せず、点検後は`atk wi process-loop periodic-done efficiency`で記録する。
@@ -200,3 +208,4 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 全所有分のレーン（`atk lane delete --list`）と各リポジトリのGitの事実から、統合済みで未公開の変更と、担当が終わったまま片付いていないレーンを確かめる。
 公開待ちは`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」に照らして公開担当を起動するか待つかを決める。
 放置されたレーンは`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`で片付ける。
+`pending.md`にdotfilesの反映を見送ったホストが残っていれば、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で反映の時機を確かめる。

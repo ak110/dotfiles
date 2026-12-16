@@ -184,6 +184,10 @@ def check_claude_quota(model_type: str) -> None:
         else "<次回リセットの時差付き日時>"
     )
     released_at = claude_quota_guard.released_at(window, threshold=configured, now=now.timestamp())
+    try:
+        claude_quota_guard.record_quota_block(now.timestamp(), released_at)
+    except OSError, ValueError:
+        _LOG.warning("claude_quota_block_record_failed", exc_info=True)
     raise backends.StartCandidateUnavailable(
         claude_quota_guard.format_block_reason(window, prediction, decision),
         next_action=(

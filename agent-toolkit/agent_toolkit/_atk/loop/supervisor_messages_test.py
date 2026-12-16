@@ -79,6 +79,29 @@ def _deliver(supervisor: sv.Supervisor, ops: FakeOps, at: float) -> str:
     return ops.sent[-1][1]
 
 
+def _rotate_three_times(
+    supervisor: sv.Supervisor, ops: FakeOps, directory: pathlib.Path, first: str, base: float
+) -> tuple[str, str, str]:
+    """配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  pyfltr: allow-comment"""
+    ops.status[first] = "completed"
+    supervisor.step(base + 20, "gen-2")
+    ops.status[first] = "completed"
+    supervisor.step(base + 20 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
+    second = supervisor.state.orchestrator
+    assert second not in (None, first)
+    ops.status[second] = "failed"
+    supervisor.step(base + 700, "gen-2")
+    third = supervisor.state.orchestrator
+    assert third not in (None, first, second)
+    (directory / "handoff.json").write_text(json.dumps({"session_id": third}), encoding="utf-8")
+    ops.status[third] = "completed"
+    supervisor.step(base + 710, "gen-2")
+    fourth = supervisor.state.orchestrator
+    assert fourth not in (None, first, second, third)
+    assert second is not None and third is not None and fourth is not None
+    return second, third, fourth
+
+
 def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
     """続けて守る指示は、理由の違う交代を続けても後任の契約に残り、取り消しで消える。  pyfltr: allow-comment"""
     supervisor, first = started()
@@ -94,27 +117,15 @@ def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathl
     said = datetime.datetime.fromisoformat("2026-12-07T11:19+09:00").timestamp()
     assert f"{supervisor_lines.clock(said)}の発話" in _contract(tmp_path) and f"{supervisor_lines.clock(said)}の発話" in text  # noqa: SLF001
 
-    # 配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  # pyfltr: allow-comment
-    ops.status[first] = "completed"
-    supervisor.step(NOW + 20, "gen-2")
-    supervisor.step(NOW + 20 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
-    second = supervisor.state.orchestrator
-    assert second not in (None, first)
-    ops.status[second] = "failed"
-    supervisor.step(NOW + 700, "gen-2")
-    third = supervisor.state.orchestrator
-    assert third not in (None, first, second)
-    (tmp_path / "supervisor" / "handoff.json").write_text(json.dumps({"session_id": third}), encoding="utf-8")
-    ops.status[third] = "completed"
-    supervisor.step(NOW + 710, "gen-2")
-    assert supervisor.state.orchestrator not in (None, first, second, third)
+    base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
+    _rotate_three_times(supervisor, ops, tmp_path / "supervisor", first, base)
     assert len(ops.contracts) >= 4
     assert all(f"[{kept}]" in contract and "当面はdotfilesのWIだけを選ぶ" in contract for contract in ops.contracts[-3:])
     assert all(once not in contract for contract in ops.contracts)
 
     code, _ = tell("--release", kept)
     assert code == 0
-    text = _deliver(supervisor, ops, NOW + 720)
+    text = _deliver(supervisor, ops, base + 720)
     assert f"[{kept}]を取り消した" in text
     assert kept not in _contract(tmp_path)
     assert tell("--release", kept)[0] == cli.USAGE_ERROR, "取り消し済みのIDは拒否する"
@@ -199,6 +210,67 @@ def test_release_withdraws_undelivered_and_announces_delivered_messages(
     assert _messages(tmp_path) == 4, "拒否した時は何も書かない"
 
 
+def test_agent_release_needs_reason_and_is_not_announced_as_user_withdrawal(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, _ = started()
+    kept = _id(tell("更新は3時間に1回にする", "--keep")[1])
+    _deliver(supervisor, ops, NOW + 10)
+    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
+    code, out = tell("--release", kept)
+    assert code == cli.USAGE_ERROR and "取り消しに理由が無い" in out
+    assert _messages(tmp_path) == 1, "拒否した時は何も書かない"
+
+    assert tell("--release", kept, "--note", "手順へ反映したので残す指定だけを外す")[0] == 0
+    text = _deliver(supervisor, ops, NOW + 20)
+    assert f"[{kept}]を取り消した" in text and "手順へ反映したので残す指定だけを外す" in text
+    assert "ユーザーが伝言" not in text and "担当への指示を保つ" in text
+    assert kept not in _contract(tmp_path)
+
+
+def test_removal_condition_is_required_from_agents_and_kept_until_release(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, _ = started()
+    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
+    code, out = tell("更新は3時間に1回にする", "--keep")
+    assert code == cli.USAGE_ERROR and "外す条件が無い" in out
+    assert tell("更新は3時間に1回にする", "--until", "手順の反映")[0] == cli.USAGE_ERROR
+    assert _messages(tmp_path) == 0, "拒否した時は何も書かない"
+
+    kept = _id(tell("更新は3時間に1回にする", "--keep", "--until", "手順の反映")[1])
+    assert "外す条件: 手順の反映" in _deliver(supervisor, ops, NOW + 10)
+    replacement = _id(tell("更新は4時間に1回にする", "--replace", kept)[1])
+    _deliver(supervisor, ops, NOW + 20)
+    contract = _contract(tmp_path)
+    assert f"[{replacement}]" in contract and "外す条件: 手順の反映" in contract, "置き換えは外す条件を引き継ぐ"
+
+    undelivered = _id(tell("レビューを先に終える", "--keep", "--until", "12/20の期限")[1])
+    tell("レビューを後にする", "--replace", undelivered)
+    _deliver(supervisor, ops, NOW + 30)
+    contract = _contract(tmp_path)
+    assert "レビューを後にする\n  外す条件: 12/20の期限" in contract, "未配達の指示の置き換えも外す条件を引き継ぐ"
+
+
+def test_only_the_current_orchestrator_may_release_from_a_delegated_conversation(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator = started()
+    kept = _id(tell("指示A", "--keep")[1])
+    _deliver(supervisor, ops, NOW + 10)
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
+    monkeypatch.setattr(cli, "_own_session", lambda: "worker-a")
+    assert tell("--release", kept, "--note", "規範へ反映済み")[0] == cli.USAGE_ERROR
+
+    monkeypatch.setattr(cli, "_own_session", lambda: orchestrator)
+    assert tell("指示B", "--keep", "--until", "期限")[0] == cli.USAGE_ERROR, "オーケストレーターはユーザーの指示を足せない"
+    assert tell("--release", kept)[0] == cli.USAGE_ERROR, "理由は省けない"
+    assert tell("--release", kept, "--note", "規範へ反映済み")[0] == 0
+    assert "規範へ反映済み" in _deliver(supervisor, ops, NOW + 20)
+    assert kept not in _contract(tmp_path)
+
+
 def test_replace_rewrites_only_the_replaced_kept_item(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
     supervisor, _ = started()
     _, out = tell("指示A", "--keep")
@@ -276,29 +348,15 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
         judgment("someone-else", "directive", "--text", "他の会話からは記録しない")
 
-    # 配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  # pyfltr: allow-comment
-    ops.status[first] = "completed"
-    supervisor.step(NOW + 20, "gen-2")
-    supervisor.step(NOW + 20 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
-    second = supervisor.state.orchestrator
-    assert second not in (None, first)
-    ops.status[second] = "failed"
-    supervisor.step(NOW + 700, "gen-2")
-    third = supervisor.state.orchestrator
-    assert third not in (None, first, second)
-    (directory / "handoff.json").write_text(json.dumps({"session_id": third}), encoding="utf-8")
-    ops.status[third] = "completed"
-    supervisor.step(NOW + 710, "gen-2")
-    fourth = supervisor.state.orchestrator
-    assert fourth not in (None, first, second, third)
+    base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
+    _, _, fourth = _rotate_three_times(supervisor, ops, directory, first, base)
     assert len(ops.contracts) >= 4
     assert all(f"[{ident}]" in contract and "候補のCI全体の条件を取り消す" in contract for contract in ops.contracts[-3:])
 
-    assert fourth is not None
     released = judgment(fourth, "directive", "--clear", "--id", ident)
     assert ident in released and "候補のCI全体の条件を取り消す" in released
     ops.status[fourth] = "failed"
-    supervisor.step(NOW + 1400, "gen-2")
+    supervisor.step(base + 1400, "gen-2")
     assert supervisor.state.orchestrator not in (None, fourth)
     assert ident not in ops.contracts[-1]
     with pytest.raises(ValueError, match=ident):

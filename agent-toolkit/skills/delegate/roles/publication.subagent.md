@@ -1,6 +1,6 @@
 ---
 mode: delegate
-model_type: execute
+model_type: chores
 result_heads:
 - 公開完了
 required_inputs:

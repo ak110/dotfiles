@@ -234,7 +234,7 @@ CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     '元の起動のマウントを`--mount "type=bind,src=$PWD,dst=/source,readonly" '
     "--mount type=volume,dst=/work`にし、コンテナー内で`cp -a /source/. /work/`として専用領域で作業してください。"
     'ホストへ書く必要があれば`--user "$(id -u):$(id -g)"`で起動してください。'
-    "非`root`実行の原則は`agent-basics:coding-standards/references/dockerfiles.md`を確認してください。"
+    "非`root`実行の原則は`agent-basics:shell-ci-coding-standards/references/dockerfiles.md`を確認してください。"
     "正当な`root`実行は、所有者と回収方法を確認した上で継続してよい。",
 )
 GIT_STASH_SHARED = NoticeText(
@@ -489,6 +489,9 @@ ASSEMBLY: dict[str, str] = {
     "{kinds_guidance}",
     "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
     "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
+    "CORRECTION_PREVENTION_REVIEW_FIRST_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の"
+    "手順4）、先に`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、合格してから"
+    "`再発防止: <種類の語>: <要旨>`の1行を報告に書いてください。合格前の応答や待機の伝言には書かないでください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
     "CLOCK_NOTATION_FIX": "時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",
@@ -526,7 +529,8 @@ ASSEMBLY: dict[str, str] = {
     "手元の証拠で決められない理由を書いて送り直す。区分は目的・要件・選好・認可・ユーザー固有の値。"
     "認可は`confirm-with-user`「認可を要する操作」と、`atk config repos`の`edit`で許されない編集に限る。"
     "確認が必要な事項は回答前に進めない。選好は結果についてのユーザーの好みに限り、"
-    "技術判断（設計・規範の文面と置き場所・実装方式）や作業の選び方・着手時機・費用・手段は区分に当たらないため、尋ねずに決めて問いを取り下げる。",
+    "技術判断（設計・規範の文面と置き場所・実装方式）や作業の選び方・着手時機・費用・手段は区分に当たらないため、尋ねずに決めて問いを取り下げる。"
+    "方針の事前確認は、取り下げずに通常の本文で聞く。",
     "DECISION_FACT_QUESTION_BODY": "質問{index}の確認対象「{subject}」は、この会話で調査により確定し"
     "た事実として登録済みである: {value}（出所: {source}）。認可以外の区分では、確定した事実をユ"
     "ーザーへ尋ね直さない。",

@@ -76,3 +76,21 @@ def test_legacy_names_and_deferral_states(tmp_path: Path) -> None:
         assert {item["state"] for item in result["stalled"]} == {"hold", "processing", "inbox"}
         assert result["exhaustion"]["seconds"] == 60
         assert result["last_3h_exhaustion"]["seconds"] == recent
+
+
+def test_claude_quota_block_adds_to_exhaustion(tmp_path: Path) -> None:
+    from agent_toolkit._common import claude_quota_guard
+
+    directory = tmp_path / "2026" / "12"
+    directory.mkdir(parents=True)
+    until = datetime.datetime(2026, 12, 16, 12, 0, tzinfo=datetime.UTC)
+    since = until - datetime.timedelta(days=1)
+    state_dir = tmp_path / "state"
+    block_start = (until - datetime.timedelta(hours=1)).timestamp()
+    block_end = (until - datetime.timedelta(minutes=30)).timestamp()
+    claude_quota_guard.record_quota_block(block_start, block_end, state_root=state_dir)
+    claude_quota_guard.record_quota_block(block_start + 60, block_end, state_root=state_dir)
+    result = metrics(tmp_path, tmp_path / "missing", since, until, state_dir=state_dir)
+    assert result["exhaustion"]["seconds"] == 1800.0
+    assert result["exhaustion"]["overlapping_seconds_by_cause"][claude_quota_guard.BLOCK_CAUSE] == 1800.0
+    assert result["last_3h_exhaustion"]["seconds"] == 1800.0

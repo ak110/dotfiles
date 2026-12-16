@@ -37,9 +37,11 @@ FAILURE_LIMIT = 3
 """`FAILURE_WINDOW_SECONDS`内にこの回数止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
-"""配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
+DISTRIBUTION_MIN_AGE_SECONDS = 7200
+"""配布物の更新による交代は、現世代の起動からMIN_AGE以上たち、最後の変化からQUIETたつか最初の不一致からLIMITたった後のturnの区切りで行う。
 
-手元の統合は数分おきの塊で起きるので、塊の途中で交代せず1回にまとめる。変化が続いても修正が届くまでの遅れはLIMITで抑える。
+手元の統合は数分おきの塊で起きるのでQUIETで1回にまとめ、30〜60分おきの配布物更新による起動直後の連続交代はMIN_AGE（120分）で抑える。
+変化が続いても修正が届くまでの遅れはLIMITで抑える。
 pyfltr: allow-comment
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
@@ -94,9 +96,22 @@ class Handoffs(Wakes):
             return
         self._save()
 
+    def _orchestrator_started_at(self) -> float | None:
+        st = self.state
+        if not st.orchestrators or st.orchestrator is None:
+            return None
+        latest = st.orchestrators[-1]
+        if latest.get("session_id") != st.orchestrator:
+            return None
+        started = latest.get("started_at")
+        return float(started) if isinstance(started, (int, float)) else None
+
     def _distribution_settled(self, now: float) -> bool:
         st = self.state
         if st.distribution_first_at is None or st.distribution_changed_at is None:
+            return False
+        started_at = self._orchestrator_started_at()
+        if started_at is not None and now - started_at < DISTRIBUTION_MIN_AGE_SECONDS:
             return False
         return (
             now - st.distribution_changed_at >= DISTRIBUTION_QUIET_SECONDS

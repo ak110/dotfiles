@@ -1,5 +1,5 @@
 ---
-verified-digest: 60449bd911f113e16bba4e5edc2f41b84d5af78ef2f6038a01d3eea0d5e51e47
+verified-digest: 02db113281da88ef3575d8b17b69deede29fb5a093c8d2caa7b599602730e21c
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -128,6 +128,13 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 その後、`supervisor.py`を行数上限に合わせて`supervisor_wakes.py`・`supervisor_handoff.py`へ純粋に分割し、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめた。
 2026年12月16日、利用上限に起因する停止の判定（WI 20261214-134438-001）を分割後の`supervisor.py`・`supervisor_handoff.py`へ載せ直した後に全範囲を実行した（6件、993秒）。
 性質1〜11に違反はなく、点検回数は上の各範囲の値と一致し、変異`launch-query-uncaught`と`stop-ignored`も検出された。
+2026年12月16日、`supervisor_handoff.py`の配布物更新による交代判定へ現世代の最小稼働時間（`DISTRIBUTION_MIN_AGE_SECONDS = 7200`、WI 20261216-011402-003）を加えた。
+網羅モデルは配布物の更新を起こさない前提（本書の「対応と前提」）であり、変更はモデルが列挙しない分岐に閉じる。
+このため`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
+最小稼働時間の境界と他の交代理由への非影響は`supervisor_test.py`が直接確かめる。
+2026年12月16日、`supervisor_inbox.py`の伝言の取り消しへ理由を、続けて守る指示へ外す条件を載せた。
+網羅モデルは伝言の受付を起こさない前提（本書の「対応と前提」）のため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
+取り消しの知らせは`supervisor_messages_test.py`が直接確かめる。
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。

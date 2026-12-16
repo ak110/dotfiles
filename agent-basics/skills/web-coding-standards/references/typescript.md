@@ -16,7 +16,7 @@ Biomeやtypescript-eslintなどの検査が導入済みなら、その診断に�
 - 名前の衝突はnamespace import（`import * as X`）かexport側の名前で避け、importの別名は他に手段がないときだけ使う。
 - 型だけを参照するときは`import type`を使う。
 - オブジェクトのプロパティはドット記法で参照し、値の出どころを明示する。
-  Svelteの`$props()`の分割代入による宣言は例外とする（`agent-basics:coding-standards/references/svelte.md`）。
+  Svelteの`$props()`の分割代入による宣言は例外とする（`agent-basics:web-coding-standards/references/svelte.md`）。
 - 配列の変換と抽出はfor文より`map`、`filter`、`flatMap`を使い、`filter`には型ガードを付けて後続の推論を保つ。
   順に`await`するループなど、for文でしか書けない処理は例外とする。
 

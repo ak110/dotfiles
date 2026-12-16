@@ -23,7 +23,7 @@
 - `${{ github.event.* }}`などの信頼できない値を`run`へ直接展開しない。
   `env:`で受け取り、シェルでは`"$VAR"`のように引用してデータとして渡す。
 - 外部のプルリクエストのコードや入力を、`pull_request_target`などの特権を持つ実行環境で命令として実行しない。
-- クラウドへの配備権限（OIDC連携のロールなど）は`agent-basics:design-standards/references/cloud-account-baseline.md`で点検する。
+- クラウドへの配備権限（OIDC連携のロールなど）は`agent-basics:design-runtime-services/references/cloud-account-baseline.md`で点検する。
 
 ## 並行制御と冪等性
 
@@ -43,7 +43,7 @@
   `shell: bash`は`-e`により捕捉していない失敗で停止する。
   期待する非0終了は対象コマンドごとに条件式などで捕捉し、期待値と比較する。
   複数コマンドで`set +e`が必要ならその区間に限り、終了状態を判定して元の設定に戻す。
-  後段が入力を打ち切るパイプは`agent-basics:coding-standards/references/bash.md`「Bashの基本」に従う。
+  後段が入力を打ち切るパイプは`agent-basics:shell-ci-coding-standards/references/bash.md`「Bashの基本」に従う。
 
 ## 仕様と例
 

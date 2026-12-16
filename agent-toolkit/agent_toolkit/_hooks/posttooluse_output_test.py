@@ -185,11 +185,11 @@ def test_completion_report_warns_about_pending_work_and_unread_output(tmp_path, 
 @pytest.mark.parametrize("host", [{}, {"agent_id": "reviewee-child"}, {"runtime": "agy"}])
 def test_review_update_requires_documents_from_wait_envelope(tmp_path, capsys, envelope, host):
     root = tmp_path / "agent-basics"
-    subject = root / "skills/review-standards/references/reviewee.md"
+    subject = root / "skills/reviewee-standards/references/reviewee.md"
     subject.parent.mkdir(parents=True)
     (root / "plugin.json").write_text('{"name":"agent-basics"}', encoding="utf-8")
     subject.write_text("レビューの本文\n", encoding="utf-8")
-    required = ["agent-basics:review-standards/SKILL.md", "agent-basics:review-standards/references/reviewee.md"]
+    required = ["agent-basics:review-standards/SKILL.md", "agent-basics:reviewee-standards/references/reviewee.md"]
     end = f"終了行: session_id=proof label=test-review status=completed read_requirements={json.dumps(required)}"
     if envelope == "child-body":
         end = f"本文開始: session_id=proof\n{end}\n本文終了: session_id=proof"

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import datetime
+import json
 import pathlib
+import sqlite3
 from typing import Any
 
 from agent_toolkit._common import model_pricing
@@ -118,4 +121,143 @@ def period_price(
         "by_model": by_model,
         "known_usd_by_role": roles,
         "lane_conversations": conversations,
+    }
+
+
+def _quota_bucket_for_window(window: dict[str, Any]) -> str | None:
+    engine = window.get("engine")
+    window_id = str(window.get("window_id") or "")
+    scope = window.get("scope")
+    duration = window.get("duration_seconds")
+    if engine == "claude":
+        if scope == "all" and window_id in ("weekly_all", "seven_day"):
+            return "claude"
+        return None
+    if engine == "codex":
+        if scope == "all" and (window_id == "codex:primary" or (isinstance(duration, int | float) and duration >= 6 * 86400)):
+            return "codex"
+        return None
+    if engine == "agy":
+        if window_id == "gemini-weekly":
+            return "agy:gemini"
+        if window_id == "3p-weekly":
+            return "agy:3p"
+        return None
+    return None
+
+
+def _quota_bucket_for_model(model: str) -> str | None:
+    lowered = model.lower()
+    if any(token in lowered for token in ("claude", "opus", "sonnet", "haiku", "fable")):
+        if lowered.endswith(("-low", "-medium", "-high")):
+            return "agy:3p"
+        return "claude"
+    if any(token in lowered for token in ("gpt", "codex", "astra", "sol", "luna", "terra", "o1", "o3", "o4")):
+        return "codex"
+    if "gemini" in lowered or "neon" in lowered or "hydrogen" in lowered:
+        return "agy:gemini"
+    return None
+
+
+def weekly_quota_percent_used(
+    state_dir: pathlib.Path | None,
+    since: datetime.datetime,
+    until: datetime.datetime,
+) -> dict[str, float]:
+    """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット別に集計する。  pyfltr: allow-comment"""
+    if state_dir is None:
+        return {}
+    db_path = state_dir / "usage-observations.sqlite3"
+    if not db_path.exists():
+        return {}
+    series: dict[tuple[str, str], list[tuple[float, float | None, float]]] = collections.defaultdict(list)
+    try:
+        with contextlib.closing(sqlite3.connect(db_path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute(
+                "SELECT identity, stamp, payload FROM history WHERE stamp >= ? AND stamp <= ? ORDER BY stamp ASC, seq ASC",
+                (since.timestamp(), until.timestamp()),
+            ).fetchall()
+    except sqlite3.Error, OSError:
+        return {}
+    for identity, stamp, raw in rows:
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            continue
+        window = payload.get("window") if isinstance(payload, dict) else None
+        if not isinstance(window, dict):
+            continue
+        bucket = _quota_bucket_for_window(window)
+        used = window.get("used_percent")
+        if bucket is None or isinstance(used, bool) or not isinstance(used, int | float):
+            continue
+        resets_at = window.get("resets_at")
+        reset_val = float(resets_at) if isinstance(resets_at, int | float) and not isinstance(resets_at, bool) else None
+        series[(bucket, str(identity))].append((float(stamp), reset_val, float(used)))
+    totals: dict[str, float] = {}
+    for (bucket, _identity), points in series.items():
+        if len(points) < 2:
+            continue
+        consumed = 0.0
+        prev_reset, prev_used = points[0][1], points[0][2]
+        for _stamp, reset_val, used in points[1:]:
+            reset_jumped = reset_val is not None and prev_reset is not None and reset_val - prev_reset > 3600.0
+            if reset_jumped or used < prev_used:
+                # 週枠がリセットされた後は新しい枠の0%からの消費として加算する。  pyfltr: allow-comment
+                consumed += max(0.0, used)
+            else:
+                consumed += used - prev_used
+            prev_reset, prev_used = reset_val, used
+        totals[bucket] = round(totals.get(bucket, 0.0) + consumed, 3)
+    return totals
+
+
+def quota_efficiency(
+    state_dir: pathlib.Path | None,
+    since: datetime.datetime,
+    until: datetime.datetime,
+    api_cost: dict[str, Any],
+    integration_ready_count: int,
+) -> dict[str, Any]:
+    """モデル別の週枠1%あたり採用件数、3時間あたり採用件数、統合準備1回あたりWI数を集計する。  pyfltr: allow-comment"""
+    adopted = api_cost.get("adopted")
+    period_3h = (until - since).total_seconds() / 10800.0
+    adopted_per_3h = round(adopted / period_3h, 3) if isinstance(adopted, int) and period_3h > 0 else None
+    wis_per_integration_ready = (
+        round(adopted / integration_ready_count, 3) if isinstance(adopted, int) and integration_ready_count > 0 else None
+    )
+    weekly_used = weekly_quota_percent_used(state_dir, since, until)
+    by_model_raw = api_cost.get("by_model") or {}
+    total_responses = sum(int(stats.get("responses", 0)) for stats in by_model_raw.values())
+    bucket_responses: dict[str, int] = collections.defaultdict(int)
+    for model, stats in by_model_raw.items():
+        bucket = _quota_bucket_for_model(str(model))
+        if bucket:
+            bucket_responses[bucket] += int(stats.get("responses", 0))
+    by_model: dict[str, dict[str, Any]] = {}
+    for model, stats in sorted(by_model_raw.items()):
+        responses = int(stats.get("responses", 0))
+        bucket = _quota_bucket_for_model(str(model))
+        response_share = (responses / total_responses) if total_responses > 0 else 0.0
+        bucket_used = weekly_used.get(bucket) if bucket else None
+        estimated_pct: float | None = None
+        if bucket and bucket_used is not None and bucket_responses[bucket] > 0:
+            estimated_pct = round(bucket_used * (responses / bucket_responses[bucket]), 3)
+        adopted_per_pct: float | None = None
+        if isinstance(adopted, int) and estimated_pct is not None and estimated_pct > 0 and total_responses > 0:
+            adopted_per_pct = round((adopted * response_share) / estimated_pct, 3)
+        by_model[str(model)] = {
+            "quota_bucket": bucket,
+            "responses": responses,
+            "response_share": round(response_share, 4),
+            "estimated_weekly_percent_used": estimated_pct,
+            "adopted_per_weekly_percent": adopted_per_pct,
+        }
+    return {
+        "adopted": adopted,
+        "adopted_per_3h": adopted_per_3h,
+        "integration_ready_count": integration_ready_count,
+        "wis_per_integration_ready": wis_per_integration_ready,
+        "weekly_quota_percent_used": weekly_used,
+        "by_model": by_model,
     }

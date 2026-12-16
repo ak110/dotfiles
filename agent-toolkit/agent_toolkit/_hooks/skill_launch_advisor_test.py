@@ -614,3 +614,55 @@ def test_x_post_notice_is_judged_per_actor(tmp_path: pathlib.Path, monkeypatch: 
     assert _count(case.pre("WebFetch", fetch, agent_id="sub-1"), _FETCH) == 1
     case.post("Skill", {"skill": "agent-basics:fetch-sources"}, {"success": True}, agent_id="sub-2")
     assert _count(case.pre("WebFetch", fetch, agent_id="sub-2"), _FETCH) == 0
+
+
+def test_active_correction_span_persists_and_tracks_send_message(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._hooks import skill_launch_advisor
+
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    case.turn("h2", "分類: 承認")
+    span = skill_launch_advisor.active_correction_span(case.base()["transcript_path"], _PREVENTION_REPORT)
+    assert span is not None
+    assert span.human_id == "h1"
+    assert span.review_started is False
+    assert _stop_count(case, _PREVENTION_REPORT) == 1
+
+    case2 = Case(tmp_path, monkeypatch)
+    case2.turn("h1", "分類: 是正")
+    start_res = _result("r1")
+    start_res["message"]["content"][0]["content"] = [{"type": "text", "text": '{"session_id":"rev-42"}'}]
+    case2.append(_RECURRENCE_STARTS["mcp-start"](), start_res)
+    case2.turn("h2", "分類: 是正")
+    case2.append(
+        _call("mcp__plugin_agent-toolkit_agents_server__send_message", {"session_id": "rev-42", "message": "追加検収"}, "sm1"),
+        _result("sm1"),
+    )
+    span2 = skill_launch_advisor.active_correction_span(case2.base()["transcript_path"], _PREVENTION_REPORT)
+    assert span2 is not None
+    assert span2.human_id == "h2"
+    assert span2.review_started is True
+    assert _stop_count(case2, _PREVENTION_REPORT) == 0
+
+
+def test_send_to_user_preflight_warns_without_consuming_stop_claim(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._hooks import completion_report_gate
+
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    payload = case.base()
+    warning = completion_report_gate.completion_prerequisite(payload, payload["session_id"], _PREVENTION_REPORT)
+    assert warning is not None
+    assert _RECURRENCE in warning
+    assert _stop_count(case, _PREVENTION_REPORT) == 1
+
+    case2 = Case(tmp_path, monkeypatch)
+    case2.turn("h1", "分類: 是正")
+    case2.append(_RECURRENCE_STARTS["mcp-start"](), _result("r1"))
+    payload2 = case2.base()
+    warning2 = completion_report_gate.completion_prerequisite(payload2, payload2["session_id"], _PREVENTION_REPORT)
+    assert warning2 is None or _RECURRENCE not in warning2
