@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from typing import Any
 
 from agent_toolkit._common import message_format as _message_format
@@ -134,3 +135,28 @@ def improvement_report_items(text: str) -> list[str]:
 def reported_improvement_lines(text: str, *, deduplicate: bool = True) -> list[str]:
     found = [line for line in report_lines(text) if line.startswith(IMPROVEMENT_MARKER)]
     return list(dict.fromkeys(found)) if deduplicate else found
+
+
+REFLECTION_CANDIDATE_MARKER = "振り返り候補:"
+
+
+def reflection_candidate_lines(text: str) -> Iterator[tuple[int, str]]:
+    text = re.sub(
+        rf"<({_message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>]*)?>.*?</\1>",
+        lambda match: re.sub(r"[^\r\n]", "", match[0]),
+        text,
+        flags=re.DOTALL,
+    )
+    fence: str | None = None
+    for index, line in enumerate(text.splitlines()):
+        body = report_line(line)
+        if fence is None:
+            marker = re.match(r"(`{3,}|~{3,})", body or "")
+            if marker:
+                fence = marker[1]
+            elif body is not None and body.startswith(REFLECTION_CANDIDATE_MARKER):
+                yield index, body
+        else:
+            marker = re.fullmatch(r"`{3,}|~{3,}", line.strip())
+            if marker and marker[0][0] == fence[0] and len(marker[0]) >= len(fence):
+                fence = None

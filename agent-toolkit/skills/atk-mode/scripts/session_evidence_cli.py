@@ -304,7 +304,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--reported-improvements",
         action="store_true",
-        help="全収集記録のreported_improvementsを、record・line・timestamp・text付きで1報告行ずつ返す。"
+        help="改善点と振り返り候補を、種別・record・line・timestamp・text付きで1報告行ずつ返す。"
         "同文の別出所と同じ出所の複数行を保持し、本文を切り詰めない。0件は専用の要約で示す。",
     )
     parser.add_argument(
