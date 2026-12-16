@@ -79,6 +79,7 @@ RunListFn = Callable[[str], list[RunRecord]]
 class RunDiscovery:
     runs: list[RunRecord]
     issues: tuple[str, ...] = ()
+    pending_registration: tuple[str, ...] = ()
 
 
 WaitRunListFn = Callable[[str], list[RunRecord] | RunDiscovery]
@@ -114,6 +115,11 @@ _NEXT_ACTION_FORGE_ERROR = (
 _NEXT_ACTION_NO_RUNS = (
     "push先のrefとCI定義のトリガー条件（対象のブランチ・パス）を確かめる。"
     "登録が遅いだけの場合は`--registration-grace`を延ばして再実行する"
+)
+
+
+_NEXT_ACTION_REGISTRATION_PENDING = (
+    "対象の完全SHAで登録の反映を確かめ、必要なら `--registration-grace` を延ばして同じ引数で再実行する"
 )
 
 

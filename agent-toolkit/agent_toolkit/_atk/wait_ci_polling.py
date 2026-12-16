@@ -25,6 +25,7 @@ from agent_toolkit._atk.wait_ci_records import (
     _NEXT_ACTION_FOLLOW_DIVERGED,
     _NEXT_ACTION_NO_CI_CONFIG,
     _NEXT_ACTION_NO_RUNS,
+    _NEXT_ACTION_REGISTRATION_PENDING,
     _NEXT_ACTION_SUCCESS,
     _NEXT_ACTION_TIMEOUT,
     EXIT_CI_EXCLUDED,
@@ -55,6 +56,8 @@ from agent_toolkit._atk.wait_ci_records import (
     _snapshot_completed,
 )
 
+type _WaitSnapshot = tuple[list[RunRecord], list[JobRecord], set[int], tuple[str, ...], tuple[str, ...]]
+
 
 def _snapshot_jobs(runs: list[RunRecord], job_list_fn: JobListFn) -> list[JobRecord]:
     return [{**job, "runId": run["databaseId"]} for run in runs for job in job_list_fn(run)]
@@ -70,7 +73,7 @@ def _fetch_snapshot(
     job_list_fn: JobListFn,
     expected_ids: set[int] | None = None,
     excluded_ids: frozenset[int] = frozenset(),
-) -> tuple[list[RunRecord], list[JobRecord], set[int], tuple[str, ...]]:
+) -> _WaitSnapshot:
     discovery = _discover(run_list_fn(sha))
     candidates = discovery.runs
     _run_ids(candidates)
@@ -79,7 +82,7 @@ def _fetch_snapshot(
         run for run in candidates if run["databaseId"] not in excluded_ids and not _is_excluded_run(run, superseded_ids)
     ]
     runs = new_runs if expected_ids is None else [run for run in new_runs if run["databaseId"] in expected_ids]
-    return runs, _snapshot_jobs(runs, job_list_fn), superseded_ids, discovery.issues
+    return runs, _snapshot_jobs(runs, job_list_fn), superseded_ids, discovery.issues, discovery.pending_registration
 
 
 def _fetch_follow_snapshot(
@@ -88,7 +91,7 @@ def _fetch_follow_snapshot(
     job_list_fn: JobListFn,
     expected_ids: set[int] | None = None,
     excluded_ids: frozenset[int] = frozenset(),
-) -> tuple[list[RunRecord], list[JobRecord], set[int], tuple[str, ...]]:
+) -> _WaitSnapshot:
     discoveries = [_discover(run_list_fn(follow_sha)) for follow_sha in sorted(follow_shas)]
     candidates = [run for discovery in discoveries for run in discovery.runs]
     _run_ids(candidates)
@@ -106,6 +109,7 @@ def _fetch_follow_snapshot(
         _snapshot_jobs(runs, job_list_fn),
         superseded_ids,
         tuple(issue for discovery in discoveries for issue in discovery.issues),
+        tuple(pending for discovery in discoveries for pending in discovery.pending_registration),
     )
 
 
@@ -175,7 +179,7 @@ def _wait_for_completion(
     timeout: float,
     poll_interval: float,
     expected_ids: set[int],
-    fetch_fn: Callable[[], tuple[list[RunRecord], list[JobRecord], set[int], tuple[str, ...]]],
+    fetch_fn: Callable[[], _WaitSnapshot],
     select_fn: Callable[[list[RunRecord]], list[RunRecord]],
     forge: str,
     repository: str,
@@ -189,7 +193,8 @@ def _wait_for_completion(
 ) -> tuple[int, list[RunRecord], float]:
     while True:
         try:
-            candidates, jobs, superseded_ids, issues = fetch_fn()
+            candidates, jobs, superseded_ids, issues, pending_registration = fetch_fn()
+            issues += pending_registration
             expected_ids -= superseded_ids
         except RunListError as exc:
             consecutive_failures += 1
@@ -361,8 +366,11 @@ def wait_for_ci(
 
     while True:
         failure: RunListError | None = None
+        pending_registration: tuple[str, ...] = ()
         try:
-            runs, jobs, superseded_ids, issues = _fetch_snapshot(sha, run_list_fn, job_list_fn, excluded_ids=baseline_ids)
+            runs, jobs, superseded_ids, issues, pending_registration = _fetch_snapshot(
+                sha, run_list_fn, job_list_fn, excluded_ids=baseline_ids
+            )
             expected_ids -= superseded_ids
             expected_ids |= _run_ids(runs)
             early = _report_new_failures(runs, jobs, forge, repository, reported, save_failures)
@@ -378,10 +386,14 @@ def wait_for_ci(
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
                 return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc, fallback=discovery_recovery))
         elapsed = now_fn() - start
+        if pending_registration and failure is None:
+            _print(elapsed, "登録の反映待ち: " + "; ".join(pending_registration))
         if elapsed >= registration_grace:
             if failure is not None:
                 _print(elapsed, "CI実行一覧またはジョブ一覧の取得失敗により期待run集合を確定できないまま登録猶予が経過")
                 return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure, fallback=discovery_recovery))
+            if pending_registration:
+                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
             if not expected_ids:
                 _print(elapsed, f"run未登録のまま登録猶予{registration_grace:.0f}秒超過")
                 return _finish(EXIT_NO_RUNS, _NEXT_ACTION_NO_RUNS)
@@ -472,13 +484,14 @@ def _follow_cancelled(
     consecutive_failures = 0
     while True:
         failure: RunListError | None = None
+        pending_registration: tuple[str, ...] = ()
         try:
             target = follow_target_fn(original_sha)
             if target.relation == "diverged":
                 _print(now_fn() - start, f"push先のブランチの先端が{original_sha}を祖先に持たない")
                 return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
             follow_shas |= set(target.follow_shas)
-            candidates, jobs, superseded_ids, issues = _fetch_follow_snapshot(
+            candidates, jobs, superseded_ids, issues, pending_registration = _fetch_follow_snapshot(
                 follow_shas,
                 run_list_fn,
                 job_list_fn,
@@ -500,6 +513,8 @@ def _follow_cancelled(
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
                 return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc))
         elapsed = now_fn() - start
+        if pending_registration and failure is None:
+            _print(elapsed, "後続runの登録の反映待ち: " + "; ".join(pending_registration))
         if follow_shas and grace_start is None:
             grace_start = now_fn()
             _print(elapsed, f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始")
@@ -507,9 +522,14 @@ def _follow_cancelled(
             if failure is not None:
                 _print(elapsed, "後続run取得失敗により期待run集合を確定できないまま登録猶予が経過")
                 return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure))
+            if pending_registration:
+                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
             _print(elapsed, f"後続run集合確定（SHA{len(follow_shas)}件・run{len(expected_ids)}件）")
             break
         if elapsed >= remaining_timeout:
+            if pending_registration and failure is None:
+                _print(elapsed, "後続runの登録反映待ちタイムアウト")
+                return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
             if not follow_shas:
                 _print(elapsed, "後続コミット未検出のままタイムアウト")
                 return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)

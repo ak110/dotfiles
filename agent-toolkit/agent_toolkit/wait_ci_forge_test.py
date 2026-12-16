@@ -434,10 +434,38 @@ def test_wait_discovery_keeps_distinct_push_run_ids_and_ordinary_manual_runs(mon
     assert result.runs[1]["event"] == "workflow_dispatch"
 
 
-@pytest.mark.parametrize("total", [0, 1000])
-def test_wait_discovery_recovers_all_linked_check_pages_without_claiming_completeness(
-    monkeypatch: pytest.MonkeyPatch, total: int
+@pytest.mark.parametrize(
+    ("problem", "expected_ids", "issue_expected"),
+    [
+        ("none", [10, 11], False),
+        ("primary-limit", [10, 11], True),
+        ("bad-count", [10, 11], True),
+        ("unlinked", [10], True),
+        ("foreign-repo", [10], True),
+        ("foreign-sha", [10], True),
+        ("foreign-suite", [10], True),
+        ("wrong-check-sha", [10], True),
+        ("individual-error", [10], True),
+        ("off-ref", [10], False),
+        ("off-event", [10], False),
+    ],
+)
+def test_wait_discovery_recovers_only_a_fully_matched_check_suite(
+    monkeypatch: pytest.MonkeyPatch, problem: str, expected_ids: list[int], issue_expected: bool
 ) -> None:
+    def job(number):
+        return {
+            "id": number,
+            "check_suite": {"id": 30},
+            "head_sha": "c" * 40 if problem == "wrong-check-sha" and number == 11 else _GH_TEST_SHA,
+            "name": "CI",
+            "details_url": (
+                "https://github.com/owner/repository/checks"
+                if problem == "unlinked" and number == 11
+                else f"https://github.com/owner/repository/actions/runs/{number}/job/8"
+            ),
+        }
+
     def run(command, _timeout, _description):
         if command[:3] == ["gh", "run", "list"]:
             return []
@@ -445,33 +473,33 @@ def test_wait_discovery_recovers_all_linked_check_pages_without_claiming_complet
         if "/check-suites?" in endpoint:
             return [_gh_page("check_suites", [_gh_suite()])]
         if "check_suite_id=" in endpoint:
-            return [_gh_page("workflow_runs", [], total=total)]
+            return [_gh_page("workflow_runs", [], total=1000 if problem == "primary-limit" else 0)]
         if "/check-runs?" in endpoint:
             assert "filter=all" in endpoint and command[-2:] == ["--paginate", "--slurp"]
-            return [
-                _gh_page(
-                    "check_runs",
-                    [
-                        {
-                            "id": number,
-                            "name": "CI",
-                            "details_url": f"https://github.com/owner/repository/actions/runs/{number}/job/8",
-                        }
-                    ],
-                    total=2,
-                )
-                for number in (10, 11)
-            ]
+            return [_gh_page("check_runs", [job(number)], total=3 if problem == "bad-count" else 2) for number in (10, 11)]
         assert endpoint.endswith(("/10", "/11"))
-        return _gh_api_run(int(endpoint.rsplit("/", 1)[-1]))
+        number = int(endpoint.rsplit("/", 1)[-1])
+        if number == 10:
+            return _gh_api_run(number)
+        if problem == "individual-error":
+            raise wait_ci.RunListError("個別照会が失敗")
+        patches = {
+            "foreign-repo": {"repository": {"full_name": "other/repository"}},
+            "foreign-sha": {"head_sha": "c" * 40},
+            "foreign-suite": {"check_suite_id": 31},
+            "off-ref": {"head_branch": "other"},
+            "off-event": {"event": "pull_request"},
+        }
+        return _gh_api_run(number, **patches.get(problem, {}))
 
     monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
     get = wait_ci_forge._waiting_run_list_fn("github", "owner/repository", "main", 10)
     result = get(_GH_TEST_SHA)
     assert isinstance(result, wait_ci_forge.RunDiscovery)
-    assert [item["databaseId"] for item in result.runs] == [10, 11]
-    assert result.issues
-    assert any("上限1000件" in issue for issue in result.issues) is bool(total)
+    assert [item["databaseId"] for item in result.runs] == expected_ids
+    assert bool(result.issues) is issue_expected
+    if problem == "primary-limit":
+        assert any("上限1000件" in issue for issue in result.issues)
 
 
 def test_baseline_tolerates_only_an_explicit_unpublished_commit(
