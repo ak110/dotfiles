@@ -608,6 +608,8 @@ def _timeline_lines(timeline: Mapping[str, Any]) -> list[str]:
     steps = []
     for index, stage in enumerate(timeline["stages"]):
         label = _PHASE_LABELS.get(stage["phase"], stage["phase"])
+        if kind := stage.get("blocker_kind"):
+            label = f"{label} ({kind})"
         text = f"{label} {_fmt_clock(stage['at'])}"
         if index:
             text += f"(+{_fmt_or_unrecorded(stage['since_previous_seconds'])})"

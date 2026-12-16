@@ -74,6 +74,43 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert "load1 12.50 / 6コア" in text
 
 
+def test_snapshot_cli_shows_latest_capacity_handoff(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = 1_796_640_000
+    sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    reports = lane_records.record_directory("/tmp/dotfiles/.git", "develop") / "reports"
+    handoff = {
+        "lane_id": "lane-01",
+        "phase": "blocked",
+        "head": "a" * 40,
+        "summary": "次の担当へ引き継ぐ",
+        "blocker": {"kind": "context_handoff", "detail": "表示しない詳細"},
+    }
+    (reports / f"lane-01-{(now - 10) * 1_000_000_000}-blocked.json").write_text(json.dumps(handoff), encoding="utf-8")
+    future = {**handoff, "blocker": {"kind": "other", "detail": "未来の報告"}}
+    (reports / f"lane-01-{(now + 10) * 1_000_000_000}-blocked.json").write_text(json.dumps(future), encoding="utf-8")
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    collect = snapshot.collect
+    monkeypatch.setattr(snapshot, "collect", lambda: collect(sup_dir, tmp_path / "missing-notes", now=now))
+
+    with pytest.raises(SystemExit) as json_exit:
+        atk_cli.main(["wi", "process-loop", "snapshot", "--json"])
+    assert json_exit.value.code == 0
+    data = json.loads(capsys.readouterr().out)
+    lane = data["lanes"][0]
+    assert lane["latest_report_phase"] == "blocked"
+    assert lane["timeline"]["stages"][-1]["blocker_kind"] == "context_handoff"
+
+    with pytest.raises(SystemExit) as text_exit:
+        atk_cli.main(["wi", "process-loop", "snapshot"])
+    assert text_exit.value.code == 0
+    output = capsys.readouterr().out
+    assert "blocked (context_handoff)" in output
+    assert "表示しない詳細" not in output
+
+
 def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """処理中の着手できる項目は`ready`だけに数え、未着手だけの`ready_inbox`には数えない。  pyfltr: allow-comment"""
     now = 1_796_640_000
