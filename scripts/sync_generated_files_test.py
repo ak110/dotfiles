@@ -98,7 +98,9 @@ def test_sync_reports_only_changes_it_made(
         assert "生成に失敗" in output
         assert "同期で生成物を更新" not in output
     elif arguments:
-        assert [line.partition(":0:")[0] for line in output.splitlines() if ":0: 同期で生成物を更新。" in line] == [
+        assert [
+            error["file"] for error in _formatter_errors(output) if error["message"].startswith("同期で生成物を更新。")
+        ] == [
             "added.txt",
             "generated.txt",
             "removed.txt",
@@ -113,7 +115,7 @@ def test_sync_reports_only_changes_it_made(
 
 
 def _formatter_errors(output: str) -> list[dict[str, str]]:
-    config = tomllib.loads((subject.REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    config = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
     pattern = config["tool"]["pyfltr"]["custom-commands"]["sync-generated-files"]["error-pattern"]
     return [match.groupdict() for line in output.splitlines() if (match := re.fullmatch(pattern, line))]
 
@@ -135,6 +137,7 @@ def test_formatter_receives_failure_as_diagnostic(
     assert subject.main(arguments) == 1
     [error] = _formatter_errors(capsys.readouterr().err)
     assert error["file"] == "scripts/sync_generated_files.py"
+    assert error["severity"] == "error"
     assert error["message"].startswith(message)
     assert "次の操作:" in error["message"]
 

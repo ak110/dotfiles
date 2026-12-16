@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from agent_toolkit._common import context_policy, task_documents
+from agent_toolkit._git import command as git_command
 
 from pytools._internal.common import atomic_write_text
 
@@ -254,12 +255,13 @@ def run_generator(path: str) -> int:
 
 def _worktree_changes(root: Path) -> dict[str, bytes | str | None]:
     """状態の差分だけでは書き換え前後とも変更済みのファイルを判別できない。  pyfltr: allow-comment"""
-    status = subprocess.run(
-        ["git", "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
-        cwd=root,
+    status = git_command.run(
+        ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
+        root,
         check=True,
         stdout=subprocess.PIPE,
         timeout=30,
+        recover_stale_lock=False,
     )
     changes: dict[str, bytes | str | None] = {}
     for row in status.stdout.split(b"\0"):
@@ -278,7 +280,7 @@ def _worktree_changes(root: Path) -> dict[str, bytes | str | None]:
 
 
 def _diagnostic(path: str, message: str) -> None:
-    print(f"{path}:0: {message}", file=sys.stderr)
+    print(f"{path}:0: error: {message}", file=sys.stderr)
 
 
 def _changes_after_sync(before: dict[str, bytes | str | None]) -> int:
