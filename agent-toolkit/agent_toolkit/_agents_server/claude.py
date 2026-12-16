@@ -464,6 +464,13 @@ class ClaudeServerManager(ClaudeStream):
             )
         self._tasks.add(task)
         task.add_done_callback(self._forget_task)
+
+        async def finish_failed_initialization(error: BaseException) -> None:
+            await self._release_unstarted_task(task)
+            unowned_reply = None if isinstance(prompt, ChildCompletionPrompt) else existing_session
+            if shared_state.finish_unowned_start(initialized, turn_seq, error, session=unowned_reply):
+                await self._notify_waiters()
+
         try:
             session = await asyncio.wait_for(initialized, timeout=shared_state.SESSION_INITIALIZATION_TIMEOUT)
             if diagnostic.mcp_recovery_task is not None:
@@ -481,9 +488,7 @@ class ClaudeServerManager(ClaudeStream):
                     await diagnostic.mcp_recovery_task
         except TimeoutError as exc:
             # SDKがinitを届けないまま接続を保つ場合、所有タスクが失敗してもこの待機は解消しない。
-            await self._release_unstarted_task(task)
-            if shared_state.finish_unowned_start(initialized, turn_seq, exc):
-                await self._notify_waiters()
+            await finish_failed_initialization(exc)
             diagnostic.record_exception(exc)
             details = await diagnostic.public_async()
             _LOG.error("Claude session初期化timeout: diagnostic=%s", details)
@@ -492,9 +497,7 @@ class ClaudeServerManager(ClaudeStream):
                 f"cwd={cwd}, launch_kind={launch_kind}, model={model}; diagnostic={details}"
             ) from exc
         except BaseException as exc:
-            await self._release_unstarted_task(task)
-            if shared_state.finish_unowned_start(initialized, turn_seq, exc):
-                await self._notify_waiters()
+            await finish_failed_initialization(exc)
             diagnostic.record_exception(exc)
             _LOG.error("Claude session初期化失敗: diagnostic=%s", await diagnostic.public_async())
             raise
