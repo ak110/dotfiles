@@ -325,6 +325,16 @@ def _matching_other_publication(repo: pathlib.Path, target: str, branch: str | N
     return other if check.running == published_plugin(repo, target, other) else None
 
 
+def comparison_checkout(cwd: pathlib.Path) -> pathlib.Path | None:
+    try:
+        repo = cwd.resolve(strict=True)
+        if (repo / _DOTFILES_MARKER).is_file() and pathlib.Path(_git(repo, "rev-parse", "--show-toplevel")).resolve() == repo:
+            return repo
+    except _GIT_ERRORS:
+        pass
+    return None
+
+
 def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch"] | None:
     if not checks or any(
         check.status == "unavailable"
@@ -361,7 +371,7 @@ def show_versions(
     )
     if comparison_json:
         match = _comparison_status(checks)
-        print(json.dumps({"status": match, "published": target, "branch": branch}))
+        print(json.dumps({"status": match, "published": target, "branch": branch, "checkout": str(repo)}))
         return 0 if match is not None else 1
     print(f"公開バージョン: {revision_version(repo, target, branch) or '取得不能'}")
     unresolved = False

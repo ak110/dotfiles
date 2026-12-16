@@ -183,7 +183,7 @@ def show_versions(
     excluded_by_config = not args.skip_serve and _config.resolve_mutable_setting("serve_installed") == "false"
     if excluded_by_config and args.skip_agents_server:
         args.serve_parser.error("設定でatk serveが対象外のため、--skip-agents-serverを外してください。")
-    repo = versions.dotfiles_checkout(home)
+    repo = versions.comparison_checkout(pathlib.Path.cwd()) if comparison_json else versions.dotfiles_checkout(home)
     if repo is None:
         _next_action.report("dotfilesのcheckoutを特定できません。", next_action="dotfilesの作業ツリーのatkで照会する")
         return 1
@@ -198,14 +198,20 @@ def show_versions(
         agents = agents_version()
         if not agents[0] and not comparison_json:
             print("agents_server: 未起動（MCP接続を持つ会話が無い間は常駐しない）のため照合の対象外")
+    if comparison_json:
+        return versions.show_versions(
+            repo,
+            published=args.published,
+            published_branch=args.published_branch,
+            serve_address=serve_address,
+            agents=agents,
+            comparison_json=True,
+        )
     return versions.show_versions(
         repo,
         published=args.published,
         published_branch=args.published_branch,
         serve_address=serve_address,
         agents=agents,
-        isolated_agents=isolated_agents_version()
-        if not comparison_json and not args.skip_agents_server and isolated_agents_version
-        else None,
-        comparison_json=comparison_json,
+        isolated_agents=isolated_agents_version() if not args.skip_agents_server and isolated_agents_version else None,
     )

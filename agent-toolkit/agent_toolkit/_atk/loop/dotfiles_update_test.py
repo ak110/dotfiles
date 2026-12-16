@@ -217,10 +217,12 @@ def test_dotfiles_candidate_cli_reports_failure_on_stderr(
     assert "次の操作: " in captured.err
 
 
-@pytest.mark.parametrize("case", ["nonzero", "empty", "wrong-oid", "wrong-branch", "duplicate", "complex", "timeout", "launch"])
+@pytest.mark.parametrize(
+    "case", ["nonzero", "empty", "wrong-oid", "wrong-branch", "wrong-checkout", "duplicate", "complex", "timeout", "launch"]
+)
 def test_version_error_does_not_start_the_updater(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     published = "a" * 40
-    mismatch = {"status": "mismatch", "published": published, "branch": "master"}
+    mismatch = {"status": "mismatch", "published": published, "branch": "master", "checkout": str(tmp_path.resolve())}
 
     def failed_probe(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         if case == "timeout":
@@ -232,6 +234,7 @@ def test_version_error_does_not_start_the_updater(tmp_path: pathlib.Path, monkey
             "empty": "",
             "wrong-oid": json.dumps({**mismatch, "published": "b" * 40}),
             "wrong-branch": json.dumps({**mismatch, "branch": "develop"}),
+            "wrong-checkout": json.dumps({**mismatch, "checkout": str(tmp_path / "other")}),
             "duplicate": json.dumps(mismatch)[:-1] + ', "status": "mismatch"}',
             "complex": json.dumps({**mismatch, "status": ["mismatch"]}),
         }[case]

@@ -158,7 +158,8 @@ def _comparison_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def _versions_up_to_date(repo: pathlib.Path, candidate: str, branch: str) -> _VersionResult:
     argv = ["serve", "versions", "--published", candidate, "--published-branch", branch, "--comparison-json"]
     try:
-        completed = children.atk(argv, session_id=None, timeout=_COMMAND_TIMEOUT, cwd=repo)
+        checkout_root = repo.resolve(strict=True)
+        completed = children.atk(argv, session_id=None, timeout=_COMMAND_TIMEOUT, cwd=checkout_root)
     except subprocess.TimeoutExpired:
         return _VersionResult("error", None, "配布物の版の照合が時間切れになった")
     except OSError, subprocess.SubprocessError:
@@ -167,13 +168,16 @@ def _versions_up_to_date(repo: pathlib.Path, candidate: str, branch: str) -> _Ve
         return _VersionResult("error", completed.returncode, f"配布物の版を照合できない（終了{completed.returncode}）")
     try:
         payload = json.loads(completed.stdout, object_pairs_hook=_comparison_object)
-    except ValueError:
+    except ValueError, RecursionError:
         payload = None
     if (
         isinstance(payload, dict)
-        and set(payload) == {"status", "published", "branch"}
+        and set(payload) == {"status", "published", "branch", "checkout"}
         and payload["published"] == candidate
         and payload["branch"] == branch
+        and isinstance(checkout := payload["checkout"], str)
+        and pathlib.Path(checkout).is_absolute()
+        and pathlib.Path(checkout) == checkout_root
     ):
         if payload.get("status") == "match":
             return _VersionResult("match", completed.returncode, "一致")

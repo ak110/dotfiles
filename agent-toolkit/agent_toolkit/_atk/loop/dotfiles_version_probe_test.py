@@ -15,12 +15,19 @@ from agent_toolkit._testing import git_repository as git
 def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
     bare = git.init_bare_repository(tmp_path / "origin.git", initial_branch="master")
     repo = git.init_repository(
-        tmp_path / "dotfiles",
+        tmp_path / "selected-checkout",
         initial_branch="master",
         origin=str(bare),
         files={"libexec/update_dotfiles.py": "", "marker": "first"},
         commit_message="first",
     )
+    other = git.init_repository(
+        tmp_path / "dotfiles",
+        initial_branch="master",
+        files={"libexec/update_dotfiles.py": "", "other": "unrelated"},
+        commit_message="separate HOME checkout",
+    )
+    head_other = git.git_output(other, "rev-parse", "HEAD")
     older = git.git_output(repo, "rev-parse", "HEAD")
     (repo / "marker").write_text("second", encoding="utf-8")
     published = git.commit_all(repo, "second")
@@ -96,3 +103,5 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
     assert paths == ["/api/runtime-identity"] * 3
     assert git.git_output(repo, "rev-parse", "HEAD") == published
     assert not git.git_output(repo, "status", "--porcelain")
+    assert git.git_output(other, "rev-parse", "HEAD") == head_other
+    assert not git.git_output(other, "status", "--porcelain")
