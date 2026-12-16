@@ -615,3 +615,133 @@ def test_partial_reject_is_refused_with_the_wi_name(tmp_path: pathlib.Path, caps
     error = capsys.readouterr().err
     assert name in error
     assert "全体を不採用にしたWIだけ" in error
+
+
+def _raw_review_inputs(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    original = tmp_path / "20261216-095237-001.md"
+    original.write_text(
+        "---\ntype: awi\n---\n# 原本\n\n操作: 起動する。停止する。\n\n## ユーザー指摘の逐語引用\n\n> 状態を示す。\n",
+        encoding="utf-8",
+    )
+    contract = tmp_path / "contract.md"
+    contract.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n| --- | --- | --- | --- | --- |\n"
+        f"| {original.name} | 引用1 | 原文照合 | 状態を示す。 | 引用1 |\n",
+        encoding="utf-8",
+    )
+    return original, contract
+
+
+def test_raw_template_keeps_quoted_and_body_numbering(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    original, contract = _raw_review_inputs(tmp_path)
+    assert _run("--emit-template", "--review-contract", str(contract), str(original)) == 0
+    rows = capsys.readouterr().out
+    assert rows.splitlines() == [
+        f"{original.name} 原文要求1「状態を示す。」: 未達 — 根拠: 未記入",
+        f"{original.name} 原文要求2「操作: 起動する。」: 未達 — 根拠: 未記入",
+        f"{original.name} 原文要求3「停止する。」: 未達 — 根拠: 未記入",
+        f"{original.name} 引用照合1: 未達 — 根拠: 未記入",
+    ]
+    report = tmp_path / "report.md"
+    report.write_text(
+        f"レビューHEAD: {'a' * 40}\n" + rows.replace("未達 — 根拠: 未記入", "達成 — 根拠: 試験・原文要求1"),
+        encoding="utf-8",
+    )
+    assert _run(str(report), str(original), "--review-contract", str(contract), "--review-head", "a" * 40) == 0
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "changed-head",
+        "record-only",
+        "no-evidence",
+        "wrong-head",
+        "wrong-evidence-head",
+        "wrong-wi",
+        "wrong-original",
+        "wrong-proof",
+        "duplicated-proof",
+        "duplicate-claim",
+        "duplicate-row",
+        "missing-row",
+        "missing-other-row",
+        "bad-number",
+        "stale-round",
+        "unanswered",
+        "required-review",
+        "duplicate-review",
+        "hidden-review",
+        "quoted",
+        "corrected-as-quote",
+        "hides-row",
+        "same-head-unmet",
+        "same-head-no-marker",
+        "wrong-scope",
+    ],
+)
+def test_raw_local_fix_is_bound_to_review_and_evidence(tmp_path: pathlib.Path, case: str) -> None:
+    original, contract = _raw_review_inputs(tmp_path)
+    name = original.name
+    head = "a" * 40
+    revised = head if case in {"record-only", "same-head-unmet", "same-head-no-marker"} else "b" * 40
+    record = tmp_path / "proof.md"
+    proof_label = f"{name} 原文要求{3 if case == 'wrong-proof' else 2}"
+    proof = f"{proof_label}: 操作確認\n"
+    if case != "no-evidence":
+        record.write_text(
+            f"検証HEAD: {'c' * 40 if case == 'wrong-evidence-head' else revised}\n"
+            + proof * (2 if case == "duplicated-proof" else 1),
+            encoding="utf-8",
+        )
+    report = tmp_path / "report.md"
+    original_status = "根拠不足" if case in {"record-only", "same-head-no-marker"} else "未達"
+    body = "停止する。" if case == "wrong-original" else "操作: 起動する。"
+    corrected = f"{name} 原文要求2「{body}」: {original_status} — 根拠: 確認できない"
+    quoted = f"{name} 引用照合1: 達成 — 根拠: 原文要求{2 if case == 'corrected-as-quote' else 1}"
+    return_rows = [
+        f"レビューHEAD: {head}",
+        "前回確認版HEAD: なし",
+        f"再レビュー: {'要' if case == 'required-review' else '不要'}（判断の前提は変わらない）",
+        f"{name} 原文要求1「状態を示す。」: 達成 — 根拠: 試験",
+        quoted,
+    ]
+    if case == "duplicate-review":
+        return_rows.append(return_rows[2])
+    if case == "hidden-review":
+        return_rows[2:3] = ["~~~", return_rows[2], "~~~"]
+    if case not in {"missing-row", "hides-row"}:
+        return_rows.append(corrected)
+    if case == "hides-row":
+        return_rows.extend(["```", corrected, "```"])
+    if case == "duplicate-row":
+        return_rows.append(corrected)
+    if case != "missing-other-row":
+        return_rows.append(f"{name} 原文要求3「停止する。」: 達成 — 根拠: 試験")
+    report.write_text("\n".join(return_rows), encoding="utf-8")
+    marker = " 記録補完" if case in {"record-only", "same-head-unmet"} else ""
+    proof_name = "20261216-095237-002.md" if case == "wrong-wi" else name
+    index = {"quoted": 1, "bad-number": 4}.get(case, 2)
+    proof_head = "c" * 40 if case == "wrong-head" else revised
+    response = f"受理した原文要求: {proof_name} 原文要求{index}{marker} @ {proof_head} — {record}"
+    if case == "duplicate-claim":
+        response += "\n" + response
+    findings = [["1", "exec-review", "対象", "見つかった問題", "仕様", "" if case == "unanswered" else response, ""]]
+    if case == "stale-round":
+        findings.append(["2", "exec-review", "別の対象", "後続の問題", "仕様", "解消", ""])
+    table = tmp_path / "findings.tsv"
+    table.write_text(
+        "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in cells) + "\n" for cells in findings),
+        encoding="utf-8",
+    )
+    args = [str(report), str(original), "--review-contract", str(contract), "--review-head", head]
+    original_report = report.read_bytes()
+    if case == "wrong-scope":
+        scope = tmp_path / "scope.txt"
+        scope.write_text("source/example.md\n", encoding="utf-8")
+        args.extend(["--scope", name, str(scope)])
+    assert _run(*args) == (0 if case == "missing-row" else 1)
+    assert _run(*args, "--local-fix", str(table), "1", "--adoption-head", revised) == (
+        0 if case in {"changed-head", "record-only"} else 1
+    )
+    assert report.read_bytes() == original_report
