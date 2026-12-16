@@ -33,6 +33,7 @@ PENDING_CONTEXTS = "antigravity_pending_contexts"
 LAST_USER_STEP = "antigravity_last_user_step"
 STOP_CONTINUING = "antigravity_stop_continuing"
 NATIVE_SUBAGENTS = "antigravity_subagent_ids"
+_BACKGROUND_TASK_ID_RE = re.compile(r"^Tool is running as a background task with task id:\s*(\S+)", re.MULTILINE)
 
 
 def _decoded(value: Any) -> Any:
@@ -55,6 +56,12 @@ def _native_launch_result(value: object) -> object:
     if isinstance(value, dict) and isinstance(value.get("conversationId"), str):
         return {**value, "status": "async_launched", "agentId": value["conversationId"]}
     return original
+
+
+def _background_task_result(value: object) -> object:
+    if isinstance(value, str) and (match := _BACKGROUND_TASK_ID_RE.search(value)):
+        return {"backgroundTaskId": match.group(1), "output": value}
+    return value
 
 
 def _tool_input(name: str, raw_args: object) -> tuple[str, dict[str, Any]]:
@@ -110,6 +117,8 @@ def normalize_payload(payload: dict[str, Any], event: str) -> NormalizedAgyPaylo
     result = _decoded(call.get("result", payload.get("toolResult")))
     if call.get("name") == "invoke_subagent":
         result = _native_launch_result(result)
+    if call.get("name") in {"run_command", "schedule"}:
+        result = _background_task_result(result)
     if name == "AskUserQuestion":
         result = agy_records.question_result(args.get("questions"), result) or result
     if isinstance(result, dict):

@@ -459,6 +459,8 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
     _background_tasks.observe_repl_bash(payload, completed=True)
 
     notice_task_id = _background_tasks.background_task_id_from_notice(payload.get("tool_response"))
+    if notice_task_id is None and tool_name != "Bash" and event_name != "PostToolUseFailure":
+        notice_task_id = _structured_background_task_id(payload.get("tool_response"))
     if notice_task_id is not None:
         _record_background_task_id(session_id, notice_task_id)
 
