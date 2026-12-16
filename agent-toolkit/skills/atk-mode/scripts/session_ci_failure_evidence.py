@@ -313,15 +313,18 @@ def collect(run_url: str, *, metadata_only: bool = False, job_cache: JobCache | 
             return evidence
         if attempt.get("conclusion") not in _FAILURE:
             return {**evidence, "excluded": "初回試行は失敗していない"}
-        if attempt.get("status") != "completed":
+        if attempt.get("status") != "completed" or repo != "ak110/dotfiles":
             job_cache = None
         saved = job_cache.read(run_url, commit) if job_cache else None
         if saved is None:
             jobs, aggregated = _failure_jobs(repo, _github(f"{endpoint}/jobs?per_page=100", paginate=True), commit)
             _add_junit(repo, run_id, jobs)
             saved = {"jobs": jobs, "aggregation_jobs": aggregated}
-        evidence.update(saved)
-        evidence["jobs"] = [dict(job) for job in saved["jobs"]]
+        else:
+            jobs = saved["jobs"]
+            aggregated = saved["aggregation_jobs"]
+        evidence["jobs"] = [dict(job) for job in jobs]
+        evidence["aggregation_jobs"] = aggregated
         for job in evidence["jobs"]:
             for field in ("started_at", "completed_at"):
                 if isinstance(job.get(field), str):
