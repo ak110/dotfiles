@@ -26,12 +26,12 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/intake-request/SKILL.md`の手順4（問題の候補と見分ける兆候、専門用語での言い直し、隣接分野、依頼を広げずに深める問い、実験で決まる選択の試作）。
   - `skills/write-plan/SKILL.md`（調査だけの依頼は計画もcommitも作らずに終える）。
   - `skills/write-plan/`（`SKILL.md`・`references/plan-format.md`）（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
-  - `skills/report-to-user/SKILL.md`（進捗・判断・報告の原本を1つの作業記録にする）。
-  - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
+  - `skills/report-to-user/SKILL.md`、`skills/report-progress/SKILL.md`、`skills/report-transition/SKILL.md`（進捗・判断・報告の原本を1つの作業記録にする）。
+  - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`）と`skills/report-evidence-and-uwi/SKILL.md`（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
   - `skills/verify-changes/SKILL.md`（簡単に成功しすぎたときは観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
   - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
-  - `skills/publish-changes/`（`SKILL.md`・`references/ci.md`）（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
-  - `skills/refine-prompt/SKILL.md`、`skills/refine-prompt/references/refine-prompt-trials.md`。
+  - `skills/publish-changes/SKILL.md` と `skills/publish-ci/references/ci.md`（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
+  - `skills/refine-prompt/SKILL.md`、`skills/prompt-trials/SKILL.md`、`skills/prompt-trials/references/refine-prompt-trials.md`。
     評価の入力に評価と分かる語や他の候補の存在を含めない。
     成果物から採点する。
     盲検の採点担当が1回で採点する。
@@ -80,12 +80,12 @@ SOFTWARE.
     取り込み先は`skills/delegate/SKILL.md`である。
     1単位を検収まで通してから並行に広げる、委譲の仕組みの費用を数える。
   - `skills/poteto-mode/playbooks/session-pickup.md`。
-    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/`（`SKILL.md`・`references/delegation-recovery.md`）である。
+    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/`（`SKILL.md`・`references/delegation-recovery.md`）と`skills/delegate-continuation/SKILL.md`である。
     再開の起点を自分で持ち、前の記録を読んでやり直さない。
     残る作業に関わる主張だけを確かめ直し、前の自己申告の成功を証拠にしない。
     引き継いだものとやり直したものを分けて報告する。
   - `skills/ketchup/SKILL.md`。
-    取り込み先は`skills/report-to-user/SKILL.md`「進捗報告」（ユーザーは自分の最後の発話までを覚えている前提で書く）。
+    取り込み先は`skills/report-progress/SKILL.md`「進捗報告」（ユーザーは自分の最後の発話までを覚えている前提で書く）。
   - `skills/poteto-mode/references/codex-tools.md`。
     取り込み先は`skills/host-codex/SKILL.md`（ツールの対応表の形式だけ）。
 - 改変: 日本語へ翻訳し、既存の委譲と復元の手順へ要約・再構成して組み込んだ。

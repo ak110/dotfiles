@@ -7,13 +7,14 @@
 - 差し替え先が見つからない失敗（`MissingTarget`）が出ていない。
 - pytestが試験の失敗（終了コード1）で終わり、期待する性質の違反（`Mutant.violation`）が出力にある。
 
-検出できなかった変異があれば、検査のファイル名と変異の名前をGitHub Actionsのerrorの注釈で出し、終了1で返る。
+適用した変異を検出しなかった場合と、検査が終わらず判定できなかった場合を、別々の注釈と件数で示す。どちらも終了1とする。
 毎日の定期workflow（`.github/workflows/audit.yaml`の`interleaving-mutants`）と手元から実行する。
 変異の内容と期待する失敗は、各検査のスキル（`.claude/skills/*-interleavings/SKILL.md`）の「検査が働く証拠」にある。
 """
 
 import argparse
 import dataclasses
+import enum
 import os
 import pathlib
 import subprocess
@@ -22,10 +23,11 @@ import time
 
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing.interleaving_mutants import APPLIED, MissingTarget
+from pyfltr.command import execution_slot
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TIMEOUT_SECONDS = 600
-"""変異1つの検査の上限。正常時の最長（実Gitを使う検査）は約10秒である。  pyfltr: allow-comment"""
+"""共有枠を取得してから適用する変異1つの検査の上限。正常時の最長（実Gitを使う検査）は約10秒である。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -146,21 +148,26 @@ MUTANTS = (
 )
 
 
-def judge(mutant: Mutant, returncode: int | None, output: str) -> str | None:
-    """検出できなかった理由を返す。検出できたら`None`。`returncode`が`None`なら打ち切り。  pyfltr: allow-comment"""
+class Verdict(enum.StrEnum):
+    DETECTED = "検出"
+    MISSED = "未検出"
+    INCONCLUSIVE = "判定不能"
+
+
+def judge(mutant: Mutant, returncode: int | None, output: str) -> tuple[Verdict, str]:
     if returncode is None:
-        return f"{TIMEOUT_SECONDS}秒で終わらなかった"
+        return Verdict.INCONCLUSIVE, f"{TIMEOUT_SECONDS}秒以内に検査が終わらなかった"
     if MissingTarget.__name__ in output:
-        return "差し替え先が見つからない（改名・削除に検査の変異が追従していない）"
+        return Verdict.INCONCLUSIVE, "差し替え先が見つからない（改名・削除に検査の変異が追従していない）"
     if f"{APPLIED}: {mutant.name}" not in output:
-        return f"変異が適用されなかった（終了コード{returncode}）"
+        return Verdict.INCONCLUSIVE, f"変異が適用されなかった（終了コード{returncode}）"
     if returncode == 0:
-        return "変異を当てても検査が通った（検出できなくなった）"
+        return Verdict.MISSED, "変異を当てても検査が通った"
     if returncode != 1:
-        return f"試験の失敗でなく終了コード{returncode}で終わった"
+        return Verdict.INCONCLUSIVE, f"試験の失敗でなく終了コード{returncode}で終わった"
     if mutant.violation not in output:
-        return f"期待する性質の違反（{mutant.violation}）が出力にない（例外など別の理由で失敗した）"
-    return None
+        return Verdict.INCONCLUSIVE, f"期待する性質の違反（{mutant.violation}）が出力にない（別の理由で失敗した）"
+    return Verdict.DETECTED, ""
 
 
 def _run(mutant: Mutant) -> tuple[int | None, str]:
@@ -189,29 +196,47 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         parser.error(f"定義されていない変異: {', '.join(unknown)}")
     selected = [mutant for mutant in MUTANTS if not names or mutant.name in names]
-    failures = 0
+    with execution_slot.hold(label="interleaving-mutants", on_wait=_notify_slot_wait):
+        return _check_mutants(selected)
+
+
+def _notify_slot_wait(_owner: execution_slot.SlotOwner | None) -> None:
+    print("共有の実行枠が空くまで待ちます。時間上限は変異の検査開始から数えます。", file=sys.stderr, flush=True)
+
+
+def _check_mutants(selected: list[Mutant]) -> int:
+    missed = inconclusive = 0
     started = time.monotonic()
     for mutant in selected:
         begun = time.monotonic()
-        returncode, output = _run(mutant)
-        reason = judge(mutant, returncode, output)
+        try:
+            returncode, output = _run(mutant)
+        except OSError as error:
+            verdict, reason, output = Verdict.INCONCLUSIVE, f"検査を起動できなかった: {error}", ""
+        else:
+            verdict, reason = judge(mutant, returncode, output)
         seconds = time.monotonic() - begun
-        if reason is None:
+        if verdict is Verdict.DETECTED:
             print(f"検出: {mutant.path} {mutant.name}（{seconds:.1f}秒）", flush=True)
             continue
-        failures += 1
-        print(output, flush=True)
-        print(
-            f"::error file={mutant.path},title=網羅検査が変異を検出できない::{mutant.path}の変異{mutant.name}: {reason}",
-            flush=True,
-        )
-    print(f"変異{len(selected)}件、検出できなかった変異{failures}件、合計{time.monotonic() - started:.1f}秒", flush=True)
-    if failures:
-        print(
-            "次の操作: 上の検査と変異を、対応するスキルの「検査が働く証拠」と「追従」に従って直す。",
-            flush=True,
-        )
-    return 1 if failures else 0
+        if verdict is Verdict.MISSED:
+            missed += 1
+            title = "網羅検査が変異を検出できない"
+        else:
+            inconclusive += 1
+            title = "網羅検査の結果を判定できない"
+        if output:
+            print(output, flush=True)
+        print(f"::error file={mutant.path},title={title}::{mutant.path}の変異{mutant.name}: {reason}", flush=True)
+    print(
+        f"変異{len(selected)}件、未検出{missed}件、判定不能{inconclusive}件、実行時間{time.monotonic() - started:.1f}秒",
+        flush=True,
+    )
+    if missed:
+        print("次の操作: 未検出の検査と変異を、対応するスキルの「検査が働く証拠」と「追従」に従って直す。", flush=True)
+    if inconclusive:
+        print("次の操作: 判定不能の理由と検査の出力を確認し、実行を妨げた原因を直して該当の変異を再検査する。", flush=True)
+    return int(bool(missed or inconclusive))
 
 
 if __name__ == "__main__":
