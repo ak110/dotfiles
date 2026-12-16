@@ -49,7 +49,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         target = home / shortcut.target_relative
         lnk = sendto_dir / shortcut.lnk_name
         if not target.is_file():
-            logger.info(
+            logger.warning(
                 log_format.format_status(
                     "SendTo",
                     f"ターゲット未配置のためスキップ: {target}。`update-dotfiles`を再実行してpytoolsを導入する",

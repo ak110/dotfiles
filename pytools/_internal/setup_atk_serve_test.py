@@ -104,6 +104,7 @@ class TestRunUvResolution:
         assert result.changed is False
         assert not (tmp_path / ".local" / "bin" / "atk-serve").exists()
         assert any("uvが見つからない" in record.message for record in caplog.records)
+        assert any(record.levelname == "WARNING" and "uvが見つからない" in record.message for record in caplog.records)
 
     def test_missing_dotfiles_root_skips_setup(
         self,
