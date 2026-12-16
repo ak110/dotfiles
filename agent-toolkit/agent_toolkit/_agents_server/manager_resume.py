@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     admission,
+    antigravity,
     backends,
     child_registry_reads,
     claude,
@@ -104,6 +105,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         result_recovery: bool = False,
         codex_provider_retry: bool = False,
         child_delivery: ChildCompletionDelivery | None = None,
+        delivery_id: str | None = None,
     ) -> dict[str, Any]:
         await run_file_operation(connection_limit.require_session_scope, session.session_id, self._state_root())
         if limit := connection_limit.current():
@@ -144,7 +146,10 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 )
                 body = prefix.apply(prompt)
                 if child_delivery is None:
-                    result = await send(session, body)
+                    if not cli_recovery and isinstance(backend, antigravity.AntigravityManager):
+                        result = await backend.send_message(session, body, delivery_id=delivery_id)
+                    else:
+                        result = await send(session, body)
                 else:
                     assert isinstance(backend, claude.ClaudeServerManager)
                     result = await backend.send_message(session, body, child_delivery=child_delivery)

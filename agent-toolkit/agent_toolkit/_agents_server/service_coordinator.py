@@ -436,9 +436,7 @@ class ServiceCoordinator(ServiceSessionControl):
         found = self._conversation(session.session_id)
         if found is None:
             return False
-        backend = found[1].manager._backends.get(session.engine)
-        held = getattr(backend, "_held_replies", None)
-        return isinstance(held, dict) and session.session_id in held
+        return found[1].manager.has_held_replies(session.session_id)
 
     def _ended_turn(self, session: Any) -> bool:
         if self._has_held_replies(session):

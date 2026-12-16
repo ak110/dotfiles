@@ -230,6 +230,16 @@ class ManagerBase:
                     sorted(self.sessions),
                 )
 
+    def _record_held_reply_undelivered(self, session_id: str, delivery_id: str, stage: str, reason: str) -> None:
+        del session_id, delivery_id, stage, reason
+
+    def has_held_replies(self, session_id: str | None = None) -> bool:
+        for backend in self._backends.values():
+            check = getattr(backend, "has_held_replies", None)
+            if callable(check) and check(session_id) is True:
+                return True
+        return False
+
     def _backend(self, engine: str) -> backends.Backend:
         backend = self._backends.get(engine)
         if backend is None:
@@ -243,6 +253,7 @@ class ManagerBase:
                 validate_session_id=self._validate_session_id,
                 # 預かった追送の次のturnの前に、先行turnの結果を`atk agents wait`で受け取れるよう残す。  pyfltr: allow-comment
                 before_held_reply=self._status_writer.retain_result_async if self._status_writer is not None else None,
+                on_held_reply_undelivered=self._record_held_reply_undelivered,
             )
             self._backends[engine] = backend
         return backend

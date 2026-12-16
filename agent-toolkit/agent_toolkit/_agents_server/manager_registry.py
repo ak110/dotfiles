@@ -233,11 +233,15 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
                 continue
             if not session.terminal:
                 session.status = "interrupted"
-                session.error = result_projection.interruption_error(
+                interruption = result_projection.interruption_error(
                     session_registry.OWNER_SERVER_STOPPED,
                     server_instance=session_registry.owner_server_instance(),
                     turn_seq=session.turn_seq,
                 )
+                if isinstance(session.error, dict) and "heldRepliesNotDelivered" in session.error:
+                    interruption["heldRepliesNotDelivered"] = session.error["heldRepliesNotDelivered"]
+                    interruption["heldRepliesMessage"] = session.error.get("message")
+                session.error = interruption
                 interrupted.append(session)
             session.record_turn_completed()
             session.clear_hold()
