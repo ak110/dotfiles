@@ -130,6 +130,12 @@ def test_atk_output_loss_shows_the_repeat_count_for_another_command() -> None:
     )
     assert "直接受領できない" in first and "回目" not in first
     assert "直接受領できない" in second and "この原因の警告は2回目" in second
+    plain = _additional_context(_run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk wi list"}}))
+    assert "直接受領できない" not in plain
+    again = _additional_context(
+        _run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk wi show x.md | tail"}})
+    )
+    assert "直接受領できない" in again and "処置したが" in again, "パイプなしの実行を処置として扱う"
 
 
 class TestBashAtkOutputLoss:

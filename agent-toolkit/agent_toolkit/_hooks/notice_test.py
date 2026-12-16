@@ -9,6 +9,7 @@ from agent_toolkit._hooks.notice import (
     consume_warning_blocks,
     emit_response,
     formatter,
+    mark_treated,
     notice_cycle,
     record_delivery,
     resolve_notice,
@@ -369,3 +370,30 @@ def test_repeat_count_ignores_the_subject_fingerprint_of_the_cause() -> None:
 
         assert "回目" not in _check_same_rule("command one")
         assert "この原因の警告は2回目" in _check_same_rule("command two")
+
+
+def test_treated_cause_is_not_reported_as_untreated_on_the_next_repeat() -> None:
+    session_id = "notice-repeat-reset"
+    format_warning = warning_formatter("test/reset")
+
+    def warn(target: str) -> str:
+        text = format_warning(
+            "警告本文",
+            fix="対処の操作",
+            cause="reset-cause",
+            session_id=session_id,
+            removable_cause=True,
+            fingerprint_input=target,
+            count_repeats=True,
+        )
+        record_delivery(text)
+        return text
+
+    warn("a")
+    assert "2回目" in warn("b")
+    mark_treated("test/reset", "reset-cause", session_id=session_id)
+    assert warn("b") == "", "配送済みの同じ警告は処置の後も再送しない"
+    third = warn("c")
+    assert "3回目" in third and "処置したが" in third and "処置を確認できない" not in third
+    fourth = warn("d")
+    assert "4回目" in fourth and "処置を確認できない" in fourth

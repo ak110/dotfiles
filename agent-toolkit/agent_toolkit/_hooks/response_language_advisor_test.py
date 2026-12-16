@@ -112,6 +112,14 @@ def test_language_followup_shows_the_repeat_count_on_the_second_occurrence(tmp_p
         outputs.append(capsys.readouterr().out)
     assert "response-language-followup" in outputs[0] and "回目" not in outputs[0]
     assert "この原因の警告は2回目" in outputs[1] and "処置を確認できない" in outputs[1]
+    stop.evaluate(
+        json.dumps({**payload, "last_assistant_message": "調査の結果を日本語でまとめました。原因は設定の読み違いです。"})
+    )
+    stop.evaluate(stop_input)
+    capsys.readouterr()
+    assert pretooluse.main(next_event) == 0
+    third = capsys.readouterr().out
+    assert "3回目" in third and "処置したが" in third and "処置を確認できない" not in third, "日本語の応答を処置として扱う"
 
 
 @pytest.mark.parametrize("actor", ["main", "subagent", "delegated", "owner", "codex"])

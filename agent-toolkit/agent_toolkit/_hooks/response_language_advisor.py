@@ -11,7 +11,7 @@ import json
 from agent_toolkit._common import response_language_check
 from agent_toolkit._common.response_language_check import CheckOutcome, check_text
 from agent_toolkit._hooks.agent_id import is_main_agent_context
-from agent_toolkit._hooks.notice import formatter, repeat_counted
+from agent_toolkit._hooks.notice import formatter, mark_treated, repeat_counted
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import deferred_stop_notices
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work
@@ -49,6 +49,8 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "", ""
     outcome, _ = check_text(text)
     if outcome is not CheckOutcome.WARN:
+        session = payload.get("session_id")
+        mark_treated(_FOLLOWUP_SOURCE, "followup", session_id=session if isinstance(session, str) else "", any_scope=True)
         return "", ""
     if not is_codex_payload(payload) and not is_antigravity_payload(payload):
         transcript = payload.get("transcript_path")

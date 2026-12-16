@@ -17,6 +17,7 @@ lazy from agent_toolkit._common.bash_invocations import (
 )
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
+lazy from agent_toolkit._hooks.notice import mark_treated as _mark_treated
 lazy from agent_toolkit._hooks.notice_render import atk_output_loss, blocked_unquoted_heredoc, git_bash_path, unquoted_heredoc
 lazy from agent_toolkit._hooks.notice_text import SHELL_READ_DROPS_ERRORS
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
@@ -100,10 +101,12 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
     引数やheredoc本文のリテラル、未知の実行位置は判定せず、ホストが管理する背景実行は通す。
     保存結果や状態の再照会で受領を回復できる手順支援のため、警告とする。
     """
+    saw_atk = False
     for invocation in extract_bash_effects(command):
         tokens = atk_advisory_tokens(invocation)
         if not tokens:
             continue
+        saw_atk = True
         is_wait = tokens[1:3] == ("agents", "wait")
         shell_background = is_wait and invocation.background
         redirected = invocation.outputs_without_pipes != (1, 2) and not _is_atk_resident_display(tokens)
@@ -124,6 +127,8 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
             removable_cause=True,
             count_repeats=True,
         )
+    if saw_atk:
+        _mark_treated("pretooluse", "bash_atk_output_loss")
     return None
 
 

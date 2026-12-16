@@ -279,9 +279,16 @@ def _recorded(state: dict, field: str, key: str) -> list:
     return values if isinstance(values, list) else []
 
 
-def _with_repeat_note(body: str, count: int) -> str:
+_TREATED = "treated"
+"""処置を観測した印。件数に数えず、直後の再発の注記を分ける。  pyfltr: allow-comment"""
+
+
+def _with_repeat_note(body: str, values: Sequence[object]) -> str:
+    count = sum(value != _TREATED for value in values) + 1
     if count < 2:
         return body
+    if values and values[-1] == _TREATED:
+        return f"{body}\n同じ会話でこの原因の警告は{count}回目で、前回の警告の後に処置したが、同じ原因の操作が再び起きた。"
     return (
         f"{body}\n同じ会話でこの原因の警告は{count}回目で、前回の警告の後も同じ原因の操作が続いている（処置を確認できない）。"
         "次の操作より先に、下の対処を行ってください。"
@@ -301,11 +308,13 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     unabridged_body: str | None = None,
     details: str = "",
     count_repeats: bool = False,
+    repeat_cause: str | None = None,
 ) -> str:
     """配送する通知文を返し、同じ通知を配送済みなら空文字列を返す。
 
     `count_repeats`では、同じ原因の通知の配送済みの件数を数え、2回目以降の本文へ回数と未処置を示す。
     原因に付けた対象の指紋（`|`より後）は数えるときに除き、対象が違っても同じ原因の反復として数える。
+    `repeat_cause`を渡すと、その名前で数える（同じ関数が出す別の種類の通知を分ける）。
     pyfltr: allow-comment
     """
     if not session_id:
@@ -320,9 +329,9 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     state = read_state(session_id)
     if fingerprint in _recorded(state, "notice_fingerprints", key):
         return ""
-    repeat_key = _notice_key(hook_id, cause.split("|", 1)[0])
+    repeat_key = _notice_key(hook_id, repeat_cause or cause.split("|", 1)[0])
     if count_repeats:
-        body = _with_repeat_note(body, len(_recorded(state, _REPEAT_FIELD, repeat_key)) + 1)
+        body = _with_repeat_note(body, _recorded(state, _REPEAT_FIELD, repeat_key))
     text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
     stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint, replace=repeat_identity is not None)
     if count_repeats:
@@ -330,29 +339,62 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     return text
 
 
+def _repeat_key(hook_id: str, cause: str, *, any_scope: bool) -> str:
+    return f"{hook_id}|main|{hook_id}|{cause}" if any_scope else _notice_key(hook_id, cause)
+
+
+def mark_treated(hook_id: str, cause: str, *, session_id: str = "", any_scope: bool = False) -> None:
+    """処置を観測した時に、同じ原因の警告へ処置の印を付け、次の再発で未処置と示さないようにする。
+
+    回数は保つ。数え直すと本文が1回目と同じになり、同じ文面を会話で1回に抑える配送側の重複除去で再発が届かなくなる。
+
+    `session_id`を省くと整形中の会話を使う。`any_scope`は`repeat_counted`と同じく、hookの種類によらない鍵を使う。
+    pyfltr: allow-comment
+    """
+    session = session_id or _warning_context.get("session_id")
+    if not isinstance(session, str) or not session:
+        return
+    key = _repeat_key(hook_id, cause, any_scope=any_scope)
+    recorded = _recorded(read_state(session), _REPEAT_FIELD, key)
+    if not recorded or recorded[-1] == _TREATED:
+        return
+
+    def mark(state: dict) -> dict | None:
+        mapping = state.get(_REPEAT_FIELD)
+        if not isinstance(mapping, dict):
+            return None
+        values = mapping.get(key)
+        if not isinstance(values, list) or not values or values[-1] == _TREATED:
+            return None
+        state[_REPEAT_FIELD] = {**mapping, key: [*values, _TREATED]}
+        return state
+
+    update_state(session, mark)
+
+
 def repeat_counted(session_id: str, hook_id: str, cause: str, body: str) -> str:
     """配送の確認を経ずに組み立てる警告の本文へ、同じ原因の回数と未処置の注記を加える。
 
-    呼び出しを1回の配送として数える。  pyfltr: allow-comment
+    呼び出しを1回の配送として数える。複数のhookの種類から出るため、hookの種類によらない鍵で数える。
+    pyfltr: allow-comment
     """
     if not session_id:
         return body
-    count = 0
+    previous: list[object] = []
 
     def record(state: dict) -> dict:
-        nonlocal count
         mapping = state.get(_REPEAT_FIELD)
         mapping = dict(mapping) if isinstance(mapping, dict) else {}
         values = list(_recorded(state, _REPEAT_FIELD, key))
+        previous[:] = values
         values.append(str(len(values)))
-        count = len(values)
         mapping[key] = values
         state[_REPEAT_FIELD] = mapping
         return state
 
-    key = _notice_key(hook_id, cause)
+    key = _repeat_key(hook_id, cause, any_scope=True)
     update_state(session_id, record)
-    return _with_repeat_note(body, count)
+    return _with_repeat_note(body, previous)
 
 
 def new_notices(session_id: str, actor: str, scope: str, texts: Sequence[str]) -> list[str]:
@@ -402,6 +444,7 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
         repeat_identity: str | None = None,
         details: str = "",
         count_repeats: bool = count_repeats,
+        repeat_cause: str | None = None,
     ) -> str:
         unabridged_body = None
         if isinstance(body, NoticeText):
@@ -429,6 +472,7 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
                 repeat_identity=repeat_identity,
                 details=details,
                 count_repeats=count_repeats,
+                repeat_cause=repeat_cause,
             )
         session_id = _warning_context.get("session_id")
         if tag == "block":
@@ -446,6 +490,7 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
             unabridged_body=unabridged_body,
             details=details,
             count_repeats=count_repeats,
+            repeat_cause=repeat_cause,
         )
 
     return format_notice
@@ -482,6 +527,7 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
         repeat_identity: str | None = None,
         details: str = "",
         count_repeats: bool = False,
+        repeat_cause: str | None = None,
     ) -> str:
         if isinstance(body, NoticeText):
             body, fix, unabridged_body = body
@@ -502,6 +548,7 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
             unabridged_body=unabridged_body,
             details=details,
             count_repeats=count_repeats,
+            repeat_cause=repeat_cause,
         )
 
     return format_warning
