@@ -42,7 +42,8 @@ from agent_toolkit._common.next_action import ActionableError
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 _RESOURCE_BLOCK = re.compile(
     r'\A(?:<atk-auto source="agents-server" kind="delivery">\n)?'
-    r'(?P<resources><atk-auto source="agent-toolkit" kind="plugin-resources">\n.*?\n</atk-auto>)',
+    r'(?P<resources><atk-auto source="agent-toolkit" kind="plugin-resources">\n.*?\n</atk-auto>'
+    r'(?:\n\n<atk-auto source="agent-toolkit" kind="caller-runtime">\n.*?\n</atk-auto>)?)',
     flags=re.DOTALL,
 )
 
