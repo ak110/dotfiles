@@ -55,6 +55,8 @@ class RpcReply(TypedDict, total=False):
     error: str
     category: Literal["not_sent", "handover_deferred", "backend"]
     next_action: str | None
+    abort_acknowledged: bool
+    abort_acknowledged_for: list[str]
 
 
 class Redirect(TypedDict):

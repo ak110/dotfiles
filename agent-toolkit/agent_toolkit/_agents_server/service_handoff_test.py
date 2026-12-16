@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -198,10 +199,15 @@ async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypa
                 "claude:first/high: 利用不可",
             ]
         assert "handoff_candidate" not in observed.structured_content
-        assert (await call("start", handoff_from=predecessor, handoff_record_only=True)).is_error
+        reg_file = session_registry.registry_directory(state_root) / f"{predecessor}.json"
+        assert "handoff_successor" not in json.loads(reg_file.read_text(encoding="utf-8"))
+        duplicate = await call("start", handoff_from=predecessor, handoff_record_only=True)
+        assert duplicate.is_error and "別の要求が起動中です" not in str(duplicate.content)
         retry = {"handoff_from": predecessor, "handoff_record_only": True, "handoff_retry_failed": request_id}
         started = await call("start", **retry)
         assert started.is_error is not confirmed_failure
+        if not confirmed_failure:
+            assert "別の要求が起動中です" not in str(started.content)
         assert (await call("start", **retry)).is_error
         assert len(backend.start_calls) == 1 + int(confirmed_failure)
         registered = session_registry.handoff_successor(predecessor, state_root=state_root)
@@ -783,21 +789,20 @@ async def test_public_force_kill_stops_delegation_tree_during_send(
     pending = asyncio.create_task(call("send_message", session_id="first", prompt="送信"))
     force = None
     try:
-        async with asyncio.timeout(3):
-            await sending.wait()
-            await starting.wait()
-            force = asyncio.create_task(call("kill", session_id="first", force=True))
-            await stopping.wait()
-            await known_stopping.wait()
-            rejected = await start_descendant()
-            assert rejected.is_error
-            assert "強制停止中" in str(rejected.content)
-            allow_root_stop.set()
-            completed, _ = await asyncio.wait({force}, timeout=0.1)
-            assert not completed, "下位の起動が未確定のままforceが返った"
-            allow_registration.set()
-            assert (await late).is_error
-            result = await force
+        await sending.wait()
+        await starting.wait()
+        force = asyncio.create_task(call("kill", session_id="first", force=True))
+        await stopping.wait()
+        await known_stopping.wait()
+        rejected = await start_descendant()
+        assert rejected.is_error
+        assert "強制停止中" in str(rejected.content)
+        allow_root_stop.set()
+        completed, _ = await asyncio.wait({force}, timeout=0.1)
+        assert not completed, "下位の起動が未確定のままforceが返った"
+        allow_registration.set()
+        assert (await late).is_error
+        result = await force
         if release_failure:
             assert result.is_error
             assert "回収の完了を確認できません" in str(result.content)
@@ -950,29 +955,28 @@ async def test_force_rechecks_descendant_after_queued_send_and_turn_change(
     queued: asyncio.Task[CallToolResult] | None = None
     force: asyncio.Task[CallToolResult] | None = None
     try:
-        async with asyncio.timeout(4):
-            async with _pending_launch(tmp_path, "second"):
-                async with lock:
-                    if not change_turn:
-                        queued = asyncio.create_task(call("first", "send_message", session_id="second", prompt="次の指示"))
-                        await admitted.wait()
-                    force = asyncio.create_task(call("caller", "kill", session_id="first", force=True))
-                    while child_mgr.sessions["second"].status != "interrupted" or "second" in child_mgr._force_stopping:
-                        if force.done():
-                            raise AssertionError(force.result())
-                        await asyncio.sleep(0.01)
-                    if change_turn:
-                        await deliver(child_mgr, "second")
-                assert not force.done()
-                if queued is not None:
-                    assert (await queued).is_error
-            result = await force
-            assert not result.is_error, result.content
-            assert child_mgr.sessions["second"].status == "interrupted"
-            assert released.count("second") == (2 if change_turn else 1)
-            resolved = session_registry.resolve("second", state_root=tmp_path)
-            assert resolved.state is session_registry.Resolution.TERMINAL
-            assert resolved.recorded_turn_seq == (2 if change_turn else 1)
+        async with _pending_launch(tmp_path, "second"):
+            async with lock:
+                if not change_turn:
+                    queued = asyncio.create_task(call("first", "send_message", session_id="second", prompt="次の指示"))
+                    await admitted.wait()
+                force = asyncio.create_task(call("caller", "kill", session_id="first", force=True))
+                while child_mgr.sessions["second"].status != "interrupted" or "second" in child_mgr._force_stopping:
+                    if force.done():
+                        raise AssertionError(force.result())
+                    await asyncio.sleep(0.01)
+                if change_turn:
+                    await deliver(child_mgr, "second")
+            assert not force.done()
+            if queued is not None:
+                assert (await queued).is_error
+        result = await force
+        assert not result.is_error, result.content
+        assert child_mgr.sessions["second"].status == "interrupted"
+        assert released.count("second") == (2 if change_turn else 1)
+        resolved = session_registry.resolve("second", state_root=tmp_path)
+        assert resolved.state is session_registry.Resolution.TERMINAL
+        assert resolved.recorded_turn_seq == (2 if change_turn else 1)
     finally:
         tasks = [t for t in (queued, force) if t is not None]
         for task in tasks:

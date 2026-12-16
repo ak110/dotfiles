@@ -28,9 +28,16 @@ class HandoverDeferred(RuntimeError):
     旧世代は受付と書き込みの所有を保つ。呼出元は現行の受付先へ接続を続け、後で公開を再試行できる。
     """
 
-    def __init__(self, reason: str, *, next_action: str | None = None) -> None:
+    def __init__(
+        self, reason: str, *, next_action: str | None = None, abort_acknowledged_for: tuple[str, str] | None = None
+    ) -> None:
         super().__init__(reason)
         self.next_action = next_action
+        self.abort_acknowledged_for = abort_acknowledged_for
+
+    @property
+    def abort_acknowledged(self) -> bool:
+        return self.abort_acknowledged_for is not None
 
 
 def scope_mismatch(caller_directory: pathlib.Path, owner_directory: pathlib.Path) -> RequestNotSentError:
@@ -58,7 +65,20 @@ def _result(response: service_wire.RpcReply) -> Any:
         if response.get("category") == "not_sent":
             raise RequestNotSentError(response["error"], next_action=response.get("next_action"))
         if response.get("category") == "handover_deferred":
-            raise HandoverDeferred(response["error"], next_action=response.get("next_action"))
+            identity = response.get("abort_acknowledged_for")
+            acknowledged_for = (
+                (identity[0], identity[1])
+                if response.get("abort_acknowledged") is True
+                and isinstance(identity, list)
+                and len(identity) == 2
+                and all(isinstance(value, str) and value for value in identity)
+                else None
+            )
+            raise HandoverDeferred(
+                response["error"],
+                next_action=response.get("next_action"),
+                abort_acknowledged_for=acknowledged_for,
+            )
         kind = DelegateBackendError if response.get("category") == "backend" else RuntimeError
         raise kind(response["error"])
     return response["result"]

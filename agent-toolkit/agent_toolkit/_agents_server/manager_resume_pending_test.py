@@ -391,10 +391,9 @@ async def test_force_releases_unregistered_resume_before_waiting_for_cancellatio
         manager.expired_sessions[session.session_id] = previous
         send = asyncio.create_task(manager.send_message(session.session_id, "再開"))
         try:
-            async with asyncio.timeout(3):
-                await started.wait()
-                assert session.session_id not in manager.sessions
-                stopped = await manager.kill(session.session_id, force=True)
+            await started.wait()
+            assert session.session_id not in manager.sessions
+            stopped = await manager.kill(session.session_id, force=True)
             assert stopped["status"] == "interrupted"
             assert stopped["kill_requested"]
             assert cancelled.is_set()

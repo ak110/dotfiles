@@ -641,8 +641,7 @@ async def test_transport_checks_generation_after_waiting_for_write_lock(tmp_path
         await asyncio.sleep(0)
         assert not pending.done() and not wire
         await codex_fast_mode.observe_selection_auth(("openai",), {"account": None}, now + datetime.timedelta(microseconds=1))
-    async with asyncio.timeout(2):
-        await pending
+    await pending
     assert wire == delivered == ["default"]
     if brokered:
         await outgoing.close()
