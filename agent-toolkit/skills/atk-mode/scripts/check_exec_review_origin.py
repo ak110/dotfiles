@@ -14,6 +14,7 @@ from agent_toolkit._review import review_table_format
 
 _OID = r"[0-9a-f]{40}"
 _LOCAL_FIX = re.compile(rf"受理した完成条件: (\S+) 完成条件([^\s:]+)( 記録補完)? @ ({_OID}) — (.+)")
+_LOCAL_RAW_FIX = re.compile(rf"受理した原文要求: (\S+) 原文要求([1-9][0-9]*)( 記録補完)? @ ({_OID}) — (.+)")
 _LOCAL_CLAUSE_FIX = re.compile(rf"受理した条項: (\S+) 条項([1-9][0-9]*) 契約 ([0-9a-f]{{64}})( 記録補完)? @ ({_OID}) — (.+)")
 
 
@@ -157,10 +158,11 @@ def _local_fixes(
     round_number: int,
     head: str,
     expected: dict[str, set[str]],
+    originals: dict[str, str],
     contract: str | None,
     *,
     same_head: bool,
-) -> tuple[dict[str, set[str]], set[str]]:
+) -> tuple[dict[str, set[str]], set[str], dict[str, set[str]]]:
     rechecks = [line for line in result.splitlines() if line.startswith("再レビュー:")]
     if len(rechecks) != 1 or not re.fullmatch(r"再レビュー: 不要（\S.*）", rechecks[0]):
         raise ValueError("再レビュー不要が独立コンテキストレビューの返却で確定していない")
@@ -175,6 +177,9 @@ def _local_fixes(
         raise ValueError("指摘管理表に前のラウンドの再確認待ちがある")
     corrected: dict[str, set[str]] = {name: set() for name in expected}
     clauses: set[str] = set()
+    raw: dict[str, set[str]] = {}
+    visible = visible_result_lines(result)
+    raw_originals = {name: original for name, original in originals.items() if not expected[name]}
     digest = hashlib.sha256(contract.encode("utf-8")).hexdigest() if contract is not None else None
     numbers = set(review_contract.clause_numbers(contract)) if contract is not None else set()
     unsupported = {
@@ -201,6 +206,10 @@ def _local_fixes(
                     raise ValueError(f"{label}: 指定の修正後HEADと条項の検証記録が無い")
                 clauses.add(number)
                 continue
+            if line.startswith("受理した原文要求:"):
+                name, number = _accept_raw_fix(line, visible, head, raw_originals, raw, same_head=same_head)
+                raw.setdefault(name, set()).add(number)
+                continue
             if not line.startswith("受理した完成条件:"):
                 continue
             match = _LOCAL_FIX.fullmatch(line)
@@ -216,9 +225,42 @@ def _local_fixes(
             if not _verification_matches(pathlib.Path(location), label, head):
                 raise ValueError(f"{name} 完成条件{number}: 指定の修正後HEADと条件の検証記録が無い")
             corrected[name].add(number)
-    if not clauses and not any(corrected.values()):
+    if raw and rechecks[0] not in visible:
+        raise ValueError("再レビュー不要が独立コンテキストレビューの本文で確定していない")
+    if not clauses and not any(corrected.values()) and not raw:
         raise ValueError("指摘管理表にこの採用対象の受理した完成条件が無い")
-    return corrected, clauses
+    return corrected, clauses, raw
+
+
+def _accept_raw_fix(
+    line: str,
+    visible: list[str],
+    head: str,
+    originals: dict[str, str],
+    corrected: dict[str, set[str]],
+    *,
+    same_head: bool,
+) -> tuple[str, str]:
+    match = _LOCAL_RAW_FIX.fullmatch(line)
+    if not match:
+        raise ValueError("受理した原文要求はWI、原文要求番号、修正後HEAD、検証記録の絶対パスで指定する")
+    name, number, marker, revision, location = match.groups()
+    label = f"{name} 原文要求{number}"
+    unit = review_contract.raw_origin_requirement_ids(originals[name]).get(number) if name in originals else None
+    if unit is None or number in corrected.get(name, ()) or revision != head:
+        raise ValueError(f"{label}: 修正後証拠のWI・原文要求・HEADが異なるか重複している")
+    row = re.compile(rf"{re.escape(label)}「(.+)」: (達成|未達|根拠不足) — 根拠: (\S.*)")
+    matches = [candidate.groups() for text in visible if (candidate := row.fullmatch(text))]
+    if len(matches) != 1:
+        raise ValueError(f"{label}: 修正する判定が無いか重複している")
+    quote, verdict, evidence = matches[0]
+    if " ".join(quote.split()) != unit or verdict == "達成" or _qualifier(evidence) == "reject":
+        raise ValueError(f"{label}: 修正する判定が雛形の未達・根拠不足の原文要求と一致しない")
+    unsupported = {label} if verdict == "根拠不足" else set()
+    _check_fix_kind(unsupported, label, marker, same_head=same_head)
+    if not _verification_matches(pathlib.Path(location), label, head):
+        raise ValueError(f"{label}: 指定の修正後HEADと原文要求の検証記録が無い")
+    return name, number
 
 
 def _validate_scopes(
@@ -250,7 +292,7 @@ def main() -> int:
     parser.add_argument(
         "--emit-template",
         action="store_true",
-        help="未記入の完成条件・原文要求・引用照合の判定行を、検査と同じ番号で出力する。",
+        help="未記入の完成条件・原文要求（原文形式の本文も含む）・引用照合を検査と同じ番号で出力する。",
     )
     parser.add_argument(
         "--scope",
@@ -269,7 +311,12 @@ def main() -> int:
     parser.add_argument(
         "--adoption-head", help="再レビュー不要の修正後の完全OID。検証記録だけの補完ならレビュー時と同じ完全OID。"
     )
-    parser.add_argument("--local-fix", nargs=2, metavar=("TABLE", "ROUND"), help="受理した修正の指摘管理表とラウンド。")
+    parser.add_argument(
+        "--local-fix",
+        nargs=2,
+        metavar=("TABLE", "ROUND"),
+        help="受理した完成条件・原文形式の本文の原文要求の修正を記した指摘管理表とラウンド。",
+    )
     parser.add_argument(
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
     )
@@ -295,7 +342,8 @@ def main() -> int:
     try:
         paths, originals = _originals(original_paths, args.originals)
         result = report.read_text(encoding="utf-8")
-        review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
+        if not args.local_fix:
+            review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
         if args.review_head:
             versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
             if (
@@ -316,22 +364,30 @@ def main() -> int:
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
             table = review_contract.contract_text(args.review_contract)
             conditions = _condition_ids(table, originals, paths, list(originals))
-            corrected, clauses = (
+            corrected, clauses, raw_fixes = (
                 _local_fixes(
                     result,
                     pathlib.Path(args.local_fix[0]),
                     int(args.local_fix[1]),
                     args.adoption_head,
                     conditions,
+                    originals,
                     table if args.pending_observation else None,
                     same_head=args.adoption_head == args.review_head,
                 )
                 if args.local_fix
-                else ({}, set())
+                else ({}, set(), {})
             )
             review_contract.validate_clause_verdicts(
                 table, visible_result_lines(result), require_achieved=True, corrected=clauses
             )
+            if args.local_fix:
+                review_contract.validate_origin_verdicts(
+                    "\n".join(visible_result_lines(result)) if raw_fixes else result,
+                    originals,
+                    pending_observation=args.pending_observation,
+                    corrected_raw=raw_fixes,
+                )
             for name, expected in conditions.items():
                 _check_verdicts(
                     name, expected, result, corrected.get(name, set()), pending_observation=args.pending_observation
@@ -391,6 +447,11 @@ def _emit_template(original_paths: list[pathlib.Path], contract: str | None, man
             passages = review_contract.origin_units(originals[name])
             units = [unit for passage in passages for unit in passage]
             lines.extend(f"{name} 原文要求{number}「{unit}」: 未達 — 根拠: 未記入" for number, unit in enumerate(units, 1))
+            if not conditions[name]:
+                lines.extend(
+                    f"{name} 原文要求{number}「{unit}」: 未達 — 根拠: 未記入"
+                    for number, unit in review_contract.raw_origin_requirement_ids(originals[name]).items()
+                )
             lines.extend(f"{name} 引用照合{index}: 未達 — 根拠: 未記入" for index in range(1, len(passages) + 1))
     except (ValueError, OSError) as error:
         print(f"判定行の雛形を出せない: {error}", file=sys.stderr)
