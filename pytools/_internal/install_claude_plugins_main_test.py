@@ -44,13 +44,14 @@ class TestPrerequisites:
         )
         assert _install_claude_plugins.run().changed is False
 
-    def test_missing_uv_skips(self, monkeypatch: pytest.MonkeyPatch):
+    def test_missing_uv_skips(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
         monkeypatch.setattr(
             _common,
             "resolve_executable",
             lambda name, **_kwargs: None if name == "uv" else pathlib.Path(name),
         )
         assert _install_claude_plugins.run().changed is False
+        assert any(record.levelname == "WARNING" and "uv CLI 未検出" in record.message for record in caplog.records)
 
 
 @pytest.fixture(name="disable_file_reads")
@@ -319,7 +320,7 @@ class TestRunFlow:
         assert _install_claude_plugins.run().changed is False
         assert not calls
 
-    def test_plugin_list_failure_skips(self, monkeypatch: pytest.MonkeyPatch):
+    def test_plugin_list_failure_skips(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
         """list が失敗したら後続は何もしない。"""
         seen: list[list[str]] = []
 
@@ -335,6 +336,7 @@ class TestRunFlow:
         plugin_list_index = next(i for i, command in enumerate(seen) if command_matches(command, ["claude", "plugin", "list"]))
         # marketplace確認後のplugin list失敗により、後続plugin処理を実行しないこと。
         assert not seen[plugin_list_index + 1 :]
+        assert any(record.levelname == "WARNING" and "一覧の取得に失敗" in record.message for record in caplog.records)
 
     def test_install_failure_is_skipped_after_verification(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -360,6 +362,7 @@ class TestRunFlow:
             outcome = _install_claude_plugins.run()
         assert outcome == post_apply_outcome.PostApplyOutcome()
         assert "未インストール: agent-toolkit" in caplog.text
+        assert any(record.levelname == "WARNING" and "install に失敗" in record.message for record in caplog.records)
 
     def test_claude_timeout_is_swallowed(self, monkeypatch: pytest.MonkeyPatch):
         """claude CLI のタイムアウトはスキップとして扱う (post-apply を中断させない)。"""
@@ -573,6 +576,7 @@ class TestManagedPluginFailures:
         assert "agent-toolkit (update)" in caplog.text
         # 失敗件数はサマリ行にも残す。
         assert "失敗 1 件" in caplog.text
+        assert any(record.levelname == "WARNING" and "update に失敗" in record.message for record in caplog.records)
 
     def test_install_failure_of_installed_plugin_is_skipped(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

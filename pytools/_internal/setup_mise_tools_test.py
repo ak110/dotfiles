@@ -110,12 +110,13 @@ class TestRunNodeProvisioning:
         _setup_mise.run()
         assert not mise_stub.calls_for("use", "--global")
 
-    def test_invalid_json_skips_use(self, mise_stub: _MiseSubprocessStub):
+    def test_invalid_json_skips_use(self, mise_stub: _MiseSubprocessStub, caplog: pytest.LogCaptureFixture):
         mise_stub.handlers[("ls", "--global", "--json")] = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="not json", stderr=""
         )
         _setup_mise.run()
         assert not mise_stub.calls_for("use", "--global")
+        assert any(record.levelname == "WARNING" and "出力 JSON を解析できず" in record.message for record in caplog.records)
 
     def test_use_failure_does_not_block_install(self, mise_stub: _MiseSubprocessStub):
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({})

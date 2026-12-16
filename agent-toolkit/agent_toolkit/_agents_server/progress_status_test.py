@@ -530,7 +530,7 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
         (tmp_path / name, repo.repo_id, serialize_frontmatter(data, "# WI\n"), str(data["state"]), "awi")
         for name, data in metadata.items()
     )
-    scope = RepositorySnapshot(repo, entries, ReadinessResult(), tmp_path)
+    scope = RepositorySnapshot(repo, entries, ReadinessResult(cooldown_pending=("recent-unknown.md",)), tmp_path)
     observer = lease.Observer("here", frozenset({"live"}), lambda _session: "missing")
     monkeypatch.setattr(lease, "observer", lambda: observer)
     monkeypatch.setattr(listing, "_lane_wis", frozenset)
@@ -594,13 +594,17 @@ def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch
         (True, "reflected-record", 0, {"processing_long", "time_overrun", "observation_deadline"}),
         (True, "observation", None, {"processing_long", "time_overrun", "observation_deadline"}),
         (True, "invalid", None, {"processing_long", "time_overrun", "observation_deadline"}),
-        (False, "observation", 1, {"processing_long", "time_overrun"}),
-        (None, "observation", 1, {"processing_long", "time_overrun"}),
+        (False, "observation", 1, set()),
+        (None, "observation", 1, set()),
+        (False, "observation", 0, {"processing_long", "time_overrun", "observation_deadline"}),
+        (False, "observation", -1, {"processing_long", "time_overrun", "observation_deadline"}),
+        (False, "observation", None, {"processing_long", "time_overrun", "observation_deadline"}),
+        (False, "invalid", None, {"processing_long", "time_overrun", "observation_deadline"}),
         (True, "empty", 1, {"processing_long", "time_overrun"}),
         (True, "replan", 1, {"processing_long", "time_overrun"}),
     ],
 )
-def test_observation_deadline_only_suppresses_a_confirmed_assignment_until_its_deadline(
+def test_processing_observation_waits_until_its_deadline_regardless_of_assignment(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     assigned_value: bool | None,
@@ -661,6 +665,8 @@ def test_observation_deadline_only_suppresses_a_confirmed_assignment_until_its_d
     progress_status._repository(report, scope, observed, assigned, now.timestamp(), listing.OwnerView(now))
     rows = {row["kind"]: row for row in report.attention if row.get("wi") == wi}
     assert set(rows).intersection({"processing_long", "time_overrun", "observation_deadline"}) == expected
+    if not expected:
+        assert not any(item["source"] == "observation" for item in report.unconfirmed)
     if "observation_deadline" in rows:
         reason = "invalid" if record == "invalid" else "missing" if deadline_delta is None else "expired"
         assert rows["observation_deadline"]["reason"] == reason

@@ -79,7 +79,7 @@ def test_startup_dir_missing_returns_false(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.usefixtures("startup_dir")
-def test_exe_missing_skips(exe_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
+def test_exe_missing_skips(exe_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
 
     exe_path.unlink()
     calls: list[list[str]] = []
@@ -90,6 +90,7 @@ def test_exe_missing_skips(exe_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
     )
     assert setup_media_remote.run().changed is False
     assert not calls
+    assert any(record.levelname == "WARNING" and "見つからないためスキップ" in record.message for record in caplog.records)
 
 
 @pytest.mark.usefixtures("startup_dir")

@@ -43,7 +43,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
     # 公式インストーラーは、導入先の配置が不完全な場合に導入先のパッケージを削除して入れ直すため、
     # 公式パッケージ全体を置き換える。移行元の削除先は移行の中で照会して判定する。
     if running := setup_cli_common.find_windows_cli_processes("codex", native=(codex_runtime.standalone_root(),)):
-        logger.info(
+        logger.warning(
             log_format.format_status(
                 "codex",
                 f"導入と移行を次回へ延期: {setup_cli_common.describe_processes(running, 'Codex')}。"

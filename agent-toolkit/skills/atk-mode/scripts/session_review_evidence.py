@@ -620,25 +620,34 @@ def main(
             ]
         events.extend(calls)
     if args.reported_improvements:
-        improvements = [
-            {
-                "kind": "reported-improvement",
-                "record": item.record_id,
-                "line": event["line"],
-                "timestamp": event.get("timestamp"),
-                "text": text,
-            }
-            for item in collected
-            for event in _extract_records(item.records)
-            for text in event.get("reported_improvements", [])
-        ]
-        events.extend(
-            [
-                *_sorted_tool_call_events(improvements),
-                {"kind": "reported-improvement-summary", "count": len(improvements)},
-                *_unresolved_events(unresolved),
-            ]
-        )
+        lines: list[dict[str, Any]] = []
+        improvement_count = reflection_count = 0
+        for item in collected:
+            for event in _extract_records(item.records):
+                for key, kind in (
+                    ("reported_improvements", "reported-improvement"),
+                    ("reported_reflection_candidates", "reported-reflection-candidate"),
+                ):
+                    values = event.get(key, ())
+                    lines.extend(
+                        {
+                            "kind": kind,
+                            "record": item.record_id,
+                            "line": event["line"],
+                            "timestamp": event.get("timestamp"),
+                            "text": text,
+                        }
+                        for text in values
+                    )
+                    if kind == "reported-improvement":
+                        improvement_count += len(values)
+                    else:
+                        reflection_count += len(values)
+        events.extend(_sorted_tool_call_events(lines))
+        events.append({"kind": "reported-improvement-summary", "count": improvement_count})
+        if reflection_count:
+            events.append({"kind": "reported-reflection-candidate-summary", "count": reflection_count})
+        events.extend(_unresolved_events(unresolved))
     return _write_query_events(args, query_modes, collected, events, gaps, exit_code, unresolved)
 
 

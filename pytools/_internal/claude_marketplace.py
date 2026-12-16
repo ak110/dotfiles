@@ -92,7 +92,7 @@ def ensure_marketplace() -> bool:
     )
     if add_result is None or add_result.returncode != 0:
         stderr = add_result.stderr.strip() if add_result else ""
-        logger.info(
+        logger.warning(
             log_format.format_status(
                 "marketplace",
                 f"登録に失敗したためスキップ: {stderr}。"
@@ -174,7 +174,7 @@ def repair_marketplace() -> bool:
         refresh_marketplace()
         logger.info(log_format.format_status("marketplace", "JSON 直接書き換えで修復しました"))
         return True
-    logger.info(
+    logger.warning(
         log_format.format_status(
             "marketplace",
             "修復に失敗しました。"
@@ -200,7 +200,7 @@ def refresh_marketplace() -> bool:
         timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
     )
     if result is None or result.returncode != 0:
-        logger.info(
+        logger.warning(
             log_format.format_status(
                 "marketplace",
                 f"{claude_common.MARKETPLACE_NAME} の refresh に失敗 "

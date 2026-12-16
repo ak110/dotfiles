@@ -1,5 +1,5 @@
 ---
-verified-digest: f057075f3ef3be8d6f5edf3870b535a0286847994d9afd4d1432ecc65153304d
+verified-digest: d93e6ac38dfc852e441d10f34a8d445b09ea8a9e749ff8ef8790bb515c254b92
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -154,6 +154,8 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 対象は`lane_cleanup.py`・`lane_records.py`・`lane_worktree_cleanup.py`・`lane_publication.py`・`lane_create.py`である。
 その後、Linuxで全10シナリオ（56通り、15.61秒）と変異`conversation-owner`（1.7秒）を再実行し、違反はなく変異も検出された。
 最終化済み・未送信レーンの中断・公開前検査・再利用・公開後回収は`lane_recover_published_test.py`、要約出力の読み取り専用性と分類一致は`lane_list_summary_test.py`で確かめた。
+同日、`--run-verification`の指定時に`--force`でも必須検査を省かない変更（`lane_integration.py`、WI 20261216-061614-001）を上の変更と合わせて取り込んだ。
+その後、Linuxで全10シナリオ（18.87秒）と変異`conversation-owner`（2.0秒）を再実行し、違反はなく変異も検出された。
 
 ## 検査が働く証拠
 

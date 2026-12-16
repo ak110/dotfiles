@@ -88,7 +88,7 @@ def ensure_global_node(mise_bin: Path) -> bool:
     try:
         data = json.loads(result.stdout) if result.stdout.strip() else {}
     except json.JSONDecodeError as e:
-        setup_mise_common.logger.info(
+        setup_mise_common.logger.warning(
             log_format.format_status(
                 "mise",
                 f"`ls --global --json` の出力 JSON を解析できずスキップ: {e}。`mise use --global node@lts`を手動実行する",

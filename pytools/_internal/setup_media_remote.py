@@ -75,7 +75,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
         exe = _find_media_remote_exe()
         if exe is None:
-            logger.info(
+            logger.warning(
                 log_format.format_status(
                     "media-remote",
                     "dotfiles-media-remote.exeが見つからないためスキップ。`update-dotfiles`を再実行してpytoolsを導入する",

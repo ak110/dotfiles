@@ -58,16 +58,16 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
     assert "verification-skipped" not in result2["completed"]
 
 
-@pytest.mark.parametrize("configured", [False, True], ids=["nothing-configured", "project-forced"])
-def test_run_verification_that_runs_nothing_records_why(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], configured: bool
+@pytest.mark.parametrize("exit_code", [None, 0, 9], ids=["nothing-configured", "forced-pass", "forced-fail"])
+def test_explicit_project_verification_even_with_force(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], exit_code: int | None
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
-    marker = tmp_path / "verify-called"
-    if configured:
-        checker = [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('1')", str(marker)]
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    if exit_code is not None:
+        checker = [sys.executable, "-c", f"raise SystemExit({exit_code})"]
         (worktree / "pyproject.toml").write_text(
             "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
         )
@@ -77,12 +77,22 @@ def test_run_verification_that_runs_nothing_records_why(
         tmp_path / "manifest.json",
         {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], "verification": []},
     )
-    options = ["--run-verification", *(["--force"] if configured else [])]
+    options = ["--run-verification", *(["--force"] if exit_code is not None else [])]
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), *options)
-    assert code == 0 and result["phase"] == "finalized", stderr
-    assert not marker.exists()
-    reason = result["results"]["verification-skipped"]["skipped"]
-    assert ("--forceにより実行しなかった" if configured else "が空だった") in reason
+    if exit_code is None:
+        assert code == 0 and result["phase"] == "finalized", stderr
+        assert "が空だった" in result["results"]["verification-skipped"]["skipped"]
+        return
+
+    assert "verification-skipped" not in result["completed"]
+    assert result["results"]["verification-project-0"]["child_exit_code"] == exit_code
+    if exit_code == 0:
+        assert code == 0 and result["phase"] == "finalized", stderr
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    else:
+        assert code == 2 and result["failed_step"] == "verification-project-0", stderr
+        assert result["phase"] != "finalized"
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
 
 
 def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows_force(

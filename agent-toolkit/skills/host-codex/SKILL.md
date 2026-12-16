@@ -217,7 +217,8 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 組み込みの委譲は、起動に`spawn_agent`、稼働中への入力の追加に`send_message`、待機中か終了後の継続に`followup_task`、終了待ちに`wait_agent`、自分が起動したエージェントの中断に`interrupt_agent`を使う。
 forkは`fork_turns`を省略するか`"all"`にし、全履歴を渡す起動は親のモデルとreasoning effortを継ぐ（上書きの指定は受け付けられない）。
 forkしない組み込みの代替（`agents_server`を使えない時）は`fork_turns: "none"`を明示し、必要な委譲の入力を依頼文で渡す。
-forkしないときも、委譲先の入口はSubagentStartの通知が案内し、`AGENTS.md`は自動読み込みで届く。
+forkしない組み込み委譲では、委譲先の入口を依頼文の `委譲先の入口: <subagent.mdの絶対パス>` の行で渡す。
+SubagentStartの通知は補助であり、`AGENTS.md`は自動読み込みで届く。
 
 ## agents_serverの起動
 

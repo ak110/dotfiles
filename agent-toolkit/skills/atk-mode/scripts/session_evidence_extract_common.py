@@ -181,16 +181,20 @@ def _clip_assistant_text(text: str) -> str:
     prefix = normalized[:boundary]
     kept: list[str] = []
     reported = set(_runtime_inserted.reported_improvement_lines(normalized))
+    leading = text[: len(text) - len(text.lstrip())]
+    first_line = len((leading + "x").splitlines()) - 1
+    reflections = {index - first_line: line for index, line in _runtime_inserted.reflection_candidate_lines(text)}
     start = 0
-    for line in normalized.splitlines(keepends=True):
+    for index, line in enumerate(normalized.splitlines(keepends=True)):
         end = start + len(line)
         preserved = line.lstrip().startswith(_PRESERVED_MARKERS) or (
             _runtime_inserted.improvement_line(line.rstrip("\r\n")) in reported
         )
-        if preserved and end > boundary:
+        reflection = reflections.get(index)
+        if (preserved or reflection is not None) and end > boundary:
             if start < boundary:
                 prefix = normalized[:start]
-            kept.append(line.rstrip("\r\n"))
+            kept.append(reflection if reflection is not None else line.rstrip("\r\n"))
         start = end
     if not kept:
         return clipped
@@ -225,6 +229,9 @@ def _event(kind: str, text: str, *, tool: str | None = None) -> dict[str, Any] |
         improvements = _runtime_inserted.reported_improvement_lines(text, deduplicate=False)
         if improvements:
             event["reported_improvements"] = improvements
+        reflections = [line for _, line in _runtime_inserted.reflection_candidate_lines(text)]
+        if reflections:
+            event["reported_reflection_candidates"] = reflections
     if kind == "user":
         event["runtime_inserted"] = runtime_inserted
     if tool:

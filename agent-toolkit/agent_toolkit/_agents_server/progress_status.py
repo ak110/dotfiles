@@ -66,7 +66,8 @@ def _repository(
     states = collections.Counter(entry[3] for entry in scope.entries if entry[4] == constants.WI_TYPE_AWI)
     confirmed = assigned.complete and key not in assigned.uncertain
     sizes = _regular_lane_sizes(scope, assigned, observed.live_lanes) if confirmed else None
-    blockers = collections.Counter(scope.readiness.blocked_reasons.values())
+    blocked = scope.readiness.blocked_reasons
+    blockers = collections.Counter(blocked.values())
     report.repositories.append(
         {
             "target": key,
@@ -102,7 +103,7 @@ def _repository(
     for wi, (reflected, waiting, available_since) in sorted(observed.reflections.items()):
         result = progress_findings.observation_status(
             reflected=reflected,
-            waiting=True if wi in scope.readiness.blocked_reasons else waiting,
+            waiting=True if wi in blocked or wi in observed.scheduled_observations else waiting,
             assigned=assigned.for_wi(key, wi),
             available_since=available_since,
             now=now,
@@ -137,7 +138,12 @@ def _repository(
             report.unknown("duration", "経過の起点または比較できる実績がない", key, wis=missing)
     for wi in progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
         report.issue("integrated_not_published", key, wi=wi)
-    _waiting_long(report, scope, owners, scheduled_observations=observed.scheduled_observations)
+    _waiting_long(
+        report,
+        scope,
+        owners,
+        waiting=observed.scheduled_observations | {wi for wi, reason in blocked.items() if reason == "cooldown-until"},
+    )
 
 
 LONG_PROCESSING_SECONDS = 24 * 3600
@@ -155,7 +161,7 @@ def _waiting_long(
     scope: listing.RepositorySnapshot,
     owners: listing.OwnerView,
     *,
-    scheduled_observations: frozenset[str] = frozenset(),
+    waiting: frozenset[str],
 ) -> None:
     """長く処理中の項目・判定できない処理中・待ち直しの続く再確認を要対応へ出す。  pyfltr: allow-comment"""
     key = scope.repository.key
@@ -174,7 +180,7 @@ def _waiting_long(
             }
             if owner["status"] == str(lease.Status.UNKNOWN):
                 report.issue("processing_unknown", key, wi=path.name, **facts)
-            elif path.name not in scheduled_observations and int(str(owner["elapsed_seconds"])) >= LONG_PROCESSING_SECONDS:
+            elif path.name not in waiting and int(str(owner["elapsed_seconds"])) >= LONG_PROCESSING_SECONDS:
                 report.issue("processing_long", key, wi=path.name, **facts)
         elif constants.WI_COOLDOWN_RECHECK_KEY in metadata:
             count = waits.recheck_count(dict(metadata))
