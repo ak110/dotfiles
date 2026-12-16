@@ -13,7 +13,9 @@ _CLOSED_STATUSES = frozenset({"discarded", "covered", "registered"})
 _REVIEW_LABEL = re.compile(r"(?:次回の?|次の)?見直し(?:時刻|予定)?[ \t]*[:：は][ \t]*(.*)")
 _QUOTE_ENDS = {"「": "」", "『": "』", "“": "”", "‘": "’", '"': '"', "'": "'"}
 _QUOTE_OR_SEPARATOR = re.compile(r"""`+|[「」『』“”‘’"'。;；]""")
-_BLOCKQUOTE_OR_INDENT = re.compile(r"^(?: {0,3}>| {4}| {0,3}\t)")
+_IN_WORD_APOSTROPHE = re.compile(r"(?<=[A-Za-z])['’](?=[A-Za-z])")
+_BLOCKQUOTE = re.compile(r"^ {0,3}>")
+_CODE_INDENT = re.compile(r"^(?: {4}| {0,3}\t)")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
 _ZONED_ISO = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
@@ -31,20 +33,28 @@ class _Summary(NamedTuple):
 def _plain_segments(reason: str) -> Iterator[str]:
     quotes: list[str] = []
     fence = ""
+    blockquote = False
     for line in reason.splitlines():
         marker = _FENCE.match(line)
         if fence:
             if marker and marker[1].startswith(fence) and not marker[2].strip():
                 fence = ""
             continue
+        if not line.strip():
+            blockquote = False
+            continue
+        if _BLOCKQUOTE.match(line):
+            blockquote = True
+        if blockquote or _CODE_INDENT.match(line):
+            continue
         if marker and not quotes:
             fence = marker[1]
-            continue
-        if _BLOCKQUOTE_OR_INDENT.match(line):
             continue
         start = 0
         for token in _QUOTE_OR_SEPARATOR.finditer(line):
             char = token[0]
+            if char in {"'", "’"} and _IN_WORD_APOSTROPHE.match(line, token.start()):
+                continue
             top = quotes[-1] if quotes else ""
             literal = top.startswith(('"', "'", "`"))
             if char == top:
