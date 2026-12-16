@@ -191,3 +191,19 @@ def test_supervisor_launch_failure_triggers_distribution_update(
         assert loop.state.distribution_update_status is not None
         assert loop.state.distribution_update_status["status"] == "updated"
         assert orchestrator_status.launch_waits({"distribution_update_status": loop.state.distribution_update_status}) == []
+
+
+def test_dotfiles_candidate_cli_reports_failure_on_stderr(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import argparse  # noqa: PLC0415
+
+    from agent_toolkit._atk.loop import cli as loop_cli  # noqa: PLC0415
+
+    args = argparse.Namespace(repo=tmp_path, no_fetch=True, no_versions=True, json=False)
+    assert loop_cli.cmd_dotfiles_candidate(args) == 1
+    captured = capsys.readouterr()
+    assert "状態: error" in captured.out
+    assert "失敗: " in captured.err
+    assert "次の操作: " in captured.err

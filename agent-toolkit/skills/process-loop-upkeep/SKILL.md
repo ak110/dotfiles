@@ -109,9 +109,10 @@ WIは拡張子まで含むファイル名に表題を添える。
    - `develop`: 追跡refの祖先のうち、pushイベントのCI初回試行が完了・成功した最新の完全OIDを選ぶ。
    - `master`: リリース検収済みの追跡refの先端を選ぶ。
 2. 状態が`up_to_date`なら更新しない。
-   `update`なら候補の完全OIDで`update-dotfiles --published-head <候補>`を実行し、`atk serve versions --published <候補> --published-branch <枝名>`で反映を確かめる。
    `no_candidate`か`error`なら更新せず、理由を記録して次の期日で再確認する。
-3. 実行するときは、担当への指示を出し終えた区切りでオーケストレーター自身が`update-dotfiles --published-head <候補>`（Windowsは通常ユーザー権限の`update-dotfiles.cmd`）を実行し、終了コードと手順2の照会の一致を確かめる。
+   `update`なら手順3へ進む。
+3. 実行するときは、担当への指示を出し終えた区切りでオーケストレーター自身が`update-dotfiles --published-head <候補>`（Windowsは通常ユーザー権限の`update-dotfiles.cmd`）を実行する。
+   終了コードと`atk serve versions --published <候補> --published-branch <枝名>`の一致を確かめる。
    同時の実行は`update-dotfiles`自身の排他に任せる。
    `atk serve`の稼働版が公開OIDを含む場合でも、起動時のコミットが公開OIDと異なり、作業ツリーのHEADとも異なれば照会は終了1となる。
    HEADとの差だけが残る場合は更新・再起動を繰り返さず、全サービスの検収も未達のままとする。

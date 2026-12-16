@@ -820,7 +820,11 @@ def build_dotfiles_candidate_parser(parser: argparse.ArgumentParser) -> None:
         help="dotfilesのローカル作業ツリーのパス（省略時は~/dotfiles）",
     )
     parser.add_argument("--no-fetch", action="store_true", help="git fetchを省略して手元の追跡refから選定する")
-    parser.add_argument("--no-versions", action="store_true", help="atk serve versionsによる現行配布物との比較を省略する")
+    parser.add_argument(
+        "--no-versions",
+        action="store_true",
+        help="atk serve versionsによる現行配布物との比較を省略する（省略時、候補があれば状態はupdateになる）",
+    )
     parser.add_argument("--json", action="store_true", help="機械可読なJSONで出力する")
 
 
@@ -855,4 +859,10 @@ def cmd_dotfiles_candidate(args: argparse.Namespace) -> int:
             print(f"候補: {result.candidate}")
         if result.reason:
             print(f"理由: {result.reason}")
-    return 1 if result.status == "error" else 0
+    if result.status == "error":
+        outcome.report_failure(
+            result.reason or "自ホストのdotfilesの公開候補を選定できない",
+            next_action="対象の作業ツリーのupstreamとghの認証を確かめて再実行する",
+        )
+        return 1
+    return 0
