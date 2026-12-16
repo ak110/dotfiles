@@ -84,6 +84,7 @@ class ServiceCoordinator(ServiceSessionControl):
         self._ended: dict[str, tuple[int, str | None]] = {}
         self._ended_sdk_clients: dict[str, Any] = {}
         self._moving: dict[str, asyncio.Task[dict]] = {}
+        self._move_backoff: dict[str, tuple[int, float]] = {}
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._force_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._updates: dict[str, _Update] = {}
@@ -614,8 +615,23 @@ class ServiceCoordinator(ServiceSessionControl):
         for identifier, task in tuple(self._moving.items()):
             if task.done():
                 if not task.cancelled():
-                    task.exception()
+                    if (error := task.exception()) is not None:
+                        failures = self._move_backoff.get(identifier, (0, 0.0))[0] + 1
+                        delay = min(60.0, 5.0 * (2 ** (failures - 1)))
+                        self._move_backoff[identifier] = (failures, asyncio.get_running_loop().time() + delay)
+                        _LOG.warning(
+                            "会話の移譲に失敗したため再試行を遅らせます: session_id=%s failures=%d delay=%.1fs error=%s",
+                            identifier,
+                            failures,
+                            delay,
+                            error,
+                        )
+                    else:
+                        self._move_backoff.pop(identifier, None)
                 self._moving.pop(identifier, None)
+        for identifier in tuple(self._move_backoff):
+            if identifier not in retained:
+                self._move_backoff.pop(identifier, None)
         for identifier, (_transfer, source) in tuple(self._received.items()):
             if identifier not in retained and not service_transport.process_alive(source["process"]):
                 self._received.pop(identifier, None)
@@ -652,8 +668,12 @@ class ServiceCoordinator(ServiceSessionControl):
             if not registered_here and current is not self.target and not self._updates:
                 registered_here = await self._reclaim_acceptance(current)
             return not self._updates and (registered_here or not self.registration_lost())
+        now = asyncio.get_running_loop().time()
         for conversation in tuple(self.managers.conversations.values()):
             for session in tuple(conversation.manager.sessions.values()):
+                backoff = self._move_backoff.get(session.session_id)
+                if backoff is not None and now < backoff[1]:
+                    continue
                 if self._ended_turn(session) and session.session_id not in self._uncertain:
                     backend: Any = conversation.manager._backends.get(session.engine)
                     self.boundary(session, self._client(backend, session.session_id))

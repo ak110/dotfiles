@@ -42,6 +42,8 @@ class Totals:
             if before is not None and self._main is not None and self._main >= before:
                 values.main_cpu_ns = self._main - before
         values.site_cpu_ns = _top(values.site_cpu_ns)
+        values.site_read_bytes = _top(values.site_read_bytes)
+        values.site_read_count = _top(values.site_read_count)
         values.origins = _top(values.origins)
         return values
 
@@ -59,11 +61,18 @@ class Totals:
             origins = self._values.origins
             origins[name] = origins.get(name, 0) + 1
 
-    def sample(self, kind: str, site: str, cpu_ns: int) -> None:
+    def sample(self, kind: str, site: str, cpu_ns: int, read: tuple[int, int] | None = None) -> None:
         with self._lock:
             values = self._values
             values.thread_cpu_ns[kind] = values.thread_cpu_ns.get(kind, 0) + cpu_ns
             values.site_cpu_ns[site] = values.site_cpu_ns.get(site, 0) + cpu_ns
+            if read is not None:
+                if read[0] > 0:
+                    values.thread_read_bytes[kind] = values.thread_read_bytes.get(kind, 0) + read[0]
+                    values.site_read_bytes[site] = values.site_read_bytes.get(site, 0) + read[0]
+                if read[1] > 0:
+                    values.thread_read_count[kind] = values.thread_read_count.get(kind, 0) + read[1]
+                    values.site_read_count[site] = values.site_read_count.get(site, 0) + read[1]
 
     def request(self, name: Request, targets: int) -> None:
         with self._lock:
@@ -94,6 +103,17 @@ def _top(values: dict[str, int]) -> dict[str, int]:
     if len(ranked) <= SITE_LIMIT:
         return values
     return dict(ranked[: SITE_LIMIT - 1]) | {"other": sum(value for _, value in ranked[SITE_LIMIT - 1 :])}
+
+
+def _task_read(native_id: int | None) -> tuple[int, int] | None:
+    if native_id is None:
+        return None
+    try:
+        raw = pathlib.Path(f"/proc/self/task/{native_id}/io").read_bytes()
+    except OSError:
+        return None
+    values = dict(line.split(b": ", 1) for line in raw.splitlines() if b": " in line)
+    return int(values[b"rchar"]), int(values[b"syscr"])
 
 
 def _thread_read() -> tuple[int, int] | None:
@@ -189,15 +209,19 @@ class ThreadSampler:
         self._totals = totals
         self._interval = interval
         self._previous: dict[int, int] = {}
+        self._previous_read: dict[int, tuple[int, int]] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def sample_once(self) -> None:
-        names = {thread.ident: thread.name for thread in threading.enumerate()}
+        threads = {thread.ident: thread for thread in threading.enumerate()}
         own = threading.get_ident()
         current: dict[int, int] = {}
+        current_read: dict[int, tuple[int, int]] = {}
         for ident, frame in sys._current_frames().items():  # pylint: disable=protected-access
-            if ident == own or names.get(ident, "").startswith(PER_CALL_THREAD_PREFIX):
+            thread = threads.get(ident)
+            name = thread.name if thread is not None else "unknown"
+            if ident == own or name.startswith(PER_CALL_THREAD_PREFIX):
                 continue
             try:
                 cpu = time.clock_gettime_ns(time.pthread_getcpuclockid(ident))
@@ -205,10 +229,23 @@ class ThreadSampler:
                 continue
             current[ident] = cpu
             before = self._previous.get(ident)
-            if before is None or cpu <= before:
+            native_id = thread.native_id if thread is not None else None
+            if before is None:
+                if (io_now := _task_read(native_id)) is not None:
+                    current_read[ident] = io_now
                 continue
-            self._totals.sample(thread_kind(names.get(ident, "unknown")), frame_site(frame), cpu - before)
+            if cpu <= before:
+                if (prev_io := self._previous_read.get(ident)) is not None:
+                    current_read[ident] = prev_io
+                continue
+            delta_read: tuple[int, int] | None = None
+            if (io_now := _task_read(native_id)) is not None:
+                current_read[ident] = io_now
+                if (prev_io := self._previous_read.get(ident)) is not None:
+                    delta_read = max(0, io_now[0] - prev_io[0]), max(0, io_now[1] - prev_io[1])
+            self._totals.sample(thread_kind(name), frame_site(frame), cpu - before, delta_read)
         self._previous = current
+        self._previous_read = current_read
 
     def _run(self) -> None:
         while not self._stop.wait(self._interval):

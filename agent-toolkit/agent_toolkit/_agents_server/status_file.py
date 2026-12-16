@@ -261,6 +261,7 @@ class StatusFileWriter:
                 await session.drain_registration()
                 await session.publish_registration_async()
             await run_file_operation(self._expose_legacy_slots)
+            result_states: dict[str, str] = {}
             for session in tuple(self._sessions.values()):
                 if session.result_delivered:
                     await self._discard_delivered_async(session)
@@ -274,16 +275,17 @@ class StatusFileWriter:
                         self._published_results.discard(session.session_id)
                     elif result_state != "published":
                         await self._write_terminal_result_async(session)
+                        result_states[session.session_id] = await self.result_state_async(session.session_id)
+                    else:
+                        result_states[session.session_id] = result_state
             live_hosts = (
                 await run_file_operation(self._descendants.live_hosts, self._projection_path)
                 if self._has_ancestors()
                 else set()
             )
-            result_states = {
-                session.session_id: await self.result_state_async(session.session_id)
-                for session in tuple(self._sessions.values())
-                if session.result_available and not session.result_delivered
-            }
+            for session in tuple(self._sessions.values()):
+                if session.result_available and not session.result_delivered and session.session_id not in result_states:
+                    result_states[session.session_id] = await self.result_state_async(session.session_id)
             host_session_id = await self._host_session_id_async()
             visible, now, payload = self._projection(live_hosts, result_states, host_session_id)
             await run_file_operation(self._write_projection, payload)
