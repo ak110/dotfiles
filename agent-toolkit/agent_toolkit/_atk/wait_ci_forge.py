@@ -148,6 +148,7 @@ def _gh_wait_pages(
     if not isinstance(pages, list) or not pages:
         raise RunListError(f"{endpoint}: GitHub APIのページが取得できない")
     rows: dict[int, dict[str, Any]] = {}
+    duplicate_checks: set[int] = set()
     totals: set[int] = set()
     issues: list[str] = []
     for page in pages:
@@ -159,7 +160,14 @@ def _gh_wait_pages(
             if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] <= 0:
                 issues.append(f"{endpoint}: 項目のIDを確認できない")
                 continue
-            rows[item["id"]] = item
+            item_id = item["id"]
+            if key == "check_runs" and (item_id in rows or item_id in duplicate_checks):
+                duplicate_checks.add(item_id)
+                rows.pop(item_id, None)
+            else:
+                rows[item_id] = item
+    if duplicate_checks:
+        issues.append(f"{endpoint}: 取得したページに重複したcheck runのIDあり")
     if limit is not None and (len(rows) >= limit or any(total >= limit for total in totals)):
         issues.append(f"{endpoint}: 検索上限{limit}件に到達")
     if totals != {len(rows)}:

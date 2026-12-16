@@ -502,6 +502,67 @@ def test_wait_discovery_recovers_only_a_fully_matched_check_suite(
         assert any("上限1000件" in issue for issue in result.issues)
 
 
+@pytest.mark.parametrize("repeated_run", [10, 999], ids=["same", "conflicting"])
+@pytest.mark.parametrize("reverse", [False, True], ids=["original-order", "reverse-order"])
+def test_wait_discovery_rejects_overlapping_check_run_pages(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, repeated_run: int, reverse: bool
+) -> None:
+    def check(check_id: int, run_id: int) -> dict[str, Any]:
+        return {
+            "id": check_id,
+            "check_suite": {"id": 30},
+            "head_sha": _GH_TEST_SHA,
+            "details_url": f"https://github.com/owner/repository/actions/runs/{run_id}/job/{check_id}",
+        }
+
+    looked_up: list[int] = []
+
+    def run(command, _timeout, _description):
+        if command[:3] == ["gh", "run", "list"]:
+            return []
+        endpoint = command[4]
+        if "/check-suites?" in endpoint:
+            return [_gh_page("check_suites", [_gh_suite()])]
+        if "check_suite_id=" in endpoint:
+            return [_gh_page("workflow_runs", [])]
+        if "/check-runs?" in endpoint:
+            pages = [
+                _gh_page("check_runs", [check(15, repeated_run), check(16, 11)], total=2),
+                _gh_page("check_runs", [check(15, 10)], total=2),
+            ]
+            return pages[::-1] if reverse else pages
+        number = int(endpoint.rsplit("/", 1)[-1])
+        looked_up.append(number)
+        if number == 999:
+            raise wait_ci.RunListError("合成の未照合run")
+        return _gh_api_run(number)
+
+    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
+    get = wait_ci_forge._waiting_run_list_fn("github", "owner/repository", "main", 10)
+    result = get(_GH_TEST_SHA)
+    assert isinstance(result, wait_ci_forge.RunDiscovery)
+    assert any("重複" in issue for issue in result.issues)
+    assert not result.pending_registration
+    assert [item["databaseId"] for item in result.runs] == [11]
+    assert looked_up == [11]
+
+    path = tmp_path / "baseline.json"
+    code = wait_ci.main(
+        [
+            "--forge=github",
+            "--repo=owner/repository",
+            "--ref=main",
+            "--source-ref=HEAD",
+            f"--sha={_GH_TEST_SHA}",
+            "--write-baseline",
+            str(path),
+        ]
+    )
+    assert code == wait_ci.EXIT_GH_ERROR
+    assert not path.exists()
+    assert looked_up == [11, 11]
+
+
 def test_baseline_tolerates_only_an_explicit_unpublished_commit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

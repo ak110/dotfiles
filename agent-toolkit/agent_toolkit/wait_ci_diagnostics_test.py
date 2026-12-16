@@ -431,6 +431,66 @@ def test_wait_ci_distinguishes_registration_delay_and_real_fetch_failure(
     assert lookups == attempt_count
 
 
+@pytest.mark.parametrize("follow", [False, True], ids=["initial", "follow-cancelled"])
+@pytest.mark.parametrize("lookup_elapsed", [0.0, 9.0], ids=["poll-overshoot", "lookup-overshoot"])
+@pytest.mark.parametrize(
+    ("remaining", "expected"),
+    [
+        (3.0, wait_ci.EXIT_TIMEOUT),
+        (6.0, wait_ci.EXIT_GH_ERROR),
+        (7.0, wait_ci.EXIT_GH_ERROR),
+    ],
+    ids=["timeout-first", "tie", "registration-first"],
+)
+def test_registration_pending_stops_at_first_deadline(
+    follow: bool, lookup_elapsed: float, remaining: float, expected: int
+) -> None:
+    from agent_toolkit._atk.wait_ci_records import RunDiscovery
+
+    sha1, sha2 = "a" * 40, "b" * 40
+    clock = 0.0
+    ticks = []
+    lookups = 0
+    grace = 6.0
+    follow_start = grace if follow else 0.0
+
+    def runs(sha):
+        nonlocal clock, lookups
+        if follow and sha == sha1:
+            return [_run(conclusion="cancelled", db_id=1, head_sha=sha1)]
+        assert sha == (sha2 if follow else sha1)
+        lookups += 1
+        if lookups == 2:
+            clock += lookup_elapsed
+        return RunDiscovery([], pending_registration=("合成の登録反映待ち",))
+
+    def sleep(seconds):
+        nonlocal clock
+        ticks.append(seconds)
+        clock += seconds
+
+    code = wait_ci.wait_for_ci(
+        sha1,
+        follow_start + remaining,
+        8.0,
+        grace,
+        follow,
+        10.0,
+        repository="owner/repository",
+        ref="refs/heads/main",
+        baseline_ids=frozenset(),
+        sleep_fn=sleep,
+        now_fn=lambda: clock,
+        run_list_fn=runs,
+        job_list_fn=lambda _run: [],
+        follow_target_fn=lambda _sha: wait_ci.FollowTarget("descendant", (sha2,)),
+    )
+    assert code == expected
+    assert ticks == ([grace] if follow else []) + [min(grace, remaining)]
+    assert clock == follow_start + min(grace, remaining) + lookup_elapsed
+    assert lookups == 2
+
+
 def test_completion_does_not_accept_completed_runs_when_other_registration_is_pending(capsys):
     from agent_toolkit._atk.wait_ci_records import RunDiscovery
 

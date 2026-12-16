@@ -363,6 +363,8 @@ def wait_for_ci(
         if pipeline_id is not None
         else _forge_error_next_action(repository)
     )
+    timeout_at = start + timeout
+    registration_at = start + registration_grace
 
     while True:
         failure: RunListError | None = None
@@ -385,15 +387,22 @@ def wait_for_ci(
             _print(now_fn() - start, f"run list error (attempt {consecutive_failures}): {exc}")
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
                 return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc, fallback=discovery_recovery))
-        elapsed = now_fn() - start
+        current = now_fn()
+        elapsed = current - start
         if pending_registration and failure is None:
             _print(elapsed, "登録の反映待ち: " + "; ".join(pending_registration))
+            stop_at = min(timeout_at, registration_at)
+            if current >= stop_at:
+                if timeout_at < registration_at:
+                    _print(elapsed, f"タイムアウト（登録猶予中に{timeout:.0f}秒経過）")
+                    return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
+                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
+            sleep_fn(min(poll_interval, stop_at - current))
+            continue
         if elapsed >= registration_grace:
             if failure is not None:
                 _print(elapsed, "CI実行一覧またはジョブ一覧の取得失敗により期待run集合を確定できないまま登録猶予が経過")
                 return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure, fallback=discovery_recovery))
-            if pending_registration:
-                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
             if not expected_ids:
                 _print(elapsed, f"run未登録のまま登録猶予{registration_grace:.0f}秒超過")
                 return _finish(EXIT_NO_RUNS, _NEXT_ACTION_NO_RUNS)
@@ -478,6 +487,7 @@ def _follow_cancelled(
     - 混在ケース（一部success/一部cancelled）は本処理の前提（全run cancelled）を満たさないため対象外  pyfltr: allow-comment
     """
     start = now_fn()
+    timeout_at = start + remaining_timeout
     follow_shas: set[str] = set()
     expected_ids: set[int] = set()
     grace_start: float | None = None
@@ -518,18 +528,24 @@ def _follow_cancelled(
         if follow_shas and grace_start is None:
             grace_start = now_fn()
             _print(elapsed, f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始")
+        if pending_registration and failure is None and grace_start is not None:
+            current = now_fn()
+            registration_at = grace_start + registration_grace
+            stop_at = min(timeout_at, registration_at)
+            if current >= stop_at:
+                if timeout_at < registration_at:
+                    _print(current - start, "後続runの登録反映待ちタイムアウト")
+                    return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
+                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
+            sleep_fn(min(poll_interval, stop_at - current))
+            continue
         if grace_start is not None and (now_fn() - grace_start) >= registration_grace:
             if failure is not None:
                 _print(elapsed, "後続run取得失敗により期待run集合を確定できないまま登録猶予が経過")
                 return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure))
-            if pending_registration:
-                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
             _print(elapsed, f"後続run集合確定（SHA{len(follow_shas)}件・run{len(expected_ids)}件）")
             break
         if elapsed >= remaining_timeout:
-            if pending_registration and failure is None:
-                _print(elapsed, "後続runの登録反映待ちタイムアウト")
-                return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
             if not follow_shas:
                 _print(elapsed, "後続コミット未検出のままタイムアウト")
                 return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
