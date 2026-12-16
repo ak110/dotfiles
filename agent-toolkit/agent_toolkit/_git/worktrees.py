@@ -98,9 +98,13 @@ def _entry(path: pathlib.Path, gitdir: pathlib.Path, *, bare: bool, locked: bool
 def list_worktrees(repo: pathlib.Path, *, timeout: float | None = None, strict_locations: bool = False) -> list[Worktree]:
     common_value = _git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], timeout).rstrip("\n")
     common = pathlib.Path(common_value)
-    bare_value = _git(repo, ["config", "--bool", "--default", "false", "core.bare"], timeout).strip()
+    bare = _git(repo, ["config", "--bool", "--default", "false", "core.bare"], timeout).strip() == "true"
     main_path = main_worktree_path(common_value)
-    entries = [_entry(main_path, common, bare=bare_value == "true", locked=False, prunable=False)]
+    if not bare:
+        configured = _git(repo, ["config", "--local", "--default", "", "core.worktree"], timeout).removesuffix("\n")
+        if configured:
+            main_path = (common / configured).resolve()
+    entries = [_entry(main_path, common, bare=bare, locked=False, prunable=False)]
     registry = common / "worktrees"
     try:
         if strict_locations:
