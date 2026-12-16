@@ -124,7 +124,7 @@ async def test_confirmed_invalidation_cannot_be_undone_by_delayed_write(tmp_path
     def delayed(provider, workspace, instant, decision=None, deadline=None, **kwargs):
         if older_last and decision is not None and decision.tier == "priority":
             started.set()
-            assert unblock.wait(5)
+            assert unblock.wait()
         return persist(provider, workspace, instant, decision, deadline, **kwargs)
 
     async def fail(method, _params):

@@ -249,7 +249,7 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
     def remote_snapshot(host: str, **_kwargs):
         if host in unavailable:
             raise ValueError("SSH接続に失敗しました")
-        assert release.wait(8)
+        assert release.wait()
         return copy.deepcopy(snapshot), None
 
     monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)

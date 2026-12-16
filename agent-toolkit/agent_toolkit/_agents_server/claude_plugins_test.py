@@ -168,9 +168,7 @@ async def test_hooks_keep_their_generation_during_switch_and_restore(
             for function_root, args in references:
                 assert (function_root / "skills" / "content.md").is_file()
                 for argv in (args, [str(function_root / "scripts" / "launch.py"), args[1]]):
-                    result = subprocess.run(
-                        [sys.executable, "-I", "-S", *argv], capture_output=True, text=True, check=True, timeout=10
-                    )
+                    result = subprocess.run([sys.executable, "-I", "-S", *argv], capture_output=True, text=True, check=True)
                     assert result.stdout.strip() == args[1]
 
         monkeypatch.setattr(os, "replace", at_rename)

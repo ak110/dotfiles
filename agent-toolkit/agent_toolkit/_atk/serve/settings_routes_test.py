@@ -289,7 +289,7 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
         reads.append(target)
         if read_only:
             loop.call_soon_threadsafe(started.set)
-            assert release.wait(5)
+            assert release.wait()
         return {"settings": {"serve_host": {"saved": saved["serve_host"]}}}, settings_routes._ssh  # noqa: SLF001
 
     def run(command, **kwargs):

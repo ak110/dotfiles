@@ -104,9 +104,9 @@ def held_registry_lock(session_id: str, *, state_root: pathlib.Path | None = Non
     holder = threading.Thread(target=hold, daemon=True)
     holder.start()
     try:
-        assert acquired.wait(timeout=5)
+        assert acquired.wait()
         yield
     finally:
         finished.set()
-        holder.join(timeout=5)
+        holder.join()
     assert not expired.is_set(), "ブロックが15秒以内に終わらず、登録簿ロックの解放を待った"

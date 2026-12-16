@@ -58,7 +58,6 @@ def test_launcher_help_does_not_import_server_logging() -> None:
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=10,
     )
     assert result.returncode == 0, result.stderr
     assert "agent_toolkit._agents_server.logging_config" not in result.stderr
@@ -355,7 +354,7 @@ def test_launcher_stops_stubborn_group_with_bounded_wait(
             children.append(child)
             rescue.callback(process_tree.reclaim_descendants, [child])
             if orphaned:
-                assert process.wait(timeout=5) == 0
+                assert process.wait() == 0
         assert len(acquired) == len(children) == 1
         assert acquired[0].poll() is not None
         assert acquired[0].stderr is not None and acquired[0].stderr.closed
@@ -401,7 +400,7 @@ def test_launcher_signal_reaches_bounded_reclaim(tmp_path: pathlib.Path, diagnos
             targets = process_tree.collect_descendants(process.pid)
             assert len(targets) == 1
             process.send_signal(signal.SIGTERM)
-            assert process.wait(timeout=5) == 128 + signal.SIGKILL
+            assert process.wait() == 128 + signal.SIGKILL
             assert all(
                 not target.is_running() or target.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD) for target in targets
             )
@@ -777,15 +776,15 @@ def test_launcher_job_reclaims_orphan_and_preserves_breakaway(launcher: ModuleTy
                 child = psutil.Process(child_pid)
                 assert child.is_running()
 
-            child.wait(timeout=5)
+            child.wait()
             assert detached.is_running()
             assert unrelated.poll() is None
         finally:
             unrelated.kill()
-            unrelated.wait(timeout=5)
+            unrelated.wait()
             if detached is not None:
                 detached.kill()
-                detached.wait(timeout=5)
+                detached.wait()
 
 
 def _launcher_stderr_tail(

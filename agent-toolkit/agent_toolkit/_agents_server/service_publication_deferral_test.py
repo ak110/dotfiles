@@ -313,7 +313,7 @@ async def _check_delivered_turn(
             service_transport.send(
                 earlier_peer, {"environment": dict(os.environ), "cwd": str(tmp_path), "connection_id": "earlier-connection"}
             )
-            assert earlier_peer.poll(5) and service_transport.receive(earlier_peer) == {"ready": True, "protocol": 1}
+            assert earlier_peer.poll(None) and service_transport.receive(earlier_peer) == {"ready": True, "protocol": 1}
         phase("旧サービス起動")
         old = await _launch_previous_generation(
             tmp_path, directory, "IN_PROGRESS", processes, mode="legacy_observation" if legacy else "observe_delivered"

@@ -880,18 +880,18 @@ def test_real_glab_resolves_configuration_through_ci_and_failure_logs(
             phase = "failure"
             assert alerts.collect_gitlab_ci_failures(repository, "main")
             command = forge_cli.failure_log_commands("gitlab", repository, "2", prefer_environment=prefer_environment)[0]
-            result = subprocess.run(command, env=os.environ.copy(), capture_output=True, timeout=10, check=False)
+            result = subprocess.run(command, env=os.environ.copy(), capture_output=True, check=False)
             assert result.returncode == 0, result.stderr
             assert [job["id"] for job in json.loads(result.stdout)["jobs"]] == [9]
             command = forge_cli.failure_log_commands(
                 "gitlab", repository, "9", job=True, prefer_environment=prefer_environment
             )[0]
-            result = subprocess.run(command, env=os.environ.copy(), capture_output=True, timeout=10, check=False)
+            result = subprocess.run(command, env=os.environ.copy(), capture_output=True, check=False)
             assert result.returncode == 0, result.stderr
             assert b"test failure log\n" in result.stdout
         finally:
             server.shutdown()
-            thread.join(timeout=5)
+            thread.join()
             assert not thread.is_alive()
     assert requests and all(token == "test-host-token" for _path, token in requests)
     assert any("/jobs/9/trace" in path for path, _token in requests)

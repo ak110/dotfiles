@@ -57,7 +57,7 @@ def test_work_dir_marks_given_owner(monkeypatch: pytest.MonkeyPatch) -> None:
             expected = sweep.owner_token(process_identity.ProcessIdentity.capture(psutil.Process(consumer.pid)))
             assert (work / sweep.WORK_OWNER_FILE).read_text(encoding="ascii") == expected
         finally:
-            consumer.communicate(timeout=10)
+            consumer.communicate()
 
 
 def test_pressure_reclaims_ended_work_and_keeps_evidence(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

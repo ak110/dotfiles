@@ -105,5 +105,5 @@ class _DelayedResponse:
                 return playwright.async_api.expect(status).to_be_empty()
 
         self.release.set()
-        await asyncio.wait_for(self.fulfilled.wait(), timeout=5)
+        await self.fulfilled.wait()
         await completed()

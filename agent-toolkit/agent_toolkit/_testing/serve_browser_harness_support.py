@@ -138,13 +138,12 @@ class _ScreenHarness:
         """試験の代役を登録した後の状態で、画面を開く前に監視を開始する。  pyfltr: allow-comment"""
         await self.observations.stop()
         await self.observations.start()
-        async with asyncio.timeout(5):
-            while any(
-                sample.value is None and sample.error is None
-                for (source, _), sample in self.observations.samples.items()
-                if source in {"usage", "local-usage", "settings", "budget", "rate", "antigravity"}
-            ):
-                await asyncio.sleep(0.01)
+        while any(
+            sample.value is None and sample.error is None
+            for (source, _), sample in self.observations.samples.items()
+            if source in {"usage", "local-usage", "settings", "budget", "rate", "antigravity"}
+        ):
+            await asyncio.sleep(0.01)
 
     async def notify_file_update(self, markdown: str) -> None:
         for _ in range(100):

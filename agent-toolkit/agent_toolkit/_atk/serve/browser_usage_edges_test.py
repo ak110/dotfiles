@@ -323,7 +323,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
         )
 
     def refresh(**_kwargs):
-        assert release.wait(10)
+        assert release.wait()
         return ["Codex: 接続できない"]
 
     usage_settings.record_metadata("codex", {"account": "fixture"})

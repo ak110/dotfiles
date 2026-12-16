@@ -156,11 +156,11 @@ async def test_response_racing_legacy_requester_cleanup_is_not_left_behind(
     def write(path: pathlib.Path, content: str | bytes, **kwargs: Any) -> None:
         if path == response:
             publishing.set()
-            assert cleaned.wait(timeout=10), "要求側が後始末を終えない"
+            assert cleaned.wait(), "要求側が後始末を終えない"
         original_write(path, content, **kwargs)
 
     def cleanup() -> None:
-        assert publishing.wait(timeout=10), "所有側が応答の公開に入らない"
+        assert publishing.wait(), "所有側が応答の公開に入らない"
         request.unlink()
         response.unlink(missing_ok=True)
         cleaned.set()
@@ -203,7 +203,7 @@ async def test_transient_sharing_denial_does_not_override_release_result(
         if self.name.endswith(".release-request-result"):
             attempts.append(self)
             polling.set()
-            assert answered.wait(timeout=10), "所有側が応答を公開しない"
+            assert answered.wait(), "所有側が応答を公開しない"
             if not denied:
                 denied.append(self.name)
                 raise PermissionError(13, "modeled WinError 32: sharing violation")

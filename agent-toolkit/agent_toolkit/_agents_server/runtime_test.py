@@ -45,8 +45,8 @@ async def test_blocking_waits_do_not_stall_event_loop(
         return None if operation == "claim" else ([] if operation == "notices" else {})
 
     def controller() -> None:
-        if entered.wait(5):
-            progressed.wait(2)
+        if entered.wait():
+            progressed.wait()
         release.set()
         lock.release()
 

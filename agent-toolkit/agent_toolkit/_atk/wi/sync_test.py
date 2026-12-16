@@ -58,7 +58,7 @@ class TestRepoLock:
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             with _wi_sync.repo_lock(target):
                 other = pool.submit(acquire)
-                assert contended.wait(5)
+                assert contended.wait()
                 assert not other.done()
             assert other.result()
 

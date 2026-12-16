@@ -448,7 +448,7 @@ class _FakeRemotes:
         settings_routes._check_expected(payload, expected, lambda key: current[key]["saved"])  # noqa: SLF001
         hold = self.holds.get((host, str(payload.get("value", payload.get("path")))))
         if hold is not None:
-            assert hold.wait(10)
+            assert hold.wait()
         self.updates.append((host, payload))
         if payload["action"] == "set":
             self.values[host][payload["key"]] = payload["value"]

@@ -167,7 +167,7 @@ def test_priority_request_takes_the_filled_short_slot_before_an_earlier_normal_w
     def holder() -> None:
         with short_pytest.hold(label="holder"):
             holding.set()
-            release.wait(10)
+            release.wait()
             order.append("holder-done")
 
     def waiter(name: str, priority: bool) -> None:
@@ -176,7 +176,7 @@ def test_priority_request_takes_the_filled_short_slot_before_an_earlier_normal_w
 
     threads = [threading.Thread(target=holder)]
     threads[0].start()
-    assert holding.wait(10)
+    assert holding.wait()
     for name, priority in (("normal", False), ("ci-fix", True)):
         thread = threading.Thread(target=waiter, args=(name, priority))
         thread.start()
@@ -184,7 +184,7 @@ def test_priority_request_takes_the_filled_short_slot_before_an_earlier_normal_w
         _wait_for_waiters(tmp_path / "locks", len(threads) - 1)
     release.set()
     for thread in threads:
-        thread.join(10)
+        thread.join()
     assert order == ["holder-done", "ci-fix", "normal"]
 
 

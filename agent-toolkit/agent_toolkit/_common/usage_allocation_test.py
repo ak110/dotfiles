@@ -113,7 +113,7 @@ def test_simultaneous_claims_share_one_owner_until_expiry(tmp_path: Path) -> Non
 
     def claim() -> allocation.Claim | None:
         store = allocation.Store(tmp_path, scope, clock=clock)
-        ready.wait(timeout=10)
+        ready.wait()
         return store.claim(ttl=10)
 
     with ThreadPoolExecutor(max_workers=2) as pool:

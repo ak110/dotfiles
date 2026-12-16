@@ -26,7 +26,7 @@ def _spawn():
     for child in children:
         if child.poll() is None:
             child.kill()
-        child.wait(10)
+        child.wait()
 
 
 def _owner() -> ProcessIdentity:
@@ -64,7 +64,7 @@ def test_live_cli_of_explicitly_stopped_registry_is_not_reported(tmp_path, monke
     assert session_registry.release("stopped", reason="stopped", state_root=tmp_path)
     assert set(_found(tmp_path)) == {"expired"}
     child.kill()
-    child.wait(10)
+    child.wait()
 
 
 @pytest.mark.parametrize("resume_info", [True, False])
@@ -97,7 +97,7 @@ def test_live_cli_of_released_registry_is_reported_with_its_location(tmp_path, m
     )
 
     child.kill()
-    child.wait(10)
+    child.wait()
     assert "released" not in _found(tmp_path)
 
 

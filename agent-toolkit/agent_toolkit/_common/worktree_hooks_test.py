@@ -174,7 +174,7 @@ def test_http_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
             assert observed[1]["worktree_path"] == str(destination)
         finally:
             server.shutdown()
-            thread.join(timeout=10)
+            thread.join()
         assert not thread.is_alive()
 
 
@@ -263,7 +263,7 @@ def test_invalid_http_response_preserves_error_and_partial_resource(tmp_path: pa
             assert observed["error"] and json.loads(observed["stdout"]) == response_body
         finally:
             server.shutdown()
-            thread.join(timeout=10)
+            thread.join()
         assert not thread.is_alive()
 
 
@@ -301,7 +301,7 @@ def test_truncated_http_response_is_recorded_as_hook_failure(tmp_path: pathlib.P
             assert "IncompleteRead" in json.loads(evidence.read_text(encoding="utf-8"))["error"]
         finally:
             server.shutdown()
-            thread.join(timeout=10)
+            thread.join()
         assert not thread.is_alive()
 
 

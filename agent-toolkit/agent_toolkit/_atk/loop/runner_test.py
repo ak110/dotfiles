@@ -511,7 +511,7 @@ def test_long_service_wait_is_announced_until_it_ends(
     original_print = print
 
     def ensure_service(_supervisor_id: str) -> None:
-        assert reminded.wait(5)
+        assert reminded.wait()
 
     def recording_print(*args: object, **kwargs: Any) -> None:
         if args and str(args[0]).startswith("管理サービスの起動を待っている（"):

@@ -90,7 +90,7 @@ def test_orphan_executor_prevents_new_model_before_pid_publish(tmp_path: pathlib
             assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 1
         finally:
             child.terminate()
-            child.wait(timeout=10)
+            child.wait()
 
 
 @run_skill_batch_test._REAL_REPORT_CPU

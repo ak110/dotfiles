@@ -142,7 +142,7 @@ async def test_observer_lifecycle_waits_do_not_stall_event_loop(
     def block(observer: Any, *args: Any, **kwargs: Any) -> Any:
         assert threading.get_ident() != loop_thread
         loop.call_soon_threadsafe(entered.set)
-        assert release.wait(5)
+        assert release.wait()
         return original(observer, *args, **kwargs)
 
     monkeypatch.setattr(observer_class, method, block)
@@ -177,7 +177,7 @@ async def test_warm_index_preloads_entry_texts_outside_read_workers(
     def preload(stop: threading.Event | None = None, **_kwargs: Any) -> None:
         calls.append(stop)
         preloading.set()
-        release.wait(timeout=10)
+        release.wait()
 
     monkeypatch.setattr(operations, "preload_entry_texts", preload)
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state, read_workers=read_workers)

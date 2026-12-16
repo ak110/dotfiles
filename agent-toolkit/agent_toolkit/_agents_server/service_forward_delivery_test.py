@@ -65,7 +65,7 @@ def delivery(monkeypatch: pytest.MonkeyPatch):
         yield bridge, send, receive, sent, received, failed_probe, generic_error, delivery_reply
     finally:
         bridge.close()
-        bridge.watchdog.join(5)
+        bridge.watchdog.join()
 
 
 def _ping_without_reply(_target: dict, operation: str, _arguments: dict, *, timeout: float) -> None:
@@ -82,8 +82,8 @@ def test_send_message_returns_the_matching_reply_after_failed_ping(delivery, res
     _, send, receive, sent, observed, failed_probe, generic_error, delivery_reply = delivery
     send("send_message", 1, timeout=3)
     send("show", 2, timeout=3)
-    assert failed_probe.wait(2)
-    assert generic_error.wait(2)
+    assert failed_probe.wait()
+    assert generic_error.wait()
     assert "server_generations" in observed[0]["error"]["data"]["next_action"]
     assert not delivery_reply.is_set()
     original = {"jsonrpc": "2.0", "id": 1, **response}
@@ -95,7 +95,7 @@ def test_send_message_returns_the_matching_reply_after_failed_ping(delivery, res
 def test_send_message_timeout_is_uncertain_and_drops_the_delayed_reply(delivery) -> None:
     _, send, receive, sent, observed, _, _, delivery_reply = delivery
     send("send_message", 1, timeout=0.15)
-    assert delivery_reply.wait(2)
+    assert delivery_reply.wait()
     error = observed[0]["error"]
     assert "未確定" in error["message"]
     assert "再送" in error["data"]["next_action"] and "input_text" in error["data"]["next_action"]
@@ -110,20 +110,20 @@ def test_send_message_deadline_does_not_wait_for_a_probe_of_another_operation(mo
 
     def slow_probe(_target: dict) -> str:
         probed.set()
-        assert release.wait(4)
+        assert release.wait()
         return "TimeoutError: 応答なし"
 
     monkeypatch.setattr(service_forward_link, "_probe", slow_probe)
     send("show", 2, timeout=3)
     try:
-        assert probed.wait(2)
+        assert probed.wait()
         send("send_message", 1, timeout=0.15)
-        assert delivery_reply.wait(2)
+        assert delivery_reply.wait()
         assert not generic_error.is_set()
         assert observed[0]["id"] == 1 and "未確定" in observed[0]["error"]["message"]
     finally:
         release.set()
-    assert generic_error.wait(2)
+    assert generic_error.wait()
     assert [item["id"] for item in sent] == [2, 1]
 
 
@@ -138,15 +138,15 @@ def test_send_message_deadline_does_not_wait_for_a_stuck_delivery_ping(
     def blocked_ping(_target: dict, operation: str, _arguments: dict, *, timeout: float) -> None:
         assert operation == "ping" and 0 < timeout <= 0.25
         probed.set()
-        assert release.wait(4)
+        assert release.wait()
 
     monkeypatch.setattr(service_rpc, "request_sync", blocked_ping)
     try:
         send("send_message", 1, timeout=0.5)
         if prior_ping_succeeded:
             bridge._peer_health.observe(time.monotonic(), True)
-        assert probed.wait(2)
-        assert delivery_reply.wait(2)
+        assert probed.wait()
+        assert delivery_reply.wait()
         assert not release.is_set()
         assert len(sent) == len(observed) == 1 and "未確定" in observed[0]["error"]["message"]
     finally:
@@ -167,8 +167,8 @@ def test_newer_failed_ping_invalidates_a_successful_delivery_ping(monkeypatch, d
         for key in (1, 2):
             bridge.sent_at[key] -= 20.0
         bridge.condition.notify()
-    assert ordinary_reply.wait(2)
-    assert delivery_reply.wait(2)
+    assert ordinary_reply.wait()
+    assert delivery_reply.wait()
     assert [item["id"] for item in sent] == [1, 2]
     assert len([item for item in observed if item["id"] == 1]) == 1
     assert "未確定" in next(item["error"]["message"] for item in observed if item["id"] == 1)
@@ -192,7 +192,7 @@ def test_monitor_can_end_a_previously_healthy_request_without_other_operations(m
         deadline.probe_at = 0
         bridge.sent_at[1] -= 20.0
         bridge.condition.notify()
-    assert delivery_reply.wait(2)
+    assert delivery_reply.wait()
     assert len(sent) == len(observed) == 1
     assert "未確定" in observed[0]["error"]["message"]
 
@@ -285,7 +285,7 @@ def test_delivery_settles_while_later_send_is_blocked(monkeypatch, delivery, sta
         sent.append(message)
         if message["id"] == 2:
             blocked.set()
-            assert release.wait(4)
+            assert release.wait()
 
     monkeypatch.setattr(service_transport, "send", send_frame)
 
@@ -299,11 +299,11 @@ def test_delivery_settles_while_later_send_is_blocked(monkeypatch, delivery, sta
     sender = threading.Thread(target=dispatch, daemon=True)
     sender.start()
     try:
-        assert blocked.wait(2)
+        assert blocked.wait()
         original = {"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": {"delivery": "steered"}}}
         if responds:
             receive(original)
-        assert replied.wait(2)
+        assert replied.wait()
         assert not release.is_set()
         assert [item["id"] for item in sent] == [1, 2]
         own = [item for item in observed if item["id"] == 1]
@@ -316,4 +316,4 @@ def test_delivery_settles_while_later_send_is_blocked(monkeypatch, delivery, sta
             assert [item for item in observed if item["id"] == 1] == own
     finally:
         release.set()
-        sender.join(5)
+        sender.join()

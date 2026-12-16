@@ -38,7 +38,7 @@ async def test_background_rescan_delivery_and_stop(
     def scan(*_args: object) -> list:
         calls.append(True)
         loop.call_soon_threadsafe(entered.set)
-        assert release.wait(5)
+        assert release.wait()
         return []
 
     monkeypatch.setattr(sessions_local, "_scan_local_sessions", scan)

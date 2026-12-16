@@ -397,7 +397,7 @@ def test_record_watch_orders_delivery_and_stop(
 
     def pause() -> None:
         delivered.set()
-        assert release.wait(5)
+        assert release.wait()
 
     def handle_event(event: DirCreatedEvent) -> None:
         try:
@@ -442,17 +442,17 @@ def test_record_watch_orders_delivery_and_stop(
         ancestor = next(iter(observer.emitters)).watch
         root.mkdir()
         observer.event_queue.put((DirCreatedEvent(str(root)), ancestor))
-        assert delivered.wait(5)
+        assert delivered.wait()
         worker.start()
-        assert stopping.wait(5)
+        assert stopping.wait()
         if stop_first:
-            assert stopped.wait(5)
+            assert stopped.wait()
     finally:
         release.set()
         if worker.ident is None:
             watch.stop()
         else:
-            worker.join(5)
+            worker.join()
     assert not worker.is_alive()
 
     assert activity == (["stop"] if stop_first else ["schedule", "unschedule", "stop"])

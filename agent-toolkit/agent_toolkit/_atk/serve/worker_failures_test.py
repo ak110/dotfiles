@@ -48,7 +48,7 @@ async def test_disconnected_worker_reports_lock_holder(
 
     def gated_lock(path: pathlib.Path, *, timeout: float) -> filelock.FileLock:
         entered.set()
-        assert proceed.wait(5)
+        assert proceed.wait()
         return git_sync.repo_lock(path, timeout=timeout)
 
     monkeypatch.setattr(wi_sync, "repo_lock", gated_lock)

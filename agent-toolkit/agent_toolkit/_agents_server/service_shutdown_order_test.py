@@ -226,7 +226,7 @@ def _initialize_mcp(peer: Connection, name: str) -> None:
             },
         },
     )
-    assert peer.poll(5)
+    assert peer.poll(None)
     response = service_transport.receive(peer)
     assert response["id"] == 1 and "result" in response
     service_transport.send(peer, {"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -247,7 +247,7 @@ def test_duplicate_start_keeps_published_owner_and_existing_mcp_connection(
             service_transport.send(
                 peer, {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
             )
-            assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+            assert peer.poll(None) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
             _initialize_mcp(peer, "owner-test")
             alternate = service_transport.endpoint(directory, f"{owner['generation']}-alternate")
             monkeypatch.setattr(service_transport, "endpoint", lambda *_: alternate)
@@ -262,7 +262,7 @@ def test_duplicate_start_keeps_published_owner_and_existing_mcp_connection(
             current = registry.current()
             assert current is not None and current["process"] == owner["process"]
             service_transport.send(peer, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-            assert peer.poll(5)
+            assert peer.poll(None)
             result = service_transport.receive(peer)
             assert result["id"] == 2 and result["result"]["tools"]
 
@@ -279,7 +279,7 @@ def test_displaced_service_closes_new_handshakes_but_keeps_accepted_connection(
         with service_transport.connect(address, process) as accepted:
             hello = {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
             service_transport.send(accepted, hello)
-            assert accepted.poll(5) and service_transport.receive(accepted) == {"ready": True, "protocol": 1}
+            assert accepted.poll(None) and service_transport.receive(accepted) == {"ready": True, "protocol": 1}
 
             # pyfltr: allow-comment 旧版の重複起動が記録を書き換えて終了した後の状態を、隔離した索引に用意する。
             with agents_generation_index.locked_index(directory) as data:
@@ -289,7 +289,7 @@ def test_displaced_service_closes_new_handshakes_but_keeps_accepted_connection(
 
             with service_transport.connect(address, process) as newcomer:
                 service_transport.send(newcomer, {**hello, "connection_id": "newcomer"})
-                assert newcomer.poll(5)
+                assert newcomer.poll(None)
                 with pytest.raises(EOFError):
                     service_transport.receive(newcomer)
             assert service_rpc.request_sync(owner, "ping", {}, timeout=5) == {"generation": owner["generation"]}
@@ -298,11 +298,11 @@ def test_displaced_service_closes_new_handshakes_but_keeps_accepted_connection(
                 accepted,
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "start", "arguments": {}}},
             )
-            assert accepted.poll(5)
+            assert accepted.poll(None)
             reply = service_transport.receive(accepted)
             assert reply["id"] == 2 and reply["result"]["isError"]
             assert "新しい委譲を起動していません" in reply["result"]["content"][0]["text"]
-        assert processes[0].wait(timeout=6) == 0
+        assert processes[0].wait() == 0
         assert GenerationRegistry(directory).generations()[owner["generation"]]["process"] == "ended-duplicate"
 
 
@@ -320,12 +320,12 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
             service_transport.send(
                 peer, {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
             )
-            assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+            assert peer.poll(None) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
             _initialize_mcp(peer, "idle-test")
             with pytest.raises(subprocess.TimeoutExpired):
                 processes[0].wait(timeout=1.5)
             service_transport.send(peer, {"jsonrpc": "2.0", "id": 2, "method": "ping"})
-            assert peer.poll(5) and service_transport.receive(peer) == {"jsonrpc": "2.0", "id": 2, "result": {}}
+            assert peer.poll(None) and service_transport.receive(peer) == {"jsonrpc": "2.0", "id": 2, "result": {}}
         if isolated:
             with pytest.raises(subprocess.TimeoutExpired):
                 processes[0].wait(timeout=0.5)
@@ -337,7 +337,7 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
                 service_distribution.publish(directory, service_distribution.identity(source))
                 current = GenerationRegistry(directory).current()
                 assert current is not None and pathlib.Path(current["root"]) == retained
-        assert processes[0].wait(timeout=6) == 0
+        assert processes[0].wait() == 0
         assert not (directory / "G1.json").exists()
         current = GenerationRegistry(directory).current()
         assert current is not None and not current["ready"] and pathlib.Path(current["root"]) == source
@@ -347,7 +347,7 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
         second = service_forward.ensure_service(caller, source)
         assert second["generation"] == first["generation"] and second["process"] != first["process"]
         assert service_rpc.request_sync(second, "ping", {}, timeout=5) == {"generation": "G1"}
-        assert processes[1].wait(timeout=6) == 0
+        assert processes[1].wait() == 0
 
 
 # pyfltr: allow-comment 終了済みの委譲の結果だけを保持する会話を、実際の委譲を起動せずに作る。
@@ -413,7 +413,7 @@ def test_idle_service_exits_after_source_distribution_changes(
                 file_lock.acquire_lock(startup)
                 service_distribution.publish(directory, service_distribution.identity(source))
         if exits:
-            assert processes[0].wait(timeout=8) == 0
+            assert processes[0].wait() == 0
             assert not (directory / "G1.json").exists()
             current = GenerationRegistry(directory).current()
             assert current is not None and not current["ready"] and pathlib.Path(current["root"]) == source
@@ -422,7 +422,7 @@ def test_idle_service_exits_after_source_distribution_changes(
             second = service_forward.ensure_service(caller, source)
             assert second["process"] != first["process"]
             assert service_rpc.request_sync(second, "ping", {}, timeout=5) == {"generation": "G1"}
-            assert processes[1].wait(timeout=8) == 0
+            assert processes[1].wait() == 0
         else:
             with pytest.raises(subprocess.TimeoutExpired):
                 processes[0].wait(timeout=4)
@@ -639,7 +639,7 @@ def test_service_with_finished_delegate_exits_on_sigterm_while_caller_lives(
                 delegate_cli = process_identity.ProcessIdentity.of(int(cli_pid.read_text(encoding="utf-8")))
                 assert delegate_cli is not None
                 processes[0].send_signal(signal.SIGTERM)
-                assert processes[0].wait(timeout=10) == 0
+                assert processes[0].wait() == 0
                 assert not delegate_cli.exists()
             finally:
                 caller_cli.kill()
@@ -869,7 +869,7 @@ def test_forwarder_recovers_when_published_generation_closes(
                     stdin.flush()
                     while True:
                         line = stdout.readline()
-                        assert line, f"応答の前に転送プロセスが終了した（終了コード {forwarder.wait(5)}）"
+                        assert line, f"応答の前に転送プロセスが終了した（終了コード {forwarder.wait()}）"
                         reply = json.loads(line)
                         if reply.get("id") == message["id"]:
                             return reply

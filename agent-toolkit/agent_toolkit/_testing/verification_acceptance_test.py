@@ -46,7 +46,7 @@ async def test_ready_is_published_after_complete_json(tmp_path, monkeypatch):
         assert unrelated.is_alive()
     finally:
         unrelated.stop()
-        unrelated.join(timeout=5)
+        unrelated.join()
         assert not unrelated.is_alive()
     assert len(observed) == 1 and observed[0]["port"] > 0
     assert json.loads((tmp_path / "serve.ready").read_text(encoding="utf-8")) == observed[0]
@@ -267,7 +267,7 @@ def test_pytest_collect_only_does_not_wait_for_execution_slot(tmp_path: pathlib.
         assert "sample_test.py::test_sample" in stdout
         assert not (tmp_path / "collect.waiting").exists()
         (tmp_path / "holder.release").touch()
-        assert holder.wait(timeout=10) == 0
+        assert holder.wait() == 0
 
 
 def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pathlib.Path) -> None:
@@ -287,11 +287,11 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
             time.sleep(0.01)
         assert not (tmp_path / "third.ready").exists()
         (tmp_path / "first.release").touch()
-        assert first.wait(timeout=10) == 0
+        assert first.wait() == 0
         _wait(tmp_path / "third.ready", third)
         for label, process in (("second", second), ("third", third)):
             (tmp_path / f"{label}.release").touch()
-            assert process.wait(timeout=10) == 0
+            assert process.wait() == 0
 
 
 @contextlib.contextmanager
@@ -606,7 +606,7 @@ def test_public_verification_entries_share_one_execution_interval(
             _wait(tmp_path / f"{label}.waiting", running[label])
         assert not events.exists()
         (tmp_path / "holder.release").touch()
-        assert holder.wait(timeout=10) == 0
+        assert holder.wait() == 0
         for _ in commands:
             _release_probe(events)
         for label, process in running.items():

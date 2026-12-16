@@ -508,7 +508,7 @@ def _reap_generation_process(process: subprocess.Popen) -> None:
     try:
         if process.poll() is None:
             process.kill()
-        process.wait(timeout=5)
+        process.wait()
     finally:
         if process.stdin is not None:
             process.stdin.close()

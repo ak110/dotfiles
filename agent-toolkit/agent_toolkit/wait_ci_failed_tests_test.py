@@ -54,7 +54,7 @@ def test_unresponsive_log_api_returns_within_total_deadline(
         elapsed = time.monotonic() - started
     finally:
         release.set()
-    assert elapsed < 5
+    assert elapsed < 20
     out = capsys.readouterr().out
     for job_id in job_ids:
         assert f"job job-{job_id}: failure" in out

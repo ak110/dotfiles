@@ -234,7 +234,7 @@ async def test_concurrent_list_requests_share_one_listing(tmp_path: pathlib.Path
     def slow_scan(scan_context: sessions.SessionsContext) -> list[sessions.SessionSummary]:
         calls.append(1)
         started.set()
-        release.wait(timeout=10)
+        release.wait()
         return original(scan_context)
 
     monkeypatch.setattr(sessions, "list_local_sessions", slow_scan)
@@ -299,20 +299,20 @@ def test_local_listing_reuses_previous_result_until_the_listed_set_may_change(
         def held(claude_home: pathlib.Path) -> typing.Any:
 
             rescan_started.set()
-            assert rescan_release.wait(10)
+            assert rescan_release.wait()
             return counting(claude_home)
 
         monkeypatch.setattr(sessions.session_record_format, "claude_session_records", held)
         expired = sessions.list_local_sessions(context)
         assert [entry.path for entry in expired] == [str(record)]
-        assert rescan_started.wait(10)
+        assert rescan_started.wait()
         assert len(scans) == 2
 
         sessions.list_local_sessions(context)
         rescan_release.set()
         for thread in threading.enumerate():
             if thread.name == "atk-serve-session-rescan":
-                thread.join(10)
+                thread.join()
         assert len(scans) == 3
         assert not context.state.local_rescan_running
     finally:
@@ -392,7 +392,7 @@ async def test_first_list_after_restart_returns_saved_list_and_refreshes_after_b
 
     def gated(*args: typing.Any, **kwargs: typing.Any) -> list[sessions.SessionSummary]:
         scanned.set()
-        assert release.wait(10)
+        assert release.wait()
         return original(*args, **kwargs)
 
     monkeypatch.setattr(sessions_local, "_scan_local_sessions", gated)

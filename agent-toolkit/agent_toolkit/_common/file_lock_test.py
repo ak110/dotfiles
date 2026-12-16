@@ -32,7 +32,7 @@ class TestLockedRotateAndAppend:
         for process in processes:
             process.start()
         for process in processes:
-            process.join(timeout=10)
+            process.join()
             assert process.exitcode == 0
 
         assert set(path.read_text(encoding="utf-8").splitlines()) == set(records)

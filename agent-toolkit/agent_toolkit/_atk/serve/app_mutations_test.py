@@ -133,7 +133,7 @@ async def test_mutation_waits_for_sync_lock(
     def hold_lock() -> None:
         with _wi_sync.repo_lock(notes):
             locked.set()
-            release.wait(timeout=10)
+            release.wait()
 
     holder = threading.Thread(target=hold_lock)
     holder.start()

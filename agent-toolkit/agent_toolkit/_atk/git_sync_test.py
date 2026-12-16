@@ -195,7 +195,7 @@ def test_wi_add_stops_at_lock_wait_limit_and_names_holder(
         finally:
             ready.with_suffix(".release").touch()
             try:
-                holder.wait(timeout=5)
+                holder.wait()
             finally:
                 residual = process_tree.stop_process_tree(holder) if holder.poll() is None else []
 

@@ -659,7 +659,7 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
         assert stops == ([True, True] if failure == "monitor-stop" else [True])
         if failure == "inventory-unreclaimed":
             assert survivor is not None
-            assert survivor.wait(timeout=10) is not None
+            assert survivor.wait() is not None
             assert session.session_id not in backend._residual_processes
         if failure == "inventory-unresolved":
             # 未確認の理由は既知対象の回収では解消せず、同じ会話の再開前の停止で失敗し続ける。

@@ -27,7 +27,7 @@ def _hold_posix_prepare_lock(path: str, entered: Any, release: Any) -> None:
     with Path(path).open("a+b") as stream:
         fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
         entered.set()
-        assert release.wait(5)
+        assert release.wait()
 
 
 def _root(directory: Path) -> Path:
@@ -361,7 +361,6 @@ def test_session_start_persists_before_uv_and_keeps_other_hooks_and_user_path(tm
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=10,
     )
     saved = env_file.read_text(encoding="utf-8")
     assert result.returncode == 127
@@ -380,7 +379,6 @@ def test_session_start_persists_before_uv_and_keeps_other_hooks_and_user_path(tm
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=10,
     )
     print(
         json.dumps(
@@ -443,7 +441,6 @@ def test_claude_session_start_uses_latest_exports_in_filename_order(tmp_path: Pa
         text=True,
         encoding="utf-8",
         check=True,
-        timeout=10,
     )
     observed_root, observed_data, other_hook, native_scripts = observed.stdout.splitlines()
     assert Path(observed_root) == current
@@ -727,23 +724,23 @@ def test_prepare_lock_reacquires_after_posix_holder_exits(tmp_path: Path, monkey
         original_sleep(interval)
 
     try:
-        assert entered.wait(5)
+        assert entered.wait()
         monkeypatch.setattr(subject.time, "sleep", observe_wait)
         contender = threading.Thread(target=reacquire)
         contender.start()
-        assert waiting.wait(5)
+        assert waiting.wait()
         assert holder.is_alive()
         release.set()
-        holder.join(5)
+        holder.join()
         assert holder.exitcode == 0
-        contender.join(5)
+        contender.join()
         assert not contender.is_alive()
     finally:
         release.set()
-        holder.join(5)
+        holder.join()
         if holder.is_alive():
             holder.terminate()
-            holder.join(5)
+            holder.join()
     assert not failures
     assert acquired.is_set()
 

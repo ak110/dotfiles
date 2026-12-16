@@ -39,11 +39,11 @@ def test_pipe_authentication_and_bytes() -> None:
                 with pytest.raises(ProcessIdentityMismatch):
                     transport.authenticate(peer, server=False, expected_process="wrong-generation")
                 peer.send_bytes(b'{"test":true}')
-                assert peer.poll(5)
+                assert peer.poll(None)
                 assert peer.recv_bytes() == b'{"ok":true}'
         finally:
             listener.close()
-            reader.join(5)
+            reader.join()
         assert not reader.is_alive()
         assert not errors
 
@@ -64,7 +64,7 @@ def test_listener_close_releases_pending_accept() -> None:
         reader = threading.Thread(target=accept)
         reader.start()
         listener.close()
-        reader.join(5)
+        reader.join()
         assert finished.is_set()
         assert not reader.is_alive()
 
@@ -81,7 +81,7 @@ def test_accept_timeout_keeps_listening_instance() -> None:
             listener.accept(timeout=0.2)
         with connection.Client(address, family="AF_PIPE", authkey=None) as client, listener.accept(timeout=5) as peer:
             client.send_bytes(b"ping")
-            assert peer.poll(5)
+            assert peer.poll(None)
             assert peer.recv_bytes() == b"ping"
 
 
@@ -100,10 +100,10 @@ def test_peer_closed_before_accept_is_discarded_and_next_peer_is_served() -> Non
             listener.accept(timeout=5)
         with connection.Client(address, family="AF_PIPE", authkey=None) as client, listener.accept(timeout=5) as peer:
             client.send_bytes(b"ping")
-            assert peer.poll(5)
+            assert peer.poll(None)
             assert peer.recv_bytes() == b"ping"
             peer.send_bytes(b"pong")
-            assert client.poll(5)
+            assert client.poll(None)
             assert client.recv_bytes() == b"pong"
     with pytest.raises(FileNotFoundError):
         connection.Client(address, family="AF_PIPE", authkey=None)
@@ -123,5 +123,5 @@ def test_process_alive_rejects_exited_process_with_open_handle() -> None:
             assert service_transport.process_alive(identity)
         finally:
             child.terminate()
-            child.wait(timeout=10)
+            child.wait()
         assert not service_transport.process_alive(identity)

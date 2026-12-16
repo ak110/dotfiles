@@ -51,7 +51,7 @@ def test_two_successors_cannot_take_the_same_child(tmp_path):
     simultaneous = threading.Barrier(2)
 
     def take(successor):
-        simultaneous.wait(timeout=5)
+        simultaneous.wait()
         return ownership.move(
             "child", previous="predecessor", successor=successor, source=("initial", "root.json"), root=tmp_path
         )

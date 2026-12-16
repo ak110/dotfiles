@@ -108,7 +108,7 @@ def test_simultaneous_hosts_cannot_both_reserve_the_last_five(tmp_path: Path) ->
     ready = Barrier(2)
 
     def call(host: str) -> wallet.Receipt | None:
-        ready.wait(timeout=10)
+        ready.wait()
         return demo.reserve(_request(host, "race", 5))
 
     with ThreadPoolExecutor(max_workers=2) as pool:

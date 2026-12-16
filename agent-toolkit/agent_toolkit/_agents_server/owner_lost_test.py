@@ -297,7 +297,7 @@ async def test_kill_keeps_running_until_descendant_of_exited_executor_is_reclaim
             killed = await mcp_tools.kill(_SESSION_ID)
 
             assert killed["status"] == "interrupted"
-            assert descendant_process.wait(timeout=10) is not None
+            assert descendant_process.wait() is not None
             assert owner_process.poll() is None
             assert not reclaim_records.path(executor.pid, executor.create_time).exists()
 

@@ -93,7 +93,6 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
             capture_output=True,
             text=True,
             check=True,
-            timeout=5,
             env={**os.environ, "GIT_COMMITTER_DATE": "@1796562000 +0000", "GIT_AUTHOR_DATE": "@1796562000 +0000"},
         ).stdout.strip()
 
@@ -297,7 +296,6 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
             ["git", "-C", str(tmp_path), *args],
             capture_output=True,
             check=True,
-            timeout=5,
             env={**os.environ, "GIT_COMMITTER_DATE": f"@{at} +0000", "GIT_AUTHOR_DATE": f"@{at} +0000"},
         )
 

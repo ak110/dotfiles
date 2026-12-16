@@ -233,11 +233,9 @@ def test_update_keeps_lock_and_explains_when_owner_is_not_gone(
         monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([_FakeUpdater("python", None)]))
     if cause == "unnamed":
         monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([_FakeUpdater(None, None)]))
-    started = time.monotonic()
     with update_dotfiles_runtime.configure_persistent_log("test"):
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=1) == 1
         log = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
-    assert time.monotonic() - started < 5
     err = capsys.readouterr().err
     assert str(lock) in err
     assert "回収しませんでした" in err

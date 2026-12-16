@@ -276,7 +276,7 @@ async def test_stdio_cancellation_waits_for_owned_startup_before_recovery(
 
     def ensure_service(*_args: object) -> dict[str, str]:
         started.set()
-        assert release.wait(3)
+        assert release.wait()
         published.set()
         return {"process": "1:1"}
 
@@ -603,12 +603,12 @@ def test_input_eof_only_discards_locally_answered_initialization(monkeypatch, ex
     os.close(writer)
     bridge.reader.start()
     try:
-        assert waiting.wait(5)
+        assert waiting.wait()
         with bridge.condition:
             assert bridge.startup_messages == (expected if extra else [])
             assert bridge.input_closed is (extra is None)
             assert bridge.failure is None
     finally:
         bridge.close()
-        bridge.reader.join(5)
+        bridge.reader.join()
     assert not bridge.reader.is_alive()

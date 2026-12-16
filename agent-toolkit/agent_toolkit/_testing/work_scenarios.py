@@ -283,7 +283,7 @@ def lifetime(workdir: pathlib.Path, size: int) -> dict[str, object]:
         guard._thread.start()
         time.sleep(seconds)
         guard._finished.set()
-        guard._thread.join(5)
+        guard._thread.join()
     with contextlib.suppress(Exception):
         guard._process_pins.close()
     return {

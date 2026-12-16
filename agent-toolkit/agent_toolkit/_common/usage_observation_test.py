@@ -129,7 +129,7 @@ def interrupted(*args, **kwargs):
 store.atomic_write = interrupted
 store.observe([], setting_signature="s", active_seconds=0)
 """
-    crashed = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(marker_written)], check=False, timeout=10)
+    crashed = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(marker_written)], check=False)
     assert crashed.returncode == 42
     assert (json.loads(path.read_text("utf-8")) != source) is marker_written
     assert subject.snapshot(include_history=True)["history"] == [payload["window"]]

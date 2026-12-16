@@ -97,7 +97,7 @@ def _launch_review(tmp_path, monkeypatch, outcome, *, visible_console=False):
         finally:
             if parent.poll() is None:
                 job.terminate()
-                parent.wait(timeout=5)
+                parent.wait()
     [launch] = set(launches.glob("*.json")) - existing
     initial = session_review.read(launch)
     (tmp_path / "parent-exited").touch()

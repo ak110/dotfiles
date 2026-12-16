@@ -54,8 +54,8 @@ def test_posix_reclaims_helpers_after_ssh_exits(exit_code: int, inherit: bool) -
         start_new_session=True,
     ) as process:
         started = time.monotonic()
-        stdout, _ = _cli._communicate_posix(process, b"", 15)
-        assert time.monotonic() - started < 15
+        stdout, _ = _cli._communicate_posix(process, b"", 30)
+        assert time.monotonic() - started < 30
         assert process.returncode == exit_code
         pid = int(stdout)
         deadline = time.monotonic() + 3

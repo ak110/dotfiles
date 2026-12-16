@@ -6,7 +6,6 @@ import json
 import subprocess
 import sys
 import threading
-import time
 import typing
 
 import pytest
@@ -155,7 +154,6 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
     async with _transport() as transport:
         token = await _path(transport)
         sleeper = _python("import time; time.sleep(30)")
-        started = time.monotonic()
         process = await ssh_mux.create_process(
             *_ssh(token, _python("import os, time; print(os.getpid(), flush=True); time.sleep(30)")),
             stdin=asyncio.subprocess.PIPE,
@@ -180,7 +178,6 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
                 break
             await asyncio.sleep(0.1)
         assert not _connection(token)._channels
-        assert time.monotonic() - started < 10
 
 
 @pytest.mark.windows

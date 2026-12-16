@@ -233,7 +233,7 @@ class OverloadingBackend(FakeBackend):
 
     async def _finish_turn(self, session: state.SessionState, *, initial: bool) -> None:
         if initial:
-            await asyncio.wait_for(self.finish_release.wait(), timeout=5)
+            await self.finish_release.wait()
         else:
             await asyncio.sleep(0)
         if self._remaining > 0:

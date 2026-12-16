@@ -78,10 +78,10 @@ def _forward_until_closed(
                 "forwarder_protocol": 1,
             },
         )
-        assert peer.poll(10) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+        assert peer.poll(None) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
         connected.set()
         try:
-            while peer.poll(10):
+            while peer.poll(None):
                 packet = service_transport.receive(peer)
                 if packet.get("kind") == "redirect":
                     events.append(f"redirect:{packet['target']['generation']}")

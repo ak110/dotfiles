@@ -127,7 +127,7 @@ async def test_cli_request_survives_transient_sharing_denial(monkeypatch):
         if self.name.endswith(".effort-request-result"):
             attempts.append(self)
             polling.set()
-            assert answered.wait(timeout=10), "所有側が応答を公開しない"
+            assert answered.wait(), "所有側が応答を公開しない"
             if len(attempts) == 1:
                 raise PermissionError(13, "modeled WinError 32: sharing violation")
         return original_read(self, *args, **kwargs)

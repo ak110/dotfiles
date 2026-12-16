@@ -264,24 +264,24 @@ def _lock_is_available(path: pathlib.Path) -> bool:
         sender.close()
         try:
             for expected in ("ready", "result"):
-                assert receiver.poll(10), f"ロック照会の{expected}が未到達: exitcode={process.exitcode}"
+                assert receiver.poll(None), f"ロック照会の{expected}が未到達: exitcode={process.exitcode}"
                 try:
                     kind, value = receiver.recv()
                 except EOFError as error:
-                    process.join(10)
+                    process.join()
                     raise AssertionError(f"ロック照会が{expected}の前に終了: exitcode={process.exitcode}") from error
                 assert kind == expected, f"ロック照会の{expected}で{kind}: {value}"
             assert isinstance(value, bool)
-            process.join(10)
+            process.join()
             assert process.exitcode == 0
             return value
         finally:
             if process.is_alive():
                 process.terminate()
-                process.join(10)
+                process.join()
             if process.is_alive():
                 process.kill()
-                process.join(10)
+                process.join()
             process.close()
 
 

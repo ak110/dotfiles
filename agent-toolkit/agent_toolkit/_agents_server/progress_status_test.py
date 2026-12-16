@@ -715,7 +715,7 @@ def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib
         assert f"pid={child.pid}" in text and "left-cli" in text and str(tmp_path) in text
     finally:
         child.kill()
-        child.wait(10)
+        child.wait()
 
 
 def test_collect_queue_attention_matches_atk_status_counts_and_oldest_three(

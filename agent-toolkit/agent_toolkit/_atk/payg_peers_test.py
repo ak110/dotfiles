@@ -273,7 +273,7 @@ def test_two_hosts_without_authenticated_issuer_cannot_spend_independently(tmp_p
 
     def launch(host, other):
         status = payg_peers.shared_status(payg_budget.check_payg_budget("claude", "100", account="team"), (other,))
-        ready.wait(timeout=10)
+        ready.wait()
         with pytest.raises(payg_spending.Refused):
             wallets[host].open(status, launch=host, turn="1", model="sonnet", role="delegate")
         return wallets[host].reserved_usd("claude", "team")

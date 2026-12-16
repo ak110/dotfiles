@@ -356,7 +356,7 @@ def _engine_env(
             try:
                 if process.poll() is None:
                     stop_owned(process)
-                process.wait(timeout=5)
+                process.wait()
                 for stream in (process.stdin, process.stdout, process.stderr):
                     if stream is not None:
                         stream.close()

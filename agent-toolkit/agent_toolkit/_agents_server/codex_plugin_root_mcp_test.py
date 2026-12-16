@@ -43,7 +43,7 @@ def test_wait_mcp_processes_ignores_stale_alive(tmp_path: pathlib.Path, monkeypa
 
             assert timeout == 3
             held.kill()
-            held.wait(timeout=10)
+            held.wait()
             return [], list(processes)
 
         monkeypatch.setattr(psutil, "wait_procs", _stale_wait)
