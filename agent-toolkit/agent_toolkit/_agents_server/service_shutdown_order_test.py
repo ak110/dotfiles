@@ -864,15 +864,18 @@ def test_forwarder_recovers_when_published_generation_closes(
                 assert forwarder.stdin is not None and forwarder.stdout is not None
                 stdin, stdout = forwarder.stdin, forwarder.stdout
 
+                def receive(field: str, value: str | int) -> dict:
+                    while True:
+                        line = stdout.readline()
+                        assert line, f"{field}={value}の受信前に転送プロセスが終了した（終了コード {forwarder.wait(5)}）"
+                        reply = json.loads(line)
+                        if reply.get(field) == value:
+                            return reply
+
                 def request(message: dict) -> dict:
                     stdin.write(json.dumps(message).encode() + b"\n")
                     stdin.flush()
-                    while True:
-                        line = stdout.readline()
-                        assert line, f"応答の前に転送プロセスが終了した（終了コード {forwarder.wait(5)}）"
-                        reply = json.loads(line)
-                        if reply.get("id") == message["id"]:
-                            return reply
+                    return receive("id", message["id"])
 
                 assert request(_INITIALIZE_REQUEST)["result"]["serverInfo"]["name"] == "agents_server"
                 stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode() + b"\n")
@@ -900,6 +903,7 @@ def test_forwarder_recovers_when_published_generation_closes(
                     assert current is not None and current["process"] == first["process"]
                     gate.unlink()
                     assert processes[0].wait(timeout=15) == 0
+                receive("method", "notifications/tools/list_changed")
                 reply = request({"jsonrpc": "2.0", "id": 3, "method": "ping"})
                 assert reply == {"jsonrpc": "2.0", "id": 3, "result": {}}
                 reply = request(
