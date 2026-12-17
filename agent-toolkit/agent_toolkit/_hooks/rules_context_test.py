@@ -99,7 +99,7 @@ def _document_references(output: str) -> set[str]:
 @pytest.mark.parametrize("delegated", [False, True])
 @pytest.mark.parametrize("host", ["claude", "codex", "agy"])
 @pytest.mark.parametrize("source", ["startup", "resume", "clear", "compact", "fork"])
-def test_session_start_carries_no_rule_bodies_or_rule_file_pointers(
+def test_session_start_carries_no_rule_bodies_and_only_expected_document_references(
     source: str, host: str, delegated: bool, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
@@ -109,7 +109,7 @@ def test_session_start_carries_no_rule_bodies_or_rule_file_pointers(
     rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": source}), host=host)
     output = _output(capsys)
     assert 'kind="rules-' not in output
-    assert _document_references(output) <= {str(rules_context.SUBAGENT_PLAYBOOK_PATH)}
+    assert _document_references(output) <= {"agent-toolkit:run-commands/SKILL.md", str(rules_context.SUBAGENT_PLAYBOOK_PATH)}
     assert plugin_environment.cli_instructions(rules_context.PLUGIN_ROOT) in output
 
 
@@ -244,7 +244,7 @@ def test_subagent_start_points_to_subagent_entry_without_rule_bodies(
     assert str(rules_context.SUBAGENT_PLAYBOOK_PATH) in entry
     assert rules_context.SUBAGENT_PLAYBOOK_PATH.is_file()
     assert 'kind="rules-' not in output
-    assert _document_references(output) == {str(rules_context.SUBAGENT_PLAYBOOK_PATH)}
+    assert _document_references(output) == {"agent-toolkit:run-commands/SKILL.md", str(rules_context.SUBAGENT_PLAYBOOK_PATH)}
     assert rules_context.ENTRY_START_NOTICE not in output
 
 
