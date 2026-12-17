@@ -133,16 +133,24 @@ async def test_send_message_timeout_during_send_is_settled_as_unconfirmed(
         sid = started["session_id"]
         manager.sessions[sid].status = "running"
         calls: list[str] = []
+        send_timeout = 42.0
+        timeout = asyncio.timeout
+        deadline = timeout(None)
 
         async def stuck_steer(target: state.SessionState, prompt: str, *, delivery_id: str | None = None) -> dict[str, Any]:
             calls.append(prompt)
+            deadline.reschedule(asyncio.get_running_loop().time())
             await asyncio.Event().wait()
             raise AssertionError("unreachable")
 
         monkeypatch.setattr(backend, "send_message", stuck_steer)
         delivery_id = "fwd-" + "c" * 32
-        with pytest.raises(ActionableTimeoutError) as exc_info:
-            await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=0.05)
+        with monkeypatch.context() as deadline_patch, pytest.raises(ActionableTimeoutError) as exc_info:
+            deadline_patch.setattr(
+                asyncio, "timeout", lambda seconds: deadline if seconds == send_timeout else timeout(seconds)
+            )
+            await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=send_timeout)
+        assert deadline.expired()
         assert _timeout_delivery_id(exc_info.value, sid) == delivery_id
         shown = await manager.show_session(sid, delivery_id=delivery_id)
         assert shown["delivery"]["mark"] == "unconfirmed"
