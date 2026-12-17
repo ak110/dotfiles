@@ -421,7 +421,7 @@ effortは同じ品質への寄与で選び（低いeffortで再試行が増え�
 
 判定前に`agent-toolkit:delegate-wait/SKILL.md`の同名の節を読み、適用する。
 
-## 外部サービスの状態変化を待つ場合
+## 他の主体の作業を待つ場合
 
 判定前に`agent-toolkit:delegate-wait/SKILL.md`の同名の節を読み、適用する。
 
