@@ -98,7 +98,7 @@ def _repository(
             "lane_capacity_idle", key, available=scope.lane_limit - len(observed.live_lanes), wis=observed.available_wis
         )
     elif observed.available_wis is None:
-        report.unknown("lane_capacity", "追加配分を判定するための書込範囲が未確認", key)
+        report.unknown("lane_capacity", "追加配分を判定するための割当の記録が未確認", key)
     for wi, (reflected, waiting, available_since) in sorted(observed.reflections.items()):
         result = progress_findings.observation_status(
             reflected=reflected,
@@ -666,9 +666,8 @@ def format_text(report: Report) -> str:
             }[item["reason"]]
             detail += f"（{reason}）"
         elif item["kind"] == "lane_capacity_idle":
-            detail += (
-                f"（空き{item['available']}レーンへ割り当てられるWI {len(item['wis'])}件。8〜12件をまとめて1レーンにする）"
-            )
+            count = len(item["wis"])
+            detail += f"（空き{item['available']}レーンへ割り当てられるWI {count}件。1レーン8〜12件を目安にまとめて始める）"
         elif item["kind"] == "lane_underfilled":
             sizes = "・".join(map(str, item["lane_wis"]))
             detail += f"（通常のレーンのWI {sizes}件、待ち{item['waiting']}件。既存レーンへの合流かまとめ直しを判断する）"

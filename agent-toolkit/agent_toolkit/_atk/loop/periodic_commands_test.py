@@ -280,7 +280,7 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
 
 
 def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
-    """空きレーンがあっても、`lane_capacity_idle`の指摘が無ければ統括を起こさない。  pyfltr: allow-comment"""
+    """空きレーンがあっても、`lane_capacity_idle`の指摘が無ければオーケストレーターを起こさない。  pyfltr: allow-comment"""
     queue.status["repositories"].append({"target": REPO, "waiting": 3, "live_lanes": 2, "lane_limit": 3})
     assert not queue.run(context).handoff
 

@@ -293,17 +293,15 @@ pyfltr: allow-comment
 """
 
 
-def new_lane_wis(free: tuple[str, ...], unknown: int) -> tuple[str, ...] | None:
-    """稼働中のレーンがある時に、新しいレーンへまとめて割り当てられる未割当WIを返す。
+def new_lane_wis(unassigned: tuple[str, ...], *, running: bool) -> tuple[str, ...]:
+    """新しいレーンを起こして割り当てられる未割当WIを返す。
 
-    `free`は稼働中のレーンと書き込みが重ならない未割当WI、`unknown`は書き込み範囲を確かめられない未割当WIの件数。
-    `free`が最少件数に届けばそのまま返し、書き込み範囲の未確認分を足して届き得るならNone（未確認）、届かなければ空を返す。
+    稼働中のレーンが無ければ件数によらず全件を、あれば最少件数に届いた時だけ全件を返し、届かなければ空を返す。
+    稼働中のレーンとの書き込みの重なりは記録が無いため判定せず、オーケストレーターが割り当てる時に確かめる。
     pyfltr: allow-comment
     """
-    if len(free) >= NEW_LANE_MIN_WIS:
-        return free
-    if len(free) + unknown >= NEW_LANE_MIN_WIS:
-        return None
+    if not running or len(unassigned) >= NEW_LANE_MIN_WIS:
+        return unassigned
     return ()
 
 
@@ -396,21 +394,10 @@ def inspect_scope(
         )
     available: tuple[str, ...] | None = ()
     if unassigned and len(live_lanes) < scope.lane_limit:
-        relevant = {identity for identity in assigned.selection if identity[0] == key}
-        if not assigned.complete or key in assigned.uncertain or not relevant.issubset(assigned.writes):
+        if not assigned.complete or key in assigned.uncertain:
             available = None
-        elif not live_lanes:
-            available = tuple(sorted(unassigned))
         else:
-            active_paths = {path for identity in relevant for path in assigned.writes[identity]}
-            available = tuple(
-                sorted(
-                    wi
-                    for wi in unassigned
-                    if (key, wi) in assigned.writes and not active_paths.intersection(assigned.writes[(key, wi)])
-                )
-            )
-            available = new_lane_wis(available, sum((key, wi) not in assigned.writes for wi in unassigned))
+            available = new_lane_wis(tuple(sorted(unassigned)), running=bool(live_lanes))
     return ScopeEvidence(
         observations,
         reflections,
@@ -649,7 +636,7 @@ def collect_progress_findings(
             remarks.add("担当のいないWI")
         if live_lanes and unassigned:
             if observed.available_wis is None:
-                unconfirmed_rows.append((key, "追加配分を判定するための書込範囲が未確認"))
+                unconfirmed_rows.append((key, "追加配分を判定するための割当の記録が未確認"))
             for wi in unassigned:
                 unassigned_rows.append((key, wi, len(live_lanes), scope.lane_limit, wi in (observed.available_wis or ())))
             if observed.available_wis:
