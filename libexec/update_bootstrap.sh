@@ -110,9 +110,28 @@ if [[ ! -x "$uv_path" ]]; then
         exit 127
     fi
 fi
+update_managed_python() {
+    local uv=$1 candidate installed key patch
+    local -a list=(python list cpython-3.15 --managed-python --no-cache --color never)
+    candidate=$("$uv" "${list[@]}" --only-downloads) || return "$?"
+    if [[ "$candidate" == *$'\n'* || ! "$candidate" =~ ^cpython-3\.15\.([0-9]+)-[^[:space:]]+ ]]; then
+        printf '%s\n' '管理Python 3.15の更新候補を特定できません。' >&2
+        return 1
+    fi
+    patch=${BASH_REMATCH[1]}
+    installed=$("$uv" "${list[@]}" --only-installed) || return "$?"
+    while read -r key _; do
+        if [[ "$key" =~ ^cpython-3\.15\.([0-9]+)- ]] && ((10#${BASH_REMATCH[1]} >= 10#$patch)); then
+            return 0
+        fi
+    done <<<"$installed"
+    "$uv" python install "cpython-3.15.$patch"
+}
 if [[ "${AGENT_TOOLKIT_PROCESS_LOOP_SESSION:-}" != 1 ]]; then
     run_stage 'uvの自己更新' continue 300 "$uv_path" self update
-    run_stage '管理Pythonの更新' continue 900 "$uv_path" python install --upgrade 3.15
+    export -f update_managed_python
+    run_stage '管理Pythonの更新' continue 900 update_managed_python "$uv_path"
+    export -n -f update_managed_python
 fi
 # 前回の更新が始めたuvの整理がキャッシュを排他している間も待たないよう、キャッシュを使わずに解決する。
 find_python() {

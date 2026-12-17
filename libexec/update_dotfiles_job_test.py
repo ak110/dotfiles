@@ -113,6 +113,8 @@ def _project(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
         'if [[ "$1 $2" == "python find" ]]; then\n'
         '  if [[ "${INSTALL_REQUIRED:-0}" == 1 && ! -f "$HOME/installed" ]]; then exit 2; fi\n'
         '  printf "%s\\n" "$NATIVE_PYTHON"; exit 0\nfi\n'
+        'if [[ "$1 $2" == "python list" ]]; then\n'
+        '  [[ "$*" != *--only-downloads ]] || echo cpython-3.15.4-linux-x86_64-gnu; exit 0\nfi\n'
         'if [[ "$1 $2" == "python install" ]]; then touch "$HOME/installed"; exit "${PYTHON_EXIT:-0}"; fi\n'
         'if [[ "$1 $2" == "self update" ]]; then exit "${SELF_EXIT:-0}"; fi\n'
         f'if [[ "$1" == run ]]; then echo "{_INSTALL_COUNT}" >&2; shift 3; exec "$NATIVE_PYTHON" "$@"; fi\n'
@@ -178,13 +180,15 @@ def test_public_codex_job_orders_pipeline_and_retrieves_same_result(
     metadata = json.loads((job / "input.json").read_text(encoding="utf-8"))
     assert metadata["arguments"] == ["--prune"] and metadata["thread_id"] == "own-thread"
     calls = pathlib.Path(environment["CALLS"]).read_text(encoding="utf-8").splitlines()
-    assert calls[:3] == [
+    assert calls[:5] == [
         "self update",
-        "python install --upgrade 3.15",
+        "python list cpython-3.15 --managed-python --no-cache --color never --only-downloads",
+        "python list cpython-3.15 --managed-python --no-cache --color never --only-installed",
+        "python install cpython-3.15.4",
         "python find --no-cache 3.15",
     ]
-    assert calls[3].startswith("run --no-project --script ")
-    assert calls[4:] == ([] if run_exit else ["prune --prune-only-if-minimal --prune"])
+    assert calls[5].startswith("run --no-project --script ")
+    assert calls[6:] == ([] if run_exit else ["prune --prune-only-if-minimal --prune"])
     explicit = _invoke(project, "job", job.name)
     own = _invoke(project, "job")
     assert explicit.returncode == own.returncode == result.returncode
@@ -281,7 +285,7 @@ def test_python_upgrade_failure_continues_with_existing_python(project: tuple[pa
     result = _invoke(project)
     assert result.returncode == 1, result.stdout + result.stderr
     calls = pathlib.Path(environment["CALLS"]).read_text(encoding="utf-8").splitlines()
-    assert "python install --upgrade 3.15" in calls
+    assert "python install cpython-3.15.4" in calls
     assert pathlib.Path(environment["READY"]).exists()
 
 

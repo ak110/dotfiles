@@ -21,7 +21,11 @@ def _write_tools(tmp_path: pathlib.Path, stage: str) -> None:
     uv.write_text(
         f"""#!{sys.executable}
 import fcntl, os, pathlib, signal, sys
-command = ' '.join(sys.argv[1:]).replace(' 3.15', '').removesuffix(' --no-cache')
+command = ' '.join(sys.argv[1:]).removesuffix(' 3.15').removesuffix(' --no-cache')
+if sys.argv[1:3] == ['python', 'list']:
+    if '--only-downloads' in sys.argv:
+        print('cpython-3.15.4-linux-x86_64-gnu    <download available>')
+    sys.exit(0)
 if pathlib.Path(sys.argv[0]).name == 'curl':
     command = 'uv installer'
 with open('calls', 'a') as stream:
@@ -69,12 +73,78 @@ if command == 'uv installer':
     timer.chmod(0o755)
 
 
+@pytest.mark.parametrize(
+    ("candidate", "installed", "install", "failure"),
+    [
+        ("3.15.9", "3.15.9", False, 0),
+        ("3.15.9", "3.15.10", False, 0),
+        ("3.15.10", "3.15.9", True, 0),
+        ("3.15.10", "3.15.9", True, 17),
+        ("unknown", "3.15.9", False, 1),
+        ("3.15.10\ncpython-3.15.11", "3.15.9", False, 1),
+        ("3.15.10", "unavailable", False, 19),
+    ],
+)
+def test_update_preserves_installed_python(
+    tmp_path: pathlib.Path, candidate: str, installed: str, install: bool, failure: int
+) -> None:
+    uv = tmp_path / "uv"
+    uv.write_text(
+        r"""#!/usr/bin/env bash
+case "$*" in
+    "self update") ;;
+    "python list "*--only-downloads) echo "cpython-$CANDIDATE-linux-x86_64-gnu    <download available>" ;;
+    "python list "*--only-installed)
+        [[ "$INSTALLED" != unavailable ]] || exit 19
+        echo "cpython-3.15.1-linux-x86_64-gnu    /old/python"
+        echo "cpython-$INSTALLED-linux-x86_64-gnu    /active/python"
+        ;;
+    "python install "*) echo "$*" > install; exit "$FAILURE" ;;
+    "python find "*) echo /active/python ;;
+    *) exit 42 ;;
+esac
+""",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1" "$2"; echo "$python_path"; echo "$UPDATE_DOTFILES_BOOTSTRAP_FAILURES"',
+            "bash",
+            str(_BOOTSTRAP),
+            str(uv),
+        ],
+        cwd=tmp_path,
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "CANDIDATE": candidate,
+            "INSTALLED": installed,
+            "FAILURE": str(failure),
+        },
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+        timeout=10,
+    )
+    assert result.stdout.splitlines()[0] == "/active/python"
+    assert result.stdout.splitlines()[1].split("\t")[0] == (f"管理Pythonの更新: exit={failure}" if failure else "")
+    request = tmp_path / "install"
+    if install:
+        assert request.read_text().strip() == f"python install cpython-{candidate}"
+    else:
+        assert not request.exists()
+
+
 def test_deferred_log_is_announced_once_if_bootstrap_cannot_start_runtime(tmp_path: pathlib.Path) -> None:
     uv = tmp_path / "uv"
     uv.write_text(
         "#!/bin/bash\n"
         'case "$*" in\n'
-        '  "python install --upgrade "*) echo "error: fixture-upgrade"; exit 17;;\n'
+        '  "python list "*) [[ "$*" != *--only-downloads ]] || echo cpython-3.15.4-linux-x86_64-gnu; exit 0;;\n'
+        '  "python install cpython-3.15.4") echo "error: fixture-upgrade"; exit 17;;\n'
         '  "python "*) echo "error: fixture-bootstrap"; exit 19;;\n'
         "esac\n",
         encoding="utf-8",
@@ -99,10 +169,10 @@ def test_deferred_log_is_announced_once_if_bootstrap_cannot_start_runtime(tmp_pa
     [
         ("uv installer", "uvの導入", 130),
         ("self update", "uvの自己更新", 130),
-        ("python install --upgrade", "管理Pythonの更新", 130),
+        ("python install cpython-3.15.4", "管理Pythonの更新", 130),
         ("python find", "管理Pythonの検索", 130),
         ("python install", "管理Pythonの導入", 130),
-        ("python install --upgrade", "管理Pythonの更新", 0),
+        ("python install cpython-3.15.4", "管理Pythonの更新", 0),
         ("self update", "uvの自己更新", 0),
         ("python install", "管理Pythonの導入", 124),
     ],
@@ -143,7 +213,7 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
                         time.sleep(0.01)
                     progress = (tmp_path / "output").read_text().splitlines()[-1]
                     assert label in progress and "Ctrl+C" in progress
-                    if stage in {"python install --upgrade", "python install"}:
+                    if stage in {"python install cpython-3.15.4", "python install"}:
                         assert "uvキャッシュの整理中は待つ場合があります" in progress
                     if interrupt:
                         terminal.write(b"\x03")
@@ -154,7 +224,7 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
                         assert calls[-1] == stage and calls.count(stage) == 1
                     elif stage == "python install":
                         assert calls[-2:] == [stage, stage]
-                    elif stage == "python install --upgrade":
+                    elif stage == "python install cpython-3.15.4":
                         assert "exit=124" in (tmp_path / "output").read_text()
                     for name in ("child", "grandchild"):
                         pid = int((tmp_path / name).read_text())
@@ -164,7 +234,7 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
                             while descendant.status() != psutil.STATUS_ZOMBIE:
                                 assert time.monotonic() < deadline, name
                                 time.sleep(0.01)
-                    if stage in {"python install --upgrade", "python find", "python install"}:
+                    if stage in {"python install cpython-3.15.4", "python find", "python install"}:
                         assert ("SIGINT" if interrupt else "SIGTERM") in (tmp_path / "signal").read_text().splitlines()
                     assert unrelated.poll() is None
                     with (tmp_path / "lock").open("rb") as probe, pytest.raises(BlockingIOError):
@@ -175,12 +245,12 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
             unrelated.terminate()
     # 同じロックの解放後は中断なしで本体への分岐まで戻れる。
     (tmp_path / "later").unlink(missing_ok=True)
-    env["STAGE"] = "python install --upgrade"
+    env["STAGE"] = "python install cpython-3.15.4"
     result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, check=False, timeout=5)
     assert result.returncode == 0 and (tmp_path / "later").exists(), result.stderr
 
 
-@pytest.mark.parametrize(("stage", "expected"), [("python install --upgrade", 0), ("python install", 17)])
+@pytest.mark.parametrize(("stage", "expected"), [("python install cpython-3.15.4", 0), ("python install", 17)])
 def test_ordinary_failure(tmp_path: pathlib.Path, stage: str, expected: int) -> None:
     """通常失敗は更新なら記録して続行し、必須の導入なら再試行して終了値を返す。"""
     _write_tools(tmp_path, stage)
