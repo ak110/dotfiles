@@ -75,7 +75,7 @@ description: >
   - 新設レーンや通常のWIの組を作る時は、利用枠の残りに合う作業の種類（エージェント向け文書など）で選ぶ場合も含め、その系統で最古の着手可能なWIを入れ、入れられない時は見送った理由を残す。
 - 先行WIと事象を取り除く根拠は`judgment lane-reason`に、見送った古いWIと理由は`pick-wi-check`の判断入力（書式は`atk run-script pick-wi-check -- --help`）に残す。
   作業契約か`agents send-message`で先行着手を伝え、そのWIが計画になければレーンの遅れとして扱う。
-- `atk wi list --help`の候補取得例で登録全体の全候補を1回で取り直す（`--configured-repos`）。
+- `atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pull`で登録全体の全候補を1回で取り直す。
   終了0と出力の全量を確認し、`target_repo`ごとに判定する。
   系統を登録した対象はさらに`target_branch`で分け、未登録の対象ではこの欄を求めない。
   取得失敗や中断を候補なしと扱わず、登録の不備は権限内で解消し、未確認分は対象・系統を指定して取り直す。

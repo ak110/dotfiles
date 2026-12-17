@@ -27,7 +27,8 @@ NOTICES = {
     "efficiency": ("efficiency（効率の点検）", "枯渇・費用・採用の内訳・見送りを調べ、最大の要因を直すAWIを優先する"),
     "queue": (
         "キューの再判定",
-        "atk wi list --helpの登録全体の例で全候補を取り直し、先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う",
+        "atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pullで全候補を取り直し、"
+        "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う",
     ),
 }
 

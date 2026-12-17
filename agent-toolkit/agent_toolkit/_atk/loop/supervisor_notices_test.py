@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_records, lane_report
-from agent_toolkit._atk.loop import runner, supervisor_lines
+from agent_toolkit._atk.loop import periodic, runner, supervisor_inbox, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import hold_leases
@@ -263,3 +263,148 @@ def test_reintegration_group_requires_fresh_report_and_supervisor_ownership(tmp_
         assert len(lines) == 1 and "lane-first、lane-ci" in lines[0]
     assert record_path.read_bytes() == original
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == status
+
+
+def _report(tmp_path: pathlib.Path, name: str, summary: str = "計画") -> pathlib.Path:
+    path = tmp_path / "lanes" / lane_report.REPORTS / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"lane_id": "lane-01", "summary": summary}, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_short_bodies_and_the_reports_they_point_to_ride_the_wake(tmp_path: pathlib.Path) -> None:
+    """担当の本文と報告は伝言だけで読め、伝言の項目の行と見分けられる。大きいものは所在だけを示す。  pyfltr: allow-comment"""
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    small, large = _report(tmp_path, "small", "短い報告"), _report(tmp_path, "large", "長い報告" * 2000)
+    wrapped = '<atk-auto source="agents-notify" kind="delivery" from="delegate:x">\n- 担当の箇条書き\n報告: {}\n</atk-auto>'
+    ops.notice("worker-a", text=wrapped.format(small))
+    ops.end("worker-b", text=f"統合準備完了\n報告: {large}")
+    ops.end("worker-c", text="長い本文" * 2000)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    text = ops.sent[0][1]
+    assert _ids(text) == ["notice-1", "end-2", "end-3"]
+    assert "    - 担当の箇条書き" in text and "atk-auto" not in text
+    assert "短い報告" in text
+    assert str(large) in text and "長い報告" not in text, "上限を超える報告は所在だけを示す"
+    assert "長い本文" not in text and "本文 " in text[text.index("worker-c") :]
+    assert all(line.startswith(("[", "- [", "  ")) for line in text.splitlines()), "担当の本文を項目の行と取り違えない"
+
+
+def test_an_end_that_only_repeats_a_delivered_report_waits_for_the_next_wake(tmp_path: pathlib.Path) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    report = _report(tmp_path, "ready")
+    ops.notice("worker-a", text=f"レーンの報告: lane-01 integration_ready\n報告: {report}")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a", text=f"\n統合準備完了\n報告: {report}\n", next_action="応答待ち")
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW + 20, "gen-1")
+    assert len(ops.sent) == 1, "報告済みの内容だけでは起こさない"
+    ops.end("worker-b")
+    supervisor.step(NOW + 30, "gen-1")
+    assert _ids(ops.sent[1][1]) == ["end-3", "end-2"], "終了は失わず、次の伝言に添える"
+    repeated = ops.sent[1][1][ops.sent[1][1].index("[end-2]") :]
+    assert "新しい事項は無い" in repeated and "応答待ち" in repeated and "本文の全文" not in repeated
+    assert not supervisor.state.pending
+
+
+def test_a_repeated_end_wakes_alone_at_the_delivery_deadline(tmp_path: pathlib.Path) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    report = _report(tmp_path, "ready")
+    ops.notice("worker-a", text=f"報告: {report}")
+    ops.end("worker-a", text=f"統合完了\n報告: {report}")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert _ids(ops.sent[0][1]) == ["notice-1", "end-2"], "通知と一緒に溜まった終了は同じ伝言で渡す"
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a", text=f"統合完了\n報告: {report}")
+    supervisor.step(NOW + 20, "gen-1")
+    supervisor.step(NOW + 20 + sv.DELIVERY_DEADLINE_SECONDS - 1, "gen-1")
+    assert len(ops.sent) == 1
+    supervisor.step(NOW + 20 + sv.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert [_ids(text) for _, text in ops.sent[1:]] == [["end-3"]]
+
+
+@pytest.mark.parametrize(
+    ("status", "text"),
+    [
+        ("completed", "統合準備完了\n報告: {new}"),
+        ("completed", "統合準備完了\n判断が要る: 基点が古い\n報告: {known}"),
+        ("completed", "判断が要る: 基点が古いので取り込み直してよいか\n報告: {known}"),
+        ("completed", "気付いた改善点: 遅い\n報告: {known}"),
+        ("completed", "統合準備完了"),
+        ("failed", "統合準備完了\n報告: {known}"),
+    ],
+)
+def test_ends_with_something_new_wake_at_once(tmp_path: pathlib.Path, status: str, text: str) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    known, new = _report(tmp_path, "known"), _report(tmp_path, "new")
+    ops.notice("worker-a", text=f"報告: {known}")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a", status=status, text=text.format(known=known, new=new))
+    supervisor.step(NOW + 20, "gen-1")
+    assert [_ids(sent) for _, sent in ops.sent[1:]] == [["end-2"]]
+    assert all(line in ops.sent[1][1] for line in text.format(known=known, new=new).splitlines()), "本文の全文を載せる"
+
+
+def test_every_phase_heading_with_a_known_report_is_a_repeated_end(tmp_path: pathlib.Path) -> None:
+    for number, heading in enumerate(sorted(supervisor_inbox.PHASE_HEADINGS)):
+        ops = FakeOps(tmp_path / str(number))
+        supervisor, orchestrator = _started(tmp_path / str(number), ops)
+        report = _report(tmp_path, "known")
+        ops.notice("worker-a", text=f"報告: {report}")
+        ops.status[orchestrator] = "completed"
+        supervisor.step(NOW + 10, "gen-1")
+        ops.status[orchestrator] = "completed"
+        ops.end("worker-a", text=f"{heading}\n報告: {report}")
+        supervisor.step(NOW + 20, "gen-1")
+        assert len(ops.sent) == 1, heading
+
+
+def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    shared, own = _report(tmp_path, "shared", "共有の報告"), _report(tmp_path, "own", "同じ回収の報告")
+    ops.notice("worker-a", text=f"報告: {shared}")
+    ops.end("worker-a", text=f"実装完了\n報告: {shared}")
+    for session, body, notice in (
+        ("worker-b", f"統合準備完了\n報告: {own}", f"レーンの報告\n報告: {own}"),
+        ("worker-c", "終わった", "長い通知" * 2000),
+    ):
+        ops.end(session, text=body)
+        path = tmp_path / f"{session}-notices.md"
+        path.write_text(notice, encoding="utf-8")
+        ops.entries[-1]["row"]["notice_path"] = str(path)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    text = ops.sent[0][1]
+    assert text.count("共有の報告") == 1 and text.count("同じ回収の報告") == 1
+    short, long = text[text.index("worker-b") : text.index("worker-c")], text[text.index("worker-c") :]
+    assert "通知の全文" in short and "通知のファイルも読み" not in short, "全文を添えた通知は開かせない"
+    assert "通知の全文" not in long and "通知のファイルも読み" in long
+
+
+def test_half_hourly_jobs_near_their_due_time_ride_one_wake(tmp_path: pathlib.Path) -> None:
+    """記録の時刻がずれた30分間隔の仕事は、最初の期日の伝言にまとまる。期日が遠い仕事は早めない。  pyfltr: allow-comment"""
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    for key, offset in (("queue", 0), ("alerts", 300), ("report", 599), ("publication", 900), ("dotfiles-update", 900)):
+        periodic.record(directory, orchestrator, [key], at=NOW + offset)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + periodic.INTERVAL_SECONDS - 1, "gen-1")
+    assert not ops.sent, "まとめるために期日より早く起こさない"
+    supervisor.step(NOW + periodic.INTERVAL_SECONDS, "gen-1")
+    assert list(supervisor.state.periodic_sent) == ["alerts", "queue", "report"]
+    periodic.record(directory, orchestrator, ["alerts", "queue", "report"], at=NOW + periodic.INTERVAL_SECONDS + 60)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 900 + periodic.INTERVAL_SECONDS, "gen-1")
+    assert len(ops.sent) == 2

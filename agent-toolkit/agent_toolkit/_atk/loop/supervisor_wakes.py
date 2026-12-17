@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
@@ -24,6 +25,11 @@ from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import context_policy, progress_service_load
 
 WAKE_RECEIPT = "wake_receipt"
+
+
+def _can_wait(item: Mapping[str, Any], now: float) -> bool:
+    """報告済みの内容だけの終了で、まだ単独で起こす期限に達していないか。  pyfltr: allow-comment"""
+    return bool(item.get("repeat")) and now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS
 
 
 class Wakes(Inbox):
@@ -121,7 +127,10 @@ class Wakes(Inbox):
         # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
         # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
         # 伝言のない結果だけでは起こさない。  # pyfltr: allow-comment
-        lines = [item_line(item) for item in items if "audit" not in item]
+        # 報告済みの内容だけの終了も、期限までは単独で起こさず、他の契機の伝言に添える。  # pyfltr: allow-comment
+        waiting = [item for item in items if _can_wait(item, now)]
+        shown: set[str] = set()
+        lines = [item_line(item, shown) for item in items if "audit" not in item and item not in waiting]
         audits = [item_line(item) for item in items if "audit" in item]
         loud = any("audit" in item and not item.get("quiet") for item in items)
         rotation = st.rotation_notice
@@ -149,8 +158,8 @@ class Wakes(Inbox):
             )
         due = self._due_jobs(now)
         sent_periodic: dict[str, float | None] = {}
-        if lines or loud or any(item.standalone for item in due):
-            for item in due:
+        if due and (lines or loud or any(item.standalone for item in due)):
+            for item in self._due_jobs(now, group=periodic.GROUP_SECONDS):
                 job, done = item.job, item.last
                 sent_periodic[job.key] = done
                 lines.append(periodic_line(job, done))
@@ -183,7 +192,7 @@ class Wakes(Inbox):
             lines.append("- 確認: 解放された会話が送信で再開できるかを確かめるために起こした。新しい契機は無い。")
         if not lines and not loud:
             return "continue"
-        lines += audits
+        lines += [item_line(item) for item in waiting] + audits
         attempt = WakeAttempt(
             session=st.orchestrator,
             items=[item["id"] for item in items],

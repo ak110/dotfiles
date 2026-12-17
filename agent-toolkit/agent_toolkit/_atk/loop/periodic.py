@@ -21,6 +21,11 @@ from agent_toolkit._common.atomic_file import atomic_write
 FILE = "periodic.json"
 INTERVAL_SECONDS = 1800.0
 """定期の仕事の既定の間隔。  pyfltr: allow-comment"""
+GROUP_SECONDS = 600.0
+"""期日の仕事を渡す伝言へ、期日まで残りこの時間以内の既定の間隔の仕事も含める。  pyfltr: allow-comment
+
+仕事ごとに記録の時刻がずれると、1回で済む点検が別々の起こしに分かれ、そのたびに会話全体を読み直すためである。
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,6 +78,8 @@ def due_jobs(
     origin: float | None,
     in_flight: Iterable[Mapping[str, float | None]],
     now: float,
+    *,
+    group: float = 0.0,
 ) -> list[Due]:
     """期日を過ぎた定期の仕事と、単独でも起こす時刻。
 
@@ -82,6 +89,7 @@ def due_jobs(
     配送の成否を照会中の伝言（`in_flight`）が同じ前回の実施で運ぶ仕事は除く。
     記録がないまま届け済み（`sent`）の仕事は、期日を過ぎたまま未実施なので他の契機の伝言には毎回含めるが、
     単独では配送から間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
+    `group`は、既定の間隔の仕事を期日よりこの秒数だけ早く含める（伝言へまとめる時だけ渡す。単独で起こす時刻は変えない）。
     pyfltr: allow-comment
     """
     flights = list(in_flight)
@@ -93,7 +101,8 @@ def due_jobs(
             continue
         delivered = sent.get(job.key)
         since = last if last is not None else (first if delivered is None else None)
-        if since is not None and now - since < job.interval:
+        lead = group if job.interval == INTERVAL_SECONDS else 0.0
+        if since is not None and now - since < job.interval - lead:
             continue
         thresholds = [since + job.interval] if since is not None else []
         if delivered is not None and not (last is not None and delivered <= last):

@@ -3,19 +3,34 @@
 from __future__ import annotations
 
 import json
+import pathlib
+import re
 from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop.periodic_notices import periodic_notice
 from agent_toolkit._atk.loop.supervisor_records import AUDIT_LINE_FINDINGS, AUDIT_LINE_QUIET, KEPT_HEADING
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, message_format
 
 NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない。依頼の採否はオーケストレーターが決める）"
 RECEIPT_LINE = (
     "\n  - 受領時の操作: 指摘の原文と対応済みの範囲を確かめる。是正なら判断を更新する前にagent-basics:bugfixを起動し、"
     "このIDの正式対応の結果か、残る工程・担当・再開条件を残してから処理済みにする（agent-toolkit:process-loop「制約」）。"
 )
+INLINE_LIMIT_BYTES = 4096
+"""伝言へ全文を載せる本文・報告の大きさの上限。超えるものは所在だけを示す。  pyfltr: allow-comment
+
+2026年12月16日10時からの24時間では、本文の90%が2,372バイト以下、報告の最大が3,474バイトだった。
+"""
+NOTICE_LABEL = "通知の全文（担当の出力）"
+REPEAT_NOTE = "\n  本文は先に通知で届いた報告を指すだけで、新しい事項は無い。"
+"""報告済みの内容だけの終了に付ける行。  pyfltr: allow-comment
+
+`wi-stage-costs`は、この行を持つ項目を起こした契機に数えない。
+"""
+_REPORT_PATH = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
+_WRAPPER = re.compile(rf"^</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>\n]*)?>[ \t]*$\n?", re.MULTILINE)
 
 
 def periodic_line(job: periodic.Job, done: float | None) -> str:
@@ -33,7 +48,12 @@ def integration_line(repo: str, branch: str, lanes: list[str]) -> str:
     )
 
 
-def item_line(item: Mapping[str, Any]) -> str:
+def item_line(item: Mapping[str, Any], shown: set[str] | None = None) -> str:
+    """項目1件の文面。  pyfltr: allow-comment
+
+    `shown`は同じ伝言で全文を添えた報告のパスで、項目をまたいで渡すと同じ報告の全文を1回だけ添える。
+    """
+    shown = set() if shown is None else shown
     head = f"- [{item['id']}]"
     if "lost" in item:
         return (
@@ -74,21 +94,65 @@ def item_line(item: Mapping[str, Any]) -> str:
         return (
             f"{head} 担当 {item.get('session')} がturnの途中で通知を送った。本文 {item.get('body') or '（保存できなかった）'}"
             "\n  本文の事項へ対処する。担当のturnは続いており、終了は別の項目で届く。"
+            + _inlined(item.get("body"), shown)
             + _improvement_note(item)
             + _predecessor_note(item)
         )
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
+    if item.get("repeat"):
+        line += REPEAT_NOTE
+    else:
+        line += _inlined(item.get("body"), shown)
     if notices := item.get("notices"):
+        quoted = _inlined(notices, shown, NOTICE_LABEL)
+        unread = "" if quoted.startswith(f"\n  {NOTICE_LABEL}") else "通知のファイルも読み、"
         line += (
             f"\n  同じ回収で届いた通知（返却の本文とは別）: {notices}"
-            "\n  通知のファイルも読み、返却に無い事項（後から失敗したCIのjobなど）にも対処する。"
+            f"\n  {unread}返却に無い事項（後から失敗したCIのjobなど）にも対処する。" + quoted
         )
     if diagnostic := item.get("diagnostic"):
         line += "\n  失敗の診断（同じ追送を再送してよいかの判断に使う）: " + json.dumps(diagnostic, ensure_ascii=False)
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
     return line + _improvement_note(item) + _predecessor_note(item)
+
+
+def read_body(path: object) -> str | None:
+    """担当の返却・通知・報告のファイルの本文。読めなければNone。  pyfltr: allow-comment"""
+    if not isinstance(path, str):
+        return None
+    try:
+        return pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def report_paths(text: str | None) -> list[str]:
+    """本文の`報告: <パス>`の行が指す、レーンの報告ファイル（`atk lane report`が保存したJSON）。  pyfltr: allow-comment"""
+    return list(dict.fromkeys(_REPORT_PATH.findall(text or "")))
+
+
+def _inlined(path: object, shown: set[str], label: str = "本文の全文（担当の出力）") -> str:
+    """本文と、本文が指すレーンの報告の全文。別に読む手数をなくすために添え、大きいものは所在だけにする。
+
+    本文が上限を超える時も、報告は単独で判定して添える。`shown`にある報告は同じ伝言で既に添えたので省く。
+    担当の出力なので、伝言の項目の行と見分けられるよう字下げし、hook通知と同じ形の囲みを外す。  pyfltr: allow-comment
+    """
+    text = _WRAPPER.sub("", read_body(path) or "").strip()
+    quoted = _quoted(label, text)
+    for report in report_paths(text):
+        if report not in shown:
+            shown.add(report)
+            quoted += _quoted(f"報告の全文（{pathlib.PurePath(report).name}）", (read_body(report) or "").strip())
+    return quoted
+
+
+def _quoted(label: str, text: str) -> str:
+    if not text or len(text.encode("utf-8")) > INLINE_LIMIT_BYTES:
+        return ""
+    quoted = "\n".join(f"    {line}".rstrip() for line in text.splitlines())
+    return f"\n  {label}:\n{quoted}"
 
 
 def _predecessor_note(item: Mapping[str, Any]) -> str:
