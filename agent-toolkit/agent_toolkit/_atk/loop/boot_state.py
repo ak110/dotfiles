@@ -34,7 +34,7 @@ def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: st
         ),
         _part("レーン", "atk lane delete --list", lambda: _lanes(supervisor_id, now)),
         _part("担当", "atk agents list", lambda: _agents(supervisor_id)),
-        _part("完了していない公開", "process-loop/publications/*/pending.md", lambda: _publications(directory.parent)),
+        _part("完了していない公開", "process-loop/publications/*/pending.md", lambda: publications(directory.parent)),
     ]
     return "\n\n".join(parts) + "\n"
 
@@ -87,7 +87,7 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
 
 
 def _agents(supervisor_id: str) -> Iterable[str]:
-    result = children.atk(["agents", "list"], session_id=supervisor_id, timeout=_LIST_SECONDS)
+    result = children.atk(["agents", "list", "--json"], session_id=supervisor_id, timeout=_LIST_SECONDS)
     if result.returncode != 0:
         raise ValueError(children.tail(result, 300))
     sessions: Sequence[Mapping[str, Any]] = children.json_output(result)["sessions"]
@@ -97,7 +97,7 @@ def _agents(supervisor_id: str) -> Iterable[str]:
         yield f"- {row.get('label') or '名前なし'}: {row['session_id']}（{'、'.join(filter(None, facts))}）"
 
 
-def _publications(loop: pathlib.Path) -> Iterable[str]:
+def publications(loop: pathlib.Path) -> Iterable[str]:
     for path in sorted((loop / "publications").glob("*/pending.md")):
         body = path.read_text(encoding="utf-8", errors="replace").strip()
         if len(body.encode()) > PENDING_LIMIT_BYTES:

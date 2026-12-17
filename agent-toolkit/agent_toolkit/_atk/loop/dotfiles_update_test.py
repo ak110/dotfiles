@@ -99,7 +99,7 @@ def test_apply_update_runs_once_per_candidate_and_skips_when_no_candidate(tmp_pa
     first = dotfiles_update.apply_update(
         tmp_path, attempted=attempted, run=fake_run, command="update-dotfiles", version_probe=_mismatch
     )
-    assert first.status == "failed"
+    assert (first.status, first.versions) == ("failed", "mismatch")
     assert first.candidate == candidate
     assert update_calls == [["update-dotfiles", "--published-head", candidate]]
 
@@ -122,7 +122,7 @@ def test_apply_update_runs_once_per_candidate_and_skips_when_no_candidate(tmp_pa
         raise AssertionError(f"unexpected command: {argv}")
 
     third = dotfiles_update.apply_update(tmp_path, attempted=set(), run=fake_no_candidate, command="update-dotfiles")
-    assert third.status == "no_candidate"
+    assert (third.status, third.selection) == ("no_candidate", "no_candidate")
     assert len(update_calls) == 1
 
 

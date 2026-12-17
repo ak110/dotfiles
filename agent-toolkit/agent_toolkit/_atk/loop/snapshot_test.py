@@ -475,6 +475,13 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
     before = snapshot._supervisor_summary(tmp_path, state, origin + standalone - 1)  # noqa: SLF001
     assert before["overdue_periodic"] == []
     pending = {"dotfiles-update": None, "publication": None, "report": None}
+    for advancing in (
+        {"periodic_runs": dict.fromkeys(pending, {})},
+        {"pending": [{"id": f"periodic-{key}-1", "periodic": key, "queued_at": now} for key in pending]},
+    ):
+        assert snapshot._supervisor_summary(tmp_path, {**state, **advancing}, now)["overdue_periodic"] == [], (  # noqa: SLF001
+            "動いているコマンドと、渡す項目になった結果は遅れに数えない"
+        )
     in_flight = {**state, "wake_attempts": {"w-1": {"periodic": pending}}}
     assert snapshot._supervisor_summary(tmp_path, in_flight, now)["overdue_periodic"] == [], (  # noqa: SLF001
         "配送の成否を照会中の仕事は数えない"

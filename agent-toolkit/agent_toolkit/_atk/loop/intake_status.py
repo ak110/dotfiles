@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import pathlib
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Literal, NamedTuple
 
+from filelock import FileLock
+
 from agent_toolkit._common import display_time, state_paths
+from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
 
 _CLOSED_STATUSES = frozenset({"discarded", "covered", "registered"})
@@ -126,6 +130,42 @@ def _load(path: pathlib.Path) -> object:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
+
+
+def capture_unsorted(session: str, lines: Iterable[tuple[str, str]]) -> None:
+    """担当`session`の改善点の行と、その本文の所在の組を、対象のリポジトリなどを決めずに受付へ保存する。
+
+    同じ担当が通知と返却へ残した同じ行は1件にし、取り込みのやり直しでも増やさない。
+    受付を読めない時は、記録を書き換えずに例外を出す。  pyfltr: allow-comment
+    """
+    path = state_paths.state_dir() / "improvement-intake.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(path.with_suffix(".lock"), timeout=10):
+        records = _load(path)
+        if not isinstance(records, dict):
+            raise ValueError("受付はIDごとのJSONオブジェクトでなければならない")
+        captured_at = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        for line, location in lines:
+            identifier = hashlib.sha256(f"{session}\0{line}".encode()).hexdigest()
+            report = {"observation": line, "origin": session, "evidence": location}
+            records.setdefault(identifier, {"report": report, "captured_at": captured_at})
+        atomic_write(path, json.dumps(records, ensure_ascii=False), fsync=True)
+
+
+def unsorted_count() -> int:
+    """対象のリポジトリも処置も決まっていない改善点の件数。受付を読めなければ0とする。  pyfltr: allow-comment"""
+    try:
+        records = _load(state_paths.state_dir() / "improvement-intake.json")
+    except OSError, ValueError, RecursionError:
+        return 0
+    rows = records.values() if isinstance(records, dict) else ()
+    return sum(
+        isinstance(row, dict)
+        and not row.get("decision")
+        and isinstance(report := row.get("report"), dict)
+        and "target_repo" not in report
+        for row in rows
+    )
 
 
 def display_line(*, now: float | None = None) -> str:

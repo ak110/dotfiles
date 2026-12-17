@@ -155,6 +155,12 @@ MUTANTS = (
         ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
     ),
     Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "command-result-dropped",
+        "性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
+    ),
+    Mutant(
         f"{_ATK}/wi/operation_permissions_interleaving_test.py",
         "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT",
         "approval-state-ignored",

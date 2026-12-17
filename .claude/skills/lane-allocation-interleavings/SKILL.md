@@ -1,5 +1,5 @@
 ---
-verified-digest: 97f9e278b38ebd814fde3e8ca95251a7bedf21fb5022076ed5ac256da6d07f66
+verified-digest: d442e8abdd5283094dfc337283cb9672343d2e6a1b2d21cdc81b5ec29cb31342
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -160,6 +160,10 @@ WIの採用は、private-notesの同期を伴わない状態の書き換えで�
 照合の判定と回収の処理は変えていないため、シナリオは足していない。
 Linuxで全11シナリオ（47.46秒）と2つの変異を再実行し、違反はなく変異も検出された。
 公開のコマンドの工程の順と再開は`lane_publish_test.py`で確かめる。
+2026年12月18日、読み取りだけの要約（`summarize_resources`）へ、担当が稼働中かを加えた（WI 20261217-234844-003）。
+共有記録の書き換えと回収の順序は変わらない。
+Linuxで全11シナリオ（147通り、64.72秒）と2つの変異を実行し、違反はなく変異も検出された。
+上の2つの変更を合わせたコードでも、全11シナリオ（66.71秒）に違反はなかった。
 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
 
 ## 検査が働く証拠

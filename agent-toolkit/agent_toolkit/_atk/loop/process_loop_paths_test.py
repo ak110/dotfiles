@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import cli, orchestrator_identity, runner, supervisor_records
+from agent_toolkit._atk.loop import cli, intake_status, orchestrator_identity, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import service_load
@@ -83,8 +83,14 @@ class _Agents:
     def quota_pressed(self, now: float) -> bool:
         return False
 
-    def throughput_shortfall(self, now: float) -> list[str]:
-        return []
+    def start_command(self, ident: str, key: str, since: float) -> None:
+        pass
+
+    def command_result(self, ident: str) -> supervisor_records.CommandResult | supervisor_records.CommandState:
+        return supervisor_records.CommandResult(False)
+
+    def stop_command(self, ident: str) -> None:
+        raise AssertionError(ident)
 
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
         raise AssertionError(title)
@@ -301,7 +307,7 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     assert "交代: 前任 orch-1 から引き継いだ（理由: オーケストレーターの求め）" in successor_text
     note_path = re.search(r"引き継ぎ（起動の依頼に載せた記録）: (\S+)", successor_text)
     assert note_path is not None and pathlib.Path(note_path.group(1)).read_text(encoding="utf-8") == "lane-02はCI待ち"
-    assert "worker-2" in successor_text and "改善点1件" in successor_text
+    assert "worker-2" in successor_text and intake_status.unsorted_count() == 1
     successor_prompt = agents.launches[1][1]["prompt"]
     assert "lane-02はCI待ち" in successor_prompt, "引き継ぎの全文を起動の依頼で渡す"
     assert "improvement-intake -- list" in successor_prompt and "処置済み" in successor_prompt

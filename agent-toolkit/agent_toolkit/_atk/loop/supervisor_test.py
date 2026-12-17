@@ -69,9 +69,12 @@ class FakeOps:
         self.load: service_load.Snapshot | None = None
         self.load_reads = 0
         self.lanes: set[str] | None = set()
-        self.shortfall: list[str] = []
         self.pressed = False
-        self.shortfall_calls: list[float] = []
+        self.commands: list[tuple[str, float]] = []
+        """動かした定期の仕事のコマンドと、渡した前回の実施の時刻。  pyfltr: allow-comment"""
+        self.stopped_commands: list[str] = []
+        self.results: dict[str, supervisor_records.CommandResult | supervisor_records.CommandState] = {}
+        """仕事ごとのコマンドの結果。省いた仕事は、渡すものがなく終わる。  pyfltr: allow-comment"""
         self.unresumable: set[str] = set()
         """照会では終了と示されたが、送信では再開できない会話。  pyfltr: allow-comment"""
         self.released: set[str] = set()
@@ -188,9 +191,15 @@ class FakeOps:
     def quota_pressed(self, now: float) -> bool:
         return self.pressed
 
-    def throughput_shortfall(self, now: float) -> list[str]:
-        self.shortfall_calls.append(now)
-        return list(self.shortfall)
+    def start_command(self, ident: str, key: str, since: float) -> None:
+        self.commands.append((key, since))
+        self._crash("command")
+
+    def command_result(self, ident: str) -> supervisor_records.CommandResult | supervisor_records.CommandState:
+        return self.results.get(ident.rpartition("-")[0], supervisor_records.CommandResult(False))
+
+    def stop_command(self, ident: str) -> None:
+        self.stopped_commands.append(ident)
 
     def end(
         self,
@@ -259,7 +268,7 @@ def _ids(text: str) -> list[str]:
     return re.findall(r"^- \[([^\]]+)\]", text, flags=re.MULTILINE)
 
 
-_HALF_HOURLY = ["dotfiles-update", "alerts", "publication", "queue", "report"]
+_EFFICIENCY_SECONDS = next(job.interval for job in periodic.JOBS if job.key == "efficiency")
 
 
 def test_worker_end_reaches_the_orchestrator_once_after_its_turn(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -760,7 +769,7 @@ def test_user_message_and_quiet_period_wake_the_orchestrator(
     assert len([text for _, text in ops.sent if "lane-02を止めて" in text]) == 1, "印の判定が済んだ伝言は送り直さない"
 
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 70 + periodic.JOBS[0].interval + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    supervisor.step(NOW + 70 + _EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
     assert "定期" in ops.sent[-1][1]
 
 
@@ -768,96 +777,28 @@ def _periodic_keys(text: str) -> list[str]:
     return re.findall(r"(?:periodic-done|judgment) (\S+)で記録する", text)
 
 
-def test_periodic_jobs_come_due_while_worker_turn_ends_keep_waking(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """担当のturn終了が5分ごとに続き、30分の無変化が来なくても、定期の仕事は期日に伝言へ入る。  pyfltr: allow-comment"""
-    supervisor, orchestrator = _started(tmp_path, ops)
-    interval = periodic.JOBS[0].interval
-    for minute in range(5, 65, 5):
-        ops.end(f"worker-{minute}")
-        ops.status[orchestrator] = "completed"
-        supervisor.step(NOW + minute * 60, "gen-1")
-    texts = [text for _, text in ops.sent]
-    assert len(texts) == 12, "担当の終了ごとに起こす"
-    first_due = next(index for index, text in enumerate(texts) if _periodic_keys(text))
-    assert (first_due + 1) * 5 * 60 >= interval and first_due * 5 * 60 < interval, (
-        "最初のオーケストレーターの起動から30分で渡す"
-    )
-    assert _periodic_keys(texts[first_due]) == _HALF_HOURLY, "5種類の仕事を全て渡す"
-    assert all(_periodic_keys(text) == _HALF_HOURLY for text in texts[first_due:]), "記録が無ければ次の起こしでも渡す"
-
-
 def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """オーケストレーターの仕事は期日の後の伝言へ毎回含め、記録したら次の期日まで入れない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
-    interval = periodic.JOBS[0].interval
-    due = NOW + interval
-    ops.end("worker-a")
-    ops.status[orchestrator] = "completed"
-    supervisor.step(due, "gen-1")
-    assert _periodic_keys(ops.sent[-1][1]) == _HALF_HOURLY
-    assert "前回 記録なし" in ops.sent[-1][1]
-    for key, operation in {
-        "dotfiles-update": "update-dotfiles",
-        "alerts": "atk wi check-alerts --configured-repos",
-        "publication": "公開担当",
-        "queue": "全候補",
-    }.items():
-        line = next(line for line in ops.sent[-1][1].splitlines() if f"periodic-done {key}" in line)
-        assert operation in line
 
-    periodic.record(directory, orchestrator, ["alerts", "queue"], at=due + 60)
-    ops.end("worker-b")
-    ops.status[orchestrator] = "completed"
-    supervisor.step(due + 120, "gen-1")
-    assert _periodic_keys(ops.sent[-1][1]) == ["dotfiles-update", "publication", "report"], (
-        "記録した仕事は次の期日まで入れず、未記録の仕事は次の起こしでまた渡す"
-    )
+    def wake(session: str, at: float) -> str:
+        ops.end(session)
+        ops.status[orchestrator] = "completed"
+        supervisor.step(at, "gen-1")
+        return ops.sent[-1][1]
 
-    ops.status[orchestrator] = "completed"
-    supervisor.step(due + 180, "gen-1")
-    standalone = due + 60 + interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
-    supervisor.step(standalone - 1, "gen-1")
-    assert len(ops.sent) == 2, "届け済みで未記録の仕事だけでは、間隔の前に単独で起こし直さない"
+    due = NOW + _EFFICIENCY_SECONDS
+    assert _periodic_keys(wake("worker-a", due - 1)) == []
+    text = wake("worker-b", due)
+    assert _periodic_keys(text) == ["efficiency"] and "前回 記録なし" in text
+    assert _periodic_keys(wake("worker-c", due + 60)) == ["efficiency"], "記録が無ければ次の起こしでも渡す"
 
-    supervisor.step(standalone, "gen-1")
-    assert len(ops.sent) == 3, "記録から数えた期限で単独でも起こす"
-    assert _periodic_keys(ops.sent[-1][1]) == _HALF_HOURLY
-    assert f"前回 {supervisor_lines.clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001
-
-
-def test_shortfall_lines_follow_only_the_queue_job_and_are_computed_only_when_it_is_due(
-    tmp_path: pathlib.Path, ops: FakeOps
-) -> None:
-    """処理量の未達の行はキューの再判定の行の直後にだけ添え、その仕事が載らない伝言では集計しない。  pyfltr: allow-comment"""
-    supervisor, orchestrator = _started(tmp_path, ops)
-    directory = tmp_path / "supervisor"
-    due = NOW + periodic.JOBS[0].interval
-    ops.shortfall = ["  - 処理量: 3時間の非マージ採用 4件 / 目標60件（未達）。直近に統合したレーン: lane-x", "    段階: 起動"]
-    ops.end("worker-a")
-    ops.status[orchestrator] = "completed"
-    supervisor.step(due, "gen-1")
-    lines = ops.sent[-1][1].splitlines()
-    queue_line = next(index for index, line in enumerate(lines) if "periodic-done queue" in line)
-    assert lines[queue_line + 1 : queue_line + 3] == ops.shortfall
-    assert sum("処理量:" in line for line in lines) == 1, "他の定期の仕事には添えない"
-    assert ops.shortfall_calls == [due]
-
-    periodic.record(directory, orchestrator, ["queue"], at=due + 60)
-    ops.end("worker-b")
-    ops.status[orchestrator] = "completed"
-    supervisor.step(due + 120, "gen-1")
-    assert "periodic-done queue" not in ops.sent[-1][1]
-    assert "処理量:" not in ops.sent[-1][1]
-    assert ops.shortfall_calls == [due], "キューの再判定が載らない伝言では集計しない"
-
-    ops.shortfall = []
-    later = due + 60 + periodic.JOBS[0].interval
-    ops.end("worker-c")
-    ops.status[orchestrator] = "completed"
-    supervisor.step(later, "gen-1")
-    assert "periodic-done queue" in ops.sent[-1][1]
-    assert ops.shortfall_calls == [due, later]
-    assert "処理量:" not in ops.sent[-1][1], "目標を満たせば行を足さず、従来の伝言のまま"
+    periodic.record(directory, orchestrator, ["efficiency"], at=due + 60)
+    assert _periodic_keys(wake("worker-d", due + 120)) == []
+    text = wake("worker-e", due + 60 + _EFFICIENCY_SECONDS)
+    assert _periodic_keys(text) == ["efficiency"]
+    assert f"前回 {supervisor_lines.clock(due + 60)}" in text
 
 
 def test_periodic_records_are_written_only_by_the_current_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:

@@ -124,7 +124,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "割当ごとの状態とatk lane deleteでの扱い（保持理由など）を読み取りだけで1件1行のJSONで返す"
-            "（中断で番号を空けられる割当はcan_recover: trueを添える）。"
+            "（保持する割当は担当が稼働中かをworker_runningで、中断で番号を空けられる割当はcan_recover: trueで示す）。"
         ),
     )
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
@@ -145,7 +145,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "--listと併せて指定する。割当ごとの状態とatk lane deleteでの扱い（保持理由など）を"
-            "読み取りだけで1件1行のJSONで返す（中断で番号を空けられる割当はcan_recover: trueを添える）。"
+            "読み取りだけで1件1行のJSONで返す"
+            "（保持する割当は担当が稼働中かをworker_runningで、中断で番号を空けられる割当はcan_recover: trueで示す）。"
         ),
     )
     delete_parser.add_argument(

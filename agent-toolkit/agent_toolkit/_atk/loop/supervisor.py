@@ -2,7 +2,7 @@
 
 常駐のオーケストレーター（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく。
 
-スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り
+スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・時刻の契機・判断の要る定期の仕事をオーケストレーターのturnの区切りで1通にまとめて送り
 （結果の保留中はすぐに、モデルのturnが続く間は最古の項目が`DELIVERY_DEADLINE_SECONDS`を超えた時か、
 定期の仕事が単独で起こす期限（`periodic.due_jobs`）を過ぎたときに送る）、
 オーケストレーターが止まったか交代を求めたときに後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
@@ -28,6 +28,7 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
 )
 from agent_toolkit._atk.loop.service import LOGS_COMMAND
+from agent_toolkit._atk.loop.supervisor_commands import Commands
 from agent_toolkit._atk.loop.supervisor_handoff import (
     BOOT_PROMPT,
     CONTRACT,
@@ -127,7 +128,7 @@ UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
 
 
-class Supervisor(Handoffs):
+class Supervisor(Commands, Handoffs):
     def __init__(
         self,
         directory: pathlib.Path,
@@ -219,6 +220,7 @@ class Supervisor(Handoffs):
         self._housekeep(now)
         self._reap_abandoned(now)
         self._observe_distribution(now, distribution)
+        self._advance_commands(now)
         self._audit(now)
         self._stamp_pending(now)
         if self._without_turn() and self._take_stop():
