@@ -52,6 +52,9 @@ from agent_toolkit._atk.loop.supervisor_records import (
     DIRECTIVE_HEADING,
     FAILURE_PAUSE_SECONDS,
     FAILURE_WINDOW_SECONDS,
+    HANDOFF_DISTRIBUTION,
+    HANDOFF_REQUEST,
+    HANDOFF_USAGE,
     IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
@@ -222,8 +225,19 @@ class Supervisor(Handoffs):
             return "stop"
         if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
             return paused
+        if (
+            st.pending_handoff is not None
+            and st.pending_handoff.get("kind") == HANDOFF_USAGE
+            and (resumed := self._cancel_usage_handoff(now)) is not None
+        ):
+            return resumed
         # 交代の途中でも、使える候補がなく待つ間は起動を試さない。  # pyfltr: allow-comment
-        if st.launch_wait_until is not None and (waited := self._await_launch_wait(now)) is not None:
+        # 前任へ配送を戻した間（`handoff_suspended`）は、前任への配送を止めない。  # pyfltr: allow-comment
+        if (
+            st.launch_wait_until is not None
+            and (st.pending_handoff is not None or st.orchestrator is None)
+            and (waited := self._await_launch_wait(now)) is not None
+        ):
             return waited
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
@@ -253,6 +267,7 @@ class Supervisor(Handoffs):
                 info.status == "running"
                 and (info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)))
                 and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at)
+                and not self._handoff_requested()
             ):
                 return self._wake(now, distribution, info, in_turn=True)
             return "continue"
@@ -269,14 +284,20 @@ class Supervisor(Handoffs):
             return self._begin_handoff(
                 now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True, info=info
             )
+        if (suspended := st.handoff_suspended) is not None and self._handoff_retry_due(now):
+            return self._begin_handoff(
+                now, distribution, suspended["reason"], note=suspended.get("note"), kind=suspended.get("kind", "")
+            )
         if (request := self._read_request("handoff.json")) is not None:
             if request.get("session_id") == st.orchestrator:
-                outcome = self._begin_handoff(now, distribution, "オーケストレーターの求め", note=str(request.get("note", "")))
+                outcome = self._begin_handoff(
+                    now, distribution, "オーケストレーターの求め", note=str(request.get("note", "")), kind=HANDOFF_REQUEST
+                )
                 (self.directory / "handoff.json").unlink(missing_ok=True)
                 return outcome
             (self.directory / "handoff.json").unlink(missing_ok=True)
-        if self._distribution_settled(now):
-            return self._begin_handoff(now, distribution, "配布物の更新")
+        if st.handoff_suspended is None and self._distribution_settled(now):
+            return self._begin_handoff(now, distribution, "配布物の更新", kind=HANDOFF_DISTRIBUTION)
         if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
         return self._wake(now, distribution, info)
@@ -353,11 +374,54 @@ class Supervisor(Handoffs):
             rejected = self.state.rejected_engines
             rejected[engine] = max(until, rejected.get(engine, 0.0))
             supervisor_payg.record_failure(self.state, quota, until)
-            return self._begin_handoff(now, distribution, f"利用上限の解除まで15分以上または予定不明（{engine}）")
+            return self._begin_handoff(
+                now, distribution, f"利用上限の解除まで15分以上または予定不明（{engine}）", kind=HANDOFF_USAGE
+            )
         if resets is None or now < resets + USAGE_LIMIT_RESUME_GRACE_SECONDS:
             return None
         print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
-        return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない")
+        return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない", kind=HANDOFF_USAGE)
+
+    def _handoff_requested(self) -> bool:
+        """今のオーケストレーターが交代を求めたか。求めた後の伝言はturnの途中で届けない。  pyfltr: allow-comment"""
+        request = self._read_request("handoff.json")
+        return request is not None and request.get("session_id") == self.state.orchestrator
+
+    def _handoff_retry_due(self, now: float) -> bool:
+        """前任へ配送を戻した交代を試し直せるか。使える候補がない間は待つ。  pyfltr: allow-comment"""
+        st = self.state
+        if st.handoff_retry_at is not None and now < st.handoff_retry_at:
+            return False
+        return st.launch_wait_until is None or self._await_launch_wait(now) is None
+
+    def _cancel_usage_handoff(self, now: float) -> Outcome | None:
+        """利用上限で決めた交代の途中に前任が再開したら、後任を起動せずに前任へ配送を戻す。  pyfltr: allow-comment
+
+        起動の結果を待つ要求は放棄の扱いにし、後から現れた後任は止める（`_reap_abandoned`）。
+        """
+        st = self.state
+        pending = st.pending_handoff
+        assert pending is not None
+        if pending.get("release") == "waiting":
+            return None
+        info = self._orchestrator_info()
+        if info.status != "running" or info.quota is not None:
+            return None
+        # 要求済みの起動（`record_request`が今の番号を残す）だけを放棄の対象にする。  # pyfltr: allow-comment
+        # 要求していない番号を照会すると起動してしまう。  # pyfltr: allow-comment
+        if st.launch_payg is not None and st.launch_payg["attempt"] == st.launch_attempt:
+            st.abandoned.append(f"orchestrator:{st.launch_attempt}")
+            st.launch_attempt += 1
+            st.launch_since = None
+            st.launch_payg = None
+        if info.engine is not None:
+            st.rejected_engines.pop(info.engine, None)
+        st.pending_handoff = None
+        st.launch_wait_until = None
+        st.launch_wait_candidates = None
+        self._save()
+        print(f"前任 {pending['predecessor']} が利用上限の解除で再開した。交代を取り消し、前任へ配送を戻す", flush=True)
+        return "continue"
 
     def _await_launch_wait(self, now: float) -> Outcome | None:
         """使える候補がない間は起動しない。期限を過ぎたらNoneを返して保留した交代か起動を続ける。  pyfltr: allow-comment"""

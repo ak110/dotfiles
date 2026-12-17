@@ -1,5 +1,5 @@
 ---
-verified-digest: 291e68332065d48085c85155ae5802f6d5926fb8ff248fa22b2eb5dee8175497
+verified-digest: 8390e1f99248d6fad5bdc50da40d86b36101c9af9e299c54b190a30a8e23a96b
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -120,6 +120,20 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月17日に交代の途中の配送を変えた後（WI 20261215-201132-001・20261216-013328-002）、Linuxで全範囲の7件を実行した（1237秒）。
+変更は3つある。
+交代を求めた後はturnの途中の起こしを送らない。
+前任の最後のturnへ届けた伝言のIDを後任の最初の起こしへ渡す。
+後任の起動が失敗か時間切れで確定したら交代を保留して前任へ配送を戻し、利用上限の交代は前任の再開で取り消す。
+性質1〜12に違反はなく、変異`launch-query-uncaught`・`stop-ignored`・`stage-candidate-return-ignored`も検出された。
+従量課金なし・ありの順に点検回数を示す。
+
+- `short`: 3,738回・3,612回
+- `wide`: 299,872回・288,441回
+- `deep`: 960,471回・934,438回
+
+保留と取り消しの個別の手順は`supervisor_handoff_continuity_test.py`が直接確かめる。
 
 2026年12月16日、起動失敗継続時の自ホスト配布物更新（`recover_distribution`）と認証失敗の原因分類（`auth_stops`・`open_failure`の`context`）を加えた。
 その後、Linuxで`short`（従量課金なし・あり、状態282、点検2,591回・2,567回、1.9秒）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめた。

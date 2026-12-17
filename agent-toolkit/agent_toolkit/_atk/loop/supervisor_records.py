@@ -314,6 +314,18 @@ DELIVERY_DEADLINE_SECONDS = 540
 10分は、変更前の24時間の知らせを再生し、起こす費用の減りが小さくなる長さから選んだ
 （`docs/development/design-process-loop-llm-orchestrator.md`「急ぐ知らせとまとめる知らせ」）。
 """
+HANDOFF_RETRY_SECONDS = 600
+"""後任の起動が成立せず前任へ配送を戻した交代を、前任のturnの区切りで試し直すまでの間隔。  pyfltr: allow-comment
+
+間隔を置かないと、起動がすぐ失敗する間は区切りごとに起動を試し、前任へ伝言を届けられない。
+"""
+HANDOFF_REQUEST = "request"
+HANDOFF_DISTRIBUTION = "distribution"
+HANDOFF_USAGE = "usage"
+"""交代の種類（`pending_handoff`の`kind`）。後任の起動が成立しない間、前任へ配送を戻せる。  pyfltr: allow-comment
+
+`request`はオーケストレーターの求め、`distribution`は配布物の更新、`usage`は利用上限の解除待ちによる交代。
+"""
 IN_TURN_RETRY_SECONDS = 60
 """turnの途中か保留中に送れなかった時、同じ会話へ送り直すまでの間隔。  pyfltr: allow-comment
 
@@ -368,6 +380,17 @@ class State:
     orchestrators: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     pending_handoff: dict[str, str] | None = None
     rotation_notice: dict[str, str] | None = None
+    handoff_suspended: dict[str, str] | None = None
+    """後任の起動が成立せず、前任へ配送を戻した交代（`pending_handoff`の理由・注記・種類）。  pyfltr: allow-comment
+
+    前任のturnの区切りで`handoff_retry_at`を過ぎていれば、同じ理由で交代を試し直す。
+    """
+    handoff_retry_at: float | None = None
+    turn_items: list[dict[str, str]] = dataclasses.field(default_factory=list)
+    """今のオーケストレーターの最後のturn（区切りで起こした後）へ配送が確定した項目のIDと本文の所在。  pyfltr: allow-comment
+
+    交代の後、後任の最初の起こしの交代の行に載せ、前任が処置しなかった伝言を後任が特定できるようにする。
+    """
     failures: list[float] = dataclasses.field(default_factory=list)
     failure_pause_until: float | None = None
     """停止の上限に達した時、オーケストレーターの起動を休む期限。  pyfltr: allow-comment"""
