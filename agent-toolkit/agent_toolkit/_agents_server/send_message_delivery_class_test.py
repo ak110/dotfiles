@@ -61,12 +61,25 @@ async def test_rejections_carry_the_delivery_class(monkeypatch: pytest.MonkeyPat
         session.interrupt_requested = False
         agents_server_support._complete(session)
 
+        send_timeout = 42.0
+        timeout = asyncio.timeout
+        deadline = timeout(None)
+        entered = asyncio.Event()
+
         async def hang(_session: Any, _prompt: str) -> dict[str, Any]:
+            entered.set()
+            deadline.reschedule(asyncio.get_running_loop().time())
             await asyncio.Future()
             raise AssertionError
 
         monkeypatch.setattr(backend, "send_message", hang)
-        message = await _rejection(session_id=session.session_id, prompt="続行", timeout=0.2)
+        with monkeypatch.context() as deadline_patch:
+            deadline_patch.setattr(
+                asyncio, "timeout", lambda seconds: deadline if seconds == send_timeout else timeout(seconds)
+            )
+            message = await _rejection(session_id=session.session_id, prompt="続行", timeout=send_timeout)
+        assert entered.is_set()
+        assert deadline.expired()
         assert delivery_class.parse(message) == delivery_class.UNDETERMINED
 
 

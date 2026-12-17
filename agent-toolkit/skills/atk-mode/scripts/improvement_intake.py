@@ -8,9 +8,11 @@ import hashlib
 import json
 import re
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._atk.loop import intake_status
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.state_paths import state_dir
 from agent_toolkit._git.remote import canonical_repo
@@ -24,6 +26,15 @@ _MAX_BYTES = 16_384
 
 class _IntakeError(ValueError):
     pass
+
+
+class _SingleEventArgument(argparse.Action):
+    def __call__(
+        self, parser: argparse.ArgumentParser, namespace: argparse.Namespace, values: Any, option_string: str | None = None
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string}は1回だけ指定する。")
+        setattr(namespace, self.dest, values)
 
 
 def _repo(value: str, cache: dict[str, str | None]) -> str:
@@ -70,14 +81,35 @@ def _now() -> str:
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def _row(row: dict[str, Any]) -> dict[str, Any]:
+def _row(row: dict[str, Any], now: datetime.datetime | None = None) -> dict[str, Any]:
     """時刻を記録する前の受付と処置も、時刻がないことを`null`で示して返す。pyfltr: allow-comment"""
     decision = row.get("decision")
-    return {
-        **row,
-        "captured_at": row.get("captured_at"),
-        **({"decision": {**decision, "decided_at": decision.get("decided_at")}} if isinstance(decision, dict) else {}),
-    }
+    result = {**row, "captured_at": row.get("captured_at")}
+    if isinstance(decision, dict):
+        result["decision"] = {**decision, "decided_at": decision.get("decided_at")}
+        if now is not None and decision.get("status") == "waiting":
+            result["reconsideration_state"] = intake_status.reconsideration(decision, now)[0]
+    return result
+
+
+def _record_event(args: argparse.Namespace, row: dict[str, Any]) -> dict[str, Any]:
+    if not intake_status.event_reference(args.event) or not intake_status.event_reference(args.evidence):
+        raise _IntakeError("契機と確認済みの根拠は、本文でなく識別子を指定する。")
+    decision = row.get("decision")
+    condition = decision.get("reconsideration") if isinstance(decision, dict) and decision.get("status") == "waiting" else None
+    if (
+        not isinstance(condition, dict)
+        or condition.get("kind") != "event"
+        or condition.get("event") != args.event
+        or condition.get("generation") != args.generation
+        or re.fullmatch(r"[0-9a-f]{32}", args.generation) is None
+    ):
+        raise _IntakeError("保留の契機か記録の世代が一致しない。listで現在の条件を確かめる。")
+    if intake_status.zoned_time(condition.get("recorded_at")) is None or not intake_status.event_reference(
+        condition.get("evidence")
+    ):
+        condition.update(recorded_at=_now(), evidence=args.evidence)
+    return {"id": args.id, "reconsideration": condition}
 
 
 def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos: dict[str, str | None]) -> object:
@@ -88,6 +120,10 @@ def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos:
         identifier = hashlib.sha256(encoded).hexdigest()
         records.setdefault(identifier, {"report": report, "captured_at": _now()})
         return {"id": identifier, **_row(records[identifier])}
+    if args.operation == "record-event":
+        if args.id not in records:
+            raise _IntakeError("受付IDを特定できない。listで候補を確かめる。")
+        return _record_event(args, records[args.id])
     ids = tuple(dict.fromkeys(args.id))
     if any(identifier not in records for identifier in ids):
         raise _IntakeError("受付IDを特定できない。listで候補を確かめる。")
@@ -98,16 +134,51 @@ def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos:
             raise _IntakeError("既存または登録済みの正式WIのファイル名を指定する。")
     elif args.wi is not None:
         raise _IntakeError("この処置には正式WIを指定しない。")
-    decision = {"status": args.status, "reason": args.reason.strip(), "wi": args.wi, "decided_at": _now()}
+    decision: dict[str, Any] = {"status": args.status, "reason": args.reason.strip(), "wi": args.wi, "decided_at": _now()}
     if not decision["reason"]:
         raise _IntakeError("判断根拠を指定する。")
+    if (args.review_at is not None or args.review_event is not None) and args.status != "waiting":
+        raise _IntakeError("再開条件は保留にだけ指定する。")
+    if args.review_at is not None:
+        if (at := intake_status.zoned_time(args.review_at)) is None:
+            raise _IntakeError("見直し時刻をゾーン付きISO形式で指定する。")
+        decision["reconsideration"] = {"kind": "time", "at": at.isoformat()}
+    elif args.review_event is not None:
+        if not intake_status.event_reference(args.review_event):
+            raise _IntakeError("見直しの契機は本文でなく識別子を指定する。")
+        decision["reconsideration"] = {"kind": "event", "event": args.review_event}
     for identifier in ids:
         previous = records[identifier].get("decision")
         if previous and previous["wi"] is not None and previous["wi"] != args.wi:
             raise _IntakeError("別の正式WIへ対応付け済みの候補がある。元の処置を確認する。")
+    conditions: dict[str, Any] = {}
     for identifier in ids:
-        records[identifier]["decision"] = decision
-    return {"ids": ids, **decision}
+        row = records[identifier]
+        replacement = dict(decision)
+        previous = row.get("decision")
+        if args.status == "waiting" and isinstance(previous, dict) and previous.get("status") == "waiting":
+            previous_condition = previous.get("reconsideration")
+            requested = decision.get("reconsideration")
+            if isinstance(previous_condition, dict) and (
+                requested is None
+                or requested.get("kind") == previous_condition.get("kind") == "event"
+                and requested.get("event") == previous_condition.get("event")
+            ):
+                replacement["reconsideration"] = previous_condition
+        condition = replacement.get("reconsideration")
+        if isinstance(condition, dict) and condition.get("kind") == "event" and "generation" not in condition:
+            condition = {**condition, "generation": uuid.uuid4().hex}
+            replacement["reconsideration"] = condition
+        row["decision"] = replacement
+        conditions[identifier] = condition
+    common = conditions[ids[0]]
+    result = {"ids": ids, **decision}
+    if not all(condition == common for condition in conditions.values()):
+        result.pop("reconsideration", None)
+        result["reconsiderations"] = conditions
+    elif common is not None:
+        result["reconsideration"] = common
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -129,6 +200,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     decide.add_argument("--reason", required=True, help="処置を選んだ根拠")
     decide.add_argument("--wi", help="対応する正式WIのファイル名")
+    reconsider = decide.add_mutually_exclusive_group()
+    reconsider.add_argument("--review-at", help="保留の見直し時刻（ゾーン付きISO形式）")
+    reconsider.add_argument("--review-event", help="保留を見直す出来事の識別子")
+    record_event = operations.add_parser("record-event", help="確認済みの契機を、同じ契機を待つ保留に記録する")
+    record_event.add_argument("--id", action=_SingleEventArgument, required=True, help="注記する受付ID")
+    record_event.add_argument(
+        "--generation", action=_SingleEventArgument, required=True, help="listに出る、確認した時点の保留条件の世代"
+    )
+    record_event.add_argument("--event", action=_SingleEventArgument, required=True, help="起きたことを確認した契機の識別子")
+    record_event.add_argument(
+        "--evidence", action=_SingleEventArgument, required=True, help="確認した根拠の識別子（本文・資格情報は入れない）"
+    )
     args = parser.parse_args(argv)
     path = state_dir() / "improvement-intake.json"
     try:
@@ -138,8 +221,9 @@ def main(argv: list[str] | None = None) -> int:
             repos: dict[str, str | None] = {}
             if args.operation == "list":
                 target = None if args.target_repo is None else _repo(args.target_repo, repos)
+                wall_now = datetime.datetime.now(datetime.UTC)
                 result = [
-                    {"id": identifier, **_row(row)}
+                    {"id": identifier, **_row(row, wall_now)}
                     for identifier, row in records.items()
                     if (target is None or _repo(row["report"]["target_repo"], repos) == target)
                     and (not args.undecided or (row.get("decision") or {}).get("status", "waiting") == "waiting")

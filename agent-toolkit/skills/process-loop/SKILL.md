@@ -81,7 +81,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   伝言が複数の項目や`定期:`の行を運ぶときは、全件の判断に要る読み取りを1回で行い、互いに独立な処置も1回にまとめる。
   処置の記録は、処置の成功を確かめてから1回にまとめる（`periodic-done`は仕事を並べて渡せる）。
 - 次の操作は下の書き方で実行し、`--help`と`--schema`は、失敗したときと下にない指定が要るときだけ開く。
-  - 全候補の取得は`atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pull`で行う。
+  - 全候補の取得は`atk wi process-loop candidates --pull`、割り当てなかった判断の記録は`atk wi process-loop judgment selection --file <JSON>`で行う（process-loop-judgmentsの「選定」）。
   - WIへの追記は`atk wi edit <WI> --append --body-file <原稿>`で行う。
   - 改善点の受付: `atk run-script improvement-intake -- capture --body-file <JSON>`。
     JSONは`target_repo`・`intent`・`observation`・`impact`（任意で`evidence`・`proposal`・`origin`）を文字列で持つ。

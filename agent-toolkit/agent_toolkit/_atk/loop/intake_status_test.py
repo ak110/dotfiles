@@ -1,10 +1,11 @@
 import argparse
+import datetime
 import json
 import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import cli, runner, service, state_file
+from agent_toolkit._atk.loop import cli, intake_status, runner, service, state_file
 from agent_toolkit._atk.serve import process_loop_status, wi_operations
 from agent_toolkit._atk.wi import cli as wi_cli
 from agent_toolkit._atk.wi import lease
@@ -115,7 +116,7 @@ def test_process_loop_status_labels_the_earliest_confirmed_review_without_guessi
     line = _status_intake_line(capsys, intake_directory, json.dumps(rows, ensure_ascii=False))
     assert "未処置・保留 2件（処置なし 0件、保留 2件）" in line
     assert "確認できた範囲で最早の見直し時刻: 2026-12-18 09:00:00+09:00" in line
-    assert "見直し時刻未確認 1件" in line and "2026-12-11" not in line
+    assert "条件未設定 1件" in line and "2026-12-11" not in line
 
 
 @pytest.mark.parametrize("precedes_fence", ["", "> 前回の引用\n"])
@@ -139,7 +140,7 @@ def test_process_loop_status_uses_only_the_review_time_outside_a_fenced_example(
         assert "最早の見直し時刻: 2026-12-20 11:00:00+09:00" in line
         assert "未確認" not in line
     else:
-        assert "見直し時刻未確認 1件" in line and "最早" not in line
+        assert "条件未設定 1件" in line and "最早" not in line
 
 
 @pytest.mark.parametrize(("open_tag", "close_tag"), [("<blockquote>", "</blockquote>"), ("<pre>", "</pre>")])
@@ -177,7 +178,7 @@ def test_process_loop_status_shows_unknown_when_a_waiting_review_has_no_readable
     intake_directory: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     line = _status_intake_line(capsys, intake_directory, json.dumps({"id": _waiting("保留中")}, ensure_ascii=False))
-    assert "見直し時刻未確認 1件" in line and "最早" not in line
+    assert "条件未設定 1件" in line and "最早" not in line
 
 
 def test_process_loop_status_preserves_subsecond_precision(
@@ -218,3 +219,77 @@ def test_process_loop_status_json_does_not_read_the_intake(
     assert wi_cli._process_loop_status(args, intake_directory.parent) == 0
     assert json.loads(capsys.readouterr().out) == projected
     assert not intake_directory.exists()
+
+
+def test_status_counts_ready_and_unset_without_exposing_event_details(
+    intake_directory: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = {
+        key: {
+            "decision": {"status": "waiting", "reason": "内部の判断", "reconsideration": condition},
+        }
+        for key, condition in {
+            "past": {"kind": "time", "at": "2000-01-01T00:00:00Z"},
+            "future": {"kind": "time", "at": "2090-01-01T00:00:00Z"},
+            "ready": {"kind": "event", "event": "mr:sample/1", "evidence": "audit:123", "recorded_at": "2026-12-01T00:00:00Z"},
+            "pending": {"kind": "event", "event": "mr:sample/2"},
+            "future-event": {
+                "kind": "event",
+                "event": "mr:sample/3",
+                "evidence": "audit:123",
+                "recorded_at": "2090-01-01T00:00:00Z",
+            },
+            "malformed": {"kind": "time", "at": "2026-12-17T10:00:00"},
+        }.items()
+    }
+    rows["legacy"] = _waiting("見直し時刻: 2000-01-01T00:00:00Z")
+    rows["unset"] = _waiting("時刻なし")
+    line = _status_intake_line(capsys, intake_directory, json.dumps(rows, ensure_ascii=False))
+    assert "保留 8件" in line
+    assert "再開可 3件" in line and "条件未設定 2件" in line
+    assert not any(value in line for value in ("内部の判断", "mr:sample/", "audit:123"))
+
+
+@pytest.mark.parametrize("valid_reference", [False, True])
+@pytest.mark.parametrize("dated", [False, True])
+@pytest.mark.parametrize("has_evidence", [False, True])
+def test_event_needs_a_known_reference_and_explicit_evidence(valid_reference: bool, dated: bool, has_evidence: bool) -> None:
+    condition = {
+        "kind": "event",
+        "event": "mr:sample/1" if valid_reference else "",
+        "recorded_at": "2026-12-17T10:00:00Z" if dated else None,
+        "evidence": "audit:123" if has_evidence else None,
+    }
+    decision = {"reason": "見直し時刻: 2000-01-01T00:00:00Z", "reconsideration": condition}
+    expected = "unset" if not valid_reference else "ready" if dated and has_evidence else "pending"
+    assert intake_status.reconsideration(decision, datetime.datetime(2026, 12, 17, 10, tzinfo=datetime.UTC)) == (expected, None)
+
+
+@pytest.mark.parametrize(
+    ("at", "expected"),
+    [
+        ("2026-12-17T19:00:00+09:00", "ready"),
+        ("2026-12-17T19:00:00.000001+09:00", "pending"),
+        ("2026-12-17T19:00:00", "unset"),
+    ],
+)
+def test_structured_time_uses_its_own_offset_and_not_the_legacy_reason(at: str, expected: str) -> None:
+    condition = {"kind": "time", "at": at}
+    decision = {"reason": "見直し時刻: 2000-01-01T00:00:00Z", "reconsideration": condition}
+    assert intake_status.reconsideration(decision, datetime.datetime(2026, 12, 17, 10, tzinfo=datetime.UTC))[0] == expected
+
+
+@pytest.mark.parametrize(
+    ("stamp", "expected"),
+    [
+        ("2026-12-17T18:59:59.999999+09:00", "ready"),
+        ("2026-12-17T19:00:00+09:00", "ready"),
+        ("2026-12-17T19:00:00.000001+09:00", "pending"),
+        ("2026-12-17T19:00:00", "pending"),
+    ],
+)
+def test_event_evidence_only_counts_as_of_the_observation_time(stamp: str, expected: str) -> None:
+    condition = {"kind": "event", "event": "mr:example/1", "evidence": "audit:123", "recorded_at": stamp}
+    now = datetime.datetime(2026, 12, 17, 10, tzinfo=datetime.UTC)
+    assert intake_status.reconsideration({"reconsideration": condition}, now) == (expected, None)
+    assert condition["evidence"] == "audit:123"

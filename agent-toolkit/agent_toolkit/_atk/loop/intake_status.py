@@ -4,8 +4,8 @@ import datetime
 import json
 import pathlib
 import re
-from collections.abc import Iterator
-from typing import NamedTuple
+from collections.abc import Iterator, Mapping
+from typing import Literal, NamedTuple
 
 from agent_toolkit._common import display_time, state_paths
 lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
@@ -25,7 +25,8 @@ class _Summary(NamedTuple):
     unprocessed: int
     waiting: int
     earliest: datetime.datetime | None
-    unknown_review_times: int
+    unset: int
+    ready: int
 
 
 def _plain_segments(reason: str) -> Iterator[str]:
@@ -49,22 +50,55 @@ def _plain_segments(reason: str) -> Iterator[str]:
             yield line[start:]
 
 
-def _review_time(reason: object) -> datetime.datetime | None:
-    if not isinstance(reason, str):
-        return None
-    labelled = [match[1] for segment in _plain_segments(reason) if (match := _REVIEW_LABEL.fullmatch(segment.strip()))]
-    if len(labelled) != 1 or not _ZONED_ISO.fullmatch(labelled[0]):
+def zoned_time(value: object) -> datetime.datetime | None:
+    """日付とタイムゾーンがそろう時刻だけを受け取る。  pyfltr: allow-comment"""
+    if not isinstance(value, str) or not _ZONED_ISO.fullmatch(value):
         return None
     try:
-        return datetime.datetime.fromisoformat(labelled[0])
+        return datetime.datetime.fromisoformat(value)
     except ValueError:
         return None
 
 
-def _summarize(records: object) -> _Summary:
+def _review_time(reason: object) -> datetime.datetime | None:
+    if not isinstance(reason, str):
+        return None
+    labelled = [match[1] for segment in _plain_segments(reason) if (match := _REVIEW_LABEL.fullmatch(segment.strip()))]
+    return zoned_time(labelled[0]) if len(labelled) == 1 else None
+
+
+def event_reference(value: object) -> bool:
+    """本文でなく、記録を参照できる単一の識別子に限る。  pyfltr: allow-comment"""
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./:#-]{0,159}", value) is not None
+
+
+def reconsideration(
+    decision: Mapping[str, object], now: datetime.datetime
+) -> tuple[Literal["ready", "pending", "unset"], datetime.datetime | None]:
+    """保留の再開条件を表示用に分類する。正式WIの状態や承認は変えない。  pyfltr: allow-comment"""
+    if "reconsideration" not in decision:
+        at = _review_time(decision.get("reason"))
+    else:
+        condition = decision["reconsideration"]
+        if not isinstance(condition, dict):
+            return "unset", None
+        if condition.get("kind") == "event":
+            if not event_reference(condition.get("event")):
+                return "unset", None
+            recorded_at = zoned_time(condition.get("recorded_at"))
+            if recorded_at is not None and recorded_at <= now and event_reference(condition.get("evidence")):
+                return "ready", None
+            return "pending", None
+        at = zoned_time(condition.get("at")) if condition.get("kind") == "time" else None
+    if at is None:
+        return "unset", None
+    return ("ready" if at <= now else "pending"), at
+
+
+def _summarize(records: object, now: datetime.datetime) -> _Summary:
     if not isinstance(records, dict):
         raise ValueError("受付はIDごとのJSONオブジェクトでなければならない")
-    unprocessed = waiting = unknown = 0
+    unprocessed = waiting = unknown = ready = 0
     earliest: datetime.datetime | None = None
     for row in records.values():
         if not isinstance(row, dict):
@@ -77,13 +111,14 @@ def _summarize(records: object) -> _Summary:
             raise ValueError("処置の状態を確認できない")
         if status == "waiting":
             waiting += 1
-            if (reconsider := _review_time(decision.get("reason"))) is None:
-                unknown += 1
-            elif earliest is None or reconsider < earliest:
+            condition, reconsider = reconsideration(decision, now)
+            ready += condition == "ready"
+            unknown += condition == "unset"
+            if reconsider is not None and (earliest is None or reconsider < earliest):
                 earliest = reconsider
         elif status not in _CLOSED_STATUSES:
             raise ValueError("未知の処置の状態")
-    return _Summary(unprocessed, waiting, earliest, unknown)
+    return _Summary(unprocessed, waiting, earliest, unknown, ready)
 
 
 def _load(path: pathlib.Path) -> object:
@@ -93,17 +128,20 @@ def _load(path: pathlib.Path) -> object:
         return {}
 
 
-def display_line() -> str:
+def display_line(*, now: float | None = None) -> str:
     try:
         records = _load(state_paths.state_dir() / "improvement-intake.json")
-        summary = _summarize(records)
+        wall_now = datetime.datetime.now(datetime.UTC) if now is None else datetime.datetime.fromtimestamp(now, datetime.UTC)
+        summary = _summarize(records, wall_now)
     except OSError, ValueError, RecursionError:
         return "改善点の受付: 未確認（受付記録を読めないか形式が不正）"
     left = summary.unprocessed + summary.waiting
     parts = [f"未処置・保留 {left}件（処置なし {summary.unprocessed}件、保留 {summary.waiting}件）"]
     if summary.earliest is not None:
-        label = "確認できた範囲で最早の見直し時刻" if summary.unknown_review_times else "最早の見直し時刻"
+        label = "確認できた範囲で最早の見直し時刻" if summary.unset else "最早の見直し時刻"
         parts.append(f"{label}: {display_time.format_display_time_with_offset(summary.earliest)}")
-    if summary.unknown_review_times:
-        parts.append(f"見直し時刻未確認 {summary.unknown_review_times}件")
+    if summary.waiting:
+        parts.append(f"再開可 {summary.ready}件")
+    if summary.unset:
+        parts.append(f"条件未設定 {summary.unset}件")
     return f"改善点の受付: {'、'.join(parts)}"

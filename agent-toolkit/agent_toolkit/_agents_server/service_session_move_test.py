@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, service_io, service_rpc, state, turn_state
+from agent_toolkit._agents_server import codex, service_io, service_move_pacing, service_rpc, state, turn_state
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
@@ -20,6 +20,8 @@ from agent_toolkit._common.runtime_environment import CallerContext
 async def test_disconnected_collection_during_generation_change(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str
 ) -> None:
+    clock = 0.0
+    monkeypatch.setattr(service_move_pacing, "now", lambda: clock)
     target = {"generation": "G1", "epoch": 1, "process": "1:owner", "server_instance": "G1"}
     managers = ServiceManagers(state_root=tmp_path)
     coordinator = ServiceCoordinator(target, tmp_path, managers, Mock(), Mock())
@@ -148,6 +150,10 @@ async def test_disconnected_collection_during_generation_change(
                 await managers._collect_disconnected_conversations()
                 assert "parent" in managers.conversations
                 stopped.assert_not_awaited()
+                if order != "recheck":
+                    await coordinator.tick()
+                    assert identifier not in coordinator._moving
+                    clock = 5.0
                 await coordinator.tick()
                 await coordinator._moving[identifier]
                 assert not conversation.moving and not coordinator._pending_restores and not coordinator._uncertain

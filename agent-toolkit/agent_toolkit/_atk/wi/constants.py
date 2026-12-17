@@ -49,6 +49,8 @@ WI_STATE_INBOX = "inbox"
 WI_STATE_PROCESSING = "processing"
 """`start-processing`で処理中に移動された途中状態。"""
 
+WI_MERGE_KEYS = frozenset({"merge_branch", "merge_local_verification", "merge_ci_workflow"})
+
 WI_OWNER_KEY = "owner"
 """processingの項目の所有者（期限なし）。processingの保存でだけ残す。  pyfltr: allow-comment"""
 

@@ -29,6 +29,7 @@ BUGFIX_SKILL = "agent-basics:bugfix"
 INTAKE_REQUEST_SKILL = "agent-toolkit:intake-request"
 FETCH_SOURCES_SKILL = "agent-basics:fetch-sources"
 DRAFT_WI_SKILL = "agent-toolkit:draft-wi"
+PUBLISH_SKILL = "agent-toolkit:publish-changes"
 _OBSERVED_SKILLS = (BUGFIX_SKILL, INTAKE_REQUEST_SKILL, FETCH_SOURCES_SKILL, DRAFT_WI_SKILL)
 
 _ROOT_CAUSE_HEADING = re.compile(r"^## 原因分析[ \t]*$", re.MULTILINE)
@@ -169,6 +170,8 @@ _OBSERVED_KEY = "operation_skills_observed"
 
 
 def canonical_skill_name(skill_name: object) -> str | None:
+    if skill_name == PUBLISH_SKILL:
+        return PUBLISH_SKILL
     return next(
         (name for name in _OBSERVED_SKILLS if skill_name in {name, name.split(":", 1)[1]}),
         None,
@@ -232,7 +235,10 @@ def forget_subject(session_id: str, subject: str) -> None:
         records = state.get(_OBSERVED_KEY)
         if not isinstance(records, dict) or subject not in records:
             return None
-        state[_OBSERVED_KEY] = {name: value for name, value in records.items() if name != subject}
+        kept = {name: value for name, value in records.items() if name != subject}
+        if isinstance(observations := records[subject], dict) and PUBLISH_SKILL in observations:
+            kept[subject] = {PUBLISH_SKILL: observations[PUBLISH_SKILL]}
+        state[_OBSERVED_KEY] = kept
         return state
 
     update_state(session_id, forget)

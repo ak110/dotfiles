@@ -21,6 +21,7 @@ _ROOT_CAUSE = "bugfix-root-cause"
 _CORRECTION = "bugfix-correction"
 _CLASSIFICATION = "correction-classification-missing"
 _INTAKE = "intake-request-launch"
+_PUBLISH = "publish-changes-launch"
 _RECORD = "correction-record"
 _START = "mcp__plugin_agent-toolkit_agents_server__start"
 _REPORT = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
@@ -427,6 +428,119 @@ def test_prompt_requests_intake_only_until_skill_is_started(tmp_path, monkeypatc
     assert needed in prompt("これも対象に入れて")
     case.start_skill("agent-toolkit:intake-request")
     assert needed not in prompt("こちらは既存のままで")
+
+
+def test_bash_push_warns_once_without_a_permission_decision(tmp_path, monkeypatch):
+    case = Case(tmp_path, monkeypatch)
+    call = {**case.base(), "tool_name": "Bash", "tool_input": {"command": "git -C . push origin HEAD"}}
+    result = _run(call, {})
+    assert result.returncode == 0 and not result.stderr
+    output = json.loads(result.stdout) if result.stdout else {}
+    hook = output.get("hookSpecificOutput", {})
+    assert "permissionDecision" not in hook
+    assert _count(hook.get("additionalContext", ""), _PUBLISH) == 1
+    assert "agent-toolkit:publish-changes" in hook["additionalContext"]
+    assert "CI" in hook["additionalContext"] and "レビュー" in hook["additionalContext"]
+    case.turn("new-message")
+    case.compact()
+    assert _count(case.pre("Bash", {"command": "git push origin other"}), _PUBLISH) == 0
+
+
+def test_publish_skill_notice_does_not_change_an_existing_denial(tmp_path, monkeypatch):
+    from agent_toolkit._hooks.pretooluse import dispatch
+
+    case = Case(tmp_path, monkeypatch)
+    call = {**case.base(), "tool_name": "Bash", "tool_input": {"command": "git push origin HEAD"}}
+    with monkeypatch.context() as patch:
+        patch.setattr(dispatch.repository_protection, "check", lambda *_args: "synthetic existing denial")
+        result = _run(call, {})
+    assert result.returncode == 0 and not result.stderr
+    hook = json.loads(result.stdout)["hookSpecificOutput"]
+    assert hook["permissionDecision"] == "deny"
+    assert "synthetic existing denial" in hook["permissionDecisionReason"]
+    assert _count(hook.get("additionalContext", ""), _PUBLISH) == 0
+    assert _count(case.pre("Bash", call["tool_input"]), _PUBLISH) == 1
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push --help",
+        "git --help push",
+        "git --version push",
+        "git --exec-path push",
+        "git --html-path push",
+        "git --man-path push",
+        "git --info-path push",
+        "git --list-cmds=main push",
+        "git push --dry-run origin HEAD",
+        "git push -n origin HEAD",
+        "git push -vn origin HEAD",
+        "echo 'git push origin HEAD'",
+        "git commit -m 'git push origin HEAD'",
+        "gh pr merge 1",
+    ],
+)
+def test_only_a_real_shaped_bash_push_requests_the_publish_skill(tmp_path, monkeypatch, command):
+    case = Case(tmp_path, monkeypatch)
+    assert _count(case.pre("Bash", {"command": command}), _PUBLISH) == 0
+    assert _count(case.pre("Bash", {"command": "git push origin HEAD"}), _PUBLISH) == 1
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin HEAD &",
+        "git push -von origin HEAD",
+        "git push -vo --dry-run origin HEAD",
+        "git push -o --dry-run origin HEAD",
+        "git -C --help push origin HEAD",
+        "git --exec-path=/opt/git push origin HEAD",
+    ],
+)
+def test_publish_notice_handles_background_and_options_with_values(tmp_path, monkeypatch, command):
+    case = Case(tmp_path, monkeypatch)
+    assert _count(case.pre("Bash", {"command": command}), _PUBLISH) == 1
+
+
+@pytest.mark.parametrize("caller", ["child", "delegated", "autonomous", "run_skill"])
+def test_publish_skill_notice_applies_only_to_interactive_main(tmp_path, monkeypatch, caller):
+    from agent_toolkit._common import session_state
+
+    case = Case(tmp_path, monkeypatch)
+    extra = {"agent_id": "child"} if caller == "child" else {}
+    if caller == "delegated":
+        monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner")
+    elif caller == "autonomous":
+        session_state.update_state(_SESSION, session_state.set_process_wi_invoked)
+    elif caller == "run_skill":
+        from agent_toolkit._atk.run_skill_state import RUN_ID_ENV
+
+        monkeypatch.setenv(RUN_ID_ENV, "1" * 32)
+        assert not session_state.read_state(_SESSION).get(session_state.PROCESS_WI_STATE_KEY)
+    assert _count(case.pre("Bash", {"command": "git push origin HEAD"}, **extra), _PUBLISH) == 0
+
+
+@pytest.mark.parametrize("route", ["skill", "full_read"])
+def test_recorded_publish_skill_suppresses_push_notice(tmp_path, monkeypatch, route):
+    case = Case(tmp_path, monkeypatch)
+    if route == "skill":
+        case.start_skill("agent-toolkit:publish-changes")
+    else:
+        skill = case.skill_file("agent-toolkit", "publish-changes")
+        case.post("Bash", {"command": f"cat -- {shlex.quote(str(skill))}"}, skill.read_text(encoding="utf-8"), turn_id="p")
+    case.compact()
+    assert _count(case.pre("Bash", {"command": "git push origin HEAD"}), _PUBLISH) == 0
+
+
+@pytest.mark.parametrize("other", ["other-plugin:publish-changes", "publish-changes", "publish-aichat2", "child"])
+def test_unrelated_skill_evidence_does_not_suppress_publish_notice(tmp_path, monkeypatch, other):
+    case = Case(tmp_path, monkeypatch)
+    if other == "child":
+        case.post("Skill", {"skill": "agent-toolkit:publish-changes"}, {"success": True}, agent_id=other)
+    else:
+        case.start_skill(other)
+    assert _count(case.pre("Bash", {"command": "git push origin HEAD"}), _PUBLISH) == 1
 
 
 @pytest.mark.parametrize("route", ["skill", "repl_skill", "codex_read"])

@@ -7,9 +7,10 @@ import re
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import notice_inbox, notify, shared_layout
+from agent_toolkit._agents_server import claude_options, launch_prompts, notice_inbox, notify, shared_layout
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing.agents_server_claude_support import _capture_options
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 
 _NOTICE_TAG_PATTERN = re.compile(
@@ -195,3 +196,51 @@ def test_agents_notify_rejects_relative_body_file(capsys: pytest.CaptureFixture[
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", "notify", "--body-file", "body.txt"])
     assert "絶対パス" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_claude_launch_environment_routes_real_notify_cli_to_only_its_temporary_owner(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    owner = "fixture-notify-owner"
+    child = "fixture-notify-child"
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    captured = _capture_options(monkeypatch)
+    claude_options._build_options(str(tmp_path), "model", "medium")
+    unowned_env = captured["env"]
+    assert isinstance(unowned_env, dict)
+    assert "AGENT_TOOLKIT_OWNER_SESSION" not in unowned_env
+    assert "未設定の場合や送れなかった場合は、本文・影響・再開条件を完了報告へ含める。" in launch_prompts.launch_prompt(
+        "delegate"
+    )
+    assert not shared_layout.notices_directory(owner, tmp_path).exists()
+
+    claude_options._build_options(str(tmp_path), "model", "medium", root_session_id=owner)
+    prompt = captured["system_prompt"]
+    assert isinstance(prompt, str)
+    assert owner not in prompt
+    assert child not in prompt
+    env = captured["env"]
+    assert isinstance(env, dict)
+    assert env["AGENT_TOOLKIT_OWNER_SESSION"] == owner
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", child)
+    body = "隔離した通知の本文"
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "notify", "--body", body])
+
+    notices = shared_layout.notices_directory(owner, tmp_path)
+    (saved,) = notices.glob("*.json")
+    payload = json.loads(saved.read_text(encoding="utf-8"))
+    assert payload["session_id"] == child
+    assert _notice_body(payload["body"]) == body
+    assert not shared_layout.notices_directory(child, tmp_path).exists()
+    output = capsys.readouterr()
+    assert output.out.startswith("成功: ")
+    assert not output.err
+    assert owner not in output.out
+    assert child not in output.out

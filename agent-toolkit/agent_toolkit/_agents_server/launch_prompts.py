@@ -46,6 +46,9 @@ SUBAGENT_PLAYBOOK = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 
 NOTICE_HEADING = message_format.DELEGATE_NOTICE_HEADING
 CONSTRAINTS_HEADING = "硬い制約"
+IMMEDIATE_NOTICE_HEADING = "確認事項の即時通知"
+CLAUDE_AGENT_NOTICE_HEADING = "Claude CodeのAgentツールで委譲された場合"
+SERVER_NOTICE_HEADING = "agents_serverで委譲された場合"
 ROLES_HEADING = "起動の種類ごとの役割"
 AUTO_RESUME_HEADING = "自動再開"
 ROLE_HEADINGS: dict[LaunchKind, str] = {"delegate": "通常の委譲", "explore": "探索", "shell": "実行", "write": "書込"}
@@ -174,7 +177,15 @@ def _hard_constraints() -> str:
 def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
     """軽量起動では「委譲時の厳守事項」から「作業対象と認可」だけを渡す。  pyfltr: allow-comment"""
     if kind == "delegate":
-        excluded = [_section(2, ROLES_HEADING)]
+        notice = _section(2, IMMEDIATE_NOTICE_HEADING)
+        claude_agent = _section(3, CLAUDE_AGENT_NOTICE_HEADING, within=notice)
+        server = _section(3, SERVER_NOTICE_HEADING, within=notice)
+        if claude_agent[1] > server[0]:
+            raise _missing(f"「{CLAUDE_AGENT_NOTICE_HEADING}」が「{SERVER_NOTICE_HEADING}」の前に無い")
+        server_body = "\n".join(_playbook_lines()[server[0] + 1 : server[1]]).partition(RESULT_CONTRACT_START)[0]
+        if not server_body.strip():
+            raise _missing(f"「{SERVER_NOTICE_HEADING}」の本文が無い")
+        excluded = [_section(2, ROLES_HEADING), claude_agent]
         if notice_in_base:
             excluded.append(_section(2, NOTICE_HEADING))
         lines = (line for index, line in enumerate(_playbook_lines()) if not any(a <= index < b for a, b in excluded))
