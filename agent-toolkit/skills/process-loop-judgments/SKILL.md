@@ -41,9 +41,21 @@ description: >
   `atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-<先頭WIのID> --wi <WI>`に必要な`--commands-file`を加え、準備の検収後に`agents start`で起動する。
   統合先worktreeを使うときは、`--repo`と`--base-branch`の代わりに`--integration-worktree <統合先worktreeの絶対パス>`を渡す。
   既存のレーンへは今の割当も`--wi`に並べて足し、次の統合では、足したWIを統合入力の`wis`へ`commands: []`で並べ、処置するまで`processed_wis`へ入れない。
-  起動引数は`subagent_md_path: exec`、`cwd`はレーン作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（管理元と対象WIを記載）とする。
+  起動は、次の項の条件を満たせば`lane-run`、満たさなければ`exec`の担当とする。
+  `exec`の起動引数は`subagent_md_path: exec`、`cwd`はレーン作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（管理元と対象WIを記載）とする。
   `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、準備結果に応じた`環境構築`を渡す。
-- 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
+- `lane-run`は、1件の下調べ・実装・レビュー・直し・統合・採用を、途中の応答なしで終わりまで進めるコマンドである。
+  - 条件: 通常AWI1件で、画面と通知の変更、反映後の観測だけで判定する完成条件、別ホストでの操作、未回答のユーザー判断、終了していない回答済みUWIのどれもない。
+    試運転の間は同時に2レーンまでとする（広げる条件は「効率の点検」で判定する対象のAWIの完成条件）。
+  - モデル: 標準は`opus`とする。
+    原因、直す場所、直し方がすべてAWIに書かれ、状態・順序・失敗時の扱いを変えない作業だけを`sonnet`にし、迷ったら`opus`にする。
+  - 起動引数: `mode: shell`、`cwd`はレーン作業ツリー、`command`は`atk run-script lane-run -- --record <所有登録> --model <モデル>`とする。
+    `summary_policy`で、30分を超えうるため裏で動かして完了の知らせを待ち、途中で止めず、標準出力の最後の行をそのまま返すよう指示する。
+  - 届いた結果: 最後の行の`報告:`が`integrated`なら公開へ進める。
+    `blocked`なら理由を処置して同じコマンドで続けるか、`exec`の担当へ同じ所有登録で引き継ぐ。
+    `続行できない区分: 未起動`なら理由を処置する。
+    最後の行がなければ担当が途中で終わったとみなし、同じコマンドを動かし直す（動いている間は断られ、止まっていれば続きから進む）。
+- `exec`の担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
   `統合許可`の前に`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。
 - 選定原本なしで先に統合した単位は、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」の手順で公開候補を検収する。
@@ -111,6 +123,8 @@ description: >
 - 期限を過ぎた再確認の候補は、割り当てる直前に`## 再確認の手順`で確かめ、成り立たなければ`atk wi edit <WI> --recheck`で待ち直す（作業が要る手順は最初の工程としてレーンへ渡す）。
 
 ### 検収
+
+`lane-run`のレーンは、レビューと直しの確認の合格を実行レビューの合格とし、計画と統合準備の検収をしない。
 
 - 計画: 一覧だけで不足とせず対象WI本文を読み、全完成条件に計画の手段が対応し、範囲外の変更を含まないことを確かめる。
 - 統合準備: 完成条件ごとに実物での確認の証拠があり、独立コンテキストレビューの指摘がすべて処置され、試験が振る舞いを確かめていること。

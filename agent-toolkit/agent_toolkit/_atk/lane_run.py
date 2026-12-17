@@ -1,0 +1,706 @@
+"""通常AWI1件の下調べ・実装・検証・レビュー・直し・統合を、レーンの作業ツリーで順に進める。  pyfltr: allow-comment
+
+工程の順序とモデルの根拠は`docs/development/design-process-loop-llm-orchestrator.md`「1件を進めるコマンド」にある。
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import copy
+import datetime
+import io
+import itertools
+import json
+import os
+import pathlib
+import re
+import shlex
+import shutil
+import subprocess
+import time
+import tomllib
+import typing
+import uuid
+from collections.abc import Callable, Generator, Sequence
+
+from agent_toolkit._atk import lane_integration_input, lane_integration_steps, lane_records, lane_report
+from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._common import atomic_file, delegated_session, file_lock, host_homes, mcp_environment, state_paths
+from agent_toolkit._common.inherited_venv import strip_inherited_venv
+
+_MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi" / "references" / "lane-run"
+_RETENTION_SECONDS = 30 * 24 * 60 * 60
+_READ_TOOLS = "Bash,Read"
+_WRITE_TOOLS = "Bash,Read,Edit,Write"
+_BUDGETS = {"read": 1, "work": 8, "repair": 5, "review": 3, "fix": 5, "check": 3}
+_WRITES = ("work", "repair", "fix")
+_OUTPUT_LENGTHS = {"read": "30000", **dict.fromkeys(_WRITES, "10000")}
+_DENIED = (
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(gh:*)",
+    "Bash(atk:*)",
+    "Bash(uv run atk:*)",
+    "Bash(uv run --frozen atk:*)",
+)
+_TARGET_ADVANCE_LIMIT = 5
+_FAILURE_LENGTH = 6000
+_CANNOT_CONTINUE = re.compile(r"[\W_]*続行できない[:：]")
+_VERDICT = re.compile(r"^[\W_]*判定[:：]\s*[*`]*(合格|修正要)", re.MULTILINE)
+_WATCH = re.compile(r"監視: source=([^\s`]+)")
+_RESUME = (
+    "前の実行が途中で止まった。作業ツリーに残った変更とcommitを確かめ、終わっていない所から続けて、手順の「返すもの」を返す。"
+)
+
+_BlockerKind = typing.Literal["conflict", "environment", "question", "other"]
+
+
+class _Refused(Exception):
+    """何も起動せずに断る。  pyfltr: allow-comment"""
+
+
+class _Blocked(Exception):
+    """作業ツリーとcommitを残して止まり、`blocked`を報告する。  pyfltr: allow-comment"""
+
+    def __init__(self, step: str, kind: _BlockerKind, reason: str) -> None:
+        super().__init__(reason)
+        self.step = step
+        self.kind: _BlockerKind = kind
+
+
+class _TargetAdvanced(Exception):
+    """`atk lane integrate`の検証中に統合先が進み、取り込み直しが要る。  pyfltr: allow-comment"""
+
+
+class _Unreported(Exception):
+    """起動した後に止まり、報告も保存できない。  pyfltr: allow-comment"""
+
+
+_STOPS = (_Blocked, ValueError, OSError, subprocess.SubprocessError)
+
+
+def _now() -> str:
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _runs_root() -> pathlib.Path:
+    return state_paths.state_dir() / "lane-runs"
+
+
+def _run_directory(record_path: pathlib.Path, registration: dict[str, typing.Any]) -> pathlib.Path:
+    started = re.sub(r"[^0-9A-Za-z]+", "", str(registration.get("lane_started_at", "")))
+    return _runs_root() / f"{record_path.parent.name}-{registration['lane']}-{started}"
+
+
+def _sweep(current: pathlib.Path) -> None:
+    limit = time.time() - _RETENTION_SECONDS
+    for directory in _runs_root().iterdir():
+        record = directory / "record.json"
+        with contextlib.suppress(OSError):
+            if directory != current and (record if record.exists() else directory).stat().st_mtime < limit:
+                shutil.rmtree(directory)
+
+
+@contextlib.contextmanager
+def _exclusive(directory: pathlib.Path) -> Generator[int]:
+    """同じ登録での二重の実行を断る。子へ渡したロックは、本体だけが止まっても子が終わるまで残る。  pyfltr: allow-comment"""
+    with (directory / "run.lock").open("a+", encoding="utf-8") as stream:
+        try:
+            file_lock.acquire_lock(stream, blocking=False)
+        except OSError as error:
+            raise _Refused("同じ登録で実行中") from error
+        try:
+            yield stream.fileno()
+        finally:
+            file_lock.release_lock(stream)
+
+
+def _child_environment(step: str) -> dict[str, str]:
+    environment = dict(os.environ)
+    strip_inherited_venv(environment)
+    mcp_environment.strip_conversation_context(environment)
+    for name in (
+        lane_records.SESSION_ENV,
+        delegated_session.HANDOFF_PATH_ENV,
+        # `shell`の担当の5分の保持を引き継ぐと、試験を待つ間にキャッシュが失効して作り直しになる。  pyfltr: allow-comment
+        "CLAUDE_CODE_PROMPT_CACHE_TTL",
+    ):
+        environment.pop(name, None)
+    if step in _OUTPUT_LENGTHS:
+        environment["BASH_MAX_OUTPUT_LENGTH"] = _OUTPUT_LENGTHS[step]
+    return environment
+
+
+def _has_conversation(session_id: str | None) -> bool:
+    projects = host_homes.claude_config_dir() / "projects"
+    return session_id is not None and any(projects.glob(f"*/{session_id}.jsonl"))
+
+
+def _passed(step: dict[str, typing.Any]) -> bool:
+    found = _VERDICT.search(_text(step))
+    return found is not None and found[1] == "合格"
+
+
+def _text(step: dict[str, typing.Any]) -> str:
+    return pathlib.Path(step["output"]).read_text(encoding="utf-8")
+
+
+class _Run:
+    def __init__(
+        self,
+        record_path: pathlib.Path,
+        registration: dict[str, typing.Any],
+        directory: pathlib.Path,
+        args: argparse.Namespace,
+        lock: int,
+        blocked_reason: Callable[[], str | None],
+    ) -> None:
+        self.record_path = record_path
+        self.registration = registration
+        self.directory = directory
+        self.worktree = pathlib.Path(registration["worktree"])
+        self.target = f"refs/heads/{registration['base_branch']}"
+        self.override: str | None = args.quota_override
+        self.lock = lock
+        self.blocked_reason = blocked_reason
+        self.launched = False
+        path = directory / "record.json"
+        self.resumed = path.is_file()
+        self.data: dict[str, typing.Any]
+        if self.resumed:
+            self.data = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            self.data = {
+                "version": 1,
+                "record": str(record_path),
+                "lane": registration["lane"],
+                "repo": registration["repo"],
+                "worktree": registration["worktree"],
+                "wi": None,
+                "model": args.model,
+                "started_at": _now(),
+                "quota_overrides": [],
+                "steps": [],
+                "outcome": None,
+            }
+        self.data["model"] = args.model
+        self.stopped = ""
+        if (outcome := self.data["outcome"]) and (blocker := lane_report.read_report(pathlib.Path(outcome["report"])).blocker):
+            self.stopped = f"前に止まった理由: {blocker.detail}"
+        for step in self.steps:
+            if step["status"] == "running":
+                step["status"] = "failed"
+
+    @property
+    def steps(self) -> list[dict[str, typing.Any]]:
+        return self.data["steps"]
+
+    @property
+    def wi(self) -> str:
+        return self.data["wi"]
+
+    def save(self) -> None:
+        atomic_file.atomic_write(self.directory / "record.json", json.dumps(self.data, ensure_ascii=False, indent=2) + "\n")
+
+    def git(self, *argv: str) -> str:
+        return lane_records.git(self.worktree, *argv)
+
+    def check_startable(self) -> None:
+        # 判定が登録を正規化して書き換えるため、複製に対して呼ぶ。  pyfltr: allow-comment
+        allocated = lane_records.allocation(copy.deepcopy(self.registration))
+        outcome = self.data["outcome"]
+        # 統合を終えて報告の前に止まった時だけは、続きから報告する。  pyfltr: allow-comment
+        unreported = self.steps and self.steps[-1]["step"] == "integrate" and (outcome or {}).get("phase") != "integrated"
+        if allocated["integrated"] and not unreported:
+            raise _Refused("統合済み" + (f"。報告は{outcome['report']}" if outcome else ""))
+        wis = allocated["lane_wis"]
+        if len(wis) != 1:
+            raise _Refused(f"割当の作業項目が1件でない（{len(wis)}件）")
+        self.data["wi"] = wis[0]
+        parsed = frontmatter.parse_frontmatter(self.wi_text())
+        if parsed is None:
+            raise _Refused(f"作業項目を読めない: {self.wi}")
+        if frontmatter.has_merge_branch(parsed[0]):
+            raise _Refused(f"merge_branchを持つマージ用の作業項目: {self.wi}")
+        if not self.resumed and self.git("status", "--porcelain"):
+            raise _Refused("このコマンドの記録がないのに、作業ツリーに未commitの変更がある")
+
+    def wi_text(self) -> str:
+        return lane_integration_steps.local_wi_text(self.wi)
+
+    def completed(self, name: str, index: int = 0) -> dict[str, typing.Any] | None:
+        found = [step for step in self.steps if step["step"] == name and step["status"] == "done"]
+        return found[index] if index < len(found) else None
+
+    def begin(self, name: str, model: str | None, session_id: str | None) -> dict[str, typing.Any]:
+        step = {
+            "step": name,
+            "role": f"lane-run-{name}",
+            "model": model,
+            "session_id": session_id,
+            "started_at": _now(),
+            "ended_at": None,
+            "cost_usd": None,
+            "output": None,
+            "head": None,
+            "status": "running",
+        }
+        self.steps.append(step)
+        self.data["outcome"] = None
+        self.launched = True
+        self.save()
+        print(f"工程: {name}", flush=True)
+        return step
+
+    def end(self, step: dict[str, typing.Any], status: str) -> None:
+        step.update(ended_at=_now(), head=self.git("rev-parse", "HEAD"), status=status)
+        self.save()
+
+    def output_path(self, suffix: str) -> pathlib.Path:
+        return self.directory / f"{len(self.steps):02}-{self.steps[-1]['step']}{suffix}"
+
+    def check_quota(self, name: str) -> None:
+        if self.override is not None:
+            if self.override not in self.data["quota_overrides"]:
+                self.data["quota_overrides"].append(self.override)
+            return
+        if (reason := self.blocked_reason()) is None:
+            return
+        if not self.launched:
+            raise _Refused(f"Claudeの利用枠の保護が起動を止めている: {reason}")
+        raise _Blocked(name, "environment", f"Claudeの利用枠の保護が起動を止めた: {reason}")
+
+    def claude(
+        self,
+        name: str,
+        model: str,
+        prompt: str,
+        *,
+        resume: str | None = None,
+        check: Callable[[str], _Blocked | None] = lambda _text: None,
+    ) -> dict[str, typing.Any]:
+        self.check_quota(name)
+        session_id = resume or str(uuid.uuid4())
+        tools = _WRITE_TOOLS if name in _WRITES else _READ_TOOLS
+        step = self.begin(name, model, session_id)
+        prompt_path = self.output_path(".prompt.md")
+        prompt_path.write_text(prompt, encoding="utf-8")
+        raw, errors = self.output_path(".json"), self.output_path(".stderr")
+        argv = [
+            shutil.which("claude") or "claude",
+            *("-p", "--model", model, "--effort", "medium", "--output-format", "json"),
+            *("--tools", tools, "--allowedTools", tools, "--disallowedTools", *_DENIED),
+            *("--setting-sources", "project", "--strict-mcp-config", "--disable-slash-commands"),
+            *("--max-budget-usd", str(_BUDGETS[name]), "--resume" if resume else "--session-id", session_id),
+        ]
+        with prompt_path.open("rb") as stdin, raw.open("wb") as stdout, errors.open("wb") as stderr:
+            returncode = subprocess.run(
+                argv,
+                cwd=self.worktree,
+                env=_child_environment(name),
+                stdin=stdin,
+                stdout=stdout,
+                stderr=stderr,
+                check=False,
+                pass_fds=(self.lock,) if os.name == "posix" else (),
+            ).returncode
+        try:
+            result = json.loads(raw.read_text(encoding="utf-8"))
+        except ValueError:
+            result = {}
+        text = result.get("result") or ""
+        output = self.output_path(".md")
+        output.write_text(text, encoding="utf-8")
+        total = result.get("total_cost_usd")
+        if total is not None:
+            # 再開した会話の`total_cost_usd`は前の工程の分を含む累計で返る。  # pyfltr: allow-comment
+            total -= sum(past["cost_usd"] or 0 for past in self.steps if past["session_id"] == session_id)
+        step.update(output=str(output), cost_usd=total)
+        failure: _Blocked | None
+        if result.get("subtype") == "error_max_budget_usd":
+            failure = _Blocked(name, "other", f"費用の上限（{_BUDGETS[name]}ドル）に達した")
+        elif returncode or result.get("is_error") or not text:
+            detail = text or errors.read_text(encoding="utf-8", errors="replace").strip()[-500:] or "結果がない"
+            failure = _Blocked(name, "environment", f"claudeが終了{returncode}で失敗した: {detail}")
+        else:
+            failure = check(text)
+        self.end(step, "done" if failure is None else "failed")
+        if failure is not None:
+            raise failure
+        return step
+
+    def manual(self, name: str) -> str:
+        text = (_MANUALS / f"{name}.md").read_text(encoding="utf-8")
+        return f"{text}\n# 作業項目: {self.wi}\n\n{self.wi_text()}\n"
+
+    def check_written(self, name: str, text: str) -> _Blocked | None:
+        if _CANNOT_CONTINUE.match(text.strip()):
+            return _Blocked(name, "question", text.strip())
+        if changes := self.git("status", "--porcelain"):
+            return _Blocked(name, "other", f"未commitの変更が残っている:\n{changes}")
+        if self.wi not in self.git("log", "--format=%(trailers:key=WI,valueonly)", f"{self.target}..HEAD").splitlines():
+            return _Blocked(name, "other", f"最後の段落に`WI: {self.wi}`を書いたcommitがない")
+        return None
+
+    def write(self, name: str, model: str, session_id: str | None = None, request: str = "") -> dict[str, typing.Any]:
+        """実装か直しを1回行う。会話の記録があれば続け、なければ手順と下調べから新しく始める。  pyfltr: allow-comment"""
+        last = self.steps[-1]
+        if last["step"] == name and last["status"] == "failed":
+            session_id = last["session_id"]
+            request = f"{_RESUME}\n\n{self.stopped}\n\n{request}"
+        resume = session_id if _has_conversation(session_id) else None
+        if resume is None:
+            research = self.completed("read")
+            assert research is not None
+            request = f"{self.manual('worker')}\n# 下調べ\n\n{_text(research)}\n\n{request}"
+        return self.claude(name, model, request, resume=resume, check=lambda text: self.check_written(name, text))
+
+    def judge(self, name: str, written: dict[str, typing.Any], base: str, session_id: str | None) -> dict[str, typing.Any]:
+        """レビューか直しの確認を1回行い、判定を読む。  pyfltr: allow-comment"""
+        diff = self.git("diff", base, written["head"])
+        material = f"# 差分（{base}..{written['head']}）\n\n{diff}\n\n# 実装の担当の返却\n\n{_text(written)}\n"
+        if command := self.verification():
+            material += f"\n# 検証\n\n`{shlex.join(command)}`はこのHEADで成功した。同じ範囲の試験を実行し直さない。\n"
+        resume = session_id if _has_conversation(session_id) else None
+        if name == "check":
+            material = (
+                "レビューの指摘を直した差分を渡す。指摘がすべて直り、新しい不具合がないかを確かめ、同じ形で返す。\n\n"
+                + material
+            )
+        prompt = material if resume else f"{self.manual('reviewer')}\n{material}"
+
+        def check(text: str) -> _Blocked | None:
+            return None if _VERDICT.search(text) else _Blocked(name, "other", "`判定:`の行がない")
+
+        return self.claude(name, "sonnet", prompt, resume=resume, check=check)
+
+    def verification(self) -> list[str]:
+        """プロジェクトが統合の前に求める検証のargvを返す。定めがなければ空。  pyfltr: allow-comment"""
+        path = self.worktree / "pyproject.toml"
+        if not path.is_file():
+            return []
+        tool = tomllib.loads(path.read_text(encoding="utf-8")).get("tool", {})
+        argv = tool.get("agent-toolkit", {}).get("lane-run", {}).get("verification", [])
+        if not isinstance(argv, list) or not all(isinstance(value, str) and value for value in argv):
+            raise ValueError("[tool.agent-toolkit.lane-run]のverificationは空でない文字列のargv配列で指定する")
+        return [*argv, self.git("merge-base", self.target, "HEAD")] if argv else []
+
+    def run_verification(self) -> str | None:
+        """今のHEADで検証を実行し、失敗した時だけ出力の末尾と全文の所在を返す。  pyfltr: allow-comment"""
+        if not (command := self.verification()):
+            return None
+        path = self.output_path(".log")
+        with path.open("a", encoding="utf-8") as log:
+            log.write(f"$ {shlex.join(command)}\n")
+            log.flush()
+            returncode = subprocess.run(
+                command,
+                cwd=self.worktree,
+                env=_child_environment("verify"),
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+                pass_fds=(self.lock,) if os.name == "posix" else (),
+            ).returncode
+        if not returncode:
+            return None
+        tail = path.read_text(encoding="utf-8", errors="replace")[-_FAILURE_LENGTH:]
+        return f"`{shlex.join(command)}`が終了{returncode}で失敗した。出力の全文: {path}\n{tail}"
+
+    def verify(self) -> str | None:
+        head = self.git("rev-parse", "HEAD")
+        passed = any(step["step"] == "verify" and step["status"] == "done" and step["head"] == head for step in self.steps)
+        if passed or not self.verification():
+            return None
+        step = self.begin("verify", None, None)
+        failure = self.run_verification()
+        step["output"] = str(self.output_path(".log"))
+        self.end(step, "done" if failure is None else "failed")
+        return failure
+
+    def verified(self, written: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        """実装か直しの結果を検証に通し、失敗は同じ会話が1回だけ直す。合格した書き込みの工程を返す。  pyfltr: allow-comment"""
+        following = self.steps[self.steps.index(written) + 1 :]
+        own = list(itertools.takewhile(lambda step: step["step"] in {"verify", "repair"}, following))
+        repairs = [step for step in own if step["step"] == "repair"]
+        repaired = next((step for step in repairs if step["status"] == "done"), None)
+        # 次の工程へ進んだ後の再開では、作業ツリーは後の直しか取り込みの状態なので、合格を取り直さない。  pyfltr: allow-comment
+        if len(own) < len(following):
+            return repaired or written
+        # 直しの途中で止まった時は、残った変更があるため検証せずに直しを続ける。  pyfltr: allow-comment
+        failure = "" if repairs and repaired is None else self.verify()
+        if failure is None:
+            return repaired or written
+        if repaired is None:
+            request = (
+                "統合の前の検証が失敗した。原因を直し、試し、commitして、手順の「返すもの」を変更の全体について返す。"
+                f"\n\n# 検証の結果\n\n{failure or self.last_failure()}\n"
+            )
+            repaired = self.write("repair", written["model"], written["session_id"], request)
+            failure = self.verify()
+            if failure is None:
+                return repaired
+        raise _Blocked("verify", "other", failure)
+
+    def last_failure(self) -> str:
+        step = next(step for step in reversed(self.steps) if step["step"] == "verify")
+        return f"出力の全文: {step['output']}\n{_text(step)[-_FAILURE_LENGTH:]}"
+
+    def develop(self) -> tuple[dict[str, typing.Any], dict[str, typing.Any]]:
+        """下調べからレビューの合格まで進め、最後の実装の工程と、合格を出した工程を返す。  pyfltr: allow-comment"""
+        model = self.data["model"]
+        if self.completed("read") is None:
+            self.claude("read", "haiku", self.manual("reader"))
+        written = self.verified(self.completed("work") or self.write("work", model))
+        base = self.git("merge-base", self.target, written["head"])
+        verdict = review = self.completed("review") or self.judge("review", written, base, None)
+        # Sonnetの直しで修正要が残った時だけ、Opusが同じ会話を引き継いでもう1回直す。  pyfltr: allow-comment
+        for index, fixer in enumerate([model, "opus"] if model == "sonnet" else [model]):
+            if _passed(verdict):
+                break
+            before = written["head"]
+            request = (
+                f"レビューの指摘を直し、試し、commitして、手順の「返すもの」を返す。\n\n# レビューの結果\n\n{_text(verdict)}\n"
+            )
+            written = self.verified(self.completed("fix", index) or self.write("fix", fixer, written["session_id"], request))
+            verdict = self.completed("check", index) or self.judge("check", written, before, review["session_id"])
+        if not _passed(verdict):
+            raise _Blocked(verdict["step"], "other", f"直した後も修正要が残った:\n{_text(verdict)}")
+        return written, verdict
+
+    def write_manifest(self, target: pathlib.Path, verdict: dict[str, typing.Any]) -> pathlib.Path:
+        written = [step for step in self.steps if step["step"] in _WRITES and step["status"] == "done"]
+        span = f"{self.registration['initial_head']}..{written[-1]['head']}"
+        trailer = ("--fixed-strings", f"--grep=WI: {self.wi}")
+        subjects = self.git("log", "--first-parent", "--no-merges", "--reverse", "--format=%s", *trailer, span)
+        returns = "\n\n".join(_text(step).strip() for step in written)
+        sections = [
+            f"lane-runで実装し、レビューに合格した。\n変更の要点:\n{subjects}",
+            f"実装の担当の返却:\n{returns}",
+            f"レビューの判定:\n{_text(verdict).strip()}",
+        ]
+        # 作業項目の節の構造を変えないよう、返却の見出し記号を外す。  pyfltr: allow-comment
+        note = re.sub(r"^#+ +", "", "\n\n".join(sections), flags=re.MULTILINE)
+        if sources := list(dict.fromkeys(source for found in _WATCH.findall(returns) for source in found.split(","))):
+            note = "\n".join(line for line in note.splitlines() if not _WATCH.search(line))
+            note += f"\n監視: source={','.join(sources)}"
+        note_path = self.directory / "note.md"
+        note_path.write_text(note + "\n", encoding="utf-8")
+        adopt = lane_integration_steps.atk_script(
+            "wi", "adopt", self.wi, "--target-repo", str(target), "--note-file", str(note_path)
+        )
+        manifest = self.directory / "manifest.json"
+        manifest.write_text(
+            json.dumps({"plans": [], "wis": [{"name": self.wi, "commands": [adopt]}]}, ensure_ascii=False), encoding="utf-8"
+        )
+        return manifest
+
+    def atk(self, cwd: pathlib.Path, *arguments: str) -> str:
+        completed = subprocess.run(
+            lane_integration_steps.atk_script(*arguments),
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            pass_fds=(self.lock,) if os.name == "posix" else (),
+        )
+        with self.output_path(".log").open("a", encoding="utf-8") as log:
+            log.write(f"$ atk {' '.join(arguments)}\n{completed.stdout}{completed.stderr}\n")
+        if completed.returncode:
+            with contextlib.suppress(json.JSONDecodeError):
+                if "target_advanced" in json.loads(completed.stdout):
+                    raise _TargetAdvanced
+            raise ValueError(completed.stderr.strip()[-1500:] or f"終了{completed.returncode}")
+        return completed.stdout
+
+    def integration(self) -> dict[str, typing.Any]:
+        """所有登録の統合の状態のうち、この作業項目のものを返す。  pyfltr: allow-comment"""
+        state = json.loads(self.record_path.read_text(encoding="utf-8")).get("integration")
+        if state is None or [row["name"] for row in state["input"]["manifest"]["wis"]] != [self.wi]:
+            return {}
+        return state
+
+    def merge_target(self) -> None:
+        try:
+            self.git("-c", "submodule.recurse=false", "merge", "--no-edit", self.target)
+        except ValueError as error:
+            files = self.git("diff", "--name-only", "--diff-filter=U")
+            self.abort_merge()
+            raise _Blocked("integrate", "conflict", f"統合先の取り込みが競合した: {files or error}") from error
+
+    def abort_merge(self) -> bool:
+        if not pathlib.Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD")).exists():
+            return False
+        self.git("merge", "--abort")
+        return True
+
+    def integrate(self, written: dict[str, typing.Any], verdict: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        """統合先を取り込み、`atk lane integrate`で統合と採用まで終えた統合の状態を返す。  pyfltr: allow-comment"""
+        self.abort_merge()
+        target = lane_integration_input.default_target_worktree(
+            pathlib.Path(self.registration["repo"]), self.registration["base_branch"]
+        )
+        command = ["lane", "integrate", "--record", str(self.record_path)]
+        command += ["--manifest", str(self.write_manifest(target, verdict))]
+        for _ in range(_TARGET_ADVANCE_LIMIT):
+            state = self.integration()
+            if state.get("phase") == "finalized":
+                return state
+            if state.get("phase") == "git-integrated":
+                self.atk(target, *command, "--reviewed-head", state["input"]["reviewed_head"], "--run-verification")
+                continue
+            if changes := self.git("status", "--porcelain"):
+                raise _Blocked("integrate", "other", f"未commitの変更が残っている:\n{changes}")
+            if self.git(
+                "rev-list", "--first-parent", "--no-merges", f"{written['head']}..HEAD"
+            ) or not lane_records.is_ancestor(self.worktree, written["head"], "HEAD"):
+                raise _Blocked("integrate", "other", f"レビューに合格したHEAD（{written['head']}）の後に変更がある")
+            if not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
+                self.merge_target()
+            head = self.git("rev-parse", "HEAD")
+            if head != written["head"] and (failure := self.run_verification()):
+                raise _Blocked("integrate", "other", f"統合先を取り込んだ後の検証が失敗した: {failure}")
+            reviewed = ["--reviewed-head", head]
+            if state and state.get("new_head", state["old_head"]) == head:
+                reviewed = ["--reviewed-head", state["input"]["reviewed_head"]]
+            else:
+                if state:
+                    reviewed.append("--restart-review")
+                self.atk(target, *command, *reviewed, "--check-only")
+            try:
+                self.atk(target, *command, *reviewed, "--run-verification")
+            except _TargetAdvanced:
+                continue
+            except ValueError as error:
+                kind: _BlockerKind = "conflict" if self.abort_merge() else "other"
+                raise _Blocked("integrate", kind, f"`atk lane integrate`が失敗した: {error}") from error
+        raise _Blocked("integrate", "other", "統合先が進み続けて統合できない")
+
+    def report(self, values: dict[str, typing.Any]) -> pathlib.Path:
+        """`atk lane report`と同じ検査で報告を保存する。委譲元への通知は送らない。  pyfltr: allow-comment"""
+        branch = f"refs/heads/{self.registration['branch']}"
+        values = {"lane_id": self.registration["lane"], "head": self.git("rev-parse", branch), "wis": [self.wi], **values}
+        draft = self.directory / "report.json"
+        draft.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
+        args = argparse.Namespace(record=self.record_path, file=str(draft), schema=False, force=False, reason=None)
+        with contextlib.redirect_stdout(io.StringIO()) as saved, contextlib.redirect_stderr(io.StringIO()) as problems:
+            code = lane_report.dispatch(args)
+        if code:
+            raise ValueError(f"報告を保存できない: {problems.getvalue().strip()}")
+        path = pathlib.Path(json.loads(saved.getvalue())["report"])
+        self.data["outcome"] = {"phase": values["phase"], "report": str(path)}
+        self.save()
+        return path
+
+    def finish(self) -> pathlib.Path:
+        written, verdict = self.develop()
+        step = self.begin("integrate", None, None)
+        try:
+            state = self.integrate(written, verdict)
+            documents = json.loads(
+                self.atk(
+                    pathlib.Path(self.registration["repo"]),
+                    *("run-script", "agent-doc-changes", "--", state["new_base"], state["integrated_head"]),
+                )
+            )
+        except _STOPS:
+            self.end(step, "failed")
+            raise
+        step["output"] = str(self.output_path(".log"))
+        self.end(step, "done")
+        return self.report(
+            {
+                "phase": "integrated",
+                "summary": f"{self.wi}をlane-runで統合した。記録: {self.directory / 'record.json'}",
+                "review": {"verdict": "pass", "record": verdict["output"], "head": written["head"]},
+                "integrated_head": state["integrated_head"],
+                "merge": True,
+                "outcome": {
+                    "plans": [],
+                    "adopted": [self.wi],
+                    "rejected": [],
+                    "deferred": [],
+                    "agent_docs": documents,
+                },
+            }
+        )
+
+    def report_blocked(self, error: Exception) -> pathlib.Path:
+        step = error.step if isinstance(error, _Blocked) else self.steps[-1]["step"]
+        kind = error.kind if isinstance(error, _Blocked) else "other"
+        location = f"工程: {step}。記録: {self.directory / 'record.json'}。"
+        return self.report(
+            {
+                "phase": "blocked",
+                "summary": f"{self.wi}をlane-runで進め、統合せずに止まった。{location}",
+                "blocker": {"kind": kind, "detail": f"{location}理由: {error}"[:2000]},
+            }
+        )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="atk run-script lane-run",
+        description=(
+            "レーンに割り当てた通常AWI1件を、下調べ・実装・検証・レビュー・直し・統合の順に終わりまで進める。"
+            "検証は、作業ツリーのpyproject.tomlの[tool.agent-toolkit.lane-run]のverification（argv配列）の末尾に"
+            "統合先との分岐点のOIDを付けて実行し、定めがなければ省く。"
+            "止まった後に同じコマンドを実行すると、終えた工程を繰り返さずに続ける。"
+            "標準出力の最後の行は、報告を保存した時は`報告: <JSONの絶対パス>`、"
+            "何も起動せずに断った時は`続行できない区分: 未起動（<理由>）`になる。"
+        ),
+    )
+    parser.add_argument(
+        "--record", type=pathlib.Path, metavar="PATH", required=True, help="atk lane createが返した所有登録の絶対パス。"
+    )
+    parser.add_argument(
+        "--model", choices=("opus", "sonnet"), metavar="MODEL", required=True, help="実装に使うモデル（opusかsonnet）。"
+    )
+    parser.add_argument(
+        "--quota-override",
+        metavar="REASON",
+        help="着手済みの作業を仕上げるため、Claudeの利用枠の保護を越えて起動する理由。"
+        "基準は`agents_server`の`claude_quota_override`と同じ。",
+    )
+    return parser
+
+
+def _one_line(text: object) -> str:
+    return " ".join(str(text).split())
+
+
+def _start(args: argparse.Namespace, blocked_reason: Callable[[], str | None]) -> int:
+    record_path = args.record.resolve()
+    registration = lane_report.read_record(record_path)
+    directory = _run_directory(record_path, registration)
+    directory.mkdir(parents=True, exist_ok=True)
+    with _exclusive(directory) as lock:
+        _sweep(directory)
+        run = _Run(record_path, registration, directory, args, lock, blocked_reason)
+        run.check_startable()
+        try:
+            path = run.finish()
+        except _STOPS as error:
+            if not run.launched and not isinstance(error, _Blocked):
+                raise
+            try:
+                path = run.report_blocked(error)
+            except _STOPS as unsaved:
+                raise _Unreported(f"{error}。{unsaved}") from error
+        print(f"報告: {path}")
+        return 0 if run.data["outcome"]["phase"] == "integrated" else 1
+
+
+def main(argv: Sequence[str] | None = None, *, blocked_reason: Callable[[], str | None]) -> int:
+    """`blocked_reason`はClaudeの利用枠の保護が起動を止める理由を返し、層をまたぐため入口が渡す。  pyfltr: allow-comment"""
+    args = _build_parser().parse_args(argv)
+    try:
+        return _start(args, blocked_reason)
+    except (_Refused, _Unreported, *lane_records.record_errors()) as error:
+        label = "停止" if isinstance(error, _Unreported) else "未起動"
+        print(f"続行できない区分: {label}（{_one_line(error)}）")
+        return 1
