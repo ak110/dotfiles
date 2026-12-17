@@ -349,6 +349,39 @@ def test_blocked_is_reported_and_lane_can_continue(
     _finish_by_exec(lane, *(["--restart-review"] if case == "verification" else []))
 
 
+def test_target_advanced_during_verification_is_merged_in_the_same_run(lane: _Lane) -> None:
+    repo, pending = lane.flow.repo, lane.root / "advance"
+    script = lane.root / "verify.py"
+    script.write_text(
+        textwrap.dedent(
+            f"""\
+            import pathlib, subprocess
+
+            pending = pathlib.Path({str(pending)!r})
+            if pending.exists():
+                pending.unlink()
+                pathlib.Path({str(repo / "other.txt")!r}).write_text("other")
+                subprocess.run(["git", "-C", {str(repo)!r}, "add", "other.txt"], check=True)
+                subprocess.run(["git", "-C", {str(repo)!r}, "commit", "--quiet", "-m", "other"], check=True)
+            """
+        ),
+        encoding="utf-8",
+    )
+    policy = f"[tool.agent-toolkit.lane-integration]\nverification = {json.dumps([sys.executable, str(script)])}\n"
+    (repo / "pyproject.toml").write_text(policy, encoding="utf-8")
+    git_repository.commit_all(repo, "検証中に他レーンの統合が入る")
+    pending.touch()
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+    code, out = lane.run()
+    assert code == 0, out
+    assert not pending.exists()
+    assert _report(out).phase == "integrated"
+    assert out.count("報告: ") == 1
+    assert (repo / "other.txt").is_file() and (repo / "src" / "first.py").is_file()
+    assert lane.statuses() == [(step, "done") for step in ("read", "work", "review", "integrate")]
+    assert _state(lane.flow, lane.wi) == "adopted"
+
+
 def test_missing_trailer_stops_before_review_and_is_resumed_with_the_reason(lane: _Lane) -> None:
     """`WI:`の行が最後の段落にないcommitは統合できないため、レビューの費用を払う前に止める。  pyfltr: allow-comment"""
     apart = lane.work() | {"commit": f"feat: first\n\nWI: {lane.wi}\n\nCo-Authored-By: a <a@example.test>"}

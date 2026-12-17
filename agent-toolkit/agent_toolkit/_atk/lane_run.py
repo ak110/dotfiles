@@ -64,6 +64,10 @@ class _Blocked(Exception):
         self.kind: _BlockerKind = kind
 
 
+class _TargetAdvanced(Exception):
+    """`atk lane integrate`の検証中に統合先が進み、取り込み直しが要る。  pyfltr: allow-comment"""
+
+
 class _Unreported(Exception):
     """起動した後に止まり、報告も保存できない。  pyfltr: allow-comment"""
 
@@ -423,6 +427,9 @@ class _Run:
         with self.output_path(".log").open("a", encoding="utf-8") as log:
             log.write(f"$ atk {' '.join(arguments)}\n{completed.stdout}{completed.stderr}\n")
         if completed.returncode:
+            with contextlib.suppress(json.JSONDecodeError):
+                if "target_advanced" in json.loads(completed.stdout):
+                    raise _TargetAdvanced
             raise ValueError(completed.stderr.strip()[-1500:] or f"終了{completed.returncode}")
         return completed.stdout
 
@@ -480,6 +487,8 @@ class _Run:
                 self.atk(target, *command, *reviewed, "--check-only")
             try:
                 self.atk(target, *command, *reviewed, "--run-verification")
+            except _TargetAdvanced:
+                continue
             except ValueError as error:
                 kind: _BlockerKind = "conflict" if self.abort_merge() else "other"
                 raise _Blocked("integrate", kind, f"`atk lane integrate`が失敗した: {error}") from error
