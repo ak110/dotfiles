@@ -173,7 +173,7 @@ def method_costs(
 ) -> dict[str, Any]:
     """進め方ごとの採用と1件あたりの額、そこから求めた週`target`件の総額の見込み。
 
-    見込みは、すべてを普通の項目（マージ用以外）とみなし、普通の項目の額と、作業項目に付かない役割の1件あたりの額の和に件数を掛ける。
+    見込みは、全役割の費用を全採用で割った額に件数を掛ける。マージ用の取り込みも、期間の実際の割合のまま含む。
     pyfltr: allow-comment
     """
     merge = {wi["name"] for wi in processed if wi["merge"]}
@@ -193,12 +193,12 @@ def method_costs(
             "usd_per_adopted": per(value, count) if has_wi_data else None,
         }
     regular = per(usd.get("exec", 0.0) + usd.get("lane-run", 0.0), counts["exec"] + counts["lane-run"])
-    overhead = rows["other"]["usd_per_adopted"]
+    average = per(sum(usd.values()), len(adopted)) if has_wi_data else None
     return {
         "by_method": rows,
         "regular_usd_per_adopted": regular,
-        "overhead_usd_per_adopted": overhead,
-        "weekly_forecast_usd": None if regular is None or overhead is None else (regular + overhead) * target,
+        "overhead_usd_per_adopted": rows["other"]["usd_per_adopted"],
+        "weekly_forecast_usd": None if average is None else average * target,
     }
 
 
@@ -211,11 +211,10 @@ def method_table(methods: dict[str, Any], known: float, target: int) -> list[str
         count = "不明" if row["adopted"] is None else f"全{row['adopted']}" if method == "other" else row["adopted"]
         share = f"{row['known_usd'] / known:.1%}" if known else "不明"
         lines.append(f"| {METHODS[method]} | {count} | {row['known_usd']:.2f} | {share} | {money(row['usd_per_adopted'])} |")
-    regular, overhead = methods["regular_usd_per_adopted"], methods["overhead_usd_per_adopted"]
     return [
         *lines,
         "",
-        f"普通の項目の額（マージ用の取り込みを除く1件あたり）: {money(regular)}ドル",
+        f"普通の項目の額（マージ用の取り込みを除く1件あたり）: {money(methods['regular_usd_per_adopted'])}ドル",
         f"週{target}件の総額の見込み: {money(methods['weekly_forecast_usd'])}ドル"
-        f"（普通の項目の額{money(regular)}＋作業項目に付かない役割{money(overhead)}）×{target}件",
+        f"（全役割の費用÷全採用×{target}件。マージ用の取り込みも期間の実際の割合で含む）",
     ]
