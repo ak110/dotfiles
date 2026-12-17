@@ -79,15 +79,22 @@ class _Publication:
     def push(self) -> None:
         if self.state["pushed"]:
             return
-        try:
-            # pushの成立後、記録の前に止まった場合は、送り直さずに続ける。  pyfltr: allow-comment
-            sent = self.state["wis"] is not None and self._sent()
-            if not sent:
+        sent = False
+        if self.state["wis"] is None:
+            try:
                 self.state["wis"] = lane_publication.check(self.args)["wis"]
-        except _ERRORS as error:
-            lane_publication.report_check_failure(error)
-            raise _Stopped("check") from error
-        self.save()
+            except _ERRORS as error:
+                lane_publication.report_check_failure(error)
+                raise _Stopped("check") from error
+            self.save()
+        else:
+            # 照合を通った候補は、統合先が先へ進んでも送る。宛先の変化はpushの条件で拒む。  pyfltr: allow-comment
+            # pushの成立後、記録の前に止まった場合は、送り直さずに続ける。  pyfltr: allow-comment
+            try:
+                sent = self._sent()
+            except _ERRORS as error:
+                report_failure(f"公開先の先端を照会できない: {error}", next_action=f"診断を解消し、{_RERUN}")
+                raise _Stopped("push") from error
         if not sent:
             if not self.args.skip_ci and (code := self._wait_ci("--write-baseline", *self._ci_target())):
                 report_failure(f"push前のCIの記録を作れない（wait-ciが終了{code}）", next_action=f"上の診断を解消し、{_RERUN}")
@@ -148,9 +155,15 @@ class _Publication:
             return wait_ci.main([mode, str(self.baseline), *options])
 
     def wait(self) -> None:
-        if self.args.skip_ci or self.state["ci_exit"] == wait_ci.EXIT_SUCCESS:
+        pipeline = self.args.pipeline_id
+        # 成功の後に実行IDを足した時は、その実行を改めて待つ。  pyfltr: allow-comment
+        waited = self.state["ci_exit"] == wait_ci.EXIT_SUCCESS and pipeline in (None, self.state.get("pipeline_id"))
+        if self.args.skip_ci or waited:
             return
-        code = self._wait_ci("--baseline", "--sha", self.args.candidate, "--timeout", str(self.args.ci_timeout))
+        options = () if pipeline is None else ("--pipeline-id", str(pipeline))
+        code = self._wait_ci("--baseline", "--sha", self.args.candidate, "--timeout", str(self.args.ci_timeout), *options)
+        if pipeline is not None:
+            self.state["pipeline_id"] = pipeline
         self.state["ci_exit"] = code
         self.save()
         if code:
@@ -198,6 +211,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--forge", choices=("auto", "github", "gitlab"), default="auto", help="wait-ciへ渡すforge")
     parser.add_argument(
         "--ci-timeout", type=float, default=_CI_TIMEOUT, metavar="SECONDS", help="CIを待つ上限の秒数（既定は%(default)s）"
+    )
+    parser.add_argument(
+        "--pipeline-id",
+        type=int,
+        metavar="ID",
+        help="push後に明示起動したGitLabの実行ID。起動した後に、同じ引数へ足して再実行すると、その実行と子を待つ",
     )
     parser.add_argument(
         "--skip-ci", action="store_true", help="CI定義がないと確定した時と、CIを判定しない指示がある時に指定する"

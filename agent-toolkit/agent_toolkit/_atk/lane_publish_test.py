@@ -158,6 +158,49 @@ def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     assert code == 0 and site.published() == site.candidate, err
 
 
+@pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、送信前の一時的な失敗と統合先の前進の後に公開する。")
+@pytest.mark.parametrize("stage", ["baseline", "push"])
+def test_checked_candidate_is_sent_after_integration_advances(site: _Site, monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
+    run = git_command.run
+
+    def unreachable(args: list[str], *rest: Any, **kwargs: Any) -> Any:
+        if args[0] == "push" and "origin" in args:
+            raise OSError("通信エラー")
+        return run(args, *rest, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if stage == "push":
+            patch.setattr(git_command, "run", unreachable)
+        site.ci_down = stage == "baseline"
+        code, result, err = site.publish()
+    assert (code, result["stopped_at"], result["pushed"]) == (1, stage, False), err
+    git_repository.run_git(site.flow.repo, "commit", "--allow-empty", "-m", "別のレーンの統合")
+
+    site.ci_down = False
+    code, result, err = site.publish()
+    assert code == 0 and site.published() == site.candidate, err
+
+
+@pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を公開し、明示起動した実行を同じコマンドで待つ。")
+@pytest.mark.parametrize("first", [wait_ci.EXIT_CI_EXCLUDED, wait_ci.EXIT_SUCCESS])
+def test_explicit_pipeline_is_waited_by_the_same_command(site: _Site, monkeypatch: pytest.MonkeyPatch, first: int) -> None:
+    waits: list[list[str]] = []
+
+    def wait(argv: list[str]) -> int:
+        if argv[0] == "--write-baseline":
+            return 0
+        waits.append(argv)
+        return 0 if "--pipeline-id" in argv else first
+
+    monkeypatch.setattr(lane_publish.wait_ci, "main", wait)
+    assert site.publish("--forge", "gitlab")[1]["ci_exit"] == first
+    for _ in range(2):
+        code, result, err = site.publish("--forge", "gitlab", "--pipeline-id", "7")
+        assert code == 0 and result["ci_exit"] == 0, err
+    assert len(waits) == 2 and waits[1][waits[1].index("--pipeline-id") + 1] == "7"
+    assert len(site.pushes) == 1
+
+
 @pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を、使用中のレーンを残して公開する。")
 @pytest.mark.parametrize("released", [True, False])
 def test_publication_judges_busy_lane_again_after_ci(site: _Site, monkeypatch: pytest.MonkeyPatch, released: bool) -> None:
