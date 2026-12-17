@@ -23,8 +23,8 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import claude_connection, config
-from agent_toolkit._common import connection_limit, file_lock, payg_spending, usage_observation
+from agent_toolkit._atk import claude_connection, config, config_env
+from agent_toolkit._common import connection_limit, file_lock, payg_spending, runtime_environment, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -415,6 +415,50 @@ async def test_new_delegate_starts_from_subscription_while_credit_shortage_is_sh
         assert await backend.start("開始", str(tmp_path), model_type=model_type) is session
     assert start.await_args is not None
     assert start.await_args.kwargs["connection_kind"] == ("subscription" if reordered else "credits")
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["none", "value", "expired"])
+async def test_credit_shortage_of_another_conversation_moves_credits_back_for_new_delegate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, change: str
+) -> None:
+    config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-a\n"})
+    reference = config_env.reference("claude_credits_env")
+    credits = claude_connection.Connection("credits", reference)
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates((credits, claude_connection.Connection("subscription"))),
+    )
+    now = 1000.0
+    monkeypatch.setattr(api_credits.time, "monotonic", lambda: now)
+    failed = state.SessionState(
+        "conversation-a",
+        str(tmp_path),
+        engine="claude",
+        claude_connection="credits",
+        claude_api_env_file=reference,
+    )
+    failed.availability_checked = True
+    failed.claude_credit_source = api_credits.credit_source(reference)
+    assert failed.claude_credit_source is not None
+    with runtime_environment.bind(runtime_environment.CallerContext(os.environ.copy(), tmp_path)):
+        resume_waits.begin_usage_limit_wait(
+            failed, {"status": "failed", "error": {"message": "Credit balance is too low"}, "agent_message": ""}
+        )
+    if change == "value":
+        config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-b\n"})
+    elif change == "expired":
+        now += api_credits.CREDIT_SHORTAGE_TTL_SECONDS
+    session = state.SessionState("conversation-b", str(tmp_path), engine="claude")
+    with runtime_environment.bind(runtime_environment.CallerContext(os.environ.copy(), tmp_path)):
+        async with claude.ClaudeServerManager() as backend:
+            start = AsyncMock(return_value=session)
+            monkeypatch.setattr(backend, "_start_owned_task", start)
+            assert await backend.start("開始", str(tmp_path)) is session
+    assert start.await_args is not None
+    assert start.await_args.kwargs["connection_kind"] == ("subscription" if change == "none" else "credits")
 
 
 class _DelayedMcpClient(_McpClient):

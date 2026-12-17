@@ -1,5 +1,6 @@
 """agent-toolkit/agent_toolkit/_agents_server/api_credits.py のテスト。"""
 
+import json
 import pathlib
 from collections.abc import Iterator
 
@@ -7,7 +8,7 @@ import pytest
 
 from agent_toolkit._agents_server import api_credits
 from agent_toolkit._atk import claude_connection
-from agent_toolkit._common import runtime_environment, usage_observation
+from agent_toolkit._common import env_values, runtime_environment, usage_observation
 
 _CREDITS = claude_connection.Connection("credits", "credits.env", ("credits.env",))
 _SUBSCRIPTION = claude_connection.Connection("subscription", isolation_env_files=("credits.env",))
@@ -77,22 +78,41 @@ def _caller(tmp_path: pathlib.Path) -> runtime_environment.CallerContext:
     return runtime_environment.CallerContext({}, tmp_path)
 
 
-@pytest.mark.parametrize(("elapsed", "same_file", "reordered"), [(0.0, True, True), (_TTL, True, False), (0.0, False, False)])
-def test_claude_shortage_seen_in_another_conversation_reorders_same_credit_file(
-    tmp_path: pathlib.Path, elapsed: float, same_file: bool, reordered: bool
+def _credits_reference(config: pathlib.Path, value: str) -> str:
+    config.write_text(json.dumps({"claude_credits_env": value, "unrelated": "x"}), encoding="utf-8")
+    return env_values.reference(config, "claude_credits_env")
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "changed_value", "reordered"), [(0.0, False, True), (_TTL, False, False), (0.0, True, False)]
+)
+def test_claude_shortage_seen_in_another_conversation_reorders_same_credit_setting(
+    tmp_path: pathlib.Path, elapsed: float, changed_value: bool, reordered: bool
 ) -> None:
-    """会話Aの残高不足は、同じクレジット設定で期限内なら会話Bの接続順でもcreditsを後ろへ回す。  pyfltr: allow-comment"""
-    observed = tmp_path / "observed.env"
-    observed.write_text("A=1\n", encoding="utf-8")
-    other = tmp_path / "other.env"
-    other.write_text("B=2\n", encoding="utf-8")
-    source = api_credits.credit_source(str(observed))
+    """会話Aの残高不足は、同じクレジット設定の値で期限内なら会話Bの接続順でもcreditsを後ろへ回す。  pyfltr: allow-comment"""
+    config = tmp_path / "config.json"
+    reference = _credits_reference(config, "ANTHROPIC_API_KEY=credits-a\n")
+    source = api_credits.credit_source(reference)
+    assert source is not None
+    assert "credits-a" not in source
     with runtime_environment.bind(_caller(tmp_path)):
         api_credits.record_shortage("claude", now=1000.0, source=source)
-    credits = claude_connection.Connection("credits", str(observed if same_file else other), ())
+    if changed_value:
+        _credits_reference(config, "ANTHROPIC_API_KEY=credits-b\n")
+    credits = claude_connection.Connection("credits", reference, ())
     with runtime_environment.bind(_caller(tmp_path)):
         ordered = api_credits.order((credits, _SUBSCRIPTION), _kind, engine="claude", now=1000.0 + elapsed)
     assert ordered == ((_SUBSCRIPTION, credits) if reordered else (credits, _SUBSCRIPTION))
+
+
+def test_credit_source_ignores_unrelated_settings(tmp_path: pathlib.Path) -> None:
+    config = tmp_path / "config.json"
+    reference = _credits_reference(config, "ANTHROPIC_API_KEY=credits-a\n")
+    before = api_credits.credit_source(reference)
+    config.write_text(json.dumps({"claude_credits_env": "ANTHROPIC_API_KEY=credits-a\n", "unrelated": "y"}), encoding="utf-8")
+    assert before is not None
+    assert api_credits.credit_source(reference) == before
+    assert api_credits.credit_source(env_values.reference(tmp_path / "missing.json", "claude_credits_env")) is None
 
 
 @pytest.mark.parametrize(("elapsed", "reordered"), [(0.0, True), (_TTL, False)])

@@ -121,4 +121,4 @@ async def test_credit_shortage_reorders_public_starts_of_the_same_parent(
         await call(active, parent, "start", **options)
         assert observations[2] == (False, None)
         await call(active, "other-parent", "start", **options)
-        assert observations[3] == (True, None)
+        assert observations[3] == (False, None)
