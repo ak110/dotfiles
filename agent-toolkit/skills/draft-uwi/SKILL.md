@@ -185,3 +185,60 @@ Git管理外で見つけた秘匿値は、値を出さず所在と種類を示�
 AWIの`## ユーザーコメント`に書かれた質問へ答える事後承認型UWIでは、個々の質問へ本文で直接答える。
 「なぜその事象が起きたのか」という問いには、発生原因、変更した内容、今後の再発防止策を、段落の書き出しで分かりやすく整理する。
 問いで挙げられた説明項目（「理由」「対策」など）は、本文でも同じ表現で説明する。
+
+## 自律モードの質問を保存する前に
+
+```text
+起動対象: uwi-question-review.subagent.md
+```
+
+### 入力
+
+<!-- input-contract:uwi-question-review:start -->
+<!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
+入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
+役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
+起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
+
+- 必須入力名: `質問原稿`、`根拠の所在`
+
+- 定型の継続指示（`send_message`）:
+  - この役割自身への定型の継続指示はない。
+  - 再依頼は`prompt`で送り、初回の入力を再掲しない。
+
+<!-- input-contract:uwi-question-review:end -->
+
+- 質問原稿: これから保存するUTF-8原稿の絶対パス。
+- 根拠の所在: 前提となる操作・制約・認可の参照箇所。
+
+<!-- return-contract:uwi-question-review:start -->
+<!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.md「出力」。手動編集しない。 -->
+### 質問の事前判定の返却契約
+
+`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従い、次のどちらかの形式のみを返す。
+尋ねる必要性を判定するだけで、操作の認可や承認は与えない。
+
+```text
+判定: ask_user
+理由: <ユーザーにしか決められない事項またはユーザーだけが行える未実施の操作と根拠>
+```
+
+```text
+判定: agent_decides
+理由: <起草者が判断する事項と根拠>
+```
+<!-- return-contract:uwi-question-review:end -->
+
+### 起動と検収
+
+process-wi、process-loopのオーケストレーターとその担当、`atk run-skill`が新しい質問を作るときは、`wi-provenance`の由来と起動単位に従って`source`と`scope`を記す。
+`delegate`の役割起動で`uwi-question-review`を1回起動し、`質問原稿`と`根拠の所在`だけを渡す。
+CLIは自律の起動単位・由来や、現在のprocess-wiまたはrun-skillの記録で対象を判定する。
+`agent_decides`なら保存せず、起草者が既存の認可の範囲で決め、作業の報告があれば「自ら確定した判断」へ書く。
+`ask_user`なら、質問入力の`frontmatter.question_review`へ`status: ask_user`と`reason`（返却の理由）を書いて保存する。
+判定担当が起動できなかったり、有効な判定を受け取れなかったりした時は、既存の`confirm-with-user`で確認が必要な問いだけを残す。
+その問いの`status: unavailable`と判定できなかった理由を記す。
+`handle-permission-denial`で未達とする操作の迂回を、この記録で尋ねない。
+この記録は起草者が記入した判定の控えであり、CLIは判定した主体を認証しない。
+操作の認可には使わない。
+報告・事後承認・既存の質問への回答には付けない。

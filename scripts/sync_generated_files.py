@@ -45,6 +45,7 @@ RETURN_TARGETS = (
     ("exec-review", "skills/delegate/roles/exec-review.parent.md", "実行レビューの返却契約", 2),
     ("reader-fit-review", "skills/delegate/roles/reader-fit-review.parent.md", "読者別探索の返却契約", 2),
     ("wi-draft-review", "skills/delegate/roles/wi-draft-review.parent.md", "投入前レビューの返却契約", 2),
+    ("uwi-question-review", "skills/draft-uwi/SKILL.md", "質問の事前判定の返却契約", 3),
     ("add-wi", "skills/delegate/roles/add-wi.parent.md", "WI投入担当の返却契約", 2),
     ("lane-integration", "skills/process-wi/references/integration.md", "統合の返却契約", 3),
     ("copilot-review-audit", "skills/process-wi/references/review-audit.md", "監査担当の返却契約", 3),
