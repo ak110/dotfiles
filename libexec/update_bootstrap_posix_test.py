@@ -88,7 +88,6 @@ if command == 'uv installer':
 def test_update_preserves_installed_python(
     tmp_path: pathlib.Path, candidate: str, installed: str, install: bool, failure: int
 ) -> None:
-    """更新段は既存版を指定せず、一覧の照会や並置の失敗も既存版の検索へつなぐ。"""
     uv = tmp_path / "uv"
     uv.write_text(
         r"""#!/usr/bin/env bash

@@ -110,8 +110,6 @@ if [[ ! -x "$uv_path" ]]; then
         exit 127
     fi
 fi
-# 同一パッチのビルド更新では、稼働中のPythonが後で読む標準ライブラリも消え得る。
-# 導入前にも実行するため、uvの一覧の先頭列（配布キー）だけをBashで照合する。
 update_managed_python() {
     local uv=$1 candidate installed key patch
     local -a list=(python list cpython-3.15 --managed-python --no-cache --color never)
