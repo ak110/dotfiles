@@ -537,9 +537,19 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
         cli.messages.put_nowait(_retry())
         await connect_started.wait()
         if switch_fails:
-            release_connect.set()
             owner._wait_timeouts["main"] = math.inf
+            session = owner.sessions[started["session_id"]]
+            terminal_during_init_log: list[bool] = []
+            original_public = claude._InitializationDiagnostic.public_async
+
+            async def inspect_during_init_log(self: Any) -> dict[str, Any]:
+                terminal_during_init_log.append(session.terminal)
+                return await original_public(self)
+
+            monkeypatch.setattr(claude._InitializationDiagnostic, "public_async", inspect_during_init_log)
+            release_connect.set()
             result = await owner.wait()
+            assert terminal_during_init_log == [False]
             assert result["status"] == "failed"
             assert "初期化失敗" in result["error"]["message"]
             assert result["error"]["cause"]["apiErrorStatus"] == 429

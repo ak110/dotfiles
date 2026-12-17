@@ -223,6 +223,7 @@ class ClaudeServerManager(ClaudeStream):
         existing_session: SessionState | None = None,
         isolation_env_files: tuple[str, ...] = (),
         handoff_prompt: str = "",
+        finish_on_init_error: bool = True,
     ) -> SessionState:
         """保存済みClaude sessionを新しい所有タスクで再開する。
 
@@ -286,6 +287,7 @@ class ClaudeServerManager(ClaudeStream):
                 existing_session=existing_session,
                 isolation_env_files=isolation_env_files,
                 handoff_prompt=handoff_prompt,
+                finish_on_init_error=finish_on_init_error,
             )
         except (OSError, ValueError, RuntimeError, SessionInitializationTimeoutError) as error:
             _LOG.info(
@@ -317,6 +319,7 @@ class ClaudeServerManager(ClaudeStream):
         isolation_env_files: tuple[str, ...] = (),
         handoff_prompt: str = "",
         adopted_client: SdkResource | None = None,
+        finish_on_init_error: bool = True,
     ) -> SessionState:
         if limit := connection_limit.current():
             limit.require_match("claude", connection_kind)
@@ -365,6 +368,7 @@ class ClaudeServerManager(ClaudeStream):
                 adopted_client=adopted_client,
                 diagnostic=diagnostic,
                 payg=payg,
+                finish_on_init_error=finish_on_init_error,
             )
         except BaseException:
             # 最初の問い合わせを送った後か不明の失敗は、見込みのまま数える。  pyfltr: allow-comment
@@ -404,6 +408,7 @@ class ClaudeServerManager(ClaudeStream):
         adopted_client: SdkResource | None,
         diagnostic: _InitializationDiagnostic,
         payg: PaygBinding | None,
+        finish_on_init_error: bool = True,
     ) -> SessionState:
         debug_file = await run_file_operation(_prepare_debug_file, launch_kind)
         diagnostic.debug_file = str(debug_file) if debug_file is not None else None
@@ -467,7 +472,7 @@ class ClaudeServerManager(ClaudeStream):
 
         async def finish_failed_initialization(error: BaseException) -> None:
             await self._release_unstarted_task(task)
-            unowned_reply = None if isinstance(prompt, ChildCompletionPrompt) else existing_session
+            unowned_reply = existing_session if finish_on_init_error else None
             if shared_state.finish_unowned_start(initialized, turn_seq, error, session=unowned_reply):
                 await self._notify_waiters()
 
@@ -673,6 +678,7 @@ class ClaudeServerManager(ClaudeStream):
                 excluded_candidates=session.excluded_candidates,
                 turn_seq=session.turn_seq,
                 existing_session=session,
+                finish_on_init_error=child_delivery is None,
             )
         except Exception:
             if (
