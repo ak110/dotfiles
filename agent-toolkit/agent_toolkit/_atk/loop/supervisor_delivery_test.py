@@ -346,7 +346,7 @@ def test_worker_ends_survive_journal_compaction_during_a_long_turn(tmp_path: pat
     again.step(NOW + 10, "gen-1")
     text = ops.sent[-1][1]
     assert "worker-a" in text and "worker-b" in text
-    kept = [line.rsplit("本文 ", 1)[1] for line in text.splitlines() if "worker-a" in line]
+    kept = [line.rsplit("本文 ", 1)[1] for line in text.splitlines() if "担当 worker-a " in line]
     assert pathlib.Path(kept[0]).read_text(encoding="utf-8") == "worker-aの報告", "畳まれた後も本文を読める"
 
 

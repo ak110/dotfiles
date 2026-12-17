@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import filelock
 
-from agent_toolkit._atk.loop import message_box, retention
+from agent_toolkit._atk.loop import message_box, retention, supervisor_lines
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.wi import uwi_answers
 from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
@@ -47,7 +47,6 @@ class Inbox(Audits):
         受け取り済みであり、API再試行の案内など他の行は起こす契機に含めない。読み位置は全行で進める。  pyfltr: allow-comment
         """
         st = self.state
-        {item["id"] for item in st.pending}
         own = self.orchestrator_sessions()
         entries = sorted(
             (entry for entry in self.ops.journal() if isinstance(entry.get("seq"), int) and entry["seq"] > st.ingested),
@@ -80,6 +79,7 @@ class Inbox(Audits):
                 }
                 if improvements := _improvement_count(item["body"]):
                     item["improvements"] = improvements
+                self._remember_reports(item["body"])
                 st.pending.append(item)
             elif (
                 session not in own
@@ -101,6 +101,9 @@ class Inbox(Audits):
                     item["notices"] = notices
                 if improvements := _improvement_count(item["body"], notices):
                     item["improvements"] = improvements
+                if item.keys() <= _REPEATABLE_KEYS and item["status"] == "completed" and self._repeats_report(item["body"]):
+                    item["repeat"] = True
+                self._remember_reports(notices)
                 st.pending.append(item)
             st.ingested = entry["seq"]
         claimed = self._claim_messages(now)
@@ -253,6 +256,26 @@ class Inbox(Audits):
         if st.kept != before:
             self._write_contract()
 
+    def _remember_reports(self, body: str | None) -> None:
+        for path in supervisor_lines.report_paths(supervisor_lines.read_body(body)):
+            if path not in self.state.reported:
+                self.state.reported = [*self.state.reported, path][-REPORTED_LIMIT:]
+
+    def _repeats_report(self, body: str | None) -> bool:
+        """終了の本文が相の見出し1行と、通知で取り込み済みの報告ファイルのパスだけか。
+
+        レーン担当は相の報告を保存した時に通知を送り、その直後に同じ報告を指す本文でturnを終える。
+        1行目が相の見出しでない本文（「判断が要る: …」など）と、ほかに文がある本文は、新しい事項を含みうるので
+        繰り返しとみなさない。  pyfltr: allow-comment
+        """
+        lines = [line for line in (supervisor_lines.read_body(body) or "").splitlines() if line.strip()]
+        return (
+            len(lines) == 2
+            and lines[0].strip() in PHASE_HEADINGS
+            and bool(paths := supervisor_lines.report_paths(lines[1]))
+            and paths[0] in self.state.reported
+        )
+
     def _keep_body(self, seq: int, source: object, suffix: str = "") -> str | None:
         if not isinstance(source, str):
             return None
@@ -289,6 +312,12 @@ def _notice(entry: Mapping[str, Any]) -> bool:
     return any(isinstance(key, str) and key.startswith("notice:") for key in entry.get("keys") or ())
 
 
+_REPEATABLE_KEYS = {"id", "session", "status", "body", "next_action"}
+"""報告済みの内容だけの終了が持つ欄。失敗の診断・同じ回収の通知・改善点があれば繰り返しとみなさない。  pyfltr: allow-comment"""
+PHASE_HEADINGS = frozenset({"計画作成完了", "計画なし準備完了", "計画検査完了", "統合準備完了", "統合完了"})
+"""レーン担当が相の報告の後にturnを終える時の見出し（役割文書`exec`の「レーンの相の報告」）。  pyfltr: allow-comment"""
+REPORTED_LIMIT = 50
+"""取り込み済みの報告ファイルのパスを覚える件数。溢れた報告を指す終了は、従来どおり単独でも起こす。  pyfltr: allow-comment"""
 MESSAGE_POLL_SECONDS = 60.0
 """共有の受付を取得する間隔。点検（30秒ごと）のたびにremoteと通信しないため。  pyfltr: allow-comment"""
 

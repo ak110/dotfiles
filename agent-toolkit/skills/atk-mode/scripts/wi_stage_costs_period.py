@@ -13,6 +13,32 @@ from typing import Any
 from agent_toolkit._common import model_pricing
 from wi_stage_costs_records import _LANE_ROLE, _cached, _children, _parse_time, _Session, _Usage
 
+FIRST_TURN = "起動した最初のturn"
+"""オーケストレーターの会話の最初のturn。前任の作業を読み直す、交代の立ち上げの費用を示す。  pyfltr: allow-comment"""
+
+
+def _wake_of(usage: _Usage, at: datetime.datetime) -> tuple[int, str]:
+    """応答が属するturnの番号と、そのturnを始めた契機。  pyfltr: allow-comment"""
+    number = max((n for n, turn in enumerate(usage.turns) if turn.started_at and turn.started_at <= at), default=0)
+    if number == 0:
+        return 0, FIRST_TURN
+    return number, usage.turns[number].wake or "その他"
+
+
+def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """契機ごとのturn数・応答数・消費（費用の大きい順）。`mean_context_tokens`は1応答の文脈の平均。  pyfltr: allow-comment"""
+    ordered = sorted(rows.items(), key=lambda item: -item[1]["known_usd"])
+    return {
+        kind: {
+            "turns": len(row["turns"]),
+            "responses": row["responses"],
+            "known_usd": row["known_usd"],
+            "mean_context_tokens": row["context"] / row["responses"],
+            "tokens": dict(row["tokens"]),
+        }
+        for kind, row in ordered
+    }
+
 
 def period_price(
     sessions: dict[str, _Session],
@@ -41,6 +67,9 @@ def period_price(
     by_model: dict[str, dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(int))
     roles: dict[str, float] = collections.defaultdict(float)
     conversations = {}
+    wakes: dict[str, dict[str, Any]] = collections.defaultdict(
+        lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
+    )
     while pending:
         sid = pending.pop()
         if sid in visited:
@@ -69,9 +98,19 @@ def period_price(
                 incomplete[key] = sid
                 continue
             counted.add(key)
+            read = sum(tokens[k] for k in model_pricing.TOKEN_COMPONENTS[:3])
             if not nested:
-                context += sum(tokens[k] for k in model_pricing.TOKEN_COMPONENTS[:3])
+                context += read
                 responses += 1
+            if sid in orchestrators:
+                number, kind = _wake_of(usage, at)
+                wake = wakes[kind]
+                wake["turns"].add((sid, number))
+                wake["responses"] += 1
+                wake["context"] += read
+                wake["known_usd"] += response.usd or 0.0
+                for component, amount in tokens.items():
+                    wake["tokens"][component] += amount
             group = by_model[response.model or "不明"]
             for component, amount in tokens.items():
                 group[component] += amount
@@ -120,6 +159,7 @@ def period_price(
         "missing_sessions": sorted(missing),
         "by_model": by_model,
         "known_usd_by_role": roles,
+        "orchestrator_wakes": _wake_costs(wakes),
         "lane_conversations": conversations,
     }
 
