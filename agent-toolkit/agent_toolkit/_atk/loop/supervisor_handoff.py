@@ -7,7 +7,7 @@ import json
 import pathlib
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._atk import candidate_exclusions
+from agent_toolkit._atk import candidate_exclusions, config_resolution, config_stage_models
 from agent_toolkit._atk.loop import (
     judgment,
     retention,
@@ -155,6 +155,12 @@ class Handoffs(Wakes):
             arguments["payg_only_engines"] = payg
         return arguments
 
+    def _stage_candidates(self, now: float, filtered: list[str] | None = None) -> list[str]:
+        """利用状況と同じ工程の行から、呼出元で外していない候補を読む。  pyfltr: allow-comment"""
+        excluded = {engine for engine, until in self.state.rejected_engines.items() if until > now}
+        value, _ = config_resolution.stage_model_candidates("orchestrate", filtered=filtered)
+        return [raw for raw in value.split(",") if config_stage_models.parse_stage_model(raw)[0] not in excluded]
+
     def _launch(self, now: float) -> tuple[str | None, Outcome | None]:
         """オーケストレーターを起動する。  pyfltr: allow-comment
 
@@ -202,6 +208,27 @@ class Handoffs(Wakes):
             st.launch_attempt += 1
             st.launch_since = None
             engines = sorted(st.rejected_engines)
+            filtered: list[str] = []
+            diagnosis = ""
+            st.launch_wait_candidates = None
+            if supervisor_records.caller_exclusions_only(launch, skipped):
+                try:
+                    st.launch_wait_candidates = self._stage_candidates(now, filtered)
+                except OSError, ValueError:
+                    st.launch_wait_candidates = []
+                    diagnosis = "。orchestrate工程の候補を確認できない"
+                else:
+                    removed = [
+                        candidate
+                        for candidate in filtered
+                        if config_stage_models.parse_stage_model(candidate)[0] not in skipped
+                    ]
+                    if removed:
+                        diagnosis = "。orchestrate工程で利用できる接続がない設定候補: " + ", ".join(removed)
+                    elif not st.launch_wait_candidates:
+                        diagnosis = "。orchestrate工程に外していない候補がない"
+                    else:
+                        diagnosis = "。orchestrate工程に候補あり（起動側では理由を取得できない）"
             # 同じ組で待ちと試行を繰り返す間は、journalへ書き直さない。  # pyfltr: allow-comment
             if engines != st.launch_wait_engines:
                 st.launch_wait_engines = engines
@@ -212,7 +239,7 @@ class Handoffs(Wakes):
                 print(
                     f"利用上限・残高不足で使える候補が無い（外したengine: {', '.join(engines) or 'なし'}）。"
                     f"{clock(st.launch_wait_until)}まで後任を起動せずに待ち、その後に"
-                    f"起動を試し直す（同じ組の間は記録しない）。理由: {reasons or '不明'}",
+                    f"起動を試し直す（同じ組の間は記録しない）。理由: {reasons or '不明'}{diagnosis}",
                     flush=True,
                 )
             self._save()

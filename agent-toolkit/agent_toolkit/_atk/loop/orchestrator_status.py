@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from agent_toolkit._atk.loop import supervisor_payg
 from agent_toolkit._common import display_time
 
 UNREACHABLE = "照会できない"
@@ -15,9 +16,13 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
         waits.append(f"停止が続いたため起動を休止（{cause}{display_time.format_display_time(until)}に再び試す）")
     if isinstance(until := state.get("launch_wait_until"), (int, float)):
         engines = "・".join(state.get("launch_wait_engines") or []) or "全engine"
+        interval = supervisor_payg.CHECK_SECONDS // 60
+        check = f"従量課金を{interval}分ごとに再確認"
+        if isinstance(state.get("launch_wait_candidates"), list):
+            check = f"他の候補と{check}"
         waits.append(
             f"利用上限・ペース保護で使える候補が無い（外した候補: {engines}、"
-            f"{display_time.format_display_time(until)}に起動を試す）"
+            f"{display_time.format_display_time(until)}に起動を試す、{check}）"
         )
     if isinstance(until := state.get("usage_limit_until"), (int, float)):
         waits.append(f"利用上限の解除待ち（{display_time.format_display_time(until)}に起動を試す）")

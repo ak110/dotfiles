@@ -369,8 +369,20 @@ class Supervisor(Handoffs):
                 return "continue"
             self._payg_checked_at = now
             if not supervisor_payg.usable(st, now):
-                return "continue"
+                previous = st.launch_wait_candidates
+                if previous is None:
+                    return "continue"
+                try:
+                    current = self._stage_candidates(now)
+                except OSError, ValueError:
+                    return "continue"
+                if not set(current).difference(previous):
+                    if current != previous:
+                        st.launch_wait_candidates = current
+                        self._save()
+                    return "continue"
         st.launch_wait_until = None
+        st.launch_wait_candidates = None
         self._save()
         return None
 

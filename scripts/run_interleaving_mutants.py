@@ -140,6 +140,13 @@ MUTANTS = (
         "性質6: 停止要求に従わなかった",
     ),
     Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "stage-candidate-return-ignored",
+        "性質12: 他エンジンの候補が復帰しても起動を試さなかった",
+        ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
+    ),
+    Mutant(
         f"{_ATK}/wi/operation_permissions_interleaving_test.py",
         "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT",
         "approval-state-ignored",
