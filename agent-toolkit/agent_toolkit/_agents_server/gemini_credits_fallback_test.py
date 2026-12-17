@@ -40,6 +40,11 @@ _GEMINI = ("agy", "gemini-4-neon", "medium")
 _CLAUDE = ("agy", "claude-sonnet-5-5", "medium")
 _KEY = "dummy-credits"
 # サブスクリプションの起動にだけ上限の通知を返し、APIの起動（ACPの`authenticate`とキー）では通常に終える。 pyfltr: allow-comment
+# 特典の残高が無い時は、実機（2026-12-16のACPログ）と同じ`Error 402`の警告文を`end_turn`で返す。 pyfltr: allow-comment
+_DEPLETED_NOTICE = (
+    "⚠ agent executor error: generating and executing: Error 402, Message: Your prepayment credits are depleted. "
+    "Please go to AI Studio to manage your project and billing. Status: RESOURCE_EXHAUSTED"
+)
 _FAKE_AGY = """#!{python}
 import json
 import os
@@ -62,7 +67,10 @@ for line in sys.stdin:
             ledger.write(json.dumps(record) + "\\n")
     if request["method"] == "session/prompt":
         exhausted = os.path.isfile({ledger!r} + ".exhausted")
+        depleted = os.path.isfile({ledger!r} + ".depleted")
         text = "\\n⚠ Weekly quota reached. Resets in 120h0m0s.\\n" if exhausted and not api else "状態: completed"
+        if depleted and api:
+            text = {depleted_notice!r}
         chunk = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": text}}}}
         notice = {{"method": "session/update", "params": {{"sessionId": identifier, "update": chunk}}}}
         print(json.dumps({{"jsonrpc": "2.0", **notice}}), flush=True)
@@ -79,7 +87,9 @@ class _Agy:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         fake = bin_dir / "agy"
-        fake.write_text(_FAKE_AGY.format(python=sys.executable, ledger=str(self.ledger)), encoding="utf-8")
+        fake.write_text(
+            _FAKE_AGY.format(python=sys.executable, ledger=str(self.ledger), depleted_notice=_DEPLETED_NOTICE), encoding="utf-8"
+        )
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
         monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
@@ -93,6 +103,9 @@ class _Agy:
 
     def exhaust_subscription(self) -> None:
         pathlib.Path(str(self.ledger) + ".exhausted").touch()
+
+    def deplete_credits(self) -> None:
+        pathlib.Path(str(self.ledger) + ".depleted").touch()
 
     def launches(self) -> list[dict[str, Any]]:
         if not self.ledger.exists():
@@ -335,6 +348,7 @@ async def test_remaining_subscription_starts_unchanged(
         ("gemini-4-neon", ("credits",), True, ("credits", "subscription")),
         ("gemini-4-neon", ("payg",), True, ("payg", "subscription", "credits")),
         ("gemini-4-neon", (), False, ("subscription",)),
+        ("gemini-4-neon", ("credits", "subscription"), False, ("subscription", "credits")),
         ("claude-sonnet-5-5", ("subscription",), True, ("subscription",)),
         (None, (), True, ("subscription",)),
     ],
@@ -352,3 +366,42 @@ def test_agy_payment_order(
     monkeypatch.setattr(config_resolution, "_decided_payments", lambda _engine: decided)
     assert config_resolution.agy_payments(model) == expected
     assert config_resolution.agy_payment(model) == expected[0]
+
+
+@pytest.mark.parametrize("subscription", ["remaining", "exhausted"])
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subscription: str
+) -> None:
+    """20261216-110703-001の完成条件1・2: 特典の402を残高不足として記録し、同じ候補をサブスクリプションで起動し直す。
+
+    判断が`payment: credits`のまま残る間の後続の起動もサブスクリプションで起動する。
+    サブスクリプションも枯渇していれば、起動し直さずに次の候補へ進む。  pyfltr: allow-comment
+    """
+    agy = _Agy(tmp_path, monkeypatch)
+    _register_key()
+    _use_candidates(monkeypatch, "decision", "agy:gemini-4-neon/medium,claude:opus/medium")
+    monkeypatch.setattr(
+        config_resolution, "_decided_payments", lambda engine: ("credits", "subscription") if engine == "agy" else ()
+    )
+    usage_control.synchronize(usage_control.local_store())
+    agy.deplete_credits()
+    if subscription == "exhausted":
+        _exhaust(agy, "observation")
+    async with _manager() as manager:
+        response = await manager.start("execute", "作業", str(tmp_path))
+        if subscription == "exhausted":
+            assert response["engine"] == "claude"
+        else:
+            assert (response["engine"], response["model"]) == _GEMINI[:2]
+            session = await _finished(manager, response)
+            assert (session.gemini_connection, session.status) == (None, "completed"), session.error
+            following = await _finished(manager, await manager.start("execute", "続きの作業", str(tmp_path)))
+            assert (following.gemini_connection, following.status) == (None, "completed"), following.error
+    assert not usage_control.credits_available(_KEY)
+    snapshot = usage_control.synchronize(usage_control.local_store())
+    row = next(row for row in snapshot.permissions if row.account.account.product == "agy")
+    assert "credits" not in row.connection_refs
+    expected = [True] if subscription == "exhausted" else [True, False, False]
+    assert [launch["api"] for launch in agy.launches()] == expected
