@@ -47,6 +47,7 @@
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たるときは、比較に依らず`integration_ready`の前に次を済ませる。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
    その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。
+   `atk run-script lane-run`のレーンでは、この範囲試験と手順2を`scripts/lane_candidate.py`がまとめて実行する。
 2. 統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
    統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告し、当たった条件を統合準備の記録へ残す。
    更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。

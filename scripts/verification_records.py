@@ -214,14 +214,14 @@ def _has_inherited_impact_success(repo_root: pathlib.Path, head: str, base_commi
     return False
 
 
-def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -> int:
-    """統合時検証でPythonファイル・役割文書変更に対する範囲試験の成功記録を照合する。  pyfltr: allow-comment"""
+def head_without_impact_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
+    """範囲試験が要る変更なのに成功記録の無い候補HEADを返す。記録が要らないか、あればNone。  pyfltr: allow-comment"""
     diff_proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_commit, "HEAD", "--")
     if diff_proc.returncode != 0:
-        return 0
+        return None
     changed = [name for name in diff_proc.stdout.split("\0") if name]
     if not requires_impact_record(changed):
-        return 0
+        return None
     head_proc = _git(repo_root, "rev-parse", "--verify", "HEAD")
     head = head_proc.stdout.strip()
     if (
@@ -229,9 +229,16 @@ def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -
         and head
         and (has_impact_success(repo_root, head) or _has_inherited_impact_success(repo_root, head, base_commit))
     ):
+        return None
+    return head or "不明"
+
+
+def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -> int:
+    """統合時検証でPythonファイル・役割文書変更に対する範囲試験の成功記録を照合する。  pyfltr: allow-comment"""
+    if (head := head_without_impact_record(repo_root, base_commit)) is None:
         return 0
     print(
-        f"統合の検証: 候補HEAD {head or '不明'} にPythonファイルまたは役割文書"
+        f"統合の検証: 候補HEAD {head} にPythonファイルまたは役割文書"
         "（agent-toolkit/skills/delegate/roles/*.subagent.md）の変更が含まれるが、"
         "範囲試験の成功記録が無い。\n"
         "次の操作: 候補HEADで `uv run --frozen python scripts/lane_pytest_impact.py` を実行する。"

@@ -1,4 +1,4 @@
-"""通常AWI1件の下調べ・実装・レビュー・直し・統合を、レーンの作業ツリーで順に進める。  pyfltr: allow-comment
+"""通常AWI1件の下調べ・実装・検証・レビュー・直し・統合を、レーンの作業ツリーで順に進める。  pyfltr: allow-comment
 
 工程の順序とモデルの根拠は`docs/development/design-process-loop-llm-orchestrator.md`「1件を進めるコマンド」にある。
 """
@@ -10,13 +10,16 @@ import contextlib
 import copy
 import datetime
 import io
+import itertools
 import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import time
+import tomllib
 import typing
 import uuid
 from collections.abc import Callable, Generator, Sequence
@@ -30,8 +33,9 @@ _MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi"
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
 _READ_TOOLS = "Bash,Read"
 _WRITE_TOOLS = "Bash,Read,Edit,Write"
-_BUDGETS = {"read": 1, "work": 8, "review": 3, "fix": 5, "check": 3}
-_OUTPUT_LENGTHS = {"read": "30000", "work": "10000", "fix": "10000"}
+_BUDGETS = {"read": 1, "work": 8, "repair": 5, "review": 3, "fix": 5, "check": 3}
+_WRITES = ("work", "repair", "fix")
+_OUTPUT_LENGTHS = {"read": "30000", **dict.fromkeys(_WRITES, "10000")}
 _DENIED = (
     "Bash(git push:*)",
     "Bash(ssh:*)",
@@ -41,6 +45,7 @@ _DENIED = (
     "Bash(uv run --frozen atk:*)",
 )
 _TARGET_ADVANCE_LIMIT = 5
+_FAILURE_LENGTH = 6000
 _CANNOT_CONTINUE = re.compile(r"[\W_]*続行できない[:：]")
 _VERDICT = re.compile(r"^[\W_]*判定[:：]\s*[*`]*(合格|修正要)", re.MULTILINE)
 _WATCH = re.compile(r"監視: source=([^\s`]+)")
@@ -277,7 +282,7 @@ class _Run:
     ) -> dict[str, typing.Any]:
         self.check_quota(name)
         session_id = resume or str(uuid.uuid4())
-        tools = _WRITE_TOOLS if name in {"work", "fix"} else _READ_TOOLS
+        tools = _WRITE_TOOLS if name in _WRITES else _READ_TOOLS
         step = self.begin(name, model, session_id)
         prompt_path = self.output_path(".prompt.md")
         prompt_path.write_text(prompt, encoding="utf-8")
@@ -355,6 +360,8 @@ class _Run:
         """レビューか直しの確認を1回行い、判定を読む。  pyfltr: allow-comment"""
         diff = self.git("diff", base, written["head"])
         material = f"# 差分（{base}..{written['head']}）\n\n{diff}\n\n# 実装の担当の返却\n\n{_text(written)}\n"
+        if command := self.verification():
+            material += f"\n# 検証\n\n`{shlex.join(command)}`はこのHEADで成功した。同じ範囲の試験を実行し直さない。\n"
         resume = session_id if _has_conversation(session_id) else None
         if name == "check":
             material = (
@@ -368,12 +375,81 @@ class _Run:
 
         return self.claude(name, "sonnet", prompt, resume=resume, check=check)
 
+    def verification(self) -> list[str]:
+        """プロジェクトが統合の前に求める検証のargvを返す。定めがなければ空。  pyfltr: allow-comment"""
+        path = self.worktree / "pyproject.toml"
+        if not path.is_file():
+            return []
+        tool = tomllib.loads(path.read_text(encoding="utf-8")).get("tool", {})
+        argv = tool.get("agent-toolkit", {}).get("lane-run", {}).get("verification", [])
+        if not isinstance(argv, list) or not all(isinstance(value, str) and value for value in argv):
+            raise ValueError("[tool.agent-toolkit.lane-run]のverificationは空でない文字列のargv配列で指定する")
+        return [*argv, self.git("merge-base", self.target, "HEAD")] if argv else []
+
+    def run_verification(self) -> str | None:
+        """今のHEADで検証を実行し、失敗した時だけ出力の末尾と全文の所在を返す。  pyfltr: allow-comment"""
+        if not (command := self.verification()):
+            return None
+        path = self.output_path(".log")
+        with path.open("a", encoding="utf-8") as log:
+            log.write(f"$ {shlex.join(command)}\n")
+            log.flush()
+            returncode = subprocess.run(
+                command,
+                cwd=self.worktree,
+                env=_child_environment("verify"),
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+                pass_fds=(self.lock,) if os.name == "posix" else (),
+            ).returncode
+        if not returncode:
+            return None
+        tail = path.read_text(encoding="utf-8", errors="replace")[-_FAILURE_LENGTH:]
+        return f"`{shlex.join(command)}`が終了{returncode}で失敗した。出力の全文: {path}\n{tail}"
+
+    def verify(self) -> str | None:
+        head = self.git("rev-parse", "HEAD")
+        passed = any(step["step"] == "verify" and step["status"] == "done" and step["head"] == head for step in self.steps)
+        if passed or not self.verification():
+            return None
+        step = self.begin("verify", None, None)
+        failure = self.run_verification()
+        step["output"] = str(self.output_path(".log"))
+        self.end(step, "done" if failure is None else "failed")
+        return failure
+
+    def verified(self, written: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        """実装か直しの結果を検証に通し、失敗は同じ会話が1回だけ直す。合格した書き込みの工程を返す。  pyfltr: allow-comment"""
+        following = itertools.takewhile(lambda step: step["step"] != "fix", self.steps[self.steps.index(written) + 1 :])
+        repairs = [step for step in following if step["step"] == "repair"]
+        repaired = next((step for step in repairs if step["status"] == "done"), None)
+        # 直しの途中で止まった時は、残った変更があるため検証せずに直しを続ける。  pyfltr: allow-comment
+        failure = "" if repairs and repaired is None else self.verify()
+        if failure is None:
+            return repaired or written
+        if repaired is None:
+            request = (
+                "統合の前の検証が失敗した。原因を直し、試し、commitして、手順の「返すもの」を変更の全体について返す。"
+                f"\n\n# 検証の結果\n\n{failure or self.last_failure()}\n"
+            )
+            repaired = self.write("repair", written["model"], written["session_id"], request)
+            failure = self.verify()
+            if failure is None:
+                return repaired
+        raise _Blocked("verify", "other", failure)
+
+    def last_failure(self) -> str:
+        step = next(step for step in reversed(self.steps) if step["step"] == "verify")
+        return f"出力の全文: {step['output']}\n{_text(step)[-_FAILURE_LENGTH:]}"
+
     def develop(self) -> tuple[dict[str, typing.Any], dict[str, typing.Any]]:
         """下調べからレビューの合格まで進め、最後の実装の工程と、合格を出した工程を返す。  pyfltr: allow-comment"""
         model = self.data["model"]
         if self.completed("read") is None:
             self.claude("read", "haiku", self.manual("reader"))
-        written = self.completed("work") or self.write("work", model)
+        written = self.verified(self.completed("work") or self.write("work", model))
         base = self.git("merge-base", self.target, written["head"])
         verdict = review = self.completed("review") or self.judge("review", written, base, None)
         # Sonnetの直しで修正要が残った時だけ、Opusが同じ会話を引き継いでもう1回直す。  pyfltr: allow-comment
@@ -384,14 +460,14 @@ class _Run:
             request = (
                 f"レビューの指摘を直し、試し、commitして、手順の「返すもの」を返す。\n\n# レビューの結果\n\n{_text(verdict)}\n"
             )
-            written = self.completed("fix", index) or self.write("fix", fixer, written["session_id"], request)
+            written = self.verified(self.completed("fix", index) or self.write("fix", fixer, written["session_id"], request))
             verdict = self.completed("check", index) or self.judge("check", written, before, review["session_id"])
         if not _passed(verdict):
             raise _Blocked(verdict["step"], "other", f"直した後も修正要が残った:\n{_text(verdict)}")
         return written, verdict
 
     def write_manifest(self, target: pathlib.Path, verdict: dict[str, typing.Any]) -> pathlib.Path:
-        written = [step for step in self.steps if step["step"] in {"work", "fix"} and step["status"] == "done"]
+        written = [step for step in self.steps if step["step"] in _WRITES and step["status"] == "done"]
         span = f"{self.registration['initial_head']}..{written[-1]['head']}"
         trailer = ("--fixed-strings", f"--grep=WI: {self.wi}")
         subjects = self.git("log", "--first-parent", "--no-merges", "--reverse", "--format=%s", *trailer, span)
@@ -482,6 +558,8 @@ class _Run:
             if not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
                 self.merge_target()
             head = self.git("rev-parse", "HEAD")
+            if head != written["head"] and (failure := self.run_verification()):
+                raise _Blocked("integrate", "other", f"統合先を取り込んだ後の検証が失敗した: {failure}")
             reviewed = ["--reviewed-head", head]
             if state and state.get("new_head", state["old_head"]) == head:
                 reviewed = ["--reviewed-head", state["input"]["reviewed_head"]]
@@ -564,7 +642,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="atk run-script lane-run",
         description=(
-            "レーンに割り当てた通常AWI1件を、下調べ・実装・レビュー・直し・統合の順に終わりまで進める。"
+            "レーンに割り当てた通常AWI1件を、下調べ・実装・検証・レビュー・直し・統合の順に終わりまで進める。"
+            "検証は、作業ツリーのpyproject.tomlの[tool.agent-toolkit.lane-run]のverification（argv配列）の末尾に"
+            "統合先との分岐点のOIDを付けて実行し、定めがなければ省く。"
             "止まった後に同じコマンドを実行すると、終えた工程を繰り返さずに続ける。"
             "標準出力の最後の行は、報告を保存した時は`報告: <JSONの絶対パス>`、"
             "何も起動せずに断った時は`続行できない区分: 未起動（<理由>）`になる。"

@@ -212,13 +212,21 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 | --- | --- | --- | --- | --- |
 | 1 | 下調べ（`read`） | Haiku | 1 | 新規 |
 | 2 | 実装（`work`） | OpusかSonnet | 8 | 新規 |
-| 3 | レビュー（`review`） | Sonnet | 3 | 新規 |
-| 4 | 直し（`fix`、修正要の時だけ） | 実装と同じ | 5 | 実装の続き |
-| 5 | 直しの確認（`check`、直した時だけ） | Sonnet | 3 | レビューの続き |
-| 6 | 統合（`integrate`） | なし | なし | `atk lane integrate` |
+| 3 | 検証（`verify`、プロジェクトの定めがある時だけ） | なし | なし | なし |
+| 4 | 検証の失敗の直し（`repair`、失敗した時だけ） | 実装と同じ | 5 | 実装の続き |
+| 5 | レビュー（`review`） | Sonnet | 3 | 新規 |
+| 6 | 直し（`fix`、修正要の時だけ） | 実装と同じ | 5 | 実装の続き |
+| 7 | 直しの確認（`check`、直した時だけ） | Sonnet | 3 | レビューの続き |
+| 8 | 統合（`integrate`） | なし | なし | `atk lane integrate` |
 
-Sonnetの実装で直しの確認も修正要なら、Opusが実装の会話を引き継いで4と5をもう1回行う。
+Sonnetの実装で直しの確認も修正要なら、Opusが実装の会話を引き継いで6と7をもう1回行う。
 それでも修正要が残れば統合しない。
+
+3は、`pyproject.toml`の`[tool.agent-toolkit.lane-run]`の`verification`を、実装と直しの後と、統合先を取り込んだ後に実行する。
+失敗は4で1回だけ直し、取り込んだ後の失敗は直さずに止まる。
+担当に実行させないのは、dotfilesの範囲試験（`scripts/lane_candidate.py`）が10分を超えることがあり、1回の呼び出しの上限に収まらないためである。
+`lane-integration`の`verification`に含めないのは、レビューの後に見つかった失敗を直すとレビューをやり直すためである。
+同じ表に置かないのは、`atk lane integrate`の旧版が`lane-integration`の知らないキーを拒否し、反映前のオーケストレーターがこの変更を統合できなくなるためである。
 
 - 工程は`claude -p`で直接起動する。
   `agents_server`の`task`・`delegate`では担当用の案内と手順書が読み込まれ、下の試しの条件と変わるためである。

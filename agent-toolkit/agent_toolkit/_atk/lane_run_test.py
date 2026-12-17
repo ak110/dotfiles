@@ -238,6 +238,70 @@ def test_sonnet_gets_one_more_fix_by_opus(lane: _Lane) -> None:
     assert [step["model"] for step in lane.data()["steps"] if step["step"] in {"work", "fix"}] == ["sonnet", "sonnet", "opus"]
 
 
+_CHECKED = """\
+import pathlib, sys
+with pathlib.Path({log!r}).open("a") as stream:
+    print(sys.argv[1], file=stream)
+value = pathlib.Path("src/first.py").read_text()
+print("値:", value)
+raise SystemExit(value == "fail\\n")
+"""
+
+
+def _require_verification(lane: _Lane) -> pathlib.Path:
+    """統合の前の検証を定めたプロジェクトにし、検証が受けたOIDの記録先を返す。  pyfltr: allow-comment"""
+    log, script = lane.root / "verified.txt", lane.root / "candidate.py"
+    script.write_text(_CHECKED.format(log=str(log)), encoding="utf-8")
+    policy = f"{_VERIFICATION}[tool.agent-toolkit.lane-run]\nverification = {json.dumps([sys.executable, str(script)])}\n"
+    (lane.flow.repo / "pyproject.toml").write_text(policy, encoding="utf-8")
+    git_repository.commit_all(lane.flow.repo, "統合の前の検証を足す")
+    git_repository.run_git(lane.worktree, "merge", "--quiet", "--ff-only", "main")
+    return log
+
+
+def test_required_verification_is_repaired_before_review(lane: _Lane) -> None:
+    log = _require_verification(lane)
+    base = git_repository.git_output(lane.flow.repo, "rev-parse", "HEAD")
+    _advance_target(lane.flow)
+    target = git_repository.git_output(lane.flow.repo, "rev-parse", "HEAD")
+    lane.respond(_RESEARCH, lane.work("fail\n"), _OVER_BUDGET, lane.work("0\n"), _REJECT, lane.work("1\n"), _PASS)
+    code, out = lane.run()
+    assert code != 0
+    report = _report(out)
+    assert report.blocker is not None and "工程: repair。" in report.blocker.detail
+    code, out = lane.run()
+    assert code == 0, out
+    assert lane.statuses() == [
+        *(
+            ("read", "done"),
+            ("work", "done"),
+            ("verify", "failed"),
+            ("repair", "failed"),
+            ("repair", "done"),
+            ("verify", "done"),
+        ),
+        *(("review", "done"), ("fix", "done"), ("verify", "done"), ("check", "done"), ("integrate", "done")),
+    ]
+    _read, work, stopped, repair, review, *_rest = lane.calls()
+    assert work["session"] == stopped["session"] == repair["session"]
+    assert "値: fail" in stopped["prompt"] and "値: fail" in repair["prompt"]
+    assert "+0" in review["prompt"] and "このHEADで成功した" in review["prompt"]
+    # 統合先を取り込んだ候補も、統合の前に検証する。  pyfltr: allow-comment
+    assert log.read_text(encoding="utf-8").splitlines() == [base, base, base, target]
+
+
+def test_verification_failing_after_repair_is_reported(lane: _Lane) -> None:
+    _require_verification(lane)
+    lane.respond(
+        _RESEARCH, lane.work("fail\n"), _answer("直した", files={"src/other.py": "1\n"}, commit=f"fix: a\n\nWI: {lane.wi}")
+    )
+    code, out = lane.run()
+    assert code != 0
+    report = _report(out)
+    assert report.blocker is not None and "工程: verify。" in report.blocker.detail and "値: fail" in report.blocker.detail
+    assert len(lane.calls()) == 3
+
+
 def _refuse_dirty(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
     (lane.worktree / "left.txt").write_text("残り", encoding="utf-8")
 
