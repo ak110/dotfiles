@@ -258,8 +258,9 @@ def test_records_of_different_commits_are_not_merged(tmp_path: pathlib.Path) -> 
 _TESTSCOPE_NODE = "scripts/ci_pytest_select_test.py::test_selects_only_tests_that_ran_the_changed_code"
 
 
+@pytest.mark.parametrize("preset_timeout", [None, "300"])
 def test_selected_tests_run_in_the_project_environment_with_testscope_and_auto_selection_off(
-    tmp_path: pathlib.Path, monkeypatch
+    tmp_path: pathlib.Path, monkeypatch, preset_timeout: str | None
 ) -> None:
     """選んだ試験はプロジェクトの環境で、testscopeの置き場所を足し、自動の選定を止めて実行する。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).parent.parent
@@ -280,6 +281,10 @@ def test_selected_tests_run_in_the_project_environment_with_testscope_and_auto_s
     monkeypatch.setattr(lane_pytest_impact.verification_records, "has_tracked_diff", lambda _root: False)
     monkeypatch.setattr(lane_pytest_impact.verification_records, "record_impact_success", lambda *_args, **_kwargs: None)
     monkeypatch.chdir(root)
+    if preset_timeout is None:
+        monkeypatch.delenv("PYTEST_TIMEOUT", raising=False)
+    else:
+        monkeypatch.setenv("PYTEST_TIMEOUT", preset_timeout)
 
     assert lane_pytest_impact.main(["--records", str(tmp_path)]) == 0
 
@@ -289,6 +294,7 @@ def test_selected_tests_run_in_the_project_environment_with_testscope_and_auto_s
     assert env is not None
     assert env["TESTSCOPE"] == "off"
     assert env["PYTHONPATH"].split(os.pathsep)[0] == str(sites[0])
+    assert env["PYTEST_TIMEOUT"] == (preset_timeout or "60")
 
 
 def test_testscope_alone_is_installed_into_the_given_place(tmp_path: pathlib.Path, monkeypatch) -> None:
