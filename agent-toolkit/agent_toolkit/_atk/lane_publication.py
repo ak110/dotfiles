@@ -486,6 +486,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     covered: set[str] = set()
     corrections: set[str] = set()
     returned: dict[str, set[str]] = {}
+    partial_continues: set[str] = set()
     notes = locations.private_notes_root()
     revision = lane_records.git(notes, "rev-parse", "HEAD")
     files: dict[pathlib.Path, bytes] = {}
@@ -541,10 +542,13 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         if carried := _carried_wis(work, path, processed, state["integrated_head"], args.base, trailers, files):
             processed = [wi for wi in processed if wi not in carried]
             excluded.update(carried)
+        sent = commits & outgoing
+        if returned_no_commit := lane_publication_dependencies.returned_without_commits(rows, processed, trailers, sent):
+            processed = [wi for wi in processed if wi not in returned_no_commit]
+            excluded.update(returned_no_commit)
         for wi, deps in lane_publication_dependencies.returned_to_inbox(rows, processed).items():
             returned.setdefault(wi, set()).update(deps)
         group = list(processed)
-        sent = commits & outgoing
         contribution = contributions[path]
         # pyfltr: allow-comment 自分の寄与を包む代表の範囲は除き、集約した他レーンの寄与を修正の出所の候補から外す。
         foreign = set().union(*(other for key, other in contributions.items() if key != path and not contribution <= other))
@@ -648,6 +652,17 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
             )
             deferred += [wi for wis in earlier_deferred({*processed, *deferred}) for wi in wis]
             group.extend(wi for wi in deferred if wi not in processed)
+            partial = [
+                wi
+                for wi, row in rows.items()
+                if row.get("partial_continue") is True
+                and wi in assigned[path]
+                and not row["commands"]
+                and wi not in group
+                and trailers.get(wi, set()) & contribution
+            ]
+            partial_continues.update(partial)
+            group.extend(partial)
             fixes = _correction_wis(
                 work, assigned[path], state["integrated_head"], rows, group, contribution, trailers, args.base, foreign
             )
@@ -685,6 +700,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         parts,
         files,
         returned,
+        partial_continues,
     )
     _check_origin(work, repository, args.branch)
     if (

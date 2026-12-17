@@ -40,6 +40,10 @@
   統合の前に保存する再開記録は`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の延期adoptの項に従う。
 - `上流待ちで差し戻す`: オーケストレーターが添えた上流のファイル名を使い、`commands`に`atk wi set-dependencies <WI> --add <上流のファイル名>`と`atk wi return-to-inbox <WI>`を置き、`processed_wis`に入れる。
   指定書式は`<元WI>: 上流待ちで差し戻す（<上流WI>）`とする（`agent-toolkit:process-wi-selection/SKILL.md`「レーン分けと配分」）。
+- `成果を送らずに戻す`: `commands`の最後を`atk wi return-to-inbox <WI>`（`--recheck`・`--cooldown-until`付きを含む）または`atk wi hold <WI>`とし、`processed_wis`に入れる。
+  送信範囲にそのWIのtrailerを持つcommitが無い場合、公開前検収はこのWIを公開集合から外す。
+- `途中成果を送って処理を続ける`: 実装の工程が残り`processing`のまま処理を続けるWIのtrailer付きcommitを含めるときは、manifestの該当WIの行に`commands: []`と`"partial_continue": true`を置き、`processed_wis`に入れない。
+  公開前検収はこのWIを公開集合に含め、`processing`と（担当停止で解放された）`inbox`の両方を受け付ける。
 - 値を指定しない項目: 実行レビューの結果に従い、`atk wi adopt`か`atk wi reject`を置いて`processed_wis`に入れる。
 
 <!-- return-contract:lane-integration:start -->
