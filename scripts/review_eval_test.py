@@ -199,7 +199,7 @@ def test_prepare_rebuilds_worktree_and_launch_values(tmp_path, monkeypatch, caps
     assert table.with_suffix(".score.json").exists()
 
 
-@pytest.mark.parametrize("form", ["list", "paragraph", "legacy"])
+@pytest.mark.parametrize("form", ["list", "paragraph", "legacy", "appendix-only"])
 @pytest.mark.parametrize("supplement_form", ["list", "paragraph", "ordered", "zero"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -228,9 +228,14 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     (entries / "20261001-000000-001.md").write_text(
         head
         + "# 新形式の要求\n\n目的の段落。\n続きの行。\n\n"
-        + ("## 反映内容と反映先\n" + reflection if form != "legacy" else "")
+        + ("## 反映内容と反映先\n" + reflection if form in {"list", "paragraph"} else "")
         + "\n## 完成条件\n\n"
-        + supplements,
+        + supplements
+        + (
+            "\n## 追記: 出力を含める\n\n### 反映内容と反映先（追加）\n\n1. 追記の出力を残す。\n"
+            if form == "appendix-only"
+            else ""
+        ),
         encoding="utf-8",
     )
     (entries / "20261001-000000-002.md").write_text(head + "# 旧形式\n## 実現性\n可能\n## 完成条件\n- 条件\n", encoding="utf-8")
@@ -288,12 +293,16 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     if form == "legacy":
         assert f"| {first_number + 2} | 主要完成状態 | 新形式の要求 目的の段落。 続きの行。 | H1と冒頭 |" in contract
         assert contract.count("| 主要完成状態 |") == 1
+    elif form == "appendix-only":
+        assert f"| {first_number + 2} | 主要完成状態 | 1. 追記の出力を残す。 | 20261001-000000-001.md 反映内容1 |" in contract
+        assert contract.count("| 主要完成状態 |") == 1
+        assert "H1と冒頭" not in contract
     else:
         assert "ファイルAを変更する。" in contract
         assert "続く段落も保持する。" in contract if form == "list" else "続きの行も保持する。" in contract
         if form == "list":
             assert "入れ子の具体成果。" in contract
-            assert "背景の説明。" not in contract
+            assert f"| {first_number + 4} | 主要完成状態 | 背景の説明。 | 20261001-000000-001.md 反映内容3 |" in contract
         assert "| 20261001-000000-001.md 反映内容1 |" in contract
         assert f"| 20261001-000000-001.md | {first_number + 3} | 主要完成状態 |" in contract
         assert "ファイルB \\| 文書を更新する。" in contract
