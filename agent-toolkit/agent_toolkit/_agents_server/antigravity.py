@@ -11,6 +11,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     context_usage,
     engine_availability,
+    gemini,
     launch_requests,
     result_projection,
     resume_waits,
@@ -359,8 +360,10 @@ class AntigravityManager(CliTurnManager):
         if payload.get("method") == "session/update":
             await self._update(session, payload.get("params"))
         elif isinstance(body := payload.get("result"), dict):
-            if session.gemini_connection and session.agent_message.lstrip("⚠ \n").startswith(
-                ("HTTP 402", "402 Payment Required")
+            if (
+                session.gemini_connection
+                and not session.model_output_observed
+                and gemini.payment_required_notice(session.agent_message)
             ):
                 raise DelegateBackendError("Gemini API: HTTP 402")
             usage = body.get("usage")
@@ -400,13 +403,14 @@ class AntigravityManager(CliTurnManager):
                 session.agent_message += text
                 # 上限の通知になりうる最終行はモデル出力に数えず、起動の判定を終了まで待たせる。 pyfltr: allow-comment
                 pending = antigravity_cli.quota_notice_pending(session.agent_message)
-                session.model_output_observed = session.model_output_observed or not pending
+                if not pending:
+                    session.observe_model_output()
                 session.set_progress(session.agent_message)
                 await self._notify_waiters()
         elif kind in {"tool_call", "agent_thought_chunk"}:
             if kind == "tool_call":
                 self._new_text.add(session.session_id)
-            session.model_output_observed = True
+            session.observe_model_output()
             await self._notify_waiters()
 
 

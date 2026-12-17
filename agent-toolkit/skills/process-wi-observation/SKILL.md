@@ -34,7 +34,6 @@ description: >
   不具合単位を持つAWIの採用は`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3・4に従う。
   延期adoptのWIも実装commitに`WI:` trailerを付け、統合の前に、承認HEADまでの未公開の実装commitを書いた再開記録を保存する（`atk lane integrate`が報告の受理と同じ条件で照合する）。
   統合後・送信前に欠落が分かったら、補正commitを`--reviewed-head`に渡して同じレーンで`atk lane integrate`を再実行する（統合先が他のレーンの統合で進んでいてもよい）。
-  選定原本のない割当では、未送信の前回の最終化記録が所有登録の履歴（`unsent_finalizations`）へ移り、`check-lane-publication`が前回と今回の統合を合わせて照合する。
 - 調査で前提・方針・完成条件が変わったら、経緯を追記せず、write-planの「詳細化」に従い`atk wi edit <AWI> --body-file <原稿>`で該当する節を現在の内容に書き直す。
   目的・方針・対象のいずれかが変わったら表題（H1）も書き直す。
 - 再開記録は、`## 反映後の観測の再開記録`の見出し、再開区分の行、詳細を書いた原稿を`atk wi edit <AWI> --append --body-file <原稿>`で保存する。

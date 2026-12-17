@@ -324,7 +324,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-block-end: var(--space-2);
+  margin-block-start: var(--space-2);
 }
 #process-loop-intervene { margin-inline-start: auto; }
 #process-loop-status [role="tablist"] { display: flex; }
@@ -342,9 +342,17 @@
 #process-loop-status dl { margin-block: 0; }
 #process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
 #process-loop-status-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+#process-loop-status-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 #process-loop-status-summary dt { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 #process-loop-status-summary dd { font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }

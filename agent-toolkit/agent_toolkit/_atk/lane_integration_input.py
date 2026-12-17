@@ -14,7 +14,7 @@ from agent_toolkit._atk import lane_integration_steps, lane_plan_save, plans_sav
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common import display_time
-lazy from agent_toolkit._atk import lane_deferred, lane_publication
+lazy from agent_toolkit._atk import lane_deferred
 
 
 def integration_input_digest(identity: dict[str, typing.Any]) -> str:
@@ -235,7 +235,6 @@ def integration_input(
                 issues.append(_wi_set_mismatch(record, names, expected))
         if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
             _check_unprocessed_wis(manifest, issues)
-            _check_reprocessed_wis(args, record, manifest, issues, target=target)
     if requires_verification is not None and verification == [] and requires_verification(manifest):
         issues.append("merge後の検証argvがmanifestに無い: verificationへ指定する")
     if issues:
@@ -283,49 +282,6 @@ def _check_unprocessed_wis(manifest: dict[str, typing.Any], issues: list[str]) -
             f"処置していない保留・未着手のWIがある: {', '.join(found)}。"
             "processed_wisに今回処置したWIだけを明示し、それらのWIを含めない"
         )
-
-
-def _check_reprocessed_wis(
-    args: argparse.Namespace,
-    record: dict[str, typing.Any],
-    manifest: dict[str, typing.Any],
-    issues: list[str],
-    *,
-    target: pathlib.Path,
-) -> None:
-    """前回までの統合で処置済みのWIを、当回の処置済みWIとして重ねた入力を拒否する。
-
-    重ねた入力を最終化すると、前便で公開・延期したWIが当回の公開集合に入り、公開前検査が通らなくなる。
-    所有登録は最終化の後に直せないため、統合の入力の時点で止める。
-    同じ入力での再開、選定原本が未処置へ戻した再オープン、前回の未送信の最終化の処置済みWIを重ねる入力
-    （前回の統合結果を追跡refが含まない場合。前回の記録は未送信の履歴へ移り、公開前検査が重複を1件にまとめる）は、
-    正規に再び処置する経路として照合から外す。送信済みの前回分を重ねる入力は拒否する。
-
-    pyfltr: allow-comment
-    """
-    integration = record.get("integration") or {}
-    prior = set(record.get("processed_wis", [])) & set(_lane_records.allocation(record)["processed_wis"])
-    if integration.get("phase") in _SAVED_INPUT_PHASES:
-        saved = integration["input"]
-        if manifest_snapshot(manifest) == manifest_snapshot(saved["manifest"]):
-            return
-        head = integration.get("integrated_head")
-        if (
-            integration["phase"] == "finalized"
-            and not saved["no_merge"]
-            and not args.no_merge
-            and isinstance(head, str)
-            and lane_publication.unpublished_reason(target, args.target_branch, head) is not None
-        ):
-            prior -= set(processed_wis(saved["manifest"]))
-    if not (duplicated := sorted(set(processed_wis(manifest)) & prior)):
-        return
-    remedy = (
-        "processed_wisに当回の処置分だけを入れ、前回までに処置したWIはwisにcommands: []で並べる"
-        if "processed_wis" in manifest
-        else "processed_wisを省くとwisの全件を処置済みとして扱うため、当回の処置分だけをprocessed_wisに明示する"
-    )
-    issues.append(f"processed_wisに前回までの統合で処置済みのWIがある: {', '.join(duplicated)}。{remedy}")
 
 
 def _restore_finalization_wis(

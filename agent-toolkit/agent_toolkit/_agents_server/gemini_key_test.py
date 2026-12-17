@@ -126,18 +126,31 @@ for line in sys.stdin:
         case "session/prompt":
             while os.path.isfile({ledger!r}+".hold"):
                 time.sleep(0.01)
+            text = "状態: completed"
             if api and billing["mode"]=="prepay" and billing["purchased"]==0:
-                emit(id=message["id"],error={{"code":402,"message":"Payment Required"}})
-                continue
-            update = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": "状態: completed"}}}}
+                if billing.get("rejection") == "jsonrpc":
+                    emit(id=message["id"],error={{"code":402,"message":"Payment Required"}})
+                    continue
+                # 実機のagy acpは402をJSON-RPCのerrorでなく、警告文とend_turnで返す（2026-12-16のACPイベントログ）。
+                text = (
+                    "⚠ agent executor error: generating and executing: Error 402, "
+                    "Message: Your prepayment credits are depleted. Status: RESOURCE_EXHAUSTED"
+                )
+            elif billing.get("mention"):
+                text = "状態: completed\\n前回の失敗はError 402（前払い残高の不足）だった。"
+            update = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": text}}}}
             emit(method="session/update", params={{"sessionId": identifier, "update": update}})
             emit(id=message["id"], result={{"stopReason": "end_turn"}})
 """
 
 
-def _install(tmp_path: Path, monkeypatch, kind: str, *, balance: int = 5) -> Path:
+def _install(
+    tmp_path: Path, monkeypatch, kind: str, *, balance: int = 5, rejection: str = "notice", mention: bool = False
+) -> Path:
     ledger = tmp_path / "ledger.jsonl"
     state = {
+        "rejection": rejection,
+        "mention": mention,
         "account": "one",
         "benefit_account": "one",
         "mode": "prepay",
@@ -238,8 +251,13 @@ async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
 
 
 @pytest.mark.asyncio
-async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch):
-    ledger = _install(tmp_path, monkeypatch, "credits", balance=0)
+@pytest.mark.parametrize("rejection", ["notice", "jsonrpc"])
+async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch, rejection):
+    """402を残高不足として観測し、形式の回復で2ターン目を送らない。
+
+    実機の警告文とJSON-RPCのerrorの両方を受ける。  pyfltr: allow-comment
+    """
+    ledger = _install(tmp_path, monkeypatch, "credits", balance=0, rejection=rejection)
     assert _main(tmp_path, "config", "set", _KEY, "dummy-credits") == 0
     now = time.time()
     for trial in range(2):
@@ -251,7 +269,8 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
                 async with asyncio.timeout(10):
                     while not session.terminal:
                         await asyncio.sleep(0.01)
-        assert session.status == "failed" and "402" in str(session.error)
+        assert session.status == "failed" and "HTTP 402" in str(session.error)
+        assert session.turn_seq == 1, "402は形式違反として次のturnで回復しない"
         assert usage_control.review_due()
         assert "credits" not in _refs()
         if trial == 0:
@@ -324,3 +343,32 @@ async def test_parallel_agy(tmp_path: Path, monkeypatch, kind, count):
                 while not all(r.terminal for r in active):
                     await asyncio.sleep(0.01)
             assert all(r.status == "completed" for r in active)
+
+
+@pytest.mark.asyncio
+async def test_error_402_in_model_output_is_not_a_rejection(tmp_path: Path, monkeypatch):
+    """モデルの通常の出力に`Error 402`が含まれても、残高不足と見なさない。  pyfltr: allow-comment"""
+    _install(tmp_path, monkeypatch, "credits", mention=True)
+    assert _main(tmp_path, "config", "set", _KEY, "dummy-credits") == 0
+    _select(tmp_path, "credits")
+    with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
+        async with antigravity.AntigravityManager() as backend:
+            session = await backend.start("執筆", str(tmp_path), _MODEL)
+            async with asyncio.timeout(10):
+                while not session.terminal:
+                    await asyncio.sleep(0.01)
+    assert session.status == "completed", session.error
+    assert "credits" in _refs()
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("⚠ agent executor error: generating and executing: Error 402, Message: credits are depleted.", True),
+        ("⚠ HTTP 402 Payment Required", True),
+        ("状態: completed\nError 402 の調査結果", False),
+        ("⚠ Weekly quota reached. Resets in 120h0m0s.", False),
+    ],
+)
+def test_payment_required_notice(message: str, expected: bool) -> None:
+    assert gemini.payment_required_notice(message) is expected

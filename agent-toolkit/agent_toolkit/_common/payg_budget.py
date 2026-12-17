@@ -544,11 +544,21 @@ def session_charges_usd(
     """1つのsessionの期間内の従量の明細を、JSTの週（月曜日）ごとの金額で返す。
 
     記録が無い、時刻か単価の分からない明細がある、累計値でしか分けられない場合はNoneを返し、0と区別する。
+    Claudeは親とサブエージェントの会話の記録を読み、期間内に課金される応答が無ければ空の辞書を返す。
     pyfltr: allow-comment
     """
     try:
         if engine == "claude":
-            paths = session_record_paths.find_claude_records(session_id, claude_home=claude_home)
+            parents = session_record_paths.find_claude_records(session_id, claude_home=claude_home)
+            # 同じ会話のサブエージェントの応答も、そのturnの従量課金に含める。  pyfltr: allow-comment
+            paths = tuple(
+                path
+                for parent in parents
+                for path in (
+                    parent,
+                    *sorted((parent.parent / parent.stem / "subagents").glob(f"*{session_record_paths.RECORD_SUFFIX}")),
+                )
+            )
         elif engine == "gemini":
             paths = tuple(path for name, path in session_record_paths.payg_record_paths(engine) if name == session_id)
         elif engine == "codex":
@@ -569,7 +579,9 @@ def session_charges_usd(
     while week < end:
         following = week + datetime.timedelta(days=7)
         for path, entries in records:
-            ledger = session_cost.weekly_record_ledger(session_cost.CostRecord(str(path), engine, entries), week, following)
+            ledger = session_cost.weekly_record_ledger(
+                session_cost.CostRecord(str(path), engine, entries), week, following, itemize_untimed=True
+            )
             snapshot = ledger.snapshot
             if ledger.unseparated or (snapshot is not None and (snapshot[0] is None or snapshot[0] >= start)):
                 return None
@@ -583,7 +595,8 @@ def session_charges_usd(
                 if (moment := _codex_measured_zero(entry)) is not None and start <= moment < end:
                     return {week_start_jst(moment).date(): 0.0}
     if not charges:
-        return None
+        # Claudeは全ての応答が時刻と単価を持つと確かめた上で、期間内の応答が無いことを0件の明細で返す。  pyfltr: allow-comment
+        return {} if engine == "claude" else None
     weeks: dict[datetime.date, list[float]] = {}
     for moment, amount in charges.values():
         weeks.setdefault(week_start_jst(moment).date(), []).append(amount)

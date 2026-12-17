@@ -382,7 +382,7 @@ class CodexNotificationsMixin:
             session.record_current_item_start(item if isinstance(item, dict) else None)
             if isinstance(item, dict):
                 if item.get("type") not in _NON_MODEL_OUTPUT_ITEM_TYPES:
-                    session.model_output_observed = True
+                    session.observe_model_output()
                 if item.get("type") == "fileChange":
                     session.diff_changed = True
                 await compaction_metrics.observe_compaction_item(session, method, params)

@@ -11,7 +11,6 @@ import yaml
 from agent_toolkit._atk import (
     config_repositories,
     lane_prepare_outputs,
-    lane_publication,
     selection_resume,
     selection_validation,
 )
@@ -175,7 +174,7 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
         f"上限{limit}の内側に空き番号が無い（{'; '.join(held)}）。上限外の番号では作らない。"
         "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
         "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
-        "公開待ちの最終化済みレーンは`atk lane recover --lane <割当識別子>`で作業ツリーを外して番号を空けられる。"
+        "統合を最終化した割当は公開前でも回収できる。"
         "延期adoptだけが残る最終化済みの割当は、先に延期のWIへ観測担当を記録する"
         "（選定原本が無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行い、"
         "あれば`pick-wi-check --handoff-observation <WI> --output <選定原本>`の後に回収する）"
@@ -310,11 +309,6 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 wis_only = _adds_wis_only(existing, args)
             selection_file = None if args.selection_file is None else str(args.selection_file.resolve())
             new_run = selection_file != existing.get("selection_file")
-            if (new_run or args.wi) and lane_publication.retain_unsent_finalization(
-                existing, remaining_wis=None if new_run else args.wi, selected=args.selection_file is not None
-            ):
-                # 割当から外すWIの未送信の前回分を公開前検査で照合できるよう、先に保存する。  # pyfltr: allow-comment
-                _lane_records.save(path, existing)
             existing["selection_file"] = selection_file
             if args.wi:
                 existing["wis"] = sorted(set(args.wi))

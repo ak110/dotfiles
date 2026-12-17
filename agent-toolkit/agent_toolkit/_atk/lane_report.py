@@ -496,7 +496,7 @@ def report_notice_body(report: LaneReport, path: pathlib.Path) -> str:
 
 
 def _manual_verified_base(current: dict[str, Any], target: pathlib.Path, base_branch: str, integrated_head: str) -> str:
-    """手動統合の--force整合で公開前検査の基点に使うverified_baseを返す。  pyfltr: allow-comment"""
+    """手動統合の--force整合で記録する統合の基点（verified_base）を返す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import lane_publication as _lane_publication
     from agent_toolkit._atk import lane_records as _lane_records
 

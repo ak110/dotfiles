@@ -98,7 +98,7 @@ def consume_assistant_message(session: SessionState, message: Any) -> None:
     session.record_turn_started()
     if session.usage_limit_resume_at is not None:
         resume_waits.clear_usage_limit_wait(session)
-    session.model_output_observed = True
+    session.observe_model_output()
     # 正常なモデル出力は利用上限で拒否されていない証拠であり、以前の拒否の報告を待機の根拠から外す。
     if session.usage_limit is not None and session.usage_limit.is_wait_target:
         session.usage_limit = None

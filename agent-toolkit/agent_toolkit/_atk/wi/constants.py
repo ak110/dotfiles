@@ -43,6 +43,8 @@ OBSERVATION_RESUME_HEADING = "反映後の観測の再開記録"
 OBSERVATION_ONLY_RESUME_LINE = "- 再開区分: 反映後の観測だけが残る"
 """再開記録のうち、反映後の観測だけが残ることを示す行。"""
 
+PARTIAL_INTEGRATION_HEADING = "途中成果の統合記録"
+
 WI_STATE_INBOX = "inbox"
 """次の処理主体による取得待ち。"""
 

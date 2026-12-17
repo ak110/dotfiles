@@ -31,3 +31,7 @@ user = "ms"
 [ssh_rule.targets.euryale]
 os = "Linux"
 user = "aki"
+
+[ssh_rule.targets.circe]
+os = "Linux"
+user = "eco"

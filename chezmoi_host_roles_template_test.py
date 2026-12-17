@@ -52,8 +52,8 @@ def test_myprojects_selects_section_by_role(hostname: str) -> None:
 
 
 _SSH_RULE_EXPECTED = {
-    "stheno": {"ssh aki@euryale"},
-    "euryale": {"ssh ms@stheno"},
+    "stheno": {"ssh aki@euryale", "ssh eco@circe"},
+    "euryale": {"ssh ms@stheno", "ssh eco@circe"},
     "circe": {"ssh ms@stheno", "ssh aki@euryale"},
 }
 
@@ -65,9 +65,11 @@ def test_ssh_rule_sources_list_other_targets_and_stheno_rules_only_with_stheno(h
     if expected is None:
         assert text.strip() == ""
         return
-    for command in ("ssh aki@euryale", "ssh ms@stheno"):
+    for command in ("ssh aki@euryale", "ssh eco@circe", "ssh ms@stheno"):
         assert (f"`{command}`" in text) is (command in expected)
     assert ("ssh-unelevated ms@stheno" in text) is ("ssh ms@stheno" in expected)
+    assert "接続先と現在のホストでの手作業と公開後の確認は、以下の制限の範囲で認可済みとする。" in text
+    assert ("この節の認可は接続先としてのcirceには適用しない。" in text) is ("ssh eco@circe" in expected)
 
 
 def test_ssh_rule_sources_do_not_widen_reflection_authorization() -> None:

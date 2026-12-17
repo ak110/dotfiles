@@ -1,5 +1,6 @@
 """設定画面で、リセット権の在庫によらず`codex_auto_reset`をONにできる。  pyfltr: allow-comment"""
 
+import copy
 import hashlib
 import json
 import os
@@ -9,7 +10,7 @@ import time
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._atk import config, config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -121,6 +122,52 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     await expect(group.get_by_role("heading")).to_have_text("codex:codex-shared")
 
 
+@pytest.mark.parametrize("peer_value", ["false", "true"])
+async def test_shared_account_shows_each_known_origin_without_another_editor(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, peer_value: str
+) -> None:
+    _serve_local_only(monkeypatch)
+    snapshot = config_screen.settings_snapshot(tmp_path)
+    snapshot.update(shared_identity="fixture-shared", hosts=["fixture-peer"])
+    snapshot["settings"]["account_settings"]["shared"] = True
+    snapshot["codex_account"] = "codex:fixture"
+    item = {
+        "key": "codex_auto_reset",
+        "choices": ["true", "false"],
+        "origin": "default",
+        "value": "false",
+        "description": "Codexの自動リセット",
+    }
+    snapshot["usage_display"] = {
+        "accounts": {"codex": {"key": "fixture-account"}},
+        "account_settings": {"codex": [item]},
+    }
+    peer = copy.deepcopy(snapshot)
+    peer.update(settings_state="ready")
+    peer["usage_display"]["account_settings"]["codex"][0].update(value=peer_value, origin="account")
+    posts: list[str] = []
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        if route.request.method != "GET":
+            posts.append(route.request.method)
+        await route.fulfill(json=peer if "host=fixture-peer" in route.request.url else snapshot)
+
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.route("**/api/settings**", settings)
+    await page.goto(screen_harness.base_url + "/settings?group=usage")
+    account = page.locator('[data-setting="codex_auto_reset"]')
+    await account.locator("summary").click()
+    expect = playwright.async_api.expect
+    await expect(account.get_by_role("combobox")).to_have_count(1)
+    await expect(account.locator(".settings-row-note")).to_have_text("browser-testの実効値: false（既定値）")
+    await expect(account.locator(".settings-shared-peer-notes")).to_have_text(
+        f"fixture-peerの実効値: {peer_value}（アカウントの設定）"
+    )
+    assert posts == []
+    assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 async def test_settings_target_only_the_selected_account(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,9 +222,12 @@ async def test_settings_target_only_the_selected_account(
     await local.locator("summary").click()
     await local.get_by_label("browser-test", exact=True).select_option("false")
     await remote.locator("summary").click()
+    await expect(remote.locator(".settings-default-value")).to_contain_text("既定値:")
+    await expect(remote.locator(".settings-row-note")).to_have_text("実効値: false（既定値）")
     await remote.get_by_label(host, exact=True).select_option("true")
     await remote.get_by_role("button", name="保存").click()
     await expect(remote.locator(".settings-item-result")).to_have_text("保存しました。")
     assert saved == "true"
+    await expect(remote.locator(".settings-row-note")).to_have_text("実効値: true（アカウントの設定）")
     await expect(local.get_by_label("browser-test", exact=True)).to_have_value("false")
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {}

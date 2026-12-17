@@ -536,10 +536,14 @@ def agy_payments(model: str | None) -> tuple[str, ...]:
     Gemini系は特典を使える間、サブスクリプションの後ろに特典を並べる。判断は両者の順序だけを変え、
     選ばなかった区分も削らない（`_apply_decided_payments`と同じ規則）。
     従量課金と使えない特典は、判断が先頭に選んだ時だけ先頭に置く。
+    ただしGemini系の特典が残高不足かキーなしで使えない間は、判断が先頭に選んでもサブスクリプションの後ろに置く。
+    サブスクリプションで起動でき、その枯渇が分かった起動では特典の確認で起動前に外れる。
     """
     base = ("subscription", "credits") if agy_credits_ready(model) else ("subscription",)
     decided = _decided_payments("agy")
     ranked = tuple(sorted(base, key=lambda kind: decided.index(kind) if kind in decided else len(decided)))
+    if decided and decided[0] == "credits" and model and model.startswith("gemini-") and "credits" not in base:
+        return (*ranked, "credits")
     if decided and decided[0] not in base:
         return (decided[0], *ranked)
     return ranked

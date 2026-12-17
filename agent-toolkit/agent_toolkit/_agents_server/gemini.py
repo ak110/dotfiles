@@ -12,6 +12,18 @@ from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._atk import config_resolution, usage_control
 from agent_toolkit._common import file_lock, payg_budget, payg_spending, session_registry, state_paths
 
+_PAYMENT_REQUIRED = re.compile(r"(?:HTTP(?:/\d(?:\.\d)?)?\s+402\b|\(402\)|\b402 Payment Required|\bError 402\b)", re.I)
+
+
+def payment_required(message: str) -> bool:
+    """Gemini APIの残高不足（402）を示す文面か。agyは`Error 402`の警告文、APIは`HTTP 402`などで返す。  pyfltr: allow-comment"""
+    return _PAYMENT_REQUIRED.search(message) is not None
+
+
+def payment_required_notice(message: str) -> bool:
+    """モデル出力でない`⚠`の警告応答が402を示すか。通常の出力中の`Error 402`は数えない。  pyfltr: allow-comment"""
+    return message.lstrip(" \n").startswith("⚠") and payment_required(message)
+
 
 @contextlib.contextmanager
 def credit_slot() -> Generator[None]:
@@ -50,9 +62,7 @@ class Connection:
         if not isinstance(error, DelegateBackendError):
             return
         message = str(error)
-        if self.kind == "credits" and re.search(
-            r"(?:HTTP(?:/\d(?:\.\d)?)?\s+402\b|\(402\)|\b402 Payment Required)", message, re.I
-        ):
+        if self.kind == "credits" and payment_required(message):
             await run_file_operation(usage_control.observe_gemini_rejection, self.key)
             raise DelegateBackendError("Gemini API: HTTP 402") from None
         if self.key in message:

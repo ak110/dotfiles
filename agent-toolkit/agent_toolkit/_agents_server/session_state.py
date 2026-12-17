@@ -110,6 +110,8 @@ class SessionState:
     # engineの可用性失敗は最初のモデル出力より前に生じるため、`start`はこの値で起動直後の終了待ちを打ち切る。
     # `start`は新しいsessionだけを待つため、turnごとに初期化しない。
     model_output_observed: bool = False
+    payg_turn_output_observed: bool = dataclasses.field(default=False, repr=False)
+    """従量課金のturnが始まってからモデル出力を観測したか。turnごとに戻す。  pyfltr: allow-comment"""
     # Claude backendのバックグラウンドタスクだけを表し、Codex backendでは値を持たない。キーはtask識別子とする。
     live_tasks: dict[str, contracts.LiveTask] = dataclasses.field(default_factory=dict)
     live_child_session_ids: set[str] = dataclasses.field(default_factory=set)
@@ -298,10 +300,18 @@ class SessionState:
         if self.payg_turn is not None and self.payg_turn.request != turn.request:
             payg_spending.default().end(self.payg_turn, "finished", session_id=self.session_id)
         self.payg_turn = turn
+        self.payg_turn_output_observed = False
+
+    def observe_model_output(self) -> None:
+        """モデル出力を観測した。従量課金のturnの起動直後の失敗との区別にも使う。  pyfltr: allow-comment"""
+        self.model_output_observed = True
+        self.payg_turn_output_observed = True
 
     def record_turn_completed(self) -> None:
         if self.payg_turn is not None:
-            payg_spending.default().end(self.payg_turn, "finished", session_id=self.session_id)
+            # モデル出力の前に失敗したturnは、精算するが見込み額の標本に使わない。  pyfltr: allow-comment
+            failed = self.status == "failed" and not self.payg_turn_output_observed
+            payg_spending.default().end(self.payg_turn, "failed" if failed else "finished", session_id=self.session_id)
             self.payg_turn = None
         self.turn_end = turn_state.TurnEnd.COMPLETED
         if self.turn_start is turn_state.TurnStart.AMBIGUOUS:

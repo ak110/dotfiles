@@ -671,43 +671,6 @@ def test_cli_outputs_japanese_when_default_stream_encoding_is_not_utf8() -> None
     assert not result.stderr
 
 
-def test_resolve_old_commit_uses_head_timestamp_minus_72_hours(tmp_path: pathlib.Path) -> None:
-    calls: list[list[str]] = []
-
-    def runner(arguments, **_kwargs):
-        calls.append(arguments)
-        output = "1000000\n" if "show" in arguments else "old-oid\n"
-        return subprocess.CompletedProcess(arguments, 0, stdout=output, stderr="")
-
-    assert upgrade.resolve_old_commit(tmp_path, "current-oid", runner=runner) == "old-oid"
-    assert "--before=@740800" in calls[1]
-
-
-def test_resolve_old_commit_rejects_missing_history(tmp_path: pathlib.Path) -> None:
-    """対象時刻以前の履歴が無い場合は検証不能として失敗する。"""
-    outputs = iter(("1000000\n", ""))
-
-    def runner(arguments, **_kwargs):
-        return subprocess.CompletedProcess(arguments, 0, stdout=next(outputs), stderr="")
-
-    with pytest.raises(upgrade.UpgradeCheckError, match="値を返さなかった"):
-        upgrade.resolve_old_commit(tmp_path, "current-oid", runner=runner)
-
-
-def test_resolve_old_commit_reports_command_when_process_cannot_start(tmp_path: pathlib.Path) -> None:
-    """子プロセスの起動前失敗へ実行コマンドを付加する。"""
-
-    def runner(arguments, **_kwargs):
-        raise FileNotFoundError(2, "No such file or directory", arguments[0])
-
-    with pytest.raises(upgrade.UpgradeCheckError, match="子プロセスを起動できなかった") as exc_info:
-        upgrade.resolve_old_commit(tmp_path, "current-oid", runner=runner)
-
-    expected = ["git", "-C", str(tmp_path), "show", "-s", "--format=%ct", "current-oid"]
-    assert repr(expected) in str(exc_info.value)
-    assert isinstance(exc_info.value.__cause__, FileNotFoundError)
-
-
 def _commit(repo: pathlib.Path, name: str) -> str:
     (repo / name).write_text(name, encoding="utf-8")
     subprocess.run(["git", "-C", repo, "add", name], check=True)

@@ -340,6 +340,7 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     lines = capsys.readouterr().out.splitlines()
     claude_line = next(line for line in lines if line.startswith("Claude 従量課金 週次予算"))
     assert "$7.50" in claude_line and "$25.00" in claude_line and "$17.50" in claude_line
+    assert "仮計上=$0.00" in claude_line and "新しい起動に使える額=$17.50" in claude_line
     assert next(line for line in lines if line.startswith("Codex 従量課金 週次予算")).endswith("禁止（0）")
 
     assert _main(tmp_path, "config", "usage", "--json") == 0

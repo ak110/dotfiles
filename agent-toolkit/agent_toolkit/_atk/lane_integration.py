@@ -18,7 +18,8 @@ from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi import lease as _wi_lease
-from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
+from agent_toolkit._atk.wi import partial_record
+from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations as _plan_locations
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
@@ -123,13 +124,13 @@ def _missing_trailers(
     reviewed: str,
     target_head: str,
     adoptions: set[str],
-) -> list[str]:
-    """採用するWIと延期WIの`WI:` trailerが統合範囲にあるかを、公開前検査と同じWI集合で確かめる。
+) -> None:
+    """採用するWIと延期WIの`WI:` trailerが統合範囲にあるかを確かめる。
 
     統合範囲にtrailerを持つ`commands: []`の行のWIは、報告の受理と同じ延期WIの条件でも照合する。
     処置済みWIに無く、最新の再開記録が反映後の観測だけを残すものでもないWIは、部分統合の後も処理を続けるWIとして延期とは別の理由で拒否する。
-    割当・manifest・他のレーンの割当のどれにも無いWIのtrailerは、公開前検査が止める前の警告として返す。
-    CI修正を先に統合してから失敗のAWIを割当へ足す正規の手順があるため、拒否はしない。  pyfltr: allow-comment
+    割当に依らず、範囲のtrailerが示すinbox・holdのWIは、公開前の照合と同じ判定で処置済みとならず、
+    この統合でも処置しないなら拒否する。  pyfltr: allow-comment
     """
     assigned = set(_lane_records.allocation(record)["lane_wis"])
     published = lane_publication.published_head(worktree, record["base_branch"])
@@ -158,26 +159,53 @@ def _missing_trailers(
             + f"\n次の操作: {lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION}。"
             "統合の前は、実装commitに承認HEADまでの未公開のcommitを書いて保存し、同じlane integrateを再実行する"
         )
-    if unknown := sorted(present - assigned - {row["name"] for row in manifest["wis"]} - _other_lane_wis(record)):
-        return [
-            f"統合範囲に、このレーンの割当にも他のレーンの割当にも無いWIのtrailerがある: {', '.join(unknown)}。"
-            "公開前検査は公開差分の別WIとして止めるため、公開までに`atk lane create`でそのWIを割当へ足す"
-        ]
-    return []
+    settled = {row["name"] for row in manifest["wis"] if _lane_integration_steps.settles_wi(row)}
+    if idle := [
+        wi
+        for wi in lane_publication.trailer_wis(worktree, target_head, reviewed)
+        if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None and wi.name not in settled
+    ]:
+        raise ValueError(
+            "処置を終えていないinbox・holdのWIのcommitが統合範囲にある:\n"
+            + "\n".join(f"- {wi.describe()}" for wi in idle)
+            + "\n次の操作: この統合で扱うWIは`atk wi start-processing`で着手し（holdのWIの着手にはユーザーの指示が要る）、"
+            "レーンの割当（`atk lane create --wi`）へ加えて、manifestの行で処置するか反映後の観測の再開記録を保存する。"
+            "扱わないWIのcommitは承認HEADの統合範囲から外して再レビューする。いずれも同じlane integrateを再実行する"
+        )
 
 
-def _other_lane_wis(record: dict[str, typing.Any]) -> set[str]:
-    """同じリポジトリ・統合先の他のレーンの割当のWIを返す。読めない登録は数えない。  pyfltr: allow-comment"""
-    result: set[str] = set()
-    directory = _lane_records.record_directory(record["common_dir"], record["base_branch"])
-    for path in directory.glob("*.json") if directory.is_dir() else []:
-        try:
-            other = json.loads(path.read_text(encoding="utf-8"))
-        except OSError, UnicodeError, ValueError:
+def _record_partial_results(record: dict[str, typing.Any], state: dict[str, typing.Any], target: pathlib.Path) -> None:
+    """処理を続けるWIと、未公開のcommitを残して戻すWIの本文へ、統合した承認HEADを途中成果の統合記録として追記する。
+
+    差し戻しの後は別の担当が着手できるため、WIの状態を変える操作より先に行う。  pyfltr: allow-comment
+    """
+    rows = state["input"]["manifest"]["wis"]
+    if not any(row.get("partial_continue") is True or _lane_integration_steps.returns_wi(row) for row in rows):
+        return
+    head = state["old_head"]
+    base = lane_publication.published_head(target, record["base_branch"]) or record["initial_head"]
+    traced = {wi.name: wi for wi in lane_publication.trailer_wis(target, base, head)}
+    for row in rows:
+        name = row["name"]
+        if row.get("partial_continue") is not True and not (_lane_integration_steps.returns_wi(row) and name in traced):
             continue
-        if isinstance(other, dict) and other.get("lane") != record["lane"] and isinstance(other.get("wis"), list):
-            result.update(wi for wi in other["wis"] if isinstance(wi, str))
-    return result
+        key = f"partial-record:{name}"
+        if key in state["completed"]:
+            continue
+        if head in partial_record.heads(_lane_integration_steps.local_wi_text(name)):
+            state["completed"].append(key)
+            continue
+        draft = _lane_records.integration_directory(record) / f"partial-record-{head}.md"
+        draft.parent.mkdir(parents=True, exist_ok=True)
+        draft.write_text(partial_record.body(head), encoding="utf-8")
+        _lane_integration_steps.integration_command(
+            record,
+            state,
+            key,
+            _lane_integration_steps.atk_script("wi", "edit", name, "--append", "--body-file", str(draft)),
+            target,
+            timeout=record["procedure_timeout"],
+        )
 
 
 _SKIPPED_REVIEWED_IN_TARGET = "レビュー済みHEADは統合先へ統合済みのため、manifestのverificationを実行しなかった"
@@ -243,10 +271,9 @@ def _check_input(
     contained = True
     project: list[list[str]] = []
     publication = {"status": "not_applicable", "reason": "マージなし"}
-    notices: list[str] = []
     if not args.no_merge:
         try:
-            notices = _missing_trailers(record, manifest, worktree, reviewed, target_head, adoptions)
+            _missing_trailers(record, manifest, worktree, reviewed, target_head, adoptions)
         except ValueError as error:
             if force:
                 warnings.append(f"{error}（--forceにより続行した）")
@@ -273,8 +300,6 @@ def _check_input(
             else "入力検査に合格したが、承認するHEADが統合先の現在HEADを含まない。統合先をmergeした候補で再検査する"
         ),
     }
-    if notices:
-        result["warnings"] = notices
     if warnings:
         result["bypass_warnings"] = warnings
         result["bypass_reason"] = (getattr(args, "reason", None) or "").strip() or None
@@ -450,7 +475,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
         force = bool(getattr(args, "force", False))
         force_reason = (getattr(args, "reason", None) or "").strip() or None
         bypass_warnings: list[str] = []
-        notices: list[str] = []
         excluded: frozenset[str] = frozenset([*callers, *(args.writer_session or []), *_lane_activity.caller_chain()])
         # 稼働中の担当は統合の時点の状態なので、入力だけを確かめる事前の検査では数えない。  pyfltr: allow-comment
         writers = () if check_only else _lane_activity.unowned_writers(tuple(dict.fromkeys((change_tree, worktree))), excluded)
@@ -505,9 +529,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             if "previous_manifest" in state:
                 state["previous_manifest"] = _lane_integration_input.manifest_snapshot(state["previous_manifest"])
         restart = _restarts_finalized(record, state, digest, amend=args.amend_finalization)
-        if restart is not None:
-            # 未送信の前回の最終化記録は履歴へ移す。保存は今回の統合状態と同時に行う。  pyfltr: allow-comment
-            lane_publication.retain_unsent_finalization(record, target=target, branch=args.target_branch)
         prior = (
             state if restart is not None else (state or {}).get("prior_finalization", record.get("previous_integration"))
         ) or {}
@@ -600,7 +621,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             target_head = _lane_records.git(target, "rev-parse", "HEAD")
             if not args.no_merge:
                 try:
-                    notices = _missing_trailers(record, manifest, worktree, effective_old_head, target_head, adoptions)
+                    _missing_trailers(record, manifest, worktree, effective_old_head, target_head, adoptions)
                 except ValueError as error:
                     if force:
                         bypass_warnings.append(f"{error}（--forceにより続行した）")
@@ -765,6 +786,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 state["finalization_values"] = _lane_integration_input.finalization_values(state, started)
                 record.setdefault("lane_started_at", manifest.get("lane_started_at"))
                 _lane_records.save(path, record)
+            _record_partial_results(record, state, target)
             for group in ("plans", "wis"):
                 for row in manifest[group]:
                     for index, argv in enumerate(row["commands"]):
@@ -870,8 +892,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             _finalize_observations(record, state, target, reviewed, manifest)
             _lane_records.save(path, record)
         output = dict(state, record_path=str(path))
-        if notices:
-            output["warnings"] = notices
         if bypass_warnings:
             output["bypass_warnings"] = bypass_warnings
             output["bypass_reason"] = force_reason

@@ -28,26 +28,46 @@ RESUME_WITHOUT_RESTART_REVIEW = (
 )
 
 
-def local_wi_state(name: str) -> str | None:
+def _local_wi(name: str) -> tuple[pathlib.Path, str] | None:
     notes = _private_notes.default_private_notes()
     candidates = [notes / state / name for state in WI_STATES]
     if wi_layout.DATED_NAME.fullmatch(name):
         with contextlib.suppress(ValueError):
             candidates.insert(0, wi_layout.entry_path(notes, name))
     for path in candidates:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except FileNotFoundError, NotADirectoryError:
-            continue
-        try:
-            return _wi_entry_layout.entry_state_of(path, text)
-        except ValueError:
-            return None
+        with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+            return path, path.read_text(encoding="utf-8")
     return None
+
+
+def local_wi_text(name: str) -> str:
+    found = _local_wi(name)
+    return "" if found is None else found[1]
+
+
+def local_wi_state(name: str) -> str | None:
+    found = _local_wi(name)
+    if found is None:
+        return None
+    try:
+        return _wi_entry_layout.entry_state_of(*found)
+    except ValueError:
+        return None
 
 
 def wi_adopt(argv: list[str]) -> bool:
     return (_wi_arguments(argv) or [None])[0] == "adopt"
+
+
+def returns_wi(row: dict[str, typing.Any]) -> bool:
+    """manifestの行がWIを処理待ち・保留へ戻すかを返す。  pyfltr: allow-comment"""
+    return any((_wi_arguments(argv) or [None])[0] in {"return-to-inbox", "hold"} for argv in row["commands"])
+
+
+def settles_wi(row: dict[str, typing.Any]) -> bool:
+    """この統合の最終化がWIを採否・差し戻し・途中成果の記録のどれかで処置するかを返す。  pyfltr: allow-comment"""
+    decided = any((_wi_arguments(argv) or [None])[0] in {"adopt", "reject"} for argv in row["commands"])
+    return decided or returns_wi(row) or row.get("partial_continue") is True
 
 
 def _wi_arguments(argv: list[str]) -> list[str] | None:

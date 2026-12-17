@@ -14,7 +14,7 @@ import typing
 from collections.abc import Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_publication, lane_retirement
+from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
@@ -827,11 +827,6 @@ def eligibility(
             return checked
         return data
     if current["integrated"]:
-        if _lane_records.recovered(record) and not force and (unsent := lane_publication.unsent_reason(record)):
-            data.reasons.append(
-                f"公開前のため所有登録を保持する（{unsent}）。公開の検収後に`atk lane delete --lane {record['lane']}`で回収する"
-            )
-            return data
         data.discard_contents()
         return data
     if force:
