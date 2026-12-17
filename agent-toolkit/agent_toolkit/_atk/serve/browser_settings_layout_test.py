@@ -277,6 +277,51 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
     assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")
 
 
+@pytest.mark.parametrize("width", [390, 320])
+@pytest.mark.cpu_limit(2.0, reason="実ブラウザーでEnterによる追加・更新と個別解除の前後の表示と位置を比べる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_temporary_enter_updates_focused_row_without_moving_next_host(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    await _prepare(screen_harness, tmp_path, monkeypatch, width)
+    config_usage.update_temporary("codex_payg_weekly_budget_usd", "5", None)
+    page = screen_harness.page
+    await page.reload()
+    section = await _show_group(page, "temporary")
+    row = section.locator('[data-temporary-host=""]')
+    await _open_setting(row)
+    key = row.get_by_label("key", exact=True)
+    value = row.get_by_label("value", exact=True)
+    remove = row.get_by_role("button", name="選択した1件を解除")
+    following = section.locator('[data-temporary-host="alpha"]')
+    expect = playwright.async_api.expect
+    choice = "claude_payg_weekly_budget_usd"
+    await key.select_option(choice)
+    await expect(remove).to_be_hidden()
+    before = await _relative_boxes(section, following)
+    for amount in ("12", "29"):
+        await value.fill(amount)
+        await value.press("Enter")
+        await expect(key.locator("option:checked")).to_have_text(f"{choice}: {amount}")
+        count = row.locator("summary .settings-current-values")
+        await expect(count).to_be_visible()
+        await expect(count).to_have_text("2件")
+        await expect(remove).to_be_visible()
+        await expect(value).to_be_focused()
+        assert_unmoved(before, await _relative_boxes(section, following), context=f"Enterで保存（幅{width}）")
+    await row.get_by_label("until", exact=True).fill("2099-01-01T12:00")
+    warning = row.get_by_text("このホストの一時指定すべての期限を変更します。")
+    await expect(warning).to_be_visible()
+    before = await _relative_boxes(section, following)
+    await value.press("Enter")
+    await expect(warning).to_be_hidden()
+    await expect(value).to_be_focused()
+    assert_unmoved(before, await _relative_boxes(section, following), context=f"期限を保存（幅{width}）")
+    await remove.click()
+    await expect(row.locator("summary")).to_contain_text("1件")
+    assert_unmoved(before, await _relative_boxes(section, following), context=f"選択した1件を解除（幅{width}）")
+
+
 @pytest.mark.parametrize(
     ("width", "deadline", "choice"),
     [
