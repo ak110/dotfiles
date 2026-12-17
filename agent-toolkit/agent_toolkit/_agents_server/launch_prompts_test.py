@@ -179,6 +179,16 @@ def _playbook_fixture(markers: dict[str, str]) -> str:
 
 {markers["constraints"]}
 
+## 確認事項の即時通知
+
+### Claude CodeのAgentツールで委譲された場合
+
+Agent専用の SendMessage
+
+### agents_serverで委譲された場合
+
+atk agents notify
+
 <!-- subagent-result-contract:start -->
 
 ## 返却形式の受け渡し
@@ -413,3 +423,52 @@ def test_excessive_line_does_not_offer_partial_ranges(tmp_path: pathlib.Path) ->
     skill = tmp_path / "SKILL.md"
     skill.write_bytes(b"x\n" + b"x" * 24_001 + b"\nx")
     assert not launch_prompts._reading_ends(skill)
+
+
+@pytest.mark.parametrize("notice_in_base", [False, True])
+def test_immediate_notification_uses_only_the_launch_kinds_supported_channel(*, notice_in_base: bool) -> None:
+    prompt = launch_prompts.launch_prompt("delegate", notice_in_base=notice_in_base)
+    assert "atk agents notify" in prompt
+    assert "完了報告へ含める" in prompt
+    assert "未設定" in prompt
+    assert "SendMessage" not in prompt
+    assert 'to: "main"' not in prompt
+    original = launch_prompts.SUBAGENT_PLAYBOOK.read_text(encoding="utf-8")
+    assert "Claude Codeの`Agent`ツールの委譲先だけが" in original
+    assert '`SendMessage`（`to: "main"`）' in original
+    native = original.partition("### Claude CodeのAgentツールで委譲された場合")[2].partition("### agents_server")[0]
+    assert native.index("`AGENT_TOOLKIT_OWNER_SESSION`の有無だけ") < native.index("`atk agents notify`で送る")
+    assert native.index("`atk agents notify`で送る") < native.index("未設定の場合に限り") < native.index("`SendMessage`")
+    assert "送信失敗は未送達が確実なときだけ再送する。" in native
+    assert "環境変数はプロンプトには現れない" in original
+    assert "値は表示も記録もせず" in original
+    for kind in ("explore", "shell", "write"):
+        lightweight = launch_prompts.launch_prompt(kind, notice_in_base=notice_in_base)
+        assert "SendMessage" not in lightweight
+        assert "atk agents notify" not in lightweight
+
+
+@pytest.mark.parametrize("variant", ["missing", "duplicate", "reversed", "outside", "empty-server"])
+def test_delegate_notification_rejects_malformed_native_notice_without_affecting_lightweight(
+    playbook: pathlib.Path, variant: str
+) -> None:
+    native = "### Claude CodeのAgentツールで委譲された場合"
+    server = "### agents_serverで委譲された場合"
+    original = playbook.read_text(encoding="utf-8")
+    match variant:
+        case "missing":
+            changed = original.replace(native, "### 別の見出し")
+        case "duplicate":
+            changed = original.replace(native, f"{native}\n\n重複\n\n{native}")
+        case "reversed":
+            changed = original.replace(native, "### 仮見出し").replace(server, native).replace("### 仮見出し", server)
+        case "empty-server":
+            changed = original.replace("atk agents notify", "")
+        case _:
+            changed = original.replace(native, f"## 別の節\n\n{native}")
+    playbook.write_text(changed, encoding="utf-8")
+
+    with pytest.raises(session_errors.ActionableRuntimeError, match="起動の本文の原本"):
+        launch_prompts.launch_prompt("delegate")
+    for kind in ("explore", "shell", "write"):
+        assert "atk agents notify" not in launch_prompts.launch_prompt(kind)
