@@ -256,9 +256,19 @@ def _identified_samples(
         yield line, moment, model, usage, _weekly_charge_identity(engine, entry, moment, model, usage, occurrences)
 
 
-def weekly_record_ledger(record: CostRecord, start: datetime.datetime, end: datetime.datetime) -> ChargeLedger:
+def weekly_record_ledger(
+    record: CostRecord, start: datetime.datetime, end: datetime.datetime, *, itemize_untimed: bool = False
+) -> ChargeLedger:
+    """期間内の明細を返す。
+
+    `itemize_untimed`は、時刻のない`cost-state`の累計を使わず、時刻とメッセージIDを持つ応答の明細だけで金額を出す。
+    累計と明細の両方は数えない。累計には期間外の応答も含まれうるため、turnの期間の精算はこちらを使う。
+    pyfltr: allow-comment
+    """
     ledger = ChargeLedger()
     snapshot = _snapshot(record.entries) if record.engine == "claude" else None
+    if itemize_untimed and snapshot is not None and snapshot.timestamp is None:
+        snapshot = None
     if snapshot is not None and snapshot.amount:
         if snapshot.timestamp is None:
             ledger.unseparated = True

@@ -11,7 +11,7 @@ from typing import cast
 
 import pytest
 
-from agent_toolkit._common import model_pricing, payg_budget, payg_spending, session_registry, state_paths
+from agent_toolkit._common import model_pricing, payg_budget, payg_spending, session_registry, state_paths, usage_observation
 
 _MONDAY = datetime.datetime(2026, 12, 7, tzinfo=payg_budget.JST)
 _NOW = _MONDAY + datetime.timedelta(days=2, hours=10)
@@ -514,3 +514,132 @@ def test_local_retry_checks_current_capacity(spending, monkeypatch):
     with pytest.raises(payg_spending.Refused):
         _open(spending, "ten", "session", peers=90, budget=99)
     assert _open(spending, "ten", "session", peers=90).receipt == first.receipt
+
+
+def _write_claude_record(
+    root: pathlib.Path, session_id: str, moments: list[datetime.datetime], *, untimed_cost: float | None = None, name: str = ""
+) -> pathlib.Path:
+    """Claude Codeの会話の記録を書く。`untimed_cost`は実機と同じ時刻なしの`cost-state`を末尾に置く。 pyfltr: allow-comment"""
+    path = root / "claude" / "projects" / "work" / f"{name or session_id}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entries: list[dict[str, object]] = [
+        {
+            "type": "assistant",
+            "timestamp": moment.isoformat(),
+            "message": {"id": f"{session_id}-{index}", "model": "claude-opus-5-5", "usage": {"input_tokens": 1_000_000}},
+        }
+        for index, moment in enumerate(moments)
+    ]
+    if untimed_cost is not None:
+        entries.append({"type": "cost-state", "totalCostUSD": untimed_cost})
+    path.write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
+    return path
+
+
+def _unit() -> float:
+    unit = model_pricing.response_price("claude-opus-5-5", {"input_tokens": 1_000_000})
+    assert unit is not None
+    return unit
+
+
+def test_untimed_cost_state_and_subagents_are_itemized(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """20261216-013328-001の完成条件1・5: 時刻なしの`cost-state`があっても期間内の明細で出す。
+
+    サブエージェントの応答も数える。 pyfltr: allow-comment
+    """
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    start = _NOW - datetime.timedelta(hours=1)
+    parent = _write_claude_record(tmp_path, "parent", [start - datetime.timedelta(hours=1), _NOW], untimed_cost=999.0)
+    subagents = parent.parent / "parent" / "subagents"
+    subagents.mkdir(parents=True)
+    _write_claude_record(tmp_path, "agent-1", [_NOW], name="parent/subagents/agent-1")
+    charges = payg_budget.session_charges_usd("claude", "parent", start, _NOW + datetime.timedelta(minutes=1))
+    assert charges == {_MONDAY.date(): pytest.approx(2 * _unit())}, "期間外の応答と累計は数えず、親と子の期間内の応答を数える"
+    assert (
+        payg_budget.session_charges_usd(
+            "claude", "parent", _NOW + datetime.timedelta(hours=1), _NOW + datetime.timedelta(hours=2)
+        )
+        == {}
+    )
+
+
+def _settled_turn(
+    spending: payg_spending.Spending,
+    clock: _Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    outcome: payg_spending.Outcome = "finished",
+) -> payg_spending.Turn:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    turn = spending.open(_status(), launch="s", turn="1", model="ten", role="delegate", session_id="s")
+    clock.now += datetime.timedelta(minutes=1)
+    spending.end(turn, outcome)
+    return turn
+
+
+@pytest.mark.parametrize("late", [None, 5])
+def test_turn_without_responses_waits_for_late_responses_then_settles(
+    spending: payg_spending.Spending, clock: _Clock, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, late: int | None
+) -> None:
+    """完成条件2・4: 応答の無いturnは0ドルで精算する。
+
+    終了の記録の後に届いた応答は、そのturnの実績に数える。 pyfltr: allow-comment
+    """
+    _settled_turn(spending, clock, monkeypatch)
+    moments = [] if late is None else [clock.now + datetime.timedelta(minutes=late)]
+    _write_claude_record(tmp_path, "s", moments or [_NOW - datetime.timedelta(days=1)])
+    spending.settle()
+    assert spending.reserved_usd("claude", "shared") == 10.0, "終了の直後は後から届く応答を待つ"
+    clock.now += datetime.timedelta(seconds=payg_spending.LATE_RESPONSE_SECONDS)
+    spending.settle()
+    assert spending.reserved_usd("claude", "shared") == 0.0
+    with usage_observation.allocation_database(tmp_path / "wallet", write=False) as db:
+        assert db is not None
+        (actual,) = db.execute("SELECT actual FROM payg_turn").fetchone()
+    assert actual == (0 if late is None else payg_spending._micro(_unit()))
+
+
+def test_unreadable_turn_is_not_settled_as_zero(
+    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """完成条件2: 記録を読めないturnは0ドルにせず、仮計上のまま残す。 pyfltr: allow-comment"""
+    _settled_turn(spending, clock, monkeypatch)
+    clock.now += datetime.timedelta(seconds=payg_spending.LATE_RESPONSE_SECONDS)
+    spending.settle()
+    assert spending.reserved_usd("claude", "shared") == 10.0
+
+
+def test_stale_reservations_are_settled_before_judging_and_refusal_explains(
+    spending: payg_spending.Spending, clock: _Clock, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """完成条件3: 終わったturnの仮計上が多数残っても、実額が予算内なら新しいturnが始まる。
+
+    超える時は内訳を示して拒否する。 pyfltr: allow-comment
+    """
+    _fixed_estimates(monkeypatch, spending, {"thirty": 30.0})
+    for launch in ("a", "b", "c"):
+        turn = spending.open(_status(), launch=launch, turn="1", model="thirty", role="delegate", session_id=launch)
+        spending.end(turn, "finished")
+        _write_claude_record(tmp_path, launch, [_NOW - datetime.timedelta(days=1)], untimed_cost=50.0)
+    clock.now += datetime.timedelta(seconds=payg_spending.LATE_RESPONSE_SECONDS)
+    spending.open(_status(), launch="d", turn="1", model="thirty", role="delegate")
+    with pytest.raises(payg_spending.Refused) as refused:
+        spending.open(_status(budget=50.0), launch="e", turn="1", model="thirty", role="delegate")
+    for part in ("確定額$", "仮計上$30.00", "今回の見込み$30.00", "週予算$50.00"):
+        assert part in str(refused.value)
+
+
+def test_failed_turns_before_output_are_not_estimate_samples(
+    spending: payg_spending.Spending, clock: _Clock, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """完成条件6: 起動直後に失敗したturnは精算するが、見込み額の標本に入れない。 pyfltr: allow-comment"""
+    actuals = iter((4.0, 4.0, 4.0, 0.1, 0.1, 0.1))
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_MONDAY.date(): next(actuals)})
+    for index, outcome in enumerate(("finished",) * 3 + ("failed",) * 3):
+        turn = spending.open(
+            _status(), launch=f"l{index}", turn="1", model="claude-opus-5-5", role="delegate", session_id=f"l{index}"
+        )
+        clock.now += datetime.timedelta(minutes=1)
+        spending.end(turn, cast(payg_spending.Outcome, outcome))
+        spending.settle()
+    assert spending.estimate_usd("claude", "claude-opus-5-5", "delegate") == 4.0
+    assert spending.reserved_usd("claude", "shared") == 0.0

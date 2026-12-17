@@ -27,6 +27,11 @@ MICRO_USD = 1_000_000
 HISTORY_SAMPLES = 10
 MIN_HISTORY_SAMPLES = 3
 POLICY_SECONDS = 60.0
+LATE_RESPONSE_SECONDS = 1800.0
+"""終了の記録の後に同じ会話へ届く応答を、そのturnの実績として待つ時間。次のturnが始まればそこで区切る。 pyfltr: allow-comment
+
+起動直後に失敗と記録したturnへ、記録の後に応答が届いた事例（2026-12-16）による。
+"""
 ASSUMED_TURN_TOKENS = {
     "input_tokens": 50_000,
     "cache_creation_input_tokens": 200_000,
@@ -35,7 +40,7 @@ ASSUMED_TURN_TOKENS = {
 }
 """履歴不足時の仮定。入力5万、20万の文脈を書き込み、15回再読し、各回4千を出力する作業。 pyfltr: allow-comment"""
 
-type Outcome = Literal["finished", "launch_failed"]
+type Outcome = Literal["finished", "failed", "launch_failed"]
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS payg_turn(
@@ -139,6 +144,8 @@ class Spending:
         for statement in _SCHEMA.split(";"):
             if statement.strip():
                 db.execute(statement)
+        if not _has_settled_until(db):
+            db.execute("ALTER TABLE payg_turn ADD COLUMN settled_until REAL")
 
     def estimate_usd(self, engine: str, model: str | None, role: str) -> float | None:
         """直近の同じ製品・モデル・工程の実績の最大値か、単価と想定量から見込み額を返す。
@@ -153,7 +160,7 @@ class Spending:
                     row[0]
                     for row in db.execute(
                         "SELECT actual FROM payg_turn WHERE engine=? AND model=? AND role=? AND actual>=0"
-                        " ORDER BY ended_at DESC LIMIT ?",
+                        " AND (outcome IS NULL OR outcome<>'failed') ORDER BY ended_at DESC LIMIT ?",
                         (engine, model or "", role, HISTORY_SAMPLES),
                     )
                 ]
@@ -168,15 +175,25 @@ class Spending:
         self, db: sqlite3.Connection, engine: str, account: str, week: datetime.datetime
     ) -> dict[str, tuple[payg_budget.Window, ...]]:
         windows: dict[str, list[payg_budget.Window]] = {}
-        for session_id, started_at, ended_at in db.execute(
-            "SELECT session_id, started_at, ended_at FROM payg_turn WHERE engine=? AND account=? AND session_id IS NOT NULL"
-            " AND (outcome IS NULL OR outcome='finished') AND (ended_at IS NULL OR ended_at>=?)",
-            (engine, account, week.timestamp()),
+        starts = _session_starts(db)
+        for session_id, started_at, ended_at, settled_until in db.execute(
+            "SELECT session_id, started_at, ended_at, settled_until FROM payg_turn WHERE engine=? AND account=?"
+            " AND session_id IS NOT NULL AND (outcome IS NULL OR outcome IN ('finished', 'failed'))"
+            " AND (ended_at IS NULL OR ended_at>=?)",
+            (engine, account, week.timestamp() - LATE_RESPONSE_SECONDS),
         ):
+            # 精算に使った区切りまでを確定額から外す。精算前は終了後の応答を待つ区切りまで外す。  pyfltr: allow-comment
+            end = (
+                settled_until
+                if settled_until is not None
+                else None
+                if ended_at is None
+                else _settlement_end(starts, session_id, started_at, ended_at)
+            )
             windows.setdefault(session_id, []).append(
                 (
                     datetime.datetime.fromtimestamp(started_at, datetime.UTC),
-                    None if ended_at is None else datetime.datetime.fromtimestamp(ended_at, datetime.UTC),
+                    None if end is None else datetime.datetime.fromtimestamp(end, datetime.UTC),
                 )
             )
         return {session_id: tuple(items) for session_id, items in windows.items()}
@@ -275,9 +292,7 @@ class Spending:
                 observed=_micro(status.used_usd),
             )
         if receipt is None:
-            raise Refused(
-                f"{engine}の実績・未計上の見込み・今回の見込み（${estimate:.2f}）と反映遅れの余裕の合計が週予算を超える"
-            )
+            raise Refused(self._refusal(status, wallet_topology, week, estimate))
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
@@ -298,6 +313,25 @@ class Spending:
                 ),
             )
         return Turn(engine, wallet_topology, receipt, now)
+
+    def _refusal(
+        self,
+        status: payg_budget.PaygBudgetStatus,
+        wallet_topology: payg_wallet.Topology,
+        week: datetime.datetime,
+        estimate: float,
+    ) -> str:
+        """週予算で拒否した理由を、判定に使った内訳とともに返す。 pyfltr: allow-comment"""
+        ledger = self._ledger()
+        posted, unposted = ledger.totals(wallet_topology, week.date())
+        policy = ledger.current_policy(wallet_topology, week.date())
+        confirmed = (policy.other_confirmed or 0) if policy is not None else 0
+        budget = "無制限" if status.unlimited or status.budget_usd is None else f"${status.budget_usd:.2f}"
+        return (
+            f"{status.engine}の実績・未計上の見込み・今回の見込みと反映遅れの余裕の合計が週予算を超える"
+            f"（確定額${(confirmed + posted) / MICRO_USD:.2f}、仮計上${unposted / MICRO_USD:.2f}、"
+            f"今回の見込み${estimate:.2f}、余裕${status.margin_usd:.2f}、週予算{budget}）"
+        )
 
     def bind(self, turn: Turn, session_id: str) -> None:
         """起動後に分かったsession IDを結び付け、そのturnの明細を確定額から外す。 pyfltr: allow-comment"""
@@ -371,7 +405,9 @@ class Spending:
                 "SELECT request, engine, account, session_id, started_at, ended_at, outcome, turn FROM payg_turn"
                 " WHERE actual IS NULL AND (outcome IS NOT NULL OR session_id IS NOT NULL)"
             ).fetchall()
+            starts = _session_starts(db)
         ledger = self._ledger()
+        now = self._clock().timestamp()
         for request, engine, account, session_id, started_at, ended_at, outcome, turn in pending:
             recovered = ended_at is None
             if recovered:
@@ -389,20 +425,21 @@ class Spending:
                 if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase="launch_failed")):
                     self._record_actual(request, None)
                 continue
-            charges = (
-                payg_budget.session_charges_usd(
-                    engine,
-                    session_id,
-                    datetime.datetime.fromtimestamp(started_at, datetime.UTC),
-                    datetime.datetime.fromtimestamp(ended_at, datetime.UTC),
-                    **self._homes,
-                )
-                if session_id
-                else None
-            )
-            if not charges:
+            started = datetime.datetime.fromtimestamp(started_at, datetime.UTC)
+            settled_until = ended_at
+            charges = self._charges(engine, session_id, started, settled_until)
+            if charges == {}:
+                # 期間内に応答が無いturnは、終了の記録の後に届く応答を待ってから、届いた分で精算する。  pyfltr: allow-comment
+                settled_until = _settlement_end(starts, session_id, started_at, ended_at)
+                if settled_until > now:
+                    continue
+                charges = self._charges(engine, session_id, started, settled_until)
+            if charges is None:
                 continue
-            items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
+            # 記録を読めて課金される応答が無いturnは0ドルで精算する。金額の分からないものはNoneで残る。  pyfltr: allow-comment
+            items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items()) or (
+                payg_wallet.Charge(week=payg_budget.week_start_jst(started).date(), amount=0),
+            )
             if recovered:
                 with self._write() as db:
                     assert db is not None
@@ -412,12 +449,25 @@ class Spending:
                     ).rowcount:
                         continue
             if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase="finished", charges=items)):
-                self._record_actual(request, sum(item.amount for item in items))
+                self._record_actual(request, sum(item.amount for item in items), settled_until)
 
-    def _record_actual(self, request: str, actual: int | None) -> None:
+    def _charges(
+        self, engine: str, session_id: str | None, start: datetime.datetime, end: float
+    ) -> dict[datetime.date, float] | None:
+        if not session_id:
+            return None
+        return payg_budget.session_charges_usd(
+            engine, session_id, start, datetime.datetime.fromtimestamp(end, datetime.UTC), **self._homes
+        )
+
+    def _record_actual(self, request: str, actual: int | None, settled_until: float | None = None) -> None:
         with self._write() as db:
             assert db is not None
-            db.execute("UPDATE payg_turn SET actual=? WHERE request=?", (-1 if actual is None else actual, request))
+            self._execute_schema(db)
+            db.execute(
+                "UPDATE payg_turn SET actual=?, settled_until=? WHERE request=?",
+                (-1 if actual is None else actual, settled_until, request),
+            )
 
     @property
     def host(self) -> str:
@@ -478,6 +528,27 @@ class Spending:
 
 _default: Spending | None = None
 _default_lock = threading.Lock()
+
+
+def _has_settled_until(db: sqlite3.Connection) -> bool:
+    return any(row[1] == "settled_until" for row in db.execute("PRAGMA table_info(payg_turn)"))
+
+
+def _session_starts(db: sqlite3.Connection) -> dict[str, list[float]]:
+    starts: dict[str, list[float]] = {}
+    for session_id, started_at in db.execute(
+        "SELECT session_id, started_at FROM payg_turn WHERE session_id IS NOT NULL ORDER BY started_at"
+    ):
+        starts.setdefault(session_id, []).append(started_at)
+    return starts
+
+
+def _settlement_end(starts: dict[str, list[float]], session_id: str | None, started_at: float, ended_at: float) -> float:
+    """turnの実績に数える応答の終わり。同じ会話の次のturnの開始か、終了の記録から待つ時間の後。 pyfltr: allow-comment"""
+    following = next((start for start in starts.get(session_id or "", ()) if start > started_at), None)
+    if following is not None:
+        return max(ended_at, following)
+    return ended_at + LATE_RESPONSE_SECONDS
 
 
 def default() -> Spending:

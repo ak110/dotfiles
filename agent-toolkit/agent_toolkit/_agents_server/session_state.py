@@ -301,7 +301,9 @@ class SessionState:
 
     def record_turn_completed(self) -> None:
         if self.payg_turn is not None:
-            payg_spending.default().end(self.payg_turn, "finished", session_id=self.session_id)
+            # モデル出力の前に失敗したturnは、精算するが見込み額の標本に使わない。  pyfltr: allow-comment
+            failed = self.status == "failed" and not self.model_output_observed
+            payg_spending.default().end(self.payg_turn, "failed" if failed else "finished", session_id=self.session_id)
             self.payg_turn = None
         self.turn_end = turn_state.TurnEnd.COMPLETED
         if self.turn_start is turn_state.TurnStart.AMBIGUOUS:

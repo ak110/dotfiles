@@ -453,7 +453,7 @@ async def test_claude_follow_up_returned_to_wait_stays_reserved_until_the_held_r
     ("outcome", "delivery", "status", "phase"),
     [
         ("not_sent", "reply_failed", "failed", "launch_failed"),
-        ("unconfirmed", "reply_ambiguous", "failed", "finished"),
+        ("unconfirmed", "reply_ambiguous", "failed", "failed"),
         ("revoked", "reply_failed", "running", "launch_failed"),
     ],
 )
