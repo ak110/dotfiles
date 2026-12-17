@@ -11,6 +11,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     context_usage,
     engine_availability,
+    gemini,
     launch_requests,
     result_projection,
     resume_waits,
@@ -359,8 +360,10 @@ class AntigravityManager(CliTurnManager):
         if payload.get("method") == "session/update":
             await self._update(session, payload.get("params"))
         elif isinstance(body := payload.get("result"), dict):
-            if session.gemini_connection and session.agent_message.lstrip("⚠ \n").startswith(
-                ("HTTP 402", "402 Payment Required")
+            if (
+                session.gemini_connection
+                and not session.model_output_observed
+                and gemini.payment_required_notice(session.agent_message)
             ):
                 raise DelegateBackendError("Gemini API: HTTP 402")
             usage = body.get("usage")
