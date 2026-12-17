@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     codex_weekly_reserve,
     configured_model,
     engine_availability,
+    gemini,
     launch_models,
     launch_prompts,
     launch_requests,
@@ -369,6 +370,38 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 return response
         return None
 
+    async def _restart_after_credits_rejection(
+        self,
+        session: SessionState,
+        start: Callable[[], Awaitable[SessionState]],
+        check_subscription: Callable[[], Awaitable[bool]],
+    ) -> SessionState:
+        """特典の経路がモデル出力の前に残高不足（402）で失敗した候補を、サブスクリプションで起動し直す。  pyfltr: allow-comment
+
+        `_restart_with_gemini_credits`の逆向きで、次の候補へ進む前に同じ候補を起動し、候補順の位置を保つ。
+        402の観測で特典が外れた後の支払い区分がサブスクリプションでなければ、今どおり失敗として返す。
+        サブスクリプションの枯渇が観測で分かれば、起動せずに候補を外して次の候補へ進ませる。
+        """
+        if session.gemini_connection != "credits":
+            return session
+        await self._await_start_outcome(session)
+        if (
+            session.model_output_observed
+            or session.status != "failed"
+            or not gemini.payment_required(str(session.error or ""))
+            or await run_file_operation(_config_resolution.agy_payment, session.model) != "subscription"
+        ):
+            return session
+        try:
+            if await check_subscription():
+                return session
+        except backends.StartCandidateUnavailable:
+            await self._abandon_unavailable_session(session)
+            raise
+        _LOG.info("agy_credits_rejected session_id=%s retry=subscription", session.session_id)
+        await self._abandon_unavailable_session(session)
+        return await start()
+
     async def _restart_with_gemini_credits(
         self, session: SessionState, start: Callable[[], Awaitable[SessionState]]
     ) -> SessionState:
@@ -621,6 +654,11 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         with _config_resolution.agy_subscription_exhausted(subscription_exhausted):
                             session = await start_candidate()
                         if engine == "agy" and not subscription_exhausted:
+                            session = await self._restart_after_credits_rejection(
+                                session,
+                                start_candidate,
+                                functools.partial(run_file_operation, _check_agy_candidate, model_type, launch_kind, candidate),
+                            )
                             session = await self._restart_with_gemini_credits(session, start_candidate)
                     except backends.StartCandidateUnavailable as exc:
                         if start_not_created_evidence(exc) is not None:
