@@ -24,7 +24,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import claude_connection, config
-from agent_toolkit._common import connection_limit, file_lock, usage_observation
+from agent_toolkit._common import connection_limit, file_lock, payg_spending, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -562,3 +562,23 @@ async def test_subscription_sdk_and_settings_isolate_custom_api_keys_on_resume(
                 assert key not in {**os.environ, **value.env, **settings["env"]}
             assert settings["env"]["UNRELATED"] == "kept"
             assert value.env["CLAUDE_CODE_OAUTH_TOKEN"] == "oauth"
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_payg_refusal_reason_reaches_log_and_caller(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """20261216-013328-001の反映内容4: 週予算の拒否の内訳を、ログと呼出元へ返す失敗の理由に出す。  pyfltr: allow-comment"""
+    reason = "claudeの実績・未計上の見込み・今回の見込みと反映遅れの余裕の合計が週予算を超える（確定額$1.00、仮計上$2.00）"
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("payg"),)),
+    )
+    async with claude.ClaudeServerManager() as backend:
+        monkeypatch.setattr(backend, "_start_owned_task", AsyncMock(side_effect=payg_spending.Refused(reason)))
+        with caplog.at_level(logging.INFO), pytest.raises(RuntimeError) as failure:
+            await backend.start("開始", str(tmp_path))
+    assert reason in str(failure.value)
+    assert f"error_type=Refused reason={reason}" in caplog.text

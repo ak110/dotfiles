@@ -176,18 +176,21 @@ class Spending:
     ) -> dict[str, tuple[payg_budget.Window, ...]]:
         windows: dict[str, list[payg_budget.Window]] = {}
         starts = _session_starts(db)
-        for session_id, started_at, ended_at, settled_until in db.execute(
-            "SELECT session_id, started_at, ended_at, settled_until FROM payg_turn WHERE engine=? AND account=?"
+        for session_id, started_at, ended_at, settled_until, actual in db.execute(
+            "SELECT session_id, started_at, ended_at, settled_until, actual FROM payg_turn WHERE engine=? AND account=?"
             " AND session_id IS NOT NULL AND (outcome IS NULL OR outcome IN ('finished', 'failed'))"
             " AND (ended_at IS NULL OR ended_at>=?)",
             (engine, account, week.timestamp() - LATE_RESPONSE_SECONDS),
         ):
             # 精算に使った区切りまでを確定額から外す。精算前は終了後の応答を待つ区切りまで外す。  pyfltr: allow-comment
+            # 区切りを残す前の版で精算した行は、その版と同じく終了の記録までを外す。  pyfltr: allow-comment
             end = (
                 settled_until
                 if settled_until is not None
                 else None
                 if ended_at is None
+                else ended_at
+                if actual is not None
                 else _settlement_end(starts, session_id, started_at, ended_at)
             )
             windows.setdefault(session_id, []).append(

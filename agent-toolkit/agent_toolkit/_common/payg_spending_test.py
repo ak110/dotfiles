@@ -643,3 +643,18 @@ def test_failed_turns_before_output_are_not_estimate_samples(
         spending.settle()
     assert spending.estimate_usd("claude", "claude-opus-5-5", "delegate") == 4.0
     assert spending.reserved_usd("claude", "shared") == 0.0
+
+
+def test_turns_settled_before_the_boundary_column_keep_their_window(
+    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """区切りの列を足す前の版で精算した行は、確定額から外す期間を終了の記録までに保つ。 pyfltr: allow-comment"""
+    turn = _settled_turn(spending, clock, monkeypatch)
+    with usage_observation.allocation_database(spending._root, write=True) as db:
+        assert db is not None
+        db.execute("UPDATE payg_turn SET actual=0, settled_until=NULL WHERE request=?", (turn.request,))
+        (ended_at,) = db.execute("SELECT ended_at FROM payg_turn").fetchone()
+        windows = spending._windows(db, "claude", "shared", payg_budget.week_start_jst(clock.now))
+    assert windows == {
+        "s": ((turn.started_at.astimezone(datetime.UTC), datetime.datetime.fromtimestamp(ended_at, datetime.UTC)),)
+    }

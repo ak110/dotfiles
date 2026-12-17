@@ -639,3 +639,32 @@ async def test_codex_follow_up_to_a_waiting_session_stays_reserved_until_its_tur
         session.status = "completed"
         session.record_turn_completed()
     assert _reserved(charged, "codex") == 0
+
+
+@pytest.mark.parametrize(
+    ("earlier_output", "output_in_turn", "expected"),
+    [(False, False, "failed"), (True, False, "failed"), (True, True, "finished")],
+)
+def test_payg_turn_failure_before_output_is_judged_per_turn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, earlier_output: bool, output_in_turn: bool, expected: str
+) -> None:
+    """20261216-013328-001の反映内容9: 従量課金のturnの中で出力の前に失敗したかで区分する。
+
+    前のturnに出力があっても、このturnの出力だけを見る。  pyfltr: allow-comment
+    """
+    ended: list[str] = []
+
+    class _Recorder:
+        def end(self, _turn: object, outcome: str, **_kwargs: object) -> None:
+            ended.append(outcome)
+
+    monkeypatch.setattr(payg_spending, "default", _Recorder)
+    session = state.SessionState("per-turn", str(tmp_path), engine="claude")
+    if earlier_output:
+        session.observe_model_output()
+    session.begin_payg_turn(cast(payg_spending.Turn, object()))
+    if output_in_turn:
+        session.observe_model_output()
+    session.status = "failed"
+    session.record_turn_completed()
+    assert ended == [expected]
