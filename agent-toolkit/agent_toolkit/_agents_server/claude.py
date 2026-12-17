@@ -197,10 +197,12 @@ class ClaudeServerManager(ClaudeStream):
                 )
                 raise
             except (OSError, ValueError, RuntimeError) as error:
+                # 従量課金の週予算による拒否は、認証値を含まない判定の内訳をログにも残す。  pyfltr: allow-comment
                 _LOG.info(
-                    "claude_connection_failed connection=%s phase=initialization error_type=%s",
+                    "claude_connection_failed connection=%s phase=initialization error_type=%s%s",
                     connection.kind,
                     type(error).__name__,
+                    f" reason={error}" if isinstance(error, payg_spending.Refused) else "",
                 )
                 if connection.kind == "inherit":
                     raise

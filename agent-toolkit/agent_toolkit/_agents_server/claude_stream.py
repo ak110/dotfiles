@@ -667,7 +667,7 @@ class ClaudeStream(ClaudeTurns):
                 session.usage_limit = None
                 if session.usage_limit_resume_at is not None:
                     resume_waits.clear_usage_limit_wait(session)
-                session.model_output_observed = True
+                session.observe_model_output()
                 session.record_turn_started()
                 await self._notify_waiters()
             elif isinstance(event, dict) and event.get("type") == "message_stop":
