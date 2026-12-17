@@ -494,10 +494,10 @@ def test_finish_handles_overlong_non_shell_process_argument(repo, scan_processes
     trial = trial_worktree.create(repo, _target("overlong-arg"), branch=True)
     padding = "x" * 5000
     payload = (
-        f'{{"DBUS_SESSION_BUS_ADDRESS":"unix:path=/run/user/1000/bus",'
+        f'{{"DBUS_SESSION_BUS_ADDRESS":"unix:path={repo.parent / "bus"}",'
         f'"TARGET":"{trial.path / "tracked.txt"}","PAD":"{padding}"}}'
         if mentions_trial
-        else f'{{"DBUS_SESSION_BUS_ADDRESS":"unix:path=/run/user/1000/bus","PAD":"{padding}"}}'
+        else f'{{"DBUS_SESSION_BUS_ADDRESS":"unix:path={repo.parent / "bus"}","PAD":"{padding}"}}'
     )
     username = lane_activity.psutil.Process().username()
 
