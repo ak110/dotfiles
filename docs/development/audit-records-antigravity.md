@@ -106,3 +106,11 @@ agy 1.5.30の同梱の変更履歴によると、`auto`と`accept-edits`の会�
 同じ候補を`agy -p`で起動すると終了コード3で、標準エラーに同じ本文と`AGY_ERROR`（`error_code: 429`）を出した。
 agents_serverは本文の最後の行がこの通知のときに利用上限の失敗とし（`_common/antigravity_cli.py`の`quota_notice`）、`Resets in`から解除の時刻を求める。
 再検証は上限中のモデルへ`agy acp`で`initialize`・`session/new`・`session/set_config_option`・`session/prompt`を順に送り、`session/update`と応答を採取する。
+
+### 裏で動かした処理の完了による再開
+
+2026年12月17日、euryaleの委譲先（Gemini、`agy acp`、agy 1.5.32）のイベント記録を読んだ。
+担当1a3fdef0は、裏で動かした試験の実行中にツールを呼ばず「Waiting for the full test run.」とだけ応答し、25分後に処理の完了の知らせで同じturnが再開した（日本時間4時33分〜4時58分）。
+同じ記録に、ほかの処理でも同じ形の待ちと再開があり、待つ前に`schedule`で期限を置いた例もある。
+再検証では、Geminiの担当に数分かかる処理を裏で動かさせ、`manage_task`を呼ばずに応答を終えさせる。
+`atk agents logs <session_id>`の記録で、完了の後に同じturnの応答が続くことを確かめる。

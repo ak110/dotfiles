@@ -341,7 +341,7 @@ def test_a_repeated_end_wakes_alone_at_the_delivery_deadline(tmp_path: pathlib.P
         ("failed", "統合準備完了\n報告: {known}"),
     ],
 )
-def test_ends_with_something_new_wake_at_once(tmp_path: pathlib.Path, status: str, text: str) -> None:
+def test_ends_with_something_new_carry_their_whole_body(tmp_path: pathlib.Path, status: str, text: str) -> None:
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
     known, new = _report(tmp_path, "known"), _report(tmp_path, "new")
@@ -351,6 +351,7 @@ def test_ends_with_something_new_wake_at_once(tmp_path: pathlib.Path, status: st
     ops.status[orchestrator] = "completed"
     ops.end("worker-a", status=status, text=text.format(known=known, new=new))
     supervisor.step(NOW + 20, "gen-1")
+    supervisor.step(NOW + 20 + sv.DELIVERY_DEADLINE_SECONDS, "gen-1")
     assert [_ids(sent) for _, sent in ops.sent[1:]] == [["end-2"]]
     assert all(line in ops.sent[1][1] for line in text.format(known=known, new=new).splitlines()), "本文の全文を載せる"
 
@@ -393,18 +394,22 @@ def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
 
 
 def test_half_hourly_jobs_near_their_due_time_ride_one_wake(tmp_path: pathlib.Path) -> None:
-    """記録の時刻がずれた30分間隔の仕事は、最初の期日の伝言にまとまる。期日が遠い仕事は早めない。  pyfltr: allow-comment"""
+    """記録の時刻がずれた30分間隔の仕事は、最初に期限を過ぎた仕事の伝言にまとまる。
+
+    期日が遠い仕事は早めない。  pyfltr: allow-comment
+    """
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
-    for key, offset in (("queue", 0), ("alerts", 300), ("report", 599), ("publication", 900), ("dotfiles-update", 900)):
+    for key, offset in (("queue", 0), ("alerts", 300), ("report", 599), ("publication", 1200), ("dotfiles-update", 1200)):
         periodic.record(directory, orchestrator, [key], at=NOW + offset)
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + periodic.INTERVAL_SECONDS - 1, "gen-1")
-    assert not ops.sent, "まとめるために期日より早く起こさない"
-    supervisor.step(NOW + periodic.INTERVAL_SECONDS, "gen-1")
+    standalone = NOW + periodic.INTERVAL_SECONDS + sv.DELIVERY_DEADLINE_SECONDS
+    supervisor.step(standalone - 1, "gen-1")
+    assert not ops.sent, "単独では期限より早く起こさない"
+    supervisor.step(standalone, "gen-1")
     assert list(supervisor.state.periodic_sent) == ["alerts", "queue", "report"]
-    periodic.record(directory, orchestrator, ["alerts", "queue", "report"], at=NOW + periodic.INTERVAL_SECONDS + 60)
+    periodic.record(directory, orchestrator, ["alerts", "queue", "report"], at=standalone + 60)
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 900 + periodic.INTERVAL_SECONDS, "gen-1")
+    supervisor.step(standalone + 1200, "gen-1")
     assert len(ops.sent) == 2

@@ -299,12 +299,13 @@ LAUNCH_TIMEOUT_SECONDS = 600
 
 後で現れたオーケストレーターは止める。
 """
-DELIVERY_DEADLINE_SECONDS = 600
-"""届けるべき項目の最古がこの時間を超えたら、オーケストレーターのモデルのturnの途中でも送る。  pyfltr: allow-comment
+DELIVERY_DEADLINE_SECONDS = 540
+"""届けるべき項目の最古がこの時間を超えたら、急がない項目だけでも、モデルのturnの途中でも送る。  pyfltr: allow-comment
 
-ユーザーの伝言を待たせる上限で、監査の間隔（1時間）より十分短くする。
-turnの途中への割り込み（1通にまとめる利点を捨てる）は、この上限を超えた時に限る。
-監査役は同じ値を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
+到着から10分以内に届けるため、取り込みと点検の間隔（各30秒）の分だけ10分より短くする。
+監査役は600秒を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
+10分は、変更前の24時間の知らせを再生し、起こす費用の減りが小さくなる長さから選んだ
+（`docs/development/design-process-loop-llm-orchestrator.md`「急ぐ知らせとまとめる知らせ」）。
 """
 IN_TURN_RETRY_SECONDS = 60
 """turnの途中か保留中に送れなかった時、同じ会話へ送り直すまでの間隔。  pyfltr: allow-comment
@@ -332,6 +333,8 @@ AUDIT_LINE_FINDINGS = (
 )
 AUDIT_LINE_QUIET = "監査役（スーパーバイザーが1時間ごとに起動する独立した会話）の結果。伝言は無い。"
 """process-loop画面は`伝言は無い。`の有無で、監査の伝言の有無を見分ける（`static/process_loop.js`）。  pyfltr: allow-comment"""
+AUDIT_URGENT = "【重要】"
+"""監査役の返却がこの印を持てば、すぐに起こす。持たない伝言は急がない項目として扱う。  pyfltr: allow-comment"""
 AUDIT_NOTHING = "オーケストレーターへの伝言: なし"
 """監査役の返却がこの行を持てば、それだけではオーケストレーターを起こさず、次の起こしに添える。  pyfltr: allow-comment"""
 

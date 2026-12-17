@@ -764,7 +764,7 @@ async def test_audit_runs_on_payg_while_claude_is_weekly_limited(
             session.touch()
             await server._flush()  # noqa: SLF001
 
-        await finish(auditor, "状態: completed\nオーケストレーターへの伝言:\n- 監査の指摘\n")
+        await finish(auditor, "状態: completed\nオーケストレーターへの伝言:\n- 【重要】監査の指摘\n")
         await asyncio.to_thread(server.collect, auditor)
         assert await _step(supervisor, due + 30) == "continue"
         assert supervisor.state.audit_session is None and auditor in ops.stopped, "turnを終えた監査役は破棄する"

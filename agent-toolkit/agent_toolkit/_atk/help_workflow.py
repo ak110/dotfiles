@@ -267,8 +267,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
         "  atk wi process-loop judgment report --checked-at 2026-12-11T13:00:00+09:00 --file report.md\n"
         "  atk wi process-loop judgment lane-reason --clear\n"
-        "  atk wi process-loop judgment directive --text 'lane-13: 起動指示の候補CIの条件を取り消す（根拠: 16:27のユーザーの指摘）'\n"
-        "  atk wi process-loop judgment directive --text 'lane-13: 候補CIだけを待つ（根拠: 新しいCIの記録）' --replace dir-3\n"
+        "  atk wi process-loop judgment directive --text 'lane-13: 起動指示の候補CIの条件を取り消す（外す条件: lane-13の統合）'\n"
+        "  atk wi process-loop judgment directive --text 'lane-13: 候補CIだけを待つ（外す条件: lane-13の統合）' --replace dir-3\n"
         "  atk wi process-loop judgment directive --clear --id dir-3",
     },
     "atk wi process-loop periodic-done": {

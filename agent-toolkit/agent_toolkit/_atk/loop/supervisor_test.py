@@ -20,6 +20,8 @@ from agent_toolkit._common import context_policy, quota_failure, service_load
 from agent_toolkit._testing.message_box_support import boxed, put
 
 NOW = 1_800_000_000.0
+ROUTINE = "担当の報告"
+"""正常に終わった担当の返却の本文。単独では起こさず、期限まで他の契機を待つ。  pyfltr: allow-comment"""
 
 
 class Crash(BaseException):
@@ -198,11 +200,15 @@ class FakeOps:
         next_action: str | None = None,
         text: str | None = None,
     ) -> None:
-        """`session`のturn終了を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
+        """`session`のturn終了を`recipient`（省略時はスーパーバイザー）の待機が案内した行。
+
+        本文を省くと、届いたらすぐに起こす終了（続行できない区分の返却）にする。急がない終了は`ROUTINE`を本文に渡す。
+        pyfltr: allow-comment
+        """
         self.seq += 1
         body = self.tmp_path / "results" / f"{session}-{self.seq}.md"
         body.parent.mkdir(exist_ok=True)
-        body.write_text(text or f"{session}の報告", encoding="utf-8")
+        body.write_text(text or f"続行できない区分: {session}の報告", encoding="utf-8")
         self.entries.append(
             {
                 "seq": self.seq,
@@ -443,7 +449,7 @@ def test_turn_ends_with_notices_are_kept(tmp_path: pathlib.Path, ops: FakeOps) -
             "seq": 1,
             "keys": ["end:worker-a:4:turn-4", "notice:worker-a:n-1"],
             "recipient": recipient,
-            "row": {"session_id": "worker-a", "status": "completed"},
+            "row": {"session_id": "worker-a", "status": "completed", "notice_path": str(tmp_path / "notices.md")},
         },
         {
             "seq": 2,
@@ -754,7 +760,7 @@ def test_user_message_and_quiet_period_wake_the_orchestrator(
     assert len([text for _, text in ops.sent if "lane-02を止めて" in text]) == 1, "印の判定が済んだ伝言は送り直さない"
 
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 70 + periodic.JOBS[0].interval, "gen-1")
+    supervisor.step(NOW + 70 + periodic.JOBS[0].interval + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
     assert "定期" in ops.sent[-1][1]
 
 
@@ -809,11 +815,12 @@ def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.P
 
     ops.status[orchestrator] = "completed"
     supervisor.step(due + 180, "gen-1")
-    supervisor.step(due + 60 + interval - 1, "gen-1")
+    standalone = due + 60 + interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    supervisor.step(standalone - 1, "gen-1")
     assert len(ops.sent) == 2, "届け済みで未記録の仕事だけでは、間隔の前に単独で起こし直さない"
 
-    supervisor.step(due + 60 + interval, "gen-1")
-    assert len(ops.sent) == 3, "記録から30分で単独でも起こす"
+    supervisor.step(standalone, "gen-1")
+    assert len(ops.sent) == 3, "記録から数えた期限で単独でも起こす"
     assert _periodic_keys(ops.sent[-1][1]) == _HALF_HOURLY
     assert f"前回 {supervisor_lines.clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001
 

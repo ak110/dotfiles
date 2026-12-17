@@ -317,7 +317,7 @@ _REPEATABLE_KEYS = {"id", "session", "status", "body", "next_action"}
 PHASE_HEADINGS = frozenset({"計画作成完了", "計画なし準備完了", "計画検査完了", "統合準備完了", "統合完了"})
 """レーン担当が相の報告の後にturnを終える時の見出し（役割文書`exec`の「レーンの相の報告」）。  pyfltr: allow-comment"""
 REPORTED_LIMIT = 50
-"""取り込み済みの報告ファイルのパスを覚える件数。溢れた報告を指す終了は、従来どおり単独でも起こす。  pyfltr: allow-comment"""
+"""取り込み済みの報告ファイルのパスを覚える件数。溢れた報告を指す終了は、全文を添えてすぐに起こす。  pyfltr: allow-comment"""
 MESSAGE_POLL_SECONDS = 60.0
 """共有の受付を取得する間隔。点検（30秒ごと）のたびにremoteと通信しないため。  pyfltr: allow-comment"""
 

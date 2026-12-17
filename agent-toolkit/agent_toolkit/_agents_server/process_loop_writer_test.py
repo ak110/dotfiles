@@ -16,7 +16,7 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit._agents_server import agents_wait, shared_layout, wait_journal, wait_origins, wait_targets
-from agent_toolkit._atk.loop import children, runner, sessions
+from agent_toolkit._atk.loop import children, runner, sessions, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._common import session_layout, state_paths
 
@@ -265,8 +265,9 @@ def test_result_after_projection_switch(
     assert poll(False) != 0 and poll(True) != 0
     assert len(wait_journal.entries(journal)) == 1
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 10, "gen-1")
-    supervisor.step(NOW + 15, "gen-1")
+    deadline = NOW + 5 + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    supervisor.step(deadline, "gen-1")
+    supervisor.step(deadline + 5, "gen-1")
     assert len(ops.sent) == 1 and "worker" in ops.sent[0][1]
 
 

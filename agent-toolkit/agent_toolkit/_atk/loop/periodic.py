@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._atk.loop import state_file
+from agent_toolkit._atk.loop.supervisor_records import DELIVERY_DEADLINE_SECONDS
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -66,7 +67,8 @@ def interval_text(keys: list[str]) -> str:
 class Due:
     """期日を過ぎた定期の仕事。  pyfltr: allow-comment
 
-    `standalone_at`は単独でも起こす時刻で、単独で起こさない間はNone。
+    `standalone_at`は、他の契機を待つ時間（`DELIVERY_DEADLINE_SECONDS`）を期日に足した、単独でも起こす時刻である。
+    単独で起こさない間はNone。
     """
 
     job: Job
@@ -96,6 +98,7 @@ def due_jobs(
     配送の成否を照会中の伝言（`in_flight`）が同じ前回の実施で運ぶ仕事は除く。
     記録がないまま届け済み（`sent`）の仕事は、期日を過ぎたまま未実施なので他の契機の伝言には毎回含めるが、
     単独では配送から間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
+    単独で起こすのは、期日から`DELIVERY_DEADLINE_SECONDS`の間に他の契機の伝言がなかった時だけにする。
     `group`は、既定の間隔の仕事を期日よりこの秒数だけ早く含める（伝言へまとめる時だけ渡す。単独で起こす時刻は変えない）。
     `pressed`が真の間は、効率の点検の間隔を`PRESSED_EFFICIENCY_SECONDS`にする（結果で期日が変わりうる時だけ呼ぶ）。
     pyfltr: allow-comment
@@ -118,7 +121,7 @@ def due_jobs(
         thresholds = [since + interval] if since is not None else []
         if delivered is not None and not (last is not None and delivered <= last):
             thresholds.append(delivered + interval)
-        standalone_at = max(thresholds)
+        standalone_at = max(thresholds) + DELIVERY_DEADLINE_SECONDS
         due.append(Due(job, last, standalone_at if now >= standalone_at else None))
     return due
 
