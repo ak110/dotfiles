@@ -57,7 +57,7 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-#settings-content details[open] > summary > .settings-current-values { display: none; }
+#settings-content details[open]:not([data-temporary-host]) > summary > .settings-current-values { display: none; }
 #settings-content details.settings-row[open] > summary > .settings-row-label {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -133,6 +133,12 @@
 }
 #settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 #settings-content .settings-row-note[hidden] { display: none; }
+/* pyfltr: allow-comment 期限の予告を消した後も、直前の文が折り返した分だけ場所を残す。 */
+#settings-content .settings-temporary-form .settings-row-note[data-notice]:empty {
+  display: block;
+  visibility: hidden;
+}
+#settings-content .settings-temporary-form .settings-row-note:empty::before { content: attr(data-notice); }
 #settings-content .settings-row-result[role="alert"] { color: var(--color-warning); }
 #settings-content .settings-row-result { scroll-margin-block: var(--space-1); }
 #settings-content .settings-item-form > .form-actions {

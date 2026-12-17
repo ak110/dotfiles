@@ -20,13 +20,17 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     replacement.dataset.temporaryHost = host;
     replacement.dataset.signature = signature;
     replacement.open = block?.open ?? false;
-    const {values, until: deadline} = hostData.temporary;
+    let {values} = hostData.temporary;
+    const deadline = hostData.temporary.until;
     const reserveKey = "claude_weekly_reserve";
-    const entries = Object.entries(values);
-    const shared = entries.filter(([key]) => key !== reserveKey);
+    const count = element("span", "", "settings-current-values");
+    const showCount = () => {
+      const size = Object.keys(values).length;
+      count.textContent = size ? `${size}件` : "なし";
+    };
+    showCount();
     const summary = element("summary");
-    summary.append(element("strong", hostLabel(host), "settings-row-label"),
-      element("span", entries.length ? `${entries.length}件` : "なし", "settings-current-values"));
+    summary.append(element("strong", hostLabel(host), "settings-row-label"), count);
     replacement.append(summary);
     const body = element("div", "", "settings-row-body");
     // pyfltr: allow-comment この値はkeyの一覧に無く、期限も下の入力欄と別なので、値と期限を1行で示す。
@@ -56,19 +60,25 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         if (output.getAttribute("role") === "status") output.textContent = "";
       });
       const keyField = control([]);
-      const current = element("optgroup");
-      current.label = "有効な一時指定";
-      const available = element("optgroup");
-      available.label = "新規追加";
-      for (const key of keys) {
-        if (Object.hasOwn(values, key)) current.append(new Option(`${key}: ${values[key]}`, key));
-        else available.append(new Option(key, key));
-      }
-      if (current.children.length) keyField.append(current);
-      if (available.children.length) keyField.append(available);
+      const showKeys = () => {
+        const selected = keyField.value;
+        keyField.replaceChildren();
+        const current = element("optgroup");
+        current.label = "有効な一時指定";
+        const available = element("optgroup");
+        available.label = "新規追加";
+        for (const key of keys) {
+          if (Object.hasOwn(values, key)) current.append(new Option(`${key}: ${values[key]}`, key));
+          else available.append(new Option(key, key));
+        }
+        if (current.children.length) keyField.append(current);
+        if (available.children.length) keyField.append(available);
+        if (selected) keyField.value = selected;
+      };
+      showKeys();
       const remove = button("選択した1件を解除", () => {
         const key = keyField.value;
-        if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, `${key}を解除しました。`);
+        if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, "解除しました。");
       }, "button-secondary");
       const keyWrapper = element("div", "", "settings-field");
       const keyLabel = element("label", "key");
@@ -76,9 +86,10 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       keyWrapper.append(keyLabel, keyField);
       const valueWrapper = element("div", "", "settings-field");
       let valueField;
+      const showRemove = () => remove.classList.toggle("settings-reserved", !Object.hasOwn(values, keyField.value));
       const renderValue = () => {
         const setting = hostData.settings[keyField.value];
-        remove.classList.toggle("settings-reserved", !Object.hasOwn(values, keyField.value));
+        showRemove();
         valueField = control(setting.choices, false);
         setValue(valueField, values[keyField.value] ?? setting.effective);
         const caption = element("label", "value");
@@ -91,15 +102,20 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const until = control();
       until.type = "datetime-local";
       until.step = "1";
-      if (shared.length && deadline) until.value = formatCliTime(deadline).slice(0, 19);
-      const initialUntil = until.value;
+      const hasShared = () => Object.keys(values).some(key => key !== reserveKey);
+      if (hasShared() && deadline) until.value = formatCliTime(deadline).slice(0, 19);
+      let initialUntil = until.value;
       const warning = element("p", "", "settings-row-note");
       warning.setAttribute("role", "status");
-      until.addEventListener("input", () => {
-        const except = shared.length < entries.length ? `（${reserveKey}を除く）` : "";
-        warning.textContent = shared.length && until.value !== initialUntil ?
+      const notice = block?.querySelector(".settings-temporary-form .settings-row-note")?.dataset.notice;
+      if (notice) warning.dataset.notice = notice;
+      const showWarning = () => {
+        const except = Object.hasOwn(values, reserveKey) ? `（${reserveKey}を除く）` : "";
+        warning.textContent = hasShared() && until.value !== initialUntil ?
           `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
-      });
+        if (warning.textContent) warning.dataset.notice = warning.textContent;
+      };
+      until.addEventListener("input", showWarning);
       // pyfltr: allow-comment 語は`atk config temporary set`の引数にそろえる。入力はこのブラウザーの時刻で、保存時に時差付きへ直す。
       const untilLabel = element("label", "until");
       untilLabel.htmlFor = until.id;
@@ -111,17 +127,30 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       // pyfltr: allow-comment 全解除は保存ボタンの下の行の左端に置き、解除する一時指定が無い間は見せない。
       // pyfltr: allow-comment 見せない間も場所は残し、保存や全解除の後に後続のホストの行を押し出さない。
       const clear = button("一時指定を全解除", () => {
-        if (entries.length) void actions.run(host, {action: "temporary-clear"}, output);
+        if (Object.keys(values).length) void actions.run(host, {action: "temporary-clear"}, output);
       }, "button-secondary settings-form-start");
-      clear.classList.toggle("settings-reserved", !entries.length);
+      const showClear = () => clear.classList.toggle("settings-reserved", !Object.keys(values).length);
+      showClear();
       const removal = element("div", "", "form-actions settings-form-actions");
       removal.append(remove);
       form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
-      form.addEventListener("submit", event => {
+      form.addEventListener("submit", async event => {
         event.preventDefault();
         const change = until.value === initialUntil ? {action: "temporary-value"} :
           {action: "temporary", until: until.value ? new Date(until.value).toISOString() : null};
-        void actions.run(host, {...change, key: keyField.value, value: valueField.value}, output);
+        const submittedUntil = until.value;
+        const saved = await actions.run(host, {...change, key: keyField.value, value: valueField.value}, output);
+        // pyfltr: allow-comment 入力中は再取得しても行を作り直さない。保存に成功したら、入力欄を残したまま保存済みの表示だけを更新する。
+        if (!saved || !form.isConnected) return;
+        // pyfltr: allow-comment 行の一部だけを更新したため、次に入力欄を離れて再取得したときは全体を照合し直す。
+        delete replacement.dataset.signature;
+        values = data(host).temporary.values;
+        showCount();
+        showKeys();
+        showRemove();
+        showClear();
+        initialUntil = submittedUntil;
+        showWarning();
       });
       body.append(form);
     } else body.append(output);
