@@ -49,3 +49,65 @@ def test_body_replacement_after_agent_append_keeps_empty_result_heading(notes: p
     replacement.write_text(appended.replace("追記の本文。", "追記の本文を直した。"), encoding="utf-8")
     assert _run(["entry.md", "--body-file", str(replacement)], tmp_path) == 0
     assert "## 処理結果\n\n## 観測結果\n\n追記の本文を直した。" in _body(path)
+
+
+@pytest.mark.parametrize("second_branch", ["", "merge_branch: fix/result\n"])
+def test_append_merge_results(notes: pathlib.Path, tmp_path: pathlib.Path, second_branch: str) -> None:
+    path = _write_awi_file(notes, "entry.md", body=_BODY)
+    draft = tmp_path / "append.md"
+    args = ["entry.md", "--append", "--body-file", str(draft)]
+    original = path.read_bytes().replace(b"\n", b"\r\n")
+    path.write_bytes(original)
+    first = "## 実装と検証の結果（2026-12-17 11:12）\n\n変更内容と検証結果。"
+    second = "## 実装と検証の結果（2026-12-17 11:13）\n\nCIの状態。"
+    draft.write_text(f"---\nmerge_branch: fix/result\n---\n\n{first}", encoding="utf-8")
+    assert _run([*args, "--dry-run"], tmp_path) == 0
+    assert path.read_bytes() == original
+    assert _run(args, tmp_path) == 0
+    assert original.split(b"---\r\n", 2)[2] in path.read_bytes()
+    draft.write_text(
+        f"---\n{second_branch}merge_local_verification: /tmp/result\nmerge_ci_workflow: build\n---\n{second}",
+        encoding="utf-8",
+    )
+    assert _run(args, tmp_path) == 0
+    parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    data, body = parsed
+    assert data["merge_branch"] == "fix/result"
+    assert data["merge_local_verification"] == "/tmp/result"
+    assert data["merge_ci_workflow"] == "build"
+    assert body.index(_BODY) < body.index(first) < body.index(second)
+    assert "merge_" not in body
+
+
+@pytest.mark.parametrize(
+    ("metadata", "heading", "reason"),
+    [
+        ("---\nmerge_branch: fix/result\nstate: inbox\n---\n", "新しい結果", "state"),
+        ("---\nowner: other\n---\n", "新しい結果", "owner"),
+        ("---\nmerge_branch: null\n---\n", "新しい結果", "merge_branch"),
+        ("---\nmerge_branch: fix/result\n---\n", "反映内容と反映先", "既存の節"),
+        ("---\nmerge_branch: [\n---\n", "反映内容と反映先", "frontmatter"),
+        ("", "反映内容と反映先", "既存の節"),
+    ],
+)
+def test_reject_invalid_result_append(
+    notes: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], metadata: str, heading: str, reason: str
+) -> None:
+    path = _write_awi_file(notes, "entry.md", body=_BODY)
+    original = path.read_bytes()
+    draft = tmp_path / "append.md"
+    draft.write_text(f"{metadata}## {heading}\n\n別の本文。", encoding="utf-8")
+    assert _run(["entry.md", "--append", "--body-file", str(draft)], tmp_path) != 0
+    error = capsys.readouterr().err
+    assert reason in error
+    assert "次の操作" in error
+    assert path.read_bytes() == original
+
+
+def test_append_horizontal_rule_without_frontmatter(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    path = _write_awi_file(notes, "entry.md", body=_BODY)
+    draft = tmp_path / "append.md"
+    draft.write_text("---\n通常の追記。", encoding="utf-8")
+    assert _run(["entry.md", "--append", "--body-file", str(draft)], tmp_path) == 0
+    assert "---\n通常の追記。" in _body(path)

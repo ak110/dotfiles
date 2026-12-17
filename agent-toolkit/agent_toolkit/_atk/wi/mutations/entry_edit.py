@@ -470,6 +470,31 @@ def _strip_trailing_blank_lines(body: str) -> str:
     return "\n".join(lines)
 
 
+MERGE_KEYS = frozenset({"merge_branch", "merge_local_verification", "merge_ci_workflow"})
+
+
+def _validate_merge_settings(updated_data: dict[str, object], updates: Mapping[str, object], message: str) -> None:
+    if "merge_branch" in updates:
+        branch = updates["merge_branch"]
+        typed = _raw_frontmatter.parse_frontmatter(
+            _frontmatter.normalize_newlines(message), typed_keys=frozenset({"merge_branch"})
+        )
+        if branch == "" and typed is not None and typed[0]["merge_branch"] == "":
+            for key in MERGE_KEYS:
+                updated_data.pop(key, None)
+        elif (
+            not isinstance(branch, str)
+            or not branch.strip()
+            or typed is None
+            or typed[0]["merge_branch"] is None
+            or _git_command.run(["check-ref-format", f"refs/heads/{branch}"], check=False, capture_output=True).returncode != 0
+        ):
+            raise WebInputError(
+                "merge_branchは有効なブランチ名か明示解除の空文字で指定してください",
+                next_action='マージ指定を解除する場合はmerge_branch: ""と書く',
+            )
+
+
 def _build_noninteractive_edit_content(path: pathlib.Path, original: str, message: str) -> str:
     parsed = _frontmatter.parse_frontmatter(original)
     if parsed is None:
@@ -522,25 +547,8 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 ),
             )
     updated_data = {**stored_data, **updates}
-    if entry_type != WI_TYPE_UWI and "merge_branch" in updates:
-        branch = updates["merge_branch"]
-        typed = _raw_frontmatter.parse_frontmatter(
-            _frontmatter.normalize_newlines(message), typed_keys=frozenset({"merge_branch"})
-        )
-        if branch == "" and typed is not None and typed[0]["merge_branch"] == "":
-            for key in ("merge_branch", "merge_local_verification", "merge_ci_workflow"):
-                updated_data.pop(key, None)
-        elif (
-            not isinstance(branch, str)
-            or not branch.strip()
-            or typed is None
-            or typed[0]["merge_branch"] is None
-            or _git_command.run(["check-ref-format", f"refs/heads/{branch}"], check=False, capture_output=True).returncode != 0
-        ):
-            raise WebInputError(
-                "merge_branchは有効なブランチ名か明示解除の空文字で指定してください",
-                next_action='マージ指定を解除する場合はmerge_branch: ""と書く',
-            )
+    if entry_type != WI_TYPE_UWI:
+        _validate_merge_settings(updated_data, updates, message)
     for retired_key in (
         "important",
         "priority",
