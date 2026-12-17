@@ -22,7 +22,8 @@
 | --- | --- | --- |
 | `open` | `/proc`以外のファイルを開いた回数（import機構が開いた回数を除く） | 判定 |
 | `open_import` | import機構がモジュールの読み込み（`.py`・`.pyc`の読み書き）で開いた回数 | 基点との比較だけで判定（規模の判定には使わず、`.pyc`の作り直しを許す3倍まで通す） |
-| `list`・`list_entries` | ディレクトリの列挙の回数と、`/proc`以外で列挙した項目数（importが`sys.path`を列挙した項目を除く） | 判定 |
+| `list`・`list_entries` | ディレクトリの列挙の回数と、`/proc`以外で列挙した項目数（import機構が`sys.path`を列挙した回数と項目を除く） | 判定 |
+| `list_import` | import機構（`<frozen importlib`と`importlib.metadata`）が`sys.path`を列挙した回数 | 基点との比較だけで判定（規模の判定には使わず、3倍まで通す） |
 | `open_proc`・`list_proc` | Linuxの`/proc`のうち自プロセス以外（ホスト全体のプロセスの走査）を開いた回数と列挙した回数 | 判定（`list_proc`は基点より1回でも増えたら止める） |
 | `open_proc_self`・`list_proc_self` | 自プロセスの`/proc/self`などを開いた回数と列挙した回数（同じプロセス内の操作だけ） | 記録だけ |
 | `spawn`・`processes` | 子プロセスの生成の回数と、起動されたPythonのプロセス数（別プロセスの入口だけ） | 判定 |

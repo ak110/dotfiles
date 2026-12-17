@@ -22,10 +22,10 @@ import subprocess
 import time
 from collections.abc import Mapping, Sequence
 
-COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_proc", "list_entries", "spawn")
+COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_import", "list_proc", "list_entries", "spawn")
 """監査フックで数える、時間とホストの負荷に左右されない仕事量の項目。"""
 
-_ENVIRONMENT_KEYS = ("open_import",)
+_ENVIRONMENT_KEYS = ("open_import", "list_import")
 """件数ではなく実行環境（`.pyc`の有無など）で決まる項目。基点との比較だけに使う。  pyfltr: allow-comment"""
 
 PROBE_DIR_ENV = "AGENT_TOOLKIT_WORK_PROBE_DIR"
@@ -40,14 +40,24 @@ if _os.environ.get("{env}"):
     import sys as _sys
     import time as _time
 
-    _counts = {{"open": 0, "open_import": 0, "open_proc": 0, "list": 0, "list_proc": 0, "list_entries": 0, "spawn": 0}}
+    _counts = {{
+        "open": 0,
+        "open_import": 0,
+        "open_proc": 0,
+        "list": 0,
+        "list_import": 0,
+        "list_proc": 0,
+        "list_entries": 0,
+        "spawn": 0,
+    }}
     _inside = []
     _directory = _os.environ["{env}"]
     _started = _time.perf_counter()
 
     def _from_import():
         try:
-            return _sys._getframe(2).f_code.co_filename.startswith("<frozen importlib")
+            name = _sys._getframe(2).f_code.co_filename.replace("\\\\", "/")
+            return name.startswith("<frozen importlib") or "/importlib/metadata/" in name
         except ValueError:
             return False
 
@@ -84,17 +94,21 @@ if _os.environ.get("{env}"):
             kind = _proc_kind(target)
             if kind == "self":
                 return
-            _counts["list"] += 1
             if kind == "host":
+                _counts["list"] += 1
                 _counts["list_proc"] += 1
-            elif isinstance(target, (str, bytes, _os.PathLike)) and not _from_import():
-                _inside.append(True)
-                try:
-                    _counts["list_entries"] += len(_os.listdir(target))
-                except OSError:
-                    pass
-                finally:
-                    _inside.pop()
+            elif _from_import():
+                _counts["list_import"] += 1
+            else:
+                _counts["list"] += 1
+                if isinstance(target, (str, bytes, _os.PathLike)):
+                    _inside.append(True)
+                    try:
+                        _counts["list_entries"] += len(_os.listdir(target))
+                    except OSError:
+                        pass
+                    finally:
+                        _inside.pop()
         elif event in ("subprocess.Popen", "os.posix_spawn", "os.fork", "os.system", "os.spawn", "os.startfile"):
             _counts["spawn"] += 1
         elif event == "os.exec":
@@ -130,6 +144,7 @@ class Work:
     open_import: int
     open_proc: int
     list: int
+    list_import: int
     list_proc: int
     list_entries: int
     spawn: int
