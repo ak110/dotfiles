@@ -54,6 +54,7 @@ STOPS = "stops"
 STOPS_LABEL = "オーケストレーター"
 
 BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に従ってオーケストレーターとして動く。"
+HANDOFF_HEADING = "## 前任からの引き継ぎ"
 
 CONTRACT = """# process-loopのオーケストレーターの作業契約
 
@@ -139,13 +140,37 @@ class Handoffs(Wakes):
         atomic_write(contract, text)
         return contract
 
+    def _boot_prompt(self) -> str:
+        """起動の依頼。交代では、前任の引き継ぎの全文を載せて開き直しをなくす。  pyfltr: allow-comment
+
+        起動時点の状態は、受け付けさせる時に`Operations.start`の実装が足す（`boot_state.py`）。
+        """
+        pending = self.state.pending_handoff
+        if pending is None:
+            return BOOT_PROMPT
+        note = pending.get("note")
+        body = "引き継ぎの記録はない。起動時点の状態と元の記録から続ける。"
+        if note:
+            try:
+                text = pathlib.Path(note).read_text(encoding="utf-8", errors="replace").strip()
+                body = f"次は`{note}`の全文なので、開き直さない。"
+            except OSError as error:
+                text = f"引き継ぎの記録を読めなかった（{error}）。"
+                body = ""
+            body += (
+                "新着の改善点は処置済みも含む受付（`atk run-script improvement-intake -- list`）と照合し、"
+                f"未登録分だけをcaptureし、未処置分をdecideする。\n\n{text}"
+            )
+        origin = f"前任 {pending['predecessor']} から交代した（理由: {pending['reason']}）。"
+        return f"{BOOT_PROMPT}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
+
     def _arguments(self, excluded: list[str] | None = None, payg: list[str] | None = None) -> dict[str, Any]:
         contract = self._write_contract()
         arguments: dict[str, Any] = {
             "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
             "model_type": "orchestrate",
-            "prompt": BOOT_PROMPT,
+            "prompt": self._boot_prompt(),
             "whole_contract_path": str(contract),
             "label": LABEL,
         }

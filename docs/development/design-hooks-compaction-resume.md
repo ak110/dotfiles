@@ -84,9 +84,10 @@ Remote Control接続での猶予通知と解除後のturnの対応付けは[audi
 
 区切りは3段で広げた。
 第1段は対話メイン、第2段はagents_serverの委譲先とオーケストレーター、第3段はホストの組み込みの子（Claude Codeの`Agent`とCodexの`spawn_agent`で起動した子）を対象とする。
-境界は`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`で、2026年12月7日の値は385kである。
+境界は`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`（385k）で、オーケストレーターだけは`ORCHESTRATOR_BOUNDARY_TOKENS`（280k）を使う。
+値の理由は[design-process-loop-llm-orchestrator.md](design-process-loop-llm-orchestrator.md#交代)にある。
 
-WI `20261203-111301-001.md`の第2段で、対話メインと同じ境界（`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`）と同じ使用量の読み方（`context_usage_record.py`）を委譲先とオーケストレーターへ広げた。
+WI `20261203-111301-001.md`の第2段で、区切りの通知と同じ使用量の読み方（`context_usage_record.py`）を委譲先とオーケストレーターへ広げた。
 委譲先は自分で圧縮を予約できない（予約はメイン専用の`compact_conversation`）ので、処置は停止と交代である。
 ホストの自動圧縮は委譲先でも起きる（2026年12月9日の集計で、agents_serverが起動したClaudeの委譲先の記録ファイル508件のうち16件に19回）が、作業の区切りを選ばない安全網であり、区切りでの処置には使わない。
 委譲先はPostToolUseの通知で境界を超えたと知り、残る作業を終えられなければ再開情報を残して`続行できない区分: context_handoff`で返す。

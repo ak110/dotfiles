@@ -256,6 +256,10 @@ class Operations(Protocol):
         """
         ...
 
+    def quota_pressed(self, now: float) -> bool:
+        """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""
+        ...
+
     def throughput_shortfall(self, now: float) -> list[str]:
         """キューの再判定の伝言へ添える、処理量の未達時の実績・目標と工程別の所要の行。
 

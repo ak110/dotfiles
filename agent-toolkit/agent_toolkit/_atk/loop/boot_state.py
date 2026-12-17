@@ -1,0 +1,101 @@
+"""後任のオーケストレーターの起動の依頼に載せる、起動時点の状態。  pyfltr: allow-comment
+
+後任は起動のたびに、担当・レーン・公開の記録を1つずつ開いていた。
+2026年12月16日10時からの24時間では、最初のturnが平均32.5応答・1.75ドルで、読み込んだ約8.5万トークンを以後の全応答が読み直していた。
+判断の材料は減らさず、同じ記録から要る値だけを抜き出し、開き直しと全文の読み込みをなくす。
+"""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+
+from agent_toolkit._atk import lane_records
+from agent_toolkit._atk.loop import children, lane_timeline, snapshot
+from agent_toolkit._common import display_time
+
+HEADING = "## 起動時点の状態"
+PENDING_LIMIT_BYTES = 4096
+"""公開の引き継ぎ記録の全文を載せる上限。超えた記録は所在だけを示す。  pyfltr: allow-comment"""
+_LIST_SECONDS = 60
+
+
+def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: str, *, now: float) -> str:
+    """起動時点の状態の節。読めない部分は、読めなかったことと読み直すコマンドを示す。  pyfltr: allow-comment"""
+    parts = [
+        f"{HEADING}（{display_time.format_display_time(now)}）\n\n"
+        "スーパーバイザーが次の記録から抜き出した。この時刻より後の変化は伝言で届くので、判断に足りない値だけを元の記録から読む。",
+        _part("処理量とキュー", "atk wi process-loop snapshot", lambda: _throughput(directory, private_notes, now)),
+        _part("レーン", "atk lane delete --list", lambda: _lanes(supervisor_id, now)),
+        _part("担当", "atk agents list", lambda: _agents(supervisor_id)),
+        _part("完了していない公開", "process-loop/publications/*/pending.md", lambda: _publications(directory.parent)),
+    ]
+    return "\n\n".join(parts) + "\n"
+
+
+def _part(title: str, source: str, read: Any) -> str:
+    try:
+        lines = list(read())
+    except Exception as error:  # noqa: BLE001  # 状態の一部を読めなくても後任の起動を止めない
+        lines = [f"読めなかった（{type(error).__name__}: {error}）。`{source}`で読む。"]
+    return f"### {title}（`{source}`）\n\n" + "\n".join(lines or ["なし"])
+
+
+def _throughput(directory: pathlib.Path, private_notes: pathlib.Path, now: float) -> Iterable[str]:
+    return [f"- {line}" for line in snapshot.summary_lines(snapshot.collect(directory, private_notes, now=now))]
+
+
+def _lanes(supervisor_id: str, now: float) -> Iterable[str]:
+    listed = lane_records.list_resources()
+    if listed["errors"]:
+        raise ValueError(listed["errors"][0])
+    callers = frozenset({supervisor_id})
+    for row in listed["records"]:
+        record, path = row["record"], pathlib.Path(row["record_path"])
+        if record.get("ready") is not True or lane_records.recovered(record):
+            continue
+        yield _lane_line(record, path, callers, now)
+
+
+def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset[str], now: float) -> str:
+    lane = str(record.get("lane") or "")
+    try:
+        allocation = lane_records.allocation(dict(record))
+        done = set(allocation["processed_wis"])
+        rest = [name for name in allocation["lane_wis"] if name not in done]
+        wis = f"残り{len(rest)}件（{'、'.join(rest) or 'なし'}）、処置済み{len(done)}件"
+        state, _ = lane_records.lane_wi_ownership(dict(record), callers)
+        ownership = {"owned": "", "unleased": "。リースなし", "foreign": "。他の会話のリースを含む"}[state]
+    except Exception as error:  # noqa: BLE001  # 割当を読めない登録も、あることは示す
+        wis, ownership = f"読めない（{error}）", ""
+    reports = [entry for entry in lane_timeline.report_entries(path, lane) if entry[0] <= now]
+    latest = f"{reports[-1][1]} {display_time.format_display_time(reports[-1][0])} {reports[-1][2]}" if reports else "なし"
+    phase = (record.get("integration") or {}).get("phase") or "未開始"
+    target = f"{pathlib.Path(str(record.get('repo'))).name}:{record.get('base_branch')}"
+    return (
+        f"- {record.get('display_lane') or lane}（{lane}、{target}）\n"
+        f"  - WI: {wis}{ownership}\n"
+        f"  - 最新の報告: {latest}。統合の段階: {phase}\n"
+        f"  - 作業ツリー: {record.get('worktree')}。登録: {path}"
+    )
+
+
+def _agents(supervisor_id: str) -> Iterable[str]:
+    result = children.atk(["agents", "list"], session_id=supervisor_id, timeout=_LIST_SECONDS)
+    if result.returncode != 0:
+        raise ValueError(children.tail(result, 300))
+    sessions: Sequence[Mapping[str, Any]] = children.json_output(result)["sessions"]
+    for row in sessions:
+        model = "/".join(str(row[key]) for key in ("engine", "model", "effort") if row.get(key))
+        facts = [model, str(row.get("status")), "結果は未回収" if row.get("result_available") else ""]
+        yield f"- {row.get('label') or '名前なし'}: {row['session_id']}（{'、'.join(filter(None, facts))}）"
+
+
+def _publications(loop: pathlib.Path) -> Iterable[str]:
+    for path in sorted((loop / "publications").glob("*/pending.md")):
+        body = path.read_text(encoding="utf-8", errors="replace").strip()
+        if len(body.encode()) > PENDING_LIMIT_BYTES:
+            yield f"- {path}（長いため全文は載せていない）"
+            continue
+        yield f"- {path}\n\n" + "\n".join(f"  > {line}".rstrip() for line in body.splitlines())

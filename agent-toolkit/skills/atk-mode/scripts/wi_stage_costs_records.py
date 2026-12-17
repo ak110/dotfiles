@@ -399,13 +399,13 @@ def _read_calls(record: _Record, runtime: str) -> list[tuple[object, str]]:
 
 _WAKE_HEADER = "[スーパーバイザーから "
 _WAKE_KINDS = (
-    ("引き継ぎの受領", re.compile(r"^- 交代: ", re.MULTILINE)),
     ("ユーザーの伝言・回答", re.compile(r"^- \[(?:msg|release|uwi)-", re.MULTILINE)),
     ("担当の通知", re.compile(r"^- \[notice-", re.MULTILINE)),
     ("担当の終了だけ", re.compile(r"^- \[(?:end|lost)-", re.MULTILINE)),
     ("監査役の伝言だけ", re.compile(r"^- \[audit-\d+\] (?!.*伝言は無い。$)", re.MULTILINE)),
     ("リリースの締切だけ", re.compile(r"^- リリースの便", re.MULTILINE)),
     ("定期の仕事だけ", re.compile(r"^- 定期: ", re.MULTILINE)),
+    ("引き継ぎの受領だけ", re.compile(r"^- 交代: ", re.MULTILINE)),
 )
 """オーケストレーターを起こした伝言の種類。複数の契機を運ぶ伝言は、先に並ぶ種類で数える。  pyfltr: allow-comment"""
 _REPEATED_END = re.compile(rf"^- \[end-\d+\] .*{re.escape(supervisor_lines.REPEAT_NOTE)}$", re.MULTILINE)

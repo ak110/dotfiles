@@ -214,8 +214,22 @@ class AgentsOperations:
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         self._ensure_service()
-        launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
+        launch = launches.ensure(self.supervisor_id, key, lambda: self._submission(arguments), self.directory / "launch")
         return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
+
+    def _submission(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        """受け付けさせる引数。オーケストレーターの依頼には、この時点の状態を足す。  pyfltr: allow-comment
+
+        照会のたびに集めないよう、受付に記録がない時だけ呼ばれる。
+        """
+        submission = dict(arguments)
+        if submission.get("model_type") == "orchestrate":
+            # boot_stateはsnapshotを通じてrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
+            from agent_toolkit._atk.loop import boot_state  # noqa: PLC0415
+
+            state = boot_state.text(self.directory, _private_notes.default_private_notes(), self.supervisor_id, now=time.time())
+            submission["prompt"] = f"{submission['prompt']}\n{state}"
+        return submission
 
     def _ensure_service(self) -> None:
         """管理サービスが終了していれば起動し直す。受付中なら何もしない。  pyfltr: allow-comment
@@ -472,6 +486,11 @@ class AgentsOperations:
         except Exception as error:  # noqa: BLE001  # 集計の失敗でキューの再判定の伝言を止めない
             _report_failure(f"処理量と工程別の所要を集計できない: {error}")
             return [f"  - 処理量: 実績と工程別の所要を集計できなかった（{error}）。atk wi process-loop snapshotで確かめる。"]
+
+    def quota_pressed(self, now: float) -> bool:
+        from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415
+
+        return process_loop_status.claude_quota_pressed(now)
 
     def recover_distribution(self, attempted: set[str]) -> Any:
         from agent_toolkit._atk.loop import dotfiles_update  # noqa: PLC0415

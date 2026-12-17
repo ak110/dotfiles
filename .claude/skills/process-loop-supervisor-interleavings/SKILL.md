@@ -1,5 +1,5 @@
 ---
-verified-digest: e1c5771cee041017adec0e20792b50f49a89a0cb70bec53736fdec0f8b7b72d6
+verified-digest: 1ad1b0fb7d9e360d370d7d57bcebc2cb0095e6f75fbee41c6d65308697cafbbb
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -150,6 +150,18 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 繰り返しの判定に使う報告のパスの読み取りが`supervisor_lines.py`にあるため、同ファイルも`verifies`に含める。
 同日、繰り返しの判定を相の見出しの照合へ狭め、同じ報告の全文を1通に1回だけ載せるようにした。
 モデルの担当の終了は変更の前後とも繰り返しに当たらず、状態遷移は変わらないため、`short`の点検回数の一致と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
+
+2026年12月17日、交代の知らせだけでは後任を起こさず、起動の依頼に引き継ぎと状態を載せ、交代の目安をオーケストレーター専用の値にし、枠が尽きる見込みの間は効率の点検を早める変更の後、Linuxで全範囲を実行した（6件、1,119秒）。
+性質1〜11に違反はなく、変異`launch-query-uncaught`と`stop-ignored`も検出された。
+交代の直後の起こしがなくなるため、`wide`と`deep`の点検回数は変わる。
+従量課金なし・ありの順に点検回数を示す。
+
+- `short`: 2,591回・2,567回
+- `wide`: 207,411回・207,099回
+- `deep`: 813,804回・818,958回
+
+モデルは枠の見込み（`quota_pressed`）を偽に固定し、使用量の目安を超える会話も起こさない。
+点検を早める条件は`supervisor_delivery_test.py`と`process_loop_status_test.py`が、交代の知らせを次の伝言に添えることと目安の値は`supervisor_test.py`と`supervisor_delivery_test.py`が直接確かめる。
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。

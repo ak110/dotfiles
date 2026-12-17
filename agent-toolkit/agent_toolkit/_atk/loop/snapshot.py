@@ -457,6 +457,7 @@ def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: 
         float(origin) if isinstance(origin, (int, float)) and not isinstance(origin, bool) else None,
         _periodic_flights(state),
         now,
+        pressed=lambda: process_loop_status.claude_quota_pressed(now),
     )
     return [
         {
@@ -640,27 +641,10 @@ def _timeline_lines(timeline: Mapping[str, Any]) -> list[str]:
     return [f"  段階: {' → '.join(steps)}", f"  {wait_text} / {counts}"]
 
 
-def format_text(data: Mapping[str, Any]) -> str:
-    sup = data["supervisor"]
+def _throughput_lines(data: Mapping[str, Any]) -> list[str]:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
     goal = process_loop_status.target_text(win3h["adopted_non_merge"], data.get("backlog_non_merge_3h"))
-    host = sup.get("host") or "?"
-    status_label = f"このホスト（{host}）で{'稼働中' if sup['running'] else '停止'}"
-    gen = sup["generation"] if sup["generation"] is not None else "?"
-    wake_age = _fmt_age(sup["last_wake_age_seconds"])
-    pending_text = f"{sup['pending_count']}件"
-    if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
-        pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
-    if held := sup.get("held_wakes"):
-        pending_text += f"、受理・未配送の確証待ち {len(held)}配送"
-    if sup.get("overdue_periodic") is None:
-        pending_text += "、定期の期限超過 未確認（状態か実施の記録を読めない）"
-    elif overdue := sup["overdue_periodic"]:
-        oldest = max(item["overdue_seconds"] for item in overdue)
-        delivered = sum(1 for item in overdue if item["delivered_unperformed"])
-        pending_text += f"、定期の期限超過 {len(overdue)}件（最古 {_fmt_age(oldest)}、うち配送済み未実施 {delivered}件）"
-
     w3_nm = _fmt_count(win3h["adopted_non_merge"], "件")
     w3_all = _fmt_count(win3h["adopted_total"], "件")
     w3_add = _fmt_count(win3h["added"], "件")
@@ -669,26 +653,14 @@ def format_text(data: Mapping[str, Any]) -> str:
     w30_all = _fmt_count(win30["adopted_total"], "件")
     w30_add = _fmt_count(win30["added"], "件")
     w30_rot = _fmt_count(win30["rotations"], "回")
-
-    lines = [
-        f"スーパーバイザー: {status_label}（第{gen}世代、最終起こし {wake_age}、未達積残 {pending_text}）",
+    return [
         f"処理量(3時間): 非マージ採用 {w3_nm} / {goal}（全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
         f"処理量(30分): 非マージ採用 {w30_nm}（全採用 {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
     ]
-    for row in sup.get("held_wakes", []):
-        lines.append(
-            f"配送保留: 宛先 {row['session']} / 配送ID {row['delivery_id']} / 項目 "
-            f"{', '.join(map(str, row['items'])) or '項目なし'}"
-        )
-    releases = data.get("next_release")
-    if releases is None:
-        lines.append("次のリリース: 取得できない")
-    elif not releases:
-        lines.append("次のリリース: 対象リポジトリなし")
-    else:
-        for repo, items in releases.items():
-            lines.append(f"次のリリース（{repo}）: {len(items)}件")
-            lines.extend(f"  {item['filename']} {item['title']}" for item in items)
+
+
+def _capacity_lines(data: Mapping[str, Any]) -> list[str]:
+    lines = []
     queue = data["queue"]
     if queue is None:
         lines.append("キュー: 取得不能")
@@ -709,6 +681,51 @@ def format_text(data: Mapping[str, Any]) -> str:
     )
     cpu_text = f"load1 {cpu['load1']:.2f} / {cpu['cpus']}コア" if cpu is not None else "不明"
     lines.append(f"資源: 検証 {vq_text} / CPU {cpu_text}")
+    return lines
+
+
+def summary_lines(data: Mapping[str, Any]) -> list[str]:
+    """処理量・キュー・資源の行。レーンの工程ごとの所要は含めない。  pyfltr: allow-comment"""
+    return [*_throughput_lines(data), *_capacity_lines(data)]
+
+
+def format_text(data: Mapping[str, Any]) -> str:
+    sup = data["supervisor"]
+    host = sup.get("host") or "?"
+    status_label = f"このホスト（{host}）で{'稼働中' if sup['running'] else '停止'}"
+    gen = sup["generation"] if sup["generation"] is not None else "?"
+    wake_age = _fmt_age(sup["last_wake_age_seconds"])
+    pending_text = f"{sup['pending_count']}件"
+    if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
+        pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
+    if held := sup.get("held_wakes"):
+        pending_text += f"、受理・未配送の確証待ち {len(held)}配送"
+    if sup.get("overdue_periodic") is None:
+        pending_text += "、定期の期限超過 未確認（状態か実施の記録を読めない）"
+    elif overdue := sup["overdue_periodic"]:
+        oldest = max(item["overdue_seconds"] for item in overdue)
+        delivered = sum(1 for item in overdue if item["delivered_unperformed"])
+        pending_text += f"、定期の期限超過 {len(overdue)}件（最古 {_fmt_age(oldest)}、うち配送済み未実施 {delivered}件）"
+
+    lines = [
+        f"スーパーバイザー: {status_label}（第{gen}世代、最終起こし {wake_age}、未達積残 {pending_text}）",
+        *_throughput_lines(data),
+    ]
+    for row in sup.get("held_wakes", []):
+        lines.append(
+            f"配送保留: 宛先 {row['session']} / 配送ID {row['delivery_id']} / 項目 "
+            f"{', '.join(map(str, row['items'])) or '項目なし'}"
+        )
+    releases = data.get("next_release")
+    if releases is None:
+        lines.append("次のリリース: 取得できない")
+    elif not releases:
+        lines.append("次のリリース: 対象リポジトリなし")
+    else:
+        for repo, items in releases.items():
+            lines.append(f"次のリリース（{repo}）: {len(items)}件")
+            lines.extend(f"  {item['filename']} {item['title']}" for item in items)
+    lines += _capacity_lines(data)
 
     lanes = data["lanes"]
     if lanes is None:

@@ -281,7 +281,10 @@ def test_handoff_does_not_repeat_items_accepted_before_a_crash(tmp_path: pathlib
     assert successor not in (None, orchestrator)
     ops.status[successor] = "completed"
     again.step(NOW + 30, "gen-1")
-    assert [(session, _ids(text)) for session, text in ops.sent] == [(orchestrator, ["end-1"]), (successor, [])]
+    assert [(session, _ids(text)) for session, text in ops.sent] == [(orchestrator, ["end-1"])]
+    ops.end("worker-b")
+    again.step(NOW + 40, "gen-1")
+    assert [(session, _ids(text)) for session, text in ops.sent[1:]] == [(successor, ["end-2"])]
 
 
 def test_an_unknown_launch_times_out_and_a_late_orchestrator_is_stopped(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -328,9 +331,9 @@ def test_a_crash_while_rotating_keeps_the_handoff_request(tmp_path: pathlib.Path
     again = _restarted(tmp_path, ops, NOW + 20)
     successor = again.state.orchestrator
     assert successor not in (None, orchestrator) and ops.stopped == [orchestrator]
+    assert str(note) in ops.arguments[-1]["prompt"], "後任へ引き継ぎの所在が届く"
     ops.status[successor] = "completed"
     again.step(NOW + 30, "gen-1")
-    assert str(note) in ops.sent[-1][1], "後任へ引き継ぎの所在が届く"
     assert not (tmp_path / "supervisor" / "handoff.json").exists()
 
 
@@ -605,6 +608,24 @@ def test_long_periodic_jobs_use_separate_deadlines(tmp_path: pathlib.Path, ops: 
         if hour == 24:
             assert "定期: efficiency" in ops.sent[-1][1]
         periodic.record(tmp_path / "supervisor", orchestrator, expected, at=now)
+
+
+@pytest.mark.parametrize("pressed", [False, True])
+def test_the_efficiency_check_comes_early_while_the_weekly_quota_is_pressed(
+    tmp_path: pathlib.Path, ops: FakeOps, pressed: bool
+) -> None:
+    """週次枠が尽きそうな間は、消費の偏りの点検を24時間待たずに行う。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    early = NOW + periodic.PRESSED_EFFICIENCY_SECONDS
+    others = [key for key in periodic.KEYS if key != "efficiency"]
+    periodic.record(directory, orchestrator, ["efficiency"], at=NOW)
+    periodic.record(directory, orchestrator, others, at=early - 10)
+    ops.pressed = pressed
+    supervisor.step(early - 1, "gen-1")
+    assert not ops.sent
+    supervisor.step(early, "gen-1")
+    assert [_periodic_keys(text) for _, text in ops.sent] == ([["efficiency"]] if pressed else [])
 
 
 @pytest.mark.parametrize("key", periodic.KEYS)

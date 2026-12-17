@@ -444,6 +444,9 @@ class _Orchestrator:
     def integration_queue(self) -> list[tuple[str, str, list[str]]]:
         return []
 
+    def quota_pressed(self, now: float) -> bool:
+        return False
+
     def throughput_shortfall(self, now: float) -> list[str]:
         return []
 
