@@ -1,4 +1,4 @@
-"""記録済みの除外理由から起動候補を除外するかを判定する。起動とprocess-loop画面で共有する。  pyfltr: allow-comment"""
+"""記録済みの除外理由から起動候補を除外するかを判定する。起動候補の選定で使う。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 

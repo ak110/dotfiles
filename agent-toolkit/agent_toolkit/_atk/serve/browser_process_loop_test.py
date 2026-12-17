@@ -394,11 +394,7 @@ async def test_continuing_failures_do_not_create_another_request(
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
     monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
     monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
-    monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
-    monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
     monkeypatch.setattr(process_loop_status, "orchestrator_display", lambda *_args: "停止")
-    monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
-    monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
     (state_path.parent / "judgment.json").write_text("{}", encoding="utf-8")
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
