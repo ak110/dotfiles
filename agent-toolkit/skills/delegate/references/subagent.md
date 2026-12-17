@@ -29,11 +29,22 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 ユーザーの確認・事後承認か、委譲元の判断・入力が要ると調査の後に確定した事項は、直ちに委譲元へ通知し（即時通知）、回答に依存しない作業を続ける。
 確認の要否と中身はconfirm-with-userスキルに従い、手段は最初に成立したもので1通だけ送る。
 
-1. 環境変数`AGENT_TOOLKIT_OWNER_SESSION`があれば`atk agents notify`（使い方は`--help`）。
-   この値は出力・記録しない。
-2. なければ、到達できる返信識別子へホスト組み込みの`SendMessage`（`agents_server`やCodexの`send_message`とは別）。
-   Claude Codeの`Agent`ツールの委譲先は、`to: "main"`を最上位セッションへの即時通知と改善点の随時通知にだけ使う。
-3. 送れなければ本文・影響・再開条件を完了報告へ含める（送信失敗は未送達が確実なときだけ再送する）。
+### Claude CodeのAgentツールで委譲された場合
+
+Claude Codeの`Agent`ツールの委譲先も、まずシェルで`AGENT_TOOLKIT_OWNER_SESSION`の有無だけを確かめ、設定されていれば`atk agents notify`で送る。
+未設定の場合に限り、Claude Codeの`Agent`ツールの委譲先だけが、ホスト組み込みの`SendMessage`（`to: "main"`）を最上位セッションへの即時通知と改善点の随時通知に使う。
+agents_serverから起動した担当はこの手段を使えない。
+`SendMessage`はagents_serverやCodexの`send_message`とは別の手段である。
+送れなければ本文・影響・再開条件を完了報告へ含める。
+送信失敗は未送達が確実なときだけ再送する。
+
+### agents_serverで委譲された場合
+
+agents_serverから起動した担当は、シェルで環境変数`AGENT_TOOLKIT_OWNER_SESSION`が空でないことを確かめ、`atk agents notify`で送る（使い方は`--help`）。
+環境変数はプロンプトには現れないため、本文に見当たらないことを未設定の根拠にしない。
+値は表示も記録もせず、設定の有無だけを確かめる。
+未設定の場合や送れなかった場合は、本文・影響・再開条件を完了報告へ含める。
+送信失敗は未送達が確実なときだけ再送する。
 
 <!-- subagent-result-contract:start -->
 
