@@ -119,16 +119,16 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
 
 
 def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
-    """開閉の操作と2つの値が重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
+    """2つの値が開閉の操作より上にあって重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
     assert layout["headings"] == 0, layout
     tools = layout["tools"]
-    assert tools["top"] <= layout["status"]["top"] + layout["items"][0]["height"], layout
+    items = layout["items"]
+    assert len(items) == 2 and layout["overflow"] <= 1, layout
+    assert items[0]["top"] <= layout["status"]["top"] + items[0]["height"], layout
+    assert tools["top"] >= max(item["bottom"] for item in items), layout
     assert all(toggle["top"] < tools["bottom"] and toggle["bottom"] > tools["top"] for toggle in layout["toggles"]), layout
     if layout["stamp"]["height"]:
         assert layout["stamp"]["top"] < tools["bottom"] and layout["stamp"]["bottom"] > tools["top"], layout
-    items = layout["items"]
-    assert len(items) == 2 and layout["overflow"] <= 1, layout
-    assert items[0]["top"] >= tools["bottom"], layout
     for previous, item in zip(items, items[1:], strict=False):
         assert item["left"] >= previous["right"] or item["top"] >= previous["bottom"], layout
         assert item["contentRight"] <= layout["content"]["right"] + 1, layout

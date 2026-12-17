@@ -145,6 +145,17 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             status = page.locator("#process-loop-status")
             for label in ("スーパーバイザー", "オーケストレーター"):
                 await expect(_summary_value(status, label)).to_be_in_viewport(ratio=1)
+            summary = status.locator("#process-loop-status-summary")
+            await expect(summary.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
+            summary_box = await summary.bounding_box()
+            tab_box = await overview.bounding_box()
+            assert summary_box is not None and tab_box is not None
+            assert summary_box["y"] + summary_box["height"] <= tab_box["y"]
+            if width == 1280:
+                pair_tops = await summary.locator(":scope > div").evaluate_all(
+                    "pairs => pairs.map(pair => pair.getBoundingClientRect().top)"
+                )
+                assert pair_tops[0] == pair_tops[1]
             await expect(status.locator("details")).to_have_count(1)
             await expect(status.locator("summary")).to_have_text("介入")
             excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"

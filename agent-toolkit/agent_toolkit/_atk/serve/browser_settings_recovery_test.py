@@ -194,10 +194,13 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
 ) -> None:
     snapshot = config_screen.settings_snapshot(tmp_path)
     shared = snapshot["settings"]["agents_concurrency"]
-    shared.update(shared=True, shared_sync=True, saved="2", effective="2")
-    snapshot.update(shared_identity="same", hosts=["remote"])
+    shared.update(shared=True, shared_sync=True, saved="2", effective="2", source="共有")
+    snapshot.update(shared_identity="same", hosts=["remote", "overridden"])
     peer = copy.deepcopy(snapshot)
     peer.update(settings_state="ready", shared_identity="same" if same_shared else "other")
+    peer["settings"]["agents_concurrency"]["source"] = "AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY"
+    overridden = copy.deepcopy(peer)
+    overridden["settings"]["agents_concurrency"].update(effective="4", source="一時指定")
     posts: list[tuple[str, dict]] = []
 
     async def settings(route: playwright.async_api.Route) -> None:
@@ -210,7 +213,9 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
             target["settings"]["agents_concurrency"]["saved"] = posts[-1][1]["value"]
             await route.fulfill(json={"saved": True})
         else:
-            await route.fulfill(json=peer if is_remote else snapshot)
+            is_overridden = "host=overridden" in route.request.url
+            remote_snapshot = overridden if is_overridden else peer
+            await route.fulfill(json=remote_snapshot if is_remote or is_overridden else snapshot)
 
     page = screen_harness.page
     await page.route("**/api/settings**", settings)
@@ -225,6 +230,17 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
     await expect(editor.get_by_label("browser-test", exact=True)).to_have_count(0)
     other = editor.get_by_label("remote（共有外）")
     await expect(other).to_have_count(0 if same_shared else 1)
+    await expect(editor.get_by_role("textbox")).to_have_count(1 if same_shared else 3)
+    peer_notes = editor.locator(".settings-shared-peer-notes")
+    if same_shared:
+        await expect(peer_notes.get_by_role("listitem")).to_have_count(2)
+        await expect(peer_notes.get_by_text("remoteの実効値: 2（環境変数）", exact=True)).to_be_visible()
+        await expect(peer_notes.get_by_text("overriddenの実効値: 4（一時指定）", exact=True)).to_be_visible()
+        await expect(editor.locator(".settings-row-note")).to_have_text("由来: 共通設定")
+    else:
+        await expect(peer_notes).to_be_hidden()
+    await expect(editor).not_to_contain_text("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
+    assert posts == []
     await common.fill("3")
     await editor.get_by_role("button", name="保存", exact=True).click()
     await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
