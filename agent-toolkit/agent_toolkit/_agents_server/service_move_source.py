@@ -21,6 +21,11 @@ class MoveSource:
     abort_requested: bool = False
     auxiliary: dict = dataclasses.field(default_factory=dict)
 
+    turn_seq: int = dataclasses.field(init=False)
+
+    def __post_init__(self) -> None:
+        self.turn_seq = self.session.turn_seq
+
     async def detach(self, gate: service_turns.TurnGate, *, source_is_current: bool) -> None:
         identifier = self.session.session_id
         if self.client is not None:

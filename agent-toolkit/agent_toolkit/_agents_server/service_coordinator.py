@@ -619,7 +619,7 @@ class ServiceCoordinator(ServiceSessionControl):
                 if not task.cancelled():
                     if (error := task.exception()) is not None:
                         failures = self._move_backoff.get(identifier, (0, 0.0))[0] + 1
-                        delay = min(60.0, 5.0 * (2 ** (failures - 1)))
+                        delay = min(60.0, 5.0 * (2 ** min(failures - 1, 4)))
                         self._move_backoff[identifier] = (failures, asyncio.get_running_loop().time() + delay)
                         _LOG.warning(
                             "会話の移譲に失敗したため再試行を遅らせます: session_id=%s failures=%d delay=%.1fs error=%s",
@@ -651,6 +651,10 @@ class ServiceCoordinator(ServiceSessionControl):
             if self._conversation(identifier) is None:
                 del self._pending_restores[identifier]
             elif not self._updates:
+                if identifier in self._uncertain and self._pending_restores[identifier].reservation is None:
+                    backoff = self._move_backoff.get(identifier)
+                    if backoff is not None and asyncio.get_running_loop().time() < backoff[1]:
+                        continue
                 self._schedule_move(identifier, retry=True)
         if current["generation"] != self.generation and self._runtime is not None and not self._updates:
             if self._reaper is None:
