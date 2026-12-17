@@ -735,3 +735,31 @@ def test_contract_text_accepts_existing_file(tmp_path):
     assert review_contract.contract_text(str(path)) == contract
     with pytest.raises(ValueError, match="実在する契約ファイル"):
         review_contract.contract_text(str(path.with_name("missing.md")))
+
+
+def test_leading_paragraphs_count_in_document_order_with_reserved_numbers() -> None:
+    original = (
+        "## 完成条件\n\n最初の条件。\n\n二つ目の条件。\n\n1. 番号付きの条件。\n\n"
+        "   項目の内側の段落。\n\nリスト後の段落。\n\n- 既存の箇条書き。\n"
+    )
+    assert review_contract.completion_conditions(original) == [
+        (2, "最初の条件。"),
+        (3, "二つ目の条件。"),
+        (1, "1. 番号付きの条件。\n\n   項目の内側の段落。"),
+        (4, "- 既存の箇条書き。"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("段落だけ。\n\nもう一段落。", [(1, "段落だけ。"), (2, "もう一段落。")]),
+        ("- 箇条書き。\n\nリスト後の段落。", [(1, "- 箇条書き。")]),
+        ("段落。\n\n- 箇条書き。", [(1, "段落。"), (2, "- 箇条書き。")]),
+        ("5. 既存の番号は出現順。", [(1, "5. 既存の番号は出現順。")]),
+        ("条件の段落。\n\n5. 元の表示番号。", [(1, "条件の段落。"), (5, "5. 元の表示番号。")]),
+    ],
+)
+def test_standalone_reflection_preserves_unmixed_numbering(text: str, expected: list[tuple[int, str]]) -> None:
+    original = f"## 反映内容と反映先\n\n{text}\n"
+    assert [(n, item) for n, item, _ in review_contract.numbered_items(original, "反映内容と反映先")] == expected
