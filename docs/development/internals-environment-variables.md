@@ -72,7 +72,7 @@
   `AGENT_TOOLKIT_PRIVATE_NOTES`の指定はこれより優先し、HOME・XDG・`LOCALAPPDATA`はこれに従う。
   解決は`_common/storage_locations.py`が持ち、試験の隔離はこの変数を除く。
 - `AGENT_TOOLKIT_TEST_ISOLATION`: 試験の隔離が設定し、子プロセスへ継承する標識。
-  あるときは、agent-toolkit自身の保存先が実ユーザーの位置（環境変数に依らず求めたOSアカウントのホームの既定の配置）へ解決されると拒否する。
+  この標識か、pytestが試験中に設定する`PYTEST_CURRENT_TEST`があるときは、agent-toolkit自身の保存先が実ユーザーの位置（環境変数に依らず求めたOSアカウントのホームの既定の配置）へ解決されると拒否する。
 - `AGENT_TOOLKIT_ALLOW_USER_STORAGE`: 実ホストを意図して使う試験の補助（`host_environ`・`restore_host_environment`）だけが設定し、実ユーザーの保存先への解決の拒否を外す。
   ユーザーの通常の操作では設定しない。
 - `AGENT_TOOLKIT_SERVICE_READY_UNBOUNDED`: `agents_server`の転送側が管理サービスの起動後に待つreadyの期限（30秒）の判定を外す。

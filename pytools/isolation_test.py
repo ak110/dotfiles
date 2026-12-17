@@ -13,6 +13,13 @@ def test_development_state_isolated_by_default(tmp_path: pathlib.Path) -> None:
     isolation.assert_development_state_isolated(tmp_path)
 
 
+def test_isolation_survives_monkeypatch_undo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """試験が自分の差し替えを途中で戻しても、共通の隔離は外れない。  pyfltr: allow-comment"""
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "elsewhere"))
+    monkeypatch.undo()
+    isolation.assert_development_state_isolated(tmp_path)
+
+
 def test_import_time_paths_point_to_collection_home(
     pytestconfig: pytest.Config, host_environ: Callable[[], dict[str, str]]
 ) -> None:

@@ -211,8 +211,11 @@ def isolated_path_value(tmp_path_factory: pytest.TempPathFactory) -> str:
 
 
 @pytest.fixture(name="_isolate_development_state", autouse=True)
-def isolate_development_state(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, _isolated_path_value: str) -> None:
-    apply_development_state_isolation(tmp_path, monkeypatch, _isolated_path_value)
+def isolate_development_state(tmp_path: pathlib.Path, _isolated_path_value: str) -> Generator[None]:
+    # 試験が自分の`monkeypatch.undo()`を途中で呼んでも隔離が外れないよう、専用の差し替えで保つ。  # pyfltr: allow-comment
+    with pytest.MonkeyPatch.context() as patch:
+        apply_development_state_isolation(tmp_path, patch, _isolated_path_value)
+        yield
 
 
 def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path_value: str) -> None:
@@ -405,7 +408,7 @@ def _is_loopback(host: object) -> bool:
 
 
 @pytest.fixture(name="_forbid_real_host", autouse=True)
-def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+def forbid_real_host(request: pytest.FixtureRequest) -> Generator[None]:
     """markerのない試験から、実OSのプロセス走査・実インストーラー・SSH・外部への接続を拒否する。  pyfltr: allow-comment
 
     拒否した操作は記録し、製品の処理が例外を捕まえて続けた場合も試験の終了時に失敗させる。
@@ -478,14 +481,16 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 
         return connect
 
-    monkeypatch.setattr(psutil, "process_iter", process_iter)
-    monkeypatch.setattr(psutil, "pids", pids)
-    monkeypatch.setattr(os, "listdir", guard_listing(os.listdir, "os.listdir"))
-    monkeypatch.setattr(os, "scandir", guard_listing(os.scandir, "os.scandir"))
-    monkeypatch.setattr(subprocess.Popen, "__init__", guarded_popen_init)
-    monkeypatch.setattr(socket.socket, "connect", guard_connect(socket.socket.connect))
-    monkeypatch.setattr(socket.socket, "connect_ex", guard_connect(socket.socket.connect_ex))
-    yield
+    # 試験の`monkeypatch.undo()`で拒否が外れないよう、専用の差し替えで保つ。  # pyfltr: allow-comment
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(psutil, "process_iter", process_iter)
+        patch.setattr(psutil, "pids", pids)
+        patch.setattr(os, "listdir", guard_listing(os.listdir, "os.listdir"))
+        patch.setattr(os, "scandir", guard_listing(os.scandir, "os.scandir"))
+        patch.setattr(subprocess.Popen, "__init__", guarded_popen_init)
+        patch.setattr(socket.socket, "connect", guard_connect(socket.socket.connect))
+        patch.setattr(socket.socket, "connect_ex", guard_connect(socket.socket.connect_ex))
+        yield
     if refused:
         pytest.fail("\n".join(refused), pytrace=False)
 
