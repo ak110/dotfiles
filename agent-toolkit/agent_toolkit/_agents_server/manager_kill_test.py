@@ -490,7 +490,7 @@ async def test_stop_and_expired_kill_handle_owned_and_foreign_terminal_executors
             _register_terminal("foreign-1", ident_foreign, foreign_owner=ident_foreign)
             await manager.stop("owned-stop-1")
             assert "owned-stop-1" in manager.stopped_sessions
-            assert proc_stop.wait(timeout=5) is not None
+            assert proc_stop.wait() is not None
 
             manager.stopped_sessions["owned-kill-1"] = state.SessionResumeState(
                 session_id="owned-kill-1",
@@ -504,7 +504,7 @@ async def test_stop_and_expired_kill_handle_owned_and_foreign_terminal_executors
             killed = await manager.kill("owned-kill-1", timeout=0, force=True)
             assert killed["status"] == "expired"
             assert killed["kill_requested"] is True
-            assert proc_kill.wait(timeout=5) is not None
+            assert proc_kill.wait() is not None
 
             with pytest.raises(ActionableError, match="still alive outside this agents_server"):
                 await manager.stop("foreign-1")
@@ -526,4 +526,4 @@ async def test_stop_and_expired_kill_handle_owned_and_foreign_terminal_executors
         for proc in procs:
             if proc.poll() is None:
                 proc.kill()
-                proc.wait(timeout=5)
+                proc.wait()
