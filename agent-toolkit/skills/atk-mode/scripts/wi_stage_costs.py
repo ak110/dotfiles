@@ -20,9 +20,11 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
+from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._common import background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
+from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
 from wi_stage_costs_period import cost_table, period_price, quota_efficiency
 from wi_stage_costs_records import (
     _LANE_ROLE,
@@ -130,7 +132,9 @@ def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetim
             continue
         if since - _ATTRIBUTION_BEFORE <= at <= until + _ATTRIBUTION_BEFORE:
             repo = re.search(r"^target_repo: (\S+)$", text, re.MULTILINE)
-            found.append({"name": path.name, "state": state[1], "at": at, "repo": repo[1] if repo else None})
+            parsed = wi_frontmatter.parse_frontmatter(text)
+            merge = parsed is not None and wi_frontmatter.has_merge_branch(parsed[0])
+            found.append({"name": path.name, "state": state[1], "at": at, "repo": repo[1] if repo else None, "merge": merge})
     return found
 
 
@@ -398,8 +402,12 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
         if any(event["at"] is not None and period[0] <= event["at"] <= period[1] for event in instance["integrations"])
     ]
     processed = processed_wis(args.wi_dir, *period) if args.wi_dir else []
-    price_unassigned = assign_wis([instance.copy() for instance in instances], processed, sessions, cache)
-    unassigned = assign_wis(population, processed, sessions, cache)
+    lane_runs = load_lane_runs(args.state_dir, warnings)
+    run_wis = integrated_wis(lane_runs)
+    by_lane = [wi for wi in processed if wi["name"] not in run_wis]
+    price_instances = [instance.copy() for instance in instances]
+    price_unassigned = assign_wis(price_instances, by_lane, sessions, cache)
+    unassigned = assign_wis(population, by_lane, sessions, cache)
     states = {wi["name"]: wi["state"] for wi in processed}
     lanes = []
     for instance in population:
@@ -467,6 +475,8 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
         {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
         processed,
         {wi["name"] for wi in price_unassigned},
+        lane_runs,
+        merge_shares(price_instances, processed),
         pruned,
         args.wi_dir is not None and args.wi_dir.is_dir(),
     )
@@ -607,7 +617,7 @@ def build_parser() -> argparse.ArgumentParser:
     period.add_argument(
         "--table",
         action="store_true",
-        help="JSONの代わりに、週枠別の1件あたりの上限と実績、役割別の費用、オーケストレーターを起こした契機別の費用の表だけを出す。",
+        help="JSONの代わりに、週枠別の1件あたりの上限と実績、進め方別の採用1件あたりの費用と週の総額の見込み、役割別の費用、オーケストレーターを起こした契機別の費用の表だけを出す。",
     )
     period.add_argument(
         "--self-reviews",

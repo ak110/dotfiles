@@ -11,7 +11,8 @@ import sqlite3
 from typing import Any
 
 from agent_toolkit._common import display_time, model_pricing
-from wi_stage_costs_records import _LANE_ROLE, _cached, _children, _parse_time, _Session, _Usage
+from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
+from wi_stage_costs_records import _LANE_ROLE, _LANE_RUN_ROLE, _cached, _children, _parse_time, _Session, _Usage
 
 WEEKLY_TARGET = 900
 """1週間に処理し続ける採用の目標（マージ用を含む）。週の枠で続けられる1件あたりの費用の分母。
@@ -57,15 +58,18 @@ def period_price(
     supervisor_ids: set[str],
     processed: list[dict[str, Any]],
     unassigned: set[str],
+    lane_runs: list[LaneRun],
+    merge_shares: dict[str, float],
     pruned: bool,
     has_wi_data: bool,
 ) -> dict[str, Any]:
     since, until = period
     children = _children(sessions)
     lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
-    launchers = {sessions[sid].launcher for sid in lanes} - {None}
+    runs = RunCosts(lane_runs, since, until)
+    launchers = {item.launcher for item in sessions.values() if item.role in (_LANE_ROLE, _LANE_RUN_ROLE)} - {None}
     roots = orchestrators | {sid for sid in launchers if sid and sid not in supervisor_ids and sid not in lanes}
-    pending = sorted(lanes | roots)
+    pending = [*sorted(lanes | roots), *runs.sessions()]
     for supervisor in supervisor_ids:
         pending.extend(item.session_id for item in children.get(supervisor, []))
     visited: set[str] = set()
@@ -74,6 +78,7 @@ def period_price(
     missing: set[str] = set()
     by_model: dict[str, dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(int))
     roles: dict[str, float] = collections.defaultdict(float)
+    methods: dict[str, float] = collections.defaultdict(float)
     conversations = {}
     wakes: dict[str, dict[str, Any]] = collections.defaultdict(
         lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
@@ -84,12 +89,15 @@ def period_price(
             continue
         visited.add(sid)
         item = sessions.get(sid)
-        if item and item.created_at and item.created_at >= until:
+        in_run = sid in runs
+        started = runs.started_at(sid) if in_run else item.created_at if item else None
+        if started and started >= until:
             continue
         pending.extend(child.session_id for child in children.get(sid, []))
         usage = _cached(cache, sid, homes)
         role = "オーケストレーター" if sid in roots else (item.role if item else None) or "不明"
-        if not usage.responses and (not item or not item.created_at or item.created_at >= since):
+        shares = method_shares(sid, sessions, merge_shares, runs)
+        if not usage.responses and (started is None or started >= since):
             missing.add(sid)
         context = responses = 0
         for response, nested in usage.responses:
@@ -130,7 +138,12 @@ def period_price(
                 group["unpriced"] += 1
             else:
                 group["known_usd"] += response.usd
+                if in_run:
+                    role = runs.role_at(sid, at)
+                    runs.add(sid, role, response.usd)
                 roles[role] += response.usd
+                for method, part in shares.items():
+                    methods[method] += response.usd * part
         if sid in lanes:
             positions: dict[str, list[dict[str, Any]]] = {"auto": [], "manual": [], "unknown": []}
             for event in usage.compactions:
@@ -167,6 +180,8 @@ def period_price(
         "missing_sessions": sorted(missing),
         "by_model": by_model,
         "known_usd_by_role": roles,
+        "methods": method_costs(methods, processed, adopted, integrated_wis(lane_runs), has_wi_data, WEEKLY_TARGET),
+        "lane_runs": runs.report(),
         "orchestrator_wakes": _wake_costs(wakes),
         "lane_conversations": conversations,
     }
@@ -214,7 +229,7 @@ def _all_adopted(api_cost: dict[str, Any]) -> int | None:
 def cost_table(
     api_cost: dict[str, Any], weekly_used: dict[str, float], since: datetime.datetime, until: datetime.datetime
 ) -> str:
-    """週枠別・役割別・契機別の費用を、費用の大きい順の表にする。  pyfltr: allow-comment
+    """週枠別・進め方別・役割別・契機別の費用を、費用の大きい順の表にする。  pyfltr: allow-comment
 
     JSONの全体は数百KBになり、一部の値だけを読んで他の役割の費用を見落とせるため、全役割を1画面に収める。
     """
@@ -242,6 +257,7 @@ def cost_table(
         "| --- | ---: | ---: | ---: | ---: | ---: |",
         *_quota_rows(api_cost, weekly_used),
     ]
+    lines += ["", *method_table(api_cost["methods"], known, WEEKLY_TARGET)]
     lines += ["", "| 役割 | ドル | 割合 | 採用1件あたりドル |", "| --- | ---: | ---: | ---: |"]
     for role, usd in sorted(api_cost["known_usd_by_role"].items(), key=lambda item: -item[1]):
         lines.append(f"| {role} | {usd:.2f} | {share(usd)} | {per_adopted(usd)} |")
