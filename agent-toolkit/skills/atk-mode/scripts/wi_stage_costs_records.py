@@ -22,6 +22,8 @@ from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages
 _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 _LANE_ROLE = "exec"
 _REVIEW_ROLES = ("exec-review", "ui-ux-review")
+_LANE_RUN_ROLE = "lane-run"
+"""`atk run-script lane-run`を動かす`shell`の担当。  pyfltr: allow-comment"""
 _STAGES = {
     "plan-review": "計画",
     "reader-fit-review": "セルフレビュー",
@@ -177,12 +179,13 @@ def load_registry(state_dir: pathlib.Path) -> dict[str, _Session]:
         label = info.get("label") if isinstance(info.get("label"), str) else ""
         prompts = [info["prompt"]] if isinstance(info.get("prompt"), str) else []
         prompts += [text for text in info.get("followup_prompts") or [] if isinstance(text, str)]
+        runs_lane = info.get("launch_kind") == "shell" and any("run-script lane-run " in text for text in prompts)
         launcher = raw.get("launcher_session_id") or info.get("launcher_session_id")
         successor = raw.get("handoff_successor") or info.get("handoff_successor")
         sessions[raw["session_id"]] = _Session(
             session_id=raw["session_id"],
             engine=info.get("engine") if isinstance(info.get("engine"), str) else None,
-            role=role_of(info.get("task_role"), label),
+            role=_LANE_RUN_ROLE if runs_lane else role_of(info.get("task_role"), label),
             label=label,
             created_at=_parse_time(info.get("created_at")),
             launcher=launcher if isinstance(launcher, str) else None,
