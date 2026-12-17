@@ -162,7 +162,7 @@ def test_period_attributes_lane_run_conversations_and_splits_methods(
     # 登録に無い会話の採用も割り当て済みとし、採用1件あたりの費用を不明にしない。  pyfltr: allow-comment
     assert api["adopted"] == 3 and api["usd_per_adopted"] is not None
     (run,) = api["lane_runs"]
-    assert run["wi"] == WI_RUN and run["known_usd"] == pytest.approx(unit * 8)
+    assert run["wis"] == [WI_RUN] and run["known_usd"] == pytest.approx(unit * 8)
     assert run["recorded_usd"] == pytest.approx(9.0)
 
 
@@ -197,5 +197,30 @@ def test_blocked_run_costs_stay_in_lane_run_and_adoption_goes_to_exec(
     methods, unit = api["methods"]["by_method"], api["known_usd_by_role"]["lane-run-review"]
     assert methods["lane-run"]["adopted"] == 1 and methods["exec"]["adopted"] == 2
     assert methods["lane-run"]["known_usd"] == pytest.approx(unit * 15)
-    assert [run["recorded_usd"] for run in api["lane_runs"] if run["wi"] == WI_BLOCKED] == [None]
+    assert [run["recorded_usd"] for run in api["lane_runs"] if run["wis"] == [WI_BLOCKED]] == [None]
     assert any(str(broken) in warning for warning in result["warnings"])
+
+
+def test_merge_run_is_counted_as_merge(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
+    """マージ用の取り込みは、複数件の採用も、コマンドを動かした担当の費用も`merge`に入る。  pyfltr: allow-comment"""
+    wis = [f"20261206-000000-01{n}.md" for n in (1, 2, 3)]
+    for name in wis:
+        _wi(homes["notes"], name, "adopted", _at(9))
+        path = homes["notes"] / "2026" / "12" / name
+        path.write_text(path.read_text(encoding="utf-8").replace("state:", "merge_branch: feat/x\nstate:", 1), encoding="utf-8")
+    shell, record = "30000000-0000-4000-8000-000000000010", "/state/lanes/x/lane-merge.json"
+    before = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)["api_cost"]["methods"]["by_method"]
+    command = f"atk run-script lane-run -- --record {record}"
+    _register(homes["state"], shell, engine="claude", launch_kind="shell", prompt=command, launcher_session_id=ORCHESTRATOR)
+    _claude(homes["claude"], shell, (_at(8), 2))
+    _record(homes["state"], "merge", WI_RUN, "integrated", [_step("merge", None, _at(8), _at(8, 1), None)])
+    path = homes["state"] / "lane-runs" / "merge" / "record.json"
+    merge = {"included": [{"wi": wi} for wi in wis[:2]], "excluded": [{"wi": wis[2], "reason": "ユーザーコメントがある"}]}
+    value = json.loads(path.read_text(encoding="utf-8")) | {"wi": None, "model": None, "merge": merge, "record": record}
+    path.write_text(json.dumps(value), encoding="utf-8")
+    result = _run(homes, capsys, "period", "--wi-dir", str(homes["notes"]), *PERIOD)
+    api = result["api_cost"]
+    after, unit = api["methods"]["by_method"], api["known_usd_by_role"]["lane-run-review"]
+    assert not [warning for warning in result["warnings"] if "lane-run" in warning]
+    assert after["merge"]["adopted"] == 4 and after["lane-run"] == before["lane-run"]
+    assert after["merge"]["known_usd"] == pytest.approx(before["merge"]["known_usd"] + unit * 2)
