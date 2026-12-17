@@ -10,6 +10,17 @@ from agent_toolkit._common.shell_tokens import strip_redirections
 @pytest.mark.parametrize("windows", [False, True])
 def test_atk_launcher_names_are_one_definition(windows: bool) -> None:
     instructions = plugin_environment.cli_instructions(pathlib.Path("/plugin root"), windows=windows)
+    assert instructions.count("単独で呼ぶ") == 1
+    for term in (
+        "保存先",
+        "--help",
+        "パイプ",
+        "リダイレクト",
+        "`2>&1`",
+        "例外",
+        "`agent-toolkit:run-commands/SKILL.md`「`atk`の呼び出し」",
+    ):
+        assert term in instructions
     (launcher,) = [line.removeprefix("起動部分: ") for line in instructions.splitlines() if line.startswith("起動部分: ")]
     for suffix, predicate in (
         ("agents wait", shell_tokens.is_agents_wait_command),
