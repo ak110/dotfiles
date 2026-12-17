@@ -423,6 +423,8 @@ class ResponsePrice:
     tokens: dict[str, int]
     short_write: int
     usd: float | None
+    index: int
+    """消費量を読んだ行の、`entries`の中の位置。  pyfltr: allow-comment"""
 
 
 def response_prices(engine: str, entries: list[dict[str, Any]]) -> Iterator[ResponsePrice]:
@@ -434,10 +436,9 @@ def response_prices(engine: str, entries: list[dict[str, Any]]) -> Iterator[Resp
         if engine == "codex"
         else _other_usages(entries, engine)
     )
-    for _, moment, model, raw, identity in _identified_samples(engine, samples):
+    for index, moment, model, raw, identity in _identified_samples(engine, samples):
         tokens, price = _price_usage(model, raw or {})
         creation = (raw or {}).get("cache_creation")
         short = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
-        yield ResponsePrice(
-            moment, identity, model, tokens, min(short, tokens["cache_creation_input_tokens"]), price if raw else None
-        )
+        short = min(short, tokens["cache_creation_input_tokens"])
+        yield ResponsePrice(moment, identity, model, tokens, short, price if raw else None, index)
