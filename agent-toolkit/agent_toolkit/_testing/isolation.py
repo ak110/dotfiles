@@ -211,11 +211,15 @@ def isolated_path_value(tmp_path_factory: pytest.TempPathFactory) -> str:
 
 
 @pytest.fixture(name="_isolate_development_state", autouse=True)
-def isolate_development_state(tmp_path: pathlib.Path, _isolated_path_value: str) -> Generator[None]:
+def isolate_development_state(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, _isolated_path_value: str
+) -> Generator[None]:
     # 試験が自分の`monkeypatch.undo()`を途中で呼んでも隔離が外れないよう、専用の差し替えで保つ。  # pyfltr: allow-comment
+    # 試験の差し替えを先に戻してから隔離を外し、試験の後に隔離の値を残さない。  # pyfltr: allow-comment
     with pytest.MonkeyPatch.context() as patch:
         apply_development_state_isolation(tmp_path, patch, _isolated_path_value)
         yield
+        monkeypatch.undo()
 
 
 def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path_value: str) -> None:
@@ -408,7 +412,7 @@ def _is_loopback(host: object) -> bool:
 
 
 @pytest.fixture(name="_forbid_real_host", autouse=True)
-def forbid_real_host(request: pytest.FixtureRequest) -> Generator[None]:
+def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     """markerのない試験から、実OSのプロセス走査・実インストーラー・SSH・外部への接続を拒否する。  pyfltr: allow-comment
 
     拒否した操作は記録し、製品の処理が例外を捕まえて続けた場合も試験の終了時に失敗させる。
@@ -491,6 +495,7 @@ def forbid_real_host(request: pytest.FixtureRequest) -> Generator[None]:
         patch.setattr(socket.socket, "connect", guard_connect(socket.socket.connect))
         patch.setattr(socket.socket, "connect_ex", guard_connect(socket.socket.connect_ex))
         yield
+        monkeypatch.undo()
     if refused:
         pytest.fail("\n".join(refused), pytrace=False)
 
