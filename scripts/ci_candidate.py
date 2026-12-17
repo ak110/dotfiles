@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             f"統合先からHEADまでの変更が、{_REQUIRED_FILE_COUNT}件以上、.github/かscripts/ci_*、性能検査の基盤、"
-            "Windowsだけで動く経路のいずれかに当たる時だけCI全体を待つ。統合先の指定が必要。"
+            "Windowsだけで動く経路、更新経路（update-dotfilesとchezmoiの設定・適用時スクリプト）のいずれかに当たる時だけCI全体を待つ。統合先の指定が必要。"
         ),
     )
     args = parser.parse_args(argv)

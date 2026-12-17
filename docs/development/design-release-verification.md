@@ -52,7 +52,7 @@ pytestの範囲を変わった試験に絞ったのは2026年12月8日からの�
 直近の`develop`へのpush 15件（`32f63b6103`の後続）に当てると、待つのは4件（計約44分）で、push後に失敗した6件のうち統合時の検証で拾えない確定的な失敗3件（`ffc36af3b6`・`afb3097177`・`ae7380fc67`）を統合前に見つけられた。
 残る3件は外部の取得失敗と、統合時の検証の修正で解消済みの不変条件の試験である。
 更新経路の条件は2026年12月17日のAWI 20261215-170459-001で足した。
-対象は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`である。
+対象は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`である。
 手元の`check_update_dotfiles_upgrade.py`は旧版の`chezmoi init --apply`だけで15分を超えることがあり、条件に当たらずWindowsの成否が公開のCIまで分からない修正もあったためである。
 push後に失敗すると、公開と3ホストへの反映が1回分遅れる。
 条件に当たる統合に限って待つ方が全体の所要が短い。

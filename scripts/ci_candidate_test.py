@@ -152,6 +152,7 @@ def test_candidate_must_contain_the_integration_target(tmp_path: pathlib.Path, m
         ("scripts/check_update_dotfiles_upgrade.py", "更新経路"),
         (".chezmoi-source/run_after_post-apply.sh.tmpl", "更新経路"),
         (".chezmoi-source/.chezmoi.toml.tmpl", "更新経路"),
+        (".chezmoiroot", "更新経路"),
     ],
 )
 def test_required_reasons_match_each_condition(paths: list[str] | str, expected: str) -> None:
