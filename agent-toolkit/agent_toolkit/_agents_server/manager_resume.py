@@ -510,7 +510,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     existing_session=session,
                     finish_on_init_error=False,
                 )
-            except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
+            except BaseException as exc:  # noqa: BLE001  # 失敗・取り消しをsessionのerrorへ記録する
                 session.clear_hold()
                 session.status = pending["status"]
                 session.agent_message = pending["agent_message"]
@@ -518,6 +518,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 session.record_turn_completed()
                 session.touch()
                 await self._notify_waiters()
+                if not isinstance(exc, Exception):
+                    raise
             finally:
                 prompt.close()
 
