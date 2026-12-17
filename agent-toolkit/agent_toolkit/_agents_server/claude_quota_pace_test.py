@@ -63,7 +63,7 @@ def test_without_means_new_work_waits_and_finishing_launches_continue(monkeypatc
     _means(monkeypatch, payg=False, other_engine=False)
     block = configured_model.claude_quota_block(model_type="execute")
     assert block is not None and block[2].reason == "pace"
-    # 統括・監査役・公開担当・実行レビューを役割名で区別せず、仕上げる起動の印だけで通す。  pyfltr: allow-comment
+    # オーケストレーター・監査役・公開担当・実行レビューを役割名で区別せず、仕上げる起動の印だけで通す。  pyfltr: allow-comment
     assert configured_model.claude_quota_block(model_type="orchestrate", finishing=True) is None
     with manager_start_lifecycle.FINISHING_LAUNCH.set(True):
         assert configured_model.claude_quota_block(model_type="review_fast") is None
