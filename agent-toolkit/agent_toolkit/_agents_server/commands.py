@@ -68,7 +68,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     list_ = _help.add_command(sub, "list", **_help.HELP["atk agents list"])
     list_.set_defaults(error_parser=list_)
     list_.add_argument("--include-terminated", action="store_true", help="未回収結果を持たない終了済みsessionも含める。")
-    list_.add_argument(
+    list_format = list_.add_mutually_exclusive_group()
+    list_format.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する。")
+    list_format.add_argument(
         "--watch",
         action="store_true",
         help=f"人が端末で一覧の変化を追跡するため、約{_WATCH_INTERVAL_SECONDS:g}秒ごとに画面を描き替える。Ctrl-Cで終了する。",
@@ -163,7 +165,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         or (root_resolution.current_session_id if root_resolution is not None else None)
     )
     if args.agents_subcommand == "list":
-        human = not is_agent_environment(env)
+        human = not (args.json or is_agent_environment(env))
         if args.watch:
             if not human:
                 args.error_parser.error(

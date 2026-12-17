@@ -16,15 +16,20 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, periodic, periodic_commands, report_history, snapshot
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
-from agent_toolkit._common import storage_locations
+from agent_toolkit._common import state_paths, storage_locations
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
+from agent_toolkit._testing.atk_support import _write_awi_file
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
 
 NOW = 1_797_552_000.0
 SINCE = NOW - periodic.INTERVAL_SECONDS
+_REAL_ATK = children.atk
 REPO = "github.com/example/app"
 
 
@@ -130,7 +135,7 @@ def test_alerts(context: periodic_commands.Context, atk: _Atk, count: int, code:
 
 def _publication(atk: _Atk, *, publisher: str | None = None, lanes: str = "") -> None:
     sessions = [] if publisher is None else [{"status": publisher, "label": "publication: dotfiles"}]
-    atk.reply("agents list", {"sessions": sessions})
+    atk.reply("agents list --json", {"sessions": sessions})
     atk.reply("lane delete --list", lanes)
 
 
@@ -138,7 +143,8 @@ def test_publication_is_quiet_when_nothing_is_left(
     context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path
 ) -> None:
     del worktree
-    _publication(atk, lanes='{"delete_action": "retained"}\n')
+    rows = [{"delete_action": "retained", "worker_running": True}, {"delete_action": "recovered_absent"}]
+    _publication(atk, lanes="\n".join(json.dumps(row) for row in rows))
     assert not periodic_commands.execute("publication", context).handoff
 
 
@@ -150,6 +156,25 @@ def test_publication_hands_over_unpublished_commits_without_a_publisher(
     _publication(atk, publisher=publisher)
     result = periodic_commands.execute("publication", context)
     assert result.handoff is handoff and (f"{REPO}:develop 1件" in result.text) is handoff
+
+
+def test_the_agents_child_output_shows_the_running_publisher(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """スーパーバイザーの子の環境で、実際の`atk agents list`の出力から担当を読む。  pyfltr: allow-comment"""
+    session = {"session_id": "publisher-1", "status": "running", "label": "publication: dotfiles", "result_available": False}
+    _write_root_sessions(state_paths.state_dir(), "sup", [session])
+    git(worktree, "commit", "--allow-empty", "-m", "second")
+    _publication(atk)
+
+    def run(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert not is_agent_environment(children.environment("sup"))
+        return (_REAL_ATK if args[0] == "agents" else atk)(args, **kwargs)
+
+    monkeypatch.setattr(children, "atk", run)
+    result = periodic_commands.execute("publication", context)
+    assert not result.handoff, result.text
+    assert any("publisher-1" in line for line in boot_state._agents("sup"))  # noqa: SLF001
 
 
 def test_publication_hands_over_an_unfinished_reflection(
@@ -166,7 +191,15 @@ def test_publication_hands_over_an_unfinished_reflection(
 
 
 @pytest.mark.parametrize(
-    ("lanes", "code"), [('{"delete_action": "delete"}', 0), ("", 1), ("読めない", 0)], ids=["left", "failed", "broken"]
+    ("lanes", "code"),
+    [
+        ('{"delete_action": "removable"}', 0),
+        ('{"delete_action": "retained", "worker_running": false}', 0),
+        ('{"delete_action": "retained", "worker_running": false, "can_recover": true}', 0),
+        ("", 1),
+        ("読めない", 0),
+    ],
+    ids=["removable", "worker-ended", "recoverable", "failed", "broken"],
 )
 def test_publication_hands_over_lanes_that_are_left_or_unreadable(
     context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, lanes: str, code: int
@@ -202,7 +235,7 @@ class _Queue:
 
     def run(self, context: periodic_commands.Context, *, reconcile: int = 0) -> Any:
         self.atk.reply("wi reconcile-remote", "", reconcile)
-        self.atk.reply("status --pull", self.status)
+        self.atk.reply("status --pull --json", self.status)
         self.atk.reply("review-audit pending", {"counts": {"copilot": self.reports, "dependabot": 0}})
         return periodic_commands.execute("queue", context)
 
@@ -255,6 +288,37 @@ def test_queue_hands_over_each_kind_of_target(context: periodic_commands.Context
     result = queue.run(context)
     (reason,) = [line for line in result.text.splitlines() if line.startswith("- ")]
     assert result.handoff and label in reason
+
+
+def test_queue_reads_what_the_status_child_actually_prints(
+    context: periodic_commands.Context, queue: _Queue, atk: _Atk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """スーパーバイザーの子の環境はエージェント環境でないので、実際の子の出力を読めることを確かめる。  pyfltr: allow-comment"""
+    remote = git_repository.init_bare_repository(context.notes.parent / "notes.git")
+    git_repository.init_repository(context.notes, initial_branch="main", origin=str(remote))
+    _write_awi_file(context.notes, "20261123-144500-001.md", target_repo=REPO)
+    git_repository.commit_all(context.notes, "initial queue")
+    git_repository.run_git(context.notes, "push", "-u", "origin", "main")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(context.notes))
+    checkout = git_repository.init_repository(context.notes.parent / "checkout", origin=f"https://{REPO}.git")
+    item = {"edit": "allow", "path": str(checkout), "process_loop": True}
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({REPO: item}))
+    outputs: list[str] = []
+
+    def run(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if args[0] != "status":
+            return atk(args, **kwargs)
+        assert not is_agent_environment(children.environment("sup"))
+        result = _REAL_ATK(args, **kwargs)
+        outputs.append(result.stdout)
+        return result
+
+    monkeypatch.setattr(children, "atk", run)
+    queue.queue["unassigned"]["回答済みUWI"].update(count=1)
+    result = queue.run(context)
+    observed = json.loads(outputs[0])
+    assert [row["processable"] for row in observed["repositories"]] == [1]
+    assert "コマンドが失敗した" not in result.text and "未割当の回答済みUWIが1件ある" in result.text
 
 
 def test_queue_hands_over_a_failed_reconciliation(context: periodic_commands.Context, queue: _Queue) -> None:

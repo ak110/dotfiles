@@ -113,7 +113,7 @@ def _alerts(context: Context) -> CommandResult:
 
 
 def _running_publisher(context: Context, report: _Report) -> bool:
-    args = ["agents", "list"]
+    args = ["agents", "list", "--json"]
     result = _atk(context, args)
     if result.returncode:
         report.reasons.append(_failure(args, result))
@@ -167,7 +167,7 @@ def _publication(context: Context) -> CommandResult:
     if rows is None or (lanes.returncode and not rows):
         report.reasons.append(_failure(["lane", "delete", "--list", "--summary"], lanes))
         return report.result()
-    left = [row for row in rows if row["delete_action"] not in ("retained", "recovered_absent")]
+    left = [row for row in rows if row["delete_action"] != "recovered_absent" and not row.get("worker_running")]
     if left:
         report.reasons.append(f"片付いていないレーンが{len(left)}件ある")
         report.outputs += [json.dumps(row, ensure_ascii=False) for row in left]
@@ -213,7 +213,7 @@ def _queue(context: Context) -> CommandResult:
     args = ["wi", "reconcile-remote"]
     if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:
         report.reasons.append(_failure(args, remote))
-    args = ["status", "--pull"]
+    args = ["status", "--pull", "--json"]
     status = _atk(context, args)
     if status.returncode:
         report.reasons.append(_failure(args, status))

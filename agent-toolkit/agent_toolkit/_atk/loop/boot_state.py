@@ -87,7 +87,7 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
 
 
 def _agents(supervisor_id: str) -> Iterable[str]:
-    result = children.atk(["agents", "list"], session_id=supervisor_id, timeout=_LIST_SECONDS)
+    result = children.atk(["agents", "list", "--json"], session_id=supervisor_id, timeout=_LIST_SECONDS)
     if result.returncode != 0:
         raise ValueError(children.tail(result, 300))
     sessions: Sequence[Mapping[str, Any]] = children.json_output(result)["sessions"]

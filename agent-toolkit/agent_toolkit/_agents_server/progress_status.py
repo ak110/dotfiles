@@ -702,6 +702,7 @@ def format_text(report: Report) -> str:
 def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--target-repo", help="照会するリポジトリのローカルパスまたはremote URL。既定は全登録対象")
     parser.add_argument("--pull", action="store_true", help="候補の取得前にprivate-notesを同期する")
+    parser.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する")
     parser.add_argument(
         "--selection-file",
         action="append",
@@ -726,7 +727,7 @@ def run(args: argparse.Namespace, *, home: pathlib.Path, now: float) -> int:
     )
     print(
         json.dumps(dataclasses.asdict(report), ensure_ascii=False, separators=(",", ":"))
-        if is_agent_environment()
+        if args.json or is_agent_environment()
         else format_text(report)
     )
     return 0 if report.freshness["wi_queue"] != "unavailable" else 1
