@@ -55,7 +55,7 @@ def dispatch(args: argparse.Namespace) -> int:
 
 
 def _refresh_reset(now: float) -> None:
-    from agent_toolkit._atk import usage_refresh  # noqa: PLC0415
+    from agent_toolkit._atk import claude_usage_refresh  # noqa: PLC0415
 
     root = session_review.directory() / "weekly"
     root.mkdir(parents=True, exist_ok=True)
@@ -73,7 +73,7 @@ def _refresh_reset(now: float) -> None:
             except FileNotFoundError, ValueError:
                 pass
             atomic_write(record, str(now))
-            usage_refresh.refresh_claude(weekly_account.subscription_connection(), None)
+            claude_usage_refresh.refresh_claude(weekly_account.subscription_connection(), None)
         finally:
             file_lock.release_lock(lock)
 

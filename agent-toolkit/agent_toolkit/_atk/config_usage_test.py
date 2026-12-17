@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import config, config_resolution, config_usage, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import (
@@ -285,6 +285,8 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
         "account": "fixture-workspace",
         "billing_account": None,
         "billing_observed_at": 100.0,
+        "balance_confirmed": None,
+        "balance_confirmed_at": None,
         "individual_limit": None,
         "contract": "plan",
         "reset_available_count": 0,
@@ -735,13 +737,13 @@ _AGY_USAGE = {
 def observe_agy_usage(monkeypatch: pytest.MonkeyPatch, report: Mapping[str, Any] = _AGY_USAGE) -> None:
     with monkeypatch.context() as patch:
         patch.delenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, raising=False)
-        patch.setattr(usage_refresh.shutil, "which", lambda _name: "agy")
+        patch.setattr(antigravity_usage.shutil, "which", lambda _name: "agy")
         patch.setattr(
-            usage_refresh.process_tree,
+            antigravity_usage.process_tree,
             "run_with_timeout",
             lambda _argv, **_kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report)),
         )
-        usage_refresh.refresh_antigravity()
+        antigravity_usage.refresh_antigravity()
 
 
 def test_config_usage_shows_agy_groups_with_remaining_and_reset(tmp_path, monkeypatch, capsys) -> None:

@@ -6,7 +6,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, codex_connection, config_resolution, config_settings, usage_refresh
+from agent_toolkit._atk import (
+    claude_connection,
+    claude_usage_refresh,
+    codex_connection,
+    config_resolution,
+    config_settings,
+    usage_refresh,
+)
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.config_support import zero_credit_cap
@@ -128,7 +135,7 @@ def test_initial_claude_read_never_sends_a_turn(monkeypatch, enabled, expected):
             response = {"usage_report": {"rate_limits": {"limits": [], "extra_usage": {"is_enabled": enabled}}}}
         return SimpleNamespace(returncode=0, stdout=json.dumps(response))
 
-    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    monkeypatch.setattr(claude_usage_refresh.process_tree, "run_with_timeout", run)
     for role in ("cli", "orchestrate", "delegate"):
         assert bool(claude_connection.candidates(role).connections) is expected
     assert calls == ["status", "/usage"]
@@ -195,4 +202,36 @@ def test_zero_balance_does_not_establish_a_credit_cap(monkeypatch, cap, identity
 def test_remaining_subscription_requires_confirmed_empty_credit_and_current_account(changes):
     facts = {"credits": {"hasCredits": False, "unlimited": False, "balance": "0"}, "ordinaryUsageAllowed": True}
     _observe("codex", **(facts | changes))
+    assert "subscription" not in config_resolution.allocation_kinds("codex")
+
+
+def _record_codex_credits(credits: dict[str, object], identity: str = "fixture") -> None:
+    usage_refresh.record_codex(
+        {"accountId": identity, "ordinaryUsageAllowed": True, "rateLimits": {"limitId": "codex", "credits": credits}},
+        account=identity,
+    )
+
+
+@pytest.mark.parametrize(
+    ("history", "kept"),
+    [
+        ([{"balance": "0"}], True),
+        ([{"balance": "0"}, {}], True),
+        ([{"balance": "1"}], False),
+        ([{"balance": "0"}, {"balance": "1"}], False),
+        ([{"balance": "0", "hasCredits": True}], False),
+        ([{"balance": "0", "unlimited": True}], False),
+        ([], False),
+    ],
+)
+def test_missing_balance_keeps_confirmed_empty_credit_of_same_account(history, kept):
+    for changes in history:
+        _record_codex_credits({"hasCredits": False, "unlimited": False} | changes)
+    _record_codex_credits({"hasCredits": False, "unlimited": False})
+    assert ("subscription" in config_resolution.allocation_kinds("codex")) is kept
+
+
+def test_missing_balance_does_not_inherit_confirmation_of_other_account():
+    _record_codex_credits({"hasCredits": False, "unlimited": False, "balance": "0"}, identity="other")
+    _record_codex_credits({"hasCredits": False, "unlimited": False})
     assert "subscription" not in config_resolution.allocation_kinds("codex")

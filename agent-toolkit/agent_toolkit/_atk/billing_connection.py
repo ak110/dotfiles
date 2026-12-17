@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
-from agent_toolkit._atk import claude_connection, usage_refresh
+from agent_toolkit._atk import claude_connection, claude_usage_refresh, launch_refresh, usage_refresh
 from agent_toolkit._common import codex_models, usage_observation, usage_permissions, usage_settings
 
 
@@ -44,6 +44,9 @@ def continuation(engine: str, profile: Mapping[str, object]) -> tuple[usage_perm
         if credits.get("hasCredits") is True:
             return (usage_permissions.Payment.CREDITS,)
         balance = credits.get("balance")
+        if balance is None:
+            # 残高を欠いた応答では、同じアカウントで課金の状態が続く間に確かめた残高を使う。  pyfltr: allow-comment
+            balance = profile.get("balance_confirmed")
         if (
             engine == "codex"
             and credits.get("hasCredits") is False
@@ -61,7 +64,7 @@ def _refresh_billing(engine: str) -> None:
 
     def fetch() -> None:
         if engine == "claude":
-            usage_refresh.refresh_claude(claude_connection.observation_connection(), None, force=True)
+            claude_usage_refresh.refresh_claude(claude_connection.observation_connection(), None, force=True)
         else:
             asyncio.run(codex_models.with_app_server(usage_refresh.read_codex_usage))
 
@@ -70,10 +73,10 @@ def _refresh_billing(engine: str) -> None:
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        usage_refresh.refresh_for_launch(key, fetch)
+        launch_refresh.refresh_for_launch(key, fetch)
     else:
         with ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(usage_refresh.refresh_for_launch, key, fetch).result()
+            pool.submit(launch_refresh.refresh_for_launch, key, fetch).result()
 
 
 def profile_for_launch(engine: str) -> Mapping[str, object]:

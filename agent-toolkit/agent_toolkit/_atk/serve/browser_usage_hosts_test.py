@@ -9,7 +9,7 @@ import time
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk import antigravity_usage, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -70,7 +70,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         "refresh_for_display",
         lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
     )
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     hosts = ("stheno", "eco@circe", "no-account", "old-host", "old-empty", "down-host")
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
@@ -181,7 +181,7 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
         "refresh_for_display",
         lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
     )
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("stheno",))
     remote_fetch = {
         "local": {"at": early, "windows": [["seven_day_overage_included", "all"], ["weekly_all", "all"]]},
@@ -219,7 +219,7 @@ def _serve_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
         "refresh_for_display",
         lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
     )
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ())
 
 

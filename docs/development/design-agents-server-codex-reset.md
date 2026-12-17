@@ -46,7 +46,7 @@ Codexの取り置きの幅は期間配分の`limits`から読む。
 
 ## 起動の判定での観測の取り直し
 
-Claude・Codex・agyの起動の判定は、観測が古いときの取り直しを`_atk/usage_refresh.py`の`refresh_for_launch`に任せる。
+Claude・Codex・agyの起動の判定は、観測が古いときの取り直しを`_atk/launch_refresh.py`の`refresh_for_launch`に任せる。
 Codexはイベントループ版の`refresh_for_launch_async`を使う。
 取り直しの契機と、取り直しの結果から起動を止めるかの判断は呼び出し元の判定が持ち、`refresh_for_launch`は取得するかと取得の成否だけを決める。
 
@@ -70,7 +70,7 @@ Codexはイベントループ版の`refresh_for_launch_async`を使う。
 | Claudeの週次枠の保護 | 週次枠の観測がないか、5分より古いか、リセットの時刻に達した | `manager_start.check_claude_quota` |
 | Codexの取り置き | 取り置きが有効で、週次の観測がないか5分より古い | `codex_weekly_reserve.current` |
 | Codexの上限到達 | 上限到達の観測があり、5分より古い（上限未満の古い観測では取り直さない） | `codex_weekly_reserve.reached_limit` |
-| agyの残量0% | 起動するモデルの系統に、残量0%で解除が未来の観測があり、そのどれかが5分より古い | `usage_refresh.antigravity_exhausted_until` |
+| agyの残量0% | 起動するモデルの系統に、残量0%で解除が未来の観測があり、そのどれかが5分より古い | `antigravity_usage.antigravity_exhausted_until` |
 
 ### `refresh_for_launch`が共通に決めること
 

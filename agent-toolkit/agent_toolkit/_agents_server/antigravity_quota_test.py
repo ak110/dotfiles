@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._agents_server import antigravity, backends, cli_turn, engine_availability, manager_start, session_errors
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state as shared_state
-from agent_toolkit._atk import candidate_exclusions, config, usage_refresh
+from agent_toolkit._atk import antigravity_usage, candidate_exclusions, config
 from agent_toolkit._common import antigravity_cli, quota_failure, unavailable_candidates, usage_observation
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
@@ -253,10 +253,10 @@ def test_stale_exhausted_observation_is_refreshed_before_excluding(monkeypatch: 
         _observe_agy(0.0, now + 86400, observed_at=now)
         return []
 
-    monkeypatch.setattr(usage_refresh, "refresh_antigravity", recovered)
-    assert usage_refresh.antigravity_exhausted_until("claude-sonnet-5-5", now=now) is None
+    monkeypatch.setattr(antigravity_usage, "refresh_antigravity", recovered)
+    assert antigravity_usage.antigravity_exhausted_until("claude-sonnet-5-5", now=now) is None
     assert refreshed == [True]
-    assert usage_refresh.antigravity_exhausted_until(None, now=now) is None, "モデルの分からない候補は試す"
+    assert antigravity_usage.antigravity_exhausted_until(None, now=now) is None, "モデルの分からない候補は試す"
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -274,7 +274,7 @@ def test_stale_exhausted_observation_after_failed_refresh_is_judged_without_refe
         calls.append(True)
         raise ValueError("Antigravityの利用枠を取得できません（終了1）")
 
-    monkeypatch.setattr(usage_refresh, "refresh_antigravity", failing)
+    monkeypatch.setattr(antigravity_usage, "refresh_antigravity", failing)
     for _ in range(2):
         with pytest.raises(backends.StartCandidateUnavailable) as raised:
             manager_start.check_antigravity_quota("claude-sonnet-5-5")
@@ -304,16 +304,16 @@ def test_each_agy_family_window_is_updated_only_by_its_own_observation() -> None
     usage_observation.observe(
         [window("3p-5h", third_party, 100.0, now + 3600, now - 60)], setting_signature="test", active_seconds=0.0
     )
-    assert usage_refresh.antigravity_exhausted_until(gemini, now=now) is None, "未取得の系統は枯渇扱いしない"
+    assert antigravity_usage.antigravity_exhausted_until(gemini, now=now) is None, "未取得の系統は枯渇扱いしない"
     usage_observation.observe(
         [window("gemini-5h", gemini, 10.0, now + 7200, now - 30)], setting_signature="test", active_seconds=0.0
     )
-    assert usage_refresh.antigravity_exhausted_until(third_party, now=now) == pytest.approx(now + 3600)
-    assert usage_refresh.antigravity_exhausted_until(gemini, now=now) is None
+    assert antigravity_usage.antigravity_exhausted_until(third_party, now=now) == pytest.approx(now + 3600)
+    assert antigravity_usage.antigravity_exhausted_until(gemini, now=now) is None
     usage_observation.observe(
         [window("3p-5h", third_party, 0.0, now + 18_000, now)], setting_signature="test", active_seconds=0.0
     )
-    assert usage_refresh.antigravity_exhausted_until(third_party, now=now) is None, "予定より前の回復も最新の観測を使う"
+    assert antigravity_usage.antigravity_exhausted_until(third_party, now=now) is None, "予定より前の回復も最新の観測を使う"
 
 
 # agy（2026-12-16、euryale）が`agy:claude-opus-5-5`の起動直後に返した本文。`quota`の語を含まない。 pyfltr: allow-comment
@@ -355,8 +355,8 @@ async def test_third_party_limit_excludes_the_same_group_until_the_reset(
             assert response["status"] == "failed"
     expected = now + 2 * 3600 + 38 * 60 + 53
     later = time.time()
-    assert usage_refresh.antigravity_exhausted_until("claude-sonnet-5-5", now=later) == pytest.approx(expected, abs=60)
-    assert usage_refresh.antigravity_exhausted_until("gemini-4-neon", now=later) is None, "Gemini系は外さない"
+    assert antigravity_usage.antigravity_exhausted_until("claude-sonnet-5-5", now=later) == pytest.approx(expected, abs=60)
+    assert antigravity_usage.antigravity_exhausted_until("gemini-4-neon", now=later) is None, "Gemini系は外さない"
     sonnet = ("agy", "claude-sonnet-5-5", "medium")
     gemini = ("agy", "gemini-4-neon", "medium")
     async with _manager_with_fake("claude") as (manager, _claude):
@@ -376,4 +376,4 @@ async def test_third_party_limit_excludes_the_same_group_until_the_reset(
         started = await manager.start("review", "確認", str(tmp_path))
         assert started["engine"] == "agy" and started["model"] == "gemini-4-neon"
         assert [call[0] for call in agy.start_calls] == ["gemini-4-neon"]
-    assert usage_refresh.antigravity_exhausted_until("claude-sonnet-5-5", now=expected + 60) is None, "リセット後は再び試す"
+    assert antigravity_usage.antigravity_exhausted_until("claude-sonnet-5-5", now=expected + 60) is None, "リセット後は再び試す"

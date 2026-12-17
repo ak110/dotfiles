@@ -3,7 +3,7 @@ from __future__ import annotations
 from agent_toolkit._agents_server import codex_providers, codex_spawn_diagnostics
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
+from agent_toolkit._atk import codex_connection, config_resolution, launch_refresh, usage_refresh
 from agent_toolkit._atk.usage_limit_policy import should_wait
 from agent_toolkit._common import codex_models, codex_reserve, connection_limit, usage_settings
 from agent_toolkit._common.next_action import ActionableError
@@ -27,9 +27,9 @@ async def _fetch() -> None:
 async def refresh() -> bool:
     """起動・継続の判定の前に観測を取り直す。  pyfltr: allow-comment
 
-    失敗の扱いと合流は`usage_refresh.refresh_for_launch_async`に従う。
+    失敗の扱いと合流は`launch_refresh.refresh_for_launch_async`に従う。
     """
-    return await usage_refresh.refresh_for_launch_async("codex", _fetch)
+    return await launch_refresh.refresh_for_launch_async("codex", _fetch)
 
 
 def _observed() -> tuple[bool, codex_reserve.Reserve | None]:

@@ -19,7 +19,7 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import status_resources, usage_refresh
+from agent_toolkit._atk import antigravity_usage, status_resources, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, process_loop_intervene, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
@@ -419,7 +419,7 @@ async def _browser_fixture(
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     # pyfltr: allow-comment process-loop画面は表示時に介入の対象リポジトリを読む。実ホストのatkを起動せず、登録なしとして返す。
     # pyfltr: allow-comment 対象を使う試験は、process_loop_intervene_testの_Launchesで登録を差し替える。
     monkeypatch.setattr(process_loop_intervene, "run_with_timeout", _no_registered_repositories)
