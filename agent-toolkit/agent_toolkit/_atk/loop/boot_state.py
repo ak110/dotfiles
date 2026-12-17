@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.loop import children, lane_timeline, snapshot
+from agent_toolkit._atk.loop import children, intake_status, lane_timeline, snapshot
 from agent_toolkit._common import display_time
 
 HEADING = "## 起動時点の状態"
@@ -27,6 +27,11 @@ def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: st
         f"{HEADING}（{display_time.format_display_time(now)}）\n\n"
         "スーパーバイザーが次の記録から抜き出した。この時刻より後の変化は伝言で届くので、判断に足りない値だけを元の記録から読む。",
         _part("処理量とキュー", "atk wi process-loop snapshot", lambda: _throughput(directory, private_notes, now)),
+        _part(
+            "保留の見直し",
+            "atk wi process-loop status",
+            lambda: [intake_status.display_line(now=now), "再開可は見直しの目安であり、保留の解除や承認ではない。"],
+        ),
         _part("レーン", "atk lane delete --list", lambda: _lanes(supervisor_id, now)),
         _part("担当", "atk agents list", lambda: _agents(supervisor_id)),
         _part("完了していない公開", "process-loop/publications/*/pending.md", lambda: _publications(directory.parent)),

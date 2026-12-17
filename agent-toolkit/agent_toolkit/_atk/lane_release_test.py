@@ -125,3 +125,34 @@ def test_merge_release_conflict_after_fast_forward_keeps_published_base(tmp_path
     assert rc == 2 and "競合" in stderr
     assert lane_records.git(repo, "rev-parse", "HEAD") == upstream
     assert lane_records.git(repo, "status", "--porcelain") == ""
+
+
+def _accepted_integration_repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, list[str], str]:
+    repo, release = _release_repository(tmp_path)
+    upstream = lane_records.git(repo, "rev-parse", "HEAD")
+    (repo / "integration").write_text("未pushの統合\n", encoding="utf-8")
+    accepted = git_repository.commit_all(repo, "委譲元が含めてよいと認めた統合")
+    arguments = ["merge-release", "--target-worktree", str(repo), "--release-head", release]
+    return repo, [*arguments, "--upstream-head", upstream, "--accepted-head", accepted], accepted
+
+
+def test_merge_release_accepts_head_named_by_owner_ahead_of_upstream(tmp_path, capsys):
+    repo, arguments, accepted = _accepted_integration_repository(tmp_path)
+    release = arguments[4]
+
+    rc, result, stderr = _invoke(capsys, *arguments)
+
+    assert rc == 0, stderr
+    parents = lane_records.git(repo, "rev-parse", f"{result['merged_head']}^1", f"{result['merged_head']}^2")
+    assert parents.splitlines() == [accepted, release]
+
+
+def test_merge_release_refuses_head_other_than_accepted(tmp_path, capsys):
+    repo, arguments, _ = _accepted_integration_repository(tmp_path)
+    (repo / "extra").write_text("指定外の未公開\n", encoding="utf-8")
+    extra = git_repository.commit_all(repo, "指定外の統合")
+
+    rc, _, stderr = _invoke(capsys, *arguments)
+
+    assert rc == 2 and "未公開" in stderr
+    assert lane_records.git(repo, "rev-parse", "HEAD") == extra

@@ -212,10 +212,22 @@ class Wakes(Inbox):
         if rotation is not None:
             # 引き継ぎの全文は起動の依頼に載せたので、この行だけでは起こさない。  # pyfltr: allow-comment
             note = rotation.get("note") or "（無し）"
+            if delivered := rotation.get("delivered"):
+                lines.insert(
+                    0,
+                    f"- 前任の最後のturnへ届けた伝言: {delivered}。"
+                    "このうち引き継ぎの処理済みの伝言IDに無いものは、前任が処置していないものとして本文を読んで処置する。",
+                )
             lines.insert(
                 0,
                 f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。"
                 f"引き継ぎ（起動の依頼に載せた記録）: {note}",
+            )
+        elif (suspended := st.handoff_suspended) is not None:
+            lines.insert(
+                0,
+                f"- 交代の保留: 後任の起動が成立しないため、交代（理由: {suspended['reason']}）を保留し、伝言を引き続き届ける。"
+                "届いた伝言は後任へ回さずに処置し、処置した伝言IDを引き継ぎへ足す。交代はturnの区切りで試し直す。",
             )
         lines += [item_line(item, shown) for item in waiting if "audit" not in item] + audits
         attempt = WakeAttempt(
@@ -238,7 +250,7 @@ class Wakes(Inbox):
         delivery = self.ops.send(attempt["session"], text)
         self._track_send_failure(now, delivery == SEND_FAILED)
         if delivery in DELIVERED:
-            self._accept_wake(attempt)
+            self._accept_wake(attempt, in_turn=True)
         else:
             self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
             print(f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る", flush=True)
@@ -295,11 +307,16 @@ class Wakes(Inbox):
         del self.state.wake_attempts[ident]
         self._save()
 
-    def _accept_wake(self, attempt: WakeAttempt) -> None:
+    def _accept_wake(self, attempt: WakeAttempt, *, in_turn: bool = False) -> None:
+        """配送の確定を反映する。`in_turn`はturnの途中の送信で、それ以外の起こしは新しいturnを始める。  pyfltr: allow-comment"""
         st = self.state
         now = attempt["at"]
         delivered = set(attempt["items"])
-        self._apply_kept([item for item in st.pending if item["id"] in delivered], now)
+        accepted = [item for item in st.pending if item["id"] in delivered]
+        self._apply_kept(accepted, now)
+        if attempt["session"] == st.orchestrator:
+            received = [{"id": item["id"], **({"body": item["body"]} if item.get("body") else {})} for item in accepted]
+            st.turn_items = [*st.turn_items, *received] if in_turn else received
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         for key in attempt["periodic"]:
             st.periodic_sent[key] = max(st.periodic_sent.get(key, now), now)

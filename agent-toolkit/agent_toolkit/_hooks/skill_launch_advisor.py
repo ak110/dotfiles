@@ -15,6 +15,8 @@
   セッション記録に観測できないときに、ターンの終わりで案内する。
 - AWIの起草: 作業`add-awi-by-user`の起動の後に`agent-toolkit:intake-request`の起動を観測しないまま
   `atk wi add`（`--dry-run`を含む）を実行するときに案内する。
+- 公開（対話のメインだけ）: `agent-toolkit:publish-changes`の起動を観測しないままBashで`git push`を実行する
+  とき、公開手順をセッション内で1回案内する。ヘルプや試行では案内しない。
 - X投稿の取得（Claude Code）: `WebFetch`（REPLの中の`tools.WebFetch`を含む）がX投稿のURLを取得するとき、
   同じ呼出主体が`agent-basics:fetch-sources`の起動を観測していなければ、起動と投稿者のスレッドの取得を案内する。
   取得した主体が本文を読んで判断するため、メインの起動をサブエージェントの判定に使わない。案内は投稿ごとに1回で、取得は止めない。
@@ -34,7 +36,8 @@ from typing import TYPE_CHECKING, NamedTuple
 if TYPE_CHECKING:
     from agent_toolkit._hooks.notice import NoticeText
 
-lazy from agent_toolkit._common import full_reads
+lazy from agent_toolkit._atk.run_skill_state import RUN_ID_ENV
+lazy from agent_toolkit._common import full_reads, git_invocation
 lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects
 lazy from agent_toolkit._common.claude_turn import human_prompt_text
@@ -42,7 +45,7 @@ lazy from agent_toolkit._common.completion_exit import delivered_messages, has_d
 lazy from agent_toolkit._common.correction_evidence import _reverse_lines, classified, latest_turn, unquoted_lines
 lazy from agent_toolkit._common.prevention_kinds import states_summary
 lazy from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
-lazy from agent_toolkit._common.session_state import read_state, update_state
+lazy from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
 lazy from agent_toolkit._hooks import notice, notice_render, termination_evidence_state
@@ -62,6 +65,7 @@ _CLASSIFICATION_SOURCE = "correction-classification-missing"
 FETCH_SOURCES_SOURCE = "fetch-sources-x-post"
 RECURRENCE_SOURCE = "recurrence-review"
 INTAKE_SOURCE = "intake-request-launch"
+PUBLISH_SOURCE = "publish-changes-launch"
 _STATE_KEY = "skill_launch_notices"
 _WORK = "add-awi-by-user"
 _SKILL_ENTRY_NAMES = frozenset({"SKILL.md", "antigravity-full-instructions.md"})
@@ -547,6 +551,80 @@ def intake_notice(payload: dict, tool_name: str, tool_input: dict, session_id: s
         session_id=session_id,
         removable_cause=True,
         fingerprint_input=json.dumps(origin),
+    )
+
+
+def _is_push_preview(arguments: tuple[str, ...]) -> bool:
+    options = iter(arguments)
+    for option in options:
+        if option == "--":
+            break
+        if option in {"--help", "--dry-run"}:
+            return True
+        if option in termination_evidence_state._GIT_PUSH_VALUE_OPTIONS:
+            next(options, None)
+            continue
+        if option.startswith("-") and not option.startswith("--"):
+            for index, short in enumerate(option[1:], 1):
+                if short in "nh":
+                    return True
+                if short == "o":
+                    if index == len(option) - 1:
+                        next(options, None)
+                    break
+    return False
+
+
+def _git_information_only(arguments: tuple[str, ...]) -> bool:
+    options = iter(arguments)
+    for option in options:
+        if option in {"--help", "--version", "--exec-path", "--html-path", "--man-path", "--info-path"}:
+            return True
+        if option.split("=", 1)[0] == "--list-cmds":
+            return True
+        if option in git_invocation.GLOBAL_OPTIONS_WITH_VALUE:
+            next(options, None)
+    return False
+
+
+def _push_requested(command: str) -> bool:
+    for invocation in extract_bash_effects(command):
+        if (
+            invocation.execution_known
+            and (parsed := git_invocation.git_subcommand_tokens(invocation.segment)) is not None
+            and parsed[0] == "push"
+            and not _git_information_only(git_invocation.git_global_options(invocation.segment) or ())
+            and not _is_push_preview(parsed[1])
+        ):
+            return True
+    return False
+
+
+def publish_notice(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> str:
+    command = tool_input.get("command")
+    if (
+        not session_id
+        or tool_name != "Bash"
+        or not isinstance(command, str)
+        or not is_main_agent_context(payload)
+        or not _push_requested(command)
+        or os.environ.get(RUN_ID_ENV)
+        or read_state(session_id).get(PROCESS_WI_STATE_KEY)
+        or operation_skills.observation(session_id, MAIN_AGENT_ID, operation_skills.PUBLISH_SKILL) is not None
+        or not _claim(session_id, "publish", "once")
+    ):
+        return ""
+    return notice.warning_formatter(PUBLISH_SOURCE)(
+        notice.NoticeText(
+            "`git push`の前に`agent-toolkit:publish-changes`の起動を確認できない。",
+            "公開前に`agent-toolkit:publish-changes`を起動してください。"
+            "プロジェクトが公開スキルを指定していれば、それも起動してください。"
+            "起動済みの手順は繰り返しません。push後はプロジェクトの公開規範にあるCI・レビュー確認の節を読み、"
+            "CIの結果とレビューbotの指摘を確かめてください。",
+        ),
+        cause=PUBLISH_SOURCE,
+        session_id=session_id,
+        removable_cause=True,
     )
 
 

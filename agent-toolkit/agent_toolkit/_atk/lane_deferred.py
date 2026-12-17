@@ -2,19 +2,28 @@
 
 from __future__ import annotations
 
+import dataclasses
+import datetime
+import hashlib
+import os
 import pathlib
 import re
-from collections.abc import Container
+from collections.abc import Callable, Container, Mapping
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report
-from agent_toolkit._atk.wi import entries, observation_record
+from agent_toolkit._atk.wi import entries, frontmatter, lease, observation_record, sync, waits
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
+    WI_MERGE_KEYS,
     WI_STATE_ADOPTED,
     WI_STATE_PROCESSING,
     WI_STATE_REJECTED,
+    WI_TYPE_AWI,
 )
+from agent_toolkit._atk.wi.formatters import parse_target_repo
+from agent_toolkit._atk.wi.layout import unique_dated_entry_path
+from agent_toolkit._atk.wi.readiness import applicable_cooldown_until
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
@@ -85,6 +94,283 @@ def observed_deferred_wis(
         if known.returncode == 0 and lane_records.is_ancestor(tree, commit, reviewed):
             result[path.name] = (state, commit)
     return result
+
+
+@dataclasses.dataclass(frozen=True)
+class ObservationIntent:
+    commit: str
+    owner_id: str
+    original_sha: str
+    branch: str | None
+
+
+@dataclasses.dataclass(frozen=True)
+class ObservationFinalization:
+    repository: str
+    integrated_head: str
+    base_branch: str
+    intents: Mapping[str, ObservationIntent]
+    operation_id: str
+    receipts: Mapping[str, str]
+    no_merge: bool
+    legacy_started: datetime.datetime | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Update:
+    original: bytes
+    content: bytes
+    removed_branch: str | None
+
+
+def _integrated_merge_branch(commit: str, branch: str, tree: pathlib.Path, context: ObservationFinalization) -> bool:
+    remote = (
+        git_command.run(
+            ["config", "--get", f"branch.{context.base_branch}.remote"], tree, capture_output=True, text=True, check=False
+        ).stdout.strip()
+        or "origin"
+    )
+    refs = {f"refs/heads/{branch}"}
+    if remote != ".":
+        refs.add(f"refs/remotes/{remote}/{branch}")
+    head = [
+        result.stdout.strip()
+        for ref in sorted(refs)
+        if (
+            result := git_command.run(
+                ["show-ref", "--verify", "--hash", ref], tree, capture_output=True, text=True, check=False
+            )
+        ).returncode
+        == 0
+    ]
+    return bool(head) and all(
+        lane_records.is_ancestor(tree, commit, oid) and lane_records.is_ancestor(tree, oid, context.integrated_head)
+        for oid in head
+    )
+
+
+def _observation_wait(text: str) -> datetime.datetime | None:
+    prefix = "- 観測できる最も早い時刻: "
+    values = [
+        line.removeprefix(prefix).strip() for line in observation_record.latest_lines(text) or [] if line.startswith(prefix)
+    ]
+    return applicable_cooldown_until(WI_TYPE_AWI, values[0]) if len(values) == 1 else None
+
+
+def _metadata_update(
+    notes: pathlib.Path,
+    path: pathlib.Path,
+    original: bytes,
+    tree: pathlib.Path,
+    context: ObservationFinalization,
+    intent: ObservationIntent,
+    now: datetime.datetime,
+) -> _Update | None:
+    text = original.decode("utf-8")
+    parsed = frontmatter.parse_frontmatter(text)
+    if (
+        parsed is None
+        or parsed[0].get("state") != WI_STATE_PROCESSING
+        or entries.entry_type_of(path, text) != WI_TYPE_AWI
+        or parse_target_repo(text) != context.repository
+        or _observed_commit(text) != intent.commit
+    ):
+        return None
+    data, body = parsed
+    holder = lease.holder_of(data)
+    if (
+        holder is None
+        or holder.id != intent.owner_id
+        or not lease.owns(holder, os.environ, notes, path.name)
+        or data.get("merge_branch") != intent.branch
+    ):
+        return None
+    branch = intent.branch
+    changed = False
+    if branch:
+        if not _integrated_merge_branch(intent.commit, branch, tree, context):
+            return None
+        for key in WI_MERGE_KEYS:
+            data.pop(key, None)
+        changed = True
+    elif context.no_merge:
+        return None
+    earliest = _observation_wait(text)
+    existing = applicable_cooldown_until(WI_TYPE_AWI, data.get("cooldown_until"))
+    if earliest is not None and earliest > now and (existing is None or existing < earliest):
+        waits.set_known_deadline(data, earliest.isoformat(), "反映後の観測の再開記録に記載された最も早い時刻")
+        changed = True
+    if not changed:
+        return None
+    return _Update(
+        original,
+        frontmatter.serialize_frontmatter(data, body).encode("utf-8"),
+        branch,
+    )
+
+
+def _note_hash(content: bytes) -> str:
+    canonical = frontmatter.normalize_newlines(content.decode("utf-8")).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def _same_legacy_owner_entry(notes: pathlib.Path, path: pathlib.Path, original: bytes, started: datetime.datetime) -> bool:
+    parsed = frontmatter.parse_frontmatter(original.decode("utf-8"))
+    if parsed is None:
+        return False
+    holder = lease.holder_of(parsed[0])
+    if not isinstance(holder, lease.Owner) or holder.acquired < started or not lease.owns(holder, os.environ, notes, path.name):
+        return False
+    shallow = git_command.run(["rev-parse", "--is-shallow-repository"], notes, capture_output=True, text=True, check=False)
+    if shallow.returncode != 0 or shallow.stdout.strip() != "false":
+        return False
+    relative = path.relative_to(notes).as_posix()
+    observed = git_command.run(
+        ["log", "--format=%H%x09%ct%x09%s", "--fixed-strings", "--grep=chore: transfer deferred owner(s) (", "--", relative],
+        notes,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if observed.returncode != 0:
+        return False
+    minimum = int(started.timestamp())
+    transfers = []
+    for line in observed.stdout.splitlines():
+        oid, _, rest = line.partition("\t")
+        stamp, _, subject = rest.partition("\t")
+        if subject.startswith("chore: transfer deferred owner(s) (") and stamp.isdecimal() and int(stamp) >= minimum:
+            transfers.append(oid)
+    if len(transfers) != 1 or not _OID.fullmatch(transfers[0]):
+        return False
+    oid = transfers[0]
+    receipt = git_command.run(["show", f"{oid}:{relative}"], notes, capture_output=True, check=False)
+    parent = git_command.run(["show", f"{oid}^:{relative}"], notes, capture_output=True, check=False)
+    if receipt.returncode != 0 or parent.returncode != 0 or _note_hash(receipt.stdout) != _note_hash(original):
+        return False
+    before = frontmatter.parse_frontmatter(parent.stdout.decode("utf-8"))
+    if before is None:
+        return False
+    before_holder = lease.holder_of(before[0])
+    owner_keys = {lease.KEY, lease.LEGACY_KEY}
+    return (
+        isinstance(before_holder, lease.Owner)
+        and before_holder.kind is lease.Kind.DELEGATE
+        and holder.kind in {lease.Kind.PROCESS_LOOP, lease.Kind.CONVERSATION}
+        and {key: value for key, value in before[0].items() if key not in owner_keys}
+        == {key: value for key, value in parsed[0].items() if key not in owner_keys}
+        and before[1] == parsed[1]
+    )
+
+
+def freeze_observation_intents(
+    notes: pathlib.Path, commits: Mapping[str, str], *, legacy_started: datetime.datetime | None = None
+) -> dict[str, ObservationIntent]:
+    """変更する原本を統合前の所有と内容に束縛する。旧版の受け渡しには元の所有移転の証拠も要る。  pyfltr: allow-comment"""
+    result = {}
+    for name, commit in sorted(commits.items()):
+        path = unique_dated_entry_path(notes, name)
+        if path is None or not path.is_file():
+            continue
+        original = path.read_bytes()
+        text = original.decode("utf-8")
+        parsed = frontmatter.parse_frontmatter(text)
+        if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING or _observed_commit(text) != commit:
+            continue
+        metadata, _ = parsed
+        holder = lease.holder_of(metadata)
+        branch = metadata.get("merge_branch")
+        if (
+            holder is None
+            or not lease.owns(holder, os.environ, notes, path.name)
+            or (branch is not None and not isinstance(branch, str))
+            or (legacy_started is not None and not _same_legacy_owner_entry(notes, path, original, legacy_started))
+        ):
+            continue
+        result[name] = ObservationIntent(commit, holder.id, _note_hash(original), branch)
+    return result
+
+
+def _receipt_branches(
+    notes: pathlib.Path, context: ObservationFinalization, subject: str, ref: str
+) -> dict[str, str | None] | None:
+    history = git_command.run(
+        ["log", "-2", "--format=%H%x09%s", "--fixed-strings", f"--grep={subject}", ref],
+        notes,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    matches = [line.split("\t", 1)[0] for line in history if line.partition("\t")[2] == subject]
+    if not matches:
+        return None
+    if len(matches) != 1 or not context.receipts:
+        raise ValueError("延期adoptの私用ノートの保存記録を一意に確かめられない")
+    result = {}
+    commit = matches[0]
+    for relative, output_sha in context.receipts.items():
+        name = pathlib.PurePosixPath(relative).name
+        intent = context.intents.get(name)
+        if intent is None:
+            raise ValueError(f"延期adoptの保存に統合入力に無いWIがある: {relative}")
+        for ref, expected in ((commit + "^", intent.original_sha), (commit, output_sha)):
+            stored = git_command.run(["show", f"{ref}:{relative}"], notes, capture_output=True, check=False)
+            if stored.returncode != 0 or _note_hash(stored.stdout) != expected:
+                raise ValueError(f"延期adoptの保存済み原本を確かめられない: {relative}")
+        result[name] = intent.branch
+    return result
+
+
+def finalize_observation_metadata(
+    notes: pathlib.Path,
+    tree: pathlib.Path,
+    context: ObservationFinalization,
+    *,
+    now: datetime.datetime,
+    record_receipts: Callable[[dict[str, str]], None],
+) -> dict[str, str | None]:
+    """統合前に確かめた原本だけを更新し、終了前の再開では私用ノートの保存済みcommitを確認する。
+
+    commitの前に入力に対応する出力のdigestを控え、commit直後で中断しても新しいマージ指定を読み直さない。
+    別端末との競合でも原本が変わっていない場合だけ再送する。
+    pyfltr: allow-comment
+    """
+    if not context.intents or not (notes / ".git").exists():
+        return {}
+    subject = f"chore: finalize deferred observation metadata ({context.operation_id})"
+    with sync.DEFAULT_STORAGE.mutation(notes) as mutation:
+        upstream = sync.has_remote(notes)
+        if (finished := _receipt_branches(notes, context, subject, "@{u}" if upstream else "HEAD")) is not None:
+            return finished
+        if upstream and _receipt_branches(notes, context, subject, "HEAD") is not None:
+            raise ValueError("延期adoptの保存が私用ノートの上流にない。未送信のcommitの状態を確かめてから同じ入力で再開する")
+        sync.ensure_guarded_update_clean(notes)
+        updates = {}
+        for name, intent in context.intents.items():
+            path = unique_dated_entry_path(notes, name)
+            if path is None or not path.is_file():
+                continue
+            original = path.read_bytes()
+            if _note_hash(original) != intent.original_sha or (
+                context.legacy_started is not None
+                and not _same_legacy_owner_entry(notes, path, original, context.legacy_started)
+            ):
+                continue
+            if (update := _metadata_update(notes, path, original, tree, context, intent, now)) is not None:
+                updates[path.relative_to(notes).as_posix()] = update
+        if not updates:
+            return {}
+
+        def verify_upstream() -> None:
+            for relative, update in updates.items():
+                before = git_command.run(["show", f"@{{u}}:{relative}"], notes, capture_output=True, check=False)
+                if before.returncode != 0 or _note_hash(before.stdout) != _note_hash(update.original):
+                    raise ValueError(f"延期adoptの原本が変わった: {relative}。同じ入力で最終化をやり直す")
+
+        record_receipts({relative: _note_hash(update.content) for relative, update in updates.items()})
+        for relative, update in updates.items():
+            (notes / relative).write_bytes(update.content)
+        mutation.commit_guarded(subject, updates, verify_upstream)
+        return {pathlib.PurePosixPath(relative).name: update.removed_branch for relative, update in updates.items()}
 
 
 def integrating_deferred_wis(

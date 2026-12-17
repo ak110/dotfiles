@@ -39,6 +39,8 @@ atk-launcherはマージ前の`release-assets`だけで確かめ、statuslineは
 以前は`origin/master:refs/heads/develop`を直接pushして`develop`を`master`へ揃えていたが、リリース中も統合を続けると手元の統合先と`origin/develop`が分岐するため撤去した（2026年12月4日）。
 取り込みは統合先の作業ツリーがcleanで中断状態のないときだけ行い、公開済み上流に遅れていれば排他の中でfast-forwardする。
 未公開の変更があれば受け付けず、競合したらリリースのmergeだけを中止する。
+ただし委譲元が同じpushに含めてよいと認めた未pushの統合は、統合先HEADの完全OIDを`--accepted-head`で渡し、HEADが一致して上流がその祖先のときだけ受理する。
+上流が祖先なら無条件に受理する形は、未検収の変更をpushへ含める保護を失うため採らなかった（2026年12月17日）。
 マージ担当は返された完全OIDを固定し、公開条件を満たしたそのOIDだけを `origin/develop` へpushし、同じOIDのpush CIで確かめる。
 release branchは`origin/master`がその先端を含むと確かめてから削除する。
 

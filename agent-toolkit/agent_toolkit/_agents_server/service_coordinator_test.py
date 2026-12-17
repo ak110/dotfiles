@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     service_context,
     service_coordinator,
     service_io,
+    service_move_pacing,
     service_rpc,
     service_state,
     service_transport,
@@ -236,6 +237,10 @@ async def test_failed_save_before_transfer_returns_detached_resources_to_source(
     async with coordinator.gate.admit(new_turn=False, session_id=session.session_id):
         pass
     manager.save_session_state.side_effect = None
+    monkeypatch.setattr(service_move_pacing, "now", lambda: 0.0)
+    assert await coordinator.move(session.session_id) == {"moved": False}
+    assert not sent
+    monkeypatch.setattr(service_move_pacing, "now", lambda: 5.0)
     assert await coordinator.move(session.session_id) == {"moved": True}
     assert [operation for operation, _published in sent] == ["prepare_move", "accept"]
 
@@ -292,6 +297,10 @@ async def test_inflight_codex_request_survives_failed_move(
         finish.set()
         assert await inflight == {"done": True}
         monkeypatch.setattr(coordinator.registry, "current", lambda: current)
+        monkeypatch.setattr(service_move_pacing, "now", lambda: 0.0)
+        assert await coordinator.move(identifier) == {"moved": False}
+        assert not sent
+        monkeypatch.setattr(service_move_pacing, "now", lambda: 5.0)
         assert await coordinator.move(identifier) == {"moved": True}
         assert [operation for operation, _ in sent] == ["prepare_move", "accept"]
         assert not coordinator.owns("parent", identifier)
@@ -380,6 +389,8 @@ async def test_returned_source_rechecks_only_unconfirmed_ownership(
     operation = "transfer" if detached else "acknowledge"
     confirm = getattr(runtime.broker, operation)
     attempts = 0
+    clock = 0.0
+    monkeypatch.setattr(service_move_pacing, "now", lambda: clock)
     second = asyncio.Event()
     release = asyncio.Event()
 
@@ -407,6 +418,9 @@ async def test_returned_source_rechecks_only_unconfirmed_ownership(
                 await coordinator.move(identifier)
         await runtime.broker.emit(resource_id, {"kind": "notification", "value": {"n": 1}})
         assert await coordinator.tick()
+        assert attempts == 1
+        clock = 5.0
+        assert await coordinator.tick()
         await second.wait()
         assert await coordinator.tick()
         assert attempts == 2
@@ -417,6 +431,9 @@ async def test_returned_source_rechecks_only_unconfirmed_ownership(
         assert received.empty() and attempts == 2 and identifier in manager._service_paused
         if owner_changes:
             assert await transfer(resource_id, runtime.owner, "other-owner")
+        assert await coordinator.tick()
+        assert attempts == 2
+        clock = 15.0
         assert await coordinator.tick()
         with runtime_environment.bind(conversation.caller):
             assert (await coordinator.call_tool(None, params)).is_error == owner_changes

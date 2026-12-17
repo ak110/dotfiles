@@ -130,11 +130,11 @@ def register_usage_routes(app: quart.Quart) -> None:
     async def read_antigravity(_host: str) -> dict[str, Any]:
         nonlocal agy_reclaim
         if agy_reclaim is not None:
-            if await asyncio.to_thread(agy_reclaim.retry):
+            if await remote_reads.run(app, agy_reclaim.retry):
                 raise OSError("前回の取得処理を終了しています")
             agy_reclaim = None
         try:
-            windows = await asyncio.to_thread(usage_refresh.read_antigravity_usage)
+            windows = await remote_reads.run(app, usage_refresh.read_antigravity_usage)
         except process_tree.ReclaimError as error:
             agy_reclaim = error
             raise
@@ -150,10 +150,10 @@ def register_usage_routes(app: quart.Quart) -> None:
         nonlocal manual, refreshing
         force, manual = manual, False
         try:
-            state = await asyncio.to_thread(usage_refresh.refresh_for_display, force=force)
+            state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=force)
             if state.get("refresh_failures") and not force:
                 await asyncio.sleep(1.5)
-                state = await asyncio.to_thread(usage_refresh.refresh_for_display, force=False)
+                state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=False)
             return {**await asyncio.to_thread(_display_data, state), "manual": force}
         finally:
             if force:

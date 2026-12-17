@@ -36,6 +36,9 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     _loop_cli.build_snapshot_parser(
         _atk_help.add_command(loop_sub, "snapshot", **_atk_help.HELP["atk wi process-loop snapshot"])
     )
+    _loop_cli.build_candidates_parser(
+        _atk_help.add_command(loop_sub, "candidates", **_atk_help.HELP["atk wi process-loop candidates"])
+    )
     _loop_cli.build_tell_parser(_atk_help.add_command(loop_sub, "tell", **_atk_help.HELP["atk wi process-loop tell"]))
     _loop_cli.build_handoff_parser(_atk_help.add_command(loop_sub, "handoff", **_atk_help.HELP["atk wi process-loop handoff"]))
     _loop_cli.build_exec_parser(_atk_help.add_command(loop_sub, "exec", **_atk_help.HELP["atk wi process-loop exec"]))

@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._atk import config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._atk.loop import cli as loop_cli
-from agent_toolkit._atk.serve import process_loop_status, wi_operations
+from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
@@ -302,7 +302,7 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
     ("elapsed", "expected"),
     [
         (None, "残高不足の観測なし"),
-        (3599, "残高不足を期限内に観測。観測を保持する会話では使用順の後ろへ回します"),
+        (3599, "残高不足を期限内に観測。同じクレジット設定の会話では使用順の後ろへ回します"),
         (3600, "観測の期限切れのため次の委譲で再び試します"),
     ],
 )
@@ -412,14 +412,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     assert guard == claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
     assert "解除見込み" not in guard["forecast"] and "見込みに使った消費速度が続く場合" not in guard["forecast"]
     assert len(calls) == 2
-    monkeypatch.setattr(wi_operations, "Operations", lambda _notes: object())
-    monkeypatch.setattr(
-        process_loop_status,
-        "collect",
-        lambda _ops, _path, observed_at, _previous: {"usage": process_loop_status._usage(observed_at)},
-    )
-    assert _main(tmp_path, "wi", "process-loop", "status", "--json", "--at", str(int(now))) == 0
-    status_usage = json.loads(capsys.readouterr().out)["usage"]["Claude"]
+    status_usage = process_loop_status.claude_guard_state(now)
     assert isinstance(status_usage, str)
     assert f"解除見込み {expected}" in status_usage and "使用率がこれ以上増えない場合" not in status_usage
 

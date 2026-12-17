@@ -16,7 +16,6 @@ from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmat
 from agent_toolkit._common.markdown_headings import (
     h2_section_bodies,
     h2_sections,
-    last_h2_section_items,
     last_h2_section_lines,
     top_level_atx_headings,
 )
@@ -86,28 +85,27 @@ def unitemized_appendices(original: str) -> list[tuple[int, str]]:
     ]
 
 
-def _list_items(lines: list[str]) -> list[tuple[int | None, str]]:
+def _section_items(lines: list[str], *, legacy_reflection: bool = False) -> list[tuple[int | None, str]]:
+    paragraphs: list[tuple[int | None, str]] = []
     items: list[tuple[int | None, str]] = []
     number: int | None = None
+    seen_list = False
     for token in MarkdownIt().parse("\n".join(lines)):
         if token.level == 0 and token.type in {"ordered_list_open", "bullet_list_open"}:
+            seen_list = True
             start = token.attrGet("start")
             number = int(start if start is not None else 1) if token.type == "ordered_list_open" else None
         elif token.level == 1 and token.type == "list_item_open" and token.map is not None:
             items.append((number, "\n".join(lines[token.map[0] : token.map[1]]).strip()))
             if number is not None:
                 number += 1
-    return items
-
-
-def _section_items(lines: list[str]) -> list[tuple[int | None, str]]:
-    if items := _list_items(lines):
-        return items
-    return [
-        (None, "\n".join(lines[token.map[0] : token.map[1]]).strip())
-        for token in MarkdownIt().parse("\n".join(lines))
-        if token.type == "paragraph_open" and token.level == 0 and token.map is not None
-    ]
+        elif not seen_list and token.type == "paragraph_open" and token.level == 0 and token.map is not None:
+            paragraphs.append((None, "\n".join(lines[token.map[0] : token.map[1]]).strip()))
+    if legacy_reflection:
+        if not (paragraphs and items):
+            return [(None, item) for _, item in items or paragraphs]
+        items = [(None if number == 0 else number, item) for number, item in items]
+    return paragraphs + items
 
 
 def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | None]]:
@@ -123,11 +121,12 @@ def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | No
         for body in sections.get(heading, [])
         for number, item in _section_items(body)
     ]
-    if heading == _REFLECTION_HEADING and not appendix:
-        return [(number, item, None) for number, item in enumerate(last_h2_section_items(original, heading), 1)]
     body: list[tuple[int | None, str, str | None]] = [
-        (number, item, None) for number, item in _list_items(last_h2_section_lines(original, heading) or [])
-    ] or [(None, item, None) for item in last_h2_section_items(original, heading)]
+        (number, item, None)
+        for number, item in _section_items(
+            last_h2_section_lines(original, heading) or [], legacy_reflection=heading == _REFLECTION_HEADING and not appendix
+        )
+    ]
     entries = body + appendix
     reserved = [number for number, _item, _label in entries if number is not None]
     if len(set(reserved)) != len(reserved):
@@ -579,7 +578,13 @@ def validate(
                 errors.append(f"{name}: 原本の補足条件 {number} が表にない。{numbers_hint(numbered)}")
                 _add_appendix_missing(appendix_missing, condition_labels, "完成条件", int(number))
         covered = {int(number) for row in own for number in re.findall(r"反映内容([1-9][0-9]*)(?![0-9])", row[4])}
-        uncovered = [number for number in range(1, (reflection_count or 0) + 1) if number not in covered]
+        original_reflections = numbered_items(original, _REFLECTION_HEADING) if reflection_count is not None else []
+        expected_reflections = (
+            [number for number, _item, _label in original_reflections]
+            if original_reflections
+            else list(range(1, (reflection_count or 0) + 1))
+        )
+        uncovered = [number for number in expected_reflections if number not in covered]
         if uncovered:
             errors.append(
                 f"{name}: 出典に対応する行が無い項目: {'、'.join(f'反映内容{number}' for number in uncovered)}。"

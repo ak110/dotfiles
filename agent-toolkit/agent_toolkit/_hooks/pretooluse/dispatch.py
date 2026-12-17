@@ -277,6 +277,8 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             )
             if warning := skill_launch_advisor.intake_notice(payload, tool_name, tool_input, session_id):
                 pending_notices.append(warning)
+            if warning := skill_launch_advisor.publish_notice(payload, tool_name, tool_input, session_id):
+                pending_notices.append(warning)
             if warning := skill_launch_advisor.fetch_sources_notice(payload, tool_name, tool_input, session_id):
                 pending_notices.append(warning)
         if (

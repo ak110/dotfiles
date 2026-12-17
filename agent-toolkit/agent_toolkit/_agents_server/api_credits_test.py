@@ -1,14 +1,24 @@
 """agent-toolkit/agent_toolkit/_agents_server/api_credits.py のテスト。"""
 
+import pathlib
+from collections.abc import Iterator
+
 import pytest
 
 from agent_toolkit._agents_server import api_credits
 from agent_toolkit._atk import claude_connection
-from agent_toolkit._common import usage_observation
+from agent_toolkit._common import runtime_environment, usage_observation
 
 _CREDITS = claude_connection.Connection("credits", "credits.env", ("credits.env",))
 _SUBSCRIPTION = claude_connection.Connection("subscription", isolation_env_files=("credits.env",))
 _TTL = api_credits.CREDIT_SHORTAGE_TTL_SECONDS
+
+
+@pytest.fixture(autouse=True)
+def _forget_shared_observations() -> Iterator[None]:
+    api_credits.clear()
+    yield
+    api_credits.clear()
 
 
 def _kind(connection: claude_connection.Connection) -> str:
@@ -61,3 +71,38 @@ def test_clear_forgets_observation() -> None:
 )
 def test_credit_shortage_detection_excludes_usage_limits(text: str, expected: bool) -> None:
     assert api_credits.is_credit_shortage(text) is expected
+
+
+def _caller(tmp_path: pathlib.Path) -> runtime_environment.CallerContext:
+    return runtime_environment.CallerContext({}, tmp_path)
+
+
+@pytest.mark.parametrize(("elapsed", "same_file", "reordered"), [(0.0, True, True), (_TTL, True, False), (0.0, False, False)])
+def test_claude_shortage_seen_in_another_conversation_reorders_same_credit_file(
+    tmp_path: pathlib.Path, elapsed: float, same_file: bool, reordered: bool
+) -> None:
+    """会話Aの残高不足は、同じクレジット設定で期限内なら会話Bの接続順でもcreditsを後ろへ回す。  pyfltr: allow-comment"""
+    observed = tmp_path / "observed.env"
+    observed.write_text("A=1\n", encoding="utf-8")
+    other = tmp_path / "other.env"
+    other.write_text("B=2\n", encoding="utf-8")
+    source = api_credits.credit_source(str(observed))
+    with runtime_environment.bind(_caller(tmp_path)):
+        api_credits.record_shortage("claude", now=1000.0, source=source)
+    credits = claude_connection.Connection("credits", str(observed if same_file else other), ())
+    with runtime_environment.bind(_caller(tmp_path)):
+        ordered = api_credits.order((credits, _SUBSCRIPTION), _kind, engine="claude", now=1000.0 + elapsed)
+    assert ordered == ((_SUBSCRIPTION, credits) if reordered else (credits, _SUBSCRIPTION))
+
+
+@pytest.mark.parametrize(("elapsed", "reordered"), [(0.0, True), (_TTL, False)])
+def test_codex_shortage_seen_in_another_conversation_reorders_within_ttl(
+    tmp_path: pathlib.Path, elapsed: float, reordered: bool
+) -> None:
+    """Codexの残高不足は、期限内なら別の会話の接続順でもcreditsを後ろへ回す。  pyfltr: allow-comment"""
+    with runtime_environment.bind(_caller(tmp_path)):
+        api_credits.record_shortage("codex", now=1000.0)
+    entries = (("credits", "a"), ("subscription", "b"))
+    with runtime_environment.bind(_caller(tmp_path)):
+        ordered = api_credits.order(entries, lambda item: item[0], engine="codex", now=1000.0 + elapsed)
+    assert ordered == ((entries[1], entries[0]) if reordered else entries)

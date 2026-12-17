@@ -37,10 +37,6 @@ def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
     monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
     monkeypatch.setattr(process_loop_status, "_merge_names", lambda _ops: frozenset())
-    monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
-    monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
-    monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
-    monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
 
 
 @pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、介入の欄を開いて起動する")

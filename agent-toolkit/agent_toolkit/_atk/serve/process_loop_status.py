@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import datetime
 import io
 import logging
 import os
@@ -11,23 +10,21 @@ import pathlib
 import subprocess
 import threading
 import time
-from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
 
-from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
+from agent_toolkit._atk import config
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import orchestrator_status, runner, state_file, supervisor, supervisor_streaks
+from agent_toolkit._atk.loop import orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, wi_operations
-from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
-from agent_toolkit._common import claude_quota_guard, codex_reserve, display_time, status_reader, unavailable_candidates
+from agent_toolkit._common import claude_quota_guard, display_time, status_reader
 from agent_toolkit._common.wi_layout import DATED_NAME, entry_path
 from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.serve import loop_observations
@@ -150,22 +147,6 @@ def _history(
     return added, changed
 
 
-def _rotation_times(state: dict[str, Any]) -> list[float] | None:
-    rows = state.get("orchestrators")
-    if not isinstance(rows, list):
-        return None
-    result = []
-    for row in rows:
-        if not isinstance(row, dict):
-            return None
-        if row.get("predecessor"):
-            stamp = row.get("started_at")
-            if not isinstance(stamp, int | float) or isinstance(stamp, bool):
-                return None
-            result.append(stamp)
-    return result
-
-
 def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bool | None:
     """Claudeの週次のペース保護が止めていれば理由と解除見込みの文、いなければ偽、観測が古ければNone。  pyfltr: allow-comment"""
     threshold = config.claude_reserve_threshold()
@@ -201,99 +182,6 @@ def claude_quota_pressed(now: float) -> bool:
         return prediction.kind in {"reached", "exhausted"}
     except OSError, ValueError:
         return False
-
-
-def _usage(now: float) -> dict[str, str | bool | None]:
-    def codex_reserve_state() -> str | bool | None:
-        margin = config.codex_reserve_margin()
-        if margin is None:
-            return False
-        reserve = codex_reserve.observed(now=now, margin_percent=margin)
-        if reserve is None or codex_reserve.stale(reserve, now=now):
-            return None
-        return reserve.describe() if reserve.reached else False
-
-    codex = codex_reserve_state()
-    return {"Claude": claude_guard_state(now), "Codex": codex}
-
-
-def _alternatives(usage: dict[str, str | bool | None], now: float) -> dict[str, list[str] | None]:
-    try:
-        claude = claude_connection.candidates("delegate").connections
-        codex = codex_connection.provider_entries("delegate")
-        connections = {
-            "claude": {item.kind for item in claude},
-            "codex": {kind for kind, _ in codex} if codex_connection.managed() else {"inherit"},
-        }
-        labels = {
-            "inherit": "既定の接続",
-            "subscription": "サブスクリプション",
-            "credits": "クレジット",
-            "payg": "予算内の従量課金",
-        }
-        result: dict[str, list[str] | None] = {}
-        for stage in ("execute", "review", "review_fast", "chores", "chores_fast", "write"):
-            found = set()
-            unknown = False
-            recorded = unavailable_candidates.load_unavailable_candidates(
-                stage, "delegate", now=datetime.datetime.fromtimestamp(now, datetime.UTC)
-            )
-            for candidate in config.parse_unresolved_model_candidates(stage):
-                engine = candidate[0]
-                rejection = recorded.get(candidate)
-                if rejection and candidate_exclusions.excludes_recorded(engine, rejection):
-                    continue
-                if engine not in connections:
-                    found.add(engine)
-                    continue
-                for kind in connections[engine]:
-                    guard = usage[engine.capitalize()]
-                    if kind not in {"inherit", "subscription"} or guard is False:
-                        found.add(f"{engine.capitalize()}・{labels[kind]}")
-                    elif guard is None:
-                        unknown = True
-            if unknown and found:
-                found.add("一部の接続は未確認")
-            result[stage] = sorted(found) if found or not unknown else None
-        return result
-    except OSError, ValueError:
-        return {"工程別": None}
-
-
-# pyfltr: allow-comment オーケストレーターが動いていないことを示す失敗の記録。画面は同じ状態の「停止」を重ねて出さない。
-ORCHESTRATOR_STREAKS = frozenset({supervisor.LAUNCH, supervisor.STOPS})
-AUTOMATIC_CHECK_STREAKS = frozenset({supervisor.WAKE_RECEIPT, supervisor.WAKE_RELEASE})
-
-
-def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
-    """長引く失敗の理由と次の操作。自動で再確認する2種類は打てる手と区別する。  pyfltr: allow-comment
-
-    上限より前の失敗は自動の試し直しで解けることが多く、ユーザーの打てる手がないため出さない。
-    止んだ失敗（`supervisor_streaks.alive`が偽）と、操作名を持たない旧版の記録も出さない。
-    """
-    streaks = (state or {}).get("failure_streaks")
-    if not isinstance(streaks, dict):
-        return []
-    failures = []
-    for key, streak in streaks.items():
-        if (
-            not isinstance(streak, dict)
-            or not isinstance(streak.get("label"), str)
-            or not (streak.get("logged") or streak.get("notified"))
-            or not supervisor_streaks.alive(streak, now)
-        ):
-            continue
-        failures.append(
-            {
-                "label": streak["label"],
-                "since": streak.get("since"),
-                "shown": str(streak.get("reason") or "") if streak.get("show_reason", True) else "",
-                "hint": str(streak.get("hint") or ""),
-                "orchestrator": key in ORCHESTRATOR_STREAKS,
-                **({"automatic_check": True} if key in AUTOMATIC_CHECK_STREAKS else {}),
-            }
-        )
-    return sorted(failures, key=lambda failure: float(failure["since"] or 0))
 
 
 def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> str | None:
@@ -498,91 +386,22 @@ def throughput(operations: wi_operations.Operations, now: float, *, judged: bool
 
 
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
+    """別ホストのatk serve（`register`の`sample`）が読む項目だけを集計する。
+
+    `previous`は呼び出しの互換のために受け取り、使わない。  pyfltr: allow-comment
+    """
+    del previous
     state = state_file.read(directory)
     lane_ids = loop_judgment.lanes()
-    lane_wis = loop_judgment.lane_wis() if lane_ids else None
-    judgment = loop_judgment.read_judgment(directory / "judgment.json")
-    queue = _queue(operations)
-    merges = _merge_names(operations)
-    split = (
-        None
-        if lane_wis is None or merges is None
-        else [(len(wis), wi_filters.is_integration_lane(wis, merges)) for wis in lane_wis.values()]
-    )
-    history = _history(operations.private_notes, now)
-    observation_history = _history(operations.private_notes, now, observations=True)
-    added = None if history is None else list(history[0].values())
-    # readyは処理中の項目も数え、ready_inboxは新しいレーンへ割り当てられる未着手の項目だけを数える。  pyfltr: allow-comment
-    ready = None if queue is None else sum(row["ready"] is True for row in queue)
-    ready_inbox = None if queue is None else sum(row["ready"] is True and row["state"] == "inbox" for row in queue)
-    unanswered = None if queue is None else sum(row["answered"] is False for row in queue)
-    waiting = None if observation_history is None else list(observation_history[1].values())
-    merge: Counter[str] = Counter()
-    if queue is not None:
-        for row in queue:
-            if row["kind"] == "awi" and row.get("merge_branch"):
-                if row["state"] == "inbox" and row["ready"] is True:
-                    merge["ready"] += 1
-                if row["state"] in {"hold", "processing"}:
-                    merge[str(row["state"])] += 1
-
-    counts = _throughput(history, queue, merges, now)
-    rotations = _rotation_times(state) if state is not None else None
-    try:
-        usage = _usage(now)
-    except OSError, ValueError:
-        usage = {"Claude": None, "Codex": None}
-    pressure = status_resources.queue_pressure(now)
-    load = status_resources.load_pressure()
+    counts = _throughput(_history(operations.private_notes, now), None, _merge_names(operations), now)
     heartbeat = directory / "runner.json"
     running = None if heartbeat.exists() and state_file.read_heartbeat(directory) is None else state_file.is_running(directory)
-    new_hour = _count(added, now, 3600)
-    rotation_count = _count(rotations, now, INTERVAL)
-    backlog = None if ready is None or new_hour is None or previous is None else ready - new_hour >= previous
-    display = orchestrator_display(state, running)
-    reason = (judgment or {}).get("lane_reason")
-    if isinstance(reason, dict):
-        reason = {**reason, "current": None if lane_ids is None else sorted(lane_ids) == reason.get("lanes")}
     return {
         "at": now,
-        "windows": [
-            {
-                **counted,
-                "observation": _count(waiting, now, window),
-                "added": _count(added, now, window),
-                "rotations": _count(rotations, now, window),
-            }
-            for window, counted in zip((INTERVAL, WINDOW), counts["windows"], strict=True)
-        ],
-        "ready": ready,
-        "ready_inbox": ready_inbox,
-        "ready_regular": counts["ready_regular"],
-        "ready_regular_with_processing": counts["ready_regular_with_processing"],
-        "merge": None if queue is None else {key: merge[key] for key in ("ready", "hold", "processing")},
         "lanes": None if lane_ids is None else len(lane_ids),
-        "lane_wis": None if split is None else sorted((size for size, integration in split if not integration), reverse=True),
-        "integration_lanes": None if split is None else sum(integration for _, integration in split),
-        "unanswered": unanswered,
-        "usage": usage,
-        "alternatives": _alternatives(usage, now),
-        "pressure": pressure,
-        "load": load,
-        "judgment_known": judgment is not None,
-        "reason": reason,
-        "failures": _failures(state, now),
-        "orchestrator_status": display,
-        "actions": {
-            **{
-                f"{engine}のサブスクリプション委譲の停止": None if value is None else bool(value)
-                for engine, value in usage.items()
-            },
-            "スーパーバイザーの停止": None if running is None else not running,
-            "オーケストレーターの停止": None if display is None else display == "停止",
-            "検証枠の飽和": None if pressure is None else pressure[1] >= 3 * pressure[0] or pressure[2] >= 900,
-            "CPUの飽和": None if load is None else load[0] >= 2 * load[1],
-            "交代の多発": None if rotation_count is None else rotation_count >= 2,
-            "残りが減らない": False if ready == 0 else backlog,
-        },
+        "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
+        "orchestrator_status": orchestrator_display(state, running),
+        "actions": {"スーパーバイザーの停止": None if running is None else not running},
     }
 
 
