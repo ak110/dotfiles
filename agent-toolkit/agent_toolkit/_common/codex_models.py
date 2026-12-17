@@ -5,7 +5,7 @@ import contextlib
 import json
 import re
 import tempfile
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from agent_toolkit._common import next_action as _next_action
@@ -148,6 +148,26 @@ async def fetch_catalog(request: Callable[[str, dict[str, Any]], Awaitable[dict[
         cursor = next_cursor
 
 
+_CANCEL_POLL_SECONDS = 0.2
+
+
+async def _next_line(lines: AsyncIterator[bytes], method: str) -> bytes:
+    """次の行を待つ。`process_tree.cancel_scope`の合図（atk serveの停止など）があれば打ち切る。  pyfltr: allow-comment"""
+    reader = asyncio.ensure_future(anext(lines, b""))
+    deadline = asyncio.get_running_loop().time() + _MODEL_LIST_TIMEOUT_SECONDS
+    try:
+        while not reader.done():
+            if process_tree.cancellation_requested():
+                raise process_tree.ProcessCancelled
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise ValueError(f"Codex App Serverの{method}が時間内に応答しませんでした")
+            await asyncio.wait({reader}, timeout=min(_CANCEL_POLL_SECONDS, remaining))
+        return reader.result()
+    finally:
+        reader.cancel()
+
+
 async def with_app_server(
     operation: Callable[[Callable[..., Awaitable[dict[str, Any]]]], Awaitable[Any]],
     *,
@@ -182,10 +202,7 @@ async def with_app_server(
             stdin.write((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
             await stdin.drain()
             while True:
-                try:
-                    line = await asyncio.wait_for(anext(lines, b""), _MODEL_LIST_TIMEOUT_SECONDS)
-                except TimeoutError as error:
-                    raise ValueError(f"Codex App Serverの{method}が時間内に応答しませんでした") from error
+                line = await _next_line(lines, method)
                 if not line:
                     diagnostics.seek(0)
                     detail = diagnostics.read(4096).decode("utf-8", errors="replace").strip()

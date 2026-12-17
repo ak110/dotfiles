@@ -4,6 +4,8 @@ import asyncio
 import json
 import pathlib
 import sys
+import threading
+import time
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -200,3 +202,14 @@ def test_app_server_closes_pipes_held_by_grandchild_before_loop_closes(monkeypat
     assert asyncio.run(codex_models.with_app_server(operation, command=command)) == {}
     [process] = processes
     assert cast(Any, process)._transport.is_closing()  # noqa: SLF001
+
+
+def test_app_server_wait_is_cut_short_by_the_cancel_signal() -> None:
+    """atk serveの停止の合図で、応答しないApp Serverを待たずに打ち切る（2026-12-15のSIGKILL）。  pyfltr: allow-comment"""
+    cancelled = threading.Event()
+    cancelled.set()
+    command = (sys.executable, "-c", "import time; time.sleep(60)")
+    started = time.monotonic()
+    with codex_models.process_tree.cancel_scope(cancelled), pytest.raises(codex_models.process_tree.ProcessCancelled):
+        asyncio.run(codex_models.with_app_server(lambda request: request("probe", {}), command=command))
+    assert time.monotonic() - started < codex_models._MODEL_LIST_TIMEOUT_SECONDS  # noqa: SLF001
