@@ -14,6 +14,7 @@ import re
 import shlex
 from typing import Any
 
+from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._common import session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
@@ -78,6 +79,8 @@ class _Turn:
     first_at: datetime.datetime | None = None
     last_at: datetime.datetime | None = None
     texts: list[str] = dataclasses.field(default_factory=list)
+    wake: str | None = None
+    """turnを始めたスーパーバイザーの伝言の種類（`wake_kind`）。同じturnへの追送では変えない。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
@@ -394,6 +397,30 @@ def _read_calls(record: _Record, runtime: str) -> list[tuple[object, str]]:
     return calls
 
 
+_WAKE_HEADER = "[スーパーバイザーから "
+_WAKE_KINDS = (
+    ("ユーザーの伝言・回答", re.compile(r"^- \[(?:msg|release|uwi)-", re.MULTILINE)),
+    ("担当の通知", re.compile(r"^- \[notice-", re.MULTILINE)),
+    ("担当の終了だけ", re.compile(r"^- \[(?:end|lost)-", re.MULTILINE)),
+    ("監査役の伝言だけ", re.compile(r"^- \[audit-\d+\] (?!.*伝言は無い。$)", re.MULTILINE)),
+    ("リリースの締切だけ", re.compile(r"^- リリースの便", re.MULTILINE)),
+    ("定期の仕事だけ", re.compile(r"^- 定期: ", re.MULTILINE)),
+    ("引き継ぎの受領だけ", re.compile(r"^- 交代: ", re.MULTILINE)),
+)
+"""オーケストレーターを起こした伝言の種類。複数の契機を運ぶ伝言は、先に並ぶ種類で数える。  pyfltr: allow-comment"""
+_REPEATED_END = re.compile(rf"^- \[end-\d+\] .*{re.escape(supervisor_lines.REPEAT_NOTE)}$", re.MULTILINE)
+"""報告済みの内容だけの終了。他の契機の伝言へ添えられるので、ほかの項目があれば契機に数えない。  pyfltr: allow-comment"""
+
+
+def wake_kind(text: str) -> str | None:
+    """スーパーバイザーの伝言なら、その種類。ほかの発言ではNone。  pyfltr: allow-comment"""
+    _, header, body = text.partition(_WAKE_HEADER)
+    if not header:
+        return None
+    rest = _REPEATED_END.sub("", body)
+    return next((name for text in (rest, body) for name, pattern in _WAKE_KINDS if pattern.search(text)), "その他")
+
+
 def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:
     """セッション記録をturnごとに分け、集計に使う値だけを残す。
 
@@ -449,7 +476,9 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
                     prompt_id = marker
                     usage.turns.append(_Turn(started_at=at))
             if text is not None:
-                current(record).texts.append(" ".join(text.split()))
+                turn = current(record)
+                turn.texts.append(" ".join(text.split()))
+                turn.wake = turn.wake or wake_kind(text)
             if record.line in usages:
                 _count(current(record), usages[record.line], at)
                 usage.points.append((at, usages[record.line]))

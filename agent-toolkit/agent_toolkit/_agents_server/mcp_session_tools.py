@@ -736,6 +736,7 @@ def register_session_tools(
             "`not_collected`（終了診断の導入前の記録）、`missing`、`unreadable`のいずれかで、`next_action`が読み取り操作を示す。\n"
             "過去に中断したturnがあるsessionは、再開・解放の後も`interrupted_turns`へturn番号・理由・`diagnostics`の組を返す。\n"
             "`verbose=True`はengine、model、effort、開始・更新時刻、turn番号および解決可能なroot sessionも加える。\n"
+            "`delivery_id`を指定すると、その配送IDの配送結果（`accepted`・`not_delivered`・`reserved`・`unconfirmed`と`next_action`）を`delivery`へ返す。\n"
             "`queried_server_instance`は照会を受け付けたサーバーの起動単位、`owner_server_instance`は所有サーバーの起動単位を示す。\n"
             "正規の引き取り後も旧世代への移譲が必要な場合、照合できた登録簿の状態を`status_source: registry`で返す。\n"
             "この時の`updated_at`は登録簿の保存時刻で、照会の現在時刻でも実行所有の移譲完了でもない。\n"
@@ -755,8 +756,18 @@ def register_session_tools(
                 )
             ),
         ] = False,
+        delivery_id: Annotated[
+            str | None,
+            Field(
+                min_length=1,
+                max_length=200,
+                description=parameter_description("指定時は、その配送IDの配送結果を`delivery`へ返す。"),
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         await _manager().take_over_orphaned_session(session_id)
-        return await _manager().show_session(session_id, verbose=verbose)
+        if delivery_id is None:
+            return await _manager().show_session(session_id, verbose=verbose)
+        return await _manager().show_session(session_id, verbose=verbose, delivery_id=delivery_id)
 
     return start, send_message, collect_handoff, kill, stop_session, list_sessions, show_session

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import json
 import pathlib
 from collections.abc import Generator
@@ -18,7 +19,8 @@ from typing import Any, Literal, cast
 
 from filelock import FileLock
 
-from agent_toolkit._agents_server import shared_layout
+from agent_toolkit._agents_server import service_forward_delivery, shared_layout
+from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import delivery_class
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -33,6 +35,23 @@ _RECEIPT_ACTION = {
     "unconfirmed": _CHECK_ACTION,
     "reserved": _CHECK_ACTION,
 }
+
+
+ISSUED: contextvars.ContextVar[list[bool] | None] = contextvars.ContextVar("delivery_issued", default=None)
+"""追送を会話か再開へ渡す処理へ進んだかの印。取り消しと失敗を未配送と確定できるかの判定に使う。  pyfltr: allow-comment"""
+
+
+def mark_issued() -> None:
+    if (issued := ISSUED.get()) is not None:
+        issued[0] = True
+
+
+def undetermined_timeout(session_id: str, delivery_id: str | None) -> ActionableTimeoutError:
+    suffix = f" (delivery_id={delivery_id})" if delivery_id else ""
+    return ActionableTimeoutError(
+        f"send_message timed out: {session_id}; delivery is undetermined{suffix}",
+        next_action=service_forward_delivery.send_message_uncertain_action(delivery_id, session_id),
+    )
 
 
 class DeliveryRecords:
@@ -99,6 +118,19 @@ class DeliveryRecords:
                     value = saved
         return self._receipt(value) if value is not None else None
 
+    def lookup(self, session_id: str, delivery_id: str) -> dict[str, str]:
+        """`show`向けに配送IDの照会結果を返す。未記録は未到達（`not_delivered`）として返す。  pyfltr: allow-comment"""
+        receipt = self.receipt(session_id, delivery_id)
+        if receipt is not None:
+            return {"delivery_id": delivery_id, **receipt}
+        return {
+            "delivery_id": delivery_id,
+            "mark": "not_delivered",
+            "stage": "not_received",
+            "reason": "管理サービスにこの配送IDの記録がありません",
+            "next_action": RESEND_ACTION,
+        }
+
     def _recovery_path(self, session_id: str, attempt: str) -> pathlib.Path:
         assert self.directory is not None
         return self.directory / f"{session_id}.{attempt}.receipt"
@@ -158,6 +190,15 @@ class DeliveryRecords:
         receipt = self.settle(session_id, delivery_id, delivery, attempt=attempt, stage=stage, reason=reason)
         if stage is not None and receipt is not None:
             response["delivery_evidence"] = receipt
+
+    def settle_interrupted(self, session_id: str, delivery_id: str, attempt: str, *, issued: bool) -> None:
+        """会話へ渡す前の取り消し・失敗は未配送、渡す途中の取り消しは結果不明として確定する。  pyfltr: allow-comment"""
+        if issued:
+            reason = "会話へ渡す途中で処理が取り消され、受理を照合できなかった"
+            self.settle(session_id, delivery_id, "reply_ambiguous", attempt=attempt, stage="after_send", reason=reason)
+        else:
+            reason = "会話へ渡す前に処理が取り消されたか失敗した"
+            self.settle(session_id, delivery_id, "not_delivered", attempt=attempt, stage="before_send", reason=reason)
 
     def not_delivered(self, session_id: str, delivery_id: str, attempt: str) -> None:
         self.settle(session_id, delivery_id, "not_delivered", attempt=attempt)

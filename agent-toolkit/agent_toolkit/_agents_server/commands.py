@@ -15,6 +15,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     agents_wait,
     context_usage,
+    delivery_records,
     logs_export,
     record_paths,
     result_projection,
@@ -74,6 +75,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     show = _help.add_command(sub, "show", **_help.HELP["atk agents show"])
     show.add_argument("session_id", help="表示するsession識別子。")
+    show.add_argument("--delivery-id", help="指定した配送IDの配送結果を`delivery`へ含める。")
     effort = _help.add_command(sub, "effort", **_help.HELP["atk agents effort"])
     effort.add_argument("direction", choices=("up", "down"), help="推論量を1段上げるか下げる。")
     effort.add_argument("session_id", nargs="?", help="直接の子のID。省略時は自身。")
@@ -268,6 +270,15 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
     interrupted_turns = _registry_interrupted_turns(args.session_id)
     if interrupted_turns:
         public["interrupted_turns"] = interrupted_turns
+    if getattr(args, "delivery_id", None):
+        delivery_root = (
+            transfer.source_root
+            if transfer is not None
+            else (root_session_id or shared_roots.find_root_session_id_for_session(args.session_id))
+        )
+        public["delivery"] = delivery_records.DeliveryRecords.under(delivery_root, None).lookup(
+            args.session_id, args.delivery_id
+        )
     print(_dump(public, env))
     return 0
 

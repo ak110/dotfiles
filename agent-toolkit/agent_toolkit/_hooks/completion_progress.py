@@ -98,7 +98,27 @@ def report_gap(
     return notice_text.COMPLETION_FILENAME if filename else notice_text.COMPLETION_REPORT
 
 
-def continuation(payload: dict, result: dict, issue: notice.NoticeText, *, subject: str = "") -> tuple[str, str]:
+def reserves_compaction(payload: dict, entries: list[dict] | None = None) -> bool:
+    if is_codex_payload(payload):
+        return False
+    if entries is None:
+        source = payload.get("transcript_path")
+        if not isinstance(source, str) or not source:
+            return False
+        entries = read_stop_entries(source)
+    return completion_exit.turn_reserves_compaction(entries)
+
+
+def continuation(
+    payload: dict,
+    result: dict,
+    issue: notice.NoticeText,
+    *,
+    subject: str = "",
+    entries: list[dict] | None = None,
+) -> tuple[str, str]:
+    if reserves_compaction(payload, entries):
+        return _APPROVE
     session = payload["session_id"]
     reason = notice.block_formatter("completion_report_gate")(issue)
     identity = hashlib.sha256(
@@ -112,10 +132,12 @@ def continuation(payload: dict, result: dict, issue: notice.NoticeText, *, subje
     return "block", reason
 
 
-def run_result(payload: dict, filename: str) -> tuple[str, str]:
+def run_result(payload: dict, filename: str, *, entries: list[dict] | None = None) -> tuple[str, str]:
+    if reserves_compaction(payload, entries):
+        return _APPROVE
     state = session_state.read_state(payload["session_id"])
     result = current(payload, state)
     text = payload.get("last_assistant_message")
     if result and (issue := report_gap(payload, result, text if isinstance(text, str) else "", filename=filename)):
-        return continuation(payload, result, issue, subject=filename)
+        return continuation(payload, result, issue, subject=filename, entries=entries)
     return _APPROVE

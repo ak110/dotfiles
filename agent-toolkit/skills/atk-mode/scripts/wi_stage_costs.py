@@ -23,7 +23,7 @@ import wi_review_findings
 from agent_toolkit._common import background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
-from wi_stage_costs_period import period_price, quota_efficiency
+from wi_stage_costs_period import cost_table, period_price, quota_efficiency
 from wi_stage_costs_records import (
     _LANE_ROLE,
     _STAGES,
@@ -605,6 +605,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="実行レビューの管理表を保存したprivate-notesの作業ツリー。指定すると、指摘の区分とroundの消費を結ぶ集計を足す。",
     )
     period.add_argument(
+        "--table",
+        action="store_true",
+        help="JSONの代わりに、週枠別の1件あたりの上限と実績、役割別の費用、オーケストレーターを起こした契機別の費用の表だけを出す。",
+    )
+    period.add_argument(
         "--self-reviews",
         action="store_true",
         help="セルフレビューの担当ごとに、返却の指摘数と消費・入力トークンを並べる集計を足す。",
@@ -656,6 +661,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.command == "period" and args.table:
+        print(cost_table(result["api_cost"], result["quota_efficiency"]["weekly_quota_percent_used"], args.since, args.until))
+        return 0
     print(json.dumps(result, ensure_ascii=False, default=str))
     return 0
 

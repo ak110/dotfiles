@@ -138,3 +138,88 @@ def test_inbox_wi_returned_outside_manifest_guides_to_manifest(flow: _Flow) -> N
     owner = str(lane["record_path"])
     code, _, error = _check_publication(flow, base, head, "--record", owner, "--wi", outside, "--wi", adopted)
     assert code == 1 and "manifestのcommands" in error and outside in error
+
+
+@pytest.mark.cpu_limit(5.0, reason="実Gitで成果なしのreturn-to-inbox WIが公開集合から外れることを確かめる。")
+def test_returned_without_commits_is_excluded_from_publication_check(flow: _Flow) -> None:
+    repo = str(flow.repo)
+    returned, adopted = (_add_awi(flow, title) for title in ("成果なし差戻し", "通常採用"))
+    git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", "統合先の基点")
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+
+    lane = _publication_lane(flow, returned, adopted)
+    flow.ok("wi", "start-processing", returned, adopted, "--target-repo", repo)
+    recheck_body = flow.tmp / "recheck.md"
+    recheck_body.write_text("## 再確認の手順\n\n上流の公開を確かめる。\n", encoding="utf-8")
+    flow.ok("wi", "edit", returned, "--append", "--body-file", str(recheck_body), "--target-repo", repo)
+    flow.ok("wi", "commit")
+    head = _implement(flow, lane, adopted)
+    manifest = _manifest(
+        flow,
+        [
+            {
+                "name": returned,
+                "commands": [
+                    lane_integration_steps.atk_script("wi", "return-to-inbox", "--recheck", returned, "--target-repo", repo)
+                ],
+            },
+            {"name": adopted, "commands": [_adopt(flow, adopted, head)]},
+        ],
+        processed_wis=[returned, adopted],
+    )
+    code, result, error = _integrate(flow, lane, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", error
+
+    owner = str(lane["record_path"])
+    code, out, error = _check_publication(flow, base, head, "--record", owner, "--wi", adopted)
+    assert code == 0, error
+    payload = json.loads(out)
+    assert payload["wis"] == [adopted]
+
+
+@pytest.mark.cpu_limit(5.0, reason="実Gitで途中成果の宣言有無とprocessing/inbox状態での公開前検収を確かめる。")
+def test_partial_continue_requires_declaration_and_accepts_processing_and_inbox(flow: _Flow) -> None:
+    repo = str(flow.repo)
+    partial, adopted = (_add_awi(flow, title) for title in ("途中成果継続", "通常採用"))
+    git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", "統合先の基点")
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+
+    lane = _publication_lane(flow, partial, adopted)
+    flow.ok("wi", "start-processing", partial, adopted, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    _implement(flow, lane, partial)
+    head = _implement(flow, lane, adopted)
+
+    undeclared = _manifest(
+        flow,
+        [
+            {"name": partial, "commands": []},
+            {"name": adopted, "commands": [_adopt(flow, adopted, head)]},
+        ],
+        processed_wis=[adopted],
+    )
+    code, _, error = _integrate(flow, lane, head, undeclared)
+    assert code != 0 and partial in error and "partial_continue" in error
+
+    declared = _manifest(
+        flow,
+        [
+            {"name": partial, "partial_continue": True, "commands": []},
+            {"name": adopted, "commands": [_adopt(flow, adopted, head)]},
+        ],
+        processed_wis=[adopted],
+    )
+    code, result, error = _integrate(flow, lane, head, declared)
+    assert code == 0 and result["phase"] == "finalized", error
+
+    owner = str(lane["record_path"])
+    code, out, error = _check_publication(flow, base, head, "--record", owner, "--wi", partial, "--wi", adopted)
+    assert code == 0, error
+    assert json.loads(out)["wis"] == [adopted, partial]
+
+    flow.ok("wi", "return-to-inbox", partial, "--target-repo", repo)
+    code, out, error = _check_publication(flow, base, head, "--record", owner, "--wi", partial, "--wi", adopted)
+    assert code == 0, error
+    assert json.loads(out)["wis"] == [adopted, partial]

@@ -76,8 +76,23 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         metavar="WI",
         help=(
             "選定YAMLを使わない時（process-loop）に割り当てるWIのファイル名。反復指定する。再実行では割当の全件を渡す。"
-            "既存の割当を全て含めて増やすと、統合準備中のレーンでもbranchを動かさずに割当だけを足す。"
+            "既存の割当を全て含めて増やすか、他会話リースWI等を外して縮小すると、統合準備中・最終化済みのレーンでも"
+            "branchを動かさずに割当だけを更新する（同一ホスト他会話リースWIを外す場合は稼働がないことを確認して--forceを付ける）。"
         ),
+    )
+    create_parser.add_argument(
+        "--force",
+        action="store_true",
+        help=(
+            "同一ホストの他会話がリース中のWIを--wiの縮小で割当から外す時に指定する。"
+            "作業ツリーに稼働中の担当・プロセスがない場合に限り許可する（統合途中や新--wiに他会話リースが残る場合は拒否）。"
+        ),
+    )
+    create_parser.add_argument(
+        "--reason",
+        metavar="TEXT",
+        default=None,
+        help="--forceを指定する任意の理由（他会話リースWIを割当から外す経緯など）。",
     )
     create_parser.add_argument("--branch", help="専用branch名。省略すると統合先branchと割当識別子から決める。")
     create_parser.add_argument(
@@ -178,7 +193,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "--laneか--recordで指定した割当について、コマンドの誤検出や破損登録などで回収が停止した時に、"
             "うっかり対策（未処置WI・稼働プロセス誤検出・作業ツリーbranch不一致・他登録の読取エラー・破損登録）を警告へ降格して回収・登録解放する。"
-            "主・呼出元・統合先のworktree、共有・upstream付きbranch、他会話のリース中（foreign_leases）の保護は維持する。"
+            "主・呼出元・統合先のworktree、共有・upstream付きbranch、同一ホスト他会話のリース中（foreign_leases）の保護は維持する。"
             "未統合の成果を捨てる場合は--discardも併用する。"
         ),
     )

@@ -159,6 +159,13 @@ def stops_failure_auth(state: State) -> dict[str, Any]:
     return {"kind": kind, "engines": engines}
 
 
+def caller_exclusions_only(launch: Launch, skipped: Iterable[str]) -> bool:
+    """起動を試す候補が呼出元の除外だけで無くなったか。  pyfltr: allow-comment"""
+    excluded = set(skipped)
+    reported = {item.engine for item in _launch_exclusions(launch)}
+    return (launch.failure or {}).get("kind") == "no_candidates" and bool(reported) and reported <= excluded
+
+
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
 
@@ -256,6 +263,10 @@ class Operations(Protocol):
         """
         ...
 
+    def quota_pressed(self, now: float) -> bool:
+        """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""
+        ...
+
     def throughput_shortfall(self, now: float) -> list[str]:
         """キューの再判定の伝言へ添える、処理量の未達時の実績・目標と工程別の所要の行。
 
@@ -295,12 +306,13 @@ LAUNCH_TIMEOUT_SECONDS = 600
 
 後で現れたオーケストレーターは止める。
 """
-DELIVERY_DEADLINE_SECONDS = 600
-"""届けるべき項目の最古がこの時間を超えたら、オーケストレーターのモデルのturnの途中でも送る。  pyfltr: allow-comment
+DELIVERY_DEADLINE_SECONDS = 540
+"""届けるべき項目の最古がこの時間を超えたら、急がない項目だけでも、モデルのturnの途中でも送る。  pyfltr: allow-comment
 
-ユーザーの伝言を待たせる上限で、監査の間隔（1時間）より十分短くする。
-turnの途中への割り込み（1通にまとめる利点を捨てる）は、この上限を超えた時に限る。
-監査役は同じ値を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
+到着から10分以内に届けるため、取り込みと点検の間隔（各30秒）の分だけ10分より短くする。
+監査役は600秒を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
+10分は、変更前の24時間の知らせを再生し、起こす費用の減りが小さくなる長さから選んだ
+（`docs/development/design-process-loop-llm-orchestrator.md`「急ぐ知らせとまとめる知らせ」）。
 """
 IN_TURN_RETRY_SECONDS = 60
 """turnの途中か保留中に送れなかった時、同じ会話へ送り直すまでの間隔。  pyfltr: allow-comment
@@ -328,6 +340,8 @@ AUDIT_LINE_FINDINGS = (
 )
 AUDIT_LINE_QUIET = "監査役（スーパーバイザーが1時間ごとに起動する独立した会話）の結果。伝言は無い。"
 """process-loop画面は`伝言は無い。`の有無で、監査の伝言の有無を見分ける（`static/process_loop.js`）。  pyfltr: allow-comment"""
+AUDIT_URGENT = "【重要】"
+"""監査役の返却がこの印を持てば、すぐに起こす。持たない伝言は急がない項目として扱う。  pyfltr: allow-comment"""
 AUDIT_NOTHING = "オーケストレーターへの伝言: なし"
 """監査役の返却がこの行を持てば、それだけではオーケストレーターを起こさず、次の起こしに添える。  pyfltr: allow-comment"""
 
@@ -412,9 +426,16 @@ class State:
 
     同じ組で待ちと起動の試行を繰り返す間は書き直さない。
     """
+    launch_wait_candidates: list[str] | None = None
+    """呼出元の除外だけで起動できなかった時に、最後の点検で工程に見えていた候補。  pyfltr: allow-comment
+
+    `None`は候補列を再点検しない待ち、空の列は外していない候補を1件も観測できなかった待ち。
+    """
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
     load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
+    reported: list[str] = dataclasses.field(default_factory=list)
+    """通知で取り込んだレーンの報告ファイルのパスの直近分。同じ報告を繰り返す終了の判定に使う。  pyfltr: allow-comment"""
     periodic_origin: float | None = None
     """定期の仕事の期日を、記録も配送も無い時に数える起点（最初のオーケストレーターの起動）。  pyfltr: allow-comment
 

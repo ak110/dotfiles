@@ -100,6 +100,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if is_pending_async_work_from_payload(payload, session_id, session_state=read_state(session_id)):
         append_stop_log(session_id, "approve_run_skill_pending_async", {})
         return "approve", ""
+    if completion_progress.reserves_compaction(payload):
+        append_stop_log(session_id, "approve_run_skill_compaction_reserved", {})
+        return "approve", ""
 
     checked = {"run_id": run_id, "checked_at": datetime.datetime.now().astimezone().isoformat()}
     try:

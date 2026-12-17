@@ -19,7 +19,7 @@ import time
 
 UNAVAILABLE = 3
 
-COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_proc", "list_entries", "spawn")
+COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_import", "list_proc", "list_entries", "spawn")
 """監査フックで数える、時間とホストの負荷に左右されない仕事量の項目。"""
 
 _counts: list[dict[str, float]] = []
@@ -60,7 +60,8 @@ def _entries(value: object) -> int:
 def _from_import() -> bool:
     """監査フックを呼んだ処理がimport機構か。呼出元のframeがない時（起動直後）は偽。  pyfltr: allow-comment"""
     try:
-        return sys._getframe(2).f_code.co_filename.startswith("<frozen importlib")
+        name = sys._getframe(2).f_code.co_filename.replace("\\", "/")
+        return name.startswith("<frozen importlib") or "/importlib/metadata/" in name
     except ValueError:
         return False
 
@@ -79,10 +80,13 @@ def _hook(event: str, args: tuple[object, ...]) -> None:
         if kind == "self":
             counts["list_proc_self"] += 1
             return
-        counts["list"] += 1
         if kind == "host":
+            counts["list"] += 1
             counts["list_proc"] += 1
-        elif not _from_import():
+        elif _from_import():
+            counts["list_import"] += 1
+        else:
+            counts["list"] += 1
             counts["list_entries"] += _entries(target) if target is not None else _entries(".")
     elif event in ("subprocess.Popen", "os.posix_spawn", "os.fork", "os.exec", "os.system", "os.spawn"):
         counts["spawn"] += 1

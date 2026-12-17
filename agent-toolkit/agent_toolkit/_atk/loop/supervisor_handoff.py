@@ -7,7 +7,7 @@ import json
 import pathlib
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._atk import candidate_exclusions
+from agent_toolkit._atk import candidate_exclusions, config_resolution, config_stage_models
 from agent_toolkit._atk.loop import (
     judgment,
     retention,
@@ -54,6 +54,7 @@ STOPS = "stops"
 STOPS_LABEL = "オーケストレーター"
 
 BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に従ってオーケストレーターとして動く。"
+HANDOFF_HEADING = "## 前任からの引き継ぎ"
 
 CONTRACT = """# process-loopのオーケストレーターの作業契約
 
@@ -139,13 +140,37 @@ class Handoffs(Wakes):
         atomic_write(contract, text)
         return contract
 
+    def _boot_prompt(self) -> str:
+        """起動の依頼。交代では、前任の引き継ぎの全文を載せて開き直しをなくす。  pyfltr: allow-comment
+
+        起動時点の状態は、受け付けさせる時に`Operations.start`の実装が足す（`boot_state.py`）。
+        """
+        pending = self.state.pending_handoff
+        if pending is None:
+            return BOOT_PROMPT
+        note = pending.get("note")
+        body = "引き継ぎの記録はない。起動時点の状態と元の記録から続ける。"
+        if note:
+            try:
+                text = pathlib.Path(note).read_text(encoding="utf-8", errors="replace").strip()
+                body = f"次は`{note}`の全文なので、開き直さない。"
+            except OSError as error:
+                text = f"引き継ぎの記録を読めなかった（{error}）。"
+                body = ""
+            body += (
+                "新着の改善点は処置済みも含む受付（`atk run-script improvement-intake -- list`）と照合し、"
+                f"未登録分だけをcaptureし、未処置分をdecideする。\n\n{text}"
+            )
+        origin = f"前任 {pending['predecessor']} から交代した（理由: {pending['reason']}）。"
+        return f"{BOOT_PROMPT}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
+
     def _arguments(self, excluded: list[str] | None = None, payg: list[str] | None = None) -> dict[str, Any]:
         contract = self._write_contract()
         arguments: dict[str, Any] = {
             "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
             "model_type": "orchestrate",
-            "prompt": BOOT_PROMPT,
+            "prompt": self._boot_prompt(),
             "whole_contract_path": str(contract),
             "label": LABEL,
         }
@@ -154,6 +179,12 @@ class Handoffs(Wakes):
         if payg:
             arguments["payg_only_engines"] = payg
         return arguments
+
+    def _stage_candidates(self, now: float, filtered: list[str] | None = None) -> list[str]:
+        """利用状況と同じ工程の行から、呼出元で外していない候補を読む。  pyfltr: allow-comment"""
+        excluded = {engine for engine, until in self.state.rejected_engines.items() if until > now}
+        value, _ = config_resolution.stage_model_candidates("orchestrate", filtered=filtered)
+        return [raw for raw in value.split(",") if config_stage_models.parse_stage_model(raw)[0] not in excluded]
 
     def _launch(self, now: float) -> tuple[str | None, Outcome | None]:
         """オーケストレーターを起動する。  pyfltr: allow-comment
@@ -202,6 +233,27 @@ class Handoffs(Wakes):
             st.launch_attempt += 1
             st.launch_since = None
             engines = sorted(st.rejected_engines)
+            filtered: list[str] = []
+            diagnosis = ""
+            st.launch_wait_candidates = None
+            if supervisor_records.caller_exclusions_only(launch, skipped):
+                try:
+                    st.launch_wait_candidates = self._stage_candidates(now, filtered)
+                except OSError, ValueError:
+                    st.launch_wait_candidates = []
+                    diagnosis = "。orchestrate工程の候補を確認できない"
+                else:
+                    removed = [
+                        candidate
+                        for candidate in filtered
+                        if config_stage_models.parse_stage_model(candidate)[0] not in skipped
+                    ]
+                    if removed:
+                        diagnosis = "。orchestrate工程で利用できる接続がない設定候補: " + ", ".join(removed)
+                    elif not st.launch_wait_candidates:
+                        diagnosis = "。orchestrate工程に外していない候補がない"
+                    else:
+                        diagnosis = "。orchestrate工程に候補あり（起動側では理由を取得できない）"
             # 同じ組で待ちと試行を繰り返す間は、journalへ書き直さない。  # pyfltr: allow-comment
             if engines != st.launch_wait_engines:
                 st.launch_wait_engines = engines
@@ -212,7 +264,7 @@ class Handoffs(Wakes):
                 print(
                     f"利用上限・残高不足で使える候補が無い（外したengine: {', '.join(engines) or 'なし'}）。"
                     f"{clock(st.launch_wait_until)}まで後任を起動せずに待ち、その後に"
-                    f"起動を試し直す（同じ組の間は記録しない）。理由: {reasons or '不明'}",
+                    f"起動を試し直す（同じ組の間は記録しない）。理由: {reasons or '不明'}{diagnosis}",
                     flush=True,
                 )
             self._save()

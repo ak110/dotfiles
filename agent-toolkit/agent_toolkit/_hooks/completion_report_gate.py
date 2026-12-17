@@ -154,10 +154,12 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
     session_id, payload = resolved
     if is_antigravity_payload(payload) or not is_main_agent_context(payload):
         return "approve", ""
+    if progress.reserves_compaction(payload, entries):
+        return "approve", ""
     text = payload.get("last_assistant_message")
     result, issue = _issue(payload, session_id, text if isinstance(text, str) else "", sending=False, entries=entries)
     if issue:
-        return progress.continuation(payload, result, issue, subject=str(result.get("checks", "")))
+        return progress.continuation(payload, result, issue, subject=str(result.get("checks", "")), entries=entries)
     if payload.get("stop_hook_active") is not True and isinstance(text, str) and requests_decision(text):
         return "block", block_formatter("completion_report_gate")(notice_text.DECISION_REQUEST)
     if is_codex_payload(payload) or not isinstance(text, str) or not is_completion(text, None):

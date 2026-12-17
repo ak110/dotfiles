@@ -53,7 +53,7 @@ class Audits(FailureStreaks):
 
         def _discard(self, session_id: str) -> None: ...
 
-    def _due_jobs(self, now: float) -> list[periodic.Due]:
+    def _due_jobs(self, now: float, *, group: float = 0.0) -> list[periodic.Due]:
         """期日を過ぎた定期の仕事。判定は`periodic.due_jobs`が持つ。  pyfltr: allow-comment"""
         st = self.state
         return periodic.due_jobs(
@@ -62,6 +62,8 @@ class Audits(FailureStreaks):
             st.periodic_origin,
             (attempt["periodic"] for attempt in st.wake_attempts.values()),
             now,
+            group=group,
+            pressed=lambda: self.ops.quota_pressed(now),
         )
 
     def _audit(self, now: float) -> None:

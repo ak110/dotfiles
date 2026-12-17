@@ -444,13 +444,16 @@ class _Orchestrator:
     def integration_queue(self) -> list[tuple[str, str, list[str]]]:
         return []
 
+    def quota_pressed(self, now: float) -> bool:
+        return False
+
     def throughput_shortfall(self, now: float) -> list[str]:
         return []
 
     def end_worker(self, directory: pathlib.Path) -> None:
         seq = len(self.entries) + 1
         body = directory / f"worker-{seq}.md"
-        body.write_text("報告", encoding="utf-8")
+        body.write_text("続行できない区分: owner_input", encoding="utf-8")
         row = {"session_id": f"worker-{seq}", "status": "completed", "agent_message_path": str(body)}
         # スーパーバイザーは自分宛ての待機が案内したturn終了（`end:`の鍵）だけを起こす契機にする。  # pyfltr: allow-comment
         recipient = json.loads((directory / "supervisor" / "state.json").read_text(encoding="utf-8"))["supervisor_id"]

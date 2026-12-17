@@ -92,10 +92,14 @@ def test_delegated_session_is_told_to_hand_off_unfinished_work(tmp_path: Path, e
 @pytest.mark.parametrize("orchestrator", [True, False])
 def test_orchestrator_is_told_only_to_request_rotation(tmp_path: Path, orchestrator: bool) -> None:
     trace = tmp_path / f"{_SESSION}.jsonl"
-    _append(trace, _usage(context_policy.BOUNDARY_TOKENS + 1))
     cwd = runner.orchestrator_cwd() if orchestrator else tmp_path
     payload = {"transcript_path": str(trace), "cwd": str(cwd)}
-    notice = boundary_notice(_SESSION, payload, {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"})
+    environ = {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"}
+    boundary = context_policy.ORCHESTRATOR_BOUNDARY_TOKENS if orchestrator else context_policy.BOUNDARY_TOKENS
+    _append(trace, _usage(boundary))
+    assert boundary_notice(_SESSION, payload, environ) is None
+    _append(trace, _usage(boundary + 1))
+    notice = boundary_notice(_SESSION, payload, environ)
     assert notice is not None
     assert ("process-loop handoff" in notice) is orchestrator
     assert ("context_handoff" in notice) is not orchestrator

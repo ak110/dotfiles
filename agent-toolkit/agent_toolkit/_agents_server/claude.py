@@ -19,7 +19,9 @@ from typing import Any
 from agent_toolkit._agents_server import (
     api_credits,
     child_environment,
+    claude_plugins,
     claude_settings,
+    claude_stream,
     engine_availability,
     launch_requests,
     launch_requests_preflight,
@@ -185,6 +187,8 @@ class ClaudeServerManager(ClaudeStream):
                 session.claude_connection_diagnostics = choices.warnings
                 _LOG.info("claude_connection_selected session_id=%s connection=%s", session.session_id, connection.kind)
                 return session
+            except claude_plugins.PluginPreparationError:
+                raise
             except (SessionInitializationTimeoutError, session_identity.DuplicateSessionIdentityError) as error:
                 _LOG.info(
                     "claude_connection_failed connection=%s phase=initialization error_type=%s",
@@ -289,6 +293,8 @@ class ClaudeServerManager(ClaudeStream):
                 handoff_prompt=handoff_prompt,
                 finish_on_init_error=finish_on_init_error,
             )
+        except claude_plugins.PluginPreparationError:
+            raise
         except (OSError, ValueError, RuntimeError, SessionInitializationTimeoutError) as error:
             _LOG.info(
                 "claude_connection_failed connection=%s phase=initialization error_type=%s",
@@ -437,6 +443,34 @@ class ClaudeServerManager(ClaudeStream):
         loop = asyncio.get_running_loop()
         if credit_path and credit_source != await run_file_operation(api_credits.credit_source, credit_path):
             credit_source = None
+        prepared_reloader: claude_plugins.ClaudePluginReloader | None = None
+        if adopted_client is None:
+            prepared_reloader = claude_stream.ClaudePluginReloader(vars(options), loop)
+            try:
+                await asyncio.wait_for(
+                    prepared_reloader.prepare(),
+                    timeout=claude_plugins.PLUGIN_PREPARATION_TIMEOUT,
+                )
+            except BaseException as exc:
+                stage = prepared_reloader.prepare_stage
+                try:
+                    await prepared_reloader.close()
+                finally:
+                    await run_file_operation(claude_settings.cleanup_settings, options)
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+                prep_error = claude_plugins.PluginPreparationError(
+                    f"Claude起動前のプラグイン準備に失敗（段={stage}）: {type(exc).__name__}: {exc}",
+                    stage=stage,
+                )
+                if (
+                    finish_on_init_error
+                    and existing_session is not None
+                    and shared_state.finish_unowned_start(loop.create_future(), turn_seq, prep_error, session=existing_session)
+                ):
+                    await self._notify_waiters()
+                _LOG.error("Claude起動前準備失敗: stage=%s error_type=%s error=%s", stage, type(exc).__name__, exc)
+                raise prep_error from exc
         initialized: asyncio.Future[SessionState] = loop.create_future()
         with config_resolution.payg_mode_scope("all"):
             task: asyncio.Task[Any] = asyncio.create_task(
@@ -465,6 +499,7 @@ class ClaudeServerManager(ClaudeStream):
                     adopted_client=adopted_client,
                     credit_source=credit_source,
                     payg=payg,
+                    prepared_reloader=prepared_reloader,
                 )
             )
         self._tasks.add(task)

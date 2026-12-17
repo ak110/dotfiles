@@ -568,23 +568,37 @@ def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
     }
 
 
-def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> list[str]:
+def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str], *, local_only: bool = True) -> list[str]:
     """割当のWIのうち、操作する会話が持たないリースのprocessingの項目を説明つきで返す。
 
+    `local_only=True`はローカルレーン資源の書込保護・所有判定用で、同一ホストの他会話リースだけを返す。
+    `local_only=False`は統合対象検査・縮小後の残余検査用で、別ホストを含む他会話リースを返す。
     持つかは`atk wi`の操作と同じく、着手を記録した会話（委譲元を含む）の記録で判定する。 pyfltr: allow-comment
     """
+    return foreign_leases_for_wis(allocation(record)["lane_wis"], callers, local_only=local_only)
+
+
+def foreign_leases_for_wis(wis: typing.Iterable[str], callers: frozenset[str], *, local_only: bool = True) -> list[str]:
+    """指定WI集合のうち、操作する会話が持たないリースのprocessingの項目を説明つきで返す。  pyfltr: allow-comment"""
     notes = private_notes.default_private_notes()
-    leases = _lease.current_leases(notes, allocation(record)["lane_wis"])
-    return _foreign_leases(notes, leases, callers)
+    leases = _lease.current_leases(notes, list(wis))
+    return _foreign_leases(notes, leases, callers, local_only=local_only)
 
 
-def _foreign_leases(notes: pathlib.Path, leases: dict[str, _lease.Holder], callers: frozenset[str]) -> list[str]:
+def _foreign_leases(
+    notes: pathlib.Path, leases: dict[str, _lease.Holder], callers: frozenset[str], *, local_only: bool = True
+) -> list[str]:
     host = _lease.host_name()
     owned = {lease_id for session in callers for lease_id in _lease.held(session, notes).values()} if leases else set()
     return [
         f"{name}（会話{lease.session or '不明'}、ホスト{lease.host}）"
         for name, lease in sorted(leases.items())
-        if lease.id not in owned and (lease.host != host or lease.session not in callers)
+        if lease.id not in owned
+        and (
+            (lease.host == host and lease.session not in callers)
+            if local_only
+            else (lease.host != host or lease.session not in callers)
+        )
     ]
 
 
@@ -607,7 +621,7 @@ def lane_wi_ownership(
     leases = _lease.current_leases(notes, wis)
     if not leases:
         return "unleased", wis
-    return ("foreign" if _foreign_leases(notes, leases, callers) else "owned"), wis
+    return ("foreign" if _foreign_leases(notes, leases, callers, local_only=True) else "owned"), wis
 
 
 OBSERVATION_HANDOFF_KEY = "observation_handoff"
@@ -699,11 +713,26 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
 
 
 def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
-    if foreign := foreign_leases(record, callers):
+    """ローカルレーン資源の書込保護。同一ホストの他会話リースがあれば拒否する。  pyfltr: allow-comment"""
+    if foreign := foreign_leases(record, callers, local_only=True):
         raise ValueError(
             f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
             "そのWIのリースを持つ会話から操作するか、"
             "リースの解放（期限切れか所有者の終了）を`atk wi list`で確かめてから再実行する"
+        )
+
+
+def require_integrable_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
+    """統合対象の他会話リース検査。
+
+    別ホストを含む他会話リースがあれば拒否し、割当から外す手順を案内する。  pyfltr: allow-comment
+    """
+    if foreign := foreign_leases(record, callers, local_only=False):
+        raise ValueError(
+            f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
+            f"統合対象から外すには、`atk lane create --repo {record['repo']} --base-branch {record['base_branch']} "
+            f"--lane {record['lane']} --wi <残るWI>`で割当を縮小してから再実行する"
+            "（同一ホストの他会話リースを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
         )
 
 

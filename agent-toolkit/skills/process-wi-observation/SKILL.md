@@ -69,7 +69,8 @@ description: >
   選定原本がある場合は`pick-wi-check --handoff-observation`で割当を反映する。
   選定原本がない場合は、最終化後に`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で対象WIをレーンの割当から外す。
   同じ操作で条件を満たす作業ツリーやブランチを通常どおり回収する。
-  WIの状態・リース・観測記録は変えない。
+  延期adoptのWIの所有（`owner`）は統合の最終化でprocess-loop（または統合を許可した会話）へ移るため、レーン担当を`stop`で破棄しても`processing`のまま残る。
+  `--handoff-observation`はWIの状態・観測記録を変えない。
   契機が自然発生のときは、期限までに条件が生じたかをオーケストレーターが確かめ、生じたのに観測されていなければその場で観測担当を起動し、生じなければ代替の観測へ進む。
   採用時に実装commitを自動で特定できない場合は、再開記録のOIDを`--commit`で渡す。
   回収済みのレーンへ戻すときは`agent-toolkit:process-wi/SKILL.md`「レーンの準備」に従い、同じ割当識別子で`atk lane create`する（選定原本があれば先に`pick-wi-check --reopen-wi`、なければ`--wi <WI>`）。

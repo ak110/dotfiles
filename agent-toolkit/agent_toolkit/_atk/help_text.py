@@ -297,7 +297,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents send-message": {
         "summary": "MCPツールsend_messageと同じ操作で委譲先へ追送する",
-        "description": "MCPツールsend_messageと同じ操作で委譲先へ追送する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先へ指示を送れるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`send_message`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。呼出元の会話と管理領域は、MCPの転送プロセスと同じ規則で決まる。\n復元・後始末: 配送の成否が未確定と表示されたときは再送せず、`atk agents show <session_id>`で確かめる。",
+        "description": "MCPツールsend_messageと同じ操作で委譲先へ追送する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先へ指示を送れるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`send_message`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。呼出元の会話と管理領域は、MCPの転送プロセスと同じ規則で決まる。\n復元・後始末: 配送の成否が未確定と表示されたときは、`atk agents show <session_id> --delivery-id <delivery_id>`で配送結果を確かめ、未配送なら同じ宛先・本文に同じ`delivery_id`を付けて出し直す。",
         "epilog": "実行例:\n\n  atk agents send-message --arguments-file /abs/message.json",
     },
     "atk agents kill": {
@@ -322,8 +322,8 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents show": {
         "summary": "指定した委譲sessionの詳しい状態を表示する",
-        "description": "指定した委譲sessionの詳しい状態を表示する。\n\n目的: 1件の委譲sessionの起動条件と現在状態を診断できる形で表示する。\n利用場面: 起動本文、作業場所、モデルまたは停滞状況を調査するとき。\n対象と出力: 共有状態ファイルから指定sessionを読み、単一のJSON文書として標準出力へ書く。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では空白を含めない1行で書き、それ以外の環境では字下げして書く。コンテキスト使用量を除き、いずれの環境でも値は同じである。活動は`seconds_since_activity`、API失敗は種別、HTTP状態、経過時間を返す。エージェント環境でない場合だけ、観測済みのコンテキスト使用量と上限を`context_tokens`と`context_window`で返し、不明な値の項目は省く。\n前提: 対象と同じルートセッションで実行し、完全なsession識別子を指定する。\n復元・後始末: 読み取り専用のため不要。",
-        "epilog": "実行例:\n\n  atk agents show <session_id>\n\n実値の取得:\n\n  atk agents list",
+        "description": "指定した委譲sessionの詳しい状態を表示する。\n\n目的: 1件の委譲sessionの起動条件と現在状態を診断できる形で表示する。\n利用場面: 起動本文、作業場所、モデルまたは停滞状況を調査するとき、または未確定の`send_message`の配送結果を`--delivery-id`で確かめるとき。\n対象と出力: 共有状態ファイルから指定sessionを読み、単一のJSON文書として標準出力へ書く。`--delivery-id`を指定した場合は配送結果（`mark`・`next_action`など）を`delivery`へ含める。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では空白を含めない1行で書き、それ以外の環境では字下げして書く。コンテキスト使用量を除き、いずれの環境でも値は同じである。活動は`seconds_since_activity`、API失敗は種別、HTTP状態、経過時間を返す。エージェント環境でない場合だけ、観測済みのコンテキスト使用量と上限を`context_tokens`と`context_window`で返し、不明な値の項目は省く。\n前提: 対象と同じルートセッションで実行し、完全なsession識別子を指定する。\n復元・後始末: 読み取り専用のため不要。",
+        "epilog": "実行例:\n\n  atk agents show <session_id>\n  atk agents show <session_id> --delivery-id <delivery_id>\n\n実値の取得:\n\n  atk agents list",
     },
     "atk agents logs": {
         "summary": "Claude CodeとCodexのセッション記録を表示・markdown出力する",
@@ -371,7 +371,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk lane": {
         "summary": "レーン資源の作成と回収を管理する",
-        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主の会話に依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: 書き込む操作（create・integrate・recover・delete --discard）は、割当のWIを別の会話がリース中なら拒否する。操作する会話は環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
+        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主の会話に依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: ローカル資源への書き込む操作（create・recover・delete --discard/--force）は、割当のWIを同一ホストの別の会話がリース中なら拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。別ホストのリースは通常の--wi縮小で外せる）。統合（integrate）は別ホストを含む他会話リースがあれば拒否し、縮小手順を案内する。操作する会話は環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>\n  atk lane delete",
     },
     "atk trial-worktree": {

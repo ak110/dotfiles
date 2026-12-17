@@ -429,3 +429,56 @@ def test_completion_report_text_accepts_repl_delivery(ok, expected, tmp_path):
     if expected is not None:
         expected += "\n\n以上で、このセッションの作業は全て終わった。"
     assert completion_exit.report_text(state, root=tmp_path) == expected
+
+
+@pytest.mark.parametrize(("reserved", "expected_decision"), [(True, None), (False, "block")])
+def test_stop_pipeline_passes_compaction_reservation_with_pending_correction(
+    tmp_path, monkeypatch, reserved, expected_decision
+):
+    from agent_toolkit._atk import managed_temp
+    from agent_toolkit._hooks import work_contract
+
+    session_id = "stop-compact-reserve"
+    contract = managed_temp.resolve_session_temp(session_id) / work_contract.RECORD_NAME
+    contract.write_text(
+        "# 作業契約\n\n## 目的\n\n確認する\n\n## 完遂事項\n\n- 未処理の是正: 確認する\n\n## 守る制約\n\n- 制約\n",
+        encoding="utf-8",
+    )
+    entries = (
+        [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "compact-1",
+                            "name": "mcp__plugin_agent-toolkit_agents_server__compact_conversation",
+                            "input": {"resume": True},
+                        }
+                    ]
+                },
+            }
+        ]
+        if reserved
+        else []
+    )
+    transcript = _write_transcript(tmp_path, entries)
+    _replace_checks(
+        monkeypatch,
+        {
+            name: ("approve", "")
+            for name in stop.CHECK_MODULE_NAMES
+            if name not in ("completion_report_gate", "completion_exit_gate")
+        },
+    )
+    result = stop.evaluate(
+        json.dumps(
+            {
+                "session_id": session_id,
+                "transcript_path": str(transcript),
+                "last_assistant_message": "会話を圧縮して続けます。",
+            }
+        )
+    )
+    assert result.get("decision") == expected_decision

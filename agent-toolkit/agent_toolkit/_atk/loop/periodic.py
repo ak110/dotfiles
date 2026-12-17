@@ -11,16 +11,22 @@ import dataclasses
 import json
 import pathlib
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._atk.loop import state_file
+from agent_toolkit._atk.loop.supervisor_records import DELIVERY_DEADLINE_SECONDS
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 
 FILE = "periodic.json"
 INTERVAL_SECONDS = 1800.0
 """定期の仕事の既定の間隔。  pyfltr: allow-comment"""
+GROUP_SECONDS = 600.0
+"""期日の仕事を渡す伝言へ、期日まで残りこの時間以内の既定の間隔の仕事も含める。  pyfltr: allow-comment
+
+仕事ごとに記録の時刻がずれると、1回で済む点検が別々の起こしに分かれ、そのたびに会話全体を読み直すためである。
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -41,6 +47,12 @@ JOBS: tuple[Job, ...] = (
     Job("efficiency", 24 * 3600),
 )
 KEYS = tuple(job.key for job in JOBS)
+EFFICIENCY_JOB = "efficiency"
+PRESSED_EFFICIENCY_SECONDS = 6 * 3600.0
+"""Claudeの週次枠が新規の起動を止めているか、リセット前に尽きる見込みの間の、効率の点検の間隔。  pyfltr: allow-comment
+
+2026年12月16日は、17:12の点検の後に枠が尽きる見込みになったが、次の期日は翌日の17:12で、ユーザーに指摘されるまで消費の偏りに気付けなかった。
+"""
 SHORTFALL_JOB = "queue"
 """処理量が目標に届かない時に、実績と工程別の所要を添える仕事。  pyfltr: allow-comment"""
 
@@ -55,7 +67,8 @@ def interval_text(keys: list[str]) -> str:
 class Due:
     """期日を過ぎた定期の仕事。  pyfltr: allow-comment
 
-    `standalone_at`は単独でも起こす時刻で、単独で起こさない間はNone。
+    `standalone_at`は、他の契機を待つ時間（`DELIVERY_DEADLINE_SECONDS`）を期日に足した、単独でも起こす時刻である。
+    単独で起こさない間はNone。
     """
 
     job: Job
@@ -73,6 +86,9 @@ def due_jobs(
     origin: float | None,
     in_flight: Iterable[Mapping[str, float | None]],
     now: float,
+    *,
+    group: float = 0.0,
+    pressed: Callable[[], bool] = lambda: False,
 ) -> list[Due]:
     """期日を過ぎた定期の仕事と、単独でも起こす時刻。
 
@@ -82,6 +98,9 @@ def due_jobs(
     配送の成否を照会中の伝言（`in_flight`）が同じ前回の実施で運ぶ仕事は除く。
     記録がないまま届け済み（`sent`）の仕事は、期日を過ぎたまま未実施なので他の契機の伝言には毎回含めるが、
     単独では配送から間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
+    単独で起こすのは、期日から`DELIVERY_DEADLINE_SECONDS`の間に他の契機の伝言がなかった時だけにする。
+    `group`は、既定の間隔の仕事を期日よりこの秒数だけ早く含める（伝言へまとめる時だけ渡す。単独で起こす時刻は変えない）。
+    `pressed`が真の間は、効率の点検の間隔を`PRESSED_EFFICIENCY_SECONDS`にする（結果で期日が変わりうる時だけ呼ぶ）。
     pyfltr: allow-comment
     """
     flights = list(in_flight)
@@ -93,12 +112,16 @@ def due_jobs(
             continue
         delivered = sent.get(job.key)
         since = last if last is not None else (first if delivered is None else None)
-        if since is not None and now - since < job.interval:
+        lead = group if job.interval == INTERVAL_SECONDS else 0.0
+        interval = job.interval
+        if job.key == EFFICIENCY_JOB and since is not None and PRESSED_EFFICIENCY_SECONDS <= now - since < interval:
+            interval = PRESSED_EFFICIENCY_SECONDS if pressed() else interval
+        if since is not None and now - since < interval - lead:
             continue
-        thresholds = [since + job.interval] if since is not None else []
+        thresholds = [since + interval] if since is not None else []
         if delivered is not None and not (last is not None and delivered <= last):
-            thresholds.append(delivered + job.interval)
-        standalone_at = max(thresholds)
+            thresholds.append(delivered + interval)
+        standalone_at = max(thresholds) + DELIVERY_DEADLINE_SECONDS
         due.append(Due(job, last, standalone_at if now >= standalone_at else None))
     return due
 

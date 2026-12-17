@@ -1,5 +1,5 @@
 ---
-verified-digest: 3ebd0edbc675e525ff98a7db11e0fddb131e1cb864e454b9bd23bef0cfee3f58
+verified-digest: 291e68332065d48085c85155ae5802f6d5926fb8ff248fa22b2eb5dee8175497
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -16,6 +16,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_limits.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_lines.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_records.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_streaks.py
@@ -27,7 +28,7 @@ verifies:
 このスキルが扱う網羅検査は、agents_serverの操作がどこで失敗しても、process-loopが異常終了せず、止まり続けず、停止要求に従うことを確かめるためにある。
 
 `agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
-agents_serverだけを、操作ごとに結果を選べる代用（`_World`）に置き換える。
+agents_serverの操作は結果を選べる代用（`_World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 
 ## 実行
@@ -38,7 +39,9 @@ dotfilesの作業ツリーのルートで実行する。
 AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
 ```
 
-- 変数がないときは`short`だけを通常の試験（`make test`、CI）で実行し、`wide`と`deep`を`skip`にする。
+- 変数がないときは全体の範囲から`short`を実行し、`wide`と`deep`を`skip`にする。
+- `test_sequences_from_caller_only_wait_check_candidate_recovery`は範囲の指定とは別に毎回実行する。
+  呼出元の除外だけで待っている状態を初期値とし、2点検分の候補復帰の有無と起動の結果を列挙する。
 - 出力は、範囲、到達した状態と点検の数、所要、外部の操作の結果の分布である。
   失敗したときは、破れた性質ごとに最も短い反例を、点検ごとの経過時間・出来事・外部の操作の結果の列で示す。
 
@@ -49,8 +52,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 対象 | 列挙する値 | 実際のコード |
 | --- | --- | --- |
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
-| 出来事 | なし、担当の終了、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間） | 待機記録の行と、`atk agents show`の状態 |
-| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、接続拒否、起動した後の応答の消失。受付に記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
+| 出来事 | なし、担当の失敗（すぐに起こす）、担当の正常な終了（期限まで他の契機を待つ）、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間）、呼出元の除外だけで待つ間に他の候補が復帰 | 待機記録の行、`atk agents show`の状態、工程の候補列 |
+| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、呼出元の除外だけで候補なし、接続拒否、起動した後の応答の消失。受付に記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
 | 照会 | 成功（会話の接続は、起動の最初の要求がClaudeの従量課金を指定していれば`payg`、なければ`subscription`）、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
 | 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
@@ -76,6 +79,10 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     状態照会はローカル記録を読み、受付世代がないときの点検も同じ試験ファイルで確かめる。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定したときに残っている項目を除くことだけを確かめる。
+  - 候補を再点検できる時間が経過した点検で、他エンジンの候補が復帰した場合は起動を試す（性質12）。
+    候補列と起動の返却は別々に代用し、実行環境の設定や利用枠へはアクセスしない。
+    取得失敗時の観測の保持と、候補が消えた観測の保存・再起動は、列挙の範囲に含めない。
+    `supervisor_usage_wait_test.py`の`test_candidate_absence_is_saved_but_failed_reads_keep_the_last_observation`で直接確かめる。
   - 従量課金の可否（`payg_launch.available`）は工程によらず同じ値を返す。
     監査役が自身の工程（`review`）で照会することは`supervisor_audit_test.py`が確かめる。
   - サブスクリプションの上限の観測（`supervisor_limits.observed_reset`）は、従量課金ありでは常に到達、なしでは常に未到達を返す。
@@ -102,6 +109,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 性質9: 保留中の担当終了の行を同じ宛先へ二重に届けず、退いた宛先への確証待ちだった行は注記を添えて今のオーケストレーターへ1回だけ届ける | 同じ宛先が重ねて着手するか、退いた宛先の未確定項目が注記なしまたは届かないまま残る |
 | 性質10: 列挙した交代では、スーパーバイザーが起こしを保留したことのある前任を解放するまで後任を起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
+| 性質12: 候補を再点検する回で他の候補が復帰したら、期限前でも後任の起動を試す | 使える別の候補が戻った後も週次上限の解除まで巡回が止まる |
 
 性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
 性質7の「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す。
@@ -141,6 +149,54 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 2026年12月16日、`periodic.py`の`record`へ任意の`wi`（`efficiency`でつないだWI名）の保存と`efficiency_wi`の読み取りを加えた。
 `due_jobs`の期日計算・順序・再通知と網羅モデルの列挙は変わらないため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 保存とキュー再判定への掲載は`snapshot_shortfall_test.py`が直接確かめる。
+
+2026年12月17日、報告済みの内容だけの終了を送出の期限（`DELIVERY_DEADLINE_SECONDS`、600秒）まで単独では起こさず、期日の近い定期の仕事を1通にまとめ、伝言へ担当の本文と報告の全文を載せる変更の後、Linuxで全範囲を実行した（6件、1,102秒）。
+性質1〜11に違反はなく、点検回数は上の各範囲の値と一致し、変異`launch-query-uncaught`と`stop-ignored`も検出された。
+モデルの担当の終了はレーンの報告を指さないため、単独で起こさない終了の分岐には入らない。
+送出の期限、次の伝言への添付、起動し直しの後の保持、定期の仕事をまとめる条件と、全文を載せる条件は`supervisor_notices_test.py`が直接確かめる。
+繰り返しの判定に使う報告のパスの読み取りが`supervisor_lines.py`にあるため、同ファイルも`verifies`に含める。
+同日、繰り返しの判定を相の見出しの照合へ狭め、同じ報告の全文を1通に1回だけ載せるようにした。
+モデルの担当の終了は変更の前後とも繰り返しに当たらず、状態遷移は変わらないため、`short`の点検回数の一致と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
+
+2026年12月17日、交代の知らせだけでは後任を起こさず、起動の依頼に引き継ぎと状態を載せ、交代の目安をオーケストレーター専用の値にし、枠が尽きる見込みの間は効率の点検を早める変更の後、Linuxで全範囲を実行した（6件、1,119秒）。
+性質1〜11に違反はなく、変異`launch-query-uncaught`と`stop-ignored`も検出された。
+交代の直後の起こしがなくなるため、`wide`と`deep`の点検回数は変わる。
+従量課金なし・ありの順に点検回数を示す。
+
+- `short`: 2,591回・2,567回
+- `wide`: 207,411回・207,099回
+- `deep`: 813,804回・818,958回
+
+モデルは枠の見込み（`quota_pressed`）を偽に固定し、使用量の目安を超える会話も起こさない。
+点検を早める条件は`supervisor_delivery_test.py`と`process_loop_status_test.py`が、交代の知らせを次の伝言に添えることと目安の値は`supervisor_test.py`と`supervisor_delivery_test.py`が直接確かめる。
+
+同日、上の交代の変更と、性質12（候補を再点検する回の起動）を加えた変更を同じ候補へ合わせた後、Linuxで全範囲を実行した（7件、1,061秒）。
+性質1〜12に違反はなく、変異`stop-ignored`と`stage-candidate-return-ignored`も検出された。
+従量課金なし・ありの順に点検回数を示す（従量課金なしは2つの変更の組み合わせで増えた）。
+
+- `short`: 2,687回・2,567回
+- `wide`: 215,768回・207,099回
+- `deep`: 841,651回・818,958回
+
+2026年12月17日、急がない知らせ（正常に終わった担当、重要の印のない監査の伝言、期日の定期の仕事）を`DELIVERY_DEADLINE_SECONDS`（540秒）まで単独では起こさない変更の後、Linuxで全範囲を実行した（6件、1,208秒）。
+性質1〜11に違反はなく、変異`launch-query-uncaught`と`stop-ignored`も検出された。
+担当の終了は正常だけだとすべて待つ側になり、すぐに起こす順序を調べられなくなる。
+そのため、モデルの出来事を担当の失敗と正常な終了の2つに分け、点検回数が増えた。
+従量課金なし・ありの順に点検回数を示す。
+
+- `short`: 3,636回・3,612回
+- `wide`: 287,729回・287,729回
+- `deep`: 925,697回・931,517回
+
+知らせの種類ごとの扱いは`supervisor_batching_test.py`が直接確かめる。
+
+同日、上の3つの変更（交代、性質12、急がない知らせのまとめ）を同じ候補へ合わせた後、Linuxで全範囲を実行した（7件、1,296秒）。
+性質1〜12に違反はなく、変異`launch-query-uncaught`・`stop-ignored`・`stage-candidate-return-ignored`も検出された。
+従量課金なし・ありの順に点検回数を示す（従量課金なしは変更の組み合わせで増えた）。
+
+- `short`: 3,738回・3,612回
+- `wide`: 298,791回・287,729回
+- `deep`: 956,447回・931,517回
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。
@@ -230,6 +286,10 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 - 見限った起動から現れた会話を記録しない: 性質3（`wide`だけで失敗する）
 - 監査役の起動に従量課金の指定を渡さない: 性質11（`wide`だけで失敗する。`short`では監査役の起動が停止要求と回復を試す分岐の中だけで起き、性質の判定に入らない）
 - 起動の待ちを終えない: 性質7
+- `stage-candidate-return-ignored`（候補の復帰を無視する）: 性質12
+
+候補の復帰を無視する変異は、呼出元の除外だけで待つ状態から始める2点検の試験で検出する。
+`uv run --frozen python scripts/run_interleaving_mutants.py stage-candidate-return-ignored`でこの変異だけを実行できる。
 
 ## 欠陥と検証の誤りの区別
 

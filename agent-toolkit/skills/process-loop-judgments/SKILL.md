@@ -46,7 +46,7 @@ description: >
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
   `統合許可`の前に`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。
-- 選定原本なしで先に統合した単位は、所有登録を回収する前に下記の共通手順で公開候補と先行を検収する。
+- 選定原本なしで先に統合した単位は、所有登録を回収する前に`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」の手順で公開候補と先行を検収する。
 - 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
 - 送信確認を受けたら`agent-toolkit:process-wi/SKILL.md`「送信後の早期回収」を判定し、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
@@ -75,7 +75,7 @@ description: >
   - 新設レーンや通常のWIの組を作る時は、利用枠の残りに合う作業の種類（エージェント向け文書など）で選ぶ場合も含め、その系統で最古の着手可能なWIを入れ、入れられない時は見送った理由を残す。
 - 先行WIと事象を取り除く根拠は`judgment lane-reason`に、見送った古いWIと理由は`pick-wi-check`の判断入力（書式は`atk run-script pick-wi-check -- --help`）に残す。
   作業契約か`agents send-message`で先行着手を伝え、そのWIが計画になければレーンの遅れとして扱う。
-- `atk wi list --help`の候補取得例で登録全体の全候補を1回で取り直す（`--configured-repos`）。
+- `atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pull`で登録全体の全候補を1回で取り直す。
   終了0と出力の全量を確認し、`target_repo`ごとに判定する。
   系統を登録した対象はさらに`target_branch`で分け、未登録の対象ではこの欄を求めない。
   取得失敗や中断を候補なしと扱わず、登録の不備は権限内で解消し、未確認分は対象・系統を指定して取り直す。

@@ -30,7 +30,13 @@ from agent_toolkit._agents_server.state import (
     selected_candidate,
 )
 from agent_toolkit._agents_server.state_publication import add_lifecycle_listener, add_terminal_listener, add_touch_listener
-from agent_toolkit._common import runtime_environment, runtime_identity, session_registry, unavailable_candidates
+from agent_toolkit._common import (
+    recorded_process,
+    runtime_environment,
+    runtime_identity,
+    session_registry,
+    unavailable_candidates,
+)
 
 
 @dataclasses.dataclass
@@ -288,6 +294,10 @@ class ManagerBase:
             if self._status_writer is not None:
                 await self._status_writer.retain_result_async(session)
             await self._backend(session.engine).release_session(session)
+            if session.engine != "codex" and session.executor_process is not None and session.executor_process.exists():
+                failure = await run_file_operation(recorded_process.stop_recorded_executor, session.executor_process)
+                if failure is not None:
+                    raise RuntimeError(f"保持期限に到達した委譲先CLIを停止できない: {failure}")
             if session.publish_registry:
                 await run_file_operation(
                     session_registry.release, session.session_id, reason="retention_expired", expected_owner=expected_owner

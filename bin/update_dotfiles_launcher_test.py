@@ -72,15 +72,19 @@ def _write_fake_uv(path: pathlib.Path, name: str) -> None:
 printf '\\036{name}\\000' >> "$UV_CALL_LOG"
 printf '%s\\000' "$@" >> "$UV_CALL_LOG"
 if [[ ( "${{STALL_STAGE:-}}" == 'uvの自己更新' && "${{1-}} ${{2-}}" == 'self update' ) ||
-      ( "${{STALL_STAGE:-}}" == '管理Pythonの更新' && "${{1-}} ${{2-}} ${{3-}}" == 'python install --upgrade' ) ||
+      ( "${{STALL_STAGE:-}}" == '管理Pythonの更新' && "${{1-}} ${{2-}} ${{3-}}" == 'python install cpython-3.15.4' ) ||
       ( "${{STALL_STAGE:-}}" == '管理Pythonの導入' && "${{1-}} ${{2-}} ${{3-}}" == 'python install 3.15' ) ]]; then sleep 60; fi
 if [[ "${{1-}}" == "self" && "${{2-}}" == "update" ]]; then
     [[ -z "${{UV_SELF_UPDATE_MESSAGE-}}" ]] || printf '%s\n' "$UV_SELF_UPDATE_MESSAGE" >&2
     exit "${{UV_SELF_UPDATE_EXIT:-0}}"
 fi
+if [[ "$1 $2" == "python list" ]]; then
+    [[ "$*" != *--only-downloads ]] || echo 'cpython-3.15.4-linux-x86_64-gnu    <download available>'
+    exit 0
+fi
 if [[ "${{1-}} ${{2-}}" == "python install" ]]; then
     echo 'Python 3.15 is already on the latest supported patch release' >&2
-    if [[ "${{STALL_UPGRADE:-0}}" == 1 && "${{3-}}" == --upgrade ]]; then while :; do :; done; fi
+    if [[ "${{STALL_UPGRADE:-0}}" == 1 && "${{3-}}" == cpython-3.15.4 ]]; then while :; do :; done; fi
     exit "${{PYTHON_UPGRADE_EXIT:-0}}"
 fi
 if [[ "${{1-}} ${{2-}}" == "python find" ]]; then
@@ -268,7 +272,9 @@ def test_native_uv_updates_before_run_and_preserves_arguments(tmp_path: pathlib.
     assert result.returncode == 0
     assert calls == [
         ["native", "self", "update"],
-        ["native", "python", "install", "--upgrade", "3.15"],
+        ["native", "python", "list", "cpython-3.15", "--managed-python", "--no-cache", "--color", "never", "--only-downloads"],
+        ["native", "python", "list", "cpython-3.15", "--managed-python", "--no-cache", "--color", "never", "--only-installed"],
+        ["native", "python", "install", "cpython-3.15.4"],
         ["native", "python", "find", "--no-cache", "3.15"],
         [*_BODY_COMMAND, *arguments],
     ]
@@ -307,7 +313,9 @@ def test_native_uv_update_failure_runs_and_preserves_run_exit(tmp_path: pathlib.
     assert result.returncode == run_exit
     assert calls == [
         ["native", "self", "update"],
-        ["native", "python", "install", "--upgrade", "3.15"],
+        ["native", "python", "list", "cpython-3.15", "--managed-python", "--no-cache", "--color", "never", "--only-downloads"],
+        ["native", "python", "list", "cpython-3.15", "--managed-python", "--no-cache", "--color", "never", "--only-installed"],
+        ["native", "python", "install", "cpython-3.15.4"],
         ["native", "python", "find", "--no-cache", "3.15"],
         _BODY_COMMAND,
     ]

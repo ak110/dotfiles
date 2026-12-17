@@ -84,7 +84,7 @@ lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
+lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_delivery_ids, send_to_user
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
 lazy from agent_toolkit._common.session_state import read_state
@@ -490,7 +490,13 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
         )
     launch = check_task_document_launch(tool_name, tool_input)
     if tool_name in _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS:
-        return _check_agents_server_continuation_target(session_id, tool_input, actor=_agent_id.resolve_hook_agent_id(payload))
+        actor = _agent_id.resolve_hook_agent_id(payload)
+        decision = _check_agents_server_continuation_target(session_id, tool_input, actor=actor)
+        if decision.allow and tool_name in _AGENTS_SERVER_SEND_TOOLS and not is_codex_payload(payload):
+            updated = send_delivery_ids.reserve(session_id, tool_input, actor)
+            if updated is not None:
+                return dataclasses.replace(decision, updated_input=updated)
+        return decision
     if tool_name.endswith("__start") and not is_codex_payload(payload):
         updated = start_observation_input(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
         return dataclasses.replace(launch, allow=True, updated_input=updated)

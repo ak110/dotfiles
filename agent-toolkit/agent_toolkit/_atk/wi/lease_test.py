@@ -722,3 +722,161 @@ def test_delegate_that_is_not_the_supervisor_is_still_a_delegate_owner() -> None
     environ = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "lane", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}
     held = lease.acquire(_NOW, environ, lease.Context(supervisor_id=lambda: "supervisor", conversation_process=lambda _s: None))
     assert (held.kind, held.session) == (lease.Kind.DELEGATE, "lane")
+
+
+def test_delegator_continues_across_rotated_orchestrator_under_running_supervisor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """完成条件2・3: 交代で停止したオーケストレーター起動のレーン担当はスーパーバイザー稼働中は継続し、
+    スーパーバイザー交代後とprocess-loop外は終了としてinboxへ戻る。  pyfltr: allow-comment
+    """
+    import types
+
+    session_registry = lease.session_registry
+
+    reg_dir = tmp_path / "registry"
+    reg_dir.mkdir()
+    monkeypatch.setattr(session_registry, "registry_directory", lambda: reg_dir)
+    (reg_dir / "lane-a.json").write_text(
+        '{"launcher_session_id": "orch-old", "released_reason": "retention_expired"}\n', encoding="utf-8"
+    )
+    (reg_dir / "orch-old.json").write_text('{"launcher_session_id": "sup-1", "released_reason": "stopped"}\n', encoding="utf-8")
+    (reg_dir / "sub-b.json").write_text(
+        '{"launcher_session_id": "mid-stopped", "released_reason": "retention_expired"}\n', encoding="utf-8"
+    )
+    (reg_dir / "mid-stopped.json").write_text(
+        '{"launcher_session_id": "parent-conv", "released_reason": "stopped"}\n', encoding="utf-8"
+    )
+
+    def _resolve(session_id: str) -> typing.Any:
+        if session_id == "orch-old":
+            return types.SimpleNamespace(state=session_registry.Resolution.RELEASED, released_reason="stopped")
+        if session_id == "mid-stopped":
+            return types.SimpleNamespace(state=session_registry.Resolution.RELEASED, released_reason="stopped")
+        if session_id == "parent-conv":
+            return types.SimpleNamespace(state=session_registry.Resolution.RUNNING, released_reason=None)
+        return types.SimpleNamespace(state=session_registry.Resolution.MISSING, released_reason=None)
+
+    monkeypatch.setattr(session_registry, "resolve", _resolve)
+
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-1", True))
+    assert lease._delegator_continues("lane-a") is True  # noqa: SLF001
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-1", False))
+    assert lease._delegator_continues("lane-a") is None  # noqa: SLF001
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-2", True))
+    assert lease._delegator_continues("lane-a") is False  # noqa: SLF001
+    assert lease._delegator_continues("sub-b") is False  # noqa: SLF001
+
+
+def test_transfer_deferred_owners_protects_wi_after_lane_delegate_is_stopped(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """完成条件1: 延期adoptの所有移転はprocess-loop配下ではprocess_loopへ、外では統合を許可した会話へ移す。
+
+    pyfltr: allow-comment
+    """
+    notes = tmp_path / "notes"
+    entry = notes / "2026" / "12" / _NAME
+    entry.parent.mkdir(parents=True)
+    lane_owner = _owner(host=lease.host_name(), kind=lease.Kind.DELEGATE, session="lane-stopped")
+    _write(notes, lane_owner)
+
+    reg_dir = tmp_path / "registry"
+    reg_dir.mkdir()
+    monkeypatch.setattr(lease.session_registry, "registry_directory", lambda: reg_dir)
+    (reg_dir / "orch-gen.json").write_text('{"launcher_session_id": "sup-1"}\n', encoding="utf-8")
+
+    transferred = lease.transfer_deferred_owners(
+        notes,
+        [_NAME],
+        now=_NOW,
+        environ={
+            "CLAUDECODE": "1",
+            "CLAUDE_CODE_SESSION_ID": "lane-stopped",
+            "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+            "AGENT_TOOLKIT_OWNER_SESSION": "orch-gen",
+        },
+        context=lease.Context(supervisor_id=lambda: "sup-1", conversation_process=lambda _s: None),
+    )
+    assert transferred == (_NAME,)
+    parsed = lease.parse_frontmatter(entry.read_text(encoding="utf-8"))
+    assert parsed is not None
+    new_holder = lease.holder_of(parsed[0])
+    assert isinstance(new_holder, lease.Owner)
+    assert (new_holder.kind, new_holder.session) == (lease.Kind.PROCESS_LOOP, "sup-1")
+    observer = dataclasses.replace(_observer(registry="stopped", supervisor=("sup-1", True)), host=lease.host_name())
+    verdict = lease.judge(new_holder, now=_LATER, observer=observer)
+    assert (verdict.action, verdict.status) == (_KEEP, _ALIVE)
+
+    notes_outside = tmp_path / "notes-outside"
+    entry_outside = notes_outside / "2026" / "12" / _NAME
+    entry_outside.parent.mkdir(parents=True)
+    _write(notes_outside, lane_owner)
+    transferred_outside = lease.transfer_deferred_owners(
+        notes_outside,
+        [_NAME],
+        now=_NOW,
+        environ={
+            "CLAUDECODE": "1",
+            "CLAUDE_CODE_SESSION_ID": "lane-stopped",
+            "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+            "AGENT_TOOLKIT_OWNER_SESSION": "interactive-parent",
+        },
+        context=lease.Context(supervisor_id=lambda: "sup-1", conversation_process=lambda _s: None),
+    )
+    assert transferred_outside == (_NAME,)
+    parsed_outside = lease.parse_frontmatter(entry_outside.read_text(encoding="utf-8"))
+    assert parsed_outside is not None
+    outside_holder = lease.holder_of(parsed_outside[0])
+    assert isinstance(outside_holder, lease.Owner)
+    assert (outside_holder.kind, outside_holder.session) == (lease.Kind.CONVERSATION, "interactive-parent")
+
+
+def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_stop(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """完成条件1: lane_integrationの最終化経路で延期adoptの所有がprocess_loopへ移り、レーンstop後もprocessingを保つ。
+
+    pyfltr: allow-comment
+    """
+    import json
+
+    from agent_toolkit._testing import lane_support, wi_entry_files
+    from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
+
+    repo, selected, record = lane_support._create(tmp_path, monkeypatch, capsys)  # noqa: SLF001
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    wi_name = "20261023-000000-001.md"
+    notes = tmp_path / "notes"
+    wi_path = notes / "2026" / "10" / wi_name
+    lane_owner = _owner(host=lease.host_name(), kind=lease.Kind.DELEGATE, session="lane-worker")
+    parsed_init = lease.parse_frontmatter(wi_path.read_text(encoding="utf-8"))
+    assert parsed_init is not None
+    init_data, init_body = parsed_init
+    init_data[lease.KEY] = lane_owner.to_frontmatter()
+    wi_path.write_text(lease.serialize_frontmatter(init_data, init_body), encoding="utf-8")
+
+    head = git_repository.commit_all(worktree, f"延期成果\n\nWI: {wi_name}")
+    wi_entry_files.append_observation_resume(notes, wi_name, head)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"plans": [], "wis": [{"name": wi_name, "commands": []}]}), encoding="utf-8")
+
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "lane-worker")
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "sup-live")
+    monkeypatch.setattr(lease, "_supervisor_id", lambda: "sup-live")
+
+    code, result, stderr = lane_support._invoke(capsys, *_integration_args(record, repo, manifest, head))  # noqa: SLF001
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert result["results"]["deferred-owner-transfer"]["transferred"] == [wi_name]
+
+    parsed_after = lease.parse_frontmatter(wi_path.read_text(encoding="utf-8"))
+    assert parsed_after is not None
+    after_holder = lease.holder_of(parsed_after[0])
+    assert isinstance(after_holder, lease.Owner)
+    assert (after_holder.kind, after_holder.session) == (lease.Kind.PROCESS_LOOP, "sup-live")
+    observer = dataclasses.replace(_observer(registry="stopped", supervisor=("sup-live", True)), host=lease.host_name())
+    verdict = lease.judge(after_holder, now=_LATER, observer=observer)
+    assert (verdict.action, verdict.status) == (_KEEP, _ALIVE)

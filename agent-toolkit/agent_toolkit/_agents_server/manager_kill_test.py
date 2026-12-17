@@ -437,3 +437,128 @@ async def test_kill_during_recovery_interrupts_resumed_turn(tmp_path: pathlib.Pa
         assert response["kill_requested"] is True
         assert backend.interrupt_calls == 1
         assert "thread-1" not in manager._recovery_targets
+
+
+@pytest.mark.asyncio
+async def test_stop_and_expired_kill_handle_owned_and_foreign_terminal_executors(tmp_path: pathlib.Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    from agent_toolkit._common import session_registry
+    from agent_toolkit._common.next_action import ActionableError
+
+    procs: list[subprocess.Popen[bytes]] = []
+
+    def _spawn_sleeper() -> tuple[subprocess.Popen[bytes], session_registry.ProcessIdentity]:
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        procs.append(proc)
+        ident = session_registry.ProcessIdentity.of(proc.pid)
+        assert ident is not None
+        return proc, ident
+
+    def _register_terminal(
+        session_id: str,
+        executor: session_registry.ProcessIdentity,
+        *,
+        foreign_owner: session_registry.ProcessIdentity | None = None,
+    ) -> None:
+        owner = foreign_owner or session_registry.owner_process()
+        assert owner is not None
+        session_registry.publish(
+            session_id,
+            state=session_registry.PublicationState.RESULT_COMPLETED,
+            engine="claude",
+            cwd=str(tmp_path),
+            turn_seq=1,
+            processes=(owner, executor),
+        )
+        if foreign_owner is not None:
+            record_file = session_registry.registry_directory() / f"{session_id}.json"
+            data = json.loads(record_file.read_text(encoding="utf-8"))
+            data["server_instance"] = "other-server-instance"
+            record_file.write_text(json.dumps(data), encoding="utf-8")
+
+    try:
+        proc_stop, ident_stop = _spawn_sleeper()
+        proc_kill, ident_kill = _spawn_sleeper()
+        proc_foreign, ident_foreign = _spawn_sleeper()
+
+        async with _manager_with_fake("claude") as (manager, _):
+            _register_terminal("owned-stop-1", ident_stop)
+            _register_terminal("owned-kill-1", ident_kill)
+            _register_terminal("foreign-1", ident_foreign, foreign_owner=ident_foreign)
+            await manager.stop("owned-stop-1")
+            assert "owned-stop-1" in manager.stopped_sessions
+            assert proc_stop.wait() is not None
+
+            manager.stopped_sessions["owned-kill-1"] = state.SessionResumeState(
+                session_id="owned-kill-1",
+                cwd=str(tmp_path),
+                model=None,
+                effort=None,
+                engine="claude",
+                status="completed",
+                turn_seq=1,
+            )
+            killed = await manager.kill("owned-kill-1", timeout=0, force=True)
+            assert killed["status"] == "expired"
+            assert killed["kill_requested"] is True
+            assert proc_kill.wait() is not None
+
+            with pytest.raises(ActionableError, match="still alive outside this agents_server"):
+                await manager.stop("foreign-1")
+            manager.stopped_sessions["foreign-1"] = state.SessionResumeState(
+                session_id="foreign-1",
+                cwd=str(tmp_path),
+                model=None,
+                effort=None,
+                engine="claude",
+                status="completed",
+                turn_seq=1,
+            )
+            foreign_kill = await manager.kill("foreign-1", timeout=0, force=True)
+            assert foreign_kill["status"] == "expired"
+            assert foreign_kill["kill_requested"] is False
+            assert "別のagents_serverが所有するプロセス" in foreign_kill["stop_skipped_reason"]
+            assert "next_action" in foreign_kill
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+@pytest.mark.asyncio
+async def test_kill_terminates_running_claude_session_without_owner_task(tmp_path: pathlib.Path) -> None:
+    """所有タスクも残留CLIもない実行中Claude担当をkillでinterrupted終端し、list/show終了済みとstop受理を確認する。
+
+    pyfltr: allow-comment
+    """
+    async with (
+        server_manager.AgentsServerManager() as manager,
+        claude_backend.ClaudeServerManager(manager.sessions, manager._condition) as backend,
+    ):
+        install_backend(manager, "claude", backend)
+        session = state.SessionState("claude-ownerless", str(tmp_path), engine="claude")
+        manager.sessions[session.session_id] = session
+        # _channels にも _residual_processes にも無い状態を再現する。  # pyfltr: allow-comment
+        assert session.session_id not in backend._channels
+        assert session.session_id not in backend._residual_processes
+
+        killed = await manager.kill(session.session_id, timeout=5)
+        assert killed["status"] == "interrupted"
+        assert killed["kill_requested"] is True
+        assert session.terminal is True
+        assert session.status == "interrupted"
+
+        active_listed = await manager.list_sessions()
+        assert all(item["session_id"] != session.session_id for item in active_listed["sessions"])
+        listed = await manager.list_sessions(include_terminated=True)
+        entry = next(item for item in listed["sessions"] if item["session_id"] == session.session_id)
+        assert entry["status"] == "interrupted"
+        shown = await manager.show_session(session.session_id)
+        assert shown["status"] == "interrupted"
+
+        await manager.stop(session.session_id)
+        assert session.session_id in manager.stopped_sessions

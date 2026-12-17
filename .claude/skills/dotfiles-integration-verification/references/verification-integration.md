@@ -23,7 +23,7 @@
    レーン固有の検証は、統合時の検証が覆わない検証（受入の操作、統合時の検証がpytestで実行しない、変更モジュールを使う試験など）とし、なければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
    Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）の変更では、`scripts/lane_pytest_impact.py`で試験を実行する。
    手順は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」の手順4にある。
-   その実行結果か、終了3の後に通した全件・候補CIの結果を`verification`へ含める（統合時の検証`--integration`は候補HEADの成功記録が無いと不合格にする）。
+   その実行結果か、終了3の後に通した全件・候補CIの結果を`verification`へ含める（統合時の検証`--integration`は候補HEADの成功記録が無いと不合格にする。ただし変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
    担当は統合の種類によらず、レーン固有の検証を統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
    統合の種類で変わるのは、その後のCLIの実行だけである。
    既定の統合ではmanifestの`verification`に入れず、CLIは実行しない。

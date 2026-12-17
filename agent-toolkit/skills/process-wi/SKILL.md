@@ -13,7 +13,7 @@ description: >
 公開の実行者は本書「公開の時機と単位（オーケストレーターの判断基準）」だけが定める。
 手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`である。
 継続して処理するときはprocess-loop（`atk wi process-loop run`）のオーケストレーターが選定と配分を担い、起動したレーン担当は`exec`の役割文書と本書のレーン工程に従う。
-CLIの引数・入力ファイルの書式・出力の欄は文書に写さない。
+CLIの引数・入力ファイルの書式・出力の欄は文書に写さない（process-loopのオーケストレーターが繰り返す操作だけは、ヘルプを開く応答を減らすため`agent-toolkit:process-loop/SKILL.md`「応答の回数を減らす」に書き、その操作はそちらに従う）。
 `atk <コマンド> --help`、入力検査のエラーが示す次の操作、雛形の出力に従う。
 
 ## モード
@@ -237,6 +237,9 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
   画面以外の公開インターフェースの新設・変更があれば、usage-trialの要否の判定と、試行した場合は指摘ごとの採否と再試行の記録がある。
 - 採否と延期が確定し、`adopt`するWIの対応commitが統合先に残る（充足済みは、件名やメモでなく、対応commitが触れたファイルの以後の履歴に撤回や同じ箇所の書き換えがないか、完成条件の試験の現HEADでの成功で確かめる）。
   中断時の一時commitが含まれない。
+- 未完了のWIのtrailerを持つcommitを統合へ含める場合は、統合の指示の`AWI終了区分`（`延期adopt`、`上流待ちで差し戻す`、`途中成果を送って処理を続ける`）に従ってmanifestへ記す。
+  書式は`agent-toolkit:process-wi/references/integration.md`「AWI終了区分」に従う。
+  指定がない場合や未完了の実態と合わない場合は委譲元へ確認して確定し、いずれの区分にも当たらない場合は統合範囲からcommitを外す（またはtrailerを外して再レビューする）。
 - 不具合単位を持つAWIは、`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3で照合した結果を採用メモで`## 処理結果`に残し、満たさなければ`adopt`しない（実行レビューを起動しない経路を含む）。
 - 警告（hookや検査が操作を止めずに出す指摘）を加えるか変えたAWIは、`adopt`の採用メモに`監視: source=<発火元>[,<発火元>...]`の行を残す（延期adoptの後の採用も同じ）。
   発火元は`atk run-script warning-count`の`--source`に渡す名前で、振り返りがこの行から発火を数える。

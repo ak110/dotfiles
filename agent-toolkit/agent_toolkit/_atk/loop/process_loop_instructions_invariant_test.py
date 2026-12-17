@@ -13,7 +13,7 @@ import re
 import shlex
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import periodic, supervisor_lines
+from agent_toolkit._atk.loop import periodic, supervisor_inbox, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
 
 _SKILLS = [
@@ -65,7 +65,14 @@ def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
 def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> None:
     queue = next(job for job in periodic.JOBS if job.key == "queue")
     line = supervisor_lines.periodic_line(queue, None)
-    assert "atk wi list --help" in line
+    assert "atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pullで" in line
     assert "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う" in line
     assert "割り当てる" not in line
     assert line.endswith("atk wi process-loop periodic-done queueで記録する。")
+
+
+def test_phase_headings_match_the_lane_role() -> None:
+    """レーン担当が相の報告の後に返す見出しと、報告済みの終了の判定が使う見出しが一致する。  pyfltr: allow-comment"""
+    role = pathlib.Path(__file__).resolve().parents[3] / "skills" / "delegate" / "roles" / "exec.subagent.md"
+    line = next(line for line in role.read_text(encoding="utf-8").splitlines() if "相の見出し（" in line)
+    assert set(re.findall(r"`([^`]+完了)`", line)) == supervisor_inbox.PHASE_HEADINGS

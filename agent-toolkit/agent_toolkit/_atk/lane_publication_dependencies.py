@@ -105,6 +105,32 @@ def returned_to_inbox(rows: dict[str, Any], processed: Iterable[str]) -> dict[st
     return returned
 
 
+def returned_without_commits(
+    rows: dict[str, Any],
+    processed: Iterable[str],
+    trailers: dict[str, set[str]],
+    sent: set[str],
+) -> set[str]:
+    """`commands`の最後が`return-to-inbox`または`hold`で、送信範囲にtrailerの無い処置済みWIを返す。  pyfltr: allow-comment"""
+    excluded: set[str] = set()
+    for wi in processed:
+        if trailers.get(wi, set()) & sent:
+            continue
+        row = rows.get(wi)
+        if not isinstance(row, dict):
+            continue
+        commands = row.get("commands")
+        if not isinstance(commands, list) or not commands:
+            continue
+        parsed = _atk_wi_subcommand(commands[-1])
+        if parsed is None:
+            continue
+        subcommand, sub_args = parsed
+        if subcommand in {"return-to-inbox", "hold"} and _returns_wi_to_inbox(sub_args, wi):
+            excluded.add(wi)
+    return excluded
+
+
 def read_wi(
     notes: pathlib.Path, revision: str, wi: str, files: dict[pathlib.Path, bytes] | None = None
 ) -> tuple[dict[str, object], str, str | None, str, str]:
@@ -222,12 +248,14 @@ def check_dependencies(
     parts: dict[tuple[str, str], PublishedPart],
     files: dict[pathlib.Path, bytes],
     returned: dict[str, set[str]] | None = None,
+    partial_continues: set[str] | None = None,
 ) -> list[str]:
     used: set[tuple[str, str]] = set()
     visiting: set[str] = set()
     checked: set[tuple[str, bool, str | None, bool]] = set()
     selected = set(names)
     returned_map = returned or {}
+    partial_set = partial_continues or set()
     if included - selected:
         raise ValueError(
             f"公開差分に別のWIが含まれる: {', '.join(sorted(included - selected))}。"
@@ -263,7 +291,16 @@ def check_dependencies(
                 or not lane_deferred._matches_observation(text, previous[wi])
             ):
                 raise ValueError(f"前便の延期と最新の観測再開記録が一致しない: {wi}")
-        elif wi in returned_map and status in {WI_STATE_INBOX, WI_STATE_HOLD} and wi in selected and wi in included:
+        elif (
+            wi in returned_map
+            and status in {WI_STATE_INBOX, WI_STATE_HOLD}
+            and wi in selected
+            and wi in included
+            or wi in partial_set
+            and status in {WI_STATE_PROCESSING, WI_STATE_INBOX}
+            and wi in selected
+            and wi in included
+        ):
             pass
         elif status not in {"adopted", "rejected"} and not (status == "processing" and wi in selected and wi in included):
             if status in {WI_STATE_INBOX, WI_STATE_HOLD} and wi in selected and wi in included:

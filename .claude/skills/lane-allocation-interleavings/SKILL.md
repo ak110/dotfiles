@@ -1,5 +1,5 @@
 ---
-verified-digest: 210d85362b30c02e307e97a9f6f8165cba81424c1f6926292425c25bb8ef6fab
+verified-digest: 11cff62a44eec6e534413d14a38115114b69fcd1b2d2fd2adfc7b36d99b957be
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -158,6 +158,10 @@ Windowsでは変更前後ともに、状態を復元する試験準備の `FileE
 その後、Linuxで全10シナリオ（18.87秒）と変異`conversation-owner`（2.0秒）を再実行し、違反はなく変異も検出された。
 2026年12月17日、`check-lane-publication`が最終化済みmanifestの`commands`で上流待ちへ差し戻した`混在`のWIとその追加依存を判別する変更（`lane_publication.py`）の後に全10シナリオ（56通り）を再実行し、違反はなかった。
 割当・排他・回収の経路は変えておらず、差し戻しWIの統合から公開前検収までの通し試験は`process_flow_returned_publication_e2e_test.py`で確かめる。
+同日、ローカルレーン資源の書込保護・所有判定（同一ホスト限定）と統合対象検査（ホスト不問）を分離した（`lane_records.py`・`lane_create.py`・`lane_integration.py`、WI 20261216-183005-001）。
+あわせて、他会話リースWIをbranchを動かさずに割当から外す縮小経路と、手動統合後の`lane_publication._finalized`の欠損診断を追加した。
+Linuxで全10シナリオ（56通り、16.59秒）と変異`conversation-owner`（1.7秒）を再実行し、違反はなく変異も検出された。
+別ホスト・同一ホスト他会話リースの縮小・回収・統合・所有判定と手動統合後の公開前検査は`lane_foreign_lease_test.py`で確かめる。
 
 ## 検査が働く証拠
 

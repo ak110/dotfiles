@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
+import datetime
 import json
 import pathlib
 import re
@@ -15,6 +15,9 @@ from agent_toolkit._atk import lane_deferred, lane_publication, plans_wi_review,
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk.wi import lease as _wi_lease
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
+from agent_toolkit._plan import locations as _plan_locations
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -301,7 +304,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
         record = json.loads(path.read_text(encoding="utf-8"))
         if record["record_path"] != str(path):
             raise ValueError("統合するレーンの登録の所在が記録と異なる")
-        _lane_records.require_writable(record, callers)
+        _lane_records.require_integrable_leases(record, callers)
         args.target_branch = args.target_branch or record["base_branch"]
         if args.target_branch != record["base_branch"]:
             raise ValueError("統合先branchが所有登録と異なる")
@@ -321,7 +324,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 or candidate["base_branch"] != record["base_branch"]
             ):
                 raise ValueError("合成候補の登録の所在・リポジトリ・統合先branchが一致しない")
-            _lane_records.require_writable(candidate, callers)
+            _lane_records.require_integrable_leases(candidate, callers)
             worktree = _lane_integration_input.assert_integration_tree(
                 candidate, target, args.target_branch, target_state=False
             )
@@ -366,9 +369,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             }
             if candidate_path != path:
                 identity["candidate_record"] = str(candidate_path)
-            return identity, hashlib.sha256(
-                json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")
-            ).hexdigest()
+            return identity, _lane_integration_input.integration_input_digest(identity)
 
         def requires_verification(candidate_manifest: dict[str, typing.Any]) -> bool:
             """mergeが要る新しい統合（最終化済みの次の統合を含む）かを統合状態の保存前に判定する。  pyfltr: allow-comment"""
@@ -681,6 +682,27 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                             timeout=record["procedure_timeout"],
                         )
             processed = _lane_integration_input.processed_wis(manifest)
+            if "deferred-owner-transfer" not in state["completed"]:
+                deferred_candidates = lane_deferred.observed_deferred_wis(
+                    manifest,
+                    set(_lane_records.allocation(record)["lane_wis"]),
+                    target,
+                    state["integrated_head"],
+                )
+                deferred_names = sorted(
+                    name
+                    for name, (wi_state, commit) in deferred_candidates.items()
+                    if wi_state == WI_STATE_PROCESSING and not _lane_records.is_ancestor(target, commit, state["target_head"])
+                )
+                if deferred_names:
+                    transferred = _wi_lease.transfer_deferred_owners(
+                        _plan_locations.private_notes_root(),
+                        deferred_names,
+                        now=datetime.datetime.now(datetime.UTC),
+                    )
+                    state.setdefault("results", {})["deferred-owner-transfer"] = {"transferred": list(transferred)}
+                state["completed"].append("deferred-owner-transfer")
+                _lane_records.save(path, record)
             if processed and not manifest["plans"] and "wi-review-archive" not in state["completed"]:
                 plans_wi_review.archive_lane_review(record["initial_head"], [row["name"] for row in manifest["wis"]])
                 state["completed"].append("wi-review-archive")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import math
 import pathlib
@@ -14,6 +15,11 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common import display_time
 lazy from agent_toolkit._atk import lane_deferred, lane_publication
+
+
+def integration_input_digest(identity: dict[str, typing.Any]) -> str:
+    """検証argvを保存用の形へ変換する前の統合入力を識別する。  pyfltr: allow-comment"""
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -62,10 +68,15 @@ def _input_rows(manifest: dict[str, typing.Any], name: str, issues: list[str]) -
             issues.append(f"{name}の名前が重複している: {row_name}")
         else:
             names.add(row_name)
-        if unknown := set(row) - {"name", "commands", "saved", "no_merge"}:
+        if unknown := set(row) - {"name", "commands", "saved", "no_merge", "partial_continue"}:
             issues.append(f"{label}の未対応の欄: {', '.join(sorted(unknown))}")
         if "no_merge" in row and not isinstance(row["no_merge"], bool):
             issues.append(f"{label}.no_mergeは真偽値で指定する")
+        if "partial_continue" in row:
+            if name != "wis" or not isinstance(row["partial_continue"], bool):
+                issues.append(f"{label}.partial_continueはwisの行に真偽値で指定する")
+            elif row["partial_continue"] and row.get("commands"):
+                issues.append(f"{label}.partial_continueを真にするときはcommandsを空配列にする")
         argvs = row.get("commands")
         commands.extend(_input_argvs(argvs, f"{label}.commands", issues))
         if name == "plans" and argvs == [] and isinstance(row_name, str):
@@ -184,6 +195,14 @@ def integration_input(
             or len(processed) != len(set(processed))
         ):
             issues.append("processed_wisはmanifestのwisに含まれるWI名だけを重複なしの配列で指定する")
+        elif isinstance(manifest.get("wis"), list):
+            partial = {
+                row["name"]
+                for row in manifest["wis"]
+                if isinstance(row, dict) and row.get("partial_continue") is True and isinstance(row.get("name"), str)
+            }
+            if overlap := sorted(set(processed) & partial):
+                issues.append(f"partial_continueを宣言したWIはprocessed_wisに入れない: {', '.join(overlap)}")
     if "lane_started_at" in manifest:
         try:
             started = lane_started_at(manifest["lane_started_at"])
