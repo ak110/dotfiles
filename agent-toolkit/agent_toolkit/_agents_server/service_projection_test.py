@@ -958,3 +958,26 @@ async def test_snapshot_patch_falls_back_to_full_snapshot_on_need_full_and_legac
     sessions["s-0"].set_progress("legacy-step")
     await writer.flush_sessions({"s-0"})
     assert legacy_ops == ["snapshot_patch", "snapshot"]
+
+
+@pytest.mark.asyncio
+async def test_pre_move_save_sends_only_selected_session_when_projection_members_match(tmp_path: pathlib.Path) -> None:
+    from agent_toolkit._agents_server.service_move_source import MoveSource
+
+    hub = _Hub(tmp_path)
+    sessions = {
+        name: state.SessionState(name, str(tmp_path), engine="codex", announced=True, status="running")
+        for name in ("first", "second")
+    }
+    writer = _writer(hub, sessions)
+    manager = AgentsServerManager(writer)
+    source = MoveSource(None, None, sessions["first"])
+    await source.save_control_state(manager)
+    sessions["first"].set_progress("moving")
+    sessions["second"].set_progress("stays here")
+    await source.save_control_state(manager)
+    sessions["third"] = state.SessionState("third", str(tmp_path), engine="codex", announced=True, status="running")
+    await source.save_control_state(manager)
+    assert [op for op, _ in hub.requests] == ["snapshot", "snapshot_patch", "snapshot"]
+    assert [item["session_id"]["value"] for item in hub.requests[1][1]["sessions"]] == ["first"]
+    assert {item["session_id"]["value"] for item in hub.requests[2][1]["sessions"]} == set(sessions)

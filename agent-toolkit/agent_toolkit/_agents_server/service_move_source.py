@@ -22,9 +22,11 @@ class MoveSource:
     auxiliary: dict = dataclasses.field(default_factory=dict)
 
     turn_seq: int = dataclasses.field(init=False)
+    turn_id: str | None = dataclasses.field(init=False)
 
     def __post_init__(self) -> None:
         self.turn_seq = self.session.turn_seq
+        self.turn_id = self.session.turn_id
 
     async def detach(self, gate: service_turns.TurnGate, *, source_is_current: bool) -> None:
         identifier = self.session.session_id
@@ -41,7 +43,7 @@ class MoveSource:
         if self.backend is not None and isinstance(task_sessions := getattr(self.backend, "_task_sessions", None), dict):
             tasks = [task for task, name in task_sessions.items() if name == identifier]
             await asyncio.gather(*tasks)
-        await manager.save_control_state()
+        await manager.save_session_state({identifier})
 
     async def packet(self, target: dict, parent: str, caller: dict) -> dict:
         return {
