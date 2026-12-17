@@ -804,14 +804,24 @@ def queued_task_results(*, items: Sequence[tuple[str, str | None]], agent_tasks:
     )
 
 
-def permission_denial(*, main_agent: bool, review_cancelled: bool = False) -> NoticeText:
+def permission_denial(*, main_agent: bool, review_cancelled: bool = False, tool_name: str = "") -> NoticeText:
     if review_cancelled:
+        body = (
+            templates.ASSEMBLY["PERMISSION_DENIAL_CANCELLED_BODY_WITH_TOOL"].format(tool_name=tool_name)
+            if tool_name
+            else templates.ASSEMBLY["PERMISSION_DENIAL_CANCELLED_BODY"]
+        )
         return NoticeText(
-            templates.ASSEMBLY["PERMISSION_DENIAL_CANCELLED_BODY"],
+            body,
             templates._PERMISSION_DENIAL_COMMON + templates.ASSEMBLY["PERMISSION_DENIAL_CANCELLED_GUIDANCE"],
         )
     guidance = templates.ASSEMBLY["PERMISSION_DENIAL_GUIDANCE" if main_agent else "PERMISSION_DENIAL_GUIDANCE_2"]
-    return NoticeText(templates.ASSEMBLY["PERMISSION_DENIAL_BODY"], templates._PERMISSION_DENIAL_COMMON + guidance)
+    body = (
+        templates.ASSEMBLY["PERMISSION_DENIAL_BODY_WITH_TOOL"].format(tool_name=tool_name)
+        if tool_name
+        else templates.ASSEMBLY["PERMISSION_DENIAL_BODY"]
+    )
+    return NoticeText(body, templates._PERMISSION_DENIAL_COMMON + guidance)
 
 
 def provisional_changes(*, path: str, skill: str, full: bool) -> str:
