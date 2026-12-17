@@ -151,6 +151,69 @@ def requires_impact_record(relative_paths: list[str]) -> bool:
     )
 
 
+def _changed_files(repo_root: pathlib.Path, left: str, right: str) -> set[str] | None:
+    """2つのcommit間で変更されたファイル集合を返す。取得失敗時はNone。  pyfltr: allow-comment"""
+    proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", left, right, "--")
+    if proc.returncode != 0:
+        return None
+    return {name for name in proc.stdout.split("\0") if name}
+
+
+def _clean_non_overlapping_merge_parent(
+    repo_root: pathlib.Path, commit: str, expected_second_parent: str | None, base_oid: str
+) -> str | None:
+    """非重複・手編集なしの2親取り込みマージなら第一親の完全OIDを返し、それ以外はNoneを返す。  pyfltr: allow-comment"""
+    parents_proc = _git(repo_root, "rev-list", "--parents", "-n", "1", commit)
+    if parents_proc.returncode != 0:
+        return None
+    parts = parents_proc.stdout.strip().split()
+    if len(parts) != 3:
+        return None
+    _, first_parent, second_parent = parts
+    if expected_second_parent is not None:
+        if second_parent != expected_second_parent:
+            return None
+    elif _git(repo_root, "merge-base", "--is-ancestor", second_parent, base_oid).returncode != 0:
+        return None
+    merge_base_proc = _git(repo_root, "merge-base", first_parent, second_parent)
+    if merge_base_proc.returncode != 0:
+        return None
+    merge_base = merge_base_proc.stdout.strip()
+    if not merge_base:
+        return None
+    first_files = _changed_files(repo_root, merge_base, first_parent)
+    second_files = _changed_files(repo_root, merge_base, second_parent)
+    if first_files is None or second_files is None or not first_files.isdisjoint(second_files):
+        return None
+    combined_proc = _git(repo_root, "diff-tree", "--cc", "--no-commit-id", "--name-only", "-r", commit)
+    if combined_proc.returncode != 0 or combined_proc.stdout.strip():
+        return None
+    return first_parent
+
+
+def _has_inherited_impact_success(repo_root: pathlib.Path, head: str, base_commit: str) -> bool:
+    """非重複・手編集なしの統合先取り込みマージに限り第一親側の成功記録を引き継ぐ。  pyfltr: allow-comment"""
+    base_proc = _git(repo_root, "rev-parse", "--verify", f"{base_commit}^{{commit}}")
+    if base_proc.returncode != 0:
+        return False
+    base_oid = base_proc.stdout.strip()
+    if not base_oid:
+        return False
+    current = head
+    expected_second: str | None = base_oid
+    seen: set[str] = set()
+    while current not in seen:
+        seen.add(current)
+        first_parent = _clean_non_overlapping_merge_parent(repo_root, current, expected_second, base_oid)
+        if first_parent is None:
+            return False
+        if has_impact_success(repo_root, first_parent):
+            return True
+        current = first_parent
+        expected_second = None
+    return False
+
+
 def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -> int:
     """統合時検証でPythonファイル・役割文書変更に対する範囲試験の成功記録を照合する。  pyfltr: allow-comment"""
     diff_proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_commit, "HEAD", "--")
@@ -161,7 +224,11 @@ def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -
         return 0
     head_proc = _git(repo_root, "rev-parse", "--verify", "HEAD")
     head = head_proc.stdout.strip()
-    if head_proc.returncode == 0 and head and has_impact_success(repo_root, head):
+    if (
+        head_proc.returncode == 0
+        and head
+        and (has_impact_success(repo_root, head) or _has_inherited_impact_success(repo_root, head, base_commit))
+    ):
         return 0
     print(
         f"統合の検証: 候補HEAD {head or '不明'} にPythonファイルまたは役割文書"

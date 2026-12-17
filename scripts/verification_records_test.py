@@ -191,3 +191,86 @@ def test_review_static_record_and_pre_push_enforcement(
     )
     assert completed.returncode == 0
     assert verification_records.has_impact_success(repo, newer_head)
+
+
+def _stub_precommit_checks(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path) -> None:
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(pyfltr_precommit, "_run_pyfltr", lambda *_args, **_kwargs: 0)
+    monkeypatch.setattr(pyfltr_precommit, "_run_whole_tree_linters", lambda *_args, **_kwargs: 0)
+    monkeypatch.setattr(pyfltr_precommit, "_run_tests", lambda *_args, **_kwargs: 0)
+    monkeypatch.setattr(pyfltr_precommit, "_run_marked_tests", lambda *_args, **_kwargs: 0)
+
+
+def test_integration_inherits_impact_record_across_clean_non_overlapping_target_merges(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, _initial = _init_repo(tmp_path)
+    run_git(repo, "checkout", "-b", "lane")
+    (repo / "src" / "mod.py").write_text("VALUE = 2\n", encoding="utf-8")
+    lane_tip = commit_all(repo, "lane python change")
+    verification_records.record_impact_success(repo, lane_tip, source="ci-candidate")
+
+    run_git(repo, "checkout", "develop")
+    (repo / "README.md").write_text("# develop advance 1\n", encoding="utf-8")
+    develop_1 = commit_all(repo, "develop advance 1")
+
+    run_git(repo, "checkout", "lane")
+    run_git(repo, "merge", "--no-ff", "--no-edit", develop_1)
+    _stub_precommit_checks(monkeypatch, repo)
+    assert pyfltr_precommit.main(["--integration", develop_1]) == 0, capsys.readouterr().err
+
+    # 連続する非重複・手編集なしの取り込みマージでも第一親側をたどって成功記録を引き継ぐ。  # pyfltr: allow-comment
+    run_git(repo, "checkout", "develop")
+    (repo / "README.md").write_text("# develop advance 2\n", encoding="utf-8")
+    develop_2 = commit_all(repo, "develop advance 2")
+    run_git(repo, "checkout", "lane")
+    run_git(repo, "merge", "--no-ff", "--no-edit", develop_2)
+    assert pyfltr_precommit.main(["--integration", develop_2]) == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["overlapping-files", "manual-edit-in-merge", "no-first-parent-record", "base-mismatch"],
+)
+def test_integration_rejects_merge_inheritance_when_conditions_fail(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+) -> None:
+    repo, initial = _init_repo(tmp_path)
+    run_git(repo, "checkout", "-b", "lane")
+    (repo / "src" / "mod.py").write_text("VALUE = 2\n", encoding="utf-8")
+    lane_tip = commit_all(repo, "lane change")
+    if case != "no-first-parent-record":
+        verification_records.record_impact_success(repo, lane_tip, source="ci-candidate")
+
+    run_git(repo, "checkout", "develop")
+    if case == "overlapping-files":
+        (repo / "src" / "mod.py").write_text("VALUE = 2\n# comment\n", encoding="utf-8")
+    else:
+        (repo / "README.md").write_text("# develop advance\n", encoding="utf-8")
+    develop_tip = commit_all(repo, "develop advance")
+
+    run_git(repo, "checkout", "lane")
+    if case == "overlapping-files":
+        merge_result = run_git(repo, "merge", "--no-ff", "--no-edit", develop_tip, check=False)
+        if merge_result.returncode != 0:
+            (repo / "src" / "mod.py").write_text("VALUE = 2\n# resolved\n", encoding="utf-8")
+            run_git(repo, "add", "src/mod.py")
+            run_git(repo, "commit", "--no-edit")
+    elif case == "manual-edit-in-merge":
+        run_git(repo, "merge", "--no-ff", "--no-commit", develop_tip)
+        (repo / "src" / "mod.py").write_text("VALUE = 99\n", encoding="utf-8")
+        run_git(repo, "add", "src/mod.py")
+        run_git(repo, "commit", "-m", "merge with manual edit")
+    else:
+        run_git(repo, "merge", "--no-ff", "--no-edit", develop_tip)
+
+    _stub_precommit_checks(monkeypatch, repo)
+    base_arg = initial if case == "base-mismatch" else develop_tip
+    assert pyfltr_precommit.main(["--integration", base_arg]) == 1
+    assert "範囲試験の成功記録が無い" in capsys.readouterr().err
