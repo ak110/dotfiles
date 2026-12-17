@@ -8,11 +8,12 @@
 `is_verification_operation`は検証・CIの実際の失敗を観測する対象を選ぶ。
 `full_reads.py`の全文取得の判定は退避出力の回収、レビュー返却の受領、スキルの`SKILL.md`の読取による起動の観測で共有する。
 
-- `operation_skills_observed`: `agent-basics:bugfix`、`agent-toolkit:intake-request`、`agent-basics:fetch-sources`の起動を、主体とスキルごとに最後の1件だけ保持する。
+- `operation_skills_observed`: 主体とスキルごとに、スキルの起動の最後の1件だけを保持する。
+  対象は`agent-basics:bugfix`、`agent-toolkit:intake-request`、`agent-basics:fetch-sources`、`agent-toolkit:draft-wi`である。
   `agent-basics:fetch-sources`の記録は、PreToolUseのX投稿の取得の案内（`fetch-sources-x-post`）が呼出主体ごとに参照する。
   PostToolUseが`Skill`（REPLの`tools.Skill`は`tool_use_id`が`repl_`の内側の呼び出しとして届く）と、`SKILL.md`の現在の全文を返した読取（Codexなど）を記録する。
   値は起動時点の直近のユーザー発話の`uuid`（Claude Codeのメインだけ）とセッション記録の長さ（バイト）で、是正の後か作業の起動の後かの判定に使う。
-  SessionStartの`clear`・`compact`で主体ごとに消し、`## 原因分析`の案内（`bugfix-root-cause`）を次の文脈で1回出せるようにする。
+  SessionStartの`clear`・`compact`で主体ごとに消し、`## 原因分析`の案内（`bugfix-root-cause`）と`draft-wi`を経ないAWIの保存の案内（`draft-wi-unread-add`）を次の文脈で1回出せるようにする。
 - `skill_launch_notices`: `skill_launch_advisor.py`が案内済みの対象を保持する。
   `correction`は是正の案内を出した直近のユーザー発話の`uuid`、`intake`は案内を出した`add-awi-by-user`の起動（`named_work_origin`と起動入力）である。
   PreToolUseとStopで同じ値を使い、同じ発話・起動へ2回目を出さない。

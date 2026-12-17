@@ -1,7 +1,7 @@
 """書込先と検証操作の解析と、操作の直前に起動を求めるスキルの案内。  pyfltr: allow-comment
 
 書込先と検証操作の解析は、成果作業と実際の失敗の観測にも使う。
-案内の表（`OPERATION_SKILLS`）は`agent-basics:bugfix`の原因分析の記述だけを持つ。
+案内の表（`OPERATION_SKILLS`）は、`agent-basics:bugfix`の原因分析の記述と、`agent-toolkit:draft-wi`を経ないAWIの保存を持つ。
 案内は主体と文脈（会話圧縮・clearで初期化）ごとに1回の非遮断の警告とし、起動を観測したスキルについては操作を判定しない。
 """
 
@@ -15,18 +15,21 @@ lazy from collections.abc import Callable, Sequence
 
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import write_targets
-lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
+lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects, extract_bash_invocations
 lazy from agent_toolkit._common.session_state import read_state, update_state
+lazy from agent_toolkit._common.shell_segments import extract_execution_segments
+lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
 lazy from agent_toolkit._common.uv_arguments import is_python_token
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import notice as _notice
 lazy from agent_toolkit._hooks import tool_input as _tool_input
-lazy from agent_toolkit._hooks.notice_text import ROOT_CAUSE_BUGFIX_NOT_STARTED
+lazy from agent_toolkit._hooks.notice_text import DRAFT_WI_NOT_READ, ROOT_CAUSE_BUGFIX_NOT_STARTED
 
 BUGFIX_SKILL = "agent-basics:bugfix"
 INTAKE_REQUEST_SKILL = "agent-toolkit:intake-request"
 FETCH_SOURCES_SKILL = "agent-basics:fetch-sources"
-_OBSERVED_SKILLS = (BUGFIX_SKILL, INTAKE_REQUEST_SKILL, FETCH_SOURCES_SKILL)
+DRAFT_WI_SKILL = "agent-toolkit:draft-wi"
+_OBSERVED_SKILLS = (BUGFIX_SKILL, INTAKE_REQUEST_SKILL, FETCH_SOURCES_SKILL, DRAFT_WI_SKILL)
 
 _ROOT_CAUSE_HEADING = re.compile(r"^## 原因分析[ \t]*$", re.MULTILINE)
 
@@ -38,6 +41,31 @@ def _is_root_cause_writing(tool_name: str, tool_input: dict) -> bool:
         return isinstance(command, str) and _ROOT_CAUSE_HEADING.search(command) is not None
     fields = _tool_input.new_content_fields(tool_name, tool_input)
     return fields is not None and any(_ROOT_CAUSE_HEADING.search(value) for _, value in fields)
+
+
+def _saves_awi(tokens: Sequence[str]) -> bool:
+    """`atk wi add`のうち、AWIを保存する呼び出しか。UWI・`--dry-run`・ヘルプは除く。  pyfltr: allow-comment"""
+    if tuple(tokens[1:3]) != ("wi", "add"):
+        return False
+    args = list(tokens[3:])
+    if {"--help", "-h", "--dry-run", "--type=uwi"} & set(args) or any(arg.startswith("--question-file") for arg in args):
+        return False
+    return not any(arg == "--type" and args[index + 1 : index + 2] == ["uwi"] for index, arg in enumerate(args))
+
+
+def _is_awi_save(tool_name: str, tool_input: dict) -> bool:
+    command = tool_input.get("command")
+    if tool_name not in ATK_SHELL_TOOLS or not isinstance(command, str):
+        return False
+    if tool_name == "Bash":
+        commands = (atk_advisory_tokens(invocation) for invocation in extract_bash_effects(command))
+    else:
+        commands = (
+            segment.tokens
+            for segment in extract_execution_segments(command)
+            if segment.resolved and is_atk_command(segment.tokens)
+        )
+    return any(_saves_awi(tokens) for tokens in commands)
 
 
 def written_paths(tool_name: str, tool_input: dict, cwd: str) -> list[str]:
@@ -119,10 +147,22 @@ class OperationSkill:
     source: str
     """案内の発行元。`atk run-script warning-count -- --source <名前>`で数える。  pyfltr: allow-comment"""
     matches: Callable[[str, dict, str], bool]
+    notice: Callable[[], _notice.NoticeText]
 
 
 OPERATION_SKILLS: tuple[OperationSkill, ...] = (
-    OperationSkill(BUGFIX_SKILL, "bugfix-root-cause", lambda name, data, _cwd: _is_root_cause_writing(name, data)),
+    OperationSkill(
+        BUGFIX_SKILL,
+        "bugfix-root-cause",
+        lambda name, data, _cwd: _is_root_cause_writing(name, data),
+        lambda: ROOT_CAUSE_BUGFIX_NOT_STARTED,
+    ),
+    OperationSkill(
+        DRAFT_WI_SKILL,
+        "draft-wi-unread-add",
+        lambda name, data, _cwd: _is_awi_save(name, data),
+        lambda: DRAFT_WI_NOT_READ,
+    ),
 )
 
 _OBSERVED_KEY = "operation_skills_observed"
@@ -146,7 +186,7 @@ def notices(payload: dict, tool_name: str, tool_input: dict, session_id: str) ->
             continue
         # pyfltr: allow-comment -- 同じ主体と文脈への再送は通知の指紋が止め、会話圧縮・clearで指紋ごと初期化される。
         text = _notice.warning_formatter(entry.source)(
-            ROOT_CAUSE_BUGFIX_NOT_STARTED,
+            entry.notice(),
             cause=entry.source,
             session_id=session_id,
             removable_cause=True,

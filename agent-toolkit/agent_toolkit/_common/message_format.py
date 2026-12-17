@@ -57,13 +57,14 @@ def _startup_message(text: str, source: str, kind: str) -> str | None:
 
 def delegation_delivery_body(text: str) -> str | None:
     text = text.strip()
-    for kind in ("plugin-resources", "caller-runtime"):
-        parsed = _auto_header(text)
-        if parsed is not None and _auto_kind(parsed[0]) == ("agent-toolkit", kind):
-            _, closing, rest = parsed[1].partition(_CLOSING_AUTO)
-            if not closing:
-                return None
-            text = rest.lstrip()
+    while parsed := _auto_header(text):
+        source, kind = _auto_kind(parsed[0])
+        if source != "agent-toolkit" or kind not in ("plugin-resources", "caller-runtime"):
+            break
+        _, closing, rest = parsed[1].partition(_CLOSING_AUTO)
+        if not closing:
+            return None
+        text = rest.lstrip()
     delivery, boundary, suffix = text.rpartition(f"{_CLOSING_AUTO}\n\n")
     if boundary and (advice := _startup_message(suffix, "agent-toolkit", "advice-request")) and _CLOSING_AUTO not in advice:
         text = delivery + _CLOSING_AUTO

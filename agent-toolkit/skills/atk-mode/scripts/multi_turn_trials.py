@@ -330,6 +330,8 @@ def _subject_command(args: argparse.Namespace, message: str) -> list[str]:
             *(["--resume", args.resume] if args.resume else []),
             message,
         ]
+    from agent_toolkit._common import subject_write_guard  # noqa: PLC0415
+
     # 書き込みは作業領域だけに限り、既定で書ける一時領域も外す。  pyfltr: allow-comment
     # 作業領域はGitの管理外のため、Gitの作業ツリーの確認を外す。  pyfltr: allow-comment
     options = [
@@ -341,12 +343,65 @@ def _subject_command(args: argparse.Namespace, message: str) -> list[str]:
         "sandbox_workspace_write.exclude_tmpdir_env_var=true",
         "-c",
         "sandbox_workspace_write.exclude_slash_tmp=true",
+        "-c",
+        subject_write_guard.codex_disable_agents_server_config(),
         *(["-m", args.model] if args.model else []),
         *(["-c", f'model_reasoning_effort="{args.effort}"'] if args.effort else []),
     ]
     if args.resume:
         return ["codex", "exec", "resume", *options, args.resume, message]
     return ["codex", "exec", *options, "-C", str(workspace), message]
+
+
+def _verify_codex_agents_server_guard(environment: dict[str, str], workspace: pathlib.Path) -> str | None:
+    from agent_toolkit._common import process_tree, subject_write_guard  # noqa: PLC0415
+
+    config_arg = subject_write_guard.codex_disable_agents_server_config()
+
+    def run_mcp(*subargs: str) -> tuple[Any, str | None]:
+        try:
+            proc = process_tree.run_with_timeout(
+                ["codex", "-c", config_arg, "mcp", *subargs],
+                cwd=workspace,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return None, f"codex mcp {' '.join(subargs)}を実行できない: {error}"
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()[:200]
+            return None, f"codex mcp {' '.join(subargs)}が終了コード{proc.returncode}で失敗した: {detail}"
+        try:
+            return json.loads(proc.stdout), None
+        except ValueError as error:
+            return None, f"codex mcp {' '.join(subargs)}の出力をJSONとして読めない: {error}"
+
+    listed, error = run_mcp("list", "--json")
+    if error is not None:
+        return error
+    if not isinstance(listed, list):
+        return "codex mcp list --jsonの出力が配列ではない"
+    server = next((row for row in listed if isinstance(row, dict) and row.get("name") == "agents_server"), None)
+    if server is None or server.get("enabled") is not True:
+        return None
+    details, error = run_mcp("get", "agents_server", "--json")
+    if error is not None:
+        return error
+    if not isinstance(details, dict):
+        return "codex mcp get agents_server --jsonの出力がオブジェクトではない"
+    disabled = details.get("disabled_tools")
+    if not isinstance(disabled, list):
+        return "agents_serverのdisabled_toolsが有効化されていない（プラグイン識別子かCodex設定を確認してください）"
+    missing = [name for name in subject_write_guard.AGENTS_SERVER_OPERATION_TOOLS if name not in disabled]
+    if missing:
+        return f"agents_serverのdisabled_toolsに操作が不足している: {', '.join(missing)}"
+    return None
 
 
 def _subject_reply(engine: str, lines: list[dict[str, Any]]) -> tuple[str | None, str | None]:
@@ -415,6 +470,10 @@ def _run_subject(args: argparse.Namespace) -> int:
     strip_inherited_venv(environment)
     mcp_environment.strip_conversation_context(environment)
     environment.pop(delegated_session.HANDOFF_PATH_ENV, None)
+    if args.engine == "codex":
+        guard_error = _verify_codex_agents_server_guard(environment, workspace)
+        if guard_error is not None:
+            return _not_launched(guard_error)
     stderr_path = args.record.with_name(args.record.name + ".stderr")
     with contextlib.ExitStack() as stack:
         try:
@@ -492,7 +551,7 @@ def main(argv: list[str] | None = None) -> int:
         description=(
             "評価対象（被験）を作業領域だけへ書き込める形で1ターン起動し、応答とsessionをJSONで表示する。"
             "Claudeは作業領域の外を指す編集とBashの書込、書込先を静的に確かめられないBash、担当の起動・追送・停止をPreToolUseのhookで拒否し、"
-            "Codexは書込を作業領域に限るsandboxで起動する。"
+            "Codexは書込を作業領域に限るsandboxとagents_serverの担当操作を無効化する設定（起動前に反映を確認）で起動する。"
             "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず、JSONも記録も出さずに"
             "標準エラーへ理由を示して終了コード3で終わる。"
             "記録を走査して作業領域の外への書き込み、書込先を確かめられないBashの実行、担当の操作の実行を見つけた時と、"

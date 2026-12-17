@@ -90,6 +90,14 @@ ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
     "`## 原因分析`を書く前に、この文脈で`agent-basics:bugfix`の起動を確認できない。",
     "`agent-basics:bugfix`を起動し、その手順で原因と類似見直しの範囲を確かめてから原因分析を書いてください。",
 )
+DRAFT_WI_NOT_READ = NoticeText(
+    "この文脈で`agent-toolkit:draft-wi`の起動を確認できないまま、`atk wi add`でAWIを保存しようとしている。",
+    "保存の前に`agent-toolkit:draft-wi`を起動し、「直接起草と独立した検収の選択」で起草者と検収者を決めてください。"
+    "ユーザーから起票を頼まれた場合は`add-awi-by-user`を使ってください。"
+    "保存を終えていたら、保存したAWIを同節の条件で判定し、当たれば独立した担当の検収に出して、"
+    "指摘を`atk wi edit`で反映してください"
+    "（別の担当が起草し委譲元が検収した原稿には重ねない）。",
+)
 CORRECTION_CLASSIFICATION_MISSING = NoticeText(
     "直近のユーザー発話への応答に、有効な`分類:`の行を確認できない。",
     "`agent-toolkit:atk-mode`「発話を受けた最初の応答」に従い、発話の理解に`分類:`の行を添えてください。",
@@ -685,14 +693,19 @@ ASSEMBLY: dict[str, str] = {
     "QUEUED_TASK_RESULTS_BODY_2": "完了済みのバックグラウンドタスクの通知が未配送である。\n{listed}",
     "QUEUED_TASK_RESULTS_FIX_2": "出力ファイルがある対象は全量を読み、工程を進めてください。出力先がない対象は次の手順で回復"
     "してください。",
-    "PERMISSION_DENIAL_GUIDANCE": " `classifier`の拒否を偽陽性と判断できる場合は、同書「偽陽性と判断できる拒否への対応」に従"
+    "PERMISSION_DENIAL_GUIDANCE": " 必須の検査・レビュー・監視を省くか代える操作の拒否は意図どおりの停止であり、"
+    "その省略の承認をユーザーへ求めず（UWIの選択肢にも入れない）、検査を保ったまま目的を達する方法を比べて選んでください。"
+    "それ以外の`classifier`の拒否を偽陽性と判断できる場合は、同書「偽陽性と判断できる拒否への対応」に従"
     "ってください。具体的な承認と実際の操作が一致し、既存の承認を適用できる時は質問しないでください。適用できなければ同じ操作"
     "を再試行せず、拒否の事実と偽陽性の根拠を伝え、同節の手順で認可を確かめてください。承認を得て実行した後は、回答の種類に"
     "よらず同節の手順6（同種の誤拒否への許可ルールの修正などの対策）まで行ってください。",
     "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。自分では質問や再試行をし"
     "ないでください。",
     "PERMISSION_DENIAL_BODY": "ホストがツール呼び出しを拒否した。",
+    "PERMISSION_DENIAL_BODY_WITH_TOOL": "前の`{tool_name}`の呼び出しをホストが拒否した（この呼び出しへの拒否ではない）。",
     "PERMISSION_DENIAL_CANCELLED_BODY": "同じ応答の別のツール入力が変わったため、ホストがツール呼び出しの判定を取り消した。",
+    "PERMISSION_DENIAL_CANCELLED_BODY_WITH_TOOL": "前の`{tool_name}`の呼び出しは、同じ応答の別のツール入力が変わったため、"
+    "ホストが判定を取り消した（この呼び出しへの拒否ではない）。",
     "PERMISSION_DENIAL_CANCELLED_GUIDANCE": " ホストの案内に従い、取り消された呼び出しを単独の応答で1回だけ出し直してください。"
     "この呼び出しが出し直しの場合と、既に出し直した場合は追加の操作は不要です。",
 }

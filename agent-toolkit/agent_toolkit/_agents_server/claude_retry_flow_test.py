@@ -537,9 +537,19 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
         cli.messages.put_nowait(_retry())
         await connect_started.wait()
         if switch_fails:
-            release_connect.set()
             owner._wait_timeouts["main"] = math.inf
+            session = owner.sessions[started["session_id"]]
+            terminal_during_init_log: list[bool] = []
+            original_public = claude._InitializationDiagnostic.public_async
+
+            async def inspect_during_init_log(self: Any) -> dict[str, Any]:
+                terminal_during_init_log.append(session.terminal)
+                return await original_public(self)
+
+            monkeypatch.setattr(claude._InitializationDiagnostic, "public_async", inspect_during_init_log)
+            release_connect.set()
             result = await owner.wait()
+            assert terminal_during_init_log == [False]
             assert result["status"] == "failed"
             assert "初期化失敗" in result["error"]["message"]
             assert result["error"]["cause"]["apiErrorStatus"] == 429
@@ -548,6 +558,48 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
             release_connect.set()
             result = await kill
             assert result["status"] == "interrupted"
+        assert cli.disconnected and resumed.disconnected
+
+
+@pytest.mark.asyncio
+async def test_api_switch_cancellation_terminates_session(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    configure_claude_payg(monkeypatch)
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
+    monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    cli = _RetryCLI("retry-flow")
+    resumed = _RetryCLI("retry-flow")
+    connect_started = asyncio.Event()
+
+    async def connect() -> None:
+        connect_started.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(resumed, "connect", connect)
+    clients = iter([cli, resumed])
+    async with (
+        manager.AgentsServerManager(None) as owner,
+        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
+    ):
+        install_backend(owner, "claude", backend)
+        started = await owner.start("claude:opus/medium", "処理", str(tmp_path))
+        cli.messages.put_nowait(_limit("seven_day"))
+        cli.messages.put_nowait(_retry())
+        session = owner.sessions[started["session_id"]]
+        while not session.claude_api_resume_pending:
+            await asyncio.sleep(0.01)
+        resume_task = asyncio.create_task(owner._resume_claude_wait(session, "再開"))
+        await connect_started.wait()
+        resume_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await resume_task
+        assert session.terminal
+        assert session.turn_completed
+        assert not session.awaiting_auto_resume
+        assert session.status == "failed"
+        assert session.error is not None
+        assert "CancelledError" in session.error["message"]
+        assert session.error["cause"]["apiErrorStatus"] == 429
         assert cli.disconnected and resumed.disconnected
 
 

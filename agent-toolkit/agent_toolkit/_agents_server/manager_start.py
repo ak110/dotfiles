@@ -152,25 +152,7 @@ def _clear_started_candidate(model_type: str, launch_kind: str, candidate: Model
     unavailable_candidates.clear_unavailable_candidate(model_type, launch_kind, candidate, now=now)
 
 
-def check_claude_quota(model_type: str) -> None:
-    if _config_resolution.PAYG_MODE.get() == "only":
-        return
-    override = CLAUDE_QUOTA_OVERRIDE.get()
-    if override and override.strip():
-        _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
-        return
-    role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
-    limit = connection_limit.current()
-    if limit is not None and limit.kind != "subscription":
-        return
-    if limit is None and _claude_connection.managed():
-        available = _claude_connection.candidates(role).connections
-        if role == "delegate" and available and available[0].kind == "credits":
-            available = api_credits.order(
-                available, lambda connection: connection.kind, engine="claude", guard_credit_file=available[0].api_env_file
-            )
-        if not available or available[0].kind != "subscription":
-            return
+def check_claude_subscription_quota(role: str) -> None:
     block = configured_model.claude_quota_block(
         refresh=lambda: _refresh_claude_quota(role), pace_exempt=manager_start_lifecycle.SUPERVISOR_LAUNCH.get()
     )
@@ -205,6 +187,28 @@ def check_claude_quota(model_type: str) -> None:
         scope="launch_engine",
         retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),
     )
+
+
+def check_claude_quota(model_type: str) -> None:
+    if _config_resolution.PAYG_MODE.get() == "only":
+        return
+    override = CLAUDE_QUOTA_OVERRIDE.get()
+    if override and override.strip():
+        _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
+        return
+    role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
+    limit = connection_limit.current()
+    if limit is not None and limit.kind != "subscription":
+        return
+    if limit is None and _claude_connection.managed():
+        available = _claude_connection.candidates(role).connections
+        if role == "delegate" and available and available[0].kind == "credits":
+            available = api_credits.order(
+                available, lambda connection: connection.kind, engine="claude", guard_credit_file=available[0].api_env_file
+            )
+        if not available or available[0].kind != "subscription":
+            return
+    check_claude_subscription_quota(role)
 
 
 def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:

@@ -36,6 +36,7 @@ def test_denied_repl_provides_approval_guidance_before_next_user_facing_call(tmp
     output = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]
     assert output.get("permissionDecision") != "deny"
     guidance = output["additionalContext"]
+    assert "前の`REPL`の呼び出しをホストが拒否した" in guidance
     assert "handle-permission-denial/SKILL.md" in guidance and "共通判断" in guidance and "具体的な承認" in guidance
     assert "同じ操作を再試行せず" in guidance and "拒否の事実と偽陽性の根拠" in guidance
     assert "承認を得て実行した後は、回答の種類によらず同節の手順6" in guidance, "実行後の再発防止まで案内する"
@@ -122,8 +123,33 @@ def test_cancelled_classifier_review_guides_a_single_isolated_retry(tmp_path, mo
     result = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]
     assert result.get("permissionDecision") != "deny"
     warning = result["additionalContext"]
+    assert "前の`REPL`の呼び出しは" in warning
     assert "判定を取り消した" in warning
+    assert "この呼び出しへの拒否ではない" in warning
     assert "単独の応答で1回だけ" in warning
     assert "既に出し直した場合は追加の操作は不要" in warning
     assert not any(text in warning for text in ("同じ操作を再試行せず", "委譲元へ報告してください", "AskUserQuestion"))
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
+
+
+def test_permission_denied_records_raw_reason_in_pending_state(tmp_path: pathlib.Path) -> None:
+    raw_reason = "The server-side auto mode classifier gave no verdict for Bash: custom-reason"
+    assert not _hook(
+        "posttooluse",
+        tmp_path,
+        hook_event_name="PermissionDenied",
+        tool_name="Bash",
+        tool_input={"command": "pwd"},
+        tool_use_id="raw-reason-id",
+        reason=raw_reason,
+    )
+    state_files = list(tmp_path.rglob("*.json"))
+    recorded = [
+        entry
+        for path in state_files
+        for entry in (json.loads(path.read_text(encoding="utf-8")).get("pending_permission_denials") or [])
+        if isinstance(entry, dict) and entry.get("tool_use_id") == "raw-reason-id"
+    ]
+    assert len(recorded) == 1
+    assert recorded[0]["tool"] == "Bash"
+    assert recorded[0]["reason"] == raw_reason

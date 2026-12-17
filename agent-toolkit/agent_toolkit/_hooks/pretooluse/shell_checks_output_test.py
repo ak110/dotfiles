@@ -119,6 +119,25 @@ def test_search_guidance_shortens_after_delivery_and_keeps_changed_diagnosis() -
     assert "検索パターンとパスだけ" in _additional_context(other)
 
 
+def test_atk_output_loss_shows_the_repeat_count_for_another_command() -> None:
+    """`atk`の出力を後段へ渡す操作を別のコマンドで繰り返すと、2回目の警告が回数と未処置を示す。  pyfltr: allow-comment"""
+    session_id = "atk-output-loss-repeat"
+    first = _additional_context(
+        _run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk wi list | head"}})
+    )
+    second = _additional_context(
+        _run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk agents list | head -c 3000"}})
+    )
+    assert "直接受領できない" in first and "回目" not in first
+    assert "直接受領できない" in second and "この原因の警告は2回目" in second
+    plain = _additional_context(_run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk wi list"}}))
+    assert "直接受領できない" not in plain
+    again = _additional_context(
+        _run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk wi show x.md | tail"}})
+    )
+    assert "直接受領できない" in again and "処置したが" in again, "パイプなしの実行を処置として扱う"
+
+
 class TestBashAtkOutputLoss:
     @pytest.mark.parametrize(
         "command",

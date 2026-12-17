@@ -508,14 +508,18 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     turn_seq=session.turn_seq,
                     api_env_file=session.claude_api_env_file,
                     existing_session=session,
+                    finish_on_init_error=False,
                 )
-            except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
+            except BaseException as exc:  # noqa: BLE001  # 失敗・取り消しをsessionのerrorへ記録する
                 session.clear_hold()
                 session.status = pending["status"]
                 session.agent_message = pending["agent_message"]
                 session.error = {"message": f"{type(exc).__name__}: {exc}", "cause": pending["error"]}
                 session.record_turn_completed()
                 session.touch()
+                await self._notify_waiters()
+                if not isinstance(exc, Exception):
+                    raise
             finally:
                 prompt.close()
 

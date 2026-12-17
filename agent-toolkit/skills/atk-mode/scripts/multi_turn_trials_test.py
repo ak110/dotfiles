@@ -722,3 +722,87 @@ def test_run_counts_denial_once_and_only_successful_skill(tmp_path: pathlib.Path
         value = json.loads(_subject_run(workspace, message, record).stdout)
         assert value["atk_mode_invoked"] is expected
         assert [d["count"] for d in value["denied_operations"]] == [1]
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location("multi_turn_trials_codex_test", SCRIPT)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_codex_subject_command_disables_agents_server_operations_for_new_and_resume(tmp_path: pathlib.Path) -> None:
+    from agent_toolkit._common import subject_write_guard
+
+    module = _load_module()
+    expected = subject_write_guard.codex_disable_agents_server_config()
+    for resume in (None, "thread-123"):
+        args = type("Args", (), {"engine": "codex", "workspace": tmp_path, "model": None, "effort": None, "resume": resume})()
+        cmd = module._subject_command(args, "確認")
+        assert expected in cmd
+        assert ("resume" in cmd) is (resume is not None)
+
+
+@pytest.mark.parametrize(
+    ("list_out", "get_out", "expected_ok"),
+    [
+        (
+            json.dumps([{"name": "agents_server", "enabled": True}]),
+            json.dumps(
+                {
+                    "name": "agents_server",
+                    "enabled": True,
+                    "disabled_tools": [
+                        "start",
+                        "start_submit",
+                        "send_message",
+                        "kill",
+                        "stop",
+                        "transfer_ownership",
+                        "apply_runtime_changes",
+                    ],
+                }
+            ),
+            True,
+        ),
+        (json.dumps([]), None, True),
+        (json.dumps([{"name": "agents_server", "enabled": False}]), None, True),
+        (
+            json.dumps([{"name": "agents_server", "enabled": True}]),
+            json.dumps({"name": "agents_server", "enabled": True, "disabled_tools": ["start"]}),
+            False,
+        ),
+        (
+            json.dumps([{"name": "agents_server", "enabled": True}]),
+            json.dumps({"name": "agents_server", "enabled": True, "disabled_tools": None}),
+            False,
+        ),
+        ("not-json", None, False),
+        (None, None, False),
+    ],
+)
+def test_codex_agents_server_guard_preflight(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    list_out: str | None,
+    get_out: str | None,
+    expected_ok: bool,
+) -> None:
+    module = _load_module()
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "list" in cmd:
+            if list_out is None:
+                return subprocess.CompletedProcess(cmd, 1, "", "list failed")
+            return subprocess.CompletedProcess(cmd, 0, list_out, "")
+        assert "get" in cmd
+        if get_out is None:
+            return subprocess.CompletedProcess(cmd, 1, "", "get failed")
+        return subprocess.CompletedProcess(cmd, 0, get_out, "")
+
+    from agent_toolkit._common import process_tree
+
+    monkeypatch.setattr(process_tree, "run_with_timeout", fake_run)
+    result = module._verify_codex_agents_server_guard({}, tmp_path)
+    assert (result is None) is expected_ok

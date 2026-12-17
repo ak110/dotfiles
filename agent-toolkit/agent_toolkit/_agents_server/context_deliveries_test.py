@@ -18,6 +18,7 @@ import pytest
 from agent_toolkit._agents_server import claude, codex, launch_prompts, plugin_root, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
+from agent_toolkit._common import delegated_session, message_format, runtime_environment
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     FakeCodexClient,
@@ -215,6 +216,26 @@ async def test_claude_reload_appends_only_when_not_yet_delivered(tmp_path: pathl
             "圧縮後",
         )
         assert _counts(queries[-1:]) == [1]
+
+
+@pytest.mark.asyncio
+async def test_claude_reload_replaces_caller_version_with_resources(tmp_path: pathlib.Path) -> None:
+    caller = tmp_path / "caller"
+    (caller / ".claude-plugin").mkdir(parents=True)
+    (caller / ".claude-plugin/plugin.json").write_text('{"name": "agent-toolkit", "version": "1.0.0"}', encoding="utf-8")
+    environment = {delegated_session.CALLER_PLUGIN_ROOT_ENV: str(caller)}
+    deliveries = ContextDeliveries()
+    client = QueueClaudeClient([[]])
+    reloader = cast(Any, SimpleNamespace(plugin_path=plugin_root.SERVER_PLUGIN_ROOT, updated=True))
+    follow_up = message_format.auto_message("追加の依頼", source="agents-server", kind="delivery")
+    with runtime_environment.bind(runtime_environment.CallerContext(environment, tmp_path)):
+        prefix = launch_prompts.resource_prefix(deliveries, "server", plugin_root.SERVER_PLUGIN_ROOT, "claude", str(tmp_path))
+        await claude.ClaudeServerManager._query_with_resources(
+            client, reloader, str(tmp_path), deliveries, prefix.apply(follow_up)
+        )
+    assert client.queries[0].count('kind="caller-runtime"') == 1
+    assert "バージョンは 1.0.0" in client.queries[0]
+    assert client.queries == [prefix.apply(follow_up)]
 
 
 def test_resource_prefix_is_composed_only_through_delivery_records() -> None:

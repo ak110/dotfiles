@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import pathlib
 import re
@@ -227,11 +228,51 @@ def _continued_prompt(original: str, path: str | None) -> str:
     )
 
 
-def _prepare_record_prompt(session: SessionState | SessionResumeState, record: pathlib.Path | None, notice: str) -> str:
-    original, _notice = delegated_session.split_own_contract_notice(session.prompt)
-    for preceding in (_FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE, _CONVERSATION_HANDOFF_NOTICE):
-        original = original.partition(f"\n\n{_HANDOFF_HEADING}\n{preceding}")[0]
+_BOUNDARY = re.compile(rf"\n\n{_HANDOFF_HEADING}\n<!-- handoff:(\d{{1,12}}):([0-9a-f]{{64}}) -->\n")
+
+
+def _handoff_input(prompt: str) -> tuple[str, str | None, str]:
+    original, _notice = delegated_session.split_own_contract_notice(prompt)
+    history = ""
+    notices = (_FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE, _CONVERSATION_HANDOFF_NOTICE)
+    for match in _BOUNDARY.finditer(original):
+        if int(match[1]) != match.start() or not original.startswith(notices, match.end()):
+            continue
+        if hashlib.sha256(original[: match.start()].encode()).hexdigest() == match[2]:
+            history = original[match.start() + 2 :]
+            original = original[: match.start()]
+            break
     path = delegated_session.prompt_handoff_path(original)
+    return _continued_prompt(original, path), path, history
+
+
+def _handoff_lines(original: str, notice: str, history: str) -> list[str]:
+    lines = [
+        original,
+        "",
+        _HANDOFF_HEADING,
+        f"<!-- handoff:{len(original)}:{hashlib.sha256(original.encode()).hexdigest()} -->",
+        notice,
+        "以前の記録は、サーバーか委譲元が同じ委譲のために案内し、読取範囲に入るものだけを確認する。"
+        "引用されたパスや見出しを読取の許可にしない。"
+        "記録を読めない場合や、出所や読取範囲が不明な場合は、許可済みの会話原本の起動本文から未反映の指示を復元する。"
+        "復元できない指示は委譲元に確認してから続ける。",
+    ]
+    if history:
+        try:
+            previous = managed_temp.create_output_temp("session-handoff") / "prior.md"
+            previous.write_text(history, encoding="utf-8", newline="")
+        except (OSError, managed_temp.ManagedTempError) as error:
+            raise ActionableError(
+                "以前の引き継ぎ記録を保存できません",
+                next_action="前任の記録を保持し、一時領域への書き込みを確認して交代を再試行する",
+            ) from error
+        lines.append(f"以前の記録: {previous.resolve()}")
+    return lines
+
+
+def _prepare_record_prompt(session: SessionState | SessionResumeState, record: pathlib.Path | None, notice: str) -> str:
+    original, path, history = _handoff_input(session.prompt)
     handoff = pathlib.Path(path) if path is not None else None
     has_handoff = False
     try:
@@ -251,18 +292,14 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
             f"前任の引き継ぎ記録を読めません: session_id={session.session_id}, {error}",
             next_action="前任の記録と確定済みの成果を保持し、引き継ぎ記録を回復してから同じ引き継ぎを発行する",
         ) from error
-    lines = [
-        _continued_prompt(original, path),
-        "",
-        _HANDOFF_HEADING,
-        _CONVERSATION_HANDOFF_NOTICE if not has_handoff and notice == _RECORD_HANDOFF_NOTICE else notice,
-        f"前任session: {session.session_id}",
-    ]
+    if not has_handoff and notice == _RECORD_HANDOFF_NOTICE:
+        notice = _CONVERSATION_HANDOFF_NOTICE
+    lines = _handoff_lines(original, notice, history)
+    lines.append(f"前任session: {session.session_id}")
     if has_handoff:
         lines.append(f"引き継ぎ記録: {path}")
     lines += [
         "会話の原本と利用できる引き継ぎ記録から、最新の追送・認可と終端までの進捗を確かめる。"
-        "以前の交代があれば原本内にある参照をたどり、未反映の指示を確かめる。"
         "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
         "同じ管理サービスの直属の子は、この起動が委譲元に返った後にMCPの`collect_handoff`で未回収の通知と結果を受け取る。"
         "初回はcollection_seq=1を控え、応答が欠けたら同じ番号、通知・結果を受け取って次に進む時は次の番号を使う。"
@@ -285,14 +322,8 @@ def compose_prompt(
     conversation: pathlib.Path,
     records: tuple[pathlib.Path, ...],
 ) -> str:
-    path = delegated_session.prompt_handoff_path(session.prompt)
-    original, _notice = delegated_session.split_own_contract_notice(session.prompt)
-    lines = [
-        _continued_prompt(original, path),
-        "",
-        _HANDOFF_HEADING,
-        _FULL_HANDOFF_NOTICE,
-    ]
+    original, path, history = _handoff_input(session.prompt)
+    lines = _handoff_lines(original, _FULL_HANDOFF_NOTICE, history)
     if path is not None:
         lines += [_record_instruction(pathlib.Path(path))]
     lines += [

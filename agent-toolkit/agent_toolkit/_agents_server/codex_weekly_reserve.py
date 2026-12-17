@@ -101,6 +101,20 @@ def _check_providers(role: str) -> bool:
     return entries[0][0] == "subscription"
 
 
+async def check_subscription_quota() -> None:
+    reserve = await current()
+    if reserve is not None and reserve.reached:
+        raise StartCandidateUnavailable(reserve.describe(), next_action=NEXT_ACTION, scope="launch_engine")
+    limit = await reached_limit()
+    if limit is not None:
+        raise StartCandidateUnavailable(limit.describe(), next_action=LIMIT_NEXT_ACTION, scope="launch_engine")
+
+
+async def check_direct_start(model_type: str | None) -> None:
+    await run_file_operation(_check_providers, codex_connection.role_of(model_type))
+    await check_subscription_quota()
+
+
 async def check_start(model_type: str | None) -> None:
     limit = connection_limit.current()
     if limit is None:
@@ -110,12 +124,7 @@ async def check_start(model_type: str | None) -> None:
         return
     if config_resolution.PAYG_MODE.get() == "only":
         return
-    reserve = await current()
-    if reserve is not None and reserve.reached:
-        raise StartCandidateUnavailable(reserve.describe(), next_action=NEXT_ACTION, scope="launch_engine")
-    limit = await reached_limit()
-    if limit is not None:
-        raise StartCandidateUnavailable(limit.describe(), next_action=LIMIT_NEXT_ACTION, scope="launch_engine")
+    await check_subscription_quota()
 
 
 async def check_reply(*, subscription: bool) -> None:

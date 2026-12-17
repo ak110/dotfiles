@@ -30,7 +30,11 @@ _HEADER = (
 _PURPOSE = "## 目的"
 _COMPLETION = "## 完遂事項"
 _CONSTRAINTS = "## 守る制約"
-_UNCONFIRMED = "\n**配送結果が不明な変更（現行の依頼ではない）**\n\n"
+_UNCONFIRMED_HEADING = (
+    "**配送結果が不明な変更（この追送を受け取っていれば3つの見出しの中へ反映してこの欄から消し、"
+    "受け取っていなければ現行の依頼ではない）**"
+)
+_UNCONFIRMED = f"\n{_UNCONFIRMED_HEADING}\n\n"
 _INITIALIZE = f"[`{_STARTUP_REQUEST}`]({_STARTUP_REQUEST})から着手時に一度だけ、この契約の3区分を記入する。"
 
 
@@ -41,7 +45,9 @@ def task_request(subagent_md_path: str, inputs: Mapping[str, str]) -> str:
 
 def mark_contract_update(prompt: str) -> str:
     return f"{prompt}\n\n" + auto_message(
-        "サーバーがこの追送の差分を作業契約へ反映する。同じ変更を自分で重ねて書かないでください。",
+        "委譲元が作業契約の変更を添えており、サーバーが反映を試みますが反映できない場合があります。"
+        "作業へ進む前に自分の作業契約を読み、目的・完遂事項・守る制約を今の依頼と比べて、"
+        "違う箇所は目的も含めて自分で書き換えてください。反映済みの変更は重ねて書かないでください。",
         source="agents-server",
         kind="work-contract-update",
     )
@@ -153,6 +159,38 @@ def _edit_request(active: str, changes: Mapping[str, str], *, structured: bool =
     return f"{active.rstrip()}\n\n{addition}"
 
 
+def _split_preamble_and_active(body: str) -> tuple[str, list[str], str]:
+    lines = body.splitlines()
+    required = (_PURPOSE, _COMPLETION, _CONSTRAINTS)
+    positions: dict[str, list[int]] = {heading: [] for heading in required}
+    for index, line in enumerate(lines):
+        if line in positions:
+            positions[line].append(index)
+    if any(len(indices) != 1 for indices in positions.values()):
+        raise ValueError("現行の依頼を持つ作業契約ではない（3つの見出しが1つずつそろっていない）")
+    purpose_idx, completion_idx, constraints_idx = (positions[h][0] for h in required)
+    if not (purpose_idx < completion_idx < constraints_idx):
+        raise ValueError("現行の依頼を持つ作業契約ではない（3つの見出しの順が不正）")
+    before_lines = lines[:purpose_idx]
+    active = "\n".join(lines[purpose_idx + 1 :])
+    pending: list[str] = []
+    kept_before: list[str] = []
+    i = 0
+    while i < len(before_lines):
+        if before_lines[i] == _UNCONFIRMED_HEADING:
+            i += 1
+            while i < len(before_lines) and before_lines[i] == "":
+                i += 1
+            while i < len(before_lines) and before_lines[i].startswith("- "):
+                pending.append(before_lines[i])
+                i += 1
+            continue
+        kept_before.append(before_lines[i])
+        i += 1
+    preamble = "\n".join(kept_before).rstrip("\n")
+    return preamble, pending, active
+
+
 def apply_followup(session_id: str, changes: Mapping[str, str], delivery: str, launch_prompt: str = "") -> str | None:
     if not changes or delivery not in {"steered", "queued", "reply_started", "reply_ambiguous"}:
         return None
@@ -162,25 +200,21 @@ def apply_followup(session_id: str, changes: Mapping[str, str], delivery: str, l
             raise ValueError("担当の一時領域が無い")
         with _UPDATE_LOCK:
             body = path.read_text(encoding="utf-8")
-            if not body.startswith(_HEADER):
-                raise ValueError("現行の依頼を持つ作業契約ではない")
-            unresolved, marker, active = body.removeprefix(_HEADER).lstrip("\n").partition(_PURPOSE + "\n")
-            if not marker:
-                raise ValueError("目的の見出しが無い")
+            preamble, pending, active = _split_preamble_and_active(body)
             entry = "- " + "、".join(f"{old!r} → {new!r}" for old, new in sorted(changes.items()))
-            pending = unresolved.removeprefix(_UNCONFIRMED.lstrip("\n")).strip().splitlines()
             if delivery == "reply_ambiguous":
                 if entry not in pending:
                     pending.append(entry)
             else:
-                if active.startswith("\n" + _INITIALIZE + "\n"):
+                if active.startswith("\n" + _INITIALIZE + "\n") or active.startswith("\n" + _INITIALIZE):
                     startup = path.with_name(_STARTUP_REQUEST)
                     atomic_write(startup, _edit_request(startup.read_text(encoding="utf-8"), changes).strip() + "\n")
                 else:
                     active = _edit_request(active, changes, structured=True)
                 pending = [line for line in pending if line != entry]
-            unresolved = _UNCONFIRMED + "\n".join(pending) + "\n" if pending else ""
-            updated = f"{_HEADER}{unresolved}\n{marker}{active.rstrip()}\n"
+            unresolved = f"{_UNCONFIRMED}" + "\n".join(pending) + "\n" if pending else ""
+            prefix = f"{preamble}\n" if preamble else ""
+            updated = f"{prefix}{unresolved}\n{_PURPOSE}\n{active.rstrip()}\n"
             if updated != body:
                 atomic_write(path, updated)
     except (managed_temp.ManagedTempError, OSError, ValueError) as error:

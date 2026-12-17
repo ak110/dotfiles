@@ -31,9 +31,17 @@ def record(payload: dict, session_id: str, tool_name: object) -> None:
     use_id = tool_use_id if isinstance(tool_use_id, str) else ""
     agent_id = payload.get("agent_id")
     actor = agent_id if isinstance(agent_id, str) else ""
-    entry = {"session_id": session_id, "tool": tool_name, "time": time.time(), "tool_use_id": use_id, "agent_id": actor}
-    if isinstance(reason := payload.get("reason"), str) and _CANCELLED_REVIEW in reason:
-        entry["review_cancelled"] = True
+    entry: dict[str, object] = {
+        "session_id": session_id,
+        "tool": tool_name,
+        "time": time.time(),
+        "tool_use_id": use_id,
+        "agent_id": actor,
+    }
+    if isinstance(reason := payload.get("reason"), str):
+        entry["reason"] = reason
+        if _CANCELLED_REVIEW in reason:
+            entry["review_cancelled"] = True
 
     def append(state: dict) -> dict | None:
         existing = state.get(_STATE_KEY)
@@ -55,18 +63,21 @@ def next_notice(payload: dict, session_id: str) -> str:
     agent_id = payload.get("agent_id")
     actor = agent_id if isinstance(agent_id, str) else ""
     review_cancelled = False
+    denied_tool = ""
 
     def applies(item: object) -> bool:
         return isinstance(item, dict) and item.get("session_id") == session_id and item.get("agent_id") == actor
 
     def claim(state: dict) -> dict | None:
-        nonlocal review_cancelled
+        nonlocal review_cancelled, denied_tool
         pending = state.get(_STATE_KEY)
         if not isinstance(pending, list):
             return None
         for index, item in enumerate(pending):
             if applies(item):
                 review_cancelled = item.get("review_cancelled") is True
+                tool = item.get("tool")
+                denied_tool = tool if isinstance(tool, str) else ""
                 return {**state, _STATE_KEY: pending[:index] + pending[index + 1 :]}
         return None
 
@@ -74,7 +85,7 @@ def next_notice(payload: dict, session_id: str) -> str:
     if not isinstance(pending, list) or not any(map(applies, pending)) or not session_state.update_state(session_id, claim):
         return ""
     return _warn(
-        permission_denial(main_agent=is_main_agent_context(payload), review_cancelled=review_cancelled),
+        permission_denial(main_agent=is_main_agent_context(payload), review_cancelled=review_cancelled, tool_name=denied_tool),
         tag="warn",
         removable_cause=False,
     )

@@ -64,6 +64,10 @@ class Candidates:
         return self.connections[0]
 
 
+def has_api_auth(env: Mapping[str, str]) -> bool:
+    return any(bool(env.get(name)) for name in _API_AUTH_KEYS)
+
+
 def managed() -> bool:
     return config_resolution.connections_managed("claude")
 

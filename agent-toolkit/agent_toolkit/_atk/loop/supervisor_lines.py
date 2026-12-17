@@ -12,6 +12,10 @@ from agent_toolkit._atk.loop.supervisor_records import AUDIT_LINE_FINDINGS, AUDI
 from agent_toolkit._common import display_time
 
 NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない。依頼の採否はオーケストレーターが決める）"
+RECEIPT_LINE = (
+    "\n  - 受領時の操作: 指摘の原文と対応済みの範囲を確かめる。是正なら判断を更新する前にagent-basics:bugfixを起動し、"
+    "このIDの正式対応の結果か、残る工程・担当・再開条件を残してから処理済みにする（agent-toolkit:process-loop「制約」）。"
+)
 
 
 def periodic_line(job: periodic.Job, done: float | None) -> str:
@@ -61,9 +65,9 @@ def item_line(item: Mapping[str, Any]) -> str:
                 line += f"外す条件: {item['until']}"
         if item.get("note"):
             line += f"\n  - {NOTE_HEADING}: {item['note']}"
-        return line
+        return line + RECEIPT_LINE
     if "note" in item:
-        return f"{head} {NOTE_HEADING}: {item['note']}"
+        return f"{head} {NOTE_HEADING}: {item['note']}" + RECEIPT_LINE
     if "audit" in item:
         return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
     if "notice" in item:

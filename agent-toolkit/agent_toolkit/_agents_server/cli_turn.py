@@ -69,7 +69,6 @@ class CliTurnManager:
     ENGINE: typing.ClassVar[str]
     NAME: typing.ClassVar[str]
     LOG: typing.ClassVar[logging.Logger]
-    RUN_TIMEOUT: typing.ClassVar[float | None] = None
     RECORD_INPUT: typing.ClassVar[bool] = False
     INTERACTIVE_STDIO: typing.ClassVar[bool] = False
 
@@ -139,13 +138,15 @@ class CliTurnManager:
 
     @staticmethod
     def unavailable_reason(session: SessionState) -> str | None:
-        """失敗で終了したsessionの除外理由として、CLIの標準エラー出力か失敗の本文を返す。
+        """起動直後の失敗で終了したsessionの除外理由として、CLIの標準エラー出力か失敗の本文を返す。
+
+        2turn目以降かモデルの出力を観測した後の失敗は、稼働中の単発の失敗として候補を除外しない。
 
         返却形式の回復を経た失敗は`message`を持たないため、形式の不足を理由にする。
         本文はsessionの記録で読む。  pyfltr: allow-comment
         """
         error = engine_availability.failure_error(session)
-        if error is None:
+        if error is None or session.turn_seq > 1 or session.model_output_observed:
             return None
         if text := error.get("stderr") or error.get("message"):
             return str(text)
@@ -429,7 +430,7 @@ class CliTurnManager:
         input_recorded = False
         root_session_id = self._root_session_id
         try:
-            async with contextlib.AsyncExitStack() as resources, asyncio.timeout(self.RUN_TIMEOUT):
+            async with contextlib.AsyncExitStack() as resources:
                 environment = _child_env(root_session_id, session.prompt if session is not None else prompt)
                 writer_session_id = None
                 if root_session_id is not None:
@@ -680,7 +681,13 @@ def _record_failure(session: SessionState, error: BaseException, stderr_text: st
         "model": session.model,
         "stderr": diagnostic_excerpt(stderr_text.strip(), prefix_chars=_STDERR_LIMIT_CHARS),
     }
-    _LOG.error("cli_session_failure session_id=%s model=%s stderr=%s", session.session_id, session.model, stderr_text)
+    _LOG.error(
+        "cli_session_failure session_id=%s model=%s message=%s stderr=%s",
+        session.session_id,
+        session.model,
+        diagnostic_excerpt(failure["message"], prefix_chars=_STDERR_LIMIT_CHARS),
+        stderr_text,
+    )
     finalize_turn(session, {"status": "failed", "agent_message": session.agent_message, "error": failure})
 
 
