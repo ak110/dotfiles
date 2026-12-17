@@ -190,7 +190,7 @@ def _waiting_long(
 _UNDERFILLED_MEAN = 5
 """通常のレーンの平均WI件数の下限。
 
-これ未満は1レーン10件前後の基本の半分を下回り、WIあたりのレーンの固定費が基本の2倍を超える。  pyfltr: allow-comment
+これ未満は1レーン8〜12件の基本の約半分を下回り、WIあたりのレーンの固定費が基本の約2倍を超える。  pyfltr: allow-comment
 """
 
 
@@ -667,7 +667,7 @@ def format_text(report: Report) -> str:
             detail += f"（{reason}）"
         elif item["kind"] == "lane_capacity_idle":
             detail += (
-                f"（空き{item['available']}レーンへ割り当てられるWI {len(item['wis'])}件。関連するWIをまとめて割り当てる）"
+                f"（空き{item['available']}レーンへ割り当てられるWI {len(item['wis'])}件。8〜12件をまとめて1レーンにする）"
             )
         elif item["kind"] == "lane_underfilled":
             sizes = "・".join(map(str, item["lane_wis"]))

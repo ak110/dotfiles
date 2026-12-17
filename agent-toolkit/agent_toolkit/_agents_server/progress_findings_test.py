@@ -80,3 +80,25 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
     unknown = categories["unconfirmed"].items
     assert any(due in item for item in unknown)
     assert all(scheduled not in item for item in unknown)
+
+
+@pytest.mark.parametrize(
+    ("free", "unknown", "expected"),
+    [
+        (8, 0, 8),
+        (12, 3, 12),
+        (7, 0, 0),
+        (1, 0, 0),
+        (0, 0, 0),
+        (7, 1, None),
+        (0, 8, None),
+        (3, 4, 0),
+    ],
+)
+def test_new_lane_wis_needs_the_minimum_batch_while_lanes_run(free: int, unknown: int, expected: int | None) -> None:
+    """稼働中のレーンがある時は、8件に満たない未割当WIで新しいレーンを促さない。  pyfltr: allow-comment"""
+    names = tuple(f"20261218-000000-{n:03d}.md" for n in range(free))
+
+    result = progress_findings.new_lane_wis(names, unknown)
+
+    assert result == (None if expected is None else names[:expected])

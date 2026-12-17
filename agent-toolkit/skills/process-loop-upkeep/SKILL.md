@@ -162,7 +162,7 @@ CI失敗の登録か、取得の失敗で届く。
 確認に失敗したホストの項目と、`processing`のままの項目は戻さず、選定の対象にしない。
 ユーザーにしか決められない事項（ユーザー自身が着手した`user`の項目を戻すかなど）だけを、`agent-toolkit:confirm-with-user`で確認の要否を決めてUWIで尋ねる。
 
-指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。
+指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っているWIを書き込みが重ならない既存レーンへ合流させるか、8件以上をまとめたレーンを起動するかを決める。
 件数の基本と合流の条件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従う。
 
 処理量の不足と、「見込み超過」「未確認」の全件（レーンと止まっている工程）は、`agent-toolkit:process-loop/SKILL.md`「処理量の目標と未達時の処置」に従う。

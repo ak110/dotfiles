@@ -285,6 +285,28 @@ def time_overruns(
 type Overrun = tuple[str, float, float, int, bool]
 
 
+NEW_LANE_MIN_WIS = 8
+"""稼働中のレーンがある時に、新しいレーンを起こす未割当WIの最少件数。
+
+これ未満なら新しいレーンを作らず、稼働中のレーンへ加える（`agent-toolkit:process-wi-selection/SKILL.md`「レーン分けと配分」）。
+pyfltr: allow-comment
+"""
+
+
+def new_lane_wis(free: tuple[str, ...], unknown: int) -> tuple[str, ...] | None:
+    """稼働中のレーンがある時に、新しいレーンへまとめて割り当てられる未割当WIを返す。
+
+    `free`は稼働中のレーンと書き込みが重ならない未割当WI、`unknown`は書き込み範囲を確かめられない未割当WIの件数。
+    `free`が最少件数に届けばそのまま返し、書き込み範囲の未確認分を足して届き得るならNone（未確認）、届かなければ空を返す。
+    pyfltr: allow-comment
+    """
+    if len(free) >= NEW_LANE_MIN_WIS:
+        return free
+    if len(free) + unknown >= NEW_LANE_MIN_WIS:
+        return None
+    return ()
+
+
 @dataclasses.dataclass(frozen=True)
 class ScopeEvidence:
     observations: frozenset[str]
@@ -388,8 +410,7 @@ def inspect_scope(
                     if (key, wi) in assigned.writes and not active_paths.intersection(assigned.writes[(key, wi)])
                 )
             )
-            if not available and any((key, wi) not in assigned.writes for wi in unassigned):
-                available = None
+            available = new_lane_wis(available, sum((key, wi) not in assigned.writes for wi in unassigned))
     return ScopeEvidence(
         observations,
         reflections,
