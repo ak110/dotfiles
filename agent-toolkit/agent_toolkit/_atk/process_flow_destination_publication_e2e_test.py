@@ -11,8 +11,6 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import lane_publication
-from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
@@ -54,7 +52,7 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     first, pending = (_add_awi(flow, title) for title in ("今回", "未処置"))
     git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", "公開済み")
     published = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
-    git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", "統合先の基点")
+    git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", f"統合先の基点\n\nWI: {pending}")
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
     lane = _publication_lane(flow, first, pending)
@@ -68,14 +66,11 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     )
     code, result, error = _integrate(flow, lane, head, manifest)
     assert code == 0 and result["phase"] == "finalized", error
-    owner = str(lane["record_path"])
     refs: dict[str, str | None] = {_MAIN: base}
     queried = _fake_remote(monkeypatch, refs)
 
-    def check(check_base: str, *args: str, wis: tuple[str, ...] = (first,)) -> tuple[int, dict, str]:
-        code, out, err = _check_publication(
-            flow, check_base, head, "--record", owner, *args, *[arg for wi in wis for arg in ("--wi", wi)]
-        )
+    def check(check_base: str, *args: str) -> tuple[int, dict, str]:
+        code, out, err = _check_publication(flow, check_base, head, *args)
         return code, (json.loads(out) if code == 0 else {}), err
 
     integration = git_repository.git_output(flow.repo, "rev-parse", "refs/heads/main")
@@ -84,7 +79,7 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     code, out, error = check(base, "--destination", "feature", "--destination-absent")
     assert code == 0, error
     assert out["ref"] == _FEATURE and out["integration_ref"] == _MAIN and out["destination_observed"] is None
-    assert out["candidate"] == head and out["base"] == base and out["wis"] == [first]
+    assert out["candidate"] == head and out["base"] == base and out["wis"] == [{"name": first, "settlement": "adopted"}]
     assert queried.count(_FEATURE) == 2
 
     # pyfltr: allow-comment 既存の送信先: 照会した先端を基点にする。
@@ -93,10 +88,10 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     assert code == 0, error
     assert out["ref"] == _FEATURE and out["destination_observed"] == base
 
-    # pyfltr: allow-comment 送信先の先端が古く、送信差分に未検収のcommitが入る。
+    # pyfltr: allow-comment 送信先の先端が古ければ、その先の範囲のWIも照合する。
     refs[_FEATURE] = published
     code, _, error = check(published, "--destination", "feature", "--destination-head", published)
-    assert code == 1 and "実送信範囲に最終化を証明できないcommit" in error
+    assert code == 1 and f"- {pending}（状態 inbox）: {base}" in error
 
     # pyfltr: allow-comment 観測と照会の不一致（作成・移動・消失）と、照会の失敗。
     for state, args in (
@@ -125,9 +120,7 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     assert code == 1 and "実リポジトリのrefs/heads/mainに含まれる" in error
     refs[_MAIN] = base
 
-    # pyfltr: allow-comment WIの不一致と、統合先と同じbranchの指定。
-    code, _, error = check(base, "--destination", "feature", "--destination-absent", wis=(first, pending))
-    assert code == 1 and "公開対象のWI集合" in error
+    # pyfltr: allow-comment 統合先と同じbranchの指定。
     code, _, error = check(base, "--destination", "main", "--destination-absent")
     assert code == 1 and "統合先と異なるbranch" in error
 
@@ -148,7 +141,7 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
 def test_destination_options_require_observed_state(flow: _Flow) -> None:
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     for args in (("--destination", "feature"), ("--destination-absent",)):
-        code, _, error = _check_publication(flow, base, base, "--record", str(flow.tmp / "none.json"), "--wi", "x.md", *args)
+        code, _, error = _check_publication(flow, base, base, *args)
         assert code == 2 and "--destination" in error
 
 
@@ -184,21 +177,15 @@ def test_publication_accepts_both_submodule_worktree_and_git_dir(flow: _Flow) ->
     git_dir = pathlib.Path(git_repository.git_output(flow.repo, "rev-parse", "--absolute-git-dir"))
     code, result, error = _integrate(flow, lane, head, manifest)
     assert code == 0 and result["phase"] == "finalized", error
-    record = pathlib.Path(lane["record_path"])
-    saved = json.loads(record.read_text(encoding="utf-8"))
-    assert pathlib.Path(saved["integration"]["input"]["target"]) == flow.repo.resolve()
 
     for path in (flow.repo, git_dir):
-        code, out, error = _check_publication(flow, base, head, "--record", str(record), "--wi", wi, "--work-dir", str(path))
+        code, out, error = _check_publication(flow, base, head, "--work-dir", str(path))
         assert code == 0, error
-        assert json.loads(out)["wis"] == [wi]
+        assert json.loads(out)["wis"] == [{"name": wi, "settlement": "adopted"}]
 
     linked = flow.tmp / "linked"
     git_repository.run_git(flow.repo, "worktree", "add", "-b", "another", str(linked), head)
     assert git_repository.git_output(linked, "rev-parse", "--path-format=absolute", "--git-common-dir") == git_dir.as_posix()
     for path in (parent, linked):
-        code, _, error = _check_publication(flow, base, head, "--record", str(record), "--wi", wi, "--work-dir", str(path))
+        code, _, error = _check_publication(flow, base, head, "--work-dir", str(path))
         assert code == 1, error
-        with pytest.raises(ActionableError, match="が前回の統合先"):
-            lane_publication.retain_unsent_finalization(saved, target=path, branch="main")
-    assert lane_publication.retain_unsent_finalization(saved, target=flow.repo, branch="main")

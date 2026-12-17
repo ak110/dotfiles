@@ -1,0 +1,130 @@
+"""中断した部分統合済みレーンの番号を別のレーンが使う間に、旧登録だけを回収する契約を検証する。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+
+import pytest
+
+from agent_toolkit._atk import lane_records
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.lane_support import _invoke, allow_lanes, hold_leases
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
+_WI_1 = "20261023-000000-001.md"
+_WI_2 = "20261023-000000-002.md"
+_WI_3 = "20261023-000000-003.md"
+_STAMP = "Co-Authored-By: テスト用モデル <noreply@example.com>"
+
+
+_REPO_ID = "github.com/example/sample"
+
+
+def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main")
+    (repo / "README.md").write_text("init\n", encoding="utf-8")
+    git_repository.commit_all(repo, "init")
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main")
+    for wi in (_WI_1, _WI_2, _WI_3):
+        entry = notes / "2026" / "10" / wi
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text(
+            f"---\ntarget_repo: {_REPO_ID}\ntype: awi\nstate: {'processing' if wi == _WI_2 else 'adopted'}\n---\n\n# {wi}\n",
+            encoding="utf-8",
+        )
+    git_repository.commit_all(notes, "add wis")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "state"))
+    monkeypatch.setenv("CLAUDE_SESSION_ID", "lane-test-session")
+    hold_leases(monkeypatch, {})
+    return repo
+
+
+def _commands_file(tmp_path: pathlib.Path, external_dir: pathlib.Path) -> pathlib.Path:
+    helper = tmp_path / "ext_delete.py"
+    helper.write_text(
+        "import pathlib, sys\ntarget = pathlib.Path(sys.argv[1]) / sys.argv[2]\nif target.exists():\n    target.unlink()\n",
+        encoding="utf-8",
+    )
+    path = tmp_path / "lane-commands.json"
+    path.write_text(
+        json.dumps({"delete": [sys.executable, str(helper), str(external_dir), "{lane}"]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _finalize(repo: pathlib.Path, record: dict, wi: str) -> str:
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / f"{wi}.txt").write_text("成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, f"fix: 成果\n\nWI: {wi}\n{_STAMP}")
+    base_before = git_repository.git_output(repo, "rev-parse", "HEAD")
+    git_repository.run_git(repo, "merge", "--ff-only", head)
+    path = pathlib.Path(record["record_path"])
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["processed_wis"] = [wi]
+    saved["integration"] = {
+        "phase": "finalized",
+        "old_head": base_before,
+        "new_head": head,
+        "integrated_head": head,
+        "verified_base": base_before,
+        "input": {
+            "target": str(repo),
+            "branch": "main",
+            "reviewed_head": head,
+            "no_merge": False,
+            "manifest": {"plans": [], "wis": [{"name": wi, "commands": [["atk", "wi", "adopt", wi]]}], "processed_wis": [wi]},
+        },
+    }
+    lane_records.save(path, saved)
+    integration_dir = lane_records.integration_directory(saved)
+    integration_dir.mkdir(parents=True, exist_ok=True)
+    (integration_dir / "evidence.json").write_text('{"ok": true}\n', encoding="utf-8")
+    return head
+
+
+@pytest.mark.parametrize("with_delete_procedure", [False, True], ids=["plain", "external-delete"])
+@pytest.mark.cpu_limit(3.0, reason="実Gitで部分統合済みレーンの中断・番号の再利用・残りの処置後の回収を確かめる。")
+def test_recovered_lane_is_deleted_without_touching_lane_reusing_its_slot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], with_delete_procedure: bool
+) -> None:
+    repo = _setup(tmp_path, monkeypatch)
+    allow_lanes(monkeypatch, 1)
+    external = tmp_path / "external"
+    external.mkdir()
+    extra = ["--commands-file", str(_commands_file(tmp_path, external))] if with_delete_procedure else []
+
+    def create(lane: str, *wis: str) -> dict:
+        names = [arg for wi in wis for arg in ("--wi", wi)]
+        code, record, stderr = _invoke(
+            capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", lane, *names, *extra
+        )
+        assert code == 0, stderr
+        (external / lane).write_text("外部の資源\n", encoding="utf-8")
+        return record
+
+    old_lane, new_lane = "lane-20261023-000000-001", "lane-20261023-000000-003"
+    old = create(old_lane, _WI_1, _WI_2)
+    _finalize(repo, old, _WI_1)
+    code, recovered, stderr = _invoke(capsys, "recover", "--lane", old_lane)
+    assert code == 0 and recovered["recovered"][0]["phase"] == "done", stderr
+    assert (external / old_lane).exists() is not with_delete_procedure
+    new = create(new_lane, _WI_3)
+    assert (new["display_lane"], new["worktree"]) == (old["display_lane"], old["worktree"])
+    work = pathlib.Path(new["worktree"]) / "wip.txt"
+    work.write_text("未commitの変更\n", encoding="utf-8")
+    code, held, _stderr = _invoke(capsys, "delete", "--lane", old_lane)
+    assert code == 0 and held["recovered"] and not held["removed"]
+
+    path = pathlib.Path(old["record_path"])
+    remaining = tmp_path / "notes" / "2026" / "10" / _WI_2
+    remaining.write_text(remaining.read_text(encoding="utf-8").replace("processing", "adopted"), encoding="utf-8")
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", old_lane)
+    assert code == 0 and deleted["removed"] == [old_lane], stderr
+    assert not path.exists() and old["branch"] not in lane_records.branches(repo)
+    assert pathlib.Path(new["record_path"]).is_file() and new["branch"] in lane_records.branches(repo)
+    assert work.read_text(encoding="utf-8") == "未commitの変更\n" and (external / new_lane).is_file()

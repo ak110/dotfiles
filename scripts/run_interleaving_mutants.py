@@ -128,6 +128,14 @@ MUTANTS = (
         (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
     ),
     Mutant(
+        f"{_ATK}/lane_allocation_interleaving_test.py",
+        "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+        "publication-ignores-state",
+        "性質6: 処置を終えていないWIのcommitが公開前の照合を通った",
+        ("test_every_interleaving_keeps_lane_allocation_contract[integrate-vs-publish]",),
+        (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "launch-query-uncaught",

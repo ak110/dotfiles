@@ -211,7 +211,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         recover_parser.add_argument(
             "--lane",
             required=True,
-            help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みまたは最終化済み・未送信の1割当を指定する。",
+            help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。",
         )
         recover_parser.add_argument(
             "--repo",
@@ -412,16 +412,9 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             if args.handoff_observation:
                 if target is None:
                     raise ValueError("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
-                if not force:
-                    _lane_records.handoff_observations(target, set(args.handoff_observation))
+                _lane_records.handoff_observations(target, set(args.handoff_observation))
             result = _lane_cleanup.cleanup(
-                callers,
-                target=target,
-                discard=args.discard,
-                force=force,
-                reason=reason,
-                early=args.early,
-                force_handoff=set(args.handoff_observation) if force and args.handoff_observation else None,
+                callers, target=target, discard=args.discard, force=force, reason=reason, early=args.early
             )
             if target is None:
                 # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment

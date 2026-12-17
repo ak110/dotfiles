@@ -159,8 +159,6 @@ def test_remote_host_lease_allows_normal_shrink_and_guides_integrate(
     assert git_repository.git_output(worktree, "rev-parse", "HEAD") == head
     saved = json.loads(record_path.read_text(encoding="utf-8"))
     assert saved["wis"] == [_WI_A]
-    if phase == "finalized":
-        assert saved.get(lane_publication.UNSENT_FINALIZATIONS), "未送信の最終化履歴が保全されること"
 
     # 外した後は残りのWIを統合できる。  # pyfltr: allow-comment
     manifest_a = tmp_path / "manifest-a.json"
@@ -207,14 +205,13 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     phase: str | None,
 ) -> None:
     """完成条件3: 同一ホスト他会話リース時の保護と稼働なし--force縮小を検証する。  pyfltr: allow-comment"""
-    repo, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys, with_origin=phase == "finalized")
+    repo, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(created["worktree"])
     record_path = pathlib.Path(created["record_path"])
     if phase == "finalized":
         (worktree / "prev.txt").write_text("成果\n", encoding="utf-8")
         prev_head = git_repository.commit_all(worktree, "成果")
         git_repository.run_git(repo, "merge", "--ff-only", prev_head)
-        git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", prev_head)
         rec = json.loads(record_path.read_text(encoding="utf-8"))
         rec["processed_wis"] = [_WI_A]
         rec["integration"] = {"phase": "finalized", "new_head": prev_head, "integrated_head": prev_head}
@@ -359,25 +356,16 @@ def test_manual_integration_report_force_passes_check_lane_publication(
     assert saved["integration"]["input"]["target"] == str(repo)
     assert saved["integration"]["input"]["branch"] == "main"
 
-    check_args = argparse.Namespace(
-        record=[record_path],
-        ci_fix=[],
-        published_part=[],
-        work_dir=repo,
-        repository="github.com/ak110/dotfiles",
-        branch="main",
-        destination=None,
-        destination_head=None,
-        destination_absent=False,
-        base=base_oid,
-        candidate=head,
-        wi=[_WI_A],
+    checked = lane_publication.check(
+        argparse.Namespace(
+            work_dir=repo,
+            repository="github.com/ak110/dotfiles",
+            branch="main",
+            destination=None,
+            destination_head=None,
+            destination_absent=False,
+            base=base_oid,
+            candidate=head,
+        )
     )
-    checked = lane_publication.check(check_args)
-    assert checked["wis"] == [_WI_A]
-
-    # input欠損の旧所有登録でも生のKeyErrorでなく説明的なValueErrorを返す。  # pyfltr: allow-comment
-    del saved["integration"]["input"]
-    lane_records.save(record_path, saved)
-    with pytest.raises(ValueError, match="統合入力（input）が無い"):
-        lane_publication.check(check_args)
+    assert checked["wis"] == [{"name": _WI_A, "settlement": "adopted"}]

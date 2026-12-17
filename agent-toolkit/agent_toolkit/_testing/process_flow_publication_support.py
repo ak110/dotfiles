@@ -2,16 +2,55 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import pathlib
 from typing import Any
 
-from agent_toolkit._testing.process_flow_support import _Flow
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.process_flow_support import _Flow, _integrate, _manifest
 
 
 def _check_publication(flow: _Flow, base: str, candidate: str, *args: str) -> tuple[int, str, str]:
     return flow.atk(*_publication_args(flow, base, candidate, *args))
+
+
+def _published(flow: _Flow, base: str, candidate: str, *args: str) -> dict[str, str]:
+    """照合を通し、範囲のWIの処置をWI名から引ける形で返す。同じWIが2件出れば失敗させる。  pyfltr: allow-comment"""
+    code, out, err = _check_publication(flow, base, candidate, *args)
+    assert code == 0, err
+    result = json.loads(out)
+    assert (result["base"], result["candidate"]) == (base, candidate)
+    wis = {row["name"]: row["settlement"] for row in result["wis"]}
+    assert len(wis) == len(result["wis"])
+    return wis
+
+
+def _track(flow: _Flow, commit: str | None = None) -> str:
+    """統合先の取得済み追跡refを`commit`（省くと現在の先端）へ置き、そのOIDを返す。  pyfltr: allow-comment"""
+    oid = commit or git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", oid)
+    return oid
+
+
+def _start(flow: _Flow, *wis: str) -> None:
+    flow.ok("wi", "start-processing", *wis, "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+
+
+def _finalize(flow: _Flow, lane: dict[str, Any], head: str, rows: list[dict[str, Any]], *args: str) -> str:
+    """`commands`を持つ行だけを処置済みとして統合・最終化し、統合結果のOIDを返す。  pyfltr: allow-comment"""
+    manifest = _manifest(flow, rows, processed_wis=[row["name"] for row in rows if row["commands"]])
+    code, result, err = _integrate(flow, lane, head, manifest, *args)
+    assert code == 0 and result["phase"] == "finalized", err
+    return result["integrated_head"]
+
+
+def _fix(lane: dict[str, Any], *wis: str, value: int = 2) -> str:
+    """レーンへ修正commitを1件足し、`wis`のtrailerを付けてOIDを返す。  pyfltr: allow-comment"""
+    worktree = pathlib.Path(lane["worktree"])
+    (worktree / "src" / "fix.py").write_text(f"VALUE = {value}\n", encoding="utf-8")
+    trailers = "".join(f"\nWI: {wi}" for wi in wis)
+    return git_repository.commit_all(worktree, f"fix: 修正{value}" + (f"\n{trailers}" if wis else ""))
 
 
 def _publication_args(flow: _Flow, base: str, candidate: str, *args: str) -> tuple[str, ...]:
@@ -49,10 +88,13 @@ def _publication_lane(flow: _Flow, first: str, *other: str) -> dict[str, Any]:
     )
 
 
-def _observation_resume(flow: _Flow, wi: str, commit: str, *, mode: str = "反映後の観測だけが残る") -> None:
+def _observation_resume(
+    flow: _Flow, wi: str, commit: str, *, mode: str = "反映後の観測だけが残る", earliest: str = "不明"
+) -> None:
     draft = flow.tmp / "resume.md"
     draft.write_text(
-        f"## 反映後の観測の再開記録\n\n- 再開区分: {mode}\n- 実装commit: {commit}\n- 確認期限: 2099-01-01T00:00:00+09:00\n",
+        f"## 反映後の観測の再開記録\n\n- 再開区分: {mode}\n- 実装commit: {commit}\n- 確認期限: 2099-01-01T00:00:00+09:00\n"
+        f"- 観測できる最も早い時刻: {earliest}\n",
         encoding="utf-8",
     )
     flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
@@ -92,47 +134,3 @@ def _integrated_report(
     path.write_text(json.dumps(payload), encoding="utf-8")
     output = flow.ok("lane", "report", "--record", str(owner), "--file", str(path))
     return pathlib.Path(json.loads(output)["report"])
-
-
-def _pin(path: pathlib.Path) -> str:
-    return f"{hashlib.sha256(path.read_bytes()).hexdigest()}:{path}"
-
-
-def _proof(
-    flow: _Flow,
-    lane: dict[str, Any],
-    wi: str,
-    base: str,
-    head: str,
-    fixes: list[str],
-    report: pathlib.Path,
-    *,
-    start: str | None = None,
-    changed: str = "src/fix.py",
-) -> str:
-    """CI修正のレーンを照合する`--ci-fix`の入力を、根拠の各ファイルとともに作る。  pyfltr: allow-comment"""
-
-    def source(filename: str, text: str) -> str:
-        path = flow.tmp / filename
-        path.write_text(text, encoding="utf-8")
-        return _pin(path)
-
-    proof = {
-        "lane": lane["lane"],
-        "repository": "github.com/test/repo",
-        "ref": "refs/heads/main",
-        "base": base,
-        "head": head,
-        "run": "111",
-        "remote": source("remote", f"{base}\trefs/heads/main"),
-        "prior": _pin(report),
-        "analysis": source("analysis", f"原因分析結果: {base} run 111 job 112 failure 原因{base}\n修正認可根拠: {wi}"),
-        "contract": source("contract", f"## 条項1\n\n- 出典: CI記録 111 job 112、{wi}\n"),
-        "review": source(
-            "review",
-            f"状態: completed\nレビュー開始時点: {start or base}\nレビューHEAD: {head}\n未解決の指摘数: 0\n"
-            f"条項1: 達成 — 根拠: {changed}:1",
-        ),
-        "fixes": [{"commit": commit, "cause": base, "jobs": ["112"], "clause": "条項1", "wis": [wi]} for commit in fixes],
-    }
-    return source("proof.json", json.dumps(proof))

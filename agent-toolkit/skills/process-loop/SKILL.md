@@ -94,8 +94,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   - 担当の交代: `atk agents start --arguments-file <JSON>`。
     JSONは`handoff_from`に、終了した前任の担当の`session_id`を持つ。
   - 初めから選定原本を持たない割当の公開候補は、`atk run-script check-lane-publication`で照合する。
-    `check-lane-publication`の引数は`-- --record <所有登録> --work-dir <作業ツリー> --repository <識別子> --branch <公開先>`と、続く`--base <追跡refのOID> --candidate <候補のOID> --wi <WI>`である。
-    `--record`と`--wi`は件数分を反復する。
+    引数は`-- --work-dir <作業ツリー> --repository <識別子> --branch <公開先> --base <追跡refのOID> --candidate <候補のOID>`である。
     原本がある割当では、代わりに`pick-wi-check`を使う（process-wiの「公開の時機と単位」）。
   - 送信後の早期回収は`atk lane delete --early --record <所有登録>`で行う。
 

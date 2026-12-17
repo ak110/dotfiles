@@ -15,6 +15,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Generator
@@ -23,7 +24,15 @@ from typing import Any
 import pytest
 from pytilpack import modelcheck
 
-from agent_toolkit._atk import lane, lane_cleanup, lane_create, lane_integration, lane_records, lane_worktree_cleanup
+from agent_toolkit._atk import (
+    lane,
+    lane_cleanup,
+    lane_create,
+    lane_integration,
+    lane_publication,
+    lane_records,
+    lane_worktree_cleanup,
+)
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository, interleaving_mutants, wi_entry_files
@@ -35,7 +44,9 @@ _Z = "20261207-110000-003.md"
 _LANE_X = "lane-20261207-110000-001"
 _LANE_Y = "lane-20261207-110000-002"
 pytestmark = pytest.mark.usefixtures("own_process_tree")
-_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT", ("conversation-owner",))
+_MUTANT = interleaving_mutants.selected(
+    "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT", ("conversation-owner", "publication-ignores-state")
+)
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "") == "all"
 
 
@@ -61,6 +72,7 @@ _SCENARIOS = (
     _Scenario("handover-early", 2, ("lane", "commit", "integrated", "settled")),
     _Scenario("handover-leased", 2, ("lane", "commit", "integrated", "settled"), leased=True),
     _Scenario("integrate-vs-delete", 2, ("lane", "commit")),
+    _Scenario("integrate-vs-publish", 2, ("lane", "commit")),
     _Scenario("failed-reuse-vs-create", 2, ("lane", "commit", "integrated", "partial", "ahead"), wis=(_X, _Y)),
     _Scenario("returned-reuse-vs-delete", 2, ("lane", "commit", "integrated", "partial", "returned"), wis=(_X, _Y)),
 )
@@ -83,13 +95,16 @@ def _create_args(repo: pathlib.Path, assignment: str, *wis: str) -> argparse.Nam
 class _World:
     repo: pathlib.Path
     state: pathlib.Path
+    notes: pathlib.Path
     snapshot: pathlib.Path
+    base: str
     head: str | None = None
     held: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     creators: dict[str, str] = dataclasses.field(default_factory=dict)
     commits: dict[str, str] = dataclasses.field(default_factory=dict)
     worktrees: dict[str, pathlib.Path] = dataclasses.field(default_factory=dict)
     uncommitted: dict[str, pathlib.Path] = dataclasses.field(default_factory=dict)
+    unsettled_publications: list[str] = dataclasses.field(default_factory=list)
 
 
 def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
@@ -163,7 +178,12 @@ def _leases(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
 
 
 def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
-    """既知の誤り（持ち主を作った会話のIDで判定する版）を再現する。  pyfltr: allow-comment"""
+    """既知の誤り（持ち主を作った会話のIDで判定する版、WIの処置を読まずに公開を通す版）を再現する。  pyfltr: allow-comment"""
+    if _MUTANT == "publication-ignores-state":
+        interleaving_mutants.replace(
+            monkeypatch, lane_publication, "_settlement", _MUTANT, lambda _real: lambda *_args: "adopted"
+        )
+        return
     if _MUTANT != "conversation-owner":
         return
 
@@ -179,11 +199,13 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     interleaving_mutants.replace(monkeypatch, lane_records, "processing_wis", _MUTANT, make)
 
 
-def _returned(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+def _write_wi(notes: pathlib.Path, name: str, state: str) -> None:
+    wi_entry_files.entry_path(notes, name).write_text(f"---\ntype: awi\nstate: {state}\n---\n\n# WI\n", encoding="utf-8")
+
+
+def _returned(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     """`name`を、処理の回の着手の後に成果を残さず明示的に返したinboxのWIにする。  pyfltr: allow-comment"""
-    notes = tmp_path / "notes"
-    wi_entry_files.entry_path(notes, name).write_text("---\ntype: awi\nstate: inbox\n---\n\n# 返したWI\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    _write_wi(notes, name, "inbox")
     started = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
     monkeypatch.setattr(lease, "last_start_times", lambda _notes, paths: {path.name: started for path in paths})
     assert lane_records.record_returns({name}, time.time()) == [_LANE_X]
@@ -196,27 +218,27 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
     repo = git_repository.init_repository(work / "repo", initial_branch="main", commit_message="初期状態")
     state = state_paths.state_dir()
     assert state.is_relative_to(tmp_path.parent), "状態の置き場所が試験の一時領域に隔離されていない"
-    world = _World(repo, state, tmp_path / "snapshot")
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
+    git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", base)
+    notes = work / "notes"
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    processed = [_X] if {"partial", "settled"} & set(scenario.prepared) else []
+    for name in (_X, _Y, _Z):
+        _write_wi(notes, name, "adopted" if name in processed and not scenario.leased else "processing")
+    world = _World(repo, state, notes, tmp_path / "snapshot", base)
     if "lane" in scenario.prepared:
         created = lane_create.create(_create_args(repo, _LANE_X, *scenario.wis), frozenset({_CONVERSATIONS["A"]}))
         world.creators[_LANE_X] = _CONVERSATIONS["A"]
         if "commit" in scenario.prepared:
             worktree = pathlib.Path(created["worktree"])
             (worktree / "feature").write_text("成果\n", encoding="utf-8")
-            world.head = git_repository.commit_all(worktree, "統合する成果")
+            world.head = git_repository.commit_all(worktree, f"統合する成果\n\nWI: {_X}")
             if "integrated" in scenario.prepared:
                 git_repository.run_git(repo, "merge", "--ff-only", world.head)
-            if (
-                processed := [_X]
-                if "partial" in scenario.prepared
-                else list(scenario.wis)
-                if "settled" in scenario.prepared
-                else []
-            ):
+            if processed:
                 path = pathlib.Path(created["record_path"])
                 record = json.loads(path.read_text(encoding="utf-8"))
-                git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
-                git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", world.head)
                 manifest = {"wis": [{"name": wi, "commands": []} for wi in scenario.wis], "processed_wis": processed}
                 record.update(
                     processed_wis=processed,
@@ -229,7 +251,7 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
                 )
                 lane_records.save(path, record)
             if "returned" in scenario.prepared:
-                _returned(tmp_path, monkeypatch, _Y)
+                _returned(notes, monkeypatch, _Y)
             if "ahead" in scenario.prepared:
                 (worktree / "pending").write_text("統合を待つ成果\n", encoding="utf-8")
                 world.head = git_repository.commit_all(worktree, "統合を待つ成果")
@@ -248,6 +270,7 @@ def _restore(world: _World) -> None:
     world.commits.clear()
     world.worktrees.clear()
     world.uncommitted.clear()
+    world.unsettled_publications.clear()
 
 
 def _attempt(operation: Callable[[], Any]) -> Any:
@@ -304,14 +327,19 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
         modelcheck.step(("lane-branch",), write=True, label="commit")
         if not work.is_file():
             return result
-        world.commits["A"] = git_repository.commit_all(worktree, "引き継いだ作業")
+        world.commits["A"] = git_repository.commit_all(worktree, f"引き継いだ作業\n\nWI: {_Y}")
         world.uncommitted.pop("A")
         return result
 
     def integrate() -> Any:
+        # WIの採用を、private-notesの同期を伴わない状態の書き換えで表す。  pyfltr: allow-comment
+        script = (
+            "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.write_text(p.read_text().replace('processing', 'adopted'))"
+        )
+        settle = [sys.executable, "-c", script, str(wi_entry_files.entry_path(world.notes, _X))]
         manifest = world.repo.parent / "integration.json"
         manifest.write_text(
-            json.dumps({"plans": [], "wis": [{"name": _X, "commands": []}], "verification": []}), encoding="utf-8"
+            json.dumps({"plans": [], "wis": [{"name": _X, "commands": [settle]}], "verification": []}), encoding="utf-8"
         )
         record = lane_records.record_path(lane_records.common(repo), "main", _LANE_X)
         args = _args(
@@ -329,6 +357,16 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
         )
         return _attempt(lambda: lane_integration.integrate(args, frozenset({_CONVERSATIONS["A"]})))
 
+    def publish() -> Any:
+        """統合先の先端を読み、次の手順で公開前の照合を行う。  pyfltr: allow-comment"""
+        modelcheck.step(("records",), write=False, label="publish-read")
+        candidate = git_repository.git_output(repo, "rev-parse", "main")
+        modelcheck.step(("records",), write=False, label="publish-check")
+        result = _attempt(lambda: _publication(world, candidate))
+        if isinstance(result, dict):
+            world.unsettled_publications.extend(_unsettled(world, candidate))
+        return result
+
     match scenario.key:
         case "limit":
             return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y)}
@@ -340,14 +378,42 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             return {"B": delete("B"), "C": delete("C")}
         case "integrate-vs-delete":
             return {"A": integrate, "B": delete("B")}
+        case "integrate-vs-publish":
+            return {"A": integrate, "B": publish}
         case "failed-reuse-vs-create":
             return {"A": create("A", _LANE_X, _Z), "B": create("B", _LANE_Y, _Z)}
     raise AssertionError(scenario.key)
 
 
+def _publication(world: _World, candidate: str) -> dict[str, Any]:
+    return lane_publication.check(
+        argparse.Namespace(
+            work_dir=world.repo,
+            repository="github.com/test/repo",
+            branch="main",
+            destination=None,
+            base=world.base,
+            candidate=candidate,
+        )
+    )
+
+
+def _unsettled(world: _World, candidate: str) -> list[str]:
+    """公開範囲のcommitの本文に`WI:`行があり、採用の状態でないWIを、照合のコードを使わずに返す。  pyfltr: allow-comment"""
+    log = git_repository.git_output(world.repo, "log", "--format=%B", f"{world.base}..{candidate}")
+    names = {line.removeprefix("WI: ") for line in log.splitlines() if line.startswith("WI: ")}
+    return sorted(
+        name
+        for name in names
+        if "state: adopted" not in wi_entry_files.entry_path(world.notes, name).read_text(encoding="utf-8")
+    )
+
+
 def _label(value: Any) -> str:
     if not isinstance(value, dict):
         return "拒否"
+    if "settlement" in str(value.get("wis")):
+        return "公開可"
     if "removed" in value:
         return "回収" if value["removed"] else "保持"
     if "phase" in value:
@@ -395,11 +461,20 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
         found.append("性質4: レーンの成果のcommitがどのbranchからも辿れない")
     integrated = returns.get("A")
     if (
-        scenario.key == "integrate-vs-delete"
+        scenario.key.startswith("integrate-vs-")
         and isinstance(integrated, dict)
         and (integrated.get("phase") != "finalized" or not lane_records.is_ancestor(world.repo, str(world.head), "main"))
     ):
         found.append("性質4: 統合が成功したのに統合先が成果を含まない")
+    if world.unsettled_publications:
+        found.append(f"性質6: 処置を終えていないWIのcommitが公開前の照合を通った（{world.unsettled_publications}）")
+    candidate = git_repository.git_output(world.repo, "rev-parse", "main")
+    if candidate != world.base:
+        unsettled, checked = _unsettled(world, candidate), _attempt(lambda: _publication(world, candidate))
+        if unsettled and isinstance(checked, dict):
+            found.append(f"性質6: 処置を終えていないWIのcommitが公開前の照合を通った（{unsettled}）")
+        if not unsettled and not isinstance(checked, dict):
+            found.append(f"性質6: 全てのWIの処置を終えた統合を公開前の照合が止めた（{checked}）")
     if scenario.key.startswith("handover"):
         removed = [name for name, value in returns.items() if isinstance(value, dict) and _LANE_X in value["removed"]]
         present = any(record["lane"] == _LANE_X for record in records)
