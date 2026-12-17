@@ -166,8 +166,23 @@ _WatchKey = tuple[Path, bool]
 """監視先のパスと再帰指定の組。"""
 
 
+PLUGIN_PREPARATION_TIMEOUT = 120.0
+"""Claude CLI起動前のプラグイン準備（一覧取得・指紋・複製）に許容する上限秒数。  pyfltr: allow-comment"""
+
+
 class PluginReloadError(RuntimeError):
     """プラグインの解決、入力更新、またはCLIへの反映に失敗した。"""
+
+
+class PluginPreparationError(PluginReloadError):
+    """Claude CLI起動前のプラグイン準備に失敗した。接続の可用性とは無関係なため接続失敗として記録しない。
+
+    pyfltr: allow-comment
+    """
+
+    def __init__(self, message: str, *, stage: str) -> None:
+        super().__init__(message)
+        self.stage = stage
 
 
 class _InventoryUnavailable(PluginReloadError):
@@ -402,6 +417,8 @@ class ClaudePluginReloader:
         self._staged_fingerprint: str | None = None
         self._trigger: Path | None = None
         self.updated = False
+        self.prepare_stage: str = "init"
+        self._prepared = False
         # 導入一覧の取得で回収を確認できなかった停止結果。接続の所有タスクが後始末で引き取り、`retry`で再試行する。
         # 子孫・生成停止の未確認理由・直接の子の回収待ちを個別に写さず、停止結果ごと渡して所有状態の欠落を防ぐ。
         self.unreclaimed: list[process_tree.ReclaimError] = []
@@ -432,11 +449,15 @@ class ClaudePluginReloader:
         await self.close()
 
     async def prepare(self) -> None:
+        if self._prepared:
+            return
         await run_file_operation(self._prepare)
+        self._prepared = True
         if self._watch_keys is None:
             self._changed.clear()
 
     def _prepare(self) -> None:
+        self.prepare_stage = "inspect_options"
         explicit_root = None
         for index, item in enumerate(self.options.get("plugins", [])):
             root = Path(item["path"])
@@ -451,6 +472,7 @@ class ClaudePluginReloader:
                 version = manifest.get("version")
                 self._follow_installation = isinstance(version, str) and self._source.name == version
 
+        self.prepare_stage = "plugin_list"
         try:
             installed = self._inventory()
         except _InventoryUnavailable as error:
@@ -472,7 +494,9 @@ class ClaudePluginReloader:
             self._area = managed_temp.create_output_temp("claude-plugin-input")
             self._mirror = self._area / "agent-toolkit"
             assert source is not None
+            self.prepare_stage = "fingerprint"
             fingerprint = _tree_fingerprint(source)
+            self.prepare_stage = "stage"
             staged = self._stage(source)
             self._switch(staged)
             self.resource_root = staged
@@ -481,6 +505,7 @@ class ClaudePluginReloader:
             plugins = [dict(item) for item in self.options["plugins"]]
             plugins[self._toolkit_index]["path"] = str(self._mirror)
             self.options["plugins"] = plugins
+        self.prepare_stage = "watch"
         self._set_watch_paths(installed, source)
         try:
             keys = self._watch_targets()
@@ -489,6 +514,7 @@ class ClaudePluginReloader:
             self._disable_watch(error)
         else:
             self._watch_keys = keys
+        self.prepare_stage = "done"
 
     async def wait_for_change(self) -> None:
         await self._changed.wait()

@@ -192,6 +192,7 @@ class ClaudeStream(ClaudeTurns):
         adopted_client: SdkResource | None = None,
         credit_source: api_credits.CreditSource | None = None,
         payg: PaygBinding | None = None,
+        prepared_reloader: ClaudePluginReloader | None = None,
     ) -> None:
         client: Any = None
         proxy_created = False
@@ -203,7 +204,11 @@ class ClaudeStream(ClaudeTurns):
         command_task: asyncio.Task[Any] | None = None
         plugin_change_task: asyncio.Task[None] | None = None
         reload_task: asyncio.Task[None] | None = None
-        reloader = ClaudePluginReloader(vars(options), asyncio.get_running_loop()) if adopted_client is None else None
+        reloader = (
+            prepared_reloader
+            if prepared_reloader is not None
+            else (ClaudePluginReloader(vars(options), asyncio.get_running_loop()) if adopted_client is None else None)
+        )
         retrieved: _Command | None = None
         active_future: asyncio.Future[_DeliveryResult] | None = None
 
@@ -274,7 +279,7 @@ class ClaudeStream(ClaudeTurns):
                 initialized.set_result(session)
 
         try:
-            if reloader is not None:
+            if reloader is not None and prepared_reloader is None:
                 await reloader.prepare()
             diagnostic.stage = "creating_client"
             runtime = service_io.current()

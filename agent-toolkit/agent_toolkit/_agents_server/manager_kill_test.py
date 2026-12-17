@@ -527,3 +527,38 @@ async def test_stop_and_expired_kill_handle_owned_and_foreign_terminal_executors
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+
+
+@pytest.mark.asyncio
+async def test_kill_terminates_running_claude_session_without_owner_task(tmp_path: pathlib.Path) -> None:
+    """所有タスクも残留CLIもない実行中Claude担当をkillでinterrupted終端し、list/show終了済みとstop受理を確認する。
+
+    pyfltr: allow-comment
+    """
+    async with (
+        server_manager.AgentsServerManager() as manager,
+        claude_backend.ClaudeServerManager(manager.sessions, manager._condition) as backend,
+    ):
+        install_backend(manager, "claude", backend)
+        session = state.SessionState("claude-ownerless", str(tmp_path), engine="claude")
+        manager.sessions[session.session_id] = session
+        # _channels にも _residual_processes にも無い状態を再現する。  # pyfltr: allow-comment
+        assert session.session_id not in backend._channels
+        assert session.session_id not in backend._residual_processes
+
+        killed = await manager.kill(session.session_id, timeout=5)
+        assert killed["status"] == "interrupted"
+        assert killed["kill_requested"] is True
+        assert session.terminal is True
+        assert session.status == "interrupted"
+
+        active_listed = await manager.list_sessions()
+        assert all(item["session_id"] != session.session_id for item in active_listed["sessions"])
+        listed = await manager.list_sessions(include_terminated=True)
+        entry = next(item for item in listed["sessions"] if item["session_id"] == session.session_id)
+        assert entry["status"] == "interrupted"
+        shown = await manager.show_session(session.session_id)
+        assert shown["status"] == "interrupted"
+
+        await manager.stop(session.session_id)
+        assert session.session_id in manager.stopped_sessions

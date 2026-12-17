@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import hashlib
 import json
 import pathlib
@@ -15,6 +16,9 @@ from agent_toolkit._atk import lane_deferred, lane_publication, plans_wi_review,
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk.wi import lease as _wi_lease
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
+from agent_toolkit._plan import locations as _plan_locations
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -681,6 +685,27 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                             timeout=record["procedure_timeout"],
                         )
             processed = _lane_integration_input.processed_wis(manifest)
+            if "deferred-owner-transfer" not in state["completed"]:
+                deferred_candidates = lane_deferred.observed_deferred_wis(
+                    manifest,
+                    set(_lane_records.allocation(record)["lane_wis"]),
+                    target,
+                    state["integrated_head"],
+                )
+                deferred_names = sorted(
+                    name
+                    for name, (wi_state, commit) in deferred_candidates.items()
+                    if wi_state == WI_STATE_PROCESSING and not _lane_records.is_ancestor(target, commit, state["target_head"])
+                )
+                if deferred_names:
+                    transferred = _wi_lease.transfer_deferred_owners(
+                        _plan_locations.private_notes_root(),
+                        deferred_names,
+                        now=datetime.datetime.now(datetime.UTC),
+                    )
+                    state.setdefault("results", {})["deferred-owner-transfer"] = {"transferred": list(transferred)}
+                state["completed"].append("deferred-owner-transfer")
+                _lane_records.save(path, record)
             if processed and not manifest["plans"] and "wi-review-archive" not in state["completed"]:
                 plans_wi_review.archive_lane_review(record["initial_head"], [row["name"] for row in manifest["wis"]])
                 state["completed"].append("wi-review-archive")

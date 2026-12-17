@@ -7,7 +7,8 @@
 
 所有者の種類と判定（判定は所有者のホストでだけ行い、別のホストの項目は`other_host`とする）:
 
-- `delegate`: agents_serverの委譲先（レーンを含む）。登録から消えたら戻す。
+- `delegate`: agents_serverの委譲先（レーンを含む）。登録から消えたら戻す。ただし保持期限の失効で解放された
+  委譲先の起動元が交代で停止したオーケストレーターで、その起動元が稼働中のスーパーバイザーなら継続とする。
 - `process_loop`: スーパーバイザーの会話IDでの着手。スーパーバイザーの記録の会話IDが変われば戻し、
   同じ会話IDで停止中なら再起動の間に戻さないよう判定できないとする。
 - `conversation`: 対話の会話。着手時に記録した会話のプロセスが終わったら戻す。照会した会話自身の所有は生きているとし、
@@ -440,37 +441,43 @@ def _delegator_continues(session_id: str) -> bool | None:
     """委譲先の起動元を登録の`launcher_session_id`でたどり、その会話を続けられる委譲元がこのホストで続いているかを返す。
 
     実行中の起動元は続いているとする。終了済みか保持期限で解放された起動元は、それを続けられる更に上の起動元で決める。
-    明示に停止された起動元は終わったとし、登録にない起動元は対話の会話として記録したプロセスの存否で決める。
+    明示に停止された起動元は、その起動元が稼働中のスーパーバイザーへ届く場合だけ継続（停止中なら判定しない）とし、
+    届かなければ終わったとする。登録にない起動元は対話の会話として記録したプロセスの存否で決める。
     スーパーバイザーの会話IDの起動元は、スーパーバイザーが稼働中なら続いているとし、止まっている間は判定しない（再起動の間に戻さない）。
     pyfltr: allow-comment
     """
     supervisor, running = _supervisor_state()
     seen = {session_id}
     current = session_id
+    stopped_on_path = False
     for _ in range(_DELEGATOR_DEPTH):
         launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
         if launcher is None or launcher in seen:
-            return None
+            return False if stopped_on_path else None
         seen.add(launcher)
         if launcher == supervisor:
             return True if running else None
         try:
             resolution = session_registry.resolve(launcher)
         except ValueError:
-            return None
+            return False if stopped_on_path else None
         state = resolution.state
         if state is session_registry.Resolution.RUNNING:
-            return True
+            return not stopped_on_path
         if state is session_registry.Resolution.RELEASED and resolution.released_reason == "stopped":
-            return False
+            stopped_on_path = True
+            current = launcher
+            continue
         if state in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED):
             current = launcher
             continue
         if state is session_registry.Resolution.MISSING:
+            if stopped_on_path:
+                return False
             identity = session_activity.recorded_root_process(launcher)
             return None if identity is None else identity.exists()
-        return None
-    return None
+        return False if stopped_on_path else None
+    return False if stopped_on_path else None
 
 
 def _released_delegate(session_id: str, observer: Observer) -> Verdict | None:
@@ -827,6 +834,101 @@ def reconcile(
             next_action="`atk wi show <WI> --history`で確認し、続けるなら`atk wi start-processing <WI>`で再着手してください",
         )
     return result
+
+
+def _reaches_supervisor(environment: Mapping[str, str], supervisor: str) -> bool:
+    """現在の会話または起動元の連鎖が指定スーパーバイザーの会話IDへ到達するかを返す。  pyfltr: allow-comment"""
+    own = delegated_session.current_conversation_session_id(environment)
+    parent = delegated_session.owner_session_id(environment)
+    if supervisor in (own, parent):
+        return True
+    for start in (own, parent):
+        if not start:
+            continue
+        seen = {start}
+        current = start
+        for _ in range(_DELEGATOR_DEPTH):
+            launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
+            if launcher is None or launcher in seen:
+                break
+            if launcher == supervisor:
+                return True
+            seen.add(launcher)
+            current = launcher
+    return False
+
+
+def transfer_deferred_owners(
+    private_notes: pathlib.Path,
+    wi_names: Iterable[str],
+    *,
+    now: datetime.datetime,
+    environ: Mapping[str, str] | None = None,
+    context: Context | None = None,
+    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+) -> tuple[str, ...]:
+    """延期adoptを確定したprocessingのWIの所有をprocess-loop（または統合を許可した会話）へ移す。
+
+    現在の会話または起動元連鎖がスーパーバイザーへ到達する場合はスーパーバイザーの会話ID（`Kind.PROCESS_LOOP`）へ移し、
+    process-loopの外では統合を許可した会話（委譲元があればその会話、無ければ現在の会話）へ移す。
+    元の所有が`Kind.DELEGATE`の項目だけを対象とし、会話IDが確定しない場合は書き換えない。
+    pyfltr: allow-comment
+    """
+    names = sorted(dict.fromkeys(wi_names))
+    if not names or not private_notes.is_dir():
+        return ()
+    environment = os.environ if environ is None else environ
+    observed = context or Context()
+    stamp = now.astimezone(datetime.UTC).replace(microsecond=0)
+    supervisor = context.supervisor_id() if context is not None else _supervisor_id()
+    if supervisor is not None and _reaches_supervisor(environment, supervisor):
+        new_owner: Owner | None = Owner(uuid.uuid4().hex, host_name(), Kind.PROCESS_LOOP, supervisor, None, stamp)
+    elif (parent := delegated_session.owner_session_id(environment)) is not None:
+        new_owner = Owner(
+            uuid.uuid4().hex, host_name(), Kind.CONVERSATION, parent, observed.conversation_process(parent), stamp
+        )
+    else:
+        acquired = acquire(now, environment, observed)
+        new_owner = acquired if acquired.session is not None else None
+    if new_owner is None:
+        return ()
+
+    def _collect_updates() -> dict[pathlib.Path, bytes]:
+        bodies: dict[pathlib.Path, bytes] = {}
+        for name in names:
+            path = unique_dated_entry_path(private_notes, name)
+            if path is None or not path.is_file():
+                continue
+            parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
+            if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING:
+                continue
+            data, body = parsed
+            current = holder_of(data)
+            if not isinstance(current, Owner) or current.kind is not Kind.DELEGATE:
+                continue
+            if current.kind is new_owner.kind and current.session == new_owner.session and current.host == new_owner.host:
+                continue
+            data.pop(LEGACY_KEY, None)
+            data[KEY] = new_owner.to_frontmatter()
+            bodies[path] = normalize_newlines(serialize_frontmatter(data, body)).encode("utf-8")
+        return bodies
+
+    if (private_notes / ".git").exists():
+        with storage.mutation(private_notes) as mutation:
+            bodies = _collect_updates()
+            if not bodies:
+                return ()
+            for target_path, content in bodies.items():
+                target_path.write_bytes(content)
+            rel_paths = [p.relative_to(private_notes).as_posix() for p in bodies]
+            mutation.commit(f"chore: transfer deferred owner(s) ({len(bodies)})", rel_paths)
+    else:
+        bodies = _collect_updates()
+        for target_path, content in bodies.items():
+            target_path.write_bytes(content)
+    if bodies:
+        remember(private_notes, [p.name for p in bodies], new_owner.id, environment)
+    return tuple(sorted(p.name for p in bodies))
 
 
 def unleased_guidance(items: Iterable[Unleased]) -> tuple[str, str] | None:
