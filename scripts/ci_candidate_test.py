@@ -146,6 +146,13 @@ def test_candidate_must_contain_the_integration_target(tmp_path: pathlib.Path, m
         ("agent-toolkit/agent_toolkit/_agents_server/windows_service_transport_test.py", "Windows"),
         ("libexec/update_stopped_windows_test.py", "Windows"),
         ("pytools/Windows_Setup.py", "Windows"),
+        ("libexec/update_dotfiles.py", "更新経路"),
+        ("libexec/_update_dotfiles_pty_runner.py", "更新経路"),
+        ("bin/update-dotfiles", "更新経路"),
+        ("scripts/check_update_dotfiles_upgrade.py", "更新経路"),
+        (".chezmoi-source/run_after_post-apply.sh.tmpl", "更新経路"),
+        (".chezmoi-source/.chezmoi.toml.tmpl", "更新経路"),
+        (".chezmoiroot", "更新経路"),
     ],
 )
 def test_required_reasons_match_each_condition(paths: list[str] | str, expected: str) -> None:
@@ -160,6 +167,7 @@ def test_required_reasons_match_each_condition(paths: list[str] | str, expected:
         ["scripts/ci_notes.md", "scripts/pyfltr_precommit.py", "docs/github.md"],
         ["agent-toolkit/agent_toolkit/_testing/scenarios.py", "share/settings.posix.json", "bin/atk"],
         ["pytools/media_remote/_window_api.py", "agent-toolkit/agent_toolkit/session_review_window_test.py"],
+        [".chezmoi-source/dot_claude/rules/run_notes.md", ".chezmoi-source/dot_config/update.toml"],
     ],
 )
 def test_required_reasons_are_empty_outside_the_conditions(paths: list[str]) -> None:

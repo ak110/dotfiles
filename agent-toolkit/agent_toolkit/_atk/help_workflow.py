@@ -355,6 +355,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "\n\n目的: リリースbranchで行った採番を、統合を止めずに開発branchへ戻す。"
             "\n利用場面: リリースのPRをマージした後。"
             "\n対象と出力: 統合先worktreeとリリースのcommitの完全OIDを受け取り、merge後のHEADを返す。取り込み済みならalready_mergedを返す。"
+            "--upstream-headを渡すと、統合先が上流へfast-forwardできない場合は終了2で止まる。"
+            "委譲元が含めてよいと認めた未pushの統合を載せたHEADは、そのOIDを--accepted-headに渡すと、上流がその祖先のときだけ受理する。"
             "\n前提: リリースのcommitを取得済みで、統合先がcleanで中断状態がないこと。"
             "\n復元・後始末: 競合したらmergeを中止して終了2とし、指定された上流へのfast-forwardだけを保持する。CLIはpushしない。dotfilesでは呼び出し側が同じ公開工程で検収済みのOIDをpushする。"
         ),

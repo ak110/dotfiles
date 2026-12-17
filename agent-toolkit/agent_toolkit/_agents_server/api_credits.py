@@ -1,8 +1,10 @@
-"""APIクレジットの残高不足の観測を、呼出元会話内で一定時間だけエンジン別に共有する。  pyfltr: allow-comment
+"""APIクレジットの残高不足の観測を、一定時間だけエンジン別に共有する。  pyfltr: allow-comment
 
 委譲先の使用順が`credits`を先頭に置く設定では、残高不足の間に起動する新しい委譲先が毎回クレジットで失敗し、
 次の接続への切替と再開の往復を繰り返す。残高不足を観測した時刻を会話とエンジンごとに非永続で保持し、
 `CREDIT_SHORTAGE_TTL_SECONDS`以内に起動する委譲先では`credits`の候補を後ろへ回す（候補からは外さない）。
+他の会話の観測も同じ期限で使う。Claudeは同じクレジット設定（`api_env_file`の同一性）の観測だけを使い、
+Codexはクレジット設定の同一性を持たないため、管理サービスのプロセス内でエンジン単位に共有する。
 
 APIクレジットは外部から回復するため、接続順の判定には永続化した状態を使わない。
 表示用に、最後に観測した壁時計の時刻だけを利用枠の観測DBへ保存する。
@@ -10,7 +12,6 @@ APIクレジットは外部から回復するため、接続順の判定には�
 会話の管理状態を回収しても、期限内の観測は同じ会話IDの次の会話へ引き継ぐ（`service_context.py`）。
 共有管理を使わない単体backendでは、既存のプロセス内の保持を使う。
 利用上限など残高不足以外の理由の失敗は対象にしない。
-利用枠の保護だけは、同じクレジット設定への他会話の観測も使う。委譲先の接続順は変更しない。
 """
 
 from __future__ import annotations
@@ -32,6 +33,9 @@ _observations: dict[str, float] = {}
 """エンジン名ごとにプロセス内でだけ保持する観測時刻（`time.monotonic()`の値）。"""
 type CreditSource = tuple[str, int, int, int, int]
 _guard_observations: dict[CreditSource, float] = {}
+"""Claudeのクレジット設定ごとに、会話をまたいで共有する観測時刻。  pyfltr: allow-comment"""
+_shared_observations: dict[str, float] = {}
+"""クレジット設定の同一性を持たないエンジン（Codex）の、会話をまたいで共有する観測時刻。  pyfltr: allow-comment"""
 
 
 def credit_source(path: str) -> CreditSource | None:
@@ -60,6 +64,8 @@ def record_shortage(engine: str, *, now: float | None = None, source: CreditSour
         ]:
             del _guard_observations[expired]
         _guard_observations[source] = observed_at
+    if engine != "claude":
+        _shared_observations[engine] = observed_at
 
     stamp = time.time()
     try:
@@ -92,6 +98,7 @@ def clear() -> None:
     (_observations if caller is None else caller.credit_shortages).clear()
     if caller is None:
         _guard_observations.clear()
+        _shared_observations.clear()
 
 
 def shortage_active(engine: str, *, now: float | None = None) -> bool:
@@ -113,9 +120,18 @@ def order[Item](
     guard_credit_file: str | None = None,
 ) -> tuple[Item, ...]:
     current = time.monotonic() if now is None else now
-    observed_at = None
-    if engine == "claude" and guard_credit_file and (source := credit_source(guard_credit_file)) is not None:
-        observed_at = _guard_observations.get(source)
+    observed_at = _shared_observations.get(engine)
+    if engine == "claude":
+        credit_file = guard_credit_file or next(
+            (
+                path
+                for item in items
+                if kind_of(item) == "credits" and isinstance(path := getattr(item, "api_env_file", None), str) and path
+            ),
+            None,
+        )
+        source = credit_source(credit_file) if credit_file else None
+        observed_at = _guard_observations.get(source) if source is not None else None
     if not shortage_active(engine, now=current) and not (
         observed_at is not None and 0 <= current - observed_at < CREDIT_SHORTAGE_TTL_SECONDS
     ):

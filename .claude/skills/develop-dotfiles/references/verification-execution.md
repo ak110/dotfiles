@@ -87,6 +87,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    終了3（全ジョブに記録が無い・形式が違う・範囲を限定できない変更）では範囲を狭めず、`scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか`make test`を実行する。
    成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する（変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
    候補のCI全体を待つかは`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
+   更新経路（`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`）の修正は、同じ手順2のとおり候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗した試験だけは`--only-failed --from-run <初回のrun_id>`で実行する。

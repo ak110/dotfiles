@@ -47,10 +47,13 @@ pytestの範囲を変わった試験に絞ったのは2026年12月8日からの�
 選定漏れのたびに規則と証拠の受け渡しを足し続けていた（経緯は`git log -i -E --grep='横断検証|利用試験'`）。
 統合ごとに候補のCI全体を待つ案（`scripts/ci_candidate.py`）は統合を待たせる。
 `develop`へ速やかにpushする決定（`concepts-workflows-lanes.md`、2026年11月27日）に合わないため、すべての統合の判定にはしない（2026年12月5日、92c0ab0f6でエージェントが判断）。
-ただし、統合先からの変更が200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路のいずれかに当たる統合では、統合準備完了の前に`ci_candidate.py --required-only`で候補のCI全体を通す。
+ただし、統合先からの変更が200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかに当たる統合では、統合準備完了の前に`ci_candidate.py --required-only`で候補のCI全体を通す。
 2026年12月7日のAWI 20261207-074414-001で入れ、選好はUWI 20261207-074532-001の回答で担当のQCDの判断に委ねられた。
 直近の`develop`へのpush 15件（`32f63b6103`の後続）に当てると、待つのは4件（計約44分）で、push後に失敗した6件のうち統合時の検証で拾えない確定的な失敗3件（`ffc36af3b6`・`afb3097177`・`ae7380fc67`）を統合前に見つけられた。
 残る3件は外部の取得失敗と、統合時の検証の修正で解消済みの不変条件の試験である。
+更新経路の条件は2026年12月17日のAWI 20261215-170459-001で足した。
+対象は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`である。
+手元の`check_update_dotfiles_upgrade.py`は旧版の`chezmoi init --apply`だけで15分を超えることがあり、条件に当たらずWindowsの成否が公開のCIまで分からない修正もあったためである。
 push後に失敗すると、公開と3ホストへの反映が1回分遅れる。
 条件に当たる統合に限って待つ方が全体の所要が短い。
 判定は差分のパスによる機械的な規則で、エージェントの意味判定に任せない。
