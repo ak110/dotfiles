@@ -80,9 +80,31 @@ async def _start_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pyte
     assert (await response.get_json())["pending"]
 
 
+async def _start_local_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
+    """手元の利用枠の照会も停止で打ち切る（2026-12-15、停止後に照会の子を待ってSIGKILLされた）。  pyfltr: allow-comment"""
+
+    def refresh(**_kwargs: typing.Any) -> dict[str, typing.Any]:
+        read.block()
+        return {}
+
+    monkeypatch.setattr(usage_routes.usage_refresh, "refresh_for_display", refresh)
+    store = retained.for_app(app)
+    store.sources = {"local-usage": store.sources["local-usage"]}
+    await app.startup()
+
+
+async def _start_catalog_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings_routes.config_stage_models, "refresh_model_catalogs", read.block)
+    store = retained.for_app(app)
+    store.sources = {"catalog": store.sources["catalog"]}
+    await app.startup()
+
+
 _STARTS = {
     "start_remote": _start_settings_read,
     "refresh_remote_usage": _start_usage_read,
+    "refresh_local_usage": _start_local_usage_read,
+    "refresh_catalogs": _start_catalog_read,
 }
 
 
