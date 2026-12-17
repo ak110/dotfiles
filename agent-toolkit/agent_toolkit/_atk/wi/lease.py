@@ -836,6 +836,28 @@ def reconcile(
     return result
 
 
+def _reaches_supervisor(environment: Mapping[str, str], supervisor: str) -> bool:
+    """現在の会話または起動元の連鎖が指定スーパーバイザーの会話IDへ到達するかを返す。  pyfltr: allow-comment"""
+    own = delegated_session.current_conversation_session_id(environment)
+    parent = delegated_session.owner_session_id(environment)
+    if supervisor in (own, parent):
+        return True
+    for start in (own, parent):
+        if not start:
+            continue
+        seen = {start}
+        current = start
+        for _ in range(_DELEGATOR_DEPTH):
+            launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
+            if launcher is None or launcher in seen:
+                break
+            if launcher == supervisor:
+                return True
+            seen.add(launcher)
+            current = launcher
+    return False
+
+
 def transfer_deferred_owners(
     private_notes: pathlib.Path,
     wi_names: Iterable[str],
@@ -847,8 +869,9 @@ def transfer_deferred_owners(
 ) -> tuple[str, ...]:
     """延期adoptを確定したprocessingのWIの所有をprocess-loop（または統合を許可した会話）へ移す。
 
-    process-loop稼働中はスーパーバイザーの会話ID（`Kind.PROCESS_LOOP`）へ移し、
+    現在の会話または起動元連鎖がスーパーバイザーへ到達する場合はスーパーバイザーの会話ID（`Kind.PROCESS_LOOP`）へ移し、
     process-loopの外では統合を許可した会話（委譲元があればその会話、無ければ現在の会話）へ移す。
+    元の所有が`Kind.DELEGATE`の項目だけを対象とし、会話IDが確定しない場合は書き換えない。
     pyfltr: allow-comment
     """
     names = sorted(dict.fromkeys(wi_names))
@@ -857,15 +880,18 @@ def transfer_deferred_owners(
     environment = os.environ if environ is None else environ
     observed = context or Context()
     stamp = now.astimezone(datetime.UTC).replace(microsecond=0)
-    supervisor = observed.supervisor_id()
-    if supervisor is not None:
-        new_owner = Owner(uuid.uuid4().hex, host_name(), Kind.PROCESS_LOOP, supervisor, None, stamp)
+    supervisor = context.supervisor_id() if context is not None else _supervisor_id()
+    if supervisor is not None and _reaches_supervisor(environment, supervisor):
+        new_owner: Owner | None = Owner(uuid.uuid4().hex, host_name(), Kind.PROCESS_LOOP, supervisor, None, stamp)
     elif (parent := delegated_session.owner_session_id(environment)) is not None:
         new_owner = Owner(
             uuid.uuid4().hex, host_name(), Kind.CONVERSATION, parent, observed.conversation_process(parent), stamp
         )
     else:
-        new_owner = acquire(now, environment, observed)
+        acquired = acquire(now, environment, observed)
+        new_owner = acquired if acquired.session is not None else None
+    if new_owner is None:
+        return ()
 
     def _collect_updates() -> dict[pathlib.Path, bytes]:
         bodies: dict[pathlib.Path, bytes] = {}
@@ -878,12 +904,9 @@ def transfer_deferred_owners(
                 continue
             data, body = parsed
             current = holder_of(data)
-            if (
-                isinstance(current, Owner)
-                and current.kind is new_owner.kind
-                and current.session == new_owner.session
-                and current.host == new_owner.host
-            ):
+            if not isinstance(current, Owner) or current.kind is not Kind.DELEGATE:
+                continue
+            if current.kind is new_owner.kind and current.session == new_owner.session and current.host == new_owner.host:
                 continue
             data.pop(LEGACY_KEY, None)
             data[KEY] = new_owner.to_frontmatter()
