@@ -235,6 +235,7 @@ async def test_agy_move_waits_for_run_task_to_release_gemini_credit_slot(
     session.status = "completed"
     session.record_turn_completed()
     manager = coordinator.managers.conversations["parent"].manager
+    manager.save_session_state = AsyncMock()
     locked = asyncio.Event()
     release = asyncio.Event()
 
@@ -254,6 +255,7 @@ async def test_agy_move_waits_for_run_task_to_release_gemini_credit_slot(
 
     release.set()
     await saving
+    manager.save_session_state.assert_awaited_once_with({session.session_id})
     with gemini.credit_slot():
         pass
 
@@ -291,3 +293,231 @@ async def _check_restoration(
         assert session_registry.resolve(identifier).server_instance == "G1"
     await coordinator.tick()
     coordinator._move_backoff.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "newer",
+        "released",
+        "foreign-release",
+        "foreign-newer-release",
+        "older-release",
+        "foreign-running",
+        "foreign-owner-exited",
+        "same-turn",
+        "current-owner",
+        "unknown-owner",
+        "missing",
+        "unreadable",
+        "resume-pending",
+        "start-ambiguous",
+        "auto-resume",
+        "effort-resume",
+        "executor",
+        "held-reply",
+        "live-child",
+        "unconsumed",
+        "unmarked-result",
+        "wrong-marker",
+        "bad-marker",
+        "bad-slot",
+        "registry-race",
+        "replacement",
+        "unknown-reservation",
+        "unknown-abort-result",
+        "contradictory-abort",
+        "contradictory-owned",
+        "nonbool-abort",
+        "status-no-owner",
+        "release-after-eof",
+    ],
+)
+async def test_failed_move_forgets_only_an_idle_session_with_confirmed_lost_owner(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    import dataclasses
+
+    from agent_toolkit._agents_server import retained_results, service_coordinator, shared_layout
+    from agent_toolkit._common.process_identity import ProcessIdentity
+
+    root = tmp_path / "state"
+    directory = root / "services" / "agents-server"
+    old = {"generation": "G1", "epoch": 1, "process": "1:owner", "server_instance": "G1"}
+    new = {"generation": "G3", "epoch": 3, "process": "3:new", "server_instance": "G3"}
+    managers = ServiceManagers(state_root=root)
+    coordinator = ServiceCoordinator(old, directory, managers, Mock(), Mock())
+    monkeypatch.setattr(coordinator.registry, "current", lambda: new)
+    monkeypatch.setattr(coordinator, "_reclaim_from_older", AsyncMock(return_value=False))
+    monkeypatch.setattr(service_coordinator, "restore_generation", AsyncMock())
+    coordinator.bind_runtime(service_io.Runtime("G1", old, ResourceBroker("G1")))
+    manager = AgentsServerManager(None)
+    identifier = "retained-session"
+    finalized = "2026-12-17T04:00:00+00:00"
+    session = state.SessionState(
+        identifier,
+        str(tmp_path),
+        engine="agy",
+        status="completed",
+        turn_end=turn_state.TurnEnd.COMPLETED,
+        turn_seq=5,
+        turn_id="turn-5",
+        finalized_at=finalized,
+    )
+    manager.sessions[identifier] = session
+    conversation = Conversation(manager, CallerContext({}, tmp_path), connections=set())
+    managers.conversations["parent"] = conversation
+    result = shared_layout.results_directory("parent", root) / f"{identifier}.json"
+    end = (session.turn_seq, finalized)
+    if scenario == "unconsumed":
+        retained_results.publish_result(
+            result, {"session_id": identifier, "turn_seq": 5, "finalized_at": finalized, "status": "completed"}
+        )
+    elif scenario == "unmarked-result":
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text(
+            '{"session_id":"retained-session","status":"completed","turn_seq":5,"finalized_at":"2026-12-17T04:00:00+00:00"}',
+            encoding="utf-8",
+        )
+        assert retained_results.result_state(result, end, inspect_only=True) == "published"
+        assert not retained_results._published(result, end).exists()
+    elif scenario == "wrong-marker":
+        retained_results.mark_published(result, (6, finalized))
+    elif scenario == "bad-marker":
+        retained_results.mark_published(result, end)
+        retained_results._published(result, end).write_text("damaged", encoding="utf-8")
+    else:
+        retained_results.mark_published(result, end)
+    if scenario == "bad-slot":
+        slot = result.with_suffix(f".{retained_results._suffix(end)}.json")
+        slot.write_text('{"status":"completed","turn_seq":6,"finalized_at":"2026-12-17T04:00:00+00:00"}', encoding="utf-8")
+    if scenario == "auto-resume":
+        monkeypatch.setattr(state.SessionState, "awaiting_auto_resume", property(lambda _: True))
+    if scenario == "start-ambiguous":
+        monkeypatch.setattr(state.SessionState, "turn_start_ambiguous", property(lambda _: True))
+    if scenario == "effort-resume":
+        monkeypatch.setattr(state.SessionState, "effort_resuming", property(lambda _: True))
+    if scenario == "executor":
+        session.executor_process = ProcessIdentity(222, 123.0)
+        monkeypatch.setattr(ProcessIdentity, "exists", lambda _: True)
+    if scenario == "held-reply":
+        monkeypatch.setattr(manager, "has_held_replies", lambda _: True)
+    if scenario == "live-child":
+        session.live_child_session_ids.add("synthetic-child")
+    owner = Mock(**{"exists.return_value": True})
+    record = session_registry.SessionResolution(
+        session_registry.Resolution.TERMINAL,
+        server_instance="G3",
+        recorded_turn_seq=6,
+        owner_process=owner,
+        owner_root_session_id="parent",
+    )
+    if scenario in {"released", "foreign-release", "foreign-newer-release", "older-release", "release-after-eof"}:
+        record = session_registry.SessionResolution(
+            session_registry.Resolution.RELEASED,
+            server_instance="G1" if scenario in {"released", "release-after-eof"} else "G3",
+            recorded_turn_seq={"foreign-newer-release": 6, "older-release": 4}.get(scenario, 5),
+            released_at=finalized,
+            released_reason="retention_expired",
+            owner_root_session_id="parent",
+        )
+    elif scenario == "foreign-running":
+        record = dataclasses.replace(record, state=session_registry.Resolution.RUNNING, executor_processes=(owner,))
+    elif scenario == "foreign-owner-exited":
+        owner.exists.return_value = False
+        record = dataclasses.replace(record, inferred_terminal=True)
+    elif scenario in {"missing", "unreadable"}:
+        record = session_registry.SessionResolution(session_registry.Resolution(scenario))
+    elif scenario == "same-turn":
+        record = dataclasses.replace(record, recorded_turn_seq=5)
+    elif scenario == "current-owner":
+        record = dataclasses.replace(record, server_instance="G1")
+    elif scenario == "unknown-owner":
+        record = dataclasses.replace(record, owner_process=None)
+    elif scenario == "resume-pending":
+        record = dataclasses.replace(record, resume_pending=True)
+    reads = 0
+
+    def resolve(_identifier: str, *, state_root: pathlib.Path) -> session_registry.SessionResolution:
+        nonlocal reads
+        assert state_root == root
+        reads += 1
+        if scenario == "registry-race" and reads > 1:
+            return dataclasses.replace(record, server_instance="G1")
+        return record
+
+    wire: list[str] = []
+
+    async def rpc(_target: dict, method: str, _packet: dict) -> dict:
+        wire.append(method)
+        if method == "prepare_move":
+            return {"prepared": True}
+        if method == "accept":
+            if scenario == "release-after-eof":
+                raise EOFError("隔離した受入応答喪失")
+            if scenario == "replacement":
+                session.turn_seq = 6
+                session.turn_id = "turn-6"
+            raise RuntimeError("移譲先が引き取れなかった")
+        if method == "move_status" and scenario == "unknown-reservation":
+            raise EOFError("隔離した応答喪失")
+        if method == "move_status":
+            if scenario == "status-no-owner":
+                return {"prepared": True}
+            return {"owned": False, "prepared": True}
+        if method == "abort_move":
+            return {
+                "unknown-abort-result": {},
+                "contradictory-abort": {"owned": False, "prepared": True},
+                "contradictory-owned": {"owned": True, "prepared": True},
+                "nonbool-abort": {"owned": False, "prepared": 0},
+            }.get(scenario, {"owned": False})
+        assert method == "move_context"
+        return {}
+
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+    monkeypatch.setattr(service_rpc, "request", rpc)
+    before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    try:
+        if scenario in {
+            "newer",
+            "released",
+            "foreign-release",
+            "foreign-newer-release",
+            "foreign-running",
+            "foreign-owner-exited",
+            "release-after-eof",
+        }:
+            coordinator._schedule_move(identifier)
+            assert await coordinator._moving[identifier] == {"moved": True}
+            assert identifier not in manager.sessions
+            assert identifier not in coordinator._pending_restores
+            assert identifier not in coordinator._uncertain
+            assert not conversation.moving
+            assert await coordinator.tick() is False
+            assert coordinator.can_retire()
+            assert wire.count("accept") == 1
+        elif scenario == "held-reply":
+            assert not (await coordinator.move(identifier))["moved"]
+            assert not wire
+        else:
+            with pytest.raises((RuntimeError, ActionableError)):
+                await coordinator.move(identifier)
+            assert manager.sessions[identifier] is session
+            assert not coordinator.can_retire()
+            if scenario in {
+                "unknown-reservation",
+                "unknown-abort-result",
+                "contradictory-abort",
+                "contradictory-owned",
+                "nonbool-abort",
+                "status-no-owner",
+            }:
+                assert coordinator._uncertain
+                assert coordinator._pending_restores[identifier].reservation is not None
+            if scenario == "replacement":
+                assert session.turn_seq == 6 and session.turn_id == "turn-6"
+        assert before == {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    finally:
+        await manager.close()

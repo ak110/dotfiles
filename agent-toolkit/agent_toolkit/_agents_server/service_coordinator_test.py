@@ -62,6 +62,7 @@ def _coordinator(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, cur
         _backends={"codex": backend},
         has_held_replies=Mock(return_value=False),
         save_control_state=AsyncMock(),
+        save_session_state=AsyncMock(),
     )
     conversation = Conversation(manager, CallerContext({}, tmp_path))
     managers.conversations["parent"] = conversation
@@ -186,12 +187,12 @@ async def test_move_waits_registration_started_while_saving_control_state(
         await asyncio.sleep(0)
         published.append(session.turn_seq)
 
-    async def save_control_state() -> None:
-
+    async def save_session_state(identifiers: set[str]) -> None:
+        assert identifiers == {session.session_id}
         if not published:
             session._registration_task = asyncio.create_task(publish())
 
-    coordinator.managers.conversations["parent"].manager.save_control_state = save_control_state
+    coordinator.managers.conversations["parent"].manager.save_session_state = save_session_state
     sent = _transfers(monkeypatch, published)
     assert await coordinator.move(session.session_id) == {"moved": True}
     assert sent == [("prepare_move", [0]), ("accept", [0])]
@@ -219,10 +220,11 @@ async def test_failed_save_before_transfer_returns_detached_resources_to_source(
         await asyncio.sleep(0)
         raise RuntimeError("保存先へ書けない")
 
-    async def start_failing_registration() -> None:
+    async def start_failing_registration(identifiers: set[str]) -> None:
+        assert identifiers == {session.session_id}
         session._registration_task = asyncio.create_task(fail_registration())
 
-    manager.save_control_state.side_effect = (
+    manager.save_session_state.side_effect = (
         OSError("保存先へ書けない") if failure == "control_save" else start_failing_registration
     )
     sent = _transfers(monkeypatch)
@@ -233,7 +235,7 @@ async def test_failed_save_before_transfer_returns_detached_resources_to_source(
     assert manager.sessions == {session.session_id: session}
     async with coordinator.gate.admit(new_turn=False, session_id=session.session_id):
         pass
-    manager.save_control_state.side_effect = None
+    manager.save_session_state.side_effect = None
     assert await coordinator.move(session.session_id) == {"moved": True}
     assert [operation for operation, _published in sent] == ["prepare_move", "accept"]
 
@@ -319,7 +321,7 @@ async def test_rollback_does_not_reopen_or_decode_for_a_different_resource_owner
         raise RuntimeError("準備失敗")
 
     if detached:
-        conversation.manager.save_control_state.side_effect = fail_with_new_owner
+        conversation.manager.save_session_state.side_effect = fail_with_new_owner
     else:
         # 1回目は移譲の受付停止での待ち、2回目は生I/Oを止めた後の待ちで、後者で失敗させる。  # pyfltr: allow-comment
         drains: list[str] = []
