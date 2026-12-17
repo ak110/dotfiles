@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     lifetime,
     logging_config,
+    manager_registry,
     manager_resume,
     manager_start,
     responses,
@@ -786,7 +787,8 @@ class AgentsServerManager(manager_start.ManagerStart):
                 stopped_response = await self._take_stopped_result(session_id, stopped_state, collector="kill")
             except retained_results.ResultBeingCollected:
                 stopped_response = {"status": stopped_state.status}
-            return self._deliver_notices({**(stopped_response or {"status": "expired"}), "kill_requested": False}, notices)
+            response = await run_file_operation(manager_registry.stopped_kill_response, session_id, stopped_response)
+            return self._deliver_notices(response, notices)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + float(timeout) if timeout > 0 else None
         delivery_deadline = deadline if deadline is not None else loop.time() + DEFAULT_SEND_MESSAGE_TIMEOUT

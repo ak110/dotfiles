@@ -10,7 +10,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import RUNNING_STOP_NEXT_ACTION, SESSION_ID_NEXT_ACTION
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, RegistryResumeState, SessionResumeState, SessionState
-from agent_toolkit._common import registry_forwarding, session_registry
+from agent_toolkit._common import recorded_process, registry_forwarding, session_registry
 from agent_toolkit._common.next_action import ActionableError, next_action_line
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -93,6 +93,13 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
                     + ",".join(str(process.pid) for process in live),
                     next_action=next_action,
                 )
+            if stopped_state.status in TERMINAL_STATUSES:
+                _, stop_failures = await run_file_operation(stop_owned_terminal_executors, session_id)
+                if stop_failures:
+                    raise ActionableError(
+                        "; ".join(stop_failures),
+                        next_action="残った委譲先CLIの停止理由を解消してから`stop`を再実行する",
+                    )
         if (
             session is not None
             and session.retention_deadline is not None
@@ -273,10 +280,60 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
                 )
 
 
+def _owned_by_this_server(resolution: session_registry.SessionResolution) -> bool:
+    own = session_registry.owner_process()
+    return resolution.server_instance == session_registry.owner_server_instance() and (
+        resolution.owner_process is None or resolution.owner_process == own
+    )
+
+
 def _foreign_live_processes(session_id: str) -> list[session_registry.ProcessIdentity]:
     if not shared_layout.valid_session_id(session_id):
         return []
     resolution = session_registry.resolve(session_id)
     own = session_registry.owner_process()
-    candidates = [resolution.owner_process, *resolution.executor_processes]
+    owned_terminal = resolution.state is session_registry.Resolution.TERMINAL and _owned_by_this_server(resolution)
+    candidates = [resolution.owner_process] if owned_terminal else [resolution.owner_process, *resolution.executor_processes]
     return [process for process in candidates if process is not None and process != own and process.exists()]
+
+
+def stop_owned_terminal_executors(session_id: str) -> tuple[bool, list[str]]:
+    """自サーバー所有の終了済みsessionに残る委譲先CLIを停止し、(停止したか, 失敗理由一覧)を返す。  pyfltr: allow-comment"""
+    if not shared_layout.valid_session_id(session_id):
+        return False, []
+    resolution = session_registry.resolve(session_id)
+    if resolution.state is not session_registry.Resolution.TERMINAL or not _owned_by_this_server(resolution):
+        return False, []
+    stopped_any = False
+    failures: list[str] = []
+    for executor in resolution.executor_processes:
+        if not executor.exists():
+            continue
+        failure = recorded_process.stop_recorded_executor(executor)
+        if failure is not None:
+            failures.append(failure)
+        else:
+            stopped_any = True
+    return stopped_any, failures
+
+
+def stopped_kill_response(session_id: str, stopped_response: dict[str, Any] | None) -> dict[str, Any]:
+    """終了済み・期限切れsessionのkillで自サーバー所有の委譲先CLIを停止し、応答辞書を組み立てる。  pyfltr: allow-comment"""
+    stopped_executors, stop_failures = stop_owned_terminal_executors(session_id)
+    if stop_failures:
+        raise ActionableError(
+            "; ".join(stop_failures),
+            next_action="残った委譲先CLIの停止理由を解消してから`kill`を再試行する",
+        )
+    response: dict[str, Any] = {**(stopped_response or {"status": "expired"}), "kill_requested": stopped_executors}
+    if not stopped_executors:
+        foreign_live = _foreign_live_processes(session_id)
+        if foreign_live:
+            response["stop_skipped_reason"] = "別のagents_serverが所有するプロセスが生存中のため停止しない: " + ",".join(
+                str(process.pid) for process in foreign_live
+            )
+            response["next_action"] = (
+                f"`atk agents show {session_id}`で所有サーバーとPIDを確認し、"
+                "所有するagents_serverで`stop`または`kill`を実行する"
+            )
+    return response
