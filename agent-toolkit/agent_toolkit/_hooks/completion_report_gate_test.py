@@ -121,3 +121,59 @@ def test_stop_continues_correction_in_plain_completion():
     decision, reason = completion_report_gate.evaluate(json.dumps({"session_id": _SESSION, "last_assistant_message": body}))
     assert decision == "block"
     assert "未処理の是正が1件残っている" in reason
+
+
+def _tool_entry(name: str, tool_input: dict) -> dict:
+    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": name, "input": tool_input}]}}
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ([_tool_entry("mcp__plugin_agent-toolkit_agents_server__compact_conversation", {"resume": True})], "approve"),
+        (
+            [
+                _tool_entry(
+                    "REPL", {"code": 'tools["mcp__plugin_agent-toolkit_agents_server__compact_conversation"](resume=True)'}
+                )
+            ],
+            "approve",
+        ),
+        (
+            [
+                _tool_entry("mcp__plugin_agent-toolkit_agents_server__compact_conversation", {}),
+                _tool_entry("Bash", {"command": "echo ok"}),
+            ],
+            "approve",
+        ),
+        ([_tool_entry("Grep", {"pattern": "mcp__plugin_agent-toolkit_agents_server__compact_conversation"})], "block"),
+        (
+            [
+                _tool_entry("mcp__plugin_agent-toolkit_agents_server__compact_conversation", {}),
+                {"type": "user", "message": {"content": "次の依頼"}},
+            ],
+            "block",
+        ),
+        (
+            [
+                _tool_entry("mcp__plugin_agent-toolkit_agents_server__compact_conversation", {}),
+                {"type": "system", "subtype": "compact_boundary"},
+            ],
+            "block",
+        ),
+    ],
+    ids=["mcp-direct", "repl-call", "followed-by-tool", "name-in-grep", "previous-turn", "after-compact"],
+)
+def test_compaction_reservation_controls_stop_gate(tmp_path, entries, expected):
+    _write(_contract(_CORRECTION))
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text("".join(json.dumps(item) + "\n" for item in entries), encoding="utf-8")
+    payload = json.dumps(
+        {
+            "session_id": _SESSION,
+            "transcript_path": str(transcript),
+            "last_assistant_message": "会話を圧縮して続けます。",
+        }
+    )
+    decision, _ = completion_report_gate.evaluate(payload)
+    assert decision == expected

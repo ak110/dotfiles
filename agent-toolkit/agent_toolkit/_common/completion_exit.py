@@ -13,8 +13,27 @@ from agent_toolkit._common.send_to_user import COMPLETION_KIND, normalize_comple
 
 LAUNCH_ENV = "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID"
 DISABLE_ENV = "AGENT_TOOLKIT_KEEP_SESSION"
+_COMPACTION_TOOL = "mcp__plugin_agent-toolkit_agents_server__compact_conversation"
+# REPLの中の呼び出しは`tools["<名前>"](...)`の形だけを予約とみなし、名前を含む検索や読み取りを除く。 pyfltr: allow-comment
+_REPL_COMPACTION_CALL = re.compile(re.escape(_COMPACTION_TOOL) + r"""\\?["']\]\s*\(""")
 
 MissingDelivery = Literal["failed", "previous-turn", "missing-copy", "unconfirmed"]
+
+
+def reserves_compaction_block(block: dict, text: str | None = None) -> bool:
+    if block.get("name") == _COMPACTION_TOOL:
+        return True
+    if block.get("name") != "REPL":
+        return False
+    raw = json.dumps(block.get("input"), ensure_ascii=False) if text is None else text
+    return _REPL_COMPACTION_CALL.search(raw) is not None
+
+
+def turn_reserves_compaction(entries: list[dict]) -> bool:
+    for entry, block in conversation_tool_blocks(entries[current_turn_start(entries) :]):
+        if entry.get("type") == "assistant" and block.get("type") == "tool_use" and reserves_compaction_block(block):
+            return True
+    return False
 
 
 def state_path(launch: str, *, root: pathlib.Path | None = None) -> pathlib.Path | None:

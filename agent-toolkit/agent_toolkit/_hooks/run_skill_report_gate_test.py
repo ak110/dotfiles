@@ -230,3 +230,107 @@ def test_approves_report_saved_without_mark(tmp_path: pathlib.Path, monkeypatch:
     )
 
     assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == "approve"
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        (
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "c1",
+                                "name": "mcp__plugin_agent-toolkit_agents_server__compact_conversation",
+                                "input": {},
+                            }
+                        ]
+                    },
+                }
+            ],
+            "approve",
+        ),
+        (
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "c1",
+                                "name": "REPL",
+                                "input": {"code": 'tools["mcp__plugin_agent-toolkit_agents_server__compact_conversation"]()'},
+                            }
+                        ]
+                    },
+                }
+            ],
+            "approve",
+        ),
+        (
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "c1",
+                                "name": "Grep",
+                                "input": {"pattern": "mcp__plugin_agent-toolkit_agents_server__compact_conversation"},
+                            }
+                        ]
+                    },
+                }
+            ],
+            "notify_user",
+        ),
+        (
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "c1",
+                                "name": "mcp__plugin_agent-toolkit_agents_server__compact_conversation",
+                                "input": {},
+                            }
+                        ]
+                    },
+                },
+                {"type": "system", "subtype": "compact_boundary"},
+            ],
+            "notify_user",
+        ),
+    ],
+    ids=["mcp-direct", "repl-call", "name-in-grep", "after-compact"],
+)
+def test_compaction_reservation_approves_run_skill_stop(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    entries: list[dict],
+    expected: str,
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv(run_skill_report_gate.RUN_ID_ENV, _RUN_ID)
+    monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"source": "run-skill", "skill": _SKILL}))
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text("".join(json.dumps(item) + "\n" for item in entries), encoding="utf-8")
+    payload = json.dumps(
+        {
+            "session_id": "run-skill-compact-test",
+            "cwd": str(tmp_path),
+            "transcript_path": str(transcript),
+            "last_assistant_message": "会話を圧縮して続けます。",
+        }
+    )
+    assert run_skill_report_gate.evaluate(payload)[0] == expected
