@@ -162,9 +162,22 @@ def _request_identity(
     return next(iter(matches)) if len(matches) == 1 and matches <= path_ids else None
 
 
+_CLASSIFICATION_DELIMITERS = frozenset("。（(:： 、,")
+
+
+def _classification_name(value: str, names: tuple[str, ...]) -> str:
+    text = value.strip().strip("`")
+    for name in names:
+        if text.endswith(name):
+            return name
+        if text.startswith(name) and (len(text) == len(name) or text[len(name)] in _CLASSIFICATION_DELIMITERS):
+            return name
+    return "区分なし"
+
+
 def _classifications(fields: dict[str, str], names: tuple[str, ...]) -> Counter[str]:
     values = fields.get("区分", "").splitlines()
-    counts = Counter(next((name for name in names if value.strip().endswith(name)), "区分なし") for value in values)
+    counts = Counter(_classification_name(value, names) for value in values)
     unresolved = fields.get("未解決指摘", "")
     if unresolved.isascii() and unresolved.isdigit():
         counts["区分なし"] += max(0, int(unresolved) - len(values))
