@@ -11,9 +11,10 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk.serve import remote_reads
 from agent_toolkit._common import codex_models, next_action
 from agent_toolkit._testing import late_descendant
+
+_SERVE_STOP_SECONDS = 3.0
 
 _UNPATCHED_LIST_MODELS = codex_models.list_models
 """conftestが固定一覧へ差し替える前の`list_models`。取得失敗の出力を検証するテストが使う。"""
@@ -213,4 +214,4 @@ def test_app_server_wait_is_cut_short_by_the_cancel_signal() -> None:
     started = time.monotonic()
     with codex_models.process_tree.cancel_scope(cancelled), pytest.raises(codex_models.process_tree.ProcessCancelled):
         asyncio.run(codex_models.with_app_server(lambda request: request("probe", {}), command=command))
-    assert time.monotonic() - started < remote_reads.STOP_SECONDS, "停止処理が子の回収を待つ上限より前に戻る"
+    assert time.monotonic() - started < _SERVE_STOP_SECONDS, "atk serveの停止処理が子の回収を待つ上限より前に戻る"
