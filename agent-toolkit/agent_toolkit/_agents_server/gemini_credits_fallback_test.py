@@ -403,5 +403,8 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     snapshot = usage_control.synchronize(usage_control.local_store())
     row = next(row for row in snapshot.permissions if row.account.account.product == "agy")
     assert "credits" not in row.connection_refs
+    assert any(row.engine == "agy" and any(window.rejected for window in row.windows or ()) for row in snapshot.observations), (
+        "402の拒否が観測として残る"
+    )
     expected = [True] if subscription == "exhausted" else [True, False, False]
     assert [launch["api"] for launch in agy.launches()] == expected
