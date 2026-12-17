@@ -87,7 +87,9 @@ def _same_worktree(left: pathlib.Path, right: pathlib.Path) -> bool:
 def _finalized(
     work: pathlib.Path, path: pathlib.Path, state: dict[str, Any], assigned: set[str], branch: str, candidate: str
 ) -> tuple[list[str], set[str]]:
-    saved = state["input"]
+    saved = state.get("input")
+    if not isinstance(saved, dict):
+        raise ValueError(f"最終化記録に統合入力（input）が無い: {path}")
     if saved["branch"] != branch or not _same_worktree(pathlib.Path(saved["target"]), work):
         raise ValueError("今回のGit統合の宛先が公開先と一致しない")
     head = state["integrated_head"]

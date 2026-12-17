@@ -495,8 +495,31 @@ def report_notice_body(report: LaneReport, path: pathlib.Path) -> str:
     )
 
 
+def _manual_verified_base(current: dict[str, Any], target: pathlib.Path, base_branch: str, integrated_head: str) -> str:
+    """手動統合の--force整合で公開前検査の基点に使うverified_baseを返す。  pyfltr: allow-comment"""
+    from agent_toolkit._atk import lane_publication as _lane_publication
+    from agent_toolkit._atk import lane_records as _lane_records
+
+    integration = current.get("integration")
+    candidates: list[object] = [
+        integration.get("verified_base") if isinstance(integration, dict) else None,
+        _lane_publication.published_head(target, base_branch),
+        current.get("initial_head"),
+    ]
+    for candidate in candidates:
+        if isinstance(candidate, str) and candidate and _lane_records.is_ancestor(target, candidate, integrated_head):
+            return candidate
+    try:
+        return _lane_records.git(target, "rev-parse", "--verify", f"{integrated_head}^1")
+    except ValueError:
+        return integrated_head
+
+
 def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport, reason: str | None) -> None:
-    """手動統合後の--force報告に合わせて、所有登録のintegration.phaseとprocessed_wisを整合させる。  pyfltr: allow-comment"""
+    """手動統合後の--force報告に合わせて、所有登録の統合状態とprocessed_wisを整合させる。
+
+    integrationのphase・input・verified_baseを補完し、公開前検査を通る形にする。  pyfltr: allow-comment
+    """
     from agent_toolkit._atk import lane_records as _lane_records
 
     with _lane_records.lane_locked(record_path):
@@ -505,20 +528,65 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
         if not isinstance(integration, dict):
             integration = {}
             current["integration"] = integration
-        if integration.get("phase") != "finalized":
+        needs_phase = integration.get("phase") != "finalized"
+        needs_input = not isinstance(integration.get("input"), dict)
+        if not (needs_phase or needs_input):
+            return
+        if needs_phase:
             integration["phase"] = "finalized"
             integration["integrated_head"] = report.integrated_head
             integration["new_head"] = report.head
             if reason is not None:
                 integration["manual_bypass_reason"] = reason
-            processed = set(current.get("processed_wis", []))
-            if report.outcome is not None:
-                processed.update(report.outcome.adopted)
-                processed.update(report.outcome.rejected)
-            else:
-                processed.update(_lane_records.allocation(current)["lane_wis"])
-            current["processed_wis"] = sorted(processed)
-            _lane_records.save(record_path, current)
+        integrated_head = str(integration.get("integrated_head") or report.integrated_head or report.head)
+        target = pathlib.Path(current["repo"])
+        base_branch = str(current["base_branch"])
+        verified_base = _manual_verified_base(current, target, base_branch, integrated_head)
+        if not isinstance(integration.get("verified_base"), str) or not integration.get("verified_base"):
+            integration["verified_base"] = verified_base
+        lane_wis = list(_lane_records.allocation(current)["lane_wis"])
+        all_wis = sorted({*lane_wis, *report.wis})
+        if report.outcome is not None:
+            adopted = set(report.outcome.adopted)
+            rejected = set(report.outcome.rejected)
+            deferred = {item.awi for item in report.outcome.deferred}
+            plans = [{"name": name, "commands": []} for name in report.outcome.plans]
+        else:
+            adopted = set(all_wis)
+            rejected = set()
+            deferred = set()
+            plans = []
+        processed_now = sorted(adopted | rejected | deferred)
+        if needs_input:
+            manifest_wis = [
+                {
+                    "name": wi,
+                    "commands": (
+                        [["atk", "wi", "adopt", wi]]
+                        if wi in adopted
+                        else [["atk", "wi", "reject", wi]]
+                        if wi in rejected
+                        else []
+                    ),
+                }
+                for wi in all_wis
+            ]
+            integration["input"] = {
+                "reviewed_head": report.head,
+                "target": str(target),
+                "branch": base_branch,
+                "manifest": {
+                    "plans": plans,
+                    "wis": manifest_wis,
+                    "processed_wis": processed_now,
+                    "verification": [],
+                },
+                "no_merge": verified_base == integrated_head,
+            }
+        processed = set(current.get("processed_wis", []))
+        processed.update(processed_now)
+        current["processed_wis"] = sorted(processed)
+        _lane_records.save(record_path, current)
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:

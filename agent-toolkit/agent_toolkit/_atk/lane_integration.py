@@ -301,7 +301,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
         record = json.loads(path.read_text(encoding="utf-8"))
         if record["record_path"] != str(path):
             raise ValueError("統合するレーンの登録の所在が記録と異なる")
-        _lane_records.require_writable(record, callers)
+        _lane_records.require_integrable_leases(record, callers)
         args.target_branch = args.target_branch or record["base_branch"]
         if args.target_branch != record["base_branch"]:
             raise ValueError("統合先branchが所有登録と異なる")
@@ -321,7 +321,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 or candidate["base_branch"] != record["base_branch"]
             ):
                 raise ValueError("合成候補の登録の所在・リポジトリ・統合先branchが一致しない")
-            _lane_records.require_writable(candidate, callers)
+            _lane_records.require_integrable_leases(candidate, callers)
             worktree = _lane_integration_input.assert_integration_tree(
                 candidate, target, args.target_branch, target_state=False
             )
