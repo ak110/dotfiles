@@ -52,7 +52,7 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
 
 
 def test_process_loop_does_not_select_or_count_inbox_report(notes: pathlib.Path) -> None:
-    queue = loop_snapshot._scan_queue(notes, 0.0, loop_snapshot._scan_entries(notes))
+    queue = loop_snapshot.scan_queue(notes, 0.0, loop_snapshot.scan_entries(notes))
     assert queue is not None
     assert queue["ready"] == 1
     assert queue["unanswered_uwi"] == 1

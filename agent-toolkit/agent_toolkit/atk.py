@@ -304,7 +304,6 @@ def _dispatch_wi(invocation: _Invocation) -> int:
             delivery=lambda root, session, ident: _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident),
             scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
             backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
-            queue_attention=lambda notes, now: _progress_status.collect_queue_attention(notes, now=now),
         )
         with _loop_children.bind_agents_server(server):
             return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)

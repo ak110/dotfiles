@@ -2,6 +2,8 @@ import json
 
 import improvement_intake
 import pytest
+from agent_toolkit._atk.loop import intake_status
+from agent_toolkit._common import state_paths
 
 
 def test_capture_retry_and_explicit_decision(tmp_path, monkeypatch, capsys):
@@ -297,3 +299,21 @@ def test_record_event_refuses_repeated_singleton_options_before_opening_storage(
     captured = capsys.readouterr()
     assert not captured.out
     assert f"{option}は1回だけ指定する" in captured.err
+
+
+def test_unsorted_improvements_are_listed_and_decided_together(tmp_path, monkeypatch, capsys):
+    """スーパーバイザーが原文だけを保存した受付は、対象のリポジトリを決めずに一覧と処置ができる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    intake_status.capture_unsorted(
+        "worker", [("- 気付いた改善点: 検査が遅い", "events/1.md"), ("気付いた改善点: 表が古い", "events/1.md")]
+    )
+    assert intake_status.unsorted_count() == 2
+    assert improvement_intake.main(["list", "--undecided"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [row["report"]["observation"] for row in rows] == ["- 気付いた改善点: 検査が遅い", "気付いた改善点: 表が古い"]
+    assert improvement_intake.main(["list", "--target-repo", "github.com/example/repo"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+    ids = [argument for row in rows for argument in ("--id", row["id"])]
+    assert improvement_intake.main(["decide", *ids, "--status", "discarded", "--reason", "既に直っている"]) == 0
+    assert intake_status.unsorted_count() == 0

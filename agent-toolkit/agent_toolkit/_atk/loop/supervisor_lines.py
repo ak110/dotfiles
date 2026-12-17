@@ -36,8 +36,16 @@ _WRAPPER = re.compile(rf"^</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s
 def periodic_line(job: periodic.Job, done: float | None) -> str:
     title, action = periodic_notice(job.key)
     previous = clock(done) if done is not None else "記録なし"
-    line = f"- 定期: {title}の期日（前回 {previous}）。{action}。"
-    return line if job.key == "report" else line + f"済んだらatk wi process-loop periodic-done {job.key}で記録する。"
+    return (
+        f"- 定期: {title}の期日（前回 {previous}）。{action}。済んだらatk wi process-loop periodic-done {job.key}で記録する。"
+    )
+
+
+def unsorted_line(count: int) -> str:
+    return (
+        f"- 未仕分けの改善点が{count}件ある。atk run-script improvement-intake -- list --undecidedで原文を読み、"
+        "対象のリポジトリ・意図・影響と処置をまとめて決め、decideで残す。"
+    )
 
 
 def integration_line(repo: str, branch: str, lanes: list[str]) -> str:
@@ -60,6 +68,13 @@ def item_line(item: Mapping[str, Any], shown: set[str] | None = None) -> str:
             f"{head} 待機記録が古い行を畳んだため、"
             f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
             "atk agents list --include-terminatedで担当の状態を確かめる。"
+        )
+    if "periodic" in item:
+        title, action = periodic_notice(item["periodic"])
+        return (
+            f"{head} 定期: {title}。{action}。実施は記録済み。コマンドの出力 {item.get('body')}"
+            + _inlined(item.get("body"), shown, "出力の全文")
+            + _predecessor_note(item)
         )
     if "uwi_answered" in item:
         return (
@@ -164,13 +179,10 @@ def _predecessor_note(item: Mapping[str, Any]) -> str:
 
 
 def _improvement_note(item: Mapping[str, Any]) -> str:
-    """本文の改善点を受付へ残し、最終応答へ並べない扱い。改善点のない項目では空。  pyfltr: allow-comment"""
-    if not (count := item.get("improvements")):
+    """受付へ保存できなかった本文の改善点の扱い。保存できた項目と改善点のない項目では空。  pyfltr: allow-comment"""
+    if not (count := item.get("unsaved_improvements")):
         return ""
-    return (
-        f"\n  改善点{count}件: 受付（atk run-script improvement-intake）へcaptureし、decideで処置と根拠を残す。"
-        "最終応答にはこの改善点の一覧も処置も書かない（他の用件の報告は従来どおり書く）。"
-    )
+    return f"\n  改善点{count}件を受付へ保存できなかった。受付（atk run-script improvement-intake）の状態を直してcaptureする。"
 
 
 def kept_line(row: Mapping[str, Any]) -> str:

@@ -13,7 +13,10 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk, wait_ci
-from agent_toolkit._atk.wi import alerts  # noqa: E402
+from agent_toolkit._atk.wi import (
+    alerts,  # noqa: E402
+    process_loop_alerts,
+)
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATES
@@ -510,6 +513,7 @@ def test_check_alerts_cli_submits_and_exits(
     assert _invoke_alert_cli(repo if explicit_target else None) == 0
     output = capsys.readouterr()
     assert "成功: CI失敗監視: 対象=github.com/owner/repo AWI投入=1件" in output.out
+    assert process_loop_alerts.submitted_ci_failures(output.out) == 1
     assert output.err == ""
     assert len(calls) == 1 and calls[0][:3] == ["gh", "run", "list"]
     content = next(iter(_saved_awis_by_heading(notes).values()))

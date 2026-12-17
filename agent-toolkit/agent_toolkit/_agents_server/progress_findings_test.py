@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._agents_server import progress_evidence, progress_findings, progress_status
+from agent_toolkit._agents_server import progress_evidence, progress_findings
 from agent_toolkit._atk.wi import lease, listing
 from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
@@ -73,9 +73,6 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
     assert [(item["wi"], item["reason"]) for item in status["attention"] if item["kind"] == "observation_deadline"] == [
         (due, "expired")
     ]
-    assert progress_status.collect_queue_attention(notes, now=now.timestamp()) == progress_status.QueueAttention(
-        processing_long=1, observation_unknown=1, oldest_wis=(due,)
-    )
 
     snapshot = listing.status_snapshot(notes, None, pull=False)
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: progress_evidence.Assignments(complete=True))

@@ -1,0 +1,445 @@
+"""スーパーバイザーが期日に動かす定期の仕事のコマンド。  pyfltr: allow-comment
+
+スーパーバイザーが仕事ごとに子プロセスで起動し（`runner.AgentsOperations.start_command`）、結果を1つのJSONファイルへ書く。
+見るのは既存のコマンドの終了コードと、処置の対象の件数が0かどうかだけで、何を選びどう直すかはオーケストレーターが決める。
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from agent_toolkit._atk import config_repositories, config_settings
+from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, report_history, snapshot, state_file
+from agent_toolkit._atk.loop.supervisor_records import CommandResult
+from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk.wi import add as wi_add
+from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import lease, process_loop_alerts, uwi_scan
+from agent_toolkit._common import json_lines, private_notes, service_distribution, storage_locations
+from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._git import command as git
+
+_QUERY_SECONDS = 180.0
+_ALERTS_SECONDS = 1200.0
+_PUBLICATION_ISSUES = frozenset({"integrated_not_published", "publication_pending"})
+"""`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
+FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
+_LEDGER_SKILLS = ("apply-followup-ledger", "followup-ledger-testing", "followup-ledger-reviews")
+_LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
+_WI_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
+_PROJECT_ROW = re.compile(r"^\| `(~/[^`]+)` \|", re.MULTILINE)
+
+
+@dataclasses.dataclass(frozen=True)
+class Context:
+    directory: pathlib.Path
+    """スーパーバイザーの記録のディレクトリ（`process-loop/supervisor`）。  pyfltr: allow-comment"""
+    supervisor_id: str
+    since: float
+    """前回の実施の時刻。  pyfltr: allow-comment"""
+    now: float
+    notes: pathlib.Path
+
+    @property
+    def at(self) -> datetime.datetime:
+        return datetime.datetime.fromtimestamp(self.now, datetime.UTC)
+
+
+@dataclasses.dataclass
+class _Report:
+    """照会の出力と、オーケストレーターへ渡す理由。理由がなければ渡さない。  pyfltr: allow-comment"""
+
+    reasons: list[str] = dataclasses.field(default_factory=list)
+    outputs: list[str] = dataclasses.field(default_factory=list)
+
+    def result(self, *, urgent: bool = False) -> CommandResult:
+        head = "\n".join(f"- {reason}" for reason in self.reasons)
+        return CommandResult(bool(self.reasons), "\n\n".join([head, *filter(None, self.outputs)]), urgent=urgent)
+
+
+def _atk(context: Context, args: list[str], timeout: float = _QUERY_SECONDS) -> subprocess.CompletedProcess[str]:
+    return children.atk(args, session_id=context.supervisor_id, timeout=timeout)
+
+
+def _output(result: subprocess.CompletedProcess[str]) -> str:
+    return "\n".join(filter(None, (result.stdout.strip(), result.stderr.strip())))
+
+
+def _failure(args: list[str], result: subprocess.CompletedProcess[str]) -> str:
+    return f"atk {' '.join(args)}が失敗した（{children.tail(result)}）"
+
+
+def _repositories() -> dict[str, dict[str, Any]]:
+    """巡回の対象で、このホストに作業ツリーがあるリポジトリ。  pyfltr: allow-comment"""
+    settings = config_settings.repository_settings(check_paths=False)
+    return {repo: item for repo, item in settings.items() if item["process_loop"] and item.get("path")}
+
+
+def _dotfiles_update(context: Context) -> CommandResult:
+    repo = storage_locations.home() / "dotfiles"
+    if not (repo / ".git").exists():
+        return CommandResult(False)
+    mismatch = context.directory / "commands" / "dotfiles-mismatch"
+    # 更新が成功しても稼働版が一致しない候補は、更新とサービスの再起動を繰り返さない。  # pyfltr: allow-comment
+    attempted = set(mismatch.read_text(encoding="utf-8").split()) if mismatch.exists() else set()
+    result = dotfiles_update.apply_update(repo, attempted=attempted)
+    if result.status == "updated" and result.versions != "match" and result.candidate:
+        atomic_write(mismatch, result.candidate)
+    failed = result.status == "failed" or result.selection == "error" or result.versions not in (None, "match")
+    return CommandResult(failed, f"状態: {result.status}、候補: {result.candidate or 'なし'}、理由: {result.reason}")
+
+
+def _alerts(context: Context) -> CommandResult:
+    args = ["wi", "check-alerts", "--configured-repos"]
+    result = _atk(context, args, _ALERTS_SECONDS)
+    report = _Report(outputs=[_output(result)])
+    submitted = process_loop_alerts.submitted_ci_failures(result.stdout)
+    if submitted:
+        report.reasons.append(f"CI失敗のAWIを{submitted}件登録した")
+    if result.returncode:
+        report.reasons.append(_failure(args, result))
+    return report.result(urgent=bool(submitted))
+
+
+def _running_publisher(context: Context, report: _Report) -> bool:
+    args = ["agents", "list"]
+    result = _atk(context, args)
+    if result.returncode:
+        report.reasons.append(_failure(args, result))
+        return False
+    return any(
+        row.get("status") in {"running", "pending", "starting"}
+        and any(word in str(row.get("label")) for word in ("publication", "公開"))
+        for row in children.json_output(result)["sessions"]
+    )
+
+
+def _git_text(worktree: pathlib.Path, *args: str) -> str | None:
+    result = git.run(list(args), cwd=worktree, capture_output=True, text=True, timeout=_QUERY_SECONDS)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _published_refs() -> dict[str, tuple[pathlib.Path, str]]:
+    """`<リポジトリ>:<系統>`ごとの、作業ツリーと系統のブランチ。  pyfltr: allow-comment"""
+    refs = {}
+    for repo, item in _repositories().items():
+        worktree = pathlib.Path(item["path"])
+        settings = config_repositories.branch_settings(item)
+        branches = settings.branches if settings is not None else [_git_text(worktree, "branch", "--show-current")]
+        refs.update({f"{repo}:{branch}": (worktree, branch) for branch in branches if branch})
+    return refs
+
+
+def _publication(context: Context) -> CommandResult:
+    report = _Report()
+    publishing = _running_publisher(context, report)
+    unpublished = []
+    for name, (worktree, branch) in _published_refs().items():
+        if _git_text(worktree, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}") is None:
+            continue
+        ahead = _git_text(worktree, "rev-list", "--count", f"{branch}@{{upstream}}..{branch}")
+        if ahead is None:
+            report.reasons.append(f"{name}の未公開の変更を照会できない")
+        elif ahead != "0":
+            unpublished.append(f"{name} {ahead}件")
+    if unpublished and not publishing:
+        report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
+    unfinished = list(boot_state.publications(context.directory.parent))
+    if unfinished and not publishing:
+        report.reasons.append(f"前回の反映が終わっていない公開が{len(unfinished)}件ある")
+        report.outputs += unfinished
+    lanes = _atk(context, ["lane", "delete", "--list", "--summary"])
+    try:
+        rows = [json.loads(line) for line in json_lines.split_lines(lanes.stdout) if line.strip()]
+    except ValueError:
+        rows = None
+    if rows is None or (lanes.returncode and not rows):
+        report.reasons.append(_failure(["lane", "delete", "--list", "--summary"], lanes))
+        return report.result()
+    left = [row for row in rows if row["delete_action"] not in ("retained", "recovered_absent")]
+    if left:
+        report.reasons.append(f"片付いていないレーンが{len(left)}件ある")
+        report.outputs += [json.dumps(row, ensure_ascii=False) for row in left]
+    return report.result()
+
+
+def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context) -> tuple[list[str], list[str]]:
+    """前回の実施の後に期限が来た項目と、根拠も再確認の回数もない冷却期限の項目。  pyfltr: allow-comment"""
+    expired, unfounded = [], []
+    for row in entries:
+        if row.state != wi_constants.WI_STATE_INBOX or not (value := row.metadata.get("cooldown_until")):
+            continue
+        try:
+            until = datetime.datetime.fromisoformat(str(value)).timestamp()
+        except ValueError:
+            unfounded.append(row.path.name)
+            continue
+        if context.since < until <= context.now:
+            expired.append(row.path.name)
+        elif until > context.now and not any(
+            row.metadata.get(key) for key in (wi_constants.WI_COOLDOWN_REASON_KEY, wi_constants.WI_COOLDOWN_RECHECK_KEY)
+        ):
+            unfounded.append(row.path.name)
+    return expired, unfounded
+
+
+def _review_audits(context: Context, report: _Report) -> None:
+    for repo in _repositories():
+        host, _, name = repo.partition("/")
+        if host != "github.com":
+            continue
+        args = ["review-audit", "pending", f"--repo={name}"]
+        result = _atk(context, args)
+        if result.returncode:
+            report.reasons.append(_failure(args, result))
+        elif count := sum(children.json_output(result)["counts"].values()):
+            report.reasons.append(f"{name}のCopilotとDependabotの報告が{count}件ある")
+            report.outputs.append(_output(result))
+
+
+def _queue(context: Context) -> CommandResult:
+    report = _Report()
+    args = ["wi", "reconcile-remote"]
+    if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:
+        report.reasons.append(_failure(args, remote))
+    args = ["status", "--pull"]
+    status = _atk(context, args)
+    if status.returncode:
+        report.reasons.append(_failure(args, status))
+    else:
+        observed = children.json_output(status)
+        attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
+        for label, rows in (("要対応", attention), ("未確認", observed["unconfirmed"])):
+            if rows:
+                report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
+                report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
+        idle = [
+            row
+            for row in observed["repositories"]
+            if row["waiting"] and row["live_lanes"] is not None and row["live_lanes"] < row["lane_limit"]
+        ]
+        if idle:
+            report.reasons.append(
+                "着手できる候補と空きレーンがある: " + "、".join(f"{row['target']} {row['waiting']}件" for row in idle)
+            )
+    entries = snapshot.scan_entries(context.notes)
+    queue = snapshot.scan_queue(context.notes, context.now, entries)
+    if entries is None or queue is None or queue["unassigned"] is None:
+        report.reasons.append("キューかレーンの登録を読めない")
+        return report.result()
+    if answered := queue["unassigned"]["回答済みUWI"]["count"]:
+        report.reasons.append(f"未割当の回答済みUWIが{answered}件ある")
+    for label, names in zip(("期限が来た項目", "根拠のない冷却期限"), _cooldowns(entries, context), strict=True):
+        if names:
+            report.reasons.append(f"{label}が{len(names)}件ある: {'、'.join(names)}")
+    shortfall = snapshot.shortfall_lines(context.directory, context.notes, now=context.now, queue=queue)
+    directives = snapshot.recovery_lines(context.directory)
+    for label, lines in (("処理量の不足か未取得", shortfall), ("臨時回復の判断か未取得", directives)):
+        if lines:
+            report.reasons.append(f"{label}がある")
+            report.outputs += lines
+    if not queue["ready_inbox"]:
+        _review_audits(context, report)
+    if report.reasons:
+        report.outputs += snapshot.queue_lines(context.directory, queue, entries)
+    return report.result()
+
+
+def _happened(context: Context, since: float) -> str | None:
+    """`since`の後に、採用・公開・着手・停止のどれかがあればその種類。確かめられなければその旨。  pyfltr: allow-comment"""
+    history = snapshot.history(context.notes, context.now)
+    if history is None:
+        return "採用の履歴を読めない"
+    if any(stamp > since for stamp in history[1].values()):
+        return "採用"
+    holders = lease.statuses(context.notes, now=context.at, observer=lease.observer()).values()
+    if any(holder.acquired.timestamp() > since for holder, _ in holders):
+        return "着手"
+    for worktree, branch in _published_refs().values():
+        stamp = _git_text(worktree, "log", "-g", "-1", "--format=%gd", "--date=unix", f"{branch}@{{upstream}}")
+        if stamp and (match := re.search(r"@\{(\d+)\}$", stamp)) and int(match[1]) > since:
+            return "公開"
+    state = state_file.read(context.directory) or {}
+    stops = [*(state.get("failures") or ()), *(row["at"] for row in state.get("exhaustion") or () if row["causes"])]
+    if any(stamp > since for stamp in stops):
+        return "停止"
+    return None
+
+
+def _report(context: Context) -> CommandResult:
+    try:
+        previous = report_history.read(context.directory)
+    except OSError, ValueError:
+        previous = []
+    if not previous:
+        return CommandResult(True, "前回の点検報告がない。")
+    since = max(previous[0]["at"], previous[0].get("checked_at") or 0)
+    if happened := _happened(context, since):
+        return CommandResult(True, f"前回の報告の後の変化: {happened}")
+    report_history.touch(context.directory, int(context.now))
+    return CommandResult(False)
+
+
+def _operations(context: Context) -> CommandResult:
+    args = ["ops", "check"]
+    result = _atk(context, args)
+    report = _Report(outputs=[_output(result)])
+    if result.returncode:
+        report.reasons.append("観測元の照会に失敗した")
+    try:
+        rows = json.loads(result.stdout)
+    except ValueError:
+        rows = []
+    if count := sum(len(row["candidates"]) for row in rows):
+        report.reasons.append(f"候補が{count}件ある")
+    return report.result()
+
+
+def _glatasks(context: Context) -> CommandResult:
+    args = ["wi", "glatasks", "check", "--json"]
+    result = _atk(context, args)
+    report = _Report(outputs=[_output(result)])
+    if result.returncode:
+        report.reasons.append("照会に失敗したか、再連携が必要")
+    elif count := children.json_output(result)["count"]:
+        report.reasons.append(f"未着手タスクが{count}件ある")
+    return report.result()
+
+
+def _siblings(home: pathlib.Path) -> set[pathlib.Path]:
+    """追従AWIが別に届く姉妹プロジェクトの作業ツリー。一覧を読めなければ例外にする。  pyfltr: allow-comment"""
+    rows = _PROJECT_ROW.findall((home / ".claude/rules/myprojects.md").read_text(encoding="utf-8"))
+    if not rows:
+        raise ValueError("myprojects.mdにプロジェクト一覧がなく、姉妹プロジェクトを除けない")
+    return {(home / row.removeprefix("~/")).resolve() for row in rows}
+
+
+def _unchecked(ids: list[str], record: Mapping[str, Any], today: str, answered: Callable[[str], bool]) -> list[str]:
+    """未記録の項目と、保留の再確認日を過ぎたか質問のUWIに回答があった項目。  pyfltr: allow-comment"""
+    found = []
+    for ident in ids:
+        item = record.get(ident)
+        if (
+            item is None
+            or item["result"] == "保留"
+            and (
+                (after := item.get("recheck_after")) is not None
+                and after <= today
+                or any(answered(name) for name in _WI_NAME.findall(item.get("reason", "")))
+            )
+        ):
+            found.append(ident)
+    return found
+
+
+def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
+    branch_line = "" if branch is None else f"target_branch: {branch}\n"
+    listed = "\n".join(f"- {ident}" for ident in ids)
+    return (
+        f"---\ntarget_repo: {repo}\n{branch_line}source: periodic-followup\nkind: feature\n---\n\n# {FOLLOWUP_TITLE}\n\n"
+        "追従AWIの届かないこのプロジェクトにも、追従一覧の改善を漏れなく反映する。\n\n"
+        "## 反映内容と反映先\n\n"
+        "`~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`に従い、次の項目の適用の要否を判定し、"
+        f"当てはまる項目を適用して検証する。反映先は`{repo}`とする。\n\n{listed}\n\n"
+        "一覧は`~/.claude/skills/`の`apply-followup-ledger/references/`・`followup-ledger-testing/references/`・"
+        "`followup-ledger-reviews/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
+        "## 調査結果と判断根拠\n\nこのホストの確認記録に、上の項目の判定がないか、再確認の時期が来ている。\n\n"
+        "## 完成条件\n\n上の全項目の判定が同手順の確認記録に保存され、適用した項目の検証が成功している。\n"
+    )
+
+
+def _followup(context: Context) -> CommandResult:
+    home = storage_locations.home()
+    report = _Report()
+    try:
+        ledgers = [
+            path
+            for skill in _LEDGER_SKILLS
+            for path in sorted((home / ".claude/skills" / skill / "references").glob("followup-ledger-*.md"))
+        ]
+        ids = [ident for path in ledgers for ident in _LEDGER_ID.findall(path.read_text(encoding="utf-8"))]
+        siblings = _siblings(home)
+        if not ids:
+            raise ValueError("追従一覧の項目が見つからない")
+    except (OSError, ValueError) as error:
+        return CommandResult(True, f"追従一覧を読めない: {error}")
+    entries = snapshot.scan_entries(context.notes)
+    if entries is None:
+        return CommandResult(True, "WIの一覧を読めない")
+    answers = {row.path.name for row in entries if row.kind == wi_constants.WI_TYPE_UWI and uwi_scan.is_uwi_answered(row.text)}
+    open_states = (wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_PROCESSING)
+    titled = re.compile(rf"^# {FOLLOWUP_TITLE}", re.MULTILINE)
+    filed = {row.metadata.get("target_repo") for row in entries if row.state in open_states and titled.search(row.body)}
+    today = datetime.datetime.fromtimestamp(context.now).astimezone().date().isoformat()
+    for repo, item in _repositories().items():
+        if item.get("edit") == "deny" or repo in filed or pathlib.Path(item["path"]).resolve() in siblings:
+            continue
+        name = re.sub(r"[/:]", "_", repo) + ".json"
+        path = home / ".local/state/dotfiles/followup-records" / name
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))["items"] if path.exists() else {}
+            unchecked = _unchecked(ids, record, today, answers.__contains__)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            report.reasons.append(f"{repo}の確認記録を読めない（{path}）: {type(error).__name__}: {error}")
+            continue
+        if unchecked:
+            settings = config_repositories.branch_settings(item)
+            branch = None if settings is None else settings.default_branch
+            wi_add.add_entries(
+                context.notes,
+                messages=[_followup_message(repo, branch, unchecked)],
+                target_repo=repo,
+                source="periodic-followup",
+                now=context.at,
+            )
+    return report.result()
+
+
+COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
+    "dotfiles-update": _dotfiles_update,
+    "alerts": _alerts,
+    "publication": _publication,
+    "queue": _queue,
+    "report": _report,
+    "operations": _operations,
+    "glatasks": _glatasks,
+    "followup": _followup,
+}
+
+
+def execute(key: str, context: Context) -> CommandResult:
+    """仕事を終わりまで進める。想定外の失敗も、オーケストレーターへ渡す結果にする。  pyfltr: allow-comment"""
+    try:
+        return COMMANDS[key](context)
+    except Exception as error:  # noqa: BLE001  # 失敗を結果として届けるため
+        return CommandResult(True, f"コマンドが失敗した: {type(error).__name__}: {error}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("key", choices=tuple(COMMANDS))
+    parser.add_argument("--directory", type=pathlib.Path, required=True)
+    parser.add_argument("--supervisor-id", required=True)
+    parser.add_argument("--since", type=float, required=True)
+    parser.add_argument("--result", type=pathlib.Path, required=True)
+    args = parser.parse_args(argv)
+    if scope := os.environ.get(service_distribution.SCOPE_ENV):
+        children.pin_service_scope(scope)
+    context = Context(args.directory, args.supervisor_id, args.since, time.time(), private_notes.default_private_notes())
+    atomic_write(args.result, json.dumps(dataclasses.asdict(execute(args.key, context)), ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

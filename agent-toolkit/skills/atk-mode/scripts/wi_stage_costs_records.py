@@ -407,7 +407,7 @@ _WAKE_KINDS = (
     ("担当の終了だけ", re.compile(r"^- \[(?:end|lost)-", re.MULTILINE)),
     ("監査役の伝言だけ", re.compile(r"^- \[audit-\d+\] (?!.*伝言は無い。$)", re.MULTILINE)),
     ("リリースの締切だけ", re.compile(r"^- リリースの便", re.MULTILINE)),
-    ("定期の仕事だけ", re.compile(r"^- 定期: ", re.MULTILINE)),
+    ("定期の仕事だけ", re.compile(r"^- (?:\[periodic-[^\]]+\] )?定期: ", re.MULTILINE)),
     ("引き継ぎの受領だけ", re.compile(r"^- 交代: ", re.MULTILINE)),
 )
 """オーケストレーターを起こした伝言の種類。複数の契機を運ぶ伝言は、先に並ぶ種類で数える。  pyfltr: allow-comment"""

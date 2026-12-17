@@ -728,7 +728,6 @@ def cmd_judgment(args: argparse.Namespace) -> int:
         except OSError, ValueError, subprocess.SubprocessError:
             releases = None
         report_history.record(directory, session, int(checked.timestamp()), text, next_release=releases)
-        periodic.record(directory, session, ["report"])
         outcome.report_success("process-loop画面の点検報告を記録した")
         headings = ["次のリリース", "前回の報告から使えるようになったもの", "進行中の変更"]
         lines = [line for line, outside in formatters.markdown_body_lines(text) if outside]
@@ -799,7 +798,7 @@ def _summary(text: str, limit: int = 80) -> str:
 
 
 def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:
-    manual = tuple(key for key in periodic.KEYS if key != "report")
+    manual = tuple(job.key for job in periodic.JOBS if not job.command)
     parser.add_argument("jobs", nargs="+", choices=manual, metavar="JOB", help=f"済ませた定期の仕事（{'・'.join(manual)}）")
     parser.add_argument(
         "--wi",
@@ -811,7 +810,7 @@ def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:
 def cmd_periodic_done(args: argparse.Namespace) -> int:
     """オーケストレーターが済ませた定期の仕事を記録する。  pyfltr: allow-comment
 
-    スーパーバイザーはこの時刻から次の期日を数える。
+    コマンドで進める仕事はスーパーバイザーが記録するので受け付けない。スーパーバイザーはこの時刻から次の期日を数える。
     """
     periodic.record(runner.root(), _own_session(), list(args.jobs), wi=args.wi)
     linked = f"、つないだWI: {args.wi}" if args.wi else ""

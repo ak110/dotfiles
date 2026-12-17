@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import filelock
 
-from agent_toolkit._atk.loop import message_box, retention, supervisor_lines
+from agent_toolkit._atk.loop import intake_status, message_box, retention, supervisor_lines
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.wi import uwi_answers
 from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
@@ -77,8 +77,8 @@ class Inbox(Audits):
                     "notice": True,
                     "body": self._keep_body(entry["seq"], row.get("notice_path")),
                 }
-                if improvements := _improvement_count(item["body"]):
-                    item["improvements"] = improvements
+                if unsaved := _capture_improvements(session, item["body"]):
+                    item["unsaved_improvements"] = unsaved
                 self._remember_reports(item["body"])
                 st.pending.append(item)
             elif (
@@ -99,8 +99,8 @@ class Inbox(Audits):
                     item["diagnostic"] = dict(diagnostic)
                 if notices := self._keep_body(entry["seq"], row.get("notice_path"), suffix="-notices"):
                     item["notices"] = notices
-                if improvements := _improvement_count(item["body"], notices):
-                    item["improvements"] = improvements
+                if unsaved := _capture_improvements(session, item["body"], notices):
+                    item["unsaved_improvements"] = unsaved
                 if item.keys() <= _REPEATABLE_KEYS and item["status"] == "completed" and self._repeats_report(item["body"]):
                     item["repeat"] = True
                 self._remember_reports(notices)
@@ -290,12 +290,12 @@ class Inbox(Audits):
         return str(target)
 
 
-def _improvement_count(*bodies: str | None) -> int:
-    """担当の返却と通知の行頭の`気付いた改善点:`の件数。受領turnの扱いを伝言で示すために数える。
+def _capture_improvements(session: object, *bodies: str | None) -> int:
+    """担当の返却と通知の行頭の`気付いた改善点:`を、所在と原文のまま受付へ未仕分けで保存し、保存できなかった件数を返す。
 
-    同じ項目の本文どうしで同じ行は1件に統合する（担当は同じ改善点を通知と最終返却に1回ずつ残すため）。  pyfltr: allow-comment
+    保存の失敗で担当の終了と通知の取り込みを止めない。  pyfltr: allow-comment
     """
-    lines: list[str] = []
+    found: list[tuple[str, str]] = []
     for body in bodies:
         if body is None:
             continue
@@ -303,8 +303,15 @@ def _improvement_count(*bodies: str | None) -> int:
             text = pathlib.Path(body).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        lines += runtime_inserted.reported_improvement_lines(text)
-    return len(dict.fromkeys(lines))
+        found += [(line, body) for line in runtime_inserted.reported_improvement_lines(text)]
+    if not found:
+        return 0
+    try:
+        intake_status.capture_unsorted(str(session), found)
+    except (OSError, ValueError, filelock.Timeout) as error:
+        print(f"改善点を受付へ保存できない: {type(error).__name__}: {error}", flush=True)
+        return len({line for line, _ in found})
+    return 0
 
 
 def _notice(entry: Mapping[str, Any]) -> bool:
@@ -313,7 +320,10 @@ def _notice(entry: Mapping[str, Any]) -> bool:
 
 
 _REPEATABLE_KEYS = {"id", "session", "status", "body", "next_action"}
-"""報告済みの内容だけの終了が持つ欄。失敗の診断・同じ回収の通知・改善点があれば繰り返しとみなさない。  pyfltr: allow-comment"""
+"""報告済みの内容だけの終了が持つ欄。  pyfltr: allow-comment
+
+失敗の診断・同じ回収の通知・保存できなかった改善点があれば繰り返しとみなさない。
+"""
 PHASE_HEADINGS = frozenset({"計画作成完了", "計画なし準備完了", "計画検査完了", "統合準備完了", "統合完了"})
 """レーン担当が相の報告の後にturnを終える時の見出し（役割文書`exec`の「レーンの相の報告」）。  pyfltr: allow-comment"""
 REPORTED_LIMIT = 50

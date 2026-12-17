@@ -76,7 +76,7 @@ def _listed(capsys: pytest.CaptureFixture[str], home: pathlib.Path, *args: str) 
 
 
 def _queue(notes: pathlib.Path, now: datetime.datetime) -> dict[str, object]:
-    queue = snapshot._scan_queue(notes, now.timestamp(), snapshot._scan_entries(notes))  # noqa: SLF001
+    queue = snapshot.scan_queue(notes, now.timestamp(), snapshot.scan_entries(notes))
     assert queue is not None
     return queue
 

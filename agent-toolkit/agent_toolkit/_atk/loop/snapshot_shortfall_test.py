@@ -12,11 +12,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_records, status_resources
-from agent_toolkit._atk.loop import children, periodic, snapshot, supervisor
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop.runner import AgentsOperations
-from agent_toolkit._atk.loop.supervisor_test import FakeOps
+from agent_toolkit._atk.loop import periodic, snapshot
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._testing.process_loop_snapshot_support import git, init_notes, setup_supervisor_and_lanes, write_wi
@@ -35,6 +33,13 @@ def _shortfall_case(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
 def _plenty_of_backlog(monkeypatch: pytest.MonkeyPatch) -> None:
     """レーンの工程の行を確かめる試験で、積み残しを多くして上限の60件を目標にする。  pyfltr: allow-comment"""
     monkeypatch.setattr(process_loop_status, "backlog_of", lambda *_args, **_kwargs: 100)
+
+
+def _queue_lines(directory: pathlib.Path, notes: pathlib.Path, now: float) -> list[str]:
+    entries = snapshot.scan_entries(notes)
+    queue = snapshot.scan_queue(notes, now, entries)
+    assert entries is not None and queue is not None and queue["unassigned"] is not None
+    return snapshot.queue_lines(directory, queue, entries)
 
 
 def _goal(data: dict[str, Any]) -> str:
@@ -143,44 +148,17 @@ def test_snapshot_and_queue_choose_the_same_latest_integration(
     event.write_text("".join(f"報告: {path}\n" for path in [archived, *paths]), encoding="utf-8")
     os.utime(event, (now - 600, now - 600))
 
-    ops = FakeOps(tmp_path)
-    actual = AgentsOperations(directory)
-    monkeypatch.setattr(ops, "throughput_shortfall", actual.throughput_shortfall)
-    sv = supervisor.Supervisor(directory, ops)
-    sv.state.pending.clear()
-    orchestrator = sv.state.orchestrator
-    assert orchestrator is not None
-    ops.status[orchestrator] = "running"
-    recorded = now - periodic.INTERVAL_SECONDS - supervisor.DELIVERY_DEADLINE_SECONDS
-    periodic.record(directory, orchestrator, list(periodic.KEYS), at=recorded)
-    ops.end("worker", recipient=sv.state.supervisor_id)
-    sv.step(now - 1, "gen-1")
-    assert not ops.sent
-    assert len(sv.state.pending) == 1 and sv.state.pending[0]["queued_at"] == now - 1
-    sv.step(now, "gen-1")
-    assert len(ops.sent) == 1
-
     data = snapshot.collect(directory, notes, now=now)
     assert any(row["lane"] == "lane-01" for row in data["lanes"])
     recent = [row["lane"] for row in data["recent_integrated_lanes"]]
     assert recent[0] == expected and recent.count("lane-01") == int(any(0 <= age < 10800 for age in partial_offsets))
-    body = ops.sent[-1][1]
+    body = "\n".join(_queue_lines(directory, notes, now) + snapshot.shortfall_lines(directory, notes, now=now))
     assert "通常1件（最古20261207-100550-001.md）" in body
     assert "20261207-100300-001.md" not in body
     assert f"直近に統合したレーン: {expected}" in body
     assert all(line in body.splitlines() for line in _attached_timeline(data, "recent_integrated_lanes", expected))
     actual_count = data["windows"]["3h"]["adopted_non_merge"]
     assert f"非マージ採用 {actual_count}件 / {_goal(data)}" in body
-
-    periodic.record(directory, orchestrator, list(periodic.KEYS), at=now + 1)
-    ops.end("worker-next", recipient=sv.state.supervisor_id)
-    sv.step(now + 2, "gen-1")
-    assert len(ops.sent) == 1
-    due = now + 2 + supervisor.DELIVERY_DEADLINE_SECONDS
-    sv.step(due - 1, "gen-1")
-    assert len(ops.sent) == 1
-    sv.step(due, "gen-1")
-    assert len(ops.sent) == 2 and "処理量:" not in ops.sent[-1][1]
 
 
 def test_shortfall_prefers_the_latest_integrated_lane(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -346,7 +324,6 @@ def test_queue_reassessment_includes_work_and_temporary_reset_even_at_target(
     monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args: notes)
     monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
     monkeypatch.setattr(loop_judgment, "lane_wis", dict)
-    operations = AgentsOperations(directory)
     write_wi(
         notes / "2026" / "12" / "20261207-100010-001.md",
         frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: processing",
@@ -357,18 +334,17 @@ def test_queue_reassessment_includes_work_and_temporary_reset_even_at_target(
         frontmatter="target_repo: github.com/ak110/dotfiles\ntype: uwi\nstate: inbox\nquestion_type: pre_approval",
         body="# 確認\n\n## 質問\n確認\n\n## 回答\nはい\n",
     )
-    lines = operations.throughput_shortfall(now)
+    lines = _queue_lines(directory, notes, now)
     assert "回答済みUWI1件（最古20261207-100700-001.md）" in lines[0]
     assert len(lines) == 1
     assert "通常2件（最古20261207-100200-001.md）" in lines[0]
     assert "マージ用1件（最古20261207-100300-001.md）" in lines[0]
+    assert snapshot.recovery_lines(directory) == []
     directive = "臨時回復: Codex 13時、08:11残38%、08:37残37%"
     key = loop_judgment.add_directive(directory, "orch-session-2", directive)
-    assert directive in AgentsOperations(directory).throughput_shortfall(now)[-1]
+    assert directive in snapshot.recovery_lines(directory)[0]
     loop_judgment.release_directive(directory, "orch-session-2", key)
-    assert operations.throughput_shortfall(now) == lines
-    monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args: tmp_path / "missing")
-    assert "未取得" in operations.throughput_shortfall(now)[0]
+    assert snapshot.recovery_lines(directory) == []
 
 
 def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -376,11 +352,12 @@ def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib
     monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
     registered = frozenset({"20261207-100200-001.md", "20261207-100300-001.md"})
     monkeypatch.setattr(loop_judgment, "lane_wis", lambda: {"lane": registered})
-    (line,) = snapshot.queue_lines(directory, notes, now=now)
+    (line,) = _queue_lines(directory, notes, now)
     assert "通常1件（最古20261207-100550-001.md）" in line
     assert all(name not in line for name in registered)
     monkeypatch.setattr(loop_judgment, "lane_wis", lambda: None)
-    assert "未取得" in snapshot.queue_lines(directory, notes, now=now)[0]
+    queue = snapshot.scan_queue(notes, now, snapshot.scan_entries(notes))
+    assert queue is not None and queue["unassigned"] is None, "レーンの登録を読めない時は0件と区別する"
 
 
 def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
@@ -416,48 +393,16 @@ def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
     state["orchestrator"] = "orch-session-3"
     state_path.write_text(json.dumps(state), encoding="utf-8")
 
-    lines = snapshot.queue_lines(directory, notes, now=now)
+    lines = _queue_lines(directory, notes, now)
     assert any(f"効率の点検でつないだWI: {target}（inbox）" in line for line in lines)
 
     wi_path = notes / "2026" / "12" / target
     for state_name in ("processing", "adopted", "rejected"):
         write_wi(wi_path, frontmatter=f"target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: {state_name}", body="# 対象")
-        after = snapshot.queue_lines(directory, notes, now=now)
+        after = _queue_lines(directory, notes, now)
         assert not any("効率の点検でつないだWI" in line for line in after)
 
     write_wi(wi_path, frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: inbox", body="# 対象")
     periodic.record(directory, "orch-session-3", ["efficiency"], at=now + 10)
     assert periodic.efficiency_wi(directory) is None
-    assert not any("効率の点検でつないだWI" in line for line in snapshot.queue_lines(directory, notes, now=now + 10))
-
-
-def test_queue_attention_line_formats_counts_zero_and_unavailable(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """キューの再判定の要対応行が件数と古い最大3件を示し、0件なら出ず、取得失敗時は未取得を示す。  pyfltr: allow-comment"""
-    notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
-    monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
-    monkeypatch.setattr(loop_judgment, "lane_wis", dict)
-
-    found = children.QueueAttention(
-        processing_long=4,
-        observation_unknown=2,
-        oldest_wis=("20261210-010000-001.md", "20261211-010000-001.md", "20261212-010000-001.md"),
-    )
-    lines = snapshot.queue_lines(directory, notes, now=now, attention_collector=lambda _n, _t: found)
-    attention_lines = [line for line in lines if "要対応（atk status）" in line]
-    assert len(attention_lines) == 1
-    (line,) = attention_lines
-    assert "長い処理中4件・観測の根拠不足2件" in line
-    assert "古い順: 20261210-010000-001.md、20261211-010000-001.md、20261212-010000-001.md" in line
-    assert "項目ごとに観測するか、待ちの手段・担当を設定するか、inboxへ戻すか終了するかを処置する" in line
-
-    empty = children.QueueAttention(processing_long=0, observation_unknown=0, oldest_wis=())
-    assert not any(
-        "要対応（atk status）" in item
-        for item in snapshot.queue_lines(directory, notes, now=now, attention_collector=lambda _n, _t: empty)
-    )
-    assert any(
-        "要対応（atk status）: 未取得" in item
-        for item in snapshot.queue_lines(directory, notes, now=now, attention_collector=lambda _n, _t: None)
-    )
+    assert not any("効率の点検でつないだWI" in line for line in _queue_lines(directory, notes, now + 10))

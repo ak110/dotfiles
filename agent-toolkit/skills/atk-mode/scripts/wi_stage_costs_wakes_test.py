@@ -32,6 +32,7 @@ _REPEATED = supervisor_lines.item_line(
         (["- [msg-1] ユーザー", "- [end-2] 担当 a"], "ユーザーの伝言・回答"),
         (["- [release-1] ユーザーが伝言を取り消した", "- 定期: queue"], "ユーザーの伝言・回答"),
         (["- 定期: queue", _REPEATED], "定期の仕事だけ"),
+        (["- [periodic-queue-1800000000] 定期: queue", "- [audit-3] 監査役の結果。伝言は無い。"], "定期の仕事だけ"),
         (["- リリースの便", _REPEATED], "リリースの締切だけ"),
         ([_REPEATED, "- [audit-3] 監査役の伝言。処置する"], "監査役の伝言だけ"),
         ([_REPEATED], "担当の終了だけ"),
