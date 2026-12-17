@@ -19,6 +19,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
@@ -26,15 +27,17 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config_resolution, payg_launch
+from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_limits, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_audit, supervisor_limits, supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure, service_load
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _ALL = os.environ.get("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS") == "all"
 _MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT", ("launch-query-uncaught", "stop-ignored", "stage-candidate-return-ignored")
+    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+    ("launch-query-uncaught", "stop-ignored", "stage-candidate-return-ignored", "command-result-dropped"),
 )
 """既知の誤りの版。内容は`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`「検査が働く証拠」にある。
 
@@ -47,6 +50,8 @@ _RECOVERY_STEPS = 48
 """環境が回復してから4時間以内に、動くオーケストレーターへ全ての項目が届くことを求める。  pyfltr: allow-comment"""
 _GUARD_RELEASE = 600.0
 _LIMIT_RELEASE = 86400.0
+_JOBS = tuple(job for job in periodic.JOBS if job.key in ("queue", periodic.EFFICIENCY_JOB))
+"""コマンドで進める仕事は、処理の同じ仕事の代表として`queue`だけを動かす。  pyfltr: allow-comment"""
 _AUDIT_PAYG_SUBMISSIONS: collections.Counter[str] = collections.Counter()
 """監査役の起動の送信を、従量課金の指定の有無と見限った鍵の照会で数える。全枝を数える。  pyfltr: allow-comment"""
 
@@ -110,6 +115,21 @@ class _World:
         """点検中のスーパーバイザーの状態。起動を受け付けた時点の従量課金の判定と照らす。  pyfltr: allow-comment"""
         self.wrong_audit_payg = False
         self.other_candidate = False
+        self.periodic_done: dict[str, float] = {}
+        self.commands: dict[str, str] = {}
+        """起動を求められたコマンドの実行と、その結末。  pyfltr: allow-comment"""
+        self.received_items: set[str] = set()
+        self.overlapping_command = False
+
+    def owed_items(self) -> set[str]:
+        """オーケストレーターへ渡すと決まったコマンドの結果の項目。  pyfltr: allow-comment"""
+        return {
+            f"periodic-{run}" for run, end in self.commands.items() if end in ("handoff", "refused", "stopped", "lost-twice")
+        }
+
+    def _items_in(self, text: str) -> list[str]:
+        idents = [f"end-{entry['seq']}" for entry in self.entries] + [f"periodic-{run}" for run in self.commands]
+        return [ident for ident in idents if f"{ident}]" in text]
 
     def _pick(self, label: str, *options: str) -> str:
         return options[0] if self.choices is None else self.choices.pick(label, options)
@@ -209,7 +229,8 @@ class _World:
         )
 
     def _receive(self, session_id: str, text: str) -> list[str]:
-        ids = [f"end-{entry['seq']}" for entry in self.entries if f"end-{entry['seq']}]" in text]
+        ids = self._items_in(text)
+        self.received_items.update(ids)
         self.forwarded_held_item |= any(ident in self.held_wake_items for ident in ids)
         for ident in ids:
             previous = self.wake_sent_to.get(ident, set()) - {session_id}
@@ -234,7 +255,7 @@ class _World:
         if self.sessions[session_id].status is None:
             return supervisor_records.WakeResult.HANDOFF
         kind = self._pick("wake", "reply_started", "reply_handoff_required", sv.SEND_FAILED, "timed_out", "lost_response")
-        sent_ids = [f"end-{entry['seq']}" for entry in self.entries if f"end-{entry['seq']}]" in text]
+        sent_ids = self._items_in(text)
         if kind in ("timed_out", "lost_response"):
             for ident in sent_ids:
                 self.wake_sent_to.setdefault(ident, set()).add(session_id)
@@ -284,8 +305,26 @@ class _World:
     def quota_pressed(self, now: float) -> bool:
         return False
 
-    def throughput_shortfall(self, now: float) -> list[str]:
-        return []
+    def start_command(self, ident: str, key: str, since: float) -> None:
+        del key, since
+        self.overlapping_command |= "running" in self.commands.values()
+        self.commands[ident] = self._pick("command", "running", "refused")
+        if self.commands[ident] == "refused":
+            raise OSError("起動できない")
+
+    def command_result(self, ident: str) -> CommandResult | CommandState:
+        end = self._pick("command-result", "nothing", "handoff", "running", "lost")
+        if end == "running":
+            return CommandState.RUNNING
+        if end == "lost":
+            earlier = [other for run, other in self.commands.items() if run != ident]
+            self.commands[ident] = "lost-twice" if earlier and earlier[-1] == "lost" else "lost"
+            return CommandState.LOST
+        self.commands[ident] = end
+        return CommandResult(end == "handoff", "コマンドの出力")
+
+    def stop_command(self, ident: str) -> None:
+        self.commands[ident] = "stopped"
 
     def end(self, session_id: str, status: str) -> None:
         seq = len(self.entries) + 1
@@ -301,6 +340,15 @@ class _Supervisor(sv.Supervisor):
 
     def _housekeep(self, now: float) -> None:
         del now
+
+    # 実施の記録は状態の外のファイルにあり、枝の間で混ざるため、世界に持たせる。  # pyfltr: allow-comment
+    def _periodic_done(self) -> dict[str, float]:
+        assert isinstance(self.ops, _World)
+        return self.ops.periodic_done
+
+    def _record_command(self, key: str, at: float) -> None:
+        assert isinstance(self.ops, _World)
+        self.ops.periodic_done[key] = at
 
 
 def _failure(kind: str, now: float) -> quota_failure.Failure:
@@ -452,6 +500,10 @@ class _Explorer:
             self._violate("性質10: 判定保留の起こしの前任の解放より先に後任を起動した", node)
         if world.wrong_audit_payg:
             self._violate("性質11: 監査役の起動の従量課金の指定が、その時点の判定と一致しない", node)
+        items = {item["id"] for item in st.pending}
+        made = {f"periodic-{run}" for run in world.commands} & (items | world.received_items)
+        if world.overlapping_command or made - world.owed_items() or world.owed_items() - made:
+            self._violate("性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した", node)
 
     def _probe_stop(self, node: _Node) -> None:
         """停止要求を置いて次の点検を行う。モデルのturnが進む間と、1回目の照会の失敗だけは続けてよい。  pyfltr: allow-comment"""
@@ -498,9 +550,11 @@ class _Explorer:
             worker_held_by_current = any(
                 item.get("session") == "worker" and item["id"] in current_held for item in child.state.pending
             )
+            owed = child.world.owed_items() - child.world.received_items - current_held
             if (
                 "probe" in child.world.delivered
                 and (not has_worker or "worker" in child.world.delivered or worker_held_by_current)
+                and not owed
                 and not retired_wakes
                 and current is not None
                 and current.status == "running"
@@ -535,6 +589,7 @@ class _Explorer:
                     child.state.orchestrator not in (None, predecessor)
                     and not retired_wakes
                     and (not has_worker or "worker" in child.world.delivered)
+                    and child.world.owed_items() <= child.world.received_items
                     and current is not None
                     and current.status == "running"
                 ):
@@ -605,7 +660,10 @@ def _fingerprint(node: _Node) -> str:
         key: (item.role, item.status, item.turn, item.payg, _resets(item, world.now)) for key, item in world.sessions.items()
     }
     rows = [(entry["seq"], entry["row"]) for entry in world.entries]
-    return json.dumps(
+    undelivered = {
+        run: end for run, end in world.commands.items() if end != "nothing" and f"periodic-{run}" not in world.received_items
+    }
+    text = json.dumps(
         [
             relative(raw),
             sessions,
@@ -621,10 +679,15 @@ def _fingerprint(node: _Node) -> str:
             world.conflicting_launch,
             world.wrong_audit_payg,
             world.other_candidate,
+            relative(world.periodic_done),
+            undelivered,
+            world.overlapping_command,
         ],
         sort_keys=True,
         default=str,
     )
+    # 実行と項目の識別子は、起動の時刻を含む。  # pyfltr: allow-comment
+    return re.sub(r"(?<=queue-)\d+", lambda found: str(int(found[0]) - round(world.now)), text)
 
 
 def _resets(session: _Session, now: float) -> tuple[bool, int] | None:
@@ -653,6 +716,12 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
     elif _MUTANT == "stage-candidate-return-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_stage_candidates", _MUTANT, lambda _real: lambda *_args: [])
+    elif _MUTANT == "command-result-dropped":
+
+        def dropped(real: Any) -> Any:
+            return lambda supervisor, key, _result: real(supervisor, key, CommandResult(False))
+
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_finish_command", _MUTANT, dropped)
 
 
 def _stage_candidates_for_test(explorer: _Explorer, filtered: list[str] | None = None) -> tuple[str, str]:
@@ -705,6 +774,7 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
 def _explore(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool) -> _Explorer:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
     monkeypatch.setattr(supervisor_limits, "observed_reset", lambda _engine, now: now + _LIMIT_RELEASE if payg else None)
+    monkeypatch.setattr(periodic, "JOBS", _JOBS)
     _mutate(monkeypatch)
     _AUDIT_PAYG_SUBMISSIONS.clear()
     started = time.monotonic()

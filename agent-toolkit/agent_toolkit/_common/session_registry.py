@@ -294,6 +294,7 @@ def _preserve_launch_info(current: LaunchInfo, previous: LaunchInfo) -> LaunchIn
         last_model_response_at=current.last_model_response_at or previous.last_model_response_at,
         handoff_predecessor=previous.handoff_predecessor or current.handoff_predecessor,
         preferred_codex_quota=previous.preferred_codex_quota or current.preferred_codex_quota,
+        model_output_observed=previous.model_output_observed or current.model_output_observed,
     )
 
 

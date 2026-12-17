@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import gemini, session_errors, session_handoff
+from agent_toolkit._agents_server import gemini, session_errors, session_handoff, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import candidate_exclusions, config_resolution, config_settings, usage_control
 from agent_toolkit._common import (
@@ -171,12 +171,19 @@ def _register_key() -> None:
     config_settings.save_config({**config_settings.load_config(), "gemini_credits_api_key": _KEY})
 
 
+class _StartedBackend(FakeBackend):
+    async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
+        session = await super().start(*args, **kwargs)
+        session.observe_model_output()
+        return session
+
+
 @contextlib.asynccontextmanager
 async def _manager() -> AsyncGenerator[server_manager.AgentsServerManager]:
     """agyだけを実際に起動し、他の製品は起動したことだけを残す代役にする。  pyfltr: allow-comment"""
     async with server_manager.AgentsServerManager() as manager:
         for engine in ("claude", "codex"):
-            _install_backend(manager, engine, FakeBackend(manager.sessions, engine, "reply_started"))
+            _install_backend(manager, engine, _StartedBackend(manager.sessions, engine, "reply_started"))
         yield manager
 
 

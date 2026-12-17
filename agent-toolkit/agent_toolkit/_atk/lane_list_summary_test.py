@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import config_settings, lane_records, lane_run
+from agent_toolkit._atk.loop import children, periodic_commands
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import allow_lanes, hold_leases, partially_integrated
 
@@ -217,3 +220,47 @@ def test_lane_create_guidance_points_to_summary(
         _WI_2,
     )
     assert code == 2 and "atk lane delete --list --summary" in err
+
+
+@pytest.mark.parametrize("worker", ["session", "lane-run"])
+def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], worker: str
+) -> None:
+    """WIが処理中のまま保持するレーンを、担当の稼働中は渡さず、終わった後は実際の一覧の出力から渡す。  pyfltr: allow-comment"""
+    repo, _other = _setup(tmp_path, monkeypatch)
+    code, out, err = _run_lane(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI_1
+    )
+    assert code == 0, err
+    record = json.loads(out)
+    hold_leases(monkeypatch, {_WI_1: "summary-test-session"})
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {})
+    context = periodic_commands.Context(tmp_path / "process-loop" / "supervisor", "sup", 0.0, 1.0, tmp_path / "notes")
+
+    def publication() -> tuple[bool, bool]:
+        code, lanes, _err = _run_lane(capsys, "delete", "--list", "--summary")
+        (row,) = [json.loads(line) for line in lanes.splitlines() if line.strip()]
+        assert row["delete_action"] == "retained" and _WI_1 in row["reason"]
+
+        def reply(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            output = lanes if args[0] == "lane" else '{"sessions": []}'
+            return subprocess.CompletedProcess(args, code if args[0] == "lane" else 0, output, "")
+
+        monkeypatch.setattr(children, "atk", reply)
+        return row["worker_running"], periodic_commands.execute("publication", context).handoff
+
+    if worker == "session":
+        owner = session_registry.owner_process()
+        assert owner is not None
+        session_registry.publish(
+            "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=record["worktree"], processes=(owner,)
+        )
+        assert publication() == (True, False)
+        session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=record["worktree"])
+    else:
+        record_path = pathlib.Path(record["record_path"])
+        directory = lane_run._run_directory(record_path, json.loads(record_path.read_text(encoding="utf-8")))  # noqa: SLF001
+        directory.mkdir(parents=True)
+        with lane_run._exclusive(directory):  # noqa: SLF001
+            assert publication() == (True, False)
+    assert publication() == (False, True)

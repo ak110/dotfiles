@@ -9,6 +9,7 @@ import pytest
 from agent_toolkit._agents_server import api_credits, backends, manager_start
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._atk import config as atk_config
+from agent_toolkit._atk import config_env as atk_config_env
 from agent_toolkit._atk import config_settings as atk_config_settings
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import claude_quota_guard, runtime_environment, usage_settings
@@ -98,12 +99,12 @@ def test_claude_weekly_quota_guard_allows_credits_and_safe_or_unobserved_windows
 
 def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=86400)
-    credit_file = tmp_path / "credit.env"
-    credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
+    atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n"})
+    credit_reference = atk_config_env.reference("claude_credits_env")
 
     def choices(*_args, **_kwargs):
         return claude_connection.Candidates(
-            (claude_connection.Connection("credits", str(credit_file)), claude_connection.Connection("subscription"))
+            (claude_connection.Connection("credits", credit_reference), claude_connection.Connection("subscription"))
         )
 
     monkeypatch.setattr(claude_connection, "candidates", choices)
@@ -116,7 +117,7 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
         other = runtime_environment.CallerContext(os.environ.copy(), tmp_path)
         with runtime_environment.bind(first):
             manager_start.check_claude_quota("execute")
-            source = api_credits.credit_source(str(credit_file))
+            source = api_credits.credit_source(credit_reference)
             assert source is not None
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):
@@ -125,7 +126,7 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
                 manager_start.check_claude_quota("execute")
             now += api_credits.CREDIT_SHORTAGE_TTL_SECONDS
             manager_start.check_claude_quota("execute")
-        credit_file.write_text("ANTHROPIC_API_KEY=updated-credits-test\n", encoding="utf-8")
+        atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=updated-credits-test\n"})
         with runtime_environment.bind(first):
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):

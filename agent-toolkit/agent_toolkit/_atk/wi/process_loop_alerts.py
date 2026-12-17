@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import pathlib
+import re
 import shlex
 
 from agent_toolkit._atk import config_repositories, config_settings
@@ -12,6 +13,13 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import github_submission as _github_submission
 from agent_toolkit._atk.wi import model_price_alerts as _model_price_alerts
 from agent_toolkit._atk.wi import repo as _wi_repo
+
+_CI_SUBMITTED = re.compile(r"CI失敗監視: .* AWI投入=(\d+)件")
+
+
+def submitted_ci_failures(output: str) -> int:
+    """`atk wi check-alerts`の出力から、登録したCI失敗の件数を返す。  pyfltr: allow-comment"""
+    return sum(int(count) for count in _CI_SUBMITTED.findall(output))
 
 
 def _resolve_forge(repo_id: str, forge: str) -> str:

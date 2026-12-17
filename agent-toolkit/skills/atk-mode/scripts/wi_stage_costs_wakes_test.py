@@ -32,6 +32,7 @@ _REPEATED = supervisor_lines.item_line(
         (["- [msg-1] ユーザー", "- [end-2] 担当 a"], "ユーザーの伝言・回答"),
         (["- [release-1] ユーザーが伝言を取り消した", "- 定期: queue"], "ユーザーの伝言・回答"),
         (["- 定期: queue", _REPEATED], "定期の仕事だけ"),
+        (["- [periodic-queue-1800000000] 定期: queue", "- [audit-3] 監査役の結果。伝言は無い。"], "定期の仕事だけ"),
         (["- リリースの便", _REPEATED], "リリースの締切だけ"),
         ([_REPEATED, "- [audit-3] 監査役の伝言。処置する"], "監査役の伝言だけ"),
         ([_REPEATED], "担当の終了だけ"),
@@ -97,6 +98,7 @@ def test_the_table_names_every_role_in_cost_order() -> None:
     api = {
         "known_usd": 80.0,
         "known_usd_by_role": {"監査役": 5.0, "オーケストレーター": 30.0, "実装": 45.0},
+        "known_usd_by_use": {"自分の出力": {"claude": 20.0}, "手順書の読み取り": {"claude": 40.0, "codex": 20.0}},
         "adopted": 9,
         "unassigned_adoptions": ["20261216-000000-001.md"],
         "missing_sessions": ["lost"],
@@ -107,6 +109,17 @@ def test_the_table_names_every_role_in_cost_order() -> None:
             "claude-sonnet-5-5": {"known_usd": 10.0},
             "gpt-6.3-astra": {"known_usd": 20.0},
         },
+        "methods": {
+            "by_method": {
+                "exec": {"adopted": 6, "known_usd": 30.0, "usd_per_adopted": 5.0},
+                "lane-run": {"adopted": 2, "known_usd": 10.0, "usd_per_adopted": 5.0},
+                "merge": {"adopted": 2, "known_usd": 10.0, "usd_per_adopted": 5.0},
+                "other": {"adopted": 10, "known_usd": 30.0, "usd_per_adopted": 3.0},
+            },
+            "regular_usd_per_adopted": 5.0,
+            "overhead_usd_per_adopted": 3.0,
+            "weekly_forecast_usd": 7200.0,
+        },
     }
     since = datetime.datetime(2026, 12, 16, 1, tzinfo=datetime.UTC)
     table = cost_table(api, {"claude": 20.0}, since, since + datetime.timedelta(days=1)).splitlines()
@@ -114,9 +127,18 @@ def test_the_table_names_every_role_in_cost_order() -> None:
     assert "| claude | 20.0% | 60.00 | 0.33 | 6.00 | 18.0倍 |" in table
     assert "| codex | 不明 | 20.00 | 不明 | 2.00 | 不明 |" in table
     assert "| 合計 |  | 80.00 | 0.33 | 8.00 | 24.0倍 |" in table
+    assert "| lane-run | 2 | 10.00 | 12.5% | 5.00 |" in table
+    assert "| 作業項目に付かない役割 | 全10 | 30.00 | 37.5% | 3.00 |" in table
+    assert "普通の項目の額（マージ用の取り込みを除く1件あたり）: 5.00ドル" in table
+    assert any(line.startswith("週900件の総額の見込み: 7200.00ドル") for line in table)
     assert "| 実装 | 45.00 | 56.2% | 4.50 |" in table
     roles = [line.split(" | ")[0] for line in table if line.startswith(("| 実装", "| オーケストレーター |", "| 監査役"))]
     assert roles == ["| 実装", "| オーケストレーター", "| 監査役"]
+    uses = table.index("| 使い道 | ドル | 割合 | claude | codex |")
+    assert table[uses + 2 : uses + 4] == [
+        "| 手順書の読み取り | 60.00 | 75.0% | 40.00 | 20.00 |",
+        "| 自分の出力 | 20.00 | 25.0% | 20.00 | 0.00 |",
+    ]
     assert "| 担当の通知 | 2 | 10 | 150,000 | 20.00 | 25.0% |" in table
     assert any(line.startswith("欠測: 費用を読めない会話1件、保持期間") for line in table)
     assert not any("process-loopの記録がない" in line for line in table)

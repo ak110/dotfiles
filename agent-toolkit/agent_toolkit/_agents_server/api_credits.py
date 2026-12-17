@@ -3,7 +3,7 @@
 委譲先の使用順が`credits`を先頭に置く設定では、残高不足の間に起動する新しい委譲先が毎回クレジットで失敗し、
 次の接続への切替と再開の往復を繰り返す。残高不足を観測した時刻を会話とエンジンごとに非永続で保持し、
 `CREDIT_SHORTAGE_TTL_SECONDS`以内に起動する委譲先では`credits`の候補を後ろへ回す（候補からは外さない）。
-他の会話の観測も同じ期限で使う。Claudeは同じクレジット設定（`api_env_file`の同一性）の観測だけを使い、
+他の会話の観測も同じ期限で使う。Claudeは同じクレジット設定（`api_env_file`の参照を解決した値の要約）の観測だけを使い、
 Codexはクレジット設定の同一性を持たないため、管理サービスのプロセス内でエンジン単位に共有する。
 
 APIクレジットは外部から回復するため、接続順の判定には永続化した状態を使わない。
@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import hashlib
+import hmac
+import json
 import logging
-import pathlib
+import secrets
 import time
 from collections.abc import Callable, Mapping, Sequence
 
-from agent_toolkit._common import quota_failure, runtime_environment, usage_observation
+from agent_toolkit._common import env_values, quota_failure, runtime_environment, usage_observation
 from agent_toolkit._common.usage_observation import CREDIT_SHORTAGE_TTL_SECONDS as CREDIT_SHORTAGE_TTL_SECONDS
 
 _CREDIT_SHORTAGE_MARKERS = quota_failure.CREDIT_SHORTAGE_MARKERS
@@ -31,20 +34,24 @@ _CREDIT_SHORTAGE_MARKERS = quota_failure.CREDIT_SHORTAGE_MARKERS
 
 _observations: dict[str, float] = {}
 """エンジン名ごとにプロセス内でだけ保持する観測時刻（`time.monotonic()`の値）。"""
-type CreditSource = tuple[str, int, int, int, int]
+type CreditSource = str
+_SOURCE_KEY = secrets.token_bytes(32)
+"""クレジット設定の値の要約に使うプロセス内の鍵。要約から資格情報を推測できないようにする。  pyfltr: allow-comment"""
 _guard_observations: dict[CreditSource, float] = {}
 """Claudeのクレジット設定ごとに、会話をまたいで共有する観測時刻。  pyfltr: allow-comment"""
 _shared_observations: dict[str, float] = {}
 """クレジット設定の同一性を持たないエンジン（Codex）の、会話をまたいで共有する観測時刻。  pyfltr: allow-comment"""
 
 
-def credit_source(path: str) -> CreditSource | None:
+def credit_source(api_env_file: str) -> CreditSource | None:
     try:
-        source = pathlib.Path(path).resolve()
-        info = source.stat()
-    except OSError, ValueError:
+        values = env_values.read(api_env_file)
+    except OSError, ValueError, TypeError:
         return None
-    return str(source), info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
+    if not values:
+        return None
+    payload = json.dumps(sorted(values.items()), ensure_ascii=False).encode()
+    return hmac.new(_SOURCE_KEY, payload, hashlib.sha256).hexdigest()
 
 
 def is_credit_shortage(text: str) -> bool:

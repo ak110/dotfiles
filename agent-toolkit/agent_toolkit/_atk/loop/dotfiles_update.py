@@ -39,6 +39,10 @@ class UpdateResult:
     reason: str = ""
     exit_code: int | None = None
     versions_exit_code: int | None = None
+    selection: CandidateStatus | None = None
+    """候補の照会の結果。照会の失敗と候補がない時を区別する。  pyfltr: allow-comment"""
+    versions: Literal["match", "mismatch", "error"] | None = None
+    """更新した後の稼働版の照合。更新していなければNone。  pyfltr: allow-comment"""
 
 
 CommandRunner = Callable[[list[str], pathlib.Path, float], subprocess.CompletedProcess[str]]
@@ -250,7 +254,9 @@ def apply_update(
     if selected.status == "up_to_date":
         return UpdateResult("up_to_date", candidate=selected.candidate, branch=selected.branch, reason=selected.reason)
     if selected.status != "update" or selected.candidate is None or selected.branch is None:
-        return UpdateResult("no_candidate", branch=selected.branch, reason=selected.reason or "公開候補なし")
+        return UpdateResult(
+            "no_candidate", branch=selected.branch, reason=selected.reason or "公開候補なし", selection=selected.status
+        )
     if selected.candidate in attempted:
         return UpdateResult(
             "failed",
@@ -278,6 +284,7 @@ def apply_update(
             reason=f"update-dotfilesが終了{updated.returncode}で失敗（{summary}、版の照合: {verification.reason}）",
             exit_code=updated.returncode,
             versions_exit_code=verification.exit_code,
+            versions=verification.status,
         )
     return UpdateResult(
         "updated",
@@ -286,4 +293,5 @@ def apply_update(
         reason=(f"候補{selected.candidate[:12]}へ更新した（update-dotfiles終了0、版の照合: {verification.reason}）"),
         exit_code=0,
         versions_exit_code=verification.exit_code,
+        versions=verification.status,
     )

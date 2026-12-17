@@ -745,7 +745,8 @@ def _reset_warning_context(request: pytest.FixtureRequest, monkeypatch: pytest.M
 def _reset_api_credit_observations(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
-    monkeypatch.setattr(api_credits, "_observations", {})
+    for name in ("_observations", "_guard_observations", "_shared_observations"):
+        monkeypatch.setattr(api_credits, name, {})
 
 
 @pytest.fixture(autouse=True)

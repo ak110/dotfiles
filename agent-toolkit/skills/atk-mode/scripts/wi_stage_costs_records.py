@@ -18,10 +18,21 @@ from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._common import session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
+from wi_stage_costs_use import (
+    _COMMAND_SPLIT,
+    _EXEC_CELL_COMMAND,
+    _PATH_WORD,
+    _READ_COMMAND,
+    _text_of,
+    _tool_output,
+    response_uses,
+)
 
 _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 _LANE_ROLE = "exec"
 _REVIEW_ROLES = ("exec-review", "ui-ux-review")
+_LANE_RUN_ROLE = "lane-run"
+"""`atk run-script lane-run`を動かす`shell`の担当。  pyfltr: allow-comment"""
 _STAGES = {
     "plan-review": "計画",
     "reader-fit-review": "セルフレビュー",
@@ -53,10 +64,6 @@ _REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子",
 _WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
 _TABLE_SUFFIX = ".exec-review.tsv"
 _NAME_BOUNDARY = frozenset(" \t\r\n/\\\"'`<>|:*?")
-_READ_COMMAND = re.compile(r"^\s*(?:cat|sed\s+-n|nl|head|tail)\s")
-_PATH_WORD = re.compile(r"/|\.[A-Za-z0-9]{1,6}$")
-_COMMAND_SPLIT = re.compile(r"\s*(?:;|&&|\|\||\||\n)\s*")
-_EXEC_CELL_COMMAND = re.compile(r"\bcmd\s*:\s*(`(?:[^`\\]|\\.)*`|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')", re.DOTALL)
 
 
 @dataclasses.dataclass
@@ -95,7 +102,8 @@ class _Usage:
     mentions: set[str]
     rereads: list[tuple[datetime.datetime | None, int]]
     tables: set[str] = dataclasses.field(default_factory=set)
-    responses: list[tuple[session_cost.ResponsePrice, bool]] = dataclasses.field(default_factory=list)
+    responses: list[tuple[session_cost.ResponsePrice, bool, dict[str, float]]] = dataclasses.field(default_factory=list)
+    """応答の費用、内部のサブエージェントの応答か、使い道別の額。  pyfltr: allow-comment"""
     compactions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
 
     def tokens(self, since: datetime.datetime | None = None, until: datetime.datetime | None = None) -> dict[str, int]:
@@ -177,12 +185,13 @@ def load_registry(state_dir: pathlib.Path) -> dict[str, _Session]:
         label = info.get("label") if isinstance(info.get("label"), str) else ""
         prompts = [info["prompt"]] if isinstance(info.get("prompt"), str) else []
         prompts += [text for text in info.get("followup_prompts") or [] if isinstance(text, str)]
+        runs_lane = info.get("launch_kind") == "shell" and any("run-script lane-run " in text for text in prompts)
         launcher = raw.get("launcher_session_id") or info.get("launcher_session_id")
         successor = raw.get("handoff_successor") or info.get("handoff_successor")
         sessions[raw["session_id"]] = _Session(
             session_id=raw["session_id"],
             engine=info.get("engine") if isinstance(info.get("engine"), str) else None,
-            role=role_of(info.get("task_role"), label),
+            role=_LANE_RUN_ROLE if runs_lane else role_of(info.get("task_role"), label),
             label=label,
             created_at=_parse_time(info.get("created_at")),
             launcher=launcher if isinstance(launcher, str) else None,
@@ -220,16 +229,6 @@ def _children(sessions: dict[str, _Session]) -> dict[str, list[_Session]]:
     for items in children.values():
         items.sort(key=_created_key)
     return children
-
-
-def _text_of(content: object) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(
-            _text_of(item.get("text", item.get("content")) if isinstance(item, dict) else item) for item in content
-        )
-    return ""
 
 
 def _json_objects(text: str) -> list[dict[str, Any]]:
@@ -317,23 +316,6 @@ def _user_text(record: _Record, runtime: str) -> str | None:
     return None
 
 
-def _tool_output(record: _Record, runtime: str) -> list[tuple[object, str]]:
-    entry = record.entry
-    if runtime == "codex":
-        payload = entry.get("payload")
-        if isinstance(payload, dict) and payload.get("type") in {"function_call_output", "custom_tool_call_output"}:
-            return [(payload.get("call_id"), _text_of(payload.get("output")))]
-        return []
-    content = (entry.get("message") or {}).get("content")
-    if entry.get("type") != "user" or not isinstance(content, list):
-        return []
-    return [
-        (block.get("tool_use_id"), _text_of(block.get("content")))
-        for block in content
-        if isinstance(block, dict) and block.get("type") == "tool_result"
-    ]
-
-
 def _is_read(command: str) -> bool:
     return any(_READ_COMMAND.match(part) for part in _COMMAND_SPLIT.split(command))
 
@@ -404,7 +386,7 @@ _WAKE_KINDS = (
     ("担当の終了だけ", re.compile(r"^- \[(?:end|lost)-", re.MULTILINE)),
     ("監査役の伝言だけ", re.compile(r"^- \[audit-\d+\] (?!.*伝言は無い。$)", re.MULTILINE)),
     ("リリースの締切だけ", re.compile(r"^- リリースの便", re.MULTILINE)),
-    ("定期の仕事だけ", re.compile(r"^- 定期: ", re.MULTILINE)),
+    ("定期の仕事だけ", re.compile(r"^- (?:\[periodic-[^\]]+\] )?定期: ", re.MULTILINE)),
     ("引き継ぎの受領だけ", re.compile(r"^- 交代: ", re.MULTILINE)),
 )
 """オーケストレーターを起こした伝言の種類。複数の契機を運ぶ伝言は、先に並ぶ種類で数える。  pyfltr: allow-comment"""
@@ -419,6 +401,13 @@ def wake_kind(text: str) -> str | None:
         return None
     rest = _REPEATED_END.sub("", body)
     return next((name for text in (rest, body) for name, pattern in _WAKE_KINDS if pattern.search(text)), "その他")
+
+
+def _responses(
+    runtime: str, records: list[_Record], *, nested: bool
+) -> list[tuple[session_cost.ResponsePrice, bool, dict[str, float]]]:
+    prices = list(session_cost.response_prices(runtime, [record.entry for record in records]))
+    return [(price, nested, uses) for price, uses in zip(prices, response_uses(runtime, records, prices), strict=True)]
 
 
 def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:
@@ -447,8 +436,7 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
 
     for path in paths:
         records = _load_records(str(path)) or []
-        entries = [record.entry for record in records]
-        usage.responses.extend((price, False) for price in session_cost.response_prices(runtime, entries))
+        usage.responses.extend(_responses(runtime, records, nested=False))
         if runtime not in {"codex", "claude"}:
             continue
         usages = (
@@ -491,7 +479,7 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
                 if paths & read_inputs:
                     repeated_calls.add(call_id)
                 read_inputs.update(paths)
-            for call_id, output in _tool_output(record, runtime):
+            for call_id, output in _tool_output(record.entry, runtime):
                 if call_id in repeated_calls:
                     usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
                 events, markers = _lane_events(at, output)
@@ -503,8 +491,7 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
                         found[key] = event
     for path in subagent_paths:
         records = _load_records(str(path)) or []
-        entries = [record.entry for record in records]
-        usage.responses.extend((price, True) for price in session_cost.response_prices("claude", entries))
+        usage.responses.extend(_responses("claude", records, nested=True))
         for record, tokens in _latest_claude_usages(records):
             at = _record_timestamp(record)
             if not usage.turns:

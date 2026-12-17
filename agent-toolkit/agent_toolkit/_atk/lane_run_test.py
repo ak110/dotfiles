@@ -1,0 +1,596 @@
+"""lane-runの工程の順序・停止・再開を、PATHに置いた偽の`claude`で確かめる。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run
+from agent_toolkit._atk.loop import supervisor_lines, supervisor_wakes
+from agent_toolkit._common import host_homes, state_paths
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.process_flow_support import (
+    _add_awi,
+    _adopt,
+    _advance_target,
+    _create_lane,
+    _Flow,
+    _generate,
+    _integrate,
+    _manifest,
+    _merge,
+    _state,
+)
+from agent_toolkit._testing.process_flow_support import _flow as _flow
+
+pytestmark = [
+    pytest.mark.timeout(120),
+    pytest.mark.usefixtures("own_process_tree"),
+    pytest.mark.cpu_limit(4.0, reason="WIの投入・レーンの作成・工程・統合・採用を実Gitと公開CLIで通す。"),
+]
+
+_FAKE = """\
+#!{python}
+import json, os, pathlib, signal, subprocess, sys, time
+
+root = pathlib.Path({root!r})
+responses = json.loads((root / "responses.json").read_text())
+calls = root / "calls.jsonl"
+count = len(calls.read_text().splitlines()) if calls.exists() else 0
+response = responses[count]
+argv = sys.argv[1:]
+session = argv[argv.index("--resume" if "--resume" in argv else "--session-id") + 1]
+with calls.open("a") as stream:
+    record = {{"argv": argv, "prompt": sys.stdin.read(), "cwd": os.getcwd(), "env": dict(os.environ), "session": session}}
+    stream.write(json.dumps(record) + "\\n")
+if response.get("conversation", True):
+    project = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "lane"
+    project.mkdir(parents=True, exist_ok=True)
+    (project / f"{{session}}.jsonl").touch()
+for name, text in response.get("files", {{}}).items():
+    path = pathlib.Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+if response.get("kill"):
+    os.kill(os.getppid(), signal.SIGKILL)
+    while not (root / "release").exists():
+        time.sleep(0.01)
+    sys.exit(1)
+if response.get("commit"):
+    subprocess.run(["git", "add", "-A"], check=True)
+    subprocess.run(["git", "commit", "--quiet", "-m", response["commit"]], check=True)
+total = 0.5 * sum(json.loads(line)["session"] == session for line in calls.read_text().splitlines())  # 再開した会話は累計になる
+print(json.dumps({{"total_cost_usd": total, "session_id": session, "is_error": False, **response["result"]}}))
+"""
+
+_BLOCKED_REASON = "agent_toolkit._agents_server.direct_launch_quota.blocked_reason"
+
+_VERIFICATION = textwrap.dedent(
+    f"""\
+    [tool.agent-toolkit.lane-integration]
+    verification = [{json.dumps(sys.executable)}, "-c", "import pathlib; raise SystemExit(pathlib.Path('bad').exists())"]
+    """
+)
+
+
+def _answer(text: str, **extra: Any) -> dict[str, Any]:
+    return {"result": {"result": text}, **extra}
+
+
+class _Killed(BaseException):
+    pass
+
+
+@dataclasses.dataclass
+class _Lane:
+    flow: _Flow
+    root: pathlib.Path
+    wi: str
+    selection: pathlib.Path
+    record: dict[str, Any]
+
+    @property
+    def worktree(self) -> pathlib.Path:
+        return pathlib.Path(self.record["worktree"])
+
+    @property
+    def command(self) -> tuple[str, ...]:
+        return ("run-script", "lane-run", "--", "--record", self.record["record_path"], "--model")
+
+    def work(self, text: str = "1\n", name: str = "src/first.py", result: str = "試験: first_test.py") -> dict[str, Any]:
+        return _answer(result, files={name: text}, commit=f"feat: first\n\nWI: {self.wi}")
+
+    def respond(self, *responses: dict[str, Any]) -> None:
+        self.root.joinpath("calls.jsonl").unlink(missing_ok=True)
+        self.root.joinpath("responses.json").write_text(json.dumps(responses), encoding="utf-8")
+
+    def calls(self) -> list[dict[str, Any]]:
+        path = self.root / "calls.jsonl"
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+    def run(self, *extra: str, model: str = "opus") -> tuple[int, str]:
+        code, out, _err = self.flow.atk(*self.command, model, *extra)
+        return code, out
+
+    def data(self) -> dict[str, Any]:
+        (path,) = (state_paths.state_dir() / "lane-runs").glob("*/record.json")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def statuses(self) -> list[tuple[str, str]]:
+        return [(step["step"], step["status"]) for step in self.data()["steps"]]
+
+
+@pytest.fixture(name="lane")
+def _lane(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Lane:
+    root = flow.tmp / "fake"
+    (root / "bin").mkdir(parents=True)
+    fake = root / "bin" / "claude"
+    fake.write_text(_FAKE.format(python=sys.executable, root=str(root)), encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv(host_homes.CLAUDE_CONFIG_DIR_ENV, str(root / "claude"))
+    # APIの認証がある起動には、利用枠の保護が働かない。  pyfltr: allow-comment
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    (flow.repo / "pyproject.toml").write_text(_VERIFICATION, encoding="utf-8")
+    git_repository.commit_all(flow.repo, "統合の検証を足す")
+    wi = _add_awi(flow, "first")
+    selection, _ = _generate(flow, {wi: "lane-01"})
+    return _Lane(flow, root, wi, selection, _create_lane(flow, selection, "lane-01"))
+
+
+_RESEARCH = _answer("抜粋: src/model.py")
+_PASS = _answer("判定: 合格\n直し漏れなし")
+_REJECT = _answer("判定: 修正要\n- src/first.py: 値が違う")
+
+
+def _last(out: str) -> str:
+    return out.rstrip("\n").splitlines()[-1]
+
+
+def _report(out: str) -> lane_report.LaneReport:
+    """最後の行が指す報告を読み、スーパーバイザーがその終了を待たずに1回で渡すことも確かめる。  pyfltr: allow-comment"""
+    assert _last(out).startswith("報告: ")
+    (path,) = supervisor_lines.report_paths(out)
+    _assert_urgent(out)
+    return lane_report.read_report(pathlib.Path(path))
+
+
+def _assert_urgent(out: str) -> None:
+    body = state_paths.state_dir() / "returned.txt"
+    body.parent.mkdir(parents=True, exist_ok=True)
+    body.write_text(_last(out), encoding="utf-8")
+    item = {"status": "completed", "body": str(body), "queued_at": 0.0}
+    assert not supervisor_wakes._can_wait(item, 0.0, ())
+
+
+def test_completes_all_steps_and_reports_once(lane: _Lane) -> None:
+    flow = lane.flow
+    _advance_target(flow)
+    warned = "範囲: 2箇所を探し、1箇所を直した\n## 再発防止\n試験を足した\n監視: source=first-check"
+    lane.respond(_RESEARCH, lane.work("0\n", result=warned), _REJECT, lane.work("1\n", result="直した"), _PASS)
+    code, out = lane.run()
+    assert code == 0, out
+    report = _report(out)
+    assert report.phase == "integrated"
+    assert report.outcome is not None and report.outcome.adopted == (lane.wi,)
+    assert (flow.repo / "src" / "first.py").read_text(encoding="utf-8") == "1\n"
+    assert (flow.repo / "README.md").is_file()
+    assert _state(flow, lane.wi) == "adopted"
+    body = lane_integration_steps.local_wi_text(lane.wi)
+    assert "範囲: 2箇所を探し、1箇所を直した" in body and "判定: 合格" in body
+    assert re.findall(r"^監視: source=.*$", body, re.MULTILINE) == ["監視: source=first-check"]
+    assert "## 再発防止" not in body
+
+    data = lane.data()
+    assert data["outcome"] == {"phase": "integrated", "report": _last(out).removeprefix("報告: ")}
+    assert [(step["role"], step["model"], step["cost_usd"], step["status"]) for step in data["steps"]] == [
+        ("lane-run-read", "haiku", 0.5, "done"),
+        ("lane-run-work", "opus", 0.5, "done"),
+        ("lane-run-review", "sonnet", 0.5, "done"),
+        ("lane-run-fix", "opus", 0.5, "done"),
+        ("lane-run-check", "sonnet", 0.5, "done"),
+        ("lane-run-integrate", None, None, "done"),
+    ]
+    assert all(step["head"] and step["ended_at"] and pathlib.Path(step["output"]).is_file() for step in data["steps"])
+
+    read, work, review, fix, check = lane.calls()
+    assert work["session"] == fix["session"] and review["session"] == check["session"]
+    assert "--resume" in fix["argv"] and "--resume" in check["argv"]
+    assert "抜粋: src/model.py" in work["prompt"] and lane.wi in read["prompt"]
+    assert "+0" in review["prompt"] and "範囲: 2箇所" in review["prompt"]
+    assert "値が違う" in fix["prompt"] and "+1" in check["prompt"]
+    for call, tools, budget in zip(
+        (read, work, review, fix, check),
+        ("Bash,Read", "Bash,Read,Edit,Write", "Bash,Read", "Bash,Read,Edit,Write", "Bash,Read"),
+        ("1", "8", "3", "5", "3"),
+        strict=True,
+    ):
+        argv = call["argv"]
+        assert argv[argv.index("--tools") + 1] == tools
+        assert argv[argv.index("--max-budget-usd") + 1] == budget
+        assert argv[argv.index("--setting-sources") + 1] == "project"
+        assert {"--strict-mcp-config", "--disable-slash-commands"} <= set(argv)
+        assert {"Bash(git push:*)", "Bash(ssh:*)", "Bash(gh:*)", "Bash(atk:*)"} <= set(argv)
+        assert call["cwd"] == lane.record["worktree"]
+        assert not {"CLAUDE_CODE_SESSION_ID", lane_records.SESSION_ENV} & set(call["env"])
+    assert read["env"]["BASH_MAX_OUTPUT_LENGTH"] == "30000" and work["env"]["BASH_MAX_OUTPUT_LENGTH"] == "10000"
+
+    code, out = lane.run()
+    assert code != 0 and _last(out).startswith("続行できない区分: 未起動（統合済み")
+    assert len(lane.calls()) == 5
+
+
+def test_sonnet_gets_one_more_fix_by_opus(lane: _Lane) -> None:
+    lane.respond(_RESEARCH, lane.work("0\n"), _REJECT, lane.work("1\n"), _REJECT, lane.work("2\n"), _PASS)
+    code, out = lane.run(model="sonnet")
+    assert code == 0, out
+    assert [step["model"] for step in lane.data()["steps"] if step["step"] in {"work", "fix"}] == ["sonnet", "sonnet", "opus"]
+
+
+_CHECKED = """\
+import pathlib, sys
+with pathlib.Path({log!r}).open("a") as stream:
+    print(sys.argv[1], file=stream)
+value = pathlib.Path("src/first.py").read_text()
+print("値:", value)
+raise SystemExit(value == "fail\\n" or pathlib.Path("broken").exists())
+"""
+
+
+def _require_verification(lane: _Lane) -> pathlib.Path:
+    """統合の前の検証を定めたプロジェクトにし、検証が受けたOIDの記録先を返す。  pyfltr: allow-comment"""
+    log, script = lane.root / "verified.txt", lane.root / "candidate.py"
+    script.write_text(_CHECKED.format(log=str(log)), encoding="utf-8")
+    policy = f"{_VERIFICATION}[tool.agent-toolkit.lane-run]\nverification = {json.dumps([sys.executable, str(script)])}\n"
+    (lane.flow.repo / "pyproject.toml").write_text(policy, encoding="utf-8")
+    git_repository.commit_all(lane.flow.repo, "統合の前の検証を足す")
+    git_repository.run_git(lane.worktree, "merge", "--quiet", "--ff-only", "main")
+    return log
+
+
+def test_required_verification_is_repaired_before_review(lane: _Lane) -> None:
+    log = _require_verification(lane)
+    base = git_repository.git_output(lane.flow.repo, "rev-parse", "HEAD")
+    _advance_target(lane.flow)
+    target = git_repository.git_output(lane.flow.repo, "rev-parse", "HEAD")
+    lane.respond(_RESEARCH, lane.work("fail\n"), _OVER_BUDGET, lane.work("0\n"), _REJECT, lane.work("1\n"), _PASS)
+    code, out = lane.run()
+    assert code != 0
+    report = _report(out)
+    assert report.blocker is not None and "工程: repair。" in report.blocker.detail
+    code, out = lane.run()
+    assert code == 0, out
+    assert lane.statuses() == [
+        *(
+            ("read", "done"),
+            ("work", "done"),
+            ("verify", "failed"),
+            ("repair", "failed"),
+            ("repair", "done"),
+            ("verify", "done"),
+        ),
+        *(("review", "done"), ("fix", "done"), ("verify", "done"), ("check", "done"), ("integrate", "done")),
+    ]
+    _read, work, stopped, repair, review, *_rest = lane.calls()
+    assert work["session"] == stopped["session"] == repair["session"]
+    assert "値: fail" in stopped["prompt"] and "値: fail" in repair["prompt"]
+    assert "+0" in review["prompt"] and "このHEADで成功した" in review["prompt"]
+    # 統合先を取り込んだ候補も、統合の前に検証する。  pyfltr: allow-comment
+    assert log.read_text(encoding="utf-8").splitlines() == [base, base, base, target]
+
+
+def test_failure_after_merging_the_target_is_never_repaired(lane: _Lane) -> None:
+    """取り込み後の失敗を再開で直すと、レビューしていない変更が統合される。  pyfltr: allow-comment"""
+    _require_verification(lane)
+    broken = lane.flow.repo / "broken"
+    broken.write_text("1", encoding="utf-8")
+    git_repository.commit_all(lane.flow.repo, "取り込むと検証が失敗する変更")
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+    for _ in range(2):
+        code, out = lane.run()
+        report = _report(out)
+        assert code != 0 and report.blocker is not None
+        assert "工程: integrate。" in report.blocker.detail and "取り込んだ後の検証が失敗" in report.blocker.detail
+        assert len(lane.calls()) == 3
+    broken.unlink()
+    git_repository.commit_all(lane.flow.repo, "統合先を直す")
+    code, out = lane.run()
+    assert code == 0, out
+    assert len(lane.calls()) == 3
+
+
+def test_fix_stopped_after_its_commit_continues_the_fix(lane: _Lane) -> None:
+    """合格済みの実装を検証し直すと、直しの途中の状態を別の直しで上書きする。  pyfltr: allow-comment"""
+    _require_verification(lane)
+    stopped = lane.work("fail\n") | _OVER_BUDGET
+    lane.respond(_RESEARCH, lane.work("0\n"), _REJECT, stopped, lane.work("1\n"), _PASS)
+    code, out = lane.run()
+    assert code != 0 and "工程: fix。" in str(_report(out).blocker)
+    code, out = lane.run()
+    assert code == 0, out
+    assert lane.statuses() == [
+        *(("read", "done"), ("work", "done"), ("verify", "done"), ("review", "done"), ("fix", "failed")),
+        *(("fix", "done"), ("verify", "done"), ("check", "done"), ("integrate", "done")),
+    ]
+
+
+def test_verification_failing_after_repair_is_reported(lane: _Lane) -> None:
+    _require_verification(lane)
+    lane.respond(
+        _RESEARCH, lane.work("fail\n"), _answer("直した", files={"src/other.py": "1\n"}, commit=f"fix: a\n\nWI: {lane.wi}")
+    )
+    code, out = lane.run()
+    assert code != 0
+    report = _report(out)
+    assert report.blocker is not None and "工程: verify。" in report.blocker.detail and "値: fail" in report.blocker.detail
+    assert len(lane.calls()) == 3
+
+
+def _refuse_dirty(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
+    (lane.worktree / "left.txt").write_text("残り", encoding="utf-8")
+
+
+def _refuse_second(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
+    second = _add_awi(lane.flow, "second")
+    code, out, err = _merge(lane.flow, lane.selection, {second: "lane-01"}, "addition")
+    assert code == 0, out + err
+
+
+def _refuse_merge(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    text = lane_integration_steps.local_wi_text(lane.wi)
+    merged = text.replace("---\n", "---\nmerge_branch: feat/x\n", 1)
+    monkeypatch.setattr(lane_integration_steps, "local_wi_text", lambda _name: merged)
+
+
+def _refuse_mixed(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    _refuse_second(lane, monkeypatch)
+    original = lane_integration_steps.local_wi_text
+    merged = original(lane.wi).replace("---\n", "---\nmerge_branch: feat/x\n", 1)
+    monkeypatch.setattr(lane_integration_steps, "local_wi_text", lambda name: merged if name == lane.wi else original(name))
+
+
+def _refuse_quota(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_BLOCKED_REASON, lambda _engine: "週次枠\n次の操作: 待つ")
+
+
+def _refuse_integrated(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
+    _finish_by_exec(lane)
+
+
+@pytest.mark.parametrize(
+    ("prepare", "reason"),
+    [
+        (_refuse_dirty, "未commitの変更"),
+        (_refuse_second, "1件でない（2件）"),
+        (_refuse_merge, "--modelを受け付けない"),
+        (_refuse_mixed, "merge_branchを持つ項目と持たない項目が混ざる"),
+        (_refuse_quota, "週次枠 次の操作: 待つ"),
+        (_refuse_integrated, "統合済み"),
+    ],
+)
+def test_refuses_to_start(lane: _Lane, monkeypatch: pytest.MonkeyPatch, prepare: Any, reason: str) -> None:
+    prepare(lane, monkeypatch)
+    lane.respond()
+    code, out = lane.run()
+    assert code != 0
+    assert re.fullmatch(rf"続行できない区分: 未起動（.*{re.escape(reason)}.*）", out.strip())
+    _assert_urgent(out)
+    assert not lane.calls()
+
+
+def test_regular_item_requires_a_model(lane: _Lane) -> None:
+    code, out, _err = lane.flow.atk("run-script", "lane-run", "--", "--record", lane.record["record_path"])
+    assert code != 0 and "--modelが要る" in _last(out)
+
+
+def _finish_by_exec(lane: _Lane, *extra: str) -> None:
+    """既存のレーン担当が、同じ所有登録で残りを直して統合する。  pyfltr: allow-comment"""
+    worktree = lane.worktree
+    git_repository.run_git(worktree, "merge", "--quiet", "--no-edit", "-X", "theirs", "main")
+    (worktree / "bad").unlink(missing_ok=True)
+    (worktree / "exec.txt").write_text("引き継いだ", encoding="utf-8")
+    git_repository.run_git(worktree, "add", "-A")
+    git_repository.run_git(worktree, "commit", "--quiet", "-m", f"fix: exec\n\nWI: {lane.wi}")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    manifest = _manifest(lane.flow, [{"name": lane.wi, "commands": [_adopt(lane.flow, lane.wi, head)]}])
+    code, result, err = _integrate(lane.flow, lane.record, head, manifest, *extra)
+    assert code == 0 and result["phase"] == "finalized", err
+    assert _state(lane.flow, lane.wi) == "adopted"
+
+
+def _conflict(lane: _Lane) -> None:
+    path = lane.flow.repo / "src" / "first.py"
+    path.write_text("先行\n", encoding="utf-8")
+    git_repository.commit_all(lane.flow.repo, "他レーンの先行統合")
+
+
+_OVER_BUDGET = {"result": {"subtype": "error_max_budget_usd", "is_error": True}}
+
+
+@pytest.mark.parametrize(
+    ("case", "step", "kind", "reason"),
+    [
+        ("question", "work", "question", "続行できない: 判断が要る"),
+        ("rejected", "check", "other", "修正要が残った"),
+        ("budget", "review", "other", "費用の上限（3ドル）に達した"),
+        ("limit", "review", "environment", "usage limit"),
+        ("quota", "work", "environment", "週次枠"),
+        ("conflict", "integrate", "conflict", "src/first.py"),
+        ("verification", "integrate", "other", "verification-project"),
+    ],
+)
+def test_blocked_is_reported_and_lane_can_continue(
+    lane: _Lane, monkeypatch: pytest.MonkeyPatch, case: str, step: str, kind: str, reason: str
+) -> None:
+    responses: dict[str, list[dict[str, Any]]] = {
+        "question": [_RESEARCH, _answer("続行できない: 判断が要る", files={"src/first.py": "途中\n"})],
+        "rejected": [_RESEARCH, lane.work("0\n"), _REJECT, lane.work("1\n"), _REJECT],
+        "budget": [_RESEARCH, lane.work(), _OVER_BUDGET],
+        "limit": [_RESEARCH, lane.work(), {"result": {"result": "usage limit reached", "is_error": True}}],
+        "quota": [_RESEARCH],
+        "conflict": [_RESEARCH, lane.work(), _PASS],
+        "verification": [_RESEARCH, lane.work(name="bad"), _PASS],
+    }
+    if case == "conflict":
+        _conflict(lane)
+    if case == "quota":
+        answers = iter([None, "週次枠"])
+        monkeypatch.setattr(_BLOCKED_REASON, lambda _engine: next(answers))
+    lane.respond(*responses[case])
+    code, out = lane.run()
+    assert code != 0
+    report = _report(out)
+    assert report.phase == "blocked" and report.blocker is not None
+    assert report.blocker.kind == kind and reason in report.blocker.detail and f"工程: {step}。" in report.blocker.detail
+    assert str(state_paths.state_dir() / "lane-runs") in report.blocker.detail
+    assert len(lane.calls()) == len(responses[case])
+    assert _state(lane.flow, lane.wi) == "processing"
+    if case == "question":
+        assert (lane.worktree / "src" / "first.py").read_text(encoding="utf-8") == "途中\n"
+        git_repository.commit_all(lane.worktree, "途中")
+    _finish_by_exec(lane, *(["--restart-review"] if case == "verification" else []))
+
+
+def test_target_advanced_during_verification_is_merged_in_the_same_run(lane: _Lane) -> None:
+    repo, pending = lane.flow.repo, lane.root / "advance"
+    script = lane.root / "verify.py"
+    script.write_text(
+        textwrap.dedent(
+            f"""\
+            import pathlib, subprocess
+
+            pending = pathlib.Path({str(pending)!r})
+            if pending.exists():
+                pending.unlink()
+                pathlib.Path({str(repo / "other.txt")!r}).write_text("other")
+                subprocess.run(["git", "-C", {str(repo)!r}, "add", "other.txt"], check=True)
+                subprocess.run(["git", "-C", {str(repo)!r}, "commit", "--quiet", "-m", "other"], check=True)
+            """
+        ),
+        encoding="utf-8",
+    )
+    policy = f"[tool.agent-toolkit.lane-integration]\nverification = {json.dumps([sys.executable, str(script)])}\n"
+    (repo / "pyproject.toml").write_text(policy, encoding="utf-8")
+    git_repository.commit_all(repo, "検証中に他レーンの統合が入る")
+    pending.touch()
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+    code, out = lane.run()
+    assert code == 0, out
+    assert not pending.exists()
+    assert _report(out).phase == "integrated"
+    assert out.count("報告: ") == 1
+    assert (repo / "other.txt").is_file() and (repo / "src" / "first.py").is_file()
+    assert lane.statuses() == [(step, "done") for step in ("read", "work", "review", "integrate")]
+    assert _state(lane.flow, lane.wi) == "adopted"
+
+
+def test_missing_trailer_stops_before_review_and_is_resumed_with_the_reason(lane: _Lane) -> None:
+    """`WI:`の行が最後の段落にないcommitは統合できないため、レビューの費用を払う前に止める。  pyfltr: allow-comment"""
+    apart = lane.work() | {"commit": f"feat: first\n\nWI: {lane.wi}\n\nCo-Authored-By: a <a@example.test>"}
+    lane.respond(_RESEARCH, apart, lane.work("2\n"), _PASS)
+    code, out = lane.run()
+    assert code != 0 and _report(out).phase == "blocked"
+    assert lane.statuses() == [("read", "done"), ("work", "failed")]
+    code, out = lane.run()
+    assert code == 0, out
+    resumed = lane.calls()[2]
+    assert "--resume" in resumed["argv"] and "最後の段落に" in resumed["prompt"]
+
+
+def test_quota_override_is_recorded(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_BLOCKED_REASON, lambda _engine: "週次枠")
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+    code, out = lane.run("--quota-override", "仕上げる")
+    assert code == 0, out
+    assert lane.data()["quota_overrides"] == ["仕上げる"]
+
+
+_STEPS = ("read", "work", "review", "fix", "check")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGKILLとロックの引き継ぎはPOSIXで確かめる")
+@pytest.mark.parametrize(("killed", "conversation"), [*((step, True) for step in _STEPS), ("work", False), ("fix", False)])
+def test_killed_step_continues_without_repeating(lane: _Lane, killed: str, conversation: bool) -> None:
+    responses = [_RESEARCH, lane.work("0\n"), _REJECT, lane.work("1\n"), _PASS]
+    index = _STEPS.index(killed)
+    writes = killed in {"work", "fix"}
+    stop = {"kill": True, "conversation": conversation, "files": {"src/left.py": "途中\n"} if writes else {}}
+    if killed == "fix" and not conversation:
+        responses[1]["conversation"] = False
+    lane.respond(*responses[:index], stop, *responses[index:])
+    argv = lane_integration_steps.atk_script(*lane.command, "opus")
+    completed = subprocess.run(argv, capture_output=True, check=False)
+    assert completed.returncode == -signal.SIGKILL, completed.stderr
+    assert lane.statuses()[-1] == (killed, "running")
+
+    # 本体だけが止まり工程の子が残る間は、同じ作業ツリーへ2つ目を起動しない。  pyfltr: allow-comment
+    code, out = lane.run()
+    assert code != 0 and _last(out) == "続行できない区分: 未起動（同じ登録で実行中）"
+    (lane.root / "release").touch()
+    deadline = time.monotonic() + 30
+    while "実行中" in (result := lane.run())[1]:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    code, out = result
+    assert code == 0, out
+    assert _report(out).phase == "integrated"
+    done = [(step, "done") for step in (*_STEPS, "integrate")]
+    assert lane.statuses() == [*done[:index], (killed, "failed"), *done[index:]]
+    stopped, resumed = lane.calls()[index : index + 2]
+    if writes:
+        assert (lane.flow.repo / "src" / "left.py").read_text(encoding="utf-8") == "途中\n"
+        assert (stopped["session"] == resumed["session"]) is conversation
+        assert "途中で止まった" in resumed["prompt"]
+        assert ("抜粋: src/model.py" in resumed["prompt"]) is not conversation
+    elif killed != "check":
+        assert stopped["session"] != resumed["session"]
+
+
+@pytest.mark.parametrize("point", ["merged", "before", "after"])
+def test_killed_integration_continues(lane: _Lane, monkeypatch: pytest.MonkeyPatch, point: str) -> None:
+    _advance_target(lane.flow)
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+    original = lane_run._Run.atk
+
+    def atk(run: Any, cwd: pathlib.Path, *arguments: str) -> str:
+        reached = "--check-only" if point == "merged" else "--run-verification"
+        if reached not in arguments:
+            return original(run, cwd, *arguments)
+        if point == "after":
+            original(run, cwd, *arguments)
+        raise _Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_run._Run, "atk", atk)
+        with pytest.raises(_Killed):
+            lane.run()
+    assert lane.statuses()[-1] == ("integrate", "running")
+    code, out = lane.run()
+    assert code == 0, out
+    assert _report(out).phase == "integrated"
+    assert len(lane.calls()) == 3
+    assert _state(lane.flow, lane.wi) == "adopted"
+
+
+def test_expired_runs_are_removed(lane: _Lane) -> None:
+    root = state_paths.state_dir() / "lane-runs"
+    for name, days in (("expired", 31), ("kept", 29)):
+        path = root / name / "record.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}", encoding="utf-8")
+        stamp = time.time() - days * 24 * 60 * 60
+        os.utime(path, (stamp, stamp))
+    _refuse_dirty(lane, pytest.MonkeyPatch())
+    lane.run()
+    assert not (root / "expired").exists() and (root / "kept").exists()

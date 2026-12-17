@@ -390,11 +390,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
             if isinstance(predecessor_error, dict) and predecessor_error.get("configuredModelChanged") is True
             else None
         )
-        reason = session_handoff.availability_reason(
-            predecessor.engine,
-            predecessor.status,
-            predecessor_error,
-        )
+        reason = session_handoff.availability_reason(predecessor)
         candidate = state.selected_candidate(predecessor)
         excluded = (
             {candidate: reason}

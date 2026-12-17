@@ -222,6 +222,7 @@ class SessionResumeState:
     retention_deadline: float | None = None
     result_contract_recovery_consumed: bool = False
     context_deliveries: tuple[tuple[str, str], ...] = ()
+    model_output_observed: bool = False
 
     @classmethod
     def from_session(cls, session: SessionState) -> SessionResumeState:

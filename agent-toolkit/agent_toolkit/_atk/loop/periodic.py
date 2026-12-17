@@ -1,8 +1,8 @@
-"""オーケストレーターへ期日で渡す定期の仕事と、オーケストレーターが記録する前回の実施時刻。  pyfltr: allow-comment
+"""期日で進める定期の仕事と、前回の実施時刻の記録。  pyfltr: allow-comment
 
-期日は起こしの間隔と分け、仕事ごとに前回の実施（オーケストレーターの記録）から数える。
-点検報告は`judgment report`、ほかの仕事は`periodic-done`で`periodic.json`へ書き、スーパーバイザーは読むだけにする。
-スーパーバイザーの`state.json`と分けるのは、スーパーバイザーとオーケストレーターが同じファイルを書き合って更新を失わないためである。
+期日は起こしの間隔と分け、仕事ごとに前回の実施から数える。
+コマンドの仕事（`Job.command`）はスーパーバイザーが期日に動かし（`supervisor_commands.py`）、終わりに実施を記録する。
+オーケストレーターの仕事は`periodic-done`が記録する。どちらも`periodic.lock`の中で`periodic.json`を更新し、互いの記録を失わない。
 """
 
 from __future__ import annotations
@@ -22,17 +22,14 @@ from agent_toolkit._common.atomic_file import atomic_write
 FILE = "periodic.json"
 INTERVAL_SECONDS = 1800.0
 """定期の仕事の既定の間隔。  pyfltr: allow-comment"""
-GROUP_SECONDS = 600.0
-"""期日の仕事を渡す伝言へ、期日まで残りこの時間以内の既定の間隔の仕事も含める。  pyfltr: allow-comment
-
-仕事ごとに記録の時刻がずれると、1回で済む点検が別々の起こしに分かれ、そのたびに会話全体を読み直すためである。
-"""
 
 
 @dataclasses.dataclass(frozen=True)
 class Job:
     key: str
     interval: float = INTERVAL_SECONDS
+    command: bool = True
+    """スーパーバイザーがコマンドで進め、判断が要る時だけオーケストレーターへ渡す仕事。  pyfltr: allow-comment"""
 
 
 JOBS: tuple[Job, ...] = (
@@ -44,7 +41,7 @@ JOBS: tuple[Job, ...] = (
     Job("operations", 3 * 3600),
     Job("glatasks", 12 * 3600),
     Job("followup", 24 * 3600),
-    Job("efficiency", 24 * 3600),
+    Job("efficiency", 24 * 3600, command=False),
 )
 KEYS = tuple(job.key for job in JOBS)
 EFFICIENCY_JOB = "efficiency"
@@ -53,8 +50,8 @@ PRESSED_EFFICIENCY_SECONDS = 6 * 3600.0
 
 2026年12月16日は、17:12の点検の後に枠が尽きる見込みになったが、次の期日は翌日の17:12で、ユーザーに指摘されるまで消費の偏りに気付けなかった。
 """
-SHORTFALL_JOB = "queue"
-"""処理量が目標に届かない時に、実績と工程別の所要を添える仕事。  pyfltr: allow-comment"""
+INTAKE_JOBS = frozenset({"queue", EFFICIENCY_JOB})
+"""オーケストレーターへ渡す時に、未仕分けの改善点の件数を添える仕事。  pyfltr: allow-comment"""
 
 
 def interval_text(keys: list[str]) -> str:
@@ -87,19 +84,17 @@ def due_jobs(
     in_flight: Iterable[Mapping[str, float | None]],
     now: float,
     *,
-    group: float = 0.0,
     pressed: Callable[[], bool] = lambda: False,
 ) -> list[Due]:
     """期日を過ぎた定期の仕事と、単独でも起こす時刻。
 
-    スーパーバイザーの配送と`snapshot`の監査の読み取りが同じ定義で判定するための計算。
-    期日はオーケストレーターが記録した前回の実施（`done`）から数え、一度も記録も配送もしていない仕事は
+    スーパーバイザーの実行・配送と`snapshot`の監査の読み取りが同じ定義で判定するための計算。
+    期日は記録された前回の実施（`done`）から数え、一度も記録も配送もしていない仕事は
     最初のオーケストレーターの起動（`origin`、未定なら`now`）から数える。
     配送の成否を照会中の伝言（`in_flight`）が同じ前回の実施で運ぶ仕事は除く。
     記録がないまま届け済み（`sent`）の仕事は、期日を過ぎたまま未実施なので他の契機の伝言には毎回含めるが、
     単独では配送から間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
     単独で起こすのは、期日から`DELIVERY_DEADLINE_SECONDS`の間に他の契機の伝言がなかった時だけにする。
-    `group`は、既定の間隔の仕事を期日よりこの秒数だけ早く含める（伝言へまとめる時だけ渡す。単独で起こす時刻は変えない）。
     `pressed`が真の間は、効率の点検の間隔を`PRESSED_EFFICIENCY_SECONDS`にする（結果で期日が変わりうる時だけ呼ぶ）。
     pyfltr: allow-comment
     """
@@ -112,11 +107,10 @@ def due_jobs(
             continue
         delivered = sent.get(job.key)
         since = last if last is not None else (first if delivered is None else None)
-        lead = group if job.interval == INTERVAL_SECONDS else 0.0
         interval = job.interval
         if job.key == EFFICIENCY_JOB and since is not None and PRESSED_EFFICIENCY_SECONDS <= now - since < interval:
             interval = PRESSED_EFFICIENCY_SECONDS if pressed() else interval
-        if since is not None and now - since < interval - lead:
+        if since is not None and now - since < interval:
             continue
         thresholds = [since + interval] if since is not None else []
         if delivered is not None and not (last is not None and delivered <= last):
@@ -209,6 +203,21 @@ def record(
         if not wi or "/" in wi or "\\" in wi:
             raise ValueError("--wiにはWIのファイル名を指定する")
     stamp = time.time() if at is None else at
+    entries: dict[str, dict[str, Any]] = {key: {"at": stamp, "session_id": session_id} for key in keys}
+    if wi is not None:
+        entries[EFFICIENCY_JOB]["wi"] = wi
+    _write(directory, entries)
+
+
+def record_command(directory: pathlib.Path, key: str, at: float) -> None:
+    """スーパーバイザーが、コマンドで進めた仕事の実施を、動かし始めた時刻で記録する。
+
+    同じ時に始めた仕事の次の期日がそろい、結果を1回の起こしで渡せるようにする。  pyfltr: allow-comment
+    """
+    _write(directory, {key: {"at": at}})
+
+
+def _write(directory: pathlib.Path, entries: Mapping[str, Mapping[str, Any]]) -> None:
     lock_path = directory / "periodic.lock"
     with lock_path.open("a+b") as handle:
         file_lock.acquire_lock(handle)
@@ -219,11 +228,7 @@ def record(
                 current = {}
             if not isinstance(current, dict):
                 current = {}
-            for key in keys:
-                entry: dict[str, Any] = {"at": stamp, "session_id": session_id}
-                if key == "efficiency" and wi is not None:
-                    entry["wi"] = wi
-                current[key] = entry
+            current.update(entries)
             atomic_write(directory / FILE, json.dumps(current, ensure_ascii=False))
         finally:
             file_lock.release_lock(handle)

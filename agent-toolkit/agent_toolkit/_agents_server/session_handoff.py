@@ -53,12 +53,25 @@ def cache_window_elapsed(session: SessionState | SessionResumeState, now: dateti
     return then.tzinfo is None or now - then >= datetime.timedelta(minutes=5)
 
 
-def availability_reason(engine: str, status: str, error: Any) -> str | None:
-    """候補除外と同じbackendの判定で、終了時の結果の可用性失敗を判定する。"""
-    backend = backends.backend_class(engine)
+def availability_reason(predecessor: SessionResumeState) -> str | None:
+    """候補除外と同じbackendの判定で、前任の終了時の結果の可用性失敗を判定する。
+
+    turnの番号と出力の観測も前任のものを渡し、稼働途中の失敗を起動前の失敗と取り違えない。
+    backendの判定は稼働中のsessionの型を受けるため、前任の状態をその型へ移す。  pyfltr: allow-comment
+    """
+    backend = backends.backend_class(predecessor.engine)
     if backend is None:
         return None
-    return backend.unavailable_reason(SessionState(session_id="handoff", cwd="", engine=engine, status=status, error=error))
+    session = SessionState(
+        session_id=predecessor.session_id,
+        cwd=predecessor.cwd,
+        engine=predecessor.engine,
+        status=predecessor.status,
+        error=predecessor_error(predecessor),
+        turn_seq=predecessor.turn_seq,
+        model_output_observed=predecessor.model_output_observed,
+    )
+    return backend.unavailable_reason(session)
 
 
 def predecessor_error(session: SessionState | SessionResumeState) -> Any:

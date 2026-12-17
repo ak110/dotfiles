@@ -13,8 +13,8 @@ import re
 import shlex
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import periodic, supervisor_inbox, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_inbox, supervisor_lines
 
 _SKILLS = [
     pathlib.Path(__file__).resolve().parents[3] / "skills" / name / "SKILL.md"
@@ -63,12 +63,11 @@ def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
 
 
 def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> None:
-    queue = next(job for job in periodic.JOBS if job.key == "queue")
-    line = supervisor_lines.periodic_line(queue, None)
+    line = supervisor_lines.item_line({"id": "periodic-queue-1", "periodic": "queue", "body": None})
     assert "atk wi process-loop candidates --pullで" in line
     assert "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う" in line
     assert "割り当てる" not in line
-    assert line.endswith("atk wi process-loop periodic-done queueで記録する。")
+    assert "periodic-done" not in line, "実施はスーパーバイザーが記録する"
 
 
 def test_phase_headings_match_the_lane_role() -> None:

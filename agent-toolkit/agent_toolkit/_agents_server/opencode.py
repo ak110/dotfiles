@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, launch_prompts, session_errors
+from agent_toolkit._agents_server import context_usage, engine_availability, launch_prompts, session_errors
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.cli_turn import CliTurnManager, finalize_turn
 from agent_toolkit._agents_server.result_projection import action_detail
@@ -21,6 +22,16 @@ def build_command(prompt: str, model: str | None, effort: str | None, conversati
     if conversation_id is not None:
         command += ["--session", conversation_id]
     return [*command, "--", prompt]
+
+
+def rate_limited(error: Mapping[str, Any]) -> bool:
+    """失敗の本文が、OpenCodeのerrorイベントのHTTP 429（`APIError`の`statusCode`）かを返す。  pyfltr: allow-comment"""
+    try:
+        payload = json.loads(str(error.get("message") or ""))
+    except ValueError:
+        return False
+    data = payload.get("data") if isinstance(payload, dict) and payload.get("name") == "APIError" else None
+    return isinstance(data, dict) and data.get("statusCode") == 429
 
 
 def system_prompt(launch_kind: LaunchKind) -> str:
@@ -53,6 +64,14 @@ class OpenCodeManager(CliTurnManager):
     RECORD_INPUT = True
     build_command = staticmethod(build_command)
     system_prompt = staticmethod(system_prompt)
+
+    @staticmethod
+    def unavailable_reason(session: SessionState) -> str | None:
+        """利用上限とモデルの拒否は出力の後でも除外し、ほかの失敗は共通の判定に従う。  pyfltr: allow-comment"""
+        error = engine_availability.failure_error(session)
+        if error is not None and rate_limited(error):
+            return str(error["message"])
+        return engine_availability.model_rejection(error or {}) or CliTurnManager.unavailable_reason(session)
 
     @staticmethod
     def event_session_id(payload: dict[str, Any]) -> str | None:

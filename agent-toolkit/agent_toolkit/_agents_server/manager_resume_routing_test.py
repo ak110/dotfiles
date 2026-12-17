@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import api_credits, child_environment, launch_
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import config_env as _atk_config_env
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeClaudeClient,
@@ -192,7 +193,11 @@ async def test_api_credit_exhaustion_moves_to_subscription(
             assert len(options_seen) == launches + 1
             assert not options_seen[-1].env.get("ANTHROPIC_API_KEY")
 
-            api_credits.record_shortage("claude", now=time.monotonic() - api_credits.CREDIT_SHORTAGE_TTL_SECONDS - 1)
+            api_credits.record_shortage(
+                "claude",
+                now=time.monotonic() - api_credits.CREDIT_SHORTAGE_TTL_SECONDS - 1,
+                source=api_credits.credit_source(_atk_config_env.reference("claude_credits_env")),
+            )
             later = await manager.start("claude:sonnet/high", "新規2", str(tmp_path))
             assert (await _wait_until_terminal(manager))["status"] == "completed"
             assert later["session_id"] != fresh["session_id"]

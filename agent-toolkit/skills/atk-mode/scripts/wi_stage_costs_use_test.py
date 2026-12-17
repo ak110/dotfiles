@@ -1,0 +1,235 @@
+"""応答の費用を使い道へ分ける集計。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+import pytest
+from agent_toolkit._common import model_pricing
+from agent_toolkit._common import session_layout as shared_layout
+from agent_toolkit._testing.session_evidence_support import write_jsonl
+from wi_stage_costs_test import LANE, ORCHESTRATOR, OTHER_LANE, SUPERVISOR, _register, _rollout, _run, _said, _started
+from wi_stage_costs_use import BASE, DOCUMENT, HELP, OUTPUT, TOOL, UNSPLIT, USES, WAIT, _call
+
+M = 1_000_000
+BODY = "x" * 4 * M
+"""増分の全てを割り当てられる大きさの本文（1Mトークン、1トークン4バイト）。  pyfltr: allow-comment"""
+SKILL = "/p/skills/a/SKILL.md"
+
+
+def _at(minute: int) -> str:
+    return f"2026-12-06T12:{minute:02}:00Z"
+
+
+def _claude(minute: int, *blocks: dict[str, Any], read: int = 0, fresh: int = 0, output: int = 0) -> dict[str, Any]:
+    usage = {"input_tokens": fresh, "cache_read_input_tokens": read, "output_tokens": output}
+    message = {"id": f"m{minute}", "model": "claude-sonnet-5", "usage": usage, "content": list(blocks)}
+    return {"type": "assistant", "timestamp": _at(minute), "message": message}
+
+
+def _use(ident: str, name: str, **tool_input: Any) -> dict[str, Any]:
+    return {"type": "tool_use", "id": ident, "name": name, "input": tool_input}
+
+
+def _result(minute: int, ident: str, text: str) -> dict[str, Any]:
+    block = {"type": "tool_result", "tool_use_id": ident, "content": text}
+    return {"type": "user", "timestamp": _at(minute), "message": {"role": "user", "content": [block]}}
+
+
+def _codex(minute: int, total: int, *, cached: int = 0, fresh: int = 0, output: int = 0) -> dict[str, Any]:
+    last = {"input_tokens": cached + fresh, "cached_input_tokens": cached, "output_tokens": output}
+    info = {"last_token_usage": last, "total_token_usage": {"total_tokens": total}}
+    return {"timestamp": _at(minute), "type": "event_msg", "payload": {"type": "token_count", "info": info}}
+
+
+def _cell(minute: int, ident: str, source: str, text: str) -> list[dict[str, Any]]:
+    call = {"type": "custom_tool_call", "name": "exec", "call_id": ident, "input": source}
+    output = {"type": "custom_tool_call_output", "call_id": ident, "output": text}
+    return [{"timestamp": _at(minute), "type": "response_item", "payload": payload} for payload in (call, output)]
+
+
+def _agy(step: int, kind: str, **fields: Any) -> dict[str, Any]:
+    source = "USER_EXPLICIT" if kind == "USER_INPUT" else "MODEL"
+    return {"step_index": step, "source": source, "type": kind, "created_at": _at(step), **fields}
+
+
+def _planner(step: int, *calls: tuple[str, dict[str, Any]], read: int, fresh: int, output: int = 0) -> dict[str, Any]:
+    usage = {"input_tokens": fresh, "cache_read_tokens": read, "output_tokens": output}
+    tool_calls = [{"name": name, "args": args} for name, args in calls]
+    return _agy(step, "PLANNER_RESPONSE", model="gemini-4-neon", tool_calls=tool_calls, **usage)
+
+
+def _uses(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], **records: list[dict[str, Any]]) -> dict[str, Any]:
+    """エンジンごとに1つの会話を置き、期間の集計の`api_cost`を返す。  pyfltr: allow-comment"""
+    homes = {name: tmp_path / name for name in ("state", "codex", "claude")}
+    supervisor = homes["state"] / "process-loop" / "supervisor" / "state.json"
+    supervisor.parent.mkdir(parents=True)
+    supervisor.write_text(
+        json.dumps({"supervisor_id": SUPERVISOR, "orchestrators": [{"session_id": ORCHESTRATOR}]}), encoding="utf-8"
+    )
+    write_jsonl(homes["claude"] / "projects" / "p" / f"{ORCHESTRATOR}.jsonl", records.get("claude", []))
+    for engine, session_id in (("codex", LANE), ("agy", OTHER_LANE)):
+        if engine in records:
+            role = "exec.subagent.md" if engine == "codex" else "exec-review.subagent.md"
+            _register(homes["state"], session_id, engine=engine, task_role=role, launcher_session_id=ORCHESTRATOR)
+    if "codex" in records:
+        _rollout(homes["codex"], LANE, records["codex"])
+    if "agy" in records:
+        path = shared_layout.session_log_path(ORCHESTRATOR, OTHER_LANE, homes["state"], engine="agy")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_jsonl(path, records["agy"])
+    period = ("--since", "2026-12-06T00:00:00Z", "--until", "2026-12-07T00:00:00Z")
+    return _run(homes, capsys, "period", *period)["api_cost"]
+
+
+def _of(api: dict[str, Any], engine: str) -> dict[str, float]:
+    return {use: row[engine] for use, row in api["known_usd_by_use"].items() if row.get(engine, 0) > 1e-9}
+
+
+def _conversations() -> dict[str, list[dict[str, Any]]]:
+    """各エンジンで、手順書を読み、待ち、`--help`とコードを読み、最後に読み直すだけの応答をする会話。  pyfltr: allow-comment"""
+    model = {"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}, "timestamp": _at(0)}
+    return {
+        "claude": [
+            {"type": "user", "timestamp": _at(0), "message": {"role": "user", "content": "始める"}},
+            _claude(1, _use("a", "Read", file_path=SKILL), fresh=M),
+            _result(2, "a", BODY),
+            _claude(3, _use("b", "Bash", command="sleep 60; atk wi process-loop status"), read=M, fresh=M, output=M),
+            _result(4, "b", "止まっている"),
+            _claude(5, _use("c", "Bash", command="atk wi --help"), read=3 * M),
+            _result(6, "c", BODY),
+            _claude(7, read=3 * M, fresh=M),
+        ],
+        "codex": [
+            _started(_at(0)),
+            model,
+            _said(_at(0), "始める"),
+            *_cell(1, "a", f"text(await tools.exec_command({{cmd:`cat {SKILL}`}}))", BODY),
+            _codex(2, 1, fresh=M),
+            *_cell(3, "b", 'text(await tools.write_stdin({session_id:1,chars:"",yield_time_ms:1000}))', BODY),
+            _codex(4, 2, cached=M, fresh=M),
+            _codex(5, 3, cached=2 * M, fresh=M),
+        ],
+        "agy": [
+            _agy(0, "USER_INPUT", content="始める"),
+            _planner(1, ("view_file", {"AbsolutePath": SKILL}), read=0, fresh=M),
+            _agy(2, "GENERIC", content=BODY),
+            _planner(3, ("manage_task", {"Action": '"status"'}), read=M, fresh=M),
+            _agy(4, "GENERIC", content=BODY),
+            _planner(5, read=2 * M, fresh=M, output=M),
+        ],
+    }
+
+
+def test_the_uses_add_up_to_the_roles_for_each_engine(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    api = _uses(tmp_path, capsys, **_conversations())
+    engines = {"claude": "オーケストレーター", "codex": "exec", "agy": "exec-review"}
+    assert set(api["known_usd_by_role"]) == set(engines.values())
+    for engine, role in engines.items():
+        assert api["known_usd_by_role"][role] > 0
+        assert sum(_of(api, engine).values()) == pytest.approx(api["known_usd_by_role"][role])
+    assert list(api["known_usd_by_use"]) == list(USES)
+
+
+def test_each_engine_puts_a_read_and_its_rereads_in_one_use(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """待つだけの応答は、その応答が読み直した手順書の分も含めて、他の区分へ入れない。  pyfltr: allow-comment"""
+    api = _uses(tmp_path, capsys, **_conversations())
+
+    def rates(model: str) -> tuple[float, float, float]:
+        price = model_pricing.MODEL_PRICES[model]
+        fresh, _, read, output = price.long_rates or price.rates
+        return fresh, read, output
+
+    fresh, read, output = rates("claude-sonnet-5")
+    assert _of(api, "claude") == pytest.approx(
+        {
+            BASE: fresh + 2 * read,
+            WAIT: fresh + read + output,
+            DOCUMENT: 2 * read,
+            OUTPUT: 2 * read,
+            HELP: fresh,
+        },
+        abs=1e-3,
+    )
+    fresh, read, output = rates("gpt-5.6-sol")
+    assert _of(api, "codex") == pytest.approx({BASE: fresh + read, WAIT: fresh + read, DOCUMENT: read, TOOL: fresh})
+    fresh, read, output = rates("gemini-4-neon")
+    assert _of(api, "agy") == pytest.approx(
+        {BASE: fresh + read, WAIT: fresh + read, DOCUMENT: read, TOOL: fresh, OUTPUT: output}
+    )
+
+
+def test_a_compaction_drops_everything_but_the_base(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    boundary = {"type": "system", "subtype": "compact_boundary", "timestamp": _at(3)}
+    api = _uses(
+        tmp_path,
+        capsys,
+        claude=[
+            _claude(1, _use("a", "Read", file_path=SKILL), fresh=M),
+            _result(2, "a", BODY),
+            boundary,
+            _claude(4, fresh=2 * M),
+        ],
+    )
+    uses = _of(api, "claude")
+    assert uses[UNSPLIT] == pytest.approx(uses[BASE] / 2), "要約は区分を決められない"
+    assert DOCUMENT not in uses
+
+
+def test_a_result_delivered_later_keeps_the_use_of_its_call(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Claude CodeのREPLは番号だけを返し、本文は後の`Poll`の結果で届く。  pyfltr: allow-comment"""
+    event = f'<event nonce="n" kind="repl-eval" at="t" eval="7" ms="1" status="settled">\n{BODY}</event>'
+    api = _uses(
+        tmp_path,
+        capsys,
+        claude=[
+            _claude(1, _use("a", "REPL", code=f"await $`cat {SKILL}`"), fresh=M),
+            _result(2, "a", "(dispatched #7)"),
+            _claude(3, _use("b", "Poll"), read=M),
+            _result(4, "b", event),
+            _claude(5, read=M, fresh=M),
+        ],
+    )
+    uses = _of(api, "claude")
+    assert uses[DOCUMENT] == pytest.approx(uses[BASE], rel=0.2)
+    assert uses.get(TOOL, 0) < uses[DOCUMENT] / 1000
+
+
+@pytest.mark.parametrize(
+    ("name", "tool_input", "expected"),
+    [
+        ("Bash", {"command": "cd /r && cat .claude/skills/a/references/b.md | head -40"}, (DOCUMENT, False)),
+        ("Bash", {"command": "sed -n '/^## /,$p' \"$P/AGENTS.md\""}, (DOCUMENT, False)),
+        ("Bash", {"command": "for f in skills/a/SKILL.md skills/b/SKILL.md; do cat $f; done"}, (DOCUMENT, False)),
+        ("Bash", {"command": "cat > skills/a/SKILL.md <<'E'\nx\nE"}, (TOOL, False)),
+        ("Bash", {"command": "cat docs/a.md src/b.py"}, (TOOL, False)),
+        ("Bash", {"command": "cat skills/a/SKILL.md; git log -3"}, (UNSPLIT, False)),
+        ("Bash", {"command": "uv run x --help 2>&1 | head"}, (HELP, False)),
+        ("Bash", {"command": "'/p/scripts/atk' agents wait"}, (TOOL, True)),
+        ("Bash", {"command": "until grep -q done x.log; do sleep 5; done; tail -3 /t/tasks/a.output"}, (TOOL, True)),
+        ("Bash", {"command": "sleep 5; uv run pytest"}, (TOOL, False)),
+        ("Bash", {"command": "tail -3 /t/tasks/a.output"}, (TOOL, False)),
+        ("Skill", {"skill": "a"}, (DOCUMENT, False)),
+        ("mcp__plugin_agent-toolkit_agents_server__list", {}, (TOOL, True)),
+        ("mcp__plugin_agent-toolkit_agents_server__start", {}, (TOOL, False)),
+        ("write_stdin", {"session_id": 1, "chars": "y\n"}, (TOOL, False)),
+        ("exec", {"input": 'await tools.write_stdin({session_id:1,chars:"y"})'}, (TOOL, False)),
+        ("exec", {"input": 'tools.write_stdin({chars:""});tools.exec_command({cmd:"git diff"})'}, (TOOL, False)),
+        ("exec", {"input": "['skills/a/SKILL.md'].map(p=>tools.exec_command({cmd:`cat '${p}'`}))"}, (DOCUMENT, False)),
+        ("REPL", {"code": "await file(R+'/skills/a/SKILL.md').text()"}, (DOCUMENT, False)),
+        ("REPL", {"code": "await file(`${R}/skills/a/${name}.md`).text()"}, (DOCUMENT, False)),
+        ("REPL", {"code": "const d='/t/a.md'; await file(d).text(); say('skills/a/SKILL.md を直した')"}, (TOOL, False)),
+        ("REPL", {"code": "await file(R + '/src/a.py').text()"}, (TOOL, False)),
+        ("REPL", {"code": "[await file(R+'/skills/a/SKILL.md').text(), await file(R+'/a.py').text()]"}, (UNSPLIT, False)),
+        (
+            "REPL",
+            {"code": "await Promise.all(['skills/a/SKILL.md','rules/b.md'].map(f=>file(D+'/'+f).text()))"},
+            (DOCUMENT, False),
+        ),
+        ("manage_task", {"Action": "kill"}, (TOOL, False)),
+    ],
+)
+def test_a_call_is_named_by_what_it_brings(name: str, tool_input: dict[str, Any], expected: tuple[str, bool]) -> None:
+    assert _call(name, tool_input) == expected

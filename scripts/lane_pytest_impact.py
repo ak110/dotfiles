@@ -24,6 +24,7 @@ from collections.abc import Mapping
 import testscope_merge
 import verification_records
 from agent_toolkit._common import process_tree
+from agent_toolkit._testing import pytest_timeout_floor
 
 Shard = testscope_merge.Shard
 SHARDS = testscope_merge.SHARDS
@@ -286,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
             node_file.write_text("".join(f"{node}\n" for node in selected), encoding="utf-8")
             junit = pathlib.Path(work) / "junit.xml"
             pytest, env = with_testscope(site, "pytest", "--maxfail=0", f"--junitxml={junit}", f"@{node_file}")
+            env.setdefault("PYTEST_TIMEOUT", pytest_timeout_floor.LANE_PYTEST_TIMEOUT)
             code = process_tree.run_with_timeout(pytest, cwd=root, env=env, check=False).returncode
             golden = ["uv", "run", "--frozen", "python", "scripts/golden_paths.py", "check-junit", str(junit)]
             golden_code = process_tree.run_with_timeout(

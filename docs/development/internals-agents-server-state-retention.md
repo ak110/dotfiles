@@ -49,6 +49,7 @@ MCP起動時の掃引は状態ファイルの書き手の有効化で行い、�
 使い終えたロックも同じ掃引で消す。
 登録簿のない7日超の`sessions/.locks/<session_id>.lock`と、同じIDの結果と登録簿のない7日超の`results/.<id>.claim.lock`・`results/<id>.publish.lock`が対象で、待たずに取得できたときだけ消す。
 結果のロックは、会話のディレクトリが動いていて丸ごと消えないときもファイルごとに消す。
+`lane-run`の工程の記録`<状態ディレクトリ>/lane-runs/`は、レーンを回収した後も費用を数えるために残し、次の`lane-run`の起動時に30日を過ぎたものを消す（`_atk/lane_run.py`）。
 レーンの記録の置き場所`<状態ディレクトリ>/lanes/`も同じ掃引で片付ける（`_atk/lane_records.py`の`sweep`。`atk lane delete`も回収の後に呼ぶ）。
 登録のないロック（待たずに取得できたものだけ）、以前の回収結果の索引`cleanup-result.json`、登録のない`<lane>-integration/`と報告、空になった置き場所を、期限を待たずに消す。
 登録簿の有無で書き手の生存を判定できないため、`wait-locks/`と`hosts/`の記録はこの掃引の対象にしない。

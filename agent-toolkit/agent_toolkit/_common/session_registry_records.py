@@ -73,6 +73,7 @@ class LaunchInfo:
     last_model_response_at: str | None = None
     handoff_predecessor: str | None = None
     preferred_codex_quota: dict[str, Any] | None = None
+    model_output_observed: bool = False
 
     @classmethod
     def of(cls, source: object) -> LaunchInfo:
@@ -91,6 +92,7 @@ class LaunchInfo:
             "explicit_role_model",
             "launch_preference",
             "preferred_codex_quota",
+            "model_output_observed",
         ):
             values.pop(name, None)
         followups = payload.get("followup_prompts", [])
@@ -106,6 +108,7 @@ class LaunchInfo:
             explicit_role_model=payload["explicit_role_model"]
             if isinstance(payload.get("explicit_role_model"), bool)
             else None,
+            model_output_observed=payload.get("model_output_observed") is True,
             effort_history=tuple(
                 (item[0], item[1], item[2], item[3])
                 for item in history

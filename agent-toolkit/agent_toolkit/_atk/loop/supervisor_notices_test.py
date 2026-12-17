@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_records, lane_report
-from agent_toolkit._atk.loop import periodic, runner, supervisor_inbox, supervisor_lines
+from agent_toolkit._atk.loop import runner, supervisor_inbox, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._common import session_registry
@@ -391,25 +391,3 @@ def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
     short, long = text[text.index("worker-b") : text.index("worker-c")], text[text.index("worker-c") :]
     assert "通知の全文" in short and "通知のファイルも読み" not in short, "全文を添えた通知は開かせない"
     assert "通知の全文" not in long and "通知のファイルも読み" in long
-
-
-def test_half_hourly_jobs_near_their_due_time_ride_one_wake(tmp_path: pathlib.Path) -> None:
-    """記録の時刻がずれた30分間隔の仕事は、最初に期限を過ぎた仕事の伝言にまとまる。
-
-    期日が遠い仕事は早めない。  pyfltr: allow-comment
-    """
-    ops = FakeOps(tmp_path)
-    supervisor, orchestrator = _started(tmp_path, ops)
-    directory = tmp_path / "supervisor"
-    for key, offset in (("queue", 0), ("alerts", 300), ("report", 599), ("publication", 1200), ("dotfiles-update", 1200)):
-        periodic.record(directory, orchestrator, [key], at=NOW + offset)
-    ops.status[orchestrator] = "completed"
-    standalone = NOW + periodic.INTERVAL_SECONDS + sv.DELIVERY_DEADLINE_SECONDS
-    supervisor.step(standalone - 1, "gen-1")
-    assert not ops.sent, "単独では期限より早く起こさない"
-    supervisor.step(standalone, "gen-1")
-    assert list(supervisor.state.periodic_sent) == ["alerts", "queue", "report"]
-    periodic.record(directory, orchestrator, ["alerts", "queue", "report"], at=standalone + 60)
-    ops.status[orchestrator] = "completed"
-    supervisor.step(standalone + 1200, "gen-1")
-    assert len(ops.sent) == 2
