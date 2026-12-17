@@ -7,7 +7,9 @@
 push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3で比較する。
 リリース方式は`develop`へのpushと全体CI、`release-dotfiles`によるCI成功済みPRの`master`へのマージとする。
 既存の公開用checkoutは反映後の最初のpushより前に`make install-plugin-version-hook`でバージョン検査を導入する。
-`develop`へは統合後すぐにpushしてCI全体を並行させ、push前に手元で広域の検証を重ねず、レーンと統合で同じtreeに済んだ検証を公開の担当が繰り返さない。
+`develop`へは次節のpush前チェックを済ませてからpushし、CI全体を並行させる。
+レーンか統合で対象と同じtreeに対して済んだ広域の検証は繰り返さない。
+この扱いは次節の3つのチェックには適用しない。
 リリースの候補は`.claude/skills/release-dotfiles/SKILL.md`「手順」のとおりpush CIが成功した`develop`のcommitから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
 1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。
@@ -17,7 +19,9 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 
 push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に従う。
 次の手順2・3のチェックはCIのpyfltrが無効にしており、欠陥がCIを通ってホストへ届くため、既定ではpush前に手元で回す（実処理は約2秒と約13秒）。
-同じtreeで成功済みのチェックは省き、成功記録の所在を返す。
+手順1〜3は、対象と同じtreeで、そのチェック自身が成功した記録を確かめた場合に限り、該当するチェックを省ける。
+候補CIの成功や統合時検証の合格を、3つの個別の成功記録の代わりにしない。
+公開担当の返却の「実行した公開工程」には、手順1〜3のそれぞれについて、実行した結果か、再利用した成功記録の所在を書く。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. `develop`の通常公開で型検査を実行する場合は、公開担当が先に`claude --version`と、`scripts/check_function_hooks_types.py`が選ぶ全ての型の先頭行（`// Written by Claude Code <版>.`）を照合する。
