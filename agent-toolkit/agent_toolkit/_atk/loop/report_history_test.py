@@ -83,9 +83,7 @@ def test_report_format_warnings_do_not_prevent_recording(
         assert report_history.read(tmp_path)[0]["text"] == text
 
 
-def test_report_finishes_periodic_job_with_release_snapshot(tmp_path, monkeypatch, capsys):
-    from agent_toolkit._atk.loop import supervisor_lines
-
+def test_report_keeps_the_release_snapshot(tmp_path, monkeypatch, capsys):
     (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
     monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
     monkeypatch.setattr(cli, "_own_session", lambda: "first")
@@ -99,12 +97,6 @@ def test_report_finishes_periodic_job_with_release_snapshot(tmp_path, monkeypatc
     assert cli.cmd_judgment(args) == 0
     assert not capsys.readouterr().err
     assert report_history.read(tmp_path)[0]["next_release"] == releases
-    recorded = periodic.read(tmp_path)["report"]
-    due = periodic.due_jobs({"report": recorded}, {}, 0, [], recorded + 1801)
-    job = next(item.job for item in due if item.job.key == "report")
-    assert job.interval == 1800
-    notice = supervisor_lines.periodic_line(job, recorded)
-    assert "judgment report" in notice and "periodic-done" not in notice
     monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
     assert cli.cmd_judgment(args) == 0
     assert report_history.read(tmp_path)[0]["next_release"] is None

@@ -7,9 +7,17 @@ import uuid
 from collections.abc import Container, Mapping
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop import intake_status, periodic
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
-from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, periodic_line, read_body, report_paths
+from agent_toolkit._atk.loop.supervisor_lines import (
+    clock,
+    integration_line,
+    item_line,
+    periodic_line,
+    read_body,
+    report_paths,
+    unsorted_line,
+)
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_URGENT,
     DELIVERED,
@@ -31,7 +39,9 @@ _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MUL
 
 
 def _urgent(item: Mapping[str, Any], reported: Container[str]) -> bool:
-    """届いたらすぐに起こす項目か。急がないのは、正常に終わった担当と、重要の印のない監査の結果だけ。  pyfltr: allow-comment
+    """届いたらすぐに起こす項目か。  pyfltr: allow-comment
+
+    急がないのは、正常に終わった担当、重要の印のない監査の結果、CI失敗の登録を除く定期の仕事の結果だけである。
 
     通知は委譲元の判断が要る事項に限る契約なので、終了と同じ回収で届いた通知も急ぐ。
     レーンの報告は通知で届くが、`atk lane report`が通知を保存できなければ終了の本文だけで届く。
@@ -39,6 +49,8 @@ def _urgent(item: Mapping[str, Any], reported: Container[str]) -> bool:
     """
     if "audit" in item:
         return AUDIT_URGENT in item["audit"]
+    if "periodic" in item:
+        return bool(item.get("urgent"))
     if "status" not in item:
         return True
     body = read_body(item.get("body")) or ""
@@ -107,7 +119,7 @@ class Wakes(Inbox):
             if attempt["session"] != st.orchestrator:
                 items = set(attempt["items"])
                 for item in st.pending:
-                    if item["id"] in items and item["id"].startswith(("end-", "notice-")):
+                    if item["id"] in items and item["id"].startswith(("end-", "notice-", "periodic-")):
                         item["unconfirmed_predecessor"] = attempt["session"]
                 print(
                     f"退いたオーケストレーター宛ての確証待ちを打ち切る（宛先: {attempt['session']}、配送ID: {ident}、"
@@ -175,12 +187,10 @@ class Wakes(Inbox):
         due = self._due_jobs(now)
         sent_periodic: dict[str, float | None] = {}
         if due and (lines or loud or any(item.standalone for item in due)):
-            for item in self._due_jobs(now, group=periodic.GROUP_SECONDS):
+            for item in due:
                 job, done = item.job, item.last
                 sent_periodic[job.key] = done
                 lines.append(periodic_line(job, done))
-                if job.key == periodic.SHORTFALL_JOB:
-                    lines += self.ops.throughput_shortfall(now)
         tokens_over = context_policy.orchestrator_boundary_due(info.tokens)
         load_seen = self._load_notice(lines) if lines or loud else None
         if lines or loud:
@@ -240,6 +250,9 @@ class Wakes(Inbox):
             load_seen=load_seen or {},
             token_notice=token_notice,
         )
+        delivered_jobs = {*sent_periodic, *(item["periodic"] for item in items if "periodic" in item)}
+        if delivered_jobs & periodic.INTAKE_JOBS and (count := intake_status.unsorted_count()):
+            lines.append(unsorted_line(count))
         text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines)
         if in_turn:
             return self._steer(text, attempt)

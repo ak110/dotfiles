@@ -40,6 +40,7 @@ SCRIPT_PATHS = {
     "pick-wi-check": pathlib.Path("skills/atk-mode/scripts/check_selection.py"),
     "lane-run": pathlib.Path("skills/atk-mode/scripts/lane_run_entry.py"),
     "check-lane-publication": pathlib.Path("agent_toolkit/_atk/lane_publication.py"),
+    "publish-candidate": pathlib.Path("agent_toolkit/_atk/lane_publish.py"),
     "verify-command": pathlib.Path("agent_toolkit/_atk/run_command.py"),
     "termination-evidence": pathlib.Path("agent_toolkit/_hooks/termination_evidence.py"),
     "multi-turn-trials": pathlib.Path("skills/atk-mode/scripts/multi_turn_trials.py"),

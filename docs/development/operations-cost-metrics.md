@@ -141,7 +141,7 @@ Codexは`exec_command`の呼び出しと、`exec`のセルの中の`tools.exec_c
 採用は、マージ用のWI（`lane-run`で取り込んだ分を含む）を`merge`、残りのうち`lane-run`が`integrated`で終えたWIを`lane-run`、それ以外を`exec`に数える。
 `lane-run`が止まって`exec`の担当が引き継いだWIは`exec`の採用で、止まるまでの費用は`lane-run`に残る。
 レーンを1つに決められない採用も`exec`に入るため、`exec`の1件あたりの額は低めに出る。
-`weekly_forecast_usd`は、マージ用を除く1件あたりの額と`other`の1件あたりの額の和に週の処理量の目標を掛けた値で、目標の全件を普通の項目とみなす。
+`weekly_forecast_usd`は、全役割の費用を全採用で割った額に週の処理量の目標を掛けた値で、マージ用の取り込みも期間の実際の割合のまま含む。
 
 `lane-run`の工程は`agents_server`の登録を持たないため、`<state_dir>/lane-runs/*/record.json`の会話IDから会話の記録を読む。
 1つの会話が実装と直しのように複数の工程を持つため、応答の時刻で`lane-run-<工程>`の役割へ分ける。

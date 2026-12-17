@@ -1,17 +1,18 @@
 ---
-verified-digest: 8390e1f99248d6fad5bdc50da40d86b36101c9af9e299c54b190a30a8e23a96b
+verified-digest: 705e9e73eba49800c71856282eedf8668bbd45aa5c590dd342727bbee7bc7bd6
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
-  process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_inbox.py`・
+  process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  監査役の扱いと、定期の仕事の順序・期日・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  監査役の扱いと、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_commands.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
@@ -59,6 +60,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
 | 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能、解放した宛先に対する永久の未確定 | `Operations.wake_status` |
 | 失敗のUWI | 保存・終了の成功と失敗 | `Operations.open_failure`・`Operations.close_failure` |
+| 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
 | 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
@@ -74,7 +76,9 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     配送の受理（宛先と配送IDの照合）はUWIに固有でなく、本書の網羅検査と`supervisor_delivery_test.py`の起こしの扱いで確かめる。
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
-  - キューの再判定に添える処理量の集計（`Operations.throughput_shortfall`）は、本番の実装が失敗を行として返して例外を出さないため、代用は空を返す。
+  - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
+    仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
+  - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`_World`に持たせる。
   - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄での起動確認を確かめる。
     状態照会はローカル記録を読み、受付世代がないときの点検も同じ試験ファイルで確かめる。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
@@ -110,6 +114,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 性質10: 列挙した交代では、スーパーバイザーが起こしを保留したことのある前任を解放するまで後任を起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
 | 性質12: 候補を再点検する回で他の候補が復帰したら、期限前でも後任の起動を試す | 使える別の候補が戻った後も週次上限の解除まで巡回が止まる |
+| 性質13: 定期の仕事のコマンドを重ねて動かさず、渡すと決まった結果は届くまで項目に残り、渡すものがない結果を項目にしない | CI失敗や未公開の変更に誰も気付かないか、判断の要らない仕事でオーケストレーターの費用を使う |
 
 性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
 性質7の「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す。
@@ -120,6 +125,16 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月18日に、定期の仕事をスーパーバイザーのコマンドへ移した（WI 20261217-234844-003）。
+モデルへコマンドの起動と結果の選択肢、性質13を加え、Linuxで全範囲の7件を実行した（5866秒）。
+性質1〜13に違反はなかった。
+変異`launch-query-uncaught`・`stop-ignored`・`stage-candidate-return-ignored`・`command-result-dropped`も検出された。
+従量課金なし・ありの順に点検回数を示す。
+
+- `short`: 7246回・7092回
+- `wide`: 1078494回・1043733回
+- `deep`: 3630417回・3517953回
 
 2026年12月17日に交代の途中の配送を変えた後（WI 20261215-201132-001・20261216-013328-002）、Linuxで全範囲の7件を実行した（1237秒）。
 変更は3つある。
@@ -285,6 +300,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   期待する失敗は、通常の範囲（`short`）で本書「性質と害」の性質1・2・5・7が破れることである。
 - `stop-ignored`: `supervisor.Supervisor._take_stop`を、停止要求を読まず常に偽を返す版へ差し替える。
   期待する失敗は、`short`で本書「性質と害」の性質6が破れることである。
+- `command-result-dropped`: `supervisor.Supervisor._finish_command`を、渡すと決まった結果も渡すものなしとして扱う版へ差し替える。
+  期待する失敗は、`short`で本書「性質と害」の性質13が破れることである。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。

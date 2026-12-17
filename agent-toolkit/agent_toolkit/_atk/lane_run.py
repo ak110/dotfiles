@@ -117,6 +117,18 @@ def _exclusive(directory: pathlib.Path) -> Generator[int]:
             file_lock.release_lock(stream)
 
 
+def is_running(record_path: pathlib.Path, registration: dict[str, typing.Any]) -> bool:
+    """この登録の`lane-run`か、その子が動いているか。  pyfltr: allow-comment"""
+    directory = _run_directory(record_path, registration)
+    if not (directory / "run.lock").exists():
+        return False
+    try:
+        with _exclusive(directory):
+            return False
+    except _Refused:
+        return True
+
+
 def _child_environment(step: str) -> dict[str, str]:
     environment = dict(os.environ)
     strip_inherited_venv(environment)

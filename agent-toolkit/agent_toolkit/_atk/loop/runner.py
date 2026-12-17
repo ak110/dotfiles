@@ -47,6 +47,7 @@ from agent_toolkit._common import (
     delivery_class,
     display_time,
     plugin_environment,
+    process_tree,
     progress_service_load,
     service_distribution,
     service_load,
@@ -211,6 +212,7 @@ class AgentsOperations:
         self.directory = directory
         self.supervisor_id = ""
         self._reported_usage_wait: tuple[str, str, str] | None = None
+        self._commands: dict[str, subprocess.Popen[bytes]] = {}
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         self._ensure_service()
@@ -477,15 +479,50 @@ class AgentsOperations:
             _report_failure(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}")
             return []
 
-    def throughput_shortfall(self, now: float) -> list[str]:
-        try:
-            # snapshotはrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
-            from agent_toolkit._atk.loop import snapshot  # noqa: PLC0415
+    def _command_path(self, ident: str, suffix: str) -> pathlib.Path:
+        return self.directory / "commands" / f"{ident}.{suffix}"
 
-            return snapshot.queue_lines(self.directory, _private_notes.default_private_notes(), now=now)
-        except Exception as error:  # noqa: BLE001  # 集計の失敗でキューの再判定の伝言を止めない
-            _report_failure(f"処理量と工程別の所要を集計できない: {error}")
-            return [f"  - 処理量: 実績と工程別の所要を集計できなかった（{error}）。atk wi process-loop snapshotで確かめる。"]
+    def start_command(self, ident: str, key: str, since: float) -> None:
+        log = self._command_path(ident, "log")
+        log.parent.mkdir(parents=True, exist_ok=True)
+        arguments = [
+            *(key, "--directory", str(self.directory), "--supervisor-id", self.supervisor_id),
+            *("--since", str(since), "--result", str(self._command_path(ident, "json"))),
+        ]
+        with log.open("wb") as stream:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "agent_toolkit._atk.loop.periodic_commands", *arguments],
+                env=children.environment(self.supervisor_id),
+                stdin=subprocess.DEVNULL,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+            )
+        self._commands[ident] = process
+        # 起動し直した後のスーパーバイザーも、子が動いているかを確かめられるようにする。  # pyfltr: allow-comment
+        if (identity := ProcessIdentity.of(process.pid)) is not None:
+            atomic_write(self._command_path(ident, "process"), json.dumps(identity.payload()))
+
+    def _command_process(self, ident: str) -> ProcessIdentity | None:
+        if (process := self._commands.get(ident)) is not None and process.poll() is not None:
+            return None
+        try:
+            identity = ProcessIdentity.parse(json.loads(self._command_path(ident, "process").read_text(encoding="utf-8")))
+        except OSError, ValueError:
+            return None
+        return identity if identity.exists() else None
+
+    def command_result(self, ident: str) -> supervisor_records.CommandResult | supervisor_records.CommandState:
+        # 子は結果を書いてから終わるので、動いているかを先に確かめる。  # pyfltr: allow-comment
+        running = self._command_process(ident) is not None
+        try:
+            value = json.loads(self._command_path(ident, "json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return supervisor_records.CommandState.RUNNING if running else supervisor_records.CommandState.LOST
+        return supervisor_records.CommandResult(**value)
+
+    def stop_command(self, ident: str) -> None:
+        if (identity := self._command_process(ident)) is not None:
+            process_tree.stop_tree_by_pid(identity.pid)
 
     def quota_pressed(self, now: float) -> bool:
         from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415

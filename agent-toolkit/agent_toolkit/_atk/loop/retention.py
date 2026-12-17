@@ -48,7 +48,7 @@ LEGACY_STATE_ENTRIES = (
     "process-loop-schedule.lock",
 )
 """状態ディレクトリ直下の旧方式の記録。  pyfltr: allow-comment"""
-SUPERVISOR_EXPIRING = ("events", "launch", "handoffs", "work")
+SUPERVISOR_EXPIRING = ("events", "launch", "handoffs", "work", "commands")
 """スーパーバイザーの記録のうち、ファイルごとに最終更新から期限で消すディレクトリ。  pyfltr: allow-comment"""
 
 Report = Callable[[str], None]

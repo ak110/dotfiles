@@ -65,7 +65,7 @@ description: >
 - 選定原本なしで先に統合した単位は、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」の手順で公開候補を検収する。
 - 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
-- 送信確認を受けたら`agent-toolkit:process-wi/SKILL.md`「送信後の早期回収」を判定し、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
+- 公開の開始前に`agent-toolkit:process-wi/SKILL.md`「送信後の早期回収」を判定し、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
   送信前に公開待ちの最終化済みレーンが空き番号を塞ぐ時は、統合報告と検証結果を公開の引き継ぎ記録へ移してから`atk lane delete`で回収する。
 - 担当の終了は`atk agents wait`で待たずにturnを終える（スーパーバイザーが次の伝言で送る）。
 - 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
@@ -144,10 +144,9 @@ description: >
 
 改善点の採否と処置はオーケストレーターが決める（ユーザーへ問うのは`agent-toolkit:process-loop/SKILL.md`「制約」の個別UWIに限る）。
 受付の使い方は`agent-toolkit:report-to-user/SKILL.md`「作業中の改善点の報告」にある。
-交代後の初回は引き継ぎと新着の改善点を合わせ、`atk run-script improvement-intake -- list`で処置済みも含めて照合する。
-通知と完了返却は対象・報告元・観測内容で同じ事象をまとめ、既存の受付IDと処置を保つ。
-WI投入担当へ渡す前も、未登録分だけを原文で`capture`し、未処置分に`decide`で処置（渡した担当、AWIのファイル名、見送り）と根拠を残す。
-保存に失敗しても本題と交代は進め、後任が未保存の段階から再開する。
+担当の返却と通知の改善点は、スーパーバイザーが原文のまま未仕分けで受付へ保存する。
+`queue`か`efficiency`で起きた時に`atk run-script improvement-intake -- list`で処置済みも含めて照合し、同じ事象をまとめて、`decide`で処置（渡した担当、AWIのファイル名、見送り）と根拠を残す。
+伝言が受付への保存の失敗を示す時だけ、その原文を`capture`する。
 見送るときは同節の手順1の最小の調査（原因と影響）を済ませ、根拠を`decide --status discarded --reason`に残す。
 判断を後へ送るのは`agent-toolkit:atk-mode`「ユーザーの方針」の先送り条件に当たるときだけとしてAWIにし、条件があれば待ちの手段を設定する。
 

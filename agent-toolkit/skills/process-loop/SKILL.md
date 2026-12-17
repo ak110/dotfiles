@@ -79,12 +79,10 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   ほかに全文のない本文・通知・報告だけを、示されたパスから読む。
 - 互いの結果を待たない読み取りと操作は、1回のコマンドにまとめる。
   伝言が複数の項目や`定期:`の行を運ぶときは、全件の判断に要る読み取りを1回で行い、互いに独立な処置も1回にまとめる。
-  処置の記録は、処置の成功を確かめてから1回にまとめる（`periodic-done`は仕事を並べて渡せる）。
+  処置の記録は、処置の成功を確かめてから1回にまとめる。
 - 次の操作は下の書き方で実行し、`--help`と`--schema`は、失敗したときと下にない指定が要るときだけ開く。
   - 全候補の取得は`atk wi process-loop candidates --pull`、割り当てなかった判断の記録は`atk wi process-loop judgment selection --file <JSON>`で行う（process-loop-judgmentsの「選定」）。
   - WIへの追記は`atk wi edit <WI> --append --body-file <原稿>`で行う。
-  - 改善点の受付: `atk run-script improvement-intake -- capture --body-file <JSON>`。
-    JSONは`target_repo`・`intent`・`observation`・`impact`（任意で`evidence`・`proposal`・`origin`）を文字列で持つ。
   - 改善点の処置: `atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`。
     区分は`waiting`・`discarded`・`covered`・`registered`で、対応するWIは`--wi <WI>`、同じ処置の受付は`--id`の反復で渡す。
   - 担当への追送: `atk agents send-message --arguments-file <JSON>`。
@@ -96,11 +94,10 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   - 初めから選定原本を持たない割当の公開候補は、`atk run-script check-lane-publication`で照合する。
     引数は`-- --work-dir <作業ツリー> --repository <識別子> --branch <公開先> --base <追跡refのOID> --candidate <候補のOID>`である。
     原本がある割当では、代わりに`pick-wi-check`を使う（process-wiの「公開の時機と単位」）。
-  - 送信後の早期回収は`atk lane delete --early --record <所有登録>`で行う。
 
 ## 画面への点検報告
 
-30分ごとの進捗点検とその処置の後は、`agent-toolkit:process-loop-upkeep`「画面への点検報告」に従ってユーザー向けの報告を1件記録する。
+`定期: report`が届いたら、`agent-toolkit:process-loop-upkeep`「画面への点検報告」に従ってユーザー向けの報告を1件記録する。
 
 ## 処理量の目標と未達時の処置
 
@@ -112,9 +109,8 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 ## 定期の仕事
 
-スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop-upkeep`「定期の仕事」を読んで実施する。
-点検報告は報告の保存で、ほかの仕事は`atk wi process-loop periodic-done <仕事>`で記録する。
-交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順5に従う。
+スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop-upkeep`「定期の仕事」を読んで処置する。
+交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順3に従う。
 
 ## 交代とturnの返却
 
@@ -130,10 +126,10 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   届いた伝言は後任へ回さずに処置し、処置した伝言IDを引き継ぎへ足す。
 - 後任は、最初の起こしの「前任の最後のturnへ届けた伝言」のうち、引き継ぎの処理済みの伝言IDに無いものを本文から処置する。
 - 交代の引き継ぎには、進行中の意図・約束・処理済みの伝言IDだけを書く。
-  処理済み伝言でも、改善点の保存漏れと正式対応が残る是正は進行中の約束とする。
-  改善点はイベントID・未保存の段階・原文（再交代で参照が切れる前なら参照可）を、是正は伝言ID・残る工程・担当・再開条件を残し、後任は済んだ操作（保留の指示など）を繰り返さない。
+  処理済み伝言でも、正式対応が残る是正は進行中の約束とする。
+  是正は伝言ID・残る工程・担当・再開条件を残し、後任は済んだ操作（保留の指示など）を繰り返さない。
 - 各turnの最終応答は委譲先の返却形式で、行ったことと次に待つ契機を短く書く。
-  改善点は届き方によらず、最終応答に一覧も処置も書かない。
+  担当の改善点は受付に保存済みなので、届いたturnで処置せず、最終応答にも書かない。
 
 ## 判断基準
 

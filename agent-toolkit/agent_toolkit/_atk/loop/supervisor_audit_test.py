@@ -251,6 +251,7 @@ def test_audit_starts_while_only_due_periodic_jobs_keep_failing_to_arrive(tmp_pa
     定期の仕事を記録済みで期限前なら、従来どおり起こしていない間は監査を省く。  pyfltr: allow-comment
     """
     supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.state.periodic_origin = NOW - 24 * 3600
     ops.replies = [supervisor_records.SEND_FAILED] * 1000
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
     auditor = supervisor.state.audit_session
@@ -341,6 +342,7 @@ def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pat
     from agent_toolkit._atk.loop import cli, state_file
 
     supervisor, _orchestrator = _started(tmp_path, ops)
+    supervisor.state.periodic_origin = NOW - 24 * 3600
     t1 = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
     ops.launch_results["audit:0"] = "failed"
     supervisor.step(t1, "gen-1")
@@ -362,6 +364,7 @@ def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pat
     assert "次の試行" in line
 
     t3 = t2 + supervisor_records.AUDIT_INTERVAL_SECONDS
+    supervisor.state.last_wake_at = t2
     supervisor.step(t3, "gen-1")
     auditor = supervisor.state.audit_session
     assert auditor is not None

@@ -47,24 +47,26 @@ class Audits(FailureStreaks):
 
         def _save(self) -> None: ...
 
+        def _periodic_done(self) -> dict[str, float]: ...
+
         def _write_contract(self) -> pathlib.Path: ...
 
         def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None: ...
 
         def _discard(self, session_id: str) -> None: ...
 
-    def _due_jobs(self, now: float, *, group: float = 0.0) -> list[periodic.Due]:
-        """期日を過ぎた定期の仕事。判定は`periodic.due_jobs`が持つ。  pyfltr: allow-comment"""
+    def _due_jobs(self, now: float) -> list[periodic.Due]:
+        """期日を過ぎたオーケストレーターの仕事。判定は`periodic.due_jobs`が持つ。  pyfltr: allow-comment"""
         st = self.state
-        return periodic.due_jobs(
-            periodic.read(self.directory),
+        due = periodic.due_jobs(
+            self._periodic_done(),
             st.periodic_sent,
             st.periodic_origin,
             (attempt["periodic"] for attempt in st.wake_attempts.values()),
             now,
-            group=group,
             pressed=lambda: self.ops.quota_pressed(now),
         )
+        return [item for item in due if not item.job.command]
 
     def _audit(self, now: float) -> None:
         """監査役を1時間ごとに独立した会話で起動し、turnの終了か打ち切りで破棄する。

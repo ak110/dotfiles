@@ -158,7 +158,7 @@ def test_period_attributes_lane_run_conversations_and_splits_methods(
     assert sum(row["known_usd"] for row in methods.values()) == pytest.approx(sum(roles.values()))
     regular = (lane + unit * 9) / 2
     assert api["methods"]["regular_usd_per_adopted"] == pytest.approx(regular)
-    assert api["methods"]["weekly_forecast_usd"] == pytest.approx((regular + unit * 4 / 3) * 900)
+    assert api["methods"]["weekly_forecast_usd"] == pytest.approx(sum(roles.values()) / 3 * 900)
     # 登録に無い会話の採用も割り当て済みとし、採用1件あたりの費用を不明にしない。  pyfltr: allow-comment
     assert api["adopted"] == 3 and api["usd_per_adopted"] is not None
     (run,) = api["lane_runs"]
