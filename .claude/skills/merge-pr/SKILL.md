@@ -77,6 +77,8 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       再開したときは`origin/develop`を取り直し、新しい完全OIDで照合し直してから使う。
       照合が通ったOIDだけを、`atk lane merge-release` の `--upstream-head` へ渡し、確認した `origin/master` の完全OIDを `--release-head` で渡す。
       CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。
+      委譲元が同じpushに含めてよいと起動時に認めた未pushの統合を統合先が載せているときは、そのHEADの完全OIDを `--accepted-head` で渡す（HEADが一致し上流がその祖先のときだけ、その上へ取り込む）。
+      この場合、statuslineの照合は統合を含むそのHEADで行い、pushの前に完了を待つCIと、push直前に比べる記録したOIDは `--upstream-head` の上流のOIDとする。
       同じ担当が、返った `merged_head` を公開の記録へ直ちに保存して候補に固定し、`agent-toolkit:publish-changes` の認可・差分・検証の条件をこのOIDで満たしてから公開する。
       検証中にローカルの `develop` が進んでも候補を差し替えない。
       `develop` のCIは同じconcurrency groupで先行のrunを取り消すため（`agent-toolkit:publish-changes/SKILL.md`「CIの待機」の末尾）、pushの前に `--upstream-head` のOIDの `develop` push CIを `atk run-script wait-ci` の `--wait-sha` で完了まで待つ。

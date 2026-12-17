@@ -224,7 +224,17 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     release_parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")
     release_parser.add_argument(
         "--upstream-head",
-        help="省略可。取得済みの公開上流の完全OID。統合先が同じかfast-forwardできる場合だけ、そのOIDから取り込む。",
+        help=(
+            "省略可。取得済みの公開上流の完全OID。統合先が同じかfast-forwardできる場合だけ、そのOIDから取り込む。"
+            "統合先が上流より先行するときは--accepted-headと一致する場合だけ受理する。"
+        ),
+    )
+    release_parser.add_argument(
+        "--accepted-head",
+        help=(
+            "省略可。--upstream-headと併用する。委譲元が同じpushに含めてよいと認めた未pushの統合を載せた統合先HEADの完全OID。"
+            "HEADがこのOIDと一致し上流がその祖先なら、fast-forwardせずにその上へ取り込む。一致しなければ終了2。"
+        ),
     )
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="atk lane createが返した登録の絶対パス。")
