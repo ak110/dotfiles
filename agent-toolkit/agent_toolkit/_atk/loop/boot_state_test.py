@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import subprocess
@@ -11,7 +12,7 @@ import pytest
 
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.loop import boot_state, children, runner
-from agent_toolkit._common import private_notes
+from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
 
 _NOW = 1_796_640_000
@@ -59,7 +60,7 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
 
     parts = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))
 
-    assert list(parts) == ["処理量とキュー", "レーン", "担当", "完了していない公開"]
+    assert list(parts) == ["処理量とキュー", "保留の見直し", "レーン", "担当", "完了していない公開"]
     assert parts["処理量とキュー"].startswith("- 処理量(3時間): ")
     lanes = parts["レーン"]
     assert "残り2件（20261207-100200-001.md、20261207-100300-001.md）、処置済み0件" in lanes
@@ -71,6 +72,39 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
     pending = parts["完了していない公開"]
     assert "> developへ送信済み" in pending
     assert f"{publications / 'long' / 'pending.md'}（長いため全文は載せていない）" in pending and "長長" not in pending
+
+
+def test_new_orchestrator_gets_review_condition_counts_without_evidence(
+    case: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, notes = case
+    state = tmp_path / "intake-state"
+    state.mkdir()
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    content = {
+        "due": {"decision": {"status": "waiting", "reconsideration": {"kind": "time", "at": "2000-01-01T00:00:00Z"}}},
+        "unknown": {"decision": {"status": "waiting", "reason": "内部資料"}},
+        "future": {
+            "decision": {
+                "status": "waiting",
+                "reconsideration": {
+                    "kind": "event",
+                    "event": "mr:example/2",
+                    "recorded_at": datetime.datetime.fromtimestamp(_NOW + 1, datetime.UTC).isoformat(),
+                    "evidence": "audit:456",
+                },
+            }
+        },
+    }
+    (state / "improvement-intake.json").write_text(json.dumps(content), encoding="utf-8")
+    parts = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))
+    rendered = parts["保留の見直し"]
+    assert "再開可 1件" in rendered and "条件未設定 1件" in rendered
+    assert "内部資料" not in rendered
+    assert "保留の解除や承認ではない" in rendered
+    later = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW + 1))["保留の見直し"]
+    assert "再開可 2件" in later and "条件未設定 1件" in later
+    assert "audit:456" not in later
 
 
 def test_an_unreadable_part_is_named_and_does_not_stop_the_launch(
