@@ -72,6 +72,16 @@ def required_reasons(paths: list[str]) -> list[str]:
             lambda path, name: path == "agent-toolkit/agent_toolkit/_testing/work_scenarios.py" or "perf_regression" in path,
         ),
         (
+            "更新経路（update-dotfilesと更新時に実行されるchezmoiの設定・スクリプト）",
+            lambda path, name: (
+                "update_dotfiles" in name
+                or name.startswith("update-dotfiles")
+                or path == "scripts/check_update_dotfiles_upgrade.py"
+                or path == ".chezmoiroot"
+                or (path.startswith(".chezmoi-source/") and path.count("/") == 1 and name.startswith((".chezmoi", "run_")))
+            ),
+        ),
+        (
             "Windowsだけで動く経路",
             lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path or "windows" in name.lower(),
         ),

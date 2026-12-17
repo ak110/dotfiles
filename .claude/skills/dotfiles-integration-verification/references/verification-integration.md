@@ -48,7 +48,9 @@
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
    その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。
 2. 統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
-   統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告し、当たった条件を統合準備の記録へ残す。
+   統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告し、当たった条件を統合準備の記録へ残す。
+   更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。
+   更新経路の修正は、手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、この候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
    当たらなければpushせずに終了0で返り、待つ間に統合先を候補へmergeし直したら新しいHEADで再実行する。
    根拠は`docs/development/design-release-verification.md`にある。
 
