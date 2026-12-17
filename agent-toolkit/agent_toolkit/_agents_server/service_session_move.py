@@ -10,6 +10,7 @@ from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import api_credits, retained_results, service_rpc, service_state, service_turns, shared_layout
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.service_move_pacing import UnsentMoveFailure, move_identity
 from agent_toolkit._agents_server.service_move_source import MoveSource
 from agent_toolkit._common import runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
@@ -67,23 +68,34 @@ class ServiceSessionMove:
         def _conversation(self, identifier: str) -> tuple[str, Conversation] | None: ...
         def _ended_turn(self, session: Any) -> bool: ...
         def _superseded(self) -> bool: ...
-        def _schedule_move(self, identifier: str) -> None: ...
+        def _schedule_move(self, identifier: str) -> asyncio.Task[dict] | None: ...
         @abstractmethod
         def _client(self, backend: Any, identifier: str) -> Any: ...
         async def _finish_adoption(self, identifier: str) -> None: ...
 
+    @staticmethod
+    def _unresolved_move() -> ActionableError:
+        return ActionableError(
+            "移譲先の所有を確定できないため、旧decoderとqueryを再開しません。"
+            "移譲結果、登録簿の所有世代とturn、生I/Oの所有を照合中です",
+            next_action="showと既存登録簿・物理記録で現在の所有を確認して再開する",
+        )
+
     async def move(self, identifier: str) -> dict:
-        self._schedule_move(identifier)
-        return await asyncio.shield(self._moving[identifier])
+        task = self._schedule_move(identifier)
+        if task is None:
+            if identifier in self._uncertain:
+                raise self._unresolved_move()
+            return {"moved": False}
+        try:
+            return await asyncio.shield(task)
+        except UnsentMoveFailure as error:
+            raise error.original from None
 
     async def _move(self, identifier: str, *, retry: bool) -> dict:
         async with self._locks.setdefault(identifier, asyncio.Lock()):
             if identifier in self._uncertain and not retry:
-                raise ActionableError(
-                    "移譲先の所有を確定できないため、旧decoderとqueryを再開しません。"
-                    "移譲結果、登録簿の所有世代とturn、生I/Oの所有を照合中です",
-                    next_action="showと既存登録簿・物理記録で現在の所有を確認して再開する",
-                )
+                raise self._unresolved_move()
             found = self._conversation(identifier)
             if found is None:
                 return {"moved": True}
@@ -122,12 +134,46 @@ class ServiceSessionMove:
                     await self._restore_source(manager, source)
                     return {"moved": False}
                 # pyfltr: allow-comment 移譲先の予約前は旧側が所有するので、失敗時は制御を旧側へ戻す。
+                preparing_packet = False
                 try:
                     await source.save_control_state(manager)
-                    packet = await source.packet(self.target, parent, _caller_payload(conversation.caller))
+                    caller = _caller_payload(conversation.caller)
+                    preparing_packet = True
+                    packet = await source.packet(self.target, parent, caller)
+                    preparing_packet = False
                     prepared = await service_rpc.request(current, "prepare_move", packet)
-                except Exception, asyncio.CancelledError:
+                except (Exception, asyncio.CancelledError) as error:
                     await self._restore_source(manager, source)
+                    if (
+                        preparing_packet
+                        and isinstance(error, service_state.UnsupportedStateEnum)
+                        and source.client is None
+                        and source.descriptor is None
+                        and not conversation.active
+                        and not conversation.closing
+                        and not manager._active_sends.get(identifier)
+                        and identifier not in manager._pending_resumes
+                        and session.pending_result is None
+                        and (not session.result_available or session.result_delivered)
+                        and session.executor_process is None
+                        and not session.live_tasks
+                        and not session.live_child_session_ids
+                        and not session.codex_live_subagent_thread_ids
+                        and not session.pending_tool_uses
+                        and not session.registration_pending
+                        and not session.awaiting_auto_resume
+                        and not session.turn_start_ambiguous
+                        and not session.effort_resuming
+                        and identifier not in self._pending_restores
+                        and identifier not in self._uncertain
+                        and manager.sessions.get(identifier) is session
+                        and session.turn_seq == source.turn_seq
+                        and session.turn_id == source.turn_id
+                        and session.terminal
+                        and self._ended_turn(session)
+                        and (identity := move_identity(session, current)) is not None
+                    ):
+                        raise UnsentMoveFailure(error, identity) from error
                     raise
                 if not prepared.get("prepared"):
                     await self._restore_source(manager, source)

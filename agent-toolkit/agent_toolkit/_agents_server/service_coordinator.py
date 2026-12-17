@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     retained_results,
     service_io,
+    service_move_pacing,
     service_rpc,
     service_state,
     service_transport,
@@ -84,7 +85,7 @@ class ServiceCoordinator(ServiceSessionControl):
         self._ended: dict[str, tuple[int, str | None]] = {}
         self._ended_sdk_clients: dict[str, Any] = {}
         self._moving: dict[str, asyncio.Task[dict]] = {}
-        self._move_backoff: dict[str, tuple[int, float]] = {}
+        self._move_backoff: dict[str, service_move_pacing.MoveBackoff] = {}
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._force_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._updates: dict[str, _Update] = {}
@@ -446,12 +447,55 @@ class ServiceCoordinator(ServiceSessionControl):
             return False
         return session.turn_completed or self._ended.get(session.session_id) == (session.turn_seq, session.turn_id)
 
-    def _schedule_move(self, identifier: str, *, retry: bool = False) -> None:
-        task = self._moving.get(identifier)
-        if task is not None and not task.done():
+    def _move_waiting(self, identifier: str) -> bool:
+        if (backoff := self._move_backoff.get(identifier)) is None:
+            return False
+        if backoff.parked:
+            found = self._conversation(identifier)
+            if found is not None and backoff.definite is not None:
+                session = found[1].manager.sessions[identifier]
+                if service_move_pacing.move_identity(session, self._current()) == backoff.definite[0]:
+                    if identifier not in self._pending_restores and identifier not in self._uncertain:
+                        return service_move_pacing.now() < backoff.probe_at
+                    return service_move_pacing.now() < backoff.next_at
+            self._move_backoff.pop(identifier, None)
+            return False
+        return service_move_pacing.now() < backoff.next_at
+
+    def _settle_move_task(self, identifier: str, task: asyncio.Task[dict]) -> None:
+        self._moving.pop(identifier, None)
+        if task.cancelled():
             return
-        if task is not None and not task.cancelled():
-            task.exception()
+        if (error := task.exception()) is None:
+            self._move_backoff.pop(identifier, None)
+            return
+        backoff = service_move_pacing.failed(self._move_backoff.get(identifier), error, service_move_pacing.now())
+        self._move_backoff[identifier] = backoff
+        if backoff.parked:
+            if backoff.stopped_now:
+                _LOG.warning(
+                    "未対応の会話状態の移譲を一時停止します: session_id=%s reason=unsupported_state_enum。"
+                    "同じ条件なら%.0f分後から再試行できます",
+                    identifier,
+                    service_move_pacing.PARK_SECONDS / 60,
+                )
+            return
+        _LOG.warning(
+            "会話の移譲に失敗したため再試行を遅らせます: session_id=%s failures=%d delay=%.1fs error_type=%s",
+            identifier,
+            backoff.failures,
+            backoff.delay,
+            type(error).__name__,
+        )
+
+    def _schedule_move(self, identifier: str, *, retry: bool = False) -> asyncio.Task[dict] | None:
+        task = self._moving.get(identifier)
+        if task is not None:
+            if not task.done():
+                return task
+            self._settle_move_task(identifier, task)
+        if self._move_waiting(identifier):
+            return None
         found = self._conversation(identifier)
         conversation = found[1] if found else None
         if conversation is not None and not conversation.closing:
@@ -468,7 +512,9 @@ class ServiceCoordinator(ServiceSessionControl):
                 if identifier not in self._uncertain and identifier not in self._pending_restores:
                     conversation.moving.discard(identifier)
 
-        self._moving[identifier] = asyncio.create_task(move_reserved())
+        task = asyncio.create_task(move_reserved())
+        self._moving[identifier] = task
+        return task
 
     async def prepare(self, token: str, target: dict) -> dict:
         update = _Update(target)
@@ -616,21 +662,7 @@ class ServiceCoordinator(ServiceSessionControl):
             self._ended_sdk_clients.pop(identifier, None)
         for identifier, task in tuple(self._moving.items()):
             if task.done():
-                if not task.cancelled():
-                    if (error := task.exception()) is not None:
-                        failures = self._move_backoff.get(identifier, (0, 0.0))[0] + 1
-                        delay = min(60.0, 5.0 * (2 ** min(failures - 1, 4)))
-                        self._move_backoff[identifier] = (failures, asyncio.get_running_loop().time() + delay)
-                        _LOG.warning(
-                            "会話の移譲に失敗したため再試行を遅らせます: session_id=%s failures=%d delay=%.1fs error=%s",
-                            identifier,
-                            failures,
-                            delay,
-                            error,
-                        )
-                    else:
-                        self._move_backoff.pop(identifier, None)
-                self._moving.pop(identifier, None)
+                self._settle_move_task(identifier, task)
         for identifier in tuple(self._move_backoff):
             if identifier not in retained:
                 self._move_backoff.pop(identifier, None)
@@ -651,10 +683,6 @@ class ServiceCoordinator(ServiceSessionControl):
             if self._conversation(identifier) is None:
                 del self._pending_restores[identifier]
             elif not self._updates:
-                if identifier in self._uncertain and self._pending_restores[identifier].reservation is None:
-                    backoff = self._move_backoff.get(identifier)
-                    if backoff is not None and asyncio.get_running_loop().time() < backoff[1]:
-                        continue
                 self._schedule_move(identifier, retry=True)
         if current["generation"] != self.generation and self._runtime is not None and not self._updates:
             if self._reaper is None:
@@ -674,11 +702,9 @@ class ServiceCoordinator(ServiceSessionControl):
             if not registered_here and current is not self.target and not self._updates:
                 registered_here = await self._reclaim_acceptance(current)
             return not self._updates and (registered_here or not self.registration_lost())
-        now = asyncio.get_running_loop().time() if self._move_backoff else 0.0
         for conversation in tuple(self.managers.conversations.values()):
             for session in tuple(conversation.manager.sessions.values()):
-                backoff = self._move_backoff.get(session.session_id)
-                if backoff is not None and now < backoff[1]:
+                if self._move_waiting(session.session_id):
                     continue
                 if self._ended_turn(session) and session.session_id not in self._uncertain:
                     backend: Any = conversation.manager._backends.get(session.engine)
