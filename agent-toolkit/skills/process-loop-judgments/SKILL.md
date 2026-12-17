@@ -65,7 +65,7 @@ description: >
 - 選定原本なしで先に統合した単位は、`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」の手順で公開候補を検収する。
 - 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
-- 送信確認を受けたら`agent-toolkit:process-wi/SKILL.md`「送信後の早期回収」を判定し、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
+- 公開の開始前に`agent-toolkit:process-wi/SKILL.md`「送信後の早期回収」を判定し、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
   送信前に公開待ちの最終化済みレーンが空き番号を塞ぐ時は、統合報告と検証結果を公開の引き継ぎ記録へ移してから`atk lane delete`で回収する。
 - 担当の終了は`atk agents wait`で待たずにturnを終える（スーパーバイザーが次の伝言で送る）。
 - 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
