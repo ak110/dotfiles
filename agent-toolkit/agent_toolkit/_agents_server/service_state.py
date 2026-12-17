@@ -46,6 +46,12 @@ _STATE_PROJECTIONS = (
 )
 
 
+class UnsupportedStateEnum(TypeError):
+    def __init__(self, enum_type: type[enum.Enum]) -> None:
+        super().__init__("未対応のsession状態enum")
+        self.enum_type = enum_type
+
+
 class _StateCodec(DataclassCodec):
     def __init__(self) -> None:
         super().__init__(
@@ -86,7 +92,7 @@ class _StateCodec(DataclassCodec):
         if isinstance(value, enum.Enum):
             name = next((name for name, kind in self._enums.items() if type(value) is kind), None)
             if name is None:
-                raise TypeError("未対応のsession状態enum")
+                raise UnsupportedStateEnum(type(value))
             return {"kind": "enum", "type": name, "name": value.name}
         if type(value) in self._validated:
             name = self._validated[type(value)]
