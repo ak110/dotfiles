@@ -78,7 +78,8 @@ class ServiceSessionMove:
         async with self._locks.setdefault(identifier, asyncio.Lock()):
             if identifier in self._uncertain and not retry:
                 raise ActionableError(
-                    "移譲先の所有を確定できないため、旧decoderとqueryを再開しません",
+                    "移譲先の所有を確定できないため、旧decoderとqueryを再開しません。"
+                    "移譲結果、登録簿の所有世代とturn、生I/Oの所有を照合中です",
                     next_action="showと既存登録簿・物理記録で現在の所有を確認して再開する",
                 )
             found = self._conversation(identifier)
@@ -177,7 +178,6 @@ class ServiceSessionMove:
                 new_owner=source.client.resource.runtime.owner,
             )
         source.reservation = None
-        self._uncertain.pop(identifier, None)
         await self._restore_source(manager, source)
         return {"moved": False}
 
@@ -197,9 +197,21 @@ class ServiceSessionMove:
         if source.session.engine == "codex":
             manager._service_paused.add(identifier)
         try:
+            if identifier in self._uncertain:
+                record = await run_file_operation(session_registry.resolve, identifier)
+                if (
+                    record.state is not session_registry.Resolution.TERMINAL
+                    or not record.server_instance
+                    or record.server_instance != self.target.get("server_instance")
+                    or record.recorded_turn_seq != source.turn_seq
+                    or source.session.turn_seq != source.turn_seq
+                    or manager.sessions.get(identifier) is not source.session
+                    or not self._ended_turn(source.session)
+                ):
+                    raise PermissionError("登録簿の所有世代と終了したturnを確認できません")
             await source.confirm_owner(self._runtime)
         except (PermissionError, RuntimeError, KeyError) as error:
-            self._pending_restores.pop(identifier, None)
+            self._pending_restores[identifier] = source
             self._uncertain[identifier] = str(error)
             raise
         except OSError, EOFError, asyncio.CancelledError:
@@ -209,6 +221,7 @@ class ServiceSessionMove:
         self._pending_restores[identifier] = source
         await source.restore()
         await self.gate.resume_session(identifier)
+        self._uncertain.pop(identifier, None)
         self._pending_restores.pop(identifier, None)
         if source.session.engine == "codex":
             manager._service_paused.discard(identifier)
