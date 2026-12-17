@@ -326,7 +326,9 @@ Claude週次枠のペース保護はサブスクリプションの週次枠を�
 新しい作業（新しいWIの実装や新規の依頼）には使わない。
 上限に達したときは、別エンジン候補かリセット後へ回す。
 
-ユーザーが残りの枠の消費を指示したときだけ、ユーザーに確認せず`atk config temporary set claude_weekly_reserve off --until <次回リセットの時差付き日時>`で次回リセットまで保護を外す。
+後回しがユーザーの依頼した作業か選定済みのWIを止めていて、リセット前に後から来る作業へ枠を残す必要と比べて外す方がよいと自分で決めたときは、ユーザーに確認せず次回リセットまで保護を外す。
+ユーザーが残りの枠の消費を指示したときも同じく外す。
+外すには`atk config temporary set claude_weekly_reserve off --until <次回リセットの時差付き日時>`を実行する。
 期限は`atk config usage --json`の`metadata.claude.account`と同じアカウントの全体週次枠（`weekly_all`か`seven_day`）の`resets_at`（UNIX秒）から求め、次回リセットより先の期限は承認の対象になる。
 既に`off`なら他の解除をそのまま使う。
 自分が外した解除は作業が終わったら`atk config temporary clear claude_weekly_reserve`で戻し（キーを省くと他の一時指定も消え承認の対象になる）、理由・期限・戻した時刻を報告する。

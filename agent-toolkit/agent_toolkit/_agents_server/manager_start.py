@@ -174,7 +174,8 @@ def check_claude_subscription_quota(model_type: str) -> None:
             if decision.reason == "reached"
             else "続ける手段（従量課金の週予算、工程の候補にある他のエンジン）がないため、新しい作業の起動を後回しにした。"
             "着手済みの作業を仕上げる起動（止めると使った枠と時間が無駄になる起動）なら、ユーザーに尋ねずに"
-            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。新しい作業はリセット後へ回す。'
+            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。新しい作業はリセット後へ回すか、'
+            "外す方がよいと判断すれば`agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従って次回リセットまで保護を外す。"
         ),
         scope="launch_engine",
         retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),
