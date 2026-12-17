@@ -408,6 +408,7 @@ def dispatch(
             "status": lambda: _process_loop_status(args, home),
             "logs": lambda: _loop_cli.cmd_logs(args.since, args.priority),
             "snapshot": lambda: _loop_cli.cmd_snapshot(args),
+            "candidates": lambda: _loop_cli.cmd_candidates(args, home),
             "tell": lambda: _loop_cli.cmd_tell(args, home),
             "judgment": lambda: _loop_cli.cmd_judgment(args),
             "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),

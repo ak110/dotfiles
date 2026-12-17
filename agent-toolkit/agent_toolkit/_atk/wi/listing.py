@@ -400,6 +400,16 @@ def _filter_closed_range(
     return [entry for entry in selected if _wi_filters.closed_matches(entry[2], entry[3], entry[4], since, until)]
 
 
+def refresh(private_notes: pathlib.Path, *, skip_pull: bool, force_pull: bool) -> None:
+    """一覧を読む前に、private-notesの取得と着手の所有の照合をする。  pyfltr: allow-comment"""
+    background_sync.prepare_read(private_notes, skip=skip_pull, force=force_pull)
+    if not skip_pull and (
+        (reconciled := _lease.reconcile(private_notes, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()))
+        and (guidance := _lease.unleased_guidance(reconciled.unleased))
+    ):
+        _outcome.report_warning(guidance[0], next_action=guidance[1])
+
+
 def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     since = getattr(args, "closed_since", None)
     until = getattr(args, "closed_until", None)
@@ -429,12 +439,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     baseline = _wi_snapshot.read(args.new_since) if getattr(args, "new_since", None) is not None else None
     force_pull = getattr(args, "pull", False)
     skip_pull = args.skip_pull or (ranged and not force_pull)
-    background_sync.prepare_read(private_notes, skip=skip_pull, force=force_pull)
-    if not skip_pull and (
-        (reconciled := _lease.reconcile(private_notes, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()))
-        and (guidance := _lease.unleased_guidance(reconciled.unleased))
-    ):
-        _outcome.report_warning(guidance[0], next_action=guidance[1])
+    refresh(private_notes, skip_pull=skip_pull, force_pull=force_pull)
     if filenames:
         _print_named_staleness(args, private_notes, filenames)
         return
