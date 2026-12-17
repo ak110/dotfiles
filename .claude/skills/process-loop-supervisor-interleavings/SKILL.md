@@ -1,5 +1,5 @@
 ---
-verified-digest: 1ad1b0fb7d9e360d370d7d57bcebc2cb0095e6f75fbee41c6d65308697cafbbb
+verified-digest: 1d559b66fb0dcf6096dd8cfaddd93b7aa10a91fc0c19cd456033a0266cb8cd32
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -162,6 +162,14 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 モデルは枠の見込み（`quota_pressed`）を偽に固定し、使用量の目安を超える会話も起こさない。
 点検を早める条件は`supervisor_delivery_test.py`と`process_loop_status_test.py`が、交代の知らせを次の伝言に添えることと目安の値は`supervisor_test.py`と`supervisor_delivery_test.py`が直接確かめる。
+
+同日、上の2つの変更を同じ候補へ合わせた後、Linuxで全範囲を実行した（7件、1,061秒）。
+性質1〜12に違反はなく、変異`stop-ignored`と`stage-candidate-return-ignored`も検出された。
+従量課金なし・ありの順に点検回数を示す（従量課金なしは2つの変更の組み合わせで増えた）。
+
+- `short`: 2,687回・2,567回
+- `wide`: 215,768回・207,099回
+- `deep`: 841,651回・818,958回
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。

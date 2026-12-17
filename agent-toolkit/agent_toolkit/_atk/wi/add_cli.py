@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_correction import warn_missing_analysis
+from agent_toolkit._atk.wi.add_question_review import validate_question_review
 from agent_toolkit._atk.wi.add_reports import (
     print_body_length,
     print_deferral_candidates,
@@ -223,6 +224,9 @@ def _cmd_add(
                     next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
+            validate_question_review(
+                frontmatter, entry_type=args.type, question_type=args.question_type, source=args.source, scope=args.scope
+            )
             if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, draft)) is not None:
                 timings.add(timing)
             print_body_length(body, draft)

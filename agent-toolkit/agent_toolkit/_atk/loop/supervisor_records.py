@@ -159,6 +159,13 @@ def stops_failure_auth(state: State) -> dict[str, Any]:
     return {"kind": kind, "engines": engines}
 
 
+def caller_exclusions_only(launch: Launch, skipped: Iterable[str]) -> bool:
+    """起動を試す候補が呼出元の除外だけで無くなったか。  pyfltr: allow-comment"""
+    excluded = set(skipped)
+    reported = {item.engine for item in _launch_exclusions(launch)}
+    return (launch.failure or {}).get("kind") == "no_candidates" and bool(reported) and reported <= excluded
+
+
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
 
@@ -415,6 +422,11 @@ class State:
     """利用枠による起動の待機をjournalへ書いた時の、外したengineの組。起動できたら消す。  pyfltr: allow-comment
 
     同じ組で待ちと起動の試行を繰り返す間は書き直さない。
+    """
+    launch_wait_candidates: list[str] | None = None
+    """呼出元の除外だけで起動できなかった時に、最後の点検で工程に見えていた候補。  pyfltr: allow-comment
+
+    `None`は候補列を再点検しない待ち、空の列は外していない候補を1件も観測できなかった待ち。
     """
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""

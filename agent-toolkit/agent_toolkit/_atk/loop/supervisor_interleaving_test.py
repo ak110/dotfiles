@@ -1,6 +1,7 @@
 """スーパーバイザーの点検を、外部の操作の結果・会話の出来事・時間の経過の全ての組で進めて確かめる（有界の網羅検査）。
 
-実際の`Supervisor`の点検を動かし、agents_serverだけを、結果を選べる世界（`_World`）へ置き換える。
+実際の`Supervisor`の点検を動かす。
+agents_serverの操作は結果を選べる世界（`_World`）へ置き換え、工程の候補列、従量課金の可否、利用枠の観測も合成する。
 到達した状態ごとに、性質の判定と、停止要求・環境の回復を試す分岐を行う。
 性質、範囲、実行コマンドは`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`にある。
 
@@ -24,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import payg_launch
+from agent_toolkit._atk import config_resolution, payg_launch
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_audit, supervisor_limits, supervisor_payg, supervisor_records
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure, service_load
@@ -33,7 +34,7 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _ALL = os.environ.get("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS") == "all"
 _MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT", ("launch-query-uncaught", "stop-ignored")
+    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT", ("launch-query-uncaught", "stop-ignored", "stage-candidate-return-ignored")
 )
 """既知の誤りの版。内容は`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`「検査が働く証拠」にある。
 
@@ -108,6 +109,7 @@ class _World:
         self.state: supervisor_records.State | None = None
         """点検中のスーパーバイザーの状態。起動を受け付けた時点の従量課金の判定と照らす。  pyfltr: allow-comment"""
         self.wrong_audit_payg = False
+        self.other_candidate = False
 
     def _pick(self, label: str, *options: str) -> str:
         return options[0] if self.choices is None else self.choices.pick(label, options)
@@ -128,9 +130,15 @@ class _World:
                 self.conflicting_launch |= any(
                     self.sessions[session].status is not None for session in self.held_wake_destinations
                 )
-            result = self._pick(
-                f"start {key}", "started", "pending", "pending-running", "failed", "quota", "refused", "lost-response"
-            )
+            options = ("started", "pending", "pending-running", "failed", "quota", "refused", "lost-response")
+            skipped = list(arguments.get("excluded_engines") or ())
+            if key.startswith("orchestrator:") and skipped and not self.other_candidate:
+                options += ("caller-excluded",)
+            result = self._pick(f"start {key}", *options)
+            if result == "caller-excluded":
+                self.keys[key] = "failed"
+                reasons = [{"engine": engine, "reason": "呼出元が外した"} for engine in skipped]
+                return supervisor_records.Launch("failed", failure={"kind": "no_candidates", "excluded": reasons})
             if result == "refused":
                 raise ConnectionRefusedError(111, "Connection refused")
             self.payg_requests[key] = "claude" in (arguments.get("payg_only_engines") or ())
@@ -320,6 +328,12 @@ def _events(world: _World) -> dict[str, Callable[[_World], None]]:
         target.end("worker", "completed")
 
     events: dict[str, Callable[[_World], None]] = {"なし": lambda _world: None}
+
+    def restore_candidate(target: _World) -> None:
+        target.other_candidate = True
+
+    if world.state is not None and world.state.launch_wait_candidates is not None and not world.other_candidate:
+        events["他エンジンの候補が復帰"] = restore_candidate
     if not any(entry["row"]["session_id"] == "worker" for entry in world.entries):
         events["担当の終了"] = worker
     for session_id, session in world.sessions.items():
@@ -422,6 +436,9 @@ class _Explorer:
         # 待つ上限（`usage_limit_until`）は、従量課金より解除の待ちを優先する仕様のため含めない。  # pyfltr: allow-comment
         if st.launch_wait_until is not None and st.launch_wait_until > world.now and supervisor_payg.usable(st, world.now):
             self._violate("性質8: 従量課金で起動できるのに、使える候補が無いとして待った", node)
+
+        if st.launch_wait_until is not None and st.launch_wait_candidates == [] and world.other_candidate:
+            self._violate("性質12: 他エンジンの候補が復帰しても起動を試さなかった", node)
 
         if (
             world.forwarded_held_item
@@ -601,6 +618,7 @@ def _fingerprint(node: _Node) -> str:
             world.missing_predecessor_note,
             world.conflicting_launch,
             world.wrong_audit_payg,
+            world.other_candidate,
         ],
         sort_keys=True,
         default=str,
@@ -631,6 +649,55 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, uncaught)
     elif _MUTANT == "stop-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
+    elif _MUTANT == "stage-candidate-return-ignored":
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_stage_candidates", _MUTANT, lambda _real: lambda *_args: [])
+
+
+def _stage_candidates_for_test(explorer: _Explorer, filtered: list[str] | None = None) -> tuple[str, str]:
+    world = explorer.supervisor.ops
+    assert isinstance(world, _World)
+    if world.other_candidate:
+        return "claude:opus,codex:gpt-6.3-astra", "user"
+    if filtered is not None:
+        filtered.append("codex:gpt-6.3-astra")
+    return "claude:opus", "user"
+
+
+def _mock_stage_candidates(explorer: _Explorer, monkeypatch: pytest.MonkeyPatch) -> None:
+    def stage_candidates(_stage: str, *, filtered: list[str] | None = None) -> tuple[str, str]:
+        return _stage_candidates_for_test(explorer, filtered)
+
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
+
+
+def test_sequences_from_caller_only_wait_check_candidate_recovery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
+    explorer = _Explorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    if _MUTANT == "stage-candidate-return-ignored":
+        _mutate(monkeypatch)
+    state = explorer.supervisor.state
+    state.rejected_engines = {"claude": _NOW + 3600}
+    state.launch_wait_until = _NOW + 3600
+    state.launch_wait_engines = ["claude"]
+    state.launch_wait_candidates = []
+    world = _World()
+    world.state = state
+    node = _Node(state, world, ())
+    visited = set()
+    candidate_events = {"なし", "他エンジンの候補が復帰"}
+    for first in sorted(_events(world).keys() & candidate_events):
+        for child, _outcome, _choices in explorer._branches(node, supervisor_payg.CHECK_SECONDS, first):
+            explorer._judge(child)
+            for second in sorted(_events(child.world).keys() & candidate_events):
+                for outcome, _status, choices in explorer._branches(child, supervisor_payg.CHECK_SECONDS, second):
+                    explorer._judge(outcome)
+                    if "他エンジンの候補が復帰" in (first, second):
+                        visited.update(label.split()[0] for label, _, _ in choices.taken)
+    assert not explorer.violations, _report(explorer)
+    assert "start" in visited
 
 
 def _explore(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool) -> _Explorer:
@@ -641,6 +708,8 @@ def _explore(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: t
     started = time.monotonic()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         explorer = _Explorer(directory)
+
+        _mock_stage_candidates(explorer, monkeypatch)
         states = explorer.explore(*bounds)
     seconds = time.monotonic() - started
     print(

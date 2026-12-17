@@ -11,6 +11,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import config_resolution
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
@@ -127,6 +128,153 @@ def _no_candidates(*items: tuple[str, str, str]) -> supervisor_records.Launch:
     return supervisor_records.Launch(
         "failed", detail="no model candidates remain", failure={"kind": "no_candidates", "excluded": excluded}
     )
+
+
+def test_wait_retries_when_another_stage_candidate_returns(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    candidate = "codex:gpt-6.3-astra"
+    original = "claude:opus"
+    current = original
+    intervals = sv.supervisor_payg.CHECK_SECONDS
+
+    def stage_candidates(stage: str, *, filtered: list[str] | None = None) -> tuple[str, str]:
+        assert stage == "orchestrate"
+        if filtered is not None and current == original:
+            filtered.append(candidate)
+        return current, "user"
+
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    supervisor, predecessor = _started(tmp_path, ops)
+    now = NOW + 10
+    release = now + 3600
+    ops.quota[predecessor] = _waiting(release)
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
+    assert supervisor.step(now, "gen-1") == "continue"
+    assert supervisor.state.launch_wait_until == release
+    assert supervisor.state.rejected_engines == {"claude": release}
+    assert supervisor.state.launch_wait_candidates == []
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert supervisor.state.launch_wait_candidates == []
+    journal = capsys.readouterr().out
+    assert "理由: 呼出元が外した" in journal
+    assert "利用できる接続がない設定候補: " + candidate in journal
+
+    starts = len(ops.arguments)
+    assert supervisor.step(now + intervals, "gen-1") == "continue"
+    assert len(ops.arguments) == starts and "理由:" not in capsys.readouterr().out
+    current += "," + candidate
+    assert supervisor.step(now + 2 * intervals - 1, "gen-1") == "continue"
+    assert len(ops.arguments) == starts
+    ops.server_start = None
+    assert supervisor.step(now + 2 * intervals, "gen-1") == "continue"
+    assert len(ops.arguments) == starts + 1 and ops.arguments[-1]["excluded_engines"] == ["claude"]
+    assert supervisor.state.orchestrator not in (None, predecessor)
+    assert supervisor.state.rejected_engines == {"claude": release}
+    assert supervisor.state.launch_wait_until is None and supervisor.state.launch_wait_candidates is None
+
+
+def test_stage_candidates_do_not_override_a_candidate_quota_wait(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    observed = False
+
+    def stage_candidates(*_args: object, **_kwargs: object) -> tuple[str, str]:
+        nonlocal observed
+        observed = True
+        return "agy:model-b", "user"
+
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    supervisor, predecessor = _started(tmp_path, ops)
+    now = NOW + 10
+    ops.quota[predecessor] = _waiting(now + 3600)
+    ops.server_start = lambda _key, _arguments: _no_candidates(
+        ("claude", "opus", "呼出元が外した"), ("codex", "model-a", _LIMITED)
+    )
+    assert supervisor.step(now, "gen-1") == "continue"
+    assert supervisor.state.launch_wait_until is not None
+    assert supervisor.state.launch_wait_candidates is None
+    starts = len(ops.arguments)
+    assert supervisor.step(now + sv.supervisor_payg.CHECK_SECONDS, "gen-1") == "continue"
+    assert len(ops.arguments) == starts and not observed
+
+
+def test_unchanged_explicit_candidate_does_not_repeat_unsuccessful_launches(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current = "codex:model-a"
+    interval = sv.supervisor_payg.CHECK_SECONDS
+
+    def stage_candidates(_stage: str, *, filtered: list[str] | None = None) -> tuple[str, str]:
+        assert filtered is None or not filtered
+        return f"claude:opus,{current}", "explicit"
+
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    supervisor, predecessor = _started(tmp_path, ops)
+    now = NOW + 10
+    ops.quota[predecessor] = _waiting(now + 3600)
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
+    assert supervisor.step(now, "gen-1") == "continue"
+    assert supervisor.state.launch_wait_candidates == ["codex:model-a"]
+
+    starts = len(ops.arguments)
+    assert supervisor.step(now + interval, "gen-1") == "continue"
+    assert len(ops.arguments) == starts
+
+    current = "codex:model-b"
+    assert supervisor.step(now + 2 * interval, "gen-1") == "continue"
+    assert len(ops.arguments) == starts + 1
+    assert supervisor.state.launch_wait_candidates == ["codex:model-b"]
+    assert supervisor.step(now + 3 * interval, "gen-1") == "continue"
+    assert len(ops.arguments) == starts + 1
+
+
+def test_candidate_absence_is_saved_but_failed_reads_keep_the_last_observation(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    interval = sv.supervisor_payg.CHECK_SECONDS
+    candidate = "codex:gpt-6.3-astra"
+    candidates = "claude:opus," + candidate
+    read_error = False
+
+    def stage_candidates(_stage: str, *, filtered: list[str] | None = None) -> tuple[str, str]:
+        assert filtered is None or not filtered
+        if read_error:
+            raise OSError("候補の照会不可")
+        return candidates, "user"
+
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    supervisor, predecessor = _started(tmp_path, ops)
+    now = NOW + 10
+    ops.quota[predecessor] = _waiting(now + 3600)
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
+    assert supervisor.step(now, "gen-1") == "continue"
+    assert supervisor.state.launch_wait_candidates == [candidate]
+    starts = len(ops.arguments)
+
+    read_error = True
+    assert supervisor.step(now + interval, "gen-1") == "continue"
+    assert supervisor.state.launch_wait_candidates == [candidate]
+    assert len(ops.arguments) == starts
+
+    read_error = False
+    candidates = "claude:opus"
+    assert supervisor.step(now + 2 * interval, "gen-1") == "continue"
+    assert supervisor.state.launch_wait_candidates == []
+    assert len(ops.arguments) == starts
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert supervisor.state.launch_wait_candidates == []
+
+    candidates += "," + candidate
+    ops.server_start = None
+    assert supervisor.step(now + 3 * interval, "gen-1") == "continue"
+    assert len(ops.arguments) == starts + 1
+    assert supervisor.state.orchestrator not in (None, predecessor)
+    assert supervisor.state.rejected_engines == {"claude": now + 3600}
 
 
 @pytest.mark.parametrize(

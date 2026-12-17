@@ -430,7 +430,7 @@ def _usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> 
     return ",".join(usable)
 
 
-def stage_model_candidates(stage: str, *, launch_kind: str | None = None) -> tuple[str, str]:
+def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filtered: list[str] | None = None) -> tuple[str, str]:
     """環境変数、一時指定、ユーザー設定、期間配分の判断、初回候補の順で候補列と出所を返す。  pyfltr: allow-comment"""
     key = f"{stage}_model"
     if key not in config_settings.MODEL_DEFAULTS:
@@ -452,7 +452,11 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None) -> tup
             return value, "explicit"
         if setting in temporary:
             return value, "temporary"
-        if usable := _usable_user_candidates(stage, value, launch_kind):
+        usable = _usable_user_candidates(stage, value, launch_kind)
+        if filtered is not None:
+            included = set(usable.split(","))
+            filtered.extend(raw for raw in value.split(",") if raw not in included)
+        if usable:
             return usable, "user"
     snapshot = _allocation_snapshot()
     if allocated := _allocated_stage_candidates(snapshot, stage):

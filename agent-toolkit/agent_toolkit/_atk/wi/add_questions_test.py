@@ -9,7 +9,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._atk.wi import uwi as uwi_module
-from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES, WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
@@ -464,3 +464,160 @@ def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, origi
         tmp_path, question=question, reason=f"[出所: {origin}] {reason}", verification="不要（ユーザーの判断か入力）"
     )
     assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize(
+    ("source", "scope", "run_skill", "record", "expected"),
+    [
+        ("agent", "agent-toolkit:implement", False, None, True),
+        ("agent", "agent-toolkit:process-wi single-lane", False, None, False),
+        ("agent", "agent-toolkit:process-wi all-repos", False, None, False),
+        ("process-loop", None, False, {"status": "agent_decides", "reason": "検査を保って別の手段を選べる。"}, False),
+        ("process-loop", None, False, {"status": "ask_user", "reason": ""}, False),
+        ("process-loop-audit", None, False, "ask_user", False),
+        ("process-loop", None, False, {"status": "ask_user", "reason": "ユーザーが外部公開の可否を決める。"}, True),
+        ("run-skill", None, False, {"status": "unavailable", "reason": "判定担当を起動できなかった。"}, True),
+        ("agent", None, True, None, False),
+    ],
+)
+def test_autonomous_cli_records_question_review(tmp_path, monkeypatch, capsys, source, scope, run_skill, record, expected):
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CODEX_CI", "1")
+    if run_skill:
+        monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "synthetic-run")
+    metadata = {} if record is None else {"question_review": record}
+    path = tmp_path / "question.json"
+    path.write_text(question_json(frontmatter=metadata), encoding="utf-8")
+    argv = [
+        "wi",
+        "add",
+        "--target-repo",
+        "github.com/example/repo",
+        "--type=uwi",
+        "--source",
+        source,
+        "--question-file",
+        str(path),
+    ]
+    if scope is not None:
+        argv += ["--scope", scope]
+    if expected:
+        try:
+            atk.main(argv, home=tmp_path, now=_FIXED_DT)
+        except SystemExit as result:
+            assert result.code == 0
+        saved = list(notes.glob("2024/01/*.md"))
+        assert len(saved) == 1
+        if record is not None:
+            parsed = frontmatter.parse_frontmatter(saved[0].read_text(encoding="utf-8"))
+            assert parsed is not None and parsed[0]["question_review"] == record
+    else:
+        with pytest.raises(SystemExit) as failed:
+            atk.main(argv, home=tmp_path, now=_FIXED_DT)
+        assert failed.value.code == 1
+        assert "question_review" in capsys.readouterr().err
+        assert not list(notes.glob("2024/01/*.md"))
+
+
+@pytest.mark.parametrize("question_type", ["report", "post-approval"])
+def test_autonomous_cli_reports_do_not_require_question_review(tmp_path, monkeypatch, question_type):
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CODEX_CI", "1")
+    body_file = tmp_path / "report.md"
+    body_file.write_text("# 報告: 動作確認\n\n検査結果を記録しました。\n", encoding="utf-8")
+    argv = [
+        "wi",
+        "add",
+        "--type=uwi",
+        "--target-repo",
+        "github.com/example/repo",
+        "--source=process-loop",
+        "--question-type",
+        question_type,
+        "--body-file",
+        str(body_file),
+    ]
+    try:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    except SystemExit as result:
+        assert result.code == 0
+    assert len(list(notes.glob("2024/01/*.md"))) == 1
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+def test_active_process_wi_checks_each_question_even_with_generic_source(tmp_path, monkeypatch, capsys, delegated):
+    from agent_toolkit._atk.wi import add_question_review
+
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CODEX_CI", "1")
+    monkeypatch.setenv("CODEX_THREAD_ID", "synthetic-process-wi")
+    owner = "synthetic-owner" if delegated else "synthetic-process-wi"
+    if delegated:
+        monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", owner)
+    else:
+        monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.setattr(
+        add_question_review.session_state, "read_state", lambda session: {"process_wi_skill_invoked": session == owner}
+    )
+    first = tmp_path / "first.json"
+    first.write_text(
+        question_json(frontmatter={"question_review": {"status": "ask_user", "reason": "操作の承認が必要。"}}),
+        encoding="utf-8",
+    )
+    second = tmp_path / "second.json"
+    second.write_text(question_json(question="公開を承認しますか？"), encoding="utf-8")
+    argv = [
+        "wi",
+        "add",
+        "--type=uwi",
+        "--target-repo",
+        "github.com/example/repo",
+        "--source=agent",
+        "--question-file",
+        str(first),
+        "--question-file",
+        str(second),
+    ]
+    with pytest.raises(SystemExit) as failed:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    assert failed.value.code == 1
+    assert "question_review" in capsys.readouterr().err
+    assert not list(notes.glob("2024/01/*.md"))
+
+
+def test_non_report_post_approval_is_saved_without_question_review(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_CI", "1")
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    question_file = tmp_path / "post-approval.json"
+    question_file.write_text(
+        question_json(
+            "隔離試験で行った対応は問題ありませんか？",
+            choices=tuple(POST_APPROVAL_CHOICES),
+            title="隔離試験で行った対応",
+            question_type="post-approval",
+        ),
+        encoding="utf-8",
+    )
+    argv = [
+        "wi",
+        "add",
+        "--type=uwi",
+        "--target-repo",
+        "github.com/example/repo",
+        "--source=process-loop",
+        "--question-file",
+        str(question_file),
+    ]
+    try:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    except SystemExit as result:
+        assert result.code == 0
+    saved = list(notes.glob("2024/01/*.md"))
+    assert len(saved) == 1
+    parsed = frontmatter.parse_frontmatter(saved[0].read_text(encoding="utf-8"))
+    assert parsed is not None and parsed[0]["question_type"] == "post-approval"
+    assert "question_review" not in parsed[0]
