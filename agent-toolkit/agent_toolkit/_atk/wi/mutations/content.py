@@ -38,7 +38,6 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.mutations.entry_edit import (
     _BROKEN_STORED_NEXT_ACTION,
     _USER_COMMENT_BROKEN_NEXT_ACTION,
-    MERGE_KEYS,
     _check_edited_awi,
     _message_starts_result_heading,
     _move_user_comment,
@@ -509,7 +508,7 @@ def _prepare_awi_append(original: str, message: str, filename: str) -> tuple[str
             )
         return original, message
     updates, body = parsed
-    if extra := updates.keys() - MERGE_KEYS:
+    if extra := updates.keys() - _constants.WI_MERGE_KEYS:
         raise WebInputError(
             f"AWIの追記にはマージの指定以外のキーを書けません: {'・'.join(sorted(map(str, extra)))}",
             next_action="frontmatterにはmerge_branch、merge_ci_workflow、merge_local_verificationだけを残して再実行する",
