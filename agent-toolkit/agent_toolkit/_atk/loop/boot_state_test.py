@@ -1,0 +1,117 @@
+"""後任の起動の依頼に載せる、起動時点の状態の試験。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import subprocess
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk import status_resources
+from agent_toolkit._atk.loop import boot_state, children, runner
+from agent_toolkit._common import private_notes
+from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
+
+_NOW = 1_796_640_000
+_SESSIONS = [
+    {
+        "session_id": "worker-1",
+        "label": "lane-01の担当",
+        "engine": "claude",
+        "model": "opus",
+        "effort": "medium",
+        "status": "completed",
+        "result_available": True,
+    },
+    {"session_id": "worker-2", "status": "running"},
+]
+
+
+def _answer(monkeypatch: pytest.MonkeyPatch, stdout: str, returncode: int = 0) -> None:
+    result = subprocess.CompletedProcess([], returncode, stdout, "")
+    monkeypatch.setattr(children, "atk", lambda *_args, **_kwargs: result)
+
+
+@pytest.fixture(name="case")
+def _case(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path]:
+    notes = init_notes(tmp_path, _NOW)
+    directory = setup_supervisor_and_lanes(tmp_path, _NOW, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    _answer(monkeypatch, json.dumps({"sessions": _SESSIONS}))
+    return directory, notes
+
+
+def _parts(text: str) -> dict[str, str]:
+    """見出しの名前（括弧の前）ごとの本文。  pyfltr: allow-comment"""
+    sections = [part.partition("\n\n") for part in text.split("\n### ")[1:]]
+    return {title.partition("（")[0]: body.strip() for title, _, body in sections}
+
+
+def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: tuple[pathlib.Path, pathlib.Path]) -> None:
+    directory, notes = case
+    publications = directory.parent / "publications"
+    for name, body in (("short", "developへ送信済み"), ("long", "長" * boot_state.PENDING_LIMIT_BYTES)):
+        (publications / name).mkdir(parents=True)
+        (publications / name / "pending.md").write_text(body, encoding="utf-8")
+
+    parts = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))
+
+    assert list(parts) == ["処理量とキュー", "レーン", "担当", "完了していない公開"]
+    assert parts["処理量とキュー"].startswith("- 処理量(3時間): ")
+    lanes = parts["レーン"]
+    assert "残り2件（20261207-100200-001.md、20261207-100300-001.md）、処置済み0件" in lanes
+    assert "integration_ready" in lanes and "統合の段階: finalized" in lanes
+    assert "他の会話のリースを含む" in lanes
+    assert "lane-03" not in lanes, "回収を終えた登録は載せない"
+    assert "- lane-01の担当: worker-1（claude/opus/medium、completed、結果は未回収）" in parts["担当"]
+    assert "- 名前なし: worker-2（running）" in parts["担当"]
+    pending = parts["完了していない公開"]
+    assert "> developへ送信済み" in pending
+    assert f"{publications / 'long' / 'pending.md'}（長いため全文は載せていない）" in pending and "長長" not in pending
+
+
+def test_an_unreadable_part_is_named_and_does_not_stop_the_launch(
+    case: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, notes = case
+    _answer(monkeypatch, "接続できない", returncode=1)
+    parts = _parts(boot_state.text(directory, notes, "sup-session-1", now=_NOW))
+    assert parts["担当"].startswith("読めなかった（") and "`atk agents list`で読む" in parts["担当"]
+    assert "lane-01" in parts["レーン"], "他の部分は載る"
+    assert parts["完了していない公開"] == "なし"
+
+
+@pytest.mark.parametrize(("model_type", "attached"), [("orchestrate", True), ("review", False)])
+def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
+    case: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch, model_type: str, attached: bool
+) -> None:
+    """受付に記録がある起動の照会では、状態を集め直さない。  pyfltr: allow-comment"""
+    directory, notes = case
+    submitted: list[dict[str, Any]] = []
+    collected: list[float] = []
+
+    def atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if args[:2] == ["agents", "start-submit"]:
+            submitted.append(json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))["arguments"])
+            return subprocess.CompletedProcess(args, 0, "{}", "")
+        state = {"request_status": "pending" if submitted else "not_found"}
+        return subprocess.CompletedProcess(args, 0, json.dumps(state), "")
+
+    def text(*_args: object, now: float) -> str:
+        collected.append(now)
+        return boot_state.HEADING
+
+    monkeypatch.setattr(children, "ensure_service", lambda _session_id: None)
+    monkeypatch.setattr(children, "atk", atk)
+    monkeypatch.setattr(private_notes, "default_private_notes", lambda: notes)
+    monkeypatch.setattr(boot_state, "text", text)
+    operations = runner.AgentsOperations(directory)
+    arguments = {"model_type": model_type, "prompt": "動く"}
+    for _ in range(2):
+        operations.start("key", arguments)
+    assert [boot_state.HEADING in call["prompt"] for call in submitted] == [attached]
+    assert len(collected) == int(attached)
+    assert arguments["prompt"] == "動く"

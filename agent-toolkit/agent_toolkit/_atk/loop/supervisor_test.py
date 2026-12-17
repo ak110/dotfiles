@@ -68,6 +68,7 @@ class FakeOps:
         self.load_reads = 0
         self.lanes: set[str] | None = set()
         self.shortfall: list[str] = []
+        self.pressed = False
         self.shortfall_calls: list[float] = []
         self.unresumable: set[str] = set()
         """照会では終了と示されたが、送信では再開できない会話。  pyfltr: allow-comment"""
@@ -181,6 +182,9 @@ class FakeOps:
 
     def integration_queue(self) -> list[tuple[str, str, list[str]]]:
         return lane_report.integration_groups(self.tmp_path / "lanes")
+
+    def quota_pressed(self, now: float) -> bool:
+        return self.pressed
 
     def throughput_shortfall(self, now: float) -> list[str]:
         self.shortfall_calls.append(now)
@@ -481,6 +485,8 @@ def test_a_definitely_undelivered_wake_is_retried(tmp_path: pathlib.Path, ops: F
 def test_handoff_request_rotates_at_the_turn_boundary(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     note = tmp_path / "supervisor" / "handoffs" / f"{orchestrator}.md"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text("lane-02はCI待ち", encoding="utf-8")
     (tmp_path / "supervisor" / "handoff.json").write_text(
         json.dumps({"session_id": orchestrator, "note": str(note)}), encoding="utf-8"
     )
@@ -493,10 +499,17 @@ def test_handoff_request_rotates_at_the_turn_boundary(tmp_path: pathlib.Path, op
     successor = supervisor.state.orchestrator
     assert successor not in (None, orchestrator)
 
+    prompt = ops.arguments[-1]["prompt"]
+    assert f"前任 {orchestrator} から交代した" in prompt and "lane-02はCI待ち" in prompt and str(note) in prompt
+    assert "improvement-intake -- list" in prompt
+
     ops.status[successor] = "completed"
     supervisor.step(NOW + 20, "gen-1")
+    assert not ops.sent, "引き継ぎは起動の依頼で渡したので、交代の知らせだけでは起こさない"
+    ops.end("worker-a")
+    supervisor.step(NOW + 30, "gen-1")
     text = ops.sent[-1][1]
-    assert ops.sent[-1][0] == successor and "交代" in text and str(note) in text
+    assert ops.sent[-1][0] == successor and text.splitlines()[1].startswith("- 交代: 前任") and str(note) in text
 
 
 def test_handoff_request_from_another_session_is_ignored(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -511,13 +524,13 @@ def test_handoff_request_from_another_session_is_ignored(tmp_path: pathlib.Path,
 
 def test_context_usage_is_announced_once_then_the_ceiling_forces_rotation(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    ops.tokens[orchestrator] = context_policy.BOUNDARY_TOKENS
+    ops.tokens[orchestrator] = context_policy.ORCHESTRATOR_BOUNDARY_TOKENS
     ops.end("worker-at-boundary")
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 5, "gen-1")
     assert "handoff --file" not in ops.sent[-1][1], "境界ちょうどでは知らせない"
 
-    ops.tokens[orchestrator] = context_policy.BOUNDARY_TOKENS + 1
+    ops.tokens[orchestrator] = context_policy.ORCHESTRATOR_BOUNDARY_TOKENS + 1
     for index in range(2):
         ops.end(f"worker-{index}")
         ops.status[orchestrator] = "completed"

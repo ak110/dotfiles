@@ -516,6 +516,8 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
     assert (isinstance(shown, str) and "週次枠の保護" in shown) is stopped
     if not stopped:
         assert shown is False
+    # 保護を外していても、上限へ達した枠は効率の点検を早める。  pyfltr: allow-comment
+    assert process_loop_status.claude_quota_pressed(2_000_000_010)
 
 
 def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.MonkeyPatch) -> None:

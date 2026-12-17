@@ -186,6 +186,23 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
     return None if prediction.kind in {"missing", "expired"} else False
 
 
+def claude_quota_pressed(now: float) -> bool:
+    """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment
+
+    見込みは、保護の設定を外している間と、保護が働かない週の終わりにも見る。
+    観測が古い時と読めない時は偽とする。
+    """
+    try:
+        if isinstance(claude_guard_state(now), str):
+            return True
+        window, prediction = claude_quota_guard.observed(now=now)
+        if window is None or claude_quota_guard.stale(window, now=now):
+            return False
+        return prediction.kind in {"reached", "exhausted"}
+    except OSError, ValueError:
+        return False
+
+
 def _usage(now: float) -> dict[str, str | bool | None]:
     def codex_reserve_state() -> str | bool | None:
         margin = config.codex_reserve_margin()

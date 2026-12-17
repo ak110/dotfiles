@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import pathlib
+import sqlite3
 from typing import Any
 
 import pytest
+from agent_toolkit._common import usage_observation
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
 from wi_stage_costs_lane import _lane_phase, _requested_round, review_reruns
+from wi_stage_costs_period import weekly_quota_percent_used
 from wi_stage_costs_records import _is_read, _read_paths, _turn_inputs, role_of
 
 LANE = "10000000-0000-4000-8000-000000000001"
@@ -623,14 +627,52 @@ def test_adoption_before_integration_boundary(tmp_path: pathlib.Path, capsys: py
     assert api["usd_per_adopted"] is None
 
 
+def _epoch(day: int, hour: float) -> float:
+    return datetime.datetime(2026, 12, day, tzinfo=datetime.UTC).timestamp() + hour * 3600
+
+
+def _observe(state: pathlib.Path, engine: str, window_id: str, points: list[tuple[float, float, float]]) -> None:
+    """`(観測時刻, リセット時刻, 使用率)`を利用枠の観測の記録へ足す。  pyfltr: allow-comment"""
+    state.mkdir(parents=True, exist_ok=True)
+    identity = json.dumps([engine, "acct", window_id, "all"])
+    with contextlib.closing(sqlite3.connect(state / "usage-observations.sqlite3")) as db, db:
+        for command in usage_observation._SCHEMA.split(";"):
+            if command.strip():
+                db.execute(command)
+        first = db.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM history").fetchone()[0]
+        for seq, (stamp, resets_at, used) in enumerate(points, first):
+            window = {
+                "engine": engine,
+                "account": "acct",
+                "window_id": window_id,
+                "scope": "all",
+                "contract": "pro",
+                "duration_seconds": 604800.0,
+                "resets_at": resets_at,
+                "used_percent": used,
+                "observed_at": stamp,
+            }
+            db.execute(
+                "INSERT INTO history VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (seq, identity, engine, stamp, 1, seq, None, json.dumps({"window": window})),
+            )
+
+
+def test_weekly_quota_counts_each_percent_once(tmp_path: pathlib.Path) -> None:
+    """読み取りの揺れや、同じ枠の別の識別子の値を数えると、枠の大きさを小さく見積もる。  pyfltr: allow-comment"""
+    reset = _epoch(13, 0)
+    gemini = [(1, 10.0), (2, 14.0), (3, 13.0), (4, 14.0), (5, 13.5), (6, 20.0)]
+    _observe(tmp_path, "agy", "gemini-weekly", [(_epoch(6, hour), reset, used) for hour, used in gemini])
+    _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, 1), reset, 61.0), (_epoch(6, 6), reset, 80.0)])
+    _observe(tmp_path, "claude", "seven_day", [(_epoch(6, 5), reset, 76.0), (_epoch(6, 6), reset, 80.0)])
+    _observe(tmp_path, "codex", "codex:primary", [(_epoch(6, 1), reset, 90.0), (_epoch(6, 6), reset + 604800, 5.0)])
+    day = [datetime.datetime(2026, 12, day, tzinfo=datetime.UTC) for day in (6, 7)]
+    assert weekly_quota_percent_used(tmp_path, day[0], day[1]) == {"agy:gemini": 10.0, "claude": 19.0, "codex": 5.0}
+
+
 def test_quota_efficiency_reports_model_quota_and_integration_ready(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import contextlib
-    import sqlite3
-
-    from agent_toolkit._common import usage_observation
-
     homes = {name: tmp_path / name for name in ("state", "claude", "codex")}
     notes = tmp_path / "notes"
     since = "2026-12-06T00:00:00Z"
@@ -651,37 +693,13 @@ def test_quota_efficiency_reports_model_quota_and_integration_ready(
             _finalized(at_2, LANE, [WI_1, WI_2]),
         ],
     )
-    db_path = homes["state"] / "usage-observations.sqlite3"
-    with contextlib.closing(sqlite3.connect(db_path)) as db, db:
-        for command in usage_observation._SCHEMA.split(";"):
-            if command.strip():
-                db.execute(command)
-        t1 = datetime.datetime(2026, 12, 6, 0, 30, tzinfo=datetime.UTC).timestamp()
-        t2 = datetime.datetime(2026, 12, 6, 3, 0, tzinfo=datetime.UTC).timestamp()
-        t3 = datetime.datetime(2026, 12, 6, 5, 30, tzinfo=datetime.UTC).timestamp()
-        reset = datetime.datetime(2026, 12, 13, 0, 0, tzinfo=datetime.UTC).timestamp()
-        for seq, (stamp, reset_val, used) in enumerate(
-            [(t1, reset, 10.0), (t2, reset + 2.0, 12.0), (t3, reset + 1.0, 12.0)], 1
-        ):
-            payload = json.dumps(
-                {
-                    "window": {
-                        "engine": "codex",
-                        "account": "acct",
-                        "window_id": "codex:primary",
-                        "scope": "all",
-                        "contract": "pro",
-                        "duration_seconds": 604800.0,
-                        "resets_at": reset_val,
-                        "used_percent": used,
-                        "observed_at": stamp,
-                    }
-                }
-            )
-            db.execute(
-                "INSERT INTO history VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (seq, '["codex","acct","codex:primary","all"]', "codex", stamp, 1, seq, None, payload),
-            )
+    reset = _epoch(13, 0)
+    _observe(
+        homes["state"],
+        "codex",
+        "codex:primary",
+        [(_epoch(6, 0.5), reset, 10.0), (_epoch(6, 3), reset + 2.0, 12.0), (_epoch(6, 5.5), reset + 1.0, 12.0)],
+    )
     result = _run(homes, capsys, "period", "--wi-dir", str(notes), "--since", since, "--until", until)
     qe = result["quota_efficiency"]
     assert qe["adopted"] == 2

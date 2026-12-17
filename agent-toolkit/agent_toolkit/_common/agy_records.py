@@ -69,8 +69,8 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
             result.append(entry)
             continue
         if entry.get("method") == "session/update" or entry.get("type") == "agent_toolkit_input":
-            if normalized_acp := _normalize_acp_entry(entry, len(result)):
-                result.append(normalized_acp)
+            # 呼出元は元の行と順に対応付けるため、発話でない行も元のまま残す。  # pyfltr: allow-comment
+            result.append(_normalize_acp_entry(entry, len(result)) or entry)
             continue
         original = entry
         body = entry.get("step_update")

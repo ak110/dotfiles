@@ -138,15 +138,6 @@ class Wakes(Inbox):
             attempt["rotation"] == rotation["predecessor"] for attempt in st.wake_attempts.values()
         ):
             rotation = None
-        if rotation is not None:
-            note = rotation.get("note") or "（無し）"
-            line = f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。引き継ぎ: {note}"
-            if rotation.get("note"):
-                line += (
-                    "\n  初回に引き継ぎと新着の改善点を処置済みも含む受付（atk run-script improvement-intake -- list）"
-                    "と照合し、未登録分だけをcaptureし、未処置分をdecideする。"
-                )
-            lines.insert(0, line)
         cutoff, slot = process_loop_release.release_cutoff(now)
         cutoff_due = st.last_wake_at < cutoff <= now and not any(
             attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values()
@@ -165,7 +156,7 @@ class Wakes(Inbox):
                 lines.append(periodic_line(job, done))
                 if job.key == periodic.SHORTFALL_JOB:
                     lines += self.ops.throughput_shortfall(now)
-        tokens_over = context_policy.boundary_due(info.tokens)
+        tokens_over = context_policy.orchestrator_boundary_due(info.tokens)
         load_seen = self._load_notice(lines) if lines or loud else None
         if lines or loud:
             lines += [integration_line(*group) for group in self.ops.integration_queue()]
@@ -179,7 +170,7 @@ class Wakes(Inbox):
         )
         if token_notice:
             lines.append(
-                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
+                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.ORCHESTRATOR_BOUNDARY_TOKENS}を超えた。"
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
         probe = (
@@ -192,6 +183,14 @@ class Wakes(Inbox):
             lines.append("- 確認: 解放された会話が送信で再開できるかを確かめるために起こした。新しい契機は無い。")
         if not lines and not loud:
             return "continue"
+        if rotation is not None:
+            # 引き継ぎの全文は起動の依頼に載せたので、この行だけでは起こさない。  # pyfltr: allow-comment
+            note = rotation.get("note") or "（無し）"
+            lines.insert(
+                0,
+                f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。"
+                f"引き継ぎ（起動の依頼に載せた記録）: {note}",
+            )
         lines += [item_line(item) for item in waiting] + audits
         attempt = WakeAttempt(
             session=st.orchestrator,

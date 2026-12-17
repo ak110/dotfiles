@@ -5,7 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._common import agy_records, runtime_identity, session_cost, session_record_paths, transcript
+from agent_toolkit._common import (
+    agy_records,
+    runtime_identity,
+    session_cost,
+    session_record_data,
+    session_record_paths,
+    transcript,
+)
 
 
 @pytest.mark.parametrize("text_field", ["text", "text_delta"])
@@ -41,6 +48,26 @@ def test_acp_and_legacy_events_render_in_the_same_log() -> None:
         ("user", "継続の依頼"),
         ("assistant", "ACPの返却"),
     ]
+
+
+def test_lines_without_speech_keep_their_place(tmp_path: Path) -> None:
+    """発話でないACPの行を落とすと、行と対応付ける呼出元が記録全体を読めない。
+
+    2026年12月17日、この形の委譲ログがある期間で、`wi-stage-costs`の期間の集計が終了2で止まった。  pyfltr: allow-comment
+    """
+    plan = {"jsonrpc": "2.0", "method": "session/update", "params": {"update": {"sessionUpdate": "plan", "entries": []}}}
+    said = {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "返却"}}},
+    }
+    assert agy_records.normalize_entries([plan, said])[0] is plan
+    path = tmp_path / "log.jsonl"
+    path.write_text(f"{json.dumps(plan)}\n{json.dumps(said)}\n", encoding="utf-8")
+    records = session_record_data._load_records_checked(str(path)).records
+    assert records is not None
+    assert [record.line for record in records] == [1, 2]
+    assert records[1].entry["message"]["content"][0]["text"] == "返却"
 
 
 def test_native_records_preserve_original_and_hook_view(tmp_path: Path) -> None:
