@@ -237,6 +237,8 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
   画面以外の公開インターフェースの新設・変更があれば、usage-trialの要否の判定と、試行した場合は指摘ごとの採否と再試行の記録がある。
 - 採否と延期が確定し、`adopt`するWIの対応commitが統合先に残る（充足済みは、件名やメモでなく、対応commitが触れたファイルの以後の履歴に撤回や同じ箇所の書き換えがないか、完成条件の試験の現HEADでの成功で確かめる）。
   中断時の一時commitが含まれない。
+- 未完了のWIのtrailerを持つcommitを統合へ含める場合は、`延期adopt`、`上流待ちで差し戻す`、`途中成果を送って処理を続ける`、またはtrailerを外す扱いのいずれかを選ぶ。
+  具体的な書式とmanifestの記述は`agent-toolkit:process-wi/references/integration.md`「AWI終了区分」に従う。
 - 不具合単位を持つAWIは、`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3で照合した結果を採用メモで`## 処理結果`に残し、満たさなければ`adopt`しない（実行レビューを起動しない経路を含む）。
 - 警告（hookや検査が操作を止めずに出す指摘）を加えるか変えたAWIは、`adopt`の採用メモに`監視: source=<発火元>[,<発火元>...]`の行を残す（延期adoptの後の採用も同じ）。
   発火元は`atk run-script warning-count`の`--source`に渡す名前で、振り返りがこの行から発火を数える。
