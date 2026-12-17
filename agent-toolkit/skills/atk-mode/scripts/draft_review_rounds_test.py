@@ -327,6 +327,23 @@ def test_second_judgment_counts_findings_by_classification(tmp_path: Path) -> No
     assert result["second_classifications"] == {**_NO_CLASSIFICATIONS, "修正に起因": 1, "要求追加": 1, "区分なし": 3}
 
 
+def test_second_judgment_counts_classification_with_trailing_explanation(tmp_path: Path) -> None:
+    log = _Log(tmp_path / "parent.jsonl")
+    log.start("reviewer", subagent_md_path=_ROLE)
+    log.wait("reviewer", _judgment("/a.md", "修正要", "a"))
+    log.wait(
+        "reviewer",
+        _judgment("/a.md", "修正要", "a")
+        + "  未解決指摘: 2\n  指摘:\n"
+        + "  - 回収経路が1つ抜けている\n    区分: 修正に起因。前回の修正で書き直した反映内容1が見落としている。\n"
+        + "  - 冒頭の断定が残っている\n    区分: 前回から残存（原因分析28行目）\n",
+        day=27,
+    )
+    result = draft_review_rounds.period(log.collect(), _time(26), _time(27))
+    assert result["failed"] == 1
+    assert result["second_classifications"] == {**_NO_CLASSIFICATIONS, "修正に起因": 1, "前回から残存": 1}
+
+
 def test_second_judgment_with_only_added_requirements_is_excluded(tmp_path: Path) -> None:
     log = _Log(tmp_path / "parent.jsonl")
     log.start("reviewer", subagent_md_path=_ROLE)
