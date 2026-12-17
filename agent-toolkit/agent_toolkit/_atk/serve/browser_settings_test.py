@@ -158,8 +158,9 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await _open_setting(port)
     await playwright.async_api.expect(port.get_by_label("browser-test", exact=True)).to_have_attribute("inputmode", "numeric")
     await playwright.async_api.expect(port.get_by_text(re.compile("1[～〜]65535"))).to_have_count(0)
-    source = port.get_by_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）", exact=False)
+    source = port.get_by_text("実効値: 54001（環境変数）", exact=False)
     await playwright.async_api.expect(source).to_be_visible()
+    await playwright.async_api.expect(port).not_to_contain_text("AGENT_TOOLKIT_CONFIG_SERVE_PORT")
     await port.get_by_label("browser-test", exact=True).fill("65536")
     await port.get_by_role("button", name="保存").click()
     await playwright.async_api.expect(port.get_by_role("alert")).to_contain_text("65535")
@@ -183,7 +184,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await expect(port.get_by_label("browser-test", exact=True)).to_have_value("54002")
     await expect(port.get_by_role("alert")).to_have_count(0)
     port_note = port.locator(".settings-row-note")
-    await expect(port_note).to_contain_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）")
+    await expect(port_note).to_contain_text("実効値: 54001（環境変数）")
     assert config_settings.load_config()["serve_port"] == "54002"
     assert config.resolve_mutable_setting("serve_port") == "54001"
     await expect(port.locator(":scope > summary")).to_contain_text("54001")
@@ -198,7 +199,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
 @pytest.mark.cpu_limit(1.0, reason="実サーバーで既定値と異なる値と既定値の保存を往復させる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_saving_the_default_value_removes_the_saved_value(screen_harness: _ScreenHarness, mobile: bool) -> None:
-    # pyfltr: allow-comment 既定値へ戻すには既定値を入力して保存する。保存値か既定値かの区別は画面に出さない。
+    # pyfltr: allow-comment 既定値を入力して保存すると、実効値の由来が端末の設定から既定値へ変わる。
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     default = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
     expect = playwright.async_api.expect
@@ -213,15 +214,18 @@ async def test_saving_the_default_value_removes_the_saved_value(screen_harness: 
     row = page.locator('[data-setting="agents_concurrency"]')
     await _open_setting(row)
     note = row.locator(".settings-row-note")
-    await expect(note).to_be_hidden()
+    await expect(note).to_contain_text("由来: 端末の設定")
     await expect(row.get_by_role("button", name="既定値に戻す", exact=True)).to_have_count(0)
-    await expect(row).to_contain_text(f"既定値: {default}")
+    await expect(row.locator(".settings-default-value")).to_have_text(f"既定値: {default}")
+    assert await row.locator(".settings-default-value").evaluate(
+        "node => Boolean(node.compareDocumentPosition(node.nextElementSibling) & Node.DOCUMENT_POSITION_FOLLOWING)"
+    )
     field = row.get_by_label("browser-test", exact=True)
     await expect(field).to_have_value("2.5x")
     await field.fill(default)
     await row.get_by_role("button", name="保存").click()
     await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
-    await expect(note).to_be_hidden()
+    await expect(note).to_contain_text("由来: 既定値")
     await expect(field).to_have_value(default)
     assert "agents_concurrency" not in config_settings.load_config()
 
@@ -238,7 +242,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     config_usage.update_temporary("claude_code_mode", config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"], None)
     await page.goto(screen_harness.base_url + "/settings")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
-    for key, source in (("agents_concurrency", "AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY"), ("claude_code_mode", "一時指定")):
+    for key, source in (("agents_concurrency", "環境変数"), ("claude_code_mode", "一時指定")):
         row = page.locator(f'[data-setting="{key}"]')
         await _open_setting(row)
         note = row.locator(".settings-row-note")
@@ -252,15 +256,11 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     row = page.locator('[data-setting="agents_concurrency"]')
     await _open_setting(row)
-    await expect(row.locator(".settings-row-note")).to_have_text(
-        f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
-    )
+    await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
     await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
-    await expect(row.locator(".settings-row-note")).to_have_text(
-        f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
-    )
+    await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     assert "agents_concurrency" not in config_settings.load_config()
     await row.get_by_label("browser-test", exact=True).fill("2x")
     await row.get_by_role("button", name="保存").click()
@@ -268,9 +268,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
     await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
-    await expect(row.locator(".settings-row-note")).to_have_text(
-        f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
-    )
+    await expect(row.locator(".settings-row-note")).to_have_text(f"実効値: {concurrency}（環境変数）")
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
     await page.reload()
@@ -281,7 +279,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await row.get_by_role("button", name="保存").click()
     await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(row.get_by_role("alert")).to_have_count(0)
-    await expect(row.locator(".settings-row-note")).to_have_text("実効値: 3x（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）")
+    await expect(row.locator(".settings-row-note")).to_have_text("実効値: 3x（環境変数）")
     assert "agents_concurrency" not in config_settings.load_config()
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     await page.reload()
@@ -298,7 +296,71 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     for key in ("agents_concurrency", "claude_code_mode"):
         row = page.locator(f'[data-setting="{key}"]')
         await _open_setting(row)
-        await expect(row.locator(".settings-row-note")).to_be_hidden()
+        await expect(row.locator(".settings-row-note")).to_have_text("由来: 既定値")
+
+
+@pytest.mark.cpu_limit(1.0, reason="画面を320pxで描画し、既定値・不明な値・秘匿化した由来を照合する。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_provenance_keeps_unknown_values_and_sources_distinct(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = config_screen.settings_snapshot
+    unrecognized = "/synthetic/private/origin"
+
+    def snapshot(home: pathlib.Path) -> dict:
+        settings = original(home)
+        item = settings["settings"]["agents_concurrency"]
+        item["effective"] = None
+        item["source"] = unrecognized
+        return settings
+
+    monkeypatch.setattr(config_screen, "settings_snapshot", snapshot)
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("combobox", name="分類", exact=True).select_option(label="環境")
+    row = page.locator('[data-setting="agents_concurrency"]')
+    await _open_setting(row)
+    expect = playwright.async_api.expect
+    await expect(row.locator(".settings-default-value")).to_have_text(
+        f"既定値: {config_settings.MUTABLE_KEY_DEFAULTS['agents_concurrency']}"
+    )
+    await expect(row.locator(".settings-row-note")).to_have_text("実効値: 不明")
+    await expect(row).not_to_contain_text(unrecognized)
+    assert "agents_concurrency" not in config_settings.load_config()
+    assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("running", [None, 54001, 54002])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_serve_port_distinguishes_the_running_value_from_the_effective_setting(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, running: int | None
+) -> None:
+    settings = config_screen.settings_snapshot(tmp_path)
+    settings["settings"]["serve_port"].update(saved="54001", effective="54001", source="保存値")
+    raw_source = "/synthetic/private/start-origin"
+    settings["listen"] = {"serve_port": [running, raw_source]} if running is not None else {}
+    posts: list[str] = []
+
+    async def read_settings(route: playwright.async_api.Route) -> None:
+        if route.request.method != "GET":
+            posts.append(route.request.method)
+        await route.fulfill(json=settings)
+
+    page = screen_harness.page
+    await page.route("**/api/settings**", read_settings)
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    port = page.locator('[data-setting="serve_port"]')
+    await _open_setting(port)
+    expect = playwright.async_api.expect
+    note = port.locator(".settings-row-note")
+    if running is None:
+        await expect(note).to_have_text("由来: 端末の設定")
+    else:
+        await expect(note).to_have_text(f"実行中: {running} 実効値: 54001（端末の設定）")
+    await expect(port).not_to_contain_text(raw_source)
+    assert posts == []
 
 
 @pytest.mark.asyncio(loop_scope="session")

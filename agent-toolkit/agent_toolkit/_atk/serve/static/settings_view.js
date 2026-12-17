@@ -23,7 +23,29 @@ const GUIDE = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
 
 // 一時指定か環境変数が保存値と既定値より優先しているか。  pyfltr: allow-comment
 function overridden(item) {
-  return item.source === "一時指定" || Boolean(item.source?.startsWith("AGENT_TOOLKIT_CONFIG_"));
+  return ["一時指定", "環境変数"].includes(publicSource(item.source));
+}
+
+const sourceLabels = new Map([
+  ["一時指定", "一時指定"],
+  ["アカウントの設定", "アカウントの設定"],
+  ["共有", "共通設定"],
+  ["保存値", "端末の設定"],
+  ["省略時の値", "既定値"],
+]);
+
+function publicSource(source) {
+  if (typeof source === "string" && source.startsWith("AGENT_TOOLKIT_CONFIG_")) return "環境変数";
+  return sourceLabels.get(source) ?? "不明";
+}
+
+function accountOrigin(item) {
+  if (item.origin === "account") return "アカウントの設定";
+  return item.origin === "default" ? "既定値" : "不明";
+}
+
+function accountEffective(item) {
+  return ["true", "false"].includes(item.value) ? `${item.value}（${accountOrigin(item)}）` : "不明";
 }
 
 function reflection(key, item, data) {
@@ -238,17 +260,19 @@ export function createSettingsView({content, navigation, actions}) {
       remote.shared_identity === local.shared_identity && remote.settings?.[key]?.shared)));
   }
 
-  function hostUnavailable(row) {
+  function hostUnavailable(row, key) {
     const entry = state.entries.get(row.host);
     row.inputs = [];
     const value = row.element.querySelector(".settings-host-value");
     value.replaceChildren();
     if (!entry || entry.state === "loading" && !entry.data) {
       value.append(element("span", "取得中", "inline-loading"));
+      showNote(row, data("")?.settings?.[key]?.stage ? [] : ["由来: 不明"]);
       return true;
     }
     if (entry.state === "error" && !entry.data?.settings) {
       value.append(element("span", "取得できません", "settings-host-error"));
+      showNote(row, data("")?.settings?.[key]?.stage ? [] : ["由来: 不明"]);
       return true;
     }
     return false;
@@ -276,7 +300,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function fillSettingRow(row, key) {
-    if (hostUnavailable(row)) return;
+    if (hostUnavailable(row, key)) return;
     const item = data(row.host).settings[key];
     const value = row.element.querySelector(".settings-host-value");
     const notes = [];
@@ -286,6 +310,7 @@ export function createSettingsView({content, navigation, actions}) {
       value.append(element("span", "この端末のconfig.jsonに無効な値があります。端末の設定ファイルを修正してください。", "settings-host-error"));
     } else if (item.read_only) {
       value.append(element("span", valueLabel(key, item, item.effective)));
+      if (!item.stage) notes.push(...valueNotes(row, key, item));
     } else {
       const multiline = item.stage || item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
       const input = control(item.choices, multiline);
@@ -349,9 +374,14 @@ export function createSettingsView({content, navigation, actions}) {
     if (item.stage) return stageNotes(row, item);
     const notes = [];
     const running = row.host ? undefined : data("")?.listen?.[key];
-    if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
-    if (item.saved !== item.effective || overridden(item)) {
-      notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
+    const hasRunning = running?.[0] != null;
+    if (hasRunning) notes.push(`実行中: ${valueLabel(key, item, running[0])}`);
+    if (item.effective == null) {
+      notes.push("実効値: 不明");
+    } else if (hasRunning || item.saved !== item.effective || overridden(item)) {
+      notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${publicSource(item.source)}）`);
+    } else {
+      notes.push(`由来: ${publicSource(item.source)}`);
     }
     if (item.error) notes.push(item.error);
     return notes;
@@ -392,6 +422,27 @@ export function createSettingsView({content, navigation, actions}) {
     if (!sharedWith(key, "")) return state.names.map(name => [name, hostLabel(name)]);
     const others = state.names.filter(name => name && ready(name) && data(name).settings?.[key] && !sharedWith(key, name));
     return [["", "共通"], ...others.map(name => [name, `${name}（共有外）`])];
+  }
+
+  function showSharedPeerNotes(record, key, local) {
+    const rows = [];
+    if (sharedWith(key, "") && !local.stage && !local.secret) {
+      for (const host of state.names) {
+        if (!host || !ready(host) || !sharedWith(key, host)) continue;
+        const peer = data(host).settings[key];
+        if (peer.stage || peer.secret) continue;
+        const source = publicSource(peer.source);
+        if (peer.effective === local.effective && source === publicSource(local.source)) continue;
+        const effective = peer.effective == null ? "不明" : `${valueLabel(key, peer, peer.effective)}（${source}）`;
+        rows.push(element("li", `${hostLabel(host)}の実効値: ${effective}`));
+      }
+    }
+    setPeerNotes(record, rows);
+  }
+
+  function setPeerNotes(record, rows) {
+    record.peerNotes.replaceChildren(...rows);
+    record.peerNotes.hidden = !rows.length;
   }
 
   function hostSummary(values) {
@@ -444,11 +495,15 @@ export function createSettingsView({content, navigation, actions}) {
     const footer = element("div", "", "form-actions settings-form-actions");
     footer.append(outcome, submit);
     form.append(rows, footer);
-    body.append(description, form);
+    const defaultValue = element("p", "", "settings-default-value secondary-text");
+    defaultValue.hidden = true;
+    const peerNotes = element("ul", "", "settings-shared-peer-notes secondary-text");
+    peerNotes.hidden = true;
+    body.append(description, defaultValue, form, peerNotes);
     block.append(summary, body);
-    const record = {key, block, summary, current, unsaved, description, rows, form, footer, outcome, submit,
+    const record = {key, block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
       details: element("div", "", "settings-setting-details secondary-text"), hostRows: new Map(), searchText};
-    body.insertBefore(record.details, form.nextSibling);
+    body.append(record.details);
     record.collect = () => [...record.hostRows.values()];
     form.addEventListener("submit", event => {
       event.preventDefault();
@@ -475,10 +530,16 @@ export function createSettingsView({content, navigation, actions}) {
     return record;
   }
 
+  function showDefaultValue(record, key, item) {
+    const baseline = record.defaultValue;
+    baseline.hidden = Boolean(item.stage || item.secret || item.default === undefined);
+    baseline.textContent = baseline.hidden ? "" : `既定値: ${item.default == null ? "不明" : valueLabel(key, item, item.default)}`;
+  }
+
   function updateDetails(record, key, item) {
     const lines = [];
     if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
-    if (!item.stage && item.default !== undefined && (!item.secret || item.default)) lines.push(`既定値: ${item.default || "未指定"}`);
+    showDefaultValue(record, key, item);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);
@@ -512,6 +573,7 @@ export function createSettingsView({content, navigation, actions}) {
       } else refreshRowValues(row, key);
       place(record.rows, row.element, index);
     }
+    showSharedPeerNotes(record, key, local);
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
@@ -526,7 +588,7 @@ export function createSettingsView({content, navigation, actions}) {
       const id = usage?.accounts?.codex?.key;
       const item = usage?.account_settings?.codex?.find(item => item.key === key);
       if (!id || !item) continue;
-      // pyfltr: allow-comment 旧版の端末は現在のアカウントに絞った利用枠から名前を取る。
+      // pyfltr: allow-comment 旧版の端末は現在のアカウントの利用枠から名前を取る。
       const account = snapshot.usage?.find(window => window.engine === "codex")?.account;
       const name = snapshot.codex_account || (account ? "codex:" + account : hostLabel(host));
       if (!groups.has(id)) groups.set(id, {name, hosts: new Map()});
@@ -552,8 +614,17 @@ export function createSettingsView({content, navigation, actions}) {
         accounts.set(id, record);
       }
       // pyfltr: allow-comment 同じ共有先の同じアカウントは一度だけ書き、共有外の端末は個別に編集する。
+      showDefaultValue(record, key, data("").settings[key]);
       const shared = new Set([...hosts.keys()].filter(host => sharedWith("account_settings", host)));
       const first = shared.values().next().value;
+      const peerNotes = [];
+      const reference = first === undefined ? null : accountEffective(hosts.get(first));
+      for (const host of shared) {
+        if (host === first || !ready(host)) continue;
+        const effective = accountEffective(hosts.get(host));
+        if (effective !== reference) peerNotes.push(element("li", `${hostLabel(host)}の実効値: ${effective}`));
+      }
+      setPeerNotes(record, peerNotes);
       const values = [];
       for (const [host, item] of hosts) {
         if (shared.has(host) && host !== first) continue;
@@ -574,6 +645,8 @@ export function createSettingsView({content, navigation, actions}) {
         caption.textContent = caption.title = label;
         const saved = item.origin === "account" ? item.value : "";
         reconcileInputs(row, {raw: saved, fields: [saved], label: item.value});
+        const prefix = host === first && peerNotes.length ? `${hostLabel(host)}の` : "";
+        showNote(row, [`${prefix}実効値: ${accountEffective(item)}`]);
         place(record.rows, row.element, values.length - 1);
       }
       for (const [host, row] of record.hostRows) {
