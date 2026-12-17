@@ -866,6 +866,15 @@ class AgentsServerManager(manager_start.ManagerStart):
                         backend.interrupt(session),
                         timeout=max(0.0, delivery_deadline - loop.time()),
                     )
+                except SessionOwnerGoneError:
+                    if not session.terminal:
+                        session.clear_hold()
+                        session.status = "interrupted"
+                        session.error = None
+                        session.record_turn_completed()
+                    session.interrupt_requested = False
+                    session.touch()
+                    await self._notify_waiters()
                 except TimeoutError:
                     session.interrupt_requested = False
                     session.touch()
