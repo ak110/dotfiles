@@ -36,7 +36,8 @@ from agent_toolkit._common import session_registry, state_paths
     ],
 )
 def test_result_guidance_preserves_backend_availability_contract(engine: str, status: str, error: Any) -> None:
-    expected = session_handoff.availability_reason(engine, status, error) is not None
+    predecessor = state.SessionResumeState("predecessor", "", None, None, engine, status=status, error=error)
+    expected = session_handoff.availability_reason(predecessor) is not None
     action = handoff_next_action.result_next_action(
         {"session_id": "predecessor", "engine": engine, "status": status, "error": error}
     )

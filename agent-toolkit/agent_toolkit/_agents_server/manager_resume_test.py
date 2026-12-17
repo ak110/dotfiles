@@ -283,6 +283,7 @@ async def test_resumed_session_keeps_every_launch_info_item(
         "preferred_codex_quota": {"limit_type": "five_hour"},
         "effort_levels": ("low", "medium", "high"),
         "effort_history": (("2026-09-25T21:58:14+00:00", "low", "medium", "parent"),),
+        "model_output_observed": True,
     }
     assert set(launch_values) == {field.name for field in dataclasses.fields(session_registry.LaunchInfo)}
     async with _resume_test_manager(monkeypatch, tmp_path) as (manager, writer):

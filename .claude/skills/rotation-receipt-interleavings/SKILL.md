@@ -1,5 +1,5 @@
 ---
-verified-digest: b2b526f17f63d73536f491bef58c6fd471b7695d3654740eb23a9a1dde55ed60
+verified-digest: 005e1e6c1e65e9c5f91ce4010d17ba475e2f189aba8f83ceeb2fd8791c7fa49b
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -74,6 +74,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 2026年12月17日、`handoff_from`失敗時の`pending`予約解放（WI 20261215-114755-001）と`start_status`の引き継ぎ確認の所有者範囲の共用（WI 20261215-120400-001）の後に上の3コマンドと変異2件を実行した。
 到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
 後任予約の失敗時解放と`start_status`の所有者確認はモデルの外で、`_agents_server/service_handoff_successor_test.py`と`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
+2026年12月18日、登録簿の起動情報の統合で出力の観測を引き継ぐ変更（WI 20261217-234844-004）の後に上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
 
 ## 検査が働く証拠
 
