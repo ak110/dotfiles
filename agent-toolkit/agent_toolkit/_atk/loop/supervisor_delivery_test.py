@@ -350,7 +350,7 @@ def test_worker_ends_survive_journal_compaction_during_a_long_turn(tmp_path: pat
     text = ops.sent[-1][1]
     assert "worker-a" in text and "worker-b" in text
     kept = [line.rsplit("本文 ", 1)[1] for line in text.splitlines() if "担当 worker-a " in line]
-    assert pathlib.Path(kept[0]).read_text(encoding="utf-8") == "worker-aの報告", "畳まれた後も本文を読める"
+    assert pathlib.Path(kept[0]).read_text(encoding="utf-8") == "続行できない区分: worker-aの報告", "畳まれた後も本文を読める"
 
 
 def test_lines_compacted_before_ingestion_are_reported(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -544,10 +544,10 @@ def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(
     supervisor, orchestrator = _started(tmp_path, ops)
     assert set(NOTICES) == set(periodic.KEYS)
     monkeypatch.setitem(NOTICES, "queue", ("変更した題名", "変更した案内"))
-    interval = periodic.JOBS[0].interval
-    supervisor.step(NOW + interval - 1, "gen-1")
+    standalone = periodic.JOBS[0].interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    supervisor.step(NOW + standalone - 1, "gen-1")
     assert not ops.sent, "期限前はturnの途中へ割り込まない"
-    supervisor.step(NOW + interval, "gen-1")
+    supervisor.step(NOW + standalone, "gen-1")
     assert len(ops.sent) == 1 and ops.sent[0][0] == orchestrator
     assert _periodic_keys(ops.sent[0][1]) == _HALF_HOURLY, "同時に期限を過ぎた仕事は1通にまとめる"
     lines = [line for line in ops.sent[0][1].splitlines() if "定期: " in line]
@@ -559,9 +559,9 @@ def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(
     assert set(supervisor.state.periodic_sent) == set(_HALF_HOURLY), "配送を記録し、実施済みにはしない"
     assert periodic.read(tmp_path / "supervisor") == {}
 
-    supervisor.step(NOW + 2 * interval - 1, "gen-1")
+    supervisor.step(NOW + 2 * standalone - 1, "gen-1")
     assert len(ops.sent) == 1, "届け済みで未実施の仕事は、再通知の間隔より早く送り直さない"
-    supervisor.step(NOW + 2 * interval, "gen-1")
+    supervisor.step(NOW + 2 * standalone, "gen-1")
     assert len(ops.sent) == 2 and _periodic_keys(ops.sent[1][1]) == _HALF_HOURLY
 
 
@@ -569,17 +569,17 @@ def test_a_recorded_periodic_job_does_not_interrupt_a_busy_orchestrator_before_i
     tmp_path: pathlib.Path, ops: FakeOps
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    interval = periodic.JOBS[0].interval
+    standalone = periodic.JOBS[0].interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
     periodic.record(tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + 60)
-    supervisor.step(NOW + interval, "gen-1")
-    assert not ops.sent, "実施を記録した仕事は、記録から間隔が過ぎるまで起こさない"
-    supervisor.step(NOW + 60 + interval, "gen-1")
+    supervisor.step(NOW + standalone, "gen-1")
+    assert not ops.sent, "実施を記録した仕事は、記録から数えた期限まで起こさない"
+    supervisor.step(NOW + 60 + standalone, "gen-1")
     assert len(ops.sent) == 1 and _periodic_keys(ops.sent[0][1]) == _HALF_HOURLY
 
 
 def test_a_failed_periodic_send_during_a_turn_is_retried_after_the_retry_interval(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, _ = _started(tmp_path, ops)
-    due = NOW + periodic.JOBS[0].interval
+    due = NOW + periodic.JOBS[0].interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
     ops.replies.append(supervisor_records.SEND_FAILED)
     supervisor.step(due, "gen-1")
     assert not ops.sent and not supervisor.state.periodic_sent, "届かなかった仕事は配送済みにしない"
@@ -596,7 +596,7 @@ def test_long_periodic_jobs_use_separate_deadlines(tmp_path: pathlib.Path, ops: 
         (12, ["operations", "glatasks"]),
         (24, ["operations", "glatasks", "followup", "efficiency"]),
     ]:
-        now = NOW + hour * 3600
+        now = NOW + hour * 3600 + supervisor_records.DELIVERY_DEADLINE_SECONDS
         if hour >= 12:
             periodic.record(tmp_path / "supervisor", orchestrator, ["operations"], at=now - 3 * 3600)
         periodic.record(tmp_path / "supervisor", orchestrator, _HALF_HOURLY, at=now - 10)
@@ -617,7 +617,7 @@ def test_the_efficiency_check_comes_early_while_the_weekly_quota_is_pressed(
     """週次枠が尽きそうな間は、消費の偏りの点検を24時間待たずに行う。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
-    early = NOW + periodic.PRESSED_EFFICIENCY_SECONDS
+    early = NOW + periodic.PRESSED_EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS
     others = [key for key in periodic.KEYS if key != "efficiency"]
     periodic.record(directory, orchestrator, ["efficiency"], at=NOW)
     periodic.record(directory, orchestrator, others, at=early - 10)
@@ -633,7 +633,7 @@ def test_unfinished_job_is_delivered_again(tmp_path: pathlib.Path, ops: FakeOps,
     """照会できなかった仕事だけを未完にし、次の通知で同じ操作を再開できることを確かめる。  pyfltr: allow-comment"""
     supervisor, session = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
-    interval = next(job.interval for job in periodic.JOBS if job.key == key)
+    interval = next(job.interval for job in periodic.JOBS if job.key == key) + supervisor_records.DELIVERY_DEADLINE_SECONDS
     due = NOW + interval
     supervisor.step(due, "gen-1")
     assert key in _periodic_keys(ops.sent[-1][1])
@@ -715,7 +715,7 @@ def test_current_orchestrator_unconfirmed_wake_releases_only_periodic_after_turn
     tmp_path: pathlib.Path, ops: FakeOps
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    due_at = NOW + periodic.INTERVAL_SECONDS + 10
+    due_at = NOW + periodic.INTERVAL_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS + 10
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
     ops.replies = ["timeout"]

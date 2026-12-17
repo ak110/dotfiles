@@ -12,7 +12,7 @@ from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import periodic, snapshot
+from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records
 from agent_toolkit._atk.loop.runner import AgentsOperations
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes, write_wi
@@ -454,10 +454,11 @@ def test_integrating_lane_after_releasing_leases_is_counted_as_active(
 def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathlib.Path) -> None:
     """未達の伝言が0件でも、単独で起こす期限を過ぎた定期の仕事を配送と同じ定義で示す。  pyfltr: allow-comment"""
     interval = periodic.JOBS[0].interval
+    standalone = interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
     origin = 1000.0
     state = {"pending": [], "periodic_origin": origin, "periodic_sent": {"queue": origin + interval}}
     (tmp_path / periodic.FILE).write_text(json.dumps({"alerts": {"at": origin + 600, "session_id": "orch"}}), encoding="utf-8")
-    now = origin + interval + 300
+    now = origin + standalone + 300
     summary = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001
     assert summary["oldest_pending_age_seconds"] is None
     assert summary["overdue_periodic"] == [
@@ -466,12 +467,12 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
         {"job": "report", "overdue_seconds": 300, "delivered_unperformed": False},
     ], "実施を記録した仕事と、届け済みで再通知の間隔内の仕事は含めない"
     assert summary["periodic_in_flight"] == []
-    renotify = snapshot._supervisor_summary(tmp_path, state, origin + 2 * interval + 60)  # noqa: SLF001
+    renotify = snapshot._supervisor_summary(tmp_path, state, origin + interval + standalone + 60)  # noqa: SLF001
     assert {"job": "queue", "overdue_seconds": 60, "delivered_unperformed": True} in renotify["overdue_periodic"], (
         "配送済みで実施の記録が無い仕事は、再通知の期限の超過として届いていない仕事と区別する"
     )
 
-    before = snapshot._supervisor_summary(tmp_path, state, origin + interval - 1)  # noqa: SLF001
+    before = snapshot._supervisor_summary(tmp_path, state, origin + standalone - 1)  # noqa: SLF001
     assert before["overdue_periodic"] == []
     pending = {"dotfiles-update": None, "publication": None, "report": None}
     in_flight = {**state, "wake_attempts": {"w-1": {"periodic": pending}}}

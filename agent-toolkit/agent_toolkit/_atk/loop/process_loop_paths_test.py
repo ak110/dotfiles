@@ -123,7 +123,7 @@ def _atk(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str]
 @pytest.fixture(name="agents")
 def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
     body = tmp_path / "worker-result.md"
-    body.write_text("lane-01の実装を終えた", encoding="utf-8")
+    body.write_text("続行できない区分: owner_input", encoding="utf-8")
     agents = _Agents(
         [
             {
@@ -267,7 +267,7 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
         results["direct"] = _atk(["lane", "list"], capsys)
         results["handoff"] = _atk(["wi", "process-loop", "handoff", "--file", str(note)], capsys)
         report = tmp_path / "new.md"
-        report.write_text("状態: completed\n気付いた改善点: 検査が遅い", encoding="utf-8")
+        report.write_text("続行できない区分: owner_input\n気付いた改善点: 検査が遅い", encoding="utf-8")
         agents.entries.append(
             {
                 "seq": 2,

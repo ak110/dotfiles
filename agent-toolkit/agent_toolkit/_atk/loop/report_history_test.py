@@ -3,7 +3,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import cli, periodic, report_history
+from agent_toolkit._atk.loop import cli, periodic, report_history, supervisor_records
 
 
 def test_reports_survive_rotation_and_retries(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -51,7 +51,7 @@ def test_broken_periodic_record_does_not_silence_a_job(tmp_path: pathlib.Path, j
     (tmp_path / "state.json").write_text('{"orchestrator":"current"}', encoding="utf-8")
     (tmp_path / periodic.FILE).write_text("{", encoding="utf-8")
     assert periodic.read_observed(tmp_path) is None
-    now = job.interval + 1
+    now = job.interval + supervisor_records.DELIVERY_DEADLINE_SECONDS + 1
     assert job in [item.job for item in periodic.due_jobs(periodic.read(tmp_path), {}, 0, [], now) if item.standalone]
     periodic.record(tmp_path, "current", [job.key], now)
     assert periodic.read_observed(tmp_path) == {job.key: now}
