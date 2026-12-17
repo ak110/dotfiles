@@ -151,7 +151,8 @@ def test_snapshot_and_queue_choose_the_same_latest_integration(
     orchestrator = sv.state.orchestrator
     assert orchestrator is not None
     ops.status[orchestrator] = "running"
-    periodic.record(directory, orchestrator, list(periodic.KEYS), at=now - periodic.INTERVAL_SECONDS)
+    recorded = now - periodic.INTERVAL_SECONDS - supervisor.DELIVERY_DEADLINE_SECONDS
+    periodic.record(directory, orchestrator, list(periodic.KEYS), at=recorded)
     ops.end("worker", recipient=sv.state.supervisor_id)
     sv.step(now - 1, "gen-1")
     assert not ops.sent

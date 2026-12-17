@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
-from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, periodic_line
+from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, periodic_line, read_body, report_paths
 from agent_toolkit._atk.loop.supervisor_records import (
+    AUDIT_URGENT,
     DELIVERED,
     DELIVERY_DEADLINE_SECONDS,
     IN_TURN_RETRY_SECONDS,
@@ -25,11 +27,33 @@ from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import context_policy, progress_service_load
 
 WAKE_RECEIPT = "wake_receipt"
+_BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
-def _can_wait(item: Mapping[str, Any], now: float) -> bool:
-    """報告済みの内容だけの終了で、まだ単独で起こす期限に達していないか。  pyfltr: allow-comment"""
-    return bool(item.get("repeat")) and now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS
+def _urgent(item: Mapping[str, Any], reported: Container[str]) -> bool:
+    """届いたらすぐに起こす項目か。急がないのは、正常に終わった担当と、重要の印のない監査の結果だけ。  pyfltr: allow-comment
+
+    通知は委譲元の判断が要る事項に限る契約なので、終了と同じ回収で届いた通知も急ぐ。
+    レーンの報告は通知で届くが、`atk lane report`が通知を保存できなければ終了の本文だけで届く。
+    `reported`（通知で取り込み済みの報告のパス）にない報告を指す終了は、その報告として急ぐ。
+    """
+    if "audit" in item:
+        return AUDIT_URGENT in item["audit"]
+    if "status" not in item:
+        return True
+    body = read_body(item.get("body")) or ""
+    return (
+        item["status"] != "completed"
+        or "notices" in item
+        or "diagnostic" in item
+        or _BLOCKED.search(body) is not None
+        or any(path not in reported for path in report_paths(body))
+    )
+
+
+def _can_wait(item: Mapping[str, Any], now: float, reported: Container[str]) -> bool:
+    """急がない項目で、まだ単独で起こす期限に達していないか。  pyfltr: allow-comment"""
+    return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item, reported)
 
 
 class Wakes(Inbox):
@@ -127,26 +151,18 @@ class Wakes(Inbox):
         # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
         # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
         # 伝言のない結果だけでは起こさない。  # pyfltr: allow-comment
-        # 報告済みの内容だけの終了も、期限までは単独で起こさず、他の契機の伝言に添える。  # pyfltr: allow-comment
-        waiting = [item for item in items if _can_wait(item, now)]
+        # 急がない項目も、期限までは単独で起こさず、他の契機の伝言に添える。  # pyfltr: allow-comment
+        # 起こすたびに会話全体を読み直すため、1件ずつ起こすより1回にまとめるほうが安い。  # pyfltr: allow-comment
+        waiting = [item for item in items if _can_wait(item, now, st.reported)]
         shown: set[str] = set()
         lines = [item_line(item, shown) for item in items if "audit" not in item and item not in waiting]
         audits = [item_line(item) for item in items if "audit" in item]
-        loud = any("audit" in item and not item.get("quiet") for item in items)
+        loud = any("audit" in item and not item.get("quiet") and item not in waiting for item in items)
         rotation = st.rotation_notice
         if rotation is not None and any(
             attempt["rotation"] == rotation["predecessor"] for attempt in st.wake_attempts.values()
         ):
             rotation = None
-        if rotation is not None:
-            note = rotation.get("note") or "（無し）"
-            line = f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。引き継ぎ: {note}"
-            if rotation.get("note"):
-                line += (
-                    "\n  初回に引き継ぎと新着の改善点を処置済みも含む受付（atk run-script improvement-intake -- list）"
-                    "と照合し、未登録分だけをcaptureし、未処置分をdecideする。"
-                )
-            lines.insert(0, line)
         cutoff, slot = process_loop_release.release_cutoff(now)
         cutoff_due = st.last_wake_at < cutoff <= now and not any(
             attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values()
@@ -165,7 +181,7 @@ class Wakes(Inbox):
                 lines.append(periodic_line(job, done))
                 if job.key == periodic.SHORTFALL_JOB:
                     lines += self.ops.throughput_shortfall(now)
-        tokens_over = context_policy.boundary_due(info.tokens)
+        tokens_over = context_policy.orchestrator_boundary_due(info.tokens)
         load_seen = self._load_notice(lines) if lines or loud else None
         if lines or loud:
             lines += [integration_line(*group) for group in self.ops.integration_queue()]
@@ -179,12 +195,13 @@ class Wakes(Inbox):
         )
         if token_notice:
             lines.append(
-                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
+                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.ORCHESTRATOR_BOUNDARY_TOKENS}を超えた。"
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
         probe = (
             not lines
             and not loud
+            and not any(deliverable(item) for item in waiting)
             and info.status is None
             and not any(attempt["session"] == st.orchestrator for attempt in st.wake_attempts.values())
         )
@@ -192,7 +209,15 @@ class Wakes(Inbox):
             lines.append("- 確認: 解放された会話が送信で再開できるかを確かめるために起こした。新しい契機は無い。")
         if not lines and not loud:
             return "continue"
-        lines += [item_line(item) for item in waiting] + audits
+        if rotation is not None:
+            # 引き継ぎの全文は起動の依頼に載せたので、この行だけでは起こさない。  # pyfltr: allow-comment
+            note = rotation.get("note") or "（無し）"
+            lines.insert(
+                0,
+                f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。"
+                f"引き継ぎ（起動の依頼に載せた記録）: {note}",
+            )
+        lines += [item_line(item, shown) for item in waiting if "audit" not in item] + audits
         attempt = WakeAttempt(
             session=st.orchestrator,
             items=[item["id"] for item in items],

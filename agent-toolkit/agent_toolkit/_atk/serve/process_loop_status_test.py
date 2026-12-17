@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import subprocess
+import types
 from typing import Any
 
 import pytest
@@ -460,6 +461,30 @@ def test_verdict_counts_supply_shortage_without_old_work_as_keeping_up() -> None
     assert status.backlog([], frozenset(), ({}, {}), None, 0.0) is None
     assert status.target_text(12, 0) == f"目標{cap}件、積み残し0件（供給分を処理済み）"
     assert status.target_text(12, None) == f"目標{cap}件、積み残し未確認（判定できない）"
+
+
+@pytest.mark.parametrize(
+    ("guard", "kind", "stale", "pressed"),
+    [
+        ("週次枠の保護（理由 閾値）", "sufficient", False, True),
+        (False, "exhausted", False, True),
+        (False, "reached", False, True),
+        (False, "sufficient", False, False),
+        (None, "exhausted", True, False),
+        (None, "missing", False, False),
+    ],
+)
+def test_quota_is_pressed_when_starts_stop_or_it_will_run_out(
+    monkeypatch: pytest.MonkeyPatch, guard: str | bool | None, kind: str, stale: bool, pressed: bool
+) -> None:
+    """保護が働いていなくても尽きる見込みなら真、観測が古い時は偽とする。
+
+    保護を外した間の使いすぎを24時間見逃すことと、古い観測で効率の点検を6時間ごとに繰り返すことを防ぐ。  pyfltr: allow-comment
+    """
+    monkeypatch.setattr(status, "claude_guard_state", lambda _now: guard)
+    monkeypatch.setattr(status.claude_quota_guard, "observed", lambda *, now: ({}, types.SimpleNamespace(kind=kind)))
+    monkeypatch.setattr(status.claude_quota_guard, "stale", lambda _window, *, now: stale)
+    assert status.claude_quota_pressed(0.0) is pressed
 
 
 def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason() -> None:

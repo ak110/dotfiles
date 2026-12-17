@@ -10,8 +10,16 @@ import pathlib
 import sqlite3
 from typing import Any
 
-from agent_toolkit._common import model_pricing
+from agent_toolkit._common import display_time, model_pricing
 from wi_stage_costs_records import _LANE_ROLE, _cached, _children, _parse_time, _Session, _Usage
+
+WEEKLY_TARGET = 900
+"""1週間に処理し続ける採用の目標（マージ用を含む）。週の枠で続けられる1件あたりの費用の分母。
+
+2026年のW44〜W51に投入されたAWIの最多が週889件（W50）、落ち着いていたW44〜W47が351〜429件だったことから決めた。
+混んだ時にさばく速さの目標（`process_loop_status.TARGET_REGULAR_3H`）とは別の値である。
+pyfltr: allow-comment
+"""
 
 FIRST_TURN = "起動した最初のturn"
 """オーケストレーターの会話の最初のturn。前任の作業を読み直す、交代の立ち上げの費用を示す。  pyfltr: allow-comment"""
@@ -164,6 +172,90 @@ def period_price(
     }
 
 
+def _quota_rows(api_cost: dict[str, Any], weekly_used: dict[str, float]) -> list[str]:
+    """週枠ごとに、目標の件数を1週間続けられる1件あたりの費用と、期間の実績を並べる。  pyfltr: allow-comment
+
+    枠の大きさは期間の費用と消費から求めるため、契約を変えた後も値を直さずに使える。
+    """
+    spent: dict[str, float] = collections.defaultdict(float)
+    for model, stats in api_cost["by_model"].items():
+        bucket = _quota_bucket_for_model(str(model))
+        if bucket:
+            spent[bucket] += stats.get("known_usd", 0.0)
+    adopted = _all_adopted(api_cost)
+    used_by_bucket = {bucket: weekly_used.get(bucket, 0.0) for bucket in spent}
+    limits = {
+        bucket: usd / used_by_bucket[bucket] * 100 / WEEKLY_TARGET for bucket, usd in spent.items() if used_by_bucket[bucket]
+    }
+
+    def row(name: str, used: str, usd: float, limit: float | None) -> str:
+        actual = usd / adopted if adopted else None
+        cells = [
+            used,
+            f"{usd:.2f}",
+            "不明" if limit is None else f"{limit:.2f}",
+            "不明" if actual is None else f"{actual:.2f}",
+            f"{actual / limit:.1f}倍" if actual is not None and limit else "不明",
+        ]
+        return f"| {name} | {' | '.join(cells)} |"
+
+    rows = [
+        row(bucket, f"{used_by_bucket[bucket]:.1f}%" if used_by_bucket[bucket] else "不明", usd, limits.get(bucket))
+        for bucket, usd in sorted(spent.items(), key=lambda item: -item[1])
+    ]
+    return [*rows, row("合計", "", sum(spent.values()), sum(limits.values()) or None)]
+
+
+def _all_adopted(api_cost: dict[str, Any]) -> int | None:
+    """期間内の全ての採用。代表へまとめた分など、レーンを1つに決められない採用も費用の成果に数える。  pyfltr: allow-comment"""
+    return None if api_cost["adopted"] is None else api_cost["adopted"] + len(api_cost["unassigned_adoptions"])
+
+
+def cost_table(
+    api_cost: dict[str, Any], weekly_used: dict[str, float], since: datetime.datetime, until: datetime.datetime
+) -> str:
+    """週枠別・役割別・契機別の費用を、費用の大きい順の表にする。  pyfltr: allow-comment
+
+    JSONの全体は数百KBになり、一部の値だけを読んで他の役割の費用を見落とせるため、全役割を1画面に収める。
+    """
+    known = api_cost["known_usd"]
+    adopted = _all_adopted(api_cost)
+
+    def share(value: float) -> str:
+        return f"{value / known:.1%}" if known else "不明"
+
+    def per_adopted(value: float) -> str:
+        return f"{value / adopted:.2f}" if adopted else "不明"
+
+    lines = [
+        f"期間: {display_time.format_display_time(since.timestamp())}〜{display_time.format_display_time(until.timestamp())}",
+        f"合計（API換算）: {known:.2f}ドル、採用: {'不明' if adopted is None else adopted}件",
+    ]
+    if not api_cost["known_usd_by_role"]:
+        lines.append("このホストに、期間内のprocess-loopの記録がない。process-loopを動かしているホストで実行する")
+    if api_cost["missing_sessions"] or api_cost["pruned"]:
+        pruned = "、保持期間を過ぎたオーケストレーターの世代を含まない" if api_cost["pruned"] else ""
+        lines.append(f"欠測: 費用を読めない会話{len(api_cost['missing_sessions'])}件{pruned}。合計と割合は読めた分だけを示す")
+    lines += [
+        "",
+        f"| 週枠 | 期間の消費 | ドル | 週{WEEKLY_TARGET}件を続けられる1件あたりドル | 採用1件あたりドル | 実績÷続けられる額 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        *_quota_rows(api_cost, weekly_used),
+    ]
+    lines += ["", "| 役割 | ドル | 割合 | 採用1件あたりドル |", "| --- | ---: | ---: | ---: |"]
+    for role, usd in sorted(api_cost["known_usd_by_role"].items(), key=lambda item: -item[1]):
+        lines.append(f"| {role} | {usd:.2f} | {share(usd)} | {per_adopted(usd)} |")
+    lines += [
+        "",
+        "| オーケストレーターを起こした契機 | turn | 応答 | 1応答の平均文脈 | ドル | 割合 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for kind, row in api_cost["orchestrator_wakes"].items():
+        usd, context = row["known_usd"], row["mean_context_tokens"]
+        lines.append(f"| {kind} | {row['turns']} | {row['responses']} | {context:,.0f} | {usd:.2f} | {share(usd)} |")
+    return "\n".join(lines)
+
+
 def _quota_bucket_for_window(window: dict[str, Any]) -> str | None:
     engine = window.get("engine")
     window_id = str(window.get("window_id") or "")
@@ -204,22 +296,27 @@ def weekly_quota_percent_used(
     since: datetime.datetime,
     until: datetime.datetime,
 ) -> dict[str, float]:
-    """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット別に集計する。  pyfltr: allow-comment"""
+    """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット別に集計する。
+
+    同じアカウントの同じ枠を別の識別子で読んだ値は、重ねて数えないよう大きい方を使う。
+    リセット時刻が変わらない間の値の低下は読み取りの揺れとして扱い、消費に数えない。
+    pyfltr: allow-comment
+    """
     if state_dir is None:
         return {}
     db_path = state_dir / "usage-observations.sqlite3"
     if not db_path.exists():
         return {}
-    series: dict[tuple[str, str], list[tuple[float, float | None, float]]] = collections.defaultdict(list)
+    series: dict[tuple[str, str, str], list[tuple[float | None, float]]] = collections.defaultdict(list)
     try:
         with contextlib.closing(sqlite3.connect(db_path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
             rows = db.execute(
-                "SELECT identity, stamp, payload FROM history WHERE stamp >= ? AND stamp <= ? ORDER BY stamp ASC, seq ASC",
+                "SELECT identity, payload FROM history WHERE stamp >= ? AND stamp <= ? ORDER BY stamp ASC, seq ASC",
                 (since.timestamp(), until.timestamp()),
             ).fetchall()
     except sqlite3.Error, OSError:
         return {}
-    for identity, stamp, raw in rows:
+    for identity, raw in rows:
         try:
             payload = json.loads(raw)
         except ValueError:
@@ -233,23 +330,28 @@ def weekly_quota_percent_used(
             continue
         resets_at = window.get("resets_at")
         reset_val = float(resets_at) if isinstance(resets_at, int | float) and not isinstance(resets_at, bool) else None
-        series[(bucket, str(identity))].append((float(stamp), reset_val, float(used)))
-    totals: dict[str, float] = {}
-    for (bucket, _identity), points in series.items():
+        series[(bucket, str(window.get("account")), str(identity))].append((reset_val, float(used)))
+    by_account: dict[tuple[str, str], float] = {}
+    for (bucket, account, _identity), points in series.items():
         if len(points) < 2:
             continue
         consumed = 0.0
-        prev_reset, prev_used = points[0][1], points[0][2]
-        for _stamp, reset_val, used in points[1:]:
-            reset_jumped = reset_val is not None and prev_reset is not None and reset_val - prev_reset > 3600.0
-            if reset_jumped or used < prev_used:
+        prev_reset, peak = points[0]
+        for reset_val, used in points[1:]:
+            renewed = reset_val - prev_reset > 3600.0 if reset_val is not None and prev_reset is not None else used < peak
+            if renewed:
                 # 週枠がリセットされた後は新しい枠の0%からの消費として加算する。  pyfltr: allow-comment
                 consumed += max(0.0, used)
+                peak = used
             else:
-                consumed += used - prev_used
-            prev_reset, prev_used = reset_val, used
-        totals[bucket] = round(totals.get(bucket, 0.0) + consumed, 3)
-    return totals
+                consumed += max(0.0, used - peak)
+                peak = max(peak, used)
+            prev_reset = reset_val
+        by_account[(bucket, account)] = max(by_account.get((bucket, account), 0.0), consumed)
+    totals: dict[str, float] = collections.defaultdict(float)
+    for (bucket, _account), consumed in by_account.items():
+        totals[bucket] += consumed
+    return {bucket: round(consumed, 3) for bucket, consumed in totals.items()}
 
 
 def quota_efficiency(

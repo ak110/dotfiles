@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import pytest
 from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._testing.session_evidence_support import write_jsonl
+from wi_stage_costs_period import cost_table
 from wi_stage_costs_records import wake_kind
 from wi_stage_costs_test import ORCHESTRATOR, SUPERVISOR, _run
 
@@ -25,7 +27,8 @@ _REPEATED = supervisor_lines.item_line(
         (["- [end-2] 担当 a", "    - [notice-9] 本文の引用"], "担当の終了だけ"),
         (["- 定期: queue", "- [audit-3] 監査役の結果。伝言は無い。"], "定期の仕事だけ"),
         (["- [audit-3] 監査役の伝言。処置する"], "監査役の伝言だけ"),
-        (["- 交代: 前任", "- [msg-1] ユーザー"], "引き継ぎの受領"),
+        (["- 交代: 前任", "- [msg-1] ユーザー"], "ユーザーの伝言・回答"),
+        (["- 交代: 前任"], "引き継ぎの受領だけ"),
         (["- [msg-1] ユーザー", "- [end-2] 担当 a"], "ユーザーの伝言・回答"),
         (["- [release-1] ユーザーが伝言を取り消した", "- 定期: queue"], "ユーザーの伝言・回答"),
         (["- 定期: queue", _REPEATED], "定期の仕事だけ"),
@@ -86,3 +89,39 @@ def test_period_splits_the_orchestrator_cost_by_wake(tmp_path: pathlib.Path, cap
     }
     assert list(wakes)[0] == "定期の仕事だけ", "費用の大きい順に並べる"
     assert sum(row["known_usd"] for row in wakes.values()) == pytest.approx(api["known_usd_by_role"]["オーケストレーター"])
+
+
+def test_the_table_names_every_role_in_cost_order() -> None:
+    """点検がJSONの一部だけを読んで、オーケストレーター自身の費用を見落とさないための表。  pyfltr: allow-comment"""
+    wake = {"turns": 2, "responses": 10, "mean_context_tokens": 150_000, "known_usd": 20.0}
+    api = {
+        "known_usd": 80.0,
+        "known_usd_by_role": {"監査役": 5.0, "オーケストレーター": 30.0, "実装": 45.0},
+        "adopted": 9,
+        "unassigned_adoptions": ["20261216-000000-001.md"],
+        "missing_sessions": ["lost"],
+        "pruned": True,
+        "orchestrator_wakes": {"担当の通知": wake},
+        "by_model": {
+            "claude-opus-5-5": {"known_usd": 50.0},
+            "claude-sonnet-5-5": {"known_usd": 10.0},
+            "gpt-6.3-astra": {"known_usd": 20.0},
+        },
+    }
+    since = datetime.datetime(2026, 12, 16, 1, tzinfo=datetime.UTC)
+    table = cost_table(api, {"claude": 20.0}, since, since + datetime.timedelta(days=1)).splitlines()
+    # 60ドルで20%を使ったので枠は300ドル。900件で割ると1件0.33ドル、実績は60ドル÷全採用10件。  pyfltr: allow-comment
+    assert "| claude | 20.0% | 60.00 | 0.33 | 6.00 | 18.0倍 |" in table
+    assert "| codex | 不明 | 20.00 | 不明 | 2.00 | 不明 |" in table
+    assert "| 合計 |  | 80.00 | 0.33 | 8.00 | 24.0倍 |" in table
+    assert "| 実装 | 45.00 | 56.2% | 4.50 |" in table
+    roles = [line.split(" | ")[0] for line in table if line.startswith(("| 実装", "| オーケストレーター |", "| 監査役"))]
+    assert roles == ["| 実装", "| オーケストレーター", "| 監査役"]
+    assert "| 担当の通知 | 2 | 10 | 150,000 | 20.00 | 25.0% |" in table
+    assert any(line.startswith("欠測: 費用を読めない会話1件、保持期間") for line in table)
+    assert not any("process-loopの記録がない" in line for line in table)
+
+    empty = {**api, "known_usd": 0.0, "known_usd_by_role": {}, "adopted": None, "orchestrator_wakes": {}, "by_model": {}}
+    shown = cost_table(empty, {}, since, since)
+    assert "採用: 不明件" in shown
+    assert "このホストに、期間内のprocess-loopの記録がない" in shown

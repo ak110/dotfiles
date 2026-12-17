@@ -515,11 +515,41 @@ def _manual_verified_base(current: dict[str, Any], target: pathlib.Path, base_br
         return integrated_head
 
 
+def _matches_manual_input(
+    integration: dict[str, Any], identity: dict[str, Any], record: dict[str, Any], report: LaneReport
+) -> bool:
+    """手動で作った、変換前と保存時の内容が同じ統合入力だけを補完対象にする。  pyfltr: allow-comment"""
+    manifest = identity.get("manifest")
+    if (
+        set(identity) != {"reviewed_head", "target", "branch", "no_merge", "manifest"}
+        or not isinstance(manifest, dict)
+        or set(manifest) != {"plans", "wis", "processed_wis", "verification"}
+        or manifest["verification"] != []
+        or not all(isinstance(manifest[key], list) for key in ("plans", "wis", "processed_wis"))
+    ):
+        return False
+    manual_fields = {"phase", "integrated_head", "new_head", "verified_base", "input"}
+    reason = integration.get("manual_bypass_reason")
+    if not (manual_fields == set(integration) or isinstance(reason, str) and reason.strip()):
+        return False
+    verified_base = integration.get("verified_base")
+    return (
+        isinstance(verified_base, str)
+        and bool(verified_base)
+        and integration.get("integrated_head") == report.integrated_head
+        and integration.get("new_head") == identity["reviewed_head"] == report.head
+        and identity["target"] == str(pathlib.Path(record["repo"]))
+        and identity["branch"] == record["base_branch"]
+        and identity["no_merge"] is (verified_base == report.integrated_head)
+    )
+
+
 def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport, reason: str | None) -> None:
     """手動統合後の--force報告に合わせて、所有登録の統合状態とprocessed_wisを整合させる。
 
-    integrationのphase・input・verified_baseを補完し、公開前検査を通る形にする。  pyfltr: allow-comment
+    integrationのphase・input・input_digest・verified_baseを補完する。  pyfltr: allow-comment
     """
+    from agent_toolkit._atk import lane_integration_input
     from agent_toolkit._atk import lane_records as _lane_records
 
     with _lane_records.lane_locked(record_path):
@@ -529,8 +559,12 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
             integration = {}
             current["integration"] = integration
         needs_phase = integration.get("phase") != "finalized"
-        needs_input = not isinstance(integration.get("input"), dict)
-        if not (needs_phase or needs_input):
+        saved_input = integration.get("input")
+        needs_digest = "input_digest" not in integration
+        if not needs_phase and isinstance(saved_input, dict):
+            if needs_digest and _matches_manual_input(integration, saved_input, current, report):
+                integration["input_digest"] = lane_integration_input.integration_input_digest(saved_input)
+                _lane_records.save(record_path, current)
             return
         if needs_phase:
             integration["phase"] = "finalized"
@@ -557,7 +591,7 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
             deferred = set()
             plans = []
         processed_now = sorted(adopted | rejected | deferred)
-        if needs_input:
+        if not isinstance(saved_input, dict):
             manifest_wis = [
                 {
                     "name": wi,
@@ -571,7 +605,7 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
                 }
                 for wi in all_wis
             ]
-            integration["input"] = {
+            identity: dict[str, Any] = {
                 "reviewed_head": report.head,
                 "target": str(target),
                 "branch": base_branch,
@@ -583,6 +617,9 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
                 },
                 "no_merge": verified_base == integrated_head,
             }
+            integration["input"] = identity
+            if needs_digest:
+                integration["input_digest"] = lane_integration_input.integration_input_digest(identity)
         processed = set(current.get("processed_wis", []))
         processed.update(processed_now)
         current["processed_wis"] = sorted(processed)

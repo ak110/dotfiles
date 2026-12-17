@@ -63,6 +63,7 @@ class Audits(FailureStreaks):
             (attempt["periodic"] for attempt in st.wake_attempts.values()),
             now,
             group=group,
+            pressed=lambda: self.ops.quota_pressed(now),
         )
 
     def _audit(self, now: float) -> None:

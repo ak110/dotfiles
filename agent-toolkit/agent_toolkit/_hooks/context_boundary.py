@@ -29,7 +29,9 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         agent_id=agent_id,
     )
     tokens = usage.tokens
-    if tokens is None or not context_policy.boundary_due(tokens):
+    delegated = delegated_session.is_delegated(os.environ if environ is None else environ)
+    orchestrator = agent_id is None and delegated and _is_orchestrator(payload)
+    if not (context_policy.orchestrator_boundary_due(tokens) if orchestrator else context_policy.boundary_due(tokens)):
         return None
 
     claimed = False
@@ -69,8 +71,8 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
             "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください。"
             "委譲元が後任を起動します。"
         )
-    if delegated_session.is_delegated(os.environ if environ is None else environ):
-        if _is_orchestrator(payload):
+    if delegated:
+        if orchestrator:
             return (
                 f"現在の会話は約{tokens:,}トークンです。作業の区切りで引き継ぎをファイルに書き、"
                 "`atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終えてください。"

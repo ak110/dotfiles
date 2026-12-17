@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import api_credits, service_rpc, service_state, service_turns
+from agent_toolkit._agents_server import api_credits, retained_results, service_rpc, service_state, service_turns, shared_layout
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_move_source import MoveSource
 from agent_toolkit._common import runtime_environment, session_registry
@@ -46,6 +46,7 @@ class ServiceSessionMove:
     if TYPE_CHECKING:
         target: dict[str, Any]
         generation: str
+        directory: pathlib.Path
         managers: ServiceManagers
         gate: service_turns.TurnGate
         _ended: dict[str, tuple[int, str | None]]
@@ -65,6 +66,7 @@ class ServiceSessionMove:
         @abstractmethod
         def _conversation(self, identifier: str) -> tuple[str, Conversation] | None: ...
         def _ended_turn(self, session: Any) -> bool: ...
+        def _superseded(self) -> bool: ...
         def _schedule_move(self, identifier: str) -> None: ...
         @abstractmethod
         def _client(self, backend: Any, identifier: str) -> Any: ...
@@ -158,19 +160,120 @@ class ServiceSessionMove:
                     return result
                 return await self._finish_move(manager, source)
 
+    def _local_failed_move_is_idle(self, manager: Any, source: MoveSource) -> bool:
+        session = source.session
+        identifier = session.session_id
+        found = self._conversation(identifier)
+        tasks = getattr(source.backend, "_task_sessions", None)
+        backend_tasks = tasks if isinstance(tasks, dict) else {}
+        return (
+            self._superseded()
+            and not self._updates
+            and found is not None
+            and found[1].manager is manager
+            and not found[1].active
+            and not found[1].closing
+            and self._pending_restores.get(identifier) is source
+            and identifier not in self._uncertain
+            and identifier not in self._incoming
+            and identifier not in self._pending_adoptions
+            and identifier not in manager._pending_resumes
+            and not manager._active_sends.get(identifier)
+            and identifier not in manager._resource_release_tasks
+            and manager.sessions.get(identifier) is session
+            and session.turn_seq == source.turn_seq
+            and session.turn_id == source.turn_id
+            and session.terminal
+            and self._ended_turn(session)
+            and not session.awaiting_auto_resume
+            and not session.turn_start_ambiguous
+            and not session.effort_resuming
+            and session.effort_resume_turn != session.turn_seq
+            and not session.registration_pending
+            and not session.live_tasks
+            and not session.live_child_session_ids
+            and not session.codex_live_subagent_thread_ids
+            and not session.pending_tool_uses
+            and session.cli_turn_state in (None, "idle")
+            and not any(name == identifier and not task.done() for task, name in backend_tasks.items())
+            and (session.executor_process is None or not session.executor_process.exists())
+            and source.client is None
+            and source.descriptor is None
+            and self._client(source.backend, identifier) is None
+        )
+
+    def _registry_excludes_failed_move(self, record: session_registry.SessionResolution, turn_seq: int) -> bool:
+        old_instance = self.target.get("server_instance")
+        if record.resume_pending or not old_instance or not record.server_instance or record.recorded_turn_seq is None:
+            return False
+        if record.state is session_registry.Resolution.RELEASED:
+            return (
+                record.recorded_turn_seq >= turn_seq and record.released_reason is not None and record.released_at is not None
+            )
+        return (
+            record.state in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RUNNING)
+            and record.server_instance != old_instance
+            and record.owner_process is not None
+            and record.recorded_turn_seq > turn_seq
+        )
+
+    async def _can_forget_failed_move(self, manager: Any, source: MoveSource) -> bool:
+        if not self._local_failed_move_is_idle(manager, source):
+            return False
+        session = source.session
+        identifier = session.session_id
+        state_root = self.directory.parent.parent
+        record = await run_file_operation(session_registry.resolve, identifier, state_root=state_root)
+        if not self._registry_excludes_failed_move(record, source.turn_seq):
+            return False
+        finalized = session.finalized_at
+        if finalized is None:
+            if session.result_available or session.result_delivered:
+                return False
+        else:
+            writer = manager._status_writer
+            root = writer.root_session_id if writer is not None else record.owner_root_session_id
+            if root is None:
+                return False
+            path = shared_layout.results_directory(root, state_root) / f"{identifier}.json"
+            if (
+                await run_file_operation(retained_results.result_state, path, (source.turn_seq, finalized), inspect_only=True)
+                != "consumed"
+            ):
+                return False
+        fresh = await run_file_operation(session_registry.resolve, identifier, state_root=state_root)
+        return (
+            fresh == record
+            and self._registry_excludes_failed_move(fresh, source.turn_seq)
+            and session.finalized_at == finalized
+            and (finalized is not None or not (session.result_available or session.result_delivered))
+            and self._local_failed_move_is_idle(manager, source)
+        )
+
     async def _resolve_move(self, manager: Any, source: MoveSource) -> dict:
         assert source.reservation is not None
         target, transfer = source.reservation
         identifier = source.session.session_id
         ticket = {"session_id": identifier, "transfer_id": transfer}
         status = await service_rpc.request(target, "move_status", ticket)
-        if status.get("prepared") and not status.get("owned"):
+        abort_replied = False
+        if status.get("prepared") is True and status.get("owned") is False:
             source.abort_requested = True
             status = await service_rpc.request(target, "abort_move", ticket)
-        if status.get("owned"):
+            abort_replied = True
+        no_reservation = status.get("prepared") is False or (abort_replied and "prepared" not in status)
+        if no_reservation and status.get("owned") is True:
             return await self._finish_move(manager, source)
-        if not source.abort_requested:
+        if not no_reservation or not source.abort_requested or status.get("owned") is not False:
             raise RuntimeError("移譲先で引き取りも予約も確認できません")
+        if await self._can_forget_failed_move(manager, source):
+            source.reservation = None
+            source.forget(manager)
+            manager._service_paused.discard(identifier)
+            self._pending_restores.pop(identifier, None)
+            self._ended.pop(identifier, None)
+            self._ended_sdk_clients.pop(identifier, None)
+            return {"moved": True}
         if source.client is not None:
             await source.client.resource.operation(
                 "transfer",

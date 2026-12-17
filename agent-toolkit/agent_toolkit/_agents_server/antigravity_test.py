@@ -570,6 +570,7 @@ async def test_start_and_resume_deliver_public_wait_notice(
     assert "この環境では操作を記録する。" not in prompts[1]
     assert launch_prompts.PUBLIC_WAIT_NOTICE in prompts[0]
     assert "atk agents wait" in prompts[0]
+    assert "`manage_task`で繰り返し確かめない" in prompts[0] and "`schedule`で期限を1つ" in prompts[0]
     assert launch_prompts.auto_resume_notice() not in prompts[0]
     assert 'kind="cli-runtime"' in prompts[0]
     assert 'kind="cli-runtime"' not in prompts[1]

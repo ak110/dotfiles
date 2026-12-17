@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import pathlib
+import stat
 import threading
 import time
 from collections.abc import Generator, Iterator
@@ -248,8 +249,21 @@ def _cached_result_end(candidate: pathlib.Path) -> tuple[bool, ResultEnd | None,
 
 
 @load_breakdown.measure("result_state")
-def result_state(path: pathlib.Path, end: ResultEnd) -> str:
-    published = _published(path, end).exists()
+def result_state(path: pathlib.Path, end: ResultEnd, *, inspect_only: bool = False) -> str:
+    marker = _published(path, end)
+    if inspect_only:
+        try:
+            metadata = marker.lstat()
+        except FileNotFoundError:
+            published = False
+        except OSError:
+            return "unreadable"
+        else:
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != 0:
+                return "unreadable"
+            published = True
+    else:
+        published = marker.exists()
     unreadable: list[str] = []
     candidates = (path.with_suffix(f".{_suffix(end)}.json"), path)
     for candidate in candidates:
@@ -259,8 +273,10 @@ def result_state(path: pathlib.Path, end: ResultEnd) -> str:
         if error is not None:
             unreadable.append(error)
             continue
+        if inspect_only and observed_end != end and (candidate == candidates[0] or observed_end is None):
+            return "unreadable"
         if observed_end == end:
-            if not published:
+            if not published and not inspect_only:
                 mark_published(path, end)
             return "published"
     if unreadable and (published or candidates[0].exists()):

@@ -281,6 +281,9 @@ class _World:
     def integration_queue(self) -> list[tuple[str, str, list[str]]]:
         return []
 
+    def quota_pressed(self, now: float) -> bool:
+        return False
+
     def throughput_shortfall(self, now: float) -> list[str]:
         return []
 
@@ -321,8 +324,8 @@ def _events(world: _World) -> dict[str, Callable[[_World], None]]:
 
         return act
 
-    def worker(target: _World) -> None:
-        target.end("worker", "completed")
+    def worker(status: str) -> Callable[[_World], None]:
+        return lambda target: target.end("worker", status)
 
     events: dict[str, Callable[[_World], None]] = {"なし": lambda _world: None}
 
@@ -332,7 +335,9 @@ def _events(world: _World) -> dict[str, Callable[[_World], None]]:
     if world.state is not None and world.state.launch_wait_candidates is not None and not world.other_candidate:
         events["他エンジンの候補が復帰"] = restore_candidate
     if not any(entry["row"]["session_id"] == "worker" for entry in world.entries):
-        events["担当の終了"] = worker
+        # 失敗はすぐに起こし、正常な終了は期限まで他の契機を待つ。  # pyfltr: allow-comment
+        events["担当の失敗"] = worker("failed")
+        events["担当の正常な終了"] = worker("completed")
     for session_id, session in world.sessions.items():
         if session.status != "running" or session.quota is not None:
             continue

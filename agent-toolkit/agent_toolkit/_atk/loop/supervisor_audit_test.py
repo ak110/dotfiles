@@ -121,7 +121,11 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     report = "状態: completed\nオーケストレーターへの伝言:\n- 統合レーンを2件ずつに分けた\n"
     _audit_end(ops, auditor, report)
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    received = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30
+    supervisor.step(received, "gen-1")
+    supervisor.step(received + supervisor_records.DELIVERY_DEADLINE_SECONDS - 1, "gen-1")
+    assert not any("監査役" in text for _, text in ops.sent), "重要の印がない伝言は期限まで単独で起こさない"
+    supervisor.step(received + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
     # 監査の間隔では定期の仕事も期限を過ぎているため、実行中の会話へ先に定期の伝言が届く。  # pyfltr: allow-comment
     audited = [text for _, text in ops.sent if "監査役" in text]
     assert len(audited) == 1
@@ -211,7 +215,9 @@ def test_only_the_nothing_line_itself_makes_an_audit_quiet(tmp_path: pathlib.Pat
     )
     ops.status[orchestrator] = "completed"
     sent = len(ops.sent)
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    received = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30
+    supervisor.step(received, "gen-1")
+    supervisor.step(received + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
     assert len(ops.sent) == sent + 1, "伝言を引用しただけの返却は伝言ありとして起こす"
     assert supervisor_records.AUDIT_LINE_FINDINGS in ops.sent[-1][1]
 
