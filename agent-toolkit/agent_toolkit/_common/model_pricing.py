@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import math
 import re
 from typing import Any
 
@@ -92,7 +93,10 @@ PRICE_TABLE_ID = price_table_id(MODEL_PRICES)
 TOKEN_COMPONENTS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
 
-def response_price(model: str | None, tokens: dict[str, int], *, short_write_tokens: int = 0) -> float | None:
+def component_prices(
+    model: str | None, tokens: dict[str, int], *, short_write_tokens: int = 0
+) -> tuple[float, float, float, float] | None:
+    """1応答の費用を、`TOKEN_COMPONENTS`の順に分けて返す。単価が不明なら`None`。  pyfltr: allow-comment"""
     name = model or ""
     if name.startswith("claude-"):
         name = re.sub(r"-\d{8}$", "", name.removesuffix("[1m]"))
@@ -102,13 +106,20 @@ def response_price(model: str | None, tokens: dict[str, int], *, short_write_tok
     prompt_tokens = sum(tokens.get(key, 0) for key in TOKEN_COMPONENTS[:3])
     long_context = price.long_after is not None and prompt_tokens > price.long_after
     rates = price.long_rates if long_context and price.long_rates is not None else price.rates
-    amount = sum(tokens.get(key, 0) * rate for key, rate in zip(TOKEN_COMPONENTS, rates, strict=True))
+    fresh, write, read, output = (
+        tokens.get(key, 0) * rate / 1_000_000 for key, rate in zip(TOKEN_COMPONENTS, rates, strict=True)
+    )
     if short_write_tokens and price.short_write_rate is not None:
         short_rate = price.short_write_rate
         if long_context:
             short_rate *= rates[0] / price.rates[0]
-        amount += min(short_write_tokens, tokens.get("cache_creation_input_tokens", 0)) * (short_rate - rates[1])
-    return amount / 1_000_000
+        write += min(short_write_tokens, tokens.get("cache_creation_input_tokens", 0)) * (short_rate - rates[1]) / 1_000_000
+    return fresh, write, read, output
+
+
+def response_price(model: str | None, tokens: dict[str, int], *, short_write_tokens: int = 0) -> float | None:
+    parts = component_prices(model, tokens, short_write_tokens=short_write_tokens)
+    return None if parts is None else math.fsum(parts)
 
 
 def pricing_metadata() -> dict[str, Any]:

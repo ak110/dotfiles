@@ -141,9 +141,9 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
    `state.json`の`orchestrators`から前回より後の交代の回数と理由を数え、異常終了による交代が続いていないか、配布物の更新ごとに`uv`の入れ子が増えていないか（`ps -o pid,ppid,args`でスーパーバイザーの祖先をたどる）を確かめる。
 6. 無駄。
    見直す主体と契機が書かれていない待ち、同じ記録の読み直し、起こしても何もしないturnの繰り返しを探す。
-   前回の監査より後に`periodic.json`の`efficiency`が記録された時と、`atk wi process-loop status`が週次枠の保護を示す時は、役割別の費用を読む。
+   前回の監査より後に`periodic.json`の`efficiency`が記録された時と、`atk wi process-loop status`が週次枠の保護を示す時は、使い道別と役割別の費用を読む。
    読み方は`atk run-script wi-stage-costs -- period --since <24時間前> --until <今> --table`とする。
-   オーケストレーター自身を含む費用の大きい役割のうち、減らせるのに処置もAWIもないものを伝言にする。
+   費用の大きい使い道と、それが生じた役割（オーケストレーター自身を含む）のうち、減らせるのに処置もAWIもないものを伝言にする。
    オーケストレーターは自分の費用を見落としやすいため、外から同じ表で確かめる。
    取り込み先ごとのレーン数、各レーンのWI件数（`atk wi process-loop snapshot`）、待っている着手可能な件数は、`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に照らす。
    基本より少ない件数のレーンは、件数を減らす理由がオーケストレーターの会話か`judgment.json`の`lane_reason`にあるかを確かめる。

@@ -97,6 +97,7 @@ def test_the_table_names_every_role_in_cost_order() -> None:
     api = {
         "known_usd": 80.0,
         "known_usd_by_role": {"監査役": 5.0, "オーケストレーター": 30.0, "実装": 45.0},
+        "known_usd_by_use": {"自分の出力": {"claude": 20.0}, "手順書の読み取り": {"claude": 40.0, "codex": 20.0}},
         "adopted": 9,
         "unassigned_adoptions": ["20261216-000000-001.md"],
         "missing_sessions": ["lost"],
@@ -132,6 +133,11 @@ def test_the_table_names_every_role_in_cost_order() -> None:
     assert "| 実装 | 45.00 | 56.2% | 4.50 |" in table
     roles = [line.split(" | ")[0] for line in table if line.startswith(("| 実装", "| オーケストレーター |", "| 監査役"))]
     assert roles == ["| 実装", "| オーケストレーター", "| 監査役"]
+    uses = table.index("| 使い道 | ドル | 割合 | claude | codex |")
+    assert table[uses + 2 : uses + 4] == [
+        "| 手順書の読み取り | 60.00 | 75.0% | 40.00 | 20.00 |",
+        "| 自分の出力 | 20.00 | 25.0% | 20.00 | 0.00 |",
+    ]
     assert "| 担当の通知 | 2 | 10 | 150,000 | 20.00 | 25.0% |" in table
     assert any(line.startswith("欠測: 費用を読めない会話1件、保持期間") for line in table)
     assert not any("process-loopの記録がない" in line for line in table)
