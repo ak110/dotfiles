@@ -63,6 +63,37 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   取り消し・置き換えの知らせでは、その伝言から担当へ伝えた指示も直す。
 - 作業ディレクトリは専用とし、レーン作業ツリーとprivate-notesへ直接書かず、担当と`atk`（Gitの事実と所有を検査）で行う。
 
+## 応答の回数を減らす
+
+オーケストレーターの費用の大半は、応答のたびに会話全体を読み直す分で、応答の回数に比例する。
+判断に要る確認は省かず、次の方法で回数を減らす。
+
+- 伝言の`本文の全文`・`通知の全文`・`報告の全文`は元のファイルと同じ内容なので、そのファイルを開き直さない。
+  同じ報告の全文は1通に1回だけ載る。
+  「新しい事項は無い」と付いた終了の本文も開かない。
+  ほかに全文のない本文・通知・報告だけを、示されたパスから読む。
+- 互いの結果を待たない読み取りと操作は、1回のコマンドにまとめる。
+  伝言が複数の項目や`定期:`の行を運ぶときは、全件の判断に要る読み取りを1回で行い、互いに独立な処置も1回にまとめる。
+  処置の記録は、処置の成功を確かめてから1回にまとめる（`periodic-done`は仕事を並べて渡せる）。
+- 次の操作は下の書き方で実行し、`--help`と`--schema`は、失敗したときと下にない指定が要るときだけ開く。
+  - 全候補の取得は`atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pull`で行う。
+  - WIへの追記は`atk wi edit <WI> --append --body-file <原稿>`で行う。
+  - 改善点の受付: `atk run-script improvement-intake -- capture --body-file <JSON>`。
+    JSONは`target_repo`・`intent`・`observation`・`impact`（任意で`evidence`・`proposal`・`origin`）を文字列で持つ。
+  - 改善点の処置: `atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`。
+    区分は`waiting`・`discarded`・`covered`・`registered`で、対応するWIは`--wi <WI>`、同じ処置の受付は`--id`の反復で渡す。
+  - 担当への追送: `atk agents send-message --arguments-file <JSON>`。
+    JSONは`session_id`と、定型の指示なら`instruction`・`extra_params`・`supplement`、自由文なら`prompt`を持つ。
+    終了済みの担当へ別の依頼を送るときは`contract_changes`も加える。
+    値は`{"<今の依頼に1か所だけある原文>": "<新しい文>"}`で、新しい文が空なら取り消し、原文が空なら追加になる。
+  - 担当の交代: `atk agents start --arguments-file <JSON>`。
+    JSONは`handoff_from`に、終了した前任の担当の`session_id`を持つ。
+  - 初めから選定原本を持たない割当の公開候補は、`atk run-script check-lane-publication`で照合する。
+    `check-lane-publication`の引数は`-- --record <所有登録> --work-dir <作業ツリー> --repository <識別子> --branch <公開先>`と、続く`--base <追跡refのOID> --candidate <候補のOID> --wi <WI>`である。
+    `--record`と`--wi`は件数分を反復する。
+    原本がある割当では、代わりに`pick-wi-check`を使う（process-wiの「公開の時機と単位」）。
+  - 送信後の早期回収は`atk lane delete --early --record <所有登録>`で行う。
+
 ## 画面への点検報告
 
 30分ごとの進捗点検とその処置の後は、`agent-toolkit:process-loop-upkeep`「画面への点検報告」に従ってユーザー向けの報告を1件記録する。

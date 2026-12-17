@@ -415,6 +415,8 @@ class State:
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
     load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
+    reported: list[str] = dataclasses.field(default_factory=list)
+    """通知で取り込んだレーンの報告ファイルのパスの直近分。同じ報告を繰り返す終了の判定に使う。  pyfltr: allow-comment"""
     periodic_origin: float | None = None
     """定期の仕事の期日を、記録も配送も無い時に数える起点（最初のオーケストレーターの起動）。  pyfltr: allow-comment
 

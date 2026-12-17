@@ -1,5 +1,5 @@
 ---
-verified-digest: 3ebd0edbc675e525ff98a7db11e0fddb131e1cb864e454b9bd23bef0cfee3f58
+verified-digest: e1c5771cee041017adec0e20792b50f49a89a0cb70bec53736fdec0f8b7b72d6
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -16,6 +16,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_limits.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_lines.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_records.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_streaks.py
@@ -141,6 +142,14 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 2026年12月16日、`periodic.py`の`record`へ任意の`wi`（`efficiency`でつないだWI名）の保存と`efficiency_wi`の読み取りを加えた。
 `due_jobs`の期日計算・順序・再通知と網羅モデルの列挙は変わらないため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 保存とキュー再判定への掲載は`snapshot_shortfall_test.py`が直接確かめる。
+
+2026年12月17日、報告済みの内容だけの終了を送出の期限（`DELIVERY_DEADLINE_SECONDS`、600秒）まで単独では起こさず、期日の近い定期の仕事を1通にまとめ、伝言へ担当の本文と報告の全文を載せる変更の後、Linuxで全範囲を実行した（6件、1,102秒）。
+性質1〜11に違反はなく、点検回数は上の各範囲の値と一致し、変異`launch-query-uncaught`と`stop-ignored`も検出された。
+モデルの担当の終了はレーンの報告を指さないため、単独で起こさない終了の分岐には入らない。
+送出の期限、次の伝言への添付、起動し直しの後の保持、定期の仕事をまとめる条件と、全文を載せる条件は`supervisor_notices_test.py`が直接確かめる。
+繰り返しの判定に使う報告のパスの読み取りが`supervisor_lines.py`にあるため、同ファイルも`verifies`に含める。
+同日、繰り返しの判定を相の見出しの照合へ狭め、同じ報告の全文を1通に1回だけ載せるようにした。
+モデルの担当の終了は変更の前後とも繰り返しに当たらず、状態遷移は変わらないため、`short`の点検回数の一致と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。
