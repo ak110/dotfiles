@@ -117,7 +117,14 @@ def _git_value(repo: pathlib.Path, *arguments: str, runner: Runner = subprocess.
 def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner = subprocess.run) -> str:
     timestamp = int(_git_value(repo, "show", "-s", "--format=%ct", current_oid, runner=runner))
     cutoff = timestamp - (_AGE_HOURS * 60 * 60)
-    return _git_value(repo, "rev-list", "-1", f"--before=@{cutoff}", current_oid, runner=runner)
+    try:
+        published = _git_value(repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/master^{commit}", runner=runner)
+    except UpgradeCheckError as error:
+        raise UpgradeCheckError(
+            "公開履歴の参照origin/masterを解決できない。"
+            "git fetch origin refs/heads/master:refs/remotes/origin/master で取得してから検証を再実行する。"
+        ) from error
+    return _git_value(repo, "rev-list", "--first-parent", "-1", f"--before=@{cutoff}", published, runner=runner)
 
 
 def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runner: Runner = subprocess.run) -> None:
@@ -520,7 +527,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "windows"), required=True)
     parser.add_argument("--repo", type=pathlib.Path, default=pathlib.Path.cwd())
-    parser.add_argument("--old-ref", help="更新元のcommit。省略時は約3日前のcommit")
+    parser.add_argument("--old-ref", help="更新元のcommit。省略時は更新先の72時間前までにmasterで公開した最新のcommit")
     parser.add_argument(
         "--keep-verification-root",
         action="store_true",
