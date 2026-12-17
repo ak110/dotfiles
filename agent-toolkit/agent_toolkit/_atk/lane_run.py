@@ -307,7 +307,11 @@ class _Run:
         text = result.get("result") or ""
         output = self.output_path(".md")
         output.write_text(text, encoding="utf-8")
-        step.update(output=str(output), cost_usd=result.get("total_cost_usd"))
+        total = result.get("total_cost_usd")
+        if total is not None:
+            # 再開した会話の`total_cost_usd`は前の工程の分を含む累計で返る。  # pyfltr: allow-comment
+            total -= sum(past["cost_usd"] or 0 for past in self.steps if past["session_id"] == session_id)
+        step.update(output=str(output), cost_usd=total)
         failure: _Blocked | None
         if result.get("subtype") == "error_max_budget_usd":
             failure = _Blocked(name, "other", f"費用の上限（{_BUDGETS[name]}ドル）に達した")

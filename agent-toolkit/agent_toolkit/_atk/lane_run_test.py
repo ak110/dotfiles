@@ -70,7 +70,8 @@ if response.get("kill"):
 if response.get("commit"):
     subprocess.run(["git", "add", "-A"], check=True)
     subprocess.run(["git", "commit", "--quiet", "-m", response["commit"]], check=True)
-print(json.dumps({{"total_cost_usd": 0.5, "session_id": session, "is_error": False, **response["result"]}}))
+total = 0.5 * sum(json.loads(line)["session"] == session for line in calls.read_text().splitlines())  # 再開した会話は累計になる
+print(json.dumps({{"total_cost_usd": total, "session_id": session, "is_error": False, **response["result"]}}))
 """
 
 _BLOCKED_REASON = "agent_toolkit._agents_server.direct_launch_quota.blocked_reason"
