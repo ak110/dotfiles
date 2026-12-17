@@ -87,10 +87,13 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--json",
         action="store_true",
-        help="process-loop画面と同じ集計をJSONで出力する（別のホストのatk serveが、このホストのスーパーバイザーの状況を読む）",
+        help=(
+            "別のホストのatk serveが読む、このホストのスーパーバイザーの状況"
+            "（稼働、レーン本数、直近30分の採用件数、停止）をJSONで出力する"
+        ),
     )
     parser.add_argument("--at", type=float, help="--jsonの集計時刻（UNIX秒）。省略時は現在")
-    parser.add_argument("--previous", type=int, help="--jsonで残りが減らないかを比べる、1時間前の境界の処理可能なWIの件数")
+    parser.add_argument("--previous", type=int, help="旧版のatk serveとの互換のために受け取り、使わない")
 
 
 def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:

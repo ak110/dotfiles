@@ -11,12 +11,11 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import config_resolution, lane_records
-from agent_toolkit._atk.loop import children, judgment, supervisor_streaks
+from agent_toolkit._atk import lane_records
+from agent_toolkit._atk.loop import children, judgment
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
-from agent_toolkit._testing import limit_policies
 
 
 def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
@@ -117,35 +116,12 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
     assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at})  # noqa: SLF001
     assert status._history(tmp_path, at, observations=True) == ({}, {name: at})  # noqa: SLF001
-    observed = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, at, None)
-    assert observed["windows"][0]["observation"] == 1
-    assert observed["windows"][0]["adopted"] == 1
 
 
-@pytest.mark.parametrize(
-    ("ready", "previous", "added", "expected"), [(3, 2, 1, True), (2, 2, 1, False), (0, 0, 0, False), (1, None, 0, None)]
-)
-def test_backlog_subtracts_only_additions_within_the_exact_hour(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ready: int, previous: int | None, added: int, expected: bool | None
-) -> None:
-    at = 18000
-    queue = [
-        dict(filename=f"a{i}.md", kind="awi", state="inbox", ready=True, answered=None, awaiting_observation=False)
-        for i in range(ready)
-    ]
-    monkeypatch.setattr(status, "_queue", lambda _ops: queue)
-    history = {"outside.md": at - 3600} | {f"new{i}.md": at - 3599 for i in range(added)}
-    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: (history, {}))
-    monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
-    monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
-    operations = status.wi_operations.Operations(tmp_path)
-    assert status.collect(operations, tmp_path, at, previous)["actions"]["残りが減らない"] is expected
-
-
-def test_queue_counts_uncommitted_merge_items_and_never_starts_a_conversation(
+def test_collect_returns_only_the_items_the_remote_screen_reads(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-
+    """別ホストの画面（`register`の`sample`）が読む項目だけを返し、集計は会話を操作しない。  pyfltr: allow-comment"""
     dated = tmp_path / "2026" / "12"
     dated.mkdir(parents=True)
     for index, state in enumerate(("inbox", "processing", "hold"), 1):
@@ -158,19 +134,10 @@ def test_queue_counts_uncommitted_merge_items_and_never_starts_a_conversation(
         pytest.fail("集計は会話を操作しない")
 
     monkeypatch.setattr(children, "atk", unexpected)
-    monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": None})
-    monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
-    assert observations["merge"] == {"ready": 1, "processing": 1, "hold": 1}
-    assert observations["windows"][0] == {
-        "added": None,
-        "adopted": None,
-        "adopted_regular": None,
-        "observation": None,
-        "rotations": None,
-    }
-    assert observations["actions"]["Claudeのサブスクリプション委譲の停止"] is False
-    assert observations["actions"]["Codexのサブスクリプション委譲の停止"] is None
+    assert set(observations) == {"at", "lanes", "windows", "orchestrator_status", "actions"}
+    assert observations["windows"] == [{"adopted_regular": None}], "未commitのWIは採用の履歴を読めない"
+    assert set(observations["actions"]) == {"スーパーバイザーの停止"}
 
 
 def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib.Path) -> None:
@@ -188,43 +155,7 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
     assert judgment.read_judgment(path) is None
 
 
-def test_codex_stop_reason_follows_reserve_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    now = 2_000_000_000.0
-    reserve = status.codex_reserve.Reserve("pro", 85.0, 87.5, now + 86400, now)
-    margins: list[str] = []
-
-    def observed(*, now: float, margin_percent: str):
-        margins.append(margin_percent)
-        threshold = status.codex_reserve.threshold("pro", margin_percent)
-        return status.codex_reserve.Reserve("pro", reserve.used_percent, threshold, reserve.resets_at, now)
-
-    monkeypatch.setattr(status.codex_reserve, "observed", observed)
-    settings = {"codex_auto_reset": "false"}
-    monkeypatch.setattr(config_resolution, "resolve_for_current_account", lambda key: settings[key])
-    assert status._usage(now)["Codex"] is False
-    limit_policies.use(monkeypatch, "codex", reserve_percent=20)
-    assert "閾値=80%" in str(status._usage(now)["Codex"])
-    settings["codex_auto_reset"] = "true"
-    assert status._usage(now)["Codex"] is False
-    settings["codex_auto_reset"] = "false"
-    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
-    assert status._usage(now)["Codex"] is False
-    assert margins == ["20"]
-
-
-def _write_wi(notes: pathlib.Path, name: str, *, state: str, merge: bool) -> None:
-    dated = notes / "2026" / "12"
-    dated.mkdir(parents=True, exist_ok=True)
-    branch = "merge_branch: fix/test\n" if merge else ""
-    (dated / name).write_text(
-        f"---\ntype: awi\nstate: {state}\ntarget_repo: github.com/example/repo\n{branch}---\n# 件名\n", encoding="utf-8"
-    )
-
-
-@pytest.mark.parametrize("merge_states", [("processing", "processing"), ("adopted", "processing"), ("rejected", "adopted")])
-def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, merge_states: tuple[str, str]
-) -> None:
+def test_lanes_count_only_ready_unfinished_lanes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def record(
         name: str, wis: list[str], *, ready: bool = True, phase: str | None = None, processed: list[str] | None = None
     ) -> dict[str, Any]:
@@ -237,17 +168,12 @@ def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
     def names(prefix: str, count: int) -> list[str]:
         return [f"20261207-{prefix}0000-00{i}.md" for i in range(count)]
 
-    merge_names = names("12", 2)
-    for name, state in zip(merge_names, merge_states, strict=True):
-        _write_wi(tmp_path, name, state=state, merge=True)
-    _write_wi(tmp_path, names("02", 1)[0], state="processing", merge=False)
-
     def resources() -> dict[str, Any]:
         rows = [
             record("a", names("01", 10)),
             record("b", names("02", 4)),
             record("c", names("03", 1)),
-            record("merge", merge_names),
+            record("merge", names("12", 2)),
             record("done", names("04", 5), phase="finalized", processed=names("04", 5)),
             record("partial", names("06", 2), phase="finalized", processed=names("06", 1)),
             record("starting", names("05", 4), ready=False),
@@ -256,33 +182,14 @@ def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
 
     monkeypatch.setattr(lane_records, "list_resources", resources)
     monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
-    monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
-    monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
     assert observations["lanes"] == 5
-    assert observations["lane_wis"] == [10, 4, 2, 1]
-    assert observations["integration_lanes"] == 1
 
 
-def test_lane_wis_are_unknown_when_wi_cannot_be_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    lanes = {"lane-1": frozenset({"20261207-010000-001.md"}), "lane-2": frozenset({"20261207-020000-001.md"})}
-    monkeypatch.setattr(judgment, "lanes", lambda: frozenset(lanes))
-    monkeypatch.setattr(judgment, "lane_wis", lambda: lanes)
+def test_lanes_are_unknown_when_registrations_cannot_be_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
-    monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
-    monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
-    operations = status.wi_operations.Operations(tmp_path)
-    monkeypatch.setattr(operations, "merge_awi_names", lambda: (frozenset(), [{"path": "x.md", "reason": "読めない"}]))
-    unknown = status.collect(operations, tmp_path, 18000, None)
-    assert unknown["lanes"] == 2
-    assert unknown["lane_wis"] is None
-    assert unknown["integration_lanes"] is None
-
     monkeypatch.setattr(judgment, "lanes", lambda: None)
-    monkeypatch.setattr(judgment, "lane_wis", lambda: None)
-    unreadable = status.collect(operations, tmp_path, 18000, None)
-    assert unreadable["lanes"] is None
-    assert unreadable["lane_wis"] is None
+    assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["lanes"] is None
 
 
 def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(
@@ -341,12 +248,12 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
 
 
 @pytest.mark.parametrize(
-    ("rows", "ready", "regular", "ready_merge", "ready_inbox", "regular_with_processing"),
+    ("rows", "regular", "regular_with_processing"),
     [
-        (None, None, None, None, None, None),
-        ([], 0, 0, 0, 0, 0),
-        ([("processing", True, False)], 1, 0, 0, 0, 1),
-        ([("processing", True, False), ("inbox", True, False)], 2, 1, 0, 1, 2),
+        (None, None, None),
+        ([], 0, 0),
+        ([("processing", True, False)], 0, 1),
+        ([("processing", True, False), ("inbox", True, False)], 1, 2),
         (
             [
                 ("processing", True, False),
@@ -354,10 +261,7 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
                 ("inbox", True, True),
                 ("inbox", False, False),
             ],
-            3,
             1,
-            1,
-            2,
             2,
         ),
     ],
@@ -367,10 +271,7 @@ def test_status_counts_only_unstarted_ready_regular_wis(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     rows: list[tuple[str, bool, bool]] | None,
-    ready: int | None,
     regular: int | None,
-    ready_merge: int | None,
-    ready_inbox: int | None,
     regular_with_processing: int | None,
 ) -> None:
     queue = (
@@ -391,8 +292,6 @@ def test_status_counts_only_unstarted_ready_regular_wis(
     monkeypatch.setattr(status, "_queue", lambda _ops: queue)
     monkeypatch.setattr(status, "_history", lambda *_args, **_kwargs: ({}, {}))
     monkeypatch.setattr(status, "_merge_names", lambda _notes: frozenset())
-    monkeypatch.setattr(status, "_usage", lambda _now: {})
-    monkeypatch.setattr(status, "_alternatives", lambda *_args: {})
     now = 1796562000
 
     loop_cli.print_throughput(tmp_path, now)
@@ -403,11 +302,7 @@ def test_status_counts_only_unstarted_ready_regular_wis(
     )
 
     loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None))
-    result = json.loads(capsys.readouterr().out)
-    assert (result["ready"], result["ready_regular"]) == (ready, regular)
-    assert (result["ready_inbox"], result["ready_regular_with_processing"]) == (ready_inbox, regular_with_processing)
-    assert result["merge"] == (None if ready_merge is None else {"ready": ready_merge, "processing": 0, "hold": 0})
-    assert [window["adopted_regular"] for window in result["windows"]] == [0, 0]
+    assert json.loads(capsys.readouterr().out)["windows"] == [{"adopted_regular": 0}]
 
 
 @pytest.mark.parametrize(
@@ -485,26 +380,6 @@ def test_quota_is_pressed_when_starts_stop_or_it_will_run_out(
     monkeypatch.setattr(status.claude_quota_guard, "observed", lambda *, now: ({}, types.SimpleNamespace(kind=kind)))
     monkeypatch.setattr(status.claude_quota_guard, "stale", lambda _window, *, now: stale)
     assert status.claude_quota_pressed(0.0) is pressed
-
-
-def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason() -> None:
-    now = 10_000.0
-    stale = now - supervisor_streaks.FAILURE_STALE_SECONDS - 1
-    common = {"logged": True, "hint": "打てる手"}
-    state = {
-        "failure_streaks": {
-            "send": {**common, "reason": "send_failed", "since": 20.0, "last": now, "label": "送信", "show_reason": False},
-            "launch": {**common, "reason": "agy: agy CLI failed", "since": 10.0, "last": now, "label": "起動"},
-            "audit_query": {"reason": "FileNotFoundError", "since": 30.0, "last": now, "label": "照会", "notified": False},
-            "stops": {**common, "reason": "起動しても止まる", "since": 5.0, "last": stale, "label": "停止"},
-            "old": {"reason": "send_failed", "since": now, "notified": True},
-        }
-    }
-    assert status._failures(state, now) == [
-        {"label": "起動", "since": 10.0, "shown": "agy: agy CLI failed", "hint": "打てる手", "orchestrator": True},
-        {"label": "送信", "since": 20.0, "shown": "", "hint": "打てる手", "orchestrator": False},
-    ], "上限前・止んだ失敗・操作名の無い旧版の記録は出さず、照合用の識別子は理由に出さない"
-    assert status._failures(None, now) == []
 
 
 @pytest.mark.parametrize(
