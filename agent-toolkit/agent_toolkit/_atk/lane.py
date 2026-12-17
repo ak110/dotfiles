@@ -402,9 +402,16 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             if args.handoff_observation:
                 if target is None:
                     raise ValueError("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
-                _lane_records.handoff_observations(target, set(args.handoff_observation))
+                if not force:
+                    _lane_records.handoff_observations(target, set(args.handoff_observation))
             result = _lane_cleanup.cleanup(
-                callers, target=target, discard=args.discard, force=force, reason=reason, early=args.early
+                callers,
+                target=target,
+                discard=args.discard,
+                force=force,
+                reason=reason,
+                early=args.early,
+                force_handoff=set(args.handoff_observation) if force and args.handoff_observation else None,
             )
             if target is None:
                 # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment

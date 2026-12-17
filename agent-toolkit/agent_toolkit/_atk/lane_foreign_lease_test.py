@@ -207,13 +207,14 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     phase: str | None,
 ) -> None:
     """完成条件3: 同一ホスト他会話リース時の保護と稼働なし--force縮小を検証する。  pyfltr: allow-comment"""
-    repo, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys)
+    repo, created = _setup_two_wi_lane(tmp_path, monkeypatch, capsys, with_origin=phase == "finalized")
     worktree = pathlib.Path(created["worktree"])
     record_path = pathlib.Path(created["record_path"])
     if phase == "finalized":
         (worktree / "prev.txt").write_text("成果\n", encoding="utf-8")
         prev_head = git_repository.commit_all(worktree, "成果")
         git_repository.run_git(repo, "merge", "--ff-only", prev_head)
+        git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", prev_head)
         rec = json.loads(record_path.read_text(encoding="utf-8"))
         rec["processed_wis"] = [_WI_A]
         rec["integration"] = {"phase": "finalized", "new_head": prev_head, "integrated_head": prev_head}

@@ -93,6 +93,7 @@ def cleanup(
     discard: bool = False,
     force: bool = False,
     reason: str | None = None,
+    force_handoff: set[str] | None = None,
 ) -> dict[str, typing.Any]:
     """すべての割当の登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。  pyfltr: allow-comment
 
@@ -112,6 +113,7 @@ def cleanup(
         force=force,
     )
     bypass_warnings: list[str] = []
+    publication_proof_retained = False
     paths = (
         [target]
         if target is not None
@@ -123,21 +125,46 @@ def cleanup(
             try:
                 # 統合中のレーンは待たずに保持する。  # pyfltr: allow-comment
                 lock = lane_locks.enter_context(_lane_records.lane_locked(path, blocking=False))
+                parse_error: OSError | ValueError | None = None
                 try:
                     record = json.loads(path.read_text(encoding="utf-8"))
-                    if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
-                        raise ValueError("所有登録に有効なlaneが無い")
-                except (OSError, ValueError) as parse_error:
-                    if force and target is not None:
+                except (OSError, ValueError) as error:
+                    record, parse_error = None, error
+                declared_lane = record.get("lane") if isinstance(record, dict) else None
+                if force and isinstance(record, dict) and (unsent := lane_publication.unsent_reason(record)) is not None:
+                    publication_proof_retained = True
+                    next_action = (
+                        "登録を残したまま公開先と未送信の範囲を確認する。送信は許可がある場合に限り、"
+                        "中断の条件を満たす場合は`atk lane recover`で登録を残せる"
+                        if declared_lane == path.stem
+                        else "ファイル名と割当識別子が一致しない。登録を残したまま正しい割当と証明の所在を確認する"
+                    )
+                    retained = {
+                        "record_path": str(path),
+                        "lane": path.stem,
+                        "reason": f"未送信の範囲を証明する所有登録を保持した: {unsent}",
+                        "next_action": next_action,
+                    }
+                    if (
+                        declared_lane != path.stem
+                        and isinstance(declared_lane, str)
+                        and _lane_records.LANE.fullmatch(declared_lane)
+                    ):
+                        retained["declared_lane"] = declared_lane
+                    result["retained"].append(retained)
+                    continue
+                if not isinstance(record, dict) or not isinstance(declared_lane, str):
+                    parse_error = parse_error or ValueError("所有登録に有効なlaneが無い")
+                    if force and target is not None and not force_handoff:
                         _lane_records.retire_record(path, lock)
                         result["removed"].append(path.stem)
                         bypass_warnings.append(
                             f"破損した所有登録ファイル（{path}）をworktree・branchに触れず解放した（{parse_error}）"
                         )
                         continue
-                    raise
-                if path.stem != record["lane"]:
-                    if force and target is not None:
+                    raise parse_error
+                if path.stem != declared_lane:
+                    if force and target is not None and not force_handoff:
                         _lane_records.retire_record(path, lock)
                         result["removed"].append(path.stem)
                         bypass_warnings.append(
@@ -145,6 +172,9 @@ def cleanup(
                         )
                         continue
                     raise ValueError("登録のファイル名と割当識別子が異なる")
+                if force and force_handoff:
+                    _lane_records.assign_observation_handoffs(record, force_handoff)
+                    _lane_records.save(path, record)
                 repo = _lane_records.cleanup_repository(record)
                 state = _lane_records.resource_state(record, lookup=repo)
                 data = judge(record, repo, state, record_path=path)
@@ -202,7 +232,8 @@ def cleanup(
             if reason is not None:
                 result["bypass_reason"] = reason
         _lane_records.save(result_path, result)
-    _lane_records.sweep()
+    if not publication_proof_retained or result["removed"]:
+        _lane_records.sweep()
     return result
 
 
