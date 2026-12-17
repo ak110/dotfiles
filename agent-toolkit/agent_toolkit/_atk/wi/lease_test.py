@@ -722,3 +722,77 @@ def test_delegate_that_is_not_the_supervisor_is_still_a_delegate_owner() -> None
     environ = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "lane", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}
     held = lease.acquire(_NOW, environ, lease.Context(supervisor_id=lambda: "supervisor", conversation_process=lambda _s: None))
     assert (held.kind, held.session) == (lease.Kind.DELEGATE, "lane")
+
+
+def test_delegator_continues_across_rotated_orchestrator_under_running_supervisor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """完成条件2・3: 交代で停止したオーケストレーター起動のレーン担当はスーパーバイザー稼働中は継続し、
+    スーパーバイザー交代後とprocess-loop外は終了としてinboxへ戻る。  pyfltr: allow-comment
+    """
+    import types
+
+    session_registry = lease.session_registry
+
+    reg_dir = tmp_path / "registry"
+    reg_dir.mkdir()
+    monkeypatch.setattr(session_registry, "registry_directory", lambda: reg_dir)
+    (reg_dir / "lane-a.json").write_text(
+        '{"launcher_session_id": "orch-old", "released_reason": "retention_expired"}\n', encoding="utf-8"
+    )
+    (reg_dir / "orch-old.json").write_text('{"launcher_session_id": "sup-1", "released_reason": "stopped"}\n', encoding="utf-8")
+    (reg_dir / "sub-b.json").write_text(
+        '{"launcher_session_id": "mid-stopped", "released_reason": "retention_expired"}\n', encoding="utf-8"
+    )
+    (reg_dir / "mid-stopped.json").write_text(
+        '{"launcher_session_id": "parent-conv", "released_reason": "stopped"}\n', encoding="utf-8"
+    )
+
+    def _resolve(session_id: str) -> typing.Any:
+        if session_id == "orch-old":
+            return types.SimpleNamespace(state=session_registry.Resolution.RELEASED, released_reason="stopped")
+        if session_id == "mid-stopped":
+            return types.SimpleNamespace(state=session_registry.Resolution.RELEASED, released_reason="stopped")
+        if session_id == "parent-conv":
+            return types.SimpleNamespace(state=session_registry.Resolution.RUNNING, released_reason=None)
+        return types.SimpleNamespace(state=session_registry.Resolution.MISSING, released_reason=None)
+
+    monkeypatch.setattr(session_registry, "resolve", _resolve)
+
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-1", True))
+    assert lease._delegator_continues("lane-a") is True  # noqa: SLF001
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-1", False))
+    assert lease._delegator_continues("lane-a") is None  # noqa: SLF001
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup-2", True))
+    assert lease._delegator_continues("lane-a") is False  # noqa: SLF001
+    assert lease._delegator_continues("sub-b") is False  # noqa: SLF001
+
+
+def test_transfer_deferred_owners_protects_wi_after_lane_delegate_is_stopped(tmp_path: pathlib.Path) -> None:
+    """完成条件1: 延期adoptの所有をprocess-loopへ移すと、元のレーン担当をstopしてもprocessingのまま残る。
+
+    pyfltr: allow-comment
+    """
+    notes = tmp_path / "notes"
+    entry = notes / "2026" / "12" / _NAME
+    entry.parent.mkdir(parents=True)
+    lane_owner = _owner(host=lease.host_name(), kind=lease.Kind.DELEGATE, session="lane-stopped")
+    _write(notes, lane_owner)
+
+    transferred = lease.transfer_deferred_owners(
+        notes,
+        [_NAME],
+        now=_NOW,
+        environ={"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "lane-stopped", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"},
+        context=lease.Context(supervisor_id=lambda: "sup-1", conversation_process=lambda _s: None),
+    )
+    assert transferred == (_NAME,)
+    parsed = lease.parse_frontmatter(entry.read_text(encoding="utf-8"))
+    assert parsed is not None
+    new_holder = lease.holder_of(parsed[0])
+    assert isinstance(new_holder, lease.Owner)
+    assert (new_holder.kind, new_holder.session) == (lease.Kind.PROCESS_LOOP, "sup-1")
+    # 元のレーン担当がstoppedでも、所有はprocess_loopへ移っているためKEEPのまま残る。  # pyfltr: allow-comment
+    observer = dataclasses.replace(_observer(registry="stopped", supervisor=("sup-1", True)), host=lease.host_name())
+    verdict = lease.judge(new_holder, now=_LATER, observer=observer)
+    assert (verdict.action, verdict.status) == (_KEEP, _ALIVE)
