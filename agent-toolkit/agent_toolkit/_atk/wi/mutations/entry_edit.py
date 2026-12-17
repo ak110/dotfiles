@@ -470,9 +470,6 @@ def _strip_trailing_blank_lines(body: str) -> str:
     return "\n".join(lines)
 
 
-MERGE_KEYS = frozenset({"merge_branch", "merge_local_verification", "merge_ci_workflow"})
-
-
 def _validate_merge_settings(updated_data: dict[str, object], updates: Mapping[str, object], message: str) -> None:
     if "merge_branch" in updates:
         branch = updates["merge_branch"]
@@ -480,7 +477,7 @@ def _validate_merge_settings(updated_data: dict[str, object], updates: Mapping[s
             _frontmatter.normalize_newlines(message), typed_keys=frozenset({"merge_branch"})
         )
         if branch == "" and typed is not None and typed[0]["merge_branch"] == "":
-            for key in MERGE_KEYS:
+            for key in _constants.WI_MERGE_KEYS:
                 updated_data.pop(key, None)
         elif (
             not isinstance(branch, str)

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import datetime
 import json
 import pathlib
 import re
 import typing
+import uuid
 
 import yaml
 
@@ -17,6 +19,7 @@ from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
+from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations as _plan_locations
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
@@ -276,6 +279,114 @@ def _check_input(
         result["bypass_warnings"] = warnings
         result["bypass_reason"] = (getattr(args, "reason", None) or "").strip() or None
     return result
+
+
+_OBSERVATION_STAGE = "deferred-observation-metadata"
+
+
+def _freeze_observations(
+    record: dict[str, typing.Any],
+    state: dict[str, typing.Any],
+    tree: pathlib.Path,
+    approved: str,
+    manifest: dict[str, typing.Any],
+    *,
+    legacy_started: datetime.datetime | None = None,
+) -> None:
+    candidates = lane_deferred.observed_deferred_wis(
+        manifest, set(_lane_records.allocation(record)["lane_wis"]), tree, approved
+    )
+    continued = {row["name"] for row in manifest["wis"] if row.get("partial_continue") is True}
+    processed = _lane_integration_input.processed_wis(manifest)
+    no_merge = state["input"]["no_merge"]
+    commits = {
+        name: commit
+        for name, (wi_state, commit) in candidates.items()
+        if wi_state == WI_STATE_PROCESSING
+        and name not in continued
+        and name not in processed
+        and (no_merge or not _lane_records.is_ancestor(tree, commit, state["target_head"]))
+    }
+    if legacy_started is not None:
+        transferred = state["results"]["deferred-owner-transfer"]["transferred"]
+        commits = {name: commit for name, commit in commits.items() if name in transferred}
+    intents = lane_deferred.freeze_observation_intents(
+        _plan_locations.private_notes_root(), commits, legacy_started=legacy_started
+    )
+    if intents:
+        state["deferred_observations"] = {
+            "operation_id": uuid.uuid4().hex,
+            "intents": {name: dataclasses.asdict(intent) for name, intent in intents.items()},
+            "legacy": legacy_started is not None,
+        }
+    else:
+        state["deferred_observations"] = None
+    _lane_records.save(pathlib.Path(record["record_path"]), record)
+
+
+def _legacy_owner_transfer_start(state: dict[str, typing.Any]) -> datetime.datetime | None:
+    if "deferred-owner-transfer" not in state.get("completed", ()) or state.get("bypass_reason"):
+        return None
+    transfer = (state.get("results") or {}).get("deferred-owner-transfer")
+    if not isinstance(transfer, dict) or not isinstance(transfer.get("transferred"), list) or not transfer["transferred"]:
+        return None
+    # completed_atは確定の書込より先に採る。その後の所有移転の上限ではなく、探索の下限に使う。  # pyfltr: allow-comment
+    raw = (state.get("finalization_values") or {}).get("completed_at")
+    try:
+        timestamp = datetime.datetime.fromisoformat(raw) if isinstance(raw, str) else None
+    except ValueError:
+        return None
+    return timestamp if timestamp is not None and timestamp.tzinfo is not None else None
+
+
+def _finalize_observations(
+    record: dict[str, typing.Any],
+    state: dict[str, typing.Any],
+    target: pathlib.Path,
+    reviewed: str,
+    manifest: dict[str, typing.Any],
+) -> None:
+    if _OBSERVATION_STAGE in state["completed"]:
+        return
+    integrated = state.get("integrated_head")
+    if (
+        not isinstance(integrated, str)
+        or not _lane_records.is_ancestor(target, integrated, "HEAD")
+        or not _lane_records.is_ancestor(target, reviewed, integrated)
+    ):
+        return
+    if "deferred_observations" not in state and (started := _legacy_owner_transfer_start(state)) is not None:
+        _freeze_observations(record, state, target, reviewed, manifest, legacy_started=started)
+    frozen = state.get("deferred_observations")
+    legacy_started = _legacy_owner_transfer_start(state) if frozen is not None and frozen.get("legacy") is True else None
+    if frozen is not None and frozen.get("legacy") is True and legacy_started is None:
+        return
+    if frozen is not None and (repository := git_remote.resolve_repo_identifier(str(target))) is not None:
+        path = pathlib.Path(record["record_path"])
+
+        def record_receipts(outputs: dict[str, str]) -> None:
+            frozen["receipts"] = outputs
+            _lane_records.save(path, record)
+
+        updates = lane_deferred.finalize_observation_metadata(
+            _plan_locations.private_notes_root(),
+            target,
+            lane_deferred.ObservationFinalization(
+                repository=repository,
+                integrated_head=integrated,
+                base_branch=record["base_branch"],
+                intents={name: lane_deferred.ObservationIntent(**raw) for name, raw in frozen["intents"].items()},
+                operation_id=frozen["operation_id"],
+                receipts=frozen.get("receipts", {}),
+                no_merge=state["input"]["no_merge"],
+                legacy_started=legacy_started,
+            ),
+            now=datetime.datetime.now(datetime.UTC),
+            record_receipts=record_receipts,
+        )
+        if updates:
+            state.setdefault("results", {})[_OBSERVATION_STAGE] = {"removed_merge_branches": updates}
+    state["completed"].append(_OBSERVATION_STAGE)
 
 
 def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
@@ -632,6 +743,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 used_wis,
             ):
                 raise ValueError("検証中に前回の計画保存または採否の前提が変わった。--check-onlyで入力を確認する")
+            if "deferred_observations" not in state and not force:
+                _freeze_observations(record, state, worktree, reviewed, manifest)
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
             if advanced is not None:
                 return dict(
@@ -682,6 +795,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                             timeout=record["procedure_timeout"],
                         )
             processed = _lane_integration_input.processed_wis(manifest)
+            if not force and _OBSERVATION_STAGE not in state["completed"]:
+                _finalize_observations(record, state, target, reviewed, manifest)
+                _lane_records.save(path, record)
             if "deferred-owner-transfer" not in state["completed"]:
                 deferred_candidates = lane_deferred.observed_deferred_wis(
                     manifest,
@@ -744,6 +860,14 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             if force and force_reason is not None:
                 state["bypass_reason"] = force_reason
             _lane_records.allocation(record)
+            _lane_records.save(path, record)
+        if (
+            not force
+            and state["phase"] == "finalized"
+            and _OBSERVATION_STAGE not in state["completed"]
+            and _legacy_owner_transfer_start(state) is not None
+        ):
+            _finalize_observations(record, state, target, reviewed, manifest)
             _lane_records.save(path, record)
         output = dict(state, record_path=str(path))
         if notices:
