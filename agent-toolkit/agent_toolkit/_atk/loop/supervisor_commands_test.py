@@ -1,0 +1,146 @@
+"""定期の仕事のコマンドを、スーパーバイザーが動かし、記録し、判断が要る時だけ渡すことの試験。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import pathlib
+
+import pytest
+
+from agent_toolkit._atk.loop import periodic, supervisor_commands
+from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState
+from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
+
+_COMMANDS = [job for job in periodic.JOBS if job.command]
+_DUE = NOW + periodic.INTERVAL_SECONDS
+_TIMEOUT = supervisor_commands.COMMAND_TIMEOUT_SECONDS
+
+
+def _done(tmp_path: pathlib.Path) -> dict[str, float]:
+    return periodic.read(tmp_path / "supervisor")
+
+
+def _started_keys(ops: FakeOps, key: str) -> list[float]:
+    return [since for started, since in ops.commands if started == key]
+
+
+@pytest.mark.parametrize("job", _COMMANDS, ids=lambda job: job.key)
+def test_a_command_without_anything_to_judge_never_wakes_the_orchestrator(
+    tmp_path: pathlib.Path, ops: FakeOps, job: periodic.Job
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "completed"
+    due = NOW + job.interval
+    supervisor.step(due - 1, "gen-1")
+    ops.commands.clear()
+    periodic.record(tmp_path / "supervisor", orchestrator, ["efficiency"], at=due)
+    periodic.record_command(tmp_path / "supervisor", job.key, NOW)
+    supervisor.step(due, "gen-1")
+    assert _started_keys(ops, job.key) == [NOW], "期日に1回だけ動かし、前回の実施の時刻を渡す"
+    supervisor.step(due + 30, "gen-1")
+    assert _done(tmp_path)[job.key] == due, "動かし始めた時刻で実施を記録する"
+    supervisor.step(due + 30 + sv.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert not supervisor.state.pending
+    assert all("定期: " not in text for _, text in ops.sent)
+
+
+@pytest.mark.parametrize("job", _COMMANDS, ids=lambda job: job.key)
+def test_a_command_result_to_judge_is_delivered_once_with_its_output(
+    tmp_path: pathlib.Path, ops: FakeOps, job: periodic.Job
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    periodic.record(tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + job.interval)
+    periodic.record_command(tmp_path / "supervisor", job.key, NOW)
+    supervisor.state.last_wake_at = due = NOW + job.interval
+    ops.results[job.key] = CommandResult(True, f"{job.key}の出力")
+    supervisor.step(due, "gen-1")
+    supervisor.step(due + 30, "gen-1")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due + 60, "gen-1")
+    assert not ops.sent, "急がない結果は、期限まで他の契機を待つ"
+    supervisor.step(due + 30 + sv.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    ((_, text),) = ops.sent
+    assert text.count("定期: ") == 1 and f"{job.key}の出力" in text and "periodic-done" not in text
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due + 60 + sv.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert len(ops.sent) == 1
+
+
+def test_a_registered_ci_failure_wakes_at_the_next_turn_boundary(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.results["alerts"] = CommandResult(True, "CI失敗のAWIを1件登録した", urgent=True)
+    supervisor.step(_DUE, "gen-1")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(_DUE + 30, "gen-1")
+    assert len(ops.sent) == 1 and "CI失敗のAWIを1件登録した" in ops.sent[0][1]
+
+
+def test_a_running_command_does_not_hold_the_other_items(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """コマンドが動いている間も点検は進み、上限を過ぎたら止めて失敗として1回渡す。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.results["queue"] = CommandState.RUNNING
+    supervisor.step(_DUE, "gen-1")
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(_DUE + _TIMEOUT - 1, "gen-1")
+    assert len(ops.sent) == 1 and "worker-a" in ops.sent[0][1] and "キューの再判定" not in ops.sent[0][1]
+    assert not ops.stopped_commands and len(_started_keys(ops, "queue")) == 1
+
+    supervisor.step(_DUE + _TIMEOUT, "gen-1")
+    assert len(ops.stopped_commands) == 1 and "queue" not in supervisor.state.periodic_runs
+    (item,) = supervisor.state.pending
+    assert item["periodic"] == "queue" and "打ち切った" in pathlib.Path(item["body"]).read_text(encoding="utf-8")
+
+
+def test_a_lost_command_is_retried_once_and_then_reported(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    ops.results["queue"] = CommandState.LOST
+    supervisor.step(_DUE, "gen-1")
+    supervisor.step(_DUE + 30, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 2 and not supervisor.state.pending
+    supervisor.step(_DUE + 60, "gen-1")
+    assert [item["periodic"] for item in supervisor.state.pending] == ["queue"]
+    assert len(_started_keys(ops, "queue")) == 2 and "queue" in _done(tmp_path)
+
+
+def test_a_command_that_cannot_start_is_reported(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+
+    def refuse(_ident: str, _key: str, _since: float) -> None:
+        raise OSError("起動できない")
+
+    monkeypatch.setattr(ops, "start_command", refuse)
+    supervisor.step(_DUE, "gen-1")
+    half_hourly = [job.key for job in _COMMANDS if job.interval == periodic.INTERVAL_SECONDS]
+    assert [item["periodic"] for item in supervisor.state.pending] == half_hourly
+    assert supervisor.state.failure_streaks == {}, "点検は続く"
+
+
+def test_a_restarted_supervisor_receives_the_running_command(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """起動の直後に落ちても、起動し直した後は同じ実行の結果を受け取り、重ねて動かさない。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, ops)
+    ops.crash_after = "command"
+    with pytest.raises(Crash):
+        supervisor.step(_DUE, "gen-1")
+    (key,) = {key for key, _ in ops.commands}
+    ops.results[key] = CommandResult(True, "再起動の後の結果")
+    restarted = sv.Supervisor(tmp_path / "supervisor", ops)
+    restarted.step(_DUE + 30, "gen-1")
+    assert len(_started_keys(ops, key)) == 1
+    assert [item["periodic"] for item in restarted.state.pending] == [key]
+
+
+def test_a_command_waits_until_its_previous_result_is_delivered(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.results["queue"] = CommandResult(True, "候補がある")
+    ops.replies = [sv.SEND_FAILED] * 3
+    supervisor.step(_DUE, "gen-1")
+    supervisor.step(_DUE + 30, "gen-1")
+    supervisor.step(_DUE + periodic.INTERVAL_SECONDS, "gen-1")
+    supervisor.step(_DUE + periodic.INTERVAL_SECONDS + 30, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 1 and len(_started_keys(ops, "alerts")) == 2
+    ops.replies = []
+    ops.status[orchestrator] = "completed"
+    supervisor.step(_DUE + periodic.INTERVAL_SECONDS + 60, "gen-1")
+    supervisor.step(_DUE + periodic.INTERVAL_SECONDS + 90, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 2

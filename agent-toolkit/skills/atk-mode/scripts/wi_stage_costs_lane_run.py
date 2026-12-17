@@ -36,10 +36,12 @@ class _Step:
 class LaneRun:
     """`lane-run`の1回分の記録。`steps`は会話を持つ工程だけを開始の順に並べる。  pyfltr: allow-comment"""
 
-    wi: str
+    wis: tuple[str, ...]
     lane: str
-    model: str
+    model: str | None
     phase: str | None
+    merge_record: str | None
+    """マージ用AWIを取り込んだ時だけ、起動で渡した所有登録のパスを持つ。  pyfltr: allow-comment"""
     steps: tuple[_Step, ...]
 
 
@@ -54,7 +56,10 @@ def _lane_run(raw: dict[str, Any]) -> LaneRun:
         steps.append(_Step(step["role"], step["session_id"], started, _parse_time(step["ended_at"]), step["cost_usd"]))
     steps.sort(key=lambda step: step.started_at)
     phase = raw["outcome"]["phase"] if raw["outcome"] else None
-    return LaneRun(raw["wi"], raw["lane"], raw["model"], phase, tuple(steps))
+    if (merge := raw.get("merge")) is None:
+        return LaneRun((raw["wi"],), raw["lane"], raw["model"], phase, None, tuple(steps))
+    wis = tuple(item["wi"] for item in merge["included"])
+    return LaneRun(wis, raw["lane"], raw["model"], phase, raw["record"], tuple(steps))
 
 
 def load_lane_runs(state_dir: pathlib.Path, warnings: list[str]) -> list[LaneRun]:
@@ -69,7 +74,7 @@ def load_lane_runs(state_dir: pathlib.Path, warnings: list[str]) -> list[LaneRun
 
 def integrated_wis(runs: list[LaneRun]) -> set[str]:
     """`lane-run`が統合まで終えた作業項目。止まって`exec`の担当が引き継いだ分は`exec`の採用に数える。  pyfltr: allow-comment"""
-    return {run.wi for run in runs if run.phase == "integrated"}
+    return {wi for run in runs if run.phase == "integrated" for wi in run.wis}
 
 
 class RunCosts:
@@ -87,6 +92,10 @@ class RunCosts:
 
     def __contains__(self, session_id: str) -> bool:
         return session_id in self._of_session
+
+    def takes_in(self, prompts: list[str]) -> bool:
+        """`shell`の担当への指示が、マージ用AWIを取り込んだ記録の所有登録を渡しているか。  pyfltr: allow-comment"""
+        return any(run.merge_record and run.merge_record in text for run in self._runs for text in prompts)
 
     def _steps(self, session_id: str) -> list[_Step]:
         return [step for step in self._runs[self._of_session[session_id]].steps if step.session_id == session_id]
@@ -116,7 +125,7 @@ class RunCosts:
             recorded = [step.cost_usd for step in run.steps if since <= step.started_at < until]
             rows.append(
                 {
-                    "wi": run.wi,
+                    "wis": list(run.wis),
                     "lane": run.lane,
                     "model": run.model,
                     "outcome": run.phase,
@@ -154,7 +163,7 @@ def method_shares(session_id: str, sessions: dict[str, _Session], merge: dict[st
     if top is None:
         return {"other": 1.0}
     if top.role == _LANE_RUN_ROLE:
-        return {"lane-run": 1.0}
+        return {"merge" if runs.takes_in(top.prompts) else "lane-run": 1.0}
     share = merge.get(top.session_id, 0.0)
     return {"exec": 1.0 - share, "merge": share}
 
@@ -164,12 +173,12 @@ def method_costs(
 ) -> dict[str, Any]:
     """進め方ごとの採用と1件あたりの額、そこから求めた週`target`件の総額の見込み。
 
-    見込みは、すべてを普通の項目（マージ用以外）とみなし、普通の項目の額と、作業項目に付かない役割の1件あたりの額の和に件数を掛ける。
+    見込みは、全役割の費用を全採用で割った額に件数を掛ける。マージ用の取り込みも、期間の実際の割合のまま含む。
     pyfltr: allow-comment
     """
     merge = {wi["name"] for wi in processed if wi["merge"]}
     counts = collections.Counter(
-        "lane-run" if name in run_wis else "merge" if name in merge else "exec" for name in (adopted if has_wi_data else ())
+        "merge" if name in merge else "lane-run" if name in run_wis else "exec" for name in (adopted if has_wi_data else ())
     )
 
     def per(value: float, count: int) -> float | None:
@@ -184,12 +193,12 @@ def method_costs(
             "usd_per_adopted": per(value, count) if has_wi_data else None,
         }
     regular = per(usd.get("exec", 0.0) + usd.get("lane-run", 0.0), counts["exec"] + counts["lane-run"])
-    overhead = rows["other"]["usd_per_adopted"]
+    average = per(sum(usd.values()), len(adopted)) if has_wi_data else None
     return {
         "by_method": rows,
         "regular_usd_per_adopted": regular,
-        "overhead_usd_per_adopted": overhead,
-        "weekly_forecast_usd": None if regular is None or overhead is None else (regular + overhead) * target,
+        "overhead_usd_per_adopted": rows["other"]["usd_per_adopted"],
+        "weekly_forecast_usd": None if average is None else average * target,
     }
 
 
@@ -202,11 +211,10 @@ def method_table(methods: dict[str, Any], known: float, target: int) -> list[str
         count = "不明" if row["adopted"] is None else f"全{row['adopted']}" if method == "other" else row["adopted"]
         share = f"{row['known_usd'] / known:.1%}" if known else "不明"
         lines.append(f"| {METHODS[method]} | {count} | {row['known_usd']:.2f} | {share} | {money(row['usd_per_adopted'])} |")
-    regular, overhead = methods["regular_usd_per_adopted"], methods["overhead_usd_per_adopted"]
     return [
         *lines,
         "",
-        f"普通の項目の額（マージ用の取り込みを除く1件あたり）: {money(regular)}ドル",
+        f"普通の項目の額（マージ用の取り込みを除く1件あたり）: {money(methods['regular_usd_per_adopted'])}ドル",
         f"週{target}件の総額の見込み: {money(methods['weekly_forecast_usd'])}ドル"
-        f"（普通の項目の額{money(regular)}＋作業項目に付かない役割{money(overhead)}）×{target}件",
+        f"（全役割の費用÷全採用×{target}件。マージ用の取り込みも期間の実際の割合で含む）",
     ]

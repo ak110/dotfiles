@@ -102,6 +102,10 @@ process-loopのオーケストレーターが起動した公開担当による�
 採番はリリース先へ出すプロジェクトのリリース手順が行い、ベースブランチには積まない（dotfilesはrelease branchで採番する）。
 公開中も選定・レーンの作成・直列統合を続け、push後の統合・CI修正は次のpushに入れる。
 
+`process-wi`の公開担当が`merge-pr`を経ずに公開するときは、手順1・2・5・6を済ませてから`atk run-script publish-candidate`を使う。
+使い方は`agent-toolkit:delegate/roles/publication.subagent.md`「生成物とpush」にある。
+手順3・4、手順5のbaselineの作成、「pushと監視」のpushとCIの待機はこのコマンドが行う。
+
 1. 候補branch、作業branch、履歴を書き換えるpushを含むすべてのpushの前に、commit-changesの本文と本書を読み、適用してからpushする。
    候補branchのpushを別の軽い操作と扱い、読む前にpushした誤りがあり、読み込みの警告はpushを止めない。
 2. 明示された`公開先`があれば、push用のURLが指す実リポジトリと宛先の完全refを確定する。
@@ -119,8 +123,7 @@ process-loopのオーケストレーターが起動した公開担当による�
    それ以外も取り込み後に影響を受ける検証を選び直し、検収した新しい候補を記録する。
 4. pushの方法をdry-runで確定する。
    `git remote -v`、現在のブランチ、追跡ブランチ、`push.default`、承認済みの宛先から、引数なしのpushの到達先を判定する。
-   - 公開先が明示された時と、`process-wi`の公開担当が`merge-pr`を経ずにpushするときは、候補の完全OIDを`<remote> <source>:refs/heads/<destination>`の`<source>`に指定してdry-run・pushする。
-     検収で送信先の観測を受けたときは、`--force-with-lease=refs/heads/<destination>:<観測した先端（新規なら空）>`も付け、観測から変わった宛先へ送らない。
+   - 公開先が明示された時は、候補の完全OIDを`<remote> <source>:refs/heads/<destination>`の`<source>`に指定してdry-run・pushする。
    - それ以外で承認済みの宛先へ確実に届くときは、引数なしの`git push --dry-run --porcelain`を使う。
    - 到達先が確実でないときは、`<remote> <source>:refs/heads/<destination>`を明示したdry-runを使う。
      引数なしのpushが設定上必ず失敗すると分かっているときは、引数なしのdry-runを省いてよい。
@@ -238,7 +241,7 @@ pushとCIの確認後、公開対象について方式に対応する4項目を�
 
 ## 公開工程の続行不能の受渡し
 
-レーンの送信を確認した時点と、前提不足で工程が止まった時点で、同じ対象について完了済みの工程と残りを分け、次の記録を後続へ渡す。
+レーンの公開のコマンドが結果を返した時点と、前提不足で工程が止まった時点で、同じ対象について完了済みの工程と残りを分け、次の記録を後続へ渡す。
 送信後は検収まで工程ごとに更新し、成功済みの操作を繰り返さない。
 
 - 対象: forge、リポジトリ、完全ref、実送信した完全OIDと送信確認の証拠（送信前なら候補）

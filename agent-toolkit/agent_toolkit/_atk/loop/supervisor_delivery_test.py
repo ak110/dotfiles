@@ -28,7 +28,7 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
     return FakeOps(tmp_path)
 
 
-_HALF_HOURLY = ["dotfiles-update", "alerts", "publication", "queue", "report"]
+_EFFICIENCY_SECONDS = next(job.interval for job in periodic.JOBS if job.key == "efficiency")
 
 
 def test_usage_limit_failure_waits_for_the_reset_instead_of_rotating(
@@ -543,71 +543,46 @@ def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(
     """
     supervisor, orchestrator = _started(tmp_path, ops)
     assert set(NOTICES) == set(periodic.KEYS)
-    monkeypatch.setitem(NOTICES, "queue", ("変更した題名", "変更した案内"))
-    standalone = periodic.JOBS[0].interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    monkeypatch.setitem(NOTICES, "efficiency", ("変更した題名", "変更した案内"))
+    standalone = _EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS
     supervisor.step(NOW + standalone - 1, "gen-1")
     assert not ops.sent, "期限前はturnの途中へ割り込まない"
     supervisor.step(NOW + standalone, "gen-1")
     assert len(ops.sent) == 1 and ops.sent[0][0] == orchestrator
-    assert _periodic_keys(ops.sent[0][1]) == _HALF_HOURLY, "同時に期限を過ぎた仕事は1通にまとめる"
-    lines = [line for line in ops.sent[0][1].splitlines() if "定期: " in line]
-    for key, line in zip(_HALF_HOURLY, lines, strict=True):
-        title, action = NOTICES[key]
-        assert title and action and f"{title}の期日（前回 記録なし）。{action}。" in line
-        assert ("変更した案内" in line) == (key == "queue")
+    assert _periodic_keys(ops.sent[0][1]) == ["efficiency"]
+    assert "変更した題名の期日（前回 記録なし）。変更した案内。" in ops.sent[0][1]
     assert not supervisor.state.pending and supervisor.state.orchestrator == orchestrator and not ops.stopped
-    assert set(supervisor.state.periodic_sent) == set(_HALF_HOURLY), "配送を記録し、実施済みにはしない"
-    assert periodic.read(tmp_path / "supervisor") == {}
+    assert set(supervisor.state.periodic_sent) == {"efficiency"}, "配送を記録し、実施済みにはしない"
+    assert "efficiency" not in periodic.read(tmp_path / "supervisor")
 
     supervisor.step(NOW + 2 * standalone - 1, "gen-1")
     assert len(ops.sent) == 1, "届け済みで未実施の仕事は、再通知の間隔より早く送り直さない"
     supervisor.step(NOW + 2 * standalone, "gen-1")
-    assert len(ops.sent) == 2 and _periodic_keys(ops.sent[1][1]) == _HALF_HOURLY
+    assert len(ops.sent) == 2 and _periodic_keys(ops.sent[1][1]) == ["efficiency"]
 
 
 def test_a_recorded_periodic_job_does_not_interrupt_a_busy_orchestrator_before_its_next_due_time(
     tmp_path: pathlib.Path, ops: FakeOps
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    standalone = periodic.JOBS[0].interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    standalone = _EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS
     periodic.record(tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + 60)
     supervisor.step(NOW + standalone, "gen-1")
     assert not ops.sent, "実施を記録した仕事は、記録から数えた期限まで起こさない"
     supervisor.step(NOW + 60 + standalone, "gen-1")
-    assert len(ops.sent) == 1 and _periodic_keys(ops.sent[0][1]) == _HALF_HOURLY
+    assert len(ops.sent) == 1 and _periodic_keys(ops.sent[0][1]) == ["efficiency"]
 
 
 def test_a_failed_periodic_send_during_a_turn_is_retried_after_the_retry_interval(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, _ = _started(tmp_path, ops)
-    due = NOW + periodic.JOBS[0].interval + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    due = NOW + _EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS
     ops.replies.append(supervisor_records.SEND_FAILED)
     supervisor.step(due, "gen-1")
     assert not ops.sent and not supervisor.state.periodic_sent, "届かなかった仕事は配送済みにしない"
     supervisor.step(due + 1, "gen-1")
     assert not ops.sent
     supervisor.step(due + supervisor_records.IN_TURN_RETRY_SECONDS, "gen-1")
-    assert len(ops.sent) == 1 and _periodic_keys(ops.sent[0][1]) == _HALF_HOURLY
-
-
-def test_long_periodic_jobs_use_separate_deadlines(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    for hour, expected in [
-        (3, ["operations"]),
-        (12, ["operations", "glatasks"]),
-        (24, ["operations", "glatasks", "followup", "efficiency"]),
-    ]:
-        now = NOW + hour * 3600 + supervisor_records.DELIVERY_DEADLINE_SECONDS
-        if hour >= 12:
-            periodic.record(tmp_path / "supervisor", orchestrator, ["operations"], at=now - 3 * 3600)
-        periodic.record(tmp_path / "supervisor", orchestrator, _HALF_HOURLY, at=now - 10)
-        count = len(ops.sent)
-        supervisor.step(now - 1, "gen-1")
-        assert len(ops.sent) == count
-        supervisor.step(now, "gen-1")
-        assert _periodic_keys(ops.sent[-1][1]) == expected
-        if hour == 24:
-            assert "定期: efficiency" in ops.sent[-1][1]
-        periodic.record(tmp_path / "supervisor", orchestrator, expected, at=now)
+    assert len(ops.sent) == 1 and _periodic_keys(ops.sent[0][1]) == ["efficiency"]
 
 
 @pytest.mark.parametrize("pressed", [False, True])
@@ -618,33 +593,12 @@ def test_the_efficiency_check_comes_early_while_the_weekly_quota_is_pressed(
     supervisor, orchestrator = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
     early = NOW + periodic.PRESSED_EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS
-    others = [key for key in periodic.KEYS if key != "efficiency"]
     periodic.record(directory, orchestrator, ["efficiency"], at=NOW)
-    periodic.record(directory, orchestrator, others, at=early - 10)
     ops.pressed = pressed
     supervisor.step(early - 1, "gen-1")
     assert not ops.sent
     supervisor.step(early, "gen-1")
     assert [_periodic_keys(text) for _, text in ops.sent] == ([["efficiency"]] if pressed else [])
-
-
-@pytest.mark.parametrize("key", periodic.KEYS)
-def test_unfinished_job_is_delivered_again(tmp_path: pathlib.Path, ops: FakeOps, key: str) -> None:
-    """照会できなかった仕事だけを未完にし、次の通知で同じ操作を再開できることを確かめる。  pyfltr: allow-comment"""
-    supervisor, session = _started(tmp_path, ops)
-    directory = tmp_path / "supervisor"
-    interval = next(job.interval for job in periodic.JOBS if job.key == key) + supervisor_records.DELIVERY_DEADLINE_SECONDS
-    due = NOW + interval
-    supervisor.step(due, "gen-1")
-    assert key in _periodic_keys(ops.sent[-1][1])
-    retry = due + interval
-    periodic.record(directory, session, [other for other in periodic.KEYS if other != key], at=retry - 60)
-    supervisor.step(retry, "gen-1")
-    assert len(ops.sent) == 2 and _periodic_keys(ops.sent[-1][1]) == [key]
-    assert NOTICES[key][1] in ops.sent[-1][1]
-    periodic.record(directory, session, [key], at=retry)
-    supervisor.step(retry + 1, "gen-1")
-    assert len(ops.sent) == 2 and periodic.read(directory)[key] == retry
 
 
 @pytest.mark.parametrize("mark", ["accepted", "not_delivered"])
@@ -679,14 +633,14 @@ def test_retired_orchestrator_unconfirmed_wakes_and_legacy_are_dropped_and_redel
     tmp_path: pathlib.Path, ops: FakeOps, capsys: pytest.CaptureFixture[str]
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    due_at = NOW + periodic.INTERVAL_SECONDS + 10
+    due_at = NOW + _EFFICIENCY_SECONDS + 10
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
     ops.replies = ["timeout"]
     supervisor.step(due_at, "gen-1")
     assert len(supervisor.state.wake_attempts) == 1
     (ident,) = supervisor.state.wake_attempts
-    assert "queue" in supervisor.state.wake_attempts[ident]["periodic"]
+    assert "efficiency" in supervisor.state.wake_attempts[ident]["periodic"]
     assert supervisor.state.wake_attempts[ident]["items"] == ["end-1"]
 
     supervisor.state.wake_attempts["legacy"] = supervisor_records.WakeAttempt(
@@ -707,7 +661,7 @@ def test_retired_orchestrator_unconfirmed_wakes_and_legacy_are_dropped_and_redel
     assert not supervisor.state.wake_attempts
     assert len(ops.sent) == 1 and ops.sent[0][0] == successor
     assert _ids(ops.sent[0][1]) == ["end-1"]
-    assert "queue" in _periodic_keys(ops.sent[0][1])
+    assert "efficiency" in _periodic_keys(ops.sent[0][1])
     assert f"前任（{orchestrator}）へ送ったが受理を確かめられなかった" in ops.sent[0][1]
 
 
@@ -715,24 +669,24 @@ def test_current_orchestrator_unconfirmed_wake_releases_only_periodic_after_turn
     tmp_path: pathlib.Path, ops: FakeOps
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    due_at = NOW + periodic.INTERVAL_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS + 10
+    due_at = NOW + _EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS + 10
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
     ops.replies = ["timeout"]
     supervisor.step(due_at, "gen-1")
     assert len(supervisor.state.wake_attempts) == 1
     (ident,) = supervisor.state.wake_attempts
-    assert "queue" in supervisor.state.wake_attempts[ident]["periodic"]
+    assert "efficiency" in supervisor.state.wake_attempts[ident]["periodic"]
 
     ops.status[orchestrator] = "running"
     supervisor.step(due_at + 30, "gen-1")
     assert not ops.sent
-    assert "queue" in supervisor.state.wake_attempts[ident]["periodic"]
+    assert "efficiency" in supervisor.state.wake_attempts[ident]["periodic"]
 
     ops.status[orchestrator] = "completed"
     supervisor.step(due_at + 60, "gen-1")
     assert len(ops.sent) == 1 and ops.sent[0][0] == orchestrator
-    assert "queue" in _periodic_keys(ops.sent[0][1])
+    assert "efficiency" in _periodic_keys(ops.sent[0][1])
     assert _ids(ops.sent[0][1]) == []
     assert supervisor.state.held_wake_items() == {"end-1"}
     assert supervisor.state.wake_attempts[ident]["periodic"] == {}

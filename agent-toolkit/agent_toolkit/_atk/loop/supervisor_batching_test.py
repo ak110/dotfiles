@@ -96,8 +96,8 @@ def test_due_periodic_jobs_wait_for_company_until_the_deadline(tmp_path: pathlib
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "completed"
-    due = NOW + periodic.INTERVAL_SECONDS
+    supervisor.state.last_wake_at = due = NOW + next(job.interval for job in periodic.JOBS if not job.command)
     supervisor.step(due + WAIT - 1, "gen-1")
     assert not ops.sent
     supervisor.step(due + WAIT, "gen-1")
-    assert len(ops.sent) == 1 and "queue" in supervisor.state.periodic_sent
+    assert len(ops.sent) == 1 and list(supervisor.state.periodic_sent) == ["efficiency"]

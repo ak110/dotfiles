@@ -112,6 +112,7 @@ startup_documents:
   統合の報告は`agent-toolkit:delegate/roles/lane-integration.subagent.md`「出力」に従う。
 - `plan_ready`の後は`実装開始`か`実装なし`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
 - マージ用AWIは`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従い、計画の報告を省いて`integration_ready`から報告する。
+  `lane-run`から引き継いだときは、同じ所有登録と、作業ツリーに残った取り込み済みのcommitから続ける。
   報告の前の`--check-only`と検証は上の`integration_ready`の箇条に従い、manifestの作り方は同書に従う。
 - 統合は原則`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、通常時は手作業のmergeとpushをしない。
   `atk lane integrate`は既定で検証を自動実行しないため、必要な検証は統合前に自分で実行する（コマンド内で自動実行させる場合だけ`--run-verification`を付ける）。

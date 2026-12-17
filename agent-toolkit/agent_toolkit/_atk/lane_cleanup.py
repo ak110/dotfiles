@@ -15,7 +15,7 @@ import typing
 
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import lane_report, lane_retirement, lane_worktree_cleanup, managed_temp
+from agent_toolkit._atk import lane_report, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp
 from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
 from agent_toolkit._atk.lane_worktree_cleanup import _hashed_output_blocker as _hashed_output_blocker
 from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as _matches_projection_file
@@ -657,6 +657,14 @@ def summarize_resources(
                     callers=callers,
                     read_only=True,
                 )
+                worker_running = (
+                    data.reason is not None
+                    and state.worktree_path
+                    and (
+                        lane_run.is_running(path, record)
+                        or bool(_lane_activity.running_sessions(pathlib.Path(record["worktree"])))
+                    )
+                )
         except _lane_records.record_errors() as error:
             has_indeterminate = True
             next_action = (
@@ -672,7 +680,12 @@ def summarize_resources(
         elif is_recovered and not state.absent and data.reason:
             entries.append({**base_entry, "delete_action": "recovered_waiting", "reason": data.reason})
         elif data.reason:
-            entry: dict[str, typing.Any] = {**base_entry, "delete_action": "retained", "reason": data.reason}
+            entry: dict[str, typing.Any] = {
+                **base_entry,
+                "delete_action": "retained",
+                "reason": data.reason,
+                "worker_running": worker_running,
+            }
             if (
                 not is_recovered
                 and phase == "finalized"

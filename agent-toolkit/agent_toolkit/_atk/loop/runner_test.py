@@ -31,6 +31,7 @@ from agent_toolkit._common import (
     session_registry,
     storage_locations,
 )
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import subprocess_diagnostics
 
 
@@ -866,3 +867,29 @@ def test_info_reads_the_connection_of_an_ended_conversation(
     shown = subprocess.CompletedProcess([], 0, json.dumps({"status": status, "engine": "claude"}), "")
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: shown)
     assert runner.AgentsOperations(tmp_path).info("orchestrator").connection == expected
+
+
+def test_periodic_command_result_reaches_a_restarted_supervisor(tmp_path: pathlib.Path) -> None:
+    """実際の子プロセスが残した結果を、起動したスーパーバイザーからも、起動し直した後からも受け取る。  pyfltr: allow-comment"""
+    assert not (storage_locations.home() / "dotfiles").exists(), "更新の対象がなく、すぐに終わる仕事を使う"
+    operations = runner.AgentsOperations(tmp_path)
+    operations.supervisor_id = "sup"
+    operations.start_command("run-1", "dotfiles-update", NOW)
+    assert operations._commands["run-1"].wait(timeout=60) == 0  # noqa: SLF001
+    finished = supervisor_records.CommandResult(False)
+    assert operations.command_result("run-1") == finished
+    assert runner.AgentsOperations(tmp_path).command_result("run-1") == finished
+
+
+def test_periodic_command_left_by_the_previous_supervisor_is_watched_and_stopped(tmp_path: pathlib.Path) -> None:
+    operations = runner.AgentsOperations(tmp_path)
+    assert operations.command_result("run-1") is supervisor_records.CommandState.LOST
+    (tmp_path / "commands").mkdir()
+    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE) as child:
+        identity = ProcessIdentity.of(child.pid)
+        assert identity is not None
+        (tmp_path / "commands" / "run-1.process").write_text(json.dumps(identity.payload()), encoding="utf-8")
+        assert operations.command_result("run-1") is supervisor_records.CommandState.RUNNING
+        operations.stop_command("run-1")
+        assert child.wait(timeout=60) != 0
+    assert operations.command_result("run-1") is supervisor_records.CommandState.LOST

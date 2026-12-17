@@ -6,12 +6,11 @@ import pathlib
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report, status_resources
 from agent_toolkit._atk.loop import (
-    children,
     judgment,
     lane_review_rounds,
     lane_timeline,
@@ -31,7 +30,7 @@ from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common import private_notes as wi_private_notes
 
 
-def _history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
+def history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
     """新規・採用の時刻を、process-loop画面の状況欄と同じ`process_loop_status._history`で読む。
 
     採用件数の定義を画面・`atk wi process-loop status`と一致させるため、履歴の読み方を写さない。
@@ -91,7 +90,7 @@ def _age_seconds(timestamp: object, now: float) -> int | None:
     return None
 
 
-def _scan_entries(notes: pathlib.Path) -> list[entry_index.IndexedEntry] | None:
+def scan_entries(notes: pathlib.Path) -> list[entry_index.IndexedEntry] | None:
     if not notes.is_dir():
         return None
     try:
@@ -102,7 +101,7 @@ def _scan_entries(notes: pathlib.Path) -> list[entry_index.IndexedEntry] | None:
     return None if warnings else entries
 
 
-def _scan_queue(
+def scan_queue(
     notes: pathlib.Path,
     now: float,
     entries: list[entry_index.IndexedEntry] | None,
@@ -459,6 +458,11 @@ def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: 
         now,
         pressed=lambda: process_loop_status.claude_quota_pressed(now),
     )
+    # 動かしているコマンドと、渡す項目になったコマンドの結果は、起動の遅れではない。  # pyfltr: allow-comment
+    runs, pending = state.get("periodic_runs"), state.get("pending")
+    advancing = {*(runs if isinstance(runs, Mapping) else ())} | {
+        item.get("periodic") for item in (pending if isinstance(pending, list) else ()) if isinstance(item, Mapping)
+    }
     return [
         {
             "job": item.job.key,
@@ -467,7 +471,7 @@ def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: 
             "delivered_unperformed": item.job.key in sent and (item.last is None or sent[item.job.key] > item.last),
         }
         for item in due
-        if item.standalone_at is not None
+        if item.standalone_at is not None and item.job.key not in advancing
     ]
 
 
@@ -529,12 +533,12 @@ def collect(
     resolved_notes = wi_private_notes.default_private_notes() if private_notes is None else private_notes
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
-    entries = _scan_entries(resolved_notes)
-    queue = _scan_queue(resolved_notes, resolved_now, entries)
-    history = _history(resolved_notes, resolved_now)
+    entries = scan_entries(resolved_notes)
+    queue = scan_queue(resolved_notes, resolved_now, entries)
+    changes = history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
-    added_times = None if history is None else [float(stamp) for stamp in history[0].values()]
-    adoptions = _adoptions(resolved_notes, resolved_now, history)
+    added_times = None if changes is None else [float(stamp) for stamp in changes[0].values()]
+    adoptions = _adoptions(resolved_notes, resolved_now, changes)
 
     windows = {
         label: {
@@ -769,75 +773,32 @@ def format_text(data: Mapping[str, Any]) -> str:
 SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
 
 
-def _efficiency_wi_line(directory: pathlib.Path, entries: list[entry_index.IndexedEntry] | None) -> str | None:
+def _efficiency_wi_line(directory: pathlib.Path, entries: list[entry_index.IndexedEntry]) -> str | None:
     linked = periodic.efficiency_wi(directory)
     if linked is None:
         return None
-    if entries is None:
-        return f"  - 効率の点検でつないだWI（{linked}）: 状態は未取得。atk wi showで確かめる。"
     matched = next((row for row in entries if row.path.name == linked), None)
     if matched is None or matched.state != "inbox":
         return None
     return f"  - 効率の点検でつないだWI: {linked}（inbox）。枠が空いたら通常のWIより先に着手する。"
 
 
-def _attention_line(
-    private_notes: pathlib.Path,
-    *,
-    now: float,
-    collector: Callable[[pathlib.Path, float], children.QueueAttention | None] | None,
-) -> str | None:
-    if collector is None:
-        return None
-    attention = collector(private_notes, now)
-    if attention is None:
-        return "  - 要対応（atk status）: 未取得。atk statusで確かめる。"
-    if not attention.processing_long and not attention.observation_unknown:
-        return None
-    parts = []
-    if attention.processing_long:
-        parts.append(f"長い処理中{attention.processing_long}件")
-    if attention.observation_unknown:
-        parts.append(f"観測の根拠不足{attention.observation_unknown}件")
-    oldest = f"（古い順: {'、'.join(attention.oldest_wis)}）" if attention.oldest_wis else ""
-    return (
-        f"  - 要対応（atk status）: {'・'.join(parts)}{oldest}。"
-        "項目ごとに観測するか、待ちの手段・担当を設定するか、inboxへ戻すか終了するかを処置する。"
+def queue_lines(directory: pathlib.Path, queue: Mapping[str, Any], entries: list[entry_index.IndexedEntry]) -> list[str]:
+    """再配分を判断する時に使う、未割当の件数と効率の点検でつないだWIの行。  pyfltr: allow-comment"""
+    pending = [f"{kind}{row['count']}件（最古{row['oldest']}）" for kind, row in queue["unassigned"].items() if row["count"]]
+    lines = (
+        [f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。"] if pending else []
     )
+    efficiency = _efficiency_wi_line(directory, entries)
+    return lines if efficiency is None else [*lines, efficiency]
 
 
-def queue_lines(
-    directory: pathlib.Path,
-    private_notes: pathlib.Path,
-    *,
-    now: float,
-    attention_collector: Callable[[pathlib.Path, float], children.QueueAttention | None] | None = None,
-) -> list[str]:
-    """採用数とは独立に、再配分を判断する材料をキューの再判定に添える。  pyfltr: allow-comment"""
-    lines = []
-    entries = _scan_entries(private_notes)
-    queue = _scan_queue(private_notes, now, entries)
-    if queue is None or queue["unassigned"] is None:
-        lines.append("  - 未割当WI: 未取得。候補一覧とレーン登録で確かめる。")
-    else:
-        pending = [
-            f"{kind}{row['count']}件（最古{row['oldest']}）" for kind, row in queue["unassigned"].items() if row["count"]
-        ]
-        if pending:
-            lines.append(f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。")
-    if (efficiency_line := _efficiency_wi_line(directory, entries)) is not None:
-        lines.append(efficiency_line)
-    collector = attention_collector if attention_collector is not None else children.queue_attention_collector()
-    if (attention_line := _attention_line(private_notes, now=now, collector=collector)) is not None:
-        lines.append(attention_line)
+def recovery_lines(directory: pathlib.Path) -> list[str]:
+    """有効な臨時回復の判断の行。判断を読めなければその旨の行。  pyfltr: allow-comment"""
     directives = judgment.directives(directory)
     if directives is None:
-        lines.append("  - 臨時回復の判断は未取得。作業契約とWIで確かめる。")
-    else:
-        lines.extend(
-            f"  - {row['text']}。利用枠の実測と配分を見直す。" for row in directives if row["text"].startswith("臨時回復:")
-        )
-    return lines + shortfall_lines(directory, private_notes, now=now, queue=queue)
+        return ["  - 臨時回復の判断は未取得。作業契約とWIで確かめる。"]
+    return [f"  - {row['text']}。利用枠の実測と配分を見直す。" for row in directives if row["text"].startswith("臨時回復:")]
 
 
 def shortfall_lines(
@@ -847,17 +808,17 @@ def shortfall_lines(
 
     件数は`_adoptions`、判定は積み残しを見る`process_loop_status.verdict`、レーンは`_collect_lanes`、
     工程の行は`_timeline_lines`を使い、同じ入力の`snapshot`と同じ値を示す。
-    `queue`は呼び出し元が同じ時刻に読んだ`_scan_queue`の結果で、省くとここで読む。
+    `queue`は呼び出し元が同じ時刻に読んだ`scan_queue`の結果で、省くとここで読む。
     対象は直近に統合したレーン、なければ最長稼働中のレーンとする。
     目標を満たすときはレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
     """
     target = process_loop_status.TARGET_REGULAR_3H
-    adoptions = _adoptions(private_notes, now, _history(private_notes, now))
+    adoptions = _adoptions(private_notes, now, history(private_notes, now))
     actual = None if adoptions is None else adoptions["3h"]["adopted_regular"]
     if actual is None:
         return [f"  - 処理量: 3時間の非マージ採用を取得できず、目標{target}件と比べられない。{SNAPSHOT_GUIDE}。"]
     if queue is None:
-        queue = _scan_queue(private_notes, now, _scan_entries(private_notes))
+        queue = scan_queue(private_notes, now, scan_entries(private_notes))
     waiting = None if queue is None else queue["backlog_regular"]
     result = process_loop_status.verdict(actual, waiting)
     if result is None:

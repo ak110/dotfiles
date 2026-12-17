@@ -447,8 +447,14 @@ class _Orchestrator:
     def quota_pressed(self, now: float) -> bool:
         return False
 
-    def throughput_shortfall(self, now: float) -> list[str]:
-        return []
+    def start_command(self, ident: str, key: str, since: float) -> None:
+        pass
+
+    def command_result(self, ident: str) -> supervisor_records.CommandResult | supervisor_records.CommandState:
+        return supervisor_records.CommandResult(False)
+
+    def stop_command(self, ident: str) -> None:
+        raise AssertionError(ident)
 
     def end_worker(self, directory: pathlib.Path) -> None:
         seq = len(self.entries) + 1

@@ -193,15 +193,8 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="atk run-script check-lane-publication",
-        description="公開範囲（基点から候補まで）のcommitの`WI:` trailerが示すWIが全て処置を終えているかと、"
-        "公開先・候補が最新かを照合し、公開に渡す固定候補をJSONで返す。push・同期は行わない。"
-        "処置済みは、採用（adopted）、不採用（rejected）、反映後の観測だけが残る再開記録（observation）、"
-        "範囲のcommitを全て含む途中成果の統合記録（partial）のどれかで、`wis`の`settlement`に示す。"
-        "`commits_without_wi`はtrailerのないcommit（mergeを除く）の件数である。",
-    )
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """`check`が読む引数を加える。  pyfltr: allow-comment"""
     parser.add_argument(
         "--work-dir",
         type=pathlib.Path,
@@ -231,20 +224,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="取得済み公開先の追跡refが示す基点の完全OID。--destinationでは既存の送信先の先端か、新規なら統合先の追跡refの先端",
     )
     parser.add_argument("--candidate", required=True, help="固定する公開候補の完全OID")
+
+
+def parse_arguments(parser: argparse.ArgumentParser, argv: Sequence[str] | None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.destination is not None and args.destination_head is None and not args.destination_absent:
         parser.error("--destinationには--destination-headか--destination-absentを指定する")
     if args.destination is None and (args.destination_head is not None or args.destination_absent):
         parser.error("--destination-head・--destination-absentは--destinationと指定する")
+    return args
+
+
+_NEXT_ACTION_RECHECK = "公開先の追跡refを取得し直し、基点・候補・送信先の観測を確かめて、現在の値で同じコマンドを再実行する"
+
+
+def report_check_failure(error: Exception) -> None:
+    report_failure(
+        f"公開候補を渡せない: {error}",
+        next_action=error.next_action if isinstance(error, ActionableError) else _NEXT_ACTION_RECHECK,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="atk run-script check-lane-publication",
+        description="公開範囲（基点から候補まで）のcommitの`WI:` trailerが示すWIが全て処置を終えているかと、"
+        "公開先・候補が最新かを照合し、公開に渡す固定候補をJSONで返す。push・同期は行わない。"
+        "処置済みは、採用（adopted）、不採用（rejected）、反映後の観測だけが残る再開記録（observation）、"
+        "範囲のcommitを全て含む途中成果の統合記録（partial）のどれかで、`wis`の`settlement`に示す。"
+        "`commits_without_wi`はtrailerのないcommit（mergeを除く）の件数である。",
+    )
+    add_arguments(parser)
+    args = parse_arguments(parser, argv)
     try:
         result = check(args)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        report_failure(
-            f"公開候補を渡せない: {error}",
-            next_action=error.next_action
-            if isinstance(error, ActionableError)
-            else "公開先の追跡refを取得し直し、基点・候補・送信先の観測を確かめて、現在の値で同じコマンドを再実行する",
-        )
+        report_check_failure(error)
         return 1
     print(json.dumps(result, ensure_ascii=False))
     return 0

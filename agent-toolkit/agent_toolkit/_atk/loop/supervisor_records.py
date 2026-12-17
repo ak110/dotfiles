@@ -218,6 +218,22 @@ class WakeResult(enum.StrEnum):
     UNCONFIRMED = "unconfirmed"
 
 
+@dataclasses.dataclass(frozen=True)
+class CommandResult:
+    """コマンドで進めた定期の仕事の結果。  pyfltr: allow-comment"""
+
+    handoff: bool
+    """オーケストレーターの判断が要る。偽なら実施の記録だけで終える。  pyfltr: allow-comment"""
+    text: str = ""
+    urgent: bool = False
+
+
+class CommandState(enum.Enum):
+    RUNNING = enum.auto()
+    LOST = enum.auto()
+    """結果を残さずに終わった。  pyfltr: allow-comment"""
+
+
 class WakeAttempt(TypedDict):
     session: str
     items: list[str]
@@ -267,12 +283,12 @@ class Operations(Protocol):
         """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""
         ...
 
-    def throughput_shortfall(self, now: float) -> list[str]:
-        """キューの再判定の伝言へ添える、処理量の未達時の実績・目標と工程別の所要の行。
-
-        目標を満たせば空。集計に失敗しても例外を出さず、未取得と示す行を返す。  pyfltr: allow-comment
-        """
+    def start_command(self, ident: str, key: str, since: float) -> None:
+        """定期の仕事`key`のコマンドを`ident`の名で動かし始め、終わりを待たない。  pyfltr: allow-comment"""
         ...
+
+    def command_result(self, ident: str) -> CommandResult | CommandState: ...
+    def stop_command(self, ident: str) -> None: ...
 
 
 Outcome = Literal["continue", "stop"]
@@ -454,6 +470,8 @@ class State:
 
     `None`は候補列を再点検しない待ち、空の列は外していない候補を1件も観測できなかった待ち。
     """
+    periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    """動かしている定期の仕事のコマンド。実行のID、開始と前回の実施の時刻、やり直しかを持つ。  pyfltr: allow-comment"""
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
     load_seen: dict[str, int] = dataclasses.field(default_factory=dict)

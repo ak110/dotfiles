@@ -39,6 +39,18 @@ def read(directory: pathlib.Path) -> list[dict[str, Any]]:
     return rows
 
 
+def touch(directory: pathlib.Path, at: int) -> None:
+    """変化のなかった点検の時刻を、前回の報告へ記録する。  pyfltr: allow-comment"""
+    with (directory / "report-history.lock").open("a+", encoding="utf-8") as lock:
+        file_lock.acquire_until(lock, time.monotonic() + 5)
+        try:
+            rows = read(directory)
+            rows[0]["checked_at"] = at
+            atomic_write(directory / NAME, json.dumps(rows, ensure_ascii=False))
+        finally:
+            file_lock.release_lock(lock)
+
+
 def record(
     directory: pathlib.Path,
     session: str | None,

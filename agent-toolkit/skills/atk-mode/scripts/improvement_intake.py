@@ -127,7 +127,9 @@ def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos:
     ids = tuple(dict.fromkeys(args.id))
     if any(identifier not in records for identifier in ids):
         raise _IntakeError("受付IDを特定できない。listで候補を確かめる。")
-    if len({_repo(records[identifier]["report"]["target_repo"], repos) for identifier in ids}) != 1:
+    # pyfltr: allow-comment スーパーバイザーが原文だけを保存した未仕分けの受付は、対象のリポジトリを持たない。
+    targets = {records[identifier]["report"].get("target_repo") for identifier in ids} - {None}
+    if len({_repo(target, repos) for target in targets}) > 1:
         raise _IntakeError("異なるリポジトリの候補を同じ処置に含められない。")
     if args.status in {"covered", "registered"}:
         if args.wi is None or _WI.fullmatch(args.wi) is None:
@@ -225,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
                 result = [
                     {"id": identifier, **_row(row, wall_now)}
                     for identifier, row in records.items()
-                    if (target is None or _repo(row["report"]["target_repo"], repos) == target)
+                    if (target is None or _repo(row["report"].get("target_repo") or "", repos) == target)
                     and (not args.undecided or (row.get("decision") or {}).get("status", "waiting") == "waiting")
                 ]
             else:
