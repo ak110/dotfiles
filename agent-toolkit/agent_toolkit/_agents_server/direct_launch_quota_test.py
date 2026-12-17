@@ -1,19 +1,18 @@
 from __future__ import annotations
 
+import subprocess
 import time
 
 import pytest
 
 from agent_toolkit._agents_server import backends, codex_weekly_reserve, direct_launch_quota, manager_start
-from agent_toolkit._atk import usage_refresh
-from agent_toolkit._common import usage_settings
+from agent_toolkit._atk import claude_connection, codex_connection, config, usage_refresh
+from agent_toolkit._common import codex_reserve, usage_settings
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-@pytest.mark.usefixtures("subscription_only_backend")
-def test_claude_block_uses_the_agents_server_judgement(monkeypatch: pytest.MonkeyPatch) -> None:
-    now = 2_000_000_000
+def _record_claude_blocked(monkeypatch: pytest.MonkeyPatch, now: int = 2_000_000_000) -> None:
     monkeypatch.setattr(usage_refresh.time, "time", lambda: now)
     monkeypatch.setattr(time, "time", lambda: now)
     usage_settings.record_metadata("claude", {"account": "direct-test", "contract": "max"})
@@ -28,10 +27,15 @@ def test_claude_block_uses_the_agents_server_judgement(monkeypatch: pytest.Monke
         },
         contract="max",
     )
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+def test_claude_block_uses_the_agents_server_judgement(monkeypatch: pytest.MonkeyPatch) -> None:
+    _record_claude_blocked(monkeypatch)
     with pytest.raises(backends.StartCandidateUnavailable):
         manager_start.check_claude_quota("delegate")
 
-    reason = direct_launch_quota.blocked_reason("claude")
+    reason = direct_launch_quota.blocked_reason("claude", env={})
 
     assert reason is not None
     assert "Claude週次枠の保護により" in reason
@@ -40,7 +44,19 @@ def test_claude_block_uses_the_agents_server_judgement(monkeypatch: pytest.Monke
 
 
 def test_claude_unobserved_quota_allows_launch() -> None:
-    assert direct_launch_quota.blocked_reason("claude") is None
+    assert direct_launch_quota.blocked_reason("claude", env={}) is None
+
+
+def test_claude_direct_launch_blocks_even_when_credits_lead_delegation_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    _record_claude_blocked(monkeypatch)
+    config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n"})
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
+
+    manager_start.check_claude_quota("delegate")
+    reason = direct_launch_quota.blocked_reason("claude", env={})
+    assert reason is not None
+    assert "Claude週次枠の保護により" in reason
+    assert direct_launch_quota.blocked_reason("claude", env={"ANTHROPIC_API_KEY": "direct-api-key"}) is None
 
 
 def test_codex_reserve_block_shows_reason_and_next_action(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -52,12 +68,60 @@ def test_codex_reserve_block_shows_reason_and_next_action(monkeypatch: pytest.Mo
             "Codexの週次枠の取り置き（合成）", next_action=codex_weekly_reserve.NEXT_ACTION, scope="launch_engine"
         )
 
-    monkeypatch.setattr(codex_weekly_reserve, "check_start", reached)
+    monkeypatch.setattr(codex_connection, "api_key_login", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(codex_weekly_reserve, "check_direct_start", reached)
 
-    reason = direct_launch_quota.blocked_reason("codex")
+    reason = direct_launch_quota.blocked_reason("codex", env={})
 
     assert calls == ["delegate"]
     assert reason == f"Codexの週次枠の取り置き（合成）\n次の操作: {codex_weekly_reserve.NEXT_ACTION}"
+
+
+def _setup_codex_credits_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(codex_connection, "managed", lambda: True)
+    monkeypatch.setattr(
+        codex_connection,
+        "provider_entries",
+        lambda _role, **_kwargs: (("credits", "credits-provider"), ("subscription", "sub-provider")),
+    )
+    reached = codex_reserve.Reserve(
+        plan="plus",
+        used_percent=95.0,
+        threshold=90.0,
+        resets_at=2_000_086_400,
+        observed_at=2_000_000_000,
+    )
+
+    async def fake_current() -> codex_reserve.Reserve:
+        return reached
+
+    monkeypatch.setattr(codex_weekly_reserve, "current", fake_current)
+
+
+def test_codex_direct_launch_blocks_when_credits_lead_and_allows_api_key_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    _setup_codex_credits_blocked(monkeypatch)
+    monkeypatch.setattr(codex_connection, "_login_status", lambda *_args, **_kwargs: "Logged in using ChatGPT")
+    reason = direct_launch_quota.blocked_reason("codex", env={})
+    assert reason is not None
+    assert "Codexの週次枠" in reason
+
+    monkeypatch.setattr(codex_connection, "_login_status", lambda *_args, **_kwargs: "Logged in using an API key")
+    assert direct_launch_quota.blocked_reason("codex", env={}) is None
+
+
+@pytest.mark.parametrize("error", [OSError("codex not found"), subprocess.TimeoutExpired(["codex"], 5)])
+def test_codex_direct_launch_blocks_when_login_status_fails_or_times_out(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    _setup_codex_credits_blocked(monkeypatch)
+
+    def fail_run(*_args: object, **_kwargs: object) -> object:
+        raise error
+
+    monkeypatch.setattr(codex_connection.subprocess, "run", fail_run)
+    reason = direct_launch_quota.blocked_reason("codex", env={})
+    assert reason is not None
+    assert "Codexの週次枠" in reason
 
 
 def test_unknown_engine_is_rejected() -> None:
