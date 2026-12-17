@@ -28,7 +28,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--status",
         required=True,
         choices=sorted(glatasks.VALID_TASK_STATUSES),
-        help="更新後のタスク状態。取り込みでは元タスクと保存済みUWIの対応を確認してからcompletedにする。",
+        help="更新後のタスク状態。取り込みでは元資料と認識合わせのために保存したUWIの対応を確認してからcompletedにする。",
     )
     update.add_argument(
         "--append-note",

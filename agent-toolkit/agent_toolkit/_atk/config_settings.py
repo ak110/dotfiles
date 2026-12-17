@@ -468,7 +468,7 @@ _SETTING_DESCRIPTIONS = {
     },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
     "glatasks_url": "タスクを取り込むGLATasksのベースURL（空欄で無効）",
-    "glatasks_list_name": "GLATasksから方針確認の対象にするタスクのリスト名",
+    "glatasks_list_name": "改善を検討する資料が入るGLATasksのリスト名",
     "agents_concurrency": "委譲先の同時実行数の上限",
     "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
     "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",

@@ -532,7 +532,7 @@ HELP["atk wi glatasks"] = {
     "summary": "GLATasksの対象リストの未着手タスク照会と状態更新を行う",
     "description": (
         "目的: 設定されたGLATasksの対象リストから未着手タスク（active）を取得し、必要な状態更新を行う。\n"
-        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksのタスクを方針確認のUWIへ取り込むとき。"
+        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksの資料を取り込み、比較と独立検収の後で認識を合わせるとき。"
     ),
     "epilog": "実行例:\n\n  atk wi glatasks check --json",
 }
