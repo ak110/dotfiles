@@ -13,7 +13,7 @@ from typing import Literal
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk import antigravity_usage, usage_refresh
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.config_support import _main
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -163,7 +163,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
         }
     )
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: refreshed)
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     # CLIはプロセスの、画面はブラウザーのローカル時刻で出す。  pyfltr: allow-comment
     # 同じ端末で見る比較になるよう、ブラウザーに固定した時間帯へCLIもそろえる。  pyfltr: allow-comment
     with _process_timezone("Asia/Tokyo"):
@@ -512,7 +512,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
             "force": force,
         }
 
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", antigravity)
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", antigravity)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})

@@ -8,7 +8,7 @@ import time
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk import antigravity_usage, usage_refresh
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
@@ -132,7 +132,7 @@ async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
             ("Five Hour Limit Remaining", 0.6, None),
         )
     ] + [{"group": "Claude Models", "name": "Five Hour Limit Remaining", "remaining_fraction": 0.5, "resets_at": now - 60}]
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: buckets)
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})

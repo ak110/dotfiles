@@ -13,12 +13,12 @@ def subscription_connection():
 
 
 def confirm_current_account() -> bool:
-    from agent_toolkit._atk import usage_refresh  # noqa: PLC0415
+    from agent_toolkit._atk import claude_usage_refresh  # noqa: PLC0415
 
     try:
         connection = subscription_connection()
-        if not usage_refresh.claude_account_matches(connection, None):
-            usage_refresh.refresh_claude(connection, None)
+        if not claude_usage_refresh.claude_account_matches(connection, None):
+            claude_usage_refresh.refresh_claude(connection, None)
         return True
     except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as error:
         warn_reset_unavailable(error)

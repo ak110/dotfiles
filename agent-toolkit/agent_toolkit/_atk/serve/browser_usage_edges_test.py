@@ -5,7 +5,7 @@ import time
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_settings, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config_settings, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing import isolation
@@ -87,7 +87,7 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
             ("Expired", 0.2, now - 3600),
         )
     ]
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: buckets)
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
@@ -128,7 +128,7 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
             ("Daily Requests", 0.0, now + 3600),
         )
     ]
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: buckets)
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: buckets)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})

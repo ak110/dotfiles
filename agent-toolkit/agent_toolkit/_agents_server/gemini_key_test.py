@@ -227,7 +227,9 @@ async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
     with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
         assert config_resolution.agy_payment() == kind
         if kind != "subscription":
-            monkeypatch.setattr(manager_start._usage_refresh, "antigravity_exhausted_until", lambda *a, **kw: time.time() + 99)
+            monkeypatch.setattr(
+                manager_start._antigravity_usage, "antigravity_exhausted_until", lambda *a, **kw: time.time() + 99
+            )
             manager_start.check_antigravity_quota(_MODEL)
         async with antigravity.AntigravityManager(publish_registry=True) as backend:
             session = await backend.start("通常の作業", str(tmp_path), _MODEL, "medium", model_type="execute")

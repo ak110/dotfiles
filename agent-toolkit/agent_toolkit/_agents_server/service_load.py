@@ -46,6 +46,9 @@ def _parse_io(raw: bytes) -> tuple[int, int, int, int]:
     return counts[0], counts[1], counts[2], counts[3]
 
 
+_TASK_GONE = (FileNotFoundError, ProcessLookupError, PermissionError)
+
+
 class _LinuxThreadIO:
     """自プロセスのスレッドごとの転送量を足し上げ、回収した子の累積を本体から分ける。
 
@@ -53,33 +56,37 @@ class _LinuxThreadIO:
     （Claude CLI、Codex app-server）を子として持つため、子の終了した区間に数GBの読み取りが本体へ加わっていた。
     `/proc/self/task/<tid>/io`はそのスレッドだけを数えるので、前回の値との差を足し上げて本体の累積にする。
     終了したスレッドの前回からの差は本体から外れ、合計との差（未帰属）へ入る。
+    終了中のスレッドの読み取りは消えたものと同じ失敗（ENOENT、ESRCH、EACCES）になるため、消えたスレッドとして扱う。
     区間の帰属は`_attribute`が決める。  pyfltr: allow-comment
     """
 
-    def __init__(self) -> None:
+    def __init__(self, root: pathlib.Path = pathlib.Path("/proc/self")) -> None:
+        self._root = root
         self._threads: dict[str, tuple[int, int, int, int]] = {}
         self._total = [0, 0, 0, 0]
 
     def __call__(self) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int], int | None]:
         current = {}
         alive: int | None = 0
-        for task in os.scandir("/proc/self/task"):
-            try:
-                current[task.name] = _parse_io(pathlib.Path(task.path, "io").read_bytes())
-            except FileNotFoundError:
-                continue
-            try:
-                children = pathlib.Path(task.path, "children").read_bytes().split()
-            except FileNotFoundError:
-                alive = None
-            else:
-                alive = None if alive is None else alive + len(children)
+        with os.scandir(self._root / "task") as tasks:
+            for task in tasks:
+                try:
+                    current[task.name] = _parse_io(pathlib.Path(task.path, "io").read_bytes())
+                except _TASK_GONE:
+                    alive = None
+                    continue
+                try:
+                    children = pathlib.Path(task.path, "children").read_bytes().split()
+                except _TASK_GONE:
+                    alive = None
+                else:
+                    alive = None if alive is None else alive + len(children)
         for tid, values in current.items():
             before = self._threads.get(tid, (0, 0, 0, 0))
             for index, (now, then) in enumerate(zip(values, before, strict=True)):
                 self._total[index] += max(0, now - then)
         self._threads = current
-        whole = _parse_io(pathlib.Path("/proc/self/io").read_bytes())
+        whole = _parse_io((self._root / "io").read_bytes())
         own = (self._total[0], self._total[1], self._total[2], self._total[3])
         return own, whole, alive
 

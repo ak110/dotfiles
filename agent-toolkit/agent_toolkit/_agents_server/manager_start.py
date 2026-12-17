@@ -64,11 +64,13 @@ from agent_toolkit._agents_server.session_errors import (
 )
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
+from agent_toolkit._atk import antigravity_usage as _antigravity_usage
 from agent_toolkit._atk import candidate_exclusions, payg_launch
 from agent_toolkit._atk import claude_connection as _claude_connection
+from agent_toolkit._atk import claude_usage_refresh as _claude_usage_refresh
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import config_settings as _config_settings
-from agent_toolkit._atk import usage_refresh as _usage_refresh
+from agent_toolkit._atk import launch_refresh as _launch_refresh
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
@@ -110,11 +112,11 @@ def _fetch_claude_quota(role: str) -> None:
             for item in _claude_connection.candidates(role, payg_mode="exclude").connections
             if item.kind in {"subscription", "inherit"}
         )
-    _usage_refresh.refresh_claude(selected, None)
+    _claude_usage_refresh.refresh_claude(selected, None)
 
 
 def _refresh_claude_quota(role: str) -> bool:
-    return _usage_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
+    return _launch_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
 
 
 def check_antigravity_quota(model: str | None, recorded: str | None = None) -> bool:
@@ -126,7 +128,7 @@ def check_antigravity_quota(model: str | None, recorded: str | None = None) -> b
     if _config_resolution.agy_payment(model) != "subscription":
         return False
     now = datetime.datetime.now(datetime.UTC)
-    resets_at = _usage_refresh.antigravity_exhausted_until(model, now=now.timestamp())
+    resets_at = _antigravity_usage.antigravity_exhausted_until(model, now=now.timestamp())
     credits = _config_resolution.agy_credits_ready(model)
     if resets_at is None:
         return credits and recorded is not None and candidate_exclusions.quota_exclusion("agy", recorded)
