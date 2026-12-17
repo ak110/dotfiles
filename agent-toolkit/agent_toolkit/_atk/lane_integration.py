@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
 import json
 import pathlib
 import re
@@ -366,9 +365,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             }
             if candidate_path != path:
                 identity["candidate_record"] = str(candidate_path)
-            return identity, hashlib.sha256(
-                json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")
-            ).hexdigest()
+            return identity, _lane_integration_input.integration_input_digest(identity)
 
         def requires_verification(candidate_manifest: dict[str, typing.Any]) -> bool:
             """mergeが要る新しい統合（最終化済みの次の統合を含む）かを統合状態の保存前に判定する。  pyfltr: allow-comment"""

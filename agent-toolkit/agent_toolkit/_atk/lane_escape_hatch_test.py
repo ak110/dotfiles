@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import sys
@@ -232,6 +233,74 @@ def test_manual_merge_then_report_force_allows_normal_lane_delete(
     monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["first-report", "legacy-report", "legacy-report-with-reason", "legacy-snapshot", "normal-empty", "present-digest"],
+)
+def test_manual_integration_digest_before_next_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scenario: str
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    selected.unlink()
+    worktree = pathlib.Path(record["worktree"])
+    record_path = pathlib.Path(record["record_path"])
+    (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "手動統合")
+    git_repository.run_git(repo, "merge", "--ff-only", head)
+    report = _write_json(
+        tmp_path / "report.json",
+        {
+            "lane_id": "lane-01",
+            "phase": "integrated",
+            "head": head,
+            "integrated_head": head,
+            "summary": "手動統合",
+            "outcome": {"plans": [], "adopted": [], "rejected": [], "deferred": [], "agent_docs": [], "agent_docs_total": []},
+        },
+    )
+    args = ("report", "--record", str(record_path), "--file", str(report), "--force")
+    if scenario in {"legacy-report-with-reason", "legacy-snapshot"}:
+        args = (*args, "--reason", "手動統合の記録")
+    code, _, stderr = _invoke(capsys, *args)
+    assert code == 0, stderr
+    stored = json.loads(record_path.read_text(encoding="utf-8"))
+    integration = stored["integration"]
+    if scenario != "first-report":
+        integration.pop("input_digest", None)
+        if scenario == "legacy-snapshot":
+            integration["input"]["manifest"]["verification"] = ["0" * 64]
+        elif scenario == "normal-empty":
+            integration["old_head"] = head
+        elif scenario == "present-digest":
+            integration["input_digest"] = "変更前からの値"
+        _write_json(record_path, stored)
+        code, _, stderr = _invoke(capsys, *args)
+        assert code == 0, stderr
+    after = json.loads(record_path.read_text(encoding="utf-8"))
+    assert after["integration"]["input"] == integration["input"]
+    if scenario in {"legacy-snapshot", "normal-empty", "present-digest"}:
+        assert after == stored
+        return
+    expected = hashlib.sha256(
+        json.dumps(after["integration"]["input"], sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    assert after["integration"]["input_digest"] == expected
+    assert after == {**stored, "integration": {**integration, "input_digest": expected}}
+    record_bytes = record_path.read_bytes()
+    code, _, stderr = _invoke(capsys, *args)
+    assert code == 0 and record_path.read_bytes() == record_bytes, stderr
+
+    (worktree / "next.txt").write_text("次の成果", encoding="utf-8")
+    next_head = git_repository.commit_all(worktree, "次の成果")
+    manifest = _write_json(tmp_path / "manifest.json", {"plans": [], "wis": [], "verification": []})
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, next_head), "--check-only")
+    assert code == 0 and result["passed"] and result["reviewed_head"] == next_head, stderr
+    assert record_path.read_bytes() == record_bytes
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert git_repository.git_output(worktree, "rev-parse", "HEAD") == next_head
 
 
 def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_guard(

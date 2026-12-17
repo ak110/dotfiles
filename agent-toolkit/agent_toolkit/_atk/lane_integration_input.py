@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import math
 import pathlib
@@ -14,6 +15,11 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common import display_time
 lazy from agent_toolkit._atk import lane_deferred, lane_publication
+
+
+def integration_input_digest(identity: dict[str, typing.Any]) -> str:
+    """検証argvを保存用の形へ変換する前の統合入力を識別する。  pyfltr: allow-comment"""
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
