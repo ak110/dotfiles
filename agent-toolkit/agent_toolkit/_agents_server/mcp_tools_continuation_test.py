@@ -184,9 +184,69 @@ async def test_followup_updates_only_explicit_contract_changes_after_delivery(
         )
         delivered = delivery_payload(backend.prompts[-1])
         assert prompt in delivered and 'kind="work-contract-update"' in delivered
+        assert "目的も含めて自分で書き換えてください" in delivered
         body = contract.read_text(encoding="utf-8")
         assert body.endswith(request.replace("担当B", "担当C").replace("担当A", "担当B") + "\n")
         assert prompt not in body and "進捗を教えて" not in body
+
+
+@pytest.mark.asyncio
+async def test_followup_contract_update_covers_rewritten_preamble_missing_headings_and_ambiguous_delivery(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        request = "## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n- 担当A: 書式確認\n\n## 守る制約\n\n- 公開しない。"
+        started = await mcp_tools.start(str(tmp_path), prompt=request, mode="explore")
+        session_id = started["session_id"]
+        contract = delegated_session.prompt_own_contract_path(
+            manager.sessions[session_id].prompt, managed_temp.temp_root_path()
+        )
+        assert contract is not None
+        custom_preamble = "# 担当の作業契約\n\n独自の冒頭メモ。\n\n"
+        contract.write_text(f"{custom_preamble}{request}\n", encoding="utf-8")
+        _complete(manager.sessions[session_id])
+
+        result = await mcp_tools.mcp.call_tool(
+            "send_message",
+            {
+                "session_id": session_id,
+                "prompt": "新しい依頼へ切り替える。",
+                "contract_changes": {"": "- 担当B: 内容確認"},
+            },
+        )
+        assert isinstance(result, CallToolResult) and not result.is_error
+        assert not (result.structured_content or {}).get("warnings")
+        body = contract.read_text(encoding="utf-8")
+        assert body.startswith(custom_preamble)
+        assert "- 担当B: 内容確認" in body and "配送結果が不明な変更" not in body
+        assert "目的も含めて自分で書き換えてください" in delivery_payload(backend.prompts[-1])
+
+        contract.write_text("# 見出しが欠けた契約\n\n## 目的\n\n原稿を整える。\n", encoding="utf-8")
+        _complete(manager.sessions[session_id])
+        missing = await mcp_tools.mcp.call_tool(
+            "send_message",
+            {"session_id": session_id, "prompt": "目的を更新する。", "contract_changes": {"": "- 追加"}},
+        )
+        assert isinstance(missing, CallToolResult) and not missing.is_error
+        assert (missing.structured_content or {}).get("warnings")
+        assert "目的も含めて自分で書き換えてください" in delivery_payload(backend.prompts[-1])
+
+        contract.write_text(f"# 担当の作業契約\n\n独自の冒頭。\n\n{request}\n", encoding="utf-8")
+        from agent_toolkit._agents_server import subagent_contract  # noqa: PLC0415
+
+        warning = subagent_contract.apply_followup(
+            session_id,
+            {"": "- 配送不明の追加"},
+            "reply_ambiguous",
+            manager.sessions[session_id].prompt,
+        )
+        assert warning is None
+        ambiguous_body = contract.read_text(encoding="utf-8")
+        assert "独自の冒頭。" in ambiguous_body
+        assert "この追送を受け取っていれば3つの見出しの中へ反映してこの欄から消し" in ambiguous_body
+        assert "- '' → '- 配送不明の追加'" in ambiguous_body
 
 
 @pytest.mark.asyncio
