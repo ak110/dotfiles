@@ -34,12 +34,13 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
 ## 読む記録
 
 `agent-toolkit:run-commands/SKILL.md`「`atk`の呼び出し」に従い、`atk`の各サブコマンドは`2>&1`、パイプ（`| head`など）、`>`を付けずに単独で実行する。
-エージェント環境では通常、標準出力と標準エラーの合計が49,152バイトを超えると、`atk`が保存先と行数を示す。その場合は保存先のファイルを読む。
+エージェント環境では通常、標準出力と標準エラーの合計が49,152バイトを超えると、`atk`が保存先と行数を示す。
+その場合は保存先のファイルを読む。
 
 | 記録 | 読み方 |
 | --- | --- |
 | 処理量と進み | `atk wi process-loop snapshot`（処理量、キューの状態別の件数、レーンの経過と直近の報告）、`atk wi process-loop status`の採用件数（マージ用AWIを除く値）と着手できる通常のAWI、`atk status`の「見込み超過」と「未確認」の全件（既定のローカル読取。`--pull`は使わない） |
-| オーケストレーターの会話 | `state.json`の`orchestrator`（現在）と`orchestrators`（世代、起動時刻、交代の理由、前任）を読み、各会話を`atk agents logs <会話ID> --verbose`で読む（既定では各本文が2,000文字で切れる）。前回の監査より後の発話は全文読む |
+| オーケストレーターの会話 | `state.json`の`orchestrator`（現在）と`orchestrators`（世代、起動時刻、交代の理由、前任）を読み、各会話を`atk agents logs <会話ID> --verbose`で読む（`--verbose`を省くと各本文は先頭2,000文字まで）。前回の監査より後の発話は全文読む |
 | 起こしの配送 | `atk wi process-loop snapshot --json`を1回取得し、観測時刻`.at`と同じ出力の`.supervisor`の値だけで判定する（`state.json`を別に読んで混ぜない）。`oldest_pending_age_seconds`（通常の送信待ちで最古の項目の経過秒）、`pending_count`（通常の送信待ちの件数）、`held_wakes`（確証待ちの配送）、`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）、`overdue_periodic`（単独で起こす期限を過ぎた定期の仕事の`job`・期限からの経過秒`overdue_seconds`・配送済みで実施の記録がない`delivered_unperformed`。スーパーバイザーの配送と同じ定義。`state.json`か`periodic.json`を読めないときは`null`）、`periodic_in_flight`（今回の期日の分を配送の成否の照会中の仕事。`overdue_periodic`から除かれた仕事と一致し、読めないときは`null`） |
 | スーパーバイザーの出力 | `journalctl --user -u atk-process-loop.service --since "<前回の監査の時刻>"`。オーケストレーターへ送れなかった行も読む（サービスで動かしていない端末では読めないので、その旨を返却に書く） |
 | 改善点の受付 | 件数と確認できた最早の見直し時刻は`atk wi process-loop status`の「改善点の受付」を読む。見直し時刻に未確認があれば、表示された時刻を全件の最早とみなさない。個々の理由・滞留を確かめるときは`atk run-script improvement-intake -- list --undecided`を読む（処置がないか保留の受付だけ。全リポジトリが対象）。保留の滞留は`captured_at`を持つ行だけ、その時刻（処置の時刻は`decision.decided_at`）から数え、`captured_at`が`null`の行（時刻の記録を始める前の受付）は滞留時間を未計測として別に数え、短い滞留と見なさない。処置済みの根拠を読む時と、改善点が受付に記録されたかを照合するときは`--undecided`を外す |
@@ -127,7 +128,8 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
    `periodic.json`の`dotfiles-update`・`alerts`・`followup`・`operations`が期日どおりに記録されているかを確かめる。
    他のホストの状態は、オーケストレーターや公開担当の報告に書かれた範囲で判定し、読めないものは`点検できなかった範囲`へ書く。
 5. 古いファイル・worktree・複製の蓄積と、交代。
-   片付いていないレーン（`atk lane delete --list --summary`の登録数と、そのうち`integration_phase`が`finalized`の数）、`git -C <対象リポジトリの主作業ツリー> worktree list`の残り、状態ディレクトリの古い記録（`events/`、plugin-rootの複製など）の件数と最古の時刻を数え、前回の数と比べる。
+   片付いていないレーンの点検では、`atk lane delete --list --summary`の登録数と、そのうち`integration_phase`が`finalized`の数を前回と比べる。
+   `git -C <対象リポジトリの主作業ツリー> worktree list`の残り、状態ディレクトリの古い記録（`events/`、plugin-rootの複製など）の件数と最古の時刻も前回と比べる。
    `state.json`の`orchestrators`から前回より後の交代の回数と理由を数え、異常終了による交代が続いていないか、配布物の更新ごとに`uv`の入れ子が増えていないか（`ps -o pid,ppid,args`でスーパーバイザーの祖先をたどる）を確かめる。
 6. 無駄。
    見直す主体と契機が書かれていない待ち、同じ記録の読み直し、起こしても何もしないturnの繰り返しを探す。
