@@ -22,6 +22,7 @@ from agent_toolkit._common import (
     codex_reserve,
     display_time,
     payg_budget,
+    payg_spending,
     registry_index,
     session_registry,
     usage_forecast,
@@ -33,6 +34,17 @@ from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
 lazy from agent_toolkit._atk import usage_control
+
+
+def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
+    """残額とは別に、この端末の財布の仮計上と、新しい従量課金の起動に使える額を返す。  pyfltr: allow-comment"""
+    try:
+        reserved = payg_spending.default().reserved_usd(budget.engine, budget.account)
+    except OSError, ValueError:
+        return "、仮計上=取得不明"
+    available = max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
+    return f"、仮計上=${reserved:.2f}、新しい起動に使える額=${available:.2f}"
+
 
 MODEL_ORDER_POLICY = "上書きのない工程は期間配分の判断に任せ、判断がなければ移行時の初回候補を使う。"
 _OTHER_CANDIDATES = "工程の他の候補と予算内の従量課金による起動は止めない"
@@ -628,7 +640,7 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         observation = f"、枠の観測={_display_weekday_time(observed_at)}" if not basis or sampled != observed_at else ""
         reset_label = "前回のリセット予定" if expired else "次回リセット"
         if window["engine"] == "claude" and window["window_id"] == "weekly_all" and window["scope"] == "all":
-            # 保護の判定と同じ直近の消費速度で見込みを出し、保護の行と食い違わないようにする。  # pyfltr: allow-comment
+            # 保護の判定と同じ直近の消費速度で見込みを出し、保護の行と一致させる。  # pyfltr: allow-comment
             prediction = claude_quota_guard.recent_forecast(window, claude_quota_guard.weekly_history(window, now), now)
         else:
             prediction = usage_forecast.forecast(window, now=now)
@@ -834,7 +846,7 @@ def dispatch(
                 remaining = budget.remaining_usd or 0.0
                 print(
                     f"{label}: 上限=${budget.budget_usd:.2f}、今週の推定使用額=${budget.used_usd:.2f}、"
-                    f"残額=${remaining:.2f}（月曜0:00 JST起点）"
+                    f"残額=${remaining:.2f}（月曜0:00 JST起点）{_payg_reservation_text(budget)}"
                 )
             else:
                 print(f"{label}: 禁止（0）")

@@ -70,7 +70,7 @@ class OpenCodeManager(CliTurnManager):
             await self._notify_waiters()
             return True
         if kind in {"text", "reasoning", "tool_use"}:
-            session.model_output_observed = True
+            session.observe_model_output()
             text = part.get("text")
             if isinstance(text, str) and text:
                 session.set_progress(text)
