@@ -5,6 +5,7 @@ import contextlib
 import datetime
 import os
 import pathlib
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -37,6 +38,7 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.mutations.entry_edit import (
     _BROKEN_STORED_NEXT_ACTION,
     _USER_COMMENT_BROKEN_NEXT_ACTION,
+    MERGE_KEYS,
     _check_edited_awi,
     _message_starts_result_heading,
     _move_user_comment,
@@ -47,6 +49,7 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     _reject_agent_user_comment_message,
     _require_interactive_awi_metadata,
     _require_unchanged_draft_retry_fingerprint,
+    _validate_merge_settings,
 )
 from agent_toolkit._atk.wi.mutations.entry_edit import (
     _build_noninteractive_edit_content as _build_noninteractive_edit_content,
@@ -495,6 +498,39 @@ def _duplicate_leading_h2(body: str, message: str) -> str | None:
     return name if name in existing else None
 
 
+def _prepare_awi_append(original: str, message: str, filename: str) -> tuple[str, str]:
+    normalized = _frontmatter.normalize_newlines(message).removeprefix("\ufeff")
+    parsed = _frontmatter.parse_frontmatter(normalized)
+    if parsed is None:
+        if normalized.startswith("---\n") and "\n---\n" in normalized[3:]:
+            raise WebInputError(
+                "AWIの追記原稿のfrontmatterを読めません",
+                next_action="先頭の区切りの間にマージの指定をYAMLのマッピングで書き直して再実行する",
+            )
+        return original, message
+    updates, body = parsed
+    if extra := updates.keys() - MERGE_KEYS:
+        raise WebInputError(
+            f"AWIの追記にはマージの指定以外のキーを書けません: {'・'.join(sorted(map(str, extra)))}",
+            next_action="frontmatterにはmerge_branch、merge_ci_workflow、merge_local_verificationだけを残して再実行する",
+        )
+    if _add_validation.body_is_effectively_empty(body):
+        raise WebInputError("追記の本文が空です", next_action="frontmatterの後に追記する本文を書いて再実行する")
+    if not updates:
+        return original, body
+    stored = _frontmatter.parse_frontmatter(_frontmatter.normalize_newlines(original))
+    if stored is None:
+        raise WebInputError(
+            f"frontmatterが破損しているため編集できません: {filename}",
+            next_action=_BROKEN_STORED_NEXT_ACTION.format(name=filename),
+        )
+    metadata = {**stored[0], **updates}
+    _validate_merge_settings(metadata, updates, message)
+    boundary = re.search(r"(?:\r\n?|\n)---(?:\r\n?|\n)", original)
+    assert boundary is not None
+    return _frontmatter.serialize_frontmatter(metadata, original[boundary.end() :]), body
+
+
 def cmd_append(
     args: argparse.Namespace,
     private_notes: pathlib.Path,
@@ -519,6 +555,11 @@ def cmd_append(
 
     original = snapshot.decode("utf-8")
     entry_type = _wi_entries.entry_type_of(path, normalized)
+    base = original
+    if entry_type == WI_TYPE_AWI:
+        base, message = _prepare_awi_append(original, message, path.name)
+        if _reject_agent_user_comment_message(message):
+            sys.exit(1)
     _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
     _add_validation.reject_appendix_headings(message)
     if entry_type == WI_TYPE_AWI:
@@ -534,19 +575,18 @@ def cmd_append(
         )
         sys.exit(1)
     archived: list[str] = []
-    base = original
     draft = message.encode("utf-8")
     if entry_type == WI_TYPE_AWI:
         current, archived = _history.split(message)
         if observation_record.records(current):
-            base, previous = _history.split(original, reviewed=frozenset(), superseded=True)
+            base, previous = _history.split(base, reviewed=frozenset(), superseded=True)
             archived = previous + archived
         draft = current.encode("utf-8")
     if entry_type == WI_TYPE_UWI:
         updated, inserted = _uwi_body.append_progress(original, message)
         content, insertion = updated.encode("utf-8"), inserted.encode("utf-8")
     elif archived and not draft.strip():
-        content, insertion = snapshot, b""
+        content, insertion = base.encode("utf-8"), b""
     elif is_agent_environment():
         try:
             before_user_comment, saved_user_comment = _user_comment.split_before_user_comment(base)
