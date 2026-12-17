@@ -12,7 +12,7 @@ from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, remote_reads, retained, settings_routes, state, usage_routes
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import codex_models, process_tree
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -80,9 +80,31 @@ async def _start_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pyte
     assert (await response.get_json())["pending"]
 
 
+async def _start_local_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
+    """手元の利用枠の照会も停止で打ち切る（2026-12-15、停止後に照会の子を待ってSIGKILLされた）。  pyfltr: allow-comment"""
+
+    def refresh(**_kwargs: typing.Any) -> dict[str, typing.Any]:
+        read.block()
+        return {}
+
+    monkeypatch.setattr(usage_routes.usage_refresh, "refresh_for_display", refresh)
+    store = retained.for_app(app)
+    store.sources = {"local-usage": store.sources["local-usage"]}
+    await app.startup()
+
+
+async def _start_catalog_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings_routes.config_stage_models, "refresh_model_catalogs", read.block)
+    store = retained.for_app(app)
+    store.sources = {"catalog": store.sources["catalog"]}
+    await app.startup()
+
+
 _STARTS = {
     "start_remote": _start_settings_read,
     "refresh_remote_usage": _start_usage_read,
+    "refresh_local_usage": _start_local_usage_read,
+    "refresh_catalogs": _start_catalog_read,
 }
 
 
@@ -124,3 +146,14 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
         assert not read.finished.is_set()
     finally:
         read.release.set()
+
+
+def test_app_server_wait_is_cut_short_by_the_cancel_signal() -> None:
+    """atk serveの停止の合図で、応答しないApp Serverを待たずに打ち切る（2026-12-15のSIGKILL）。  pyfltr: allow-comment"""
+    cancelled = threading.Event()
+    cancelled.set()
+    command = (sys.executable, "-c", "import time; time.sleep(60)")
+    started = time.monotonic()
+    with codex_models.process_tree.cancel_scope(cancelled), pytest.raises(codex_models.process_tree.ProcessCancelled):
+        asyncio.run(codex_models.with_app_server(lambda request: request("probe", {}), command=command))
+    assert time.monotonic() - started < remote_reads.STOP_SECONDS, "atk serveの停止処理が子の回収を待つ上限より前に戻る"

@@ -20,6 +20,9 @@ from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
     DIRECTIVE_HEADING,
+    HANDOFF_DISTRIBUTION,
+    HANDOFF_REQUEST,
+    HANDOFF_RETRY_SECONDS,
     KEPT_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
@@ -327,10 +330,13 @@ class Handoffs(Wakes):
         note: str | None = None,
         failure: bool = False,
         info: SessionInfo | None = None,
+        kind: str = "",
     ) -> Outcome:
+        """交代を決める。`kind`は、後任の起動が成立しない間に前任へ配送を戻せる交代の種類。  pyfltr: allow-comment"""
         st = self.state
         assert st.orchestrator is not None
         requires_release = st.wake_release_required
+        st.handoff_suspended = st.handoff_retry_at = None
         if not failure:
             self._failure_ended(STOPS)
         elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now) and not requires_release:
@@ -351,6 +357,8 @@ class Handoffs(Wakes):
             )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}", cause)
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
+        if kind:
+            st.pending_handoff["kind"] = kind
         if requires_release:
             st.pending_handoff["release"] = "waiting"
         self._save()
@@ -377,15 +385,46 @@ class Handoffs(Wakes):
         self._failure_ended(WAKE_RELEASE)
         # 後任は会話を引き継がずに新しく起動する。  # pyfltr: allow-comment
         # 状態はレーンの登録・WI・Gitにあり、所有はスーパーバイザーの会話IDにあるため。  # pyfltr: allow-comment
+        attempt = st.launch_attempt
         session, stopped = self._launch(now)
         if session is None:
+            if (
+                stopped is None
+                and st.launch_attempt != attempt
+                and pending.get("kind") in (HANDOFF_REQUEST, HANDOFF_DISTRIBUTION)
+            ):
+                return self._suspend_handoff(now, pending)
             self._save()
             return stopped or "continue"
+        # 前任が処置しなかった伝言を後任が特定できるよう、最後のturnの伝言のIDと本文の所在を渡す。  # pyfltr: allow-comment
         st.rotation_notice = dict(pending)
+        if st.turn_items:
+            st.rotation_notice["delivered"] = "、".join(
+                f"[{item['id']}]" + (f"（本文: {item['body']}）" if item.get("body") else "") for item in st.turn_items
+            )
+        st.turn_items = []
         st.pending_handoff = None
         self._adopt(session, now, distribution, reason=pending["reason"], predecessor=pending["predecessor"])
         if pending.get("release") != "done":
             self.ops.stop(pending["predecessor"])
+        return "continue"
+
+    def _suspend_handoff(self, now: float, pending: dict[str, str]) -> Outcome:
+        """後任の起動が成立しなかった。動ける前任へ配送を戻し、前任のturnの区切りで交代を試し直す。  pyfltr: allow-comment
+
+        後任の起動が失敗し続ける間も、届いた伝言・統合の許可・担当の起動を前任が進めるため。
+        オーケストレーターを1つに保つため、起動の結果が確定した（失敗か時間切れで放棄した）時だけ戻す。
+        """
+        st = self.state
+        st.handoff_suspended = {key: value for key, value in pending.items() if key in ("reason", "note", "kind")}
+        st.handoff_retry_at = now + HANDOFF_RETRY_SECONDS
+        st.pending_handoff = None
+        self._save()
+        print(
+            f"後任の起動が成立しない。前任 {pending['predecessor']} へ配送を戻し、{clock(st.handoff_retry_at)}以降の"
+            f"turnの区切りで交代（理由: {pending['reason']}）を試し直す",
+            flush=True,
+        )
         return "continue"
 
     def _adopt(self, session_id: str, now: float, distribution: str, *, reason: str, predecessor: str | None) -> None:

@@ -468,7 +468,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         return with_host_status(sample.value, hosts, settings_state=state)
 
     async def refresh_catalogs(_host: str) -> dict[str, typing.Any]:
-        await asyncio.to_thread(config_stage_models.refresh_model_catalogs)
+        await remote_reads.run(app, config_stage_models.refresh_model_catalogs)
         return {}
 
     observations.register("catalog", refresh_catalogs, 60)
