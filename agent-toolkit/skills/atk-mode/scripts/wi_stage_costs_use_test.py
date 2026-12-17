@@ -218,6 +218,16 @@ def test_a_result_delivered_later_keeps_the_use_of_its_call(tmp_path: pathlib.Pa
         ("exec", {"input": 'await tools.write_stdin({session_id:1,chars:"y"})'}, (TOOL, False)),
         ("exec", {"input": 'tools.write_stdin({chars:""});tools.exec_command({cmd:"git diff"})'}, (TOOL, False)),
         ("exec", {"input": "['skills/a/SKILL.md'].map(p=>tools.exec_command({cmd:`cat '${p}'`}))"}, (DOCUMENT, False)),
+        ("REPL", {"code": "await file(R+'/skills/a/SKILL.md').text()"}, (DOCUMENT, False)),
+        ("REPL", {"code": "await file(`${R}/skills/a/${name}.md`).text()"}, (DOCUMENT, False)),
+        ("REPL", {"code": "const d='/t/a.md'; await file(d).text(); say('skills/a/SKILL.md を直した')"}, (TOOL, False)),
+        ("REPL", {"code": "await file(R + '/src/a.py').text()"}, (TOOL, False)),
+        ("REPL", {"code": "[await file(R+'/skills/a/SKILL.md').text(), await file(R+'/a.py').text()]"}, (UNSPLIT, False)),
+        (
+            "REPL",
+            {"code": "await Promise.all(['skills/a/SKILL.md','rules/b.md'].map(f=>file(D+'/'+f).text()))"},
+            (DOCUMENT, False),
+        ),
         ("manage_task", {"Action": "kill"}, (TOOL, False)),
     ],
 )

@@ -39,7 +39,7 @@ _JS_STRING = r"(`(?:[^`\\]|\\.)*`|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')"
 _EXEC_CELL_COMMAND = re.compile(rf"\bcmd\s*:\s*{_JS_STRING}", re.DOTALL)
 _CELL_STRING = re.compile(_JS_STRING, re.DOTALL)
 _CELL_TOOL = re.compile(r"\btools(?:\.(\w+)|\[\s*[\"'`]([^\"'`]+))")
-_CELL_FILE = re.compile(r"\bfile\(\s*[\"'`]([^\"'`]+)")
+_CELL_FILE = re.compile(r"\bfile\(((?:[^()]|\([^()]*\))*)\)")
 _DOCUMENT_PATH = re.compile(
     r"(?:(?:^|/)(?:SKILL|AGENTS|CLAUDE)|(?:^|/)(?:skills|references|roles|rules)/(?:.*/)?[^/]*)\.md(?:\.tmpl)?$"
 )
@@ -84,7 +84,7 @@ def _statements(command: str) -> Iterator[str]:
 
 
 def _read_use(statement: str, source: str) -> str:
-    """表示コマンドが読む資料の区分。変数のパスは、入力`source`に現れるファイル名で決める。  pyfltr: allow-comment"""
+    """表示コマンドが読む資料の区分。  pyfltr: allow-comment"""
     command = statement.split("|", 1)[0]
     try:
         words = shlex.split(command)
@@ -93,10 +93,20 @@ def _read_use(statement: str, source: str) -> str:
     names = [word for word in words[1:] if not word.startswith("-") and ">" not in word]
     if words[0] == "sed":
         names = names[1:]
-    paths = [name for name in names if _PATH_WORD.search(name) or "$" in name]
-    if any("$" in path and not _DOCUMENT_PATH.search(path) for path in paths):
-        paths = _FILE_NAME.findall(source)
-    return _one_use({DOCUMENT if _DOCUMENT_PATH.search(path) else TOOL for path in paths})
+    return _one_use(_path_uses([name for name in names if _PATH_WORD.search(name) or "$" in name], source))
+
+
+def _path_uses(paths: list[str], source: str) -> set[str]:
+    """読む資料の区分。ファイル名が変数（`$`）のパスは、入力`source`に現れるファイル名で決める。  pyfltr: allow-comment"""
+    if any("$" in path.rpartition("/")[2] and not _DOCUMENT_PATH.search(path) for path in paths):
+        paths = _FILE_NAME.findall(source) or paths
+    return {DOCUMENT if _DOCUMENT_PATH.search(path) else TOOL for path in paths}
+
+
+def _cell_path(argument: str) -> str:
+    """`file(変数+'/a.md')`の引数を、変数を`$`に置き換えたパスにする。  pyfltr: allow-comment"""
+    parts = _CELL_STRING.split(argument)
+    return "".join(part[1:-1] if n % 2 else "$" * bool(re.search(r"\w", part)) for n, part in enumerate(parts))
 
 
 def _one_use(uses: set[str]) -> str:
@@ -135,12 +145,13 @@ def _tool_waits(name: str, tool_input: dict[str, Any]) -> bool:
 
 def _cell_call(source: str) -> tuple[str, bool]:
     """JavaScriptのセル（Codexの`exec`、Claude Codeの`REPL`）の区分と、待つだけかどうか。  pyfltr: allow-comment"""
-    strings = _EXEC_CELL_COMMAND.findall(source) or [
-        text for text in _CELL_STRING.findall(source) if re.search(r"\s", text[1:-1].strip())
-    ]
+    literals = _CELL_STRING.findall(source)
+    strings = _EXEC_CELL_COMMAND.findall(source) or [text for text in literals if re.search(r"\s", text[1:-1].strip())]
     commands = [text[1:-1] for text in strings]
-    uses = _command_uses(commands, source)
-    uses |= {DOCUMENT if _DOCUMENT_PATH.search(path) else TOOL for path in _CELL_FILE.findall(source)}
+    uses = _command_uses(commands, "\n".join(literals))
+    # 発言や原稿の文中のパスは読んだ資料ではないため、空白のない文字列だけを変数の候補にする。  pyfltr: allow-comment
+    names = "\n".join(text for text in literals if not re.search(r"\s", text))
+    uses |= _path_uses([_cell_path(argument) for argument in _CELL_FILE.findall(source)], names)
     tools = [first or second for first, second in _CELL_TOOL.findall(source)]
     typed = re.search(r"\bchars\s*:\s*(?!\"\"|''|``)", source) is not None
     others = [name for name in tools if name != "exec_command"]
