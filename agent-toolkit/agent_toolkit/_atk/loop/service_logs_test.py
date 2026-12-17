@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Sequence
+from configparser import ConfigParser
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,13 @@ from agent_toolkit._atk.loop import service
 from agent_toolkit._testing.config_support import _main
 
 
+@pytest.mark.parametrize(
+    ("log_options", "journal_options"),
+    [
+        pytest.param((), ["-n", "80"], id="default"),
+        pytest.param(("--since", "today", "--priority", "err"), ["--since", "today", "--priority", "err"], id="filtered"),
+    ],
+)
 @pytest.mark.parametrize(
     ("state", "status_rc", "log_rc", "part", "diagnostic", "expected"),
     [
@@ -27,6 +35,8 @@ def test_process_loop_logs_preserves_available_status_and_journal(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
+    log_options: tuple[str, ...],
+    journal_options: list[str],
     state: str,
     status_rc: int,
     log_rc: int,
@@ -53,7 +63,7 @@ def test_process_loop_logs_preserves_available_status_and_journal(
 
     monkeypatch.setattr(service, "supported", lambda: True)
     monkeypatch.setattr(service, "_run", run)
-    assert _main(tmp_path, "wi", "process-loop", "logs") == expected
+    assert _main(tmp_path, "wi", "process-loop", "logs", *log_options) == expected
     out, err = capsys.readouterr()
     assert part in out
     if diagnostic:
@@ -71,8 +81,28 @@ def test_process_loop_logs_preserves_available_status_and_journal(
         assert "稼働状態: failed、実行結果: exit-code" in out
     assert calls == [
         ["systemctl", "--user", "show", "--no-pager", "--property=LoadState,ActiveState,SubState,Result", service.UNIT],
-        ["journalctl", "--user", "-u", service.UNIT, "-n", "80", "--no-pager", "--full"],
+        [
+            "journalctl",
+            "--user",
+            "-u",
+            service.UNIT,
+            "-t",
+            "atk-process-loop",
+            "-t",
+            "bash",
+            "-t",
+            "systemd",
+            *journal_options,
+            "--no-pager",
+            "--full",
+        ],
     ]
+
+
+def test_process_loop_unit_identifies_supervisor_output() -> None:
+    unit = ConfigParser(interpolation=None)
+    unit.read_string(service.UNIT_CONTENT)
+    assert unit["Service"]["SyslogIdentifier"] == "atk-process-loop"
 
 
 def test_process_loop_logs_reports_unsupported_host_without_running_commands(monkeypatch, capsys, tmp_path) -> None:

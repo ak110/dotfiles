@@ -29,7 +29,8 @@ from agent_toolkit._common import file_lock, process_tree, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
-UNIT = "atk-process-loop.service"
+_SYSLOG_IDENTIFIER = "atk-process-loop"
+UNIT = f"{_SYSLOG_IDENTIFIER}.service"
 LOGS_COMMAND = "atk wi process-loop logs"
 _COMMAND_SECONDS = 30.0
 _START_SECONDS = 120.0
@@ -48,6 +49,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=%h
+SyslogIdentifier={_SYSLOG_IDENTIFIER}
 ExecStart={_LOGIN_SHELL} -lc 'exec atk wi process-loop run'
 Restart=on-failure
 RestartSec=10
@@ -214,7 +216,23 @@ def diagnostic_journal(since: str | None = None, priority: str | None = None) ->
     filters = ["--since", since] if since else ["-n", "80"]
     if priority:
         filters.extend(["--priority", priority])
-    return _run(["journalctl", "--user", "-u", UNIT, *filters, "--no-pager", "--full"])
+    return _run(
+        [
+            "journalctl",
+            "--user",
+            "-u",
+            UNIT,
+            "-t",
+            _SYSLOG_IDENTIFIER,
+            "-t",
+            "bash",
+            "-t",
+            "systemd",
+            *filters,
+            "--no-pager",
+            "--full",
+        ]
+    )
 
 
 def enable() -> Restore:
