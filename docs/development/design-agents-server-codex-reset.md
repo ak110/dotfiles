@@ -9,7 +9,7 @@
 
 | エンジン | 止める条件 | 止める範囲 | 判定の実装 |
 | --- | --- | --- | --- |
-| Claude | 週の90%経過までは、使用率が実効閾値以上、または直近の消費速度で余裕幅が0になる時刻（週の90%経過）より前に100%へ達する見込みの場合。90%経過後は上限到達時のみ。オーケストレーターと`launch_requests.PACE_EXEMPT_TASK_ROLES`の役割（公開担当・監査役・期間配分の見直し）の起動は、後任の起動も含めて上限到達時のみ。初回方針の取り置き幅は週の開始時に10%で、判定時点の経過に応じて週の90%まで直線で減らす。5時間枠は対象外 | サブスクリプションでの新規委譲と、委譲先でcreditsが失敗した後にsubscriptionを選び直す時（再取得せず保存した観測で判定） | `_common/claude_quota_guard.py`、新規は`manager_start.check_claude_quota`、継続は`resume_waits.begin_usage_limit_wait` |
+| Claude | 上限到達時と、直近の消費速度で次回リセットより前に100%へ達する見込みの場合。見込みで止めるのは、尽きた後に続ける手段（従量課金の週予算の残りかAPIクレジット、工程の候補にある他のエンジン）がなく、着手済みの作業を仕上げる起動（起動中の会話からの起動、後任、未開始の候補の切り替え、レーンの続きの工程、`claude_quota_override`を渡した起動）でもない時だけ。週次枠は取り置かず、閾値も週の経過による解除も持たない。役割名では区別しない。5時間枠は対象外 | サブスクリプションでの新規委譲と、委譲先でcreditsが失敗した後にsubscriptionを選び直す時（再取得せず保存した観測で判定。会話の途中のため仕上げる起動に数える） | `_common/claude_quota_guard.py`、`configured_model.claude_quota_block`、新規は`manager_start.check_claude_quota`、継続は`resume_waits.begin_usage_limit_wait` |
 | Codex | 期間配分が取り置きを選び、週次の使用率が閾値以上で自動リセットが無効の場合。初回は取り置かない | サブスクリプションでの新規委譲と次のturn | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
 
 Codexでは取り置きの有効・無効によらず、サブスクリプションで起動する新規の委譲（取り置きと同じ対象）の前に観測の上限到達も判定する（`codex_reserve.limit_reached`と`codex_weekly_reserve.reached_limit`）。
@@ -29,7 +29,7 @@ Claudeの週次枠の保護は、直近の消費速度で100%到達時刻を予�
 窓の開始からの平均は週の前半の多い消費を長く引きずり、消費が止まった後もすべての新規起動を止め続けた（2026-12-15の観測では、消費0のままでも約30時間止める見込みだった）ため、直近の速度に替えた。
 保護は並行数を数えず、起動した担当の消費で速度が上がった観測の後の新規起動から止める。
 起動の並行数の上限は`agents_concurrency`が持つ（期間配分の`concurrency`は見直し担当が決めて記録する並行数で、起動を制限しない）。
-停止の判定は窓の開始から判定時点までの経過で90%未満かを確かめ、使用率が実効閾値以上か、直近の速度の到達時刻が余裕幅が0になる時刻（週の90%経過）より前であれば止める。
+停止の判定は、直近の速度の到達時刻が次回リセットより前かを見る（2026-12-16、取り置きと役割別の除外を重ねた判定が、続ける手段のある環境でも4行の分類の委譲まで止めたため、1つの判定へ置き換えた）。
 `released_at`は、今後消費しない場合に停止の判定が解ける時刻を求める。
 `atk config usage`のClaude全体週次枠の行も同じ見込みを表示し、保護の行と同じ判定を示す。
 5時間枠は保護の対象にしない。
@@ -56,7 +56,7 @@ Codexはイベントループ版の`refresh_for_launch_async`を使う。
 
 | 判定 | 判定を行わない場合（`return`で抜ける箇所） |
 | --- | --- |
-| Claudeの週次枠の保護（`manager_start.check_claude_quota`） | 従量のみ、着手済みの作業を完成させる`start`・`send_message`の`claude_quota_override`、エージェントが外すと決めたかユーザーが指示した一時指定`claude_weekly_reserve off`（条件は`agent-toolkit:delegate/SKILL.md`「利用枠の配分」）の有効期間内で観測アカウントが指定時と一致、取り置きなし、または使う接続がサブスクリプション以外 |
+| Claudeの週次枠の保護（`manager_start.check_claude_quota`） | 従量のみ、ユーザーが指示した一時指定`claude_weekly_reserve off`（条件は`agent-toolkit:delegate/SKILL.md`「利用枠の配分」）の有効期間内で観測アカウントが指定時と一致、取り置きなし、または使う接続がサブスクリプション以外。尽きる見込みだけの時は、続ける手段があるか着手済みの作業を仕上げる起動 |
 | Codexの取り置きと上限到達（`codex_weekly_reserve.check_start`） | 従量課金だけで起動する2巡目、接続の上限による切替先がCodexのサブスクリプション以外、接続の順の先頭がサブスクリプションでない |
 | agyの残量0%（`manager_start.check_antigravity_quota`） | 起動するモデルが分からない |
 

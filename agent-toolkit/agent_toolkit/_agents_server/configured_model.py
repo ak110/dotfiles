@@ -109,34 +109,56 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
 
 
 def claude_quota_block(
-    *, refresh: Callable[[], bool] | None = None, pace_exempt: bool = False
-) -> tuple[dict[str, Any], usage_forecast.ForecastResult, float, claude_quota_guard.GuardDecision] | None:
-    """サブスクリプションを保護する根拠を返す。古い観測を取り直すのは起動時だけ。  pyfltr: allow-comment
+    *, model_type: str = "delegate", refresh: Callable[[], bool] | None = None, finishing: bool = False
+) -> tuple[dict[str, Any], usage_forecast.ForecastResult, claude_quota_guard.GuardDecision] | None:
+    """サブスクリプションの週次枠で起動を止める根拠を返す。止めなければNone。  pyfltr: allow-comment
 
-    `pace_exempt`はスーパーバイザーが起動するオーケストレーターと、`launch_requests.PACE_EXEMPT_TASK_ROLES`の役割の起動で、ペースの見込みでは止めず上限到達だけで止める。
+    古い観測を取り直すのは起動時だけ。
+
+    上限到達ではいつも止める。次回リセットより前に尽きる見込みの時は、尽きた後に続ける手段がなく、
+    着手済みの作業を仕上げる起動でもない時だけ止める。サブスクリプションの週次枠は取り置かない。
+    `finishing`・`manager_start_lifecycle.FINISHING_LAUNCH`・`claude_quota_override`のどれかが、
+    着手済みの作業を仕上げる起動を表す。
     """
-    from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
+    from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE, FINISHING_LAUNCH
 
-    if (CLAUDE_QUOTA_OVERRIDE.get() or "").strip():
-        return None
-    if (configured := config.claude_reserve_threshold()) is None:
+    if config.claude_reserve_threshold() is None:
         return None
     window, prediction = claude_quota_guard.observed()
     if refresh is not None and claude_quota_guard.stale(window) and refresh():
         window, prediction = claude_quota_guard.observed()
-    threshold = claude_quota_guard.effective_threshold(configured, window)
-    decision = claude_quota_guard.evaluate(prediction, threshold=threshold, window=window)
+    decision = claude_quota_guard.evaluate(prediction, window=window)
     if window is None or not decision.blocked:
         return None
-    if pace_exempt and prediction.kind != "reached":
-        _LOG.info(
-            "claude_quota_pace_exempt ペース保護の対象外の起動に保護を適用しない used=%s threshold=%s forecast=%s",
-            window.get("used_percent"),
-            threshold,
-            prediction.kind,
-        )
-        return None
-    return window, prediction, configured, decision
+    if decision.reason == "pace":
+        finishing = finishing or FINISHING_LAUNCH.get() or bool((CLAUDE_QUOTA_OVERRIDE.get() or "").strip())
+        if finishing or continuation_available(model_type):
+            _LOG.info(
+                "claude_quota_pace_pass 尽きる見込みでも起動を止めない used=%s finishing=%s forecast=%s",
+                window.get("used_percent"),
+                finishing,
+                prediction.kind,
+            )
+            return None
+    return window, prediction, decision
+
+
+def continuation_available(model_type: str) -> bool:
+    """Claudeのサブスクリプションの週次枠が尽きた後も、工程`model_type`を続ける手段があるか。  pyfltr: allow-comment
+
+    手段は、同じエンジンの従量課金（週予算の残り）かAPIクレジットの接続と、工程の候補にある他のエンジンである。
+    """
+    role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
+    connections = claude_connection.candidates(role, cli=role == "cli", payg_mode="all").connections
+    if any(connection.kind in claude_connection.API_KINDS for connection in connections):
+        return True
+    if model_type == "cli":
+        return False
+    try:
+        candidates = config.parse_unresolved_model_candidates(model_type)
+    except OSError, ValueError:
+        return False
+    return any(candidate[0] != "claude" and _engine_pass1_available(candidate[0], model_type) for candidate in candidates)
 
 
 def _engine_pass1_available(engine: str, model_type: str) -> bool:
@@ -164,7 +186,7 @@ def _engine_pass1_available(engine: str, model_type: str) -> bool:
             return False
         if choices[0].kind == "credits":
             return True
-        return claude_quota_block() is None
+        return claude_quota_block(model_type=model_type) is None
     if engine == "agy":
         return shutil.which("agy") is not None
     return True

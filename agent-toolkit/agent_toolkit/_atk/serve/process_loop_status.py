@@ -148,22 +148,24 @@ def _history(
 
 
 def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bool | None:
-    """Claudeの週次のペース保護が止めていれば理由と解除見込みの文、いなければ偽、観測が古ければNone。  pyfltr: allow-comment"""
-    threshold = config.claude_reserve_threshold()
-    if threshold is None:
+    """Claudeの週次枠の保護が働いていれば理由と解除見込みの文、いなければ偽、観測が古ければNone。  pyfltr: allow-comment
+
+    尽きる見込みの時は、続ける手段がない環境の新しい作業だけを後回しにする（判定は`configured_model.claude_quota_block`）。
+    """
+    if config.claude_reserve_threshold() is None:
         return False
     window, prediction = claude_quota_guard.observed(now=now)
     if window is None or claude_quota_guard.stale(window, now=now):
         return None
-    configured = threshold
-    threshold = claude_quota_guard.effective_threshold(configured, window, now=now)
-    decision = claude_quota_guard.evaluate(prediction, threshold=threshold, window=window, now=now)
-    if decision.blocked:
-        reason = {"reached": "上限到達", "threshold": "閾値", "pace": "ペース"}.get(decision.reason or "", "不明")
-        released = claude_quota_guard.released_at(window, threshold=configured, now=now)
-        estimate = claude_quota_guard.format_release_estimate(released, explain=explain_release)
+    decision = claude_quota_guard.evaluate(prediction, window=window)
+    if decision.reason == "reached":
+        return "週次枠の保護（理由 上限到達）"
+    if decision.reason == "pace":
+        estimate = claude_quota_guard.format_release_estimate(
+            claude_quota_guard.released_at(window, now=now), explain=explain_release
+        )
         until = f"、{estimate}" if estimate else ""
-        return f"週次枠の保護（理由 {reason}、閾値 {threshold:g}%{until}）"
+        return f"週次枠の保護（理由 次回リセットより前に尽きる見込み。続ける手段がなければ新しい作業を後回しにする{until}）"
     return None if prediction.kind in {"missing", "expired"} else False
 
 

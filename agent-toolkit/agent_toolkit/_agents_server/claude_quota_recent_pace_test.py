@@ -2,7 +2,7 @@
 
 import pytest
 
-from agent_toolkit._agents_server import backends, manager_start
+from agent_toolkit._agents_server import backends, configured_model, manager_start
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
 from agent_toolkit._atk.loop import cli
 from agent_toolkit._common import claude_quota_guard
@@ -15,6 +15,12 @@ _START = 2_000_000_000
 _RESET = _START + _WEEK
 
 
+@pytest.fixture(autouse=True)
+def _no_means_to_continue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """尽きる見込みで止まるのは、尽きた後に続ける手段がない時だけのため、手段がない環境で試す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(configured_model, "continuation_available", lambda _model_type: False)
+
+
 def _observe(monkeypatch: pytest.MonkeyPatch, hours: float, percent: float) -> int:
     now = int(_START + hours * _HOUR)
     _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=_RESET - now, now=now)
@@ -23,8 +29,7 @@ def _observe(monkeypatch: pytest.MonkeyPatch, hours: float, percent: float) -> i
 
 def _decision(now: int) -> claude_quota_guard.GuardDecision:
     window, prediction = claude_quota_guard.observed(now=now)
-    threshold = claude_quota_guard.effective_threshold(90.0, window, now=now)
-    return claude_quota_guard.evaluate(prediction, threshold=threshold, window=window, now=now)
+    return claude_quota_guard.evaluate(prediction, window=window)
 
 
 def test_stopped_consumption_after_heavy_start_allows_new_launch(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -50,7 +55,7 @@ def test_process_loop_status_shows_the_reason_and_release(monkeypatch: pytest.Mo
     assert cli.claude_guard_line(_observe(monkeypatch, 19.6, 33.0)) == "Claudeのペース保護: 新規起動を止めていない"
     now = _observe(monkeypatch, 20.1, 45.0)
     line = cli.claude_guard_line(now)
-    assert "新規起動を停止中" in line and "理由 ペース" in line and "解除見込み" in line
+    assert "新規起動を停止中" in line and "理由 次回リセットより前に尽きる見込み" in line and "解除見込み" in line
     assert "不明" in cli.claude_guard_line(now + 3600)
     assert "理由 上限到達" in cli.claude_guard_line(_observe(monkeypatch, 21.0, 100.0))
 
@@ -74,7 +79,7 @@ def test_recent_consumption_that_exhausts_the_week_still_blocks(monkeypatch: pyt
     # 消費が止まれば、遅くとも直近の区間が過ぎた時点で解ける（二分探索の精度は1秒）。  pyfltr: allow-comment
     window, _prediction = claude_quota_guard.observed(now=now)
     assert window is not None
-    released = claude_quota_guard.released_at(window, threshold=90.0, now=now)
+    released = claude_quota_guard.released_at(window, now=now)
     assert released is not None
     assert now < released <= now + claude_quota_guard.RECENT_SECONDS + 1
 

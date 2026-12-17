@@ -12,7 +12,7 @@ from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_env as atk_config_env
 from agent_toolkit._atk import config_settings as atk_config_settings
 from agent_toolkit._atk.serve import process_loop_status
-from agent_toolkit._common import claude_quota_guard, runtime_environment, usage_settings
+from agent_toolkit._common import claude_quota_guard, codex_reserve, runtime_environment, usage_settings
 from agent_toolkit._testing import isolation, limit_policies
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
@@ -48,43 +48,6 @@ def _record_claude_weekly(
         },
         contract="max",
     )
-
-
-@pytest.mark.parametrize(("percent", "remaining_seconds"), [(100.0, 86400), (80.0, 4 * 86400)])
-def test_claude_weekly_quota_guard_blocks_exhausted_and_reached_unless_overridden(
-    monkeypatch: pytest.MonkeyPatch, percent: float, remaining_seconds: int
-) -> None:
-    _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=remaining_seconds)
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により") as raised:
-        manager_start.check_claude_quota("execute")
-    next_action = raised.value.next_action or ""
-    assert "claude_quota_override" in next_action
-    assert "worker_quota" not in next_action
-    # 越えるかは着手済みの作業の完成で判断し、新しい作業には使わない（2026-12-08の指示）。  # pyfltr: allow-comment
-    assert "着手済みの作業" in next_action and "ユーザーに尋ねずに" in next_action and "緊急" not in next_action
-
-    token = manager_start.CLAUDE_QUOTA_OVERRIDE.set("着手済みの差分の実行レビュー")
-    try:
-        manager_start.check_claude_quota("execute")
-    finally:
-        manager_start.CLAUDE_QUOTA_OVERRIDE.reset(token)
-
-
-def test_claude_weekly_quota_guard_respects_decayed_margin_and_toggle_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=50.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_000)
-    manager_start.check_claude_quota("execute")
-
-    _record_claude_weekly(monkeypatch, percent=51.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_010)
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
-        manager_start.check_claude_quota("execute")
-
-    with monkeypatch.context() as scoped:
-        limit_policies.use(scoped, "claude", reserve_percent=None)
-        manager_start.check_claude_quota("execute")
-
-    now = 2_000_000_000
-    monkeypatch.setattr(time, "time", lambda: now + 5 * 86400)
-    manager_start.check_claude_quota("execute")
 
 
 def test_claude_weekly_quota_guard_allows_credits_and_safe_or_unobserved_windows(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -183,19 +146,6 @@ def test_claude_five_hour_forecast_over_limit_does_not_block_with_weekly_headroo
     manager_start.check_claude_quota("execute")
 
 
-@pytest.mark.parametrize(("reserve", "blocked"), [(10, False), (20, True), (0, False)])
-def test_claude_weekly_reserve_changes_the_blocking_boundary(
-    monkeypatch: pytest.MonkeyPatch, reserve: int, blocked: bool
-) -> None:
-    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
-    limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
-    if blocked:
-        with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
-            manager_start.check_claude_quota("execute")
-    else:
-        manager_start.check_claude_quota("execute")
-
-
 def _exhausted_weekly_for_account(monkeypatch: pytest.MonkeyPatch, account_key: str = "key-a") -> None:
     _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=86400)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": account_key})
@@ -236,14 +186,6 @@ def test_limit_policy_controls_the_guard(monkeypatch: pytest.MonkeyPatch, reserv
         with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
             manager_start.check_claude_quota("execute")
     else:
-        manager_start.check_claude_quota("execute")
-
-
-def test_limit_policy_reserve_changes_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
-    manager_start.check_claude_quota("execute")
-    limit_policies.use(monkeypatch, "claude", reserve_percent=20)
-    with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
         manager_start.check_claude_quota("execute")
 
 
@@ -324,7 +266,9 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
     assert result["engine"] == "codex"
     assert not claude_backend.start_calls
 
-    _record_claude_weekly(monkeypatch, percent=95.0, remaining_seconds=4 * 86400)
+    # 上限到達はサブスクリプションを1巡目から外す。  pyfltr: allow-comment
+    # 尽きる見込みだけなら、予算の残る従量課金があるため外さない。  pyfltr: allow-comment
+    _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=4 * 86400)
     limit_policies.use(monkeypatch, "codex", reserve_percent=5)
     now = 2_000_000_000
     usage_refresh.record_codex(
@@ -521,15 +465,6 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
     assert process_loop_status.claude_quota_pressed(2_000_000_010)
 
 
-def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
-    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
-    assert process_loop_status.claude_guard_state(2_000_000_010) is False
-    limit_policies.use(monkeypatch, "claude", reserve_percent=20)
-    shown = process_loop_status.claude_guard_state(2_000_000_010)
-    assert isinstance(shown, str) and "閾値 80%" in shown
-
-
 @pytest.mark.parametrize(
     ("window", "expected"),
     [
@@ -542,41 +477,7 @@ def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.M
     ],
 )
 def test_effective_threshold_decays_the_margin_until_ninety_percent_of_the_week(window, expected) -> None:
-    assert claude_quota_guard.effective_threshold(90.0, window, now=1_000) == expected
-
-
-@pytest.mark.parametrize(
-    ("elapsed", "used", "stopped"),
-    [
-        (0.145, 14, False),
-        (0.153, 14, False),
-        (0.30, 60, True),
-        (0.85, 93, False),
-        (0.85, 94, False),
-        (0.85, 95, True),
-        (0.90, 99.9, False),
-        (0.929, 95, False),
-        (0.95, 99, False),
-        (0.95, 100, True),
-    ],
-)
-def test_weekly_pacing_and_release_share_the_boundary(monkeypatch, elapsed, used, stopped):
-    now = 2_000_000_000
-    _record_claude_weekly(monkeypatch, percent=used, remaining_seconds=round((1 - elapsed) * 7 * 86400), now=now)
-    status = claude_quota_guard.status(enabled=True, threshold=90, now=now)
-    assert status["blocked"] is stopped
-    window, _ = claude_quota_guard.observed(now=now)
-    assert window is not None
-    release = claude_quota_guard.released_at(window, threshold=90, now=now)
-    assert release is not None
-    if stopped:
-        with pytest.raises(backends.StartCandidateUnavailable) as caught:
-            manager_start.check_claude_quota("execute")
-        assert "temporary set claude_weekly_reserve" in (caught.value.next_action or "")
-        assert release > now + 1
-    else:
-        manager_start.check_claude_quota("execute")
-        assert release <= now + 1
+    assert codex_reserve.effective_threshold(90.0, window, now=1_000) == expected
 
 
 @pytest.mark.parametrize("elapsed", [0.153, 0.145])
@@ -587,9 +488,7 @@ def test_early_week_boundary_does_not_block_and_config_usage_is_consistent(
 
     now = 2_000_000_000
     _record_claude_weekly(monkeypatch, percent=14.0, remaining_seconds=round((1 - elapsed) * 7 * 86400), now=now)
-    status = claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
-    if elapsed == 0.153:
-        assert status["threshold"] == 91.7
+    status = claude_quota_guard.status(enabled=True, now=now)
     assert status["blocked"] is False
     assert "リセットまでもつ見込み" in status["forecast"]
     manager_start.check_claude_quota("execute")
@@ -602,141 +501,6 @@ def test_early_week_boundary_does_not_block_and_config_usage_is_consistent(
     assert "リセットまでもつ見込み" in guard_line
 
 
-def test_pace_block_reason_and_non_blocking_exhausted_forecast(monkeypatch: pytest.MonkeyPatch) -> None:
-    from agent_toolkit._common import display_time
-
-    now = 2_000_000_000
-    week = 7 * 86400
-    remaining = round(0.70 * week)
-    resets_at = now + remaining
-    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=remaining, now=now)
-    window, prediction = claude_quota_guard.observed(now=now)
-    assert window is not None and prediction.kind == "exhausted"
-    expected_at = display_time.format_display_time(prediction.at, weekday=True)
-    expected_end = display_time.format_display_time(resets_at - 0.1 * week, weekday=True)
-    status = claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
-    assert status["blocked"] is True
-    assert expected_at in status["forecast"] and expected_end in status["forecast"]
-    with pytest.raises(backends.StartCandidateUnavailable) as caught:
-        manager_start.check_claude_quota("execute")
-    message = str(caught.value)
-    assert expected_at in message and expected_end in message
-
-    # リセットより前に100%に達するが余裕幅が0になる時刻（0.90）より後の見込みは止めない。  pyfltr: allow-comment
-    _record_claude_weekly(monkeypatch, percent=94.0, remaining_seconds=round(0.15 * week), now=now + 10)
-    later = claude_quota_guard.status(enabled=True, threshold=90.0, now=now + 10)
-    assert later["blocked"] is False
-    assert "上限に達する見込み" in later["forecast"] and "停止していない" in later["forecast"]
-    manager_start.check_claude_quota("execute")
-
-
-@pytest.mark.asyncio
-async def test_temporary_reserve_and_single_reply_override(tmp_path, monkeypatch):
-    from agent_toolkit._agents_server import configured_model, mcp_tools
-    from agent_toolkit._atk import config_usage
-    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
-
-    _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=423360)
-    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "opus[1m]", "medium")])
-    assert configured_model.claude_quota_block() is not None
-    config_usage.update_temporary("claude_weekly_reserve", "off", "2033-05-18T03:34:20+00:00")
-    async with _manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        result = await manager.start("execute", "作業", str(tmp_path))
-        assert backend.start_calls
-        seen = []
-
-        async def observe(*_args, **_kwargs):
-            seen.append(configured_model.claude_quota_block() is not None)
-            return {"label": "作業", "delivery": "reply_started", "status": "running"}
-
-        monkeypatch.setattr(manager, "send_message", observe)
-        await mcp_tools.send_message(result["session_id"], "続行")
-        monkeypatch.setattr(time, "time", lambda: 2_000_000_100)
-        await mcp_tools.send_message(result["session_id"], "続行")
-        await mcp_tools.send_message(result["session_id"], "修正", claude_quota_override="レビューの完了")
-        await mcp_tools.send_message(result["session_id"], "続行")
-        assert seen == [False, True, False, True]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["start", "temporary", "override", "expired"])
-async def test_weekly_reserve_connection_selection(tmp_path, monkeypatch, mode):
-    import asyncio
-    import datetime
-    from types import SimpleNamespace
-
-    from agent_toolkit._agents_server import claude, configured_model, manager, mcp_tools
-    from agent_toolkit._testing.agents_server_support import (
-        AssistantMessage,
-        QueueClaudeClient,
-        ResultMessage,
-        SystemMessage,
-        install_backend,
-    )
-    from agent_toolkit._testing.config_support import _main
-
-    now = 2_000_000_000
-    reset = now + 423360
-    _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=reset - now)
-    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "opus[1m]", "medium")])
-    assert configured_model.claude_quota_block() is not None
-    until = datetime.datetime.fromtimestamp(reset, datetime.UTC).isoformat()
-    assert _main(tmp_path, "config", "temporary", "set", "claude_weekly_reserve", "off", "--until", until) == 0
-    assert configured_model.claude_quota_block() is None
-    credit_file = tmp_path / "credits.env"
-    credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
-    subscription = claude_connection.Connection("subscription")
-    order = (subscription,) if mode == "start" else (claude_connection.Connection("credits", str(credit_file)), subscription)
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(order))
-    monkeypatch.setattr(claude, "_build_options", lambda *_a, **_kw: SimpleNamespace())
-
-    def completed(message):
-        return [SystemMessage("weekly-test"), AssistantMessage(message), ResultMessage("状態: completed\n結果: " + message)]
-
-    turns = [completed("初回")]
-    if mode == "expired":
-        turns.append(completed("単発"))
-    turns.append([ResultMessage("Credit balance is too low", is_error=True, api_error_status=400)])
-    clients = iter(
-        (
-            QueueClaudeClient(turns),
-            QueueClaudeClient([completed("再開")]),
-        )
-    )
-    async with (
-        asyncio.timeout(12),
-        manager.AgentsServerManager() as owner,
-        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _: next(clients)) as backend,
-    ):
-        install_backend(owner, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", owner)
-        result = await owner.start("execute", "初回", str(tmp_path))
-        await owner.activate_async()
-        session = owner.sessions[result["session_id"]]
-        assert (await owner.wait())["agent_message"].endswith("初回")
-        if mode != "start":
-            assert session.claude_connection == "credits"
-            if mode in {"override", "expired"}:
-                _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=423360, now=reset + 1)
-                assert configured_model.claude_quota_block() is not None
-            if mode == "expired":
-                await mcp_tools.send_message(session.session_id, "単発", claude_quota_override="レビューの完了")
-                assert (await owner.wait())["agent_message"].endswith("単発")
-            await mcp_tools.send_message(
-                session.session_id, "続行", claude_quota_override="レビューの完了" if mode == "override" else None
-            )
-            final = await owner.wait()
-            if mode == "expired":
-                assert session.claude_connection == "credits"
-                assert session.status == "failed"
-                return
-            assert final["agent_message"].endswith("再開")
-        assert session.claude_connection == "subscription"
-    _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=423360, now=reset + 1)
-    assert configured_model.claude_quota_block() is not None
-
-
 @pytest.mark.asyncio
 async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allocation_and_quota_guard(tmp_path, monkeypatch):
     import asyncio
@@ -745,14 +509,15 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
     from agent_toolkit._atk import config_resolution, config_settings
     from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
-    _record_claude_weekly(monkeypatch, percent=80.0, remaining_seconds=4 * 86400)
+    # 他のエンジンの候補があると尽きる見込みでは止めないため、上限到達で保護を働かせる。  pyfltr: allow-comment
+    _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=4 * 86400)
     credit_file = tmp_path / "credits.env"
     credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=credits-test\n")
     monkeypatch.setattr(
         claude_connection,
         "candidates",
-        lambda role="delegate": claude_connection.Candidates(
+        lambda role="delegate", **_kw: claude_connection.Candidates(
             (
                 claude_connection.Connection("subscription"),
                 claude_connection.Connection("credits", str(credit_file)),
@@ -836,46 +601,7 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("percent", [60.0, 100.0])
-async def test_supervisor_orchestrator_launch_skips_only_the_pace_guard(tmp_path, monkeypatch, percent, caplog):
-    from agent_toolkit._agents_server import launch_requests, mcp_tools, session_errors
-    from agent_toolkit._atk.loop import supervisor as sv
-    from agent_toolkit._atk.loop.supervisor_test import FakeOps
-    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
-
-    monkeypatch.setattr(
-        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
-    )
-    # 週の43%経過で使用率60%はペースの見込みだけで止まり、100%は上限到達で止まる。  pyfltr: allow-comment
-    _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=4 * 86400)
-    supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
-    arguments = supervisor._arguments()  # noqa: SLF001
-    (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
-    assert launch_requests.supervisor_launch(arguments["mode"], arguments["model_type"], arguments["label"])
-    audit = supervisor._audit_arguments()  # noqa: SLF001
-    assert not launch_requests.supervisor_launch(audit["mode"], audit.get("model_type"), audit.get("label"))
-    caplog.set_level("INFO", logger="agent-toolkit.agents-server.configured-model")
-
-    async with _manager_with_fake("claude") as (manager, claude_backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        if percent < 100:
-            started = await mcp_tools.start(**arguments)
-            assert manager.sessions[started["session_id"]].engine == "claude"
-            assert "claude_quota_pace_exempt" in caplog.text
-        else:
-            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
-                await mcp_tools.start(**arguments)
-        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)
-        # 担当の起動と、同じ担当名・工程名でも自由本文の入口を通らない起動はペース保護のまま止まる。  pyfltr: allow-comment
-        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
-            await manager.start("execute", "作業", str(tmp_path))
-        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
-            await manager.start("orchestrate", "作業", str(tmp_path), label=launch_requests.SUPERVISOR_LABEL)
-        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)
-
-
-@pytest.mark.asyncio
-async def test_pace_exempt_orchestrator_start_submit_requery_creates_one_session(tmp_path, monkeypatch):
+async def test_finishing_orchestrator_start_submit_requery_creates_one_session(tmp_path, monkeypatch):
     """ペース保護対象外のオーケストレーター起動で、start_submit再照会でも会話は1つ。  pyfltr: allow-comment"""
     import asyncio
 
@@ -944,32 +670,6 @@ async def test_pace_exempt_orchestrator_start_submit_requery_creates_one_session
         assert len(claude_backend.start_calls) == 1
         assert len(manager.sessions) == 1
         await requests.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("percent", [60.0, 100.0])
-async def test_allocation_review_launch_skips_only_the_pace_guard(tmp_path, monkeypatch, percent):
-    from agent_toolkit._agents_server import mcp_tools, plugin_root, session_errors
-    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
-
-    monkeypatch.setattr(
-        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "sonnet", "medium")]
-    )
-    _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=4 * 86400)
-    document = plugin_root.SERVER_PLUGIN_ROOT / "skills/delegate/roles/allocation-review.subagent.md"
-    async with _manager_with_fake("claude") as (manager, claude_backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        arguments = {"cwd": str(tmp_path), "subagent_md_path": "allocation-review", "whole_contract_path": str(document)}
-        if percent < 100:
-            started = await mcp_tools.start(**arguments)
-            assert manager.sessions[started["session_id"]].engine == "claude"
-        else:
-            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
-                await mcp_tools.start(**arguments)
-        # 同じ工程名でも見直し以外の起動はペース保護のまま止まる。  pyfltr: allow-comment
-        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
-            await manager.start("review_fast", "作業", str(tmp_path))
-        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)
 
 
 @pytest.mark.parametrize(

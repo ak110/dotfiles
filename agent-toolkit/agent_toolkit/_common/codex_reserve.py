@@ -10,7 +10,7 @@ https://vallettasoftware.com/blog/post/chatgpt-pro-max の値を使う。
 観測は起動・継続の前に古ければ取り直す。turn中の通知で更新されるため、使用中は通常新しい。 pyfltr: allow-comment
 期間配分の上限の方針が週枠の取り置き（`reserve_percent`）を決めると、閾値を「100 − 取り置き」にする。
 空文字列はプランごとの値を使う。
-どちらの閾値も、週の経過に合わせて余裕幅を減らす（`claude_quota_guard.effective_threshold`）。
+どちらの閾値も、週の経過に合わせて余裕幅を減らす（`effective_threshold`）。
 """
 
 from __future__ import annotations
@@ -29,6 +29,31 @@ from agent_toolkit._common import (
     usage_observation,
     usage_settings,
 )
+
+DECAY_END_FRACTION = 0.9
+
+
+def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, now: float | None = None) -> float:
+    """週の経過に合わせて余裕幅（100 − 閾値）を減らした閾値を返す。  pyfltr: allow-comment
+
+    週の始めは設定どおりの余裕を残し、経過割合が`DECAY_END_FRACTION`に達すると0にする直線とする。
+    リセットまでに枠を使い切りつつ、リセットまで遠いうちに速く使っても余裕を残すためである。
+    リセットの時刻を観測できなければ減らさない。
+    """
+    if window is None:
+        return threshold
+    resets_at = _number(window.get("resets_at"))
+    duration = _number(window.get("duration_seconds"))
+    if duration is None or duration <= 0:
+        duration = claude_quota_guard.WEEK_SECONDS
+    if resets_at is None:
+        return threshold
+    current = time.time() if now is None else now
+    elapsed = min(1.0, max(0.0, (current - (resets_at - duration)) / duration))
+    scale = max(0.0, (DECAY_END_FRACTION - elapsed) / DECAY_END_FRACTION)
+    # 表示と判定がわずかな時刻の差で揺れないよう、0.1%単位に丸める。  # pyfltr: allow-comment
+    return round(100.0 - (100.0 - threshold) * scale, 1)
+
 
 PLAN_MULTIPLIERS: Mapping[str, float] = {"promax": 50.0, "pro": 20.0, "prolite": 10.0}
 _RESERVE_BASE_PLAN = "promax"
@@ -108,7 +133,7 @@ def observed(*, now: float | None = None, margin_percent: str = "") -> Reserve |
         return None
     plan = str(window.get("contract") or profile.get("contract") or "")
     plan = "" if plan.startswith("unknown") else plan
-    effective = claude_quota_guard.effective_threshold(threshold(plan, margin_percent), window, now=current)
+    effective = effective_threshold(threshold(plan, margin_percent), window, now=current)
     return Reserve(plan, used, effective, resets_at, observed_at)
 
 

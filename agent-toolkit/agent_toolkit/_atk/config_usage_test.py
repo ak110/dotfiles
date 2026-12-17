@@ -372,6 +372,10 @@ def _assert_stops_only_subscription(line: str) -> None:
     assert "他の候補" in rest and "従量課金" in rest and "止めない" in rest
 
 
+def _assert_claude_does_not_reserve(line: str) -> None:
+    assert "取り置かない" in line and "従量課金の週予算" in line and "他のエンジン" in line and "後回し" in line
+
+
 def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -381,8 +385,8 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     prediction = usage_forecast.LimitTime("exhausted", at=now + 3600.0)
     calls = []
 
-    def release(current, *, threshold, now):
-        calls.append((current, threshold, now))
+    def release(current, *, now):
+        calls.append((current, now))
         return released
 
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
@@ -406,11 +410,11 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     for line in (status_line, budget_line):
         assert f"解除見込み {expected}" in line and "使用率がこれ以上増えない場合" in line
     assert "上限に達する見込み" in budget_line and "見込みに使った消費速度が続く場合" in budget_line
-    assert calls == [(window, 90.0, now), (window, 90.0, now)]
+    assert calls == [(window, now), (window, now)]
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     guard = json.loads(capsys.readouterr().out)["claude_weekly_quota_guard"]
-    assert guard == claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
+    assert guard == claude_quota_guard.status(enabled=True, now=now)
     assert "解除見込み" not in guard["forecast"] and "見込みに使った消費速度が続く場合" not in guard["forecast"]
     assert len(calls) == 2
     status_usage = process_loop_status.claude_guard_state(now)
@@ -448,25 +452,19 @@ def test_usage_output_includes_claude_quota_guard(
     assert "Codex 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=取り置かない（初回方針）" in lines
     assert not any(line.startswith("Claude 5時間枠のペース保護") for line in lines)
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
-    assert (
-        "有効" in guard_line
-        and "閾値=95.6%（週の経過で余裕幅を減らす前は90%）" in guard_line
-        and "現在停止中" not in guard_line
-    )
-    _assert_stops_only_subscription(guard_line)
+    assert "有効" in guard_line and "現在停止中" not in guard_line
+    _assert_claude_does_not_reserve(guard_line)
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
     assert "claude_five_hour_quota_guard" not in payload
     assert payload["claude_weekly_quota_guard"]["enabled"] is True
-    assert payload["claude_weekly_quota_guard"]["threshold"] == 95.6
-    assert payload["claude_weekly_quota_guard"]["configured_threshold"] == 90
     assert payload["claude_weekly_quota_guard"]["blocked"] is False
 
     limit_policies.use(monkeypatch, "claude", reserve_percent=50)
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
-    assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止していない" in guard_line
+    assert "現在停止していない" in guard_line
 
     usage_observation.observe(
         [
@@ -480,14 +478,17 @@ def test_usage_output_includes_claude_quota_guard(
     )
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
-    assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止中" in guard_line
+    assert "現在停止中" in guard_line
 
     limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
     assert "無効" in guard_line and "現在停止中" not in guard_line
-    assert "（期間配分の方針が取り置かないため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
+    assert (
+        "（期間配分の方針が保護を使わないため、尽きる見込みでも止めない）" in guard_line
+        and "新規起動を止める" not in guard_line
+    )
     assert (
         "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
         "手動利用の取り置き=取り置かない（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）" in lines

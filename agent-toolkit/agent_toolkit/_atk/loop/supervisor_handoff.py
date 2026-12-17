@@ -20,6 +20,7 @@ from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
     DIRECTIVE_HEADING,
+    FINISHING_REASON,
     HANDOFF_DISTRIBUTION,
     HANDOFF_REQUEST,
     HANDOFF_RETRY_SECONDS,
@@ -176,6 +177,7 @@ class Handoffs(Wakes):
             "prompt": self._boot_prompt(),
             "whole_contract_path": str(contract),
             "label": LABEL,
+            "claude_quota_override": FINISHING_REASON,
         }
         if excluded:
             arguments["excluded_engines"] = excluded

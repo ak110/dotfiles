@@ -62,18 +62,14 @@ _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 
 
 _QUOTA_DESCRIPTION = (
-    "着手済みの作業を完成させるために限り、理由を添えてClaude週次枠のペース保護を外す。"
-    "新しい作業には使わない。新しい作業か、この条件に当たらない着手済みの作業のために保護を外す場合は、delegateスキル「利用枠の配分」で判断し、"
-    "ユーザーに尋ねずにatk config temporary set claude_weekly_reserveで次回リセットまで外す。"
+    "起動中の会話の外から、着手済みの作業を仕上げる起動をするときに理由を渡す。"
+    "Claude週次枠が次回リセットより前に尽きる見込みで、続ける手段がない環境でも、この起動は後回しにしない。新しい作業には使わない。"
 )
 
 
-async def _classified_send(call: Awaitable[dict[str, Any]], override: str | None) -> dict[str, Any]:
-    from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
-
+async def _classified_send(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
     try:
-        with CLAUDE_QUOTA_OVERRIDE.set(override):
-            return await call
+        return await call
     except ActionableError as error:
         delivery_class.annotate(error)
         raise
@@ -346,7 +342,6 @@ def register_session_tools(
                         _excluded_engine_candidates, resolved_type, excluded_engines or ()
                     ),
                     startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
-                    supervisor_launch=launch_requests.pace_exempt_role(role),
                 )
                 ci_fix = document.name == "exec.subagent.md" and params.get("担当種別") == "CI修正担当"
                 requested_head = (extra_params or {}).get("対象HEAD", "").strip()
@@ -371,7 +366,6 @@ def register_session_tools(
                     excluded_candidates=await run_file_operation(
                         _excluded_engine_candidates, model_type, excluded_engines or ()
                     ),
-                    supervisor_launch=launch_requests.supervisor_launch("delegate", model_type, launch_label),
                 )
             elif launch_mode in {"explore", "write"}:
                 assert prompt is not None
@@ -473,7 +467,6 @@ def register_session_tools(
         delivery_id: Annotated[
             str | None, Field(min_length=1, max_length=200, description=SEND_MESSAGE_DELIVERY_ID_DESCRIPTION)
         ] = None,
-        claude_quota_override: Annotated[str | None, Field(description=_QUOTA_DESCRIPTION)] = None,
         previous_result_body: Annotated[
             Literal["inline", "path"], Field(description=SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION)
         ] = "inline",
@@ -503,7 +496,7 @@ def register_session_tools(
             and not new_assignment
             and delivery_id is None
         ):
-            response = await _classified_send(_manager().send_message(session_id, prompt, timeout), claude_quota_override)
+            response = await _classified_send(_manager().send_message(session_id, prompt, timeout))
         else:
             options: _ReplyOptions = {}
             if contract_changes is not None:
@@ -522,7 +515,6 @@ def register_session_tools(
                     supplement=supplement,
                     **options,
                 ),
-                claude_quota_override,
             )
         recipient = _manager().launcher_session_id() if response.get("previous_result") else None
         public = public_send_message_response(response, recipient=recipient)

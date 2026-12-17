@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import typing
 
-from agent_toolkit._agents_server import engine_availability, launch_requests, manager_start_lifecycle, state
+from agent_toolkit._agents_server import engine_availability, manager_start_lifecycle, state
 from agent_toolkit._agents_server.state import SessionState
 
 if typing.TYPE_CHECKING:
@@ -31,10 +31,8 @@ async def switch(manager: ManagerStart, session: SessionState) -> bool:
     session.unstarted_switch_attempted = True
     excluded = {**session.unstarted_switch_excluded, candidate: engine_availability.usage_limit_reason(session)}
     try:
-        pace_exempt = launch_requests.pace_exempt_role(session.task_role) or launch_requests.supervisor_launch(
-            session.launch_kind, session.model_type, session.label
-        )
-        with manager_start_lifecycle.SUPERVISOR_LAUNCH.set(pace_exempt):
+        # 受け付けた起動のやり直しのため、着手済みの作業を仕上げる起動に数える。  pyfltr: allow-comment
+        with manager_start_lifecycle.FINISHING_LAUNCH.set(True):
             response = await manager._start_with_admission(
                 session.model_type,
                 request.prompt,

@@ -543,6 +543,8 @@ def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_pat
     arguments = supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments()
     mode = arguments.pop("mode")
     arguments.pop("cwd")
+    # 週次枠の保護の理由はmodeの入力ではなく、どのmodeでも受け付ける。  pyfltr: allow-comment
+    arguments.pop("claude_quota_override")
     launch_requests.validate_start_inputs(mode, **arguments)
     for label in (None, "delegate", "audit"):
         with pytest.raises(StartInputError):

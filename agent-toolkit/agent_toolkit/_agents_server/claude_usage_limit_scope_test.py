@@ -71,9 +71,11 @@ async def test_retry_same_claude_before_wait(monkeypatch, tmp_path, kind):
 @pytest.mark.parametrize(
     ("guard", "percent", "override", "other", "budget", "expected"),
     [
-        ("true", 55.6, None, False, "50", "payg"),
-        ("true", 55.6, None, True, "50", None),
-        ("true", 55.6, None, False, "0", None),
+        # 会話の途中の接続の切り替えは着手済みの作業を仕上げる。  pyfltr: allow-comment
+        # 尽きる見込みでもサブスクリプションへ移る。  pyfltr: allow-comment
+        ("true", 55.6, None, False, "50", "subscription"),
+        ("true", 55.6, None, True, "50", "subscription"),
+        ("true", 55.6, None, False, "0", "subscription"),
         ("true", 55.5, None, False, "50", "subscription"),
         ("true", 55.4, None, False, "50", "subscription"),
         ("false", 55.6, None, False, "50", "subscription"),
