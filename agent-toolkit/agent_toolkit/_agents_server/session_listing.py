@@ -68,6 +68,14 @@ def list_groups(
     return [(root_id, sessions) for root_id, sessions in groups if sessions or root_id in living_roots]
 
 
+_REGISTRY_SCAN_SECONDS = 24 * 60 * 60
+"""状態ファイルへ未反映の担当を探す登録簿の更新の範囲（秒）。
+
+反映の遅れは短く、古い登録簿まで読むと`list`が件数に比例して遅くなる。
+pyfltr: allow-comment
+"""
+
+
 def _with_running_registry_sessions(
     groups: list[tuple[str, list[dict[str, Any]]]],
     *,
@@ -84,11 +92,14 @@ def _with_running_registry_sessions(
     if root_session_id:
         roots.add(root_session_id)
     added: dict[str, list[dict[str, Any]]] = {}
+    recent = datetime.datetime.now(datetime.UTC).timestamp() - _REGISTRY_SCAN_SECONDS
     for path in directory.glob("*.json"):
         session_id = path.stem
         if session_id in listed or not shared_layout.valid_session_id(session_id):
             continue
         try:
+            if path.stat().st_mtime < recent:
+                continue
             raw = json.loads(path.read_text(encoding="utf-8"))
         except OSError, UnicodeError, ValueError:
             continue

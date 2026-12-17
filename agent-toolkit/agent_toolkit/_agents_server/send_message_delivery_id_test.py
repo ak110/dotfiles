@@ -15,8 +15,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
-from agent_toolkit._common import runtime_environment, session_registry
-from agent_toolkit._hooks import agents_server_observations
+from agent_toolkit._common import runtime_environment, send_delivery_ids, session_registry
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -192,21 +191,19 @@ def test_hook_send_message_delivery_id_reuses_until_success(tmp_path: pathlib.Pa
     session_id = "hook-parent-session"
     base_input = {"session_id": "child-1", "prompt": "テスト指示"}
 
-    first = agents_server_observations.send_message_delivery_input(session_id, base_input, "main")
+    first = send_delivery_ids.reserve(session_id, base_input, "main")
     assert first is not None
     did = first["delivery_id"]
     assert isinstance(did, str) and did.startswith("hook-")
 
-    retried = agents_server_observations.send_message_delivery_input(session_id, base_input, "main")
+    retried = send_delivery_ids.reserve(session_id, base_input, "main")
     assert retried is not None and retried["delivery_id"] == did
 
-    different = agents_server_observations.send_message_delivery_input(
-        session_id, {"session_id": "child-1", "prompt": "別の指示"}, "main"
-    )
+    different = send_delivery_ids.reserve(session_id, {"session_id": "child-1", "prompt": "別の指示"}, "main")
     assert different is not None and different["delivery_id"] != did
 
-    agents_server_observations._clear_pending_send_delivery(session_id, "main", first)
-    after_success = agents_server_observations.send_message_delivery_input(session_id, base_input, "main")
+    send_delivery_ids.release(session_id, "main", first)
+    after_success = send_delivery_ids.reserve(session_id, base_input, "main")
     assert after_success is not None and after_success["delivery_id"] != did
 
 

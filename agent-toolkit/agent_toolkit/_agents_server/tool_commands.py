@@ -21,6 +21,7 @@ from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import (
     delegated_session,
     runtime_environment,
+    send_delivery_ids,
     service_distribution,
     session_layout,
     status_reader,
@@ -69,8 +70,11 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         if isinstance(raw_did, str) and raw_did:
             send_delivery_id = raw_did
         else:
-            send_delivery_id = f"cli-{uuid.uuid4().hex}"
-            arguments = {**arguments, "delivery_id": send_delivery_id}
+            # 呼出元の会話が分かれば、未確定の後の同じ宛先・本文の出し直しへ同じ配送IDを付ける。  # pyfltr: allow-comment
+            conversation = delegated_session.current_conversation_session_id(environment)
+            reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None
+            arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
+            send_delivery_id = arguments["delivery_id"]
     caller = _caller(environment)
     registry = GenerationRegistry(service_transport.namespace(caller))
     try:
@@ -128,6 +132,9 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     for item in result.get("content", []):
         if item.get("type") == "text":
             print(item["text"])
+    conversation = delegated_session.current_conversation_session_id(environment)
+    if tool == "send_message" and not result.get("isError") and conversation:
+        send_delivery_ids.release(conversation, "cli", arguments)
     return 1 if result.get("isError") else 0
 
 

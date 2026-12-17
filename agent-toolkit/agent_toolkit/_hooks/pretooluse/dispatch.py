@@ -84,7 +84,7 @@ lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
+lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_delivery_ids, send_to_user
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
 lazy from agent_toolkit._common.session_state import read_state
@@ -108,7 +108,7 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks import (
     tool_input as _hook_tool_input,
 )
-lazy from agent_toolkit._hooks.agents_server_observations import send_message_delivery_input, start_observation_input
+lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
 lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite, retained_item_notice
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -493,7 +493,7 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
         actor = _agent_id.resolve_hook_agent_id(payload)
         decision = _check_agents_server_continuation_target(session_id, tool_input, actor=actor)
         if decision.allow and tool_name in _AGENTS_SERVER_SEND_TOOLS and not is_codex_payload(payload):
-            updated = send_message_delivery_input(session_id, tool_input, actor)
+            updated = send_delivery_ids.reserve(session_id, tool_input, actor)
             if updated is not None:
                 return dataclasses.replace(decision, updated_input=updated)
         return decision
