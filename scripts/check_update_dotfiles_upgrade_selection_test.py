@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import os
+import pathlib
+import subprocess
+
+import check_update_dotfiles_upgrade as upgrade
+import pytest
+
+
+def test_resolve_old_commit_uses_head_timestamp_minus_72_hours(tmp_path: pathlib.Path) -> None:
+    calls: list[list[str]] = []
+
+    def runner(arguments, **_kwargs):
+        calls.append(arguments)
+        output = "1000000\n" if "show" in arguments else "old-oid\n"
+        return subprocess.CompletedProcess(arguments, 0, stdout=output, stderr="")
+
+    assert upgrade.resolve_old_commit(tmp_path, "current-oid", runner=runner) == "old-oid"
+    assert calls[1][-1] == "refs/remotes/origin/master^{commit}"
+    assert calls[2][-5:] == ["rev-list", "--first-parent", "-1", "--before=@740800", "old-oid"]
+
+
+def test_resolve_old_commit_rejects_missing_history(tmp_path: pathlib.Path) -> None:
+    outputs = iter(("1000000\n", "origin-master-oid\n", ""))
+
+    def runner(arguments, **_kwargs):
+        return subprocess.CompletedProcess(arguments, 0, stdout=next(outputs), stderr="")
+
+    with pytest.raises(upgrade.UpgradeCheckError, match="値を返さなかった"):
+        upgrade.resolve_old_commit(tmp_path, "current-oid", runner=runner)
+
+
+def test_resolve_old_commit_reports_command_when_process_cannot_start(tmp_path: pathlib.Path) -> None:
+
+    def runner(arguments, **_kwargs):
+        raise FileNotFoundError(2, "No such file or directory", arguments[0])
+
+    with pytest.raises(upgrade.UpgradeCheckError, match="子プロセスを起動できなかった") as exc_info:
+        upgrade.resolve_old_commit(tmp_path, "current-oid", runner=runner)
+
+    expected = ["git", "-C", str(tmp_path), "show", "-s", "--format=%ct", "current-oid"]
+    assert repr(expected) in str(exc_info.value)
+    assert isinstance(exc_info.value.__cause__, FileNotFoundError)
+
+
+def _dated_commit(repo: pathlib.Path, name: str, timestamp: int) -> str:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_DATE": f"@{timestamp} +0000",
+        "GIT_COMMITTER_DATE": f"@{timestamp} +0000",
+    }
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            repo,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            name,
+        ],
+        check=True,
+        env=env,
+    )
+    return subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+
+
+@pytest.mark.parametrize("case", ["release-side-parent", "develop-only"])
+def test_resolve_old_commit_excludes_unpublished_git_history(tmp_path: pathlib.Path, case: str) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", tmp_path, *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "master")
+    start = 1_770_000_000
+    previous_release = _dated_commit(tmp_path, "published", start)
+    git("checkout", "-qb", "release-work")
+    _dated_commit(tmp_path, "unpublished release work", start + 600)
+    git("checkout", "-q", "master")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "merge", "--no-ff", "--no-commit", "release-work")
+    published_tip = _dated_commit(tmp_path, "next publication", start + 1_200)
+    git("update-ref", "refs/remotes/origin/master", published_tip)
+    if case == "release-side-parent":
+        git("checkout", "-qb", "develop", published_tip)
+    else:
+        git("checkout", "-qb", "develop", previous_release)
+        _dated_commit(tmp_path, "unpublished develop work", start + 800)
+    current = _dated_commit(tmp_path, "candidate", start + 900 + 72 * 60 * 60)
+    assert upgrade.resolve_old_commit(tmp_path, current) == previous_release
+
+
+def test_resolve_old_commit_requires_origin_master_tracking_ref(tmp_path: pathlib.Path) -> None:
+    subprocess.run(["git", "-C", tmp_path, "init", "-q", "-b", "master"], check=True)
+    start = 1_770_000_000
+    _dated_commit(tmp_path, "old local master", start)
+    current = _dated_commit(tmp_path, "candidate", start + 900 + 72 * 60 * 60)
+    with pytest.raises(upgrade.UpgradeCheckError, match="git fetch origin"):
+        upgrade.resolve_old_commit(tmp_path, current)
