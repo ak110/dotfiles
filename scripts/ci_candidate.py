@@ -72,6 +72,16 @@ def required_reasons(paths: list[str]) -> list[str]:
             lambda path, name: path == "agent-toolkit/agent_toolkit/_testing/work_scenarios.py" or "perf_regression" in path,
         ),
         (
+            "更新経路（update-dotfilesと更新時に実行されるchezmoiの設定・スクリプト）",
+            lambda path, name: (
+                "update_dotfiles" in name
+                or name.startswith("update-dotfiles")
+                or path == "scripts/check_update_dotfiles_upgrade.py"
+                or path == ".chezmoiroot"
+                or (path.startswith(".chezmoi-source/") and path.count("/") == 1 and name.startswith((".chezmoi", "run_")))
+            ),
+        ),
+        (
             "Windowsだけで動く経路",
             lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path or "windows" in name.lower(),
         ),
@@ -171,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             f"統合先からHEADまでの変更が、{_REQUIRED_FILE_COUNT}件以上、.github/かscripts/ci_*、性能検査の基盤、"
-            "Windowsだけで動く経路のいずれかに当たる時だけCI全体を待つ。統合先の指定が必要。"
+            "Windowsだけで動く経路、更新経路（update-dotfilesとchezmoiの設定・適用時スクリプト）のいずれかに当たる時だけCI全体を待つ。統合先の指定が必要。"
         ),
     )
     args = parser.parse_args(argv)
