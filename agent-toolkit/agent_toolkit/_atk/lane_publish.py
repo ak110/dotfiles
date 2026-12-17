@@ -1,0 +1,223 @@
+"""公開すると決めた候補を、公開前の照合、push、レーンの早期回収、CIの待機の順に進め、終わりか失敗を1回だけ返す。
+
+各工程の判定は、`lane_publication.check`、`wait_ci`、`lane_cleanup.cleanup`が持つ。
+済んだ工程を記録へ残し、同じ引数で動かし直すと続きから進む。  pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import pathlib
+import subprocess
+import sys
+from collections.abc import Sequence
+from typing import Any
+
+from agent_toolkit import wait_ci
+from agent_toolkit._atk import lane_cleanup, lane_publication, lane_records
+from agent_toolkit._atk.managed_temp.errors import ManagedTempError
+from agent_toolkit._atk.outcome import report_failure, report_warning
+from agent_toolkit._git import command as git_command
+from agent_toolkit._git import remote as git_remote
+
+_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
+_RERUN = "同じコマンドを再実行する（済んだ工程は繰り返さない）"
+# Claude Codeの背景実行の上限（7200秒）より先に、待機の結果を返す。  pyfltr: allow-comment
+_CI_TIMEOUT = 6600.0
+
+
+class _Stopped(Exception):
+    """工程を終えられず、`stage`で止まった。案内は出力済みである。  pyfltr: allow-comment"""
+
+    def __init__(self, stage: str) -> None:
+        super().__init__(stage)
+        self.stage = stage
+
+
+class _Publication:
+    """1つの候補の公開の進みを`path`の記録と合わせて持つ。  pyfltr: allow-comment"""
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args = args
+        self.work: pathlib.Path = args.work_dir.resolve(strict=True)
+        self.path: pathlib.Path = args.record.resolve()
+        self.ref = f"refs/heads/{args.destination or args.branch}"
+        target: dict[str, Any] = {
+            "repository": args.repository,
+            "ref": self.ref,
+            "base": args.base,
+            "candidate": args.candidate,
+        }
+        if self.path.exists():
+            self.state: dict[str, Any] = json.loads(self.path.read_text(encoding="utf-8"))
+            if self.state["wis"] is None:
+                # 照合を通る前は何も送っていないため、直した基点と候補へ差し替える。  pyfltr: allow-comment
+                self.state.update(target)
+            elif {key: self.state.get(key) for key in target} != target:
+                raise ValueError(f"記録{self.path}は別の公開を示す。別の候補の公開には新しい記録先を指定する")
+        else:
+            self.state = {**target, "wis": None, "pushed": False, "lanes": {}, "ci_exit": None}
+        for record in args.lane_record:
+            if str(record.resolve()) not in self.state["lanes"]:
+                registered = lane_records.registered_path(record)
+                self.state["lanes"][str(registered)] = {"removed": False}
+        self.save()
+
+    @property
+    def baseline(self) -> pathlib.Path:
+        return self.path.with_name(f"{self.path.stem}.ci-baseline.json")
+
+    def save(self) -> None:
+        lane_records.save(self.path, self.state)
+
+    def _sent(self) -> bool:
+        head = git_remote.remote_ref_head(self.work, "origin", self.ref, timeout=lane_records.TIMEOUT)
+        return head == self.args.candidate
+
+    def push(self) -> None:
+        if self.state["pushed"]:
+            return
+        try:
+            # pushの成立後、記録の前に止まった場合は、送り直さずに続ける。  pyfltr: allow-comment
+            sent = self.state["wis"] is not None and self._sent()
+            if not sent:
+                self.state["wis"] = lane_publication.check(self.args)["wis"]
+        except _ERRORS as error:
+            lane_publication.report_check_failure(error)
+            raise _Stopped("check") from error
+        self.save()
+        if not sent:
+            if not self.args.skip_ci and (code := self._wait_ci("--write-baseline", *self._ci_target())):
+                report_failure(f"push前のCIの記録を作れない（wait-ciが終了{code}）", next_action=f"上の診断を解消し、{_RERUN}")
+                raise _Stopped("baseline")
+            self._send()
+        self.state["pushed"] = True
+        self.save()
+
+    def _send(self) -> None:
+        # 照合した時の先端（新規なら不存在）から変わった宛先へは送らない。  pyfltr: allow-comment
+        expected = "" if self.args.destination_absent else self.args.base
+        target = [f"--force-with-lease={self.ref}:{expected}", "origin", f"{self.args.candidate}:{self.ref}"]
+        for options in (["--dry-run", "--porcelain"], []):
+            error = ""
+            try:
+                result = git_command.run(
+                    ["push", "--no-follow-tags", *options, *target], self.work, capture_output=True, text=True, check=False
+                )
+                if result.returncode:
+                    error = f"git pushが終了{result.returncode}: {result.stdout.strip()}\n{result.stderr.strip()}"
+                elif not options and not self._sent():
+                    error = "送信後の公開先の先端が候補と一致しない"
+            except _ERRORS as failure:
+                error = str(failure)
+            if error:
+                report_failure(
+                    f"候補を送信できない{'（dry-run）' if options else ''}: {error}",
+                    next_action=f"診断を解消し、{_RERUN}。公開先が進んでいたら、取り込んだ候補を検収し直し、新しい記録先で公開する",
+                )
+                raise _Stopped("push")
+
+    def reclaim(self) -> None:
+        """残るレーンを早期回収する。保持の理由は記録に残し、公開は止めない。  pyfltr: allow-comment"""
+        for name, lane in self.state["lanes"].items():
+            path = pathlib.Path(name)
+            if lane["removed"]:
+                continue
+            reason = None
+            # 登録は記録を作る時に確かめたため、今なければ回収は済んでいる。  pyfltr: allow-comment
+            if path.exists():
+                try:
+                    result = lane_cleanup.cleanup(lane_records.caller_sessions(None), target=path, early=True)
+                    reason = "、".join(entry["reason"] for entry in (*result["retained"], *result["recovered"])) or None
+                except (*_ERRORS, ManagedTempError) as error:
+                    reason = str(error)
+            self.state["lanes"][name] = {"removed": reason is None, **({} if reason is None else {"reason": reason})}
+            self.save()
+
+    def _ci_target(self) -> tuple[str, ...]:
+        return (
+            *("--repo", self.args.repository, "--forge", self.args.forge, "--ref", self.ref),
+            *("--source-ref", self.args.candidate, "--sha", self.args.candidate),
+        )
+
+    def _wait_ci(self, mode: str, *options: str) -> int:
+        # 標準出力は最後の結果だけにするため、待機の経過は標準エラーへ出す。  pyfltr: allow-comment
+        with contextlib.chdir(self.work), contextlib.redirect_stdout(sys.stderr):
+            return wait_ci.main([mode, str(self.baseline), *options])
+
+    def wait(self) -> None:
+        if self.args.skip_ci or self.state["ci_exit"] == wait_ci.EXIT_SUCCESS:
+            return
+        code = self._wait_ci("--baseline", "--sha", self.args.candidate, "--timeout", str(self.args.ci_timeout))
+        self.state["ci_exit"] = code
+        self.save()
+        if code:
+            report_failure(
+                f"CIの成功を確認できない（wait-ciが終了{code}）",
+                next_action="`agent-toolkit:publish-ci/SKILL.md`「待機の終了値から選ぶ操作」で処置する。"
+                f"待機を続ける時は{_RERUN}",
+            )
+            raise _Stopped("ci")
+
+
+def _run(publication: _Publication) -> str | None:
+    try:
+        publication.push()
+        publication.reclaim()
+        publication.wait()
+        # 送信の直後に担当が残っていたレーンを、CIの後にもう一度判定する。  pyfltr: allow-comment
+        publication.reclaim()
+    except _Stopped as stopped:
+        return stopped.stage
+    return None
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="atk run-script publish-candidate",
+        description="公開すると決めた候補を、公開前の照合（check-lane-publicationと同じ）、push、"
+        "レーンの早期回収、CIの待機の順に進め、終わった時か止まった時に結果のJSONを標準出力へ1行だけ返す。"
+        "済んだ工程は--recordへ残し、同じ引数で再実行すると続きから進む。"
+        "終了0は全工程の完了、1は途中の停止で、止まった工程は`stopped_at`（check・baseline・push・ci）、"
+        "wait-ciの終了コードは`ci_exit`、回収できなかったレーンの理由は`lanes`に示す。",
+    )
+    lane_publication.add_arguments(parser)
+    parser.add_argument(
+        "--record", type=pathlib.Path, metavar="PATH", required=True, help="公開の進みを残すファイル。候補ごとに新しくする"
+    )
+    parser.add_argument(
+        "--lane-record",
+        type=pathlib.Path,
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="送信後に早期回収するレーンの所有登録。複数回指定できる。保持されたレーンはCIの待機の後にもう一度判定する",
+    )
+    parser.add_argument("--forge", choices=("auto", "github", "gitlab"), default="auto", help="wait-ciへ渡すforge")
+    parser.add_argument(
+        "--ci-timeout", type=float, default=_CI_TIMEOUT, metavar="SECONDS", help="CIを待つ上限の秒数（既定は%(default)s）"
+    )
+    parser.add_argument(
+        "--skip-ci", action="store_true", help="CI定義がないと確定した時と、CIを判定しない指示がある時に指定する"
+    )
+    args = lane_publication.parse_arguments(parser, argv)
+    try:
+        publication = _Publication(args)
+    except _ERRORS as error:
+        report_failure(f"公開を始められない: {error}", next_action="作業ツリー、記録先と所有登録の指定を直して再実行する")
+        return 1
+    stopped = _run(publication)
+    retained = [name for name, lane in publication.state["lanes"].items() if not lane["removed"]]
+    if publication.state["pushed"] and retained:
+        report_warning(
+            f"回収していないレーンがある: {', '.join(retained)}",
+            next_action="結果の`lanes`の理由を解消し、公開の検収後に`atk lane delete --record <所有登録>`で回収する",
+        )
+    print(json.dumps({**publication.state, "record": str(publication.path), "stopped_at": stopped}, ensure_ascii=False))
+    return 0 if stopped is None else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
