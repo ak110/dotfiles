@@ -44,7 +44,7 @@ sthenoでは次を守る。
   手元で打ち切った時は、後続の操作へ進む前に、その要求から起動した処理が残っていないかを`ssh-unelevated`の要求単位の結果（要求ID）で確かめる。
   自分の要求の処理だと特定できない時は、実行ファイル名やPIDだけで止めず、未確認として報告し、後続の操作を保留する。
 
-`update-dotfiles`のような長い処理では`--timeout`（秒）を指定する。
+`ssh-unelevated ms@stheno`で`update-dotfiles`などの長い処理を実行するときは、`ssh-unelevated`の`--timeout`に実行の上限秒を指定する（既定は1800秒、上限到達時は終了コード124）。
 手元でCtrl-Cしても接続先の処理は上限まで続く。
 詳細は`ssh-unelevated --help`にある。
 {{ end -}}
