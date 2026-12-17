@@ -63,8 +63,10 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    1. `git fetch origin master`の後、PRの`mergeCommit.oid`と`origin/master`が一致することを確かめ、以降のGit操作は`origin/master`を基準にする。
    2. `git worktree list --porcelain`で`branch refs/heads/develop`を持つ統合先worktreeを探す。
       統合先が1件なら `git fetch origin develop` で取得した `origin/develop` の完全OIDを記録する。
+      起動時に取り込みの許可の条件（取り込んでよい上流のOIDと、含めてよい統合を載せた統合先HEADのOID）を受けたときは、記録したOIDが上流のOIDと一致し、統合先HEADが指定のOIDと一致することを確かめ、違えば取り込みと`develop`の公開を止めて返す。
       リリースのPRなら、取り込みの前にそのOIDでstatuslineの版を照合する（`release-dotfiles`の工程2の照合の2回目）。
-      `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<記録したOID> uv run --frozen python scripts/check_statusline_version.py`を実行し、終了0のときだけ取り込みへ進む。
+      `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<照合するOID> uv run --frozen python scripts/check_statusline_version.py`を実行し、終了0のときだけ取り込みへ進む。
+      照合するOIDは記録したOIDとし、含めてよい統合を載せた統合先HEADのOIDを受けたときはそのOIDとする。
       候補の完全OIDは`release-dotfiles`の工程6が渡した値を使い、停止の返却と再開へも同じ値を引き継ぐ。
       渡されない直接の依頼では、第二親から第一親をたどり、`release_dotfiles.py prepare`が作るcommit（`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`）を除いた最初のcommitを候補とし、推定した値と報告に書く。
       終了1と終了2のどちらでも、取り込みと`develop`の公開だけを保留し、手順5.3・5.4と手順6の`master`の検収は続ける。
@@ -78,7 +80,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       照合が通ったOIDだけを、`atk lane merge-release` の `--upstream-head` へ渡し、確認した `origin/master` の完全OIDを `--release-head` で渡す。
       CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。
       委譲元が同じpushに含めてよいと起動時に認めた未pushの統合を統合先が載せているときは、そのHEADの完全OIDを `--accepted-head` で渡す（HEADが一致し上流がその祖先のときだけ、その上へ取り込む）。
-      この場合、statuslineの照合は統合を含むそのHEADで行い、pushの前に完了を待つCIと、push直前に比べる記録したOIDは `--upstream-head` の上流のOIDとする。
+      この場合も、pushの前に完了を待つCIと、push直前に比べる記録したOIDは `--upstream-head` の上流のOIDとする。
       同じ担当が、返った `merged_head` を公開の記録へ直ちに保存して候補に固定し、`agent-toolkit:publish-changes` の認可・差分・検証の条件をこのOIDで満たしてから公開する。
       検証中にローカルの `develop` が進んでも候補を差し替えない。
       `develop` のCIは同じconcurrency groupで先行のrunを取り消すため（`agent-toolkit:publish-changes/SKILL.md`「CIの待機」の末尾）、pushの前に `--upstream-head` のOIDの `develop` push CIを `atk run-script wait-ci` の `--wait-sha` で完了まで待つ。
