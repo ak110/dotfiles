@@ -98,9 +98,21 @@ _ORCHESTRATOR = {"orchestrator": "orch-1", "generation": 344}
     ("state", "status", "expected"),
     [
         (
-            {**_ORCHESTRATOR, "launch_wait_until": 1_800_000_000.0, "launch_wait_engines": ["claude"]},
+            {
+                **_ORCHESTRATOR,
+                "launch_wait_until": 1_800_000_000.0,
+                "launch_wait_engines": ["claude"],
+                "launch_wait_candidates": [],
+            },
             "failed",
-            ["動いていない", "利用上限・ペース保護で使える候補が無い", "claude", "に起動を試す", "直前の会話: orch-1"],
+            [
+                "動いていない",
+                "利用上限・ペース保護で使える候補が無い",
+                "claude",
+                "に起動を試す",
+                "他の候補と従量課金を5分ごとに再確認",
+                "直前の会話: orch-1",
+            ],
         ),
         (
             {**_ORCHESTRATOR, "pending_handoff": {"predecessor": "orch-1", "reason": "コンテキスト上限"}},
