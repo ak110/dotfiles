@@ -524,11 +524,16 @@ async def test_exec_review_reflection_item_coverage_preflight(tmp_path, monkeypa
     (directory / name).write_text(body, encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     rows = ["| WI | 条件番号 | 区分 | 内容 | 出典 |", "| --- | --- | --- | --- | --- |"]
+    # リスト前の段落も項目になる。番号付きリストの表示番号を先に確保し、段落は空き番号を取る。  # pyfltr: allow-comment
+    offset = 1 if form == "bullet" else 0
     if coverage == "whole-section":
         rows.extend(f"| {name} | {n} | 主要完成状態 | 完了 | 目的・反映内容と反映先・原因分析 |" for n in range(2, 5))
     else:
+        if form != "paragraph":
+            background = 8 if form == "ordered" else 1
+            rows.append(f"| {name} | 9 | 主要完成状態 | 背景であり完成判定に使わない。 | 反映内容{background} |")
         for number in range(1, 8):
-            source = f"反映内容{number}"
+            source = f"反映内容{number + offset}"
             row_name = name
             kind, content = "主要完成状態", "完了"
             if number == 4:
@@ -548,7 +553,7 @@ async def test_exec_review_reflection_item_coverage_preflight(tmp_path, monkeypa
         assert response["session_id"] == "review"
         sender.assert_awaited_once()
     else:
-        with pytest.raises(ActionableError, match="反映内容4") as rejected:
+        with pytest.raises(ActionableError, match=f"反映内容{4 + offset}") as rejected:
             await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
         assert "行を追加" in str(rejected.value)
         if coverage == "whole-section":

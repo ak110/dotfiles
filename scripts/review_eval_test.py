@@ -293,7 +293,8 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
         assert "続く段落も保持する。" in contract if form == "list" else "続きの行も保持する。" in contract
         if form == "list":
             assert "入れ子の具体成果。" in contract
-            assert "背景の説明。" not in contract
+            assert "背景の説明。" in contract
+            assert "| 20261001-000000-001.md 反映内容3 |" in contract
         assert "| 20261001-000000-001.md 反映内容1 |" in contract
         assert f"| 20261001-000000-001.md | {first_number + 3} | 主要完成状態 |" in contract
         assert "ファイルB \\| 文書を更新する。" in contract
