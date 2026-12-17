@@ -101,8 +101,10 @@ def _section_items(lines: list[str], *, legacy_reflection: bool = False) -> list
                 number += 1
         elif not seen_list and token.type == "paragraph_open" and token.level == 0 and token.map is not None:
             paragraphs.append((None, "\n".join(lines[token.map[0] : token.map[1]]).strip()))
-    if legacy_reflection and not (paragraphs and items):
-        return [(None, item) for _, item in items or paragraphs]
+    if legacy_reflection:
+        if not (paragraphs and items):
+            return [(None, item) for _, item in items or paragraphs]
+        items = [(None if number == 0 else number, item) for number, item in items]
     return paragraphs + items
 
 

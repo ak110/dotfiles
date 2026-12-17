@@ -190,3 +190,31 @@ def test_written_table_and_verdict_cover_leading_paragraphs_in_all_sections(tmp_
         review_contract.validate_condition_verdict_coverage(table, verdicts[:2] + verdicts[3:], {_NEW})
     with pytest.raises(ValueError, match=rf"余分または重複: {_NEW} 完成条件2"):
         review_contract.validate_condition_verdict_coverage(table, verdicts + [verdicts[2]], {_NEW})
+
+
+def test_legacy_reflection_with_zero_uses_positive_free_source_ids(tmp_path: pathlib.Path) -> None:
+    original = (
+        _FRONT + "# 条件\n\n## 反映内容と反映先\n\n先に扱う反映。\n\n0. 開始番号が0の反映。\n1. 番号が1の反映。\n\n"
+        "## 完成条件\n\n1. 完成する。\n"
+    )
+    source = tmp_path / _NEW
+    source.write_text(original, encoding="utf-8")
+    manifest = tmp_path / "originals.json"
+    manifest.write_text(json.dumps({_NEW: str(source)}), encoding="utf-8")
+    output = tmp_path / "conditions.md"
+
+    assert _run(_NEW, "--originals", str(manifest), "--output", str(output)) == 0
+    _launch_check([_NEW], manifest, output)
+    table = output.read_text(encoding="utf-8")
+    rows = review_contract.condition_rows(table)
+    assert [(number, content, source) for _, number, _, content, source in rows if number.startswith("R")] == [
+        ("R2", "先に扱う反映。", "反映内容2"),
+        ("R3", "開始番号が0の反映。", "反映内容3"),
+        ("R1", "番号が1の反映。", "反映内容1"),
+    ]
+    verdicts = [f"{name} 完成条件{number}: 達成 — 根拠: 隔離試験" for name, number, _, _, _ in rows]
+    review_contract.validate_condition_verdict_coverage(table, verdicts, {_NEW})
+    with pytest.raises(ValueError, match=rf"余分または重複: {_NEW} 完成条件R0"):
+        review_contract.validate_condition_verdict_coverage(
+            table, verdicts + [f"{_NEW} 完成条件R0: 達成 — 根拠: 隔離試験"], {_NEW}
+        )

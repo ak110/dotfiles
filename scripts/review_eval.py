@@ -322,11 +322,12 @@ def _contract_rows(texts: dict[str, str]) -> list[str]:
             continue
         last_number = max((number for number, _ in items), default=0)
         excluded = review_contract.excluded_reflections(text)
-        for number, item in enumerate(headings.last_h2_section_items(text, "反映内容と反映先"), start=1):
+        reflection_items = review_contract.numbered_items(text, "反映内容と反映先")
+        for number, item, _label in reflection_items:
             if number in excluded:
                 item = f"除外: 本文「採らないもの」により実施しない。{item}"
             rows.append(f"| {name} | {last_number + number} | 主要完成状態 | {_cell(item)} | {name} 反映内容{number} |")
-        if "反映内容と反映先" not in sections:
+        if not reflection_items and "反映内容と反映先" not in sections:
             rows.append(f"| {name} | {last_number + 1} | 主要完成状態 | {_cell(_opening(text))} | H1と冒頭 |")
     return rows
 
