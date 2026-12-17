@@ -28,12 +28,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--status",
         required=True,
         choices=sorted(glatasks.VALID_TASK_STATUSES),
-        help="更新後のタスク状態（開始時はrunning、AWI化完了時はcompleted）。",
+        help="更新後のタスク状態。取り込みでは元タスクと保存済みUWIの対応を確認してからcompletedにする。",
     )
     update.add_argument(
         "--append-note",
         default=None,
-        help="タスク本文の末尾へ追記する1行（例: AWI: 20261216-090000-001.md）。既に含まれていれば追記しない。",
+        help="タスク本文の末尾へ追記する1行（例: UWI: 20261216-090000-001.md）。既に含まれていれば追記しない。",
     )
 
 

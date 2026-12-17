@@ -251,12 +251,14 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 先に[GLATasksのOAuth連携](claude-code-serve.md#glatasksのoauth連携)を設定する。
 `process-loop`は12時間ごとに、設定したGLATasksリストの未着手タスク（`active`）を確認する。
 未設定か未着手タスクが0件なら担当を起動しない。
-1件以上なら一覧を1人の担当に渡し、タスクごとに次の順で取り込む。
+1件以上なら一覧を1人の担当に渡し、次の順で取り込む。担当を指定した既存の記録が確認できない場合は、読み取りだけを行う。
 
-1. タスクの状態を`running`（処理中）にする。
-2. タスクの本文から対象リポジトリを判定し、方針確認付きのAWI（`confirm_plan: true`、`source: glatasks`）を登録する。
-3. AWIを登録したらタスクを`completed`（完了）にし、備考の末尾に`AWI: <ファイル名>`を追記する。
-   この時点で完了するのは取り込みで、AWIの実装ではない。
+1. タスクを `active` （未着手）のままにし、要望と資料を確認する。現行との違いと対応案を調べ、別の担当が根拠と方針を確かめる。原典が読めず方針を決められない場合は、未確認のまま残す。
+2. 対応方針を尋ねるUWIを登録する。同じリポジトリで同じ回答により決められるタスクだけを1件にまとめる。AWIはまだ作らない。
+3. 保存したUWIとの対応を確かめてから、GLATasksのタスクを `completed` （完了）にし、備考に `UWI: <ファイル名>` を残す。ここでの完了は取り込みだけを指す。AWIが必要な変更は、ユーザーがUWIの方針に合意した後に起票する。
+   既に取り込んだ項目を再処理するときは既存のUWIを使い、新しい質問を重ねない。
+   担当が重なったり、元タスクの内容や取り込む組み合わせが変わったり、別のWIが同じタスクを扱う場合は、新規登録も状態更新もしない。
+   同じ組の取り込みを再開するときは、先に完了したタスクが同じUWIに対応することを確認できた場合だけ、残りを更新する。
 
 未着手タスクを手動で確認するには`atk wi glatasks check`を使う。
 `--json`を付けると、リストID・タスクIDなどをJSONで受け取れる。
@@ -266,11 +268,11 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 状態を手動で更新するときは、取得結果のリストIDとタスクIDを渡す。
 `--status`に指定できる状態は`active`、`archived`、`completed`、`running`。
 `--append-note`で渡した文字列がタスク本文にまだ含まれていなければ、末尾に1行追記する。
-たとえばリストIDが`10`、タスクIDが`101`のタスクを、備考を加えて処理中にする。
+たとえばリストIDが`10`、タスクIDが`101`のタスクと保存済みUWIの対応を確認してから、備考を加えて取り込みを完了する。
 
 ```sh
 atk wi glatasks check --json
-atk wi glatasks update --list-id 10 --task-id 101 --status running --append-note "手動で確認中"
+atk wi glatasks update --list-id 10 --task-id 101 --status completed --append-note "UWI: 20261217-123456-001.md"
 ```
 
 ### process-loopへの介入と停止

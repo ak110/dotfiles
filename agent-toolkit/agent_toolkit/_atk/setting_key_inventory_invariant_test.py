@@ -67,7 +67,7 @@ _SETTING_USES = {
     "weekly_research_auto_start": ("weekly_scheduleのresearch起動判定", "週次の外部調査に資源を使うか決める"),
     "weekly_research_x_api": ("research_sourcesのX取得判定", "料金の掛かるX APIの利用を明示する"),
     "glatasks_url": ("glatasksとserve.glatasks_routesの接続先", "タスクを取り込むGLATasksサーバーのURLを指定する"),
-    "glatasks_list_name": ("glatasksの対象リスト取得", "方針確認付きAWIとして取り込むリスト名を指定する"),
+    "glatasks_list_name": ("glatasksの対象リスト取得", "方針確認の対象にするタスクのリスト名を指定する"),
     "agents_concurrency": ("_agents_server.admission.configured_limit", "ホストの利用可能な資源に同時稼働数を合わせる"),
     "dotfiles_mode": ("_common.dotfiles_modeとpost_apply", "端末の用途に応じて導入範囲を変える"),
     "process_loop_service": (
