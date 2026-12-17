@@ -46,7 +46,13 @@ def test_cli_passes_mcp_arguments_and_prints_mcp_result(
     assert capsys.readouterr().out == '{"status": "running"}\n'
     operation, payload, timeout = sent[0]
     assert operation == "public_call"
-    assert payload["params"] == {"name": tool, "arguments": arguments}
+    sent_params = payload["params"]
+    assert sent_params["name"] == tool
+    if tool == "send_message":
+        assert isinstance(sent_params["arguments"].get("delivery_id"), str)
+        assert {k: v for k, v in sent_params["arguments"].items() if k != "delivery_id"} == arguments
+    else:
+        assert sent_params["arguments"] == arguments
     assert payload["caller"]["connection_id"] is None
     root = pathlib.Path(tool_commands.__file__).resolve().parents[2]
     assert payload["caller"]["environment"][delegated_session.CALLER_PLUGIN_ROOT_ENV] == str(root)
@@ -276,3 +282,29 @@ def test_ambiguous_writer_denies_cli_send_before_service_delivery(monkeypatch, t
         atk.main(["agents", "send-message", "--arguments", '{"session_id": "reviewer", "message": "続けて"}'])
     assert "書込主体を一意に解決できません" in capsys.readouterr().err
     assert not sent
+
+
+def test_cli_send_message_reuses_delivery_id_after_uncertain_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_STATE_DIR", str(tmp_path))
+    for name in delegated_session.CURRENT_CONVERSATION_ENVS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "3f0c9a52-6d1e-4f7a-9b2c-1a2b3c4d5e6f")
+    outcomes: list[Any] = [TimeoutError("応答なし"), None, None]
+    ok = CallToolResult(content=[TextContent(type="text", text='{"delivery": "steered"}')], structured_content={})
+
+    def respond(_arguments: dict[str, Any]) -> Any:
+        if isinstance(outcome := outcomes.pop(0), BaseException):
+            raise outcome
+        return ok.model_dump(by_alias=True, exclude_none=True)
+
+    sent = _serve(monkeypatch, respond)
+    arguments = json.dumps({"session_id": "b498ad4e-08cd-40b5-991f-3498c7d702d6", "prompt": "統合許可"})
+    for expected in ("1", "0", "0"):
+        with pytest.raises(SystemExit, match=expected):
+            atk.main(["agents", "send-message", "--arguments", arguments])
+    capsys.readouterr()
+    ids = [payload["params"]["arguments"]["delivery_id"] for _operation, payload, _timeout in sent]
+    assert ids[0] == ids[1]
+    assert ids[2] != ids[1]

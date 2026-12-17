@@ -22,7 +22,7 @@ from agent_toolkit._common import agents_server_tools
 # 委譲の観測でだけ使う依存（設定・利用枠・pydanticまで読み込む）は、通常のBashのPostToolUseで毎回読み込まない。
 lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_body_observation, wait_targets
 lazy from agent_toolkit._common import delegated_session as _delegated_session
-lazy from agent_toolkit._common import session_launchers, session_registry, state_paths, task_documents
+lazy from agent_toolkit._common import send_delivery_ids, session_launchers, session_registry, state_paths, task_documents
 lazy from agent_toolkit._common.file_lock import acquire_lock, release_lock
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -769,6 +769,8 @@ def observe_tool(
         _remove_agents_server_session_record(session_id, remote_session_id)
         failure = None
     else:
+        if operation == "send_message":
+            send_delivery_ids.release(session_id, owner_agent_id, tool_input)
         failure = _record_agents_server_session_state(
             session_id,
             structured,

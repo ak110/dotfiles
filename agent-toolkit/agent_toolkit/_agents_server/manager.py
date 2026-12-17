@@ -81,15 +81,6 @@ class _InterruptBeforeDelivery(ActionableError):
 
 class AgentsServerManager(manager_start.ManagerStart):
     _close_task: asyncio.Task[None] | None = None
-    _delivery_store: delivery_records.DeliveryRecords | None = None
-
-    def _deliveries(self) -> delivery_records.DeliveryRecords:
-        if self._delivery_store is None:
-            writer = self._status_writer
-            self._delivery_store = delivery_records.DeliveryRecords.under(
-                None if writer is None else writer.root_session_id, None if writer is None else writer.state_root
-            )
-        return self._delivery_store
 
     def _record_held_reply_undelivered(self, session_id: str, delivery_id: str, stage: str, reason: str) -> None:
         self._deliveries().record_held_not_delivered(session_id, delivery_id, stage=stage, reason=reason)
@@ -223,14 +214,7 @@ class AgentsServerManager(manager_start.ManagerStart):
                     delivery_class.RESENDABLE,
                 ) from exc
             raise delivery_class.mark(
-                ActionableTimeoutError(
-                    f"send_message timed out: {session_id}; delivery is undetermined",
-                    next_action=(
-                        "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
-                        "未配送と確かめられた場合だけ`send_message`を再送する"
-                    ),
-                ),
-                delivery_class.UNDETERMINED,
+                delivery_records.undetermined_timeout(session_id, delivery_id), delivery_class.UNDETERMINED
             ) from exc
         except admission.CallerGone as exc:
             if delivery_id is not None and attempt is not None:
@@ -347,6 +331,7 @@ class AgentsServerManager(manager_start.ManagerStart):
                 if known is not None:
                     return self._known_delivery(known, current, session_id, delivery_id)
         abandoned_token = responses.ABANDONED_RESUME.set(None)
+        issued_token = delivery_records.ISSUED.set(issued := [False])
         try:
             response = await self._deliver_message(session_id, delivery_prompt, delivery_id=delivery_id)
         except asyncio.CancelledError:
@@ -363,12 +348,19 @@ class AgentsServerManager(manager_start.ManagerStart):
                     )
                 elif (abandoned := responses.ABANDONED_RESUME.get()) is not None:
                     self._settle_when_resume_ends(session_id, delivery_id, attempt, *abandoned)
+                else:
+                    self._deliveries().settle_interrupted(session_id, delivery_id, attempt, issued=issued[0])
             raise
         except manager_resume.ResumeClaimBusy, _InterruptBeforeDelivery:
             if delivery_id is not None and attempt is not None:
                 self._deliveries().not_delivered(session_id, delivery_id, attempt)
             raise
+        except Exception:
+            if delivery_id is not None and attempt is not None and not issued[0]:
+                self._deliveries().settle_interrupted(session_id, delivery_id, attempt, issued=False)
+            raise
         finally:
+            delivery_records.ISSUED.reset(issued_token)
             responses.ABANDONED_RESUME.reset(abandoned_token)
         if delivery_id is not None:
             self._deliveries().record_delivery_response(
@@ -545,6 +537,7 @@ class AgentsServerManager(manager_start.ManagerStart):
                 if pending is not None:
                     ticket, changed = pending.prompt.submit_or_observe(prompt)
                     if ticket is not None:
+                        delivery_records.mark_issued()
                         return await self._resume_response(pending, ticket)
                     if changed is not None:
                         await changed.wait()
@@ -564,6 +557,7 @@ class AgentsServerManager(manager_start.ManagerStart):
                 resume_state = stopped_state or self.expired_sessions.get(session_id)
                 if resume_state is not None:
                     previous_result = self._stopped_result_response(resume_state)
+                    delivery_records.mark_issued()
                     return await self._resume_and_reply(
                         resume_state,
                         prompt,
@@ -581,6 +575,7 @@ class AgentsServerManager(manager_start.ManagerStart):
                 await self._status_writer.retain_result_async(session)
             try:
                 await launch_requests.reject_stale_role_reply(session)
+                delivery_records.mark_issued()
                 result = await self._send_with_resources(session, prompt, delivery_id=delivery_id)
             except SessionOwnerGoneError:
                 async with resume_lock:

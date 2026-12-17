@@ -1,153 +1,290 @@
-"""send_messageの配送IDが、受理の前に予約され、同じIDを二度配送しないことを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
+import asyncio
+import json
 import pathlib
-import typing
+import re
+from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import delivery_records, mcp_tools
-from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing.agents_server_support import (
-    _complete,
-    _manager_with_fake,
-    _observed_input_params,
-    _recording_candidates,
+from agent_toolkit import atk
+from agent_toolkit._agents_server import (
+    service_forward_delivery,
+    service_forward_link,
+    state,
 )
+from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
+from agent_toolkit._common import runtime_environment, send_delivery_ids, session_registry
+from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
-PERMIT = {"instruction": "統合許可", "supplement": "承認HEAD: " + "a" * 40, "delivery_id": "lane-01-u-g3-order"}
+
+_ENGINE_MODELS = {
+    "claude": "claude:claude-sonnet-4-6/medium",
+    "codex": "codex:gpt-6-sol/medium",
+    "agy": "agy:gemini-3.1-pro/medium",
+}
 
 
-class ServerDied(Exception):
-    """バックエンドが受理した後、配送IDを確定する前にサーバーが落ちたことを表す。  pyfltr: allow-comment"""
-
-
-async def _started(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, manager: typing.Any) -> str:
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    started = await mcp_tools.start(
-        str(tmp_path), subagent_md_path="exec", extra_params=_observed_input_params("exec.subagent.md", tmp_path)
-    )
-    return str(started["session_id"])
-
-
-@pytest.mark.asyncio
-async def test_same_delivery_id_is_delivered_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    _recording_candidates(monkeypatch)
-    async with _manager_with_fake("codex") as (manager, backend):
-        session_id = await _started(monkeypatch, tmp_path, manager)
-        first = await mcp_tools.send_message(session_id, **PERMIT)
-        sent = backend.send_calls
-        again = await mcp_tools.send_message(session_id, **PERMIT)
-        assert first["delivery"] in ("reply_started", "steered")
-        assert again["delivery"] == "reply_duplicate" and "next_action" in again
-        assert backend.send_calls == sent
-        other = await mcp_tools.send_message(session_id, **{**PERMIT, "delivery_id": "lane-01-u-g4-order"})
-        assert other["delivery"] in ("reply_started", "steered") and backend.send_calls == sent + 1
+def _timeout_delivery_id(error: ActionableTimeoutError, session_id: str) -> str:
+    match = re.search(r"delivery_id=([A-Za-z0-9_-]+)", str(error))
+    assert match is not None
+    delivery_id = match.group(1)
+    assert f"atk agents show {session_id} --delivery-id {delivery_id}" in (error.next_action or "")
+    return delivery_id
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["reply_ambiguous", "server_died"])
-async def test_unconfirmed_delivery_is_never_resent(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure: str
+@pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
+async def test_send_message_timeout_before_send_is_not_delivered_and_resend_delivers_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str
 ) -> None:
-    _recording_candidates(monkeypatch)
-    async with _manager_with_fake("codex") as (manager, backend):
-        session_id = await _started(monkeypatch, tmp_path, manager)
+    """会話へ渡す前に待機期限を過ぎたsend_messageは照会でnot_deliveredと確定し、出し直しで1回だけ届く。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", _ENGINE_MODELS[engine])
+    async with _manager_with_fake(engine) as (manager, backend):
+        started = await manager.start("execute", "初期タスク", str(tmp_path))
+        sid = started["session_id"]
+        manager.sessions[sid].status = "running"
+        delivered: list[str] = []
+
+        async def steer(target: state.SessionState, prompt: str, *, delivery_id: str | None = None) -> dict[str, Any]:
+            delivered.append(prompt)
+            return {"delivery": "steered", "label": target.label}
+
+        monkeypatch.setattr(backend, "send_message", steer)
+        lock = manager._resume_locks.setdefault(sid, asyncio.Lock())
+        await lock.acquire()
+        delivery_id = "fwd-" + "b" * 32
+        with pytest.raises(ActionableTimeoutError) as exc_info:
+            await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=0.05)
+        assert _timeout_delivery_id(exc_info.value, sid) == delivery_id
+        lock.release()
+
+        shown = await manager.show_session(sid, delivery_id=delivery_id)
+        assert shown["delivery"]["mark"] == "not_delivered"
+        assert shown["delivery"]["stage"] == "before_send"
+        assert delivered == []
+
+        resent = await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=5.0)
+        assert resent["delivery"] == "steered"
+        assert sum("統合許可を送る" in body for body in delivered) == 1
+        assert (await manager.show_session(sid, delivery_id=delivery_id))["delivery"]["mark"] == "accepted"
+
+        unknown = await manager.show_session(sid, delivery_id="unknown-delivery-id")
+        assert unknown["delivery"]["mark"] == "not_delivered"
+        assert unknown["delivery"]["stage"] == "not_received"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
+async def test_send_message_settled_after_caller_gave_up_is_shown_and_not_delivered_twice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str
+) -> None:
+    """呼出元が未確定で去った後に受理された配送は照会でacceptedとなり、同じ配送IDの出し直しは二重に届かない。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", _ENGINE_MODELS[engine])
+    async with _manager_with_fake(engine) as (manager, backend):
+        started = await manager.start("execute", "初期タスク", str(tmp_path))
+        sid = started["session_id"]
+        manager.sessions[sid].status = "running"
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        delivered: list[str] = []
+
+        async def slow_steer(target: state.SessionState, prompt: str, *, delivery_id: str | None = None) -> dict[str, Any]:
+            entered.set()
+            await release.wait()
+            delivered.append(prompt)
+            return {"delivery": "steered", "label": target.label}
+
+        monkeypatch.setattr(backend, "send_message", slow_steer)
+        # 転送側の待機期限で呼出元へ未確定を返した後も、管理サービスでは配送が続く場面。  # pyfltr: allow-comment
+        delivery_id = "fwd-" + "a" * 32
+        first = asyncio.create_task(manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=5.0))
+        await entered.wait()
+        assert (await manager.show_session(sid, delivery_id=delivery_id))["delivery"]["mark"] == "reserved"
+        release.set()
+        assert (await first)["delivery"] == "steered"
+        assert (await manager.show_session(sid, delivery_id=delivery_id))["delivery"]["mark"] == "accepted"
+
+        resent = await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=5.0)
+        assert resent["delivery"] == "reply_duplicate"
+        assert sum("統合許可を送る" in body for body in delivered) == 1
+
+
+@pytest.mark.asyncio
+async def test_send_message_timeout_during_send_is_settled_as_unconfirmed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """会話へ渡す途中で待機期限を過ぎた配送は予約のまま残らず、照会でunconfirmedと確定し、出し直しても重ねて配送しない。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", _ENGINE_MODELS["claude"])
+    async with _manager_with_fake("claude") as (manager, backend):
+        started = await manager.start("execute", "初期タスク", str(tmp_path))
+        sid = started["session_id"]
+        manager.sessions[sid].status = "running"
         calls: list[str] = []
 
-        async def unconfirmed(_session: typing.Any, prompt: str) -> dict[str, typing.Any]:
+        async def stuck_steer(target: state.SessionState, prompt: str, *, delivery_id: str | None = None) -> dict[str, Any]:
             calls.append(prompt)
-            if failure == "server_died":
-                raise ServerDied
-            return {"delivery": "reply_ambiguous", "previous_result": None}
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
 
-        monkeypatch.setattr(backend, "send_message", unconfirmed)
-        if failure == "server_died":
-            with pytest.raises(ActionableError, match="配送区分: undetermined") as raised:
-                await mcp_tools.send_message(session_id, **PERMIT)
-            assert isinstance(raised.value.__cause__, ServerDied)
-        else:
-            assert (await mcp_tools.send_message(session_id, **PERMIT))["delivery"] == "reply_ambiguous"
-        again = await mcp_tools.send_message(session_id, **PERMIT)
-        assert again["delivery"] == "reply_ambiguous"
+        monkeypatch.setattr(backend, "send_message", stuck_steer)
+        delivery_id = "fwd-" + "c" * 32
+        with pytest.raises(ActionableTimeoutError) as exc_info:
+            await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=0.05)
+        assert _timeout_delivery_id(exc_info.value, sid) == delivery_id
+        shown = await manager.show_session(sid, delivery_id=delivery_id)
+        assert shown["delivery"]["mark"] == "unconfirmed"
+        assert shown["delivery"]["stage"] == "after_send"
+
+        resent = await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=5.0)
+        assert resent["delivery"] == "reply_ambiguous"
         assert len(calls) == 1
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("first", "expected"), [("reply_started", "reply_duplicate"), ("reply_ambiguous", "reply_ambiguous")])
-async def test_known_delivery_id_is_answered_before_a_successor_is_required(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, first: str, expected: str
+async def test_cli_show_with_delivery_id_returns_delivery_receipt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """受理済み・未確定のIDは、担当が完了して後任が要る状態でも後任の起動を求めない。  pyfltr: allow-comment"""
-    _recording_candidates(monkeypatch)
-    async with _manager_with_fake("codex") as (manager, backend):
-        session_id = await _started(monkeypatch, tmp_path, manager)
-        original = backend.send_message
+    """`atk agents show <session_id> --delivery-id <id>`で配送結果を照会できる。
 
-        async def answered(session: typing.Any, prompt: str) -> dict[str, typing.Any]:
-            if first == "reply_ambiguous":
-                return {"delivery": "reply_ambiguous", "previous_result": None}
-            return await original(session, prompt)
+    pyfltr: allow-comment
+    """
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium")
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-show-cli")
+    async with _manager_with_fake("codex") as (manager, _backend):
+        started = await manager.start("execute", "CLI照会", str(tmp_path))
+        sid = started["session_id"]
+        assert manager._status_writer is not None
+        await manager._status_writer.flush_async()
+        manager._deliveries().reserve(sid, "fwd-abc")
+        manager._deliveries().settle(sid, "fwd-abc", "steered", stage="accepted", reason="応答で追送の受理を確認した")
 
-        monkeypatch.setattr(backend, "send_message", answered)
-        assert (await mcp_tools.send_message(session_id, **PERMIT))["delivery"] in (first, "steered")
-        _complete(manager.sessions[session_id], message="統合を終えた")
-        again = await mcp_tools.send_message(session_id, **PERMIT, new_assignment=True)
-        assert again["delivery"] == expected
-        fresh = await mcp_tools.send_message(session_id, **{**PERMIT, "delivery_id": "lane-01-u-g4-order"}, new_assignment=True)
-        assert fresh["delivery"] == "reply_handoff_required"
-
-
-@pytest.mark.asyncio
-async def test_undelivered_reply_releases_the_id(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    _recording_candidates(monkeypatch)
-    async with _manager_with_fake("codex") as (manager, backend):
-        session_id = await _started(monkeypatch, tmp_path, manager)
-        original = backend.send_message
-
-        async def failed_once(session: typing.Any, prompt: str) -> dict[str, typing.Any]:
-            monkeypatch.setattr(backend, "send_message", original)
-            del session, prompt
-            return {"delivery": "reply_failed", "previous_result": None}
-
-        monkeypatch.setattr(backend, "send_message", failed_once)
-        assert (await mcp_tools.send_message(session_id, **PERMIT))["delivery"] == "reply_failed"
-        assert (await mcp_tools.send_message(session_id, **PERMIT))["delivery"] in ("reply_started", "steered")
+        monkeypatch.setattr(
+            "agent_toolkit._agents_server.commands._show_session", lambda _sid, _root: {"session_id": sid, "status": "running"}
+        )
+        with pytest.raises(SystemExit, match="0"):
+            atk.main(["agents", "show", sid, "--delivery-id", "fwd-abc"])
+        output = json.loads(capsys.readouterr().out)
+        assert output["delivery"]["delivery_id"] == "fwd-abc"
+        assert output["delivery"]["mark"] == "accepted"
 
 
-def test_reservation_survives_a_restart(tmp_path: pathlib.Path) -> None:
-    before = delivery_records.DeliveryRecords.under("root", tmp_path)
-    assert before.reserve("s-1", "d-1") is None
-    after = delivery_records.DeliveryRecords.under("root", tmp_path)
-    assert after.reserve("s-1", "d-1") == "reserved"
-    after.settle("s-1", "d-1", "reply_started")
-    assert delivery_records.DeliveryRecords.under("root", tmp_path).reserve("s-1", "d-1") == "accepted"
-    assert delivery_records.DeliveryRecords.under("root", tmp_path).reserve("s-2", "d-1") is None
+def test_hook_send_message_delivery_id_reuses_until_success(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """PreToolUse hookは未確定のsend_messageと同じ宛先・本文の再送へ同じdelivery_idを付け、成功後に解除する。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setenv("AGENT_TOOLKIT_STATE_DIR", str(tmp_path))
+    session_id = "hook-parent-session"
+    base_input = {"session_id": "child-1", "prompt": "テスト指示"}
+
+    first = send_delivery_ids.reserve(session_id, base_input, "main")
+    assert first is not None
+    did = first["delivery_id"]
+    assert isinstance(did, str) and did.startswith("hook-")
+
+    retried = send_delivery_ids.reserve(session_id, base_input, "main")
+    assert retried is not None and retried["delivery_id"] == did
+
+    different = send_delivery_ids.reserve(session_id, {"session_id": "child-1", "prompt": "別の指示"}, "main")
+    assert different is not None and different["delivery_id"] != did
+
+    send_delivery_ids.release(session_id, "main", first)
+    after_success = send_delivery_ids.reserve(session_id, base_input, "main")
+    assert after_success is not None and after_success["delivery_id"] != did
 
 
-@pytest.mark.parametrize("settled", ["reply_started", "reply_ambiguous", None])
-def test_late_not_delivered_result_preserves_existing_or_replaced_reservation(
-    tmp_path: pathlib.Path, settled: str | None
+def test_forwarder_reuses_delivery_id_after_uncertain_reply_and_clears_on_success(tmp_path: pathlib.Path) -> None:
+    """Forwarderは未確定応答後の同一宛先・同一本文の再送へ同じdelivery_idを付け、正常応答後に解除する。
+
+    pyfltr: allow-comment
+    """
+    caller = runtime_environment.CallerContext({}, tmp_path, connection_id="conn-test")
+    forwarder = service_forward_link.Forwarder(caller)
+    try:
+        forwarder.peer = object()
+        msg1: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "send_message", "arguments": {"session_id": "child-1", "prompt": "同じ指示"}},
+        }
+        with forwarder.condition:
+            forwarder._prepare_send(msg1, False)
+        did1 = msg1["params"]["arguments"]["delivery_id"]
+        assert isinstance(did1, str) and did1.startswith("fwd-")
+
+        msg2: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "send_message", "arguments": {"session_id": "child-1", "prompt": "同じ指示"}},
+        }
+        with forwarder.condition:
+            forwarder._prepare_send(msg2, False)
+        assert msg2["params"]["arguments"]["delivery_id"] == did1
+
+        fp = service_forward_delivery.send_message_fingerprint({"session_id": "child-1", "prompt": "同じ指示"})
+        assert fp is not None
+        assert forwarder._pending_send_deliveries.get(fp) == did1
+        forwarder._pending_send_deliveries.pop(fp, None)
+
+        msg3: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "send_message", "arguments": {"session_id": "child-1", "prompt": "同じ指示"}},
+        }
+        with forwarder.condition:
+            forwarder._prepare_send(msg3, False)
+        assert msg3["params"]["arguments"]["delivery_id"] != did1
+    finally:
+        forwarder.peer = None
+        forwarder.close()
+
+
+def test_uncertain_start_created_session_appears_in_caller_agents_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    ledger = delivery_records.DeliveryRecords.under("root", tmp_path)
-    other = delivery_records.DeliveryRecords.under("root", tmp_path)
-    assert ledger.reserve("s", "d", attempt="first") is None
-    ledger.settle("s", "d", settled, attempt="first")
-    if settled is None:
-        assert other.reserve("s", "d", attempt="second") is None
-    ledger.not_delivered("s", "d", "first")
-    expected = {"reply_started": "accepted", "reply_ambiguous": "unconfirmed", None: "reserved"}[settled]
-    assert other.known("s", "d") == expected
-    if settled is None:
-        other.not_delivered("s", "d", "second")
-        assert ledger.known("s", "d") == "not_delivered"
+    """未確定で返ったstartが後で作った担当が、status未反映・alias未設定でも呼出元の`atk agents list`に出る。
 
+    pyfltr: allow-comment
+    """
+    caller_session = "caller-uncertain-start"
+    created_session = "d2239013-0000-4000-8000-000000000001"
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", caller_session)
 
-def test_old_reservation_without_the_attempt_is_not_proof_of_non_delivery(tmp_path: pathlib.Path) -> None:
-    ledger = delivery_records.DeliveryRecords.under("root", tmp_path)
-    assert ledger.reserve("s", "d") is None
-    ledger.not_delivered("s", "d", "fresh")
-    assert ledger.known("s", "d") == "reserved"
+    session_registry.publish(
+        created_session,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        cwd=str(tmp_path),
+        engine="claude",
+        model="claude-sonnet-4-6",
+        effort="medium",
+        model_type="execute",
+        launch_kind="delegate",
+        launch_info=session_registry.LaunchInfo(label="delayed-worker", prompt="遅延起動された作業"),
+        owner_root_session_id="mcp-process-root-1",
+        launcher_session_id=caller_session,
+        turn_seq=1,
+    )
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list"])
+    listing = json.loads(capsys.readouterr().out)
+    ids = [item["session_id"] for item in listing["sessions"]]
+    assert created_session in ids

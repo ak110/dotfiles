@@ -116,6 +116,27 @@ def test_stalled_response_next_action_varies_by_tool() -> None:
     assert "同じ`session_id`へ`stop`を出し直して" in stop_err["error"]["data"]["next_action"]
 
     send_err = service_forward_delivery.stalled_response(
-        4, "tools/call", target, "TimeoutError", 10.0, tool_name="send_message"
+        4, "tools/call", target, "TimeoutError", 10.0, tool_name="send_message", delivery_id="fwd-1", session_id="child-1"
     )
-    assert send_err["error"]["data"]["next_action"] == service_forward_delivery.SEND_MESSAGE_UNCERTAIN_ACTION
+    assert send_err["error"]["data"]["delivery_id"] == "fwd-1"
+    assert send_err["error"]["data"]["session_id"] == "child-1"
+    assert "atk agents show child-1 --delivery-id fwd-1" in send_err["error"]["data"]["next_action"]
+
+
+@pytest.mark.asyncio
+async def test_delayed_initial_start_after_retry_does_not_create_duplicate_session(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """未確定で返った初回startが30分後に遅延処理されても、出し直し済みなら2つ目を作らない。  pyfltr: allow-comment"""
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium")
+    async with _manager_with_fake("codex") as (manager, backend):
+        observation = "c" * 32
+        with session_launchers.START_OBSERVATION.set(observation):
+            retried = await manager.start("execute", "同じ作業", str(tmp_path))
+        assert len(backend.start_calls) == 1
+        assert manager.sessions[retried["session_id"]].status == "running"
+
+        with session_launchers.START_OBSERVATION.set(observation):
+            delayed = await manager.start("execute", "同じ作業", str(tmp_path))
+        assert delayed["session_id"] == retried["session_id"]
+        assert len(backend.start_calls) == 1

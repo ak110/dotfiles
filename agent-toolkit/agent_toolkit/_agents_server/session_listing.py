@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -56,6 +57,7 @@ def list_groups(
         else ([root_session_id] if root_session_id else [])
     )
     groups = [(root_id, load_sessions(root_id)) for root_id in root_ids]
+    groups = _with_running_registry_sessions(groups, root_session_id=root_session_id, logical_owner=logical_owner, human=human)
     if not human and logical_owner is not None:
         groups = _list_logical_children(logical_owner, root_session_id, groups)
     if not include_terminated:
@@ -64,6 +66,70 @@ def list_groups(
             for root_id, sessions in groups
         ]
     return [(root_id, sessions) for root_id, sessions in groups if sessions or root_id in living_roots]
+
+
+_REGISTRY_SCAN_SECONDS = 24 * 60 * 60
+"""状態ファイルへ未反映の担当を探す登録簿の更新の範囲（秒）。
+
+反映の遅れは短く、古い登録簿まで読むと`list`が件数に比例して遅くなる。
+pyfltr: allow-comment
+"""
+
+
+def _with_running_registry_sessions(
+    groups: list[tuple[str, list[dict[str, Any]]]],
+    *,
+    root_session_id: str | None,
+    logical_owner: str | None,
+    human: bool,
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    """statusファイルへ未反映でも登録簿で稼働中の担当を一覧へ補う。  pyfltr: allow-comment"""
+    directory = session_registry.registry_directory()
+    if not directory.is_dir():
+        return groups
+    listed = {row["session_id"] for _, sessions in groups for row in sessions}
+    roots = {root_id for root_id, _ in groups}
+    if root_session_id:
+        roots.add(root_session_id)
+    added: dict[str, list[dict[str, Any]]] = {}
+    recent = datetime.datetime.now(datetime.UTC).timestamp() - _REGISTRY_SCAN_SECONDS
+    for path in directory.glob("*.json"):
+        session_id = path.stem
+        if session_id in listed or not shared_layout.valid_session_id(session_id):
+            continue
+        try:
+            if path.stat().st_mtime < recent:
+                continue
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, UnicodeError, ValueError:
+            continue
+        if not isinstance(raw, dict) or raw.get("terminal") is not False or raw.get("status") != "running":
+            continue
+        owner_root = raw.get("owner_root_session_id")
+        launcher = raw.get(session_registry.LAUNCHER_KEY)
+        matched_root: str | None = None
+        if human:
+            matched_root = owner_root if isinstance(owner_root, str) and owner_root else None
+        elif isinstance(owner_root, str) and owner_root in roots:
+            matched_root = owner_root
+        elif logical_owner is not None and launcher == logical_owner:
+            matched_root = root_session_id or (owner_root if isinstance(owner_root, str) and owner_root else logical_owner)
+        if matched_root is None:
+            continue
+        resolution = session_registry.resolve(session_id)
+        if resolution.state is not session_registry.Resolution.RUNNING:
+            continue
+        row = _registry_row(session_id, matched_root, resolution)
+        if row is not None:
+            added.setdefault(matched_root, []).append(row)
+    if not added:
+        return groups
+    by_root = {root_id: list(sessions) for root_id, sessions in groups}
+    for root_id, rows in added.items():
+        merged = [*by_root.get(root_id, []), *rows]
+        merged.sort(key=lambda item: display_time.iso_sort_key(item.get("started_at", "")))
+        by_root[root_id] = merged
+    return list(by_root.items())
 
 
 def _list_logical_children(

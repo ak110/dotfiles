@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import service_rpc
@@ -12,27 +14,68 @@ from agent_toolkit._common.next_action import with_next_action
 DEFAULT_SEND_MESSAGE_TIMEOUT = 270.0
 """`send_message`の`timeout`の既定値（秒）。依存の無い転送側も使うため本モジュールが持つ。  pyfltr: allow-comment"""
 
-SEND_MESSAGE_UNCERTAIN_ACTION = (
-    "同じ指示は再送しないでください。`atk agents show <session_id>`で宛先・所有・稼働状態を確かめてください。"
-    "読取権限のある受信側のセッション記録で、宛先・元の送信時刻・本文を照合してください。"
-    'Codexは`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` から最後の `</atk-auto>` までを使います。'
-    "定型指示は `instruction` 単体と比べず、元の `extra_params` や補足も含めて配送本文を照合してください。"
-    "組み立て方は `agent-toolkit:delegate/SKILL.md` の"
-    "「追送の配送が未確定の場合」を参照してください。"
-    "一致が一意なら到着の証拠ですが、既読の証拠ではありません。"
-    "ブロック外の引用・部分一致、区別できない同文の複数送信、記録がない場合、`running`だけの場合は不明のままにしてください。"
+_SEND_FINGERPRINT_KEYS = (
+    "session_id",
+    "prompt",
+    "message",
+    "instruction",
+    "extra_params",
+    "supplement",
+    "contract_changes",
+    "new_assignment",
 )
 
 
-def uncertain_reply(identifier: str | int) -> dict:
-    message = "send_messageの応答が待機期限までに戻らず、配送は未確定です。"
+def send_message_fingerprint(arguments: Mapping[str, Any]) -> str | None:
+    session_id = arguments.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    canonical = {key: arguments.get(key) for key in _SEND_FINGERPRINT_KEYS if arguments.get(key) is not None}
+    if "message" in canonical and "prompt" not in canonical:
+        canonical["prompt"] = canonical.pop("message")
+    payload = json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def send_message_uncertain_action(delivery_id: str | None = None, session_id: str | None = None) -> str:
+    target = session_id or "<session_id>"
+    if delivery_id:
+        show_cmd = f"`atk agents show {target} --delivery-id {delivery_id}`"
+        return (
+            f"応答が再開したら{show_cmd}で配送結果"
+            "（`accepted`・`not_delivered`・`reserved`・`unconfirmed`）を確かめてください。"
+            "届いていなければ（`not_delivered`）、同じ宛先・本文に"
+            f"`delivery_id: {delivery_id}`を付けて`send_message`を出し直してください"
+            "（同じ配送IDなら、届いていた場合も二重には配送されません）。"
+            "手順は`agent-toolkit:delegate-wait/SKILL.md`「追送の配送が未確定の場合」を参照してください。"
+        )
+    return (
+        "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
+        "未配送と確かめられた場合だけ`send_message`を再送する"
+    )
+
+
+def uncertain_reply(
+    identifier: str | int,
+    *,
+    delivery_id: str | None = None,
+    session_id: str | None = None,
+) -> dict:
+    detail = f"（delivery_id={delivery_id}）" if delivery_id else ""
+    message = f"send_messageの応答が待機期限までに戻らず、配送は未確定です{detail}。"
+    next_action = send_message_uncertain_action(delivery_id, session_id)
+    data: dict[str, Any] = {"next_action": next_action}
+    if delivery_id:
+        data["delivery_id"] = delivery_id
+    if session_id:
+        data["session_id"] = session_id
     return {
         "jsonrpc": "2.0",
         "id": identifier,
         "error": {
             "code": -32000,
-            "message": with_next_action(message, SEND_MESSAGE_UNCERTAIN_ACTION),
-            "data": {"next_action": SEND_MESSAGE_UNCERTAIN_ACTION},
+            "message": with_next_action(message, next_action),
+            "data": data,
         },
     }
 
@@ -46,11 +89,14 @@ def stalled_response(
     *,
     tool_name: str | None = None,
     has_start_observation: bool = False,
+    delivery_id: str | None = None,
+    session_id: str | None = None,
 ) -> dict:
     label = f"{method}({tool_name})" if method == "tools/call" and tool_name else method
+    detail = f"（delivery_id={delivery_id}）" if tool_name == "send_message" and delivery_id else ""
     message = (
         f"{label}の応答が{stall_seconds:g}秒以上無く、接続先の管理サービス（generation={target.get('generation')}; "
-        f"process={target.get('process')}）が生存確認に応答しません（{error}）。配送と実行は未確定です。"
+        f"process={target.get('process')}）が生存確認に応答しません（{error}）。配送と実行は未確定です{detail}。"
     )
     recovery_tail = (
         "上記processの接続先世代が停止・無応答かをOSのプロセス一覧（Linuxは`ps -o pid,stat,etime -p <pid>`）で確かめ、"
@@ -60,7 +106,7 @@ def stalled_response(
         "現行世代なら処置するとこのMCP接続も終了し、ホストでの再接続（Claude Codeでは`/mcp`）が必要になります"
     )
     if tool_name == "send_message":
-        next_action = SEND_MESSAGE_UNCERTAIN_ACTION
+        next_action = send_message_uncertain_action(delivery_id, session_id)
     elif tool_name == "start" and has_start_observation:
         next_action = (
             "同じ入力の`start`を出し直してください。先の要求で担当が起動済みか起動中でも同じ`session_id`が返り、"
@@ -85,10 +131,16 @@ def stalled_response(
             "旧世代（`list`の`server_generations`で`current: false`）なら、処置後は現行世代へ自動で接続し直します。"
             "現行世代なら処置するとこのMCP接続も終了し、ホストでの再接続（Claude Codeでは`/mcp`）が必要になります"
         )
+    data: dict[str, Any] = {"next_action": next_action}
+    if tool_name == "send_message":
+        if delivery_id:
+            data["delivery_id"] = delivery_id
+        if session_id:
+            data["session_id"] = session_id
     return {
         "jsonrpc": "2.0",
         "id": identifier,
-        "error": {"code": -32000, "message": with_next_action(message, next_action), "data": {"next_action": next_action}},
+        "error": {"code": -32000, "message": with_next_action(message, next_action), "data": data},
     }
 
 
