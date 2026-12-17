@@ -13,6 +13,7 @@ from typing import Any
 from agent_toolkit._common import display_time, model_pricing
 from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
 from wi_stage_costs_records import _LANE_ROLE, _LANE_RUN_ROLE, _cached, _children, _parse_time, _Session, _Usage
+from wi_stage_costs_use import USES
 
 WEEKLY_TARGET = 900
 """1週間に処理し続ける採用の目標（マージ用を含む）。週の枠で続けられる1件あたりの費用の分母。
@@ -79,6 +80,7 @@ def period_price(
     by_model: dict[str, dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(int))
     roles: dict[str, float] = collections.defaultdict(float)
     methods: dict[str, float] = collections.defaultdict(float)
+    by_use: dict[str, dict[str, float]] = {use: collections.defaultdict(float) for use in USES}
     conversations = {}
     wakes: dict[str, dict[str, Any]] = collections.defaultdict(
         lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
@@ -100,7 +102,7 @@ def period_price(
         if not usage.responses and (started is None or started >= since):
             missing.add(sid)
         context = responses = 0
-        for response, nested in usage.responses:
+        for response, nested, uses in usage.responses:
             at, identity, tokens = response.moment, response.identity, response.tokens
             if at is None:
                 missing.add(sid)
@@ -142,6 +144,8 @@ def period_price(
                     role = runs.role_at(sid, at)
                     runs.add(sid, role, response.usd)
                 roles[role] += response.usd
+                for use, part in uses.items():
+                    by_use[use][usage.runtime or "不明"] += part
                 for method, part in shares.items():
                     methods[method] += response.usd * part
         if sid in lanes:
@@ -180,6 +184,7 @@ def period_price(
         "missing_sessions": sorted(missing),
         "by_model": by_model,
         "known_usd_by_role": roles,
+        "known_usd_by_use": by_use,
         "methods": method_costs(methods, processed, adopted, integrated_wis(lane_runs), has_wi_data, WEEKLY_TARGET),
         "lane_runs": runs.report(),
         "orchestrator_wakes": _wake_costs(wakes),
@@ -229,7 +234,7 @@ def _all_adopted(api_cost: dict[str, Any]) -> int | None:
 def cost_table(
     api_cost: dict[str, Any], weekly_used: dict[str, float], since: datetime.datetime, until: datetime.datetime
 ) -> str:
-    """週枠別・進め方別・役割別・契機別の費用を、費用の大きい順の表にする。  pyfltr: allow-comment
+    """週枠別・進め方別・役割別・使い道別・契機別の費用を、費用の大きい順の表にする。  pyfltr: allow-comment
 
     JSONの全体は数百KBになり、一部の値だけを読んで他の役割の費用を見落とせるため、全役割を1画面に収める。
     """
@@ -261,6 +266,13 @@ def cost_table(
     lines += ["", "| 役割 | ドル | 割合 | 採用1件あたりドル |", "| --- | ---: | ---: | ---: |"]
     for role, usd in sorted(api_cost["known_usd_by_role"].items(), key=lambda item: -item[1]):
         lines.append(f"| {role} | {usd:.2f} | {share(usd)} | {per_adopted(usd)} |")
+    by_use = api_cost["known_usd_by_use"]
+    engines = sorted({engine for row in by_use.values() for engine in row})
+    lines += ["", f"| {' | '.join(['使い道', 'ドル', '割合', *engines])} |", f"| --- |{' ---: |' * (2 + len(engines))}"]
+    for use, row in sorted(by_use.items(), key=lambda item: -sum(item[1].values())):
+        usd = sum(row.values())
+        cells = [f"{usd:.2f}", share(usd), *(f"{row.get(engine, 0.0):.2f}" for engine in engines)]
+        lines.append(f"| {use} | {' | '.join(cells)} |")
     lines += [
         "",
         "| オーケストレーターを起こした契機 | turn | 応答 | 1応答の平均文脈 | ドル | 割合 |",

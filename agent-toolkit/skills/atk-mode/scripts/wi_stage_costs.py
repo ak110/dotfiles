@@ -617,7 +617,7 @@ def build_parser() -> argparse.ArgumentParser:
     period.add_argument(
         "--table",
         action="store_true",
-        help="JSONの代わりに、週枠別の1件あたりの上限と実績、進め方別の採用1件あたりの費用と週の総額の見込み、役割別の費用、オーケストレーターを起こした契機別の費用の表だけを出す。",
+        help="JSONの代わりに、週枠別の1件あたりの上限と実績、進め方別の採用1件あたりの費用と週の総額の見込み、役割別の費用、使い道別・エンジン別の費用、オーケストレーターを起こした契機別の費用の表だけを出す。",
     )
     period.add_argument(
         "--self-reviews",
