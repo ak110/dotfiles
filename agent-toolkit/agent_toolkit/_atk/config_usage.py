@@ -705,6 +705,10 @@ def limit_policy_line(engine: str) -> str:
             source = f"一時指定、{usage_settings.temporary_deadlines(state)[1]}まで"
         elif origin == "decision":
             source = "期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先"
+    if engine == "claude":
+        # Claudeは週枠を取り置かず、方針は尽きる見込みの保護の有無だけを決める。  pyfltr: allow-comment
+        guarded = reserve != "取り置かない"
+        reserve = f"取り置かない、尽きる見込みの保護={'有効' if guarded else '無効'}"
     wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
     return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
 

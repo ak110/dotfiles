@@ -123,7 +123,11 @@ def test_start_refusal_tells_new_work_to_wait_and_finishing_work_to_pass_the_rea
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("launcher", ["parent-session", None])
-async def test_launch_from_a_running_session_is_finishing_work(tmp_path, monkeypatch, launcher) -> None:
+async def test_new_work_from_a_running_session_waits_without_means(tmp_path, monkeypatch, launcher) -> None:
+    """起動元の会話の有無では通さない。  pyfltr: allow-comment
+
+    新しい作業もオーケストレーターや対話のメインから起動されるためである。
+    """
     from agent_toolkit._agents_server import session_errors
     from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
 
@@ -131,10 +135,59 @@ async def test_launch_from_a_running_session_is_finishing_work(tmp_path, monkeyp
     _means(monkeypatch, payg=False, other_engine=False)
     async with _manager_with_fake("claude") as (manager, backend):
         monkeypatch.setattr(manager, "launcher_session_id", lambda: launcher)
-        if launcher is None:
-            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
-                await manager.start("execute", "作業", str(tmp_path))
-            assert not backend.start_calls
-        else:
-            await manager.start("execute", "作業", str(tmp_path))
-            assert backend.start_calls
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            await manager.start("execute", "新しいWIの実装", str(tmp_path))
+        assert not backend.start_calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model_type", "reason"),
+    [
+        # 公開担当の子のPR投稿前レビュー（2026-12-17、events/13762.md）。  pyfltr: allow-comment
+        ("review_fast", "公開担当が統合済みの変更を届けるためのPR投稿前レビュー"),
+        ("execute", "選定済みのリリースを届ける公開担当"),
+        ("review", "着手済みの差分の実行レビュー"),
+        ("chores", "期間配分の見直し"),
+    ],
+)
+async def test_finishing_launches_with_a_reason_start_without_means(tmp_path, monkeypatch, model_type, reason) -> None:
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
+    _means(monkeypatch, payg=False, other_engine=False)
+    async with _manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: "publication-session")
+        with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set(reason):
+            await manager.start(model_type, "作業", str(tmp_path))
+        assert backend.start_calls
+
+
+@pytest.mark.parametrize("kind", ["orchestrator", "audit"])
+def test_supervisor_launches_pass_the_finishing_reason(tmp_path, kind) -> None:
+    from unittest.mock import AsyncMock
+
+    from agent_toolkit._atk.loop import supervisor
+    from agent_toolkit._atk.loop.supervisor_records import FINISHING_REASON
+
+    owner = supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())
+    arguments = owner._arguments() if kind == "orchestrator" else owner._audit_arguments()  # noqa: SLF001
+    assert arguments["claude_quota_override"] == FINISHING_REASON
+
+
+def test_successor_and_unstarted_switch_count_as_finishing(monkeypatch) -> None:
+    _observe_reported(monkeypatch)
+    _means(monkeypatch, payg=False, other_engine=False)
+    # 後任と未開始の候補の切り替えは、この印を立てて起動する。  pyfltr: allow-comment
+    with manager_start_lifecycle.FINISHING_LAUNCH.set(True):
+        assert configured_model.claude_quota_block(model_type="orchestrate") is None
+
+
+@pytest.mark.parametrize(("budget", "available"), [("50", True), ("0", False)])
+def test_payg_counts_only_while_the_weekly_budget_remains(monkeypatch, budget, available) -> None:
+    atk_config.save_mutable_settings(
+        {"claude_payg_env": "ANTHROPIC_API_KEY=payg-test", "claude_payg_weekly_budget_usd": budget}
+    )
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "opus[1m]", "medium")])
+    assert configured_model.continuation_available("execute") is available

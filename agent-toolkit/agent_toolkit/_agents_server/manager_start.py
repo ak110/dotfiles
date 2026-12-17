@@ -224,23 +224,17 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         explicit_role_model: bool = False,
     ) -> dict[str, Any]:
         launch_requests.validate_start_label(label)
-        # 起動中の会話からの起動は、その会話の着手済みの作業の一部として仕上げる起動に数える。  pyfltr: allow-comment
-        launcher = await run_file_operation(self.launcher_session_id)
-        token = manager_start_lifecycle.FINISHING_LAUNCH.set(launcher is not None)
-        try:
-            return await self._start_with_admission(
-                model_type,
-                prompt,
-                cwd,
-                launch_kind=launch_kind,
-                label=label,
-                excluded_candidates=excluded_candidates,
-                startup_document=startup_document,
-                startup_inputs=startup_inputs,
-                explicit_role_model=explicit_role_model,
-            )
-        finally:
-            manager_start_lifecycle.FINISHING_LAUNCH.reset(token)
+        return await self._start_with_admission(
+            model_type,
+            prompt,
+            cwd,
+            launch_kind=launch_kind,
+            label=label,
+            excluded_candidates=excluded_candidates,
+            startup_document=startup_document,
+            startup_inputs=startup_inputs,
+            explicit_role_model=explicit_role_model,
+        )
 
     async def switch_unstarted_candidate(self, session: SessionState) -> bool:
         return await unstarted_switch.switch(self, session)

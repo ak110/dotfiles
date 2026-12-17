@@ -65,7 +65,9 @@ HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaita
 )
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
 FINISHING_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("FINISHING_LAUNCH", default=False)
-"""着手済みの作業を仕上げる起動（起動中の会話からの起動、後任、未開始の候補の切り替え）の間だけ真にする。  pyfltr: allow-comment
+"""着手済みの作業を仕上げる起動（後任、未開始の候補の切り替え、レーンの続きの工程）の間だけ真にする。  pyfltr: allow-comment
+
+起動元の会話の有無では決めない。新しい作業も起動中の会話から起動されるためである。
 
 Claude週次枠が次回リセットより前に尽きる見込みでも、この起動は止めない（`configured_model.claude_quota_block`）。
 """

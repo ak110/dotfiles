@@ -447,7 +447,8 @@ def test_usage_output_includes_claude_quota_guard(
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
     assert (
-        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、手動利用の取り置き=週枠の10%（初回方針）" in lines
+        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
+        "手動利用の取り置き=取り置かない、尽きる見込みの保護=有効（初回方針）" in lines
     )
     assert "Codex 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=取り置かない（初回方針）" in lines
     assert not any(line.startswith("Claude 5時間枠のペース保護") for line in lines)
@@ -491,7 +492,8 @@ def test_usage_output_includes_claude_quota_guard(
     )
     assert (
         "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
-        "手動利用の取り置き=取り置かない（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）" in lines
+        "手動利用の取り置き=取り置かない、尽きる見込みの保護=無効（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）"
+        in lines
     )
 
 
@@ -842,7 +844,7 @@ def test_claude_reserve_temporary_setting_is_limited_to_the_observed_account(tmp
     assert _main(tmp_path, *args, "--until", until) == 0
     assert config_resolution.claude_reserve_threshold() is None
     assert _main(tmp_path, "config", "usage") == 0
-    assert f"取り置かない（一時指定、{until}まで）" in capsys.readouterr().out
+    assert f"尽きる見込みの保護=無効（一時指定、{until}まで）" in capsys.readouterr().out
     monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
     assert _main(tmp_path, "config", "temporary", "show", "--json") == 0
     assert json.loads(capsys.readouterr().out)["effective"][key] == "off"
@@ -887,7 +889,7 @@ def test_claude_reserve_release_keeps_other_temporary_settings(tmp_path, capsys,
     released = {"values": values | {_RESERVE: "off"}, "until": until, "claude_weekly_reserve_until": _RESERVE_UNTIL}
     assert _shown_temporary(tmp_path, capsys) == {"temporary": released, "effective": released["values"]}
     assert config_resolution.claude_reserve_threshold() is None
-    assert f"取り置かない（一時指定、{_RESERVE_UNTIL}まで）" in config_usage.limit_policy_line("claude")
+    assert f"尽きる見込みの保護=無効（一時指定、{_RESERVE_UNTIL}まで）" in config_usage.limit_policy_line("claude")
 
     changed = "2096-01-01T00:00:00+09:00"
     assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "false", "--until", changed) == 0

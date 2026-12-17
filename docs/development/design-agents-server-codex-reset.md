@@ -9,7 +9,7 @@
 
 | エンジン | 止める条件 | 止める範囲 | 判定の実装 |
 | --- | --- | --- | --- |
-| Claude | 上限到達時と、直近の消費速度で次回リセットより前に100%へ達する見込みの場合。見込みで止めるのは、尽きた後に続ける手段（従量課金の週予算の残りかAPIクレジット、工程の候補にある他のエンジン）がなく、着手済みの作業を仕上げる起動（起動中の会話からの起動、後任、未開始の候補の切り替え、レーンの続きの工程、`claude_quota_override`を渡した起動）でもない時だけ。週次枠は取り置かず、閾値も週の経過による解除も持たない。役割名では区別しない。5時間枠は対象外 | サブスクリプションでの新規委譲と、委譲先でcreditsが失敗した後にsubscriptionを選び直す時（再取得せず保存した観測で判定。会話の途中のため仕上げる起動に数える） | `_common/claude_quota_guard.py`、`configured_model.claude_quota_block`、新規は`manager_start.check_claude_quota`、継続は`resume_waits.begin_usage_limit_wait` |
+| Claude | 上限到達時と、直近の消費速度で次回リセットより前に100%へ達する見込みの場合。見込みで止めるのは、尽きた後に続ける手段（従量課金の週予算の残りかAPIクレジット、工程の候補にある他のエンジン）がなく、着手済みの作業を仕上げる起動（後任、未開始の候補の切り替え、レーンの続きの工程、`claude_quota_override`を渡した起動）でもない時だけ。起動元の会話の有無では決めない（新しい作業も起動中の会話から起動されるため）。週次枠は取り置かず、閾値も週の経過による解除も持たない。役割名では区別しない。5時間枠は対象外 | サブスクリプションでの新規委譲と、委譲先でcreditsが失敗した後にsubscriptionを選び直す時（再取得せず保存した観測で判定。会話の途中のため仕上げる起動に数える） | `_common/claude_quota_guard.py`、`configured_model.claude_quota_block`、新規は`manager_start.check_claude_quota`、継続は`resume_waits.begin_usage_limit_wait` |
 | Codex | 期間配分が取り置きを選び、週次の使用率が閾値以上で自動リセットが無効の場合。初回は取り置かない | サブスクリプションでの新規委譲と次のturn | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
 
 Codexでは取り置きの有効・無効によらず、サブスクリプションで起動する新規の委譲（取り置きと同じ対象）の前に観測の上限到達も判定する（`codex_reserve.limit_reached`と`codex_weekly_reserve.reached_limit`）。
