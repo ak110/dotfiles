@@ -422,9 +422,13 @@ class _Run:
 
     def verified(self, written: dict[str, typing.Any]) -> dict[str, typing.Any]:
         """実装か直しの結果を検証に通し、失敗は同じ会話が1回だけ直す。合格した書き込みの工程を返す。  pyfltr: allow-comment"""
-        following = itertools.takewhile(lambda step: step["step"] != "fix", self.steps[self.steps.index(written) + 1 :])
-        repairs = [step for step in following if step["step"] == "repair"]
+        following = self.steps[self.steps.index(written) + 1 :]
+        own = list(itertools.takewhile(lambda step: step["step"] in {"verify", "repair"}, following))
+        repairs = [step for step in own if step["step"] == "repair"]
         repaired = next((step for step in repairs if step["status"] == "done"), None)
+        # 次の工程へ進んだ後の再開では、作業ツリーは後の直しか取り込みの状態なので、合格を取り直さない。  pyfltr: allow-comment
+        if len(own) < len(following):
+            return repaired or written
         # 直しの途中で止まった時は、残った変更があるため検証せずに直しを続ける。  pyfltr: allow-comment
         failure = "" if repairs and repaired is None else self.verify()
         if failure is None:

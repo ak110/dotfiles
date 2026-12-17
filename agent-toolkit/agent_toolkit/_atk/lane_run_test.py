@@ -244,7 +244,7 @@ with pathlib.Path({log!r}).open("a") as stream:
     print(sys.argv[1], file=stream)
 value = pathlib.Path("src/first.py").read_text()
 print("値:", value)
-raise SystemExit(value == "fail\\n")
+raise SystemExit(value == "fail\\n" or pathlib.Path("broken").exists())
 """
 
 
@@ -288,6 +288,41 @@ def test_required_verification_is_repaired_before_review(lane: _Lane) -> None:
     assert "+0" in review["prompt"] and "このHEADで成功した" in review["prompt"]
     # 統合先を取り込んだ候補も、統合の前に検証する。  pyfltr: allow-comment
     assert log.read_text(encoding="utf-8").splitlines() == [base, base, base, target]
+
+
+def test_failure_after_merging_the_target_is_never_repaired(lane: _Lane) -> None:
+    """取り込み後の失敗を再開で直すと、レビューしていない変更が統合される。  pyfltr: allow-comment"""
+    _require_verification(lane)
+    broken = lane.flow.repo / "broken"
+    broken.write_text("1", encoding="utf-8")
+    git_repository.commit_all(lane.flow.repo, "取り込むと検証が失敗する変更")
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+    for _ in range(2):
+        code, out = lane.run()
+        report = _report(out)
+        assert code != 0 and report.blocker is not None
+        assert "工程: integrate。" in report.blocker.detail and "取り込んだ後の検証が失敗" in report.blocker.detail
+        assert len(lane.calls()) == 3
+    broken.unlink()
+    git_repository.commit_all(lane.flow.repo, "統合先を直す")
+    code, out = lane.run()
+    assert code == 0, out
+    assert len(lane.calls()) == 3
+
+
+def test_fix_stopped_after_its_commit_continues_the_fix(lane: _Lane) -> None:
+    """合格済みの実装を検証し直すと、直しの途中の状態を別の直しで上書きする。  pyfltr: allow-comment"""
+    _require_verification(lane)
+    stopped = lane.work("fail\n") | _OVER_BUDGET
+    lane.respond(_RESEARCH, lane.work("0\n"), _REJECT, stopped, lane.work("1\n"), _PASS)
+    code, out = lane.run()
+    assert code != 0 and "工程: fix。" in str(_report(out).blocker)
+    code, out = lane.run()
+    assert code == 0, out
+    assert lane.statuses() == [
+        *(("read", "done"), ("work", "done"), ("verify", "done"), ("review", "done"), ("fix", "failed")),
+        *(("fix", "done"), ("verify", "done"), ("check", "done"), ("integrate", "done")),
+    ]
 
 
 def test_verification_failing_after_repair_is_reported(lane: _Lane) -> None:
