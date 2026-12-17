@@ -5,10 +5,17 @@ import asyncio
 import json
 import os
 import pathlib
+import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import host_observation, service_rpc, service_transport, shared_roots
+from agent_toolkit._agents_server import (
+    host_observation,
+    service_forward_delivery,
+    service_rpc,
+    service_transport,
+    shared_roots,
+)
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import (
@@ -52,6 +59,18 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         print(json.dumps(_tool_definition(tool), ensure_ascii=False, indent=2))
         return 0
     arguments = _load_arguments(args)
+    send_delivery_id: str | None = None
+    send_session_id: str | None = None
+    if tool == "send_message":
+        raw_sid = arguments.get("session_id")
+        if isinstance(raw_sid, str) and raw_sid:
+            send_session_id = raw_sid
+        raw_did = arguments.get("delivery_id")
+        if isinstance(raw_did, str) and raw_did:
+            send_delivery_id = raw_did
+        else:
+            send_delivery_id = f"cli-{uuid.uuid4().hex}"
+            arguments = {**arguments, "delivery_id": send_delivery_id}
     caller = _caller(environment)
     registry = GenerationRegistry(service_transport.namespace(caller))
     try:
@@ -94,6 +113,13 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         print(service_rpc.unsent_call(tool, error).message)
         return 1
     except (OSError, EOFError, RuntimeError, TimeoutError) as error:
+        if tool == "send_message":
+            detail = f"（delivery_id={send_delivery_id}）" if send_delivery_id else ""
+            report_failure(
+                f"{tool}の成否を確定できません{detail}: {type(error).__name__}: {error}",
+                next_action=service_forward_delivery.send_message_uncertain_action(send_delivery_id, send_session_id),
+            )
+            return 1
         report_failure(
             f"{tool}の成否を確定できません: {type(error).__name__}: {error}",
             next_action="同じ操作を直ちに再発行せず、`atk agents list`と`atk agents show <session_id>`で状態を確かめる",

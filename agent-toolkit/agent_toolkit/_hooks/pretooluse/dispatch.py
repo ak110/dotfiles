@@ -108,7 +108,7 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks import (
     tool_input as _hook_tool_input,
 )
-lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
+lazy from agent_toolkit._hooks.agents_server_observations import send_message_delivery_input, start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
 lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite, retained_item_notice
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -490,7 +490,13 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
         )
     launch = check_task_document_launch(tool_name, tool_input)
     if tool_name in _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS:
-        return _check_agents_server_continuation_target(session_id, tool_input, actor=_agent_id.resolve_hook_agent_id(payload))
+        actor = _agent_id.resolve_hook_agent_id(payload)
+        decision = _check_agents_server_continuation_target(session_id, tool_input, actor=actor)
+        if decision.allow and tool_name in _AGENTS_SERVER_SEND_TOOLS and not is_codex_payload(payload):
+            updated = send_message_delivery_input(session_id, tool_input, actor)
+            if updated is not None:
+                return dataclasses.replace(decision, updated_input=updated)
+        return decision
     if tool_name.endswith("__start") and not is_codex_payload(payload):
         updated = start_observation_input(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
         return dataclasses.replace(launch, allow=True, updated_input=updated)

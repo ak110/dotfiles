@@ -147,7 +147,8 @@ class Forwarder:
         self.condition = threading.Condition()
         self.peer: Any = None
         self.pending: dict[str | int, str] = {}
-        self._pending_tool_calls: dict[str | int, tuple[str, bool]] = {}
+        self._pending_tool_calls: dict[str | int, tuple[str, bool, str | None, str | None, str | None]] = {}
+        self._pending_send_deliveries: dict[str, str] = {}
         self.initialize: dict | None = None
         self._pending_initialization: dict[str | int, dict] = {}
         self.initialized = False
@@ -226,7 +227,7 @@ class Forwarder:
                 return True
             expired = [(key, item) for key, item in self.delivery_deadlines.items() if item.at <= time.monotonic()]
             abandoned = [
-                (key, self.pending.pop(key), self._pending_tool_calls.pop(key, (None, False)))
+                (key, self.pending.pop(key), self._pending_tool_calls.pop(key, (None, False, None, None, None)))
                 for key in stale
                 if key in self.pending and key not in self.delivery_deadlines
             ]
@@ -236,7 +237,7 @@ class Forwarder:
                 self.abandoned.add(identifier)
         for identifier, deadline in expired:
             self._expire_delivery(identifier, deadline)
-        for identifier, method, (tool_name, has_start_observation) in abandoned:
+        for identifier, method, (tool_name, has_start_observation, delivery_id, session_id, _fingerprint) in abandoned:
             self.output(
                 service_forward_delivery.stalled_response(
                     identifier,
@@ -246,6 +247,8 @@ class Forwarder:
                     _STALL_SECONDS,
                     tool_name=tool_name,
                     has_start_observation=has_start_observation,
+                    delivery_id=delivery_id,
+                    session_id=session_id,
                 )
             )
         return True
@@ -262,10 +265,12 @@ class Forwarder:
                 return
             self.delivery_deadlines.pop(identifier)
             self.pending.pop(identifier, None)
-            self._pending_tool_calls.pop(identifier, None)
+            tool_info = self._pending_tool_calls.pop(identifier, None)
             self.sent_at.pop(identifier, None)
             self.abandoned.add(identifier)
-        self.output(service_forward_delivery.uncertain_reply(identifier))
+        delivery_id = tool_info[2] if tool_info is not None else None
+        session_id = tool_info[3] if tool_info is not None else None
+        self.output(service_forward_delivery.uncertain_reply(identifier, delivery_id=delivery_id, session_id=session_id))
 
     def _clear_delivery_deadlines(self) -> None:
         for deadline in self.delivery_deadlines.values():
@@ -473,7 +478,35 @@ class Forwarder:
                         and isinstance(arguments.get("start_observation"), str)
                         and bool(arguments["start_observation"].strip())
                     )
-                    self._pending_tool_calls[message["id"]] = (tool_name, has_observation)
+                    delivery_id: str | None = None
+                    session_id: str | None = None
+                    fingerprint: str | None = None
+                    if tool_name == "send_message" and isinstance(arguments, dict):
+                        raw_session_id = arguments.get("session_id")
+                        if isinstance(raw_session_id, str) and raw_session_id:
+                            session_id = raw_session_id
+                        fingerprint = service_forward_delivery.send_message_fingerprint(arguments)
+                        raw_delivery_id = arguments.get("delivery_id")
+                        if isinstance(raw_delivery_id, str) and raw_delivery_id:
+                            delivery_id = raw_delivery_id
+                        else:
+                            delivery_id = (
+                                self._pending_send_deliveries.get(fingerprint) if fingerprint is not None else None
+                            ) or f"fwd-{uuid.uuid4().hex}"
+                            arguments["delivery_id"] = delivery_id
+                        if fingerprint is not None:
+                            self._pending_send_deliveries.pop(fingerprint, None)
+                            self._pending_send_deliveries[fingerprint] = delivery_id
+                            if len(self._pending_send_deliveries) > 128:
+                                oldest = next(iter(self._pending_send_deliveries))
+                                self._pending_send_deliveries.pop(oldest, None)
+                    self._pending_tool_calls[message["id"]] = (
+                        tool_name,
+                        has_observation,
+                        delivery_id,
+                        session_id,
+                        fingerprint,
+                    )
                 self.sent_at[message["id"]] = time.monotonic()
                 if self.target is not None and (timeout := service_forward_delivery.wait_seconds(message)) is not None:
                     identifier = message["id"]
@@ -585,7 +618,7 @@ class Forwarder:
             if "method" not in message and "id" in message:
                 with self.condition:
                     self.pending.pop(message["id"], None)
-                    self._pending_tool_calls.pop(message["id"], None)
+                    tool_info = self._pending_tool_calls.pop(message["id"], None)
                     self.sent_at.pop(message["id"], None)
                     self.progress += 1
                     initialize = self._pending_initialization.pop(message["id"], None)
@@ -605,7 +638,20 @@ class Forwarder:
                     if (deadline := self.delivery_deadlines.pop(message["id"], None)) is not None:
                         deadline.cancel()
                         if time.monotonic() >= deadline.at and deadline.requires_fallback():
-                            message = service_forward_delivery.uncertain_reply(message["id"])
+                            message = service_forward_delivery.uncertain_reply(
+                                message["id"],
+                                delivery_id=tool_info[2] if tool_info is not None else None,
+                                session_id=tool_info[3] if tool_info is not None else None,
+                            )
+                    if (
+                        tool_info is not None
+                        and tool_info[0] == "send_message"
+                        and "error" not in message
+                        and not (isinstance(message.get("result"), dict) and message["result"].get("isError"))
+                    ):
+                        fingerprint = tool_info[4]
+                        if fingerprint is not None and self._pending_send_deliveries.get(fingerprint) == tool_info[2]:
+                            self._pending_send_deliveries.pop(fingerprint, None)
             self.output(message)
             if redirected:
                 with self.condition:

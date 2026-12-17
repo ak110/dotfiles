@@ -134,7 +134,14 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "show": {
         "annotations": {"read_only_hint": True},
         "input_schema": {
-            "properties": {"session_id": {"type": "string"}, "verbose": {"default": False, "type": "boolean"}},
+            "properties": {
+                "delivery_id": {
+                    "anyOf": [{"maxLength": 200, "minLength": 1, "type": "string"}, {"type": "null"}],
+                    "default": None,
+                },
+                "session_id": {"type": "string"},
+                "verbose": {"default": False, "type": "boolean"},
+            },
             "required": ["session_id"],
             "type": "object",
         },

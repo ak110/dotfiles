@@ -46,7 +46,14 @@ def test_cli_passes_mcp_arguments_and_prints_mcp_result(
     assert capsys.readouterr().out == '{"status": "running"}\n'
     operation, payload, timeout = sent[0]
     assert operation == "public_call"
-    assert payload["params"] == {"name": tool, "arguments": arguments}
+    sent_params = payload["params"]
+    assert sent_params["name"] == tool
+    if tool == "send_message":
+        assert isinstance(sent_params["arguments"].get("delivery_id"), str)
+        assert sent_params["arguments"]["delivery_id"].startswith("cli-")
+        assert {k: v for k, v in sent_params["arguments"].items() if k != "delivery_id"} == arguments
+    else:
+        assert sent_params["arguments"] == arguments
     assert payload["caller"]["connection_id"] is None
     root = pathlib.Path(tool_commands.__file__).resolve().parents[2]
     assert payload["caller"]["environment"][delegated_session.CALLER_PLUGIN_ROOT_ENV] == str(root)

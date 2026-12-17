@@ -363,6 +363,77 @@ def _live_child_session_cwds(structured: dict) -> list[tuple[str, str]]:
 
 _START_OBSERVATIONS_KEY = "agents_server_start_observations"
 _PENDING_START_OBSERVATIONS_KEY = "agents_server_pending_start_observations"
+_PENDING_SEND_DELIVERIES_KEY = "agents_server_pending_send_deliveries"
+_SEND_DELIVERY_FINGERPRINT_KEYS = (
+    "session_id",
+    "prompt",
+    "message",
+    "instruction",
+    "extra_params",
+    "supplement",
+    "contract_changes",
+    "new_assignment",
+)
+
+
+def _send_delivery_fingerprint(actor: str, tool_input: dict) -> str | None:
+    target = tool_input.get("session_id")
+    if not isinstance(target, str) or not target:
+        return None
+    canonical = {key: tool_input.get(key) for key in _SEND_DELIVERY_FINGERPRINT_KEYS if tool_input.get(key) is not None}
+    if "message" in canonical and "prompt" not in canonical:
+        canonical["prompt"] = canonical.pop("message")
+    payload = json.dumps({"actor": actor, "input": canonical}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def send_message_delivery_input(session_id: str, tool_input: dict, actor: str) -> dict | None:
+    if not shared_layout.valid_session_id(session_id):
+        return None
+    existing_input = tool_input.get("delivery_id")
+    if isinstance(existing_input, str) and existing_input.strip():
+        return None
+    fingerprint = _send_delivery_fingerprint(actor, tool_input)
+    if fingerprint is None:
+        return None
+    selected_id: str | None = None
+
+    def remember(state: dict) -> dict:
+        nonlocal selected_id
+        pending = state.get(_PENDING_SEND_DELIVERIES_KEY)
+        pending_map = dict(pending) if isinstance(pending, dict) else {}
+        existing = pending_map.get(fingerprint)
+        delivery_id = existing if isinstance(existing, str) and existing else f"hook-{secrets.token_hex(16)}"
+        selected_id = delivery_id
+        pending_map.pop(fingerprint, None)
+        pending_map[fingerprint] = delivery_id
+        state[_PENDING_SEND_DELIVERIES_KEY] = dict(list(pending_map.items())[-128:])
+        return state
+
+    if not update_state(session_id, remember) or selected_id is None:
+        return None
+    return {**tool_input, "delivery_id": selected_id}
+
+
+def _clear_pending_send_delivery(session_id: str, actor: str, tool_input: dict) -> None:
+    fingerprint = _send_delivery_fingerprint(actor, tool_input)
+    observed = tool_input.get("delivery_id")
+
+    def clear(state: dict) -> dict | None:
+        pending = state.get(_PENDING_SEND_DELIVERIES_KEY)
+        if not isinstance(pending, dict):
+            return None
+        updated = {
+            key: value
+            for key, value in pending.items()
+            if key != fingerprint and (not isinstance(observed, str) or value != observed)
+        }
+        if len(updated) == len(pending):
+            return None
+        state[_PENDING_SEND_DELIVERIES_KEY] = updated
+        return state
+
+    update_state(session_id, clear)
 
 
 def _start_request_fingerprint(actor: str, tool_input: dict) -> str:
@@ -769,6 +840,8 @@ def observe_tool(
         _remove_agents_server_session_record(session_id, remote_session_id)
         failure = None
     else:
+        if operation == "send_message":
+            _clear_pending_send_delivery(session_id, owner_agent_id, tool_input)
         failure = _record_agents_server_session_state(
             session_id,
             structured,

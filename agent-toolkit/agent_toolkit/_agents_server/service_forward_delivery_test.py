@@ -98,7 +98,9 @@ def test_send_message_timeout_is_uncertain_and_drops_the_delayed_reply(delivery)
     assert delivery_reply.wait()
     error = observed[0]["error"]
     assert "未確定" in error["message"]
-    assert "再送" in error["data"]["next_action"] and "input_text" in error["data"]["next_action"]
+    assert "delivery_id" in error["data"]
+    assert f"--delivery-id {error['data']['delivery_id']}" in error["data"]["next_action"]
+    assert "atk agents show child" in error["data"]["next_action"]
     receive({"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": {"delivery": "steered"}}})
     assert len(observed) == 1
     assert [item["id"] for item in sent] == [1]

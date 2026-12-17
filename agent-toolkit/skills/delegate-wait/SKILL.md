@@ -141,7 +141,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
   範囲か権限の外なら続行できない理由を委譲元へ返す。
 - 止めるときは対象ごとに根拠を記録する（Claude Codeは`atk run-script record-stall-detection`が終了0を返した対象だけを止められる）。
 - 別の世代やプロセスが所有する対象を処置する前に、委譲先の成果（引き継ぎ記録、結果ファイル、差分）を保全し、自身のMCPの接続先（`list`の`queried_server_instance`、`server_generations`の`queried: true`）を止めない。
-- 追送の`reply_ambiguous`と応答の喪失は再送せず、本書「追送の配送が未確定の場合」で確かめる。
+- 追送の`reply_ambiguous`と応答の喪失は、本書「追送の配送が未確定の場合」で未配送と確定するまで再送しない。
   `kill`・`stop`が管理サービスの無応答で未確定となった場合は、同じ`session_id`へ出し直して確定する。
   `start`が未確定となった場合、PreToolUse hookが`start_observation`を付与・再利用する経路（Claude CodeのMCP `start`）では、同じ入力（同じ呼出主体・同じ引数）で出し直せば先の起動と同じ`session_id`が返り二重に起動しない。
   `atk agents start` CLIやhook非対応のホストなど`start_observation`を引き継がない経路では、同じ`start`を再送せず`atk agents list`で起動有無を確かめる。
@@ -185,7 +185,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 `kill`・`stop`が管理サービスの応答遅延や無応答で未確定となった場合は、同じ`session_id`へ出し直して確定する。
 `start`が未確定となった場合、PreToolUse hookが`start_observation`を引き継ぐ経路（Claude CodeのMCP `start`）では同じ入力で出し直して確定できる（同じ呼出主体・同じ入力なら先の起動と合流し、同じ`session_id`が返る）。
 `atk agents start` CLIやhook非対応のホストなど`start_observation`を引き継がない経路では、同じ`start`を再送せず`atk agents list`で起動有無を確かめる。
-`send_message`など配送が冪等でない要求は再送せず、「追送の配送が未確定の場合」に従う。
+`send_message`が未確定となった場合は、「追送の配送が未確定の場合」の手順で配送IDを照会し、未配送と確認できたら同じ宛先・本文に同じ`delivery_id`を付けて出し直す。
 
 - 停止が要れば、管理サービス自身の記録が示す起動単位（プロセス名や経過時間ではない）で対象を確かめ、停止の認可を得る。
 - 再起動後はホストのMCP接続を更新して同じIDを照会する。
@@ -196,24 +196,29 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 
 ### 追送の配送が未確定の場合
 
-`send_message`の`reply_ambiguous`や応答の喪失は成否不明であり、`show`の`running`や活動の変化を到着とみなさない。
-読取権限のある受信側のセッション記録で、宛先、送信時刻、配送された本文を照合する。
-記録の特定には`atk run-script session-review-prepare -- --agents-session-id <session_id> --conversation-only`を使う。
-出力の`work_dir`直下の`bundle/scope.json`で対象の`records`の`path`を開く。
-整形済みの会話に本文がないことは到着の判定に使わない。
-Codexの原本を読む箇所は`agent-toolkit:query-session-records/references/session-records.md`を参照する。
+`send_message`のtimeout、`reply_ambiguous`、または応答の喪失は成否不明であり、`show`の`running`や活動の変化だけでは到着とみなさない。
 
-- Codexでは、該当する`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` と最後の `</atk-auto>` の間の行を比べる。
-- 比べる本文には、自由文なら元の`prompt`、定型指示なら`instruction`の行の後に元の`extra_params`を送った順で`項目名: 値`として並べた文字列を使う。
-  複数行の値は`項目名:`だけの行の次から各行の前に半角空白2個を付け、`supplement`は前後に空行のある`## 補足`の見出しと本文を含める。
-  作業契約の反映を伴うときは、本文末尾の`kind="work-contract-update"`の生成案内を元の指示と区別する。
-  役割が入力を展開した場合は、`launch_requests_continuation.py`の`continuation_prompt`から組み立てられるときだけ照合する。
-- 対応が一意なら到着（既読ではない）と判定する。
-  タグ外の引用、部分一致、区別できない同文の複数送信、停止後も本文が見つからないことは、未配送の証拠にしない。
-- 不明の指示を照会目的で`send_message`しない。
-  未知の配送IDなら同じIDでも新規配送になる。
-- `atk agents show`で担当と所有を、`atk agents wait`で正式な終了または失敗を確かめる。
-  `wait`の終了結果だけでは当該指示の受理を証明しない。
-  書き込みの解放も「作業ツリーの保護」で確認し、受理の根拠と残る作業から後任の要否を決める。
-  未確定の指示と重複しうる作業は後任へ渡さない。
-  時間の経過や権限拒否を理由に強制停止しない。
+1. 未確定応答に含まれる`delivery_id`を使い、`atk agents show <session_id> --delivery-id <delivery_id>`（またはMCP `show`の`delivery_id`指定）で配送結果（`delivery.mark`）を照会する。
+   - `accepted`: 管理サービスが受理し会話へ渡した。
+     再送せず、`atk agents wait`で結果を待つ。
+   - `not_delivered`: 管理サービスに未到達か、会話へ渡す前に取り消された。
+     同じ宛先・本文に同じ`delivery_id`を付けて`send_message`を出し直す（同じ配送IDなら、届いていた場合も二重に配送されない）。
+   - `reserved`: 管理サービスが配送を処理している。
+     管理サービスが応答を返すようになってから、再度`show --delivery-id`で確かめる。
+   - `unconfirmed`: 会話へ渡した後の受理を確定できなかった。
+     手順2で受信側の記録を照合する。
+2. 配送IDが応答に無い旧版や`unconfirmed`の場合は、読取権限のある受信側のセッション記録で宛先・送信時刻・配送本文を照合する。
+   - 記録の特定には`atk run-script session-review-prepare -- --agents-session-id <session_id> --conversation-only`を使う。
+     出力の`work_dir`直下の`bundle/scope.json`で対象の`records`の`path`を開く。
+   - 整形済みの会話に本文がないことは到着の判定に使わない。
+     Codexの原本を読む箇所は`agent-toolkit:query-session-records/references/session-records.md`を参照する。
+   - Codexでは該当する`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` と最後の `</atk-auto>` の間の行を比べる。
+   - 比べる本文には、自由文なら元の`prompt`、定型指示なら`instruction`の行の後に元の`extra_params`を送った順で`項目名: 値`として並べた文字列を使う。
+     複数行の値は`項目名:`だけの行の次から各行の前に半角空白2個を付け、`supplement`は前後に空行のある`## 補足`を含める。
+   - 対応が一意なら到着（既読ではない）と判定する。
+     タグ外の引用、部分一致、区別できない同文の複数送信、停止後も本文が見つからないことは未配送の証拠にしない。
+3. 状態照会だけを目的に`send_message`を使わない。
+   - `atk agents show`で担当と所有を、`atk agents wait`で正式な終了または失敗を確かめる。
+   - 書き込みの解放も「作業ツリーの保護」で確認し、受理の根拠と残る作業から後任の要否を決める。
+     未確定の指示と重複しうる作業は後任へ渡さない。
+     時間の経過や権限拒否を理由に強制停止しない。

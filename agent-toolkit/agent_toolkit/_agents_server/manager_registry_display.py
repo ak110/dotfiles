@@ -3,7 +3,14 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from agent_toolkit._agents_server import manager_registry_restore, owner_lost, result_projection, session_listing, state
+from agent_toolkit._agents_server import (
+    delivery_records,
+    manager_registry_restore,
+    owner_lost,
+    result_projection,
+    session_listing,
+    state,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import listed_public_session
 from agent_toolkit._agents_server.state import (
@@ -18,6 +25,16 @@ from agent_toolkit._common.next_action import ActionableError
 
 
 class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
+    _delivery_store: delivery_records.DeliveryRecords | None = None
+
+    def _deliveries(self) -> delivery_records.DeliveryRecords:
+        if self._delivery_store is None:
+            writer = self._status_writer
+            self._delivery_store = delivery_records.DeliveryRecords.under(
+                None if writer is None else writer.root_session_id, None if writer is None else writer.state_root
+            )
+        return self._delivery_store
+
     async def list_sessions(self, *, include_terminated: bool = False) -> dict[str, Any]:
         """保持中のsessionを開始時刻順の公開項目へ射影する。
 
@@ -157,7 +174,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         except OSError, ValueError:
             return None
 
-    async def show_session(self, session_id: str, *, verbose: bool = False) -> dict[str, Any]:
+    async def show_session(self, session_id: str, *, verbose: bool = False, delivery_id: str | None = None) -> dict[str, Any]:
         session: SessionState | SessionResumeState | None = self.sessions.get(session_id)
         if session is None and session_id in self._pending_resumes:
             session = self._pending_resumes[session_id].state
@@ -290,6 +307,8 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         if registry_resolved or isinstance(session, RegistryResumeState):
             # 自プロセスが起動していないsessionの通知は、委譲元のサーバーが替わると旧ルートに残るため併せて回収する。
             response = self._deliver_notices(response, await self._read_registry_notices(session_id))
+        if delivery_id is not None:
+            response["delivery"] = await run_file_operation(self._deliveries().lookup, session_id, delivery_id)
         return response
 
     async def _owner_lost_show_response(self, diagnosis: owner_lost.OwnerLost, *, verbose: bool) -> dict[str, Any]:
