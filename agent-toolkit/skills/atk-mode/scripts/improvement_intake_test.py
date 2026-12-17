@@ -139,3 +139,161 @@ def test_list_shows_capture_and_decision_times(tmp_path, monkeypatch, capsys):
     assert rows[identifier]["captured_at"] == "2026-12-10T10:00:00+09:00"
     assert rows[identifier]["decision"]["decided_at"] == "2026-12-10T12:00:00+09:00"
     assert rows["legacy"]["captured_at"] is None and rows["legacy"]["decision"]["decided_at"] is None
+
+
+def test_waiting_conditions_and_recorded_event_are_read_without_changing_the_decision(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    path = tmp_path / "improvement-intake.json"
+    report = {"target_repo": "github.com/example/repo"}
+    path.write_text(json.dumps({key: {"report": report} for key in ("event", "past", "future", "unset")}), encoding="utf-8")
+
+    def command(*args):
+        assert improvement_intake.main(list(args)) == 0
+        return json.loads(capsys.readouterr().out)
+
+    def decide(key, *options):
+        return command("decide", "--id", key, "--status", "waiting", "--reason", "根拠", *options)
+
+    generation = decide("event", "--review-event", "mr:project/42")["reconsideration"]["generation"]
+    decide("past", "--review-at", "2000-01-01T00:00:00Z")
+    decide("future", "--review-at", "2090-01-01T00:00:00+09:00")
+    decide("unset")
+
+    def listed():
+        return {row["id"]: row for row in command("list", "--undecided")}
+
+    assert {row: item["reconsideration_state"] for row, item in listed().items()} == {
+        "event": "pending",
+        "past": "ready",
+        "future": "pending",
+        "unset": "unset",
+    }
+    assert listed()["past"]["decision"]["reconsideration"] == {"kind": "time", "at": "2000-01-01T00:00:00+00:00"}
+    record = ("record-event", "--id", "event", "--generation", generation, "--event", "mr:project/42")
+    command(*record, "--evidence", "audit:123")
+    first = listed()["event"]["decision"]["reconsideration"]
+    assert first["evidence"] == "audit:123"
+    assert command(*record, "--evidence", "audit:124")["reconsideration"] == first
+    assert decide("event")["reconsideration"] == first
+    assert decide("event", "--review-event", "mr:project/42")["reconsideration"] == first
+    event = listed()["event"]
+    assert event["reconsideration_state"] == "ready"
+    assert event["decision"]["status"] == "waiting" and event["decision"]["wi"] is None
+    assert event["decision"]["reconsideration"] == first
+    decide("event", "--review-event", "mr:project/43")
+    assert listed()["event"]["reconsideration_state"] == "pending"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["record-event", "--id", "two", "--generation", "a" * 32, "--event", "mr:project/42", "--evidence", "audit:123"],
+        ["record-event", "--id", "one", "--generation", "a" * 32, "--event", "mr:project/42", "--evidence", "根拠の本文"],
+        ["decide", "--id", "one", "--status", "discarded", "--reason", "根拠", "--review-event", "mr:project/42"],
+        ["decide", "--id", "one", "--status", "waiting", "--reason", "根拠", "--review-at", "2026-12-17T10:00:00"],
+    ],
+)
+def test_invalid_reconsideration_is_rejected_before_any_record_is_written(tmp_path, monkeypatch, capsys, args):
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    report = {"target_repo": "github.com/example/repo"}
+    records = {
+        key: {
+            "report": report,
+            "decision": {
+                "status": "waiting",
+                "wi": None,
+                "reconsideration": {"kind": "event", "event": incident, "generation": "a" * 32},
+            },
+        }
+        for key, incident in (("one", "mr:project/42"), ("two", "mr:project/43"))
+    }
+    path = tmp_path / "improvement-intake.json"
+    before = json.dumps(records)
+    path.write_text(before, encoding="utf-8")
+    assert improvement_intake.main(args) == 2
+    assert "完了できない" in capsys.readouterr().err
+    assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("replacement", ["different_event", "closed"])
+def test_stale_event_cannot_set_a_reopened_wait_even_with_the_same_clock_and_identifier(
+    tmp_path, monkeypatch, capsys, replacement
+):
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(improvement_intake, "_now", lambda: "2026-12-17T10:00:00Z")
+    path = tmp_path / "improvement-intake.json"
+    path.write_text('{"same":{"report":{"target_repo":"github.com/example/repo"}}}', encoding="utf-8")
+
+    def decide(*options):
+        assert improvement_intake.main(["decide", "--id", "same", "--reason", "根拠", *options]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    event = ("--status", "waiting", "--review-event", "mr:project/42")
+    first = decide(*event)
+    if replacement == "closed":
+        decide("--status", "discarded")
+    else:
+        decide("--status", "waiting", "--review-event", "mr:project/43")
+    reopened = decide(*event)
+    old_generation = first["reconsideration"]["generation"]
+    current_generation = reopened["reconsideration"]["generation"]
+    assert reopened["decided_at"] == first["decided_at"] and old_generation != current_generation
+
+    record = ["record-event", "--id", "same", "--event", "mr:project/42", "--evidence", "audit:123", "--generation"]
+    before = path.read_bytes()
+    assert improvement_intake.main([*record, old_generation]) == 2
+    assert "世代が一致しない" in capsys.readouterr().err and path.read_bytes() == before
+    assert improvement_intake.main([*record, current_generation]) == 0
+    assert json.loads(capsys.readouterr().out)["reconsideration"]["generation"] == current_generation
+
+
+def test_bulk_decide_returns_each_effective_condition_when_preserved_conditions_differ(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
+    path = tmp_path / "improvement-intake.json"
+    records = {key: {"report": {"target_repo": "github.com/example/repo"}} for key in ("one", "two")}
+    path.write_text(json.dumps(records), encoding="utf-8")
+    for key, event in (("one", "mr:project/42"), ("two", "mr:project/43")):
+        assert (
+            improvement_intake.main(["decide", "--id", key, "--status", "waiting", "--reason", "根拠", "--review-event", event])
+            == 0
+        )
+    capsys.readouterr()
+    assert improvement_intake.main(["decide", "--id", "one", "--id", "two", "--status", "waiting", "--reason", "追記"]) == 0
+    outcome = json.loads(capsys.readouterr().out)
+    effective = {key: item["decision"]["reconsideration"] for key, item in json.loads(path.read_text(encoding="utf-8")).items()}
+    assert "reconsideration" not in outcome and outcome["reconsiderations"] == effective
+
+
+@pytest.mark.parametrize(
+    ("option", "repeat"),
+    [
+        ("--id", "two"),
+        ("--generation", "b" * 32),
+        ("--event", "mr:project/43"),
+        ("--evidence", "audit:456"),
+        ("--id", "one"),
+    ],
+)
+def test_record_event_refuses_repeated_singleton_options_before_opening_storage(monkeypatch, capsys, option, repeat):
+    def forbidden():
+        pytest.fail("重複のある入力を保存先へ渡さない")
+
+    monkeypatch.setattr(improvement_intake, "state_dir", forbidden)
+    args = [
+        "record-event",
+        "--id",
+        "one",
+        "--generation",
+        "a" * 32,
+        "--event",
+        "mr:project/42",
+        "--evidence",
+        "audit:123",
+        f"{option}={repeat}",
+    ]
+    with pytest.raises(SystemExit) as exc:
+        improvement_intake.main(args)
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert f"{option}は1回だけ指定する" in captured.err
