@@ -48,7 +48,8 @@ atk run-script multi-turn-trials -- run --engine claude --workspace <公開素�
 1回の起動が1ターンで、2ターン目以降は前の出力の`session`を`--resume`へ渡し、同じ`--record`へ追記する。
 モデルと推論強度は`--model`と`--effort`で指定する。
 `run`は評価対象の終了まで戻らない同期の起動で、`atk agents wait`では待たない。
-Codexは書込を作業領域に限るsandboxで起動する。
+Codexは書込を作業領域に限るsandboxで起動し、agents_serverの担当操作（`start`など7操作）を`disabled_tools`で無効化する。
+起動前に反映を確かめ、状態の照会は残す。
 ClaudeはOSの仕組みで書込範囲を限れないため、作業領域の外を指す編集とBashの書込に加え、書込先を静的に確かめられないBash（インタープリタやビルドツールの実行、展開を含む書込先など）をhookで拒否する。
 評価対象が実在の担当を動かさないよう、Claudeでは担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）も同じhookで拒否し、状態の照会はできる。
 試行の制限はユーザーの許可では解除できない。

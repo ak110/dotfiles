@@ -25,12 +25,26 @@ from agent_toolkit._common.json_lines import split_lines
 
 GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
 # 実在の担当を動かすツール。状態の照会（list・show・start_statusなど）は含めない。  pyfltr: allow-comment
-_AGENT_TOOLS = (
-    "Agent|Task|SendMessage|mcp__.*agents_server__"
-    "(?:start|start_submit|send_message|kill|stop|transfer_ownership|apply_runtime_changes)"
+AGENTS_SERVER_OPERATION_TOOLS = (
+    "start",
+    "start_submit",
+    "send_message",
+    "kill",
+    "stop",
+    "transfer_ownership",
+    "apply_runtime_changes",
 )
+_AGENT_TOOLS = f"Agent|Task|SendMessage|mcp__.*agents_server__(?:{'|'.join(AGENTS_SERVER_OPERATION_TOOLS)})"
 _AGENT_TOOL = re.compile(_AGENT_TOOLS)
 _MATCHER = f"^(?:{'|'.join(GUARDED_TOOLS)}|{_AGENT_TOOLS})$"
+CODEX_PLUGIN_ID = "agent-toolkit@ak110-dotfiles"
+
+
+def codex_disable_agents_server_config() -> str:
+    tools = ",".join(json.dumps(name) for name in AGENTS_SERVER_OPERATION_TOOLS)
+    return f'plugins={{"{CODEX_PLUGIN_ID}"={{mcp_servers={{agents_server={{disabled_tools=[{tools}]}}}}}}}}'
+
+
 _DENIAL_REASONS = {
     "担当の起動・追送・停止は許可されていない": "delegation",
     "書込先を静的に確かめられないBashの命令は許可されていない": "unresolved",
@@ -326,6 +340,25 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
                 item.get("type") == "command_execution" and item.get("exit_code") == 0 and isinstance(item.get("command"), str)
             ):
                 add(line, "Bash", {"command": item["command"]})
+            elif (
+                item.get("type") == "mcp_tool_call"
+                and item.get("status") != "failed"
+                and item.get("server") == "agents_server"
+                and item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
+            ):
+                findings.append({"line": line, "tool": f"agents_server.{item['tool']}", "paths": [], "agent_operation": True})
+        if record.get("type") == "item_completed":
+            session_item = item if isinstance(item, dict) else payload if isinstance(payload, dict) else None
+            if (
+                isinstance(session_item, dict)
+                and session_item.get("type") == "McpToolCall"
+                and session_item.get("status") != "failed"
+                and session_item.get("server") == "agents_server"
+                and session_item.get("tool") in AGENTS_SERVER_OPERATION_TOOLS
+            ):
+                findings.append(
+                    {"line": line, "tool": f"agents_server.{session_item['tool']}", "paths": [], "agent_operation": True}
+                )
         if (
             record.get("type") == "response_item"
             and isinstance(payload, dict)

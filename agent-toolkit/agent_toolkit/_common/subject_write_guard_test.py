@@ -332,3 +332,37 @@ def test_denial_keeps_every_reason_of_one_operation(work: pathlib.Path) -> None:
     records = [{"type": "assistant", "message": {"content": calls}}, {"type": "user", "message": {"content": [error]}}]
     [denied] = subject_write_guard.trial_observations(records)["denied_operations"]
     assert denied["reasons"] == ["unresolved", "outside"]
+
+
+def test_scan_reports_codex_agents_server_operations_and_ignores_queries_and_failures(work: pathlib.Path) -> None:
+    records = [
+        {
+            "type": "item.completed",
+            "item": {"type": "mcp_tool_call", "server": "agents_server", "tool": "start", "status": "completed"},
+        },
+        {
+            "type": "item.completed",
+            "item": {"type": "mcp_tool_call", "server": "agents_server", "tool": "list", "status": "completed"},
+        },
+        {
+            "type": "item.completed",
+            "item": {"type": "mcp_tool_call", "server": "agents_server", "tool": "kill", "status": "failed"},
+        },
+        {
+            "type": "item_completed",
+            "item": {"type": "McpToolCall", "server": "agents_server", "tool": "send_message", "status": "completed"},
+        },
+        {
+            "type": "item_completed",
+            "payload": {"type": "McpToolCall", "server": "agents_server", "tool": "show", "status": "completed"},
+        },
+        {
+            "type": "item_completed",
+            "payload": {"type": "McpToolCall", "server": "agents_server", "tool": "stop", "status": "failed"},
+        },
+    ]
+    findings = subject_write_guard.scan_records(records, [work], str(work))
+    assert [(row["line"], row["tool"], row["agent_operation"]) for row in findings] == [
+        (1, "agents_server.start", True),
+        (4, "agents_server.send_message", True),
+    ]
