@@ -46,7 +46,7 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
 | 改善点の受付 | 件数と確認できた最早の見直し時刻は`atk wi process-loop status`の「改善点の受付」を読む。見直し時刻に未確認があれば、表示された時刻を全件の最早とみなさない。個々の理由・滞留を確かめるときは`atk run-script improvement-intake -- list --undecided`を読む（処置がないか保留の受付だけ。全リポジトリが対象）。保留の滞留は`captured_at`を持つ行だけ、その時刻（処置の時刻は`decision.decided_at`）から数え、`captured_at`が`null`の行（時刻の記録を始める前の受付）は滞留時間を未計測として別に数え、短い滞留と見なさない。処置済みの根拠を読む時と、改善点が受付に記録されたかを照合するときは`--undecided`を外す |
 | 伝言と担当の返却 | private-notesの`process-loop/messages/`（`/intervene`経由の伝言）、`process-loop/marks/<伝言のファイル名の拡張子を除いた名前>/`（配達の印。委譲された監査役は`tell --status`を使えない。有効なのは共有されたprivate-notesの履歴で最初に追加された印だけ。先頭が`withdrawn-*.json`なら取り下げで届かず、`delivered-<スーパーバイザーの会話ID>.json`ならそのスーパーバイザーが引き受けた印で、オーケストレーターが読んだ証拠ではない）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ）。配送は印とオーケストレーターの会話のturnで確かめ、読めなければ未確認とする |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
-| レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンと直近3時間に統合したレーンごとのWI件数、段階の時刻と所要、統合準備から統合までの待ち、統合許可・統合時検証の失敗・実行レビューの回数）、`atk lane delete --list --summary`（全セッションの割当を1件1行のJSONで読み、削除しない）、各登録の`reports/`を確認する。要約には`display_lane`・`integration_phase`・`recovered`・`delete_action`・`reason`などがある。`atk lane delete`は`--json`を受け付けないため付けない |
+| レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンと直近3時間に統合したレーンごとのWI件数、段階の時刻と所要、統合準備から統合までの待ち、統合許可・統合時検証の失敗・実行レビューの回数）、`atk lane delete --list --summary`（全セッションの割当ごとに1行のJSONを読み、削除しない。読めなかった登録もエラーの行で示す）、各登録の`reports/`を確認する。要約には`display_lane`・`integration_phase`・`recovered`・`delete_action`・`reason`などがある。`atk lane delete`は`--json`を受け付けないため付けない |
 | WI | 件数は`atk wi list --skip-pull --count`に`--state`・`--type`・`--merge-branch`を付けて数え、個々の項目は条件を付けた`atk wi list --skip-pull --summary-only`で読む。`has_merge_branch`が要るときだけ条件を付けた`atk wi list --skip-pull --jsonl`を読む。本文を探すときは`atk wi grep --skip-pull --state all -F "<検索語>"`、個別に読むときは`atk wi show <ファイル名> --skip-pull`を使う。手元の同期済みのキューを読み、最新の状態を確認できなければ未確認とする。 |
 | ユーザーの環境への反映 | `atk serve versions`、`update-dotfiles logs`、状態ディレクトリの`sync-report.json`・`update-failures.json`、`git -C <dotfilesの主作業ツリー> log origin/develop`とCIの結果（`gh run list -R <dotfilesのGitHubのowner/repo> --branch develop`。runの実行中に失敗したjobとそのログは`agent-toolkit:publish-changes/references/ci.md`「失敗ログ取得の例」の手段で取る） |
 | 担当の会話 | `atk agents list --include-terminated`で一覧し、必要な会話だけ`atk agents logs`で読む |
@@ -129,6 +129,9 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
    他のホストの状態は、オーケストレーターや公開担当の報告に書かれた範囲で判定し、読めないものは`点検できなかった範囲`へ書く。
 5. 古いファイル・worktree・複製の蓄積と、交代。
    片付いていないレーンの点検では、`atk lane delete --list --summary`の登録数と、そのうち`integration_phase`が`finalized`の数を前回と比べる。
+   終了1でも、削除の可否だけが不明なら、読み取れた登録と段階を数える。
+   `reason`が登録の読み取り失敗を示す行は数えず、判明分と未確認の範囲を分けて報告する。
+   今回か前回の総数が不明な項目は、増減を判定しない。
    `git -C <対象リポジトリの主作業ツリー> worktree list`の残り、状態ディレクトリの古い記録（`events/`、plugin-rootの複製など）の件数と最古の時刻も前回と比べる。
    `state.json`の`orchestrators`から前回より後の交代の回数と理由を数え、異常終了による交代が続いていないか、配布物の更新ごとに`uv`の入れ子が増えていないか（`ps -o pid,ppid,args`でスーパーバイザーの祖先をたどる）を確かめる。
 6. 無駄。
