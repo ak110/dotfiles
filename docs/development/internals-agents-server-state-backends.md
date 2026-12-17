@@ -5,7 +5,8 @@
 共有サービスでは`_common/runtime_environment.py`の`CallerContext`が呼び出し元の環境・cwd・親settingsを非永続で保持する。
 本書の会話contextは、共有サービスが委譲元の会話ID（親）ごとに持つ管理状態（`_agents_server/service_context.py`の`Conversation`）を指し、その会話の`CallerContext`と委譲先の管理を含む。
 会話の隔離にはbackend生成、設定解決、非同期タスクとfile operationへの明示的な束縛を使い、`os.environ`は保持する。
-同じ会話はcontextを引き継ぎ、別会話の認証・設定・クレジット不足の観測とは分離する。
+同じ会話はcontextを引き継ぎ、別会話の認証・設定とは分離する。
+クレジット不足の観測は、接続順の判定に限り別会話とも期限まで共有する（下の表）。
 不足値は同じ呼び出し元から再提供を受け取り、認証値は世代登録・ログ・再開情報への保存対象から除外する。
 制御所有の移譲後もraw SDK・App Serverは元世代の資源とし、新世代が生イベントを解釈する。
 子・バックグラウンドタスクが終了した次の本来入力で通常releaseし、新しい接続のresumeへ移る。
