@@ -374,8 +374,9 @@ def test_linux_counters_attribute_short_threads_and_reaped_children(tmp_path, ac
     size = 32 * 1024**2
     data.write_bytes(b"\0" * size)
     measured = subprocess.run(
-        [sys.executable, "-c", _MEASURE_READS, str(data), *actions], capture_output=True, text=True, check=True, timeout=60
+        [sys.executable, "-c", _MEASURE_READS, str(data), *actions], capture_output=True, text=True, check=False, timeout=60
     )
+    assert measured.returncode == 0, measured.stderr
     result = json.loads(measured.stdout)
     assert result["without_children"] == service_reads
     own, unattributed = result["own"], result["unattributed"]
@@ -385,6 +386,33 @@ def test_linux_counters_attribute_short_threads_and_reaped_children(tmp_path, ac
     else:
         assert own + unattributed >= size * len(actions)
         assert unattributed >= size, "子の読み取りを本体へ足さない"
+
+
+def _io_text(read_count: int, read_bytes: int) -> bytes:
+    return f"rchar: {read_bytes}\nwchar: 0\nsyscr: {read_count}\nsyscw: 0\n".encode()
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError, ProcessLookupError, PermissionError])
+@pytest.mark.parametrize("file", ["io", "children"])
+def test_thread_io_treats_exiting_thread_as_gone(tmp_path, monkeypatch, error, file):
+    for tid, read_bytes in (("1", 100), ("2", 50)):
+        (tmp_path / "task" / tid).mkdir(parents=True)
+        (tmp_path / "task" / tid / "io").write_bytes(_io_text(1, read_bytes))
+        (tmp_path / "task" / tid / "children").write_bytes(b"")
+    (tmp_path / "io").write_bytes(_io_text(2, 150))
+    failing = tmp_path / "task" / "2" / file
+    original = service_load.pathlib.Path.read_bytes
+
+    def read_bytes(path):
+        if path == failing:
+            raise error
+        return original(path)
+
+    monkeypatch.setattr(service_load.pathlib.Path, "read_bytes", read_bytes)
+    own, whole, alive = service_load._LinuxThreadIO(tmp_path)()
+    assert own == ((1, 0, 100, 0) if file == "io" else (2, 0, 150, 0))
+    assert whole == (2, 0, 150, 0)
+    assert alive is None, "消えたスレッドの子の有無は分からない"
 
 
 class _Orchestrator:
