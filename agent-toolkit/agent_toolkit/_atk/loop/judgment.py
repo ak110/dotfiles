@@ -68,9 +68,13 @@ def lanes() -> frozenset[str] | None:
     return None if wis is None else frozenset(wis)
 
 
-def _current_record(directory: pathlib.Path, session_id: str | None) -> dict[str, Any]:
+def require_current(directory: pathlib.Path, session_id: str | None) -> None:
     if state_file.current(directory, session_id) is None:
         raise ValueError("判断の記録は現在のオーケストレーターの会話から行う")
+
+
+def _current_record(directory: pathlib.Path, session_id: str | None) -> dict[str, Any]:
+    require_current(directory, session_id)
     record = read_judgment(directory / "judgment.json")
     if record is None:
         raise ValueError("現在の判断記録を読み取れない")

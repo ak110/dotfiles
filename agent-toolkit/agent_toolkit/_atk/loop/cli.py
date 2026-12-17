@@ -1,6 +1,6 @@
 """`atk wi process-loop`のスーパーバイザーの操作。  pyfltr: allow-comment
 
-`run`・`status`・`snapshot`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
+`run`・`status`・`snapshot`・`candidates`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
 """
 
 from __future__ import annotations
@@ -30,13 +30,14 @@ from agent_toolkit._atk.loop import (
     periodic,
     report_history,
     runner,
+    selection,
     service,
     sessions,
     snapshot,
     state_file,
     supervisor_records,
 )
-from agent_toolkit._atk.wi import formatters, lease
+from agent_toolkit._atk.wi import formatters, lease, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common import private_notes as notes_location
@@ -689,8 +690,9 @@ def cmd_stop() -> int:
 def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "field",
-        choices=("lane-reason", "directive", "report"),
-        help="レーンを増やさない理由、交代の後も有効な判断（directive）、画面への点検報告（report）",
+        choices=("lane-reason", "directive", "report", "selection"),
+        help="レーンを増やさない理由、交代の後も有効な判断（directive）、画面への点検報告（report）、"
+        "割り当てなかったWIごとの判断（selection）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
     value.add_argument(
@@ -698,7 +700,7 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
         help="lane-reasonかdirectiveの短い本文。directiveは記録を足し、取り消しに使うIDを示す。--replaceと併せると既存の判断を置き換える",
     )
     parser.add_argument("--checked-at", help="reportの点検時刻（時差付きISO 8601）。再試行は同じ時刻を使う")
-    value.add_argument("--file", type=pathlib.Path, help="reportのMarkdown本文（UTF-8、8000文字以内）")
+    value.add_argument("--file", type=pathlib.Path, help="reportのMarkdown本文（UTF-8、8000文字以内）か、selectionのJSON")
     value.add_argument("--clear", action="store_true", help="記録を取り消す。directiveは--idで指した1件を外す")
     parser.add_argument("--id", dest="directive_id", help="--clearで外すdirectiveのID（dir-<番号>）")
     parser.add_argument(
@@ -743,8 +745,23 @@ def cmd_judgment(args: argparse.Namespace) -> int:
                 source="process-loop-report-format",
             )
         return 0
+    if args.field == "selection":
+        if not args.file or args.checked_at is not None or args.directive_id is not None or args.replace_id is not None:
+            outcome.report_failure(
+                "selectionは--fileだけを指定する",
+                next_action="--file <JSON>だけを渡して再実行する。記録を取り消すWIは、JSONの値を空にする",
+            )
+            return USAGE_ERROR
+        try:
+            values = selection.parse_input(args.file.read_text(encoding="utf-8"))
+            written, removed = selection.judge(runner.root(), _own_session(), values)
+        except selection.InvalidInput as error:
+            outcome.report_failure(str(error), next_action=error.next_action)
+            return USAGE_ERROR
+        outcome.report_success(f"選定の判断を{written}件記録し、{removed}件を消した。atk wi process-loop candidatesの表に載る")
+        return 0
     if args.file is not None or args.checked_at is not None:
-        raise ValueError("--fileと--checked-atはreportだけに使う")
+        raise ValueError("--fileはreportとselection、--checked-atはreportだけに使う")
     text = "" if args.clear else args.text.strip()
     if not text and not args.clear:
         raise ValueError("判断の本文を指定するか、--clearで記録を取り消す")
@@ -812,6 +829,44 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     """process-loopの処理量・滞留・レーン・負荷のスナップショットを出力する。  pyfltr: allow-comment"""
     data = snapshot.collect()
     print(snapshot.dumps_json(data) if args.json else snapshot.format_text(data))
+    return 0
+
+
+def build_candidates_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--pull", action="store_true", help="private-notesを取得してから表示する")
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        dest="show_all",
+        help="全件を表題付きで出す（省略時は、会話で最初の表では一部の表題を、2回目からは変わらない候補を省く）",
+    )
+
+
+def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
+    """未割当の選定候補を、前回の判断とともに1件1行で出力する。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.wi import listing  # noqa: PLC0415
+
+    notes = wi_sync.ensure_environment(home)
+    listing.refresh(notes, skip_pull=False, force_pull=args.pull)
+    snapshots = listing_candidates.configured_repo_snapshot(notes)
+    if not snapshots:
+        outcome.report_warning("巡回の対象として登録したリポジトリがない", next_action="atk config repos listで登録を確かめる")
+    lanes = judgment.lane_wis()
+    if lanes is None:
+        outcome.report_warning(
+            "レーンの登録を読めないため、割り当て済みのWIも表に含めた",
+            next_action="atk lane listで割り当て済みのWIを確かめてから割り当てる",
+        )
+    print(
+        selection.table(
+            runner.root(),
+            _own_session(),
+            snapshots,
+            frozenset().union(*(lanes or {}).values()),
+            datetime.datetime.now().astimezone(),
+            show_all=args.show_all,
+        )
+    )
     return 0
 
 

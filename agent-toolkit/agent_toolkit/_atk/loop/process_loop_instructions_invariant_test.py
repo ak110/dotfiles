@@ -65,7 +65,7 @@ def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
 def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> None:
     queue = next(job for job in periodic.JOBS if job.key == "queue")
     line = supervisor_lines.periodic_line(queue, None)
-    assert "atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pullで" in line
+    assert "atk wi process-loop candidates --pullで" in line
     assert "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う" in line
     assert "割り当てる" not in line
     assert line.endswith("atk wi process-loop periodic-done queueで記録する。")

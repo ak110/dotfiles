@@ -1,0 +1,254 @@
+"""選定の候補の表と、割り当てなかったWIの判断の記録。  pyfltr: allow-comment
+
+オーケストレーターが交代しても仕分けをやり直さずに済むよう、判断と理由をWIごとに残し、候補の表に並べて出す。
+判断は後任の作業契約に載せず、表を出したときだけ読む。件数が増えても会話の費用を増やさないためである。
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import hashlib
+import json
+import pathlib
+import time
+from collections.abc import Collection, Mapping
+
+from agent_toolkit._atk.loop import judgment, state_file
+from agent_toolkit._atk.wi import filters, lease, sections
+from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
+from agent_toolkit._atk.wi.entry_text import parse_frontmatter
+from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
+from agent_toolkit._common import display_time
+from agent_toolkit._common.atomic_file import atomic_write
+
+NAME = "selection.json"
+TEXT_LIMIT = 60
+OLDEST_LIMIT = 10
+"""判断が記録のとおりの行のうち、既定の表に表題付きで出す、古い方からの件数。  pyfltr: allow-comment
+
+表は会話に残り、後の応答のたびに読み直される。表題を省いた残りも、判断とファイル名は全件を出す。
+省いた件数だけを示すと、着手できるWIや条件が満たされたWIを見落とすためである。
+"""
+WAITING = "先行WI待ち"
+LEGEND = "印: 〔新〕判断の記録がない、〔変〕判断の後に本文が変わった、〔済〕判断の後に本文は変わっていない"
+
+
+class InvalidInput(ValueError):
+    """記録できない入力と、直し方。  pyfltr: allow-comment"""
+
+    def __init__(self, message: str, *, next_action: str) -> None:
+        super().__init__(message)
+        self.next_action = next_action
+
+
+@dataclasses.dataclass(frozen=True)
+class Judged:
+    text: str
+    at: float
+    digest: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Record:
+    session: str = ""
+    """最後に表を出したオーケストレーターの会話。  pyfltr: allow-comment"""
+    seen: dict[str, str] = dataclasses.field(default_factory=dict)
+    """最後に出した表の時点の、候補の本文のダイジェスト。  pyfltr: allow-comment"""
+    shown: dict[str, str] = dataclasses.field(default_factory=dict)
+    """最後に出した表の、未割当の候補の区別（先行WI待ちなど）。  pyfltr: allow-comment"""
+    judged: dict[str, Judged] = dataclasses.field(default_factory=dict)
+
+
+def read(directory: pathlib.Path) -> Record:
+    """読めない記録は無いものとして扱う（本文を読み直せば判断を作り直せる）。  pyfltr: allow-comment"""
+    try:
+        value = json.loads((directory / NAME).read_text(encoding="utf-8"))
+        return Record(
+            str(value["session"]),
+            {str(name): str(digest) for name, digest in value["seen"].items()},
+            {str(name): str(labels) for name, labels in value["shown"].items()},
+            {
+                str(name): Judged(str(row["text"]), float(row["at"]), str(row["digest"]))
+                for name, row in value["judged"].items()
+            },
+        )
+    except OSError, ValueError, AttributeError, KeyError, TypeError:
+        return Record()
+
+
+def _write(directory: pathlib.Path, record: Record) -> None:
+    atomic_write(directory / NAME, json.dumps(dataclasses.asdict(record), ensure_ascii=False))
+
+
+def _digest(text: str) -> str:
+    """状態や依存だけの変更を本文の変更と数えないよう、frontmatterを除いて求める。  pyfltr: allow-comment"""
+    parsed = parse_frontmatter(text)
+    return hashlib.sha256((text if parsed is None else parsed[1]).encode()).hexdigest()
+
+
+def parse_input(text: str) -> dict[str, str]:
+    try:
+        value = json.loads(text)
+    except ValueError:
+        value = None
+    if not isinstance(value, dict) or not value or any(not isinstance(item, str) for item in value.values()):
+        raise InvalidInput(
+            "判断は、WIのファイル名をキー、本文を値とするJSONオブジェクトで渡す",
+            next_action='--fileの中身を{"<WIのファイル名>": "<判断>"}の形に直して再実行する',
+        )
+    return {name: item.strip() for name, item in value.items()}
+
+
+def judge(directory: pathlib.Path, session_id: str | None, values: Mapping[str, str]) -> tuple[int, int]:
+    """判断をまとめて書き、記録した件数と消した件数を返す。1件でも不正なら何も書かない。  pyfltr: allow-comment"""
+    judgment.require_current(directory, session_id)
+    record = read(directory)
+    problems = []
+    for name, text in values.items():
+        if name not in record.shown:
+            problems.append(f"{name}: 最後に出した候補の表にない")
+        if len(text) > TEXT_LIMIT:
+            problems.append(f"{name}: {len(text)}文字ある（{TEXT_LIMIT}文字以内）")
+        if len(text.splitlines()) > 1:
+            problems.append(f"{name}: 改行を含む")
+    if problems:
+        raise InvalidInput(
+            "判断を1件も記録していない。" + "、".join(problems),
+            next_action=f"判断は1行{TEXT_LIMIT}文字以内に直す。表にないWIは、atk wi process-loop candidatesを出し直し、"
+            "それでも表にない時（割り当て済みなど）は--fileから除く。直したら再実行する",
+        )
+    now = time.time()
+    judged = {name: row for name, row in record.judged.items() if name not in values}
+    removed = sum(not text and name in record.judged for name, text in values.items())
+    judged.update({name: Judged(text, now, record.seen[name]) for name, text in values.items() if text})
+    _write(directory, dataclasses.replace(record, judged=judged))
+    return sum(bool(text) for text in values.values()), removed
+
+
+@dataclasses.dataclass(frozen=True)
+class _Row:
+    name: str
+    days: str
+    labels: str
+    title: str
+    mark: str
+    judged: Judged | None
+
+    @property
+    def line(self) -> str:
+        note = "" if self.judged is None else f"{display_time.format_display_time(self.judged.at)} {self.judged.text}"
+        return " ".join(part for part in (self.name, self.days, self.labels, self.title, f"〔{self.mark}〕{note}") if part)
+
+    @property
+    def settled(self) -> bool:
+        return self.mark == "済" and (not self.labels or self.labels.startswith(WAITING))
+
+
+def _days(name: str, now: datetime.datetime) -> str:
+    try:
+        created = datetime.datetime.strptime(name[:15], "%Y%m%d-%H%M%S").astimezone()
+    except ValueError:
+        return "日数不明"
+    return f"{max((now - created).total_seconds(), 0) / 86400:.1f}日"
+
+
+def _row(
+    entry: tuple[pathlib.Path, str, str, str, str | None],
+    prerequisites: tuple[str, ...] | None,
+    judged: Judged | None,
+    now: datetime.datetime,
+) -> _Row:
+    path, _repo, text, state, kind = entry
+    parsed = parse_frontmatter(text)
+    labels = []
+    if kind == WI_TYPE_UWI:
+        labels.append("UWI")
+    if filters.merge_branch(kind, parsed[0] if parsed is not None else {}) is not None:
+        labels.append("マージ用")
+    if state == "processing":
+        labels.append("再開")
+    if prerequisites is not None:
+        labels.append(f"{WAITING}（{'・'.join(prerequisites)}）")
+    mark = "新" if judged is None else "済" if judged.digest == _digest(text) else "変"
+    return _Row(path.name, _days(path.name, now), " ".join(labels), sections.title(text), mark, judged)
+
+
+def _full(rows: list[_Row]) -> list[str]:
+    """会話で最初の表。表題を省く行も、判断とファイル名は全件を出す。  pyfltr: allow-comment"""
+    grouped: dict[str, list[str]] = {}
+    for row in [row for row in rows if row.settled][OLDEST_LIMIT:]:
+        reason = f"{row.labels} {row.judged.text if row.judged else ''}".strip()
+        grouped.setdefault(reason, []).append(row.name)
+    untitled = {name for names in grouped.values() for name in names}
+    lines = [row.line for row in rows if row.name not in untitled]
+    if untitled:
+        lines.append(f"残りの〔済〕{len(untitled)}件（判断: WI。表題は--allで出す）")
+        lines += [f"- {reason}: {'、'.join(names)}" for reason, names in grouped.items()]
+    return lines
+
+
+def _changes(rows: list[_Row], record: Record) -> list[str]:
+    """同じ会話の2回目からの表。前の表は会話に残っているので、変わった行と古い行だけを出す。  pyfltr: allow-comment"""
+    oldest = {row.name for row in [row for row in rows if row.settled][:OLDEST_LIMIT]}
+    lines = [row.line for row in rows if row.mark != "済" or row.name in oldest or record.shown.get(row.name) != row.labels]
+    if len(lines) < len(rows):
+        lines.append(f"この会話で前に出した表から変わらない候補: {len(rows) - len(lines)}件（--allで全件を出す）")
+    return lines
+
+
+def table(
+    directory: pathlib.Path,
+    session_id: str | None,
+    snapshots: tuple[RepositorySnapshot, ...],
+    assigned: Collection[str],
+    now: datetime.datetime,
+    *,
+    show_all: bool = False,
+) -> str:
+    """対象ごとに未割当の候補を古い順に並べ、今のオーケストレーターが出した時は控えを書き直す。  pyfltr: allow-comment
+
+    判断は控えた本文へ結び付ける。記録の時点の本文へ結び付けると、読んでから記録するまでの追記を見落とす。
+    """
+    record = read(directory)
+    current = state_file.current(directory, session_id)
+    supervisor_id = (state_file.read(directory) or {}).get("supervisor_id")
+    digests = {path.name: _digest(text) for item in snapshots for path, _repo, text, _state, _kind in item.candidates}
+    shown: dict[str, str] = {}
+    lines = [LEGEND]
+    for snapshot in snapshots:
+        ready = set(snapshot.readiness.ready)
+        prerequisites = dict(snapshot.readiness.internal_prerequisites)
+        rows: list[_Row] = []
+        in_lanes = 0
+        others: list[str] = []
+        for entry in snapshot.candidates:
+            path, _repo, text, state, _kind = entry
+            parsed = parse_frontmatter(text)
+            holder = lease.holder_of(parsed[0]) if state == "processing" and parsed is not None else None
+            if path.name in assigned:
+                in_lanes += 1
+            elif holder is not None and (holder.host != lease.host_name() or holder.session != supervisor_id):
+                others.append(path.name)
+            else:
+                waits = None if path.name in ready else prerequisites.get(path.name, ())
+                rows.append(_row(entry, waits, record.judged.get(path.name), now))
+        shown.update({row.name: row.labels for row in rows})
+        branch = snapshot.repository.branch
+        target = snapshot.repository.repo_id + ("" if branch is None else f"（{branch}）")
+        counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in rows)}件" for mark in "新変済")
+        lines += ["", f"## {target}: 未割当の候補 {len(rows)}件（{counts}）"]
+        if show_all:
+            lines += [row.line for row in rows]
+        elif current is not None and record.session == session_id:
+            lines += _changes(rows, record)
+        else:
+            lines += _full(rows)
+        lines.append(
+            f"表に含めない候補: レーンに割り当て済み{in_lanes}件、他の会話が処理中{len(others)}件"
+            + (f"（{'、'.join(others)}）" if others else "")
+        )
+    if current is not None:
+        judged = {name: row for name, row in record.judged.items() if name in digests}
+        _write(directory, Record(session_id or "", digests, shown, judged))
+    return "\n".join(lines)
