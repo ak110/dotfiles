@@ -179,6 +179,15 @@ hookの入力の組み立てはcodex-cli 0.174.0のソース（タグ`rust-v0.17
 - 設定値はCodexへの宣言であり、モデルが実際に受理できる上限とは別である。
   100万トークンの実受理やモデル能力の変更は保証しない。
 
+### Responses APIの永続モードと会話圧縮
+
+[Responses APIの永続推論](https://developers.openai.com/api/docs/guides/persistent-reasoning#manage-a-deadline-across-requests)では、会話圧縮から再開しても推論の期限は延びない。
+[会話圧縮の仕様](https://developers.openai.com/api/docs/guides/compaction)は、既存の状態や推論の要点を小さくして引き継ぐ仕組みを示す。
+これらはCodex CLIの圧縮後の品質や、圧縮を省けることを保証しない。
+
+作業の区切りで処置し、ホストの強制圧縮を安全網に残す方針は維持する。
+この方針を見直すには、同じ作業・モデル・Codexの版で、圧縮前後に作業要件と引き継ぎ情報を保てたか、作業の中断に何秒かかったかを比較できる記録が必要になる。
+
 ## ユーザーの要求と見直しの基準
 
 メインの会話圧縮の予約はユーザーの要求であり、作業契約の復元配送と状態の統合は別の具体化を含む。
