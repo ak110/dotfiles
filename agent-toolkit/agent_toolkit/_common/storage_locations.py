@@ -4,7 +4,8 @@
 
 - agent-toolkit自身の保存先（状態、設定、データ、キャッシュ、private-notes）: `AGENT_TOOLKIT_STORAGE_ROOT`の
   1つの指定ですべてを付け替えられ、実ユーザーの位置への解決を次のときに拒否する。
-  - 試験中の標識（`AGENT_TOOLKIT_TEST_ISOLATION`）がある。
+  - 試験中の標識（`AGENT_TOOLKIT_TEST_ISOLATION`か、pytestが試験中に必ず設定する`PYTEST_CURRENT_TEST`）がある。
+    後者は、リポジトリの外に置いた試験のように、共通の隔離が掛からない試験でも実データへの書き込みを止める。
   - 隔離が混在している。保存先のどれかが一時領域へ付け替えられているのに、解決しようとした保存先が実ユーザーの位置を指す。
     HOME・XDG・private-notesの差し替えの一部を忘れた手動の検証が、実データへ書き込む型である。
 - 他のツールが場所を決める保存先（`~/.claude`、`~/.codex`、OpenCodeのDBなど）と、起動器が共有する依存環境:
@@ -42,6 +43,8 @@ STORAGE_ROOT_ENV = "AGENT_TOOLKIT_STORAGE_ROOT"
 PRIVATE_NOTES_ENV = "AGENT_TOOLKIT_PRIVATE_NOTES"
 
 TEST_ISOLATION_ENV = "AGENT_TOOLKIT_TEST_ISOLATION"
+
+TEST_ENVS = (TEST_ISOLATION_ENV, "PYTEST_CURRENT_TEST")
 
 ALLOW_USER_STORAGE_ENV = "AGENT_TOOLKIT_ALLOW_USER_STORAGE"
 
@@ -381,7 +384,7 @@ def _flag(name: str) -> bool:
 def _checked(path: pathlib.Path) -> pathlib.Path:
     if _flag(ALLOW_USER_STORAGE_ENV) or _key(path) not in real_user_locations():
         return path
-    if _flag(TEST_ISOLATION_ENV):
+    if any(_flag(name) for name in TEST_ENVS):
         raise UserStorageRefused(
             f"試験中に実ユーザーの保存先を解決しようとした: {path}",
             next_action=(
