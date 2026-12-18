@@ -9,6 +9,7 @@ from scripts.verification_scan_rules import scan_files
 _FIELD_USES = {
     "alert_keys": ("alerts.existing_alert_keys", "同じ警告を重ねて起票しないために記録する"),
     "choices": ("uwiの回答形式処理", "問いで選べる答えを依頼ごとに指定する"),
+    "when_idle": ("readiness", "同じリポジトリに他の着手候補がある間は軽微なAWIを待たせる"),
     "cooldown_until": ("readiness", "その項目の着手を待つ期限を指定する"),
     "cooldown_reason": (
         "listingとprocess-loopのキューの再判定",

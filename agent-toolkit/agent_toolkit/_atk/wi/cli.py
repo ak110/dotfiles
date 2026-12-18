@@ -410,7 +410,7 @@ def dispatch(
             "snapshot": lambda: _loop_cli.cmd_snapshot(args),
             "candidates": lambda: _loop_cli.cmd_candidates(args, home),
             "tell": lambda: _loop_cli.cmd_tell(args, home),
-            "judgment": lambda: _loop_cli.cmd_judgment(args),
+            "judgment": lambda: _loop_cli.cmd_judgment(args, home),
             "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),
             "dotfiles-candidate": lambda: _loop_cli.cmd_dotfiles_candidate(args),
             "handoff": lambda: _loop_cli.cmd_handoff(args),

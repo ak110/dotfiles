@@ -136,6 +136,8 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("answeredが不正です")
     if filters.get("merge_pending", "all") not in _ANSWERED_FILTERS:
         raise _wi_operations.WebApiInputError("merge_pendingが不正です")
+    if filters.get("when_idle", "all") not in _ANSWERED_FILTERS:
+        raise _wi_operations.WebApiInputError("when_idleはall、yes、noで指定してください")
     if filters.get("cooldown", "all") not in _ANSWERED_FILTERS:
         raise _wi_operations.WebApiInputError("cooldownが不正です")
     if filters.get("plan", "all") not in _PLAN_FILTERS:
@@ -155,6 +157,8 @@ def state_counts(rows: list[dict[str, object]]) -> dict[str, int]:
     for row in rows:
         if row["kind"] == "uwi" and row.get("answered") is not True:
             continue
+        if row.get("when_idle") is True:
+            counts["when_idle"] = counts.get("when_idle", 0) + 1
         if row.get("candidate"):
             counts["ready"] += 1
         if row["state"] == "processing":
@@ -211,6 +215,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             "status",
             "answered",
             "merge_pending",
+            "when_idle",
             "cooldown",
             "plan",
             "period",
@@ -389,6 +394,17 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
     async def stable_edit_entry(filename: str) -> quart.Response:
         current = await runtime.read_workers.run(ops.detail, wi_constants.WI_STATE_INBOX, filename)
         return await edit_entry(str(current["state"]), filename)
+
+    @app.post("/api/entries/<filename>/when-idle")
+    async def set_when_idle(filename: str) -> quart.Response:
+        keys = {"state", "enabled", "expected_content"}
+        data = _json_object(await _request_json(), allowed=keys, required=keys)
+        state = _specified_string(data, "state")
+        expected = _specified_string(data, "expected_content")
+        enabled = data["enabled"]
+        if state is None or expected is None or type(enabled) is not bool:
+            raise _wi_operations.WebApiInputError("stateとexpected_contentには文字列、enabledには真偽値を指定してください")
+        return quart.jsonify(changed=await workers.run(ops.set_when_idle, state, filename, enabled, expected))
 
     @app.post("/api/entries/user-comment")
     async def save_user_comment() -> quart.Response:

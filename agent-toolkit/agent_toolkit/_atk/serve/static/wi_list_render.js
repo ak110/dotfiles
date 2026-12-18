@@ -31,7 +31,7 @@ export function entryStateText(entry) {
   return STATE_LABELS[displayState(entry)] || STATE_LABELS.unknown;
 }
 
-const DISPLAY_REASONS = {'dependency-unmet-internal': 'blocked', 'dependency-unmet-external': 'blocked'};
+const DISPLAY_REASONS = {'dependency-unmet-internal': 'blocked', 'dependency-unmet-external': 'blocked', 'when-idle': '他に着手候補あり'};
 
 // UWIの回答待ちも依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。 pyfltr: allow-comment
 function blockedLabel(entry) {
@@ -48,7 +48,7 @@ function updateEntryStateDisplay(entry, button, badge, title, repository) {
   badge.dataset.cooldown = String(state === 'cooldown');
   button.setAttribute(
     'aria-label',
-    [entry.filename, label, entry.merge_pending === true ? '取り込み待ち' : '', blockedLabel(entry), entry.target_branch,
+    [entry.filename, label, entry.when_idle === true ? '後回し' : '', entry.merge_pending === true ? '取り込み待ち' : '', blockedLabel(entry), entry.target_branch,
       entry.plan ? 'plan' : '', unansweredQuestion(entry) ? 'unanswered' : '',
       KIND_LABELS[entry.kind] || KIND_LABELS.unknown, repository.textContent, title]
       .filter(Boolean).join('、')
@@ -179,6 +179,7 @@ function renderEntry(entry) {
   const waiting = blockedLabel(entry);
   if (waiting) appendChip(status, 'blocked', waiting).dataset.state = 'warning';
   if (entry.target_branch) appendChip(status, 'branch', entry.target_branch).title = `系統: ${entry.target_branch}`;
+  if (entry.when_idle === true) appendChip(status, 'whenIdle', '後回し');
   if (entry.plan) appendChip(status, 'plan', 'plan');
   if (unanswered) appendChip(status, 'unanswered', 'unanswered').dataset.state = 'warning';
   updateEntryStateDisplay(entry, button, badge, summary, targetRepo);
@@ -299,7 +300,20 @@ export function renderEntries(warnings = [], announce = false) {
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
     ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
-  renderList(list, wiState.entries, entryKey, renderEntry);
+  const idleCount = wiState.entries.filter(entry => entry.when_idle === true).length;
+  const firstIdle = wiState.entries.findIndex(entry => entry.when_idle === true);
+  const rows = idleCount ? [
+    ...wiState.entries.slice(0, firstIdle), {idleHeading: true}, ...wiState.entries.slice(firstIdle)
+  ] : wiState.entries;
+  renderList(list, rows, row => row.idleHeading ? 'when-idle-heading' : entryKey(row), row => {
+    if (!row.idleHeading) return renderEntry(row);
+    const heading = document.createElement('div');
+    heading.setAttribute('role', 'row');
+    const cell = appendCell(heading, 'secondary-text');
+    cell.setAttribute('role', 'cell');
+    cell.textContent = `後回し（このページ ${idleCount}件）`;
+    return heading;
+  });
   refreshCooldownDisplays();
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
@@ -336,6 +350,7 @@ export function buildQuery(page = wiState.currentPage) {
   parameters.set('period', byId('period-filter').value);
   if (byId('merge-pending-filter').value !== 'all') parameters.set('merge_pending', byId('merge-pending-filter').value);
   if (byId('cooldown-filter').value !== 'all') parameters.set('cooldown', byId('cooldown-filter').value);
+  if (byId('when-idle-filter').value !== 'all') parameters.set('when_idle', byId('when-idle-filter').value);
   const source = byId('source-filter').value;
   const values = {
     target_repo: byId('target-filter').value,
@@ -420,10 +435,12 @@ function renderEffectiveConditions() {
   // pyfltr: allow-comment 条件の名前と値は`atk wi list`のオプション（--type・--answered・--merge-branchなど）と同じ語で示す。
   for (const [key, label] of [['type', 'type'], ['answered', 'answered'],
     ['target_repo', 'target_repo'], ['target_branch', 'target_branch'], ['source', 'source'],
-    ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown']]) {
+    ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown'], ['when_idle', '後回し']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
-      labels.push(`${label}: ${key === 'target_repo' ? byId('target-filter').selectedOptions[0].textContent : value}`);
+      const displayValue = key === 'target_repo' ? byId('target-filter').selectedOptions[0].textContent :
+        key === 'when_idle' ? byId('when-idle-filter').selectedOptions[0].textContent : value;
+      labels.push(`${label}: ${displayValue}`);
     }
   }
   const status = byId('wi-effective-conditions');

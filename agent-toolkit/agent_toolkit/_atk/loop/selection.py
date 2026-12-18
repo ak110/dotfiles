@@ -14,8 +14,10 @@ import pathlib
 import time
 from collections.abc import Collection, Mapping
 
-from agent_toolkit._atk.loop import judgment, state_file
-from agent_toolkit._atk.wi import filters, lease, sections
+from filelock import Timeout
+
+from agent_toolkit._atk.loop import judgment, selection_idle, state_file
+from agent_toolkit._atk.wi import filters, lease, sections, sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
@@ -23,6 +25,7 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
 NAME = "selection.json"
+PENDING_MARKS = "selection-when-idle-*.pending.json"
 TEXT_LIMIT = 60
 OLDEST_LIMIT = 10
 """判断が記録のとおりの行のうち、既定の表に表題付きで出す、古い方からの件数。  pyfltr: allow-comment
@@ -58,6 +61,7 @@ class Record:
     shown: dict[str, str] = dataclasses.field(default_factory=dict)
     """最後に出した表の、未割当の候補の区別（先行WI待ちなど）。  pyfltr: allow-comment"""
     judged: dict[str, Judged] = dataclasses.field(default_factory=dict)
+    revisions: dict[str, str] = dataclasses.field(default_factory=dict)
 
 
 def read(directory: pathlib.Path) -> Record:
@@ -72,6 +76,7 @@ def read(directory: pathlib.Path) -> Record:
                 str(name): Judged(str(row["text"]), float(row["at"]), str(row["digest"]))
                 for name, row in value["judged"].items()
             },
+            {str(name): str(digest) for name, digest in value.get("revisions", {}).items()},
         )
     except OSError, ValueError, AttributeError, KeyError, TypeError:
         return Record()
@@ -79,6 +84,72 @@ def read(directory: pathlib.Path) -> Record:
 
 def _write(directory: pathlib.Path, record: Record) -> None:
     atomic_write(directory / NAME, json.dumps(dataclasses.asdict(record), ensure_ascii=False))
+
+
+def _write_mark(
+    directory: pathlib.Path,
+    notes: pathlib.Path,
+    base: str,
+    token: str,
+    changes: tuple[selection_idle.Mark, ...],
+    judged: dict[str, Judged],
+) -> pathlib.Path:
+    path = directory / f"selection-when-idle-{token}.pending.json"
+    names = {pathlib.PurePosixPath(item.path).name for item in changes}
+    data = {
+        "notes": str(notes.resolve()),
+        "base": base,
+        "token": token,
+        "marks": [dataclasses.asdict(item) for item in changes],
+        "judged": {name: dataclasses.asdict(judged[name]) for name in names},
+    }
+    atomic_write(path, json.dumps(data, ensure_ascii=False))
+    return path
+
+
+def has_pending_mark(directory: pathlib.Path) -> bool:
+    return next(directory.glob(PENDING_MARKS), None) is not None
+
+
+def _complete_mark(directory: pathlib.Path, names: set[str], updates: dict[str, object], superseded: frozenset[str]) -> None:
+    record = read(directory)
+    judged = dict(record.judged)
+    for name in names:
+        raw = updates[name]
+        if not isinstance(raw, dict):
+            raise ValueError("後回しの判断が不正です")
+        value = Judged(**raw)
+        existing = judged.get(name)
+        if existing is not None and existing.at > value.at:
+            continue
+        if name in superseded:
+            if value == existing:
+                judged.pop(name, None)
+        else:
+            judged[name] = value
+    _write(directory, dataclasses.replace(record, judged=judged))
+
+
+def _settle_marks(directory: pathlib.Path, notes: pathlib.Path) -> frozenset[str]:
+    unresolved: set[str] = set()
+    for path in sorted(directory.glob(PENDING_MARKS)):
+        names: set[str] = set()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            changes = tuple(selection_idle.Mark(**item) for item in data["marks"])
+            names = {pathlib.PurePosixPath(mark.path).name for mark in changes}
+            if data["notes"] == str(notes.resolve()):
+                with sync.repo_lock(notes, timeout=0):
+                    state, superseded = selection_idle.mark_status(notes, changes, base=data["base"], token=data["token"])
+                    if state == "applied":
+                        _complete_mark(directory, names, data["judged"], superseded)
+                    if state in {"applied", "unchanged"}:
+                        path.unlink(missing_ok=True)
+                        continue
+        except OSError, Timeout, ValueError, TypeError, KeyError:
+            pass
+        unresolved.update(names)
+    return frozenset(unresolved)
 
 
 def _digest(text: str) -> str:
@@ -100,9 +171,17 @@ def parse_input(text: str) -> dict[str, str]:
     return {name: item.strip() for name, item in value.items()}
 
 
-def judge(directory: pathlib.Path, session_id: str | None, values: Mapping[str, str]) -> tuple[int, int]:
+def judge(
+    directory: pathlib.Path, session_id: str | None, values: Mapping[str, str], *, private_notes: pathlib.Path | None = None
+) -> tuple[int, int, dict[str, str]]:
     """判断をまとめて書き、記録した件数と消した件数を返す。1件でも不正なら何も書かない。  pyfltr: allow-comment"""
     judgment.require_current(directory, session_id)
+    pending = _settle_marks(directory, private_notes) if private_notes is not None else frozenset()
+    if pending.intersection(values):
+        raise InvalidInput(
+            "前回の後回し設定はprivate-notesへの保存を確認中です",
+            next_action="private-notesの同期を確認し、atk wi process-loop candidatesで結果を確かめてから判断する",
+        )
     record = read(directory)
     problems = []
     for name, text in values.items():
@@ -122,8 +201,22 @@ def judge(directory: pathlib.Path, session_id: str | None, values: Mapping[str, 
     judged = {name: row for name, row in record.judged.items() if name not in values}
     removed = sum(not text and name in record.judged for name, text in values.items())
     judged.update({name: Judged(text, now, record.seen[name]) for name, text in values.items() if text})
+    requested = {name: record.revisions.get(name, "") for name, text in values.items() if text.startswith("後回し")}
+    reasons: dict[str, str] = {}
+    prepared: list[pathlib.Path] = []
+    if requested and private_notes is not None:
+        reasons = selection_idle.mark(
+            private_notes,
+            requested,
+            require_current=lambda: judgment.require_current(directory, session_id),
+            prepare=lambda base, token, changes: prepared.append(
+                _write_mark(directory, private_notes, base, token, changes, judged)
+            ),
+        )
     _write(directory, dataclasses.replace(record, judged=judged))
-    return sum(bool(text) for text in values.values()), removed
+    for path in prepared:
+        path.unlink(missing_ok=True)
+    return sum(bool(text) for text in values.values()), removed, reasons
 
 
 @dataclasses.dataclass(frozen=True)
@@ -210,12 +303,20 @@ def table(
 
     判断は控えた本文へ結び付ける。記録の時点の本文へ結び付けると、読んでから記録するまでの追記を見落とす。
     """
-    record = read(directory)
     current = state_file.current(directory, session_id)
+    notes = {item.private_notes for item in snapshots}
+    pending = _settle_marks(directory, next(iter(notes))) if current is not None and len(notes) == 1 else frozenset()
+    record = read(directory)
     supervisor_id = (state_file.read(directory) or {}).get("supervisor_id")
     digests = {path.name: _digest(text) for item in snapshots for path, _repo, text, _state, _kind in item.candidates}
+    revisions = {path.name: selection_idle.revision(text) for item in snapshots for path, _, text, _, _ in item.candidates}
+    for item in snapshots:
+        waiting = set(item.readiness.when_idle_pending)
+        digests.update((path.name, _digest(text)) for path, _repo, text, _state, _kind in item.entries if path.name in waiting)
     shown: dict[str, str] = {}
     lines = [LEGEND]
+    if pending:
+        lines.append("前回の後回し設定はprivate-notesへの保存を確認中。同期後に表を取り直す。")
     for snapshot in snapshots:
         ready = set(snapshot.readiness.ready)
         prerequisites = dict(snapshot.readiness.internal_prerequisites)
@@ -247,8 +348,9 @@ def table(
         lines.append(
             f"表に含めない候補: レーンに割り当て済み{in_lanes}件、他の会話が処理中{len(others)}件"
             + (f"（{'、'.join(others)}）" if others else "")
+            + (f"、後回し{len(snapshot.readiness.when_idle_pending)}件" if snapshot.readiness.when_idle_pending else "")
         )
     if current is not None:
         judged = {name: row for name, row in record.judged.items() if name in digests}
-        _write(directory, Record(session_id or "", digests, shown, judged))
+        _write(directory, Record(session_id or "", digests, shown, judged, revisions))
     return "\n".join(lines)

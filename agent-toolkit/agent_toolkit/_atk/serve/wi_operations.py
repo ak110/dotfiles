@@ -39,6 +39,7 @@ from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.formatters import uwi_question_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, unique_dated_entry_path
+from agent_toolkit._atk.wi.mutations.when_idle import set_when_idle
 from agent_toolkit._common.markdown_headings import normalize_newlines, top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -210,6 +211,7 @@ def _entry(
         "filename": path.name,
         "merge_branch": merge_branch,
         "merge_pending": wi_filters.is_merge_pending(state, merge_branch),
+        **({"when_idle": True} if kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata) else {}),
         "answered": answered,
         "report": report,
         "awaiting_observation": _awaiting_observation(kind, state, body),
@@ -466,6 +468,10 @@ class Operations:
                 indexed.state, wi_filters.merge_branch(indexed.kind, metadata)
             ) != (merge_pending_filter == "yes"):
                 continue
+            idle_filter = filters.get("when_idle", "all")
+            marked = indexed.kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata)
+            if idle_filter != "all" and marked != (idle_filter == "yes"):
+                continue
             cooldown_filter = filters.get("cooldown", "all")
             if cooldown_filter != "all" and _cooling_down(indexed.kind, indexed.state, metadata, now) != (
                 cooldown_filter == "yes"
@@ -543,7 +549,9 @@ class Operations:
             )
         if waiting:
             return sorted(result, key=lambda item: str(item["filename"])), warnings
-        return sorted(result, key=lambda item: str(item["filename"]), reverse=True), warnings
+        return sorted(
+            result, key=lambda item: (item.get("when_idle") is not True, str(item["filename"])), reverse=True
+        ), warnings
 
     def process_loop_queue(self) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
         entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
@@ -819,6 +827,9 @@ class Operations:
             )
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
+
+    def set_when_idle(self, state: str, filename: str, enabled: bool, expected_content: str) -> bool:
+        return set_when_idle(self.private_notes, state, filename, enabled, expected_content, storage=self._storage)
 
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         if state not in {wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_HOLD}:

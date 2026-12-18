@@ -22,6 +22,13 @@ from agent_toolkit._common.wi_layout import (
     normalized_wi_type as normalized_wi_type,
 )
 
+WI_WHEN_IDLE_KEY = "when_idle"
+
+
+def is_when_idle(data: typing.Mapping[str, object]) -> bool:
+    return data.get(WI_WHEN_IDLE_KEY) is True
+
+
 PROCESS_WI_GOAL_BODY = "`agent-toolkit:process-wi`を完遂してください。"
 """単一対象を処理していた頃の`atk wi process-loop`が子セッションへ渡した目的文の本体。
 

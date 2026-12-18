@@ -722,3 +722,32 @@ def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib
     finally:
         child.kill()
         child.wait()
+
+
+def test_status_reports_when_idle_awi_after_regular_work_is_complete(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo_id = "example.test/team/queue"
+    repo = git_repository.init_repository(tmp_path / "repo", origin=f"https://{repo_id}.git")
+    notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes, initial_branch="main")
+    normal = _write_awi_file(notes, "20261218-172000-001.md", target_repo=repo_id)
+    minor = _write_awi_file(notes, "20261218-172000-002.md", target_repo=repo_id)
+    body = minor.read_text(encoding="utf-8")
+    minor.write_text(body.replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
+    git_repository.commit_all(notes, "queue")
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({repo_id: {"edit": "allow", "path": str(repo), "process_loop": True}})
+    )
+
+    def count() -> int:
+        with pytest.raises(SystemExit) as result:
+            atk.main(["status", "--json", "--target-repo", str(repo)], home=tmp_path)
+        assert result.value.code == 0
+        data = json.loads(capsys.readouterr().out)
+        return next(row["processable"] for row in data["repositories"] if row["repo"] == repo_id)
+
+    assert count() == 1
+    normal.write_text(normal.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
+    git_repository.commit_all(notes, "regular work completed")
+    assert count() == 1

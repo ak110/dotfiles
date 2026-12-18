@@ -289,6 +289,9 @@ def edit_entry_content(
 
     def validate(previous: str, updated: str) -> None:
         _require_unchanged_draft_retry_fingerprint(previous, updated)
+        if (parsed := _frontmatter.parse_frontmatter(updated)) is not None:
+            metadata = parsed[0]
+            _add_validation.validate_when_idle(metadata, _constants.normalized_wi_type(metadata.get("type")))
         if check_request_body and previous != updated:
             _check_edited_awi(updated, filename, check_layout=check_layout)
 
@@ -525,6 +528,7 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 next_action=f"frontmatterから{'・'.join(uwi_only_keys)}を除いて再実行する",
             )
 
+    _add_validation.validate_when_idle(message_frontmatter, entry_type)
     updates = dict(message_frontmatter)
     if "target_repo" in updates:
         raw_target_repo = updates["target_repo"]
