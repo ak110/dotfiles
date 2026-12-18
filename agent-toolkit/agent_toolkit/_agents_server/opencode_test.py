@@ -190,7 +190,7 @@ async def test_public_start_uses_configured_candidate_and_fallback(
     class ObservedBackend(agents_server_support.FakeBackend):
         async def start(self, *args: Any, **kwargs: Any) -> SessionState:
             session = await super().start(*args, **kwargs)
-            session.model_output_observed = True
+            session.observe_model_output()
             return session
 
     async with server_manager.AgentsServerManager(None) as current:

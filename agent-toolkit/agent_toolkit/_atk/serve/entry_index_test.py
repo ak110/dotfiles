@@ -409,10 +409,10 @@ def test_tracked_index_skips_walk_until_change_or_rescan_interval(
     walks = 0
     original_iter = entry_index.iter_entry_paths
 
-    def counting_iter(root: pathlib.Path) -> typing.Iterator[pathlib.Path]:
+    def counting_iter(root: pathlib.Path, **kwargs) -> typing.Iterator[pathlib.Path]:
         nonlocal walks
         walks += 1
-        return original_iter(root)
+        return original_iter(root, **kwargs)
 
     monkeypatch.setattr(entry_index, "iter_entry_paths", counting_iter)
     clock = [1000.0]
@@ -457,10 +457,10 @@ def test_tracked_index_rereads_only_pending_entries_after_write(
     walks = 0
     original_iter = entry_index.iter_entry_paths
 
-    def counting_iter(root: pathlib.Path) -> typing.Iterator[pathlib.Path]:
+    def counting_iter(root: pathlib.Path, **kwargs) -> typing.Iterator[pathlib.Path]:
         nonlocal walks
         walks += 1
-        return original_iter(root)
+        return original_iter(root, **kwargs)
 
     monkeypatch.setattr(entry_index, "iter_entry_paths", counting_iter)
     index.scan(("inbox",))

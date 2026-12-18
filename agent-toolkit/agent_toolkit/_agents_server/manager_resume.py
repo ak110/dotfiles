@@ -677,7 +677,9 @@ class ManagerResume(manager_registry.ManagerRegistry):
 
             admission_wait_fields(self)[session_id] = ticket.response_fields()
             note_admission_wait(session, ticket)
+            model_output_observed = session.model_output_observed or resume_state.model_output_observed
             session_registry.LaunchInfo.of(resume_state).apply_to(session)
+            session.model_output_observed = model_output_observed
             session.startup_profile = resume_state.startup_profile
             session.result_contract_recovery_consumed = resume_state.result_contract_recovery_consumed
             session.context_deliveries = prompt.deliveries

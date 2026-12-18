@@ -1,5 +1,5 @@
 ---
-verified-digest: 5d9c44f0d550c99ce345dd57ee66f7bc303c5e06aab432f1fa07241efdc5428c
+verified-digest: 855c01ceb375fb1c8254d59222e4093177ea7d57e9e93a34d79f0f927bc42ee8
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -18,6 +18,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/lane_integration.py
   - agent-toolkit/agent_toolkit/_atk/lane_publication.py
   - agent-toolkit/agent_toolkit/_atk/lane_deferred.py
+  - agent-toolkit/agent_toolkit/_atk/wi/deferred_merge.py
   - agent-toolkit/agent_toolkit/_atk/wi/partial_record.py
   - agent-toolkit/agent_toolkit/_atk/lane_integration_steps.py
   - agent-toolkit/agent_toolkit/_atk/lane_plan_save.py
@@ -172,6 +173,16 @@ Linuxで全11シナリオ（147通り、64.72秒）と2つの変異を実行し�
 割当・Gitの参照・回収可否の判定には従来の入力を使う。
 `handover`・`handover-early`・`handover-leased`へ統合報告を与え、登録の移動と回収後の集計を含めて全11シナリオ（147通り）をLinuxで実行し、違反はなかった。
 統合の組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持は、合成の`retired_lane_metrics_test.py`で確かめる。
+
+2026年12月18日、統合済みで作業参照が消えた延期観測を、割当から除く照合を加えた（WI 20261218-002508-001）。
+照合は既存の配置の排他内で、新しく割り当てるWIの正本とGit参照を読む。
+最終化は同じGitの照合を使い、元の所有権検査を経てマージ指定を外す。
+Linuxで11シナリオ（147通り、40.47秒）が通り、2つの変異を検出した。
+専用の実CLI試験で、削除済み参照・古い選定原本・残る参照を区別した。
+部分クローンの観測では、手元にあるGitオブジェクトだけを読む。
+遅延取得を止めるオプションに対応するGitではその指定を使い、ほかの版では候補とマージ指定を保持する。
+祖先の照合にはcommitオブジェクト自体の親を使い、replace参照と旧graftsを設定した場合も別系統を取り込み待ちに残す。
+上の2つの変更（WI 20261216-233851-003・20261218-002508-001）を合わせたコードでも、全11シナリオ（49.39秒）と2つの変異を再実行し、違反はなく変異も検出された。
 
 ## 検査が働く証拠
 

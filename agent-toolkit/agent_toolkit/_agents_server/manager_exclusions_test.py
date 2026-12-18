@@ -391,7 +391,7 @@ async def test_changed_model_failure_after_work_keeps_handoff_failure(monkeypatc
         async def start(self, *args, **kwargs):
             session = await super().start(*args, **kwargs)
             if worked == "output":
-                session.model_output_observed = True
+                session.observe_model_output()
             else:
                 session.turn_seq = 2
             return session
@@ -423,7 +423,7 @@ class _LateChangedBackend(_Delayed):
 
 
 def _mark_output(session):
-    session.model_output_observed = True
+    session.observe_model_output()
 
 
 def _mark_diff(session):

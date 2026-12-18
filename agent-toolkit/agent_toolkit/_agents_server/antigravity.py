@@ -362,7 +362,7 @@ class AntigravityManager(CliTurnManager):
         elif isinstance(body := payload.get("result"), dict):
             if (
                 session.gemini_connection
-                and not session.model_output_observed
+                and not session.current_turn_output_observed
                 and gemini.payment_required_notice(session.agent_message)
             ):
                 raise DelegateBackendError("Gemini API: HTTP 402")
@@ -410,7 +410,10 @@ class AntigravityManager(CliTurnManager):
         elif kind in {"tool_call", "agent_thought_chunk"}:
             if kind == "tool_call":
                 self._new_text.add(session.session_id)
+            first_output = not session.current_turn_output_observed
             session.observe_model_output()
+            if first_output:
+                session.touch()
             await self._notify_waiters()
 
 

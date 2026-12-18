@@ -25,7 +25,8 @@ _MANAGERS = (antigravity.AntigravityManager, opencode.OpenCodeManager)
 def _failed(engine: str, error: dict[str, object], *, turn_seq: int = 1, observed: bool = False) -> state.SessionState:
     session = state.SessionState(session_id="s", cwd="/", engine=engine, status="failed", error=error)
     session.turn_seq = turn_seq
-    session.model_output_observed = observed
+    if observed:
+        session.observe_model_output()
     return session
 
 

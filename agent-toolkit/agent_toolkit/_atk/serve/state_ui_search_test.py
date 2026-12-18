@@ -63,7 +63,7 @@ const repoResolvers = [];
 const listUrls = [];
 fetchHandler = async url => {
   if (url.includes('/api/repos?')) return new Promise(resolve => { repoResolvers.push(resolve); });
-  if (url.includes('/api/entries?')) {
+  if (url.includes('/api/entries?') || url.endsWith('/api/uwi-notices')) {
     listUrls.push(url);
     return {
       ok: true, status: 200, statusText: 'OK',
@@ -102,8 +102,8 @@ process.stdout.write(JSON.stringify({
         "repoCountDuringUser": 1,
         "listUrls": [
             "/atk/api/entries?type=awi&status=all&answered=all&period=all&page=1",
-            "/atk/api/entries?type=all&status=active&answered=all",
-            "/atk/api/entries?type=all&status=active&answered=all",
+            "/atk/api/uwi-notices",
+            "/atk/api/uwi-notices",
             "/atk/api/entries?type=awi&status=all&answered=all&period=all&page=1",
         ],
         "status": "1件を表示",

@@ -307,7 +307,7 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
         await answer_release.wait()
         await route.continue_()
 
-    await page.route("**/api/entries?type=all&status=active&answered=all", hold_initial)
+    await page.route("**/api/uwi-notices", hold_initial)
     await page.route("**/api/entries/answer", hold_answer)
     try:
         await page.goto(harness.base_url + "/")

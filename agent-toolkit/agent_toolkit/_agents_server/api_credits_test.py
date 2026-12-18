@@ -126,3 +126,22 @@ def test_codex_shortage_seen_in_another_conversation_reorders_within_ttl(
     with runtime_environment.bind(_caller(tmp_path)):
         ordered = api_credits.order(entries, lambda item: item[0], engine="codex", now=1000.0 + elapsed)
     assert ordered == ((entries[1], entries[0]) if reordered else entries)
+
+
+@pytest.mark.parametrize("first_scoped", [False, True])
+@pytest.mark.parametrize("both_unscoped", [False, True])
+def test_reclaimed_caller_preserves_only_unambiguous_unscoped_observation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, first_scoped: bool, both_unscoped: bool
+) -> None:
+    monkeypatch.setattr(api_credits, "_save_shortage", lambda *_args: None)
+    receiving = _caller(tmp_path)
+    incoming = _caller(tmp_path)
+    kinds = (None, None) if both_unscoped else (("synthetic-source", None) if first_scoped else (None, "synthetic-source"))
+    with runtime_environment.bind(incoming):
+        api_credits.record_shortage("claude", now=100.0, source=kinds[1])
+    with runtime_environment.bind(receiving):
+        api_credits.record_shortage("claude", now=100.0, source=kinds[0])
+        api_credits.merge_caller_observations(incoming.credit_shortages)
+        assert api_credits.shortage_active("claude", now=101.0)
+        choices = api_credits.order((_CREDITS, _SUBSCRIPTION), _kind, engine="claude", now=101.0)
+    assert choices == ((_SUBSCRIPTION, _CREDITS) if both_unscoped else (_CREDITS, _SUBSCRIPTION))

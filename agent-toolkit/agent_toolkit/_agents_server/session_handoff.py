@@ -70,6 +70,7 @@ def availability_reason(predecessor: SessionResumeState) -> str | None:
         error=predecessor_error(predecessor),
         turn_seq=predecessor.turn_seq,
         model_output_observed=predecessor.model_output_observed,
+        model_output_turn_seq=predecessor.turn_seq if predecessor.model_output_observed else None,
     )
     return backend.unavailable_reason(session)
 

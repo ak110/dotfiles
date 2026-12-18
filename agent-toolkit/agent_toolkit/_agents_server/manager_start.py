@@ -369,7 +369,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             return session
         await self._await_start_outcome(session)
         if (
-            session.model_output_observed
+            session.current_turn_output_observed
             or session.status != "failed"
             or not gemini.payment_required(str(session.error or ""))
             or await run_file_operation(_config_resolution.agy_payment, session.model) != "subscription"
@@ -401,7 +401,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         await self._await_start_outcome(session)
         reason = self._unavailable_reason(session)
         # 上限の通知は本文に残るがモデル出力に数えない。モデルが動いた後の失敗は起動し直さない。  pyfltr: allow-comment
-        if reason is None or session.model_output_observed or not candidate_exclusions.quota_exclusion("agy", reason):
+        if reason is None or session.current_turn_output_observed or not candidate_exclusions.quota_exclusion("agy", reason):
             return session
         _LOG.info("agy_subscription_exhausted session_id=%s retry=credits", session.session_id)
         await self._abandon_unavailable_session(session)
