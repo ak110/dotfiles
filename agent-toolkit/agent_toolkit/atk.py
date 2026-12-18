@@ -469,7 +469,11 @@ def _main(
         _config_local_migration.migrate(suppress_repeats=resident)
     invocation = _Invocation(args=args, home=home if home is not None else storage_locations.process_home(), now=now)
     try:
-        exit_code = command(invocation)
+        if args.command == "wi":
+            with _git_sync.LOCK_OPERATION.set("wi-command"):
+                exit_code = command(invocation)
+        else:
+            exit_code = command(invocation)
     except _git_sync.RepoLockTimeoutError as error:
         _outcome.report_failure(error.reason, next_action=error.next_action)
         exit_code = 1

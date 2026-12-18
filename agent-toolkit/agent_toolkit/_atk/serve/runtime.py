@@ -342,7 +342,8 @@ class ServeRuntime:
             token = _timings.CURRENT.set(timing)
             lock_token = _git_sync.LOCK_OBSERVER.set(timing)
             try:
-                pulled = await self.workers.run_periodic(self.operations.background_sync, stop)
+                with _git_sync.LOCK_OPERATION.set("serve-periodic-sync"):
+                    pulled = await self.workers.run_periodic(self.operations.background_sync, stop)
                 _timings.record_event(
                     self.timing_log,
                     "background-sync",

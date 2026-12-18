@@ -1,5 +1,7 @@
 import os
 
+WI_QUEUE_LOCK_TIMEOUT = "repo_lock_timeout"
+
 
 def queue_pressure(now: float) -> tuple[int, int, float] | None:
     from itertools import islice

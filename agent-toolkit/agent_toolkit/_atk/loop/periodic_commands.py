@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import config_repositories, config_settings
+from agent_toolkit._atk import config_repositories, config_settings, status_resources
 from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, report_history, snapshot, state_file
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.serve import entry_index
@@ -208,6 +208,26 @@ def _review_audits(context: Context, report: _Report) -> None:
             report.outputs.append(_output(result))
 
 
+def _queue_status_failure(report: _Report, args: list[str], result: subprocess.CompletedProcess[str]) -> None:
+    try:
+        observed = children.json_output(result)
+    except ValueError:
+        report.reasons.append(_failure(args, result))
+        return
+    rows = observed.get("unconfirmed") if isinstance(observed, dict) else None
+    if isinstance(rows, list):
+        for row in rows:
+            if (
+                isinstance(row, dict)
+                and row.get("source") == "wi_queue"
+                and row.get("code") == status_resources.WI_QUEUE_LOCK_TIMEOUT
+            ):
+                report.reasons.append(f"atk {' '.join(args)}が失敗した（終了{result.returncode}、WIキューの共有ロック）")
+                report.outputs.append(json.dumps(row, ensure_ascii=False))
+                return
+    report.reasons.append(_failure(args, result))
+
+
 def _queue(context: Context) -> CommandResult:
     report = _Report()
     args = ["wi", "reconcile-remote"]
@@ -216,7 +236,7 @@ def _queue(context: Context) -> CommandResult:
     args = ["status", "--pull", "--json"]
     status = _atk(context, args)
     if status.returncode:
-        report.reasons.append(_failure(args, status))
+        _queue_status_failure(report, args, status)
     else:
         observed = children.json_output(status)
         attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
