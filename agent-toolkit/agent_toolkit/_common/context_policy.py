@@ -20,11 +20,11 @@ CODEX_BOUNDARY_TOKENS = 230_000
 2026年12月13〜18日のeuryaleでは、Codexの費用の半分が入力27.2万超の応答で、委譲先は38.5万の通知の後も約200応答を続けた。
 """
 CODEX_ROTATION_CEILING_TOKENS = 255_000
-"""Codexのオーケストレーターを区切りを待たずに交代させる上限。委譲先の安全網より先に交代させる。  pyfltr: allow-comment"""
-CODEX_DELEGATE_FALLBACK_TOKENS = 265_000
-"""agents_serverが起動するCodexのthreadの自動圧縮の上限（安全網）。  pyfltr: allow-comment
+"""Codexのオーケストレーターを区切りを待たずに交代させる上限。Codexの安全網より先に交代させる。  pyfltr: allow-comment"""
+CODEX_FALLBACK_TOKENS = 265_000
+"""Codexの自動圧縮の上限（配布設定の`model_auto_compact_token_limit`）。  pyfltr: allow-comment
 
-対話のCodexの配布設定は`HOST_FALLBACK_TOKENS`のまま。
+単価が上がる前に圧縮する安全網。
 """
 
 

@@ -580,8 +580,8 @@ def test_context_settings_follow_policy_without_changing_other_values(monkeypatc
         ("share/claude_settings_json_managed.json", '"autoCompactWindow": 500000', '"autoCompactWindow": 525000'),
         (
             ".chezmoi-source/dot_codex/modify_private_config.toml",
-            '"model_auto_compact_token_limit" 500000',
-            '"model_auto_compact_token_limit" 525000',
+            '"model_auto_compact_token_limit" 265000',
+            '"model_auto_compact_token_limit" 260000',
         ),
         ("share/user.env", "AGY_CLI_AUTO_COMPACT_OVERRIDE=500K", "AGY_CLI_AUTO_COMPACT_OVERRIDE=525K"),
     )
@@ -593,6 +593,7 @@ def test_context_settings_follow_policy_without_changing_other_values(monkeypatc
         assert original in originals[relative]
         target.write_text(originals[relative], encoding="utf-8")
     monkeypatch.setattr(context_policy, "HOST_FALLBACK_TOKENS", 525_000)
+    monkeypatch.setattr(context_policy, "CODEX_FALLBACK_TOKENS", 260_000)
     subject.sync_context_settings(tmp_path)
     subject.sync_context_settings(tmp_path)
     for relative, original, generated in paths:

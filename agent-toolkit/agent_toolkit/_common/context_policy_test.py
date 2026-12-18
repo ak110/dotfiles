@@ -13,7 +13,7 @@ def test_codex_hands_off_and_compacts_before_the_long_context_price() -> None:
     assert (
         context_policy.boundary_tokens("codex")
         < context_policy.rotation_ceiling(None, "codex")
-        < context_policy.CODEX_DELEGATE_FALLBACK_TOKENS
+        < context_policy.CODEX_FALLBACK_TOKENS
         < context_policy.CODEX_LONG_CONTEXT_TOKENS
     )
     assert context_policy.orchestrator_boundary_tokens("codex") == context_policy.CODEX_BOUNDARY_TOKENS

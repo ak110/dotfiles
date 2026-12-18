@@ -42,7 +42,7 @@ def test_notifies_once_then_allows_notification_after_compaction(tmp_path: Path)
 def test_notifies_after_compaction_leaves_tail_without_rechecking_history(tmp_path: Path, engine: str) -> None:
     trace = tmp_path / (f"{_SESSION}.jsonl" if engine == "claude" else f"rollout-1-{_SESSION}.jsonl")
     payload = {"transcript_path": str(trace)}
-    boundary = context_policy.BOUNDARY_TOKENS
+    boundary = context_policy.boundary_tokens(engine)
 
     def sample(tokens: int) -> None:
         if engine == "claude":
@@ -96,13 +96,17 @@ def _trace(directory: Path, engine: str, session: str, tokens: int) -> tuple[Pat
 def test_codex_delegate_is_told_before_the_long_context_price(tmp_path: Path, engine: str) -> None:
     tokens = context_policy.CODEX_BOUNDARY_TOKENS + 1
     _trace_path, payload = _trace(tmp_path, engine, _SESSION, tokens)
-    assert boundary_notice(_SESSION, payload, {}) is None, "対話のメインは従来の境界のまま"
     notice = boundary_notice(_SESSION, payload, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
     if engine == "claude":
         assert notice is None
     else:
         assert notice is not None and "context_handoff" in notice and "単価が2倍" in notice
         assert "終えられなければ" not in notice
+
+    main = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+    _trace_path, payload = _trace(tmp_path, engine, main, tokens)
+    notice = boundary_notice(main, payload, {})
+    assert (notice is not None and "単価が2倍" in notice) is (engine == "codex"), "対話のメインも同じ境界"
 
     other = "5b0c7d0e-3f4a-4b7c-9d2e-1a2b3c4d5e6f"
     _trace_path, payload = _trace(tmp_path, engine, other, tokens)
