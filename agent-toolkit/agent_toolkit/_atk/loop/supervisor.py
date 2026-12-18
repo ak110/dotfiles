@@ -303,7 +303,7 @@ class Supervisor(Commands, Handoffs):
             (self.directory / "handoff.json").unlink(missing_ok=True)
         if st.handoff_suspended is None and self._distribution_settled(now):
             return self._begin_handoff(now, distribution, "配布物の更新", kind=HANDOFF_DISTRIBUTION)
-        if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window):
+        if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window, info.engine):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
         return self._wake(now, distribution, info)
 

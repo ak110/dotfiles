@@ -9,15 +9,42 @@ HOST_FALLBACK_TOKENS = 500_000
 ROTATION_CEILING_TOKENS = HOST_FALLBACK_TOKENS * 9 // 10
 """区切りを待たずに交代させる上限。ホストの安全網より先に交代させるため、安全網の9割に置く。  pyfltr: allow-comment"""
 
+CODEX_LONG_CONTEXT_TOKENS = 272_000
+"""OpenAIの単価が上がる1応答の入力の大きさ（`model_pricing`の`long_after`）。  pyfltr: allow-comment
 
-def boundary_due(tokens: int | float | None) -> bool:
-    return tokens is not None and tokens > BOUNDARY_TOKENS
+超えると入力は2倍、出力は1.5倍になる。
+"""
+CODEX_BOUNDARY_TOKENS = 230_000
+"""Codexの区切りの目安。単価が上がる前に区切れるよう、通知から交代までの伸びを見込んで下げる。  pyfltr: allow-comment
+
+2026年12月13〜18日のeuryaleでは、Codexの費用の半分が入力27.2万超の応答で、委譲先は38.5万の通知の後も約200応答を続けた。
+"""
+CODEX_ROTATION_CEILING_TOKENS = 255_000
+"""Codexのオーケストレーターを区切りを待たずに交代させる上限。Codexの安全網より先に交代させる。  pyfltr: allow-comment"""
+CODEX_FALLBACK_TOKENS = 265_000
+"""Codexの自動圧縮の上限（配布設定の`model_auto_compact_token_limit`）。  pyfltr: allow-comment
+
+単価が上がる前に圧縮する安全網。
+"""
 
 
-def orchestrator_boundary_due(tokens: int | float | None) -> bool:
-    return tokens is not None and tokens > ORCHESTRATOR_BOUNDARY_TOKENS
+def boundary_tokens(engine: str | None = None) -> int:
+    return CODEX_BOUNDARY_TOKENS if engine == "codex" else BOUNDARY_TOKENS
 
 
-def rotation_ceiling(context_window: int | float | None) -> float:
+def orchestrator_boundary_tokens(engine: str | None = None) -> int:
+    return min(ORCHESTRATOR_BOUNDARY_TOKENS, boundary_tokens(engine))
+
+
+def boundary_due(tokens: int | float | None, engine: str | None = None) -> bool:
+    return tokens is not None and tokens > boundary_tokens(engine)
+
+
+def orchestrator_boundary_due(tokens: int | float | None, engine: str | None = None) -> bool:
+    return tokens is not None and tokens > orchestrator_boundary_tokens(engine)
+
+
+def rotation_ceiling(context_window: int | float | None, engine: str | None = None) -> float:
     """交代させる上限。エンジンの上限の9割の方が小さければそちらを使う。  pyfltr: allow-comment"""
-    return min(ROTATION_CEILING_TOKENS, context_window * 0.9) if context_window else ROTATION_CEILING_TOKENS
+    ceiling = CODEX_ROTATION_CEILING_TOKENS if engine == "codex" else ROTATION_CEILING_TOKENS
+    return min(ceiling, context_window * 0.9) if context_window else ceiling
