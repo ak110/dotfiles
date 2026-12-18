@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import re
+import sys
 
 import markdown_it
 import pytest
@@ -42,6 +43,8 @@ def test_non_regular_file_input_is_rejected_with_the_expected_input_form(
 ) -> None:
     path = tmp_path / "sample.plan-review.tsv"
     if target_kind == "fifo":
+        if sys.platform == "win32":
+            pytest.skip("FIFOはPOSIX固有")
         os.mkfifo(path)
     else:
         path.mkdir()
@@ -210,9 +213,9 @@ def test_skill_review_table_commands_reject_incomplete_or_unsupported_forms(argv
         ((("exec-review-reviewer/SKILL.md", "レビュー指摘管理表への登録"),), "`atk review-table add", "add"),
         (
             (
-                ("exec-review-fix/SKILL.md", "指摘への採否と応答"),
-                ("exec-review-fix/SKILL.md", "修正前の採否"),
-                ("exec-review-fix/references/review-record-response.md", None),
+                ("exec-review/references/fix.md", "指摘への採否と応答"),
+                ("exec-review/references/fix.md", "修正前の採否"),
+                ("exec-review/references/review-record-response.md", None),
             ),
             "`atk review-table respond",
             "respond",

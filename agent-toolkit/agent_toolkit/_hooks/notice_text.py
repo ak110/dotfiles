@@ -11,7 +11,7 @@ LANGUAGE_FINAL_REPLY = NoticeText(
 DECISION_REQUEST = NoticeText(
     "最後の本文に判断を求める表現があります。",
     "確定した事実と採用済みWIを確認し、技術判断か既決事項なら回答不要と訂正して自分で処置してください。"
-    "必要な問いは`agent-toolkit:confirm-with-user`の「手段の選択」に従い、既に届いた問いや報告は繰り返さないでください。",
+    "必要な問いは`agent-toolkit:confirm-with-user`の「手段の選択」に従い、重複確認を防ぐため既に届いた問いや報告は繰り返さないでください。",
 )
 COMPLETION_VERIFY = NoticeText(
     "作業契約に未検証の項目が残っている。",
@@ -20,7 +20,7 @@ COMPLETION_VERIFY = NoticeText(
 )
 COMPLETION_RECOVER = NoticeText(
     "伝言を送れず、回復の結果が未確認です。",
-    "拒否された操作は繰り返さず、指摘には先に`agent-basics:bugfix`を適用してください。"
+    "同じ拒否の反復を防ぐため拒否された操作は繰り返さず、指摘には先に`agent-basics:bugfix`を適用してください。"
     "許された引き継ぎを行い、到達点と未達を確かめてください。続行不能なら`agent-toolkit:report-to-user`の「終了方法の分岐」に従ってください。",
 )
 COMPLETION_REPORT = NoticeText(
@@ -34,11 +34,11 @@ COMPLETION_SAVE = NoticeText(
 )
 COMPLETION_FILENAME = NoticeText(
     "報告用UWIの保存は済んでいます。",
-    "UWIは作り直さず、保存したファイル名だけを知らせてください。",
+    "重複作成を防ぐためUWIは作り直さず、保存したファイル名だけを知らせてください。",
 )
 COMPLETION_SENT = NoticeText(
     "今回の完了報告は送達済みです。",
-    "同じ内容は再送せず、残る終了操作だけを進めてください。",
+    "重複表示を防ぐため同じ内容は再送せず、残る終了操作だけを進めてください。",
 )
 COMPLETION_NO_SESSION = NoticeText(
     "完了報告の会話を特定できない。",
@@ -61,13 +61,13 @@ PROGRESS_SELF_CHECK_RECORDS = (
     "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」の手順で、繰り返し読む作業記録の重複も確かめてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
-    "この出力は省略された。状態を変えるコマンドは再実行せず、保存された出力か照会のコマンドで結果を確かめてください。"
+    "この出力は省略された。二重作用を防ぐため状態を変えるコマンドは再実行せず、保存された出力か照会のコマンドで結果を確かめてください。"
     "読み取りは、元の量が20,000トークン以下で全体が要るなら、そのコマンドだけを1つのセルで"
     "内側の`exec_command`と外側の`functions.exec`の`max_output_tokens`をともに20,000にして1回だけ取り直してください。"
     "それを超えるか一部だけが要るなら、資料の行数を別に確かめ、欠けた範囲だけを行番号で取ってください。"
     "複数のコマンドをまとめたセルなら、欠けた読み取りのコマンドだけを、コマンドごとに別のセルで取り直してください。"
     "詳細は`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」にある。"
-    "省略は担当内で回収できる不足であり、続行できない理由にしない。"
+    "不要な中断を防ぐため、担当内で回収できる出力省略は続行できない理由にせず上記手順で欠けた範囲を取得して作業を続ける。"
 )
 
 # 実装の結果と巡回  # pyfltr: allow-comment
@@ -121,7 +121,7 @@ INTAKE_REQUEST_NOT_STARTED = NoticeText(
 
 # タスク起動と発話  # pyfltr: allow-comment
 VERIFICATION_NOTICE_BODY = (
-    "応答の前に、`agent-toolkit:resolve-user-input/SKILL.md`"
+    "応答の前に、`agent-toolkit:interpret-user-input/references/resolve-user-input.md`"
     "「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
 )
 _UNDERSTAND_UTTERANCE_BODY = (
@@ -165,12 +165,12 @@ REPORT_DELIVERY_CONTINUED_AFTER_TEXT = NoticeText(
 )
 SCOPE_DELIVERY_UNCONFIRMED = NoticeText(
     "この発話の理解は送達結果を確認できていません。未表示とは限りません。",
-    "同じ本文は再送せず、ユーザーだけが決める未確定の範囲は反映しないでください。"
+    "重複表示と無断変更を防ぐため同じ本文は再送せず、ユーザーだけが決める未確定の範囲は反映しないでください。"
     "確定した範囲は続け、判断が要る部分だけを確認してください。",
 )
 SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI = NoticeText(
     SCOPE_DELIVERY_UNCONFIRMED.body + "この会話には回答待ちとして記録されたUWIがあります。",
-    "既存のUWIの回答状況と対象範囲を確認し、同じ質問は送り直さないでください。"
+    "既存のUWIの回答状況と対象範囲を確認し、重複質問を防ぐため同じ質問は送り直さないでください。"
     "未回答の判断に依存する変更だけを保留し、確定した範囲は続けてください。",
 )
 REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
@@ -182,7 +182,7 @@ TASK_STOP_OWNER_UNCONFIRMED = NoticeText(
     "自セッションが起動した対象はバックグラウンドタスクの所有記録に一致する識別子を指定してください。"
     "その他の対象は、`active_tool_uses`と`api_error`が無く活動が止まっていることを確かめて停滞を確定し、"
     "対象別の停滞検知完了記録を作成してからTaskStopを実行してください。"
-    "ユーザーの介入では停止せず、採否を確定した差分を稼働中の担当へ追送してください。"
+    "途中成果の喪失を防ぐためユーザーの介入では停止せず、採否を確定した差分を稼働中の担当へ追送してください。"
     "記録は`atk run-script record-stall-detection -- "
     "--session-id <現在のCLAUDE_CODE_SESSION_ID> --task-id <停止対象の完全なタスクID>`で作成し、"
     "終了コード0を返した対象だけを5分以内に停止してください。",
@@ -235,7 +235,7 @@ SHELL_READ_DROPS_ERRORS = NoticeText(
 BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
     "一時領域（managed-temp）の外へ退避の複製（名前に`.bak`・`.orig`・`backup`を含む書込先）を作ろうとしている。"
     "`ssh`で別ホストへ渡すスクリプトの中の書込も含む。",
-    "変更前の内容を`Git`などの履歴から取り戻せる、値が分かっていて書き直せる、生成し直せる、のいずれかなら退避を作らないでください。"
+    "作業ツリーへの残存物混入を防ぐため、変更前の内容を`Git`などの履歴から取り戻せる、値が分かっていて書き直せる、生成し直せる、のいずれかなら退避を作らないでください。"
     "取り戻せない時だけ、その作業の一時領域（managed-temp、別ホストではそのホストの一時`root`）へ置き、"
     "変更を確かめた後に同じ作業の中で消してください"
     "（`agent-toolkit:run-commands/SKILL.md`「設定領域を変更する前の退避」）。",
@@ -246,7 +246,7 @@ CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     '元の起動のマウントを`--mount "type=bind,src=$PWD,dst=/source,readonly" '
     "--mount type=volume,dst=/work`にし、コンテナー内で`cp -a /source/. /work/`として専用領域で作業してください。"
     'ホストへ書く必要があれば`--user "$(id -u):$(id -g)"`で起動してください。'
-    "非`root`実行の原則は`agent-basics:shell-ci-coding-standards/references/dockerfiles.md`を確認してください。"
+    "非`root`実行の原則は`agent-basics:coding-standards/references/dockerfiles.md`を確認してください。"
     "正当な`root`実行は、所有者と回収方法を確認した上で継続してよい。",
 )
 GIT_STASH_SHARED = NoticeText(
@@ -324,19 +324,22 @@ CODEX_ENTRY_READ_NOTICE = (
     "（詳細は`agent-toolkit:host-codex`「出力の上限と省略時の取り直し」）。"
     "`max_output_tokens`は内側のコマンドにも外側のセルにも指定せず既定に任せ、"
     "10,000トークンを超える見込みの時だけ両方に20,000を指定してください。"
-    "出力が省略されたら、状態を変えるコマンドは再実行せず、届いていない部分だけを取ってください。"
+    "出力が省略されたら、二重作用を防ぐため状態を変えるコマンドは再実行せず、届いていない部分だけを取ってください。"
 )
 BACKGROUND_TASKS_DISABLED_NOTICE = (
     "この`Claude Code`では`Bash`のバックグラウンド実行が無効で、`run_in_background`は使えない。"
-    "バックグラウンド指定を試さないでください。"
+    "無意味な失敗を避けるためバックグラウンド指定を試さないでください。"
     "`agents_server`の待機は単独の`atk agents wait`へ`Bash`の`timeout=600000`を指定してフォアグラウンドで実行し、"
     "結果と終了コードを回収してください。未終了で返った場合は同じコマンドを再発行してください。"
-    "`sleep`や独自の待機ループで代替しないでください。"
+    "状態取りこぼしを防ぐため`sleep`や独自の待機ループで代替しないでください。"
 )
 QUESTIONS_WITH_TOOL = NoticeText(
-    "その場で回答を求める質問・選択には、ツール一覧にあれば`AskUserQuestion`を使ってください。"
+    "質問はユーザーにしか決められない5事項（目的・要件・選好・認可・ユーザー固有の値）だけに限り、"
+    "AWI分割数や実装方式などの技術手段は自分で決めてください。"
+    "その場で回答を求めるユーザー決定事項の質問には、ツール一覧にあれば`AskUserQuestion`を使ってください"
+    "（新規目的の方針の事前確認は通常の本文で1回行う）。"
     "後にツール呼び出しが続く本文は、使える場合は`send_to_user`で送ってください。"
-    "最後の回答は通常のテキストで書き、送った本文を繰り返さないでください。",
+    "最後の回答は通常のテキストで書き、重複表示を防ぐため送った本文を繰り返さないでください。",
 )
 AFTER_CONTEXT_COMPACTION = NoticeText(
     "会話が圧縮された。作業契約と会話の要約で、作業の目的と現行の依頼を復元してください。"
@@ -347,7 +350,7 @@ AFTER_CONTEXT_COMPACTION = NoticeText(
 )
 _STARTUP_REPOSITORY_FAILURE_BODY = (
     "リポジトリ設定を確認できない: {error}。`atk config repos list`で診断を確認してください。"
-    "編集可否が確定するまで直接編集しないでください。"
+    "無認可の書込を防ぐため編集可否が確定するまで直接編集しないでください（読取と診断は可）。"
 )
 _STARTUP_INPUT_REFERENCE_BODY = "起動入力ファイル: {escaped_path}。全文を読んでください。"
 SKILL_TRIAL_SAVE_TARGET_MISSING = NoticeText(
@@ -419,21 +422,20 @@ ASSEMBLY: dict[str, str] = {
     "REPEATED_TOOL_OUTCOME_PROGRESS": "最後に応答を確認した操作: {last_progress}。",
     "REPEATED_TOOL_OUTCOME_PROGRESS_2": "直近の前進は未確認。",
     "REPEATED_TOOL_OUTCOME_BODY": "{family}: {scope}「{outcome}」が続いた。{progress}同じ前提の再試行で新しい証拠が得られるか"
-    "を確かめ、個別の入力と共通の依存先を別々に調べてください。処理中や送達の不明は失敗と区別し、元の操作を重複して起動しない"
-    "でください。",
+    "を確かめ、個別の入力と共通の依存先を別々に調べてください。処理中や送達の不明は失敗と区別し、二重実行を防ぐため元の操作を重複して起動しないでください。",
     "AGENTS_SERVER_MISSING_RESPONSE_BODY": "`list`の応答で{fields}が欠落しているか不正であり、待機対象を識別するための記録を"
     "更新できなかった。",
     "AGENTS_SERVER_MISSING_RESPONSE_COMPONENT": "待機対象の識別",
     "AGENTS_SERVER_MISSING_RESPONSE_EVIDENCE": "元の`list`応答",
     "AGENTS_SERVER_MISSING_RESPONSE_FIRST_STEP": "対象の`session_id`が分かるなら`show`で照会する",
-    "AGENTS_SERVER_MISSING_RESPONSE_RETRY": "識別できるまで対象の状態を推定せず、修復後に読取だけを再試行する",
+    "AGENTS_SERVER_MISSING_RESPONSE_RETRY": "誤判定を防ぐため識別できるまで対象の状態を推定せず、修復後に読取だけを再試行する",
     "AGENTS_SERVER_MISSING_RESPONSE_BODY_2": "{operation}の応答で{fields}が欠落しているか不正であり、終了観測の必要な対象を記"
     "録できない。",
     "AGENTS_SERVER_MISSING_RESPONSE_COMPONENT_2": "起動済みセッションの追跡",
     "AGENTS_SERVER_MISSING_RESPONSE_EVIDENCE_2": "元の応答と表示された識別子",
     "AGENTS_SERVER_MISSING_RESPONSE_FIRST_STEP_2": "`atk agents wait` で識別済みの対象の終了を観測する。結果が不要なら認可の"
     "範囲で `kill` する",
-    "AGENTS_SERVER_MISSING_RESPONSE_RETRY_2": "元の起動は再発行せず、追跡だけを回復する",
+    "AGENTS_SERVER_MISSING_RESPONSE_RETRY_2": "二重起動を防ぐため元の起動は再発行せず、追跡だけを回復する",
     "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_BODY": "`agents_server`の待機対象を登録できない: {error}",
     "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX": "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agen"
     "ts_server`の`show`で確認してください。",
@@ -481,7 +483,7 @@ ASSEMBLY: dict[str, str] = {
     "BASH_COMPLETION_RECORD_FAILED_COMPONENT": "`Bash`のバックグラウンド実行の完了記録",
     "BASH_COMPLETION_RECORD_FAILED_EVIDENCE": "完了通知の終了状態と保存出力",
     "HOOK_RECORD_FAILURE_FIRST_STEP": "元の結果で成否と必要な出力を確認する",
-    "HOOK_RECORD_FAILURE_RETRY": "元の操作は再発行せず、記録だけを回復する",
+    "HOOK_RECORD_FAILURE_RETRY": "二重実行を防ぐため元の操作は再発行せず、記録だけを回復する",
     "TOOL_START_RECORD_FAILED_BODY": "ツール呼び出しの開始記録を保存できなかった。元の操作の成否はこの診断では分からない: {er"
     "ror}",
     "TOOL_START_RECORD_FAILED_COMPONENT": "ツール開始の記録",
@@ -503,7 +505,8 @@ ASSEMBLY: dict[str, str] = {
     "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
     "CORRECTION_PREVENTION_REVIEW_FIRST_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の"
     "手順4）、先に`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、合格してから"
-    "`再発防止: <種類の語>: <要旨>`の1行を報告に書いてください。合格前の応答や待機の伝言には書かないでください。",
+    "`再発防止: <種類の語>: <要旨>`の1行を報告に書いてください。"
+    "未検収の対策を完了と誤認させる害を防ぐため、合格前の応答や待機の伝言には書かないでください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
     "CLOCK_NOTATION_FIX": "時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",
@@ -540,8 +543,9 @@ ASSEMBLY: dict[str, str] = {
     "CONFIRMATION_WITHOUT_SUBJECT_FIX": "ユーザーだけが決められるなら、該当する問いに「確認区分: 区分: 決めてもらう対象」と、"
     "手元の証拠で決められない理由を書いて送り直す。区分は目的・要件・選好・認可・ユーザー固有の値。"
     "認可は`confirm-with-user`「認可を要する操作」と、`atk config repos`の`edit`で許されない編集に限る。"
-    "確認が必要な事項は回答前に進めない。選好は結果についてのユーザーの好みに限り、"
-    "技術判断（設計・規範の文面と置き場所・実装方式）や作業の選び方・着手時機・費用・手段は区分に当たらないため、尋ねずに決めて問いを取り下げる。"
+    "無断変更を防ぐため確認が必要な事項は回答前に進めない。選好は結果についてのユーザーの好みに限り、"
+    "技術判断（設計・規範の文面と置き場所・実装方式）や作業の選び方・着手時機・費用・手段は区分に当たらないため、"
+    "判断負担の転嫁を防ぐよう尋ねずに決めて問いを取り下げる。"
     "方針の事前確認は、取り下げずに通常の本文で聞く。",
     "DECISION_FACT_QUESTION_BODY": "質問{index}の確認対象「{subject}」は、この会話で調査により確定し"
     "た事実として登録済みである: {value}（出所: {source}）。認可以外の区分では、確定した事実をユ"
@@ -554,8 +558,9 @@ ASSEMBLY: dict[str, str] = {
     "DECISION_PENDING_EDIT_BODY": "`{path}`への編集は、回答待ちの確認「{subject}」の適用先に当たる（{state}）。",
     "DECISION_PENDING_NO_ANSWER": "登録後の回答なし",
     "DECISION_PENDING_UNVERIFIED_QUOTE": "記録した逐語を、登録後のユーザーの発話に確認できない",
-    "DECISION_PENDING_EDIT_FIX": "回答に依存しない他の箇所の編集は続けられます。回答を得るまで、この適用先の該当箇"
-    "所は変えないでください。登録後に`AskUserQuestion`で同じ確認区分の対象を尋ねた回答と、登録時に"
+    "DECISION_PENDING_EDIT_FIX": "回答に依存しない他の箇所の編集は続けられます。"
+    "未合意の変更を防ぐため、回答を得るまでこの適用先の該当箇所は変えないでください。"
+    "登録後に`AskUserQuestion`で同じ確認区分の対象を尋ねた回答と、登録時に"
     "結び付けたUWIの回答は自動で数えます。会話の発話で受けた回答は`atk run-script decisio"
     "n-signal -- answer --subject <対象> --quote <発話の逐語>`で記録して"
     "ください。確認が不要になった場合は理由を報告に書き、`atk run-script decision-sign"
@@ -570,8 +575,9 @@ ASSEMBLY: dict[str, str] = {
     "に従ってください。{mode_notice}指定の後ろにある本文だけを入力として扱ってください。",
     "FREE_TEXT_TASK_LAUNCH_BODY": "`start`の`{mode}`で渡した`prompt`が`{document}`の手順を実行する命令を持つ。この警告では起"
     "動を止めていない。",
-    "FREE_TEXT_TASK_LAUNCH_FIX": "今回の起動結果を確認し、同じ作業を重複起動しないでください。次にこの役割を起動する際は、`ag"
-    "ents_server`の`start`へ`mode`を指定せず、`subagent_md_path={role_name}`と宣言済みの入力名だけを持つ`extra_params`を渡し"
+    "FREE_TEXT_TASK_LAUNCH_FIX": "今回の起動結果を確認し、二重稼働を防ぐため同じ作業を重複起動しないでください。"
+    "次にこの役割を起動する際は、`agents_server`の`start`へ`mode`を指定せず、"
+    "`subagent_md_path={role_name}`と宣言済みの入力名だけを持つ`extra_params`を渡し"
     "てください。サーバー自身のプラグインルートとは別のバージョンの文書を使う場合だけ、`subagent_md_path`へ`{document}`を渡し"
     "てください。",
     "TASK_LAUNCH_MISSING_INPUTS_FIX": "欠けた入力を補い、1行目を`{expected_first}`、2行目以降を`<入力名>: <値>`の行と半角空白"
@@ -579,11 +585,12 @@ ASSEMBLY: dict[str, str] = {
     "TASK_LAUNCH_EXTRA_LINES_BODY": "`Agent`の本文が`{document}`を指しながら、1行目の命令と宣言済みの入力以外の行を含む。\n宣"
     "言外の行:\n{shown}",
     "TASK_LAUNCH_EXTRA_LINES_FIX": "次回は1行目を`{expected_first}`とし、2行目以降は`<入力名>: <値>`の行と半角空白2字で字下げ"
-    "した続きの行だけにしてください。受理する入力名: {accepted}。今回の起動結果を確認し、同じ作業を重複起動しないでください。"
+    "した続きの行だけにしてください。受理する入力名: {accepted}。"
+    "今回の起動結果を確認し、二重稼働を防ぐため同じ作業を重複起動しないでください。"
     "次回の入力から宣言外の行を除いてください。",
     "RECOVER_UTTERANCE_RECORD_EVIDENCE": "会話の原文と記録の診断",
     "RECOVER_UTTERANCE_RECORD_FIRST_STEP": "原文から現在の要求を確認して保持する",
-    "RECOVER_UTTERANCE_RECORD_RETRY": "発話を再送せず、欠けた記録だけを回復する",
+    "RECOVER_UTTERANCE_RECORD_RETRY": "重複記録を防ぐため発話を再送せず、欠けた記録だけを回復する",
     "UTTERANCE_RECORD_FAILED_BODY": "今回のユーザー発話を、作業終了時の確認に使う記録へ残せなかった: {error}",
     "UTTERANCE_RECORD_FAILED_COMPONENT": "発話の記録",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_BODY": "今回のユーザー発話と現行の作業契約との対応を記録できない: {error}",
@@ -593,8 +600,8 @@ ASSEMBLY: dict[str, str] = {
     "EXAMPLE_SCOPE_CANDIDATES": "同じ発話で依頼の対象の候補を探す範囲: {candidates}。"
     "例示がこれらの資料についての問いの一例かを「発話の理解」で判断してください。\n",
     "EXAMPLE_SCOPE_BODY": "「発話の理解」では、例が対象の範囲の一例か、依頼の理由として挙げた具体例かを、"
-    "同じ発話の他の論点との関係とともに示してください。`agent-toolkit:resolve-user-input/SK"
-    "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
+    "同じ発話の他の論点との関係とともに示してください。`agent-toolkit:interpret-user-input/references/resolve-user-input.md`"
+    "「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
     "以外の候補を「発話の理解」へ挙げてください。"
     "次の各文について、原文・該当例・追加・除外の4項目で範囲を示してください。\n{sentences}\n",
     "QUEUED_UTTERANCE_BODY": "ターンの途中にユーザー発話が届いた（冒頭: {head}）。この発話にも、調査より先に「発話の理解」を"
@@ -674,7 +681,7 @@ ASSEMBLY: dict[str, str] = {
     "CODEX_NOTICE_UNAVAILABLE_REASONS_5": "通知の一時保存に失敗した（{error_type}）。",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_6": "保存先の権限と空き容量",
     "CODEX_NOTICE_UNAVAILABLE_RETRY": "元の操作の未適用を確認できた場合だけ再試行してください。",
-    "CODEX_NOTICE_UNAVAILABLE_RETRY_2": "元の操作は再発行せず、通知だけを回復してください。",
+    "CODEX_NOTICE_UNAVAILABLE_RETRY_2": "二重実行を防ぐため元の操作は再発行せず、通知だけを回復してください。",
     "CODEX_NOTICE_UNAVAILABLE_BODY": "{cause} 詳細は未配送。",
     "CODEX_NOTICE_UNAVAILABLE_FIX": "`agent-toolkit:run-commands/references/managed-temp.md` を読み、{check}を確認してくださ"
     "い。{retry}",
@@ -689,7 +696,7 @@ ASSEMBLY: dict[str, str] = {
     "QUEUED_TASK_RESULTS_COMPONENT": "完了タスクの出力取得",
     "QUEUED_TASK_RESULTS_EVIDENCE": "タスクの識別子と出力先が未通知という診断",
     "QUEUED_TASK_RESULTS_FIRST_STEP": "タスクの状態と保存した実行結果を照会して出力先を探してください",
-    "QUEUED_TASK_RESULTS_RETRY": "タスクは再起動しないでください。取得だけを再試行してください",
+    "QUEUED_TASK_RESULTS_RETRY": "二重実行を防ぐためタスクは再起動しないでください。取得だけを再試行してください",
     "QUEUED_TASK_RESULTS_BODY_2": "完了済みのバックグラウンドタスクの通知が未配送である。\n{listed}",
     "QUEUED_TASK_RESULTS_FIX_2": "出力ファイルがある対象は全量を読み、工程を進めてください。出力先がない対象は次の手順で回復"
     "してください。",
@@ -699,8 +706,8 @@ ASSEMBLY: dict[str, str] = {
     "ってください。具体的な承認と実際の操作が一致し、既存の承認を適用できる時は質問しないでください。適用できなければ同じ操作"
     "を再試行せず、拒否の事実と偽陽性の根拠を伝え、同節の手順で認可を確かめてください。承認を得て実行した後は、回答の種類に"
     "よらず同節の手順6（同種の誤拒否への許可ルールの修正などの対策）まで行ってください。",
-    "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。自分では質問や再試行をし"
-    "ないでください。",
+    "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。"
+    "権限境界の逸脱と重複確認を防ぐため、自分では質問や再試行をしないでください。",
     "PERMISSION_DENIAL_BODY": "ホストがツール呼び出しを拒否した。",
     "PERMISSION_DENIAL_BODY_WITH_TOOL": "前の`{tool_name}`の呼び出しをホストが拒否した（この呼び出しへの拒否ではない）。",
     "PERMISSION_DENIAL_CANCELLED_BODY": "同じ応答の別のツール入力が変わったため、ホストがツール呼び出しの判定を取り消した。",

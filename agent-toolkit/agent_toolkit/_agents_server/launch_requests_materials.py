@@ -653,7 +653,7 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     needs_table = bool(required) and (
         pathlib.Path(value).is_absolute() or any(reflections is not None for _, reflections in required.values())
     )
-    reference = "skills/exec-review-conditions/references/review-contract.md「記録する行と要求単位」"
+    reference = "skills/exec-review/references/review-contract.md「記録する行と要求単位」"
 
     if needs_table and (not value or "\n" in value or not pathlib.Path(value).is_absolute()):
         raise _material_error(

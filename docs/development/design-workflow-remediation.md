@@ -23,16 +23,16 @@
 原因と対象が定まった不良では調査を分ける目的が成立せず、AWIの処理を待ってから直すと投入担当とレーン担当が同じ検証を二重に実行するためである。
 修正は計画の実装と別のcommitにし、両方を終えてから変更範囲の検証を1回実行する。
 認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（凍結した計画の扱いは`agent-toolkit/skills/write-plan/SKILL.md`「進め方」）。
-実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:exec-review-conditions/SKILL.md`「`review_contract`の生成」の計画外の即時修正）。
+実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:exec-review/references/conditions.md`「`review_contract`の生成」の計画外の即時修正）。
 commitメッセージには計画外の既存不良の修正であることと修正理由だけを書く。
 公開commit本文の読み手は内部の認可記録へ到達できないためである。
 公開工程の開始後も、現在発生中の不良は共通の先送り条件に当たらなければ正式対応へ進め、追加統合後の再公開へ接続する。
 
 本作業で扱った問題と根本原因を同じくする不良は、独立した既存不良として切り離さず、その問題の類似見直しの母集団として扱う（2026年10月10日のユーザーの発話による`agent-basics:bugfix`への集約）。
-範囲・時機・完了は分割先の`agent-basics:bugfix-prevention-and-ci`の次の節に従う。
+範囲・時機・完了は`agent-basics:bugfix/references/prevention-and-ci.md`の次の節に従う。
 
-- `agent-basics:bugfix-prevention-and-ci/SKILL.md`「害と費用の比べ方」
-- `agent-basics:bugfix-prevention-and-ci/SKILL.md`「案を比べる」
+- `agent-basics:bugfix/references/prevention-and-ci.md`「害と費用の比べ方」
+- `agent-basics:bugfix/references/prevention-and-ci.md`「案を比べる」
 
 担当をまたぐ反復は、修正を持つ側だけでは過去の結果がそろわない。
 局所修正の承認と再検証に、既存のCI結果・担当の報告・WIをまとめて読める承認側の検収を置く。

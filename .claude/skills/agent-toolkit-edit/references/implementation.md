@@ -1,6 +1,6 @@
 # パッケージの実装とCLI
 
-コードを変更する担当は、導入先でコマンドを起動でき、出力や設定の契約を保てるように、対象の節で配置と検証方法を確認する。
+守る結果: 導入先環境でコマンドが確実に起動し、CLI出力・パッケージ層・設定・権限の公開契約が一貫して保たれる状態にする。
 
 ## 新規CLI公開時の疎通確認
 
@@ -18,28 +18,28 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 - 同じ入口を機械も使う場合は、既存の機械出力と終了コードを保つ。
   人向けの表示は標準出力を指定して `is_human_terminal(sys.stdout)` で選ぶ。
   エージェント環境とパイプ・リダイレクトでは機械向けの既定を保ち、端末からも `--json` などの明示指定で取得できるようにする。
-  一方で設定画面へのデータ供給など機械専用の入口は、人向けの入口を別に示し、出力を混ぜない。
+  一方で設定画面へのデータ供給など機械専用の入口は、パース破壊を防ぐため出力を混ぜず、人向けの入口を別に案内する。
   人の端末、エージェント、リダイレクト、明示指定のうち公開契約が区別する条件をテストする。
 
-- `atk`のサブコマンドと出力の行を足す・変えるときは、接頭辞の文字列を直接書かず、`agent-toolkit/agent_toolkit/_atk/outcome.py`の接頭辞と区分を使う（末端のサブコマンドの区分の登録の欠けは`atk_help_test.py`が検出する）。
-- 出力する行は、実行の結果、失敗と警告の詳細、次に行う操作に限る。
+- 表記揺れによる機械判定の破綻を防ぐため、`atk`のサブコマンド出力は接頭辞文字列を直接書かず`agent-toolkit/agent_toolkit/_atk/outcome.py`の接頭辞と区分を使う（未登録は`atk_help_test.py`が検出する）。
+- 機械消費側のノイズを防ぐため、出力する行は実行結果・失敗と警告の詳細・次の操作に限定し、装飾文は出さない。
 - 末端のサブコマンドの登録か区分を変えたときは、子プロセスの標準出力が成功のメッセージより先に出る場合も含め、結果の行が区分に応じた出力先と順序に従うことをテストで確かめる。
 - 設計の目的と見送った代替案は`docs/development/design-cli-output.md`「atkの結果行の接頭辞と出力先」にある。
 
 ## agent_toolkitパッケージの配置と層
 
-- `agent-toolkit/agent_toolkit/`の直下には、配布物の外から絶対パスで解決する公開スクリプト（`hook.py`、`atk.py`、`agents_server_mcp.py`、`wait_ci.py`）だけを置き、名前の先頭に`_`を付けない。
+- 層検査のすり抜けを防ぐため、`agent-toolkit/agent_toolkit/`直下には外部から絶対パスで解決する公開スクリプト（`hook.py`、`atk.py`、`agents_server_mcp.py`、`wait_ci.py`）だけを置き、先頭に`_`を付けず内部実装は責務別サブパッケージへ置く。
 - リモートで動く`atk_serve_plans_remote_helper.py`と`atk_serve_sessions_remote_helper.py`は、`agent-toolkit/scripts/`直下の公開スクリプトとして置く。
   両ヘルパーは同じチェックアウトの`agent_toolkit`を`sys.path`経由で読み、SSH接続先には標準ライブラリと`platformdirs`、`watchdog`だけがあるため、両ヘルパーが読むモジュールもこれらだけに依存させる。
 - 実装モジュールは`_common`、`_git`、`_plan`、`_atk`、`_agents_server`、`_hooks`のサブパッケージに置く。
-  この順が依存の階層であり、importは後の層から前の層へか、同じ層の中に限る。
+  循環依存を防ぐためこの順を依存階層とし、importは後の層から前の層または同一層内に限定する（逆方向が必要な共通部品は前の層へ切り出す）。
   新しいモジュールはそれを読む主体のサブパッケージに置き、hook以外からも使うモジュールは`_hooks`以外の層に置く。
-- 直下の公開スクリプトと`agent-toolkit/skills/*/scripts/`のスクリプトは起動スクリプトとしてすべての層をimportできるが、`_hooks`をimportできるのは`hook.py`だけである。
-- テスト専用の共有ヘルパーは階層の外の`_testing`に置き、importできるのは`*_test.py`、`conftest.py`、`_testing`の中のコードだけである。
+- 直下の公開スクリプトと`agent-toolkit/skills/*/scripts/`は全層をimportできるが、hook層の肥大化を防ぐため`_hooks`のimportは`hook.py`だけに限定する（共用部品は前の層へ置く）。
+- 配布先での開発依存欠落エラーを防ぐため、テスト専用ヘルパーは`_testing`に置き、importは`*_test.py`・`conftest.py`・`_testing`内だけに限定する。
 - サブパッケージの中では絶対importを使う。
   階層を検査する`scripts/check_script_imports.py`は相対importを解析しないため、相対importは検査から漏れる。
-- モジュール名は、所属を表す接頭辞を除いて、組み込みの名前と標準ライブラリのトップレベル名に重ねない。
-- テストの配置はdevelop-dotfiles「テスト配置」に従う。
+- 標準ライブラリの遮蔽バグを防ぐため、モジュール名は接頭辞を除いて組み込み名や標準ライブラリ名に重ねず役割が分かる名前を付ける。
+- テストの配置は`.claude/skills/develop-dotfiles/SKILL.md`「テスト配置」に従う。
 - agent-toolkitの中でGitを起動するときは`agent_toolkit._git.command.run`を使う（`text=True`で渡した文字列の`input`も、UTF-8のバイト列として子プロセスへ渡る）。
 - 構造化文書の共通判定は`agent-toolkit/agent_toolkit/_plan/structure/`にあり、成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`が定める。
   判定の追加では、見出しの親子と重複、コードブロック、段落と表の構文境界を共通のテスト入力へ加える。
@@ -47,10 +47,9 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 ## 設定キーとWIのfrontmatterを増やす判断
 
 計画の根拠と実行レビューの判定に、元の要求、既存の値や既定の動作で足りない理由、実際に読む処理を示す。
-設定は`agent-basics:design-data-contracts/SKILL.md`「エンドユーザー接点と公開インターフェース」に従う。
-WIのfrontmatterは、履歴を保つ、元の情報源に接続できないときに読む、外部との契約を満たすなど、値を保存する必要と保持期間、削除・移行の要否を確かめる。
-元の情報源から再計算できるだけの項目は設けない。
-既存の読取契約が同じ値の保存を求める場合は、元の情報源と異なる値を通さない。
+設定は`agent-basics:design-standards/references/data-contracts.md`「エンドユーザー接点と公開インターフェース」に従う。
+WIのfrontmatterは履歴保持・オフライン参照・外部契約など保存の必要性と保持期間・移行要否を確かめ、二重管理の不整合を防ぐため元の情報源から再計算できるだけの項目は設けない。
+既存の読取契約が同値の保存を求める場合は不整合防止のため元の情報源と異なる値を通さず照合する。
 
 消費箇所と理由がそろうことは次の試験で調べる。
 レビューでは記載の有無で必要とみなさず、既存値を使う案と比べる。
@@ -74,11 +73,11 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できないと�
   依存の宣言と固定内容、Python、OSとアーキテクチャの組み合わせが未準備のときに実行する。
   別のworktreeを指すときの`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（rootは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。
 - 登録済みの`skills/*/scripts/`のスクリプトは、`atk run-script`で同じ環境から実行する。
-  SSH接続先で動く`atk_serve_*_remote_helper.py`だけは独立したPEP 723スクリプトとして起動するため、PEP 723の宣言を保つ。
-- `agent-toolkit/`の実行依存は`scripts/launch.py`冒頭のPEP 723インラインメタデータへ書き、`agent-toolkit/`直下には`pyproject.toml`と`uv.lock`を作らない。
+  SSH接続先で動く`atk_serve_*_remote_helper.py`だけはプロジェクト環境なしで単独起動するためPEP 723宣言を保つ。
+- 仮想環境の二重生成を防ぐため、`agent-toolkit/`の実行依存は`scripts/launch.py`冒頭のPEP 723メタデータへ一元化し、`agent-toolkit/`直下には`pyproject.toml`と`uv.lock`を作らない。
   変えたら`uv lock --script agent-toolkit/scripts/launch.py`で`launch.py.lock`を更新し、リポジトリ直下の`pyproject.toml`の`[project] dependencies`へ同じ表記で含める。
   整合は`agent_toolkit_dependencies_invariant_test.py`が確かめる。
-  開発用の依存は直下の`[dependency-groups] dev`だけが持ち、agent_toolkitの本番コードからimportしない（`scripts/check_script_imports.py`が検出する）。
+  配布先でのModuleNotFoundErrorを防ぐため、開発用依存は直下の`[dependency-groups] dev`だけに持たせてagent_toolkitの本番コードからはimportしない（`scripts/check_script_imports.py`が検出する）。
 
 ## 常駐CLIと自動起動の判定入力
 
@@ -95,7 +94,7 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できないと�
 
 ## MCPサーバー識別子とホスト別ツール名
 
-- MCPサーバーの識別子はハイフンを使わず、アンダースコアで作る。
+- ホスト間のツール名修飾の不整合を防ぐため、MCPサーバー識別子はハイフンを使わずアンダースコアで構成する。
 - MCPのツール名は、Claude Codeでは`mcp__plugin_<plugin-name>_<server-key>__<tool>`、Codexでは`mcp__<server-key>__<tool>`と修飾される。
   hookの正規表現のmatcher、権限設定、文書のツール名の一覧は、実行するホストの表記で別々に書く。
 
@@ -117,9 +116,9 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できないと�
   識別子の改名のたびにルールが外れ、正当な操作が拒否されるためである。
 - 秘匿ファイルの読み取りを禁じる`permissions.deny`は共通の配布原本に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
   ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、すべてのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
-  globの一致の仕方は`agent-basics:agent-hook-implementation/SKILL.md`「PermissionRequest」にある。
-- プラグインの有効化は、永続の設定ファイルへの追記だけで済むときは`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。
-  反映の前にCLIの操作が必要なプラグインだけを、`pytools/_internal/install_claude_plugins.py`のautoの一覧に入れる。
+  globの一致の仕方は`agent-basics:agent-hook-design/references/hook-implementation.md`「PermissionRequest」にある。
+- プラグインの有効化は、永続設定への追記で済むなら`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。
+  起動時の不要なCLI呼び出しを防ぐため、事前CLI操作が必須のプラグインだけを`pytools/_internal/install_claude_plugins.py`のauto一覧に入れる。
 
 ## 構造定数の追随
 
@@ -130,15 +129,14 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できないと�
    `docs/development/`の該当する設計資料と`concepts.md`も対象に含む。
    ユーザーの操作か画面の観測結果が変わるときだけ、対応するガイドも直す。
 2. 現行の必須項目は`agent-toolkit:write-plan/references/plan-format.md`「処理対象WI一覧の構成」に従う。
-   保存済みの旧形式の計画は`atk serve`の表示と参照にだけ使い、検査の対象にしない。
+   後方互換の破綻を防ぐため保存済みの旧形式計画は`atk serve`の表示と参照だけに使い、現行構造検査の対象からは外す。
 
 ## atk serveの静的資産
 
-全画面を`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`のトークンと共通のスタイルで組み、画面独自の配色やブラウザー既定のままの操作要素を残さない。
+表示の一貫性崩れを防ぐため、全画面を`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`のトークンと共通スタイルで組み、画面独自の配色や未装飾の既定要素を残さない。
 シェルと表示名は[共通スタイルと表示名](../../../../docs/development/design-serve-shell.md#共通スタイルと表示名)に従う。
 UI/UXレビューを起動するときは、この節の参照先を`主要シナリオ`の「保つ設計意図」へ書く。
 
-- 画面固有のCSSは配置を扱い、共通シェルの高さ・文字サイズを上書きしない。
-  本文の装飾は`.markdown-body`へ限定する。
+- レイアウト崩れを防ぐため画面固有CSSは配置だけを扱って共通シェルの高さ・文字サイズを上書きせず、スタイル漏出を防ぐため本文装飾は`.markdown-body`内へ限定する。
 - 共通処理（SSEの購読、一覧の差分描画、警告、ドロワーなど）は`common.js`に置き、画面ごとの差分を引数で渡す。
   `index.html`からESモジュールとして読み、リクエスト固有の値は`serve-bootstrap`などのJSONブロックから取る。

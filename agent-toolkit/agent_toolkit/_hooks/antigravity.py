@@ -244,7 +244,7 @@ def _latest_steps(path: object) -> tuple[dict[str, Any] | None, str]:
                 first_step=(
                     f"`{shown_path}` の所在と読取権限を確認してください。権限拒否でなければ許可済みの代替手段を試してください"
                 ),
-                retry="読取できる場合だけ処理を再開する。権限拒否は迂回しない",
+                retry="読取できる場合だけ処理を再開する。権限境界を守るため権限拒否は迂回しない",
             ),
         )
     return latest_user, last_response

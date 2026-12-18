@@ -1,5 +1,3 @@
 # コミットメッセージ検査の仕様
 
-検査の対象からは既定の`#`か`core.commentChar`で明示された記号のコメント行が除かれる。
-`--cleanup=verbatim`などでコメント行だけに残る文字列は検出しない。
-`core.commentChar=auto`でGitが選んだ記号はhookに渡らないため、`#`で始まる行が実際の本文に残っても、その行だけの違反は検出できない。
+検査対象からは既定の`#`または明示`core.commentChar`のコメント行が除かれるため、`--cleanup=verbatim`や`core.commentChar=auto`で`#`開始行が本文へ残る場合の単独違反は検出されない。

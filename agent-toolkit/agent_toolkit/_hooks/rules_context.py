@@ -133,7 +133,7 @@ def compose_session_start(
             # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
             guidance += (
                 "\nbatchの起動から保存までは、"
-                f"review-session-batchスキル（`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`）に従ってください。"
+                f"review-sessionスキルの参照資料（`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`）に従ってください。"
             )
         guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
         parts.append(

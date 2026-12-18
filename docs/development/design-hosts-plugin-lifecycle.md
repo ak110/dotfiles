@@ -26,7 +26,8 @@ process-loopのホストは統合先の作業ツリーで`update-dotfiles`も動
 追跡先がない作業ツリー（初回導入の直後など）はpush前かを判定できず、配布物がないと導入できないため公開する。
 見送った回は件数と解除の方法（pushする、上流へ合わせる）をpost-applyの案内に出し、update-dotfilesは失敗にしない。
 push済みでCIが未完了か失敗した先端は防がない（CIの照会をupdate-dotfilesへ持ち込むと全ホストの更新がネットワークと認証に依存するため）。
-process-loopの定期の更新は、上流に含まれCIが成功した最新のcommit（先端のCIが未完了か失敗なら、CIが成功した最新の祖先）を候補にし、`update-dotfiles --published-head`で取り込む（`agent-toolkit:process-loop-upkeep`）。
+process-loopの定期の更新は、上流に含まれCIが成功した最新のcommit（先端のCIが未完了か失敗なら、CIが成功した最新の祖先）を候補にする。
+選んだ候補は`update-dotfiles --published-head`で取り込む（`agent-toolkit:process-loop/references/upkeep.md`）。
 process-loopのホストはCIの所要（約10分）の間に次の統合がHEADへ入るため、HEADが公開OIDに一致する時がほとんど無く、見送りが続いて配布物が古いまま残った（2026-12-07、AWI 20261207-224636-001）。
 そのため`--published-head`の指定があり、追跡先がそのOIDを含みHEADがその子孫のときは、作業ツリーとHEADを戻さない。
 配布物の原本には、公開OIDの`git archive`のtarを`releases/.staging-snapshot-*`へ展開したものを使う（`local_plugin_release.py`）。

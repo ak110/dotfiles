@@ -606,7 +606,7 @@ def _validate_add_entries(
 _QUESTION_FILE_NEXT_ACTION = (
     "質問は`atk wi add --type=uwi --question-file <JSON>`で、問い（question）、選択肢（choices）、"
     "尋ねる理由（reason）、確かめ方（verification）、背景（body）を1つのJSONに書いて投入する"
-    "（書き方はagent-toolkit:draft-uwi）"
+    "（書き方は`agent-toolkit:draft-wi/references/draft-uwi.md`）"
 )
 
 

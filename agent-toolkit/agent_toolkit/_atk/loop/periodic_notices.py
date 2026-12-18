@@ -12,7 +12,7 @@ NOTICES = {
     ),
     "report": (
         "画面への点検報告",
-        "process-loop-upkeepの「画面への点検報告」に従いatk wi process-loop judgment reportで記録する",
+        "process-loopの参照資料upkeep.md「画面への点検報告」に従いatk wi process-loop judgment reportで記録する",
     ),
     "operations": ("サービスのログ点検", "候補を既存WIと照合して起票か追記をし、失敗した観測元を確かめる"),
     "glatasks": (

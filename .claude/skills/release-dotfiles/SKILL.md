@@ -10,7 +10,7 @@ description: >
 
 # dotfilesのリリース運用
 
-必須CIを通った変更だけを決まった時刻にユーザーの環境へ届け、不具合のある配布物や認可外の公開を防ぐ。
+守る結果: 必須CIと退行確認を通った変更だけを定時または緊急便でユーザー環境へ届け、不具合配布や認可外公開を防ぐ。
 リリースは`develop`の統合を止めずに進める。
 CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採番のcommitはそのbranchだけに積み、PRは`release/<名前>`から`master`へ出す。
 公開範囲はユーザーの明示の指示に従う。
@@ -63,7 +63,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当がない。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
-   - 既知の退行を含む状態を`master`へ入れない（定時の便と緊急便の両方）。
+   - 常駐環境の利用停止を防ぐため、定時便・緊急便とも既知の退行を含む状態は`master`へ入れず手前commitの選定・取消・修正待機から選ぶ。
      対象は、候補に含まれるcommitが混入させ、`master`を追跡する常駐環境の通常の利用（`scripts/golden_paths.json`の重要経路を含む）を止めるか誤った結果にする、報告済みの不具合である。
      WIの状態（inbox・processing）ではなく、その退行を直すcommitが候補に含まれないことで未修正と判定し、処理中のAWIやレーンで完了して未統合の修正も対象に含める。
      報告済みの退行は、dotfilesの未終了のAWI（`atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles`。inbox・processing・hold）から探す。
@@ -74,7 +74,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
      候補を確定した後に起票された退行を見落とさないよう、`merge-pr`の工程4がマージの直前にこの確認をやり直す。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
-   それぞれの種別は`.claude/skills/agent-toolkit-edit/SKILL.md`「配布時の採番」で決める。
+   それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
    `statusline_changed`が真なら、statuslineのReleaseの公開を工程4で確かめ、マージ後の検収は工程6で`merge-pr`の手順6が行う。
    続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（1回目。2回目は`merge-pr`の工程5の取り込みの直前）。
    `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にし、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
@@ -89,16 +89,16 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
    ツールのcheckoutのルートで`atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）を実行して作業ツリーを作る。
-   作った作業ツリーでは、develop-dotfilesの「作業ツリーの準備」に従ってmiseの信頼登録と`make sync`をする。
+   作った作業ツリーでは、`.claude/skills/develop-dotfiles/SKILL.md`「作業ツリーの準備」に従ってmiseの信頼登録と`make sync`をする。
    続けて、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py prepare`を実行する。
    引数は`--worktree <作業ツリーの絶対パス> --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`とする。
    候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`を取り込み、採番と生成物の同期をcommitしてから`plugin-version`を検査する。
-   続けて、作った候補の作業ツリーで、develop-dotfiles「push前のチェックとCIだけが実行するチェック」のうちCIでは実行しない`function-hooks-types`と`claude-plugin-validate`を確かめてからpushする。
+   続けて候補の作業ツリーで、`.claude/skills/develop-dotfiles/SKILL.md`「push前のチェックとCIだけが実行するチェック」に従い、`function-hooks-types`と`claude-plugin-validate`を確かめてからpushする。
    検査ごとに同じtree・検査環境の確定成功だけを再利用する。
    stderrに検査名・tree・pyfltrのrun IDと、保存した照合記録の所在が出る。
-   未実行・暫定成功を含めて検査を満たさなければpushしない。
+   壊れたプラグインマニフェストや型不整合の公開を防ぐため、未実行や暫定成功のままではpushせず原因を直して新しい作業ツリーでやり直す。
    取得できた診断とrun IDを記録し、原因を直してから採番前の候補を使い、新しい作業ツリーでやり直す。
    pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchがないときだけ新しく作る。
    同名のbranchがあれば、`prepare`はpushせずに失敗する。
@@ -124,10 +124,10 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
      候補がなければ、数分後に同じ照会をやり直し、それでもなければrelease branchのCIのrunが`push`で起動して成功したかを確かめ、成功しているのになければ工程8に従う。
      対象のrunが実行中なら完了を待って再実行し、失敗していれば工程8に従う。
    - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
-     release branchへ直接修正を積まない。
+     未検収差分の混入を防ぐためrelease branchへは直接修正を積まず、`develop`経由で新しい候補から作り直す。
 5. リリースPRを作る。
    同じheadとbaseを持つopenなPRを確かめ、1件なら再利用し、複数なら番号とURLを報告して止まる。
-   0件なら`agent-basics:writing-standards/SKILL.md`「判断と行動を求める記述」の変更説明の基準でタイトルと本文を一時領域へ書く。
+   0件なら`agent-basics:writing-standards/SKILL.md`「人が読む部分」の変更説明の基準でタイトルと本文を一時領域へ書く。
    - 本文はユーザーへの影響と必要な操作を先に短く示し、詳しい証拠は記録（計画、WI、CIのrun）の所在で示す。
    - エンドユーザーに影響する変更を先頭の章に置き、変更の種類ごとに章を分け、1件ずつエンドユーザーが読んで分かる粒度で書く。
    - バージョンは末尾の章にまとめる（手本は#209）。
@@ -144,12 +144,12 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
    - 完了条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービスで一致を返す。
      同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`、受付が未起動の`agents_server`など）は理由を記録する。
-     照合対象の不一致・取得不能は未達とし、`update-dotfiles`の終了0だけで反映成功としない。
+     旧世代残留の見逃しを防ぐため、`update-dotfiles`の終了0だけでは反映成功と扱わず`atk serve versions`の一致まで確認する。
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
    - 実際に使い方が変わる場合だけ、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」の手順3に従って回答不要の案内UWIを登録する。
-   - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-uwi/SKILL.md`「ユーザーへ操作を依頼する場合」で依頼する。
+   - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（branch、PR、run）と再開に必要な情報を記録する。
      マージ前に止まって候補を作り直す場合（工程4の失敗など）は、次の便か緊急便で工程1から判定し直す。
      マージ後の工程は、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」のとおり未完了の工程だけを再開する。

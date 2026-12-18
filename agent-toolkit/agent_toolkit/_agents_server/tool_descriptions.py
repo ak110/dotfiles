@@ -54,7 +54,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 `previous_result_body="path"`では、1,000文字を超える本文を`atk agents wait`と同じ保存先へ書き、
 `agent_message`の代わりに`agent_message_path`を返す。
 配送が未確定（`reply_ambiguous`や応答の喪失）なら、未配送と確定するまで再送せず、
-応答の`delivery_id`で`show`を照会する手順を`agent-toolkit:delegate-wait/SKILL.md`「追送の配送が未確定の場合」で確かめる。
+応答の`delivery_id`で`show`を照会する手順を`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」で確かめる。
 Antigravityでは実行中turnを中断せず`queued`で預かる。実行中turnを止めたいときは`kill`で中断する。
 OpenCodeでは実行中turnへ配送しないため、`atk agents wait`で終了を観測してから送る。
 """

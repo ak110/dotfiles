@@ -1,5 +1,7 @@
 # 自動コードレビュー監査の契約
 
+守る結果: 監査担当の起動入力・返却形式・Dependabot却下の認可発話を一元管理する。
+
 ## 監査担当の起動
 
 ```text
@@ -10,7 +12,7 @@
 <!-- 生成元: skills/delegate/roles/copilot-review-audit.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
+委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
 通常起動の前に`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。
 `agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
 `mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
@@ -20,7 +22,7 @@
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
-  - 再依頼は`prompt`で送り、初回の入力を再掲しない。
+  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
 
 <!-- input-contract:copilot-review-audit:end -->
 

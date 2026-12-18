@@ -1,45 +1,60 @@
 # WIの待ちと押さえ、frontmatterの値の効果
 
+WIの待機・所有押さえ・frontmatter各キーを設定した時の実動作と選定復帰条件を1か所で示す。
+
 ## 待ちの手段
 
-待ちは次の3つだけで表す。
-どれにも当たらない待ちは作らない。
-作業で解ける条件（競合の解消、ブランチの追随、CI・検証の修正、負荷が下がる、別の担当が通知する、特定の時間帯になるなど）は、その場で作業するか、条件を作る作業を担当に割り当てるか、測り方を変えて条件を要らなくする。
-割り当てた後に実行できないと分かったときは、理由がユーザーの判断・認可ならUWIへの依存に、先行WIなら依存に置き換える。
+放置や無限待機を防ぐため、待ちは次の表の手段だけで表し、作業で解ける条件（競合解消・ブランチ追随・CI/検証修正・負荷調整等）には期限を付けずその場で処理または作業担当へ割り当てる。
 
 | 待つもの | 設定 | 何が起きるか | いつ選定に戻るか |
 | --- | --- | --- | --- |
-| 先行WIの終了 | `atk wi set-dependencies <WI> --add <先行WI>...`（`depends_on`。既存の依存を保って加える）。他のWIの採否を決めることが仕事のWIは、相手を依存に入れると互いに進まないため本文に挙げ、依存には先行の成果が要る相手だけを入れる | 先行WIが終了するまで`blocked`になる | 先行WIが終了した後の次の選定 |
-| 既に分かっている時刻（利用枠の回復時刻、公開の予定日、観測に必要な稼働時間の終わりなど） | `--cooldown-until <時差付き時刻> --cooldown-reason <根拠の時刻と出所>`（`cooldown_until`・`cooldown_reason`） | 期限まで`blocked`になる。根拠は`atk wi list`に期限と並ぶ | 期限を過ぎた後の次の選定 |
-| 時刻の分からない外部の出来事（上流の版の公開など） | `--recheck`（`cooldown_until`・`cooldown_recheck`）。本文に`## 再確認の手順`（条件を確かめるコマンドか手順）が要る | ツールが期限を24時間後に、`cooldown_recheck`を待ち直した回数にする。エージェントは日付を選ばない | 期限を過ぎた後の次の選定。オーケストレーターが再確認の手順で条件を確かめ、成り立てば通常どおり割り当て、成り立たなければ同じ指定で待ち直す |
-| ユーザーの回答（判断・資料・認可） | 事前承認型UWIを保存し、元の項目の`depends_on`へ加える（manage-wiの「承認型UWIと元項目」） | UWIが未回答の間、元の項目は`blocked`になる | 回答でUWIが終了した後の次の選定 |
+| 先行WIの終了 | `atk wi set-dependencies <WI> --add <先行WI>...`（他WIの採否判定が仕事のWIはデッドロック防止のため先行成果必須分のみ依存に入れる） | 先行WI終了まで`blocked`になる | 先行WI終了後の次選定 |
+| 既知の到来時刻（枠回復・公開予定日等） | `--cooldown-until <時差付き時刻> --cooldown-reason <根拠と出所>` | 期限まで`blocked`になり一覧へ根拠が並ぶ | 期限経過後の次選定 |
+| 時刻不明の外部事象（上流公開等） | `--recheck`＋本文の`## 再確認の手順`（エージェントは日付を手動選択しない） | 24時間後期限と`cooldown_recheck`回数が設定される | 期限後の次選定（成立なら割当、未成立なら`--recheck`再設定） |
+| ユーザーの回答（判断・資料・認可） | 事前承認型UWI保存＋元項目への`depends_on`追加 | UWI未回答の間`blocked`になる | UWI回答終了後の次選定 |
 
-- 冷却期限の3つの設定は`atk wi add`・`atk wi edit`・`atk wi return-to-inbox`で共通である。
-  待ちは明示したときだけ変わる。
-  着手と、待ちを指定しない`return-to-inbox`は期限・根拠・再確認の回数を保ち、外すときは`atk wi edit`か`return-to-inbox`に空文字列の`--cooldown-until ''`を渡す。
-  `processing`の項目にも`atk wi edit`で待ちを付けられる。
-  `adopt`・`reject`は待ちを外す。
-- `processing`のAWIに`atk wi edit`か`atk wi return-to-inbox`で既知の期限を付けるたびに、見送りを1回数える（`cooldown_count`）。
-  着手前の期限、`--recheck`、依存は数えない。
-  3回目は保存できない。
-  できた分を採用して残りの具体的な修正案を別のAWIにするか、不採用にするか、ユーザーの判断が要れば事前承認型UWIへの依存にする。
-  採否を確定すると見送りの回数を消す。
-  期限の解除、期限なしの差し戻し、保留の解除で回数を消すのは、ユーザー自身が操作したときだけである。
-- 再確認の待ち直しが続くことは、上流を待つ項目では正常である。
-  `cooldown_recheck`が7以上の項目は`atk status`の要対応に出る。
-  process-loopの稼働中はオーケストレーターが待ち続けるか取り下げるかを決め、process-loopを使わないときは作業者が決める。
-  オーケストレーターの処置は`agent-toolkit:process-loop-upkeep/SKILL.md`「キューの再判定（`queue`）」にある。
-- 見送るときは上の3つのどれかを設定し、理由を1行だけ本文の`## 処理結果`に残す。
-  本文に見送りの記録、拾い直す契機、拾い直す主体を書く慣例は使わない。
+- 冷却期限設定は`add`・`edit`・`return-to-inbox`共通であり、無指定`return-to-inbox`は既存待ちを保ち、解除には`--cooldown-until ''`を使う（`adopt`/`reject`は自動解除）。
+- `processing`のAWIへ既知期限を付ける見送り（`cooldown_count`）は滞留防止のため3回目が拒否される。
+  できた分の採用と残作業別AWI化・不採用・事前承認型UWI依存のいずれかへ確定させる。
+  再確認7回以上の`--recheck`項目は`agent-toolkit:process-loop/references/upkeep.md`「キューの再判定（`queue`）」で処置し、見送り理由は`## 処理結果`へ1行だけ残す。
 
 ## 押さえ
 
-必要なときは`agent-toolkit:manage-wi-records/references/wi-fields.md`の同名の節を読む。
+ユーザーの保留意図の上書きを防ぐためエージェントが項目を押さえる手段は着手の所有（`owner`）だけとし、ユーザーの保留（`hold`）は明示指示時の`--user-instruction`を除き設定・解除しない。
+
+| 手段 | 設定 | 何が起きるか | いつ戻るか |
+| --- | --- | --- | --- |
+| 着手の所有 | `atk wi start-processing <WI>`または`atk wi add --start-processing` | `processing`になり選定候補から外れる（`edit`や`rm`可、既存待ち保持） | `return-to-inbox`実行時、または所有者ホストで終了確認後の自動解放時 |
+| ユーザーの保留 | ユーザーの`atk serve`または`atk wi hold` | ユーザーが解くまで選定候補から外れる | ユーザーが`atk wi unhold`または画面で解除した時 |
+
+担当交代の後任や圧縮・再開会話は、所有を持つ会話から`processing`項目へ`atk wi start-processing`を実行して所有を引き継ぐ。
 
 ### 所有の判定
 
-必要なときは`agent-toolkit:manage-wi-records/references/wi-fields.md`の同名の節を読む。
+一時停止中の作業に別担当が重複着手する害を防ぐため所有に時間期限は設けず、所有者ホスト上の`atk wi list`・`atk status`・スーパーバイザー・`agents_server`照会が次表で生存判定する。
+
+| `owner.kind` | `inbox`へ戻す条件 | 生存（維持）条件 |
+| --- | --- | --- |
+| `delegate`（一覧表示`lane`含む） | `agents_server`登録消失・明示停止、または保持失効かつ委譲元終了確認 | 登録残存中、または保持失効後も委譲元終了未確認の間 |
+| `process_loop` | スーパーバイザー記録の会話IDが別値へ変化 | 会話ID一致かつ稼働中（停止中は再起動保護のため判定保留） |
+| `conversation` | 記録された会話プロセスの終了確認 | プロセス存在または照会会話自身の所有 |
+| `user` | 自動では戻さない | エージェント側では終了判定しない |
+
+`owner_status`のうち`alive`・`other_host`・`unknown`は選定から外し、別ホスト所有分はオーケストレーターが`atk wi reconcile-remote`で回収する。
+`ended`は次の照会で`inbox`へ戻り、24時間超処理中と`unknown`は`atk status`要対応に出てオーケストレーターが処置し、旧版`lease`は自分の会話ID一致時に`owner`へ移行する。
 
 ## frontmatterの値
 
-必要なときは`agent-toolkit:manage-wi-records/references/wi-fields.md`の同名の節を読む。
+管理状態の破損を防ぐためツール自動管理値（`owner`・`lease`・`cooldown_recheck`・`detailed`・`target_commit`・`submitter_session`）は手入力しない。
+承認記録・`adopted_at`・`adopted_components`も同様に手入力せず、すべてCLIサブコマンドで更新する。
+`proposal_fingerprint`や`draft_retry_fingerprint`も同じ自動管理値であり、エージェント設定値は次表の効果で選ぶ。
+
+| 値 | 設定すると何が起きるか |
+| --- | --- |
+| `target_repo`・`target_branch` | 処理対象リポジトリと系統を定め、該当選定にだけ入る |
+| `type` / `kind` | `awi`（要望のみ`feature`、逸脱・未達含む`bug`、マージ用は継承）と`uwi`を区別する |
+| `depends_on` / `cooldown_until`・`cooldown_reason` | 条件解消または期限到来まで`blocked`になる |
+| `source` / `proposal_id` | 起票由来での一覧絞り込み / 同一識別子再投入の冪等確認と改変拒否を行う |
+| `question_type`・`choices` / `scope`・`run_skill_report` | UWIの回答形式と選択肢 / 対象作業単位との対応付けを決める |
+| `merge_branch`・`merge_ci_workflow`・`merge_local_verification` | マージ用AWIとして取り込み待ちと`atk wi verify-merge`対象にする |
+| `repair_kind`・`repair_target` / `alert_keys`・`github_source` | 修復選定の対象特定 / 同一警告や外部報告の重複起票防止に使う |

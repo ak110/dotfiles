@@ -16,10 +16,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_inbox, supervisor_lines
 
-_SKILLS = [
-    pathlib.Path(__file__).resolve().parents[3] / "skills" / name / "SKILL.md"
-    for name in ("process-loop", "process-loop-upkeep")
-]
+_SKILLS = sorted((pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-loop").rglob("*.md"))
 
 
 def _commands(text: str) -> list[list[str]]:

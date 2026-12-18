@@ -35,7 +35,7 @@ _ALERTS_SECONDS = 1200.0
 _PUBLICATION_ISSUES = frozenset({"integrated_not_published", "publication_pending"})
 """`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
-_LEDGER_SKILLS = ("apply-followup-ledger", "followup-ledger-testing", "followup-ledger-reviews")
+_LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
 _WI_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
 _PROJECT_ROW = re.compile(r"^\| `(~/[^`]+)` \|", re.MULTILINE)
@@ -352,8 +352,7 @@ def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
         "## 反映内容と反映先\n\n"
         "`~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`に従い、次の項目の適用の要否を判定し、"
         f"当てはまる項目を適用して検証する。反映先は`{repo}`とする。\n\n{listed}\n\n"
-        "一覧は`~/.claude/skills/`の`apply-followup-ledger/references/`・`followup-ledger-testing/references/`・"
-        "`followup-ledger-reviews/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
+        "一覧は`~/.claude/skills/apply-followup-ledger/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
         "## 調査結果と判断根拠\n\nこのホストの確認記録に、上の項目の判定がないか、再確認の時期が来ている。\n\n"
         "## 完成条件\n\n上の全項目の判定が同手順の確認記録に保存され、適用した項目の検証が成功している。\n"
     )

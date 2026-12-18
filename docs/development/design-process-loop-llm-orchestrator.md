@@ -179,7 +179,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 - **状態の引き継ぎ**: 配送読み位置・会話ID・交代途中状態・配布物の不一致の記録・利用上限期限・休止期限・管理領域は`state.json`に残る。
   未処理の交代要求・停止要求は`handoff.json`・`stop.json`に、伝言はprivate-notesの`process-loop/messages/`に残るため、どの時点でも安全に再起動できる。
   更新の失敗を観測できるように、`update-dotfiles`の実行はオーケストレーターが担い、スーパーバイザーやランチャーでは自動実行しない（AWI `20261121-180257-001.md`）。
-  現行の手順は`agent-toolkit:process-loop-upkeep`「自ホストのdotfilesの更新（`dotfiles-update`）」にある。
+  現行の手順は`agent-toolkit:process-loop/references/upkeep.md`「自ホストのdotfilesの更新（`dotfiles-update`）」にある。
 
 ### 5. 停止
 
@@ -194,7 +194,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 別ホストの所有は、オーケストレーターが`atk wi reconcile-remote`で所有者のホストに確かめさせ、所有者の終了を確認した項目だけをそのホストがinboxへ戻す。
 所有者が生存中か照合できないときは、所有と処理中の状態を保つ。
 オーケストレーターは`atk wi list`で読み直し、inboxへ戻った項目だけを選定の候補にする。
-手順は`agent-toolkit:process-loop-upkeep/SKILL.md`「キューの再判定（`queue`）」に従う。
+手順は`agent-toolkit:process-loop/references/upkeep.md`「キューの再判定（`queue`）」に従う。
 ユーザーへの判断・操作依頼はUWIだけで行う（`judgment`の`action`は取り消し忘れが起きUWI規範も当たらないため撤去した）。
 
 オーケストレーター（LLM）の責務は、選定と優先、レーンの起動と指示、検収、統合と公開の時機、続行できないときの処置、ユーザーに判断・操作を求めるUWIの登録である。
@@ -211,7 +211,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 直近57時間の記録（採用278件）では、普通のAWIの担当の費用は変更の大きさによらず中央値が約3.5ドルで、手順書の読み込み、計画・報告・指摘管理表の作成、待ち、統合の手数が占めていた。
 決まった順序をコマンドへ移し、会話には読む・直す・確かめるだけを残す。
 判断（使う条件、モデル、止まった後の処置）はオーケストレーターに残し、本書「判断とコードの分担」を保つ。
-使う条件とモデルの選び方は`agent-toolkit:process-loop-judgments`「レーンの進め方」にある。
+使う条件とモデルの選び方は`agent-toolkit:process-loop/references/judgments.md`「レーンの進め方」にある。
 
 | 順 | 工程 | モデル | 上限（ドル） | 会話 |
 | --- | --- | --- | --- | --- |
@@ -474,7 +474,7 @@ agents_serverの返却契約の検査に最終応答の点検を足す案は、�
 - オーケストレーターが決めた交代の後も有効な判断（レーンへの指示の改訂など）は、`atk wi process-loop judgment directive`で`judgment.json`へID付きで残し、スーパーバイザーが後任を起動するときに作業契約の「有効なオーケストレーターの判断」の節へ載せる。
   本文は対象・決めたこと・外す条件に限る。
   2026年12月17日の記録は19件・8,541字で、置き換えの経緯と済んだ作業が多くを占め、今有効な判断を読み取りにくかったためである。
-  残す判断の書き直しは`agent-toolkit:process-loop-upkeep/SKILL.md`「効率の点検」の棚卸しで行う。
+  残す判断の書き直しは`agent-toolkit:process-loop/references/upkeep.md`「効率の点検」の棚卸しで行う。
   契約は判断のコピーで、現在値は`judgment.json`にある（確かめ方は`agent-toolkit:process-loop`スキルの判断記録の箇条）。
   引き継ぎは停止や配布物の更新による交代では書かれず、訂正を担当へ送るだけではレーンの起動時の記録が古いまま残る。
   2026年12月7日に、第30世代がレーンへ送った条件の取り消しを、配布物の更新で交代した第31世代が読めず、起動時の古い条件でレーンを差し戻した。
@@ -756,7 +756,7 @@ Playwrightのheadless Chromium（1280×900）で各7回測った中央値は次�
 一方、配送したか分からない伝言や、有効な指示を捨てると、重複実行や指示の取り消しにつながる。
 このため、全ファイルを一律に空に戻す復旧方法は採らない。
 
-次の表は `_atk/loop/` の実装と、`process-loop`・`process-loop-upkeep` の条件付きの仕事を、障害の種類ごとに照合した結果である。
+次の表は `_atk/loop/` の実装と、`process-loop`・`agent-toolkit:process-loop/references/upkeep.md` の条件付きの仕事を、障害の種類ごとに照合した結果である。
 出所は実装を加えたcommitか本書で経緯を説明した箇所で、試験欄は対応する試験名の検索語である。
 いずれも現行の経路で起こりうる。
 再試行は一時的な障害が解消した後の再開を指す。

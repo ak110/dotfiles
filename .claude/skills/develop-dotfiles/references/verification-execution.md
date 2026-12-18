@@ -1,14 +1,14 @@
 # 検証の実行と記録
 
-検証する担当は、対象に応じた枠で検査し、結果と再開に必要な証拠を後続の担当へ渡す。
+守る結果: 対象規模に応じた実行枠で待機渋滞を避けて検証し、後続工程が再実行なしで検収・再開できる証拠を残す。
 
 ## 検証コマンドの実行
 
-段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「速度」に従い、所要時間の比べ方は`agent-basics:check-execution/SKILL.md`「読む出力」に従う。
+段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「変異試験と速度の例」に従い、所要時間の比べ方は`agent-basics:check-execution/SKILL.md`「読む出力」に従う。
 共有枠の対象と具体コマンドは本書「共有枠の対応表」を使う。
 
 読み取り専用のサンドボックスでは、pytestと枠を使う検証は一時領域と`execution.queue.lock`へ書けず、試験の前に終わる（`No usable temporary directory`、`Read-only file system`）。
-この診断を受けたら起動のオプションを変えて再試行しない。
+無駄な失敗反復を防ぐため、この診断を受けたら起動オプションを変えた再試行は行わず下記の既存記録確認またはサンドボックス外承認へ進む。
 対象のcommitと一致する既存の成功記録を`pyfltr list-runs`で探し、なければ同じコマンドをホストの承認手段でサンドボックスの外で実行し、承認されなければ理由を添えて未実行とする。
 
 ### 短い検証を共有枠の外で進める
@@ -24,7 +24,7 @@
   `ruff-format`は`--no-fix`でも整形を書き込むため、変更したPythonファイルの整形もこの形で行う。
   `claude-plugin-validate`は変更した`plugin.json`か`marketplace.json`を渡す。
   `textlint`と`markdownlint`は枠外で動かないため、文書の検査は通常の枠を使う。
-  `file-lines`は全体を読む`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`には使わない。
+  リポジトリ全体設定の影響を見落とさないため、`file-lines`の少数指定は全体設定を変える`pyproject.toml`・`.gitattributes`・`scripts/check_file_lines.py`には使わず通常枠で回す。
   成功記録を他の工程へ渡すときは、作業ツリーの環境のpyfltr（`.venv/bin/pyfltr`など）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
   少数ファイルでの起動例は本書「操作例1」にある。
 
@@ -67,7 +67,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は、同じ仮想環境のパスでは直列に、並行するなら別のパスで実行する。
 2. レーンや統合前の自動修正は、変更したファイルと、そのファイルに必要な整形ツールを明示して実行する。
    例: Pythonファイルの整形は本書「短い検証を共有枠の外で進める」の形で`--commands=ruff-format --short-static=ruff-format`を指定する。
-   ファイル名が得られなければ実行しない。
+   意図しない全体書き換えを防ぐため、変更ファイル名が得られなければ自動修正は実行せず対象を先に特定する。
    整形設定を変更した場合など、全体への適用が必要なときだけ`make format`を使う。
    対象と設定だけを調べるなら`--plan`を使う。
    調査・計測では対象ファイルを変更しない検査を選び、`--no-fix`で自動修正を抑える。
@@ -86,8 +86,8 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    `pytest-root`と`pytest-toolkit`の片方だけに依存の記録が無い時は終了3にならず、そのジョブを全件にして実行するため所要が延びる。
    終了3（全ジョブに記録が無い・形式が違う・範囲を限定できない変更）では範囲を狭めず、`scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか`make test`を実行する。
    成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する（変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
-   候補のCI全体を待つかは`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
-   更新経路（`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`）の修正は、同じ手順2のとおり候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
+   候補のCI全体を待つかは`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
+   手元の実環境破壊を防ぐため、更新経路（`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`）の修正は手元で`check_update_dotfiles_upgrade.py`を実行せず、手順2の候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗した試験だけは`--only-failed --from-run <初回のrun_id>`で実行する。
@@ -103,14 +103,14 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
      署名や構成が生成物の条件に合わない場合、早期回収はそのレーンを保持する。
 6. commitする（操作例3で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く）。
    commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分がない状態で操作例4の`--review-static`を実行し、成功記録を渡す（レーンとimplementのどちらも通る）。
-   関所は変更ファイルのlint（textlint、文書量の上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、代用できるのは同じHEADの`--review-static`の成功記録だけである。
+   関所は変更ファイルのlint（textlint、行数上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、検証抜けを防ぐため代用は同じHEADの`--review-static`成功記録だけに限定する。
    その前に`scripts/removed_names_check.py`が、`.py`で撤去・改名したPythonの定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探す。
    元の定義を指すと静的に解決できた参照（定数で書いた属性・import・対象パス）があれば、試験が実行しない関数本体の中でも止まるので、統合準備の前に直す。
    同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
    実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パスなど）は解決できず候補にも出ないことがあるため、そうした箇所は自分で確かめる。
    post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
-7. 統合の最終検証は`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」に従う。
+7. 統合の最終検証は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」に従う。
 
 ## テストとCIの所要基準
 
@@ -125,7 +125,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   レーンの統合前の範囲試験（`scripts/lane_pytest_impact.py`）も、`PYTEST_TIMEOUT`がなければ同じ60秒にする。
   このため担当は値を指定しない。
   正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
-  共通プラグインは短い個別の値を`PYTEST_TIMEOUT`か`--timeout`の値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。
+  ハング検出の鈍化を防ぐため、共通プラグインが`PYTEST_TIMEOUT`や`--timeout`まで自動引き上げする前提に任せ、CIの遅さだけを理由に個別マーカー値を足したり上げたりしない。
 
 CI workflowの全体の改善判断値は、実行開始から必須ジョブの終了までの実時間10分（キュー待ちと承認待ちは除く。以前の同じworkflowの成功実績8〜9分に余裕を持たせた値）とし、公開とPRの検収の担当は律速ジョブの準備・本体・終了処理の内訳を記録して、超えたら原因を調べる。
 

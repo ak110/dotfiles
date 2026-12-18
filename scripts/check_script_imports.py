@@ -80,7 +80,7 @@ _DEPENDENCY_IMPORT_NAMES = {
 }
 _LAYER_ORDER = ("_common", "_git", "_plan", "_atk", "_agents_server", "_hooks")
 # 直下へ置ける名前。公開スクリプトの集合は
-# `.claude/skills/agent-toolkit-edit/SKILL.md`「agent_toolkitパッケージの配置と層」が定める。
+# `.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」が定める。
 _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
     {"hook.py", "atk.py", "agents_server_mcp.py", "wait_ci.py", "__init__.py", "conftest.py"}
 )

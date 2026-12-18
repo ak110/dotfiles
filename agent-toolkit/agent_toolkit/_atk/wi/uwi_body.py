@@ -108,7 +108,7 @@ _TRAILING_QUESTION = re.compile(r"か[。．]?(?:[（(][^（）()]*[）)])?[」�
 def _looks_like_question(message: str) -> bool:
     """UWIの質問本文の冒頭に問い（疑問文）があるかを簡易判定する。  pyfltr: allow-comment
 
-    判定条件の定義元は`agent-toolkit:draft-uwi/SKILL.md`「構成」であり、同節は問い（`question`）を疑問文の1文にすると定める。
+    判定条件の定義元は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」であり、同節は問い（`question`）を疑問文の1文にすると定める。
     スレッド形式では呼び出し側が問いだけを渡す。旧形式（末尾に`## 判断材料`を置いた本文）を渡した時に背景を問いと
     取り違えないよう、最初の行頭`## `より前（見出しがなければ全体）だけを判定範囲とし、範囲内に`？`・`?`を含む文、
     または「か」で終わる文（後ろに句点、閉じ括弧、括弧書きの補足が続く場合を含む）が1つ以上あれば問いとみなす。
@@ -218,7 +218,7 @@ def require_question_grounds(
                 "agent-toolkit:confirm-with-userの「確認要否の判定」で根拠を確かめて3行を書く。書けなければUWIにせず判断と結果を報告する。"
                 "`確かめ方:`は、ユーザーが環境の状態を確かめて答える問いなら環境ごとにそのまま貼り付けて実行できるコマンドと各選択肢に当たる出力を、"
                 "状態を確かめずに答えられる問い（選好・判断・認可）なら`確かめ方: 不要（<理由>）`と書く"
-                "（基準はagent-toolkit:draft-uwiの「ユーザーへ操作を依頼する場合」）"
+                "（基準は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）"
             ),
         )
     reasons = [line.partition(":")[2].strip() for line in fields if line.startswith("エージェントが代われない理由:")]
@@ -284,7 +284,7 @@ def warn_question_quality(filename: str, message: str) -> None:
         _outcome.report_warning(
             f"{filename}の質問本文が単独で判断可能な情報を欠く可能性がある（{reason}）。",
             next_action=(
-                "`agent-toolkit:draft-uwi/SKILL.md`「載せる情報」に沿って、本文だけで対象が分かる形に見直す。"
+                "`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」に沿って、本文だけで対象が分かる形に見直す。"
                 f"直す場合は`atk wi reply {filename} --question-file <JSON>`で問い直す"
             ),
         )

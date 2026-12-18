@@ -9,7 +9,7 @@ description: >
 
 # dotfilesのロールとファイル配置
 
-配布元と配布先の対応を確かめてから原本を直し、ユーザーの環境へ意図しないファイルが配られたり古いファイルが残ったりしないようにする。
+守る結果: 配布元と配布先の対応および対象ロールを確かめてから原本を直し、ユーザー環境への意図しない配布や旧ファイルの残留を防ぐ。
 配布する設定・スキル・案内を改める担当は、誰の利用に作用するかと、配布元・配布先の対応を確かめてから原本を変更する。
 エージェント向け規範をどの層・スキルへ置くかは`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`が扱う。
 
@@ -45,7 +45,7 @@ description: >
 
 Claude CodeとCodexの設定ディレクトリは複数あり、取り違えると影響範囲の違う不具合になるため、変更の指示がどのディレクトリを指すかを先に確かめる。
 成果物はLinuxとWindowsの複数の環境へ配る。
-配布先のファイルは直接編集せず、配布原本（chezmoiのソース、`share/`配下の`*_managed*.json`、agent-toolkitプラグインなど）を編集する。
+`chezmoi apply`による上書き消失を防ぐため配布先のファイルは直接編集せず、配布原本（chezmoiのソース、`share/`配下の`*_managed*.json`、agent-toolkitプラグインなど）を編集する。
 ユーザーが単一の環境向けと明示した場合と、既存の規範が環境を限定している成果物（Linux前提の開発・CI用`scripts/`。`docs/development/architecture.md`）は例外とする。
 `libexec/`配下はchezmoiで配らず、`~/dotfiles`の作業ツリーからエンドユーザーの環境で直接実行するため、LinuxとWindowsの両方で動くように書く。
 
@@ -55,11 +55,11 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
   Codexにも同じスキルを見せるときは`.agents/skills`から`.claude/skills`へのシンボリックリンクを作る。
 - `.chezmoi-source/dot_codex/`: `~/.codex/`への配布元。
   - `AGENTS.md`はCodex用のアダプターで、`scripts/sync_codex_agents.py`（`scripts/sync_generated_files.py`から起動）が生成するため、生成元を変える。
-    生成元は個人用の規範`.chezmoi-source/dot_claude/rules/myprojects-common.md`だけで、agent-toolkitの規範は埋め込まない。
+    生成元は個人用の規範`.chezmoi-source/dot_claude/rules/myprojects-common.md`だけであり、二重配送を防ぐためagent-toolkitの規範は埋め込まない。
     Claude Codeが入れ子で読まないよう、`.claude/settings.json`の`claudeMdExcludes`で除外している。
   - `setup_codex_links.py`は`~/.codex/`から`.chezmoi-source/dot_claude/`配下の共有スキルと`docs`の原本へのリンクを作る。
     LinuxとmacOSはシンボリックリンク、Windowsはディレクトリジャンクションにする（chezmoiの`symlink_`はWindowsで特権不足により失敗するため）。
-  - `~/.codex/skills`には全体で使うスキルだけを置く。
+  - 全プロジェクトへの誤読込を防ぐため`~/.codex/skills`には全体で使うスキルだけを置き、リポジトリ固有スキルは各リポジトリの`.claude/skills/`へ置く。
 - `.chezmoi-source/dot_gemini/`: Antigravity CLI向けに`~/.gemini/`へ配るファイル群（`GEMINI.md`、`antigravity-cli/skills/`など）。
   共有プラグインは`agent-toolkit/`から`agent-toolkit-agy/`へ、`agent-basics/`から`agent-basics-agy/`へ独立して生成し、`post_apply`が`~/.gemini/config/plugins.json`の登録へ加える。
   toolkitの生成ルートはスキル、agents、6つのイベントフック、共有MCP、実行リソースを含む。
@@ -73,5 +73,5 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
   改名では`setup_codex_links.py`の`_LINKS`も新しい名前に直す。
   登録日から6か月を過ぎた項目は一覧から削除する（運用は`pytools/_internal/removal_registry.py`）。
 - `AGENTS.md`（リポジトリ直下）: dotfiles編集者向けの案内で、Claude CodeとCodexの両方が読む。
-  本リポジトリには`CLAUDE.md`を置かず、ホスト共通で`AGENTS.md`に従う。
+  指示の二重管理を防ぐため本リポジトリには`CLAUDE.md`を置かず、ホスト共通で`AGENTS.md`に従う。
   ローカル用の`CLAUDE.local.md`を置く場合は、`atk setup-project`でGit追跡外のアダプターを置く。

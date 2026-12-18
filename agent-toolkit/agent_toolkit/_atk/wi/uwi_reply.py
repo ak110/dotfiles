@@ -88,7 +88,10 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     except FileNotFoundError:
         _outcome.report_failure(
             f"inbox・processing・holdのいずれにも存在しない: {args.filename}",
-            next_action="`atk wi list --type=uwi`で対象を確かめる。閉じたUWIには投稿しない",
+            next_action=(
+                "`atk wi list --type=uwi`で対象を確かめる。"
+                "完了済み項目の状態不整合を防ぐため閉じたUWIには投稿せず、必要な連絡は新規項目で行う"
+            ),
         )
         sys.exit(1)
     except WebInputError as error:

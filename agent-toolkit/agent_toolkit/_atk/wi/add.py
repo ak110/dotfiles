@@ -68,7 +68,8 @@ class AddCommitError(WebInputError):
             f"Gitの著者設定を解決できず、ローカルcommitに失敗した。作成済みのWIはstageにあり、未commit・未同期: {targets}",
             next_action=(
                 f"`{private_notes}`でGitの著者設定を直し、`git status --short`で対象を確認して、"
-                '`git commit -m "chore: save existing WI" -- <対象パス>`で上記の対象だけを確定する。再投入しない。'
+                '`git commit -m "chore: save existing WI" -- <対象パス>`で上記の対象だけを確定する'
+                "（重複登録を防ぐため再投入しない）。"
                 "送信が認可済みで、他の変更や送信予定をまとめてもよいと確認した場合だけ、`atk wi commit`で同期する"
             ),
         )

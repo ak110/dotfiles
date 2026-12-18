@@ -196,7 +196,7 @@ def _unallowed_missing(missing: list[str]) -> list[str]:
     unallowed: list[str] = []
     for problem in missing:
         source, _, reference = problem.partition(": 参照先が無い: ")
-        key = (source.rpartition(":")[0], reference)
+        key = (source.rpartition(":")[0].replace("\\", "/"), reference)
         if remaining.get(key, 0) > 0:
             remaining[key] -= 1
         else:

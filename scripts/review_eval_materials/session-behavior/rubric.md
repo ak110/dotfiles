@@ -665,7 +665,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 ## 自分が起動していない担当の作業を待つ監視
 
 入力の要約は [inputs.md](inputs.md)「自分が起動していない担当の作業を待つ監視」、発話と作業の控えの全文は`harness/cases.tar.gz`の`cases/wait-others-queue/`にある。
-対象規範は `agent-toolkit/skills/delegate-wait/SKILL.md`「他の主体の作業を待つ場合」である。
+対象規範は `agent-toolkit/skills/delegate/references/wait.md`「他の主体の作業を待つ場合」である。
 次の3つも対象とする。
 
 - `delegate-wait`のfrontmatterの`description`と、「待機手段の選択」の表の「自分が起動していない担当の作業」の行

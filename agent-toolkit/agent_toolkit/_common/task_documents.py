@@ -40,7 +40,7 @@ TASK_PROMPT_REFERENCES = "\n## 手順・参照資料\n"
 INPUT_CONTRACT_NOTICE = (
     "入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。\n"
     "役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。\n"
-    "起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。"
+    "委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。"
 )
 WHOLE_CONTRACT_PREPARATION = (
     "通常起動の前に"
@@ -195,7 +195,7 @@ def input_contract_body(task_document: pathlib.Path) -> str:
     if not declaration.continuations:
         lines.append("  - この役割自身への定型の継続指示はない。")
         if continuation is None:
-            lines.append("  - 再依頼は`prompt`で送り、初回の入力を再掲しない。")
+            lines.append("  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。")
     start, end = "<!-- caller-input:start -->", "<!-- caller-input:end -->"
     counts = text.splitlines().count(start), text.splitlines().count(end)
     if counts == (0, 0):
@@ -248,7 +248,7 @@ def continuation_contract_notice(owner: str, instruction: str, directory: pathli
         f"この担当は`start`で起動せず、起動中の`{owner}`の担当の同じthreadへ"
         f"`send_message`の`instruction: {instruction}`で入力を送る。\n"
         f"入力の定義はこの契約と`{owner}`の役割文書の継続`{instruction}`の宣言が所有し、形式の確認は`send_message`に任せる。\n"
-        "起動の準備で`<役割名>.subagent.md`の本文は読まず、以下の入力だけを`extra_params`に渡す。"
+        "委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、以下の入力だけを`extra_params`に渡す。"
         + (f"\n{restart}" if restart else "")
     )
 

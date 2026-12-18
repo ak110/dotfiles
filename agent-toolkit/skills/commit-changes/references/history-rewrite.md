@@ -1,16 +1,12 @@
 # 履歴検収コマンドの例
 
-`history-compare`のJSONは新旧OIDの対応を示す。
-autosquashでは最終ツリー・件数・制御用件名の除去・fixup対象以外の変更保持を検収する。
-amendでは第1親を基点とした旧新1件ずつの対応と、順序込みの親の列を確認する。
-`--exclude-path`はパターンではなく変更パスとの完全一致である。
+`history-compare`は新旧OID対応を検収し、autosquashでは最終ツリー・件数・制御件名除去・対象外変更保持、amendでは第1親基点の1対1対応と親列を確認する（`--exclude-path`は完全一致指定）。
 
 ## autosquashとGitの互換性
 
 検証で使う起動例: `GIT_SEQUENCE_EDITOR=: git -c submodule.recurse=false -c rebase.updateRefs=false rebase -i --autosquash <base>`
 
-`--no-update-refs`はGit 2.38で追加され、2.34.1では認識されない。
-2.38より前のGitには参照を自動更新する機能がない。
+`--no-update-refs`はGit 2.38追加で2.34.1では非対応のため、コマンド単位の`-c rebase.updateRefs=false`を使う。
 
 ## history-compare: autosquash
 

@@ -120,7 +120,10 @@ _CAUTION_PATTERNS = {
     ),
 }
 _CAUTION_MESSAGES = {
-    _NAMING: "naming-standards「名前の出所」に従い、分野で通じる名称（ツール、保存先、基準、仮説、バッジなど）に直す",
+    _NAMING: (
+        "`agent-basics:writing-standards/references/naming.md`「名前の出所」に従い、"
+        "分野で通じる名称（ツール、保存先、基準、仮説、バッジなど）に直す"
+    ),
     _VERSION: "ソフトウェア・配布物・ファイルのバージョンを指す場合は「バージョン」と書く。文書の改訂を指す用法は残す",
     _CONTRAST: (
         "強調のために否定する側を並べる対比は、読み手に不要な解釈を求める。"
