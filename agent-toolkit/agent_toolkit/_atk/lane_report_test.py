@@ -312,7 +312,12 @@ def test_published_schema_lists_external_wait_as_a_distinct_blocker(
 ) -> None:
     schema = _published_schema(lane, capsys)
     assert set(schema["$defs"]["Blocker"]["properties"]["kind"]["enum"]) == {
-        "conflict", "environment", "question", "other", "context_handoff", "external_wait",
+        "conflict",
+        "environment",
+        "question",
+        "other",
+        "context_handoff",
+        "external_wait",
     }
 
 
