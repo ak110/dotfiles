@@ -226,6 +226,7 @@ def _queue(context: Context) -> CommandResult:
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
     entries = snapshot.scan_entries(context.notes)
     queue = snapshot.scan_queue(context.notes, context.now, entries)
+    observed_at = time.time()
     if entries is None or queue is None or queue["unassigned"] is None:
         report.reasons.append("キューかレーンの登録を読めない")
         return report.result()
@@ -242,9 +243,14 @@ def _queue(context: Context) -> CommandResult:
             report.outputs += lines
     if not queue["ready_inbox"]:
         _review_audits(context, report)
+    observed = queue.get("merge_wait_entries") if not (status.returncode or remote.returncode) else None
     if report.reasons:
-        report.outputs += snapshot.queue_lines(context.directory, queue, entries)
-    return report.result()
+        merge_line = snapshot.merge_wait_line(
+            queue, state_file.read(context.directory), observed_at, observed=observed is not None
+        )
+        report.outputs += snapshot.queue_lines(context.directory, queue, entries, merge_line)
+    result = report.result()
+    return dataclasses.replace(result, merge_wait={"at": observed_at, "entries": observed}) if observed is not None else result
 
 
 def _happened(context: Context, since: float) -> str | None:

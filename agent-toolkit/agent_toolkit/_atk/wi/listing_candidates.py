@@ -69,12 +69,15 @@ class RepositorySnapshot:
                 "detailed": is_detailed(metadata),
                 "confirm_plan": is_confirm_plan(metadata),
                 "depends_on": metadata.get("depends_on", []),
+                "has_merge_branch": merge_branch is not None,
+                "merge_branch": merge_branch,
                 "summary": uwi_body_summary(text, sys.maxsize) if kind == WI_TYPE_UWI else body_summary(text, sys.maxsize),
                 "body": text,
                 "staleness": staleness(text, self.repository.worktree, now, base=base),
             }
             for path, repo_id, text, state, kind in self.candidates
-            for metadata, body in [parse_frontmatter(text) or ({}, "")]
+            for metadata, _body in [parse_frontmatter(text) or ({}, "")]
+            for merge_branch in [_wi_filters.merge_branch(kind, metadata)]
         ]
 
 
