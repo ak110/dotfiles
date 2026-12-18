@@ -162,8 +162,10 @@ def _database_path(root: Path) -> Path:
 
 
 @contextmanager
-def _database(root: Path, *, read_only: bool = False, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
-    path = _database_path(root)
+def _database(
+    root: Path, *, read_only: bool = False, timeout: float = 5.0, path: Path | None = None
+) -> Generator[sqlite3.Connection]:
+    path = _database_path(root) if path is None else path
     try:
         with closing(
             sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True)
@@ -255,7 +257,13 @@ def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None)
         try:
             path = root / "usage-settings.json"
             settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-            with _database(root) as db:
+            # 読み取り側はファイルの存在を作成完了とみなすため、新規作成は一時名で書いてから置き換える。 pyfltr: allow-comment
+            # 正式名があれば表もあるので、その場で書き換える（Windowsで開かれたファイルを置き換えない）。 pyfltr: allow-comment
+            final = _database_path(root)
+            building = None if final.is_file() else root / "usage-observations.sqlite3.migrating"
+            if building is not None:
+                building.unlink(missing_ok=True)
+            with _database(root, path=building) as db:
                 for command in _SCHEMA.split(";"):
                     if command.strip():
                         db.execute(command)
@@ -290,6 +298,8 @@ def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None)
                     "INSERT INTO metadata VALUES (?, ?)",
                     ((key, _encode(value)) for key, value in settings.get("metadata", {}).items() if key.endswith(":codex")),
                 )
+            if building is not None:
+                os.replace(building, final)
             # 観測処理が移行の前後で混在しても従来の書き手はマーカーを通して履歴を書けない必要がある。 pyfltr: allow-comment
             atomic_write(root / "usage-observations.json", _encode(_FORMAT), fsync=True)
         finally:

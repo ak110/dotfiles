@@ -228,3 +228,28 @@ def test_thirty_day_boundary_and_independent_host_roots(tmp_path, monkeypatch):
     assert {row["account"] for row in subject.snapshot()["windows"] if row["engine"] == "codex"} == {"b"}
     monkeypatch.setattr(subject, "state_dir", lambda: local)
     assert {row["account"] for row in subject.snapshot()["windows"] if row["engine"] == "codex"} == {"a"}
+
+
+def test_reads_during_first_creation_see_no_database(tmp_path, monkeypatch):
+    """作成の途中のDBを読み取っても`no such table`にならず、観測なしを返す。  pyfltr: allow-comment
+
+    2026-12-17の範囲試験で、作成中のDBを読み取り側が開き「no such table: latest」で担当がfailedになった。
+    """
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    seen: list[object] = []
+    set_value = subject._set_value  # noqa: SLF001
+
+    def reading_during_creation(db, name, value):
+        set_value(db, name, value)
+        if not seen:
+            seen.append(subject.read_credit_shortage("claude"))
+            with subject.allocation_database(tmp_path, write=False) as reader:
+                seen.append(reader)
+            seen.append(sorted(path.name for path in tmp_path.glob("*.sqlite3")))
+
+    monkeypatch.setattr(subject, "_set_value", reading_during_creation)
+    subject.record_credit_shortage("claude", 100.0)
+
+    assert seen == [None, None, []]
+    assert subject.read_credit_shortage("claude") == 100.0
+    assert not (tmp_path / "usage-observations.sqlite3.migrating").exists()
