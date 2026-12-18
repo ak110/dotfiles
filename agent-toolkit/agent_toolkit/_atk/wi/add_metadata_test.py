@@ -506,4 +506,12 @@ def test_kind_warning_does_not_prevent_registration(
 ) -> None:
     _invoke_add_body_file(monkeypatch, tmp_path, f"---\n{kind}\n---\n\n{_AGENT_AWI_BODY}")
     result = capsys.readouterr()
-    assert ("警告: AWIのkind" in result.err) == (kind in ("", "kind: defect"))
+    warnings = [line for line in result.err.splitlines() if line.startswith("警告: AWIのkind")]
+    assert "警告: AWIのkind" not in result.out
+    if kind in ("", "kind: defect"):
+        assert len(warnings) == 1
+        assert warnings[0].startswith("警告: AWIのkindが未指定か不正。")
+        assert warnings[0].endswith(".mdを未分類として保存した")
+        assert "次の操作: 起草時に要望はkind: feature、不具合はkind: bugを指定する" in result.err
+    else:
+        assert warnings == []
