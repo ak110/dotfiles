@@ -35,7 +35,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "serve_action",
         nargs="?",
         choices=("logs", "versions"),
-        help="ログの表示、または公開バージョンとの照合",
+        help="ログの表示、または公開バージョンとの照合と共有索引で確認した非受付世代の生存数の表示",
     )
     parser.add_argument("--since", help="logsの開始日時（journalctl形式、指定時は行数制限なし）")
     parser.add_argument("--priority", help="logsの重大度（例: err）")
