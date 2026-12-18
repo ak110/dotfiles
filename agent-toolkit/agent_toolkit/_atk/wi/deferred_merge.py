@@ -1,5 +1,6 @@
 import pathlib
 import re
+from functools import partial
 
 from agent_toolkit._atk.wi import filters, observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_STATE_PROCESSING, WI_TYPE_AWI
@@ -24,9 +25,25 @@ def observed_commit(text: str) -> str | None:
     return oids[0] if observation_only(text) and len(oids) == 1 else None
 
 
-def _capture(tree: pathlib.Path, args: list[str]) -> str | None:
-    result = git_command.run(args, tree, capture_output=True, text=True, check=False)
+def _capture(tree: pathlib.Path, args: list[str], *, prefix: tuple[str, ...] = ()) -> str | None:
+    result = git_command.run([*prefix, *args], tree, capture_output=True, text=True, check=False, recover_stale_lock=False)
     return result.stdout.strip() if result.returncode == 0 and not result.stderr.strip() else None
+
+
+def _local_options(tree: pathlib.Path) -> tuple[str, ...] | None:
+    config = git_command.run(
+        ["config", "--name-only", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"],
+        tree,
+        capture_output=True,
+        text=True,
+        check=False,
+        recover_stale_lock=False,
+    )
+    if config.returncode == 1 and not config.stderr:
+        return ()
+    if config.returncode or config.stderr or _capture(tree, ["--no-lazy-fetch", "--version"]) is None:
+        return None
+    return ("--no-lazy-fetch",)
 
 
 def _base_remote(tree: pathlib.Path, base_branch: str) -> str | None:
@@ -44,32 +61,41 @@ def integrated(
     branch: str,
     base_branch: str,
     head: str,
+) -> bool:
+    options = _local_options(tree)
+    remote = _base_remote(tree, base_branch)
+    return options is not None and remote is not None and _integrated(tree, commit, branch, head, remote, options)
+
+
+def _integrated(
+    tree: pathlib.Path,
+    commit: str,
+    branch: str,
+    head: str,
+    remote: str,
+    options: tuple[str, ...],
     *,
     deleted_only: bool = False,
-    remote: str | None = None,
 ) -> bool:
-    if not _OID.fullmatch(commit) or _capture(tree, ["check-ref-format", f"refs/heads/{branch}"]) is None:
-        return False
-    if remote is None:
-        remote = _base_remote(tree, base_branch)
-    if remote is None:
+    capture = partial(_capture, tree, prefix=options)
+    if not _OID.fullmatch(commit) or capture(["check-ref-format", f"refs/heads/{branch}"]) is None:
         return False
     refs = {f"refs/heads/{branch}"}
     if remote != ".":
         refs.add(f"refs/remotes/{remote}/{branch}")
-    listing = _capture(tree, ["for-each-ref", "--format=%(refname) %(objectname)", *sorted(refs)])
+    listing = capture(["for-each-ref", "--format=%(refname) %(objectname)", *sorted(refs)])
     if listing is None:
         return False
     heads = [oid for line in listing.splitlines() for ref, _, oid in [line.partition(" ")] if ref in refs]
     if deleted_only and heads:
         return False
-    if _capture(tree, ["cat-file", "-t", commit]) != "commit":
+    if capture(["cat-file", "-t", commit]) != "commit":
         return False
-    if _capture(tree, ["merge-base", "--is-ancestor", commit, head]) is None:
+    if capture(["merge-base", "--is-ancestor", commit, head]) is None:
         return False
     return all(
-        _capture(tree, ["merge-base", "--is-ancestor", commit, oid]) is not None
-        and _capture(tree, ["merge-base", "--is-ancestor", oid, head]) is not None
+        capture(["merge-base", "--is-ancestor", commit, oid]) is not None
+        and capture(["merge-base", "--is-ancestor", oid, head]) is not None
         for oid in heads
     )
 
@@ -82,14 +108,17 @@ def obsolete(
     branch = filters.merge_branch(kind, (parse_frontmatter(text) or ({}, ""))[0])
     if branch is None or (commit := observed_commit(text)) is None or not _OID.fullmatch(commit):
         return False
+    options = _local_options(tree)
+    if options is None:
+        return False
     if base_branch is None:
-        target = git_refs.resolve_branch(tree, git_fn=_capture, upstream=True)
-        if target is None:
+        target = git_refs.resolve_branch(tree, git_fn=partial(_capture, prefix=options), upstream=True)
+        if target is None or target.remote is None:
             return False
-        base_branch, head, remote = target.branch, target.ref, target.remote
+        head, remote = target.ref, target.remote
     else:
         remote = _base_remote(tree, base_branch)
         if remote is None:
             return False
         head = f"refs/heads/{base_branch}" if local or remote == "." else f"refs/remotes/{remote}/{base_branch}"
-    return integrated(tree, commit, branch, base_branch, head, deleted_only=True, remote=remote)
+    return _integrated(tree, commit, branch, head, remote, options, deleted_only=True)

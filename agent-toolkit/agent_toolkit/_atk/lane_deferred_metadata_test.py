@@ -433,3 +433,35 @@ def test_selection_and_new_allocation_recheck_deleted_merge_branch(
         capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
     )
     assert code == 0, error
+
+
+def test_missing_promisor_commit_stays_a_candidate_without_lazy_fetch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="手元の実装")
+    _integration_selection(tmp_path / "selection.yaml", monkeypatch, repo)
+    local = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", local)
+    git_repository.run_git(repo, "branch", "--set-upstream-to", "origin/main", "main")
+    provider = git_repository.init_repository(tmp_path / "provider", initial_branch="main", commit_message="リモートだけの実装")
+    missing = git_repository.run_git(provider, "rev-parse", "HEAD").stdout.strip()
+    git_repository.run_git(provider, "config", "uploadpack.allowFilter", "true")
+    git_repository.run_git(repo, "remote", "add", "cache", provider.as_uri())
+    git_repository.run_git(repo, "config", "remote.cache.promisor", "true")
+    git_repository.run_git(repo, "config", "remote.cache.partialclonefilter", "blob:none")
+    notes = tmp_path / "notes"
+    wi = wi_entry_files.entry_path(notes, _WI)
+    wi.write_text(
+        _own(wi.read_text(encoding="utf-8").replace("source: test", f"source: test\nmerge_branch: {_BRANCH}")), encoding="utf-8"
+    )
+    wi_entry_files.append_observation_resume(notes, _WI, missing)
+    git_repository.init_repository(notes, initial_branch="main", commit_message="観測待ち")
+    objects = repo / ".git" / "objects"
+    before = {path.relative_to(objects): path.read_bytes() for path in objects.rglob("*") if path.is_file()}
+    trace = tmp_path / "trace.jsonl"
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+    assert _WI in _listed(capsys, tmp_path, "--selection-candidates")
+    assert before == {path.relative_to(objects): path.read_bytes() for path in objects.rglob("*") if path.is_file()}
+    events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    assert not any("fetch" in row.get("argv", []) for row in events)
