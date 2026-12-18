@@ -20,6 +20,26 @@ DEFER_CLEANUP_ENV = "AGENT_TOOLKIT_PLAN_SAVE_DEFER_CLEANUP"
 SaveState = Literal["synced", "local", "absent", "different", "unknown"]
 
 
+def _working_blob_oid(notes: pathlib.Path, path: pathlib.Path, git_path: pathlib.Path) -> str:
+    return git.output(["hash-object", "--path", git_path.as_posix(), "--", str(path)], notes)
+
+
+def _saved_bundle_problem(
+    notes: pathlib.Path, directory: locations.PlanDirectory, relative: pathlib.Path, expected: dict[pathlib.Path, str]
+) -> str | None:
+    present = plans_bundle.saved_plan_bundle(notes, relative, directory=directory)
+    if {item.name for item in expected} != {item.name for item in present}:
+        return "保存先の計画と付属記録の構成がローカルcommitと一致しない"
+    current = git.run(
+        ["--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", "HEAD", "--", *(item.as_posix() for item in expected)],
+        notes,
+        capture_output=True,
+    )
+    if current.returncode != 0 or any(_working_blob_oid(notes, notes / item, item) != oid for item, oid in expected.items()):
+        return "指定ファイルの内容がprivate-notesのローカルcommitと一致しない（計画本体と付属記録を照合）"
+    return None
+
+
 def explicit_saved_problem(path: pathlib.Path) -> str | None:
     notes = locations.private_notes_root()
     try:
@@ -34,12 +54,10 @@ def explicit_saved_problem(path: pathlib.Path) -> str | None:
         saved_object = git.run(["cat-file", "-t", f"HEAD:{git_path}"], notes, check=False, capture_output=True)
         if saved_object.returncode != 0 or saved_object.stdout.strip() != b"blob":
             return "private-notesのローカルcommitに保存されていない"
-        current = git.run(["diff", "--quiet", "--no-ext-diff", "HEAD", "--", git_path], notes, capture_output=True)
-        if current.returncode != 0:
-            return "指定ファイルの内容がprivate-notesのローカルcommitと一致しない"
+        expected = plans_bundle.bundle_entries_at_ref(notes, relative, "HEAD", directory=directory)
+        return _saved_bundle_problem(notes, directory, relative, expected)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return f"private-notesの正規の保存先とローカルcommitを照合できない: {error}"
-    return None
 
 
 def _fingerprints(contents: dict[str, bytes]) -> dict[str, str]:
@@ -62,16 +80,7 @@ def record(
         "directory": directory,
         "relative": relative.as_posix(),
         "files": {
-            path.name: git.output(
-                [
-                    "hash-object",
-                    "--path",
-                    (pathlib.Path(directory) / relative.with_name(path.name)).as_posix(),
-                    "--",
-                    str(path),
-                ],
-                notes,
-            )
+            path.name: _working_blob_oid(notes, path, pathlib.Path(directory) / relative.with_name(path.name))
             for path in bundle
             if path.is_file() and not path.is_symlink()
         },
@@ -115,14 +124,24 @@ def _working_metadata(source: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]
     return owner_records.owner_record_path(source), source.with_name(bundle_kinds.CREATED_RECORD.name_for(source.stem))
 
 
+class _WorkingPlanChanged(ValueError):
+    def __init__(self, reason: str, names: set[str]) -> None:
+        super().__init__(f"{reason}: {', '.join(sorted(names))}")
+
+
 def _snapshots_match(
-    paths: tuple[pathlib.Path, ...], expected: dict[str, str]
+    paths: tuple[pathlib.Path, ...], expected: dict[str, str], *, editable: bool = False
 ) -> dict[pathlib.Path, tuple[tuple[int, int], bytes]]:
     if any(path.is_symlink() or not path.is_file() for path in paths):
         raise ValueError("作業側に通常ファイルでない計画または付属記録がある")
     snapshots = plans_storage.working_snapshots(paths)
-    if any(hashlib.sha256(content).hexdigest() != expected.get(path.name) for path, (_, content) in snapshots.items()):
-        raise ValueError("残っている作業ファイルが保存時と異なる")
+    changed = {
+        path.name for path, (_, content) in snapshots.items() if hashlib.sha256(content).hexdigest() != expected.get(path.name)
+    }
+    if changed:
+        if editable:
+            raise _WorkingPlanChanged("残っている作業ファイルが保存時と異なる", changed)
+        raise ValueError(f"残っている作業ファイルが保存時と異なる: {', '.join(sorted(changed))}")
     return snapshots
 
 
@@ -152,9 +171,9 @@ def _finish_cleanup(
     with git_sync.repo_lock(notes):
         saved = pathlib.Path(directory) / relative
         paths = _working_paths(main)
-        if check_only and main in paths and {path.name for path in paths} != data["working_files"].keys():
-            raise ValueError("作業側の計画と付属記録の構成が保存時と異なる")
-        snapshots = _snapshots_match(paths, data["working_files"])
+        if check_only and main in paths and (changed := {path.name for path in paths} ^ data["working_files"].keys()):
+            raise _WorkingPlanChanged("作業側の計画と付属記録の構成が保存時と異なる", changed)
+        snapshots = _snapshots_match(paths, data["working_files"], editable=True)
         metadata = tuple(path for path in _working_metadata(main) if path.exists() or path.is_symlink())
         metadata_snapshots = _snapshots_match(metadata, cleanup["metadata"])
         if cleanup["checked_out"]:
@@ -164,9 +183,9 @@ def _finish_cleanup(
         if check_only or before_cleanup is not None:
             if _bundle_at(notes, directory, relative, "HEAD") != data["files"]:
                 raise ValueError("参照更新の前に保存版が変わった")
-            paths_at_head = [saved.with_name(name).as_posix() for name in data["files"]]
-            if git.run(["diff", "--quiet", "HEAD", "--", *paths_at_head], notes, check=False).returncode != 0:
-                raise ValueError("保存先の作業ツリーが確認済みの保存版と異なる")
+            expected_saved = {saved.with_name(name): oid for name, oid in data["files"].items()}
+            if problem := _saved_bundle_problem(notes, directory, relative, expected_saved):
+                raise ValueError(f"保存先の作業ツリーが確認済みの保存版と異なる: {problem}")
         if check_only:
             return
         if before_cleanup is not None:
@@ -230,6 +249,24 @@ def status(
             if finish_cleanup or check_cleanup:
                 try:
                     _finish_cleanup(data, source, notes, directory, relative, before_cleanup, check_only=check_cleanup)
+                except _WorkingPlanChanged as error:
+                    checkout = plans_checkout.read_checkout_record(relative, directory=directory)
+                    if checkout is None:
+                        action = (
+                            "残る作業側の計画本体と付属記録を別の場所へ退避し、"
+                            "atk wi-processing-lists checkout <保存先の絶対パス>で原本を取得する。"
+                            "退避した内容と照合し、採用する差分だけを取得先に反映する。"
+                        )
+                    elif checkout[0] == relative and source == locations.working_lists_root(None, directory) / relative.name:
+                        action = "この計画は取得済み。その取得先の本体と付属記録を保存時の原本と照合し、採用する差分を残す。"
+                    else:
+                        return "different", f"{location}（{error}）。取得記録の保存元・作業先と対象計画の対応を確認する"
+                    return "different", (
+                        f"{location}（{error}）。{action}"
+                        "atk wi-processing-lists commit <取得した計画本体の絶対パス>で保存する。"
+                        "変更を照合後、manifestの該当する計画に commands: [] と saved: <保存先の絶対パス> を指定し、"
+                        "同じ統合の --check-only を再実行する"
+                    )
                 except ValueError as error:
                     return "different", f"{location}（{error}）"
             return ("local" if local_only else "synced"), location

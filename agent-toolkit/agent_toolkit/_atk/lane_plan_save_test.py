@@ -7,6 +7,7 @@ import sys
 import pytest
 import yaml
 
+from agent_toolkit import atk
 from agent_toolkit._atk import (
     lane_integration_input,
     lane_integration_steps,
@@ -36,6 +37,13 @@ def _working_plan(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     return main, review
 
 
+def _operate_plan(capsys: pytest.CaptureFixture[str], *argv: object) -> None:
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["wi-processing-lists", *map(str, argv)])
+    observed = capsys.readouterr()
+    assert ended.value.code == 0, observed.err
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -44,6 +52,9 @@ def _working_plan(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
         "same",
         "rejected",
         "working-diff",
+        "resave-review",
+        "resave-checked-out",
+        "commands-saved-index",
         "saved-diff",
         "missing-proof",
         "other-transition",
@@ -115,9 +126,18 @@ def test_next_partial_integration_reuses_only_proven_finalization(
         }
         record_path.write_text(json.dumps(stored), encoding="utf-8")
         body["wis"][0]["commands"] = []
-    if case in {"same", "working-diff", "previous-diff", "previous-no-evidence"}:
+    if case == "resave-checked-out":
+        _operate_plan(capsys, "checkout", notes / "plans" / _RELATIVE)
+        sidecar.write_bytes(b"confirmed review after checkout\n")
+    if case in {"same", "working-diff", "resave-review", "previous-diff", "previous-no-evidence"}:
         source.write_bytes(original[0])
         sidecar.write_bytes(original[1] if case == "same" else b"other review\n")
+    saved_review = (notes / "plans" / _RELATIVE).with_suffix(".exec-review.tsv")
+    original_saved = None
+    if case == "commands-saved-index":
+        original_saved = saved_review.read_bytes()
+        git_repository.run_git(notes, "update-index", "--assume-unchanged", "--", saved_review.relative_to(notes).as_posix())
+        saved_review.write_bytes(b"changed saved review\n")
     if case == "saved-diff":
         (notes / "plans" / _RELATIVE).with_suffix(".exec-review.tsv").write_text("変更\n", encoding="utf-8")
         git_repository.commit_all(notes, "保存後に変更")
@@ -140,6 +160,82 @@ def test_next_partial_integration_reuses_only_proven_finalization(
     code, check, stderr = _invoke(capsys, *args, "--check-only")
     assert record_path.read_bytes() == registration
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == first
+    if case == "commands-saved-index":
+        assert code == 2 and "保存先の作業ツリー" in stderr, stderr
+        failed_code, _, failure = _invoke(capsys, *args)
+        assert failed_code == 2 and "保存先の作業ツリー" in failure, failure
+        assert record_path.read_bytes() == registration
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == first
+        assert original_saved is not None
+        saved_review.write_bytes(original_saved)
+        extra = saved_review.with_name(pathlib.Path(_NAME).stem + ".extra.tsv")
+        extra.touch()
+        wrong, _, _ = _invoke(capsys, *args, "--check-only")
+        assert wrong == 2
+        extra.unlink()
+        unrelated = saved_review.with_name("another-plan.exec-review.tsv")
+        residue = saved_review.with_name(pathlib.Path(_NAME).stem + ".tmp")
+        unrelated.write_bytes(b"other plan")
+        residue.write_bytes(b"temporary")
+        code, check, stderr = _invoke(capsys, *args, "--check-only")
+        assert (code, check.get("passed")) == (0, True), stderr
+        code, result, stderr = _invoke(capsys, *args)
+        assert (code, result.get("phase")) == (0, "finalized"), stderr
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
+        assert saved_review.read_bytes() == original_saved
+        assert unrelated.read_bytes() == b"other plan" and residue.read_bytes() == b"temporary"
+        return
+    if case in {"resave-review", "resave-checked-out"}:
+        assert code == 2, stderr
+        assert sidecar.name in stderr, stderr
+        assert "wi-processing-lists commit" in stderr and "saved" in stderr, stderr
+        failed_code, _, failure = _invoke(capsys, *args)
+        assert failed_code == 2 and sidecar.name in failure, failure
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == first
+        saved = notes / "plans" / _RELATIVE
+        archived = tmp_path / "preserved"
+        archived.mkdir()
+        if case == "resave-review":
+            assert "退避" in stderr and "wi-processing-lists checkout" in stderr, stderr
+            source.rename(archived / source.name)
+            sidecar.rename(archived / sidecar.name)
+            _operate_plan(capsys, "checkout", saved)
+            assert source.read_bytes() == (archived / source.name).read_bytes()
+            assert sidecar.read_bytes() != (archived / sidecar.name).read_bytes()
+            sidecar.write_bytes((archived / sidecar.name).read_bytes())
+        else:
+            assert "取得済み" in stderr and "その取得先" in stderr
+            (archived / sidecar.name).write_bytes(sidecar.read_bytes())
+        _operate_plan(capsys, "commit", source)
+        assert not source.exists() and not sidecar.exists()
+        saved_review = saved.with_suffix(".exec-review.tsv")
+        assert saved_review.read_bytes() == (archived / sidecar.name).read_bytes()
+        body["plans"] = [{"name": _NAME, "commands": [], "saved": str(saved)}]
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+        checked = saved_review.read_bytes()
+        saved_review.write_text("別の未保存の変更", encoding="utf-8")
+        wrong, _, _ = _invoke(capsys, *args, "--check-only")
+        assert wrong == 2
+        saved_review.write_bytes(checked)
+        relative_review = saved_review.relative_to(notes).as_posix()
+        git_repository.run_git(notes, "update-index", "--assume-unchanged", "--", relative_review)
+        saved_review.write_bytes(b"working index shortcut\n")
+        wrong, _, _ = _invoke(capsys, *args, "--check-only")
+        assert wrong == 2
+        saved_review.write_bytes(checked)
+        git_repository.run_git(notes, "update-index", "--no-assume-unchanged", "--", relative_review)
+        extra = saved.with_suffix(".extra.tsv")
+        extra.touch()
+        wrong, _, _ = _invoke(capsys, *args, "--check-only")
+        assert wrong == 2
+        extra.unlink()
+        code, check, stderr = _invoke(capsys, *args, "--check-only")
+        assert (code, check.get("passed")) == (0, True), stderr
+        code, result, stderr = _invoke(capsys, *args)
+        assert (code, result.get("phase")) == (0, "finalized"), stderr
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
+        assert saved_review.read_bytes() == (archived / sidecar.name).read_bytes()
+        return
     if case in {
         "cleaned",
         "dated-relative-cleaned",
