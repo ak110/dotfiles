@@ -21,6 +21,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._common import display_time, private_notes, session_review
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.research_x_approval_support import approval_input
 
 _SLOT = "research@2026-11-22"
 _NOW = datetime.datetime(2026, 11, 22, 6, tzinfo=datetime.UTC)
@@ -125,37 +126,19 @@ def _by_source(result):
     return {source["source"]: source for source in result["sources"]}
 
 
-def _approval_input(**changes):
-    return {
-        "approval_id": "approval-initial",
-        "host": socket.gethostname(),
-        "billing_start": "2026-11-01T00:00:00+00:00",
-        "billing_end": "2026-12-01T00:00:00+00:00",
-        "expires_at": "2026-12-01T00:00:00+00:00",
-        "weekly_cap": 10000,
-        "weekly_spent": 0,
-        "billing_cap": 10000,
-        "billing_spent": 0,
-        "unconfirmed": 0,
-        "post_price": 1,
-        "user_price": 5,
-        "uncertain_slot": None,
-    } | changes
-
-
 def _install_budget(**changes):
-    return research_x_budget.install(research_sources.x_approval_path(), _approval_input(**changes), _TOKEN, now=_NOW)
+    return research_x_budget.install(research_sources.x_approval_path(), approval_input(**changes), _TOKEN, now=_NOW)
 
 
 def test_renewal_in_same_billing_cycle_carries_prior_reservations():
     path = research_sources.x_approval_path()
     expiry = (_NOW + datetime.timedelta(hours=1)).isoformat()
-    old = _approval_input(weekly_cap=100, billing_cap=100, expires_at=expiry)
+    old = approval_input(weekly_cap=100, billing_cap=100, expires_at=expiry)
     assert research_x_budget.install(path, old, _TOKEN, now=_NOW) == 100
     api = research_sources.X_API_BASE
     stale = research_x_budget.Approval(path, _SLOT, _TOKEN, lambda: _NOW)
     stale.reserve(f"{api}/users/35/tweets?max_results=35")
-    new = _approval_input(approval_id="approval-renewed", weekly_cap=100, weekly_spent=35, billing_cap=100)
+    new = approval_input(approval_id="approval-renewed", weekly_cap=100, weekly_spent=35, billing_cap=100)
     with pytest.raises(research_x_budget.BudgetError, match="有効な"):
         research_x_budget.install(path, new, _TOKEN, now=_NOW)
     later = _NOW + datetime.timedelta(hours=2)
@@ -177,10 +160,10 @@ def test_renewal_preserves_imported_uncertain_slot_without_reentering_it(utc_slo
     slot_date = _NOW + datetime.timedelta(days=2) if utc_slot else weekly_schedule.slot_start(_NOW.date())
     slot = weekly_schedule.slot_id("research", slot_date)
     assert slot.startswith("research@u") is utc_slot
-    old = _approval_input(weekly_cap=100, billing_cap=100, expires_at=expiry, uncertain_slot=slot, unconfirmed=35)
+    old = approval_input(weekly_cap=100, billing_cap=100, expires_at=expiry, uncertain_slot=slot, unconfirmed=35)
     assert research_x_budget.preview(path, old, _TOKEN, now=_NOW) == (65, False)
     assert research_x_budget.install(path, old, _TOKEN, now=_NOW, expected=65) == 65
-    new = _approval_input(approval_id="approval-renewed", weekly_cap=100, billing_cap=100)
+    new = approval_input(approval_id="approval-renewed", weekly_cap=100, billing_cap=100)
     later = _NOW + datetime.timedelta(hours=2)
     sends = []
 
@@ -209,13 +192,13 @@ def test_renewal_preserves_imported_uncertain_slot_without_reentering_it(utc_slo
 def test_invalid_imported_slot_cannot_create_an_approval(slot):
     path = research_sources.x_approval_path()
     with pytest.raises(research_x_budget.BudgetError, match="登録値が不足または不正"):
-        research_x_budget.preview(path, _approval_input(uncertain_slot=slot, unconfirmed=35), _TOKEN, now=_NOW)
+        research_x_budget.preview(path, approval_input(uncertain_slot=slot, unconfirmed=35), _TOKEN, now=_NOW)
     assert not path.exists()
 
 
 def test_preview_includes_prior_maximum_without_write_or_approval_consumption():
     path = research_sources.x_approval_path()
-    old = _approval_input(weekly_cap=100, billing_cap=100, expires_at=(_NOW + datetime.timedelta(hours=1)).isoformat())
+    old = approval_input(weekly_cap=100, billing_cap=100, expires_at=(_NOW + datetime.timedelta(hours=1)).isoformat())
     assert research_x_budget.preview(path, old, _TOKEN, now=_NOW) == (100, False)
     assert not path.exists()
     with pytest.raises(research_x_budget.BudgetError, match="事前照合した"):
@@ -224,7 +207,7 @@ def test_preview_includes_prior_maximum_without_write_or_approval_consumption():
     assert research_x_budget.install(path, old, _TOKEN, now=_NOW, expected=100) == 100
     current = research_x_budget.Approval(path, _SLOT, _TOKEN, lambda: _NOW)
     current.received(current.reserve(f"{research_sources.X_API_BASE}/users/35/tweets?max_results=35"))
-    new = _approval_input(approval_id="approval-renewed", weekly_cap=100, billing_cap=100, weekly_spent=10, billing_spent=10)
+    new = approval_input(approval_id="approval-renewed", weekly_cap=100, billing_cap=100, weekly_spent=10, billing_spent=10)
     later = _NOW + datetime.timedelta(hours=2)
     before = path.read_bytes()
     assert research_x_budget.preview(path, new, _TOKEN, now=later) == (65, True)
@@ -240,7 +223,7 @@ def test_preview_does_not_treat_unreadable_prior_state_as_first_approval():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"unreadable")
     with pytest.raises(research_x_budget.BudgetError, match="既存枠を確認"):
-        research_x_budget.preview(path, _approval_input(), _TOKEN, now=_NOW)
+        research_x_budget.preview(path, approval_input(), _TOKEN, now=_NOW)
     assert path.read_bytes() == b"unreadable"
 
 
