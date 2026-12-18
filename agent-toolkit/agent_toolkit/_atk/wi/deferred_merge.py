@@ -1,5 +1,3 @@
-"""反映後の観測だけを残すAWIの実装と作業参照を、現在の統合先へ照合する。"""
-
 import pathlib
 import re
 
