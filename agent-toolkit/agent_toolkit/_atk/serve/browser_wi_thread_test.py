@@ -50,6 +50,7 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     posts = detail.locator(".uwi-post")
     await playwright.async_api.expect(posts).to_have_count(1)
+    await playwright.async_api.expect(detail.get_by_role("button", name="前の自分の回答を読む")).to_have_count(0)
     await playwright.async_api.expect(posts.first.locator(".uwi-post-author")).to_have_text("エージェント")
     await playwright.async_api.expect(posts.first.locator("time")).to_have_count(1)
     await playwright.async_api.expect(posts.first.locator(".uwi-post-question-text")).to_have_count(0)
@@ -75,8 +76,25 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await playwright.async_api.expect(posts).to_have_count(3)
     await playwright.async_api.expect(posts.nth(2)).to_contain_text("日付順にします。")
+    await posts.nth(2).get_by_role("button", name="前の自分の回答を読む").click()
+    await playwright.async_api.expect(posts.nth(1)).to_be_focused()
     await playwright.async_api.expect(detail.locator("#answer-input")).to_have_value("")
     await playwright.async_api.expect(detail.locator("#answer-clear-hint")).to_be_hidden()
+
+    # 聞き直しでは直近の回答へ戻り、より前の回答もその位置に残る。  pyfltr: allow-comment
+    await detail.locator("#answer-input").fill("次の並びも日付順で。")
+    await detail.locator("#save-answer-button").click()
+    await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
+    again = uwi_thread.agent_post("", kind=uwi_thread.KIND_QUESTION, question=question)
+    updated, _post = uwi_thread.add_agent_post(path.read_text(encoding="utf-8"), again)
+    path.write_text(updated, encoding="utf-8")
+    await page.goto(harness.base_url + "/")
+    await page.locator(f'.entry-select[data-key="{filename}"]').click()
+    await playwright.async_api.expect(posts).to_have_count(5)
+    await posts.nth(4).get_by_role("button", name="前の自分の回答を読む").click()
+    await playwright.async_api.expect(posts.nth(3)).to_be_focused()
+    await playwright.async_api.expect(posts.nth(3)).to_contain_text("次の並びも日付順で。")
+    await playwright.async_api.expect(posts.nth(1)).to_contain_text("日付順")
 
 
 def _replied_report(harness: _BrowserHarness, filename: str) -> None:
@@ -127,7 +145,20 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     assert abs(position["offset"]) <= 2
     await page.keyboard.press("Tab")
     assert (await page.evaluate(_LATEST_IN_VIEW))["visible"], "Tabの後も最新の投稿が表示域に残る"
-    await expect(detail.locator(".uwi-thread-jump")).to_have_count(0)
+    back = latest.get_by_role("button", name="前の自分の回答を読む")
+    await expect(back).to_be_focused()
+    await expect(detail.locator("#answer-input")).to_have_attribute("placeholder", "新しい返信を入力")
+    before_url = page.url
+    await back.press("Enter")
+    previous = posts.nth(1)
+    await expect(previous).to_be_focused()
+    await expect(previous).to_contain_text("名前順に戻せますか？")
+    assert await previous.evaluate(
+        "element => {const box = element.getBoundingClientRect();"
+        " const dialog = element.closest('.dialog-body').getBoundingClientRect();"
+        " return box.top >= dialog.top - 2 && box.top < dialog.bottom;}"
+    )
+    assert page.url == before_url
     await expect(detail.locator(".uwi-post-kind")).to_have_count(0)
     weight = await posts.first.evaluate("element => getComputedStyle(element).fontWeight")
     assert weight == "400"
@@ -149,6 +180,8 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     # 未処理の返信がある間は確認を押せず、理由を示す。返信を取り消すと確認できる。  pyfltr: allow-comment
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await expect(posts).to_have_count(4)
+    await expect(detail.get_by_role("button", name="前の自分の回答を読む")).to_have_count(0)
+    await expect(detail.locator("#answer-input")).to_have_value("やはり日付順のままで。")
     await expect(confirm).to_be_disabled()
     await expect(detail.locator("#confirm-report-hint")).to_be_visible()
     await expect(detail.locator("#confirm-report-hint")).to_contain_text("返信への返事を待っている")
