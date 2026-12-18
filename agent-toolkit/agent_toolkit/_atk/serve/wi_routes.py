@@ -203,6 +203,11 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
     async def uwi_closing_notices() -> quart.Response:
         return quart.jsonify(entries=[])
 
+    @app.get("/api/uwi-notices")
+    async def uwi_notices() -> quart.Response:
+        entries, warnings = await workers.run(ops.notification_entries)
+        return quart.jsonify(entries=entries, warnings=warnings)
+
     @app.get("/api/entries")
     async def entries() -> quart.Response:
         allowed = {

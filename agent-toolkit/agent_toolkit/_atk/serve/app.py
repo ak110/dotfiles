@@ -115,7 +115,7 @@ def create_app(
     usage_routes.register_usage_routes(app)
     web_push.register(
         app,
-        lambda: runtime.operations.entries_with_warnings({"type": "all", "status": "active", "answered": "all"}),
+        runtime.operations.notification_entries,
     )
     _runtime.register_lifecycle(app, runtime, plans, sessions)
 

@@ -555,12 +555,6 @@ class Operations:
                     **_branch_field(item_branch),
                 }
             )
-        warnings = [
-            {**warning, "notice_path": pathlib.Path(warning["path"]).relative_to(self.private_notes).as_posix()}
-            if "unreadable_directory" not in warning
-            else warning
-            for warning in warnings
-        ]
         if waiting:
             return sorted(result, key=lambda item: str(item["filename"])), warnings
         return sorted(result, key=lambda item: str(item["filename"]), reverse=True), warnings
@@ -611,6 +605,16 @@ class Operations:
         filters: dict[str, str],
     ) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
         return self._entries(filters)
+
+    def notification_entries(self) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
+        entries, warnings = self.entries_with_warnings({"type": "all", "status": "active", "answered": "all"})
+        warnings = [
+            {**warning, "notice_path": pathlib.Path(warning["path"]).relative_to(self.private_notes).as_posix()}
+            if "unreadable_directory" not in warning
+            else warning
+            for warning in warnings
+        ]
+        return entries, warnings
 
     def detail(self, state: str, filename: str) -> dict[str, object]:
         if state not in _ENTRY_STATES:

@@ -281,7 +281,7 @@ class TestNotification {
 Object.defineProperty(window, 'Notification', {configurable: true, value: TestNotification});
 """
     )
-    async with page.expect_response(lambda response: response.url.endswith("/api/entries?type=all&status=active&answered=all")):
+    async with page.expect_response(lambda response: response.url.endswith("/api/uwi-notices")):
         await page.goto(harness.base_url + "/")
     assert await page.evaluate("window.__notificationCalls.length") == 0
     notification_button = page.get_by_role("button", name="通知を有効化")
@@ -289,9 +289,7 @@ Object.defineProperty(window, 'Notification', {configurable: true, value: TestNo
     await playwright.async_api.expect(notification_button).to_be_hidden()
 
     async def publish_and_wait() -> None:
-        async with page.expect_response(
-            lambda response: response.url.endswith("/api/entries?type=all&status=active&answered=all")
-        ):
+        async with page.expect_response(lambda response: response.url.endswith("/api/uwi-notices")):
             harness.current_state.publish()
 
     control_number = 0

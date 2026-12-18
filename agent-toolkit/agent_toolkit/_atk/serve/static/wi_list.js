@@ -216,7 +216,7 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
   try {
     // 通知の対象は新規の処理待ち項目だけのため、未終了の項目に限って取得する。全状態の一覧は数MBに及び、
     // 変更通知のたびに取得すると参照の実行枠を占めて画面の操作を待たせる。
-    payload = await (api('/api/entries?type=all&status=active&answered=all', {timing}));
+    payload = await (api('/api/uwi-notices', {timing}));
   } catch (error) {
     if (generation !== wiState.knownEntryRequestGeneration) return;
     throw error;

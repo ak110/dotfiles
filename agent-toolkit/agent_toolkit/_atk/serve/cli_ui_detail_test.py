@@ -180,7 +180,7 @@ const thread = (filename, asked, current, state = 'inbox') => ({
 let active = [];
 let warnings = [{filename: 'uncertain.md'}, {filename: '12', unreadable_directory: '2026/12'}];
 fetchHandler = async url => {
-  if (!String(url).includes('/api/entries?')) throw Error(String(url));
+  if (!String(url).endsWith('/api/uwi-notices')) throw Error(String(url));
   return {ok: true, status: 200, json: async () => ({entries: active, warnings})};
 };
 const scan = async (...entries) => {
