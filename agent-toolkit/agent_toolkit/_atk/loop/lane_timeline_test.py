@@ -225,7 +225,7 @@ def test_snapshot_counts_recorded_rounds_not_ready_reports(tmp_path: pathlib.Pat
         payload = {"launcher_session_id": parent, "handoff_info": info}
         (directory / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
-    sessions = lane_review_rounds.collect_sessions(state_paths.state_dir(), {LANE})
+    sessions = lane_review_rounds.collect_sessions(state_paths.state_dir(), {LANE}, None).reviews
     item = snapshot._lane_row(record, record_path, [], NOW, {}, sessions)  # noqa: SLF001
     assert json.loads(json.dumps(item))["timeline"]["review_count"] == 5
     text = " ".join(snapshot._timeline_lines(item["timeline"]))  # noqa: SLF001

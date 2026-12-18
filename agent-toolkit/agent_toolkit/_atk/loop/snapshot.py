@@ -192,13 +192,6 @@ def _lane_reports_summary(entries: Sequence[tuple[float, str, pathlib.Path]], no
     return latest_phase, max(0, int(now - latest_stamp)), ready_count
 
 
-def _owned_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | None:
-    try:
-        return lane_records.owned_lane_wis(dict(record), callers)
-    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主を判定できないので数えない
-        return None
-
-
 def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
     try:
         return list(lane_records.allocation(dict(record))["lane_wis"])
@@ -206,20 +199,16 @@ def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
         return None
 
 
-def _integrating_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | None:
-    """統合中（統合段階が`finalized`の前）で、他の会話のリースがないレーンの割当のWIを返す。  pyfltr: allow-comment
-
-    統合でWIを処置してリースが外れても、統合を終えるまでは処理中に数える。
-    """
-    integration = record.get("integration")
-    if not isinstance(integration, dict) or integration.get("phase") == "finalized":
-        return None
+def _active_wis(record: dict[str, Any], callers: frozenset[str], worker_lanes: set[str]) -> list[str] | None:
     try:
-        if lane_records.foreign_leases(dict(record), callers):
-            return None
+        ownership, wis = lane_records.lane_wi_ownership(record, callers)
     except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主を判定できないので数えない
         return None
-    return _allocated_wis(record)
+    if ownership != "unleased":
+        return wis if ownership == "owned" else None
+    integration = record.get("integration")
+    integrating = isinstance(integration, dict) and integration.get("phase") != "finalized"
+    return wis if integrating or record.get("lane") in worker_lanes else None
 
 
 def _fully_processed(record: dict[str, Any]) -> bool:
@@ -241,9 +230,7 @@ def _integrated_at(record: dict[str, Any], record_path: pathlib.Path, now: float
     ]
     if reported:
         return reported[-1]
-    integration = record.get("integration")
-    values = integration.get("finalization_values") if isinstance(integration, dict) else None
-    return lane_timeline.stamp_of(values.get("completed_at")) if isinstance(values, dict) else None
+    return lane_timeline.finalized_at(record, now)
 
 
 def _lane_row(
@@ -357,6 +344,12 @@ def _collect_lanes(
     callers = frozenset({supervisor_id}) if isinstance(supervisor_id, str) and supervisor_id else frozenset()
     active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []
     integrated: list[tuple[dict[str, Any], pathlib.Path, list[str] | None, float]] = []
+    registered = {
+        str(row["record"].get("lane") or "") for row in registrations.get("records", ()) if isinstance(row.get("record"), dict)
+    }
+    sessions = lane_review_rounds.collect_sessions(
+        state_paths.state_dir(), registered, supervisor_id if isinstance(supervisor_id, str) else None
+    )
     for row in registrations.get("records", ()):
         record = row.get("record")
         record_path_raw = row.get("record_path")
@@ -372,12 +365,9 @@ def _collect_lanes(
             continue
         if not callers:
             continue
-        if (lane_wis := _owned_wis(record, callers) or _integrating_wis(record, callers)) is None:
+        if (lane_wis := _active_wis(record, callers, sessions.supervisor_lanes)) is None:
             continue
         active.append((record, record_path, lane_wis))
-    registered = {
-        str(row["record"].get("lane") or "") for row in registrations.get("records", ()) if isinstance(row.get("record"), dict)
-    }
     retired = {
         lane: entries
         for lane, entries in (_event_report_entries(directory, now) if directory is not None else {}).items()
@@ -386,7 +376,7 @@ def _collect_lanes(
     }
     live_names = {str(record.get("lane") or "") for record, *_ in (*active, *integrated)}
     permits = _permit_counts(live_names | set(retired))
-    reviews = lane_review_rounds.collect_sessions(state_paths.state_dir(), live_names)
+    reviews = sessions.reviews
     lanes = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
     recent = [

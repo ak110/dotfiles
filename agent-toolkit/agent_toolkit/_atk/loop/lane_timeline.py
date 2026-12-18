@@ -161,6 +161,15 @@ def completed_projection(timeline: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def finalized_at(record: dict[str, Any], now: float) -> float | None:
+    integration = record.get("integration")
+    if not isinstance(integration, dict) or integration.get("phase") != "finalized":
+        return None
+    values = integration.get("finalization_values")
+    finished = stamp_of(values.get("completed_at")) if isinstance(values, dict) else None
+    return finished if finished is not None and finished <= now else None
+
+
 def collect(
     record: dict[str, Any],
     record_path: pathlib.Path,
@@ -191,7 +200,7 @@ def collect(
     return {
         "stages": stages,
         "integration_ready_count": len(ready_times),
-        "integrated_at": integrated_times[-1] if integrated_times else None,
+        "integrated_at": integrated_times[-1] if integrated_times else finalized_at(record, now),
         "ready_to_integrated_seconds": seconds,
         "ready_to_integrated_running": waiting,
         "integration_permits": None if permits is None else permits.get(lane),
