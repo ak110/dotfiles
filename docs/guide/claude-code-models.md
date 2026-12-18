@@ -174,6 +174,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 - 取り置き: Claudeはサブスクリプションの週次枠を取り置かない。
   直近の消費速度で次回リセットより前に100%へ達する見込みでも、従量課金の週予算の残りか工程の他のエンジン候補があれば止めない。
   どちらもない時だけ新しい作業の起動を後回しにし、後任や、理由を添えて着手済みの作業を仕上げる起動は止めない。
+  Claude Teamなど5時間枠のある契約では、5時間枠が消費の速さを抑えるため、この見込みでは止めない（止めるのは上限到達だけ）。
   Codexは週次の使用率が「100 − 取り置き」に達したときに、サブスクリプションによる委譲の新規起動を止め、次の候補へ進み、既存会話の次turnも止める。
   直近の消費速度は、3時間以上前の最も新しい観測から今までで測り、その観測がなければ週の開始からの平均を使う。
   5時間枠はこの判定に含めない。
@@ -181,7 +182,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   他のモデル候補と予算内の従量課金による起動は止めない。
   `codex_auto_reset`がONのアカウントでは、方針が取り置きを決めていてもCodexは取り置かず、週次の利用上限まで続けて上限到達時にリセット権を使う。
   ただし、エージェントが温存を選んだ週の期間は使わない（下の「リセット権」）。
-  Claudeの見込みによる後回しを外したい場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
+  5時間枠の無い契約で、Claudeの見込みによる後回しを外したい場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
   `usage.windows`から同じ`account`で`engine`が`claude`、`window_id`が`weekly_all`か`seven_day`の全体週次枠を選ぶ。
   `resets_at`のUNIX秒を時差付きの日時に変換し、`atk config temporary set claude_weekly_reserve off --until 2030-01-01T12:00:00+09:00`の日時をその時刻に置き換える。
   この期限は他の一時指定の期限とは別で、互いに変わらない（`atk config temporary show --json`では`claude_weekly_reserve_until`）。
