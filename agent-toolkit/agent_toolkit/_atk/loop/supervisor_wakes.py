@@ -191,7 +191,7 @@ class Wakes(Inbox):
                 job, done = item.job, item.last
                 sent_periodic[job.key] = done
                 lines.append(periodic_line(job, done))
-        tokens_over = context_policy.orchestrator_boundary_due(info.tokens)
+        tokens_over = context_policy.orchestrator_boundary_due(info.tokens, info.engine)
         load_seen = self._load_notice(lines) if lines or loud else None
         if lines or loud:
             lines += [integration_line(*group) for group in self.ops.integration_queue()]
@@ -204,8 +204,9 @@ class Wakes(Inbox):
             )
         )
         if token_notice:
+            limit = context_policy.orchestrator_boundary_tokens(info.engine)
             lines.append(
-                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.ORCHESTRATOR_BOUNDARY_TOKENS}を超えた。"
+                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{limit}を超えた。"
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
         probe = (

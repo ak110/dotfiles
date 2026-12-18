@@ -77,6 +77,40 @@ def test_notifies_after_compaction_leaves_tail_without_rechecking_history(tmp_pa
     assert boundary_notice(_SESSION, payload) is None
 
 
+def _trace(directory: Path, engine: str, session: str, tokens: int) -> tuple[Path, dict]:
+    trace = directory / (f"{session}.jsonl" if engine == "claude" else f"rollout-1-{session}.jsonl")
+    payload: dict = {"transcript_path": str(trace)}
+    if engine == "claude":
+        _append(trace, {**_usage(tokens), "sessionId": session})
+        return trace, payload
+    payload.update({"source": "codex", "turn_id": "next", "hook_event_name": "PostToolUse"})
+    _append(
+        trace,
+        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "next"}},
+        {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": tokens}}}},
+    )
+    return trace, payload
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_codex_delegate_is_told_before_the_long_context_price(tmp_path: Path, engine: str) -> None:
+    tokens = context_policy.CODEX_BOUNDARY_TOKENS + 1
+    _trace_path, payload = _trace(tmp_path, engine, _SESSION, tokens)
+    assert boundary_notice(_SESSION, payload, {}) is None, "対話のメインは従来の境界のまま"
+    notice = boundary_notice(_SESSION, payload, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
+    if engine == "claude":
+        assert notice is None
+    else:
+        assert notice is not None and "context_handoff" in notice and "単価が2倍" in notice
+        assert "終えられなければ" not in notice
+
+    other = "5b0c7d0e-3f4a-4b7c-9d2e-1a2b3c4d5e6f"
+    _trace_path, payload = _trace(tmp_path, engine, other, tokens)
+    payload["cwd"] = str(runner.orchestrator_cwd())
+    orchestrator = boundary_notice(other, payload, {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"})
+    assert (orchestrator is not None and "process-loop handoff" in orchestrator) is (engine == "codex")
+
+
 @pytest.mark.parametrize(
     ("environ", "handoff"),
     [({}, False), ({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, True), ({"AGENT_TOOLKIT_OWNER_SESSION": "owner"}, True)],
@@ -131,7 +165,7 @@ def test_codex_child_is_told_to_hand_off_from_its_own_rollout(tmp_path: Path, mo
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     day = tmp_path / "sessions" / "2026" / "12" / "05"
     day.mkdir(parents=True)
-    usage = {"input_tokens": context_policy.BOUNDARY_TOKENS + 1}
+    usage = {"input_tokens": context_policy.CODEX_BOUNDARY_TOKENS + 1}
     record = day / f"rollout-1-{_CHILD}.jsonl"
     _append(
         record,
@@ -141,5 +175,6 @@ def test_codex_child_is_told_to_hand_off_from_its_own_rollout(tmp_path: Path, mo
     payload = {"source": "codex", "hook_event_name": "PostToolUse", "agent_id": _CHILD, "transcript_path": str(record)}
     assert boundary_notice(_SESSION, payload | {"turn_id": "root-turn"}) is None
     notice = boundary_notice(_SESSION, payload | {"turn_id": "child-turn"})
-    assert notice is not None and "context_handoff" in notice
+    assert notice is not None and "context_handoff" in notice and "単価が2倍" in notice
+    assert "終えられなければ" not in notice
     assert boundary_notice(_SESSION, payload | {"turn_id": "child-turn"}) is None

@@ -16,7 +16,7 @@ import pytest
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server import shared_roots, state
-from agent_toolkit._common import codex_fast_mode, plugin_environment, startup_features, windows_powershell
+from agent_toolkit._common import codex_fast_mode, context_policy, plugin_environment, startup_features, windows_powershell
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.codex_backend_support import _TierClient
 from agent_toolkit._testing.codex_plugin_support import _make_plugin_root, _owned_async_child
@@ -341,6 +341,7 @@ async def test_start_and_resume_send_the_same_launch_kind_conditions(
         config = params["config"]
         assert params["approvalPolicy"] == "never" and params["sandbox"] == "danger-full-access"
         assert config["bypass_hook_trust"] is True
+        assert config["model_auto_compact_token_limit"] == context_policy.CODEX_DELEGATE_FALLBACK_TOKENS
         assert config["features"].get("context_management") == {"experimental_mode": False}
         assert "async_compaction" not in config["features"]
         if launch_kind == "explore":

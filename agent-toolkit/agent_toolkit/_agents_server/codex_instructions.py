@@ -27,7 +27,14 @@ from agent_toolkit._agents_server.launch_prompts import (
 )
 from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._atk import codex_connection, config_resolution
-from agent_toolkit._common import codex_fast_mode, inherited_venv, mcp_environment, plugin_environment, runtime_environment
+from agent_toolkit._common import (
+    codex_fast_mode,
+    context_policy,
+    inherited_venv,
+    mcp_environment,
+    plugin_environment,
+    runtime_environment,
+)
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
@@ -269,11 +276,14 @@ class CodexInstructionsMixin:
         この制約は`launch_kind`によらず同じであるため、軽量起動と通常の委譲で分けない。
         `bypass_hook_trust`は`codex app-server`のコマンドラインオプションとしても`-c`による設定上書きとしても受理されず、
         `thread/start`系リクエストの`config`だけが受理する。
+        `model_auto_compact_token_limit`は、区切りでの交代が機能しなかったときに単価が上がる大きさの手前で圧縮する安全網である。
+        対話で使うCodexの配布設定は変えない。  pyfltr: allow-comment
         """
 
         config: dict[str, Any] = {
             "bypass_hook_trust": True,
             "features": {"context_management": {"experimental_mode": False}},
+            "model_auto_compact_token_limit": context_policy.CODEX_DELEGATE_FALLBACK_TOKENS,
         }
         if lightweight:
             config["project_doc_max_bytes"] = 0
