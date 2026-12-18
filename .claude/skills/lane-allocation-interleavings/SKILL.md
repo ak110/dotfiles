@@ -1,5 +1,5 @@
 ---
-verified-digest: d442e8abdd5283094dfc337283cb9672343d2e6a1b2d21cdc81b5ec29cb31342
+verified-digest: e7283b4e249de4a65cd5a412b19600bcae155fab155d90d2b54153a06323607d
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -17,6 +17,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/lane_integration.py
   - agent-toolkit/agent_toolkit/_atk/lane_publication.py
   - agent-toolkit/agent_toolkit/_atk/lane_deferred.py
+  - agent-toolkit/agent_toolkit/_atk/wi/deferred_merge.py
   - agent-toolkit/agent_toolkit/_atk/wi/partial_record.py
   - agent-toolkit/agent_toolkit/_atk/lane_integration_steps.py
   - agent-toolkit/agent_toolkit/_atk/lane_plan_save.py
@@ -165,6 +166,10 @@ Linuxで全11シナリオ（47.46秒）と2つの変異を再実行し、違反�
 Linuxで全11シナリオ（147通り、64.72秒）と2つの変異を実行し、違反はなく変異も検出された。
 上の2つの変更を合わせたコードでも、全11シナリオ（66.71秒）に違反はなかった。
 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
+
+2026年12月18日、統合済みで作業参照が消えた延期観測を、割当から除く照合を加えた（WI 20261218-002508-001）。
+照合は既存の配置の排他内で、新しく割り当てるWIの正本とGit参照を読む。最終化は同じGitの照合を使い、元の所有権検査を経てマージ指定を外す。
+Linuxで11シナリオ（147通り、40.90秒）が通り、2つの変異を検出した。専用の実CLI試験で、削除済み参照・古い選定原本・残る参照を区別した。
 
 ## 検査が働く証拠
 
