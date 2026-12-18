@@ -222,22 +222,33 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
     throw error;
   }
   if (generation !== wiState.knownEntryRequestGeneration) return;
-  // 閉じる一言は閉じた後にだけ現れ、未終了の一覧に載らないため別に取得する。 pyfltr: allow-comment
-  let closing = [];
-  try {
-    const notices = await (api('/api/uwi-closing-notices', {timing}));
-    closing = Array.isArray(notices.entries) ? notices.entries : [];
-  } catch {
-    closing = [];
+  const rows = Array.isArray(payload.entries) ? payload.entries : [];
+  const warnings = payload.warnings ?? [];
+  const dirs = new Set(warnings.filter(w => w.unreadable_directory).map(w => w.unreadable_directory));
+  const under = (path, dir) => dir === '.' || path === dir || path.startsWith(dir + '/');
+  const unknown = new Set(warnings.filter(w => !w.unreadable_directory).map(w => w.filename));
+  for (const entry of rows) if (entry.notice_unreadable) unknown.add(entry.filename);
+  const allEntries = rows.filter(entry => !unknown.has(entry.filename));
+  if (!wiState.knownEntryBaselineReady) {
+    wiState.unknownBaselineFilenames = unknown;
+    wiState.unknownBaselineDirectories = dirs;
   }
-  if (generation !== wiState.knownEntryRequestGeneration) return;
-  const allEntries = [...(Array.isArray(payload.entries) ? payload.entries : []), ...closing];
-  // スレッド形式のUWIは、通知するエージェントの投稿（問いと、ユーザーの投稿の直後の投稿）ごとに1回知らせる。 pyfltr: allow-comment
-  const notifyKeys = entry => Array.isArray(entry.notify_posts)
-    ? entry.notify_posts.map(post => `${entry.filename}#${post}`)
-    : entry.answered === false ? [entry.filename] : [];
+  const unknownPaths = [
+    ...warnings.filter(w => !w.unreadable_directory),
+    ...rows.filter(entry => entry.notice_unreadable)
+  ];
+  for (const item of unknownPaths) {
+    if ([...wiState.unknownBaselineDirectories].some(dir => under(item.notice_path ?? item.filename, dir))) {
+      wiState.unknownBaselineFilenames.add(item.filename);
+    }
+  }
+  const firstReading = entry => wiState.unknownBaselineFilenames.has(entry.filename) ||
+    (!wiState.knownEntryFilenames.has(entry.filename) &&
+     [...wiState.unknownBaselineDirectories].some(dir => under(entry.notice_path ?? entry.filename, dir)));
+  const notifyKeys = entry => entry.answered !== false ? [] : Array.isArray(entry.notify_posts)
+    ? entry.notify_posts.map(post => `${entry.filename}#${post}`) : [entry.filename];
   const added = wiState.knownEntryBaselineReady && notify
-    ? allEntries.filter(entry => entry.kind === 'uwi' && (PROCESSABLE_STATES.has(entry.state) || closing.includes(entry)) &&
+    ? allEntries.filter(entry => !firstReading(entry) && entry.kind === 'uwi' && PROCESSABLE_STATES.has(entry.state) &&
         notifyKeys(entry).some(key => !wiState.knownEntryFilenames.has(key)))
     : [];
   // Web Pushと同じく、1件目の問いだけを「新規未回答UWI」、それ以外の投稿を「UWIに新しい投稿」とする。 pyfltr: allow-comment
@@ -246,7 +257,17 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
   allEntries.forEach(entry => {
     wiState.knownEntryFilenames.add(entry.filename);
     notifyKeys(entry).forEach(key => wiState.knownEntryFilenames.add(key));
+    for (const post of entry.question_posts ?? []) wiState.knownEntryFilenames.add(`${entry.filename}#${post}`);
   });
+  for (const name of wiState.unknownBaselineFilenames) {
+    if (!unknown.has(name) && (!dirs.size || allEntries.some(entry => entry.filename === name))) wiState.unknownBaselineFilenames.delete(name);
+  }
+  const remaining = new Set();
+  for (const old of wiState.unknownBaselineDirectories) for (const dir of dirs) {
+    if (under(old, dir)) remaining.add(old);
+    else if (under(dir, old)) remaining.add(dir);
+  }
+  wiState.unknownBaselineDirectories = remaining;
   wiState.knownEntryBaselineReady = true;
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   if (!added.length || await pushHandlesNotifications()) return;
