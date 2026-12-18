@@ -68,6 +68,8 @@ export const wiState = {
   currentPage: 1,
   pagination: {page: 1, page_size: ENTRY_PAGE_SIZE, page_count: 1, total_count: 0},
   knownEntryBaselineReady: false,
+  unknownBaselineFilenames: new Set(),
+  unknownBaselineDirectories: new Set(),
   knownEntryFilenames: new Set(),
   pendingOperations: new Set(),
   dialogOrigins: new Map(),

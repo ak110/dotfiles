@@ -165,40 +165,51 @@ process.stdout.write(JSON.stringify({
     }
 
 
-def test_assets_notify_thread_posts_and_closing_post_once() -> None:
+def test_assets_notify_current_agent_question_once() -> None:
     result = _run_node_ui(
         """
 const notifications = [];
 globalThis.Notification = class {
   static permission = 'granted';
-  static async requestPermission() { return this.permission; }
-  constructor(title, options) { notifications.push({title, body: options.body}); }
+  constructor(title, options) { notifications.push([title, options.body]); }
 };
-const thread = (filename, state, posts) => ({kind: 'uwi', state, filename, notify_posts: posts, first_post: 'q1'});
-const active = [
-  [thread('reply.md', 'inbox', ['q1'])],
-  [thread('reply.md', 'inbox', ['q1', 'r1']), thread('fresh.md', 'inbox', ['q1'])],
-  [],
-  []
-];
-const closing = [[], [], [thread('reply.md', 'adopted', ['c1'])], [thread('reply.md', 'adopted', ['c1'])]];
-fetchHandler = async url => ({
-  ok: true, status: 200, statusText: 'OK',
-  json: async () => ({entries: String(url).includes('uwi-closing-notices') ? closing.shift() : active.shift()})
+const thread = (filename, asked, current, state = 'inbox') => ({
+  kind: 'uwi', state, filename, answered: current === null,
+  question_posts: asked, notify_posts: current ? [current] : [], first_post: 'q1'
 });
-await refreshKnownEntries({notify: false});
-await refreshKnownEntries({notify: true});
-const afterReply = notifications.splice(0);
-await refreshKnownEntries({notify: true});
-const afterClosing = notifications.splice(0);
-await refreshKnownEntries({notify: true});
-process.stdout.write(JSON.stringify({afterReply, afterClosing, again: notifications}));
+let active = [];
+let warnings = [{filename: 'uncertain.md'}, {filename: '12', unreadable_directory: '2026/12'}];
+fetchHandler = async url => {
+  if (!String(url).endsWith('/api/uwi-notices')) throw Error(String(url));
+  return {ok: true, status: 200, json: async () => ({entries: active, warnings})};
+};
+const scan = async (...entries) => {
+  active = entries;
+  await refreshKnownEntries({notify: true});
+  return notifications.splice(0);
+};
+const baseline = await scan(thread('base.md', ['q1'], 'q1'), thread('answered.md', ['q1'], null));
+const restored = await scan(thread('answered.md', ['q1'], 'q1'));
+const suppressed = await scan(thread('base.md', ['q1'], null), thread('closed.md', ['q1'], 'q1', 'adopted'));
+const fresh = await scan(thread('fresh.md', ['q1'], 'q1'));
+const reask = await scan(thread('base.md', ['q1', 'q2'], 'q2', 'processing'));
+const repeat = await scan(thread('base.md', ['q1', 'q2'], 'q2'));
+warnings = [];
+const hiddenMonth = (current) => ({...thread('dec.md', ['q1', current], current), notice_path: '2026/12/dec.md'});
+const recovered = await scan(thread('uncertain.md', ['q1'], 'q1'), hiddenMonth('q1'));
+const later = await scan(thread('uncertain.md', ['q1','q2'], 'q2'), hiddenMonth('q2'));
+process.stdout.write(JSON.stringify({baseline, restored, suppressed, fresh, reask, repeat, recovered, later}));
 """
     )
     assert result == {
-        "afterReply": [{"title": "UWIに新しい投稿", "body": "2件: reply.md、fresh.md"}],
-        "afterClosing": [{"title": "UWIに新しい投稿", "body": "reply.md"}],
-        "again": [],
+        "baseline": [],
+        "restored": [],
+        "suppressed": [],
+        "repeat": [],
+        "recovered": [],
+        "later": [["UWIに新しい投稿", "2件: uncertain.md、dec.md"]],
+        "fresh": [["新規未回答UWI", "fresh.md"]],
+        "reask": [["UWIに新しい投稿", "base.md"]],
     }
 
 

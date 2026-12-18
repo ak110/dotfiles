@@ -11,11 +11,12 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.serve import process_loop_status, wi_operations, wi_routes
-from agent_toolkit._atk.wi import add, branches, entries, listing, listing_candidates, readiness, sync, uwi_thread
+from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, listing_candidates, readiness, sync, uwi_thread
 from agent_toolkit._atk.wi import mutations as wi_mutations
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
+from agent_toolkit._testing.wi_bodies import question_json
+from agent_toolkit._testing.wi_entry_files import entry_path, write_awi, write_uwi
 
 
 def test_uwi_dependency_blocked_refreshes_without_changing_awi(tmp_path: pathlib.Path) -> None:
@@ -462,3 +463,71 @@ def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(tm
     assert result["leaf.md"]["ready"] is True
     assert result["middle.md"]["candidate"] is True
     assert result["middle.md"]["blocked_reason"] == "dependency-unmet-internal"
+
+
+def test_active_entries_expose_only_actionable_agent_questions(tmp_path):
+    question, _, _ = uwi_thread.question_input_from_json(question_json("進めますか？", ("はい", "いいえ")))
+    first = uwi_thread.new_question_thread(question)
+    answered = first.with_posts(
+        [*first.posts, uwi_thread.user_post("はい"), uwi_thread.agent_post("了解", kind=uwi_thread.KIND_REPLY)]
+    )
+    reask = answered.with_posts([*answered.posts, uwi_thread.question_post(question)])
+    approval = uwi_thread.new_report_thread("# 報告: 完了", question=question)
+    own = uwi_thread.new_question_thread(question, author=uwi_thread.AUTHOR_USER)
+    report = uwi_thread.new_report_thread("# 報告: 完了")
+    histories = {"first": first, "answered": answered, "reask": reask, "approval": approval, "own": own, "report": report}
+    for name, thread in histories.items():
+        meta = {
+            "type": "uwi",
+            "state": "processing" if name == "reask" else "inbox",
+            "question_type": "report" if name in ("approval", "report") else "choice",
+        }
+        entry_path(tmp_path, name + ".md").write_text(
+            frontmatter.serialize_frontmatter(meta, thread.render()), encoding="utf-8"
+        )
+    broken = "# 問い\n" + uwi_thread.POST_MARKER_PREFIX + "broken -->"
+    entry_path(tmp_path, "broken.md").write_text(
+        frontmatter.serialize_frontmatter({"type": "uwi", "state": "inbox"}, broken), encoding="utf-8"
+    )
+    write_uwi(tmp_path, "legacy.md")
+    rows, warnings = wi_operations.Operations(tmp_path).entries_with_warnings(
+        {"type": "all", "status": "active", "answered": "all"}
+    )
+    assert not warnings
+    entries_by_name = {item["filename"]: item for item in rows}
+    assert {name: row.get("notify_posts") for name, row in entries_by_name.items()} == {
+        "first.md": [first.posts[0].id],
+        "answered.md": [],
+        "reask.md": [reask.posts[-1].id],
+        "approval.md": [approval.posts[0].id],
+        "own.md": [],
+        "report.md": [],
+        "broken.md": [],
+        "legacy.md": None,
+    }
+    assert entries_by_name["broken.md"]["notice_unreadable"] is True
+    assert entries_by_name["answered.md"]["question_posts"] == [first.posts[0].id]
+    assert entries_by_name["reask.md"]["question_posts"] == [first.posts[0].id, reask.posts[-1].id]
+    assert all(entries_by_name[name + ".md"]["answered"] is False for name in ("approval", "reask", "first", "legacy"))
+
+
+def test_list_records_unreadable_month_without_hiding_other_months(tmp_path, monkeypatch):
+    names = ["20261201-123456-001.md", "20261101-123456-001.md"]
+    for name in names:
+        write_uwi(tmp_path, name)
+    directory = tmp_path / "2026" / "12"
+    actual = pathlib.Path.iterdir
+
+    def listing(path):
+        if path == directory:
+            raise PermissionError(13, "synthetic unreadable month", str(path))
+        return actual(path)
+
+    with monkeypatch.context() as context:
+        context.setattr(pathlib.Path, "iterdir", listing)
+        rows, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"type": "all", "status": "active"})
+    assert [(row["filename"], row["notice_path"]) for row in rows] == [(names[1], "2026/11/" + names[1])]
+    assert [warning["unreadable_directory"] for warning in warnings] == ["2026/12"]
+    rows, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"type": "all", "status": "active"})
+    assert {row["filename"] for row in rows} == set(names)
+    assert warnings == []
