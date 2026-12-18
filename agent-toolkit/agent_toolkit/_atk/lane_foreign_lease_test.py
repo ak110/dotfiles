@@ -285,12 +285,12 @@ def test_ownership_and_snapshot_ignore_remote_host_leases(
     _mock_leases(monkeypatch, {_WI_A: ("remote-1", "other-host"), _WI_B: ("remote-2", "other-host")})
     assert lane_records.lane_wi_ownership(record, callers)[0] == "owned"
     assert lane_records.owned_lane_wis(record, callers) == [_WI_A, _WI_B]
-    assert loop_snapshot._integrating_wis({**record, "integration": {"phase": "prepared"}}, callers) == [_WI_A, _WI_B]
+    assert loop_snapshot._active_wis({**record, "integration": {"phase": "prepared"}}, callers, set()) == [_WI_A, _WI_B]
 
     _mock_leases(monkeypatch, {_WI_A: ("other-local", local_host)})
     assert lane_records.lane_wi_ownership(record, callers)[0] == "foreign"
     assert lane_records.owned_lane_wis(record, callers) is None
-    assert loop_snapshot._integrating_wis({**record, "integration": {"phase": "prepared"}}, callers) is None
+    assert loop_snapshot._active_wis({**record, "integration": {"phase": "prepared"}}, callers, set()) is None
 
 
 def test_manual_integration_report_force_passes_check_lane_publication(

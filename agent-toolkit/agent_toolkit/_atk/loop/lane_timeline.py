@@ -152,6 +152,8 @@ def completed_projection(timeline: dict[str, Any]) -> dict[str, Any]:
     completed = [stage for stage in reports if stage["at"] <= end]
     ready = [stage["at"] for stage in completed if stage["phase"] == "integration_ready"]
     integrated = [stage["at"] for stage in completed if stage["phase"] == "integrated"]
+    if not integrated or end > integrated[-1]:
+        integrated.append(end)
     seconds, _ = _integration_wait(ready, integrated, end)
     return {
         **timeline,
@@ -159,6 +161,19 @@ def completed_projection(timeline: dict[str, Any]) -> dict[str, Any]:
         "ready_to_integrated_seconds": seconds if integrated else None,
         "ready_to_integrated_running": False,
     }
+
+
+def integration_times(record: dict[str, Any], entries: list[tuple[float, str, pathlib.Path]], now: float) -> list[float]:
+    """時刻順の統合報告に、最新の組の確定が報告より新しければその時刻を加える。 pyfltr: allow-comment"""
+    reported = [stamp for stamp, phase, _path in entries if phase == "integrated" and stamp <= now]
+    integration = record.get("integration")
+    if not isinstance(integration, dict) or integration.get("phase") != "finalized":
+        return reported
+    values = integration.get("finalization_values")
+    finished = stamp_of(values.get("completed_at")) if isinstance(values, dict) else None
+    if finished is not None and finished <= now and (not reported or finished > reported[-1]):
+        reported.append(finished)
+    return reported
 
 
 def collect(
@@ -185,7 +200,7 @@ def collect(
         stage["since_previous_seconds"] = None if at is None or previous is None else max(0, int(at - previous))
         previous = at
     ready_times = [stamp for stamp, phase, _path in entries if phase == "integration_ready"]
-    integrated_times = [stamp for stamp, phase, _path in entries if phase == "integrated"]
+    integrated_times = integration_times(record, entries, now)
     seconds, waiting = _integration_wait(ready_times, integrated_times, now)
     runs = _verification_runs(record)
     return {
