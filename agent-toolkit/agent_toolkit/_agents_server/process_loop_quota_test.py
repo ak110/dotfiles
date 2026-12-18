@@ -846,6 +846,8 @@ async def test_supervisor_uses_claimed_stage_then_follows_recovery(tmp_path, mon
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL")
         monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6-astra": ["high"]} if engine == "codex" else None)
+        # この環境ではCodexだけが使えるため、判断に載らない既定の系列は補われない。  pyfltr: allow-comment
+        monkeypatch.setattr(config_resolution, "_usable_user_candidates", lambda *_: "")
         codex = StartedBackend(server.manager.sessions, "codex")
         install_backend(server.manager, "codex", codex)
         _record_codex_weekly(95)

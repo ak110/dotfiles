@@ -251,7 +251,10 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         )
     )
     usage_control.review("commit", source)
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
+    # 判断に載らない既定の系列のうち、この環境で使えるagyの候補が末尾に補われる。  pyfltr: allow-comment
+    completed = [("agy", "gemini-4-neon", "medium"), ("agy", "claude-opus-5-5", "medium")]
+    decided = [("codex", "gpt-6.3-astra", "high"), *completed]
+    assert config.parse_unresolved_model_candidates("execute") == decided
     with config_resolution.payg_mode_scope("all", ("execute", ("codex", "gpt-6.3-astra", "high"))):
         assert config_resolution.connection_order("codex", "delegate") == ("subscription", "credits")
     assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
@@ -267,23 +270,26 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         )
         if model == "one":
             assert config.resolve_model_candidates("execute") == [("agy", "two", "medium")]
-    assert config_resolution.stage_model_candidates("execute") == ("codex:gpt-6.3-astra/high", "decision")
+    assert config_resolution.stage_model_candidates("execute") == (
+        "codex:gpt-6.3-astra/high,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
+        "decision",
+    )
     _write_config(tmp_path, values)
     # 旧キーが一時指定に残っていても判断の候補を使う。  pyfltr: allow-comment
     monkeypatch.setattr(config_resolution, "temporary_settings", lambda: {"execute_model": "codex:temporary/low"})
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
+    assert config.parse_unresolved_model_candidates("execute") == decided
     monkeypatch.setattr(config_resolution, "temporary_settings", dict)
     monkeypatch.setenv(config._config_env_name("execute_model"), "codex:environment/low")
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "environment", "low")]
     monkeypatch.delenv(config._config_env_name("execute_model"))
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
+    assert config.parse_unresolved_model_candidates("execute") == decided
     _write_config(tmp_path, values | {"codex_credits_provider": ""})
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
+    assert config.parse_unresolved_model_candidates("execute") == decided
     # 判断の候補がすべて許可外なら、移行時に一度だけ読んだ初回候補へ戻り、その後の保存値は読まない。  pyfltr: allow-comment
     _write_config(tmp_path, {"execute_model": "codex:later/low"})
     _subscription("other")
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low")]
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low"), *completed]
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
 
 
@@ -594,7 +600,11 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
         saved = run("commit", "--decision-file", str(source))
         assert saved["plan_revision"] == revision
         assert saved["reason"] == reason
-        assert config.parse_unresolved_model_candidates("review") == [("codex", model, level)]
+        assert config.parse_unresolved_model_candidates("review") == [
+            ("codex", model, level),
+            ("agy", "gemini-4-hydrogen", "medium"),
+            ("agy", "claude-sonnet-5-5", "medium"),
+        ]
         speed = config_resolution.allocated_codex_fast("review", model, "subscription", effort=level)
         assert speed is not None and speed.tier == "priority"
         repeated = run("claim")

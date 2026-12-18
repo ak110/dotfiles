@@ -356,17 +356,36 @@ def _legacy_stage_candidates(key: str) -> str | None:
     return value
 
 
-REVIEW_AGY_CANDIDATE = "agy:gemini-4-hydrogen/medium"
+def model_family(engine: str, model: str) -> tuple[str, str]:
+    """候補を比べる単位（エンジンとモデルの系列）を返す。  pyfltr: allow-comment
 
-
-def with_review_agy(stage: str, value: str) -> str:
-    """reviewの初回候補にagyが無ければ`REVIEW_AGY_CANDIDATE`を末尾に補う。保存値は書き換えない。  pyfltr: allow-comment
-
-    移行の記録（`usage_control.synchronize`）と、記録が無いホストの移行前の保存値の両方で同じ補正を使う。
+    Codexは系列名と版付きの名前を、Claudeは`[1m]`などの接尾辞の有無をそろえる。
     """
-    if stage != "review" or not value or any(raw.startswith("agy:") for raw in value.split(",")):
-        return value
-    return f"{value},{REVIEW_AGY_CANDIDATE}"
+    if engine == "codex":
+        model = codex_models.family_of(model) or model
+    elif engine == "claude":
+        model = model.removesuffix("[1m]")
+    return engine, model
+
+
+def with_default_families(stage: str, value: str, launch_kind: str | None = None) -> str:
+    """工程の既定の系列のうち候補列に無いものを、既定の順とeffortで末尾に補う。  pyfltr: allow-comment
+
+    期間配分の判断と初回候補が決めるのは並び順とeffortだけで、工程で使う候補の集合は狭めない。
+    1つの枠が尽きた時も、同じ工程のほかの系列が回復しだい次の見直しを待たずに使われるようにするため。
+    補う候補はユーザー設定と同じく、許可された接続のいずれかで使えるものに限る。
+    """
+    candidates = [raw for raw in value.split(",") if raw]
+    present = {model_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in candidates}
+    missing = []
+    for raw in config_settings.MODEL_DEFAULTS[f"{stage}_model"].split(","):
+        family = model_family(*config_stage_models.parse_stage_model(raw)[:2])
+        if family not in present:
+            missing.append(raw)
+            present.add(family)
+    if missing:
+        candidates.extend(raw for raw in _usable_user_candidates(stage, ",".join(missing), launch_kind).split(",") if raw)
+    return ",".join(candidates)
 
 
 def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: str) -> str:
@@ -382,7 +401,7 @@ def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: 
             return recorded
         return config_settings.MODEL_DEFAULTS[key]
     legacy = _legacy_stage_candidates(key)
-    return with_review_agy(stage, legacy) if legacy else config_settings.MODEL_DEFAULTS[key]
+    return legacy or config_settings.MODEL_DEFAULTS[key]
 
 
 def _usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
@@ -460,8 +479,8 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filter
             return usable, "user"
     snapshot = _allocation_snapshot()
     if allocated := _allocated_stage_candidates(snapshot, stage):
-        return allocated, "decision"
-    return initial_stage_candidates(snapshot, stage), "initial"
+        return with_default_families(stage, allocated, launch_kind), "decision"
+    return with_default_families(stage, initial_stage_candidates(snapshot, stage), launch_kind), "initial"
 
 
 def allocated_codex_fast(
