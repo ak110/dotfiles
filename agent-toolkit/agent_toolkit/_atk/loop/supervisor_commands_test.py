@@ -345,3 +345,58 @@ def test_uncertain_merge_notice_does_not_generate_a_new_delivery_id(
     assert len(attempted) == 2 and attempted[0] == attempted[1]
     assert not ops.sent and any(item.get("merge_wait") for item in restarted.state.pending)
     assert list(restarted.state.wake_attempts) == [attempted[0][2]]
+
+
+@pytest.mark.parametrize("running", [True, False])
+@pytest.mark.parametrize("crashed_before_transport", [True, False])
+def test_merge_notice_batched_at_normal_deadline_still_requires_a_delivery_id(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ops: FakeOps, running: bool, crashed_before_transport: bool
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    merge_body = directory / "merge-notice.md"
+    merge_body.write_text("最新の未割当マージ対象", encoding="utf-8")
+    ordinary_body = directory / "regular-notice.md"
+    ordinary_body.write_text("従来の定期通知", encoding="utf-8")
+    supervisor.state.pending.extend(
+        (
+            {"id": "merge-wait-mixed", "merge_wait": True, "body": str(merge_body)},
+            {"id": "periodic-old", "periodic": "queue", "body": str(ordinary_body), "queued_at": NOW},
+        )
+    )
+    ops.status[orchestrator] = "running" if running else "completed"
+    send = ops.send_wake
+    submissions: list[tuple[str, str, str]] = []
+
+    def transport(session_id: str, text: str, ident: str) -> WakeResult:
+        submissions.append((session_id, text, ident))
+        if crashed_before_transport and len(submissions) == 1:
+            raise Crash()
+        return send(session_id, text, ident)
+
+    monkeypatch.setattr(ops, "send_wake", transport)
+    if not crashed_before_transport:
+        ops.crash_after = "send"
+    at = NOW + sv.DELIVERY_DEADLINE_SECONDS
+    with pytest.raises(Crash):
+        supervisor.step(at, "gen-1")
+
+    loaded = sv.Supervisor(directory, ops)
+    ((ident, attempt),) = loaded.state.wake_attempts.items()
+    assert attempt["session"] == orchestrator and attempt["items"] == ["merge-wait-mixed", "periodic-old"]
+    assert attempt.get("merge_wait_in_turn") == ("mixed" if running else None)
+    assert attempt["merge_wait_text"] == submissions[0][1] and ident == submissions[0][2]
+    assert len(ops.sent) == int(not crashed_before_transport)
+    restart_time = at + IN_TURN_RETRY_SECONDS
+    loaded.step(restart_time - 1, "gen-1")
+    loaded.step(restart_time, "gen-1")
+    loaded.step(restart_time + 1, "gen-1")
+    assert len(submissions) == 1 + int(crashed_before_transport)
+    if crashed_before_transport:
+        assert submissions[0] == submissions[1]
+    assert len(ops.sent) == 1
+    sent_to, text = ops.sent[0]
+    assert sent_to == orchestrator
+    assert "取り込み待ちの判断:" in text and "従来の定期通知" in text
+    assert loaded.state.last_wake_at == at
+    assert not loaded.state.wake_attempts and not loaded.state.pending and not ops.stopped

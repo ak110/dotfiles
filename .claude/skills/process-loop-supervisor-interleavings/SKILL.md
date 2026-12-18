@@ -1,5 +1,5 @@
 ---
-verified-digest: 4b929496f1c35922dc0dedc3d2a7c77040fc3e7d1df1ede107fecf2a8de37ae5
+verified-digest: fd000d1aadd9b37c32e67ba8fe694b864b0d40ed389d5caefd7066415055ea78
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -80,7 +80,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     未割当のマージ用AWIが30分を超えたら、定期の仕事と同じコマンドを前倒しして、現在も未割当の場合に急ぐ伝言として届ける。
     進行中のturnには滞留の知らせだけを送信キューへ渡し、定期の配達時刻や公開の締切を進めない。
-    送信の前に配送IDを保存し、再起動後は最初に受理を照会する。
+    定期の伝言と同じ送信にまとめる場合も、滞留の知らせを含む送信は配送IDを保存する。
+    再起動後は最初に受理を照会する。
     成否が不明な場合は同じ配送IDの予約に従って再提出し、受理の前後の中断を合成試験で区別する。
     観測の途絶、再起動、前倒しの再試行と重複抑止は \`merge_wait_test.py\` と \`supervisor_commands_test.py\` の合成時刻で確かめる。
     仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。

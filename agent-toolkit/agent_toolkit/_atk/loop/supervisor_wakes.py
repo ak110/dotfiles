@@ -293,17 +293,23 @@ class Wakes(Inbox):
             token_notice=False,
         )
         text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(item_line(item) for item in items)
-        attempt["merge_wait_text"] = text
-        ident = self._register_wake(attempt)
-        self._save()
-        result = self.ops.send_wake(attempt["session"], text, ident)
-        self._track_send_failure(now, result == WakeResult.RETRY)
-        if result != WakeResult.UNCONFIRMED:
-            self._settle_wake(ident, result, attempt, now=now)
-        return "continue"
+        return self._steer(text, attempt, merge_only=True)
 
-    def _steer(self, text: str, attempt: WakeAttempt) -> Outcome:
+    def _includes_merge_wait(self, attempt: WakeAttempt) -> bool:
+        ids = set(attempt["items"])
+        return any(item.get("merge_wait") and item["id"] in ids for item in self.state.pending)
+
+    def _steer(self, text: str, attempt: WakeAttempt, *, merge_only: bool = False) -> Outcome:
         now = attempt["at"]
+        if self._includes_merge_wait(attempt):
+            attempt["merge_wait_in_turn"] = "only" if merge_only else "mixed"
+            ident = self._register_wake(attempt, text)
+            self._save()
+            result = self.ops.send_wake(attempt["session"], text, ident)
+            self._track_send_failure(now, result == WakeResult.RETRY)
+            if result != WakeResult.UNCONFIRMED:
+                self._settle_wake(ident, result, attempt, now=now)
+            return "continue"
         delivery = self.ops.send(attempt["session"], text)
         self._track_send_failure(now, delivery == SEND_FAILED)
         if delivery in DELIVERED:
@@ -314,7 +320,9 @@ class Wakes(Inbox):
         self._save()
         return "continue"
 
-    def _register_wake(self, attempt: WakeAttempt) -> str:
+    def _register_wake(self, attempt: WakeAttempt, text: str) -> str:
+        if self._includes_merge_wait(attempt):
+            attempt["merge_wait_text"] = text
         st = self.state
         st.wake_sequence += 1
         ident = f"{st.supervisor_id}-wake-{st.wake_sequence}-{uuid.uuid4().hex}"
@@ -324,7 +332,7 @@ class Wakes(Inbox):
     def _send_wake(self, text: str, attempt: WakeAttempt, distribution: str, info: SessionInfo) -> Outcome:
         st = self.state
         now = attempt["at"]
-        ident = self._register_wake(attempt)
+        ident = self._register_wake(attempt, text)
         prior_release_required = st.wake_release_required
         st.wake_release_required = True
         self._save()
@@ -364,10 +372,10 @@ class Wakes(Inbox):
             self._failure_ended("send")
 
     def _settle_wake(self, ident: str, result: WakeResult, attempt: WakeAttempt, *, now: float) -> None:
-        merge_wait = "merge_wait_text" in attempt
+        merge_in_turn = attempt.get("merge_wait_in_turn")
         if result == WakeResult.ACCEPTED:
-            self._accept_wake(attempt, in_turn=merge_wait, record_wake_time=not merge_wait)
-        elif merge_wait:
+            self._accept_wake(attempt, in_turn=merge_in_turn is not None, record_wake_time=merge_in_turn != "only")
+        elif merge_in_turn is not None:
             self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
         del self.state.wake_attempts[ident]
         self._save()

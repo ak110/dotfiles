@@ -247,6 +247,7 @@ class WakeAttempt(TypedDict):
     load_seen: dict[str, int]
     token_notice: bool
     merge_wait_text: NotRequired[str]
+    merge_wait_in_turn: NotRequired[Literal["only", "mixed"]]
     merge_wait_replayed: NotRequired[bool]
 
 
