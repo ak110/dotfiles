@@ -14,10 +14,14 @@ from agent_toolkit._testing.review_table_support import repair_decision
 _ROLES_DIR = task_documents.role_document_directory(pathlib.Path(__file__).resolve().parents[3])
 
 
+def _dispatch(args: list[str]) -> int:
+    return run_script.dispatch(argparse.Namespace(script_name="delegation-prompt", script_args=args))
+
+
 def _generate(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], request: dict) -> tuple[int, dict]:
     input_path = tmp_path / "委譲 要求.json"
     input_path.write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
-    result = run_script.dispatch(argparse.Namespace(script_name="delegation-prompt", script_args=["--input", str(input_path)]))
+    result = _dispatch(["--input", str(input_path)])
     captured = capsys.readouterr()
     return result, json.loads(captured.out if result == 0 else captured.err)
 
@@ -51,6 +55,75 @@ def test_inputs_lists_role_inputs_and_parent_contract(
     assert guidance["input_contracts"] == [{"path": str(_ROLES_DIR / f"{role}.parent.md"), "section": "入力"}]
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("--kind", "inputs", "{role}"),
+        ("--role", "{role}", "--kind", "inputs"),
+        ("--kind", "inputs", "--role", "{role}"),
+    ],
+)
+@pytest.mark.parametrize("as_path", [False, True])
+def test_argument_inputs_match_the_json_contract(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: tuple[str, ...], as_path: bool
+) -> None:
+    role = str(_ROLES_DIR / "exec-review.subagent.md") if as_path else "exec-review"
+    code, expected = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": role})
+    assert code == 0
+    assert _dispatch([value.format(role=role) for value in command]) == 0
+    captured = capsys.readouterr()
+    assert not captured.err
+    assert json.loads(captured.out) == expected
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--kind", "initial", "exec-review"],
+        ["--role", "exec-review", "--kind", "continuation"],
+        ["--role", "exec-review"],
+        ["--kind", "inputs"],
+        ["--kind", "inputs", "exec-review", "--role", "exec-review"],
+        ["--input", "{path}", "--kind", "inputs", "exec-review"],
+        ["--role", "exec-review", "--input", "{path}"],
+        ["--input", "{path}", "--input={path}"],
+        ["--kind", "initial", "--kind", "inputs", "exec-review"],
+        ["--kind", "inputs", "--kind", "inputs", "exec-review"],
+        ["--role", "exec-review", "--role", "add-wi", "--kind", "inputs"],
+        ["--role=exec-review", "--role=exec-review", "--kind=inputs"],
+        ["--kin", "inputs", "exec-review"],
+        ["--rol", "exec-review", "--kind", "inputs"],
+        ["--in", "{path}"],
+    ],
+)
+def test_argument_inputs_report_conflicting_or_missing_arguments(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], args: list[str]
+) -> None:
+    request_file = tmp_path / "正規の JSON.json"
+    request_file.write_text('{"kind":"inputs","subagent_md_path":"exec-review"}', encoding="utf-8")
+    assert _dispatch([value.format(path=request_file) for value in args]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "--input" in captured.err and "--kind inputs" in captured.err
+
+
+def test_explicit_json_option_still_accepts_an_equals_value(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, schema = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": "exec-review"})
+    assert code == 0
+    assert _dispatch([f"--input={tmp_path / '委譲 要求.json'}"]) == 0
+    captured = capsys.readouterr()
+    assert not captured.err and json.loads(captured.out) == schema
+
+
+def test_argument_inputs_use_the_same_role_path_validation(capsys: pytest.CaptureFixture[str]) -> None:
+    assert _dispatch(["--kind", "inputs", "roles/exec-review.subagent.md"]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out
+    failure = json.loads(captured.err)
+    assert "役割名に区切り文字" in failure["error"]
+    assert "atk run-script delegation-prompt -- --kind inputs <役割名>" in failure["next_action"]
+
+
 def test_inputs_returns_declared_continuation_inputs(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": "exec-review"})
     assert result == 0
@@ -69,7 +142,7 @@ def test_inputs_returns_declared_continuation_inputs(tmp_path: pathlib.Path, cap
 def test_inputs_uses_the_requested_version_and_returns_conditions(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = tmp_path / "plugin"
+    root = tmp_path / "plugin 版"
     manifest = root / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name": "agent-toolkit", "version": "0.0.1"}', encoding="utf-8")
@@ -96,6 +169,8 @@ def test_inputs_uses_the_requested_version_and_returns_conditions(
         "continuations": [],
         "input_contracts": [{"path": str(parent.resolve()), "section": "渡す入力"}],
     }
+    assert _dispatch(["--role", str(role), "--kind", "inputs"]) == 0
+    assert json.loads(capsys.readouterr().out) == guidance
 
 
 @pytest.mark.parametrize(
