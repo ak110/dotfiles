@@ -33,6 +33,8 @@ from agent_toolkit._common.usage_observation import CREDIT_SHORTAGE_TTL_SECONDS 
 _CREDIT_SHORTAGE_MARKERS = quota_failure.CREDIT_SHORTAGE_MARKERS
 """Claude APIの残高不足を示すエラーの文言（小文字）。利用上限の文言は含めない。"""
 
+_CLAUDE_UNSCOPED_OBSERVATION = "claude:unscoped"
+
 _observations: dict[str, float] = {}
 """エンジン名ごとにプロセス内でだけ保持する観測時刻（`time.monotonic()`の値）。"""
 type CreditSource = str
@@ -61,20 +63,26 @@ def is_credit_shortage(text: str) -> bool:
     return any(marker in folded for marker in _CREDIT_SHORTAGE_MARKERS)
 
 
-def record_shortage(engine: str, *, now: float | None = None, source: CreditSource | None = None) -> None:
+def _caller_observations() -> dict[str, float]:
     caller = runtime_environment.current()
-    observations = _observations if caller is None else caller.credit_shortages
+    return _observations if caller is None else caller.credit_shortages
+
+
+def record_shortage(engine: str, *, now: float | None = None, source: CreditSource | None = None) -> None:
+    observations = _caller_observations()
     observed_at = time.monotonic() if now is None else now
-    if engine != "claude" or source is None:
-        observations[engine] = observed_at
-    if engine == "claude" and source is not None:
+    observations[engine] = observed_at
+    if engine != "claude":
+        _shared_observations[engine] = observed_at
+    elif source is None:
+        observations[_CLAUDE_UNSCOPED_OBSERVATION] = observed_at
+    else:
+        observations.pop(_CLAUDE_UNSCOPED_OBSERVATION, None)
         for expired in [
             key for key, stamp in _guard_observations.items() if observed_at - stamp >= CREDIT_SHORTAGE_TTL_SECONDS
         ]:
             del _guard_observations[expired]
         _guard_observations[source] = observed_at
-    if engine != "claude":
-        _shared_observations[engine] = observed_at
 
     stamp = time.time()
     try:
@@ -96,10 +104,19 @@ def merge_caller_observations(source: Mapping[str, float]) -> None:
     caller = runtime_environment.current()
     if caller is None:
         return
+    local = caller.credit_shortages
+    local_claude = local.get("claude")
+    incoming_claude = source.get("claude")
+    if incoming_claude is not None and (local_claude is None or incoming_claude >= local_claude):
+        incoming_unscoped = source.get(_CLAUDE_UNSCOPED_OBSERVATION) == incoming_claude
+        local_unscoped = local.get(_CLAUDE_UNSCOPED_OBSERVATION) == local_claude
+        if incoming_unscoped and (incoming_claude != local_claude or local_unscoped):
+            local[_CLAUDE_UNSCOPED_OBSERVATION] = incoming_claude
+        else:
+            local.pop(_CLAUDE_UNSCOPED_OBSERVATION, None)
     for engine, observed_at in source.items():
-        previous = caller.credit_shortages.get(engine)
-        if previous is None or observed_at > previous:
-            caller.credit_shortages[engine] = observed_at
+        if engine != _CLAUDE_UNSCOPED_OBSERVATION and (engine not in local or observed_at > local[engine]):
+            local[engine] = observed_at
 
 
 def clear() -> None:
@@ -112,8 +129,7 @@ def clear() -> None:
 
 def shortage_active(engine: str, *, now: float | None = None) -> bool:
     """エンジンの残高不足の観測から`CREDIT_SHORTAGE_TTL_SECONDS`未満であるかを返す。"""
-    caller = runtime_environment.current()
-    observed_at = (_observations if caller is None else caller.credit_shortages).get(engine)
+    observed_at = _caller_observations().get(engine)
     if observed_at is None:
         return False
     current = time.monotonic() if now is None else now
@@ -142,7 +158,10 @@ def order[Item](
         )
         source = credit_source(credit_file) if credit_file else None
         observed_at = _guard_observations.get(source) if source is not None else None
-    local_shortage = source is None and shortage_active(engine, now=current)
+    local_shortage = shortage_active(engine, now=current)
+    if local_shortage and engine == "claude":
+        observations = _caller_observations()
+        local_shortage = source is None and observations.get(_CLAUDE_UNSCOPED_OBSERVATION) == observations.get(engine)
     if not local_shortage and not (observed_at is not None and 0 <= current - observed_at < CREDIT_SHORTAGE_TTL_SECONDS):
         return tuple(items)
     return tuple(item for item in items if kind_of(item) != "credits") + tuple(

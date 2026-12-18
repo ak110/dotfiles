@@ -90,8 +90,8 @@ async def test_silent_output_event_reaches_existing_registry(tmp_path: Path, eve
     )
 
 
-@pytest.mark.parametrize("changed", (True, False))
-def test_same_caller_credit_order_uses_current_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: bool) -> None:
+@pytest.mark.parametrize("setting", ("same", "changed", "unavailable"))
+def test_same_caller_credit_order_uses_current_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str) -> None:
     monkeypatch.setattr(api_credits, "_save_shortage", lambda *_args: None)
     config = tmp_path / "config.json"
     key = "claude_credits_env"
@@ -106,9 +106,13 @@ def test_same_caller_credit_order_uses_current_setting(tmp_path: Path, monkeypat
     try:
         with runtime_environment.bind(caller):
             api_credits.record_shortage("claude", now=1.0, source=source)
-            if changed:
+            assert api_credits.shortage_active("claude", now=2.0)
+            if setting == "changed":
                 config.write_text(json.dumps({key: "ANTHROPIC_API_KEY=synthetic-b"}), encoding="utf-8")
+            if setting == "unavailable":
+                config.write_text("{}", encoding="utf-8")
+            assert api_credits.shortage_active("claude", now=2.0)
             choices = api_credits.order((credits, subscription), lambda choice: choice.kind, engine="claude", now=2.0)
     finally:
         api_credits.clear()
-    assert choices == ((credits, subscription) if changed else (subscription, credits))
+    assert choices == ((subscription, credits) if setting == "same" else (credits, subscription))

@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 class _ObservedBackend(agents_server_support.FakeBackend):
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
         session = await super().start(*args, **kwargs)
-        session.model_output_observed = True
+        session.observe_model_output()
         return session
 
 

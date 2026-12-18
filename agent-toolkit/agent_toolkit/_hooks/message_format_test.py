@@ -163,7 +163,7 @@ async def test_start_followup_and_auto_resume_generated_deliveries_reach_shared_
             bodies.append(body)
             session = SessionState("contract-session", cwd, engine=engine)
             session.status = "running"
-            session.model_output_observed = True
+            session.observe_model_output()
             owner.sessions[session.session_id] = session
             return session
 
