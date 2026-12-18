@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import pathlib
 import subprocess
@@ -14,11 +16,16 @@ from agent_toolkit._atk.loop import (
     dotfiles_update,
     failure_questions,
     orchestrator_status,
+    periodic_commands,
     supervisor,
     supervisor_records,
 )
 from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401
+from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import layout
+from agent_toolkit._common import storage_locations
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.process_loop_snapshot_support import git
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation")]
 
@@ -62,8 +69,10 @@ def test_select_develop_candidate_skips_unverified_first_attempt(tmp_path: pathl
             return _completed(argv, 0, "https://github.com/ak110/dotfiles.git\n")
         if argv[:3] == ["gh", "run", "list"]:
             return _completed(argv, 0, json.dumps(runs))
+        if argv == ["git", "rev-parse", "--verify", "HEAD^{commit}"]:
+            return _completed(argv, stdout=tip)
         if argv[:3] == ["git", "merge-base", "--is-ancestor"]:
-            return _completed(argv, 0 if argv[3] in ancestors else 1)
+            return _completed(argv, 0 if argv[3].removesuffix("^{commit}") in ancestors else 1)
         if argv[:2] == ["gh", "api"] and "/attempts/1" in argv[2]:
             run_id = int(argv[2].split("/runs/")[1].split("/")[0])
             return _completed(argv, 0, json.dumps(attempts[run_id]))
@@ -287,3 +296,169 @@ def test_updater_exit_and_failed_post_probe_remain_distinct(tmp_path: pathlib.Pa
     assert result.status == "updated" and result.exit_code == 0
     assert result.versions_exit_code == 1 and "合成した版照合の失敗" in result.reason
     assert "・一致" not in result.reason
+
+
+@pytest.fixture(name="checkout")
+def _checkout(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str, str, str]:
+    repo = tmp_path / "dotfiles"
+    repo.mkdir()
+    git(repo, "init", "-b", "develop")
+    git(repo, "commit", "--allow-empty", "-m", "published")
+    old = git_repository.git_output(repo, "rev-parse", "HEAD")
+    git(repo, "commit", "--allow-empty", "-m", "installed")
+    head = git_repository.git_output(repo, "rev-parse", "HEAD")
+    git(repo, "switch", "--detach", old)
+    git(repo, "commit", "--allow-empty", "-m", "other")
+    divergent = git_repository.git_output(repo, "rev-parse", "HEAD")
+    git(repo, "switch", "develop")
+    return repo, old, head, divergent
+
+
+def _fixture_ci(
+    repo: pathlib.Path, rerun: str, published: str, updater_calls: list[str] | None = None
+) -> dotfiles_update.CommandRunner:
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+        assert cwd == repo
+        if argv == ["git", "rev-parse", "--abbrev-ref", "@{upstream}"]:
+            return _completed(argv, stdout="origin/develop")
+        if argv == ["git", "fetch", "origin", "develop"]:
+            return _completed(argv)
+        if argv == ["git", "remote", "get-url", "origin"]:
+            return _completed(argv, stdout="https://github.com/example/dotfiles.git")
+        if argv[:3] == ["gh", "run", "list"]:
+            runs = [{"databaseId": 2, "headSha": published}]
+            if rerun != published:
+                runs.insert(0, {"databaseId": 1, "headSha": rerun})
+            return _completed(argv, stdout=json.dumps(runs))
+        if argv[:2] == ["gh", "api"]:
+            assert argv[2].endswith("/attempts/1")
+            status = "success" if "/runs/2/" in argv[2] else "failure"
+            return _completed(argv, stdout=json.dumps({"status": "completed", "conclusion": status}))
+        if argv[:3] == ["git", "merge-base", "--is-ancestor"] and argv[-1] == "origin/develop":
+            return _completed(argv, int(argv[3] not in (rerun, published)))
+        if argv[0] == "git":
+            return subprocess.run(argv, cwd=cwd, check=False, capture_output=True, text=True, timeout=timeout)
+        assert updater_calls is not None and argv == ["fixture-update", "--published-head", published]
+        updater_calls.append(published)
+        return _completed(argv)
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("selection", "running", "expected"),
+    [
+        ("old", "head", "up_to_date"),
+        ("head", "head", "up_to_date"),
+        ("old", "old", "update"),
+        ("divergent", "head", "update"),
+        ("divergent", "divergent", "update"),
+    ],
+)
+def test_version_probe_uses_checkout_only_for_proven_ancestor(
+    checkout: tuple[pathlib.Path, str, str, str], selection: str, running: str, expected: str
+) -> None:
+    repo, old, head, divergent = checkout
+    revisions = {"old": old, "head": head, "divergent": divergent}
+    candidate = revisions[selection]
+    probes: list[str] = []
+
+    def probe(_repo: pathlib.Path, target: str, branch: str) -> dotfiles_update._VersionResult:  # noqa: SLF001
+        probes.append(target)
+        assert branch == "develop"
+        status = "match" if target == revisions[running] else "mismatch"
+        return dotfiles_update._VersionResult(status, 0, status)  # noqa: SLF001
+
+    result = dotfiles_update.select_candidate(repo, run=_fixture_ci(repo, head, candidate), version_probe=probe)
+    assert (result.status, result.candidate) == (expected, candidate)
+    assert probes == [divergent if selection == "divergent" else head]
+
+
+@pytest.mark.parametrize("unknown", ["head", "missing_commit", "shallow", "checkout_changed", "git_timeout"])
+def test_unknown_ancestry_or_changed_checkout_prevents_update(
+    checkout: tuple[pathlib.Path, str, str, str], unknown: str
+) -> None:
+    repo, old, head, divergent = checkout
+    published = divergent if unknown == "shallow" else old
+    run_ci = _fixture_ci(repo, head, published)
+    probes: list[str] = []
+
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+        if unknown == "head" and argv == ["git", "rev-parse", "--verify", "HEAD^{commit}"]:
+            return _completed(argv, stdout="invalid")
+        if unknown == "missing_commit" and argv[:3] == ["git", "merge-base", "--is-ancestor"] and argv[4] != "origin/develop":
+            return _completed(argv, 128)
+        if unknown == "shallow" and argv == ["git", "rev-parse", "--is-shallow-repository"]:
+            return _completed(argv, stdout="true")
+        if unknown == "git_timeout" and argv[:3] == ["git", "merge-base", "--is-ancestor"] and argv[4] != "origin/develop":
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return run_ci(argv, cwd, timeout)
+
+    def probe(_repo: pathlib.Path, target: str, _branch: str) -> dotfiles_update._VersionResult:  # noqa: SLF001
+        probes.append(target)
+        assert unknown == "checkout_changed"
+        git(repo, "update-ref", "HEAD", divergent, head)
+        return dotfiles_update._VersionResult("match", 0, "一致")  # noqa: SLF001
+
+    result = dotfiles_update.apply_update(repo, attempted=set(), run=run, command="never", version_probe=probe)
+    assert (result.status, result.selection) == ("no_candidate", "error")
+    assert probes == ([head] if unknown == "checkout_changed" else [])
+
+
+def test_periodic_update_keeps_attempt_record_and_does_not_handoff_for_verified_newer_checkout(
+    checkout: tuple[pathlib.Path, str, str, str], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, old, head, _divergent = checkout
+    monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
+    context = periodic_commands.Context(tmp_path / "supervisor", "fixture", NOW - 1800, NOW, tmp_path / "private-notes")
+    attempted = context.directory / "commands" / "dotfiles-mismatch"
+    attempted.parent.mkdir(parents=True)
+    attempted.write_text(old, encoding="utf-8")
+    real_apply = dotfiles_update.apply_update
+    probes: list[str] = []
+
+    def probe(_repo: pathlib.Path, target: str, branch: str) -> dotfiles_update._VersionResult:  # noqa: SLF001
+        probes.append(target)
+        assert branch == "develop"
+        status = "match" if target == head else "mismatch"
+        return dotfiles_update._VersionResult(status, 0, status)  # noqa: SLF001
+
+    def apply(path: pathlib.Path, *, attempted: set[str]) -> dotfiles_update.UpdateResult:
+        return real_apply(path, attempted=attempted, run=_fixture_ci(repo, head, old), command="never", version_probe=probe)
+
+    monkeypatch.setattr(dotfiles_update, "apply_update", apply)
+    for _ in range(2):
+        result = periodic_commands.execute("dotfiles-update", context)
+        assert result.handoff is False
+        assert "状態: up_to_date" in result.text and old in result.text
+    assert attempted.read_text(encoding="utf-8") == old
+    assert probes == [head, head]
+
+
+@pytest.mark.parametrize(("running", "status"), [("old", "update"), ("head", "up_to_date"), ("missing", "error")])
+def test_selected_ancestor_uses_versions_comparison_json(
+    checkout: tuple[pathlib.Path, str, str, str], monkeypatch: pytest.MonkeyPatch, running: str, status: str
+) -> None:
+    repo, old, head, _divergent = checkout
+    observed = {"old": old, "head": head, "missing": None}[running]
+    monkeypatch.setattr(versions, "serve_running", lambda *_args, **_kwargs: observed)
+    monkeypatch.setattr(versions, "published_plugin", lambda *_args: "2.381.0.15674")
+
+    def child(argv: list[str], *, cwd: pathlib.Path, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert cwd == repo.resolve()
+        assert argv == ["serve", "versions", "--published", head, "--published-branch", "develop", "--comparison-json"]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            exit_code = versions.show_versions(
+                cwd,
+                published=head,
+                serve_address=("127.0.0.1", 1),
+                agents=(True, "2.381.0.15674"),
+                published_branch="develop",
+                comparison_json=True,
+            )
+        return _completed(argv, exit_code, output.getvalue())
+
+    monkeypatch.setattr(dotfiles_update.children, "atk", child)
+    result = dotfiles_update.select_candidate(repo, run=_fixture_ci(repo, head, old))
+    assert (result.status, result.candidate) == (status, old)
