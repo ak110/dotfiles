@@ -1,3 +1,4 @@
+import os
 import pathlib
 import re
 from functools import partial
@@ -26,7 +27,15 @@ def observed_commit(text: str) -> str | None:
 
 
 def _capture(tree: pathlib.Path, args: list[str], *, prefix: tuple[str, ...] = ()) -> str | None:
-    result = git_command.run([*prefix, *args], tree, capture_output=True, text=True, check=False, recover_stale_lock=False)
+    result = git_command.run(
+        ["--no-replace-objects", "-c", "advice.graftFileDeprecated=false", *prefix, *args],
+        tree,
+        env={**os.environ, "GIT_GRAFT_FILE": os.devnull},
+        capture_output=True,
+        text=True,
+        check=False,
+        recover_stale_lock=False,
+    )
     return result.stdout.strip() if result.returncode == 0 and not result.stderr.strip() else None
 
 

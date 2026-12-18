@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane, lane_activity, lane_deferred
 from agent_toolkit._atk.loop import judgment, snapshot
-from agent_toolkit._atk.wi import frontmatter, lease, readiness, sync
+from agent_toolkit._atk.wi import deferred_merge, frontmatter, lease, readiness, sync
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _plan_operation
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -465,3 +465,21 @@ def test_missing_promisor_commit_stays_a_candidate_without_lazy_fetch(
     assert before == {path.relative_to(objects): path.read_bytes() for path in objects.rglob("*") if path.is_file()}
     events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
     assert not any("fetch" in row.get("argv", []) for row in events)
+
+
+@pytest.mark.parametrize("view", ["replace", "grafts"])
+def test_observation_uses_committed_parentage(tmp_path: pathlib.Path, view: str) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="分岐点")
+    base = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    git_repository.run_git(repo, "switch", "-c", "side")
+    separate = git_repository.commit_all(repo, "別系統")
+    git_repository.run_git(repo, "switch", "main")
+    main = git_repository.commit_all(repo, "統合先")
+    if view == "replace":
+        git_repository.run_git(repo, "replace", "--graft", main, base, separate)
+    else:
+        (repo / ".git" / "info" / "grafts").write_text(f"{main} {base} {separate}\n", encoding="ascii")
+        git_repository.run_git(repo, "config", "advice.graftFileDeprecated", "false")
+    git_repository.run_git(repo, "merge-base", "--is-ancestor", separate, main)
+    assert not deferred_merge.integrated(repo, separate, _BRANCH, "main", main)
+    assert deferred_merge.integrated(repo, base, _BRANCH, "main", main)
