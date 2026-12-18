@@ -64,11 +64,13 @@ from agent_toolkit._agents_server.session_errors import (
 )
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
+from agent_toolkit._atk import antigravity_usage as _antigravity_usage
 from agent_toolkit._atk import candidate_exclusions, payg_launch
 from agent_toolkit._atk import claude_connection as _claude_connection
+from agent_toolkit._atk import claude_usage_refresh as _claude_usage_refresh
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import config_settings as _config_settings
-from agent_toolkit._atk import usage_refresh as _usage_refresh
+from agent_toolkit._atk import launch_refresh as _launch_refresh
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
@@ -110,11 +112,11 @@ def _fetch_claude_quota(role: str) -> None:
             for item in _claude_connection.candidates(role, payg_mode="exclude").connections
             if item.kind in {"subscription", "inherit"}
         )
-    _usage_refresh.refresh_claude(selected, None)
+    _claude_usage_refresh.refresh_claude(selected, None)
 
 
 def _refresh_claude_quota(role: str) -> bool:
-    return _usage_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
+    return _launch_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
 
 
 def check_antigravity_quota(model: str | None, recorded: str | None = None) -> bool:
@@ -126,7 +128,7 @@ def check_antigravity_quota(model: str | None, recorded: str | None = None) -> b
     if _config_resolution.agy_payment(model) != "subscription":
         return False
     now = datetime.datetime.now(datetime.UTC)
-    resets_at = _usage_refresh.antigravity_exhausted_until(model, now=now.timestamp())
+    resets_at = _antigravity_usage.antigravity_exhausted_until(model, now=now.timestamp())
     credits = _config_resolution.agy_credits_ready(model)
     if resets_at is None:
         return credits and recorded is not None and candidate_exclusions.quota_exclusion("agy", recorded)
@@ -153,21 +155,14 @@ def _clear_started_candidate(model_type: str, launch_kind: str, candidate: Model
     unavailable_candidates.clear_unavailable_candidate(model_type, launch_kind, candidate, now=now)
 
 
-def check_claude_subscription_quota(role: str) -> None:
-    block = configured_model.claude_quota_block(
-        refresh=lambda: _refresh_claude_quota(role), pace_exempt=manager_start_lifecycle.SUPERVISOR_LAUNCH.get()
-    )
+def check_claude_subscription_quota(model_type: str) -> None:
+    role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
+    block = configured_model.claude_quota_block(model_type=model_type, refresh=lambda: _refresh_claude_quota(role))
     if block is None:
         return
-    window, prediction, configured, decision = block
+    window, prediction, decision = block
     now = datetime.datetime.now(datetime.UTC)
-    resets_at = window.get("resets_at")
-    until = (
-        datetime.datetime.fromtimestamp(resets_at).astimezone().isoformat(timespec="seconds")
-        if isinstance(resets_at, int | float)
-        else "<次回リセットの時差付き日時>"
-    )
-    released_at = claude_quota_guard.released_at(window, threshold=configured, now=now.timestamp())
+    released_at = claude_quota_guard.released_at(window, now=now.timestamp()) if decision.reason == "pace" else None
     try:
         claude_quota_guard.record_quota_block(now.timestamp(), released_at)
     except OSError, ValueError:
@@ -175,15 +170,12 @@ def check_claude_subscription_quota(role: str) -> None:
     raise backends.StartCandidateUnavailable(
         claude_quota_guard.format_block_reason(window, prediction, decision),
         next_action=(
-            "着手済みの作業を完成させる起動（実行レビュー、指摘の修正、再レビューなど）で、止めると使った枠と時間が無駄になり、"
-            "追加の消費が見込みを大きく変えないと判断した場合は、ユーザーに尋ねずに"
-            '`start`か`send_message`へ`claude_quota_override="<理由>"`を渡して再実行する。'
-            "これに当たらない作業（ユーザーの依頼か選定済みのWI）で、残りの枠を使うと自分で決めた場合か"
-            "ユーザーに指示された場合は、使用率が100%に届いていなければ、ユーザーに尋ねずに"
-            f"`atk config temporary set claude_weekly_reserve off --until {until}`で保護を外して再実行し、"
-            "終わったら`atk config temporary clear claude_weekly_reserve`で戻して、理由・期限・戻した時刻を報告する"
-            "（どちらも基準はdelegateスキル「利用枠の配分」）。"
-            "外さないと決めた作業は、別エンジン候補かリセット後へ回す。"
+            "上限に達しているため、別エンジン候補かリセット後へ回す。"
+            if decision.reason == "reached"
+            else "続ける手段（従量課金の週予算、工程の候補にある他のエンジン）がないため、新しい作業の起動を後回しにした。"
+            "着手済みの作業を仕上げる起動（止めると使った枠と時間が無駄になる起動）なら、ユーザーに尋ねずに"
+            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。新しい作業はリセット後へ回すか、'
+            "外す方がよいと判断すれば`agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従って次回リセットまで保護を外す。"
         ),
         scope="launch_engine",
         retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),
@@ -192,10 +184,6 @@ def check_claude_subscription_quota(role: str) -> None:
 
 def check_claude_quota(model_type: str) -> None:
     if _config_resolution.PAYG_MODE.get() == "only":
-        return
-    override = CLAUDE_QUOTA_OVERRIDE.get()
-    if override and override.strip():
-        _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
         return
     role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
     limit = connection_limit.current()
@@ -209,7 +197,7 @@ def check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    check_claude_subscription_quota(role)
+    check_claude_subscription_quota(model_type)
 
 
 def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
@@ -237,24 +225,19 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         startup_document: pathlib.Path | None = None,
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
-        supervisor_launch: bool = False,
     ) -> dict[str, Any]:
         launch_requests.validate_start_label(label)
-        token = manager_start_lifecycle.SUPERVISOR_LAUNCH.set(supervisor_launch)
-        try:
-            return await self._start_with_admission(
-                model_type,
-                prompt,
-                cwd,
-                launch_kind=launch_kind,
-                label=label,
-                excluded_candidates=excluded_candidates,
-                startup_document=startup_document,
-                startup_inputs=startup_inputs,
-                explicit_role_model=explicit_role_model,
-            )
-        finally:
-            manager_start_lifecycle.SUPERVISOR_LAUNCH.reset(token)
+        return await self._start_with_admission(
+            model_type,
+            prompt,
+            cwd,
+            launch_kind=launch_kind,
+            label=label,
+            excluded_candidates=excluded_candidates,
+            startup_document=startup_document,
+            startup_inputs=startup_inputs,
+            explicit_role_model=explicit_role_model,
+        )
 
     async def switch_unstarted_candidate(self, session: SessionState) -> bool:
         return await unstarted_switch.switch(self, session)

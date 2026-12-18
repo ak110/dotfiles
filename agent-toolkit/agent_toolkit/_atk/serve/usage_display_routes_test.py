@@ -10,7 +10,7 @@ import threading
 import pytest
 import quart
 
-from agent_toolkit._atk import config, config_settings, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config, config_settings, usage_refresh
 from agent_toolkit._atk.serve import retained, settings_routes, shell_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_allocation, usage_observation, usage_settings
@@ -399,7 +399,7 @@ async def test_antigravity_refresh_keeps_the_other_providers_independent(usage_c
         return subprocess.CompletedProcess(argv, int(failure), json.dumps(report), "private diagnostic")
 
     monkeypatch.setattr(shutil, "which", lambda _command: "agy-fixture" if available else None)
-    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    monkeypatch.setattr(antigravity_usage.process_tree, "run_with_timeout", run)
 
     async def request(force: bool):
         if force:
@@ -454,7 +454,7 @@ async def test_antigravity_disconnect_keeps_ownership_of_the_active_read(usage_c
         assert release.wait()
         return []
 
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", read)
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
     store = retained.for_app(usage_client.app)
     store.sources = {"antigravity": store.sources["antigravity"]}
     await store.start()
@@ -502,7 +502,7 @@ async def test_antigravity_reclaims_the_same_child_before_retrying(usage_client,
         assert response.status_code == 200
         return await response.get_json()
 
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", read)
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", read)
     monkeypatch.setattr(pending, "retry", retry)
     first = await request()
     assert first["windows"] == windows and first["stale"] is False

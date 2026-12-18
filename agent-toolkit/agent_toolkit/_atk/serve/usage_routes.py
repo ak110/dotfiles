@@ -6,7 +6,7 @@ from typing import Any
 
 import quart
 
-from agent_toolkit._atk import config, config_usage, payg_peers, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config, config_usage, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import remote_reads, retained, settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -134,7 +134,7 @@ def register_usage_routes(app: quart.Quart) -> None:
                 raise OSError("前回の取得処理を終了しています")
             agy_reclaim = None
         try:
-            windows = await remote_reads.run(app, usage_refresh.read_antigravity_usage)
+            windows = await remote_reads.run(app, antigravity_usage.read_antigravity_usage)
         except process_tree.ReclaimError as error:
             agy_reclaim = error
             raise

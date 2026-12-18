@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import config, config_resolution, config_usage, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import (
@@ -285,6 +285,8 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
         "account": "fixture-workspace",
         "billing_account": None,
         "billing_observed_at": 100.0,
+        "balance_confirmed": None,
+        "balance_confirmed_at": None,
         "individual_limit": None,
         "contract": "plan",
         "reset_available_count": 0,
@@ -372,6 +374,10 @@ def _assert_stops_only_subscription(line: str) -> None:
     assert "他の候補" in rest and "従量課金" in rest and "止めない" in rest
 
 
+def _assert_claude_does_not_reserve(line: str) -> None:
+    assert "取り置かない" in line and "従量課金の週予算" in line and "他のエンジン" in line and "後回し" in line
+
+
 def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -381,8 +387,8 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     prediction = usage_forecast.LimitTime("exhausted", at=now + 3600.0)
     calls = []
 
-    def release(current, *, threshold, now):
-        calls.append((current, threshold, now))
+    def release(current, *, now):
+        calls.append((current, now))
         return released
 
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
@@ -406,11 +412,11 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     for line in (status_line, budget_line):
         assert f"解除見込み {expected}" in line and "使用率がこれ以上増えない場合" in line
     assert "上限に達する見込み" in budget_line and "見込みに使った消費速度が続く場合" in budget_line
-    assert calls == [(window, 90.0, now), (window, 90.0, now)]
+    assert calls == [(window, now), (window, now)]
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     guard = json.loads(capsys.readouterr().out)["claude_weekly_quota_guard"]
-    assert guard == claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
+    assert guard == claude_quota_guard.status(enabled=True, now=now)
     assert "解除見込み" not in guard["forecast"] and "見込みに使った消費速度が続く場合" not in guard["forecast"]
     assert len(calls) == 2
     status_usage = process_loop_status.claude_guard_state(now)
@@ -443,30 +449,25 @@ def test_usage_output_includes_claude_quota_guard(
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
     assert (
-        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、手動利用の取り置き=週枠の10%（初回方針）" in lines
+        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
+        "手動利用の取り置き=取り置かない、尽きる見込みの保護=有効（初回方針）" in lines
     )
     assert "Codex 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=取り置かない（初回方針）" in lines
     assert not any(line.startswith("Claude 5時間枠のペース保護") for line in lines)
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
-    assert (
-        "有効" in guard_line
-        and "閾値=95.6%（週の経過で余裕幅を減らす前は90%）" in guard_line
-        and "現在停止中" not in guard_line
-    )
-    _assert_stops_only_subscription(guard_line)
+    assert "有効" in guard_line and "現在停止中" not in guard_line
+    _assert_claude_does_not_reserve(guard_line)
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
     assert "claude_five_hour_quota_guard" not in payload
     assert payload["claude_weekly_quota_guard"]["enabled"] is True
-    assert payload["claude_weekly_quota_guard"]["threshold"] == 95.6
-    assert payload["claude_weekly_quota_guard"]["configured_threshold"] == 90
     assert payload["claude_weekly_quota_guard"]["blocked"] is False
 
     limit_policies.use(monkeypatch, "claude", reserve_percent=50)
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
-    assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止していない" in guard_line
+    assert "現在停止していない" in guard_line
 
     usage_observation.observe(
         [
@@ -480,17 +481,21 @@ def test_usage_output_includes_claude_quota_guard(
     )
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
-    assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止中" in guard_line
+    assert "現在停止中" in guard_line
 
     limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
     assert "無効" in guard_line and "現在停止中" not in guard_line
-    assert "（期間配分の方針が取り置かないため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
+    assert (
+        "（期間配分の方針が保護を使わないため、尽きる見込みでも止めない）" in guard_line
+        and "新規起動を止める" not in guard_line
+    )
     assert (
         "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
-        "手動利用の取り置き=取り置かない（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）" in lines
+        "手動利用の取り置き=取り置かない、尽きる見込みの保護=無効（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）"
+        in lines
     )
 
 
@@ -735,13 +740,13 @@ _AGY_USAGE = {
 def observe_agy_usage(monkeypatch: pytest.MonkeyPatch, report: Mapping[str, Any] = _AGY_USAGE) -> None:
     with monkeypatch.context() as patch:
         patch.delenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, raising=False)
-        patch.setattr(usage_refresh.shutil, "which", lambda _name: "agy")
+        patch.setattr(antigravity_usage.shutil, "which", lambda _name: "agy")
         patch.setattr(
-            usage_refresh.process_tree,
+            antigravity_usage.process_tree,
             "run_with_timeout",
             lambda _argv, **_kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report)),
         )
-        usage_refresh.refresh_antigravity()
+        antigravity_usage.refresh_antigravity()
 
 
 def test_config_usage_shows_agy_groups_with_remaining_and_reset(tmp_path, monkeypatch, capsys) -> None:
@@ -841,7 +846,7 @@ def test_claude_reserve_temporary_setting_is_limited_to_the_observed_account(tmp
     assert _main(tmp_path, *args, "--until", until) == 0
     assert config_resolution.claude_reserve_threshold() is None
     assert _main(tmp_path, "config", "usage") == 0
-    assert f"取り置かない（一時指定、{until}まで）" in capsys.readouterr().out
+    assert f"尽きる見込みの保護=無効（一時指定、{until}まで）" in capsys.readouterr().out
     monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
     assert _main(tmp_path, "config", "temporary", "show", "--json") == 0
     assert json.loads(capsys.readouterr().out)["effective"][key] == "off"
@@ -886,7 +891,7 @@ def test_claude_reserve_release_keeps_other_temporary_settings(tmp_path, capsys,
     released = {"values": values | {_RESERVE: "off"}, "until": until, "claude_weekly_reserve_until": _RESERVE_UNTIL}
     assert _shown_temporary(tmp_path, capsys) == {"temporary": released, "effective": released["values"]}
     assert config_resolution.claude_reserve_threshold() is None
-    assert f"取り置かない（一時指定、{_RESERVE_UNTIL}まで）" in config_usage.limit_policy_line("claude")
+    assert f"尽きる見込みの保護=無効（一時指定、{_RESERVE_UNTIL}まで）" in config_usage.limit_policy_line("claude")
 
     changed = "2096-01-01T00:00:00+09:00"
     assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "false", "--until", changed) == 0

@@ -120,7 +120,7 @@ def record_third_party_limit(model: str | None, notice: str, resets_at: float) -
     """agyが返したthird-party上限の通知を、同じ系統のモデルが使えない枠としてリセットまで保存する。  pyfltr: allow-comment
 
     `/usage`の残量はこの上限を反映しない（2026-12-16、残81.96%の表示中に起動が上限で失敗した）。
-    そこで`/usage`の枠と別の識別子で保存し、起動前の判定（`usage_refresh.antigravity_exhausted_until`）、
+    そこで`/usage`の枠と別の識別子で保存し、起動前の判定（`antigravity_usage.antigravity_exhausted_until`）、
     `atk config usage`、期間配分の見込みが同じ系統の全モデルを到達済みとして扱えるようにする。
     系統は`/usage`の観測で`model`を含む枠のモデル群とし、観測がなければ`model`だけとする。
     """

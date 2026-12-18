@@ -705,6 +705,10 @@ def limit_policy_line(engine: str) -> str:
             source = f"一時指定、{usage_settings.temporary_deadlines(state)[1]}まで"
         elif origin == "decision":
             source = "期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先"
+    if engine == "claude":
+        # Claudeは週枠を取り置かず、方針は尽きる見込みの保護の有無だけを決める。  pyfltr: allow-comment
+        guarded = reserve != "取り置かない"
+        reserve = f"取り置かない、尽きる見込みの保護={'有効' if guarded else '無効'}"
     wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
     return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
 
@@ -820,11 +824,8 @@ def dispatch(
         margin_percent=str(codex_policy.reserve_percent or 0),
         account=codex_account,
     )
-    threshold = config_resolution.claude_reserve_threshold()
     claude_guard = claude_quota_guard.status(
-        enabled=threshold is not None,
-        threshold=100.0 if threshold is None else threshold,
-        include_release_estimate=not args.json,
+        enabled=config_resolution.claude_reserve_threshold() is not None, include_release_estimate=not args.json
     )
     if not args.json:
         for line in stage_model_lines():
@@ -886,16 +887,15 @@ def dispatch(
         if release:
             stop_text = f"{stop_text}。{release}"
         print(
-            f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
-            f"閾値={_threshold_text(claude_guard)}、見込み={forecast}"
+            f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、見込み={forecast}"
             + (
-                "（週の90%経過までは使用率が閾値以上または直近の消費速度で90%経過より前に100%へ達する見込みのとき"
-                "Claudeのサブスク接続による新規起動を止める"
-                f"。{stop_text}。{_OTHER_CANDIDATES}）"
+                "（週次枠は取り置かない。直近の消費速度で次回リセットより前に100%へ達する見込みのときだけ、"
+                "従量課金の週予算も工程の候補にある他のエンジンもなければ、着手済みの作業を仕上げる起動を除く新しい起動を後回しにする"
+                f"。{stop_text}）"
                 if claude_guard["enabled"]
                 else "（一時指定でペース保護を解除中）"
                 if temporary_settings().get("claude_weekly_reserve") == "off"
-                else "（期間配分の方針が取り置かないため、閾値を超えても止めない）"
+                else "（期間配分の方針が保護を使わないため、尽きる見込みでも止めない）"
             )
         )
         for failure in failures:

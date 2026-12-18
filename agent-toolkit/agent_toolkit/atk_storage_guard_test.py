@@ -8,7 +8,7 @@ from collections.abc import Iterator
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config, config_settings
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 from agent_toolkit._common import dotfiles_mode, isolated_environment, private_notes, state_paths, storage_locations
 
@@ -42,6 +42,12 @@ def _real_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Itera
     storage_locations.real_user_locations.cache_clear()
     yield home
     storage_locations.real_user_locations.cache_clear()
+
+
+def _use_normally(monkeypatch: pytest.MonkeyPatch) -> None:
+    """試験の外での通常の利用を模す。pytestが本体の開始時に標識を設定し直すため、本体で呼ぶ。  pyfltr: allow-comment"""
+    for name in storage_locations.TEST_ENVS:
+        monkeypatch.delenv(name)
 
 
 def _kind_a() -> dict[str, pathlib.Path]:
@@ -86,6 +92,14 @@ def test_dotfiles_mode_command_is_refused_under_test_marker(
     monkeypatch.delenv(dotfiles_mode.MODE_ENV)
     assert dotfiles_mode.dispatch_arguments(["config", "set", "dotfiles_mode", "minimal"]) == 2
     assert "試験中に実ユーザーの保存先を解決しようとした" in capsys.readouterr().err
+    assert not list(real_home.rglob("config.json"))
+
+
+def test_pytest_without_shared_isolation_is_refused(real_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """リポジトリの外に置いてconftestの隔離が掛からない試験も、実ユーザーの設定へ書けない。  pyfltr: allow-comment"""
+    monkeypatch.delenv(storage_locations.TEST_ISOLATION_ENV)
+    with pytest.raises(storage_locations.UserStorageRefused, match="試験中"):
+        config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=synthetic-credits-key\n"})
     assert not list(real_home.rglob("config.json"))
 
 
@@ -150,7 +164,7 @@ def test_cli_refuses_partial_isolation(
 ) -> None:
     if sys.platform == "win32":
         pytest.skip("XDGの差し替えはPOSIXの解決規則")
-    monkeypatch.delenv(storage_locations.TEST_ISOLATION_ENV)
+    _use_normally(monkeypatch)
     (real_home / "private-notes").mkdir()
     if relocated == "xdg":
         scratch = pathlib.Path(tempfile.mkdtemp(dir=tmp_path))
@@ -172,7 +186,7 @@ def test_cli_refuses_partial_isolation(
 def test_all_default_locations_work_without_test_marker(
     real_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv(storage_locations.TEST_ISOLATION_ENV)
+    _use_normally(monkeypatch)
     with pytest.raises(SystemExit, match="0"):
         atk.main(["config", "set", "claude_code_mode", "false"], home=real_home)
     capsys.readouterr()
@@ -186,7 +200,7 @@ def test_permanent_relocation_outside_temporary_area_is_not_partial_isolation(
 ) -> None:
     if any(tmp_path.resolve().is_relative_to(path) for path in (pathlib.Path("/tmp"), pathlib.Path("/var/tmp"))):  # noqa: S108
         pytest.skip("試験の一時領域がOSの一時ディレクトリの配下にあり、恒久の場所を作れない")
-    monkeypatch.delenv(storage_locations.TEST_ISOLATION_ENV)
+    _use_normally(monkeypatch)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "system-temp"))
     notes = real_home / "notes"
     monkeypatch.setenv(storage_locations.PRIVATE_NOTES_ENV, str(notes))
@@ -227,7 +241,7 @@ def test_real_user_locations_follow_the_host_while_platform_is_simulated(monkeyp
 def test_storage_root_alone_isolates_from_real_home(
     real_home: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv(storage_locations.TEST_ISOLATION_ENV)
+    _use_normally(monkeypatch)
     (real_home / "private-notes").mkdir()
     root = pathlib.Path(tempfile.mkdtemp(dir=tmp_path))
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(root))

@@ -361,7 +361,7 @@ def _refuse_mixed(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _refuse_quota(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_BLOCKED_REASON, lambda _engine: "週次枠\n次の操作: 待つ")
+    monkeypatch.setattr(_BLOCKED_REASON, lambda _engine, **_kwargs: "週次枠\n次の操作: 待つ")
 
 
 def _refuse_integrated(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
@@ -446,7 +446,7 @@ def test_blocked_is_reported_and_lane_can_continue(
         _conflict(lane)
     if case == "quota":
         answers = iter([None, "週次枠"])
-        monkeypatch.setattr(_BLOCKED_REASON, lambda _engine: next(answers))
+        monkeypatch.setattr(_BLOCKED_REASON, lambda _engine, **_kwargs: next(answers))
     lane.respond(*responses[case])
     code, out = lane.run()
     assert code != 0
@@ -509,7 +509,8 @@ def test_missing_trailer_stops_before_review_and_is_resumed_with_the_reason(lane
 
 
 def test_quota_override_is_recorded(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_BLOCKED_REASON, lambda _engine: "週次枠")
+    # 理由を渡した起動は、仕上げる起動として尽きる見込みでは止まらない（上限到達だけで止まる）。  pyfltr: allow-comment
+    monkeypatch.setattr(_BLOCKED_REASON, lambda _engine, *, finishing=False, **_kwargs: None if finishing else "週次枠")
     lane.respond(_RESEARCH, lane.work(), _PASS)
     code, out = lane.run("--quota-override", "仕上げる")
     assert code == 0, out

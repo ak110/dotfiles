@@ -120,9 +120,7 @@ class ChildCompletionPrompt(ResumePrompt):
 
 
 _CommandKind = Literal["prompt", "interrupt", "plugin_reload", "effort"]
-_Command = tuple[
-    _CommandKind, str, asyncio.Future[_DeliveryResult], ChildCompletionDelivery | None, str | None, PaygBinding | None
-]
+_Command = tuple[_CommandKind, str, asyncio.Future[_DeliveryResult], ChildCompletionDelivery | None, PaygBinding | None]
 
 
 class _CommandChannel:
@@ -151,9 +149,7 @@ class _CommandChannel:
         gate = service_turns.current()
         self.tickets[future] = gate.capture() if gate else None
         future.add_done_callback(lambda done: self.tickets.pop(done, None))
-        from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
-
-        self._queue.put_nowait((kind, prompt, future, child_delivery, CLAUDE_QUOTA_OVERRIDE.get(), payg))
+        self._queue.put_nowait((kind, prompt, future, child_delivery, payg))
         return future
 
     async def get(self) -> _Command:
@@ -163,7 +159,7 @@ class _CommandChannel:
         self._closed = True
         while True:
             try:
-                _kind, _prompt, future, _delivery, _override, _payg = self._queue.get_nowait()
+                _kind, _prompt, future, _delivery, _payg = self._queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
             if not future.done():

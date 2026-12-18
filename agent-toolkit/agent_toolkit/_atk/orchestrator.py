@@ -38,7 +38,7 @@ from agent_toolkit._common import mcp_environment as _mcp_environment
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.json_lines import split_lines
-lazy from agent_toolkit._atk import usage_refresh
+lazy from agent_toolkit._atk import claude_usage_refresh
 
 RESTART_SPEC_ENV = "AGENT_TOOLKIT_RESTART_SPEC"
 
@@ -126,7 +126,7 @@ def _claude_cli_reason(env: Mapping[str, str], rejected: bool) -> str:
     try:
         _connection.configured_connection("payg", env=env, interactive=True)
         subscription = _connection.configured_connection("subscription", env=env, interactive=True)
-        if usage_refresh.claude_account_matches(subscription, env):
+        if claude_usage_refresh.claude_account_matches(subscription, env):
             return reason
     except OSError, ValueError, subprocess.TimeoutExpired:
         pass

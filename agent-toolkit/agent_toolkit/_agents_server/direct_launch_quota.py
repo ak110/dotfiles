@@ -10,20 +10,23 @@ import asyncio
 import os
 from collections.abc import Mapping
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve, manager_start
+from agent_toolkit._agents_server import backends, codex_weekly_reserve, manager_start, manager_start_lifecycle
 from agent_toolkit._atk import claude_connection, codex_connection
 
 _CLAUDE_NEXT_ACTION = "枠のリセット後に同じ入口で起動し直す。agents_serverが新規起動を止めている間は、直接起動で枠を使わない。"
 
 
-def blocked_reason(engine: str, model_type: str = "delegate", *, env: Mapping[str, str] | None = None) -> str | None:
+def blocked_reason(
+    engine: str, model_type: str = "delegate", *, env: Mapping[str, str] | None = None, finishing: bool = False
+) -> str | None:
+    """起動を止める理由。`finishing`は着手済みの作業を仕上げる起動か。  pyfltr: allow-comment"""
     environment = os.environ if env is None else env
     try:
         if engine == "claude":
             if claude_connection.has_api_auth(environment):
                 return None
-            role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
-            manager_start.check_claude_subscription_quota(role)
+            with manager_start_lifecycle.FINISHING_LAUNCH.set(finishing):
+                manager_start.check_claude_subscription_quota(model_type)
         elif engine == "codex":
             if codex_connection.api_key_login(environment):
                 return None

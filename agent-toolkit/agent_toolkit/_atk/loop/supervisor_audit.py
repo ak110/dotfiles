@@ -16,6 +16,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_NOTHING,
     AUDIT_ROLE,
     AUDIT_TIMEOUT_SECONDS,
+    FINISHING_REASON,
     LAUNCH_TIMEOUT_SECONDS,
     Operations,
     SessionInfo,
@@ -197,6 +198,7 @@ class Audits(FailureStreaks):
             "subagent_md_path": AUDIT_ROLE,
             "whole_contract_path": str(self._write_contract()),
             "label": AUDIT_LABEL,
+            "claude_quota_override": FINISHING_REASON,
             "extra_params": {
                 "スーパーバイザーの記録": str(self.directory),
                 "前回の監査結果": str(last) if last.is_file() else "なし",

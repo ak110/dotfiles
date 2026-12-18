@@ -10,7 +10,7 @@ import time
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_screen, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config, config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -54,7 +54,7 @@ def _serve_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
         "refresh_for_display",
         lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
     )
-    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ())
 
 

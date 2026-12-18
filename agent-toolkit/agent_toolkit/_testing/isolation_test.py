@@ -1,5 +1,4 @@
 import asyncio
-import inspect
 import json
 import os
 import pathlib
@@ -18,7 +17,7 @@ import pytest
 from platformdirs import windows
 
 from agent_toolkit._agents_server import codex_weekly_reserve, manager_start
-from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._atk import antigravity_usage, claude_usage_refresh, config, usage_refresh
 from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._common import codex_models, runtime_environment, state_paths, usage_observation
@@ -135,11 +134,7 @@ def test_windows_known_folders_use_isolated_overrides(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(windows, "_RESOLVE_WIN_FOLDER", reject_host_folder)
     with pytest.MonkeyPatch.context() as scoped:
-        apply_fixture = typing.cast(
-            typing.Callable[[pathlib.PurePath, pytest.MonkeyPatch, str], None],
-            inspect.unwrap(isolation.isolate_development_state),
-        )
-        apply_fixture(root, scoped, "")
+        isolation.apply_development_state_isolation(typing.cast(pathlib.Path, root), scoped, "")
         directories = windows.Windows("probe", appauthor=False)
         for name in ("user_config_dir", "user_data_dir", "user_state_dir", "user_cache_dir", "site_data_dir"):
             assert pathlib.PureWindowsPath(getattr(directories, name)).is_relative_to(root), name
@@ -783,7 +778,7 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     monkeypatch.setattr(background_sync.sync, "has_remote", recording("裏同期の判定"))
     monkeypatch.setattr(auto_sweep, "_start_worker", recording("掃引の起動"))
     monkeypatch.setattr(codex_models, "with_app_server", recording_app_server)
-    monkeypatch.setattr(usage_refresh, "_claude_identity", recording_identity)
+    monkeypatch.setattr(claude_usage_refresh, "_claude_identity", recording_identity)
     notes = tmp_path / "private-notes"
     config.resolve_mutable_setting("session_review_auto_start")
     background_sync.schedule_if_stale(notes)
@@ -792,8 +787,8 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     assert usage_refresh.refresh(quiet=True) == []
     usage_refresh.ensure_fresh(force=True)
     usage_refresh.refresh_for_display(force=True)
-    assert usage_refresh.read_antigravity_usage() == []
-    assert usage_refresh.refresh_claude(typing.cast(typing.Any, None), None) == []
+    assert antigravity_usage.read_antigravity_usage() == []
+    assert claude_usage_refresh.refresh_claude(typing.cast(typing.Any, None), None) == []
     asyncio.run(codex_weekly_reserve.refresh())
     manager_start._refresh_claude_quota("delegate")
     assert usage_observation.state_dir().is_relative_to(tmp_path)

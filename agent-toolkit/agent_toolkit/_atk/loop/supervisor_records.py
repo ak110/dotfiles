@@ -359,6 +359,11 @@ AUDIT_INTERVAL_SECONDS = 3600
 AUDIT_TIMEOUT_SECONDS = 3600
 """監査役のturnがこの時間終わらなければ破棄し、次の間隔で起動し直す。  pyfltr: allow-comment"""
 AUDIT_ROLE = "process-loop-audit"
+FINISHING_REASON = "稼働中のprocess-loopを続ける起動"
+"""オーケストレーターと監査役の起動に渡す`claude_quota_override`。  pyfltr: allow-comment
+
+どちらも着手済みの作業の進行と点検を続ける起動のため、Claude週次枠が尽きる見込みでも止めない。
+"""
 AUDIT_LABEL = "監査役"
 AUDIT_DIRECTORY = "audit"
 AUDIT_LAST = "last.md"

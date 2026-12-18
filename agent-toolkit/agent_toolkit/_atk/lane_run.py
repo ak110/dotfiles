@@ -167,7 +167,7 @@ class _Run:
         directory: pathlib.Path,
         args: argparse.Namespace,
         lock: int,
-        blocked_reason: Callable[[], str | None],
+        blocked_reason: Callable[[bool], str | None],
     ) -> None:
         self.record_path = record_path
         self.registration = registration
@@ -310,11 +310,10 @@ class _Run:
         return self.directory / f"{len(self.steps):02}-{self.steps[-1]['step']}{suffix}"
 
     def check_quota(self, name: str) -> None:
-        if self.override is not None:
-            if self.override not in self.data["quota_overrides"]:
-                self.data["quota_overrides"].append(self.override)
-            return
-        if (reason := self.blocked_reason()) is None:
+        if self.override is not None and self.override not in self.data["quota_overrides"]:
+            self.data["quota_overrides"].append(self.override)
+        # 起動済みのレーンの続きの工程と、理由を渡した起動は、着手済みの作業を仕上げる起動に数える。  pyfltr: allow-comment
+        if (reason := self.blocked_reason(self.launched or self.override is not None)) is None:
             return
         if not self.launched:
             raise _Refused(f"Claudeの利用枠の保護が起動を止めている: {reason}")
@@ -781,7 +780,7 @@ def _one_line(text: object) -> str:
     return " ".join(str(text).split())
 
 
-def _start(args: argparse.Namespace, blocked_reason: Callable[[], str | None]) -> int:
+def _start(args: argparse.Namespace, blocked_reason: Callable[[bool], str | None]) -> int:
     record_path = args.record.resolve()
     registration = lane_report.read_record(record_path)
     directory = _run_directory(record_path, registration)
@@ -803,8 +802,11 @@ def _start(args: argparse.Namespace, blocked_reason: Callable[[], str | None]) -
         return 0 if run.data["outcome"]["phase"] == "integrated" else 1
 
 
-def main(argv: Sequence[str] | None = None, *, blocked_reason: Callable[[], str | None]) -> int:
-    """`blocked_reason`はClaudeの利用枠の保護が起動を止める理由を返し、層をまたぐため入口が渡す。  pyfltr: allow-comment"""
+def main(argv: Sequence[str] | None = None, *, blocked_reason: Callable[[bool], str | None]) -> int:
+    """`blocked_reason`はClaudeの利用枠の保護が起動を止める理由を返し、層をまたぐため入口が渡す。  pyfltr: allow-comment
+
+    引数は、着手済みの作業を仕上げる起動か。
+    """
     args = _build_parser().parse_args(argv)
     try:
         return _start(args, blocked_reason)
