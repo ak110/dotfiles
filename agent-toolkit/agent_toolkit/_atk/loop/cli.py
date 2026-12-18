@@ -176,7 +176,10 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
         pass
     print(claude_guard_line(time.time()))
     if private_notes is not None:
-        print_throughput(private_notes, time.time())
+        now = time.time()
+        print_throughput(private_notes, now)
+        queue = snapshot.scan_queue(private_notes, now, snapshot.scan_entries(private_notes), include_backlog=False)
+        print(snapshot.merge_wait_line(queue, state, now))
     print(intake_status.display_line())
     print(f"記録: {directory}")
 

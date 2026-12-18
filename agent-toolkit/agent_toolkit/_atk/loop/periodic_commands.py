@@ -243,8 +243,11 @@ def _queue(context: Context) -> CommandResult:
     if not queue["ready_inbox"]:
         _review_audits(context, report)
     if report.reasons:
-        report.outputs += snapshot.queue_lines(context.directory, queue, entries)
-    return report.result()
+        merge_line = snapshot.merge_wait_line(queue, state_file.read(context.directory), context.now, observed=True)
+        report.outputs += snapshot.queue_lines(context.directory, queue, entries, merge_line)
+    observed = queue.get("merge_wait_entries")
+    result = report.result()
+    return dataclasses.replace(result, merge_wait={"at": context.now, "entries": observed}) if observed is not None else result
 
 
 def _happened(context: Context, since: float) -> str | None:

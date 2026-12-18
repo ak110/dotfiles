@@ -14,6 +14,7 @@ from agent_toolkit._atk.loop import (
     judgment,
     lane_review_rounds,
     lane_timeline,
+    merge_wait,
     periodic,
     release_items,
     runner,
@@ -23,6 +24,7 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
@@ -105,6 +107,8 @@ def scan_queue(
     notes: pathlib.Path,
     now: float,
     entries: list[entry_index.IndexedEntry] | None,
+    *,
+    include_backlog: bool = True,
 ) -> dict[str, Any] | None:
     if entries is None:
         return None
@@ -127,6 +131,7 @@ def scan_queue(
     lanes = judgment.lane_wis()
     assigned = {name for names in (lanes or {}).values() for name in names}
     candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "回答済みUWI": []}
+    merge_wait_entries: dict[str, str] = {}
     ready_count = 0
     ready_inbox_count = 0
     hold_count = 0
@@ -142,7 +147,12 @@ def scan_queue(
             if row.state == "hold":
                 hold_count += 1
             if row.state == "inbox" and is_ready and row.path.name not in assigned:
-                candidates["マージ用" if row.metadata.get("merge_branch") else "通常"].append(row.path.name)
+                branch = wi_filters.merge_branch(row.kind, row.metadata)
+                if branch is None:
+                    candidates["通常"].append(row.path.name)
+                elif row.path.name in readiness.ready:
+                    candidates["マージ用"].append(row.path.name)
+                    merge_wait_entries[row.path.name] = branch
             if row.metadata.get("merge_branch"):
                 if row.state == "inbox" and is_ready:
                     merge_counts["ready"] += 1
@@ -173,10 +183,13 @@ def scan_queue(
         # readyは処理中の項目も数え、ready_inboxは未着手（inbox）の項目だけを数える。  pyfltr: allow-comment
         "ready": ready_count,
         "ready_inbox": ready_inbox_count,
-        "backlog_regular": process_loop_status.backlog_of(notes, rows, None if lanes is None else assigned, now),
+        "backlog_regular": (
+            process_loop_status.backlog_of(notes, rows, None if lanes is None else assigned, now) if include_backlog else None
+        ),
         "unassigned": None
         if lanes is None
         else {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
+        "merge_wait_entries": None if lanes is None else merge_wait_entries,
         "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
         "hold": hold_count,
         "cooldown": len(readiness.cooldown_pending),
@@ -783,14 +796,36 @@ def _efficiency_wi_line(directory: pathlib.Path, entries: list[entry_index.Index
     return f"  - 効率の点検でつないだWI: {linked}（inbox）。枠が空いたら通常のWIより先に着手する。"
 
 
-def queue_lines(directory: pathlib.Path, queue: Mapping[str, Any], entries: list[entry_index.IndexedEntry]) -> list[str]:
+def queue_lines(
+    directory: pathlib.Path,
+    queue: Mapping[str, Any],
+    entries: list[entry_index.IndexedEntry],
+    merge_line: str | None = None,
+) -> list[str]:
     """再配分を判断する時に使う、未割当の件数と効率の点検でつないだWIの行。  pyfltr: allow-comment"""
-    pending = [f"{kind}{row['count']}件（最古{row['oldest']}）" for kind, row in queue["unassigned"].items() if row["count"]]
+    pending = [
+        f"{kind}{row['count']}件（最古{row['oldest']}）"
+        for kind, row in queue["unassigned"].items()
+        if row["count"] and (merge_line is None or kind != "マージ用")
+    ]
     lines = (
         [f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。"] if pending else []
     )
+    if merge_line is not None:
+        lines.append(f"  - {merge_line}")
     efficiency = _efficiency_wi_line(directory, entries)
     return lines if efficiency is None else [*lines, efficiency]
+
+
+def merge_wait_line(
+    queue: Mapping[str, Any] | None, state: Mapping[str, Any] | None, now: float, *, observed: bool = False
+) -> str:
+    entries = None if queue is None else queue.get("merge_wait_entries")
+    previous = None if state is None else state.get("merge_wait")
+    max_gap = 2 * periodic.INTERVAL_SECONDS
+    if observed and entries is not None:
+        previous = merge_wait.advance(previous, {"at": now, "entries": entries}, max_gap=max_gap)
+    return merge_wait.line(merge_wait.summarize(entries, previous, now, max_gap=max_gap))
 
 
 def recovery_lines(directory: pathlib.Path) -> list[str]:

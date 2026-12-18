@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop import merge_wait, periodic
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, State
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -87,5 +87,17 @@ class Commands:
             body.parent.mkdir(exist_ok=True)
             atomic_write(body, result.text)
             st.pending.append({"id": ident, "periodic": key, "body": str(body)} | ({"urgent": True} if result.urgent else {}))
+        if key == "queue":
+            st.merge_wait = (
+                None
+                if result.merge_wait is None
+                else merge_wait.advance(st.merge_wait, result.merge_wait, max_gap=2 * periodic.INTERVAL_SECONDS)
+            )
+            if st.merge_wait is not None and (notice := merge_wait.notice(st.merge_wait)) is not None:
+                ident = f"merge-wait-{run['id']}"
+                body = self.directory / "events" / f"{ident}.md"
+                body.parent.mkdir(exist_ok=True)
+                atomic_write(body, notice)
+                st.pending.append({"id": ident, "body": str(body), "urgent": True})
         del st.periodic_runs[key]
         self._save()

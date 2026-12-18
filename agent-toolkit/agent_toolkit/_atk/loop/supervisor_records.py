@@ -13,6 +13,8 @@ from typing import Any, Literal, Protocol, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import state_file
+from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
+from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._common import claude_quota_guard, quota_failure, service_load
 
 KEPT_HEADING = "## 有効なユーザーの指示"
@@ -226,6 +228,7 @@ class CommandResult:
     """オーケストレーターの判断が要る。偽なら実施の記録だけで終える。  pyfltr: allow-comment"""
     text: str = ""
     urgent: bool = False
+    merge_wait: MergeWaitObservation | None = None
 
 
 class CommandState(enum.Enum):
@@ -477,6 +480,8 @@ class State:
     """
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     """動かしている定期の仕事のコマンド。実行のID、開始と前回の実施の時刻、やり直しかを持つ。  pyfltr: allow-comment"""
+    merge_wait: MergeWaitHistory | None = None
+    """定期のキュー再判定で連続観測した、未割当のマージ用AWIの履歴。  pyfltr: allow-comment"""
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
     load_seen: dict[str, int] = dataclasses.field(default_factory=dict)

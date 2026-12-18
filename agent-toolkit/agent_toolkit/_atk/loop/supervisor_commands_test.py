@@ -144,3 +144,36 @@ def test_a_command_waits_until_its_previous_result_is_delivered(tmp_path: pathli
     supervisor.step(_DUE + periodic.INTERVAL_SECONDS + 60, "gen-1")
     supervisor.step(_DUE + periodic.INTERVAL_SECONDS + 90, "gen-1")
     assert len(_started_keys(ops, "queue")) == 2
+
+
+def test_merge_wait_alert_is_a_single_urgent_item_separate_from_routine_queue(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ready = {"20261217-090000-001.md": "merge/a"}
+    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
+    supervisor.step(_DUE, "gen-1")
+    supervisor.step(_DUE + 1, "gen-1")
+    assert not supervisor.state.pending
+    assert supervisor.state.merge_wait is not None
+
+    restarted = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert restarted.state.merge_wait == supervisor.state.merge_wait, "再起動しても観測の起点が残る"
+    late = _DUE + periodic.INTERVAL_SECONDS + 1
+    ops.results["queue"] = CommandResult(True, "通常のキュー再判定", merge_wait={"at": late, "entries": ready})
+    restarted.step(late, "gen-1")
+    restarted.step(late + 1, "gen-1")
+    waiting = [item for item in restarted.state.pending if item.get("periodic") == "queue"]
+    alerts = [item for item in restarted.state.pending if item["id"].startswith("merge-wait-")]
+    (routine,) = waiting
+    (alert,) = alerts
+    assert not routine.get("urgent")
+    assert alert.get("urgent") and "periodic" not in alert
+    assert "30分を超えた" in pathlib.Path(alert["body"]).read_text(encoding="utf-8")
+    ops.status[orchestrator] = "completed"
+    restarted.step(late + 2, "gen-1")
+    assert sum("30分を超えた" in body for _, body in ops.sent) == 1
+
+    ops.results["queue"] = CommandResult(False, merge_wait={"at": late + periodic.INTERVAL_SECONDS, "entries": ready})
+    restarted.step(late + periodic.INTERVAL_SECONDS, "gen-1")
+    restarted.step(late + periodic.INTERVAL_SECONDS + 1, "gen-1")
+    assert not [item for item in restarted.state.pending if item["id"].startswith("merge-wait-")]
+    assert sum("30分を超えた" in body for _, body in ops.sent) == 1
