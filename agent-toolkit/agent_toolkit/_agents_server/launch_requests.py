@@ -110,7 +110,9 @@ _TASK_DOCUMENT_PATH_GUIDANCE = (
 _TASK_DOCUMENT_PATH_NEXT_ACTION = (
     _TASK_DOCUMENT_PATH_GUIDANCE + "役割文書の指定を直し、`mode`を省略したtaskで`start`を再発行する"
 )
-_INPUTS_PATH_NEXT_ACTION = _TASK_DOCUMENT_PATH_GUIDANCE + "役割文書の指定を直し、`kind=inputs`で再実行する"
+_INPUTS_PATH_NEXT_ACTION = (
+    "役割名か役割文書の絶対パスを指定し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
+)
 
 _TASK_DOCUMENT_DEFECT_NEXT_ACTION = (
     "役割文書の読取を妨げた原因を解消し、同じ`subagent_md_path`を指定したtaskで`start`を再発行する。"
@@ -585,7 +587,9 @@ def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
     if isinstance(declaration, str):
         raise ActionableError(
             declaration,
-            next_action="役割文書の入力宣言を確認し、読取や書式の問題を直して`kind=inputs`で再実行する",
+            next_action=(
+                "役割文書の入力宣言の問題を直し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
+            ),
         )
     return {
         "role": document.name.removesuffix(_TASK_DOCUMENT_SUFFIX),

@@ -116,8 +116,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 呼び出し元の起動契約（共有の`<役割名>.parent.md`か、呼び出し元の手順書へ統合された契約）がある委譲は、前提、入力値の決め方、受領と検収をその契約に従う。
 委譲元は起動の前に、その契約の文書を開いて全文読む。
-入力名と説明は相手の`<役割名>.subagent.md`を開かずに得る。
-要求JSON`{"kind": "inputs", "subagent_md_path": "<役割名>"}`を`atk run-script delegation-prompt -- --input <要求JSONの絶対パス>`へ渡す。
+相手の`<役割名>.subagent.md`を開かず、`atk run-script delegation-prompt -- --kind inputs <役割名>`で入力名と説明の所在を確かめる。
 `start`には契約が定める`cwd`、役割名の`subagent_md_path`、名前付きの入力の`extra_params`を渡し、`mode`は渡さず、`model_type`と`whole_contract_path`は契約が案内するときだけ渡す。
 `extra_params`の値にも依頼文と同じ扱い（`未検証`の明記、`forwarded-user-input`の標識、絶対パス）を適用し、宣言のない入力名は加えない。
 

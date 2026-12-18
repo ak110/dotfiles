@@ -125,7 +125,8 @@ def subagent_definition_read_notice(tool_name: str, tool_input: dict, cwd: str, 
         return _llm_notice(
             NoticeText(
                 f"起動の準備では`{document.name}`を読まない。",
-                f"入力は{inputs}`atk run-script delegation-prompt`で決め、形式の確認は`start`に任せてください。",
+                f"入力は{inputs}`atk run-script delegation-prompt -- --kind inputs <役割名>`で決め、"
+                "形式は`start`で確認します。",
             ),
             tag="warn",
             removable_cause=True,
