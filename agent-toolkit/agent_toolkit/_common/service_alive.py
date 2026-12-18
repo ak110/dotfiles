@@ -67,6 +67,11 @@ def held(identity: object) -> bool:
     return _held_in(directories, identity)
 
 
+def held_in_namespace(directory: pathlib.Path, identity: str) -> bool:
+    """指定した管理領域で、その起動単位の生存印を保持しているかを返す。  pyfltr: allow-comment"""
+    return os.name != "nt" and _held_in((directory,), identity)
+
+
 def owner_held(state_root: pathlib.Path, pid: int, start_id: str | None) -> bool:
     """登録簿を読むだけのCLIでも、未登録の管理領域の生存印を確かめる。 pyfltr: allow-comment"""
     if not isinstance(start_id, str) or not start_id.startswith("linux:"):
