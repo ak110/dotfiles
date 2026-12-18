@@ -216,7 +216,11 @@ async def test_exhausted_host_override_uses_decision_on_same_start(tmp_path, mon
         _install_backend(owner, "claude", UnavailableStartBackend(owner.sessions, "claude", error))
         result = await owner.start("execute", "調査", str(tmp_path))
         assert result["model"] == "gemini-4-hydrogen"
-        assert config_resolution.stage_model_candidates("execute") == (decision, "decision")
+        # 判断に載らない既定の系列のうち、使えるものが末尾に補われる。  pyfltr: allow-comment
+        assert config_resolution.stage_model_candidates("execute") == (
+            f"{decision},codex:astra/medium,claude:opus[1m]/medium",
+            "decision",
+        )
         assert len(agy.start_calls) == 1
 
 

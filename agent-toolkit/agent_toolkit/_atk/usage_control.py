@@ -16,7 +16,6 @@ import pydantic
 from agent_toolkit._atk import codex_global_resets, config_resolution, config_settings, config_stage_models, payg_remote
 from agent_toolkit._common import (
     antigravity_cli,
-    codex_models,
     effort,
     model_catalog,
     payg_budget,
@@ -198,9 +197,6 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
             initial_models=tuple(models),
             baseline_permissions=rows,
         )
-    models_with_agy = tuple((stage, config_resolution.with_review_agy(stage, value)) for stage, value in cutover.initial_models)
-    if models_with_agy != cutover.initial_models:
-        cutover = cutover.model_copy(update={"initial_models": models_with_agy})
     if snapshot.cutover != cutover or snapshot.permissions != rows:
         if not store.update_permissions(
             snapshot.revisions.permission, lambda current: (cutover, rows) if current.revisions == snapshot.revisions else None
@@ -600,14 +596,6 @@ class Submission(pydantic.BaseModel):
     decision: ReviewDecision
 
 
-def _family(engine: str, model: str) -> tuple[str, str]:
-    if engine == "codex":
-        model = codex_models.family_of(model) or model
-    elif engine == "claude":
-        model = model.removesuffix("[1m]")
-    return engine, model
-
-
 def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> None:
     hold = decision.reset_hold
     if hold is not None:
@@ -624,8 +612,10 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
             )
     for candidate in decision.candidates:
         defaults = config_settings.MODEL_DEFAULTS[f"{candidate.stage}_model"]
-        allowed = {_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in defaults.split(",")}
-        if _family(candidate.engine, candidate.model) not in allowed:
+        allowed = {
+            config_resolution.model_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in defaults.split(",")
+        }
+        if config_resolution.model_family(candidate.engine, candidate.model) not in allowed:
             raise ValueError(
                 f"{candidate.stage}では{candidate.engine}:{candidate.model}は対象外です。既定の系列から選ぶ: {defaults}"
             )

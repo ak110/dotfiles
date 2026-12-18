@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import typing
 
 import pytest
@@ -85,13 +86,15 @@ def test_set_and_temporary_reject_stage_models_with_migration_guidance(tmp_path,
 def test_environment_is_the_explicit_candidate_for_that_launch(tmp_path, monkeypatch, capsys, stage):
     key = f"{stage}_model"
     monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: _cutover(**{stage: "codex:gpt-6-sol/high"}))
-    assert config_resolution.stage_model_candidates(stage) == ("codex:gpt-6-sol/high", "initial")
+    # 移行の記録の値を先頭に置き、欠けた既定の系列だけを末尾に補う。  pyfltr: allow-comment
+    recorded = config_resolution.with_default_families(stage, "codex:gpt-6-sol/high")
+    assert config_resolution.stage_model_candidates(stage) == (recorded, "initial")
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "claude:sonnet/low")
     assert _main(tmp_path, "config", "get", key) == 0
     assert capsys.readouterr().out == "claude:sonnet/low\n"
     assert config_resolution.stage_model_candidates(stage) == ("claude:sonnet/low", "explicit")
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "")
-    assert config_resolution.stage_model_candidates(stage) == ("codex:gpt-6-sol/high", "initial")
+    assert config_resolution.stage_model_candidates(stage) == (recorded, "initial")
 
 
 @pytest.mark.parametrize("arguments", [[], ["show"], ["codex-primary"], ["unknown"]])
@@ -108,11 +111,12 @@ def test_engine_order_is_retired_with_guidance_and_never_writes(tmp_path, capsys
 def test_legacy_value_is_read_until_cutover_and_then_only_the_recorded_value(tmp_path, monkeypatch):
     _write_config(tmp_path, {"execute_model": "claude:opus/high,codex:sol/low"})
     monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: None)
-    assert config_resolution.stage_model_candidates("execute") == ("claude:opus/high,codex:sol/low", "initial")
+    complete = functools.partial(config_resolution.with_default_families, "execute")
+    assert config_resolution.stage_model_candidates("execute") == (complete("claude:opus/high,codex:sol/low"), "initial")
     recorded = _cutover(execute="codex:sol/high")
     monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: recorded)
     _write_config(tmp_path, {"execute_model": "claude:sonnet/low"})
-    assert config_resolution.stage_model_candidates("execute") == ("codex:sol/high", "initial")
+    assert config_resolution.stage_model_candidates("execute") == (complete("codex:sol/high"), "initial")
     # 移行の記録に無い工程は保存値を読み直さず、初回候補の既定値を使う。  pyfltr: allow-comment
     _write_config(tmp_path, {"review_model": "claude:sonnet/low"})
     assert config_resolution.stage_model_candidates("review") == (_DEFAULTS["review_model"], "initial")
@@ -184,6 +188,8 @@ def test_execute_uses_medium_by_default_but_keeps_explicit_candidates(monkeypatc
 
 def test_family_candidates_track_the_latest_catalog_entry(monkeypatch):
     monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: _cutover(execute="codex:astra/high"))
+    # 系列名の解決だけを見るため、既定の系列を補わない。  pyfltr: allow-comment
+    monkeypatch.setattr(config_resolution, "_usable_user_candidates", lambda *_: "")
     monkeypatch.setattr(
         codex_models,
         "list_models",

@@ -265,13 +265,16 @@ class Supervisor(Commands, Handoffs):
             if info.status == "running" and (handoff := self._usage_wait_handoff(now, distribution, info)) is not None:
                 return handoff
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
-            if (
-                info.status == "running"
-                and (info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)))
-                and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at)
-                and not self._handoff_requested()
-            ):
-                return self._wake(now, distribution, info, in_turn=True)
+            if info.status == "running" and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at):
+                if info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)):
+                    if not self._handoff_requested():
+                        return self._wake(now, distribution, info, in_turn=True)
+                elif (
+                    any(item.get("merge_wait") for item in st.pending)
+                    and not (self.directory / "stop.json").exists()
+                    and not self._handoff_requested()
+                ):
+                    return self._steer_merge_wait(now)
             return "continue"
         if self._take_stop():
             return "stop"
@@ -300,7 +303,7 @@ class Supervisor(Commands, Handoffs):
             (self.directory / "handoff.json").unlink(missing_ok=True)
         if st.handoff_suspended is None and self._distribution_settled(now):
             return self._begin_handoff(now, distribution, "配布物の更新", kind=HANDOFF_DISTRIBUTION)
-        if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window):
+        if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window, info.engine):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
         return self._wake(now, distribution, info)
 

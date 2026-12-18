@@ -76,6 +76,12 @@ def item_line(item: Mapping[str, Any], shown: set[str] | None = None) -> str:
             + _inlined(item.get("body"), shown, "出力の全文")
             + _predecessor_note(item)
         )
+    if item.get("merge_wait"):
+        return (
+            f"{head} 取り込み待ちの判断: 未割当のマージ用AWIが30分を超えた。本文 {item.get('body')}"
+            + _inlined(item.get("body"), shown, "キュー再確認の結果")
+            + _predecessor_note(item)
+        )
     if "uwi_answered" in item:
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"

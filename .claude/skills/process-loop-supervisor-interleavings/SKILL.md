@@ -1,5 +1,5 @@
 ---
-verified-digest: b223da3b7b24b55a45a660b8fa53bd318a2f6e7729ef272a3b7181e4d6d579e3
+verified-digest: 145b5de282233d04dcbd16f381cc3dec56a8130031b9e0c6ff1b1b0662460fd0
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -9,6 +9,7 @@ description: >
   監査役の扱いと、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
+  - agent-toolkit/agent_toolkit/_atk/loop/merge_wait.py
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
@@ -77,6 +78,12 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
+    未割当のマージ用AWIが30分を超えたら、定期の仕事と同じコマンドを前倒しして、現在も未割当の場合に急ぐ伝言として届ける。
+    進行中のturnには滞留の知らせだけを送信キューへ渡し、定期の配達時刻や公開の締切を進めない。
+    定期の伝言と同じ送信にまとめる場合も、滞留の知らせを含む送信は配送IDを保存する。
+    再起動後は最初に受理を照会する。
+    成否が不明な場合は同じ配送IDの予約に従って再提出し、受理の前後の中断を合成試験で区別する。
+    観測の途絶、再起動、前倒しの再試行と重複抑止は \`merge_wait_test.py\` と \`supervisor_commands_test.py\` の合成時刻で確かめる。
     仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`_World`に持たせる。
   - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄での起動確認を確かめる。
@@ -125,6 +132,17 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月18日、WI 20261217-210259-001（未割当のマージ用AWIの滞留の前倒し）とWI 20261218-100423-001（engine別の交代の上限）を同じ統合候補へ合成した。
+後者はモデルが列挙しない分岐に閉じる。
+このため合成後にLinuxで`short`の点検回数の一致（7246回・7092回）と変異`launch-query-uncaught`・`stop-ignored`・`command-result-dropped`・`stage-candidate-return-ignored`の検出を確かめた。
+`wide`と`deep`は直前の全範囲の結果を使った。
+
+2026年12月18日、Codexのオーケストレーターの交代の上限と使用量の目安をengineで分けた（`supervisor.py`の`rotation_ceiling`と`supervisor_wakes.py`の目安に`info.engine`を渡す）。
+網羅モデルは使用量の目安を超える会話を起こさず、交代理由のコンテキスト上限も列挙しない（本書の「対応と前提」と性質10の注記）ため、変更はモデルが列挙しない分岐に閉じる。
+Linuxで`short`の点検回数の一致（7246回・7092回）を確かめた。
+変異`launch-query-uncaught`・`stop-ignored`・`command-result-dropped`・`stage-candidate-return-ignored`の検出も確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
+engineごとの値は`context_policy_test.py`が直接確かめる。
 
 2026年12月18日に、定期の仕事をスーパーバイザーのコマンドへ移した（WI 20261217-234844-003）。
 モデルへコマンドの起動と結果の選択肢、性質13を加え、Linuxで全範囲の7件を実行した（5866秒）。

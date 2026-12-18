@@ -5,9 +5,10 @@ import pathlib
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 from agent_toolkit._atk import lane_report, managed_temp
+from agent_toolkit._atk.loop import lane_report_owners
 from agent_toolkit._common import session_launchers, task_documents
 from agent_toolkit._common.session_registry_records import LaunchInfo
 from agent_toolkit._common.session_registry_state import released_source
@@ -29,9 +30,15 @@ _EVIDENCE_PREFIXES = (
 )
 
 
-def collect_sessions(state_root: pathlib.Path, lanes: set[str]) -> dict[str, list[tuple[str, dict[str, Any]]]]:
+class LaneSessions(NamedTuple):
+    supervisor_lanes: set[str]
+    reviews: dict[str, list[tuple[str, dict[str, Any]]]]
+
+
+def collect_sessions(state_root: pathlib.Path, lanes: set[str], supervisor: str | None) -> LaneSessions:
     if not lanes:
-        return {}
+        return LaneSessions(set(), {})
+    supervisor_lanes: set[str] = set()
     owners: dict[str, str] = {}
     reviews: list[tuple[str, str, dict[str, Any]]] = []
     directory = session_launchers.registry_directory(state_root)
@@ -46,10 +53,12 @@ def collect_sessions(state_root: pathlib.Path, lanes: set[str]) -> dict[str, lis
         info = released_source(payload) if isinstance(payload, dict) else None
         if not isinstance(info, dict) or not isinstance(info.get("prompt"), str):
             continue
-        if info.get("task_role") == _LANE_ROLE:
-            lane = task_documents.task_prompt_inputs(info["prompt"]).get("レーン識別子")
+        if (identity := lane_report_owners.worker_identity(payload)) is not None:
+            owner, lane = identity
             if lane in lanes:
                 owners[path.stem] = lane
+                if supervisor and owner == supervisor:
+                    supervisor_lanes.add(lane)
         if info.get("task_role") == _REVIEW_ROLE:
             parent = payload.get(session_launchers.LAUNCHER_KEY) or info.get(session_launchers.LAUNCHER_KEY)
             if isinstance(parent, str):
@@ -58,7 +67,7 @@ def collect_sessions(state_root: pathlib.Path, lanes: set[str]) -> dict[str, lis
     for parent, session, info in reviews:
         if parent in owners:
             found[owners[parent]].append((session, info))
-    return dict(found)
+    return LaneSessions(supervisor_lanes, dict(found))
 
 
 def _field(lines: Sequence[str], label: str) -> str:

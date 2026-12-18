@@ -61,6 +61,16 @@ class _Refused(Exception):
     """何も起動せずに断る。  pyfltr: allow-comment"""
 
 
+class _Verification(typing.NamedTuple):
+    argv: list[str]
+    retry_code: int | None
+
+
+class _VerificationFailure(typing.NamedTuple):
+    detail: str
+    retry_same_head: bool
+
+
 class _Blocked(Exception):
     """作業ツリーとcommitを残して止まり、`blocked`を報告する。  pyfltr: allow-comment"""
 
@@ -408,7 +418,7 @@ class _Run:
         """レビューか直しの確認を1回行い、判定を読む。  pyfltr: allow-comment"""
         diff = self.git("diff", base, written["head"])
         material = f"# 差分（{base}..{written['head']}）\n\n{diff}\n\n# 実装の担当の返却\n\n{_text(written)}\n"
-        if command := self.verification():
+        if command := self.verification().argv:
             material += f"\n# 検証\n\n`{shlex.join(command)}`はこのHEADで成功した。同じ範囲の試験を実行し直さない。\n"
         resume = session_id if _has_conversation(session_id) else None
         if name == "check":
@@ -423,20 +433,26 @@ class _Run:
 
         return self.claude(name, "sonnet", prompt, resume=resume, check=check)
 
-    def verification(self) -> list[str]:
+    def verification(self) -> _Verification:
         """プロジェクトが統合の前に求める検証のargvを返す。定めがなければ空。  pyfltr: allow-comment"""
         path = self.worktree / "pyproject.toml"
         if not path.is_file():
-            return []
+            return _Verification([], None)
         tool = tomllib.loads(path.read_text(encoding="utf-8")).get("tool", {})
-        argv = tool.get("agent-toolkit", {}).get("lane-run", {}).get("verification", [])
+        settings = tool.get("agent-toolkit", {}).get("lane-run", {})
+        argv = settings.get("verification", [])
+        retry_code = settings.get("verification-retry-exit-code")
+        if retry_code is not None and (type(retry_code) is not int or not 1 <= retry_code <= 125):
+            raise ValueError("verification-retry-exit-codeは1〜125の整数で指定する")
         if not isinstance(argv, list) or not all(isinstance(value, str) and value for value in argv):
             raise ValueError("[tool.agent-toolkit.lane-run]のverificationは空でない文字列のargv配列で指定する")
-        return [*argv, self.git("merge-base", self.target, "HEAD")] if argv else []
+        command = [self.target.removeprefix("refs/heads/") if value == "{target_branch}" else value for value in argv]
+        return _Verification([*command, self.git("merge-base", self.target, "HEAD")] if command else [], retry_code)
 
-    def run_verification(self) -> str | None:
+    def run_verification(self) -> _VerificationFailure | None:
         """今のHEADで検証を実行し、失敗した時だけ出力の末尾と全文の所在を返す。  pyfltr: allow-comment"""
-        if not (command := self.verification()):
+        command, retry_code = self.verification()
+        if not command:
             return None
         path = self.output_path(".log")
         with path.open("a", encoding="utf-8") as log:
@@ -455,18 +471,24 @@ class _Run:
         if not returncode:
             return None
         tail = path.read_text(encoding="utf-8", errors="replace")[-_FAILURE_LENGTH:]
-        return f"`{shlex.join(command)}`が終了{returncode}で失敗した。出力の全文: {path}\n{tail}"
+        if returncode == retry_code:
+            return _VerificationFailure(
+                f"検証は終了{returncode}で判定待ち。同じHEADで再実行する。出力の全文: {path}\n{tail}", True
+            )
+        return _VerificationFailure(f"`{shlex.join(command)}`が終了{returncode}で失敗した。出力の全文: {path}\n{tail}", False)
 
     def verify(self) -> str | None:
         head = self.git("rev-parse", "HEAD")
         passed = any(step["step"] == "verify" and step["status"] == "done" and step["head"] == head for step in self.steps)
-        if passed or not self.verification():
+        if passed or not self.verification().argv:
             return None
         step = self.begin("verify", None, None)
         failure = self.run_verification()
         step["output"] = str(self.output_path(".log"))
         self.end(step, "done" if failure is None else "failed")
-        return failure
+        if failure is not None and failure.retry_same_head:
+            raise _Blocked("verify", "other", failure.detail)
+        return failure.detail if failure is not None else None
 
     def verified(self, written: dict[str, typing.Any]) -> dict[str, typing.Any]:
         """実装か直しの結果を検証に通し、失敗は同じ会話が1回だけ直す。合格した書き込みの工程を返す。  pyfltr: allow-comment"""
@@ -600,7 +622,7 @@ class _Run:
         self.abort_merge()
         selection: lane_run_merge.Selection = self.data["merge"]
         if self.completed("select") is None:
-            if not self.verification():
+            if not self.verification().argv:
                 raise _Blocked("select", "other", "pyproject.tomlの[tool.agent-toolkit.lane-run]にverificationの定めがない")
             with self.command_step("select"):
                 repo = pathlib.Path(self.registration["repo"])
@@ -648,7 +670,8 @@ class _Run:
                 self.merge("integrate", self.target, "統合先")
             head = self.git("rev-parse", "HEAD")
             if head != approved and (failure := self.run_verification()):
-                raise _Blocked("integrate", "other", f"統合先を取り込んだ後の検証が失敗した: {failure}")
+                status = "は判定待ち" if failure.retry_same_head else "が失敗した"
+                raise _Blocked("integrate", "other", f"統合先を取り込んだ後の検証{status}: {failure.detail}")
             reviewed = ["--reviewed-head", head]
             if state and state.get("new_head", state["old_head"]) == head:
                 reviewed = ["--reviewed-head", state["input"]["reviewed_head"]]
@@ -752,7 +775,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "割当の全件がmerge_branchを持つマージ用AWIなら、モデルを使わずに、選ぶ・取り込む・検証・統合の順に進める。"
             "そのまま取り込めない項目は、理由を報告に載せて外す。"
             "検証は、作業ツリーのpyproject.tomlの[tool.agent-toolkit.lane-run]のverification（argv配列）の末尾に"
-            "統合先との分岐点のOIDを付けて実行する。定めがなければ、通常AWIでは省き、マージ用AWIでは取り込まずに止まる。"
+            "統合先との分岐点のOIDを付けて実行する。{target_branch}は統合先に展開する。"
+            "verification-retry-exit-codeに指定した終了値は判定待ちとして同じHEADを再検証する。"
+            "検証の定めがなければ、通常AWIでは省き、マージ用AWIでは取り込まずに止まる。"
             "止まった後に同じコマンドを実行すると、終えた工程を繰り返さずに続ける。"
             "標準出力の最後の行は、報告を保存した時は`報告: <JSONの絶対パス>`、"
             "何も起動せずに断った時は`続行できない区分: 未起動（<理由>）`になる。"

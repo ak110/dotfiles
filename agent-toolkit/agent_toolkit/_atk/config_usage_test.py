@@ -129,11 +129,15 @@ def test_quota_observations_do_not_change_candidate_order(
         setting_signature="unknown",
         active_seconds=0,
     )
-    assert config.parse_unresolved_model_candidates(stage) == [
+    candidates = config.parse_unresolved_model_candidates(stage)
+    assert candidates[:3] == [
         ("claude", "opus", "high"),
         ("codex", "sol", "low"),
         ("claude", "sonnet", "medium"),
     ]
+    # 初回候補だけは、欠けた既定の系列のうちこの環境で使えるagyの候補を指定の後ろに補う。  pyfltr: allow-comment
+    added = candidates[3:]
+    assert (not added) if override == "environment" else (added and all(engine == "agy" for engine, *_ in added))
 
 
 def test_usage_refresh_displays_observed_quota_and_reset_inventory(
@@ -343,6 +347,7 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     claude_line = next(line for line in lines if line.startswith("Claude 従量課金 週次予算"))
     assert "$7.50" in claude_line and "$25.00" in claude_line and "$17.50" in claude_line
     assert "仮計上=$0.00" in claude_line and "新しい起動に使える額=$17.50" in claude_line
+    assert "精算前の参考額" not in claude_line
     assert next(line for line in lines if line.startswith("Codex 従量課金 週次予算")).endswith("禁止（0）")
 
     assert _main(tmp_path, "config", "usage", "--json") == 0

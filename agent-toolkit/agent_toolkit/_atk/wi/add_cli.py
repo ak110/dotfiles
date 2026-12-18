@@ -75,6 +75,18 @@ def _resolve_process_wi_timing(
     return "next-run" if in_process_wi and timing is None else timing
 
 
+def _warn_awi_kind(kind: object, name: str, *, dry_run: bool) -> None:
+    if kind in ("feature", "bug"):
+        return
+    detail = f"原稿を確認: {name}" if dry_run else f"{name}を未分類として保存した"
+    _outcome.report_warning(
+        f"AWIのkindが未指定か不正。{detail}",
+        next_action="起草時に要望はkind: feature、不具合はkind: bugを指定する",
+        to_stderr=not dry_run,
+        source="wi-add-kind",
+    )
+
+
 def _draft_sources(body_files: list[str]) -> list[str]:
     return [str(pathlib.Path(path).expanduser().resolve()) for path in body_files]
 
@@ -396,6 +408,8 @@ def _cmd_add(
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)
             if args.type == WI_TYPE_AWI:
+                for (metadata, _), source in zip(parsed_messages, sources, strict=True):
+                    _warn_awi_kind(metadata.get("kind"), source, dry_run=True)
                 print_deferral_candidates(messages, sources)
             return
         generated = add.add_entries(
@@ -465,12 +479,8 @@ def _cmd_add(
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, filename), home)}")
         add.print_entry_details(saved_details[filename])
         extra = saved_details[filename]["extra_frontmatter"]
-        if args.type == WI_TYPE_AWI and isinstance(extra, dict) and extra.get("kind") not in ("feature", "bug"):
-            _outcome.report_warning(
-                f"AWIのkindが未指定か不正。{filename}を未分類として保存した",
-                next_action="起草時に要望はkind: feature、不具合はkind: bugを指定する",
-                source="wi-add-kind",
-            )
+        if args.type == WI_TYPE_AWI and isinstance(extra, dict):
+            _warn_awi_kind(extra.get("kind"), filename, dry_run=False)
     if args.type == WI_TYPE_AWI and is_agent_environment():
         warn_missing_analysis(
             add.resolve_submitter_session(), [name for name in generated if saved_details[name]["missing_analysis"]]

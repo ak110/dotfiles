@@ -156,3 +156,18 @@ def test_lane_limit_caps_by_host_cpu_count(tmp_path: pathlib.Path, monkeypatch: 
 
     monkeypatch.setattr("os.cpu_count", lambda: 12)
     assert snapshot.lane_limit == 6
+
+
+def test_candidate_json_uses_the_normal_list_merge_fields(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repositories = _repositories(tmp_path, monkeypatch)
+    notes = tmp_path / "notes"
+    one = repositories[0].repo_id
+    _write(notes, "normal.md", one)
+    _write(notes, "merge.md", one, extra="merge_branch: feature/ready\n")
+    _write(notes, "empty.md", one, extra="merge_branch: ''\n")
+    records = listing.configured_repo_snapshot(notes, repositories)[0].candidate_records()
+    assert {row["filename"]: (row["has_merge_branch"], row["merge_branch"]) for row in records} == {
+        "normal.md": (False, None),
+        "merge.md": (True, "feature/ready"),
+        "empty.md": (False, None),
+    }
