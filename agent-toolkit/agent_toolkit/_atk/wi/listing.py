@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_settings as _config_settings
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import git_sync_lock, lane_records
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import has_remote
@@ -612,6 +612,7 @@ class ProgressWiSnapshot:
     initial_readiness: dict[str, tuple[float, frozenset[str]]] = dataclasses.field(default_factory=dict)
     revision: str | None = None
     unconfirmed: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+    deferred_lock: git_sync_lock.RepoLockTimeoutError | None = None
 
     @property
     def freshness(self) -> str:
@@ -641,8 +642,17 @@ def _current_progress(
     if not private_notes.is_dir():
         raise ValueError("private-notesを読めない")
     # 開始時集合が欠けても、現在の候補で作り直さない。  # pyfltr: allow-comment
-    with _wi_sync.repo_lock(private_notes, timeout=0) if sync else contextlib.nullcontext():
+    with contextlib.ExitStack() as stack:
         if sync:
+            try:
+                stack.enter_context(_wi_sync.repo_lock(private_notes, timeout=0))
+            except git_sync_lock.RepoLockTimeoutError as error:
+                if not registered:
+                    raise
+                revision, snapshots, _ = _read_progress_scopes(private_notes, registered, branch_settings)
+                if revision is None:
+                    raise
+                return ProgressWiSnapshot(None, snapshots, registered, revision=revision, deferred_lock=error)
             _sync_progress_notes(private_notes)
         snapshots = configured_repo_snapshot(private_notes, registered, branch_settings=branch_settings, partial_results=True)
         return ProgressWiSnapshot(None, snapshots, registered)
