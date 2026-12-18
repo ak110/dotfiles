@@ -224,15 +224,6 @@ def _queue(context: Context) -> CommandResult:
             if rows:
                 report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
-        idle = [
-            row
-            for row in observed["repositories"]
-            if row["waiting"] and row["live_lanes"] is not None and row["live_lanes"] < row["lane_limit"]
-        ]
-        if idle:
-            report.reasons.append(
-                "着手できる候補と空きレーンがある: " + "、".join(f"{row['target']} {row['waiting']}件" for row in idle)
-            )
     entries = snapshot.scan_entries(context.notes)
     queue = snapshot.scan_queue(context.notes, context.now, entries)
     if entries is None or queue is None or queue["unassigned"] is None:

@@ -74,7 +74,6 @@ class Assignments:
     lane_pending: dict[tuple[str, str], set[str]] = dataclasses.field(default_factory=dict)
     lane_worktrees: dict[tuple[str, str], pathlib.Path] = dataclasses.field(default_factory=dict)
     lane_records: dict[tuple[str, str], LaneEvidence] = dataclasses.field(default_factory=dict)
-    writes: dict[tuple[str, str], frozenset[str]] = dataclasses.field(default_factory=dict)
     executor_pids: set[int] = dataclasses.field(default_factory=set)
     handoffs: dict[str, str | None] = dataclasses.field(default_factory=dict)
     review_failures: dict[tuple[str, int], float] = dataclasses.field(default_factory=dict)
@@ -139,7 +138,6 @@ class _LaneSelection:
     selected_by: dict[str, float]
     integrated_at: dict[str, tuple[str, str, str | None]]
     verification: tuple[str, str] | None
-    writes: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
     integrated_lane: bool | None = None
     initial_head: str | None = None
 
@@ -216,14 +214,6 @@ def _current_lane(
         and DATED_NAME.fullmatch(row[wi_selection.WI_KEY])
         and str(row.get("再開位置", "")).startswith("反映後の観測だけが残る")
     )
-    writes = {
-        row[wi_selection.WI_KEY]: frozenset(paths)
-        for row in decisions or ()
-        if isinstance(row, dict)
-        and isinstance(row.get(wi_selection.WI_KEY), str)
-        and isinstance(paths := row.get("書込対象"), list)
-        and all(isinstance(item, str) for item in paths)
-    }
     integrated = frozenset(finished) if decisions is not None else frozenset()
     raw_start = record.get("lane_started_at", inputs.get("レーン開始時刻"))
     lane_start = checked(partial(read_timestamp, raw_start, float("inf")), None)
@@ -257,7 +247,6 @@ def _current_lane(
         selected_by,
         integrated_at,
         _verification_failure(record, path.with_name(f"{lane}-integration")),
-        writes,
         saved.get("integrated") if isinstance(saved.get("integrated"), bool) else None,
         record.get("initial_head") if isinstance(record.get("initial_head"), str) else None,
     )
@@ -593,14 +582,6 @@ def _assigned_session(
             result.lane_records[(target, session)] = LaneEvidence(
                 label, pending & target_names, integrated & target_names, lane.integrated_lane, lane.initial_head
             )
-    for name, paths in lane.writes.items():
-        for _, common, key in scan.by_wi.get(name, ()):
-            identity = key, name
-            if common == lane.common_dir:
-                if active:
-                    result.writes[identity] = paths
-                else:
-                    result.writes.setdefault(identity, paths)
     for name in names:
         restarted = name in integrated and name in starts and starts[name][1]
         keys = [key for _, directory, key in scan.by_wi.get(name, ()) if directory == lane.common_dir]

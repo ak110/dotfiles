@@ -267,9 +267,6 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
 
 
 _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
-    "着手できる候補と空きレーン": lambda queue: queue.status["repositories"].append(
-        {"target": REPO, "waiting": 1, "live_lanes": 2, "lane_limit": 3}
-    ),
     "要対応": lambda queue: queue.status["attention"].append({"kind": "lane_underfilled"}),
     "未確認": lambda queue: queue.status["unconfirmed"].append({"kind": "sessions"}),
     "回答済みUWI": lambda queue: queue.queue["unassigned"]["回答済みUWI"].update(count=1),
@@ -280,6 +277,12 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "読めない": lambda queue: setattr(queue, "readable", False),
     "CopilotとDependabot": lambda queue: (queue.queue.update(ready_inbox=0), setattr(queue, "reports", 2))[0],
 }
+
+
+def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
+    """空きレーンがあっても、`lane_capacity_idle`の指摘が無ければオーケストレーターを起こさない。  pyfltr: allow-comment"""
+    queue.status["repositories"].append({"target": REPO, "waiting": 3, "live_lanes": 2, "lane_limit": 3})
+    assert not queue.run(context).handoff
 
 
 @pytest.mark.parametrize("label", _QUEUE_CASES)
