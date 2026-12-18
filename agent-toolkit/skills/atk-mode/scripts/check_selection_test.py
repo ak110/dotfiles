@@ -811,3 +811,26 @@ def test_unresolved_target_branch_keeps_its_next_action(
     assert replaced not in report.err
     assert saved.read_bytes() == before
     assert output.read_text(encoding="utf-8") == "元の保存先\n"
+
+
+def test_compact_selection_uses_the_when_idle_candidate_set(
+    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    minor, normal = ("20261218-172000-001.md", "20261218-172000-002.md")
+    for name in (minor, normal):
+        _awi(notes, name, "選定対象", state="inbox")
+    path = notes / "inbox" / minor
+    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
+    judgment, saved = (tmp_path / name for name in ("judgment.yaml", "selection.yaml"))
+    argv = (str(judgment), "--generate", "--output", str(saved), "--work-dir", str(repo))
+
+    judgment.write_text(
+        yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"} for name in (normal, minor)]}), encoding="utf-8"
+    )
+    assert _dispatch(*argv) != 0
+    assert minor in capsys.readouterr().err
+    judgment.write_text(yaml.safe_dump({"選定": [{"WI": normal, "レーン": "lane-01"}]}), encoding="utf-8")
+    assert _dispatch(*argv) == 0
+    assert "N=1、上限B=1" in capsys.readouterr().out
+    assert yaml.safe_load(saved.read_bytes())["レーン上限の候補数"] == 1

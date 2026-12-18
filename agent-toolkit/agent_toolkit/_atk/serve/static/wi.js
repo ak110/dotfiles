@@ -23,7 +23,7 @@ import {
   clearCreateTargetError, createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
-  confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
+  confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail, toggleWhenIdle
 } from "./wi_mutations.js";
 import {
   skipWaitingAnswer
@@ -228,6 +228,8 @@ function bindEvents() {
   byId('source-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('merge-pending-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('cooldown-filter').addEventListener('change', () => { void handleFilterChange(); });
+  byId('when-idle-filter').addEventListener('change', () => { void handleFilterChange(); });
+  byId('when-idle-button').addEventListener('click', () => { void toggleWhenIdle(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
     cancelSearchTimer();

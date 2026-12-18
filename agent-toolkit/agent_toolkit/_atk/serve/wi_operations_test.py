@@ -408,3 +408,53 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path) -> 
         }
         assert wi_routes.state_counts(rows) == {"ready": len(selected), "processing": 1, "cooldown": 2, "dependency": 1}
     assert process_loop_status.throughput(operations, 1800000000)["ready_regular"] == 3
+
+
+def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> None:
+    git_repository.init_repository(tmp_path)
+    minor = write_awi(tmp_path, "z-minor.md")
+    original_minor = minor.read_text(encoding="utf-8")
+    minor.write_text(
+        original_minor.replace("type: awi\n", "type: awi\nsource: glatasks\nkind: feature\n"),
+        encoding="utf-8",
+    )
+    normal = write_awi(tmp_path, "a-regular.md")
+    normal_before = normal.read_bytes()
+    original = minor.read_text(encoding="utf-8")
+    git_repository.commit_all(tmp_path, "queue")
+    operations = wi_operations.Operations(tmp_path)
+
+    assert operations.set_when_idle("inbox", minor.name, True, original)
+    marked = minor.read_text(encoding="utf-8")
+    with pytest.raises(RuntimeError, match="他プロセス"):
+        operations.set_when_idle("inbox", minor.name, False, original)
+    assert minor.read_text(encoding="utf-8") == marked
+
+    rows, _warnings = operations.entries_with_warnings({"status": "active"})
+    assert [row["filename"] for row in rows] == [normal.name, minor.name]
+    assert rows[1]["blocked_reason"] == "when-idle"
+    assert wi_routes.state_counts(rows)["when_idle"] == 1
+    selected, _warnings = operations.entries_with_warnings({"status": "active", "when_idle": "yes"})
+    assert [row["filename"] for row in selected] == [minor.name]
+    assert operations.detail("inbox", minor.name)["when_idle"] is True
+
+    assert operations.set_when_idle("inbox", minor.name, False, marked)
+    assert operations.detail("inbox", minor.name)["when_idle"] is False
+    assert normal.read_bytes() == normal_before
+    assert minor.read_text(encoding="utf-8") == original
+
+
+def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(tmp_path: pathlib.Path) -> None:
+    leaf = write_awi(tmp_path, "leaf.md")
+    middle = write_awi(tmp_path, "middle.md", depends_on=("leaf.md",))
+    for marked in (leaf, middle):
+        text = marked.read_text(encoding="utf-8")
+        marked.write_text(text.replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
+    write_awi(tmp_path, "held.md", state="hold", depends_on=("middle.md",))
+    write_awi(tmp_path, "ordinary.md")
+    operations = wi_operations.Operations(tmp_path)
+    rows, _warnings = operations.entries_with_warnings({"status": "processable"})
+    result = {row["filename"]: row for row in rows}
+    assert result["leaf.md"]["ready"] is True
+    assert result["middle.md"]["candidate"] is True
+    assert result["middle.md"]["blocked_reason"] == "dependency-unmet-internal"

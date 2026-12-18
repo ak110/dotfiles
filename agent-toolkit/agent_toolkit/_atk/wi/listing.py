@@ -221,6 +221,8 @@ def print_entries(
             if reason == "cooldown-until":
                 cooldown_until = display_time.local_iso(dict(readiness.cooldown_values)[path.name])
                 reason_suffix += f" cooldown_until={cooldown_until} {_cooldown_basis(parsed[0] if parsed is not None else {})}"
+            if entry_type == WI_TYPE_AWI and parsed is not None and parsed[0].get("when_idle") is True:
+                reason_suffix += " when_idle=true"
             if state == WI_STATE_PROCESSING and parsed is not None:
                 reason_suffix += _owner_suffix(view, path.name, parsed[0])
             prefix = f"{path.name}: {display_repo} [{label}]{reason_suffix} "
@@ -271,6 +273,11 @@ def _print_json_entries(
             "source": parse_source(text),
             "has_merge_branch": entry_type == WI_TYPE_AWI and has_merge_branch(metadata),
             "merge_branch": _wi_filters.merge_branch(entry_type, metadata),
+            **(
+                {"when_idle": metadata["when_idle"]}
+                if entry_type == WI_TYPE_AWI and type(metadata.get("when_idle")) is bool
+                else {}
+            ),
             "cooldown_until": display_time.local_iso(deadline)
             if (deadline := _json_text(metadata.get("cooldown_until"))) is not None
             else None,

@@ -375,6 +375,31 @@ export async function transitionDetail(action) {
   }
 }
 
+export async function toggleWhenIdle() {
+  const entry = wiState.currentEntry;
+  if (!entry || wiState.detailRefreshRequired || entry.kind !== 'awi' || !['inbox', 'hold'].includes(entry.state)) return;
+  const sessionGeneration = wiState.detailSessionGeneration;
+  const key = entryKey(entry);
+  const button = byId('when-idle-button');
+  const enabled = entry.when_idle !== true;
+  const payload = {state: entry.state, enabled, expected_content: entry.content};
+  const path = `/api/entries/${encodeURIComponent(entry.filename)}/when-idle`;
+  try {
+    await runDetailMutation('when-idle', {
+      container: byId('detail-shell'), button
+    }, timing => api(path, {method: 'POST', body: JSON.stringify(payload), timing}),
+    enabled ? '後回しにしました。' : '通常の順番に戻しました。');
+  } catch (error) {
+    if (!isCurrentMutationDetail(entry.filename, sessionGeneration) || wiState.detailMutationPending) return;
+    if (!reportUnconfirmedSave(key, error, button)) {
+      deliverOperationFailure(error, {
+        prefix: '後回しの設定を更新できませんでした。 ',
+        recovery: mutationFailureRecovery(key, error)
+      });
+    }
+  }
+}
+
 export function openDeleteDialog() {
   if (!wiState.currentEntry) return;
   wiState.deleteDialogEntrySnapshot = deleteEntrySnapshot(wiState.currentEntry);

@@ -180,7 +180,7 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       counts.hidden = !['ready', 'processing', 'cooldown', 'dependency'].every(key => Number.isInteger(stats?.[key]));
       if (!counts.hidden) {
         // pyfltr: allow-comment 検索中であることは表示モードと検索欄で分かるため前置きを付けず、入力で行の長さと折り返しを変えない。
-        counts.textContent = `着手可能 ${stats.ready}件、処理中 ${stats.processing}件、冷却中 ${stats.cooldown}件、依存待ち ${stats.dependency}件`;
+        counts.textContent = `着手可能 ${stats.ready}件、処理中 ${stats.processing}件、冷却中 ${stats.cooldown}件、依存待ち ${stats.dependency}件` + (stats.when_idle ? `、後回し ${stats.when_idle}件` : '');
       }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) wiState.currentEntry = {...wiState.currentEntry, ...selected};
@@ -232,7 +232,7 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
   }
   if (generation !== wiState.knownEntryRequestGeneration) return;
   const allEntries = [...(Array.isArray(payload.entries) ? payload.entries : []), ...closing];
-  // スレッド形式のUWIは、通知するエージェントの投稿（問いと、ユーザーの投稿の直後の投稿）ごとに1回知らせる。 pyfltr: allow-comment
+  // 画面はスレッド形式のUWIの投稿（問いとユーザーの投稿直後の返信）を投稿ごとに通知する。 pyfltr: allow-comment
   const notifyKeys = entry => Array.isArray(entry.notify_posts)
     ? entry.notify_posts.map(post => `${entry.filename}#${post}`)
     : entry.answered === false ? [entry.filename] : [];
@@ -364,6 +364,7 @@ export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
   byId('source-filter').value = 'all';
   byId('merge-pending-filter').value = 'all';
   byId('cooldown-filter').value = 'all';
+  byId('when-idle-filter').value = 'all';
   setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
