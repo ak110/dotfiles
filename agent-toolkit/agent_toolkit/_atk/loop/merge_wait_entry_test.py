@@ -11,8 +11,9 @@ from agent_toolkit._atk.loop import cli, judgment, periodic_commands, runner, se
 from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
 
 
+@pytest.mark.parametrize("failed_query", [None, "reconcile-remote", "--pull"])
 def test_status_and_periodic_queue_share_actual_unassigned_merge_waits(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failed_query: str | None
 ) -> None:
     now = 1_796_640_000
     notes = tmp_path / "private-notes"
@@ -61,6 +62,8 @@ def test_status_and_periodic_queue_share_actual_unassigned_merge_waits(
     assert expected in capsys.readouterr().out
 
     def query(_context: periodic_commands.Context, args: list[str], _timeout: float = 0) -> subprocess.CompletedProcess[str]:
+        if failed_query in args:
+            return subprocess.CompletedProcess(args, 1, "", "一時的な照会失敗")
         if args == ["wi", "reconcile-remote"]:
             return subprocess.CompletedProcess(args, 0, "", "")
         assert args == ["status", "--pull", "--json"]
@@ -69,7 +72,25 @@ def test_status_and_periodic_queue_share_actual_unassigned_merge_waits(
     monkeypatch.setattr(periodic_commands, "_atk", query)
     monkeypatch.setattr(snapshot, "shortfall_lines", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(snapshot, "recovery_lines", lambda _directory: [])
-    result = periodic_commands.execute("queue", periodic_commands.Context(directory, "test", now - 3600, now, notes))
+    result = periodic_commands.execute("queue", periodic_commands.Context(directory, "test", now - 3600, now - 900, notes))
     assert result.handoff and not result.urgent and expected in result.text
-    assert result.merge_wait == {"at": now, "entries": {oldest: "feat/oldest", second: "feat/second"}}
+    if failed_query is None:
+        assert result.merge_wait == {"at": now, "entries": {oldest: "feat/oldest", second: "feat/second"}}
+    else:
+        assert "失敗した" in result.text and result.merge_wait is None
     assert json.loads((directory / state_file.NAME).read_text(encoding="utf-8")) == {"merge_wait": history}
+
+
+@pytest.mark.parametrize("mixed", [True, False])
+def test_queue_message_preserves_the_allocation_instruction(tmp_path: pathlib.Path, mixed: bool) -> None:
+    queue = {
+        "unassigned": {
+            "マージ用": {"count": 2, "oldest": "merge-first.md"},
+            "通常": {"count": int(mixed), "oldest": "ordinary.md"},
+        }
+    }
+    heading = "未割当のマージ用AWI: 2件、最古 merge-first.md、経過 30分1秒（最初の未割当観測から）"
+    text = "\n".join(snapshot.queue_lines(tmp_path, queue, [], heading))
+    assert text.count("全候補の配分と前回から残った理由を確かめる") == 1
+    assert text.count("merge-first.md") == 1
+    assert ("ordinary.md" in text) == mixed

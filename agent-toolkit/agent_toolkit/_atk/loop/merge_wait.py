@@ -74,15 +74,21 @@ def line(summary: Summary | None) -> str:
     return f"{text}、最古 {summary.oldest}、経過 {elapsed}"
 
 
-def notice(history: History) -> str | None:
-    """30分を超えた最古の待ちについて、新しい通知を一度だけ作る。  pyfltr: allow-comment"""
-    entries, now = history["entries"], history["at"]
-    if not entries:
+def overdue(history: History | None, now: float, *, max_gap: float) -> str | None:
+    """観測の続く最古の待ちが30分を超え、今回の待ちの通知がまだなら名前を返す。  pyfltr: allow-comment"""
+    if history is None or not (0 <= now - history["at"] <= max_gap) or not (entries := history["entries"]):
         return None
     name = min(entries, key=lambda key: (entries[key]["since"], key))
     row = entries[name]
-    age = now - row["since"]
-    if row["notified"] or age <= _THRESHOLD_SECONDS:
+    return name if not row["notified"] and now - row["since"] > _THRESHOLD_SECONDS else None
+
+
+def notice(history: History) -> str | None:
+    """30分を超えた最古の待ちについて、新しい通知を一度だけ作る。  pyfltr: allow-comment"""
+    now = history["at"]
+    name = overdue(history, now, max_gap=0)
+    if name is None:
         return None
-    row["notified"] = True
-    return f"{line(Summary(len(entries), name, int(age)))}。30分を超えた取り込み待ちの割当を判断する。"
+    entries = history["entries"]
+    entries[name]["notified"] = True
+    return f"{line(Summary(len(entries), name, int(now - entries[name]['since'])))}。30分を超えた取り込み待ちの割当を判断する。"

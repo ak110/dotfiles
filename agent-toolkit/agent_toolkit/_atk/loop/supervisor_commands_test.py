@@ -146,7 +146,10 @@ def test_a_command_waits_until_its_previous_result_is_delivered(tmp_path: pathli
     assert len(_started_keys(ops, "queue")) == 2
 
 
-def test_merge_wait_alert_is_a_single_urgent_item_separate_from_routine_queue(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+@pytest.mark.parametrize("still_unassigned", [True, False])
+def test_threshold_triggers_one_fresh_recheck_even_with_routine_queue_waiting(
+    tmp_path: pathlib.Path, ops: FakeOps, still_unassigned: bool
+) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ready = {"20261217-090000-001.md": "merge/a"}
     ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
@@ -154,26 +157,90 @@ def test_merge_wait_alert_is_a_single_urgent_item_separate_from_routine_queue(tm
     supervisor.step(_DUE + 1, "gen-1")
     assert not supervisor.state.pending
     assert supervisor.state.merge_wait is not None
-
+    boundary = _DUE + periodic.INTERVAL_SECONDS
+    ops.results["queue"] = CommandResult(True, "通常のキュー再判定", merge_wait={"at": boundary, "entries": ready})
+    supervisor.step(boundary, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 2
     restarted = sv.Supervisor(tmp_path / "supervisor", ops)
     assert restarted.state.merge_wait == supervisor.state.merge_wait, "再起動しても観測の起点が残る"
-    late = _DUE + periodic.INTERVAL_SECONDS + 1
-    ops.results["queue"] = CommandResult(True, "通常のキュー再判定", merge_wait={"at": late, "entries": ready})
-    restarted.step(late, "gen-1")
-    restarted.step(late + 1, "gen-1")
-    waiting = [item for item in restarted.state.pending if item.get("periodic") == "queue"]
-    alerts = [item for item in restarted.state.pending if item["id"].startswith("merge-wait-")]
-    (routine,) = waiting
-    (alert,) = alerts
-    assert not routine.get("urgent")
-    assert alert.get("urgent") and "periodic" not in alert
-    assert "30分を超えた" in pathlib.Path(alert["body"]).read_text(encoding="utf-8")
-    ops.status[orchestrator] = "completed"
-    restarted.step(late + 2, "gen-1")
-    assert sum("30分を超えた" in body for _, body in ops.sent) == 1
 
-    ops.results["queue"] = CommandResult(False, merge_wait={"at": late + periodic.INTERVAL_SECONDS, "entries": ready})
-    restarted.step(late + periodic.INTERVAL_SECONDS, "gen-1")
-    restarted.step(late + periodic.INTERVAL_SECONDS + 1, "gen-1")
-    assert not [item for item in restarted.state.pending if item["id"].startswith("merge-wait-")]
-    assert sum("30分を超えた" in body for _, body in ops.sent) == 1
+    after = boundary + 1
+    restarted.step(after, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 3
+    assert not [item for item in restarted.state.pending if item.get("merge_wait")]
+    assert _done(tmp_path)["queue"] == boundary
+    ops.results["queue"] = CommandResult(
+        True, "再確認の通常出力", merge_wait={"at": after, "entries": ready if still_unassigned else {}}
+    )
+    reconnected = sv.Supervisor(tmp_path / "supervisor", ops)
+    reconnected.step(after + 1, "gen-1")
+    waiting = [item for item in reconnected.state.pending if item.get("periodic") == "queue"]
+    (routine,) = waiting
+    assert not routine.get("urgent")
+    assert "通常のキュー再判定" in pathlib.Path(routine["body"]).read_text(encoding="utf-8")
+    alerts = [item for item in reconnected.state.pending if item.get("merge_wait")]
+    assert len(alerts) == int(still_unassigned)
+    if alerts:
+        (alert,) = alerts
+        assert alert.get("urgent") and "periodic" not in alert
+    ops.status[orchestrator] = "completed"
+    reconnected.step(after + 2, "gen-1")
+    reconnected.step(after + 3, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 3
+    notices = [body for _, body in ops.sent if "取り込み待ちの判断:" in body]
+    assert len(notices) == int(still_unassigned)
+    for body in notices:
+        assert "キュー再確認の結果" in body and "30分1秒" in body and "担当 None" not in body
+    assert _done(tmp_path)["queue"] == boundary
+
+
+def test_a_gap_does_not_expedite_a_stale_merge_wait(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ready = {"20261217-090000-001.md": "merge/a"}
+    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
+    supervisor.step(_DUE, "gen-1")
+    supervisor.step(_DUE + 1, "gen-1")
+    after = _DUE + 2 * periodic.INTERVAL_SECONDS + 5
+    periodic.record_command(tmp_path / "supervisor", "queue", after - 1)
+    supervisor.step(after, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 1
+    assert not any(item.get("merge_wait") for item in supervisor.state.pending)
+    assert ops.status[orchestrator] == "running"
+
+
+def test_a_lost_merge_recheck_uses_the_normal_bounded_retry(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    ready = {"20261217-090000-001.md": "merge/a"}
+    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
+    supervisor.step(_DUE, "gen-1")
+    supervisor.step(_DUE + 1, "gen-1")
+    boundary = _DUE + periodic.INTERVAL_SECONDS
+    ops.results["queue"] = CommandResult(True, "未配送の定期", merge_wait={"at": boundary, "entries": ready})
+    supervisor.step(boundary, "gen-1")
+    supervisor.step(boundary + 1, "gen-1")
+    ops.results["queue"] = CommandState.LOST
+    supervisor.step(boundary + 2, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 4
+    supervisor.step(boundary + 3, "gen-1")
+    supervisor.step(boundary + 4, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 4
+    assert supervisor.state.merge_wait is None
+    assert _done(tmp_path)["queue"] == boundary
+    (item,) = [item for item in supervisor.state.pending if item.get("periodic") == "queue"]
+    assert "未配送の定期" in pathlib.Path(item["body"]).read_text(encoding="utf-8")
+    assert not any(item.get("merge_wait") for item in supervisor.state.pending)
+
+
+def test_a_stop_request_takes_precedence_over_expedited_merge_recheck(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ready = {"20261217-090000-001.md": "merge/a"}
+    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
+    supervisor.step(_DUE, "gen-1")
+    supervisor.step(_DUE + 1, "gen-1")
+    boundary = _DUE + periodic.INTERVAL_SECONDS
+    periodic.record_command(tmp_path / "supervisor", "queue", boundary)
+    ops.status[orchestrator] = "completed"
+    (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
+    assert supervisor.step(boundary + 1, "gen-1") == "stop"
+    assert len(_started_keys(ops, "queue")) == 1
+    assert not any(item.get("merge_wait") for item in supervisor.state.pending)

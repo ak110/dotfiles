@@ -812,7 +812,12 @@ def queue_lines(
         [f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。"] if pending else []
     )
     if merge_line is not None:
-        lines.append(f"  - {merge_line}")
+        action = (
+            "。全候補の配分と前回から残った理由を確かめる。"
+            if not pending and queue["unassigned"].get("マージ用", {}).get("count")
+            else ""
+        )
+        lines.append(f"  - {merge_line}{action}")
     efficiency = _efficiency_wi_line(directory, entries)
     return lines if efficiency is None else [*lines, efficiency]
 

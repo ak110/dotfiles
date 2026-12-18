@@ -1,5 +1,5 @@
 ---
-verified-digest: aaae396b6b7498c597450dbf5185aea008f82e0d1a845de9eb44ee26a1e626e4
+verified-digest: 4be34b910e7c546130b858242658636fabe5ecd81821f80962c29d291db6455d
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -78,8 +78,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
-    未割当のマージ用AWIの滞留は、既存の急ぐ伝言として届ける。
-    観測の途絶、再起動と重複抑止は \`merge_wait_test.py\` と \`supervisor_commands_test.py\` の合成時刻で確かめる。
+    未割当のマージ用AWIが30分を超えたら、定期の仕事と同じコマンドを前倒しして、現在も未割当の場合に急ぐ伝言として届ける。
+    観測の途絶、再起動、前倒しの再試行と重複抑止は \`merge_wait_test.py\` と \`supervisor_commands_test.py\` の合成時刻で確かめる。
     仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`_World`に持たせる。
   - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄での起動確認を確かめる。
