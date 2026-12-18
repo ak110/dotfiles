@@ -93,6 +93,67 @@ async def test_mcp_input_guidance_points_to_the_role_input_command() -> None:
 
 
 @pytest.mark.asyncio
+async def test_draft_review_guidance_example_reaches_assigned_review_on_first_send(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
+    description = tools["send_message"].description
+    assert description is not None
+    assert all(
+        keyword in description
+        for keyword in (
+            "`指摘の扱い`",
+            "`扱い: 修正済み|不採用|解釈相違`",
+            "`検収結果:`",
+            "`根拠:`",
+            "値は欄名と同じ行",
+            "`要求識別子: <識別子>`",
+            "`前回指摘: なし`",
+            "`再レビューせよ`",
+            "`round`",
+            "`レビュー指摘の対応をせよ`",
+            "`atk review-table respond --decision-file`",
+        )
+    )
+    examples = re.findall(r"  ```text\n(.*?)  ```", description, re.DOTALL)
+    assert len(examples) == 1
+    response_file = tmp_path / "response.md"
+    response_file.write_text("\n".join(line.strip() for line in examples[0].splitlines()) + "\n", encoding="utf-8")
+    draft = tmp_path / "draft.md"
+    request = tmp_path / "request.md"
+    for path in (draft, request):
+        path.write_text("# 合成の原稿\n", encoding="utf-8")
+
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        started = await mcp_tools.start(
+            str(tmp_path),
+            subagent_md_path="wi-draft-review",
+            extra_params={
+                "要求原本": str(request),
+                "確認段階": "本文",
+                "原稿": str(draft),
+                "引き継ぎ記録先": str(tmp_path / "handoff.md"),
+            },
+        )
+        result = await mcp_tools.mcp.call_tool(
+            "send_message",
+            {
+                "session_id": started["session_id"],
+                "instruction": "再判定せよ",
+                "extra_params": {"指摘の扱い": str(response_file), "原稿": str(draft)},
+            },
+        )
+        assert isinstance(result, CallToolResult)
+        assert result.structured_content is not None
+        assert result.structured_content["delivery"] in {"steered", "reply_started"}
+        assert backend.send_calls == 1
+        assert "再判定せよ" in backend.prompts[-1]
+        assert f"指摘の扱い: {response_file}" in backend.prompts[-1]
+
+
+@pytest.mark.asyncio
 async def test_shared_mcp_does_not_designate_a_conversation_delivery_tool() -> None:
     tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
     description = tools["send_to_user"].description
