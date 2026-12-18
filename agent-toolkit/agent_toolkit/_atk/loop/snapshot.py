@@ -223,14 +223,9 @@ def _fully_processed(record: dict[str, Any]) -> bool:
 
 
 def _integrated_at(record: dict[str, Any], record_path: pathlib.Path, now: float) -> float | None:
-    reported = [
-        stamp
-        for stamp, phase, _path in lane_timeline.report_entries(record_path, str(record.get("lane") or ""))
-        if phase == "integrated" and stamp <= now
-    ]
-    if reported:
-        return reported[-1]
-    return lane_timeline.finalized_at(record, now)
+    entries = lane_timeline.report_entries(record_path, str(record.get("lane") or ""))
+    times = lane_timeline.integration_times(record, entries, now)
+    return times[-1] if times else None
 
 
 def _lane_row(

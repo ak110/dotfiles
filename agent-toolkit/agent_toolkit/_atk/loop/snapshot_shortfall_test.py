@@ -7,6 +7,7 @@ import datetime
 import json
 import os
 import pathlib
+import subprocess
 from typing import Any
 
 import pytest
@@ -15,7 +16,7 @@ from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import periodic, snapshot
+from agent_toolkit._atk.loop import periodic, periodic_commands, snapshot
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._testing.process_loop_snapshot_support import git, init_notes, setup_supervisor_and_lanes, write_wi
@@ -43,8 +44,9 @@ def _queue_lines(directory: pathlib.Path, notes: pathlib.Path, now: float) -> li
     return snapshot.queue_lines(directory, queue, entries)
 
 
+@pytest.mark.parametrize("old_report", [False, True])
 def test_unleased_worker_remains_visible_after_a_partial_integration(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], old_report: bool
 ) -> None:
     notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
     lanes = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
@@ -77,9 +79,14 @@ def test_unleased_worker_remains_visible_after_a_partial_integration(
             "owner_root_session_id": supervisor,
             "task_role": "exec.subagent.md",
             "prompt": f"次の文書の手順を実行せよ。\n入力:\nレーン識別子: {name}\n",
-            "status": "running",
+            "status": "completed" if name == "lane-first" else "running",
         }
         (sessions / f"worker-{name}.json").write_text(json.dumps(worker, ensure_ascii=False), encoding="utf-8")
+
+    if old_report:
+        old_time = (now - 4 * 3600) * 1_000_000_000
+        for name in ("lane-reused", "lane-finished"):
+            (lanes / "reports" / f"{name}-{old_time}-integrated.json").write_text("{}", encoding="utf-8")
 
     collect = snapshot.collect
     monkeypatch.setattr(snapshot, "collect", lambda: collect(directory, notes, now=now))
@@ -99,8 +106,14 @@ def test_unleased_worker_remains_visible_after_a_partial_integration(
     with pytest.raises(SystemExit) as text_exit:
         atk_cli.main(["wi", "process-loop", "snapshot"])
     assert text_exit.value.code == 0
-    assert "lane-reused" in capsys.readouterr().out
-    assert "直近に統合したレーン: lane-reused" in "\n".join(snapshot.shortfall_lines(directory, notes, now=now))
+    assert capsys.readouterr().out.count("- lane-reused [") == 2
+    status = json.dumps({"attention": [], "unconfirmed": [], "repositories": []})
+    monkeypatch.setattr(
+        periodic_commands.children, "atk", lambda args, **_kwargs: subprocess.CompletedProcess(args, 0, status, "")
+    )
+    context = periodic_commands.Context(directory, "sup-session-1", now - 900, now, notes)
+    notification = periodic_commands.execute("queue", context)
+    assert notification.handoff and "直近に統合したレーン: lane-reused" in notification.text
 
 
 def _goal(data: dict[str, Any]) -> str:

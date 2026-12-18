@@ -57,7 +57,7 @@ def collect_sessions(state_root: pathlib.Path, lanes: set[str], supervisor: str 
             owner, lane = identity
             if lane in lanes:
                 owners[path.stem] = lane
-                if supervisor and owner == supervisor and payload.get("status") in {"starting", "running"}:
+                if supervisor and owner == supervisor:
                     supervisor_lanes.add(lane)
         if info.get("task_role") == _REVIEW_ROLE:
             parent = payload.get(session_launchers.LAUNCHER_KEY) or info.get(session_launchers.LAUNCHER_KEY)
