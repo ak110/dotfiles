@@ -68,31 +68,87 @@ def test_known_items_survive_state_changes_removal_and_restart(tmp_path, monkeyp
     assert sent == ["./?filename=new.md"]
 
 
-def test_thread_posts_and_closing_post_are_pushed_once_each(tmp_path, monkeypatch):
+@pytest.mark.parametrize("end", ["answered", "closed", "superseded"])
+def test_only_current_question_retries_pending_recipients(tmp_path, monkeypatch, end):
+    push = web_push.WebPush(tmp_path)
+    endpoints = [ENDPOINT, ENDPOINT + "2"]
+    for endpoint in endpoints:
+        push.update_subscription(endpoint, {"endpoint": endpoint})
+    sent = []
+    fail = True
+
+    def deliver(endpoint, _subscription, _payload):
+        sent.append(endpoint)
+        if fail and endpoint == endpoints[1]:
+            raise web_push._DeliveryPending
+        return True
+
+    monkeypatch.setattr(push, "_deliver", deliver)
+
+    def thread(current, history):
+        return {
+            **UWI,
+            "filename": "item.md",
+            "notice_path": "2026/12/item.md",
+            "answered": current is None,
+            "notify_posts": [current] if current else [],
+            "question_posts": history,
+            "first_post": "q1",
+        }
+
+    push.scan([thread("q1", ["old", "q1"])])
+    push.scan([thread("old", ["old"])])
+    assert sent == []
+    push.scan([thread("q2", ["old", "q1", "q2"])])
+    push.scan([thread("q2", ["old", "q1", "q2"])])
+    assert sent == [*endpoints, endpoints[1]]
+    sent.clear()
+    push.scan([], [{"filename": "item.md"}])
+    push.scan([{**UWI, "filename": "item.md", "notify_posts": [], "notice_unreadable": True}])
+    push.scan([], [{"filename": "12", "unreadable_directory": "2026/12"}])
+    assert sent == []
+    push.scan([thread("q2", ["old", "q1", "q2"])])
+    assert sent == [endpoints[1]]
+    sent.clear()
+    fail = False
+    if end == "answered":
+        push.scan([thread(None, ["old", "q1", "q2"])])
+    elif end == "closed":
+        push.scan([], [{"filename": "11", "unreadable_directory": "2026/11"}])
+    else:
+        push.scan([thread("q3", ["old", "q1", "q2", "q3"])])
+    assert sent == (endpoints if end == "superseded" else [])
+    restarted = web_push.WebPush(tmp_path)
+    monkeypatch.setattr(restarted, "_deliver", deliver)
+    sent.clear()
+    restarted.scan([thread("q2", ["old", "q1", "q2"])])
+    assert sent == []
+
+
+def test_partial_baseline_seeds_only_the_unreadable_filename(tmp_path, monkeypatch):
     push = web_push.WebPush(tmp_path)
     push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
     sent = []
+    monkeypatch.setattr(push, "_deliver", lambda _ep, _sub, payload: sent.append(json.loads(payload)["url"]) or True)
 
-    def send(_subscription, payload, _key_path, _timeout):
-        data = json.loads(payload)
-        sent.append((data["title"], data["url"]))
-        return 201
+    def row(name, question, directory="2026/10"):
+        return {
+            **UWI,
+            "filename": name,
+            "notice_path": directory + "/" + name,
+            "question_posts": [question],
+            "notify_posts": [question],
+        }
 
-    monkeypatch.setattr(web_push, "_send", send)
-
-    def thread(filename, state, posts):
-        return {"kind": "uwi", "state": state, "filename": filename, "notify_posts": posts, "first_post": "q1"}
-
-    push.scan([thread("reply.md", "inbox", ["q1"])])
-    push.scan([thread("reply.md", "inbox", ["q1", "r1"]), thread("fresh.md", "inbox", ["q1"])])
-    push.scan([thread("reply.md", "adopted", ["c1"])])
-    push.scan([thread("reply.md", "adopted", ["c1"])])
-    web_push.WebPush(tmp_path).scan([thread("reply.md", "adopted", ["c1"])])
-    assert sent == [
-        ("UWIに新しい投稿", "./?filename=reply.md"),
-        ("新規未回答UWI", "./?filename=fresh.md"),
-        ("UWIに新しい投稿", "./?filename=reply.md"),
-    ]
+    warning = [{"filename": "unreadable.md"}]
+    push.scan([row("base.md", "q1")], [*warning, {"filename": "2025", "unreadable_directory": "2025"}])
+    push.scan([row("base.md", "q1"), row("fresh.md", "q1")], [*warning, {"filename": "12", "unreadable_directory": "2025/12"}])
+    assert sent == ["./?filename=fresh.md"]
+    push.scan([row("unreadable.md", "q1")], [{"filename": "dec.md", "notice_path": "2025/12/dec.md"}])
+    push.scan([row("unreadable.md", "q1"), row("dec.md", "q1", "2025/12")])
+    assert sent == ["./?filename=fresh.md"]
+    push.scan([row("unreadable.md", "q2"), row("dec.md", "q2", "2025/12")])
+    assert sent == ["./?filename=fresh.md", "./?filename=unreadable.md", "./?filename=dec.md"]
 
 
 def test_only_expired_subscriptions_are_deleted_and_processing_continues(tmp_path, monkeypatch, caplog):
@@ -171,7 +227,7 @@ def test_payload_never_discloses_title_repository_or_body():
 async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_path):
     """2026-12-12、画面試験の終了でService Workerの取得が取り消され、未クローズの警告で落ちた。  pyfltr: allow-comment"""
     app = quart.Quart(__name__)
-    web_push.register(app, lambda: [], directory=tmp_path)
+    web_push.register(app, lambda: ([], []), directory=tmp_path)
     await app.startup()
     try:
         client = app.test_client()
@@ -194,7 +250,7 @@ async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_pa
 @pytest.mark.asyncio
 async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_path):
     app = quart.Quart(__name__)
-    web_push.register(app, lambda: [], directory=tmp_path)
+    web_push.register(app, lambda: ([], []), directory=tmp_path)
     await app.startup()
     try:
         client = app.test_client()

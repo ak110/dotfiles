@@ -292,7 +292,14 @@ class EntryIndex:
         previous_cache = self._cache
         next_cache: dict[str, _CacheEntry] = {}
         pending: set[pathlib.Path] = set()
-        for path in iter_entry_paths(self._private_notes):
+
+        def unreadable(error: OSError) -> None:
+            path = pathlib.Path(error.filename) if error.filename else self._private_notes
+            warning = _warning(path, "unknown", "ディレクトリの項目を列挙できません", _unreadable_next_action(path))
+            warning["unreadable_directory"] = path.relative_to(self._private_notes).as_posix()
+            warnings.append(warning)
+
+        for path in iter_entry_paths(self._private_notes, on_error=unreadable):
             if stop is not None and stop.is_set():
                 return [], []
             indexed = self._index_path(path, previous_cache, real_directories, scan_started_ns, warnings)

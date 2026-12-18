@@ -97,23 +97,24 @@ def _send(subscription: dict, payload: str, key_path: Path, timeout: float = _SE
         raise
 
 
-def _targets(entry: dict) -> list[str]:
-    """通知の対象の鍵を返す。
+def _post_keys(entry: dict, field: str) -> list[str]:
+    posts = entry.get(field)
+    return [f"{entry['filename']}#{post}" for post in posts if isinstance(post, str)] if isinstance(posts, list) else []
 
-    旧形式のUWIは未回答のファイル名、スレッド形式は通知する投稿ごとの`<ファイル名>#<投稿ID>`とする。
-    pyfltr: allow-comment
-    """
-    if entry.get("kind") != "uwi":
+
+def _under(path: str, scope: str) -> bool:
+    return scope == "." or path == scope or path.startswith(scope + "/")
+
+
+def _remaining_scopes(previous: set[str], current: set[str]) -> set[str]:
+    return {a for a in previous for b in current if _under(a, b)} | {b for b in current for a in previous if _under(b, a)}
+
+
+def _targets(entry: dict) -> list[str]:
+    """現在配信できる問いの鍵を返す。旧形式はファイル名を使う。  pyfltr: allow-comment"""
+    if entry.get("kind") != "uwi" or entry.get("state") not in ("inbox", "processing") or entry.get("answered") is not False:
         return []
-    posts = entry.get("notify_posts")
-    if entry.get("state") in ("adopted", "rejected") and isinstance(posts, list):
-        # 閉じる一言（`closing_notices`）は閉じた後にだけ現れるため、閉じた項目でも通知する。  pyfltr: allow-comment
-        return [f"{entry['filename']}#{post}" for post in posts if isinstance(post, str)]
-    if entry.get("state") not in ("inbox", "processing"):
-        return []
-    if isinstance(posts, list):
-        return [f"{entry['filename']}#{post}" for post in posts if isinstance(post, str)]
-    return [entry["filename"]] if entry.get("answered") is False else []
+    return _post_keys(entry, "notify_posts") if isinstance(entry.get("notify_posts"), list) else [entry["filename"]]
 
 
 def _payload(entry: dict, key: str | None = None) -> str:
@@ -230,29 +231,72 @@ class WebPush:
             delivered += bool(outcome)
         return Delivery(subscribed, delivered)
 
-    def scan(self, entries: list[dict]) -> None:
+    def scan(self, entries: list[dict], warnings: list[dict[str, str]] | None = None) -> None:
         with self.scan_lock:
-            self._scan(entries)
+            self._scan(entries, warnings or [])
 
-    def _scan(self, entries: list[dict]) -> None:
+    def _scan(self, entries: list[dict], warnings: list[dict[str, str]]) -> None:
         with self.lock:
             try:
                 stored = json.loads(self.known_path.read_text(encoding="utf-8"))
             except FileNotFoundError:
                 stored = None
-            current = {entry["filename"]: entry for entry in entries}
-            keyed = {key: entry for entry in entries for key in _targets(entry) if "#" in key}
+            # 一覧の読取警告やスレッドの解析失敗では、配信済みの宛先を保って次の走査を待つ。 pyfltr: allow-comment
+            directories = {w["unreadable_directory"] for w in warnings if "unreadable_directory" in w}
+            unknown = {w["filename"] for w in warnings if "unreadable_directory" not in w}
+            unknown.update(entry["filename"] for entry in entries if entry.get("notice_unreadable"))
+            visible = [entry for entry in entries if entry["filename"] not in unknown]
+            targets = {key: entry for entry in visible for key in _targets(entry)}
+            observed = {entry["filename"] for entry in visible}
+            observed.update(key for entry in visible for key in _post_keys(entry, "question_posts"))
             pending: dict[str, set[str]]
+            baseline_unknown: set[str] = set()
+            baseline_dirs: set[str] = set()
+            pending_paths: dict[str, str] = {}
             if stored is None:
-                known, pending = set(current) | set(keyed), {}
+                known, pending = observed | targets.keys(), {}
+                baseline_unknown = unknown
+                baseline_dirs = directories
             elif isinstance(stored, list):
                 known, pending = set(stored), {}
             else:
                 known = set(stored["known"])
                 pending = {name: set(sent) for name, sent in stored["pending"].items()}
-            added = [(name, entry) for name, entry in current.items() if name not in known and name in _targets(entry)]
-            added.extend((key, entry) for key, entry in keyed.items() if key not in known)
-            known.update(name for name, entry in current.items() if name not in _targets(entry))
+                baseline_unknown.update(stored.get("baseline_unknown", ()))
+                baseline_dirs.update(stored.get("baseline_dirs", ()))
+                pending_paths.update(stored.get("pending_paths", {}))
+            unknown_paths = {
+                w["filename"]: w.get("notice_path", w["filename"]) for w in warnings if "unreadable_directory" not in w
+            }
+            unknown_paths.update(
+                {e["filename"]: e.get("notice_path", e["filename"]) for e in entries if e.get("notice_unreadable")}
+            )
+            baseline_unknown.update(
+                name for name, path in unknown_paths.items() if any(_under(path, scope) for scope in baseline_dirs)
+            )
+            known.update(
+                key
+                for key, entry in targets.items()
+                if entry["filename"] in baseline_unknown
+                or (
+                    entry["filename"] not in known
+                    and any(_under(entry.get("notice_path", entry["filename"]), scope) for scope in baseline_dirs)
+                )
+            )
+            baseline_unknown &= unknown | (baseline_unknown - {e["filename"] for e in visible} if directories else set())
+            baseline_dirs = _remaining_scopes(baseline_dirs, directories)
+            settled = {
+                name
+                for name in pending
+                if name.split("#", 1)[0] not in unknown
+                and (
+                    name.split("#", 1)[0] in observed
+                    or not directories
+                    or (name in pending_paths and not any(_under(pending_paths[name], scope) for scope in directories))
+                )
+            }
+            known.update((observed | settled) - targets.keys())
+            added = [(name, entry) for name, entry in targets.items() if name not in known]
             subscriptions = self._subscriptions() if added else {}
         for name, entry in added:
             payload = _payload(entry, name)
@@ -272,12 +316,20 @@ class WebPush:
                     _LOGGER.warning("Web Pushの送信に失敗しました")
             if remaining:
                 pending[name] = sent
+                if "notice_path" in entry:
+                    pending_paths[name] = entry["notice_path"]
             else:
                 known.add(name)
                 pending.pop(name, None)
         for name in pending.keys() & known:
             del pending[name]
         state = {"known": sorted(known), "pending": {name: sorted(sent) for name, sent in pending.items()}}
+        if pending_paths := {key: path for key, path in pending_paths.items() if key in pending}:
+            state["pending_paths"] = pending_paths
+        if baseline_dirs:
+            state["baseline_dirs"] = sorted(baseline_dirs)
+        if baseline_unknown:
+            state["baseline_unknown"] = sorted(baseline_unknown)
         if state != stored:
             atomic_write(self.known_path, json.dumps(state), fsync=True)
 
@@ -312,7 +364,7 @@ def send(title: str, path: str) -> Delivery:
 
 def register(
     app: quart.Quart,
-    load_entries: Callable[[], list[dict]],
+    load_entries: Callable[[], tuple[list[dict], list[dict[str, str]]]],
     *,
     directory: Path | None = None,
 ) -> None:
@@ -365,7 +417,7 @@ def register(
 
         def scan():
             try:
-                push.scan(load_entries())
+                push.scan(*load_entries())
             except Exception:  # noqa: BLE001  # 定期走査の境界。失敗を警告に残して継続する
                 _LOGGER.warning("Web Pushの通知対象を取得できませんでした")
 

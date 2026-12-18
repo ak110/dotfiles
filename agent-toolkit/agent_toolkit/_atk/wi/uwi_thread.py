@@ -179,12 +179,11 @@ class Thread:
         )
 
     def notifiable_agent_posts(self) -> tuple[Post, ...]:
-        """ユーザーへ通知するエージェントの投稿（問いと、ユーザーの投稿の直後の投稿）。  pyfltr: allow-comment"""
-        return tuple(
-            post
-            for index, post in enumerate(self.posts)
-            if post.is_agent and (post.kind == KIND_QUESTION or (index > 0 and self.posts[index - 1].is_user))
-        )
+        """現在ユーザーの回答を待つ、エージェントからの最新の問いを返す。  pyfltr: allow-comment"""
+        index = self.latest_question_index()
+        if index is None or not self.posts[index].is_agent or not self.awaiting_answer():
+            return ()
+        return (self.posts[index],)
 
     def render(self) -> str:
         parts = [f"\n# {self.title}\n"]

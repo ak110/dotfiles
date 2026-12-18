@@ -190,6 +190,20 @@ def _created_at(filename: str) -> datetime.datetime | None:
         return None
 
 
+def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | None) -> dict[str, object]:
+    if thread is None:
+        return (
+            {"notify_posts": [], "notice_unreadable": True}
+            if kind == wi_constants.WI_TYPE_UWI and wi_uwi_thread.is_thread(body)
+            else {}
+        )
+    return {
+        "notify_posts": [post.id for post in thread.notifiable_agent_posts()],
+        "question_posts": [post.id for post in thread.posts if post.is_agent and post.kind == wi_uwi_thread.KIND_QUESTION],
+        "first_post": thread.posts[0].id,
+    }
+
+
 def _entry(
     path: pathlib.Path,
     kind: str,
@@ -220,12 +234,7 @@ def _entry(
         "target_repo": _json_compatible(metadata.get("target_repo")),
         "source": _json_compatible(metadata.get("source")),
         "summary": _summary(body, kind),
-        # スレッド形式のUWIでユーザーへ通知するエージェントの投稿（問いと、ユーザーの投稿の直後の投稿）。  pyfltr: allow-comment
-        **(
-            {"notify_posts": [post.id for post in thread.notifiable_agent_posts()], "first_post": thread.posts[0].id}
-            if thread is not None
-            else {}
-        ),
+        **_notification_fields(kind, body, thread),
         "updated_at": updated_at
         if updated_at is not None
         else datetime.datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(),
@@ -536,6 +545,11 @@ class Operations:
             result.append(
                 {
                     **cached_entry[1],
+                    **(
+                        {"notice_path": indexed.path.relative_to(self.private_notes).as_posix()}
+                        if indexed.kind == wi_constants.WI_TYPE_UWI
+                        else {}
+                    ),
                     **({"target_repo_name": short_name} if short_name else {}),
                     **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
                     "ready": processable and filename in ready,
@@ -600,40 +614,15 @@ class Operations:
     ) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
         return self._entries(filters)
 
-    def closing_notices(self, *, within: datetime.timedelta = datetime.timedelta(days=1)) -> list[dict[str, object]]:
-        """閉じたスレッド形式のUWIのうち、最後の投稿がユーザーの投稿の直後の閉じる一言である項目を返す。
-
-        閉じる一言は閉じた後にだけ現れ、未終了の項目の一覧に載らないため、通知の走査へ別に渡す。
-        読む本文を抑えるため、更新が`within`以内の項目に限る。
-        pyfltr: allow-comment
-        """
-        closed = {wi_constants.WI_STATE_ADOPTED, wi_constants.WI_STATE_REJECTED}
-        scanned, _warnings = self._entry_index.scan(closed)
-        cutoff = datetime.datetime.now().astimezone() - within
-        notices: list[dict[str, object]] = []
-        for indexed in scanned:
-            if indexed.kind != wi_constants.WI_TYPE_UWI or indexed.state not in closed:
-                continue
-            try:
-                if datetime.datetime.fromisoformat(indexed.updated_at) < cutoff:
-                    continue
-            except TypeError, ValueError:
-                continue
-            thread = wi_uwi_thread.parse_or_none(indexed.body)
-            if thread is None or thread.posts[-1].kind != wi_uwi_thread.KIND_CLOSING:
-                continue
-            if thread.posts[-1] not in thread.notifiable_agent_posts():
-                continue
-            notices.append(
-                {
-                    "kind": wi_constants.WI_TYPE_UWI,
-                    "state": indexed.state,
-                    "filename": indexed.path.name,
-                    "notify_posts": [thread.posts[-1].id],
-                    "first_post": thread.posts[0].id,
-                }
-            )
-        return notices
+    def notification_entries(self) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
+        entries, warnings = self.entries_with_warnings({"type": "all", "status": "active", "answered": "all"})
+        warnings = [
+            {**warning, "notice_path": pathlib.Path(warning["path"]).relative_to(self.private_notes).as_posix()}
+            if "unreadable_directory" not in warning
+            else warning
+            for warning in warnings
+        ]
+        return entries, warnings
 
     def detail(self, state: str, filename: str) -> dict[str, object]:
         if state not in _ENTRY_STATES:

@@ -153,6 +153,12 @@ async def test_entries_api_keeps_readable_entries_and_reports_unreadable_files(t
         }
     ]
 
+    notices = await app.test_client().get("/api/uwi-notices")
+    assert notices.status_code == 200
+    notice_data = await notices.get_json()
+    assert [item["filename"] for item in notice_data["entries"]] == ["readable.md"]
+    assert notice_data["warnings"] == [{**payload["warnings"][0], "notice_path": invalid.relative_to(tmp_path).as_posix()}]
+
 
 @pytest.mark.asyncio
 async def test_entries_api_returns_identical_pages_while_reusing_unchanged_files(

@@ -401,17 +401,19 @@ def test_conversation_delivery_once_per_user_post(notes: pathlib.Path) -> None:
 
 def test_notifiable_agent_posts() -> None:
     thread = uwi_thread.new_question_thread(_question())
-    thread = thread.with_posts(
-        [
-            *thread.posts,
-            uwi_thread.agent_post("経過", kind=uwi_thread.KIND_REPLY),
-            uwi_thread.user_post("A"),
-            uwi_thread.agent_post("了解", kind=uwi_thread.KIND_REPLY),
-            uwi_thread.agent_post("補足", kind=uwi_thread.KIND_REPLY),
-        ]
-    )
-    notified = [post.body or post.question for post in thread.notifiable_agent_posts()]
-    assert notified == ["どちらにしますか？", "了解"]
+    assert thread.notifiable_agent_posts() == thread.posts
+    progress = uwi_thread.agent_post("経過", kind=uwi_thread.KIND_REPLY)
+    assert thread.with_posts([*thread.posts, progress]).notifiable_agent_posts() == thread.posts
+    answered = thread.with_posts([*thread.posts, uwi_thread.user_post("A"), progress])
+    assert answered.notifiable_agent_posts() == ()
+    next_question = uwi_thread.question_post(_question("再確認しますか？"))
+    assert answered.with_posts([*answered.posts, next_question]).notifiable_agent_posts() == (next_question,)
+    own = uwi_thread.new_question_thread(_question(), author=uwi_thread.AUTHOR_USER)
+    assert own.notifiable_agent_posts() == ()
+    report = uwi_thread.new_report_thread("# 報告: 完了")
+    assert report.notifiable_agent_posts() == ()
+    approval = uwi_thread.new_report_thread("# 報告: 完了", question=_question())
+    assert approval.notifiable_agent_posts() == approval.posts
 
 
 def test_legacy_format_unchanged(notes: pathlib.Path) -> None:
