@@ -83,6 +83,7 @@ class Wakes(Inbox):
             failure: bool = False,
             info: SessionInfo | None = None,
         ) -> Outcome: ...
+        def _handoff_requested(self) -> bool: ...
 
     def _stamp_pending(self, now: float) -> None:
         """溜まった時刻を持たない項目へ今の時刻を付ける。配送の期限と監査役の途絶の判定に使う。  pyfltr: allow-comment"""
@@ -119,7 +120,7 @@ class Wakes(Inbox):
             if attempt["session"] != st.orchestrator:
                 items = set(attempt["items"])
                 for item in st.pending:
-                    if item["id"] in items and item["id"].startswith(("end-", "notice-", "periodic-")):
+                    if item["id"] in items and item["id"].startswith(("end-", "notice-", "periodic-", "merge-wait-")):
                         item["unconfirmed_predecessor"] = attempt["session"]
                 print(
                     f"退いたオーケストレーター宛ての確証待ちを打ち切る（宛先: {attempt['session']}、配送ID: {ident}、"
@@ -132,8 +133,12 @@ class Wakes(Inbox):
             if ident == "legacy":
                 continue
             result = self.ops.wake_status(attempt["session"], ident)
+            if result == WakeResult.UNCONFIRMED and self._merge_wait_replay_due(attempt, now):
+                result = self.ops.send_wake(attempt["session"], attempt["merge_wait_text"], ident)
+                attempt["merge_wait_replayed"] = True
+                self._save()
             if result != WakeResult.UNCONFIRMED:
-                self._settle_wake(ident, result, attempt)
+                self._settle_wake(ident, result, attempt, now=now)
         if st.wake_attempts:
             attempts = ", ".join(
                 f"{attempt['session']} / {ident} / {', '.join(attempt['items']) or '項目なし'}"
@@ -146,7 +151,7 @@ class Wakes(Inbox):
                 "配送の成否を確定できない",
                 attempts,
                 notify_user=False,
-                hint="当該の宛先と配送IDの受理か、確定未配送の記録を次の点検で確認する。時刻や会話状態だけでは再送しない",
+                hint="当該の宛先と配送IDの受理か、確定未配送の記録を次の点検で確認する。時刻や会話状態だけで新しい配送IDを発行しない",
             )
         else:
             self._failure_ended(WAKE_RECEIPT)
@@ -258,6 +263,17 @@ class Wakes(Inbox):
             return self._steer(text, attempt)
         return self._send_wake(text, attempt, distribution, info)
 
+    def _merge_wait_replay_due(self, attempt: WakeAttempt, now: float) -> bool:
+        """受理の有無が不明な通知は、予約で重複を防げる同じ宛先・ID・本文で一度だけ再提出する。  pyfltr: allow-comment"""
+        return (
+            "merge_wait_text" in attempt
+            and not attempt.get("merge_wait_replayed")
+            and now - attempt["at"] >= IN_TURN_RETRY_SECONDS
+            and self.state.pending_handoff is None
+            and not (self.directory / "stop.json").exists()
+            and not self._handoff_requested()
+        )
+
     def _steer_merge_wait(self, now: float) -> Outcome:
         """進行中のturnには滞留の知らせだけを渡し、定期の仕事や公開の締切の時計を進めない。  pyfltr: allow-comment"""
         st = self.state
@@ -277,26 +293,38 @@ class Wakes(Inbox):
             token_notice=False,
         )
         text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(item_line(item) for item in items)
-        return self._steer(text, attempt, record_wake_time=False)
+        attempt["merge_wait_text"] = text
+        ident = self._register_wake(attempt)
+        self._save()
+        result = self.ops.send_wake(attempt["session"], text, ident)
+        self._track_send_failure(now, result == WakeResult.RETRY)
+        if result != WakeResult.UNCONFIRMED:
+            self._settle_wake(ident, result, attempt, now=now)
+        return "continue"
 
-    def _steer(self, text: str, attempt: WakeAttempt, *, record_wake_time: bool = True) -> Outcome:
+    def _steer(self, text: str, attempt: WakeAttempt) -> Outcome:
         now = attempt["at"]
         delivery = self.ops.send(attempt["session"], text)
         self._track_send_failure(now, delivery == SEND_FAILED)
         if delivery in DELIVERED:
-            self._accept_wake(attempt, in_turn=True, record_wake_time=record_wake_time)
+            self._accept_wake(attempt, in_turn=True)
         else:
             self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
             print(f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る", flush=True)
         self._save()
         return "continue"
 
-    def _send_wake(self, text: str, attempt: WakeAttempt, distribution: str, info: SessionInfo) -> Outcome:
+    def _register_wake(self, attempt: WakeAttempt) -> str:
         st = self.state
-        now = attempt["at"]
         st.wake_sequence += 1
         ident = f"{st.supervisor_id}-wake-{st.wake_sequence}-{uuid.uuid4().hex}"
         st.wake_attempts[ident] = attempt
+        return ident
+
+    def _send_wake(self, text: str, attempt: WakeAttempt, distribution: str, info: SessionInfo) -> Outcome:
+        st = self.state
+        now = attempt["at"]
+        ident = self._register_wake(attempt)
         prior_release_required = st.wake_release_required
         st.wake_release_required = True
         self._save()
@@ -309,7 +337,7 @@ class Wakes(Inbox):
             )
             return "continue"
         st.wake_release_required = prior_release_required
-        self._settle_wake(ident, result, attempt)
+        self._settle_wake(ident, result, attempt, now=now)
         if result == WakeResult.HANDOFF:
             return self._begin_handoff(
                 now, distribution, "オーケストレーターへ起こす伝言を届けられない（未配送確定）", failure=True, info=info
@@ -335,9 +363,12 @@ class Wakes(Inbox):
         else:
             self._failure_ended("send")
 
-    def _settle_wake(self, ident: str, result: WakeResult, attempt: WakeAttempt) -> None:
+    def _settle_wake(self, ident: str, result: WakeResult, attempt: WakeAttempt, *, now: float) -> None:
+        merge_wait = "merge_wait_text" in attempt
         if result == WakeResult.ACCEPTED:
-            self._accept_wake(attempt)
+            self._accept_wake(attempt, in_turn=merge_wait, record_wake_time=not merge_wait)
+        elif merge_wait:
+            self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
         del self.state.wake_attempts[ident]
         self._save()
 

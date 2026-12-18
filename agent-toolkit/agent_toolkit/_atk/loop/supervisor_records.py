@@ -9,7 +9,7 @@ import pathlib
 import re
 import uuid
 from collections.abc import Iterable, Mapping
-from typing import Any, Literal, Protocol, TypedDict
+from typing import Any, Literal, NotRequired, Protocol, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import state_file
@@ -246,6 +246,8 @@ class WakeAttempt(TypedDict):
     cutoff: float | None
     load_seen: dict[str, int]
     token_notice: bool
+    merge_wait_text: NotRequired[str]
+    merge_wait_replayed: NotRequired[bool]
 
 
 def wake_result(delivery: str | None) -> WakeResult:
