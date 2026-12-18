@@ -205,9 +205,12 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
         return
 
 
-def retire_record(path: pathlib.Path, lock: LaneLock) -> None:
-    """登録を消し、ロックと空になった置き場所も解放時に消す。  pyfltr: allow-comment"""
-    path.unlink(missing_ok=True)
+def retire_record(path: pathlib.Path, lock: LaneLock, *, receipt: pathlib.Path | None = None) -> None:
+    """登録を外し、ロックと空になった置き場所も解放時に消す。  pyfltr: allow-comment"""
+    if receipt is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.replace(receipt)
     ci_fix_marker(path).unlink(missing_ok=True)
     lock.retire()
 

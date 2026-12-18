@@ -21,6 +21,7 @@ from agent_toolkit._atk.lane_worktree_cleanup import _hashed_output_blocker as _
 from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as _matches_projection_file
 from agent_toolkit._atk.lane_worktree_cleanup import _projection_fingerprints as _projection_fingerprints
 from agent_toolkit._atk.lane_worktree_cleanup import projection_manifest as projection_manifest
+from agent_toolkit._atk.loop import retired_lane_metrics
 from agent_toolkit._common import worktree_hooks
 
 
@@ -179,6 +180,7 @@ def cleanup(
         result["pending"] = [record["lane"] for _path, record, _lock in records]
         # 保存先を確保して全登録の判定を残してから削除する。保存失敗では資源を保持する。
         _lane_records.save(result_path, result)
+        metrics = retired_lane_metrics.prepare([(path, record) for path, record, _lock in records], time.time())
         for path, record, lock in records:
             try:
                 _remove(
@@ -187,6 +189,7 @@ def cleanup(
                     lock,
                     result,
                     judge=judge,
+                    metrics=metrics.get(path),
                     discard=discard,
                     force=force,
                 )
@@ -203,6 +206,7 @@ def cleanup(
                 result["bypass_reason"] = reason
         _lane_records.save(result_path, result)
     _lane_records.sweep()
+    retired_lane_metrics.prune(time.time())
     return result
 
 
@@ -213,6 +217,7 @@ def _remove(
     result: dict[str, typing.Any],
     *,
     judge: functools.partial[lane_worktree_cleanup.WorktreeData],
+    metrics: retired_lane_metrics.Capture | None = None,
     discard: bool,
     force: bool = False,
 ) -> None:
@@ -235,7 +240,7 @@ def _remove(
     if _cleanup_state(record, repo) != state:
         raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
     if data.detached:
-        _detach(path, record, lock, result, repo, discard=discard, force=force)
+        _detach(path, record, lock, result, repo, metrics=metrics, discard=discard, force=force)
         return
     if discard and state.branch:
         _record_discarded_head(path, record, repo, force=force)
@@ -307,6 +312,8 @@ def _remove(
                 "wis": _lane_records.allocation(record)["lane_wis"],
             }
         )
+    # 回収後に読めなくなる証拠を、移動と登録の削除より先に保存する。  # pyfltr: allow-comment
+    receipt = retired_lane_metrics.stage(path, metrics)
     integration_directory = _lane_records.integration_directory(record)
     if integration_directory.exists():
         # 統合の対応表と検証記録は証拠として回収結果と同じ期限付き領域へ移し、状態ディレクトリから外す。
@@ -321,8 +328,26 @@ def _remove(
         for report in reports:
             shutil.move(report, moved_reports / report.name)
         result.setdefault("reports", {})[record["lane"]] = str(moved_reports)
-    _lane_records.retire_record(path, lock)
-    result["removed"].append(record["lane"])
+    _retire(path, lock, result, record["lane"], metrics, receipt)
+
+
+def _retire(
+    path: pathlib.Path,
+    lock: _lane_records.LaneLock,
+    result: dict[str, typing.Any],
+    lane: str,
+    metrics: retired_lane_metrics.Capture | None,
+    receipt: pathlib.Path | None,
+) -> None:
+    if receipt is None:
+        _lane_records.retire_record(path, lock)
+    else:
+        _lane_records.retire_record(path, lock, receipt=receipt)
+    result["removed"].append(lane)
+    try:
+        retired_lane_metrics.complete(path, metrics)
+    except (OSError, ValueError) as error:
+        result.setdefault("metrics_issues", []).append({"lane": lane, "reason": str(error)})
 
 
 def _detach(
@@ -332,6 +357,7 @@ def _detach(
     result: dict[str, typing.Any],
     repo: pathlib.Path,
     *,
+    metrics: retired_lane_metrics.Capture | None,
     discard: bool = False,
     force: bool = False,
 ) -> None:
@@ -353,9 +379,9 @@ def _detach(
         _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", record["discarded_head"])
     if record["managed_temp"]:
         managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
+    receipt = retired_lane_metrics.stage(path, metrics)
     result.setdefault("detached", []).append({"lane": record["lane"], "shared_with": sorted(shared)})
-    _lane_records.retire_record(path, lock)
-    result["removed"].append(record["lane"])
+    _retire(path, lock, result, record["lane"], metrics, receipt)
 
 
 _BRANCH_CONFIG_REASON = (
