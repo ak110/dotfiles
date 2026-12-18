@@ -71,6 +71,29 @@ def test_add_multiple_drafts_saves_whole_stdout_once(
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
+def test_add_dry_run_warns_for_each_unclassified_awi_without_saving(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    kinds = ("", "kind: defect", "kind: bug", "kind: feature")
+    drafts = [f"---\n{kind}\n---\n\n{_draft(f'分類 {index}', None)}" for index, kind in enumerate(kinds)]
+
+    code, out, err = _run(_add_argv(tmp_path, drafts), tmp_path, capsys)
+
+    assert code == 0, err
+    body, saved = _split_saved(out)
+    warning_lines = [line for line in body.splitlines() if line.startswith("警告: AWIのkindが未指定か不正")]
+    assert warning_lines == [
+        f"警告: AWIのkindが未指定か不正。原稿を確認: {(tmp_path / f'draft-{index}.md').resolve()}" for index in (0, 1)
+    ]
+    assert body.count("次の操作: 起草時に要望はkind: feature、不具合はkind: bugを指定する") == 2
+    assert "成功: 投入前の検証が成立した（--dry-runのため保存していない）" in body
+    assert "警告: AWIのkind" not in err
+    assert saved.read_bytes() == body.encode("utf-8")
+    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
 def test_add_without_candidates_still_saves(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
