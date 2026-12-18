@@ -190,6 +190,51 @@ def _versions_up_to_date(repo: pathlib.Path, candidate: str, branch: str) -> _Ve
     return _VersionResult("error", completed.returncode, "配布物の版の照合結果を確認できない")
 
 
+def _checkout_commit(repo: pathlib.Path, run: CommandRunner) -> str | None:
+    completed = run(["git", "rev-parse", "--verify", "HEAD^{commit}"], repo, _COMMAND_TIMEOUT)
+    head = completed.stdout.strip()
+    if completed.returncode == 0 and len(head) in (40, 64) and all(char in "0123456789abcdef" for char in head):
+        return head
+    return None
+
+
+def _candidate_is_ancestor(repo: pathlib.Path, candidate: str, head: str, run: CommandRunner) -> bool | None:
+    if candidate == head:
+        return True
+    completed = run(
+        ["git", "merge-base", "--is-ancestor", f"{candidate}^{{commit}}", f"{head}^{{commit}}"], repo, _COMMAND_TIMEOUT
+    )
+    if completed.returncode == 0:
+        return True
+    if completed.returncode == 1:
+        shallow = run(["git", "rev-parse", "--is-shallow-repository"], repo, _COMMAND_TIMEOUT)
+        if shallow.returncode == 0 and shallow.stdout.strip() == "false":
+            return False
+    return None
+
+
+def _check_selected_candidate(
+    repo: pathlib.Path, candidate: str, branch: str, run: CommandRunner, version_probe: VersionProbe
+) -> CandidateResult:
+    try:
+        head = _checkout_commit(repo, run)
+        if head is None:
+            return CandidateResult("error", candidate, branch, "作業ツリーのHEADを確認できない")
+        is_ancestor = _candidate_is_ancestor(repo, candidate, head, run)
+        if is_ancestor is None:
+            return CandidateResult("error", candidate, branch, "公開候補と作業ツリーのHEADの祖先関係を確認できない")
+        verification = version_probe(repo, head if is_ancestor else candidate, branch)
+        if verification.status == "error":
+            return CandidateResult("error", candidate, branch, verification.reason)
+        if _checkout_commit(repo, run) != head:
+            return CandidateResult("error", candidate, branch, "版の照合中に作業ツリーのHEADが変わったか、確認できなくなった")
+    except OSError, subprocess.SubprocessError:
+        return CandidateResult("error", candidate, branch, "公開候補と作業ツリーのHEADを照合できない")
+    if is_ancestor and verification.status == "match":
+        return CandidateResult("up_to_date", candidate, branch, "現行の配布物は公開候補を含む作業ツリーのHEADに一致している")
+    return CandidateResult("update", candidate, branch)
+
+
 def select_candidate(
     repo: pathlib.Path,
     *,
@@ -226,13 +271,7 @@ def select_candidate(
     if candidate is None:
         return CandidateResult("no_candidate", branch=branch, reason=reason)
     if check_versions:
-        verification = version_probe(repo, candidate, branch)
-        if verification.status == "error":
-            return CandidateResult("error", candidate=candidate, branch=branch, reason=verification.reason)
-        if verification.status == "match":
-            return CandidateResult(
-                "up_to_date", candidate=candidate, branch=branch, reason="現行の配布物は公開候補に一致している"
-            )
+        return _check_selected_candidate(repo, candidate, branch, run, version_probe)
     return CandidateResult("update", candidate=candidate, branch=branch)
 
 
