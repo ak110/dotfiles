@@ -70,7 +70,7 @@ class OutputObservedBackend(FakeBackend):
 
     async def _observe_output(self, session: state.SessionState) -> None:
         await asyncio.sleep(0)
-        session.model_output_observed = True
+        session.observe_model_output()
         async with self._condition:
             self._condition.notify_all()
 

@@ -384,6 +384,7 @@ agents_serverの返却契約の検査に最終応答の点検を足す案は、�
 ### 交代
 
 - 交代の目安は、オーケストレーター専用の`ORCHESTRATOR_BOUNDARY_TOKENS`（`agent_toolkit._common.context_policy`、280k）とする。
+  オーケストレーターがCodexのときは、単価が2倍になる272kの手前の230kを目安にし、安全側の上限は`CODEX_ROTATION_CEILING_TOKENS`（255k）にする（[design-hooks-compaction-resume.md](design-hooks-compaction-resume.md#codexの単価が上がる手前の区切り)）。
   他の会話の区切りの境界（`BOUNDARY_TOKENS`、385k）より低いのは、オーケストレーターが1日に数千回応答し、応答のたびに会話全体を読み直すためである。
   1応答あたりの費用が最小になる目安は約`C0+sqrt(2*S*g/p)`である。
   `S`は交代1回の費用、`C0`は起動後の文脈、`g`は1応答の増分、`p`は1トークンの読込の単価を表す。

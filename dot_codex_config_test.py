@@ -148,7 +148,7 @@ def test_config_template_applies_context_overrides(context_config: str) -> None:
     assert isinstance(rendered["model_context_window"], int)
     assert rendered["model_context_window"] == 1000000
     assert isinstance(rendered["model_auto_compact_token_limit"], int)
-    assert rendered["model_auto_compact_token_limit"] == context_policy.HOST_FALLBACK_TOKENS
+    assert rendered["model_auto_compact_token_limit"] == context_policy.CODEX_FALLBACK_TOKENS
     assert "model" not in rendered
     assert rendered["features"]["user_feature"] is True
 

@@ -560,6 +560,22 @@ def test_context_usage_is_announced_once_then_the_ceiling_forces_rotation(tmp_pa
     assert context_policy.ROTATION_CEILING_TOKENS < context_policy.HOST_FALLBACK_TOKENS, "ホストの強制圧縮より先に交代させる"
 
 
+def test_codex_orchestrator_rotates_before_the_long_context_price(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.connections[orchestrator] = ("codex", "subscription")
+    ops.tokens[orchestrator] = context_policy.CODEX_BOUNDARY_TOKENS + 1
+    ops.end("worker")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 5, "gen-1")
+    assert "handoff --file" in ops.sent[-1][1] and str(context_policy.CODEX_BOUNDARY_TOKENS) in ops.sent[-1][1]
+    assert not ops.stopped
+
+    ops.tokens[orchestrator] = context_policy.CODEX_ROTATION_CEILING_TOKENS
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 30, "gen-1")
+    assert ops.stopped == [orchestrator]
+
+
 def _boundary(supervisor: sv.Supervisor, ops: FakeOps, now: float, distribution: str) -> None:
     """オーケストレーターのturnが終わった区切りで点検する。  pyfltr: allow-comment"""
     current = supervisor.state.orchestrator

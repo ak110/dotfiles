@@ -20,6 +20,8 @@
   xdistを使わず少数の試験専用の枠（ホスト全体で1つ）で動く。
 - 少数ファイルの静的検査: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で、作業ディレクトリ内の通常ファイル8件以下を対象にする。
   `--commands`のすべてを`--short-static`へも並べる。
+  `--short-static sample.py`では先頭のファイルが検査名として消費され、対象が0件なら全体を検査する。
+  たとえば`--short-static=ruff-check sample.py`なら、検査名は`ruff-check`、対象は`sample.py`になる。
   dotfilesで指定するツールは`ruff-format`、`ruff-check`、`ty`、`file-lines`、`claude-plugin-validate`とする。
   `ruff-format`は`--no-fix`でも整形を書き込むため、変更したPythonファイルの整形もこの形で行う。
   `claude-plugin-validate`は変更した`plugin.json`か`marketplace.json`を渡す。

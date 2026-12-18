@@ -7,16 +7,19 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import subprocess
 import types
 from collections.abc import Callable, Sequence
+from os import getpid
 from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.git_sync_lock import repo_lock
 from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, periodic, periodic_commands, report_history, snapshot
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import lease
@@ -267,9 +270,6 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
 
 
 _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
-    "着手できる候補と空きレーン": lambda queue: queue.status["repositories"].append(
-        {"target": REPO, "waiting": 1, "live_lanes": 2, "lane_limit": 3}
-    ),
     "要対応": lambda queue: queue.status["attention"].append({"kind": "lane_underfilled"}),
     "未確認": lambda queue: queue.status["unconfirmed"].append({"kind": "sessions"}),
     "回答済みUWI": lambda queue: queue.queue["unassigned"]["回答済みUWI"].update(count=1),
@@ -280,6 +280,12 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "読めない": lambda queue: setattr(queue, "readable", False),
     "CopilotとDependabot": lambda queue: (queue.queue.update(ready_inbox=0), setattr(queue, "reports", 2))[0],
 }
+
+
+def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
+    """空きレーンがあっても、`lane_capacity_idle`の指摘が無ければオーケストレーターを起こさない。  pyfltr: allow-comment"""
+    queue.status["repositories"].append({"target": REPO, "waiting": 3, "live_lanes": 2, "lane_limit": 3})
+    assert not queue.run(context).handoff
 
 
 @pytest.mark.parametrize("label", _QUEUE_CASES)
@@ -319,6 +325,81 @@ def test_queue_reads_what_the_status_child_actually_prints(
     observed = json.loads(outputs[0])
     assert [row["processable"] for row in observed["repositories"]] == [1]
     assert "コマンドが失敗した" not in result.text and "未割当の回答済みUWIが1件ある" in result.text
+
+
+@pytest.mark.parametrize("holder_record", ["current", "old", "absent", "reused-pid", "acquired-later"])
+def test_queue_retains_real_status_lock_diagnostics(
+    context: periodic_commands.Context,
+    queue: _Queue,
+    atk: _Atk,
+    monkeypatch: pytest.MonkeyPatch,
+    holder_record: str,
+) -> None:
+    git_repository.init_repository(context.notes, initial_branch="main", files={"README.md": "notes"})
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(context.notes))
+    outputs: list[subprocess.CompletedProcess[str]] = []
+
+    def run(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if args[0] != "status":
+            return atk(args, **kwargs)
+        result = _REAL_ATK(args, **kwargs)
+        outputs.append(result)
+        return result
+
+    monkeypatch.setattr(children, "atk", run)
+    holder_path = pathlib.Path(f"{git_sync_lock.repo_lock_path(context.notes)}.holder")
+    with git_sync_lock.LOCK_OPERATION.set("background-sync"), git_sync_lock.repo_lock(context.notes):
+        if holder_record in {"old", "reused-pid", "acquired-later"}:
+            record = json.loads(holder_path.read_text(encoding="utf-8"))
+            if holder_record == "old":
+                del record["locked_at"], record["operation"], record["identity"]
+            elif holder_record == "acquired-later":
+                record["locked_at"] += 60
+            else:
+                identity = record["identity"]
+                token = identity.get("start_id")
+                if token is None:
+                    second = int(identity["create_time"])
+                    identity["create_time"] = second + (0.75 if identity["create_time"] < second + 0.5 else 0.25)
+                else:
+                    stem, tick = token.rsplit(":", maxsplit=1)
+                    token_time = int(tick) if stem.startswith("linux:") else float(tick)
+                    identity["start_id"] = f"{stem}:{token_time + 1}"
+            holder_path.write_text(json.dumps(record), encoding="utf-8")
+        elif holder_record == "absent":
+            holder_path.unlink()
+        result = queue.run(context)
+
+    (child,) = outputs
+    assert child.returncode == 1
+    observed = json.loads(child.stdout)
+    assert observed["freshness"]["wi_queue"] == "unavailable"
+    (issue,) = [problem for problem in observed["unconfirmed"] if problem["source"] == "wi_queue"]
+    assert issue["code"] == "repo_lock_timeout"
+    assert issue["phase"] == "status_snapshot"
+    assert issue["lock_wait_seconds"] >= 0
+    assert str(context.notes) not in json.dumps(issue, ensure_ascii=False)
+    assert result.handoff and not result.urgent
+    assert issue["reason"] in result.text and "repo_lock_timeout" in result.text
+    if holder_record == "current":
+        assert issue["holder_operation"] == "background-sync"
+        assert issue["holder_observed_seconds"] >= 0
+    else:
+        assert "holder_operation" not in issue and "holder_observed_seconds" not in issue
+    if holder_record == "absent":
+        assert issue["lock_holder"] == "記録が無いため特定できない"
+    else:
+        assert f"PID {os.getpid()}、" in issue["lock_holder"]
+    if holder_record == "reused-pid":
+        assert "別の起動" in issue["lock_holder"]
+    if holder_record == "old":
+        assert "現在の保持者は未確認" in issue["lock_holder"]
+    if holder_record == "acquired-later":
+        assert "待機終了後の取得記録" in issue["lock_holder"]
+
+    queue.run(context)
+    assert len(outputs) == 2 and outputs[1].returncode == 0
+    assert json.loads(outputs[1].stdout)["freshness"]["wi_queue"] == "pulled"
 
 
 def test_queue_hands_over_a_failed_reconciliation(context: periodic_commands.Context, queue: _Queue) -> None:
@@ -477,3 +558,89 @@ def test_main_writes_the_result_for_the_supervisor(
     arguments = ["operations", "--directory", str(context.directory), "--supervisor-id", "sup", "--since", "1.5"]
     assert periodic_commands.main([*arguments, "--result", str(path)]) == 0
     assert json.loads(path.read_text(encoding="utf-8"))["handoff"] is False
+
+
+def test_contended_queue_reads_the_committed_candidates_then_syncs(
+    context: periodic_commands.Context, queue: _Queue, atk: _Atk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = git_repository.init_bare_repository(context.notes.parent / "notes.git")
+    git_repository.init_repository(context.notes, initial_branch="main", origin=str(remote))
+    committed, scratch, newly_published = ("20261123-144500-001.md", "20261123-144500-002.md", "20261123-144500-003.md")
+    _write_awi_file(context.notes, committed, target_repo=REPO)
+    git_repository.commit_all(context.notes, "initial queue")
+    git_repository.run_git(context.notes, "push", "-u", "origin", "main")
+    before = git_repository.git_output(context.notes, "rev-parse", "HEAD")
+    source = context.notes.parent / "writer"
+    git_repository.run_git(context.notes, "clone", "-b", "main", str(remote), str(source))
+    _write_awi_file(source, newly_published, target_repo=REPO)
+    published = git_repository.commit_all(source, "publish while reader is local")
+    git(source, "push", "origin", "main")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(context.notes))
+    checkout = git_repository.init_repository(context.notes.parent / "checkout", origin=f"https://{REPO}.git")
+    item = {"edit": "allow", "path": str(checkout), "process_loop": True}
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({REPO: item}))
+
+    def read_status(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if args[0] != "status":
+            return atk(args, **kwargs)
+        result = _REAL_ATK(args, **kwargs)
+        outputs.append(result)
+        return result
+
+    outputs: list[subprocess.CompletedProcess[str]] = []
+    monkeypatch.setattr(children, "atk", read_status)
+    queue.queue["unassigned"]["回答済みUWI"].update(count=1)
+    with repo_lock(context.notes):
+        local = _write_awi_file(context.notes, scratch, target_repo=REPO)
+        git_repository.run_git(context.notes, "fetch")
+        fetch = context.notes / ".git" / "FETCH_HEAD"
+        fetched_at = fetch.stat().st_mtime
+        assert git_repository.git_output(context.notes, "rev-parse", "FETCH_HEAD") == published
+        result = queue.run(context)
+        assert git_repository.git_output(context.notes, "rev-parse", "HEAD") == before
+        assert fetch.stat().st_mtime == fetched_at
+        assert local.is_file() and newly_published not in result.text
+        local.unlink()
+    (first,) = outputs
+    assert first.returncode == 0
+    reference = json.loads(first.stdout)
+    freshness = reference["freshness"]
+    assert freshness["wi_queue"] == "local_lock_deferred"
+    assert freshness["wi_queue_revision"] == before != published
+    assert datetime.datetime.fromisoformat(freshness["wi_fetch_at"]).timestamp() == pytest.approx(fetched_at)
+    lock = freshness["wi_queue_lock"]
+    assert lock["code"] == "repo_lock_timeout" and lock["phase"] == "status_snapshot"
+    assert lock["lock_wait_seconds"] >= 0 and f"PID {getpid()}" in lock["lock_holder"]
+    (repo,) = reference["repositories"]
+    assert repo["local_ready_inbox"] == [committed]
+    assert not any(row["source"] == "wi_queue" for row in reference["unconfirmed"])
+    assert result.merge_wait is None and not result.urgent
+    assert "ローカル確定記録" in result.text and committed in result.text
+    assert "未割当の回答済みUWI" not in result.text and scratch not in result.text
+
+    queue.run(context)
+    after = git_repository.git_output(context.notes, "rev-parse", "HEAD")
+    last = json.loads(outputs[-1].stdout)
+    assert outputs[-1].returncode == 0 and after == published
+    assert last["freshness"]["wi_queue"] == "pulled"
+    assert "wi_queue_lock" not in last["freshness"]
+    assert [row["processable"] for row in last["repositories"]] == [2]
+
+
+@pytest.mark.parametrize("other_failure", [False, True])
+def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
+    context: periodic_commands.Context, queue: _Queue, other_failure: bool
+) -> None:
+    queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_revision": "a" * 40}
+    queue.status["repositories"] = [{"target": REPO, "local_ready_inbox": ["committed.md"]}]
+    queue.queue["unassigned"]["回答済みUWI"].update(count=1)
+    queue.queue["merge_wait_entries"] = {"stale.md": "feat/candidate"}
+    queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60)))
+    queue.shortfall.append("  - 処理量: 3時間で10件")
+    result = queue.run(context, reconcile=int(other_failure))
+    assert result.handoff is other_failure
+    assert result.merge_wait is None and not result.urgent
+    assert "committed.md" in result.text
+    assert ("reconcile-remote" in result.text) is other_failure
+    for speculative in ("stale.md", "回答済みUWI", "due.md", "処理量"):
+        assert speculative not in result.text

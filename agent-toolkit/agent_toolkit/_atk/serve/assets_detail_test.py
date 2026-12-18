@@ -206,3 +206,35 @@ async def test_api_repos_returns_target_repos(tmp_path: pathlib.Path) -> None:
     assert await adopted_response.get_json() == {"repos": ["github.com/x/adopted"]}
     invalid_response = await app.test_client().get("/api/repos?status=unknown")
     assert invalid_response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_api_entries_exposes_when_idle_only_for_marked_awi(tmp_path: pathlib.Path) -> None:
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    examples = {
+        "plain.md": "type: awi",
+        "false.md": "type: awi\nwhen_idle: false",
+        "text.md": 'type: awi\nwhen_idle: "true"',
+        "marked.md": "type: awi\nwhen_idle: true",
+        "question.md": "type: uwi\nwhen_idle: true",
+    }
+    for filename, metadata in examples.items():
+        (inbox / filename).write_text(
+            f"---\nstate: inbox\ntarget_repo: github.com/example/repo\n{metadata}\n---\n\n本文\n",
+            encoding="utf-8",
+        )
+    app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
+    client = app.test_client()
+    response = await client.get("/api/entries?type=all&status=active&answered=all")
+    assert response.status_code == 200
+    listing = await response.get_json()
+    assert {row["filename"] for row in listing["entries"]} == set(examples)
+    assert {row["filename"]: row["when_idle"] for row in listing["entries"] if "when_idle" in row} == {"marked.md": True}
+    for filename in examples:
+        response = await client.get(f"/api/entries/inbox/{filename}")
+        assert response.status_code == 200
+        detail = (await response.get_json())["entry"]
+        assert {key: value for key, value in detail.items() if key == "when_idle"} == (
+            {"when_idle": True} if filename == "marked.md" else {}
+        )

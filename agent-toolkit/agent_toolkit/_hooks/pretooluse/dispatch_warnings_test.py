@@ -241,3 +241,55 @@ def test_user_facing_warning_does_not_repeat_same_content(tmp_path, tool: str) -
     assert not deliver(text, "call-b")
     assert not deliver("今回は実際に通る試行を記録しました。", "call-c")
     assert not deliver(text, "call-d")
+
+
+@pytest.mark.parametrize(
+    ("command", "warns"),
+    [
+        ("uv run --frozen pyfltr run --short-static app/main.py docs/SKILL.md", True),
+        ("pyfltr run --short-static 'a b.py'", True),
+        ("pyfltr run --short-static Makefile", True),
+        ("pyfltr run --short-static local.check sample.py", False),
+        ("pyfltr run --short-static custom.py sample.py", False),
+        ("pyfltr run --short-static checks-mine.py sample.py", False),
+        ("pyfltr run --short-static local/check sample.py", False),
+        ("pyfltr run --work-dir sub --short-static other.py sample.py", False),
+        ("pyfltr run --work-dir=sub --short-static Localfile", False),
+        ("pyfltr run --work-dir sub --short-static Makefile", True),
+        ("cd sub && uv run --directory deeper pyfltr run --short-static Deepfile", True),
+        ("pyfltr run --short-static missing.py", True),
+        ("uv run --directory sub pyfltr run --short-static Localfile", True),
+        ("uv --directory sub run pyfltr run --short-static Makefile", False),
+        ("pyfltr run --commands='ruff-check, local.check' --short-static 'local.check, ruff-check' sample.py", False),
+        ("cd sub && pyfltr run --short-static Localfile", True),
+        ("pyfltr run --short-static=ruff-check sample.py", False),
+        ("pyfltr run --commands local.check --short-static local.check sample.py", False),
+        ("pyfltr run --short-static local.check --commands=local.check sample.py", False),
+        ("pyfltr run --short-static ruff-check sample.py", False),
+        ("pyfltr run --short-static ruff-check,ty sample.py", False),
+        ("pyfltr run -- --short-static sample.py", False),
+        ("echo 'pyfltr run --short-static sample.py'", False),
+        ("other run --short-static sample.py", False),
+        ('pyfltr run --short-static "$unknown" sample.py', False),
+    ],
+)
+def test_short_static_file_is_identified_before_running_pyfltr(tmp_path: pathlib.Path, command: str, warns: bool) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.pyfltr.custom-commands."local.check"]\n[tool.pyfltr.custom-commands."custom.py"]\n'
+        '[tool.pyfltr.custom-commands."local/check"]\n[tool.pyfltr.custom-commands."checks_mine.py"]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "local.check").touch()
+    (tmp_path / "custom.py").touch()
+    (tmp_path / "ruff-check").touch()
+    (tmp_path / "Makefile").touch()
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "Localfile").touch()
+    (tmp_path / "sub" / "pyproject.toml").write_text('[tool.pyfltr.custom_commands."other.py"]\n', encoding="utf-8")
+    (tmp_path / "sub" / "deeper").mkdir()
+    (tmp_path / "sub" / "deeper" / "Deepfile").touch()
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path), "session_id": "short-static"}
+    result = _run(payload, env_overrides=_plan_file_state_env(tmp_path))
+    assert result.returncode == 0 and not result.stderr
+    context = _additional_context(result)
+    assert ("--short-static=<検査名> <ファイル>" in context) == warns

@@ -40,7 +40,8 @@ agent-toolkitの文書をコンテキストへのロード時機に合わせて�
 | 作業ディレクトリの`AGENTS.md`等 | 届く | 届く | Claude・Codex・Antigravityは届く（OpenCodeは未確認） | Claude・Codexは届かない（`project_doc_max_bytes=0`）。Antigravityは届く | 届く（組み込み`Explore`・`Plan`除く） | 届く |
 
 - `~/.claude/CLAUDE.md`はClaude各区分へはユーザー設定から届く。
-  Codexへは`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」から届く（Antigravityは`~/.gemini/GEMINI.md`と`AGENTS.md`も読む）。
+  Codexへは`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」から届く。
+- Antigravityは`~/.gemini/GEMINI.md`と作業ディレクトリの`AGENTS.md`も読むが、1ファイル上限超過分の切り詰めと常時適用ルール全体上限超過時の参照切替があるため、末尾の規定に頼る判断では実際に届いたことを確かめ未確認なら未確認として扱う。
 
 ## コンテキスト境界
 

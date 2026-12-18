@@ -362,7 +362,6 @@ print(pid)
         capture_output=True,
         text=True,
         check=True,
-        timeout=15,
     )
     pid = int(result.stdout.strip())
     payload = json.loads((session_registry.registry_directory(tmp_path) / "fork-child.json").read_text(encoding="utf-8"))

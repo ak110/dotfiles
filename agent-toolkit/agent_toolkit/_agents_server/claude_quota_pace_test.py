@@ -15,6 +15,13 @@ from agent_toolkit._common import claude_quota_guard, usage_forecast
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
+
+@pytest.fixture(autouse=True)
+def _contract_without_five_hour_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """記録した観測に5時間枠があっても、週次のペース保護を確かめるため5時間枠の無い契約として扱う。  pyfltr: allow-comment"""
+    monkeypatch.setattr(claude_quota_guard, "has_five_hour_window", lambda **_kwargs: False)
+
+
 _JST = zoneinfo.ZoneInfo("Asia/Tokyo")
 
 
@@ -23,7 +30,14 @@ def _at(text: str) -> float:
 
 
 def _observe(
-    monkeypatch: pytest.MonkeyPatch, *, now: str, used: float, resets: str, exhausted: str | None, contract: str = "max"
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    now: str,
+    used: float,
+    resets: str,
+    exhausted: str | None,
+    contract: str = "max",
+    five_hour: bool = False,
 ) -> None:
     current = _at(now)
     window = {"used_percent": used, "resets_at": _at(resets), "observed_at": current, "contract": contract}
@@ -33,6 +47,7 @@ def _observe(
         else usage_forecast.Sufficient(percent=95)
     )
     monkeypatch.setattr(claude_quota_guard, "observed", lambda **_kwargs: (window, prediction))
+    monkeypatch.setattr(claude_quota_guard, "has_five_hour_window", lambda **_kwargs: five_hour)
     monkeypatch.setattr(claude_quota_guard.time, "time", lambda: current)
 
 
@@ -47,8 +62,15 @@ def _means(monkeypatch: pytest.MonkeyPatch, *, payg: bool, other_engine: bool) -
 
 
 # 2026-12-16 15:09の観測（使用率65%、到達見込み12-18 19:53、次回リセット12-20 02:00）。  pyfltr: allow-comment
-def _observe_reported(monkeypatch: pytest.MonkeyPatch) -> None:
-    _observe(monkeypatch, now="2026-12-16T15:09:00", used=65.0, resets="2026-12-20T02:00:00", exhausted="2026-12-18T19:53:00")
+def _observe_reported(monkeypatch: pytest.MonkeyPatch, *, five_hour: bool = False) -> None:
+    _observe(
+        monkeypatch,
+        now="2026-12-16T15:09:00",
+        used=65.0,
+        resets="2026-12-20T02:00:00",
+        exhausted="2026-12-18T19:53:00",
+        five_hour=five_hour,
+    )
 
 
 @pytest.mark.parametrize(("payg", "other_engine"), [(True, False), (False, True)])
@@ -191,3 +213,36 @@ def test_payg_counts_only_while_the_weekly_budget_remains(monkeypatch, budget, a
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
     monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "opus[1m]", "medium")])
     assert configured_model.continuation_available("execute") is available
+
+
+@pytest.mark.parametrize("codex_permitted", [True, False])
+def test_other_engine_counts_even_if_the_decision_lists_only_claude(monkeypatch, codex_permitted) -> None:
+    """判断がオーケストレーターの候補をClaudeだけにしても、補われた既定のCodexを続ける手段に数える。  pyfltr: allow-comment
+
+    Codexを許可していなければ補わず、続ける手段にも数えない。
+    """
+    from agent_toolkit._atk import config_resolution
+
+    monkeypatch.setattr(
+        config_resolution,
+        "_usable_user_candidates",
+        lambda _stage, value, _kind: ",".join(
+            raw for raw in value.split(",") if codex_permitted or not raw.startswith("codex:")
+        ),
+    )
+
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_a, **_kw: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
+    )
+    monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: "claude:opus[1m]/medium")
+    monkeypatch.setattr(configured_model, "_engine_pass1_available", lambda engine, _model_type: engine == "codex")
+    assert configured_model.continuation_available("orchestrate") is codex_permitted
+
+
+def test_contract_with_five_hour_window_never_paces_weekly(monkeypatch) -> None:
+    """5時間枠のある契約では、続ける手段がなくても週次のペースで新しい作業を止めない。  pyfltr: allow-comment"""
+    _observe_reported(monkeypatch, five_hour=True)
+    _means(monkeypatch, payg=False, other_engine=False)
+    assert configured_model.claude_quota_block(model_type="execute") is None

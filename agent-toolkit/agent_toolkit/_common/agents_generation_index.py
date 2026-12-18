@@ -5,6 +5,7 @@ import copy
 import json
 import os
 import pathlib
+import re
 import sys
 from collections import OrderedDict
 from collections.abc import Generator
@@ -48,10 +49,12 @@ def _index_lock(directory: pathlib.Path) -> Generator[pathlib.Path]:
             file_lock.release_lock(handle)
 
 
-def _read_index(path: pathlib.Path) -> dict[str, Any]:
+def _read_index(path: pathlib.Path, *, allow_missing: bool = True) -> dict[str, Any]:
     try:
         data = json.loads(path.read_bytes())
     except FileNotFoundError:
+        if not allow_missing:
+            raise
         data = {"schema": 1, "next_epoch": 1, "current": None, "generations": {}}
     if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("generations"), dict):
         raise ValueError(f"管理サービスの世代索引が不正: {path}")
@@ -147,6 +150,39 @@ def current_generation(directory: pathlib.Path) -> dict[str, Any] | None:
         return _current_entry(path)
 
 
+def observe_non_accepting(directory: pathlib.Path) -> tuple[int, int] | None:
+    """共有領域の索引から、受付中でない生存確認済みと判定不能の登録数を返す。  pyfltr: allow-comment
+
+    原子的に保存された索引の1版だけを読み、受付や資源の状態は変更しない。
+    索引のない領域や判定不能の登録を、確認済みの0件と区別する。
+    """
+    try:
+        data = _read_index(directory / "generations.json", allow_missing=False)
+        current = data["current"]
+        generations = data["generations"]
+        if current is not None and (not isinstance(current, str) or current not in generations):
+            return None
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    live = unknown = 0
+    for name, entry in generations.items():
+        if name == current:
+            continue
+        process = entry.get("process") if isinstance(entry, dict) else None
+        if not isinstance(process, str) or not re.fullmatch(r"[1-9][0-9]{0,9}:[0-9]{1,20}", process):
+            unknown += 1
+            continue
+        try:
+            visible = _generation_process_liveness(process, unknown_start=None)
+            if visible is not True and service_alive.held_in_namespace(directory, process):
+                visible = True
+        except OSError, OverflowError:
+            visible = None
+        live += visible is True
+        unknown += visible is None
+    return live, unknown
+
+
 def generation_process_alive(value: object) -> bool:
     return generation_process_liveness(value) is not False or service_alive.held(value)
 
@@ -165,6 +201,10 @@ def registered_live_writer(state_root: pathlib.Path, pid: int) -> bool:
 
 
 def generation_process_liveness(value: object) -> bool | None:
+    return _generation_process_liveness(value, unknown_start=False)
+
+
+def _generation_process_liveness(value: object, *, unknown_start: bool | None) -> bool | None:
     if not isinstance(value, str):
         return False
     try:
@@ -175,8 +215,14 @@ def generation_process_liveness(value: object) -> bool | None:
         if os.name == "nt":
             # FILETIMEとpsutilのfloat秒で丸めが異なる。書込許可でなく生存側に倒す判定に限る。pyfltr: allow-comment
             return abs(process.create_time() - (started - _WINDOWS_EPOCH) / 10_000_000) <= 0.00001
-        actual = process_identity.start_id(process)
-        return actual is not None and int(actual.rsplit(":", 1)[-1]) == started
+        try:
+            actual = process_identity.start_id(process)
+            ticks = int(actual.rsplit(":", 1)[-1]) if actual is not None else None
+        except ValueError:
+            return unknown_start
+        if ticks is None:
+            return unknown_start
+        return ticks == started
     except ValueError, psutil.NoSuchProcess:
         return False
     except psutil.AccessDenied:

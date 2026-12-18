@@ -22,7 +22,8 @@ process-loopはユーザーが望む要件を数時間内にリリースまで�
 
 守る結果: 世代交代後も所有と現在状態を失わず、ユーザー固有事項だけをUWI経由で確認して無用な中断を防ぐ。
 
-- 古い会話記憶で誤判断する害を防ぐため、状態は会話に持たず毎turn`atk agents list --include-terminated`、`atk lane delete --list`、`atk wi list`・`atk wi show`およびGitから読み直す。
+- 古い会話記憶で誤判断する害を防ぐため、状態は会話に持たず毎turn`atk agents list`、`atk lane delete --list`、`atk wi list`・`atk wi show`およびGitから読み直す。
+  `atk agents list`は終了した前任を`handoff_from`へ渡すなど終了済み担当が必要な場面だけ`--include-terminated`を付ける。
   所有は`atk wi process-loop status`のスーパーバイザー会話IDに属する。
 - レーン数を増やさない非自明な理由は`atk wi process-loop judgment lane-reason --text '<理由>'`で画面へ記録する。
   解消時に`atk wi process-loop judgment lane-reason --clear`で外す。

@@ -1,5 +1,5 @@
 ---
-verified-digest: f86cd127e93856220e72ada1510105e0c7d69925292674f1d038bb8903658d9f
+verified-digest: 7121e6e8586a8faa847ba496227cea4b922494a0c7ef0492ef709d95578632e2
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -71,6 +71,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 ## 対応と前提
 
+- 共有ロックの保持者記録は、取得できなかった照会の診断に使う。
+  記録はロックの取得・保持・解放の判断から独立している。
+  定期キューへの伝達は、`periodic_commands_test.py`で実際のGitロックと`atk status --pull --json`を使って確かめる。
 - 1手順は、`agent_toolkit._git.command._launch`を通る1回のGitの起動、`git_sync_lock._RepoLock.acquire`の最初の取得、1つの項目の書き換えである。
 - 止める手順は、remoteへの操作（`fetch`、`push`）、複数の主体が使うcloneのロックの取得、そのcloneへのロックの外の操作である。
   共有しないcloneへの操作と、ロックの保持者のそのcloneへの操作は止めずに続けて実行する。

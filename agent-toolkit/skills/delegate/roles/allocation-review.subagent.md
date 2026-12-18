@@ -14,14 +14,17 @@ writes_worktree: false
 
 1. `agent-toolkit:delegate/SKILL.md`「利用枠の配分」を読み、`atk config allocation claim`で所有と判断材料を取る（所有がなければ終了する）。
 2. `snapshot.pacing`で週枠残り`W`（%）、回復までの短い枠数`N`（端数切上げ）、短い枠を上限まで消費した時の週枠増分中央値`S`から消化見込み`P = min(W, S × N)`（`S`未取得なら未知）を読む。
-3. 5時間枠が厳しいプランで`P < W`なら回復直後から動かせる仕事を優先し、`limits`（Claudeは`always`、Codexは短い枠待ちなら`five-hour`か`always`）と`reserve_percent`・`concurrency`を手動需要と回復に合わせて組み、見込みと対策を`reason`へ書く。
+3. 5時間枠が厳しいプランで`P < W`なら回復直後から動かせる仕事を優先し、`limits`（Claudeは`always`、Codexは短い枠待ちなら`five-hour`か`always`）を選ぶ。
+   5時間枠のある契約ではサブスクリプション週次枠を取り置かず（`reserve_percent`はnull）5時間枠を使い切る`concurrency`を選び、週次枠が尽きて従量課金だけになったら従量週予算の残りと次回リセットまでの時間から`concurrency`を決める。
+   5時間枠の無い契約ではそれぞれの`reserve_percent`と全体の`concurrency`を手動需要と回復に合わせ、見込みと対策を`reason`へ書く。
 4. Codexリセット権の在庫があり自動使用が許可されたアカウントでは、期限までに権利で進められる作業量を最大化するよう次の前提で使うか温存するかを決め、`reason`へ根拠を書く。
    - 自動消費は週枠上限到達時に期限の早い権利から起き、使うと週期間がその時点から7日後へリセットされ、次の無料回復（定期回復か不定期の全体リセットの早い方）までの待ち時間に進められる作業が得られる（5時間枠のあるプランはその上限も受ける）。
    - 全体リセットは週枠残量を消して期間を始め直す一方、手持ちの権利は減らないが直前に使った権利は戻らず、未使用の権利は期限切れで失効する。
    - 判断材料として`snapshot`・`pacing`・進行中と新着の仕事・`codex_global_resets`（LunarWerxによる全体リセット予測。権利配布も含むため実枠回復確率はこの値以下）を比べる。
    - 温存する場合は`reset_hold`へ`account`と現行週の`resets_at`（`window_end`）を入れて自動消費を止める。
      上限到達後は週上限待機設定を除きCodexが候補から外れ（期間更新・アカウント切替・`reset_hold`なし保存・手動行使で解除）、期間初回と温存変更時はサーバーが`allocation-reset-check`を起動する。
-5. 一時的に枠が尽きた候補は回復後に使えるよう同工程の末尾へ回し（特典キー登録環境のGemini系agyを除く）、`atk config allocation commit --decision-file <ファイル>`で保存して両製品の`limits`の`origin`が`decision`になったことを確かめる。
+5. 配分判断は工程ごとの候補の並び順とeffortを決める（判断に載せなかった既定系列は起動時に既定順で末尾へ補われるため候補を外す手段にはならない）。
+   一時的に枠が尽きた候補は回復後に使えるよう同工程の後ろへ並べ（特典キー登録環境のGemini系agyを除く）、`atk config allocation commit --decision-file <ファイル>`で保存して両製品の`limits`の`origin`が`decision`になったことを確かめる。
 
 ## 出力
 

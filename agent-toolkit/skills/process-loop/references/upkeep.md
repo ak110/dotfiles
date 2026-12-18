@@ -57,11 +57,11 @@ CI失敗AWIは空きレーンを待たずCI修正担当へ渡し、Issue・PRお
 ### キューの再判定（`queue`）
 
 - `agent-toolkit:process-loop/references/judgments.md`「選定」に従い全候補を取り直して最古の未割当から配分する。
-  未仕分け改善点があれば`atk run-script improvement-intake -- list`から処置を記録する。
+  未仕分け改善点があれば`atk run-script improvement-intake -- list --undecided`で未処置受付を読んで処置を記録する。
 - 根拠のない冷却期限や作業で解ける冷却期限は期限前でも外して担当か依存へ置き換え、ユーザー保留（`hold`）は変更しない。
 - 観測契機が生じた未観測の延期adopt WIには観測担当を付け、`atk status`の要対応（`processing_long`・自担当と確認できた`processing_unknown`・`recheck_repeated`）を項目ごとに処置する。
   所有者不明・他ホスト確認失敗・`processing`継続中の項目は競合を防ぐため勝手に戻さず選定対象からも外し、ユーザー着手の`user`項目などのユーザー固有判断だけをUWIで尋ねる。
-- `lane_underfilled`・`lane_capacity_idle`は合流か新設レーン起動を判断する。
+- `lane_underfilled`・`lane_capacity_idle`は`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」に従って既存レーン合流か新設レーン起動を判断する。
   処理量不足と「見込み超過」「未確認」は「処理量の目標と未達時の処置」、候補不在時のCopilot・Dependabot報告は`agent-toolkit:process-wi/references/audit.md`で進める。
 
 ### サービスのログ点検（`operations`、3時間ごと）

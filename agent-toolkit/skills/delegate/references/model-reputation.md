@@ -18,6 +18,7 @@
 - [ScarletKc（12月12日）](https://x.com/ScarletKc/status/2131528261352239398)（12月13日確認）は、小修正への6状態の過剰な状態機械導入や順序固定テスト、スキル文書への個別修正内容の混入を挙げ、主力はClaudeとGeminiに置きつつコードレビューと一部実装に使うとした。
 - [hokazuya（12月12日）](https://x.com/hokazuya/status/2131696748691386800)および引用[投稿](https://x.com/hokazuya/status/2131676267464507520)（12月13日確認）は、割り込み応答と実装速度を評価し、Fable 5.2指揮＋Astraのmedium中継・xhigh作業の構成で費用対効果が良いとした。
 - [jjpcodes（12月12日と続報）](https://x.com/jjpcodes/status/2131536359139737890)は、10〜20往復での合意逸脱や早期打ち切り、指摘後の実装肥大化を報告し、別エージェントの監視併用を挙げた。
+- [bdsqlsz（12月13日）](https://x.com/bdsqlsz/status/2131905060758274251)は、明確な目標を持つ単発作業しか処理できず複雑な機械学習作業は完了できないとしてNeonへ戻したと報告した（作業条件と比較詳細は未記載）。
 - [Akki_AI7（12月12日）](https://x.com/Akki_AI7/status/2131587073367064708)は、普段はmedium・明確な重い課題だけPersistentとし、範囲逸脱傾向の又聞き紹介から範囲と停止条件の明示・レビュー併用を推奨した。
 - ユーザー観測（2026年12月12日・15日）ではサブスク利用時の効率が良く、Solの品質不足を理由にAstraへ移行済みである。
   [ynishi2015（12月12日）](https://twitter.com/ynishi2015/status/2131478150915977226)はSol 6.2並み消費でAstra 6.2比約3倍効率とし、[公式ガイド](https://developers.openai.com/api/docs/guides/latest-model)のAPI単価は100万トークン当たり入力8ドル・出力40ドルである。

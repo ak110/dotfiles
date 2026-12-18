@@ -77,6 +77,8 @@ PATHの隔離は、エージェントCLIを含むディレクトリを、CLI以�
 隔離は試験中の標識（`AGENT_TOOLKIT_TEST_ISOLATION`）を設定し、子プロセスへも継承する。
 標識があるときにagent-toolkit自身の保存先が実ユーザーの位置へ解決されると、`agent-toolkit/agent_toolkit/_common/storage_locations.py`が解決の時点で拒否する。
 隔離の設定漏れを、実データへ書き込む前に試験の失敗として表すためである。
+pytestが試験中に設定する`PYTEST_CURRENT_TEST`も同じ標識として扱う。
+conftestが読まれないリポジトリの外の試験には隔離が掛からず、2026年12月18日に、レビュー担当がそこで書いた試験が実ユーザーの`config.json`の資格情報を上書きしたためである。
 `host_environ`と`restore_host_environment`だけが許可の変数（`AGENT_TOOLKIT_ALLOW_USER_STORAGE`）を設定して拒否を外す。
 手動検証の隔離コマンド（`scripts/atk_sandbox.py`）は、保存先の変数を同じ`isolated_environment.py`の定義から作る。
 保存先は共通の隔離で一時ディレクトリへ向くため、試験ごとに保存先の解決関数を差し替えたり環境変数を設定し直したりする補助は持たない。

@@ -116,7 +116,7 @@ def test_notice_names_parent_document_only_when_it_exists(roles: pathlib.Path, p
     assert notice is not None
     assert (str(roles / f"{role}.parent.md") in notice) is mentioned
     assert ".parent.md" in notice if mentioned else ".parent.md" not in notice
-    assert "atk run-script delegation-prompt" in notice
+    assert "atk run-script delegation-prompt -- --kind inputs <役割名>" in notice
 
 
 def _git(*args: str) -> None:

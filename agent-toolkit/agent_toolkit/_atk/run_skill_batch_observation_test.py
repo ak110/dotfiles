@@ -288,7 +288,12 @@ def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, e
             "message": {
                 "content": [
                     {"type": "tool_result", "tool_use_id": "a", "is_error": is_error, "content": "起動"},
-                    {"type": "tool_result", "tool_use_id": "b", "is_error": False, "content": "batch手順書\n"},
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "b",
+                        "is_error": False,
+                        "content": {"file": {"content": "batch手順書\n"}},
+                    },
                 ]
             },
         },

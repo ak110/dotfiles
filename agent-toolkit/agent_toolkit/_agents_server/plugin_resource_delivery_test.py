@@ -187,7 +187,7 @@ class ResourceBackend(FakeBackend):
         session.session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.engine}:{cwd}:{len(self.start_calls)}"))
         self.sessions[session.session_id] = session
         session.publish_registry = True
-        session.model_output_observed = True
+        session.observe_model_output()
         return session
 
     async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
@@ -216,7 +216,7 @@ class ResourceBackend(FakeBackend):
             self.capture(value, cwd, session.launch_kind)
 
         await prompt.deliver(deliver)
-        session.model_output_observed = True
+        session.observe_model_output()
         return session
 
 

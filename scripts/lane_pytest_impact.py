@@ -15,6 +15,7 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -133,7 +134,10 @@ def download(root: pathlib.Path, runs: Mapping[str, tuple[int, str]], destinatio
         for shard in SHARDS:
             if shard.job in runs and runs[shard.job][0] == run_id:
                 argv += ["--name", shard.artifact]
-        _run(argv, cwd=root, timeout=600)
+        try:
+            _run(argv, cwd=root, timeout=600)
+        except subprocess.TimeoutExpired as error:
+            raise FullRunRequired(f"CI run {run_id}の記録取得が{error.timeout}秒で時間切れ") from error
 
 
 def _testscope_requirement(root: pathlib.Path) -> str:

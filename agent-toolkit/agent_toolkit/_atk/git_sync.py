@@ -44,6 +44,7 @@ is_reported = _diagnostics.is_reported
 mark_reported = _diagnostics.mark_reported
 LOCK_HOLD_TIMEOUT_SECONDS = _lock.LOCK_HOLD_TIMEOUT_SECONDS
 LOCK_OBSERVER = _lock.LOCK_OBSERVER
+LOCK_OPERATION = _lock.LOCK_OPERATION
 LOCK_WAIT_TIMEOUT_SECONDS = _lock.LOCK_WAIT_TIMEOUT_SECONDS
 RepoLockTimeoutError = _lock.RepoLockTimeoutError
 assert_repo_lock_held = _lock.assert_repo_lock_held

@@ -146,7 +146,7 @@ class CliTurnManager:
         本文はsessionの記録で読む。  pyfltr: allow-comment
         """
         error = engine_availability.failure_error(session)
-        if error is None or session.turn_seq > 1 or session.model_output_observed:
+        if error is None or session.turn_seq > 1 or session.current_turn_output_observed:
             return None
         if text := error.get("stderr") or error.get("message"):
             return str(text)

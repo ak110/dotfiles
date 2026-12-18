@@ -14,8 +14,10 @@ from agent_toolkit._atk.loop import (
     judgment,
     lane_review_rounds,
     lane_timeline,
+    merge_wait,
     periodic,
     release_items,
+    retired_lane_metrics,
     runner,
     state_file,
     supervisor_records,
@@ -23,6 +25,7 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
@@ -105,6 +108,8 @@ def scan_queue(
     notes: pathlib.Path,
     now: float,
     entries: list[entry_index.IndexedEntry] | None,
+    *,
+    include_backlog: bool = True,
 ) -> dict[str, Any] | None:
     if entries is None:
         return None
@@ -127,6 +132,7 @@ def scan_queue(
     lanes = judgment.lane_wis()
     assigned = {name for names in (lanes or {}).values() for name in names}
     candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "回答済みUWI": []}
+    merge_wait_entries: dict[str, str] = {}
     ready_count = 0
     ready_inbox_count = 0
     hold_count = 0
@@ -142,7 +148,12 @@ def scan_queue(
             if row.state == "hold":
                 hold_count += 1
             if row.state == "inbox" and is_ready and row.path.name not in assigned:
-                candidates["マージ用" if row.metadata.get("merge_branch") else "通常"].append(row.path.name)
+                branch = wi_filters.merge_branch(row.kind, row.metadata)
+                if branch is None:
+                    candidates["通常"].append(row.path.name)
+                elif row.path.name in readiness.ready:
+                    candidates["マージ用"].append(row.path.name)
+                    merge_wait_entries[row.path.name] = branch
             if row.metadata.get("merge_branch"):
                 if row.state == "inbox" and is_ready:
                     merge_counts["ready"] += 1
@@ -173,10 +184,13 @@ def scan_queue(
         # readyは処理中の項目も数え、ready_inboxは未着手（inbox）の項目だけを数える。  pyfltr: allow-comment
         "ready": ready_count,
         "ready_inbox": ready_inbox_count,
-        "backlog_regular": process_loop_status.backlog_of(notes, rows, None if lanes is None else assigned, now),
+        "backlog_regular": (
+            process_loop_status.backlog_of(notes, rows, None if lanes is None else assigned, now) if include_backlog else None
+        ),
         "unassigned": None
         if lanes is None
         else {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
+        "merge_wait_entries": None if lanes is None else merge_wait_entries,
         "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
         "hold": hold_count,
         "cooldown": len(readiness.cooldown_pending),
@@ -192,13 +206,6 @@ def _lane_reports_summary(entries: Sequence[tuple[float, str, pathlib.Path]], no
     return latest_phase, max(0, int(now - latest_stamp)), ready_count
 
 
-def _owned_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | None:
-    try:
-        return lane_records.owned_lane_wis(dict(record), callers)
-    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主を判定できないので数えない
-        return None
-
-
 def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
     try:
         return list(lane_records.allocation(dict(record))["lane_wis"])
@@ -206,20 +213,16 @@ def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
         return None
 
 
-def _integrating_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | None:
-    """統合中（統合段階が`finalized`の前）で、他の会話のリースがないレーンの割当のWIを返す。  pyfltr: allow-comment
-
-    統合でWIを処置してリースが外れても、統合を終えるまでは処理中に数える。
-    """
-    integration = record.get("integration")
-    if not isinstance(integration, dict) or integration.get("phase") == "finalized":
-        return None
+def _active_wis(record: dict[str, Any], callers: frozenset[str], worker_lanes: set[str]) -> list[str] | None:
     try:
-        if lane_records.foreign_leases(dict(record), callers):
-            return None
+        ownership, wis = lane_records.lane_wi_ownership(record, callers)
     except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主を判定できないので数えない
         return None
-    return _allocated_wis(record)
+    if ownership != "unleased":
+        return wis if ownership == "owned" else None
+    integration = record.get("integration")
+    integrating = isinstance(integration, dict) and integration.get("phase") != "finalized"
+    return wis if integrating or record.get("lane") in worker_lanes else None
 
 
 def _fully_processed(record: dict[str, Any]) -> bool:
@@ -234,16 +237,9 @@ def _fully_processed(record: dict[str, Any]) -> bool:
 
 
 def _integrated_at(record: dict[str, Any], record_path: pathlib.Path, now: float) -> float | None:
-    reported = [
-        stamp
-        for stamp, phase, _path in lane_timeline.report_entries(record_path, str(record.get("lane") or ""))
-        if phase == "integrated" and stamp <= now
-    ]
-    if reported:
-        return reported[-1]
-    integration = record.get("integration")
-    values = integration.get("finalization_values") if isinstance(integration, dict) else None
-    return lane_timeline.stamp_of(values.get("completed_at")) if isinstance(values, dict) else None
+    entries = lane_timeline.report_entries(record_path, str(record.get("lane") or ""))
+    times = lane_timeline.integration_times(record, entries, now)
+    return times[-1] if times else None
 
 
 def _lane_row(
@@ -284,7 +280,7 @@ def _permit_counts(lanes: set[str]) -> dict[str, int] | None:
 
 _EVENT_REPORT = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
 # 回収済みのレーンの段階を探すevents/の範囲。直近3時間に統合したレーンの起動と計画の報告まで含める。  pyfltr: allow-comment
-_EVENT_SCAN_SECONDS = 24 * 3600
+_EVENT_SCAN_SECONDS = retired_lane_metrics.RETENTION_SECONDS
 
 
 def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list[tuple[float, str, pathlib.Path]]]:
@@ -318,23 +314,37 @@ def _retired_row(
 ) -> dict[str, Any]:
     """所有登録が回収されたレーンの行。  pyfltr: allow-comment
 
-    登録にしかない値（起動時刻、WIの件数、統合時検証）は未記録とする。
+    同じ統合報告の回収時点の集計を読み、記録がない時は従来の表示を保つ。
     """
+    saved = retired_lane_metrics.read(entries, now)
+    metrics = saved[0] if saved is not None else None
+    started = metrics.started_at if metrics is not None else None
+    if saved is not None:
+        report_directory = saved[1]
+        entries = [
+            entry for entry in entries if entry[2].parent == report_directory and (started is None or entry[0] >= started)
+        ]
     latest_stamp, latest_phase, _path = entries[-1]
-    timeline = lane_timeline.collect({"lane": lane}, pathlib.Path(), now, permits, entries)
+    timeline = lane_timeline.collect({"lane": lane, "lane_started_at": started}, pathlib.Path(), now, permits, entries)
     # 統合準備の報告が残らないときは、統合準備とレビューの回数を0回でなく未記録とする。  # pyfltr: allow-comment
     ready_count: int | None = sum(phase == "integration_ready" for _stamp, phase, _path in entries) or None
     if ready_count is None:
         timeline["integration_ready_count"] = None
         timeline["review_count"] = None
+    if metrics is not None:
+        timeline.update(
+            verification_runs=metrics.verification_runs,
+            verification_failures=metrics.verification_failures,
+            review_count=metrics.review_count,
+        )
     return {
         "lane": lane,
         "display_lane": None,
         "repo": "",
         "base_branch": None,
         "registration": "retired",
-        "wi_count": None,
-        "age_seconds": None,
+        "wi_count": metrics.wi_count if metrics is not None else None,
+        "age_seconds": _age_seconds(started, now),
         "latest_report_phase": latest_phase,
         "latest_report_age_seconds": max(0, int(now - latest_stamp)),
         "integration_ready": latest_phase == "integration_ready",
@@ -357,6 +367,12 @@ def _collect_lanes(
     callers = frozenset({supervisor_id}) if isinstance(supervisor_id, str) and supervisor_id else frozenset()
     active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []
     integrated: list[tuple[dict[str, Any], pathlib.Path, list[str] | None, float]] = []
+    registered = {
+        str(row["record"].get("lane") or "") for row in registrations.get("records", ()) if isinstance(row.get("record"), dict)
+    }
+    sessions = lane_review_rounds.collect_sessions(
+        state_paths.state_dir(), registered, supervisor_id if isinstance(supervisor_id, str) else None
+    )
     for row in registrations.get("records", ()):
         record = row.get("record")
         record_path_raw = row.get("record_path")
@@ -372,12 +388,9 @@ def _collect_lanes(
             continue
         if not callers:
             continue
-        if (lane_wis := _owned_wis(record, callers) or _integrating_wis(record, callers)) is None:
+        if (lane_wis := _active_wis(record, callers, sessions.supervisor_lanes)) is None:
             continue
         active.append((record, record_path, lane_wis))
-    registered = {
-        str(row["record"].get("lane") or "") for row in registrations.get("records", ()) if isinstance(row.get("record"), dict)
-    }
     retired = {
         lane: entries
         for lane, entries in (_event_report_entries(directory, now) if directory is not None else {}).items()
@@ -386,7 +399,7 @@ def _collect_lanes(
     }
     live_names = {str(record.get("lane") or "") for record, *_ in (*active, *integrated)}
     permits = _permit_counts(live_names | set(retired))
-    reviews = lane_review_rounds.collect_sessions(state_paths.state_dir(), live_names)
+    reviews = sessions.reviews
     lanes = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
     recent = [
@@ -783,14 +796,41 @@ def _efficiency_wi_line(directory: pathlib.Path, entries: list[entry_index.Index
     return f"  - 効率の点検でつないだWI: {linked}（inbox）。枠が空いたら通常のWIより先に着手する。"
 
 
-def queue_lines(directory: pathlib.Path, queue: Mapping[str, Any], entries: list[entry_index.IndexedEntry]) -> list[str]:
+def queue_lines(
+    directory: pathlib.Path,
+    queue: Mapping[str, Any],
+    entries: list[entry_index.IndexedEntry],
+    merge_line: str | None = None,
+) -> list[str]:
     """再配分を判断する時に使う、未割当の件数と効率の点検でつないだWIの行。  pyfltr: allow-comment"""
-    pending = [f"{kind}{row['count']}件（最古{row['oldest']}）" for kind, row in queue["unassigned"].items() if row["count"]]
+    pending = [
+        f"{kind}{row['count']}件（最古{row['oldest']}）"
+        for kind, row in queue["unassigned"].items()
+        if row["count"] and (merge_line is None or kind != "マージ用")
+    ]
     lines = (
         [f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。"] if pending else []
     )
+    if merge_line is not None:
+        action = (
+            "。全候補の配分と前回から残った理由を確かめる。"
+            if not pending and queue["unassigned"].get("マージ用", {}).get("count")
+            else ""
+        )
+        lines.append(f"  - {merge_line}{action}")
     efficiency = _efficiency_wi_line(directory, entries)
     return lines if efficiency is None else [*lines, efficiency]
+
+
+def merge_wait_line(
+    queue: Mapping[str, Any] | None, state: Mapping[str, Any] | None, now: float, *, observed: bool = False
+) -> str:
+    entries = None if queue is None else queue.get("merge_wait_entries")
+    previous = None if state is None else state.get("merge_wait")
+    max_gap = 2 * periodic.INTERVAL_SECONDS
+    if observed and entries is not None:
+        previous = merge_wait.advance(previous, {"at": now, "entries": entries}, max_gap=max_gap)
+    return merge_wait.line(merge_wait.summarize(entries, previous, now, max_gap=max_gap))
 
 
 def recovery_lines(directory: pathlib.Path) -> list[str]:

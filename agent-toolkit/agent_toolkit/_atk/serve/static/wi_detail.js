@@ -177,6 +177,30 @@ function renderAttachmentReferences(content, entry) {
   }
 }
 
+function previousAnswer(entry) {
+  if (entry?.thread !== true || entry.posts?.at(-1)?.author !== 'agent') return null;
+  return entry.posts.findLast(post => post.author === 'user' && post.kind === 'answer') ?? null;
+}
+
+function showPreviousAnswerControl(content, entry) {
+  const previous = previousAnswer(entry);
+  if (!previous) return;
+  const posts = Array.from(content.querySelectorAll('.uwi-thread > .uwi-post'));
+  const target = posts.find(post => post.dataset.postId === previous.id);
+  const header = posts.at(-1)?.querySelector('.uwi-post-header');
+  if (!header || !target) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button-secondary';
+  button.textContent = '前の自分の回答を読む';
+  button.addEventListener('click', () => {
+    target.tabIndex = -1;
+    target.focus({preventScroll: true});
+    target.scrollIntoView({block: 'start'});
+  });
+  header.append(button);
+}
+
 function renderDetailView(entry, part) {
   part('detail-filename').textContent = entry.filename;
   const status = part('detail-state');
@@ -202,6 +226,7 @@ function renderDetailView(entry, part) {
   }
   renderAttachmentReferences(content, entry);
   linkWiReferences(content, entry);
+  showPreviousAnswerControl(content, entry);
   renderMetadata(entry, part('detail-metadata'));
 }
 
@@ -227,7 +252,7 @@ export function setDetailMode(mode) {
   byId('answer-panel').hidden = !answering;
   byId('answer-panel').setAttribute('aria-label', report ? '報告の確認' : word === '返信' ? '返信' : '質問への回答');
   byId('answer-row').hidden = report && !thread;
-  byId('answer-input').placeholder = `${word}を入力`;
+  byId('answer-input').placeholder = previousAnswer(wiState.currentEntry) ? `新しい${word}を入力` : `${word}を入力`;
   byId('save-answer-button').textContent = `${word}を保存`;
   const answered = wiState.currentEntry?.answered === true;
   byId('answer-input').required = !answered && !report;
@@ -265,6 +290,10 @@ export function setDetailMode(mode) {
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
+  const whenIdle = byId('when-idle-button');
+  whenIdle.hidden = mutating || wiState.currentEntry?.kind !== 'awi' ||
+    !['inbox', 'hold'].includes(wiState.currentEntry.state);
+  whenIdle.textContent = wiState.currentEntry?.when_idle === true ? '後回しを解除' : '後回しにする';
   // 処理中の項目も、続けないと決めたユーザーが詳細から直接inboxへ戻せるようにする（所有はサーバーの保存で外れる）。 pyfltr: allow-comment
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
@@ -298,7 +327,7 @@ export function syncDetailMutationAvailability() {
     'edit-button', 'user-comment-button', 'delete-button',
     'save-entry-button', 'save-answer-button', 'save-next-answer-button', 'skip-answer-button', 'save-user-comment-button',
     'confirm-report-button', 'confirm-report-next-button',
-    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button',
+    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'when-idle-button',
     'confirm-adopt-button', 'confirm-reject-button'
   ]) {
     const button = byId(id);

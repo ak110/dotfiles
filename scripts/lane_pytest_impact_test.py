@@ -357,3 +357,17 @@ def test_tests_needing_the_project_environment_pass_under_the_run_command(
     counts = {key: sum(int(suite.get(key, "0")) for suite in suites) for key in ("tests", "failures", "errors", "skipped")}
     assert counts["tests"] > 0, counts
     assert counts["failures"] == counts["errors"] == counts["skipped"] == 0, counts
+
+
+def test_remote_record_timeout_requests_full_ci(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def timed_out(argv: list[str], **_kwargs: object) -> None:
+        raise subprocess.TimeoutExpired(argv, 600)
+
+    monkeypatch.setattr(lane_pytest_impact.process_tree, "run_with_timeout", timed_out)
+    with pytest.raises(lane_pytest_impact.FullRunRequired, match="600"):
+        lane_pytest_impact.download(tmp_path, {"pytest-root": (12, "abc")}, tmp_path / "records")
+    with pytest.raises(subprocess.TimeoutExpired):
+        lane_pytest_impact._run(["git", "ls-files"], cwd=tmp_path)
+    with pytest.raises(subprocess.TimeoutExpired) as error:
+        lane_pytest_impact.find_runs(tmp_path)
+    assert error.value.cmd[:3] == ["gh", "run", "list"]

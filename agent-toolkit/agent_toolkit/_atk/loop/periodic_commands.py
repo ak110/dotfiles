@@ -19,10 +19,11 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import config_repositories, config_settings
+from agent_toolkit._atk import config_repositories, config_settings, status_resources
 from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, report_history, snapshot, state_file
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import lease, process_loop_alerts, uwi_scan
@@ -208,6 +209,26 @@ def _review_audits(context: Context, report: _Report) -> None:
             report.outputs.append(_output(result))
 
 
+def _queue_status_failure(report: _Report, args: list[str], result: subprocess.CompletedProcess[str]) -> None:
+    try:
+        observed = children.json_output(result)
+    except ValueError:
+        report.reasons.append(_failure(args, result))
+        return
+    rows = observed.get("unconfirmed") if isinstance(observed, dict) else None
+    if isinstance(rows, list):
+        for row in rows:
+            if (
+                isinstance(row, dict)
+                and row.get("source") == "wi_queue"
+                and row.get("code") == status_resources.WI_QUEUE_LOCK_TIMEOUT
+            ):
+                report.reasons.append(f"atk {' '.join(args)}が失敗した（終了{result.returncode}、WIキューの共有ロック）")
+                report.outputs.append(json.dumps(row, ensure_ascii=False))
+                return
+    report.reasons.append(_failure(args, result))
+
+
 def _queue(context: Context) -> CommandResult:
     report = _Report()
     args = ["wi", "reconcile-remote"]
@@ -215,26 +236,36 @@ def _queue(context: Context) -> CommandResult:
         report.reasons.append(_failure(args, remote))
     args = ["status", "--pull", "--json"]
     status = _atk(context, args)
+    local_reference = None
     if status.returncode:
-        report.reasons.append(_failure(args, status))
+        _queue_status_failure(report, args, status)
     else:
         observed = children.json_output(status)
+        freshness = observed.get("freshness") or {}
+        if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:
+            local_reference = {
+                "wi_queue_revision": freshness.get("wi_queue_revision"),
+                "wi_fetch_at": freshness.get("wi_fetch_at"),
+                "wi_queue_lock": freshness.get("wi_queue_lock"),
+                "repositories": [
+                    {"target": row["target"], "local_ready_inbox": row.get("local_ready_inbox", [])}
+                    for row in observed["repositories"]
+                ],
+            }
         attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
         for label, rows in (("要対応", attention), ("未確認", observed["unconfirmed"])):
             if rows:
                 report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
-        idle = [
-            row
-            for row in observed["repositories"]
-            if row["waiting"] and row["live_lanes"] is not None and row["live_lanes"] < row["lane_limit"]
-        ]
-        if idle:
-            report.reasons.append(
-                "着手できる候補と空きレーンがある: " + "、".join(f"{row['target']} {row['waiting']}件" for row in idle)
-            )
+    if local_reference is not None:
+        if directives := snapshot.recovery_lines(context.directory):
+            report.reasons.append("臨時回復の判断か未取得がある")
+            report.outputs += directives
+        report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))
+        return report.result()
     entries = snapshot.scan_entries(context.notes)
     queue = snapshot.scan_queue(context.notes, context.now, entries)
+    observed_at = time.time()
     if entries is None or queue is None or queue["unassigned"] is None:
         report.reasons.append("キューかレーンの登録を読めない")
         return report.result()
@@ -251,9 +282,14 @@ def _queue(context: Context) -> CommandResult:
             report.outputs += lines
     if not queue["ready_inbox"]:
         _review_audits(context, report)
+    observed = queue.get("merge_wait_entries") if not (status.returncode or remote.returncode) else None
     if report.reasons:
-        report.outputs += snapshot.queue_lines(context.directory, queue, entries)
-    return report.result()
+        merge_line = snapshot.merge_wait_line(
+            queue, state_file.read(context.directory), observed_at, observed=observed is not None
+        )
+        report.outputs += snapshot.queue_lines(context.directory, queue, entries, merge_line)
+    result = report.result()
+    return dataclasses.replace(result, merge_wait={"at": observed_at, "entries": observed}) if observed is not None else result
 
 
 def _happened(context: Context, since: float) -> str | None:

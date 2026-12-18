@@ -117,8 +117,9 @@ verification = [
 ]
 
 [tool.agent-toolkit.lane-run]
-# atk run-script lane-runが、レビューの前と統合先を取り込んだ後に、このargvの末尾に統合先との分岐点のOIDを渡す。
-verification = ["uv", "run", "--frozen", "python", "scripts/lane_candidate.py"]
+# lane-runは{target_branch}を登録済みの統合先ブランチ名に置き換え、末尾に分岐点のOIDを渡す。
+verification = ["uv", "run", "--frozen", "python", "scripts/lane_candidate.py", "--target-branch", "{target_branch}"]
+verification-retry-exit-code = 75
 
 [tool.agent-toolkit.pick-wi-check]
 # `target-seconds`は本リポジトリを処理する1回の巡回の目標所要（3時間。`.claude/skills/develop-dotfiles/SKILL.md`「所要時間と完了条件」）。

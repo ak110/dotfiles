@@ -154,6 +154,7 @@ lazy from agent_toolkit._hooks.pretooluse.content_checks import (
 )
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
+lazy from agent_toolkit._hooks.pretooluse.pyfltr_arguments import short_static_file_warning
 lazy from agent_toolkit._hooks.pretooluse.role_definition_reads import subagent_definition_read_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _check_bash_atk_output_loss,
@@ -615,6 +616,8 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     ):
         if message := check(command):
             warnings.append(message)
+    if "--short-static" in command and (short_static := short_static_file_warning(command, cwd)):
+        warnings.append(short_static)
     if backup_warning := _warn_backup_copy_outside_temp(command, cwd):
         warnings.append(backup_warning)
     if search_warning := _check_bash_option_after_terminator(command, session_id, _agent_id.resolve_hook_agent_id(payload)):

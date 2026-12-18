@@ -45,6 +45,7 @@
 
 - 選定前に対象プロジェクトの横断同期・依存更新判定（同HEAD・ロックファイルなら再利用）とGitHubリポジトリの監査起動要否判定（`agent-toolkit:process-wi/references/audit.md`）を済ませる。
 - 優先順は通常時も空き枠待ち時も、(1)取り込み待ちのマージ用AWI（`agent-toolkit:implement/SKILL.md`）、(2)停止・遅延観測があり事象継続中の妨げ・効率低下不具合および削減根拠付きの枠消費削減WI、(3)最古の着手可能WIの順とする。
+  マージ用AWIは未割当の件数・最古・初回観測からの経過を状態とキュー再判定で読み、30分超過の通知（30分超の点検で現在も未割当なら再送される）を受けたら割当を判断する。
   検証の重さを理由に冷却期限を付けず、最古WIを入れられない時は`atk wi process-loop judgment selection`へ理由を残し、先行着手理由は`judgment lane-reason`にも残す。
 - 候補取得は一時スクリプトによる不整合を防ぐため`atk wi process-loop candidates --pull`を使い、取得失敗を候補0件と誤認しない。
   未確認分は`atk wi list --jsonl --state=processable --selection-candidates --target-repo=<絶対パス> --target-branch=auto --pull`を使う。
@@ -65,7 +66,8 @@
 ### 処理中に見つけた不良
 
 - 不良振り分けと横断分析は`agent-toolkit:process-wi/references/intake-and-scope.md`「処理中の取り込みと追加」に従う。
-- 改善点の採否はオーケストレーターが決め、`queue`または`efficiency`の契機で`atk run-script improvement-intake -- list`を照合して同一事象を束ね、`decide`で処置と根拠を記録する。
+- 改善点の採否はオーケストレーターが決め、`queue`または`efficiency`の契機で`atk run-script improvement-intake -- list --undecided`により未処置分を読む。
+  同一事象の処置済み受付があり得る場面だけ`--undecided`を外して全件確認し、同一事象を束ねて`decide`で処置と根拠を記録する。
   見送り時は最小調査後の`--status discarded --reason`。
   保存失敗伝言時だけ`capture`を使う。
 

@@ -74,25 +74,48 @@ def generate(request: PromptRequest) -> dict[str, Any]:
     return {"kind": request.kind, "prompt": prompt}
 
 
+def _request(parser: argparse.ArgumentParser, args: argparse.Namespace) -> PromptRequest:
+    guidance = "入力名の照会は --kind inputs <役割名>、要求JSONは --input <絶対パス> で渡す"
+    for option, values in (("--input", args.input), ("--kind", args.kind), ("--role", args.role)):
+        if values and len(values) != 1:
+            parser.error(f"{option}は1回指定する。{guidance}")
+    input_path = args.input[0] if args.input else None
+    kind = args.kind[0] if args.kind else None
+    named_role = args.role[0] if args.role else None
+    if input_path is not None:
+        if any(value is not None for value in (kind, named_role, args.positional_role)):
+            parser.error(f"--input と照会の引数は一方の形式を選ぶ。{guidance}")
+        if not input_path.is_absolute():
+            raise ValueError("--inputへ絶対パスを指定する")
+        return PromptRequest.model_validate_json(input_path.read_text(encoding="utf-8"))
+    if kind != "inputs":
+        parser.error(guidance)
+    if (named_role is None) == (args.positional_role is None):
+        parser.error(f"役割は位置引数か --role の一方に指定する。{guidance}")
+    return PromptRequest(kind="inputs", subagent_md_path=named_role if named_role is not None else args.positional_role)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
+        allow_abbrev=False,
         description=(
-            (__doc__ or "") + " 要求JSONのkindはinputs、initial、continuationから選ぶ。"
-            "inputsはsubagent_md_pathに役割名か役割文書の絶対パスを指定し、入力名と説明の契約・節を確認する。"
+            (__doc__ or "") + " 入力名と説明の所在は --kind inputs <役割名> か --role <役割名> --kind inputs で確認する。"
+            "役割名の代わりに役割文書の絶対パスも使える。要求JSONではkindをinputs、initial、continuationから選ぶ。"
+            "要求JSONのinputsはsubagent_md_pathに役割名か役割文書の絶対パスを指定する。"
             "initialはsubagent_md_pathと任意のextra_paramsを指定する。"
             "continuationはsession_idまたはhistory_fileの一方を指定し、instructionとextra_params、またはpromptを指定する。"
             "session_idとhistory_fileは併用できず、保持済みの役割があるcontinuationへsubagent_md_pathは指定できない。"
             "CI表の検索ではhistory_fileに保存された絶対cwdを使う。cwdを持たないか空の記録は対象作業ツリーから呼び出す。"
             "このCLIは委譲先を起動しない。initialとcontinuationはstartまたは既存の委譲手段へ渡す本文を返す。"
-        )
+        ),
     )
-    parser.add_argument("--input", type=pathlib.Path, metavar="PATH", required=True, help="要求JSONの絶対パス")
+    parser.add_argument("--input", action="append", type=pathlib.Path, metavar="PATH", help="要求JSONの絶対パス")
+    parser.add_argument("--kind", action="append", metavar="inputs", help="引数で入力名を照会する")
+    parser.add_argument("--role", action="append", metavar="ROLE", help="入力名を調べる役割名か役割文書の絶対パス")
+    parser.add_argument("positional_role", metavar="ROLE", nargs="?", help="--role の代わりに指定する役割")
     args = parser.parse_args(argv)
     try:
-        if not args.input.is_absolute():
-            raise ValueError("--inputへ絶対パスを指定する")
-        request = PromptRequest.model_validate_json(args.input.read_text(encoding="utf-8"))
-        result = generate(request)
+        result = generate(_request(parser, args))
     except (OSError, ValueError) as error:
         print(
             json.dumps(

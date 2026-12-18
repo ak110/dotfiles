@@ -131,7 +131,7 @@ Codexの起動形は`agent-toolkit:host-codex`の`start_submit`と`start_status`
 ### `<役割名>.parent.md`を持つ委譲の起動
 
 委譲先本文の先読みによるコンテキスト浪費を防ぎつつ契約どおりに起動するため、呼び出し元の起動契約（共有の`<役割名>.parent.md`または手順書内の契約節）を全文読んで前提・入力・検収をそろえ、相手の`<役割名>.subagent.md`は起動準備で開かない。
-入力仕様の照会が要る場面では要求JSON`{"kind": "inputs", "subagent_md_path": "<役割名>"}`を`atk run-script delegation-prompt -- --input <要求JSONの絶対パス>`へ渡す。
+入力名と説明の所在を確かめる場面では、相手の`<役割名>.subagent.md`を開かずに`atk run-script delegation-prompt -- --kind inputs <役割名>`を実行する。
 `start`には契約が定める`cwd`、役割名の`subagent_md_path`、宣言済み入力だけの`extra_params`を渡し、`mode`は省略し、`model_type`と`whole_contract_path`は契約が案内する場面で渡す。
 `extra_params`の値にも`未検証`の明記、`forwarded-user-input`の標識、絶対パスを適用する。
 
@@ -251,19 +251,22 @@ Codexの起動形は`agent-toolkit:host-codex`の`start_submit`と`start_status`
 3. 候補選定の前に`agent-toolkit:delegate/references/model-reputation.md`を読み、精度・手戻り・支出・失効・納期を比べて工程ごとの候補順を組む。
    - Codex向きの小修正や調査は週前半で残量5%でも枯渇まで活用し、品質不足が確認されたSolは候補へ戻さない。
      リセット権の行使と温存は`agent-toolkit:delegate/roles/allocation-review.subagent.md`手順4の前提で判断する（初回と温存変更時はサーバーが`allocation-reset-check`を起動する）。
-   - Claudeは手動利用・オーケストレーター・重要工程の余力を守るため取り置きを保ちつつ、`chores`（先頭Sonnet）と`chores_fast`のSonnet・Haikuは制限外として活用する。
-     `demand.claude`の見積もりと従量予算の余力を照らし、従量で賄える場面だけ週枠を上限まで消費してよい（共通週枠の内数であるFable枠は二重加算しない）。
-   - agyはGemini系（特典キー登録環境ではサブスク枯渇後に特典利用可）とClaude系を系統別に判断し、他枠枯渇時の並行数維持や日本語執筆に活かす。
+   - 5時間枠のある契約（Claude Teamなど）では5時間枠が消費速度を抑えるためサブスクリプションの週次枠を取り置かず、5時間枠ごとに使い切る並行数で委譲する。
+     週次枠が尽きて従量課金だけになってから従量週予算に対してペース配分する。
+   - 5時間枠の無い契約では手動利用・オーケストレーター・重要工程の余力を守るため他工程ではClaude候補を後ろへ並べる（判断に載せない既定系列も起動時に末尾へ補われるため候補から外せない）。
+     `chores`（先頭Sonnet）と`chores_fast`のSonnet・Haikuは制限外として活用し、`demand.claude`の見積もりと従量予算の余力を照らして従量で賄える場面だけ週枠を上限まで消費してよい（共通週枠の内数であるFable枠は二重加算しない）。
+   - agyはGemini系（特典キー登録環境ではサブスク枯渇後に特典利用可）とClaude系（判断に載せなくても既定系列の末尾へ補われる）を系統別に判断し、他枠枯渇時の並行数維持や日本語執筆に活かす。
    - 期限の近いクレジットや締切優先の重要修正では従量課金を上位候補に選べ、共有残額は確認できた範囲だけを使う。
 4. `submission_schema`に従い`claim`と`decision`をJSONへ保存し、`atk config allocation commit --decision-file <ファイル>`で反映する。
    工程別`candidates`は配布版`config_settings.py`の`MODEL_DEFAULTS`と`usage_control.py`の`_family`に照らして既定系列から並べ、一時枯渇した候補は回復後に使えるよう末尾へ回す（特典起動できるGemini系agyを除く）。
    `limits`（Claudeの待機は`always`）と`concurrency`、`reason`、`next_review_at`（次の回復・失効・締切と30分後の早い方）を入れて保存応答を確かめる。
 
-Claude週次枠のペース保護は、次回リセット前に尽きる見込みでも従量予算の残りや他エンジン候補で継続できる間は起動を止めず、継続手段がない場面でだけ新規作業の起動を後回しにする。
+Claude週次枠のペース保護はサブスクリプション週次枠を取り置かず、次回リセット前に尽きる見込みでも従量予算の残りや他エンジン候補で継続できる間は起動を止めない。
+5時間枠のある契約では継続手段がなくても週次の見込みでは止めず、5時間枠の無い契約で継続手段がない場面だけ新規作業の起動を後回しにする。
 着手済み作業の仕上げ（後任、実行レビュー、指摘修正と再レビュー、公開担当とその子、期間配分の見直し）を途中で止めると既に使った枠と時間が無駄になる。
 `start`の`claude_quota_override`または`atk run-script lane-run`の`--quota-override`へ理由を渡して仕上げまで進める（枠枯渇を防ぐため新規WIの実装や新規依頼には使わず通常の候補選定に従う）。
 
-ペース保護の後回しがユーザー依頼の作業や選定済みWIを止めており、後続作業への温存より今進める方が有益と判断した場面（ユーザーが残枠消費を指示した場面を含む）では保護を外す。
+ペース保護が働く5時間枠の無い契約で、後回しがユーザー依頼の作業や選定済みWIを止めており、後続作業への温存より今進める方が有益と判断した場面（ユーザーが残枠消費を指示した場面を含む）では保護を外す。
 ユーザーへ確認せず`atk config temporary set claude_weekly_reserve off --until <次回リセットの時差付き日時>`で次回リセットまで解除する。
 期限は`atk config usage --json`の対象アカウント週次枠（`weekly_all`か`seven_day`）の`resets_at`から求める（次回リセットを超える期限は承認対象）。
 作業終了後は他の一時指定を消さないようキー名を明示して`atk config temporary clear claude_weekly_reserve`で戻し、理由・期限・戻した時刻を報告する。

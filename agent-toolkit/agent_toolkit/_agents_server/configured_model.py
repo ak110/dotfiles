@@ -115,8 +115,8 @@ def claude_quota_block(
 
     古い観測を取り直すのは起動時だけ。
 
-    上限到達ではいつも止める。次回リセットより前に尽きる見込みの時は、尽きた後に続ける手段がなく、
-    着手済みの作業を仕上げる起動でもない時だけ止める。サブスクリプションの週次枠は取り置かない。
+    上限到達ではいつも止める。次回リセットより前に尽きる見込みの時は、5時間の枠のある契約ではなく、
+    尽きた後に続ける手段もなく、着手済みの作業を仕上げる起動でもない時だけ止める。サブスクリプションの週次枠は取り置かない。
     `finishing`・`manager_start_lifecycle.FINISHING_LAUNCH`・`claude_quota_override`のどれかが、
     着手済みの作業を仕上げる起動を表す。
     """
@@ -132,11 +132,13 @@ def claude_quota_block(
         return None
     if decision.reason == "pace":
         finishing = finishing or FINISHING_LAUNCH.get() or bool((CLAUDE_QUOTA_OVERRIDE.get() or "").strip())
-        if finishing or continuation_available(model_type):
+        five_hour = claude_quota_guard.has_five_hour_window()
+        if finishing or five_hour or continuation_available(model_type):
             _LOG.info(
-                "claude_quota_pace_pass 尽きる見込みでも起動を止めない used=%s finishing=%s forecast=%s",
+                "claude_quota_pace_pass 尽きる見込みでも起動を止めない used=%s finishing=%s five_hour=%s forecast=%s",
                 window.get("used_percent"),
                 finishing,
+                five_hour,
                 prediction.kind,
             )
             return None

@@ -85,6 +85,7 @@ Remote Control接続での猶予通知と解除後のturnの対応付けは[audi
 区切りは3段で広げた。
 第1段は対話メイン、第2段はagents_serverの委譲先とオーケストレーター、第3段はホストの組み込みの子（Claude Codeの`Agent`とCodexの`spawn_agent`で起動した子）を対象とする。
 境界は`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`（385k）で、オーケストレーターだけは`ORCHESTRATOR_BOUNDARY_TOKENS`（280k）を使う。
+Codexは別の値を使う（下の「Codexの単価が上がる手前の区切り」）。
 値の理由は[design-process-loop-llm-orchestrator.md](design-process-loop-llm-orchestrator.md#交代)にある。
 
 WI `20261203-111301-001.md`の第2段で、区切りの通知と同じ使用量の読み方（`context_usage_record.py`）を委譲先とオーケストレーターへ広げた。
@@ -112,13 +113,13 @@ turnの途中で上限を越えて安全網まで伸びたときは、ホスト�
 
 | 会話類型 | 使用量の取得元 | 判定の時機と処置 | ホストの安全網 |
 | --- | --- | --- | --- |
-| Claude Code・Codexの対話メイン | その会話の記録（第1段） | PostToolUseの通知。明示圧縮 | 配布設定の500k（Claude Code 2.1.337の手元の記録では約467kで自動圧縮） |
+| Claude Code・Codexの対話メイン | その会話の記録（第1段） | PostToolUseの通知。明示圧縮 | Claude Codeは配布設定の500k（2.1.337の手元の記録では約467kで自動圧縮）、Codexは配布設定の265k |
 | agents_serverのClaude委譲先 | その会話の記録。SDKのhookは`agent_id`を持たずメインの文脈として通知が届く | 同上の時機。`context_handoff`で返して交代 | `setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（2026年12月9日の集計で発動を確認） |
-| agents_serverのCodex委譲先 | そのthreadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上 | `config.toml`の`model_auto_compact_token_limit`（App Serverでの発動は未観測） |
+| agents_serverのCodex委譲先 | そのthreadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上。境界は230k（「Codexの単価が上がる手前の区切り」） | `config.toml`の`model_auto_compact_token_limit`（265k。App Serverでの発動は12月13日に500kで観測） |
 | process-loopのオーケストレーター | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexはそのturnの`thread/tokenUsage/updated`） | スーパーバイザーがturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
 | Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
 | Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。ユーザーやプロジェクトのエージェント定義（`.claude/agents/`）の`autoCompactWindow`は窓を下げるだけで、プラグインのエージェントの定義では無視される |
-| Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録。`token_usage_record`は`thread_id`が子の行だけを使う。`token_count`はthreadの欄を持たず、子自身の記録にある行をそのまま使う。`token_usage_record`の行の`session_id`とhookの`session_id`は、どちらも親の会話IDである | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にしたときだけモデルの既定へ戻る（既定は無効） |
+| Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録。`token_usage_record`は`thread_id`が子の行だけを使う。`token_count`はthreadの欄を持たず、子自身の記録にある行をそのまま使う。`token_usage_record`の行の`session_id`とhookの`session_id`は、どちらも親の会話IDである | 同上。`turn_id`は子のturn。境界は230k | 親の`model_auto_compact_token_limit`（配布設定の265k）を継ぐ。機能`subagent_default_context_limits`を有効にしたときだけモデルの既定へ戻る（既定は無効） |
 
 手動照会は会話IDから記録を検索した。
 PostToolUseは同じ境界で判定する。
@@ -127,6 +128,29 @@ PostToolUseは同じ境界で判定する。
 通知がなくても境界未到達とは限らない。
 手動照会の撤去はホストの自動圧縮を変更しない。
 未対応の行は合格扱いにしない。
+
+### Codexの単価が上がる手前の区切り
+
+OpenAIの単価は、1応答の入力が272k（`context_policy.CODEX_LONG_CONTEXT_TOKENS`。`model_pricing`の`long_after`と試験でそろえる）を超えると入力が2倍、出力が1.5倍になる。
+2026年12月13日11時〜18日17時のeuryaleでは、Codex（gpt-6.3-astra）の費用4,109ドルのうち、入力が272kを超えた6,950応答（全体の18%）が2,063ドルを占めた。
+費用の83%はキャッシュ読み取りで、会話の大きさがそのまま費用になっていた。
+費用の大きい委譲先は385kの区切りの通知を受けた後も「この会話で終えられる」と判断して続け、ホストの自動圧縮（500k）まで約200応答を重ねていた。
+
+そこで、Codexの区切りを次のとおり下げる。
+
+- Codexの会話は、対話のメインも委譲先・組み込みの子・オーケストレーターも、区切りの通知を`CODEX_BOUNDARY_TOKENS`（230k）で出す。
+  文面に単価が2倍になる理由を書き、委譲先と子には返却を書くだけで終わる場合を除き引き継がせる。
+  オーケストレーターの区切りを待たずに交代させる上限は`CODEX_ROTATION_CEILING_TOKENS`（255k）にする。
+- Codexの配布設定の`model_auto_compact_token_limit`を`CODEX_FALLBACK_TOKENS`（265k）にする（`scripts/sync_generated_files.py`が生成する）。
+  区切りでの処置が機能しなかったときの安全網で、単価が上がる前に圧縮する。
+  対話も同じ値にすることは、2026年12月18日にユーザーが選んだ（[Codexのコンテキスト長設定](concepts-codex-context.md#codexのコンテキスト長設定)）。
+- 同じ期間の記録（486会話）では、起動直後の会話は中央値約22k、自動圧縮の直後は約66k、1応答の増分は平均約1.1kだった。
+  265kで圧縮しても5日で49回、圧縮の間は中央値約260応答で、圧縮が作業を頻繁に止めることはない見込みである。
+- 同じ期間の記録で、区切りLで会話を100kへ縮めたとして見積もると、Lが230kのとき4,109ドルが約2,556ドルになる。
+  Proの枠でも272k超を2倍に数えるかは確かめられていない（OpenAIの資料はEnterprise・Eduに割増がないことだけを明記）。
+  2倍に数えない場合でも、3,088ドルが約2,556ドルになる見込みである。
+- Claude Haiku 5.5も100k超で単価が上がるが、同じ期間の費用は0.52ドルで、対象にしない。
+- 効果は、反映後の同じ集計で、Codexの応答のうち入力が272kを超えた応答の費用の割合で確かめる。
 
 ### 組み込みの子（第3段）
 
@@ -169,6 +193,7 @@ hookの入力の組み立てはcodex-cli 0.174.0のソース（タグ`rust-v0.17
   設定の生成結果とテストの一致は、この目的の達成を表さない。
   2026年10月23日に、条件付きの問いを条件の観測なしに採って削除し、11月1日のユーザーの指摘で戻した。
 - 区切りでの処置は平均の処置点を400k前後とする。
+  Codexの会話は、単価の境界の手前に下げる（「Codexの単価が上がる手前の区切り」）。
   2026年12月4日のユーザーの是正で、ホストが作業の途中に強制圧縮する方針を改めた後の判断である。
   400kは、2026年11月23日のユーザーの指示で強制圧縮の境界をそろえた値を引き継ぐ。
   初期境界は、以前の境界350kに対し実際の処置が約365kだった1件を手掛かりに、400kから上振れの15kを引いて選んだ。

@@ -218,7 +218,7 @@ async def test_public_service_preserves_scoped_launches_across_nested_conversati
             self.sessions.pop(session.session_id)
             session.session_id = uuid.uuid4().hex
             self.sessions[session.session_id] = session
-            session.model_output_observed = True
+            session.observe_model_output()
             if limit == ("codex", "subscription"):
                 session.codex_model_provider = session.codex_subscription_provider = "openai"
             elif limit == ("claude", "subscription"):

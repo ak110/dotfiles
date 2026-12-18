@@ -75,7 +75,7 @@ class _WindowsAccessDenied(PermissionError):
 class _RegisteredBackend(agents_server_support.FakeBackend):
     async def start(self, *args: Any, **kwargs: Any) -> server_state.SessionState:
         session = await super().start(*args, **kwargs)
-        session.model_output_observed = True
+        session.observe_model_output()
         session.publish_registry = True
         return session
 

@@ -39,7 +39,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.wi import formatters, lease, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import delegated_session, display_time
+from agent_toolkit._common import delegated_session, display_time, storage_locations
 from agent_toolkit._common import private_notes as notes_location
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -176,7 +176,10 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
         pass
     print(claude_guard_line(time.time()))
     if private_notes is not None:
-        print_throughput(private_notes, time.time())
+        now = time.time()
+        print_throughput(private_notes, now)
+        queue = snapshot.scan_queue(private_notes, now, snapshot.scan_entries(private_notes), include_backlog=False)
+        print(snapshot.merge_wait_line(queue, state, now))
     print(intake_status.display_line())
     print(f"記録: {directory}")
 
@@ -714,7 +717,7 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def cmd_judgment(args: argparse.Namespace) -> int:
+def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> int:
     if args.field == "report":
         if not args.file or not args.checked_at or args.directive_id is not None or args.replace_id is not None:
             raise ValueError("reportは--checked-atと--fileだけを指定する")
@@ -753,11 +756,17 @@ def cmd_judgment(args: argparse.Namespace) -> int:
             return USAGE_ERROR
         try:
             values = selection.parse_input(args.file.read_text(encoding="utf-8"))
-            written, removed = selection.judge(runner.root(), _own_session(), values)
+            notes = None
+            if any(value.startswith("後回し") for value in values.values()) or selection.has_pending_mark(runner.root()):
+                judgment.require_current(runner.root(), _own_session())
+                notes = wi_sync.ensure_environment(storage_locations.home() if home is None else home)
+            written, removed, reasons = selection.judge(runner.root(), _own_session(), values, private_notes=notes)
         except selection.InvalidInput as error:
             outcome.report_failure(str(error), next_action=error.next_action)
             return USAGE_ERROR
         outcome.report_success(f"選定の判断を{written}件記録し、{removed}件を消した。atk wi process-loop candidatesの表に載る")
+        for name, reason in reasons.items():
+            print(f"{name}: 判断を記録。{reason}。")
         return 0
     if args.file is not None or args.checked_at is not None:
         raise ValueError("--fileはreportとselection、--checked-atはreportだけに使う")

@@ -33,7 +33,8 @@
 UWIはスレッド形式で保存され、ユーザーの投稿は質問だけでも回答扱いとなって依存AWIの待ちを解くため、状態に応じて次の3操作を使い分ける（投稿本文は見出しなしの会話文とし、1件目置換の`atk wi edit --body-file`は後続投稿ゼロの報告差し替えだけに限定する）。
 
 - **聞き直し**: 判断をまだ待つ時は`atk wi reply <UWI> --question-file <JSON絶対パス>`（`question`・`choices`・`reason`・`verification`・`body`のみ）で投稿して回答待ちへ戻し、新問いへの新しい回答を承認の基準とする。
-- **返事**: 判断確定後の質問回答や待機不要の経過連絡は`atk wi reply <UWI> --body-file <本文絶対パス>`で投稿する。
+- **返事**: 判断確定後の質問回答や待機不要の経過連絡は`atk wi reply <UWI> --body-file <本文絶対パス>`で投稿する（現在の回答待ち・回答済み状態を保つ）。
+  以前の説明を訂正するときはその発言を短く引用して正しい内容を同スレッドで返し、問いや承認範囲も変わるときは訂正を背景に添えて聞き直す。
 - **閉じる**: `atk wi adopt <UWI> --reply "<最後の一言>"`（または`reject`、旧形式UWIのみ`--note`）に`--answer-dispositions`を添えて閉じる。
   スレッド状態の判定仕様は`agent-toolkit:manage-wi/references/answer-transitions.md`「スレッド形式の判定と通知」に従う。
 

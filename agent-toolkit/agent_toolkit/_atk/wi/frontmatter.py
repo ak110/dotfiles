@@ -7,6 +7,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_LEASE_KEY,
     WI_OWNER_KEY,
     WI_STATE_PROCESSING,
+    WI_WHEN_IDLE_KEY,
 )
 from agent_toolkit._common import frontmatter
 from agent_toolkit._common.frontmatter import normalize_newlines
@@ -20,7 +21,7 @@ __all__ = [
     "write_entry_text",
 ]
 
-_TYPED_KEYS = frozenset({"queue_schedule"})
+_TYPED_KEYS = frozenset({"queue_schedule", WI_WHEN_IDLE_KEY})
 _RETIRED_KEYS = frozenset({"hold_record"})
 """撤去した付随の記録。保存のたびに除き、既存の項目からも消えるようにする。  pyfltr: allow-comment"""
 

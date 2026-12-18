@@ -53,16 +53,22 @@ def delivered_reports(journal: Iterable[Mapping[str, Any]], supervisor_directory
     return dict(reports)
 
 
+def worker_identity(payload: dict[str, Any]) -> tuple[str | None, str] | None:
+    """レーン担当が起動された時点のスーパーバイザーとレーンを返す。 pyfltr: allow-comment"""
+    info = released_source(payload)
+    if not isinstance(info, dict) or info.get("task_role") != "exec.subagent.md" or not isinstance(info.get("prompt"), str):
+        return None
+    try:
+        lane = task_documents.task_prompt_inputs(info["prompt"]).get("レーン識別子")
+    except ValueError:
+        return None
+    return (recorded_owner_root(payload) or recorded_owner_root(info), lane) if lane else None
+
+
 def belongs_to_lane(sender: str, supervisor: str, lane: str) -> bool:
     path = session_registry.registry_directory() / f"{sender}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except OSError, UnicodeError, ValueError:
         return False
-    if not isinstance(payload, dict) or not supervisor:
-        return False
-    info = released_source(payload)
-    if not isinstance(info, dict) or info.get("task_role") != "exec.subagent.md" or not isinstance(info.get("prompt"), str):
-        return False
-    owner = recorded_owner_root(payload) or recorded_owner_root(info)
-    return owner == supervisor and task_documents.task_prompt_inputs(info["prompt"]).get("レーン識別子") == lane
+    return bool(supervisor) and isinstance(payload, dict) and worker_identity(payload) == (supervisor, lane)

@@ -1,5 +1,4 @@
 import asyncio
-import inspect
 import json
 import os
 import pathlib
@@ -135,11 +134,7 @@ def test_windows_known_folders_use_isolated_overrides(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(windows, "_RESOLVE_WIN_FOLDER", reject_host_folder)
     with pytest.MonkeyPatch.context() as scoped:
-        apply_fixture = typing.cast(
-            typing.Callable[[pathlib.PurePath, pytest.MonkeyPatch, str], None],
-            inspect.unwrap(isolation.isolate_development_state),
-        )
-        apply_fixture(root, scoped, "")
+        isolation.apply_development_state_isolation(typing.cast(pathlib.Path, root), scoped, "")
         directories = windows.Windows("probe", appauthor=False)
         for name in ("user_config_dir", "user_data_dir", "user_state_dir", "user_cache_dir", "site_data_dir"):
             assert pathlib.PureWindowsPath(getattr(directories, name)).is_relative_to(root), name
@@ -384,7 +379,6 @@ def test_child_platformdirs_resolves_inside_isolation(tmp_path: pathlib.Path) ->
         capture_output=True,
         text=True,
         check=True,
-        timeout=30,
     )
     assert all(pathlib.Path(value).is_relative_to(tmp_path) for value in json.loads(result.stdout))
 

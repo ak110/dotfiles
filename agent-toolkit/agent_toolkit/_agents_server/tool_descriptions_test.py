@@ -84,6 +84,15 @@ async def test_mcp_introductions_distinguish_handoff_from_fresh_start() -> None:
 
 
 @pytest.mark.asyncio
+async def test_mcp_input_guidance_points_to_the_role_input_command() -> None:
+    tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
+    example = "atk run-script delegation-prompt -- --kind inputs <役割名>"
+    for tool_name, parameter in (("start", "extra_params"), ("send_message", "instruction"), ("send_message", "extra_params")):
+        guidance = tools[tool_name].input_schema["properties"][parameter]["description"]
+        assert example in guidance
+
+
+@pytest.mark.asyncio
 async def test_shared_mcp_does_not_designate_a_conversation_delivery_tool() -> None:
     tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
     description = tools["send_to_user"].description
