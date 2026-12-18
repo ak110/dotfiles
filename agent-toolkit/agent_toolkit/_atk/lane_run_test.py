@@ -241,22 +241,58 @@ def test_sonnet_gets_one_more_fix_by_opus(lane: _Lane) -> None:
 _CHECKED = """\
 import pathlib, sys
 with pathlib.Path({log!r}).open("a") as stream:
-    print(sys.argv[1], file=stream)
+    assert sys.argv[1] == "main", sys.argv
+    print(sys.argv[2], file=stream)
 value = pathlib.Path("src/first.py").read_text()
 print("値:", value)
 raise SystemExit(value == "fail\\n" or pathlib.Path("broken").exists())
 """
 
 
-def _require_verification(lane: _Lane) -> pathlib.Path:
+def _require_verification(lane: _Lane, *, retry_code: int | None = None) -> pathlib.Path:
     """統合の前の検証を定めたプロジェクトにし、検証が受けたOIDの記録先を返す。  pyfltr: allow-comment"""
     log, script = lane.root / "verified.txt", lane.root / "candidate.py"
     script.write_text(_CHECKED.format(log=str(log)), encoding="utf-8")
-    policy = f"{_VERIFICATION}[tool.agent-toolkit.lane-run]\nverification = {json.dumps([sys.executable, str(script)])}\n"
+    verifiers = [sys.executable, str(script), "{target_branch}"]
+    policy = f"{_VERIFICATION}[tool.agent-toolkit.lane-run]\nverification = {json.dumps(verifiers)}\n"
+    if retry_code is not None:
+        policy += f"verification-retry-exit-code = {retry_code}\n"
     (lane.flow.repo / "pyproject.toml").write_text(policy, encoding="utf-8")
     git_repository.commit_all(lane.flow.repo, "統合の前の検証を足す")
     git_repository.run_git(lane.worktree, "merge", "--quiet", "--ff-only", "main")
     return log
+
+
+@pytest.mark.parametrize(
+    ("model", "retry", "status"),
+    [("opus", True, 75), ("sonnet", True, 75), ("opus", False, 75), ("opus", False, 2), ("sonnet", False, 3)],
+)
+def test_pending_verification_retries_the_same_candidate_only_when_configured(
+    lane: _Lane, model: str, retry: bool, status: int
+) -> None:
+    _require_verification(lane, retry_code=75 if retry else None)
+    script = lane.root / "candidate.py"
+    pending = lane.root / "pending"
+    pending.touch()
+    script.write_text(
+        f"from pathlib import Path\nif Path({str(pending)!r}).exists(): raise SystemExit({status})\n"
+        + script.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    lane.respond(_RESEARCH, lane.work(), _PASS if retry else _OVER_BUDGET)
+    code, out = lane.run(model=model)
+    assert code != 0
+    blocker = _report(out).blocker
+    assert blocker is not None
+    if not retry:
+        assert "工程: repair。" in blocker.detail and len(lane.calls()) == 3
+        return
+    assert "工程: verify。" in blocker.detail and "同じHEAD" in blocker.detail
+    assert len(lane.calls()) == 2 and lane.statuses()[-1] == ("verify", "failed")
+    pending.unlink()
+    code, out = lane.run(model=model)
+    assert code == 0, out
+    assert len(lane.calls()) == 3 and ("repair", "done") not in lane.statuses()
 
 
 def test_required_verification_is_repaired_before_review(lane: _Lane) -> None:
