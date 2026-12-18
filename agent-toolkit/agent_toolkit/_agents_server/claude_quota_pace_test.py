@@ -191,3 +191,29 @@ def test_payg_counts_only_while_the_weekly_budget_remains(monkeypatch, budget, a
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
     monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "opus[1m]", "medium")])
     assert configured_model.continuation_available("execute") is available
+
+
+@pytest.mark.parametrize("codex_permitted", [True, False])
+def test_other_engine_counts_even_if_the_decision_lists_only_claude(monkeypatch, codex_permitted) -> None:
+    """判断がオーケストレーターの候補をClaudeだけにしても、補われた既定のCodexを続ける手段に数える。  pyfltr: allow-comment
+
+    Codexを許可していなければ補わず、続ける手段にも数えない。
+    """
+    from agent_toolkit._atk import config_resolution
+
+    monkeypatch.setattr(
+        config_resolution,
+        "_usable_user_candidates",
+        lambda _stage, value, _kind: ",".join(
+            raw for raw in value.split(",") if codex_permitted or not raw.startswith("codex:")
+        ),
+    )
+
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_a, **_kw: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
+    )
+    monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: "claude:opus[1m]/medium")
+    monkeypatch.setattr(configured_model, "_engine_pass1_available", lambda engine, _model_type: engine == "codex")
+    assert configured_model.continuation_available("orchestrate") is codex_permitted

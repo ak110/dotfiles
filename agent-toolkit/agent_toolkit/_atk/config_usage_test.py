@@ -129,11 +129,15 @@ def test_quota_observations_do_not_change_candidate_order(
         setting_signature="unknown",
         active_seconds=0,
     )
-    assert config.parse_unresolved_model_candidates(stage) == [
+    candidates = config.parse_unresolved_model_candidates(stage)
+    assert candidates[:3] == [
         ("claude", "opus", "high"),
         ("codex", "sol", "low"),
         ("claude", "sonnet", "medium"),
     ]
+    # 初回候補だけは、欠けた既定の系列のうちこの環境で使えるagyの候補を指定の後ろに補う。  pyfltr: allow-comment
+    added = candidates[3:]
+    assert (not added) if override == "environment" else (added and all(engine == "agy" for engine, *_ in added))
 
 
 def test_usage_refresh_displays_observed_quota_and_reset_inventory(

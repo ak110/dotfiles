@@ -397,7 +397,7 @@ def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
     assert shown_a["example.test/team/added"]["edit"] == "awi"
     # 編集項目から外した工程別モデルの保存値も共有設定へ移し、初回候補の参考値として読める。  pyfltr: allow-comment
     assert config_resolution.stage_model_candidates("review") == (
-        "claude:sonnet/medium,agy:gemini-4-hydrogen/medium",
+        "claude:sonnet/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium",
         "initial",
     )
 
