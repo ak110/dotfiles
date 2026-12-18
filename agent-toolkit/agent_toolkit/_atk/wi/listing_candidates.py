@@ -9,6 +9,7 @@ from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import branches as _wi_branches
+from agent_toolkit._atk.wi import deferred_merge
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import readiness as _wi_readiness
@@ -40,7 +41,13 @@ class RepositorySnapshot:
 
     @property
     def candidates(self) -> tuple[_wi_entries.EntryRecord, ...]:
-        return selection_candidates(self.entries, self.readiness)
+        return tuple(
+            entry
+            for entry in selection_candidates(self.entries, self.readiness)
+            if not deferred_merge.obsolete(
+                self.repository.worktree, entry[2], entry[3], entry[4], base_branch=self.repository.branch
+            )
+        )
 
     @property
     def has_work(self) -> bool:

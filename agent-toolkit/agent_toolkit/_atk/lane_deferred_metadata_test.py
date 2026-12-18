@@ -127,7 +127,8 @@ def test_finalize_observation_before_both_handoffs(
     work = pathlib.Path(record["worktree"])
     (work / "observed.txt").write_text("済\n", encoding="utf-8")
     head = git_repository.commit_all(work, f"延期成果\n\nWI: {_WI}")
-    git_repository.run_git(work, "branch", _BRANCH, head)
+    if not already_integrated:
+        git_repository.run_git(work, "branch", _BRANCH, head)
     wi_entry_files.append_observation_resume(notes, _WI, head)
     with wi_path.open("a", encoding="utf-8") as output:
         output.write(f"- 観測できる最も早い時刻: {_WAIT}\n")
@@ -400,3 +401,35 @@ def test_replay_old_finalization_only_with_original_owned_observation(
     code, again, stderr = _invoke(capsys, *args)
     assert code == 0 and again == replay, stderr
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_head
+
+
+def test_selection_and_new_allocation_recheck_deleted_merge_branch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="統合済みの実装")
+    selected = tmp_path / "selection.yaml"
+    _integration_selection(selected, monkeypatch, repo)
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
+    head = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", head)
+    git_repository.run_git(repo, "branch", "--set-upstream-to", "origin/main", "main")
+    notes = tmp_path / "notes"
+    wi = wi_entry_files.entry_path(notes, _WI)
+    wi.write_text(
+        _own(wi.read_text(encoding="utf-8").replace("source: test", f"source: test\nmerge_branch: {_BRANCH}")), encoding="utf-8"
+    )
+    wi_entry_files.append_observation_resume(notes, _WI, head)
+    original = wi.read_bytes()
+    git_repository.init_repository(notes, initial_branch="main", commit_message="観測待ち")
+    assert _WI not in _listed(capsys, tmp_path, "--selection-candidates")
+    code, _record, error = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
+    )
+    assert code != 0 and "統合済みで観測だけが残る" in error
+    assert wi.read_bytes() == original
+    git_repository.run_git(repo, "update-ref", f"refs/remotes/origin/{_BRANCH}", head)
+    assert _WI in _listed(capsys, tmp_path, "--selection-candidates")
+    code, _record, error = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
+    )
+    assert code == 0, error
