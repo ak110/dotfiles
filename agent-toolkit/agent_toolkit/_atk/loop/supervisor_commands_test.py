@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._atk.loop import periodic, supervisor_commands
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState
+from agent_toolkit._atk.loop.supervisor_records import IN_TURN_RETRY_SECONDS, CommandResult, CommandState
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
 
 _COMMANDS = [job for job in periodic.JOBS if job.command]
@@ -173,24 +173,26 @@ def test_threshold_triggers_one_fresh_recheck_even_with_routine_queue_waiting(
         True, "再確認の通常出力", merge_wait={"at": after, "entries": ready if still_unassigned else {}}
     )
     reconnected = sv.Supervisor(tmp_path / "supervisor", ops)
+    ops.status[orchestrator] = "running"
+    ops.replies = ["steered"]
+    previous_wake = reconnected.state.last_wake_at
     reconnected.step(after + 1, "gen-1")
     waiting = [item for item in reconnected.state.pending if item.get("periodic") == "queue"]
     (routine,) = waiting
     assert not routine.get("urgent")
     assert "通常のキュー再判定" in pathlib.Path(routine["body"]).read_text(encoding="utf-8")
-    alerts = [item for item in reconnected.state.pending if item.get("merge_wait")]
-    assert len(alerts) == int(still_unassigned)
-    if alerts:
-        (alert,) = alerts
-        assert alert.get("urgent") and "periodic" not in alert
-    ops.status[orchestrator] = "completed"
-    reconnected.step(after + 2, "gen-1")
-    reconnected.step(after + 3, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 3
+    assert not [item for item in reconnected.state.pending if item.get("merge_wait")]
+    assert reconnected.state.last_wake_at == previous_wake
+    assert not ops.wakes and not ops.stopped and ops.status[orchestrator] == "running"
     notices = [body for _, body in ops.sent if "取り込み待ちの判断:" in body]
     assert len(notices) == int(still_unassigned)
     for body in notices:
         assert "キュー再確認の結果" in body and "30分1秒" in body and "担当 None" not in body
+        assert "通常のキュー再判定" not in body
+    ops.status[orchestrator] = "completed"
+    reconnected.step(after + 2, "gen-1")
+    reconnected.step(after + 3, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 3 and len(ops.sent) == len(notices)
     assert _done(tmp_path)["queue"] == boundary
 
 
@@ -244,3 +246,33 @@ def test_a_stop_request_takes_precedence_over_expedited_merge_recheck(tmp_path: 
     assert supervisor.step(boundary + 1, "gen-1") == "stop"
     assert len(_started_keys(ops, "queue")) == 1
     assert not any(item.get("merge_wait") for item in supervisor.state.pending)
+
+
+@pytest.mark.parametrize("blocker", ["retry", "stop", "handoff"])
+def test_in_turn_merge_notice_respects_the_existing_delivery_boundary(
+    tmp_path: pathlib.Path, ops: FakeOps, blocker: str
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    body = directory / "merge-notice.md"
+    body.write_text("30分を超えた取り込み待ち", encoding="utf-8")
+    supervisor.state.pending.append({"id": "merge-wait-test", "merge_wait": True, "body": str(body)})
+    ops.status[orchestrator] = "running"
+    if blocker == "stop":
+        (directory / "stop.json").write_text("{}", encoding="utf-8")
+    elif blocker == "handoff":
+        (directory / "handoff.json").write_text(f'{{"session_id": "{orchestrator}"}}', encoding="utf-8")
+    else:
+        ops.replies = [sv.SEND_FAILED, "steered"]
+
+    supervisor.step(NOW + 1, "gen-1")
+    assert not ops.sent and not ops.wakes and not ops.stopped
+    assert any(item.get("merge_wait") for item in supervisor.state.pending)
+    if blocker == "retry":
+        due = NOW + 1 + IN_TURN_RETRY_SECONDS
+        assert supervisor.state.in_turn_retry_at == due
+        supervisor.step(due - 1, "gen-1")
+        assert not ops.sent and ops.replies == ["steered"]
+        supervisor.step(due, "gen-1")
+        assert len(ops.sent) == 1 and "取り込み待ちの判断:" in ops.sent[0][1]
+        assert not any(item.get("merge_wait") for item in supervisor.state.pending)

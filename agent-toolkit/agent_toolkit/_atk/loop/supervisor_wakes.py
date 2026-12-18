@@ -258,12 +258,33 @@ class Wakes(Inbox):
             return self._steer(text, attempt)
         return self._send_wake(text, attempt, distribution, info)
 
-    def _steer(self, text: str, attempt: WakeAttempt) -> Outcome:
+    def _steer_merge_wait(self, now: float) -> Outcome:
+        """進行中のturnには滞留の知らせだけを渡し、定期の仕事や公開の締切の時計を進めない。  pyfltr: allow-comment"""
+        st = self.state
+        assert st.orchestrator is not None
+        held = st.held_wake_items()
+        items = [item for item in st.pending if item.get("merge_wait") and item["id"] not in held]
+        if not items:
+            return "continue"
+        attempt = WakeAttempt(
+            session=st.orchestrator,
+            items=[item["id"] for item in items],
+            at=now,
+            periodic={},
+            rotation=None,
+            cutoff=None,
+            load_seen={},
+            token_notice=False,
+        )
+        text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(item_line(item) for item in items)
+        return self._steer(text, attempt, record_wake_time=False)
+
+    def _steer(self, text: str, attempt: WakeAttempt, *, record_wake_time: bool = True) -> Outcome:
         now = attempt["at"]
         delivery = self.ops.send(attempt["session"], text)
         self._track_send_failure(now, delivery == SEND_FAILED)
         if delivery in DELIVERED:
-            self._accept_wake(attempt, in_turn=True)
+            self._accept_wake(attempt, in_turn=True, record_wake_time=record_wake_time)
         else:
             self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
             print(f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る", flush=True)
@@ -320,7 +341,7 @@ class Wakes(Inbox):
         del self.state.wake_attempts[ident]
         self._save()
 
-    def _accept_wake(self, attempt: WakeAttempt, *, in_turn: bool = False) -> None:
+    def _accept_wake(self, attempt: WakeAttempt, *, in_turn: bool = False, record_wake_time: bool = True) -> None:
         """配送の確定を反映する。`in_turn`はturnの途中の送信で、それ以外の起こしは新しいturnを始める。  pyfltr: allow-comment"""
         st = self.state
         now = attempt["at"]
@@ -336,7 +357,8 @@ class Wakes(Inbox):
         for key, seq in attempt["load_seen"].items():
             if not st.load_seen or key in st.load_seen or now >= st.last_wake_at:
                 st.load_seen = {key: max(st.load_seen.get(key, seq), seq)}
-        st.last_wake_at = max(st.last_wake_at, now)
+        if record_wake_time:
+            st.last_wake_at = max(st.last_wake_at, now)
         if attempt["session"] == st.orchestrator:
             st.send_failed_since = None
             st.in_turn_retry_at = None

@@ -1,5 +1,5 @@
 ---
-verified-digest: 4be34b910e7c546130b858242658636fabe5ecd81821f80962c29d291db6455d
+verified-digest: f82cb7186413c6c11f738158904657aa0704da8f70130bb9a062cb1a5cc330be
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -79,6 +79,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     未割当のマージ用AWIが30分を超えたら、定期の仕事と同じコマンドを前倒しして、現在も未割当の場合に急ぐ伝言として届ける。
+    進行中のturnには滞留の知らせだけを送信キューへ渡し、定期の配達時刻や公開の締切を進めない。
     観測の途絶、再起動、前倒しの再試行と重複抑止は \`merge_wait_test.py\` と \`supervisor_commands_test.py\` の合成時刻で確かめる。
     仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`_World`に持たせる。
