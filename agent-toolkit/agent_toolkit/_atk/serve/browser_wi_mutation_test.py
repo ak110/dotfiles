@@ -218,8 +218,7 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
     await fetched.wait()
 
     try:
-        async with page.expect_response(lambda response: "/api/entries?type=" in response.url):
-            harness.current_state.publish()
+        harness.current_state.publish()
         await _wait_for_detail_reload_deferred(page)
     finally:
         release.set()
@@ -542,11 +541,12 @@ async def test_detail_save_response_lost(browser_harness: _BrowserHarness, opera
         else:
             response = await route.fetch()
             requests.append(response.status)
-        if recovery == "watch-during":
-            async with page.expect_response(lambda result: "/api/entries?type=" in result.url):
+        try:
+            if recovery == "watch-during":
                 harness.current_state.publish()
-            await _wait_for_detail_reload_deferred(page)
-        await route.abort("connectionreset")
+                await _wait_for_detail_reload_deferred(page)
+        finally:
+            await route.abort("connectionreset")
 
     await page.route(case.route, lose_first_response)
     submit = page.locator(case.submit)

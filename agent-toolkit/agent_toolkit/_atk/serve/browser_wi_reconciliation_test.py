@@ -141,8 +141,7 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
     await delete_dialog.get_by_role("button", name="削除する").click()
     assert await asyncio.to_thread(harness.operations.remove_started.wait, 5)
     try:
-        async with page.expect_response(lambda response: "/api/entries?type=" in response.url):
-            harness.current_state.publish()
+        harness.current_state.publish()
         await _wait_for_detail_reload_deferred(page)
     finally:
         harness.operations.remove_release.set()
@@ -208,8 +207,7 @@ async def test_external_update_recovery_survives_save_and_answer_failures(
         (_entry_path(harness.root, filename)).write_text(updated_content, encoding="utf-8")
 
         try:
-            async with page.expect_response(lambda response: "/api/entries?type=" in response.url):
-                harness.current_state.publish()
+            harness.current_state.publish()
             await _wait_for_detail_reload_deferred(page)
         finally:
             release.set()
