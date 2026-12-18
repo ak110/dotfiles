@@ -432,6 +432,8 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
 
     rows, _warnings = operations.entries_with_warnings({"status": "active"})
     assert [row["filename"] for row in rows] == [normal.name, minor.name]
+    assert "when_idle" not in rows[0]
+    assert rows[1]["when_idle"] is True
     assert rows[1]["blocked_reason"] == "when-idle"
     assert wi_routes.state_counts(rows)["when_idle"] == 1
     selected, _warnings = operations.entries_with_warnings({"status": "active", "when_idle": "yes"})
@@ -439,7 +441,9 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
     assert operations.detail("inbox", minor.name)["when_idle"] is True
 
     assert operations.set_when_idle("inbox", minor.name, False, marked)
-    assert operations.detail("inbox", minor.name)["when_idle"] is False
+    assert "when_idle" not in operations.detail("inbox", minor.name)
+    selected_after, _warnings = operations.entries_with_warnings({"status": "active", "when_idle": "yes"})
+    assert selected_after == []
     assert normal.read_bytes() == normal_before
     assert minor.read_text(encoding="utf-8") == original
 

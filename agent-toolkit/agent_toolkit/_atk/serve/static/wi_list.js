@@ -183,7 +183,10 @@ export async function loadEntries({announce = false, showLoading = true, timing 
         counts.textContent = `着手可能 ${stats.ready}件、処理中 ${stats.processing}件、冷却中 ${stats.cooldown}件、依存待ち ${stats.dependency}件` + (stats.when_idle ? `、後回し ${stats.when_idle}件` : '');
       }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
-      if (selected) wiState.currentEntry = {...wiState.currentEntry, ...selected};
+      if (selected) {
+        // 保存時の照合に使う本文と後回し印を、同じ詳細取得の結果にそろえる。 pyfltr: allow-comment
+        wiState.currentEntry = {...wiState.currentEntry, ...selected, when_idle: wiState.currentEntry.when_idle};
+      }
       const shouldAnnounce = wiState.pendingListAnnouncement;
       wiState.pendingListAnnouncement = false;
       renderEntries(

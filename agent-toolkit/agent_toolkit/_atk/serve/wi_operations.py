@@ -211,7 +211,7 @@ def _entry(
         "filename": path.name,
         "merge_branch": merge_branch,
         "merge_pending": wi_filters.is_merge_pending(state, merge_branch),
-        "when_idle": kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata),
+        **({"when_idle": True} if kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata) else {}),
         "answered": answered,
         "report": report,
         "awaiting_observation": _awaiting_observation(kind, state, body),
@@ -549,7 +549,9 @@ class Operations:
             )
         if waiting:
             return sorted(result, key=lambda item: str(item["filename"])), warnings
-        return sorted(result, key=lambda item: (item["when_idle"] is not True, str(item["filename"])), reverse=True), warnings
+        return sorted(
+            result, key=lambda item: (item.get("when_idle") is not True, str(item["filename"])), reverse=True
+        ), warnings
 
     def process_loop_queue(self) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
         entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)

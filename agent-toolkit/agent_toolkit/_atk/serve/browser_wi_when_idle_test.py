@@ -57,6 +57,12 @@ async def test_browser_marks_filters_and_restores_when_idle(browser_harness: _Br
     await expect(detail).to_be_hidden()
     await expect(minor_row).to_have_count(0)
     assert "when_idle:" not in minor.read_text(encoding="utf-8")
+    await _open_filters(page)
+    await page.locator("#when-idle-filter").select_option("all")
+    await minor_row.click()
+    if await actions.get_attribute("open") is None:
+        await actions.locator("summary").click()
+    await expect(mark).to_have_text("後回しにする")
 
 
 @pytest.mark.asyncio(loop_scope="session")
