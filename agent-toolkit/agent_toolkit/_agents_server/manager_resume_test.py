@@ -307,6 +307,7 @@ async def test_resumed_session_keeps_every_launch_info_item(
 
         resumed = manager.sessions[session.session_id]
         assert resumed is not session
+        assert resumed.model_output_observed and not resumed.current_turn_output_observed
         assert {name: getattr(resumed, name) for name in expected_launch} == expected_launch
         projected = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
         entry = next(item for item in projected if item["session_id"] == session.session_id)
@@ -384,3 +385,33 @@ async def test_owner_gone_resume_removes_previous_result_file(tmp_path: pathlib.
         assert manager.sessions[session.session_id].turn_seq == 5
         assert not result_path.exists()
         await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_output_observed_during_resume_survives_launch_info_restore(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    class BackendWithEarlyOutput(FakeBackend):
+        async def resume(self, *args: Any, **kwargs: Any) -> state.SessionState:
+            resumed = await super().resume(*args, **kwargs)
+            resumed.observe_model_output()
+            resumed.touch()
+            await resumed.drain_registration()
+            return resumed
+
+    async with _resume_test_manager(monkeypatch, tmp_path) as (manager, _writer):
+        backend = BackendWithEarlyOutput(manager.sessions, "agy")
+        backend.publish_registry = True
+        install_backend(manager, "agy", backend)
+        previous = state.SessionState("early-resume-output", str(tmp_path), engine="agy", publish_registry=True)
+        _complete(previous, message="")
+        await previous.drain_registration()
+        _expire_launched_session(manager, previous)
+
+        delivery = await manager.send_message(previous.session_id, "続けて")
+        assert delivery["delivery"] == "reply_started"
+        resumed = manager.sessions[previous.session_id]
+        info = session_registry.resolve(previous.session_id).resume_info
+        assert not previous.model_output_observed and resumed.current_turn_output_observed
+        assert info is not None and info.launch_info is not None
+        assert (resumed.model_output_observed, info.launch_info.model_output_observed) == (True, True)

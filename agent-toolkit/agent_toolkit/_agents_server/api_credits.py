@@ -3,7 +3,8 @@
 委譲先の使用順が`credits`を先頭に置く設定では、残高不足の間に起動する新しい委譲先が毎回クレジットで失敗し、
 次の接続への切替と再開の往復を繰り返す。残高不足を観測した時刻を会話とエンジンごとに非永続で保持し、
 `CREDIT_SHORTAGE_TTL_SECONDS`以内に起動する委譲先では`credits`の候補を後ろへ回す（候補からは外さない）。
-他の会話の観測も同じ期限で使う。Claudeは同じクレジット設定（`api_env_file`の参照を解決した値の要約）の観測だけを使い、
+他の会話の観測も同じ期限で使う。Claudeのクレジット設定（`api_env_file`の参照を解決した値の要約）が分かる場合は、
+同じ会話でも設定が一致する観測だけを使う。設定を特定できない観測には会話内の保持を使う。
 Codexはクレジット設定の同一性を持たないため、管理サービスのプロセス内でエンジン単位に共有する。
 
 APIクレジットは外部から回復するため、接続順の判定には永続化した状態を使わない。
@@ -64,7 +65,8 @@ def record_shortage(engine: str, *, now: float | None = None, source: CreditSour
     caller = runtime_environment.current()
     observations = _observations if caller is None else caller.credit_shortages
     observed_at = time.monotonic() if now is None else now
-    observations[engine] = observed_at
+    if engine != "claude" or source is None:
+        observations[engine] = observed_at
     if engine == "claude" and source is not None:
         for expired in [
             key for key, stamp in _guard_observations.items() if observed_at - stamp >= CREDIT_SHORTAGE_TTL_SECONDS
@@ -128,6 +130,7 @@ def order[Item](
 ) -> tuple[Item, ...]:
     current = time.monotonic() if now is None else now
     observed_at = _shared_observations.get(engine)
+    source = None
     if engine == "claude":
         credit_file = guard_credit_file or next(
             (
@@ -139,9 +142,8 @@ def order[Item](
         )
         source = credit_source(credit_file) if credit_file else None
         observed_at = _guard_observations.get(source) if source is not None else None
-    if not shortage_active(engine, now=current) and not (
-        observed_at is not None and 0 <= current - observed_at < CREDIT_SHORTAGE_TTL_SECONDS
-    ):
+    local_shortage = source is None and shortage_active(engine, now=current)
+    if not local_shortage and not (observed_at is not None and 0 <= current - observed_at < CREDIT_SHORTAGE_TTL_SECONDS):
         return tuple(items)
     return tuple(item for item in items if kind_of(item) != "credits") + tuple(
         item for item in items if kind_of(item) == "credits"

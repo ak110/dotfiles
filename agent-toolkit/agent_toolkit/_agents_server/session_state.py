@@ -110,6 +110,7 @@ class SessionState:
     # engineの可用性失敗は最初のモデル出力より前に生じるため、`start`はこの値で起動直後の終了待ちを打ち切る。
     # `start`は新しいsessionだけを待つため、turnごとに初期化しない。
     model_output_observed: bool = False
+    model_output_turn_seq: int | None = dataclasses.field(default=None, kw_only=True, repr=False)
     payg_turn_output_observed: bool = dataclasses.field(default=False, repr=False)
     """従量課金のturnが始まってからモデル出力を観測したか。turnごとに戻す。  pyfltr: allow-comment"""
     # Claude backendのバックグラウンドタスクだけを表し、Codex backendでは値を持たない。キーはtask識別子とする。
@@ -302,9 +303,14 @@ class SessionState:
         self.payg_turn = turn
         self.payg_turn_output_observed = False
 
+    @property
+    def current_turn_output_observed(self) -> bool:
+        return self.model_output_turn_seq == self.turn_seq
+
     def observe_model_output(self) -> None:
         """モデル出力を観測した。従量課金のturnの起動直後の失敗との区別にも使う。  pyfltr: allow-comment"""
         self.model_output_observed = True
+        self.model_output_turn_seq = self.turn_seq
         self.payg_turn_output_observed = True
 
     def record_turn_completed(self) -> None:

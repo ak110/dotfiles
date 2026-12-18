@@ -610,4 +610,4 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
 
     @staticmethod
     def _start_outcome_observed(session: SessionState) -> bool:
-        return session.result_available or session.model_output_observed or session.usage_limit_resume_at is not None
+        return session.result_available or session.current_turn_output_observed or session.usage_limit_resume_at is not None
