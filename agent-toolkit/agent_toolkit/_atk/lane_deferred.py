@@ -12,7 +12,7 @@ from collections.abc import Callable, Container, Mapping
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report
-from agent_toolkit._atk.wi import entries, frontmatter, lease, observation_record, sync, waits
+from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter, lease, observation_record, sync, waits
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
     WI_MERGE_KEYS,
@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_REJECTED,
     WI_TYPE_AWI,
 )
+from agent_toolkit._atk.wi.deferred_merge import observation_only as observation_only
 from agent_toolkit._atk.wi.formatters import parse_target_repo
 from agent_toolkit._atk.wi.layout import unique_dated_entry_path
 from agent_toolkit._atk.wi.readiness import applicable_cooldown_until
@@ -29,20 +30,6 @@ from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
 
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
-
-
-def observation_only(text: str) -> bool:
-    """最新の観測再開記録の再開区分が反映後の観測だけを残すかを返す。実装commitの行の数は問わない。  pyfltr: allow-comment"""
-    lines = observation_record.latest_lines(text) or []
-    return next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE
-
-
-def _observed_commit(text: str) -> str | None:
-    """最新の観測再開記録が反映後の観測だけを残すとき、その実装commitを返す。  pyfltr: allow-comment"""
-    lines = observation_record.latest_lines(text) or []
-    prefix = "- 実装commit: "
-    oids = [line.removeprefix(prefix).strip() for line in lines if line.startswith(prefix)]
-    return oids[0] if observation_only(text) and len(oids) == 1 else None
 
 
 def deferred_commit(
@@ -57,7 +44,7 @@ def deferred_commit(
     repo, kind, state, text = entry
     if row["name"] not in assigned or row["commands"] or repo != repository or kind != "awi" or state != WI_STATE_PROCESSING:
         return None
-    return _observed_commit(text)
+    return deferred_merge.observed_commit(text)
 
 
 def observed_deferred_wis(
@@ -82,7 +69,7 @@ def observed_deferred_wis(
         # 採用・不採用で終えたWIは延期にならないため、候補に含めない。  pyfltr: allow-comment
         if repo != repository or kind != "awi" or state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             continue
-        commit = _observed_commit(text)
+        commit = deferred_merge.observed_commit(text)
         if commit is None or not _OID.fullmatch(commit):
             continue
         # 記録の実装commitが作業ツリーのリポジトリに無ければ、承認HEADに含まれないと判定する。  pyfltr: allow-comment
@@ -120,29 +107,7 @@ class _Update:
 
 
 def _integrated_merge_branch(commit: str, branch: str, tree: pathlib.Path, context: ObservationFinalization) -> bool:
-    remote = (
-        git_command.run(
-            ["config", "--get", f"branch.{context.base_branch}.remote"], tree, capture_output=True, text=True, check=False
-        ).stdout.strip()
-        or "origin"
-    )
-    refs = {f"refs/heads/{branch}"}
-    if remote != ".":
-        refs.add(f"refs/remotes/{remote}/{branch}")
-    head = [
-        result.stdout.strip()
-        for ref in sorted(refs)
-        if (
-            result := git_command.run(
-                ["show-ref", "--verify", "--hash", ref], tree, capture_output=True, text=True, check=False
-            )
-        ).returncode
-        == 0
-    ]
-    return bool(head) and all(
-        lane_records.is_ancestor(tree, commit, oid) and lane_records.is_ancestor(tree, oid, context.integrated_head)
-        for oid in head
-    )
+    return deferred_merge.integrated(tree, commit, branch, context.base_branch, context.integrated_head)
 
 
 def _observation_wait(text: str) -> datetime.datetime | None:
@@ -169,7 +134,7 @@ def _metadata_update(
         or parsed[0].get("state") != WI_STATE_PROCESSING
         or entries.entry_type_of(path, text) != WI_TYPE_AWI
         or parse_target_repo(text) != context.repository
-        or _observed_commit(text) != intent.commit
+        or deferred_merge.observed_commit(text) != intent.commit
     ):
         return None
     data, body = parsed
@@ -271,7 +236,7 @@ def freeze_observation_intents(
         original = path.read_bytes()
         text = original.decode("utf-8")
         parsed = frontmatter.parse_frontmatter(text)
-        if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING or _observed_commit(text) != commit:
+        if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING or deferred_merge.observed_commit(text) != commit:
             continue
         metadata, _ = parsed
         holder = lease.holder_of(metadata)

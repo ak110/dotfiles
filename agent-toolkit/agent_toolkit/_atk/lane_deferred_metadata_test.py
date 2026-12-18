@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane, lane_activity, lane_deferred
 from agent_toolkit._atk.loop import judgment, snapshot
-from agent_toolkit._atk.wi import frontmatter, lease, readiness, sync
+from agent_toolkit._atk.wi import deferred_merge, frontmatter, lease, readiness, sync
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _plan_operation
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -127,7 +127,8 @@ def test_finalize_observation_before_both_handoffs(
     work = pathlib.Path(record["worktree"])
     (work / "observed.txt").write_text("済\n", encoding="utf-8")
     head = git_repository.commit_all(work, f"延期成果\n\nWI: {_WI}")
-    git_repository.run_git(work, "branch", _BRANCH, head)
+    if not already_integrated:
+        git_repository.run_git(work, "branch", _BRANCH, head)
     wi_entry_files.append_observation_resume(notes, _WI, head)
     with wi_path.open("a", encoding="utf-8") as output:
         output.write(f"- 観測できる最も早い時刻: {_WAIT}\n")
@@ -400,3 +401,85 @@ def test_replay_old_finalization_only_with_original_owned_observation(
     code, again, stderr = _invoke(capsys, *args)
     assert code == 0 and again == replay, stderr
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_head
+
+
+def test_selection_and_new_allocation_recheck_deleted_merge_branch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="統合済みの実装")
+    selected = tmp_path / "selection.yaml"
+    _integration_selection(selected, monkeypatch, repo)
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
+    head = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", head)
+    git_repository.run_git(repo, "branch", "--set-upstream-to", "origin/main", "main")
+    notes = tmp_path / "notes"
+    wi = wi_entry_files.entry_path(notes, _WI)
+    wi.write_text(
+        _own(wi.read_text(encoding="utf-8").replace("source: test", f"source: test\nmerge_branch: {_BRANCH}")), encoding="utf-8"
+    )
+    wi_entry_files.append_observation_resume(notes, _WI, head)
+    original = wi.read_bytes()
+    git_repository.init_repository(notes, initial_branch="main", commit_message="観測待ち")
+    assert _WI not in _listed(capsys, tmp_path, "--selection-candidates")
+    code, _record, error = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
+    )
+    assert code != 0 and "統合済みで観測だけが残る" in error
+    assert wi.read_bytes() == original
+    git_repository.run_git(repo, "update-ref", f"refs/remotes/origin/{_BRANCH}", head)
+    assert _WI in _listed(capsys, tmp_path, "--selection-candidates")
+    code, _record, error = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
+    )
+    assert code == 0, error
+
+
+def test_missing_promisor_commit_stays_a_candidate_without_lazy_fetch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="手元の実装")
+    _integration_selection(tmp_path / "selection.yaml", monkeypatch, repo)
+    local = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", local)
+    git_repository.run_git(repo, "branch", "--set-upstream-to", "origin/main", "main")
+    provider = git_repository.init_repository(tmp_path / "provider", initial_branch="main", commit_message="リモートだけの実装")
+    missing = git_repository.run_git(provider, "rev-parse", "HEAD").stdout.strip()
+    git_repository.run_git(provider, "config", "uploadpack.allowFilter", "true")
+    git_repository.run_git(repo, "remote", "add", "cache", provider.as_uri())
+    git_repository.run_git(repo, "config", "remote.cache.promisor", "true")
+    git_repository.run_git(repo, "config", "remote.cache.partialclonefilter", "blob:none")
+    notes = tmp_path / "notes"
+    wi = wi_entry_files.entry_path(notes, _WI)
+    wi.write_text(
+        _own(wi.read_text(encoding="utf-8").replace("source: test", f"source: test\nmerge_branch: {_BRANCH}")), encoding="utf-8"
+    )
+    wi_entry_files.append_observation_resume(notes, _WI, missing)
+    git_repository.init_repository(notes, initial_branch="main", commit_message="観測待ち")
+    objects = repo / ".git" / "objects"
+    before = {path.relative_to(objects): path.read_bytes() for path in objects.rglob("*") if path.is_file()}
+    trace = tmp_path / "trace.jsonl"
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+    assert _WI in _listed(capsys, tmp_path, "--selection-candidates")
+    assert before == {path.relative_to(objects): path.read_bytes() for path in objects.rglob("*") if path.is_file()}
+    events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    assert not any("fetch" in row.get("argv", []) for row in events)
+
+
+@pytest.mark.parametrize("view", ["replace", "grafts"])
+def test_observation_uses_committed_parentage(tmp_path: pathlib.Path, view: str) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="分岐点")
+    base = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    git_repository.run_git(repo, "switch", "-c", "side")
+    separate = git_repository.commit_all(repo, "別系統")
+    git_repository.run_git(repo, "switch", "main")
+    main = git_repository.commit_all(repo, "統合先")
+    if view == "replace":
+        git_repository.run_git(repo, "replace", "--graft", main, base, separate)
+    else:
+        (repo / ".git" / "info" / "grafts").write_text(f"{main} {base} {separate}\n", encoding="ascii")
+        git_repository.run_git(repo, "config", "advice.graftFileDeprecated", "false")
+    git_repository.run_git(repo, "merge-base", "--is-ancestor", separate, main)
+    assert not deferred_merge.integrated(repo, separate, _BRANCH, "main", main)
+    assert deferred_merge.integrated(repo, base, _BRANCH, "main", main)
