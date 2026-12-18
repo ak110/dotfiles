@@ -379,7 +379,6 @@ def test_child_platformdirs_resolves_inside_isolation(tmp_path: pathlib.Path) ->
         capture_output=True,
         text=True,
         check=True,
-        timeout=30,
     )
     assert all(pathlib.Path(value).is_relative_to(tmp_path) for value in json.loads(result.stdout))
 

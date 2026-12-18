@@ -211,3 +211,268 @@ def test_broken_selection_record_is_rebuilt(tmp_path: pathlib.Path, notes: pathl
     assert "〔新〕" in _line(run("candidates"), _name(1))
     _judge(run, tmp_path, {_name(1): "順番待ち"})
     assert "〔済〕" in _line(run("candidates"), _name(1))
+
+
+def test_when_idle_table_and_lane_limit_follow_readiness(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    minor, normal = map(_name, range(1, 3))
+    _write_awi_file(notes, minor, body="# 軽い不具合\n\n本文")
+    _write_awi_file(notes, normal)
+    assert _listed(run("candidates")) == [minor, normal]
+    _judge(run, tmp_path, {minor: "後で再点検する"})
+    _change(notes, minor, "type: awi\n", "type: awi\nwhen_idle: true\n")
+    assert selection.read(runner.root()).judged[minor].text == "後で再点検する"
+
+    table = run("candidates", "--all")
+    assert _listed(table) == [normal]
+    assert "後回し1件" in table
+    assert selection.read(runner.root()).judged[minor].text == "後で再点検する"
+    assert minor not in selection.read(runner.root()).shown
+
+    list_args = ["wi", "list", "--state=processable", "--skip-pull", "--target-repo", str(tmp_path / "repo"), "--jsonl"]
+    with pytest.raises(SystemExit) as result:
+        atk.main(list_args, home=tmp_path)
+    assert result.value.code == 0
+    rows = {row["filename"]: row for line in capsys.readouterr().out.splitlines() if (row := json.loads(line))}
+    assert rows[minor]["when_idle"] is True
+    assert rows[minor]["blocked_reason"] == "when-idle"
+
+    with pytest.raises(SystemExit) as result:
+        atk.main([*list_args, "--selection-candidates"], home=tmp_path)
+    assert result.value.code == 0
+    assert [json.loads(line)["filename"] for line in capsys.readouterr().out.splitlines()] == [normal]
+
+    candidates = cli.listing_candidates.configured_repo_snapshot(notes)[0]
+    assert [entry[0].name for entry in candidates.candidates] == [normal]
+    assert candidates.lane_limit == 1
+
+    entry_path(notes, normal).unlink()
+    assert _listed(run("candidates", "--all")) == [minor]
+    assert "後で再点検する" in run("candidates", "--all")
+
+
+def test_when_idle_does_not_consume_an_extra_lane_when_normal_work_remains(notes: pathlib.Path) -> None:
+    minor = _name(1)
+    _write_awi_file(notes, minor)
+    for number in range(2, 12):
+        _write_awi_file(notes, _name(number))
+    assert cli.listing_candidates.configured_repo_snapshot(notes)[0].lane_limit == 2
+
+    _change(notes, minor, "type: awi\n", "type: awi\nwhen_idle: true\n")
+    chosen = cli.listing_candidates.configured_repo_snapshot(notes)[0]
+    assert len(chosen.candidates) == 10
+    assert chosen.lane_limit == 1
+
+
+def test_selection_judgment_marks_only_agent_bug_and_records_reason_for_rest(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run
+) -> None:
+    git_repository.init_repository(notes)
+    eligible, human, feature, quoted, normal = map(_name, range(1, 6))
+    for name in (eligible, human, feature, quoted, normal):
+        body = "# 軽い不具合"
+        if name == quoted:
+            body += "\n\n## ユーザー指摘の逐語引用\n\n> ユーザーが頼んだ"
+        _write_awi_file(notes, name, body=body)
+        if name != human:
+            kind = "feature" if name == feature else "bug"
+            _change(notes, name, "type: awi\n", f"type: awi\nsource: agent\nkind: {kind}\n")
+    git_repository.commit_all(notes, "before judgment")
+    _listed(run("candidates"))
+    judgment_text = "後回し。回避できる"
+    _judge(run, tmp_path, dict.fromkeys([eligible, human, feature, quoted], judgment_text))
+    for name in (eligible, human, feature, quoted):
+        saved = entry_path(notes, name).read_text(encoding="utf-8")
+        assert ("when_idle: true" in saved) is (name == eligible)
+        assert selection.read(runner.root()).judged[name].text == judgment_text
+    assert git_repository.git_output(notes, "show", "--pretty=format:", "--name-only", "HEAD") == (
+        entry_path(notes, eligible).relative_to(notes).as_posix()
+    )
+    later = run("candidates", "--all")
+    assert "後回し1件" in later
+    assert eligible not in _listed(later)
+
+
+def test_selection_rechecks_provenance_before_marking(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:
+    git_repository.init_repository(notes)
+    name = _name(1)
+    _write_awi_file(notes, name)
+    _change(notes, name, "type: awi\n", "type: awi\nsource: agent\n")
+    git_repository.commit_all(notes, "agent source")
+    run("candidates")
+    _change(notes, name, "source: agent", "source: human")
+    git_repository.commit_all(notes, "current human source")
+    _judge(run, tmp_path, {name: "後回し。回避できる"})
+    assert "when_idle" not in entry_path(notes, name).read_text(encoding="utf-8")
+    assert selection.read(runner.root()).judged[name].text == "後回し。回避できる"
+
+
+def test_rejected_mark_preserves_both_previous_note_and_judgment(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git_repository.init_repository(notes)
+    name = _name(1)
+    _write_awi_file(notes, name)
+    _change(notes, name, "type: awi\n", "type: awi\nsource: agent\n")
+    ref = git_repository.commit_all(notes, "before judgment")
+    run("candidates")
+    _judge(run, tmp_path, {name: "前の判断"})
+    original = entry_path(notes, name).read_bytes()
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise OSError("試験の保存拒否")
+
+    monkeypatch.setattr(selection.selection_idle.sync, "commit_guarded", refused)
+    with pytest.raises(OSError, match="試験の保存拒否"):
+        selection.judge(runner.root(), "first", {name: "後回し"}, private_notes=notes)
+    assert selection.read(runner.root()).judged[name].text == "前の判断"
+    assert entry_path(notes, name).read_bytes() == original
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == ref
+    assert git_repository.git_output(notes, "status", "--short") == ""
+
+
+def test_selection_flag_pushes_only_the_guarded_mark_on_a_real_temp_remote(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run
+) -> None:
+    origin = git_repository.init_bare_repository(tmp_path / "notes-remote")
+    git_repository.init_repository(notes, initial_branch="main", origin=str(origin))
+    name = _name(1)
+    _write_awi_file(notes, name)
+    _change(notes, name, "type: awi\n", "type: awi\nsource: agent\n")
+    ref = git_repository.commit_all(notes, "before judgment")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    run("candidates")
+    _judge(run, tmp_path, {name: "後回し。代替あり"})
+    final = git_repository.git_output(origin, "rev-parse", "main")
+    assert final == git_repository.git_output(notes, "rev-parse", "HEAD")
+    assert final != ref
+    rel_path = entry_path(notes, name).relative_to(notes).as_posix()
+    assert "when_idle: true" in git_repository.git_output(origin, "show", f"main:{rel_path}")
+    assert git_repository.git_output(origin, "diff", "--name-only", ref, final) == rel_path
+
+
+@pytest.mark.parametrize("later", ["none", "append", "clear", "clear-and-remark"])
+def test_selection_restores_same_judgment_after_mark_commit_and_local_write_interruption(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, later: str
+) -> None:
+    origin = git_repository.init_bare_repository(tmp_path / "notes-remote")
+    git_repository.init_repository(notes, initial_branch="main", origin=str(origin))
+    name = _name(1)
+    _write_awi_file(notes, name)
+    _change(notes, name, "type: awi\n", "type: awi\nsource: agent\n")
+    ref = git_repository.commit_all(notes, "before judgment")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    run("candidates")
+    _judge(run, tmp_path, {name: "前の判断"})
+    real_write = selection._write
+
+    def interrupted(directory: pathlib.Path, record: selection.Record) -> None:
+        if record.judged.get(name) and record.judged[name].text.startswith("後回し"):
+            raise OSError("WI保存後に中断")
+        real_write(directory, record)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(selection, "_write", interrupted)
+        with pytest.raises(OSError, match="WI保存後に中断"):
+            selection.judge(runner.root(), "first", {name: "後回し。回避可"}, private_notes=notes)
+    assert selection.has_pending_mark(runner.root())
+    assert selection.read(runner.root()).judged[name].text == "前の判断"
+    applied_head = git_repository.git_output(origin, "rev-parse", "main")
+    assert applied_head != ref
+    other = tmp_path / "other"
+    if later != "none":
+        git_repository.run_git(tmp_path, "clone", "--quiet", str(origin), str(other))
+        if later == "append":
+            path = entry_path(other, name)
+            path.write_text(path.read_text(encoding="utf-8") + "\n通常の追記\n", encoding="utf-8")
+            git_repository.commit_all(other, "append")
+        else:
+            _change(other, name, "when_idle: true\n", "")
+            git_repository.commit_all(other, "clear flag")
+            if later == "clear-and-remark":
+                _change(other, name, "type: awi\n", "type: awi\nwhen_idle: true\n")
+                git_repository.commit_all(other, "remark explicitly")
+        git_repository.run_git(other, "push", "origin", "main")
+        git_repository.run_git(notes, "pull", "--ff-only")
+    latest = git_repository.git_output(origin, "rev-parse", "main")
+    before_restore = entry_path(notes, name).read_bytes()
+    restored = run("candidates")
+    assert name in restored
+    assert ("後回し。回避可" in restored) is (later in {"none", "append"})
+    if later == "append":
+        assert "〔変〕" in restored
+    assert not selection.has_pending_mark(runner.root())
+    assert entry_path(notes, name).read_bytes() == before_restore
+    run("candidates")
+    assert git_repository.git_output(origin, "rev-parse", "main") == latest
+    assert selection.read(runner.root()).judged[name].text == ("後回し。回避可" if later in {"none", "append"} else "前の判断")
+
+
+def test_unconfirmed_idle_change_only_blocks_its_own_judgment(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:
+    git_repository.init_repository(notes)
+    minor, other = map(_name, range(1, 3))
+    for name in (minor, other):
+        _write_awi_file(notes, name)
+    head = git_repository.commit_all(notes, "current")
+    run("candidates")
+    path = entry_path(notes, minor).relative_to(notes).as_posix()
+    selection._write_mark(
+        runner.root(),
+        notes,
+        head,
+        "0" * 32,
+        (selection.selection_idle.Mark(path, "1" * 64, "2" * 64),),
+        {minor: selection.Judged("後回し", 0.0, "unknown")},
+    )
+    _judge(run, tmp_path, {other: "通常の判断"})
+    assert selection.read(runner.root()).judged[other].text == "通常の判断"
+    assert selection.has_pending_mark(runner.root())
+    assert minor not in selection.read(runner.root()).judged
+    _judge(run, tmp_path, {minor: "後回し"}, code=2)
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == head
+
+
+def test_selection_never_revives_a_deleted_ordinary_judgment_after_mixed_interruption(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = git_repository.init_bare_repository(tmp_path / "notes-remote")
+    git_repository.init_repository(notes, initial_branch="main", origin=str(origin))
+    minor, other = map(_name, range(1, 3))
+    for name in (minor, other):
+        _write_awi_file(notes, name)
+    _change(notes, minor, "type: awi\n", "type: awi\nsource: agent\n")
+    git_repository.commit_all(notes, "before judgment")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    run("candidates")
+    _judge(run, tmp_path, {other: "既にあった判断"})
+    real_write = selection._write
+
+    def interrupted(directory: pathlib.Path, record: selection.Record) -> None:
+        if record.judged.get(minor) and record.judged[minor].text.startswith("後回し"):
+            raise OSError("WI保存後に中断")
+        real_write(directory, record)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(selection, "_write", interrupted)
+        with pytest.raises(OSError, match="WI保存後に中断"):
+            selection.judge(runner.root(), "first", {minor: "後回し。代替可", other: "中断した普通の判断"}, private_notes=notes)
+    assert selection.has_pending_mark(runner.root())
+    assert selection.read(runner.root()).judged[other].text == "既にあった判断"
+    assert "when_idle: true" in entry_path(notes, minor).read_text(encoding="utf-8")
+
+    with monkeypatch.context() as patch:
+
+        def locked(*args: object, **kwargs: object) -> None:
+            raise selection.Timeout(str(notes / "fixture.lock"))
+
+        patch.setattr(selection.sync, "repo_lock", locked)
+        _judge(run, tmp_path, {other: ""})
+    assert other not in selection.read(runner.root()).judged
+    assert selection.has_pending_mark(runner.root())
+
+    run("candidates")
+    recovered = selection.read(runner.root()).judged
+    assert recovered[minor].text == "後回し。代替可"
+    assert other not in recovered
+    assert not selection.has_pending_mark(runner.root())

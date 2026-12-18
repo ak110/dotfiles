@@ -31,8 +31,10 @@ from agent_toolkit._atk import (
     lane_integration,
     lane_publication,
     lane_records,
+    lane_report,
     lane_worktree_cleanup,
 )
+from agent_toolkit._atk.loop import retired_lane_metrics
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository, interleaving_mutants, wi_entry_files
@@ -99,6 +101,7 @@ class _World:
     snapshot: pathlib.Path
     base: str
     head: str | None = None
+    integrated_report: tuple[float, str, pathlib.Path] | None = None
     held: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     creators: dict[str, str] = dataclasses.field(default_factory=dict)
     commits: dict[str, str] = dataclasses.field(default_factory=dict)
@@ -110,7 +113,7 @@ class _World:
 def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     """排他の取得、登録の読み書き、作業ツリーとbranchの変更を、検査の1手順として止める。  pyfltr: allow-comment"""
     real_lane_locked, real_keyed = lane_records.lane_locked, lane_records._keyed_locked
-    real_save, real_list = lane_records.save, lane_records.list_resources
+    real_save, real_list, real_retire = lane_records.save, lane_records.list_resources, lane_records.retire_record
     real_prove, real_remove = lane_cleanup.lane_retirement.prove, lane_worktree_cleanup.remove_registered_worktree
 
     @contextlib.contextmanager
@@ -144,6 +147,11 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
             modelcheck.step(("records",), write=True, label=f"save:{path.stem}")
         real_save(path, record)
 
+    def retire(path: pathlib.Path, lock: lane_records.LaneLock, *, receipt: pathlib.Path | None = None) -> None:
+        if receipt is not None:
+            modelcheck.step(("records",), write=True, label=f"retire:{path.stem}")
+        real_retire(path, lock, receipt=receipt)
+
     def list_resources() -> dict[str, Any]:
         modelcheck.step(("records",), write=False, label="list")
         return real_list()
@@ -159,6 +167,7 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     monkeypatch.setattr(lane_records, "lane_locked", lane_locked)
     monkeypatch.setattr(lane_records, "_keyed_locked", keyed_locked)
     monkeypatch.setattr(lane_records, "save", save)
+    monkeypatch.setattr(lane_records, "retire_record", retire)
     monkeypatch.setattr(lane_records, "list_resources", list_resources)
     monkeypatch.setattr(lane_cleanup.lane_retirement, "prove", prove)
     monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", remove)
@@ -249,6 +258,27 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
                         "input": {"target": str(repo), "branch": "main", "manifest": manifest},
                     },
                 )
+                if scenario.key.startswith("handover"):
+                    now = int(time.time())
+                    record["lane_started_at"] = now - 20
+                    record["integration"]["finalization_values"] = {"completed_at": now - 10}
+                    reports = lane_report.reports_directory(path)
+                    reports.mkdir(exist_ok=True)
+                    stamp = now - 5
+                    report = reports / f"{_LANE_X}-{stamp * 1_000_000_000}-integrated.json"
+                    report.write_text(
+                        json.dumps(
+                            {
+                                "lane_id": _LANE_X,
+                                "phase": "integrated",
+                                "head": world.head,
+                                "integrated_head": world.head,
+                                "summary": "試験で統合を確定",
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    world.integrated_report = (stamp, "integrated", report)
                 lane_records.save(path, record)
             if "returned" in scenario.prepared:
                 _returned(notes, monkeypatch, _Y)
@@ -482,6 +512,10 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
             found.append("性質5: 割当のWIを別の会話が処理中なのに回収した")
         if not scenario.leased and (len(removed) != 1 or present):
             found.append(f"性質5: 作った会話の外から使い終えた割当を回収できない（回収した主体{removed}）")
+        if world.integrated_report is not None:
+            observed = retired_lane_metrics.read([world.integrated_report], time.time())
+            if bool(removed) != bool(observed) or (observed is not None and observed[0].wi_count != 1):
+                found.append("性質5: 有効に回収した記録から割当を復元できないか、保持中の割当を回収済みと表示した")
     return found
 
 

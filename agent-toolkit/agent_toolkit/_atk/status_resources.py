@@ -1,5 +1,7 @@
 import os
 
+WI_QUEUE_LOCK_TIMEOUT = "repo_lock_timeout"
+
 
 def queue_pressure(now: float) -> tuple[int, int, float] | None:
     from itertools import islice
@@ -40,3 +42,6 @@ def occupied_slots() -> int | None:
         return sum(owner.is_alive() for owner in execution_slot.read_owners())
     except AttributeError, ImportError, OSError, ValueError:
         return None
+
+
+WI_QUEUE_LOCAL_LOCK_DEFERRED = "local_lock_deferred"

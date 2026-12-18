@@ -37,7 +37,7 @@ description: >
 3. 単一計画の初回でない起動（内部の群、複数計画、CI記録のみ、後任の起動）は、本書「基準ごとの起動とHEAD更新」で起動方法ごとの条件を当ててから入力を決める。
    契約を作り直すときは、直前の契約か初回の計画を基準にし、方式見直しで確定した境界が未反映なら管理表の応答から要求と認可を確かめて加える。
 4. 入力を次の表で決める。
-   入力名と説明の所在は、役割の本文を開かずに`atk run-script delegation-prompt`の`kind: inputs`で得る。
+   入力名と説明の所在は、役割の本文を開かずに`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる。
    呼び出し方は`agent-toolkit:delegate/SKILL.md`「`<役割名>.parent.md`を持つ委譲の起動」にある。
 
    | 入力 | 値 |

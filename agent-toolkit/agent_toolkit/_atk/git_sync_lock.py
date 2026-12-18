@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import dataclasses
 import datetime
 import hashlib
 import json
@@ -19,6 +20,7 @@ import psutil
 
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import display_time as _display_time
+from agent_toolkit._common import process_identity
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._git import command as _git_command
 
@@ -33,6 +35,13 @@ LOCK_WAIT_TIMEOUT_SECONDS = 150.0
 """`repo_lock`の待機上限を省略した場合の値。保持区間の上限より長くし、正常に動いている保持者の解放まで待てるようにする。"""
 
 
+@dataclasses.dataclass(frozen=True)
+class _HolderObservation:
+    description: str
+    operation: str | None = None
+    elapsed: float | None = None
+
+
 class RepoLockTimeoutError(filelock.Timeout):
     """`repo_lock`を待機上限まで取得できなかった。`reason`に待った対象と保持者、`next_action`に次の操作を持つ。"""
 
@@ -41,10 +50,12 @@ class RepoLockTimeoutError(filelock.Timeout):
         "保持者が存在しない場合はそのまま再実行する"
     )
 
-    def __init__(self, lock_file: str, *, waited: float, holder: str) -> None:
+    def __init__(self, lock_file: str, *, waited: float, holder: _HolderObservation) -> None:
         super().__init__(lock_file)
         self.waited = waited
-        self.holder = holder
+        self.holder = holder.description
+        self.holder_operation = holder.operation
+        self.holder_observed_seconds = holder.elapsed
 
     @property
     def reason(self) -> str:
@@ -110,6 +121,10 @@ LOCK_OBSERVER: contextvars.ContextVar[LockObserver | None] = contextvars.Context
 """`repo_lock`の待機・保持を記録する観測先。`atk serve`が要求ごとに設定し、設定の無い呼出しでは計測しない。"""
 
 
+LOCK_OPERATION: contextvars.ContextVar[str | None] = contextvars.ContextVar("atk_repo_lock_operation", default=None)
+_RECORDED_OPERATIONS = frozenset({"serve-periodic-sync", "background-sync", "wi-command"})
+
+
 def _holder_path(lock_file: str) -> pathlib.Path:
     """ロックの保持者を記録するファイルのパスを返す。
 
@@ -121,17 +136,23 @@ def _holder_path(lock_file: str) -> pathlib.Path:
 def _write_holder(lock_file: str) -> None:
     try:
         process = psutil.Process()
+        legacy = datetime.datetime.fromtimestamp(process.create_time()).astimezone()
         record = {
             "pid": process.pid,
-            "started_at": datetime.datetime.fromtimestamp(process.create_time()).astimezone().isoformat(timespec="seconds"),
+            "started_at": legacy.isoformat(timespec="seconds"),
+            "locked_at": time.monotonic(),
         }
+        with contextlib.suppress(OSError, ValueError, psutil.Error):
+            record["identity"] = process_identity.ProcessIdentity.capture(process).payload()
+        if (operation := LOCK_OPERATION.get()) in _RECORDED_OPERATIONS:
+            record["operation"] = operation
         _holder_path(lock_file).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     except OSError, psutil.Error:
         # 記録は診断の補助であり、書けないことでロックの取得を失敗させない。
         pass
 
 
-def _describe_holder(lock_file: str) -> str:
+def _describe_holder(lock_file: str, *, observed_at: float) -> _HolderObservation:
     """保持者の記録から、失敗行へ載せる保持者の説明を返す。"""
     try:
         record = json.loads(_holder_path(lock_file).read_text(encoding="utf-8"))
@@ -140,10 +161,27 @@ def _describe_holder(lock_file: str) -> str:
         started = _display_time.format_display_iso(timestamp.isoformat(), seconds=True)
         description = f"PID {pid}、起動 {started}"
     except OSError, ValueError, KeyError, TypeError:
-        return "記録が無いため特定できない"
-    if not psutil.pid_exists(pid):
-        return f"{description}（このPIDのプロセスは存在しない）"
-    return description
+        return _HolderObservation("記録が無いため特定できない")
+    try:
+        identity = process_identity.ProcessIdentity.parse(record.get("identity"), require_start_id=sys.platform != "win32")
+        if identity.pid != pid:
+            return _HolderObservation(f"{description}（保持者の記録のPIDが一致しない）")
+        if not identity.matches(psutil.Process(pid)):
+            return _HolderObservation(f"{description}（PIDは別の起動に使われている）")
+    except psutil.NoSuchProcess:
+        return _HolderObservation(f"{description}（このPIDのプロセスは存在しない）")
+    except OSError, OverflowError, ValueError, psutil.Error:
+        return _HolderObservation(f"{description}（記録上のPID。現在の保持者は未確認）")
+    locked_at = record.get("locked_at")
+    if type(locked_at) in (int, float) and locked_at > observed_at:
+        return _HolderObservation(f"{description}（待機終了後の取得記録。待機中の保持者は未確認）")
+    elapsed = observed_at - locked_at if type(locked_at) in (int, float) and 0 <= locked_at <= observed_at else None
+    operation = record.get("operation")
+    return _HolderObservation(
+        description,
+        operation if isinstance(operation, str) and operation in _RECORDED_OPERATIONS else None,
+        elapsed,
+    )
 
 
 class _RepoLock(filelock.FileLock):
@@ -189,7 +227,8 @@ class _RepoLock(filelock.FileLock):
                 waited = time.perf_counter() - wait_started
                 if observer is not None and self._acquired_at is None:
                     observer.add_lock_wait(waited)
-                raise RepoLockTimeoutError(self.lock_file, waited=waited, holder=_describe_holder(self.lock_file)) from None
+                holder = _describe_holder(self.lock_file, observed_at=time.monotonic())
+                raise RepoLockTimeoutError(self.lock_file, waited=waited, holder=holder) from None
         _LOCK_HELD_PATHS.paths[self._target] = self
         if self.lock_counter == 1:
             _write_holder(self.lock_file)

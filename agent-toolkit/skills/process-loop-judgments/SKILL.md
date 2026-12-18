@@ -148,7 +148,9 @@ description: >
 改善点の採否と処置はオーケストレーターが決める（ユーザーへ問うのは`agent-toolkit:process-loop/SKILL.md`「制約」の個別UWIに限る）。
 受付の使い方は`agent-toolkit:report-to-user/SKILL.md`「作業中の改善点の報告」にある。
 担当の返却と通知の改善点は、スーパーバイザーが原文のまま未仕分けで受付へ保存する。
-`queue`か`efficiency`で起きた時に`atk run-script improvement-intake -- list`で処置済みも含めて照合し、同じ事象をまとめて、`decide`で処置（渡した担当、AWIのファイル名、見送り）と根拠を残す。
+`queue`か`efficiency`で起きた時に`atk run-script improvement-intake -- list --undecided`で未処置の受付を読む。
+同じ事象の処置済みの受付があり得る時だけ`--undecided`を外した全件と照合する。
+同じ事象をまとめ、`decide`で処置（渡した担当、AWIのファイル名、見送り）と根拠を残す。
 伝言が受付への保存の失敗を示す時だけ、その原文を`capture`する。
 見送るときは同節の手順1の最小の調査（原因と影響）を済ませ、根拠を`decide --status discarded --reason`に残す。
 判断を後へ送るのは`agent-toolkit:atk-mode`「ユーザーの方針」の先送り条件に当たるときだけとしてAWIにし、条件があれば待ちの手段を設定する。

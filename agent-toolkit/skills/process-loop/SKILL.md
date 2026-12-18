@@ -28,7 +28,8 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 - 状態は会話に持たず、毎turn次の読み取りとGitで読み直す。
   担当とWIの所有はスーパーバイザーの会話ID（`atk wi process-loop status`）にあり、`atk wi process-loop`以外の`atk`はこのIDで動く。
-  - 担当は`atk agents list --include-terminated`で読む。
+  - 担当は`atk agents list`で読む（実行中か未回収の結果を持つ担当だけが並ぶ）。
+    終了した前任を交代で`handoff_from`へ渡す時など、終了済みの担当が要る時だけ`--include-terminated`を付ける。
   - レーンは`atk lane delete --list`で読む。
   - WIは`atk wi list`と`atk wi show`で読む。
 - レーン数を決めたときに、機械的に分からない増やさない理由を`atk wi process-loop judgment lane-reason --text '<理由>'`でprocess-loop画面に記録する。

@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import os
 import pathlib
 import signal
 import subprocess
@@ -10,9 +11,9 @@ lazy import hypercorn.asyncio
 lazy import hypercorn.config
 
 from agent_toolkit._atk.serve import versions
+from agent_toolkit._common import agents_generation_index, runtime_environment, service_distribution, storage_locations
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common import storage_locations
 lazy from agent_toolkit._atk import config as _config
 lazy from agent_toolkit._atk import weekly_command as _weekly_command
 lazy from agent_toolkit._atk.serve import app as _atk_serve_app
@@ -164,6 +165,22 @@ def run(
         asyncio.run(_serve(private_notes, config, agent_listing, weekly=True, agents_version=agents_version))
 
 
+def _show_non_accepting_agents() -> None:
+    caller = runtime_environment.CallerContext(os.environ, pathlib.Path.cwd())
+    directory = service_distribution.normal_namespace(caller)
+    counts = agents_generation_index.observe_non_accepting(directory)
+    heading = "agents_server: 共有索引で現行受付先ではない世代の生存"
+    if counts is None:
+        print(f"{heading}は未確認（索引を確認できない）")
+        return
+    live, unknown = counts
+    if unknown and not live:
+        print(f"{heading}は未確認（判定不能{unknown}件）")
+        return
+    suffix = f"、判定不能{unknown}件" if unknown else ""
+    print(f"{heading}を{live}件確認{suffix}")
+
+
 def show_versions(
     args: argparse.Namespace,
     *,
@@ -207,7 +224,7 @@ def show_versions(
             agents=agents,
             comparison_json=True,
         )
-    return versions.show_versions(
+    result = versions.show_versions(
         repo,
         published=args.published,
         published_branch=args.published_branch,
@@ -215,3 +232,6 @@ def show_versions(
         agents=agents,
         isolated_agents=isolated_agents_version() if not args.skip_agents_server and isolated_agents_version else None,
     )
+    if not args.skip_agents_server:
+        _show_non_accepting_agents()
+    return result

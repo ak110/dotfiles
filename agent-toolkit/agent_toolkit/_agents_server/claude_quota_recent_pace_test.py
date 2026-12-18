@@ -9,6 +9,13 @@ from agent_toolkit._common import claude_quota_guard
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
+
+@pytest.fixture(autouse=True)
+def _contract_without_five_hour_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """記録した観測に5時間枠があっても、週次のペース保護を確かめるため5時間枠の無い契約として扱う。  pyfltr: allow-comment"""
+    monkeypatch.setattr(claude_quota_guard, "has_five_hour_window", lambda **_kwargs: False)
+
+
 _HOUR = 3600
 _WEEK = 7 * 24 * _HOUR
 _START = 2_000_000_000

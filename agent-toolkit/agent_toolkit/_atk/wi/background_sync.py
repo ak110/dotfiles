@@ -386,4 +386,5 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
 
 if __name__ == "__main__":
     once = "--once" in sys.argv[2:]
-    run(pathlib.Path(sys.argv[1]), retry_transient=not once, wait_for_lock=once)
+    with git_sync.LOCK_OPERATION.set("background-sync"):
+        run(pathlib.Path(sys.argv[1]), retry_transient=not once, wait_for_lock=once)

@@ -127,6 +127,14 @@
               </select>
             </div>
             <div class="filter-field">
+              <label for="when-idle-filter">後回し</label>
+              <select id="when-idle-filter">
+                <option value="all">すべて</option>
+                <option value="yes">後回しのみ</option>
+                <option value="no">通常のみ</option>
+              </select>
+            </div>
+            <div class="filter-field">
               <label id="target-branch-filter-label" for="target-branch-filter" hidden>target_branch</label>
               <select id="target-branch-filter" hidden><option value="">all</option></select>
             </div>
@@ -241,6 +249,7 @@
           <div class="detail-more-actions">
             <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
             <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
+            <button id="when-idle-button" class="button-secondary" type="button" hidden>後回しにする</button>
             <button id="unhold-button" class="button-secondary" type="button" hidden>保留を解除</button>
             <button id="return-to-inbox-button" class="button-secondary" type="button" hidden>inboxへ戻す</button>
             <button id="reject-button" class="button-secondary" type="button" hidden>却下</button>

@@ -1,8 +1,11 @@
 import argparse
+import contextlib
 import json
 import pathlib
 import subprocess
+import sys
 
+import psutil
 import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
@@ -430,3 +433,111 @@ def test_explicit_route_rejected_outside_versions(tmp_path, actions):
     with pytest.raises(SystemExit) as error:
         command.dispatch(parser.parse_args([*actions, "--published-branch", "develop"]), home=tmp_path)
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("missing", "生存は未確認（索引を確認できない）"),
+        ("invalid", "生存は未確認（索引を確認できない）"),
+        ("current-only", "生存を0件確認"),
+        ("reused-pid", "生存を0件確認"),
+        ("only-unknown", "生存は未確認（判定不能1件）"),
+        ("live-and-unknown", "生存を1件確認、判定不能1件"),
+        pytest.param(
+            "wrong-scope-marker",
+            "生存を0件確認",
+            marks=pytest.mark.skipif(sys.platform != "linux", reason="Linuxの管理領域の生存印"),
+        ),
+        pytest.param(
+            "same-scope-marker",
+            "生存を1件確認",
+            marks=pytest.mark.skipif(sys.platform != "linux", reason="Linuxの管理領域の生存印"),
+        ),
+        pytest.param(
+            "inaccessible-start",
+            "生存は未確認（判定不能1件）",
+            marks=pytest.mark.skipif(sys.platform != "linux", reason="Linuxで生存PIDの世代識別を読めない場合"),
+        ),
+    ],
+)
+def test_versions_reports_only_confirmed_non_accepting_generations(publication, tmp_path, monkeypatch, capsys, case, expected):
+    from agent_toolkit._common import agents_generation_index, process_identity, service_alive, service_distribution
+
+    _origin, checkout, published = publication
+    current = versions.published_plugin(checkout, published, "develop")
+    directory = tmp_path / "state" / "services" / "agents-server"
+    directory.mkdir(parents=True)
+    monkeypatch.setattr(service_distribution, "normal_namespace", lambda _caller: directory)
+    monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
+    caller = psutil.Process()
+    pid = caller.pid
+    identity = process_identity.ProcessIdentity.capture(caller)
+    if identity.start_id is None:
+        started = round(identity.create_time * 10_000_000) + 116444736000000000
+    else:
+        started = int(identity.start_id.rsplit(":", 1)[-1])
+    process = f"{pid}:{started}"
+    snapshot = {"schema": 1, "current": "current", "generations": {"current": {"process": process}}}
+    stale = f"{pid}:{started + 10_000_000}"
+    if case in {"reused-pid", "live-and-unknown", "wrong-scope-marker", "same-scope-marker"}:
+        snapshot["generations"]["gone"] = {"process": stale}
+    if case in {"only-unknown", "live-and-unknown"}:
+        snapshot["generations"]["unknown"] = {}
+    if case == "live-and-unknown":
+        snapshot["generations"]["live"] = {"process": process}
+    if case == "inaccessible-start":
+        snapshot["generations"]["inaccessible"] = {"process": process}
+
+        def unavailable(_pid):
+            raise ValueError("起動世代の記録を解釈できない")
+
+        monkeypatch.setattr(process_identity, "_linux_stat", unavailable)
+        assert agents_generation_index.generation_process_liveness(process) is False
+    index = directory / "generations.json"
+    if case != "missing":
+        index.write_text("invalid" if case == "invalid" else json.dumps(snapshot), encoding="utf-8")
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    args = parser.parse_args(["versions", "--published", published, "--published-branch", "develop", "--skip-serve"])
+    with contextlib.ExitStack() as stack:
+        if case == "wrong-scope-marker":
+            stack.enter_context(service_alive.hold(directory.with_name("agents-server-isolated"), stale))
+        if case == "same-scope-marker":
+            stack.enter_context(service_alive.hold(directory, stale))
+        before = sorted(path.name for path in directory.iterdir())
+        assert command.dispatch(args, home=checkout, agents_version=lambda: (True, current)) == 0
+        assert sorted(path.name for path in directory.iterdir()) == before
+    output = capsys.readouterr().out
+    assert "公開バージョン:" in output and "一致" in output
+    assert f"agents_server: 共有索引で現行受付先ではない世代の{expected}" in output
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_versions_skips_generation_registry_when_not_for_people(publication, monkeypatch, capsys, json_mode):
+    from agent_toolkit._common import agents_generation_index
+
+    _origin, checkout, published = publication
+    current = versions.published_plugin(checkout, published, "develop")
+    monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
+    monkeypatch.setattr(versions, "comparison_checkout", lambda _cwd: checkout)
+    monkeypatch.setattr(versions, "serve_running", lambda *_args, **_kwargs: published)
+    monkeypatch.setattr(agents_generation_index, "observe_non_accepting", lambda _directory: pytest.fail("世代索引は読まない"))
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    args = parser.parse_args(
+        [
+            "versions",
+            "--published",
+            published,
+            "--published-branch",
+            "develop",
+            "--comparison-json" if json_mode else "--skip-agents-server",
+        ]
+    )
+    assert command.dispatch(args, home=checkout, agents_version=lambda: (True, current)) == 0
+    output = capsys.readouterr().out
+    if json_mode:
+        assert json.loads(output) == {"status": "match", "published": published, "branch": "develop", "checkout": str(checkout)}
+    else:
+        assert "共有索引" not in output

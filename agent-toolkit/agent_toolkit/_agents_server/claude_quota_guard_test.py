@@ -688,3 +688,9 @@ def test_limit_reached_reset_reads_only_reached_windows(
 
 def test_limit_reached_reset_without_an_observation_is_unknown() -> None:
     assert claude_quota_guard.limit_reached_reset(now=2_000_000_000) is None
+
+
+def test_has_five_hour_window_reads_the_observed_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert not claude_quota_guard.has_five_hour_window(now=2_000_000_000)
+    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=3 * 86400)
+    assert claude_quota_guard.has_five_hour_window(now=2_000_000_000)

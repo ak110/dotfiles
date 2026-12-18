@@ -200,6 +200,15 @@ def _weekly_reading(snapshot: Mapping[str, Any], profile: Mapping[str, Any], cur
     return window, recent_forecast(window, weekly_history(window, current), current)
 
 
+def has_five_hour_window(*, now: float | None = None) -> bool:
+    """観測したClaudeの契約に5時間の全体の枠があるか。  pyfltr: allow-comment
+
+    5時間の枠が消費の速さを抑える契約では、週次のペース保護で新しい作業を止めず、週次枠を先に使い切る。
+    """
+    current = time.time() if now is None else now
+    return usage_forecast.claude_five_hour_window(*_observed_windows(current)) is not None
+
+
 def observed(*, now: float | None = None) -> Reading:
     current = time.time() if now is None else now
     return _weekly_reading(*_observed_windows(current), current)

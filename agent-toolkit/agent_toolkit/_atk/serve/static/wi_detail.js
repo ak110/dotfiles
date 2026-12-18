@@ -290,6 +290,10 @@ export function setDetailMode(mode) {
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
+  const whenIdle = byId('when-idle-button');
+  whenIdle.hidden = mutating || wiState.currentEntry?.kind !== 'awi' ||
+    !['inbox', 'hold'].includes(wiState.currentEntry.state);
+  whenIdle.textContent = wiState.currentEntry?.when_idle === true ? '後回しを解除' : '後回しにする';
   // 処理中の項目も、続けないと決めたユーザーが詳細から直接inboxへ戻せるようにする（所有はサーバーの保存で外れる）。 pyfltr: allow-comment
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
@@ -323,7 +327,7 @@ export function syncDetailMutationAvailability() {
     'edit-button', 'user-comment-button', 'delete-button',
     'save-entry-button', 'save-answer-button', 'save-next-answer-button', 'skip-answer-button', 'save-user-comment-button',
     'confirm-report-button', 'confirm-report-next-button',
-    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button',
+    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'when-idle-button',
     'confirm-adopt-button', 'confirm-reject-button'
   ]) {
     const button = byId(id);
