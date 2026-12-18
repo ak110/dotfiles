@@ -26,6 +26,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import git_sync_lock, lane_records, status_resources
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.git_sync_lock import RepoLockTimeoutError
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, snapshot, waits
@@ -82,6 +83,13 @@ def _repository(
             "waiting": len(observed.unassigned) if confirmed else None,
         }
     )
+    if report.freshness.get("wi_queue") == status_resources.WI_QUEUE_LOCAL_LOCK_DEFERRED:
+        report.repositories[-1]["local_ready_inbox"] = sorted(
+            path.name
+            for path, _, _, state, _ in scope.candidates
+            if state == constants.WI_STATE_INBOX and path.name in observed.ready
+        )
+        return
     if (
         sizes
         and observed.unassigned
@@ -571,6 +579,7 @@ def collect(
     phase = "status_snapshot"
     try:
         progress = listing.status_snapshot(private_notes, target, pull=pull)
+        pull = pull and progress.deferred_lock is None
         # 既定は読み取りだけ。同期した回だけリースを判定し、解放があれば読み直す。  # pyfltr: allow-comment
         if pull:
             phase = "lease_reconcile"
@@ -585,7 +594,15 @@ def collect(
         _released_leftovers(report)
         _resources(report, now)
         return report
-    report.freshness["wi_queue"] = "pulled" if pull else "local"
+    if progress.deferred_lock is not None:
+        reason, facts = _local_queue_lock_details(progress.deferred_lock)
+        report.freshness.update(
+            wi_queue=status_resources.WI_QUEUE_LOCAL_LOCK_DEFERRED,
+            wi_queue_revision=progress.revision,
+            wi_queue_lock={"reason": reason, **facts},
+        )
+    else:
+        report.freshness["wi_queue"] = "pulled" if pull else "local"
     try:
         fetched = (private_notes / ".git/FETCH_HEAD").stat().st_mtime
     except OSError:
@@ -697,6 +714,12 @@ def format_text(report: Report) -> str:
         elif item["kind"] == "recheck_repeated":
             detail += f"（待ち直し{item['rechecks']}回）"
         lines.append(f"- {_LABELS[item['kind']]} {detail}".rstrip())
+    if report.freshness.get("wi_queue") == status_resources.WI_QUEUE_LOCAL_LOCK_DEFERRED:
+        lines.append(f"WIキュー: 共有ロック中のため、ローカルの確定記録 {report.freshness['wi_queue_revision']} を参考表示。")
+        if fetched := report.freshness.get("wi_fetch_at"):
+            lines.append(
+                f"Gitの最終fetch: {display_time.format_display_iso(fetched, seconds=True)}（確定記録の更新時刻とは別）"
+            )
     lines.append("リポジトリ・系統:")
     for row in report.repositories:
         live = row["live_lanes"] if row["live_lanes"] is not None else "未確認"
@@ -716,6 +739,25 @@ def format_text(report: Report) -> str:
         lines.append(f"未確認: {len(report.unconfirmed)}件")
         lines.extend(f"- {item.get('target', item['source'])}: {item['reason']}" for item in report.unconfirmed)
     return "\n".join(lines)
+
+
+def _local_queue_lock_details(error: RepoLockTimeoutError) -> tuple[str, dict[str, Any]]:
+    waited = error.waited
+    holder = error.holder
+    facts = {
+        "code": "repo_lock_timeout",
+        "phase": "status_snapshot",
+        "lock_wait_seconds": round(waited, 3),
+        "lock_holder": holder,
+    }
+    reason = f"候補照会に必要な共有ロックが使用中。待機 {waited:.3f}秒、診断時の保持者: {holder}"
+    if (operation := getattr(error, "holder_operation", None)) is not None:
+        facts["holder_operation"] = operation
+        reason += f"、操作 {operation}"
+    if (held_seconds := getattr(error, "holder_observed_seconds", None)) is not None:
+        facts["holder_observed_seconds"] = round(held_seconds, 3)
+        reason += f"、診断までの保持 {held_seconds:.3f}秒"
+    return reason, facts
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
