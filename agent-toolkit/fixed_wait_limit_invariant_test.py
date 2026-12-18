@@ -3,6 +3,7 @@
 高負荷の統合時検証では、子プロセス・スレッド・サーバー・ブラウザの完了が10秒以下の固定の上限を超え、
 試験全体の打ち切り（pytest-timeout）より先に揺れとして失敗する。完了はイベントやブロッキング呼び出しで待ち、
 止まった場合の検出は試験全体の打ち切りに任せる。
+成功を指定する独立Python子プロセスは、cold起動とimportを含み15秒を超えた事例があるため30秒までを検出する。
 上限内に完了しないことを確かめる否定の待ちと、タイムアウト例外を期待・捕捉する待ちは対象外にする。
 
 pyfltr: allow-comment
@@ -27,6 +28,7 @@ _QUICK_CANDIDATE = re.compile(
 _SUBPROCESS_ATTRS = frozenset({"run", "call", "check_call", "check_output"})
 _SYNC_ATTRS = frozenset({"wait", "join", "communicate", "acquire", "poll"})
 _TEST_TIMEOUT_SECONDS = 10
+_CHECKED_PYTHON_CHILD_TIMEOUT_SECONDS = 30
 _SCHEDULING_FLOOR_SECONDS = 1
 
 
@@ -48,6 +50,24 @@ def _async_limit(node: ast.Call) -> float | None:
     if func.attr == "timeout":
         return _const_number(node.args[0] if node.args else None)
     return None
+
+
+def _is_checked_python_child(node: ast.Call) -> bool:
+    if not isinstance(node.func, ast.Attribute) or node.func.attr != "run":
+        return False
+    args = node.args[0] if node.args else next((item.value for item in node.keywords if item.arg == "args"), None)
+    if not isinstance(args, ast.List | ast.Tuple) or not args.elts:
+        return False
+    program = args.elts[0]
+    check = next((item.value for item in node.keywords if item.arg == "check"), None)
+    return (
+        isinstance(program, ast.Attribute)
+        and isinstance(program.value, ast.Name)
+        and program.value.id == "sys"
+        and program.attr == "executable"
+        and isinstance(check, ast.Constant)
+        and check.value is True
+    )
 
 
 def _sync_limit(node: ast.Call) -> tuple[float, str] | None:
@@ -148,8 +168,13 @@ def _violations(source: str, *, helper_module: bool = False) -> list[tuple[int, 
                 sync = _sync_limit(node)
                 if sync is not None:
                     sync_lim, attr = sync
+                    threshold = (
+                        _CHECKED_PYTHON_CHILD_TIMEOUT_SECONDS
+                        if attr == "subprocess" and _is_checked_python_child(node)
+                        else _TEST_TIMEOUT_SECONDS
+                    )
                     if (
-                        0 < sync_lim <= _TEST_TIMEOUT_SECONDS
+                        0 < sync_lim <= threshold
                         and not _expects_timeout(ancestors)
                         and not _is_negated_or_polling(attr, sync_lim, ancestors, next_stmt)
                     ):
@@ -198,6 +223,17 @@ def _violations(source: str, *, helper_module: bool = False) -> list[tuple[int, 
         ("def t():\n    while not done:\n        if stop.wait(0.01):\n            return\n", False, []),
         ("def t():\n    d = {'a': 1}\n    return d.get('a', 0)\n", False, []),
         ("def t():\n    subprocess.run(['echo'], timeout=30)\n", False, []),
+        ("def t():\n    subprocess.run([sys.executable, 'cold.py'], timeout=15, check=True)\n", False, [(2, 15.0)]),
+        ("def t():\n    subprocess.run(args=(sys.executable, 'probe.py'), timeout=30, check=True)\n", False, [(2, 30.0)]),
+        ("def t():\n    subprocess.run([sys.executable, 'cold.py'], timeout=30, check=False)\n", False, []),
+        ("def t():\n    subprocess.run(['git', 'status'], timeout=30, check=True)\n", False, []),
+        ("def t():\n    subprocess.run([sys.executable, 'cold.py'], timeout=31, check=True)\n", False, []),
+        (
+            "def t():\n    with pytest.raises(subprocess.TimeoutExpired):\n"
+            "        subprocess.run([sys.executable, 'sleep.py'], timeout=15, check=True)\n",
+            False,
+            [],
+        ),
     ],
 )
 def test_detection_rules(source: str, helper_module: bool, expected: list[tuple[int, float]]) -> None:
