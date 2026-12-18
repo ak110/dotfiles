@@ -17,6 +17,7 @@ from agent_toolkit._atk.loop import (
     merge_wait,
     periodic,
     release_items,
+    retired_lane_metrics,
     runner,
     state_file,
     supervisor_records,
@@ -279,7 +280,7 @@ def _permit_counts(lanes: set[str]) -> dict[str, int] | None:
 
 _EVENT_REPORT = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
 # 回収済みのレーンの段階を探すevents/の範囲。直近3時間に統合したレーンの起動と計画の報告まで含める。  pyfltr: allow-comment
-_EVENT_SCAN_SECONDS = 24 * 3600
+_EVENT_SCAN_SECONDS = retired_lane_metrics.RETENTION_SECONDS
 
 
 def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list[tuple[float, str, pathlib.Path]]]:
@@ -313,23 +314,37 @@ def _retired_row(
 ) -> dict[str, Any]:
     """所有登録が回収されたレーンの行。  pyfltr: allow-comment
 
-    登録にしかない値（起動時刻、WIの件数、統合時検証）は未記録とする。
+    同じ統合報告の回収時点の集計を読み、記録がない時は従来の表示を保つ。
     """
+    saved = retired_lane_metrics.read(entries, now)
+    metrics = saved[0] if saved is not None else None
+    started = metrics.started_at if metrics is not None else None
+    if saved is not None:
+        report_directory = saved[1]
+        entries = [
+            entry for entry in entries if entry[2].parent == report_directory and (started is None or entry[0] >= started)
+        ]
     latest_stamp, latest_phase, _path = entries[-1]
-    timeline = lane_timeline.collect({"lane": lane}, pathlib.Path(), now, permits, entries)
+    timeline = lane_timeline.collect({"lane": lane, "lane_started_at": started}, pathlib.Path(), now, permits, entries)
     # 統合準備の報告が残らないときは、統合準備とレビューの回数を0回でなく未記録とする。  # pyfltr: allow-comment
     ready_count: int | None = sum(phase == "integration_ready" for _stamp, phase, _path in entries) or None
     if ready_count is None:
         timeline["integration_ready_count"] = None
         timeline["review_count"] = None
+    if metrics is not None:
+        timeline.update(
+            verification_runs=metrics.verification_runs,
+            verification_failures=metrics.verification_failures,
+            review_count=metrics.review_count,
+        )
     return {
         "lane": lane,
         "display_lane": None,
         "repo": "",
         "base_branch": None,
         "registration": "retired",
-        "wi_count": None,
-        "age_seconds": None,
+        "wi_count": metrics.wi_count if metrics is not None else None,
+        "age_seconds": _age_seconds(started, now),
         "latest_report_phase": latest_phase,
         "latest_report_age_seconds": max(0, int(now - latest_stamp)),
         "integration_ready": latest_phase == "integration_ready",

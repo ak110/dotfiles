@@ -1,0 +1,370 @@
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import pathlib
+import subprocess
+import time
+from typing import Any
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk import lane_activity, lane_cleanup, lane_records, lane_report, status_resources
+from agent_toolkit._atk.loop import children, periodic_commands, retired_lane_metrics, runner, snapshot
+from agent_toolkit._common import atomic_file, session_launchers, state_paths
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
+from agent_toolkit._testing.lane_support import _invoke
+from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+
+_WI = "20261207-100000-001.md"
+_OTHER_LANE = "lane-02"
+pytestmark = pytest.mark.usefixtures("own_process_tree", "leaf_git_commands")
+
+
+def _reports(
+    record: dict[str, Any], path: pathlib.Path, supervisor: pathlib.Path, now: int, head: str, plan: pathlib.Path
+) -> list[pathlib.Path]:
+    lane_id = record["lane"]
+    directory = lane_report.reports_directory(path)
+    directory.mkdir(exist_ok=True)
+    result = []
+    for offset, phase, fields in [
+        (1000, "plan_ready", {"plan_files": [str(plan)], "merge": True}),
+        (500, "integration_ready", {"review": {"verdict": "pass", "record": "/reviews/verified.md", "head": head}}),
+        (100, "integrated", {"integrated_head": record["integration"]["integrated_head"]}),
+    ]:
+        report = directory / f"{lane_id}-{(now - offset) * 1_000_000_000}-{phase}.json"
+        report.write_text(
+            json.dumps({"lane_id": lane_id, "phase": phase, "head": head, "summary": "試験", **fields}), encoding="utf-8"
+        )
+        (supervisor / "events" / f"{offset}.md").write_text(f"報告: {report}\n", encoding="utf-8")
+        result.append(report)
+    return result
+
+
+def _accept_same_second_report(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    record: pathlib.Path,
+    example: pathlib.Path,
+    now: int,
+) -> pathlib.Path:
+    payload = json.loads(example.read_text(encoding="utf-8"))
+    payload["outcome"] = {key: [] for key in ("plans", "adopted", "rejected", "deferred", "agent_docs", "agent_docs_total")}
+    source = record.parent / "same-second-source.json"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+    with monkeypatch.context() as patch:
+        for name in (
+            "AGENT_TOOLKIT_OWNER_SESSION",
+            "AGENT_TOOLKIT_DELEGATED_SESSION",
+            "CLAUDE_CODE_SESSION_ID",
+            "CODEX_THREAD_ID",
+        ):
+            patch.delenv(name, raising=False)
+        patch.setattr(lane_report.time, "time_ns", lambda: (now - 100) * 1_000_000_000 + 500_000_000)
+        code, reply, stderr = _invoke(capsys, "report", "--record", str(record), "--file", str(source))
+    source.unlink()
+    assert code == 0 and "bypass_warnings" not in reply, stderr
+    return pathlib.Path(reply["report"])
+
+
+def _verification(record: dict[str, Any], now: int) -> pathlib.Path:
+    root = lane_records.integration_directory(record)
+    for seq, code in enumerate((1, 0), start=1):
+        path = root / "verification-0-test" / str(seq) / "record.json"
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text(json.dumps({"child_exit_code": code, "timed_out": False}), encoding="utf-8")
+        os.utime(path, (now - 800 + seq, now - 800 + seq))
+    return root
+
+
+def _review(state_root: pathlib.Path, lane_id: str, head: str, plan: pathlib.Path) -> None:
+    directory = session_launchers.registry_directory(state_root)
+    directory.mkdir(parents=True, exist_ok=True)
+
+    def released(session: str, info: dict[str, object]) -> None:
+        payload = {
+            "version": 3,
+            "session_id": session,
+            "updated_at": "2026-12-18T00:00:00+00:00",
+            "released_reason": "retention_expired",
+            "handoff_info": info,
+        }
+        (directory / f"{session}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    released("lane-worker", {"task_role": "exec.subagent.md", "prompt": f"入力:\nレーン識別子: {lane_id}\n"})
+    body = f"状態: completed\nレビューHEAD: {head}\n未解決の指摘数: 0\nレビュー開始時点: {head}\n再レビュー: 不要（合格）"
+    released(
+        "review-worker",
+        {
+            session_launchers.LAUNCHER_KEY: "lane-worker",
+            "prompt": f"入力:\n計画: {plan}\n対象HEAD: {head}\nround: 1",
+            "task_role": "exec-review.subagent.md",
+            "status": "completed",
+            "turn_seq": 2,
+            "followup_prompts": [f"再レビューせよ\nround: 2\n対象HEAD: {head}"],
+            "final_responses": [[1, body], [2, body]],
+        },
+    )
+
+
+def _snapshot(capsys: pytest.CaptureFixture[str], *, as_json: bool) -> str:
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["wi", "process-loop", "snapshot", *(["--json"] if as_json else [])])
+    assert ended.value.code == 0
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "normal",
+        "shared",
+        "corrupt",
+        "mismatched",
+        "save-error",
+        "wrong-round",
+        "wrong-head",
+        "same-second",
+        "same-second-ambiguous",
+        "same-head-overlap",
+        "retry-after-reports-moved",
+        "force-after-reports-moved",
+        "publish-error",
+    ],
+)
+@pytest.mark.cpu_limit(4.0, reason="実Gitの作成・統合・回収と、回収後に集計を読むCLIを通す。")
+def test_retired_lane_metrics_through_cleanup_and_cli(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], route: str
+) -> None:
+    now = int(time.time())
+    state = tmp_path / "state"
+    supervisor = state / "process-loop" / "supervisor"
+    (supervisor / "events").mkdir(parents=True)
+    (supervisor / "state.json").write_text('{"supervisor_id": "sup-session-1"}', encoding="utf-8")
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    git(notes, "init", "-b", "main")
+    for name, status in [(_WI, "adopted"), ("20261207-100200-001.md", "inbox")]:
+        write_wi(
+            notes / "2026" / "12" / name,
+            frontmatter=f"target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: {status}",
+            body="# 集計の試験",
+        )
+    git(notes, "add", ".")
+    git(
+        notes,
+        "commit",
+        "-m",
+        "検証対象の古い積み残しを記録",
+        env={"GIT_AUTHOR_DATE": f"@{now - 14_400}", "GIT_COMMITTER_DATE": f"@{now - 14_400}"},
+    )
+    monkeypatch.setattr(runner, "root", lambda: supervisor)
+    monkeypatch.setattr(snapshot.wi_private_notes, "default_private_notes", lambda _home=None: notes)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    monkeypatch.setattr(lane_activity, "process_activity", lambda _path: None)
+    _repo, result, worktree, head = _finalize_lane_for_cleanup(
+        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み成果"
+    )
+    path = pathlib.Path(result["record_path"])
+    record = json.loads(path.read_text(encoding="utf-8"))
+    lane_id = record["lane"]
+    record.update(
+        selection_file=None,
+        wis=[_WI],
+        processed_wis=[_WI],
+        lane_started_at=datetime.datetime.fromtimestamp(now - 1200, tz=datetime.UTC).isoformat(),
+    )
+    completed_at = now - {"wrong-round": 75, "same-second": 100, "same-second-ambiguous": 100}.get(route, 101)
+    record["integration"]["finalization_values"]["completed_at"] = datetime.datetime.fromtimestamp(
+        completed_at, tz=datetime.UTC
+    ).isoformat()
+    if route == "same-head-overlap":
+        record["previous_integration"] = {
+            "phase": "finalized",
+            "new_head": record["integration"]["new_head"],
+            "integrated_head": record["integration"]["integrated_head"],
+        }
+    lane_records.save(path, record)
+    plan = tmp_path / "plan.md"
+    reports = _reports(record, path, supervisor, now, head, plan)
+    if route in {"same-second", "same-second-ambiguous"}:
+        accepted = _accept_same_second_report(capsys, monkeypatch, path, reports[-1], now)
+        if route == "same-second":
+            reports.pop().unlink()
+            (supervisor / "events" / "100.md").unlink()
+        reports.append(accepted)
+        (supervisor / "events" / "authenticated.md").write_text(f"報告: {accepted}\n", encoding="utf-8")
+    if route == "wrong-head":
+        older = json.loads(reports[-1].read_text(encoding="utf-8"))
+        older["integrated_head"] = "a" * 40
+        reports[-1].write_text(json.dumps(older), encoding="utf-8")
+    evidence = _verification(record, now)
+    summary_dir = state / "retired-lane-metrics"
+    _review(state, lane_id, head, plan)
+    current = path.with_name(f"{_OTHER_LANE}.json")
+    real_write = atomic_file.atomic_write
+    real_retire = lane_records.retire_record
+    real_publish = retired_lane_metrics._publish
+
+    def fail_retire(_path: pathlib.Path, _lock: lane_records.LaneLock, *, receipt: pathlib.Path | None = None) -> None:
+        assert receipt is not None and not receipt.exists()
+        assert not evidence.is_dir() and not any(report.exists() for report in reports)
+        raise OSError("報告を移した直後の合成中断")
+
+    def fail_publish(_key: str) -> None:
+        raise OSError("登録を外した直後の合成中断")
+
+    if route == "shared":
+        git_repository.run_git(worktree, "switch", "-c", "live-shared")
+        lane_records.save(
+            current, {**record, "lane": _OTHER_LANE, "branch": "live-shared", "integration": None, "processed_wis": []}
+        )
+        (worktree / "dirty.txt").write_text("現行担当の成果", encoding="utf-8")
+    elif route == "corrupt":
+        path.write_text("{", encoding="utf-8")
+    elif route == "mismatched":
+        lane_records.save(path, {**record, "lane": _OTHER_LANE})
+    elif route == "save-error":
+
+        def fail_summary(target: pathlib.Path, content: str, **kwargs: Any) -> None:
+            if target.parent == summary_dir:
+                raise OSError("合成試験: 集計の書き込み失敗")
+            real_write(target, content, **kwargs)
+
+        monkeypatch.setattr(atomic_file, "atomic_write", fail_summary)
+    elif route in {"retry-after-reports-moved", "force-after-reports-moved"}:
+        monkeypatch.setattr(lane_records, "retire_record", fail_retire)
+    elif route == "publish-error":
+        monkeypatch.setattr(retired_lane_metrics, "_publish", fail_publish)
+
+    force = ("--force", "--reason", "無効な登録を解放する試験")
+    extra = {"shared": ("--discard",), "corrupt": force, "mismatched": force}.get(route, ())
+    code, cleanup, stderr = _invoke(capsys, "delete", "--record", str(path), *extra)
+    if route == "save-error":
+        assert code == 1 and not cleanup["removed"] and path.exists(), stderr
+        assert "集計の書き込み失敗" in cleanup["retained"][0]["reason"]
+        assert evidence.is_dir() and all(report.is_file() for report in reports)
+        monkeypatch.setattr(atomic_file, "atomic_write", real_write)
+        code, cleanup, stderr = _invoke(capsys, "delete", "--record", str(path))
+    if route in {"retry-after-reports-moved", "force-after-reports-moved"}:
+        assert code == 1 and not cleanup["removed"] and path.exists(), stderr
+        assert len(list(summary_dir.glob("pending-*.json"))) == 1
+        assert not list(summary_dir.glob("receipt-*.json"))
+        monkeypatch.setattr(lane_records, "retire_record", real_retire)
+        if route == "force-after-reports-moved":
+            path.write_text("破損登録", encoding="utf-8")
+        code, cleanup, stderr = _invoke(
+            capsys, "delete", "--record", str(path), *(force if route == "force-after-reports-moved" else ())
+        )
+    assert code == 0 and cleanup["removed"] == [lane_id] and not path.exists(), (cleanup, stderr)
+    if route == "shared":
+        assert cleanup["detached"] == [{"lane": lane_id, "shared_with": [str(current)]}]
+        assert (worktree / "dirty.txt").read_text(encoding="utf-8") == "現行担当の成果"
+        assert git_repository.git_output(worktree, "branch", "--show-current").strip() == "live-shared"
+    if route in {"normal", "save-error"}:
+        assert not evidence.exists() and not any(report.exists() for report in reports)
+    if route in {
+        "corrupt",
+        "mismatched",
+        "wrong-round",
+        "wrong-head",
+        "same-second-ambiguous",
+        "same-head-overlap",
+        "force-after-reports-moved",
+    }:
+        assert not list(summary_dir.glob("[0-9a-f]*.json"))
+        assert not list(summary_dir.glob("receipt-*.json"))
+        assert "起動から統合まで 未記録" in _snapshot(capsys, as_json=False)
+        return
+    if route == "publish-error":
+        assert cleanup["metrics_issues"] == [{"lane": lane_id, "reason": "登録を外した直後の合成中断"}]
+        assert len(list(summary_dir.glob("receipt-*.json"))) == 1
+        assert not list(summary_dir.glob("[0-9a-f]*.json"))
+    else:
+        assert len(list(summary_dir.glob("[0-9a-f]*.json"))) == 1
+    rows = json.loads(_snapshot(capsys, as_json=True))["recent_integrated_lanes"]
+    (entry,) = [row for row in rows if row["lane"] == lane_id]
+    assert entry["registration"] == "retired" and entry["wi_count"] == 1
+    timeline = entry["timeline"]
+    expected_integration = now - 99.5 if route == "same-second" else now - 100
+    assert timeline["stages"][0]["at"] == now - 1200 and timeline["integrated_at"] == expected_integration
+    assert timeline["verification_runs"] == 2 and timeline["verification_failures"] == [now - 799]
+    assert timeline["review_count"] == 2
+    text = _snapshot(capsys, as_json=False)
+    assert "起動から統合まで 18分20秒" in text
+    reference = ("統合時検証 2回・失敗 1回", "実行レビュー 2回")
+    for expected in reference:
+        assert expected in text
+
+    def child(args: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        valid = {("wi", "reconcile-remote"): "", ("status", "--pull", "--json"): '{"attention":[],"unconfirmed":[]}'}
+        return subprocess.CompletedProcess(args, 0, valid[tuple(args)], "")
+
+    monkeypatch.setattr(children, "atk", child)
+    periodic = periodic_commands.execute(
+        "queue", periodic_commands.Context(supervisor, "sup-session-1", now - 1800, time.time(), notes)
+    )
+    assert periodic.handoff, periodic
+    for expected in (*reference, "段階: 起動 ", f"直近に統合したレーン: {lane_id}"):
+        assert expected in periodic.text
+    assert "起動 未記録" not in periodic.text
+    if route == "publish-error":
+        monkeypatch.setattr(retired_lane_metrics, "_publish", real_publish)
+        lane_cleanup.cleanup(frozenset())
+        assert not list(summary_dir.glob("receipt-*.json"))
+        assert len(list(summary_dir.glob("[0-9a-f]*.json"))) == 1
+
+
+def test_summary_follows_the_exact_report_and_is_pruned_at_24_hours(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    now = int(time.time())
+    integrated = now - 100
+    report = tmp_path / "first" / "reports" / "lane-09-integration.json"
+    unrelated = tmp_path / "second" / "reports" / report.name
+    owned = (integrated, "integrated", report)
+    other = (integrated + 1, "integrated", unrelated)
+    summary = retired_lane_metrics.Metrics(now, now - 1200, 3, 0, [], None)
+    registration = tmp_path / "registration.json"
+    record = {
+        "lane_started_at": now - 1200,
+        "integration": {
+            "phase": "finalized",
+            "new_head": "a" * 40,
+            "integrated_head": "b" * 40,
+            "finalization_values": {"completed_at": integrated - 1},
+        },
+    }
+    registration.write_text(json.dumps(record), encoding="utf-8")
+    identity = retired_lane_metrics._identity(record)
+    assert identity is not None
+    key = state / "retired-lane-metrics" / retired_lane_metrics._key(report)
+    evidence = retired_lane_metrics.Capture(identity[0], key.name, integrated, summary)
+    receipt = retired_lane_metrics.stage(registration, evidence)
+    assert receipt is not None and retired_lane_metrics.read([owned], now) is None
+    registration.replace(receipt)
+    retired_lane_metrics.complete(registration, evidence)
+    stored = retired_lane_metrics.read([owned], now)
+    assert stored == (summary, report.parent), "同じ統合報告での再試行は初回の証拠を保持する"
+    assert retired_lane_metrics.read([owned, other], now) is None, "別repoの新しい同名レーンへ転用しない"
+    assert retired_lane_metrics.read([owned, (integrated, "integrated", unrelated)], now) is None, "曖昧な報告は保留する"
+
+    os.utime(key, (now, now))
+    before_deadline = now + retired_lane_metrics.RETENTION_SECONDS - 1
+    deadline = before_deadline + 1
+    assert retired_lane_metrics.read([owned], before_deadline) == stored
+    assert retired_lane_metrics.read([owned], deadline) is None
+    unrelated_file = key.with_name("keep.json")
+    unrelated_file.write_text("別用途", encoding="utf-8")
+    os.utime(unrelated_file, (now, now))
+    monkeypatch.setattr(lane_cleanup.time, "time", lambda: deadline)
+    lane_cleanup.cleanup(frozenset())
+    assert not key.exists() and unrelated_file.read_text(encoding="utf-8") == "別用途"
