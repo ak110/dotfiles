@@ -74,7 +74,7 @@ class VerificationEvidence(_Strict):
 
 
 class Blocker(_Strict):
-    kind: Literal["conflict", "environment", "question", "other", "context_handoff"]
+    kind: Literal["conflict", "environment", "question", "other", "context_handoff", "external_wait"]
     detail: Text
 
 
@@ -635,6 +635,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "報告のJSONを書いたUTF-8ファイル。標準入力は `-`。"
             "会話の容量の区切りで後任へ引き継ぐ場合は、blockedのblocker.kindにcontext_handoffを指定する。"
+            "外部の状態や時間経過を待つ場合は、blockedのblocker.kindにexternal_waitを指定する。"
         ),
     )
     source.add_argument("--schema", action="store_true", help="報告のJSON Schemaを表示する。")
