@@ -23,7 +23,7 @@ from agent_toolkit._agents_server import (
     runtime_version,
     shared_roots,
 )
-from agent_toolkit._atk import lane_records, status_resources
+from agent_toolkit._atk import git_sync_lock, lane_records, status_resources
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.serve import config as serve_config
@@ -539,6 +539,23 @@ def _active_lane_matches_scope(
     )
 
 
+def _report_queue_lock(report: Report, target: str | None, phase: str, error: git_sync_lock.RepoLockTimeoutError) -> None:
+    facts: dict[str, Any] = {
+        "code": status_resources.WI_QUEUE_LOCK_TIMEOUT,
+        "phase": phase,
+        "lock_wait_seconds": round(error.waited, 3),
+        "lock_holder": error.holder,
+    }
+    reason = f"候補照会に必要な共有ロックが使用中。待機 {error.waited:.3f}秒、診断時の保持者: {error.holder}"
+    if error.holder_operation is not None:
+        facts["holder_operation"] = error.holder_operation
+        reason += f"、操作 {error.holder_operation}"
+    if error.holder_observed_seconds is not None:
+        facts["holder_observed_seconds"] = round(error.holder_observed_seconds, 3)
+        reason += f"、診断までの保持 {error.holder_observed_seconds:.3f}秒"
+    report.unknown("wi_queue", reason, target, **facts)
+
+
 def collect(
     private_notes: pathlib.Path,
     target: str | None,
@@ -551,17 +568,20 @@ def collect(
     report = Report()
     checked_at = datetime.datetime.fromtimestamp(now, datetime.UTC)
     report.freshness.update(checked_at=checked_at.astimezone().isoformat(), wi_queue="unavailable")
+    phase = "status_snapshot"
     try:
         progress = listing.status_snapshot(private_notes, target, pull=pull)
         # 既定は読み取りだけ。同期した回だけリースを判定し、解放があれば読み直す。  # pyfltr: allow-comment
-        if (
-            pull
-            and (released := lease.reconcile(private_notes, now=checked_at, observer=lease.observer()))
-            and released.released
-        ):
-            progress = listing.status_snapshot(private_notes, target, pull=False)
+        if pull:
+            phase = "lease_reconcile"
+            if (released := lease.reconcile(private_notes, now=checked_at, observer=lease.observer())) and released.released:
+                phase = "status_after_release"
+                progress = listing.status_snapshot(private_notes, target, pull=False)
     except (ActionableError, OSError, ValueError, subprocess.CalledProcessError) as error:
-        report.unknown("wi_queue", f"候補を取得できない（{type(error).__name__}）", target)
+        if isinstance(error, git_sync_lock.RepoLockTimeoutError):
+            _report_queue_lock(report, target, phase, error)
+        else:
+            report.unknown("wi_queue", f"候補を取得できない（{type(error).__name__}）", target)
         _released_leftovers(report)
         _resources(report, now)
         return report

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import subprocess
 import types
@@ -15,7 +16,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, periodic, periodic_commands, report_history, snapshot
 from agent_toolkit._atk.serve import entry_index
@@ -322,6 +323,81 @@ def test_queue_reads_what_the_status_child_actually_prints(
     observed = json.loads(outputs[0])
     assert [row["processable"] for row in observed["repositories"]] == [1]
     assert "コマンドが失敗した" not in result.text and "未割当の回答済みUWIが1件ある" in result.text
+
+
+@pytest.mark.parametrize("holder_record", ["current", "old", "absent", "reused-pid", "acquired-later"])
+def test_queue_retains_real_status_lock_diagnostics(
+    context: periodic_commands.Context,
+    queue: _Queue,
+    atk: _Atk,
+    monkeypatch: pytest.MonkeyPatch,
+    holder_record: str,
+) -> None:
+    git_repository.init_repository(context.notes, initial_branch="main", files={"README.md": "notes"})
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(context.notes))
+    outputs: list[subprocess.CompletedProcess[str]] = []
+
+    def run(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if args[0] != "status":
+            return atk(args, **kwargs)
+        result = _REAL_ATK(args, **kwargs)
+        outputs.append(result)
+        return result
+
+    monkeypatch.setattr(children, "atk", run)
+    holder_path = pathlib.Path(f"{git_sync_lock.repo_lock_path(context.notes)}.holder")
+    with git_sync_lock.LOCK_OPERATION.set("background-sync"), git_sync_lock.repo_lock(context.notes):
+        if holder_record in {"old", "reused-pid", "acquired-later"}:
+            record = json.loads(holder_path.read_text(encoding="utf-8"))
+            if holder_record == "old":
+                del record["locked_at"], record["operation"], record["identity"]
+            elif holder_record == "acquired-later":
+                record["locked_at"] += 60
+            else:
+                identity = record["identity"]
+                token = identity.get("start_id")
+                if token is None:
+                    second = int(identity["create_time"])
+                    identity["create_time"] = second + (0.75 if identity["create_time"] < second + 0.5 else 0.25)
+                else:
+                    stem, tick = token.rsplit(":", maxsplit=1)
+                    token_time = int(tick) if stem.startswith("linux:") else float(tick)
+                    identity["start_id"] = f"{stem}:{token_time + 1}"
+            holder_path.write_text(json.dumps(record), encoding="utf-8")
+        elif holder_record == "absent":
+            holder_path.unlink()
+        result = queue.run(context)
+
+    (child,) = outputs
+    assert child.returncode == 1
+    observed = json.loads(child.stdout)
+    assert observed["freshness"]["wi_queue"] == "unavailable"
+    (issue,) = [problem for problem in observed["unconfirmed"] if problem["source"] == "wi_queue"]
+    assert issue["code"] == "repo_lock_timeout"
+    assert issue["phase"] == "status_snapshot"
+    assert issue["lock_wait_seconds"] >= 0
+    assert str(context.notes) not in json.dumps(issue, ensure_ascii=False)
+    assert result.handoff and not result.urgent
+    assert issue["reason"] in result.text and "repo_lock_timeout" in result.text
+    if holder_record == "current":
+        assert issue["holder_operation"] == "background-sync"
+        assert issue["holder_observed_seconds"] >= 0
+    else:
+        assert "holder_operation" not in issue and "holder_observed_seconds" not in issue
+    if holder_record == "absent":
+        assert issue["lock_holder"] == "記録が無いため特定できない"
+    else:
+        assert f"PID {os.getpid()}、" in issue["lock_holder"]
+    if holder_record == "reused-pid":
+        assert "別の起動" in issue["lock_holder"]
+    if holder_record == "old":
+        assert "現在の保持者は未確認" in issue["lock_holder"]
+    if holder_record == "acquired-later":
+        assert "待機終了後の取得記録" in issue["lock_holder"]
+
+    queue.run(context)
+    assert len(outputs) == 2 and outputs[1].returncode == 0
+    assert json.loads(outputs[1].stdout)["freshness"]["wi_queue"] == "pulled"
 
 
 def test_queue_hands_over_a_failed_reconciliation(context: periodic_commands.Context, queue: _Queue) -> None:
