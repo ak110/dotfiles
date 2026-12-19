@@ -34,6 +34,7 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "回答待ちとして登録した適用先の編集を回答の前に遮断する。他の箇所は編集でき、回答の記録か登録の取り下げで解消する"
     ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
+    ("dispatch", "_decide_bash_tool"): "公開投稿の転記を防ぐ。読めない本文は通し、検出した語を直して解消する",
     (
         "shell_checks",
         "_check_bash_unquoted_heredoc_substitution",
