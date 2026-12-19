@@ -511,12 +511,20 @@ def _atk(notes: pathlib.Path, session: str, monkeypatch: pytest.MonkeyPatch, tmp
 
 
 def _assert_guidance_order(err: str) -> None:
-    """拒否の案内が、操作の停止、照会と解放後の正規の着手、ユーザーの選択肢の順に並ぶことを確かめる。  pyfltr: allow-comment"""
+    """案内が照会、着手、所有者の状態ごとの操作、ユーザーの選択肢の順に並ぶことを確かめる。  pyfltr: allow-comment"""
     guidance = err.split("次の操作: ", 1)[1]
     steps = [
-        "この項目の操作を止める",
         "`atk wi list`で現在の状態と所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を照会する",
         "`atk wi start-processing`",
+        "other_hostなら所有者のホストで判定する",
+        "aliveは動かせない制約",
+        "強制せず`atk wi edit --append`",
+        "終了・停止を確かめても処理中なら、うっかり防止",
+        "`--force-lease <理由>`",
+        "所有者のホストでもunknown",
+        "ユーザーがそのWIを閉じると決めている時だけ",
+        "理由に決定の所在",
+        "それ以外の判定不能時は稼働中",
         "ユーザーが自分で引き取ると決めた時",
     ]
     positions = [guidance.index(step) for step in steps]
