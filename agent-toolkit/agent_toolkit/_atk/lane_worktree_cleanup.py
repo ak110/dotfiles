@@ -18,6 +18,7 @@ from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_ret
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
 
 _CACHE_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
@@ -529,10 +530,10 @@ def inspect_worktree(
     if record and inspect_ignored:
         outputs = record.get("prepare_outputs", {})
         if not isinstance(outputs, dict):
-            raise ValueError("準備出力の所有記録を確認できない")
+            raise ValueError(Check.DATA.explain("準備出力の所有記録を確認できない"))
         raw_roots = outputs.get("roots", record.get("commands", {}).get("prepare_outputs", []))
         if not isinstance(raw_roots, list) or not all(isinstance(raw, str) for raw in raw_roots):
-            raise ValueError("準備出力の所有記録を確認できない")
+            raise ValueError(Check.DATA.explain("準備出力の所有記録を確認できない"))
         roots = [lane_prepare_outputs.relative_path(raw) for raw in raw_roots]
         if roots:
             recorded = outputs.get("entries", {}) if record.get("ready") else {}
@@ -597,7 +598,7 @@ def remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data:
         # 未追跡の準備出力だけを取り除き、通常のgit worktree removeによるGit側の再判定を残す。  # pyfltr: allow-comment
         index = _lane_records.git(worktree, "ls-files", "--stage", "-z")
         if any(entry.startswith("160000 ") for entry in index.split("\0")):
-            raise ValueError("submoduleを含むworktreeは準備出力が未追跡のままでは回収しない")
+            raise ValueError(Check.DATA.explain("submoduleを含むworktreeは準備出力が未追跡のままでは回収しない"))
         untracked = _lane_records.git(worktree, "ls-files", "--others", "--exclude-standard", "-z")
         paths = [pathlib.Path(raw) for raw in untracked.split("\0") if raw]
         lane_prepare_outputs.remove_untracked(worktree, paths, data.prepare_inventory)
@@ -641,7 +642,7 @@ def sharing_records(
     if listed is None:
         listed = _lane_records.list_resources()
     if listed["errors"] and not ignore_errors:
-        raise ValueError("所有登録を確認できないため回収しない")
+        raise ValueError(Check.DATA.explain("所有登録を確認できないため回収しない"))
     worktree = pathlib.Path(record["worktree"]).resolve()
     return [
         item["record_path"]

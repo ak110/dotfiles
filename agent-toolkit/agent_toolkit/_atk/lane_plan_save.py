@@ -6,6 +6,7 @@ from typing import Any
 
 from agent_toolkit._atk import lane_plan_selection, lane_records, plans_save_evidence
 from agent_toolkit._common import next_action, private_notes
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import plans_commit
 
 
@@ -159,8 +160,10 @@ def prior_save(record: dict[str, Any], prior: dict[str, Any], key: str, argv: li
         return None
     if evidence is None:
         raise ValueError(
-            f"統合の{key}: 前回の計画保存の存否を確定できません（証拠なし）。"
-            "内容を確かめ、保存済みの場合はcommands: []とsaved: <保存先の絶対パス>を指定する"
+            Check.DATA.explain(
+                f"統合の{key}: 前回の計画保存の存否を確定できません（証拠なし）。"
+                "内容を確かめ、保存済みの場合はcommands: []とsaved: <保存先の絶対パス>を指定する"
+            )
         )
     source = _source(args)
     if not pathlib.Path(input_file(args) or "").expanduser().is_absolute() and not source.exists():
