@@ -63,7 +63,7 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 ## CI試験の初回結果を確認する
 
 `develop`へpushしたCIの待機は、push前に保存したbaselineを使い、`atk run-script wait-ci -- --baseline <baselineの絶対パス> --sha <実際にpushした完全SHA> --timeout 1200`とする。
-12分かかった実績（run 49299098729）とキュー待ちの余裕を見込んだ指定で、CIの所要の改善判断値は変えない。
+12分かかった実績（run 49299098729）と順番待ちの余裕を見込んだ待機の上限で、CIの所要の改善判断値とは別の値である。
 呼び出し元の実行上限が短い時はバックグラウンドで待機を起動し、終了の通知を待つ。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
@@ -88,6 +88,9 @@ jobとstepの時刻から準備・試験・保存にかかった時間を記録�
 
 ## CIで持つ検証
 
+分けたjobの結果を集約する6件（`test-linux`、`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
+他のpushではスキップされるため、合否はrunの結論と、分けた各jobの結果で読む。
+
 CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
 Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で8分割した`pytest-toolkit (3.15, 1/8)`〜`(3.15, 8/8)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれも最低Git 2.34.1で各テストを1回実行する。
@@ -98,7 +101,9 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
   `test-windows (tests)`は`windows` markerの試験、`test-windows (codex)`はCodex統合と公開ランチャー、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
 - `test-linux`: 旧版を適用して候補へ更新する `test-linux (upgrade)` と、新規導入・主要ファイルを確認する `test-linux (install)` の結果を集約する。
-  `common-ci-owner` の理由から実処理を行うrunを特定し、集約と両jobの成功を同じattemptで確認する。
+  `common-ci-owner` の理由から実処理を行うrunを特定し、両job（集約が動くrunでは集約も）の成功を同じattemptで確認する。
+  失敗したjobだけを再実行したattemptの一覧には、前のattemptの成功も元の時刻のまま載る。
+  集約が動かないrunでは、`gh api repos/$repo/actions/runs/$run_id/attempts/$attempt`の`run_started_at`と、同じattemptの`/jobs`にある両jobの`started_at`を比べ、どちらのjobも`run_started_at`以降に始まっていれば同じattemptと判定する。
   失敗側のjobログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
   部分再実行でattemptが揃わなければ全jobを実行し直す。
   失敗の原因を確かめずに再実行の成功だけで公開しない。

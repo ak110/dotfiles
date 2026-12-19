@@ -2,15 +2,19 @@ import json
 import os
 import subprocess
 
+_CANDIDATE_REF_PREFIX = "refs/heads/ci-candidate/"
+
 
 def _git_succeeds(*arguments: str) -> bool:
     return subprocess.run(["git", *arguments], check=False, capture_output=True).returncode == 0
 
 
-def compare_base(event: str, current: str) -> str:
+def compare_base(event: str, current: str, ref: str = "") -> str:
     """増分を比べる検査（ファイル行数の予算、管理対象の設定の削除）へ渡す比較元のOIDを返す。  pyfltr: allow-comment
 
     PRは基点を使う。pushはpush前のOIDがcommitとして取得できればそれを使う（祖先かどうかは問わない）。
+    統合候補の一時ブランチは作業ツリーごとに使い回し、push前のOIDは前の候補を指す。
+    developのpushと同じ基点で比べて結果を再利用できるよう、候補では`origin/develop`とのmerge-baseを使う。
     強制pushで取得できない時と初回pushは、その旨を1行出して`origin/develop`とのmerge-baseに戻す。
     merge-baseも求められなければ空を返し、各検査の既定の比較元に任せる。
     """
@@ -19,7 +23,9 @@ def compare_base(event: str, current: str) -> str:
     if event != "push" or not current:
         return ""
     before = os.environ["BEFORE_SHA"]
-    if before and set(before) != {"0"}:
+    if ref.startswith(_CANDIDATE_REF_PREFIX):
+        print("統合候補のため、比較元をorigin/developとのmerge-baseにする。")
+    elif before and set(before) != {"0"}:
         if _git_succeeds("cat-file", "-e", f"{before}^{{commit}}"):
             return before
         print(f"push前のOID {before} を取得できないため、比較元をorigin/developとのmerge-baseにする。")
@@ -42,8 +48,7 @@ def main() -> None:
     reason = "判定できない入力のため全体を実行する。"
     ref = os.environ["REF_NAME"] if event == "push" else ""
     integration = event == "push" and (
-        ref in {"refs/heads/master", "refs/heads/develop"}
-        or ref.startswith(("refs/heads/release/", "refs/heads/ci-candidate/"))
+        ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith(("refs/heads/release/", _CANDIDATE_REF_PREFIX))
     )
     # 全件は統合先・公開・統合候補のpushとPRが持ち、作業ブランチへのpushだけが影響選択を使う。  pyfltr: allow-comment
     pytest_impact = event == "push" and not integration
@@ -120,7 +125,7 @@ def main() -> None:
             f"rust={str(rust).lower()}\nbrowser={str(browser).lower()}\n"
             f"pytest_impact={str(pytest_impact).lower()}\npytest_record={str(pytest_record).lower()}\n"
             f"scope_reason={reason}\n"
-            f"compare_base={compare_base(event, os.environ['CURRENT_SHA'])}\n"
+            f"compare_base={compare_base(event, os.environ['CURRENT_SHA'], ref)}\n"
         )
 
 

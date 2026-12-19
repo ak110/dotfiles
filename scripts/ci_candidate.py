@@ -1,6 +1,8 @@
 import argparse
+import hashlib
 import json
 import pathlib
+import socket
 import subprocess
 import sys
 
@@ -16,8 +18,10 @@ _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
 _DESCRIPTION = (
     "HEADのcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を返す。"
+    "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
     "--required-onlyでは、統合先からの差分がCIだけの検査に当たる時だけ候補のCIを待ち、当たらなければpushせずに終了0を返す。"
     "時間内に終わらなければ一時ブランチを残して終了2を返し、同じ引数の再実行で同じrunの待機を再開する。"
+    "待つ間に新しい候補へ置き換わった時も終了2を返し、再実行すると今のHEADを確かめる。"
     "終了したrunは成否にかかわらず、候補を指したままの一時ブランチだけを消す。"
     "成功済みの同じcommitは再実行せず成功を返す。"
 )
@@ -33,7 +37,17 @@ def _repository() -> str:
     return json.loads(_run("gh", "repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
 
 
-def _succeeded(repository: str, branch: str, sha: str) -> str | None:
+def _own_branch(prefix: str) -> str:
+    """この作業ツリーの一時ブランチ名を返す。  pyfltr: allow-comment
+
+    同じ名前を使い続けるので、新しい候補をpushすると、CIのconcurrencyが前の候補のrunを取り消す。
+    リポジトリは公開されているため、ホスト名とパスはハッシュにする。
+    """
+    identity = f"{socket.gethostname()}\0{_run('git', 'rev-parse', '--show-toplevel')}"
+    return f"{prefix}{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:12]}"
+
+
+def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
     runs = json.loads(
         _run(
             "gh",
@@ -43,19 +57,24 @@ def _succeeded(repository: str, branch: str, sha: str) -> str | None:
             repository,
             "--workflow",
             "ci.yaml",
-            "--branch",
-            branch,
             "--commit",
             sha,
             "--event",
             "push",
             "--json",
-            "status,conclusion,url",
+            "status,conclusion,url,headBranch",
             "--limit",
             "20",
         )
     )
-    return next((run["url"] for run in runs if run["status"] == "completed" and run["conclusion"] == "success"), None)
+    return next(
+        (
+            run["url"]
+            for run in runs
+            if run["status"] == "completed" and run["conclusion"] == "success" and run["headBranch"].startswith(prefix)
+        ),
+        None,
+    )
 
 
 def required_reasons(paths: list[str]) -> list[str]:
@@ -94,12 +113,16 @@ def required_reasons(paths: list[str]) -> list[str]:
     return reasons
 
 
+def _remote_heads(pattern: str) -> dict[str, str]:
+    lines = _run("git", "ls-remote", "origin", f"refs/heads/{pattern}").splitlines()
+    return {ref.removeprefix("refs/heads/"): oid for oid, ref in (line.split("\t") for line in lines)}
+
+
 def _remote_head(branch: str) -> str:
-    return _run("git", "ls-remote", "origin", f"refs/heads/{branch}").partition("\t")[0]
+    return _remote_heads(branch).get(branch, "")
 
 
-def _delete(branch: str, baseline: pathlib.Path, candidate: str) -> None:
-    baseline.unlink(missing_ok=True)
+def _delete(branch: str, candidate: str) -> None:
     remote = _remote_head(branch)
     if remote == candidate:
         ref = f"refs/heads/{branch}"
@@ -137,16 +160,15 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
             )
             return 0
         print(f"ci-candidate: 候補のCI全体を待つ条件に当たる: {'、'.join(reasons)}", flush=True)
-    branch = f"{prefix}{candidate[:12]}"
+    own = _own_branch(prefix)
+    heads = _remote_heads(f"{prefix}*")
+    # 同じcommitを別の作業ツリーが確かめている間は、そのrunを待つ。  pyfltr: allow-comment
+    branch = next((name for name in (own, *heads) if heads.get(name) == candidate), own)
     repository = _repository()
     baseline = state_dir() / "ci-candidate" / f"{candidate}.json"
     target = ["--repo", repository, "--forge", "github", "--ref", f"refs/heads/{branch}", "--source-ref", "HEAD"]
-    remote = _remote_head(branch)
-    if remote and remote != candidate:
-        print(f"ci-candidate: 一時ブランチ {branch} が別のcommit {remote} を指す。更新元を確かめてから再実行する。")
-        return wait_ci.EXIT_USAGE
-    if not remote:
-        if (url := _succeeded(repository, branch, candidate)) is not None:
+    if heads.get(branch) != candidate:
+        if (url := _succeeded(repository, prefix, candidate)) is not None:
             print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
             verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
             return 0
@@ -155,8 +177,11 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
         code = wait_ci.main(["--write-baseline", str(baseline), "--sha", candidate, *target])
         if code:
             return code
-        _run("git", "push", "origin", f"{candidate}:refs/heads/{branch}")
-        print(f"ci-candidate: 候補 {candidate} を {branch} へpushした。CI全体を待つ。", flush=True)
+        previous = heads.get(branch, "")
+        ref = f"refs/heads/{branch}"
+        _run("git", "push", f"--force-with-lease={ref}:{previous}", "origin", f"{candidate}:{ref}")
+        replaced = f"前の候補 {previous} を置き換えた。" if previous else ""
+        print(f"ci-candidate: 候補 {candidate} を {branch} へpushした。{replaced}CI全体を待つ。", flush=True)
     wait = ["--baseline", str(baseline)] if baseline.is_file() else ["--wait-sha", candidate, *target]
     common = ["--timeout", str(timeout), "--poll-interval", "30", "--registration-grace", "180"]
     with wait_ci_records.EARLY_FAILURE_GUIDANCE.set(
@@ -167,7 +192,18 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     if code == wait_ci.EXIT_TIMEOUT:
         print(f"ci-candidate: CIは実行中。{branch} を残したので、同じ引数で再実行すると同じrunの待機を再開する。")
         return code
-    _delete(branch, baseline, candidate)
+    baseline.unlink(missing_ok=True)
+    if code != wait_ci.EXIT_SUCCESS and (current := _remote_head(branch)) not in {"", candidate}:
+        print(
+            f"ci-candidate: 候補 {candidate} の判定の前に、{branch} が新しい候補 {current} へ置き換わった。"
+            "上に出た取り消しはこの置き換えによるもので、調べなくてよい。"
+            "次の操作: 同じ引数で再実行し、今のHEADを確かめる。",
+            flush=True,
+        )
+        return wait_ci.EXIT_TIMEOUT
+    # 別の作業ツリーのブランチは、その作業ツリーの待機が消す。  pyfltr: allow-comment
+    if branch == own:
+        _delete(branch, candidate)
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
         verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
