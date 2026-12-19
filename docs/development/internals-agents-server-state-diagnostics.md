@@ -24,7 +24,7 @@ stdio転送のEOFと、会話を制御するserviceの終了は別々の停止�
 
 ### 同期起動前の失敗
 
-引き継ぎではない同期の `start` で呼び出し元を確定できなかったときは、サービスログの `stage=caller_scope tool=start` を探す。
+引き継ぎではない同期の `start` で呼び出し元を確定できなかったときは、状態ディレクトリの `agents-server.log` で `stage=caller_scope tool=start` を探す。
 `reason` は `ActionableError` なら `actionable_error`、それ以外は `unexpected_error` になる。
 `connection_present` は接続IDの有無、`identity_keys` は呼び出し元の識別に関わる環境変数のうち渡された名前（なければ `-`）を示す。
 このログには識別値や例外の本文を残さない。

@@ -81,8 +81,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal`と`no-owner-check`を検出した。
 
 2026年12月19日、起動前の拒否で出す診断を固定項目に絞る変更の後に再検証した。
-到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、負の対照2件を検出した。
-起動判定と所有の順序を保ち、診断の内容は固定項目を確かめる試験で別に検証した。
+到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。
+起動判定と所有の順序を保ち、診断の内容は`agent-toolkit/agent_toolkit/_agents_server/service_start_dispatch_test.py::test_sync_caller_scope_logs_only_fixed_metadata`で検証した。
 
 ## 検査が働く証拠
 
