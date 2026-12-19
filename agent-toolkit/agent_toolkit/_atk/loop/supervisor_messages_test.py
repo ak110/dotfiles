@@ -19,8 +19,8 @@ from agent_toolkit._atk.loop import cli, message_box, periodic, runner, supervis
 from agent_toolkit._atk.loop import judgment as judgment_module
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401
+from agent_toolkit._common import message_format, runtime_inserted, state_paths
 from agent_toolkit._common import private_notes as _private_notes
-from agent_toolkit._common import state_paths
 from agent_toolkit._testing.message_box_support import boxed, clone
 
 pytestmark = pytest.mark.cpu_limit(1.5, reason="伝言ごとに実Gitのprivate-notesの複製とbareのremoteで取得・commit・pushする")
@@ -460,12 +460,42 @@ def test_worker_improvements_are_saved_unsorted_and_wait_for_the_next_reassessme
     assert "未仕分けの改善点が2件ある" in text and "候補がある" in text
 
 
+def _delivery(body: str, sender: str = "worker-a") -> str:
+    return message_format.auto_message(body, source="agents-notify", kind="delivery", attributes={"from": f"delegate:{sender}"})
+
+
+def test_delivered_improvement_is_saved_before_end_and_keeps_first_source(
+    tmp_path: pathlib.Path, ops: FakeOps, started
+) -> None:
+    supervisor, _ = started()
+    line = "気付いた改善点: 最初の通知"
+    nested = message_format.auto_message("気付いた改善点: 内部", source="test", kind="notice")
+    notice = _delivery(f"{line}\n> 気付いた改善点: 引用\n```\n気付いた改善点: 例\n```\n{nested}")
+    assert not runtime_inserted.reported_improvement_lines(_delivery(line))
+    ops.notice("worker-a", text=notice)
+    _deliver(supervisor, ops, NOW + 5)
+    (first,) = _intake()
+    report = first["report"]
+    assert isinstance(report, dict) and report["observation"] == line and report["origin"] == "worker-a"
+    assert pathlib.Path(report["evidence"]).read_text(encoding="utf-8") == notice
+
+    ops.end("worker-a", text=line + "\n" + _delivery("気付いた改善点: 終了本文内の例"))
+    path = tmp_path / "notices.md"
+    path.write_text(_delivery(line) + "\n\n" + _delivery("気付いた改善点: 同時通知"), encoding="utf-8")
+    ops.entries[-1]["row"]["notice_path"] = str(path)
+    ops.notice("worker-a", text=_delivery("気付いた改善点: 別の担当", "worker-b"))
+    _deliver(supervisor, ops, NOW + 10)
+    original, second = _intake()
+    assert original == first
+    assert isinstance(second["report"], dict) and second["report"]["observation"] == "気付いた改善点: 同時通知"
+
+
 def test_only_improvements_that_could_not_be_saved_are_handed_over(tmp_path: pathlib.Path, ops: FakeOps, started) -> None:
     supervisor, _ = started()
     path = state_paths.state_dir() / "improvement-intake.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{broken", encoding="utf-8")
-    ops.notice("worker-a", text="気付いた改善点: Cが重い")
+    ops.notice("worker-a", text=_delivery("気付いた改善点: Cが重い"))
     ops.notice("worker-b", text="CIが失敗した")
     items = re.split(r"^(?=- \[)", _deliver(supervisor, ops, NOW + 5), flags=re.MULTILINE)[1:]
     assert ["改善点1件を受付へ保存できなかった" in item for item in items] == [True, False]
