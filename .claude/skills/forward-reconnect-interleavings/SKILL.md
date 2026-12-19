@@ -1,5 +1,5 @@
 ---
-verified-digest: e31891aeb67ffb4a7a224701ac1a0d28c9d6190a0ef918c070959c826973d01c
+verified-digest: 3477c34679104222a5fb62b51e50d3a0ca62bfc84f5cd3bd7c712bec8316d1d3
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -127,6 +127,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 その印の判定と、名前空間の違う記録への`ensure_service`の扱いは、`service_acceptance_namespace_test.py`の単体の試験が確かめる。
 
 ## 結果
+
+2026年12月19日、実行する会話がない旧世代の退役条件を変更した。
+Linuxで53件が成功し、再接続・拒否・転送先切替の変異3件を検出した。
 
 実装に検査を同期した後は、全シナリオで違反はない。
 

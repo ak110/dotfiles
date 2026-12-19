@@ -47,6 +47,7 @@ async def test_show_reports_another_writer_for_running_registry_record(
         assert "owner_server_instance=" in message
         assert f"queried_server_instance={session_registry.owner_server_instance()}" in message
         assert "自身のMCP接続先" in message
+        assert "kill -TERM <owner_pid>" in message and "起動時刻" in message
         await manager.close()
 
 

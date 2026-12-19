@@ -296,13 +296,20 @@ def test_non_recommended_policy_alignment_and_async_pass(tmp_path: pathlib.Path)
     )
 
 
-def test_question_without_subject_guides_plain_text_for_policy_precheck(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("prefix", ["", "確認区分: 技術判断: 方式\n", "確認区分: 方針の認識合わせ:  \n"])
+def test_policy_precheck_requires_category_and_subject(tmp_path: pathlib.Path, prefix: str) -> None:
     reason = _question_decision(
         tmp_path,
-        {"question": "このようにするつもりだが進めてよいか。ほかに要望はあるか。", "options": [{"label": "進める"}]},
+        {"question": prefix + "このようにするつもりだが進めてよいか。ほかに要望はあるか。", "options": [{"label": "進める"}]},
     )
     assert "有効な確認区分と対象がないため送信を止めました" in reason
-    assert "方針の事前確認は、取り下げずに通常の本文で聞く" in reason
+    assert "確認区分: 方針の認識合わせ: 方針の要旨" in reason
+    assert "`AskUserQuestion`で聞く" in reason
+
+
+def test_policy_precheck_with_subject_passes(tmp_path: pathlib.Path) -> None:
+    question = {"question": "確認区分: 方針の認識合わせ: 日付順で表示する方針\n進めてよいですか？"}
+    assert not _question_decision(tmp_path, question)
 
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "request_user_input", "request_user_input_async"])

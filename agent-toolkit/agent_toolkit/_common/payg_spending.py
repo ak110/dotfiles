@@ -150,18 +150,19 @@ class Spending:
     def estimate_usd(self, engine: str, model: str | None, role: str) -> float | None:
         """直近の同じ製品・モデル・工程の実績の最大値か、単価と想定量から見込み額を返す。
 
-        出せなければNoneを返す。
+        オーケストレーターの取り置き（モデル指定なし）は委譲先のモデルによらずオーケストレーターの履歴を使う。出せなければNoneを返す。
         pyfltr: allow-comment
         """
+        all_models = model is None and role == "orchestrate" and engine == "claude"
         samples: list[int] = []
         with usage_observation.allocation_database(self._root, write=False) as db:
             if db is not None and db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
                 samples = [
                     row[0]
                     for row in db.execute(
-                        "SELECT actual FROM payg_turn WHERE engine=? AND model=? AND role=? AND actual>=0"
+                        "SELECT actual FROM payg_turn WHERE engine=? AND (model=? OR ?) AND role=? AND actual>=0"
                         " AND (outcome IS NULL OR outcome<>'failed') ORDER BY ended_at DESC LIMIT ?",
-                        (engine, model or "", role, HISTORY_SAMPLES),
+                        (engine, model or "", all_models, role, HISTORY_SAMPLES),
                     )
                 ]
         if len(samples) >= MIN_HISTORY_SAMPLES:
@@ -229,6 +230,11 @@ class Spending:
             estimate = _assumed_price(engine, None)
         if estimate is None:
             raise Refused(f"{engine}の{model or '既定のモデル'}（{role}）の見込み額を実績からも単価からも出せない")
+        reserve = 0.0
+        if engine == "claude" and role == "delegate" and not status.unlimited and status.budget_usd is not None:
+            reserve = self.estimate_usd("claude", None, "orchestrate")
+            if reserve is None:
+                raise Refused("Claudeのオーケストレーターの取り置き額を見積もれない")
         wallet_topology = topology(engine, status.account, self._host)
         ledger = self._ledger()
         if not ledger.register(wallet_topology, approved=True):
@@ -253,7 +259,7 @@ class Spending:
             session=launch,
             turn=f"{turn}#{attempt}",
             estimate=_micro(estimate),
-            margin=_micro(status.margin_usd),
+            margin=_micro(status.margin_usd) + _micro(reserve),
         )
         if status.requires_shared_authority:
             assert reserve_shared is not None
@@ -295,7 +301,7 @@ class Spending:
                 observed=_micro(status.used_usd),
             )
         if receipt is None:
-            raise Refused(self._refusal(status, wallet_topology, week, estimate))
+            raise Refused(self._refusal(status, wallet_topology, week, estimate, reserve))
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
@@ -323,6 +329,7 @@ class Spending:
         wallet_topology: payg_wallet.Topology,
         week: datetime.datetime,
         estimate: float,
+        reserve: float,
     ) -> str:
         """週予算で拒否した理由を、判定に使った内訳とともに返す。 pyfltr: allow-comment"""
         ledger = self._ledger()
@@ -330,10 +337,11 @@ class Spending:
         policy = ledger.current_policy(wallet_topology, week.date())
         confirmed = (policy.other_confirmed or 0) if policy is not None else 0
         budget = "無制限" if status.unlimited or status.budget_usd is None else f"${status.budget_usd:.2f}"
+        reserved = f"オーケストレーターの取り置き${reserve:.2f}、" if reserve else ""
         return (
-            f"{status.engine}の実績・未計上の見込み・今回の見込みと反映遅れの余裕の合計が週予算を超える"
+            f"{status.engine}の実績・未計上の見込み・今回の見込みと余裕の合計が週予算を超える"
             f"（確定額${(confirmed + posted) / MICRO_USD:.2f}、仮計上${unposted / MICRO_USD:.2f}、"
-            f"今回の見込み${estimate:.2f}、余裕${status.margin_usd:.2f}、週予算{budget}）"
+            f"今回の見込み${estimate:.2f}、反映遅れの余裕${status.margin_usd:.2f}、{reserved}週予算{budget}）"
         )
 
     def bind(self, turn: Turn, session_id: str) -> None:

@@ -77,16 +77,23 @@ class _Network:
             raise OSError
         return subprocess.CompletedProcess([], 0, json.dumps(result).encode(), b"")
 
-    def launch(self, host, launch):
+    def launch(self, host, launch, role="orchestrate"):
         self.current.set(host)
-        return config_resolution.open_payg_turn(
-            "claude", launch=launch, turn="1", model="sonnet", role="delegate", session_id=launch
-        )
+        return config_resolution.open_payg_turn("claude", launch=launch, turn="1", model="sonnet", role=role, session_id=launch)
 
 
 @pytest.fixture
 def network(tmp_path, monkeypatch):
     return _Network(tmp_path, monkeypatch)
+
+
+def test_shared_wallet_keeps_the_last_turn_for_the_orchestrator(network):
+    with pytest.raises(payg_spending.Refused):
+        network.launch("b", "worker", role="delegate")
+    assert ("b", "a", "reserve") in network.calls
+    network.launch("a", "orchestrator")
+    with pytest.raises(payg_spending.Refused):
+        network.launch("b", "over")
 
 
 def test_last_five_across_registered_hosts(network):

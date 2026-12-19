@@ -153,7 +153,7 @@ def test_unposted_reservations_remove_payg_only_from_the_reserved_product(monkey
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "20")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
-    config_resolution.open_payg_turn("claude", launch="running", turn="1", model="any", role="delegate")
+    config_resolution.open_payg_turn("claude", launch="running", turn="1", model="any", role="orchestrate")
     assert config_resolution.payg_budget_status("claude").reserved_usd == 15.0
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
     assert config_module.connection_order("codex", "delegate") == ("credits", "subscription", "payg")
@@ -251,7 +251,7 @@ def test_connection_order_uses_remaining_estimate(monkeypatch, tmp_path, other, 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "100")
     monkeypatch.setattr(payg_budget, "monotonic", lambda: 100.0)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    amounts = {"running": 10, "too": room + 1, "fits": room}
+    amounts = {None: 0, "running": 10, "too": room + 1, "fits": room}
     monkeypatch.setattr(spending, "estimate_usd", lambda engine, model, role: amounts[model])
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **kw: other)
     running = config_resolution.open_payg_turn(

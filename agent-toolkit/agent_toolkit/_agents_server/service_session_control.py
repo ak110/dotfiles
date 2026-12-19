@@ -15,6 +15,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult
 from agent_toolkit._agents_server import (
     api_credits,
     mcp_tools,
+    result_projection,
     service_owner_lookup,
     service_rpc,
     service_transport,
@@ -47,6 +48,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
         _attached: dict[str, set[object]]
 
         def _has_held_replies(self, session: Any) -> bool: ...
+        def holdings(self, *, working_only: bool = False) -> list[str]: ...
 
     async def accept_context(self, packet: dict) -> None:
         current = self._current()
@@ -162,26 +164,30 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 )
         return {"sessions": sessions, "unreachable": unreachable}
 
-    async def _owner_release(self, identifier: str) -> bool:
-        """生存中の別の世代が記録を持つ終了済みsessionの登録を、その世代に解放させる。  pyfltr: allow-comment
+    async def _owner_release(self, identifier: str, expected: session_registry.SessionResolution | None) -> bool:
+        """生存中の別の世代に終了済みの登録か、実行権を失ったまま残る登録の解放を求める。  pyfltr: allow-comment
 
         依頼を受けられない版の世代、応答しない世代、解放を断った世代では偽を返し、呼び出し側は従来の拒否を返す。
         """
-        resolution, executing = await run_file_operation(_terminal_record, identifier, self.directory.parent.parent)
+        if expected is not None:
+            resolution, executing = expected, bool(expected.live_executors)
+        else:
+            resolution, executing = await run_file_operation(_terminal_record, identifier, self.directory.parent.parent)
+            if resolution.state is not session_registry.Resolution.TERMINAL:
+                return False
         instance = resolution.server_instance
-        if (
-            resolution.state is not session_registry.Resolution.TERMINAL
-            or instance is None
-            or instance == self.target["server_instance"]
-            or executing
-        ):
+        if resolution.resume_pending or instance is None or instance == self.target["server_instance"] or executing:
             return False
         target = self._known_owner(instance)
         if target is None or target["generation"] == self.generation:
             return False
+        operation = "release_unheld" if expected is not None else "release_terminal"
         try:
             reply = await service_rpc.request(
-                target, "release_terminal", {"session_id": identifier}, timeout=_OWNER_PROBE_SECONDS
+                target,
+                operation,
+                {"session_id": identifier, "turn_seq": resolution.recorded_turn_seq},
+                timeout=_OWNER_PROBE_SECONDS,
             )
         except (OSError, EOFError, TimeoutError, RuntimeError) as error:
             _LOG.warning(
@@ -193,6 +199,31 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             )
             return False
         return isinstance(reply, dict) and reply.get("released") is True
+
+    async def release_unheld(self, identifier: str, turn_seq: int) -> dict:
+        root = self.directory.parent.parent
+        async with self._locks.setdefault(identifier, asyncio.Lock()):
+            record = await run_file_operation(session_registry.resolve, identifier, state_root=root, include_recorded_at=True)
+            if (
+                record.server_instance != self.target["server_instance"]
+                or record.recorded_turn_seq != turn_seq
+                or record.resume_info is None
+                or record.resume_info.status != "running"
+                or not record.recorded_at
+                or not result_projection.elapsed_seconds(record.recorded_at)
+                or not self._superseded()
+                or self.managers.holder(identifier) is not None
+                or self._pending_restores
+                or self._uncertain
+                or self.holdings(working_only=True)
+                or self._runtime is None
+                or self._runtime.broker._resources
+            ):
+                return {"released": False}
+            released = await run_file_operation(
+                _release_unheld, identifier, root, (self.target["server_instance"], turn_seq), record.recorded_at
+            )
+            return {"released": released}
 
     async def _release_unheld_terminal(self, identifier: str) -> bool:
         return (await self.release_terminal(identifier, retain_result=True)).get("released") is True
@@ -580,9 +611,13 @@ def _terminal_record(identifier: str, state_root: pathlib.Path) -> tuple[session
     return resolution, any(process.exists() for process in resolution.executor_processes)
 
 
-def _release_unheld(identifier: str, state_root: pathlib.Path, expected_owner: tuple[str, int | None]) -> bool:
+def _release_unheld(
+    identifier: str, state_root: pathlib.Path, expected_owner: tuple[str, int | None], unheld_since: str | None = None
+) -> bool:
     owner = registry_forwarding.PublicationIdentity(
         session_registry.owner_process(), session_registry.owner_server_instance(), session_registry.effort_receiver()
     )
     with registry_forwarding.bind(None, owner=owner):
-        return session_registry.release(identifier, reason="stopped", state_root=state_root, expected_owner=expected_owner)
+        return session_registry.release(
+            identifier, reason="stopped", state_root=state_root, expected_owner=expected_owner, unheld_since=unheld_since
+        )

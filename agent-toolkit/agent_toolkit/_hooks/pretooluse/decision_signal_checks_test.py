@@ -171,6 +171,7 @@ class TestEstablishedFact:
         assert "質問2" in reason and "質問1" not in reason
         assert "追加月から日割りで計上する" in reason
         assert not _blocked(_ask(self._AUTHORIZATION))
+        assert not _blocked(_ask("確認区分: 方針の認識合わせ: 年払いシートの年途中追加の計上\nこの方針で進めてよいですか？"))
         assert not _blocked(_ask("確認区分: 選好: 表の並び順"))
 
     def test_removed_fact_no_longer_holds(self, cli) -> None:
