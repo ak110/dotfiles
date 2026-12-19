@@ -56,6 +56,7 @@ from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import (
     agents_server_fixtures,
+    browser_evidence,
     browser_fonts,
     cpu_accounting,
     isolation,
@@ -197,14 +198,8 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
 
 
 @pytest.fixture(scope="session", name="browser_evidence_root")
-def _browser_evidence_root() -> pathlib.Path:
-    root = (
-        pathlib.Path(os.environ["RUNNER_TEMP"])
-        if os.environ.get("CI") and os.environ.get("RUNNER_TEMP")
-        else managed_temp.temp_root_path()
-    )
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+def _browser_evidence_root(pytestconfig: pytest.Config) -> pathlib.Path:
+    return browser_evidence.root_for_session(pytestconfig)
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_serve_browser")
