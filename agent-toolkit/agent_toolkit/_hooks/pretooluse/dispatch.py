@@ -48,6 +48,7 @@ Write / Edit / MultiEdit / apply_patch:
 - lockfile / 生成物ディレクトリの直接編集 (warn)
 - Pythonと計画Markdownの末尾へ混入したツール境界タグ (warn)
 - manifestファイルの手編集 (warn)
+- 伏せた秘匿値の印の書き戻し（書き込むシェルのコマンドとNotebookEditを含む。`redacted_value_writes`が判定する）の遮断 (block)
 
 全ツール共通:
 
@@ -84,7 +85,13 @@ lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_delivery_ids, send_to_user
+lazy from agent_toolkit._common import (
+    commit_hook_environment,
+    delegated_session,
+    message_format,
+    send_delivery_ids,
+    send_to_user,
+)
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
 lazy from agent_toolkit._common.session_state import read_state
@@ -101,6 +108,7 @@ lazy from agent_toolkit._hooks import (
     delivered_repost_gate,
     permission_denial_notice,
     provisional,
+    redacted_value_writes,
     repository_protection,
     skill_launch_advisor,
     work_contract,
@@ -241,9 +249,12 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
             pending_notices.append(denial_notice)
         decision = _decide(payload, tool_name, tool_input, session_id, is_codex=is_codex)
-        protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")))
-        if protection is not None:
-            decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
+        checks = [repository_protection.check]
+        if message_format.SECRET_MARKER_PREFIX in str(tool_input):
+            checks.append(redacted_value_writes.check)
+        for check in checks:
+            if protection := check(tool_name, tool_input, str(payload.get("cwd", ""))):
+                decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
         if decision.block is None and not decision.allow and not is_codex:
             authorization = operation_permissions.pretooluse(payload)
             if authorization is not None:

@@ -2,6 +2,7 @@ import type { EngineInterface, Register } from "claude-code";
 
 import { sendRouteNotice } from "./automated_message.ts";
 import { register as registerCompactConversation } from "./compact_conversation.ts";
+import { register as registerRedactSecrets } from "./redact_secrets.ts";
 import { exitStatePath, register as registerSessionExit } from "./session_exit.ts";
 import { register as registerUsageLimitResume } from "./usage_limit_resume.ts";
 import { questionRoute, recoveryRoute, toolDescription } from "./send_to_user.tsx";
@@ -74,6 +75,7 @@ export const register: Register = (on) => {
     if (!usageLimitSession.delegated && (await $.session.surfaces().catch(() => [])).length > 0) await registerRecoveryTool($);
     return result;
   });
+  registerRedactSecrets(on);
   registerSessionExit(on);
   registerCompactConversation(on);
   registerUIRequests(on);

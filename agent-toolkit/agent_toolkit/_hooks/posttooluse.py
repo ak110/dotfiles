@@ -40,6 +40,8 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
 16. ターンの途中に届いた人の発話（セッション記録の`queued_command`）ごとに、発話の冒頭を含む「発話の理解」の通知と、
     UserPromptSubmitの通常の発話と同じ内容別の注記・作業契約の案内を1回ずつ返す
     (全ツール共通。Claude Codeのメインだけ。`queued_utterances`が判定する)
+17. Codexのツール結果に含まれるAPIキーなどの値を、名前付きの印へ置き換えた本文へ差し替える`decision`と`reason`
+    (全ツール共通。Claude Codeは`hooks/redact_secrets.ts`が置き換える。一覧は`_atk/secret_values.py`が集める)
 """
 
 import json
@@ -57,6 +59,7 @@ from agent_toolkit._hooks.notice import (
     stage_delivery,
 )
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
+lazy from agent_toolkit._atk import secret_values
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import decision_signals, function_hook_requests, output_policy, sent_warnings
 lazy from agent_toolkit._common.json_lines import split_lines
@@ -97,7 +100,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     tool_result_record_failed,
     wi_filename_lookup,
 )
-lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER, SUBAGENT_MONITOR_LAUNCHED
+lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER, SECRET_VALUES_REDACTED, SUBAGENT_MONITOR_LAUNCHED
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
@@ -563,6 +566,17 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
     return notices
 
 
+def _redacted_result(payload: dict) -> str | None:
+    if payload.get("hook_event_name") != "PostToolUse" or not is_codex_payload(payload):
+        return None
+    response = payload.get("tool_response")
+    redacted = secret_values.redact_tree(response, secret_values.collect())
+    if redacted == response:
+        return None
+    body = redacted if isinstance(redacted, str) else json.dumps(redacted, ensure_ascii=False)
+    return f"{SECRET_VALUES_REDACTED}\n{body}"
+
+
 def main(payload_text: str) -> int:
     begin_delivery()
     notices: list[str] = []
@@ -638,7 +652,8 @@ def main(payload_text: str) -> int:
     # 点検通知は期日ごとに同じ本文を届けるため、周期の管理に任せて重複の除外から外す。  pyfltr: allow-comment
     if self_check_notice is not None:
         notices.append(self_check_notice)
-    if notices or updated_output is not None:
+    redacted_result = _redacted_result(payload)
+    if notices or updated_output is not None or redacted_result is not None:
         event_name = payload.get("hook_event_name", "PostToolUse")
         if event_name not in {"PostToolUse", "PostToolUseFailure"}:
             event_name = "PostToolUse"
@@ -647,5 +662,6 @@ def main(payload_text: str) -> int:
             hook_specific["additionalContext"] = "\n".join(notices)
         if updated_output is not None:
             hook_specific["updatedToolOutput"] = updated_output
-        emit_response({"hookSpecificOutput": hook_specific})
+        replacement = {} if redacted_result is None else {"decision": "block", "reason": redacted_result}
+        emit_response({**replacement, "hookSpecificOutput": hook_specific})
     return 0

@@ -15,6 +15,7 @@ from agent_toolkit._atk import (
     config_stage_models,
     config_usage,
     config_verify,
+    secret_values,
 )
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk.config_resolution import current_account, payg_budget_status, resolve_mutable_setting
@@ -109,12 +110,13 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
                     "environment": True,
                     "storage": str(config_env.path()),
                 }
-                if key in env_values.SETTING_FILES
+                if key in env_values.SECRET_LINE_KEYS
                 else {}
             ),
             "format": _config_settings.setting_format(key),
             "choices": _config_settings.SETTING_CHOICES.get(key),
             **({"secret": True} if key in env_values.GEMINI_KEYS else {}),
+            **({"multiline": True} if key == env_values.PROTECTED_ENV_NAMES else {}),
             "array": key in _config_settings.ARRAY_KEYS,
             "temporary": temporary_key_available(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
@@ -138,6 +140,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         },
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
         "repository_scopes": _repository_scopes(),
+        "protected": secret_values.screen(secret_values.collect()),
         "migration_notices": config_local_migration.notices(),
         "payg_protocol": 1,
         "payg_budget": {engine: _payg_display(engine) for engine in payg_budget.ENGINES},
