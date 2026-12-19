@@ -422,16 +422,8 @@ class ServiceCoordinator(ServiceSessionControl):
             return self.can_shutdown()
         if self._runtime is None or self._runtime.broker._resources or not service_transport.process_alive(current["process"]):
             return False
-        if any(item.manager.expired_sessions or item.manager.stopped_sessions for item in self.managers.conversations.values()):
-            return False
         return not self.holdings(working_only=True) and not any(
-            session.live_child_session_ids
-            or session.terminal
-            and not session.result_delivered
-            or session.executor_process is not None
-            and session.executor_process.exists()
-            for conversation in self.managers.conversations.values()
-            for session in conversation.manager.sessions.values()
+            item.manager.needs_retention() for item in self.managers.conversations.values()
         )
 
     def _conversation(self, identifier: str) -> tuple[str, Conversation] | None:
@@ -725,6 +717,20 @@ class ServiceCoordinator(ServiceSessionControl):
             for session in tuple(conversation.manager.sessions.values()):
                 if self._move_waiting(session.session_id):
                     continue
+                if (
+                    session.engine == "claude"
+                    and not conversation.active
+                    and not conversation.closing
+                    and not conversation.moving
+                    and not self._updates
+                    and session.session_id not in self._pending_restores
+                    and session.session_id not in self._uncertain
+                    and (conversation.manager.stopped_sessions or conversation.manager.expired_sessions)
+                    and current["epoch"] > self.target["epoch"]
+                    and service_transport.process_alive(current["process"])
+                ):
+                    with self.managers._bound(conversation):
+                        conversation.manager.interrupt_abandoned_turn(session)
                 if self._ended_turn(session) and session.session_id not in self._uncertain:
                     backend: Any = conversation.manager._backends.get(session.engine)
                     self.boundary(session, self._client(backend, session.session_id))

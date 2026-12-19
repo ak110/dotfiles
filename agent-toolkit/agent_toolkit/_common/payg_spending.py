@@ -150,7 +150,7 @@ class Spending:
     def estimate_usd(self, engine: str, model: str | None, role: str) -> float | None:
         """直近の同じ製品・モデル・工程の実績の最大値か、単価と想定量から見込み額を返す。
 
-        統括の取り置き（モデル指定なし）は委譲先のモデルによらず統括の履歴を使う。出せなければNoneを返す。
+        オーケストレーターの取り置き（モデル指定なし）は委譲先のモデルによらずオーケストレーターの履歴を使う。出せなければNoneを返す。
         pyfltr: allow-comment
         """
         all_models = model is None and role == "orchestrate" and engine == "claude"
@@ -234,7 +234,7 @@ class Spending:
         if engine == "claude" and role == "delegate" and not status.unlimited and status.budget_usd is not None:
             reserve = self.estimate_usd("claude", None, "orchestrate")
             if reserve is None:
-                raise Refused("Claudeの統括の取り置き額を見積もれない")
+                raise Refused("Claudeのオーケストレーターの取り置き額を見積もれない")
         wallet_topology = topology(engine, status.account, self._host)
         ledger = self._ledger()
         if not ledger.register(wallet_topology, approved=True):
@@ -337,7 +337,7 @@ class Spending:
         policy = ledger.current_policy(wallet_topology, week.date())
         confirmed = (policy.other_confirmed or 0) if policy is not None else 0
         budget = "無制限" if status.unlimited or status.budget_usd is None else f"${status.budget_usd:.2f}"
-        reserved = f"統括の取り置き${reserve:.2f}、" if reserve else ""
+        reserved = f"オーケストレーターの取り置き${reserve:.2f}、" if reserve else ""
         return (
             f"{status.engine}の実績・未計上の見込み・今回の見込みと余裕の合計が週予算を超える"
             f"（確定額${(confirmed + posted) / MICRO_USD:.2f}、仮計上${unposted / MICRO_USD:.2f}、"

@@ -53,7 +53,7 @@ def test_budget_wait_survives_restart_until_a_turn_fits(tmp_path, budget, runnin
     loop.step(now, "gen-1")
     line = cli.orchestrator_line(dataclasses.asdict(loop.state), ops.status[first])
     notice = "週予算で停止中、設定で解除できる"
-    assert notice in line and "利用上限の解除待ち" not in line
+    assert "Claudeの週予算不足。設定変更で解除可能" in line and "利用上限の解除待ち" not in line
     assert notice in capsys.readouterr().out
     assert ops.notified == [supervisor_budget.NOTICE]
     loop = supervisor.Supervisor(loop.directory, ops)
@@ -101,4 +101,6 @@ def test_budget_question_is_a_single_config_approval_even_after_lost_reply(hosts
     assert request is not None
     assert request["tool_name"] == "atk config" and request["scope"] == "once"
     assert request["tool_input"]["until"] == until
+    assert "回答だけでは設定は変わりません" in body
+    assert "利用枠の回復を待ちます" in body
     assert "atk config temporary set claude_payg_weekly_budget_usd 104 --until" in body

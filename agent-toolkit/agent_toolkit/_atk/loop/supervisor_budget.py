@@ -1,4 +1,4 @@
-"""Claudeの従量課金で統括を再開できる週予算を求め、停止ごとに一度だけ変更の承認を求める。  pyfltr: allow-comment"""
+"""Claudeでオーケストレーターを再開できる週予算を求め、停止ごとに一度だけ変更の承認を求める。  pyfltr: allow-comment"""
 
 import datetime
 import math
@@ -13,7 +13,7 @@ NOTICE = "オーケストレーターはClaudeの週予算で停止中、設定�
 
 
 def proposal() -> tuple[int, str] | None:
-    """従量課金が設定済みで統括のどのClaude候補も予算に収まらないときだけ、今週限りの上限を返す。  pyfltr: allow-comment"""
+    """従量課金でオーケストレーターのどのClaude候補も予算に収まらないときだけ、今週限りの上限を返す。  pyfltr: allow-comment"""
     if not claude_connection.payg_configured():
         return None
     if "payg" not in config_resolution.allocation_kinds("claude"):

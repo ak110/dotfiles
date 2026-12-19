@@ -125,10 +125,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             self._expire_session(session_id)
             session = None
         if session is not None:
-            if self.abandoned_turn(session):
-                session.status = "interrupted"
-                session.record_turn_completed()
-                session.touch()
+            self.interrupt_abandoned_turn(session)
             if session.reply_start_pending or not session.terminal:
                 raise ActionableError(f"session is running: {session_id}", next_action=RUNNING_STOP_NEXT_ACTION)
             resume_state = SessionResumeState.from_session(session)

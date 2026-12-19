@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from agent_toolkit._atk.loop import supervisor_budget, supervisor_payg
+from agent_toolkit._atk.loop import supervisor_payg
 from agent_toolkit._common import display_time
 
 UNREACHABLE = "照会できない"
@@ -17,7 +17,7 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
     budget = state.get("budget_wait")
     if isinstance(budget, dict):
         question = f"（承認依頼: {budget['uwi']}）" if budget.get("uwi") else ""
-        waits.append(supervisor_budget.NOTICE + question)
+        waits.append("Claudeの週予算不足。設定変更で解除可能" + question)
     elif isinstance(until := state.get("launch_wait_until"), (int, float)):
         engines = "・".join(state.get("launch_wait_engines") or []) or "全engine"
         interval = supervisor_payg.CHECK_SECONDS // 60

@@ -71,8 +71,8 @@ def open_question(
         message = config_approvals.render_message(
             config_approvals.build_request(operation),
             command=config_approvals.command_text(arguments),
-            reason=f"{host}で{title}。統括が配分を見直す1回分の見込みを含む今週の上限です。"
-            "回答だけでは設定は変わりません。すぐに再開するには、このホストで上のコマンドを実行してください。",
+            reason=f"{host}で{title}。オーケストレーターが配分を見直す1回分の見込みを含む今週の上限です。"
+            "すぐに再開したい場合は、このホストで管理者が上のコマンドを実行してください。",
             proposal=proposal,
         )
         return _store(notes, proposal, message)

@@ -265,8 +265,13 @@ def render_message(request: dict[str, Any], *, command: str, reason: str, propos
     else:
         deadline = "なし（保存値として残る）"
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in _changes(tool_input))
+    allow = f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"
+    deny = "エージェントは設定を変えずに作業を続けます。"
+    if proposal is not None:
+        allow = f"エージェントに同じコマンドの実行を{limit}回まで許可します。回答だけでは設定は変わりません。"
+        deny = "設定を変えず、利用枠の回復を待ちます。"
     background = f"""このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいかを尋ねます。
-「許可する」と答えると、エージェントが同じコマンドを{limit}回まで確認なしで実行します。
+「許可する」と答えると、{allow}
 値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直します。
 
 実行するコマンド:
@@ -293,8 +298,8 @@ def render_message(request: dict[str, Any], *, command: str, reason: str, propos
     question = _uwi_thread.QuestionInput(
         question=f"モデル・接続設定の変更 `{_cell(command.splitlines()[0])}` を許可しますか？",
         choices=(
-            _uwi_thread.Choice(ALLOW_CHOICE, f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"),
-            _uwi_thread.Choice(DENY_CHOICE, "エージェントは設定を変えずに作業を続けます。"),
+            _uwi_thread.Choice(ALLOW_CHOICE, allow),
+            _uwi_thread.Choice(DENY_CHOICE, deny),
         ),
         reason="[出所: なし] 変更を実行するエージェントは、自分の変更を承認できません。",
         verification="不要（変更の可否を決める判断で、環境の状態を確かめずに答えられる）",

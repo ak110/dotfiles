@@ -281,6 +281,22 @@ class ManagerBase:
             session.executor_process is None or not session.executor_process.exists()
         )
 
+    def needs_retention(self) -> bool:
+        return bool(self.expired_sessions or self.stopped_sessions) or any(
+            session.live_child_session_ids
+            or session.terminal
+            and not session.result_delivered
+            or session.executor_process is not None
+            and session.executor_process.exists()
+            for session in self.sessions.values()
+        )
+
+    def interrupt_abandoned_turn(self, session: SessionState) -> None:
+        if self.abandoned_turn(session):
+            session.status = "interrupted"
+            session.record_turn_completed()
+            session.touch()
+
     def _backend(self, engine: str) -> backends.Backend:
         backend = self._backends.get(engine)
         if backend is None:

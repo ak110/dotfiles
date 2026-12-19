@@ -74,8 +74,15 @@ dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガ�
 
 旧管理サービスは、実行や再開待ち、結果の引き継ぎなどが済むと自動で終了する。
 委譲先が一覧に残る場合は、`atk agents show <session-id>`で状態を確認する。
-所有元も委譲先のプロセスも終了していれば、`atk agents kill --arguments='{"session_id":"<session-id>"}'`で終了状態を確認できる。
-必要な結果は`atk agents wait`で受け取ってから、`atk agents stop --arguments='{"session_id":"<session-id>"}'`で破棄する。
+所有元だけが終了しても、委譲先CLIは動いていることがある。
+`atk agents kill`は生きている委譲先CLIを停止するため、状態の確認には使わない。
+両者の終了を調べるときは、[セッション登録簿](../development/internals-agents-server-state-sessions.md)の`processes`（先頭は所有元、以降は委譲先CLI）のPIDと起動時刻をOSのプロセス一覧と照合する。
+一致するプロセスが残る場合や記録が足りない場合は、両者が終了したとは判断しない。
+
+委譲先を起動したルートセッションで`atk agents wait`を実行し、対象の`session_id`の終了結果を受け取る。
+通知やほかの担当の結果だけなら、対象の終了結果を受け取るまで待つ。
+回収後に`atk agents stop --arguments='{"session_id":"<session-id>"}'`で破棄する。
+所有元が生きていれば所有元が登録を解放し、両者が終了していれば別の世代でも所有と書き手の不在を確認して解放できる。
 
 `turn_unobserved`で停止を断られたら、経過時間や`idle`の表示だけで所有元を止めない。
 Linuxでは、エラーに示された所有元のPID・起動時刻と実行コマンドを照合し、現行の受付先や自身の接続先でなく、ほかの会話を含めて作業や子プロセスがないと確認できた場合だけ、`kill -TERM <owner_pid>`で旧管理サービスに終了を求める。

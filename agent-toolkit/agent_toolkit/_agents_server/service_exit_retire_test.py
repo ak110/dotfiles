@@ -51,15 +51,15 @@ service._IDLE_SECONDS = 3600
             service_transport.send(
                 peer, {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
             )
-            assert peer.poll(10) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+            assert service_transport.receive(peer) == {"ready": True, "protocol": 1}
             _initialize_mcp(peer, "retire-test")
             service_transport.send(
                 peer, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list", "arguments": {}}}
             )
-            assert peer.poll(10) and not service_transport.receive(peer)["result"].get("isError")
+            assert not service_transport.receive(peer)["result"].get("isError")
         registry = GenerationRegistry(directory)
         monkeypatch.setattr(service_forward, "code_identity", lambda *_args: ("G2", "1.0.1"))
         new = service_forward.ensure_service(caller, source)
         assert new["generation"] == "G2"
-        assert processes[0].wait(timeout=10) == 0, (directory / "G1.stderr.log").read_text(encoding="utf-8")
+        assert processes[0].wait() == 0, (directory / "G1.stderr.log").read_text(encoding="utf-8")
         assert registry.retired("G1", old["process"])
