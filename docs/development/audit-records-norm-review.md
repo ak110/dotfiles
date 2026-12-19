@@ -224,3 +224,19 @@ Linuxの`codex --version`は`codex-cli 0.177.4`。
 `agents_server`は通常の委譲で`codex_start.py`の`thread/start`と`codex_connections.py`の`thread/resume`を使い、予測用の`thread/sample`は呼ばない。
 通常の委譲の権限、配送する指示、ツールの入出力、hook、スキルの読み込みに関わる変更はなく、現行の規範と設定を維持する。
 版の確認を除いてソースの比較に基づく判断であり、予測と委譲の動作は実機で試していない。
+
+### 2026年12月19日: Codex 0.178.0〜0.179.0
+
+Linuxの`codex --version`は`codex-cli 0.179.0`。
+前回の0.177.4以降の公式リリース[0.178.0](https://github.com/openai/codex/releases/tag/rust-v0.178.0)と[0.179.0](https://github.com/openai/codex/releases/tag/rust-v0.179.0)から、規範に関わる変更を次のとおり照合した。
+
+| 版と変更 | 現行の手順を維持する理由 |
+| --- | --- |
+| 0.178.0: JSONにツール・hook・子の活動と警告の区別を追加 | `_common/codex_usage_limit.py`は`thread.started`、`_common/subject_write_guard.py`は`item.completed`の種類と成否を選んで読む。追加のイベントを一律に失敗や書き込みと扱わない。`verify`の隔離起動も`codex exec --json`の出力順を仮定しない |
+| 0.178.0: 再開・分岐でモデル設定を継承し、明示した指示にも標準入力を追加 | `design-process-loop-control.md`の利用上限解除後の自動再開は、保存済み設定の破棄を前提としない。作業指示が実行される危険は残るため、`evidence-standards`の実会話を再開せずに調べる手順を保つ |
+| 0.178.0: 会話ごとに権限と作業場所を維持し、再接続で権限を確認できないと入力を保留 | `_agents_server/codex_connections.py`は`thread/resume`に会話ID・作業場所・承認方針・sandboxを明示し、戻ったIDと接続先を確認する。保留を許可とみなさない |
+| 0.179.0: sandbox外の再試行に別の承認を求め、リンク経由でも読み取り専用を維持 | 12月12日の許可の点検と同様、`host-codex`が区別する第三者への作用の認可はホストの権限を広げない。リンクで拒否を迂回しない |
+| 0.179.0: HTTPの一時的な起動失敗後に後続ターンでMCPツールが復帰 | `host-codex`の再照会はstdioの登録待ちである。`agents_server`の委譲で必要なツールが今使えるかを調べる手順は、HTTPの障害が永続することを前提にしない |
+
+両版のリリース記述からは外部資料や破壊的操作を扱う組み込み指示の変更を確認できず、`design-agents-server-instructions.md`が説明するベース指示（`launch_prompts.base_instructions`）との比較は不要と判断した。
+実機で確認したのは版だけで、モデルの起動、再開・分岐、権限変更、MCPの復帰は試していない。

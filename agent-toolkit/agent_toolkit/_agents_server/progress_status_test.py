@@ -225,7 +225,7 @@ def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monke
     result = json.loads(invoke())
     assert {row["repo"]: row["processable"] for row in result["repositories"]} == {one_id: 1, two_id: 1}
     assert result["freshness"]["wi_queue"] == "local"
-    assert all(row["live_lanes"] is None for row in result["repositories"])
+    assert all(row["live_lanes"] == 0 for row in result["repositories"])
     assert any(item["source"] == "sessions" for item in result["unconfirmed"])
     assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout == head
 
@@ -287,7 +287,7 @@ def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypa
     assert structured["freshness"]["wi_queue"] == "local"
     repositories = {row["repo"]: row for row in structured["repositories"]}
     assert repositories[two_id]["processable"] == 0 and repositories[two_id]["cooldown"] == 1
-    assert repositories[two_id]["live_lanes"] is None
+    assert repositories[two_id]["live_lanes"] == 0
     assert structured["lanes"][0]["session_id"] == structured["sessions"][0]["session_id"] == lane[1]
     assert "context_tokens" not in structured["sessions"][0]
     assert {row["kind"] for row in structured["attention"] if row.get("target") == one_id} >= {
@@ -300,7 +300,7 @@ def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypa
     monkeypatch.delenv("AI_AGENT")
     summary = invoke()
     assert "統合済み・未公開" in summary and "実行レビュー未収束" in summary and "未確認:" in summary
-    assert f"{two_id}: 処理可能0件、稼働未確認/" in summary
+    assert f"{two_id}: 処理可能0件、稼働0/" in summary
 
 
 @pytest.mark.parametrize("worker", [False, True])
@@ -488,7 +488,9 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
             (repo.key, session): progress_evidence.LaneEvidence(session, names, frozenset()) for session, names in lanes.items()
         },
     )
-    observed = progress_findings.ScopeEvidence(frozenset(), {}, set(waiting), set(waiting), set(lanes), "clear", (), ((), ()))
+    observed = progress_findings.ScopeEvidence(
+        frozenset(), {}, set(waiting), set(waiting), set(lanes), "clear", (), ((), ()), registered_wis=tuple(lanes.values())
+    )
     report = progress_status.Report()
     owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
     progress_status._repository(report, scope, observed, assigned, 0, owners)
@@ -762,3 +764,43 @@ def test_status_reports_when_idle_awi_after_regular_work_is_complete(
     normal.write_text(normal.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
     git_repository.commit_all(notes, "regular work completed")
     assert count() == 1
+
+
+@pytest.mark.parametrize(("complete", "uncertain"), [(True, False), (False, False), (True, True)])
+@pytest.mark.parametrize(
+    ("lanes", "waiting", "idle"), [(0, 1, True), (1, 8, True), (1, 7, False), (4, 8, False), (1, 0, False)]
+)
+def test_capacity_uses_unrecovered_registrations(tmp_path, monkeypatch, complete, uncertain, lanes, waiting, idle):
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
+    names = [f"20261207-100000-{index:03}.md" for index in range(waiting + lanes)]
+    entries = tuple(
+        (tmp_path / name, repo.repo_id, "---\ntype: awi\nstate: inbox\n---\n# WI\n", "inbox", "awi") for name in names
+    )
+    scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(names)), tmp_path)
+    monkeypatch.setattr(RepositorySnapshot, "lane_limit", 4)
+    records = [{"record": {"common_dir": str(repo.common_dir), "wis": [name]}} for name in names[:lanes]]
+    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
+    assigned = progress_evidence.Assignments(complete=complete, uncertain={repo.key} if uncertain else set())
+    observed = progress_findings.inspect_scope(scope, assigned, 0, lambda *_: {})
+    report = progress_status.Report()
+    owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
+    progress_status._repository(report, scope, observed, assigned, 0, owners)
+    assert report.repositories[0]["live_lanes"] == lanes
+    assert observed.unassigned == set(names[lanes:])
+    assert any(issue["kind"] == "lane_capacity_idle" for issue in report.attention) is idle
+
+
+@pytest.mark.parametrize("branch", ["develop", "master"])
+def test_registered_lane_counts_only_for_its_upstream(tmp_path, monkeypatch, branch):
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", branch)
+    name = "20261207-100000-001.md"
+    entries = ((tmp_path / name, repo.repo_id, "---\ntype: awi\nstate: inbox\n---\n# WI\n", "inbox", "awi"),)
+    scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=(name,)), tmp_path)
+    active = {"common_dir": str(repo.common_dir), "wis": [name], "base_branch": "worktree-develop"}
+    recovered = dict(active, base_branch="master", recovery={"phase": "done"})
+    records = [{"record": record} for record in (active, recovered)]
+    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
+    monkeypatch.setattr(progress_status.lane_records, "registered_branch", lambda _, base: base.removeprefix("worktree-"))
+    observed = progress_findings.inspect_scope(scope, progress_evidence.Assignments(complete=False), 0, lambda *_: {})
+    assert len(observed.registered_wis) == (1 if branch == "develop" else 0)
+    assert observed.available_wis == (() if branch == "develop" else (name,))
