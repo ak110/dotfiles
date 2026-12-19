@@ -1,7 +1,9 @@
 """Stop系の判定とPreToolUse・PostToolUseが共有する、transcriptのエントリの取得と走査。
 
-記録のファイルは`agent_toolkit._common.transcript`が読み、本モジュールは同じhookプロセスでの解析結果の再利用、
+判定用の記録全体は`agent_toolkit._common.transcript`が読み、本モジュールは同じhookプロセスでの解析結果の再利用、
 Stop時の書き込み完了の待機、走査範囲（sidechainの扱い）とtool_use・tool_resultの取り出しを担う。
+
+pyfltr: allow-comment
 """
 
 import contextlib
@@ -101,10 +103,13 @@ def _signature_metadata(metadata: os.stat_result) -> tuple[int, int, int, int, i
 
 
 def _transcript_signature(path: str) -> tuple[tuple[int, int, int, int, int], bytes] | None:
+    expected = _signature_metadata(os.stat(path))
     try:
         with pathlib.Path(path).open("rb") as stream:
             metadata = os.fstat(stream.fileno())
             before = _signature_metadata(metadata)
+            if expected != before:
+                return None
             size = min(metadata.st_size, _TAIL_BYTES)
             stream.seek(metadata.st_size - size)
             tail = stream.read(size)
@@ -135,7 +140,10 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
     observed: tuple[tuple[int, int, int, int, int], bytes] | None = None
     snapshot: _transcript.TranscriptSnapshot | None = None
     while True:
-        signature = _transcript_signature(transcript_path)
+        try:
+            signature = _transcript_signature(transcript_path)
+        except OSError, ValueError:
+            return None
         if signature is None or signature != observed:
             observed = signature
             snapshot = _transcript.read_transcript_snapshot(transcript_path)
@@ -146,10 +154,11 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
         if time.monotonic() >= deadline:
             break
         time.sleep(poll)
-    final_signature = _transcript_signature(transcript_path)
-    if final_signature is None or final_signature != observed:
-        return None
-    return snapshot
+    with contextlib.suppress(OSError, ValueError):
+        final_signature = _transcript_signature(transcript_path)
+        if final_signature is not None and final_signature == observed:
+            return snapshot
+    return None
 
 
 def _latest_assistant_ended(lines: list[str]) -> bool:

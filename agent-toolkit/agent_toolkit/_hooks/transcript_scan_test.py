@@ -289,3 +289,43 @@ def test_stop_uses_a_fresh_read_when_tail_observation_fails(
         entries = _transcript_scan.read_stop_entries(str(path))
     assert entries == ([] if final_read == "unreadable" else [_user_entry("fixture"), final])
     assert opens == 4
+
+
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_initial_missing_path_uses_the_single_immediate_fallback(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "initially-absent.jsonl"
+    first = _assistant("tool_use")
+
+    file_open = pathlib.Path.open
+    missing = True
+
+    def report_missing() -> None:
+        nonlocal missing
+        missing = False
+        with file_open(path, "w", encoding="utf-8") as stream:
+            stream.write(_jsonl([first]))
+        raise FileNotFoundError(path)
+
+    def stat(target: str) -> os.stat_result:
+        if missing:
+            report_missing()
+        return os.stat(target)
+
+    def opening(target: pathlib.Path, *args, **kwargs):
+        if target == path and missing:
+            report_missing()
+        return file_open(target, *args, **kwargs)
+
+    monkeypatch.setattr(_transcript_scan, "os", types.SimpleNamespace(stat=stat, fstat=os.fstat))
+    monkeypatch.setattr(pathlib.Path, "open", opening)
+
+    def deliver() -> None:
+        path.write_text(_jsonl([_assistant("end_turn")]), encoding="utf-8")
+
+    counter = _ClockAndReads(monkeypatch, [deliver])
+    with _transcript_scan.stop_transcript_scope(str(path)):
+        entries = _transcript_scan.read_stop_entries(str(path))
+    assert entries == [first]
+    assert (counter.reads, counter.polls) == (1, 0)
