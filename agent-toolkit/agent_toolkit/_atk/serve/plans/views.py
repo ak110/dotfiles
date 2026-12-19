@@ -22,6 +22,7 @@ import watchdog.events
 import watchdog.observers
 import watchdog.observers.api
 
+from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.plans.local_scan import PlansEventHandler, scan_files, search_files
 from agent_toolkit._atk.serve.plans.remote import (
     RemoteSearchCoordinator,
@@ -172,7 +173,7 @@ async def all_entries(context: PlansContext) -> list[FileEntry]:
     """ローカルとリモートの一覧を、同期で重複した分を1件へ絞ってから作成日時の降順で返す。"""
 
     local_results = await asyncio.gather(
-        *(asyncio.to_thread(_scan_local_root, spec, context.hostname, context.state.stop_requested) for spec in context.roots)
+        *(read_thread.run(_scan_local_root, spec, context.hostname, context.state.stop_requested) for spec in context.roots)
     )
     local_entries = [entry for entries, _ in local_results for entry in entries]
     local_status = {
@@ -207,7 +208,7 @@ async def search_entries(
     local_roots = () if targets else context.roots
     local_results = await asyncio.gather(
         *(
-            asyncio.to_thread(search_files, spec.path, query, spec.source_id, stop=context.state.stop_requested)
+            read_thread.run(search_files, spec.path, query, spec.source_id, stop=context.state.stop_requested)
             for spec in local_roots
         )
     )
@@ -431,7 +432,7 @@ async def resolve_text(
         target = await run_sync_operation(resolve_under_root, spec.path, rel, spec.source_id) if spec is not None else None
         if target is None:
             raise PlanFileError(404, "not found")
-        return await asyncio.to_thread(_read_text, target)
+        return await read_thread.run(_read_text, target)
     if not is_safe_remote_relpath(rel):
         raise PlanFileError(400, "invalid path")
     watcher = context.state.remote_watchers.get(host)

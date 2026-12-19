@@ -22,6 +22,7 @@ import typing
 from collections.abc import Callable, Mapping
 
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.serve import read_thread
 lazy from agent_toolkit._common import native_launch, windows_job
 lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
 lazy from agent_toolkit._common.process_tree import run_with_timeout
@@ -161,7 +162,7 @@ def register(
     from agent_toolkit._atk.serve.shell_routes import json_no_store
 
     async def _places() -> tuple[process_loop_remote.RunningPlace, ...]:
-        local = await asyncio.to_thread(state_file.is_running, directory())
+        local = await read_thread.run(state_file.is_running, directory())
         return await process_loop_remote.running_places(context, local)
 
     @app.get("/api/process-loop/intervene")
@@ -171,7 +172,7 @@ def register(
         if not places:
             return json_no_store({"running": False, "host": None, "targets": [], "error": None})
         try:
-            rows = await asyncio.to_thread(targets) if host is None else (await _request(context, host, TARGETS, {}))["targets"]
+            rows = await read_thread.run(targets) if host is None else (await _request(context, host, TARGETS, {}))["targets"]
         except Exception as error:  # noqa: BLE001  # HTTP境界。取得の失敗を画面の理由へ変換する
             return json_no_store(
                 {"running": True, "host": host, "targets": [], "error": f"対象リポジトリを取得できません: {error}"}
