@@ -349,6 +349,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     )
     wait_for_subscription = reason == "usage_limit" and current in {"subscription", "inherit"}
     session.claude_connection_failure_details[current] = _connection_detail(reason, limit, original_error)
+    payg_reason = next((message for message in choices.diagnostics if message.startswith("payg:")), None)
     if (
         role == "delegate"
         and current == "credits"
@@ -358,6 +359,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     ):
         following = following[1:]
         if following and following[0].kind == "payg" and configured_model.has_other_pass1_candidate(session):
+            payg_reason = "同じ工程に従量課金なしで起動できる別候補がある"
             following = ()
     if following and (role == "delegate" or wait_for_subscription):
         selected = following[0]
@@ -385,6 +387,9 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         )
         state_publication.notify_touch_listeners(session)
         return True
+    if "payg" in session.claude_connection_failures:
+        payg_reason = "従量課金の接続も失敗した"
+    payg_reason = payg_reason or "許可済みの従量課金接続が候補にない"
     # サブスクの拒否後に試したAPIも失敗したら、元の枠の解除を待つ。撤回された接続には戻さない。  pyfltr: allow-comment
     prior = session.claude_connection_failure_details.get("subscription", {})
     if current in claude_connection.API_KINDS and prior.get("waits") and "subscription" in order:
@@ -405,7 +410,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     ):
         result["error"] = {
             "message": "Claude接続候補が全て不成立。APIの残高とサブスクリプションの利用枠を確認する。"
-            + "; ".join(choices.diagnostics),
+            + "; ".join(dict.fromkeys((*choices.diagnostics, payg_reason))),
             "cause": original_error,
             **_connection_failure_fields(session),
         }
@@ -423,7 +428,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     result = {**result, "error": error}
     session.hold_result(turn_state.UsageLimitWait(result, asyncio.get_running_loop().time() + limit.delay_seconds(time.time())))
     session.advance_usage_limit_retry()
-    _record_usage_limit_error(session, limit, error)
+    _record_usage_limit_error(session, limit, error, payg_reason=payg_reason)
     state_publication.notify_touch_listeners(session)
     return True
 
@@ -513,12 +518,19 @@ def retry_followups(session: SessionState) -> tuple[str, ...]:
     return session.followup_prompts[session.usage_retry_followups :]
 
 
-def _record_usage_limit_error(session: SessionState, limit: claude_usage_limit.UsageLimitState, error: Any) -> None:
+def _record_usage_limit_error(
+    session: SessionState, limit: claude_usage_limit.UsageLimitState, error: Any, *, payg_reason: str | None = None
+) -> None:
     http_status = error.get("apiErrorStatus") if isinstance(error, dict) else None
     previous = session.api_error or {}
     session.api_error = {
         **previous,
         "type": USAGE_LIMIT_ERROR_TYPE,
+        "connection_failures": {
+            kind: {key: detail[key] for key in ("reason", "limitType") if key in detail}
+            for kind, detail in session.claude_connection_failure_details.items()
+        },
+        "payg_reason": payg_reason,
         "http_status": http_status if isinstance(http_status, int) else None,
         "first_at": previous.get("first_at") or session.usage_limit_first_at or local_now(),
         "count": max(1, session.usage_limit_wait_count, previous.get("count", 0)),
