@@ -60,7 +60,7 @@ def temporary_key_available(key: str) -> bool:
     return key != "codex_fast_mode" and config_usage.allowed_temporary_key(key)
 
 
-def _payg_display(engine: str) -> dict[str, Any]:
+def _payg_display(engine: str) -> payg_budget.BudgetSnapshot:
     """端末の予算判定に、画面の理由と省略の判定を重ねる。他端末の画面もこの値で同じ条件を使う。 pyfltr: allow-comment"""
     status = payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False)
     try:
@@ -69,7 +69,7 @@ def _payg_display(engine: str) -> dict[str, Any]:
         key_configured = False
     display = status.to_json()
     display.pop("reason", None)
-    return display | payg_budget.display_fields(status, key_configured=key_configured)
+    return {**display, **payg_budget.display_fields(status, key_configured=key_configured)}
 
 
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
