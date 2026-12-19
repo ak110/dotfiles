@@ -118,7 +118,9 @@ def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dic
     return result
 
 
-def _history(notes: pathlib.Path, now: float, *, observations: bool = False, touched: bool = False) -> History | None:
+def _history(
+    notes: pathlib.Path, now: float, *, revision: str = "HEAD", observations: bool = False, touched: bool = False
+) -> History | None:
     """直近3時間のWIの新規と採用の時刻、採用時点でマージ用だったAWIの名前を返す。
 
     `observations`は観測待ちへ移った時刻、`touched`は採用に限らず変更された最後の時刻を2つ目に返す。  pyfltr: allow-comment
@@ -128,7 +130,7 @@ def _history(notes: pathlib.Path, now: float, *, observations: bool = False, tou
         args += ["-G", OBSERVATION_ONLY_RESUME_LINE, "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
     else:
         args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
-    raw = _git_read(notes, [*args, "HEAD", "--"])
+    raw = _git_read(notes, [*args, revision, "--"])
     if raw is None or len(raw) > 512 * 1024 or raw.count(b"\x1e") > 256:
         return None
     if observations:

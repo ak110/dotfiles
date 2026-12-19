@@ -17,7 +17,7 @@ from agent_toolkit._atk import lane_records, lane_report
 from agent_toolkit._atk.loop import runner, supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import display_time, session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import hold_leases
 
@@ -417,6 +417,32 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         assert "未達、改善の処置を判断" in large
     else:
         assert "要約（冒頭）" in large
+
+
+@pytest.mark.parametrize("size", [1, 5000])
+def test_queue_retains_the_last_success_even_without_delivery(tmp_path: pathlib.Path, size: int) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, _ = _started(tmp_path, ops)
+
+    def finish(offset: int, actual: int | None, *, deliver: bool = True) -> str:
+        st = supervisor.state
+        st.periodic_runs["queue"] = {"id": f"q-{offset}", "at": NOW + offset}
+        counts = {"処理量": actual, "観測時刻": int(NOW + offset + 3)}
+        result = supervisor_records.CommandResult(deliver, "x" * size, queue_counts=counts)
+        supervisor._finish_command("queue", result)  # noqa: SLF001
+        return supervisor_lines.item_line(st.pending.pop()) if deliver else ""
+
+    first = finish(0, None)
+    assert "今回未確認" in first and "前回値なし" in first
+    finish(30, 0, deliver=False)
+    supervisor = sv.Supervisor(supervisor.directory, ops)
+    for offset in (60, 90):
+        failed = finish(offset, None)
+        assert "今回未確認" in failed and "前回成功0件" in failed
+        assert display_time.format_display_time(NOW + 33, seconds=True) in failed
+    recovered = finish(120, 7)
+    assert "今回7件" in recovered and "前回成功" not in recovered
+    assert "前回成功7件" in finish(150, None)
 
 
 def test_queue_baseline_changes_only_on_delivery(tmp_path: pathlib.Path) -> None:

@@ -73,7 +73,7 @@ def item_line(item: Mapping[str, Any], shown: set[str] | None = None) -> str:
         )
     if "periodic" in item:
         title, action = periodic_notice(item["periodic"])
-        capacity = _capacity(item) if item["periodic"] == "queue" else ""
+        capacity = _capacity(item) + _throughput(item) if item["periodic"] == "queue" else ""
         return (
             f"{head} 定期: {title}。{capacity}{action}。"
             f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのturnで行う。コマンドの出力 {item.get('body')}"
@@ -156,6 +156,21 @@ def read_body(path: object) -> str | None:
 def report_paths(text: str | None) -> list[str]:
     """本文の`報告: <パス>`の行が指す、レーンの報告ファイル（`atk lane report`が保存したJSON）。  pyfltr: allow-comment"""
     return list(dict.fromkeys(_REPORT_PATH.findall(text or "")))
+
+
+def _throughput(item: Mapping[str, Any]) -> str:
+    counts = item.get("queue_counts") or {}
+    if (actual := counts.get("処理量")) is not None:
+        stamp = counts.get("観測時刻")
+        when = f"（{display_time.format_display_time(stamp, seconds=True)}観測）" if stamp is not None else ""
+        return f"3時間の非マージ採用は今回{actual}件{when}。"
+    last = item.get("last_throughput")
+    previous = (
+        f"前回成功{last['count']}件（{display_time.format_display_time(last['at'], seconds=True)}観測）"
+        if last
+        else "前回値なし"
+    )
+    return f"3時間の非マージ採用は今回未確認、{previous}。"
 
 
 def _capacity(item: Mapping[str, Any]) -> str:
