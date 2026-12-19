@@ -294,7 +294,12 @@ async def test_sync_start_rejects_invalid_owner_without_falling_back_to_process_
     dispatch = AsyncMock()
     monkeypatch.setattr(mcp_tools.mcp, "_call_registered_tool", dispatch)
     caller = runtime_environment.CallerContext(
-        {"ANTIGRAVITY_CONVERSATION_ID": "fixture-conversation", "AGENT_TOOLKIT_OWNER_SESSION": "../fixture-owner"},
+        {
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+            "ANTIGRAVITY_CONVERSATION_ID": "fixture-conversation",
+            "AGENT_TOOLKIT_OWNER_SESSION": "../fixture-owner",
+        },
         tmp_path,
     )
     params = CallToolRequestParams(name="start", arguments={"prompt": "fixture-prompt"})
