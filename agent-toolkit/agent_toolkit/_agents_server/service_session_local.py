@@ -45,6 +45,14 @@ if TYPE_CHECKING:
 
 _RESULT = TypeAdapter(CallToolResult | InputRequiredResult)
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
+_CALLER_SCOPE_FIELDS = (
+    "CLAUDE_CODE_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "AGENT_TOOLKIT_OWNER_SESSION",
+    "AGENT_TOOLKIT_STATUS_HOST_SESSION",
+    "AGENT_TOOLKIT_DELEGATED_SESSION",
+)
 
 
 def _show_recorded_owner(
@@ -215,7 +223,14 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             except Exception as error:  # noqa: BLE001  # この局所境界では起動処理を呼んでいない
                 if params.name != "start" or "handoff_from" in (params.arguments or {}):
                     raise
-                _LOG.exception("ローカルの起動処理を呼ぶ前に失敗しました: stage=caller_scope")
+                present = ",".join(key for key in _CALLER_SCOPE_FIELDS if key in caller.environment)
+                _LOG.error(
+                    "ローカルの起動処理を呼ぶ前に失敗しました: stage=caller_scope tool=start "
+                    "reason=%s trusted_top_level=unconfirmed connection_present=%s identity_keys=%s",
+                    "actionable_error" if isinstance(error, ActionableError) else "unexpected_error",
+                    caller.connection_id is not None,
+                    present or "-",
+                )
                 return pre_start_failure(error, stage="caller_scope")
             manager = caller_manager
             if transfer is not None:
