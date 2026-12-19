@@ -38,6 +38,8 @@ class Observations:
         self.samples: dict[tuple[str, str], Sample] = {}
         self.watched_only: set[str] = set()
         self.started = False
+        self.loop_hosts: tuple[str, ...] = ("",)
+        """process-loopの観測を読む場所。`loop-host`の観測が、スーパーバイザーの動く場所に合わせる。  pyfltr: allow-comment"""
         app.before_serving(self.start)
         app.after_serving(self.stop)
 
@@ -145,12 +147,6 @@ class Observations:
                     sample.value = None
                     sample.ready.clear()
                 sample.wake.set()
-
-    async def reset_supervisor(self) -> None:
-        await self._remove(
-            {key for key in self.samples if key[0] in {"loop-status", "loop-reports", "loop-directives", "loop-log"}}
-        )
-        await self.configure()
 
     async def _observe(self, kind: str, host: str, sample: Sample) -> None:
         backoff = BACKOFF_INITIAL_SEC

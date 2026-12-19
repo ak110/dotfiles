@@ -14,6 +14,7 @@ import pytest
 
 from agent_toolkit._common import (
     commit_hook_environment,
+    delegated_session,
     host_homes,
     inherited_venv,
     plugin_environment,
@@ -379,6 +380,32 @@ def test_temporary_claude_distribution_does_not_replace_other_sessions_hooks(
     )
     assert missing_root.returncode != 0 and "local-hook" not in missing_root.stdout + missing_root.stderr
     assert git_output(session.repository, "rev-parse", "HEAD") == head
+
+
+@pytest.mark.timeout(60)
+def test_delegated_merge_after_temporary_distribution_removal(tmp_path: pathlib.Path, claude_session: ClaudeSession) -> None:
+    session = claude_session
+    repo = session.repository
+    temporary, env_file = _start_temporary_session(tmp_path, session)
+    environment = session.environment | {delegated_session.PLUGIN_ROOT_ENV: session.distribution.as_posix()}
+    run_git(repo, "switch", "-c", "topic")
+    _assert_session_commit(_session_git(repo, env_file, environment, *session.commit), temporary)
+    run_git(repo, "switch", "-")
+    _assert_session_commit(_session_git(repo, session.env_file, environment, *session.commit), session.distribution)
+    hooks = repo / "local hooks"
+    shutil.copy(hooks / "pre-commit", hooks / "pre-merge-commit")
+    shutil.rmtree(temporary)
+    merge = ("merge", "--no-ff", "--no-edit", "topic")
+    head = git_output(repo, "rev-parse", "HEAD")
+    reject = repo / "reject"
+    reject.touch()
+    rejected = _session_git(repo, env_file, environment, *merge)
+    assert rejected.returncode != 0 and "local-hook-rejected" in rejected.stderr
+    assert git_output(repo, "rev-parse", "HEAD") == head
+    run_git(repo, "merge", "--abort")
+    reject.unlink()
+    _assert_session_commit(_session_git(repo, env_file, environment, *merge), session.distribution)
+    assert git_output(repo, "rev-parse", "HEAD^2") == git_output(repo, "rev-parse", "topic")
 
 
 def test_claude_session_hooks_preserve_original_and_legacy_hooks(claude_session: ClaudeSession) -> None:

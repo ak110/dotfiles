@@ -14,6 +14,7 @@ lazy from agent_toolkit._atk import git_sync as _atk_git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.loop import cli as _loop_cli
+lazy from agent_toolkit._atk.loop import tell_cli as _tell_cli
 lazy from agent_toolkit._atk.wi import add_cli
 lazy from agent_toolkit._atk.wi import add_validation as _add_validation
 lazy from agent_toolkit._atk.wi import attachments as _attachments
@@ -390,7 +391,7 @@ def _process_loop_status(args: argparse.Namespace, home: pathlib.Path) -> int:
     if args.json:
         _loop_cli.print_status_json(_private_notes.default_private_notes(home), args)
     else:
-        _loop_cli.print_status(_private_notes.default_private_notes(home))
+        _loop_cli.print_status(_private_notes.default_private_notes(home), local=args.local)
     return 0
 
 
@@ -409,7 +410,7 @@ def dispatch(
             "logs": lambda: _loop_cli.cmd_logs(args.since, args.priority),
             "snapshot": lambda: _loop_cli.cmd_snapshot(args),
             "candidates": lambda: _loop_cli.cmd_candidates(args, home),
-            "tell": lambda: _loop_cli.cmd_tell(args, home),
+            "tell": lambda: _tell_cli.cmd_tell(args, home),
             "judgment": lambda: _loop_cli.cmd_judgment(args, home),
             "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),
             "dotfiles-candidate": lambda: _loop_cli.cmd_dotfiles_candidate(args),

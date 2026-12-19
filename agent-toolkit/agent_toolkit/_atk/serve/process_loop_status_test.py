@@ -301,7 +301,7 @@ def test_status_counts_only_unstarted_ready_regular_wis(
         f"着手できる通常のAWI: 未着手（inbox） {unstarted}、処理中（processing）を含めると {started}" in capsys.readouterr().out
     )
 
-    loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None))
+    loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None, local=True))
     assert json.loads(capsys.readouterr().out)["windows"] == [{"adopted_regular": 0}]
 
 

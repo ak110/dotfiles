@@ -107,6 +107,7 @@ def _build_options(
     cli_env = plugin_environment.cli_environment(plugin_root, runtime_environment.environment())
     env = {
         _delegated_session.DELEGATED_SESSION_ENV: "1",
+        _delegated_session.PLUGIN_ROOT_ENV: plugin_root.as_posix(),
         _delegated_session.LAUNCH_KIND_ENV: launch_kind,
         "PATH": cli_env["PATH"],
         plugin_environment.RUNTIME_DATA_ENV: cli_env[plugin_environment.RUNTIME_DATA_ENV],

@@ -7,7 +7,7 @@ import shlex
 import shutil
 from collections.abc import Mapping, Sequence
 
-from agent_toolkit._common import atomic_file, host_homes, native_launch, storage_locations
+from agent_toolkit._common import atomic_file, delegated_session, host_homes, native_launch, storage_locations
 
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
@@ -249,6 +249,18 @@ def _forward_only_exit(name: str, directory: pathlib.Path) -> str:
     )
 
 
+def _select_claude_root() -> str:
+    root = f"${{{_CLAUDE_ROOT_ENV}:?}}"
+    delegated = f"${{{delegated_session.PLUGIN_ROOT_ENV}:-}}"
+    return (
+        f'if [ ! -f "{root}/{_LAUNCHER}" ] || [ ! -f "{root}/{_TARGET}" ]; then\n'
+        f'    if [ -n "{delegated}" ] && [ -f "{delegated}/{_LAUNCHER}" ] && [ -f "{delegated}/{_TARGET}" ]; then\n'
+        f'        export {_CLAUDE_ROOT_ENV}="{delegated}"\n'
+        "    fi\n"
+        "fi\n"
+    )
+
+
 def _hook_source(
     name: str,
     runner: str,
@@ -264,7 +276,8 @@ def _hook_source(
         launcher = f"${{{_CLAUDE_NATIVE_ENV}:-}}"
         root = f"${{{_CLAUDE_ROOT_ENV}:?}}"
         paths = shlex.join([_TARGET, session_directory.as_posix()])
-        native = f'if [ -x "{launcher}" ]; then\n    exec "{launcher}" "{root}" {paths} {arguments}\nfi\n'
+        native = _select_claude_root()
+        native += f'if [ -x "{launcher}" ]; then\n    exec "{launcher}" "{root}" {paths} {arguments}\nfi\n'
         if direct_python:
             python = f"${{{_CLAUDE_PYTHON_ENV}:-}}"
             uv = f"${{{_CLAUDE_UV_ENV}:-}}"
@@ -282,11 +295,10 @@ def _hook_source(
 
 def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
     claude = _claude_runner(directory)
-    if any(
-        source == _hook_source(name, claude, session_directory=directory, direct_python=direct, hooks_directory=directory)
-        for direct in (True, False)
-    ):
-        return True
+    for direct in (True, False):
+        current = _hook_source(name, claude, session_directory=directory, direct_python=direct, hooks_directory=directory)
+        if source in (current, current.replace(_select_claude_root(), "", 1)):
+            return True
     if any(
         source == _hook_source(name, claude.replace(_CLAUDE_CACHE_REFERENCE, old_cache, 1))
         for old_cache in (f"${{{_CLAUDE_CACHE_ENV}:?}}", f"${{{_CLAUDE_ROOT_ENV}:?}}/{_LEGACY_CACHE}")

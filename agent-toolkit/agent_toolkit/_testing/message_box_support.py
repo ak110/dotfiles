@@ -73,9 +73,17 @@ class FakeBox:
         self.posted.append(dict(record))
         return message_box.Posted(f"{len(self.posted)}-browser-1", pushed=self.pushed, has_remote=self.has_remote)
 
-    def status(self, _notes: pathlib.Path, ident: str) -> tuple[dict[str, object] | None, message_box.Mark | None, list[str]]:
+    def status(self, _notes: pathlib.Path, ident: str) -> message_box.Observation:
         index = int(message_box.stem_of(ident).split("-", 1)[0]) - 1
-        return self.posted[index], self.mark, []
+        record = self.posted[index]
+        destination = record.get("to")
+        return message_box.Observation(
+            record,
+            [self.mark] if self.mark is not None else [],
+            destination if isinstance(destination, str) else None,
+            [],
+            confirmed=True,
+        )
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(message_box, "available", lambda _notes: True)

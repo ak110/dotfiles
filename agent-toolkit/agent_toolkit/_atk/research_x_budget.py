@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import hashlib
+import os
 import re
 import socket
 import sqlite3
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from agent_toolkit._atk import weekly_schedule
+from agent_toolkit._common import private_directory
 
 _RESUME = (
     "週次調査の設定担当がDeveloper Consoleの現行請求周期・上限・累計消費と"
@@ -48,6 +50,29 @@ def _fingerprint(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def _create_approval_schema(db: sqlite3.Connection) -> None:
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS approval (id INTEGER PRIMARY KEY CHECK (id = 1), "
+        "host TEXT NOT NULL, key_hash TEXT NOT NULL, expires REAL NOT NULL, "
+        "billing_start REAL NOT NULL, billing_end REAL NOT NULL, "
+        "remaining INTEGER NOT NULL CHECK (remaining >= 0), post_price INTEGER NOT NULL, "
+        "user_price INTEGER NOT NULL, accounted_weekly INTEGER NOT NULL, accounted_billing INTEGER NOT NULL)"
+    )
+    db.execute("CREATE TABLE IF NOT EXISTS uncertain (slot TEXT, source TEXT, PRIMARY KEY (slot, source))")
+    db.execute("CREATE TABLE IF NOT EXISTS used_approvals (approval_id TEXT PRIMARY KEY)")
+
+
+def _publish_initial_schema(path: Path) -> None:
+    if path.exists():
+        return
+    with private_directory.temporary(path.parent, f".{path.name}.") as directory:
+        temporary = directory / path.name
+        with _transaction(temporary, mode="rwc") as db:
+            _create_approval_schema(db)
+        with contextlib.suppress(FileExistsError):
+            os.link(temporary, path)
+
+
 @contextlib.contextmanager
 def _approval_db(path: Path, *, preview: bool) -> Generator[sqlite3.Connection | None]:
     if preview:
@@ -60,16 +85,9 @@ def _approval_db(path: Path, *, preview: bool) -> Generator[sqlite3.Connection |
             yield db
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _transaction(path, mode="rwc") as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS approval (id INTEGER PRIMARY KEY CHECK (id = 1), "
-            "host TEXT NOT NULL, key_hash TEXT NOT NULL, expires REAL NOT NULL, "
-            "billing_start REAL NOT NULL, billing_end REAL NOT NULL, "
-            "remaining INTEGER NOT NULL CHECK (remaining >= 0), post_price INTEGER NOT NULL, "
-            "user_price INTEGER NOT NULL, accounted_weekly INTEGER NOT NULL, accounted_billing INTEGER NOT NULL)"
-        )
-        db.execute("CREATE TABLE IF NOT EXISTS uncertain (slot TEXT, source TEXT, PRIMARY KEY (slot, source))")
-        db.execute("CREATE TABLE IF NOT EXISTS used_approvals (approval_id TEXT PRIMARY KEY)")
+    _publish_initial_schema(path)
+    with _transaction(path) as db:
+        _create_approval_schema(db)
         yield db
 
 

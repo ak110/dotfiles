@@ -1,5 +1,5 @@
 ---
-verified-digest: c1cb1c99b7f853e57c5104c5754a29396be902536f4333ae0bd21792aa1a8701
+verified-digest: bd91821a15eb610a44ea4959a403cc6e74d9183e7740e9122252510c6006a50b
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -250,6 +250,19 @@ engineごとの値は`context_policy_test.py`が直接確かめる。
 - `short`: 3,738回・3,612回
 - `wide`: 298,791回・287,729回
 - `deep`: 956,447回・931,517回
+
+2026年12月19日、伝言の受付（`supervisor_inbox.py`の`_claim_messages`・`_ingest_message`）で、続けて守る指示を動いている全部の場所へ届ける変更をした（WI 20261219-111647-001）。
+モデルのスーパーバイザーは共有の受付を持たず（`box`がNone）、この変更の前後で状態遷移は変わらない。
+Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行）、性質に違反はなかった。
+変異`launch-query-uncaught`と`stop-ignored`も検出された。
+点検回数を、従量課金なし・ありの順に示す。
+前の記録より増えたのは、取り込み待ちの知らせを稼働中に届ける変更（commit `f55571e20`ほか）による。
+
+- `short`: 7246回・7092回（3秒ずつ）
+- `wide`: 1078494回・1043733回（690秒・603秒）
+- `deep`: 3630417回・3517953回（2228秒・2454秒）
+
+受付の順序は`git-sync-interleavings`の「tellの共有の受付」が調べる。
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。

@@ -1,94 +1,118 @@
-"""`atk wi process-loop status`の稼働の行が、確かめた範囲と稼働先のホストを示すことを確かめる。  pyfltr: allow-comment"""
+"""`atk wi process-loop status`の稼働の行が、確かめた範囲と動いている場所を示すことを確かめる。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
+import argparse
 import json
 import pathlib
 
 import pytest
 
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config, place
 from agent_toolkit._atk.loop import cli, runner, service, state_file
-from agent_toolkit._atk.serve import process_loop_remote
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.serve import process_loop_remote, process_loop_status
 
 _START = "atk wi process-loop runで起動する"
 
 
-def _status_line(
+def _status(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
     *,
-    local: bool,
-    hosts: list[str],
+    running: bool,
     answers: dict[str, bool | None],
-) -> tuple[str, list[tuple[str, ...]]]:
-    """手元の稼働とremote_hostsの照会の応答を与え、statusの稼働の行と照会したホストを返す。  pyfltr: allow-comment"""
+    names: dict[str, str] | None = None,
+) -> list[tuple[str, ...]]:
+    """手元の稼働とremote_hostsの照会の応答を与え、照会したホストの記録を返す。  pyfltr: allow-comment"""
     asked: list[tuple[str, ...]] = []
 
-    def query(names: tuple[str, ...]) -> dict[str, bool | None]:
-        asked.append(tuple(names))
-        return {name: answers[name] for name in names}
+    def query(hosts: tuple[str, ...]) -> dict[str, process_loop_remote.Answer]:
+        asked.append(tuple(hosts))
+        given = {host: None if answers[host] is None else (names or {}).get(host, host) for host in hosts}
+        return {host: process_loop_remote.Answer(answers[host], name) for host, name in given.items()}
 
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
     monkeypatch.setattr(service, "status_line", lambda: None)
-    monkeypatch.setattr(lease, "host_name", lambda: "circe")
-    monkeypatch.setattr(state_file, "is_running", lambda _directory: local)
+    monkeypatch.setattr(place, "current", lambda: place.Place("circe", "eco", "Linux"))
+    monkeypatch.setattr(state_file, "is_running", lambda _directory: running)
     monkeypatch.setattr(state_file, "read_heartbeat", lambda _directory: {"pid": 4242})
-    monkeypatch.setattr(config, "resolve_mutable_setting", lambda key: json.dumps(hosts) if key == "remote_hosts" else "")
-    monkeypatch.setattr(process_loop_remote, "query_running", query)
-    cli.print_status()
-    return capsys.readouterr().out.splitlines()[0], asked
-
-
-def test_running_here_names_this_host_without_asking_others(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    line, asked = _status_line(tmp_path, monkeypatch, capsys, local=True, hosts=["euryale"], answers={"euryale": True})
-    assert line == "スーパーバイザー: 稼働中（このホスト circe、PID 4242）"
-    assert not asked
-
-
-def test_supervisor_on_a_remote_host_is_named_without_the_start_hint(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    line, asked = _status_line(
-        tmp_path, monkeypatch, capsys, local=False, hosts=["stheno", "euryale"], answers={"stheno": None, "euryale": True}
+    monkeypatch.setattr(
+        config, "resolve_mutable_setting", lambda key: json.dumps(list(answers)) if key == "remote_hosts" else ""
     )
-    assert line == "スーパーバイザー: このホスト（circe）では停止。euryaleで稼働中"
-    assert asked == [("stheno", "euryale")]
+    monkeypatch.setattr(process_loop_remote, "query_running", query)
+    return asked
 
 
 @pytest.mark.parametrize(
-    ("hosts", "answers", "expected"),
+    ("running", "answers", "expected"),
     [
-        ([], {}, "このホスト（circe）では停止。remote_hostsが空のため、他のホストの稼働は確かめていない"),
-        (
-            ["euryale", "stheno"],
-            {"euryale": False, "stheno": None},
-            "このホスト（circe）では停止。sthenoは応答せず、稼働を確かめていない",
-        ),
+        (True, {"aki@euryale": True, "stheno": None}, "aki@euryale 稼働中、stheno 応答なし（稼働は不明）"),
+        (False, {"stheno": None, "euryale": True}, "stheno 応答なし（稼働は不明）、euryale 稼働中"),
+        (False, {"euryale": False, "stheno": None}, "euryale 停止、stheno 応答なし（稼働は不明）"),
+        (True, {"euryale": False}, "euryale 停止"),
+        (False, {"euryale": False}, f"euryale 停止。どの場所でも動いていない（{_START}）"),
+        (False, {}, "remote_hostsが空のため、稼働を確かめていない"),
     ],
 )
-def test_unconfirmed_hosts_limit_the_stop_to_this_host_without_the_start_hint(
+def test_status_shows_every_place(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    hosts: list[str],
+    running: bool,
     answers: dict[str, bool | None],
     expected: str,
 ) -> None:
-    line, _ = _status_line(tmp_path, monkeypatch, capsys, local=False, hosts=hosts, answers=answers)
-    assert line == f"スーパーバイザー: {expected}"
-    assert _START not in line
+    """手元の稼働によらず全部の接続先を示し、起動の案内はどこでも動いていないと確かめた時だけ出す。  pyfltr: allow-comment"""
+    _status(tmp_path, monkeypatch, running=running, answers=answers)
+    cli.print_status()
+    here, others = capsys.readouterr().out.splitlines()[:2]
+    local = "稼働中（このホスト eco@circe、PID 4242）" if running else "このホスト（eco@circe）では停止"
+    assert here == f"スーパーバイザー: {local}"
+    assert others == f"別の場所のスーパーバイザー: {expected}"
 
 
-def test_start_hint_only_when_every_remote_host_answered_stopped(
+def test_local_status_does_not_connect_to_remote_hosts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    line, _ = _status_line(tmp_path, monkeypatch, capsys, local=False, hosts=["euryale"], answers={"euryale": False})
-    assert line == f"スーパーバイザー: このホスト（circe）では停止。remote_hosts（euryale）でも停止（{_START}）"
+    asked = _status(tmp_path, monkeypatch, running=False, answers={"euryale": True})
+    cli.print_status(local=True)
+    assert "別の場所" not in capsys.readouterr().out and not asked
+
+
+def test_json_status_lists_every_place(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked = _status(tmp_path, monkeypatch, running=True, answers={"euryale": True, "stheno": None, "helios": False})
+    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: {"lanes": 1})
+    local = {"place": "eco@circe", "local": True, "state": "running"}
+    arguments = argparse.Namespace(at=0.0, previous=None, local=True)
+    cli.print_status_json(tmp_path, arguments)
+    assert json.loads(capsys.readouterr().out) == {"lanes": 1, "places": [local]} and not asked
+
+    arguments.local = False
+    cli.print_status_json(tmp_path, arguments)
+    assert json.loads(capsys.readouterr().out)["places"] == [
+        local,
+        {"place": "euryale", "local": False, "state": "running", "remote_host": "euryale"},
+        {"place": "stheno", "local": False, "state": "unanswered", "remote_host": "stheno"},
+        {"place": "helios", "local": False, "state": "stopped", "remote_host": "helios"},
+    ]
+
+
+def test_a_place_behind_an_ssh_alias_is_named_as_an_address(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """別名の接続先は、相手が名乗った名前と接続先を並べ、示した名前は`--to`で相手に当たる。  pyfltr: allow-comment"""
+    names = {"ms@circe-wsl": "ms@circe", "aki@euryale": "aki@euryale"}
+    _status(tmp_path, monkeypatch, running=True, answers={"ms@circe-wsl": True, "aki@euryale": True}, names=names)
+    cli.print_status()
+    assert "ms@circe（接続先 ms@circe-wsl） 稼働中、aki@euryale 稼働中" in capsys.readouterr().out
+    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: {})
+    cli.print_status_json(tmp_path, argparse.Namespace(at=0.0, previous=None, local=False))
+    shown = json.loads(capsys.readouterr().out)["places"][1]
+    assert shown == {"place": "ms@circe", "local": False, "state": "running", "remote_host": "ms@circe-wsl"}
+    assert place.addressed(shown["place"], place.Place("circe", "ms", "Linux"))
+    assert not place.addressed(shown["remote_host"], place.Place("circe", "ms", "Linux"))
 
 
 _ORCHESTRATOR = {"orchestrator": "orch-1", "generation": 344}

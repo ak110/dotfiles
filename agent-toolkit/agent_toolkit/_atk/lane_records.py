@@ -18,6 +18,7 @@ lazy import psutil
 lazy import yaml
 
 from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs, managed_temp, run_command
+from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
 from agent_toolkit._git import command as git_command
@@ -591,16 +592,16 @@ def foreign_leases_for_wis(wis: typing.Iterable[str], callers: frozenset[str], *
 def _foreign_leases(
     notes: pathlib.Path, leases: dict[str, _lease.Holder], callers: frozenset[str], *, local_only: bool = True
 ) -> list[str]:
-    host = _lease.host_name()
+    here = _place.current()
     owned = {lease_id for session in callers for lease_id in _lease.held(session, notes).values()} if leases else set()
     return [
-        f"{name}（会話{lease.session or '不明'}、ホスト{lease.host}）"
+        f"{name}（会話{lease.session or '不明'}、場所{lease.place}）"
         for name, lease in sorted(leases.items())
         if lease.id not in owned
         and (
-            (lease.host == host and lease.session not in callers)
+            (lease.place.same(here) and lease.session not in callers)
             if local_only
-            else (lease.host != host or lease.session not in callers)
+            else (not lease.place.same(here) or lease.session not in callers)
         )
     ]
 

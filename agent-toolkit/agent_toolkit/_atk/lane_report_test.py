@@ -74,7 +74,7 @@ def test_saves_a_report_whose_head_is_the_lane_tip(lane: dict[str, Any], capsys:
     assert pathlib.Path(json.loads(output)["report"]) == saved[0]
 
 
-@pytest.mark.parametrize("kind", ["conflict", "environment", "question", "other", "context_handoff"])
+@pytest.mark.parametrize("kind", ["conflict", "environment", "question", "other", "context_handoff", "external_wait"])
 def test_blocked_report_keeps_its_kind(lane: dict[str, Any], capsys: pytest.CaptureFixture[str], kind: str) -> None:
     blocker = {"kind": kind, "detail": "次の担当へ作業を渡す"}
     code, output, saved = _report(lane, capsys, phase="blocked", blocker=blocker)
@@ -103,12 +103,13 @@ def test_reads_legacy_other_blocked_report(tmp_path: pathlib.Path) -> None:
     assert loaded.blocker is not None and loaded.blocker.kind == "other"
 
 
-def test_blocked_cli_help_says_when_to_report_context_handoff(capsys: pytest.CaptureFixture[str]) -> None:
+def test_blocked_cli_help_says_when_to_report_each_explicit_wait(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as ended:
         atk.main(["lane", "report", "--help"])
     output = capsys.readouterr().out
     assert ended.value.code == 0
     assert "容量の区切り" in output and "blocker.kindにcontext_handoff" in output
+    assert "時間経過を待つ" in output and "blocker.kindにexternal_wait" in output
 
 
 def test_a_report_saved_inside_a_delegation_notifies_the_owner_once(
@@ -165,6 +166,7 @@ def test_a_failed_notice_keeps_the_saved_report(
             "agent_docs_totalがoutcome.agent_docsを含まない",
         ),
         ({"phase": "plan_ready", "extra": 1}, "報告の形が誤り"),
+        ({"phase": "blocked", "blocker": {"kind": "unknown_wait", "detail": "待つ"}}, "報告の形が誤り"),
     ],
 )
 def test_rejects_without_saving(
@@ -303,6 +305,20 @@ def _published_schema(lane: dict[str, Any], capsys: pytest.CaptureFixture[str]) 
         atk.main(["lane", "report", "--record", str(lane["record"]), "--schema"])
     assert ended.value.code == 0
     return json.loads(capsys.readouterr().out)
+
+
+def test_published_schema_lists_external_wait_as_a_distinct_blocker(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    schema = _published_schema(lane, capsys)
+    assert set(schema["$defs"]["Blocker"]["properties"]["kind"]["enum"]) == {
+        "conflict",
+        "environment",
+        "question",
+        "other",
+        "context_handoff",
+        "external_wait",
+    }
 
 
 @pytest.mark.parametrize(

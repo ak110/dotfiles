@@ -314,9 +314,10 @@ def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, sta
 
 
 PROCESS_WI_STATE_KEY = "process_wi_skill_invoked"
-"""作業`process-wi`の実行中（自律モード）を表す状態の鍵。
+"""作業`process-wi`か、会話の中で回す`process-loop`の実行中（自律モード）を表す状態の鍵。  pyfltr: allow-comment
 
-ユーザーの入力（入口`atk-mode`への作業の名指し）と、`atk run-skill`・`atk wi process-loop`の起動入力からだけ立てる。
+ユーザーの入力（入口`atk-mode`への作業の名指しと、スキルの直接の名指し）と、
+`atk run-skill`・`atk wi process-loop`の起動入力からだけ立てる。
 エージェントによる入口の起動からは立てない（エージェントが自分の判断で自律モードへ入れなくする）。
 `atk agents-exit-session`の起動で偽へ戻す。
 """

@@ -145,6 +145,8 @@ if entry.startswith('legacy-'):
 raise SystemExit(update_dotfiles.main(['--no-sudo']))
 """
     env = {**os.environ, "XDG_STATE_HOME": str(tmp_path / "state"), "LOCALAPPDATA": str(tmp_path / "local")}
+    # pyfltr: allow-comment 更新先の単独スクリプトにはCIのプロジェクト用の凍結指定を渡さない。
+    env.pop("UV_FROZEN", None)
     env["WIN_PD_OVERRIDE_LOCAL_APPDATA"] = env["LOCALAPPDATA"]
     env.pop("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", None)
     if entry == "legacy-process-loop":
