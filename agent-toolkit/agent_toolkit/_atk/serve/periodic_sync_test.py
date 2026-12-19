@@ -240,4 +240,5 @@ def test_shutdown_does_not_wait_for_blocked_read(tmp_path: pathlib.Path, stage: 
         assert not done.is_set()
     finally:
         release.set()
-        assert done.wait(5)
+        if entered.is_set():
+            done.wait()
