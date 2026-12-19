@@ -308,13 +308,22 @@ def shared_storage_path() -> pathlib.Path | None:
     return path if path is not None and (path.parent / ".git").exists() else None
 
 
-def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
+def load_shared_settings(path: pathlib.Path, *, preserve_stage_models: bool = False) -> dict[str, str]:
+    """書き戻すときは、後続版が先に共有へ置いた工程別モデルもそのまま保持する。  pyfltr: allow-comment"""
     try:
         if path.is_symlink():
             raise ValueError("シンボリックリンクは使えません")
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("共有する設定キーだけをJSON objectで指定してください")
+        pending_stage_models = (
+            {key: data[key] for key in usage_settings.STAGE_MODEL_KEYS if key in data and key not in SHARED_FILE_KEYS}
+            if preserve_stage_models
+            else {}
+        )
+        for key, value in pending_stage_models.items():
+            if not isinstance(value, str):
+                raise ValueError(f"{key}は文字列で指定してください")
         data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
         # 工程別モデルの保存値は編集できないため、読めない値で共有設定を止めず参考から外す。  pyfltr: allow-comment
         for key in MODEL_DEFAULTS.keys() & data.keys():
@@ -338,7 +347,7 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
             f"共有設定ファイル{path}を読めない: {error}",
             next_action=f"{path}の書式を確認し、正しい設定値に直して再実行する",
         ) from error
-    return data
+    return data | pending_stage_models
 
 
 @contextlib.contextmanager

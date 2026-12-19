@@ -79,12 +79,16 @@ def _verify_committed(notes: pathlib.Path, tracked: str, expected: dict[str, str
         )
 
 
+def _read_values_for_update(path: pathlib.Path) -> dict[str, str]:
+    return _settings.load_shared_settings(path, preserve_stage_models=True)
+
+
 def update_shared_settings(
     path: pathlib.Path,
     update: Callable[[dict[str, str]], dict[str, str]],
     *,
     allow_offline: bool = False,
-    read_values: Callable[[pathlib.Path], dict[str, str]] = _settings.load_shared_settings,
+    read_values: Callable[[pathlib.Path], dict[str, str]] = _read_values_for_update,
     notes_root: pathlib.Path | None = None,
 ) -> bool:
     notes = notes_root or path.parent
