@@ -157,6 +157,10 @@ class _Response:
         context = specific.get("additionalContext") if isinstance(specific, dict) else None
         return [context] if isinstance(context, str) and context else []
 
+    def block_reason(self) -> list[str]:
+        reason = self.body.get("reason")
+        return [reason] if self.body.get("decision") == "block" and isinstance(reason, str) else []
+
 
 def _invoke(module_name: str, payload: Mapping[str, Any]) -> _Response:
     module = importlib.import_module(f"agent_toolkit._hooks.{module_name}")
@@ -399,7 +403,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
             normalized["hook_event_name"] = "PostToolUseFailure"
         response = _invoke("posttooluse", normalized)
         _native_children(payload, normalized)
-        _enqueue(session_id, response.contexts())
+        _enqueue(session_id, [*response.block_reason(), *response.contexts()])
         session_activity.record_activity(normalized)
         return {}
     if payload.get("terminationReason") in {"USER_CANCELED", "ERROR", "MAX_TOKEN_BUDGET_EXCEEDED"}:
@@ -417,10 +421,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
         else:
             normalized["background_tasks"] = [{"id": child, "type": "subagent", "status": "running"} for child in children]
     response = _invoke("stop", normalized)
-    contexts = [*_consume(session_id), *response.contexts()]
-    reason = response.body.get("reason")
-    if response.body.get("decision") == "block" and isinstance(reason, str):
-        contexts.insert(0, reason)
+    contexts = [*response.block_reason(), *_consume(session_id), *response.contexts()]
     continuing = bool(contexts)
     session_state.update_state(session_id, lambda state: {**state, STOP_CONTINUING: continuing})
     activity_response = {"decision": "block"} if continuing else {}

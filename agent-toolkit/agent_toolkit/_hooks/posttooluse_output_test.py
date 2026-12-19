@@ -6,7 +6,8 @@ import pathlib
 import pytest
 
 from agent_toolkit._common import session_state
-from agent_toolkit._hooks import posttooluse
+from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
+from agent_toolkit._hooks import posttooluse, work_contract
 from agent_toolkit._hooks.persisted_output import unread_evidence
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing.helpers import _read_state
@@ -50,6 +51,37 @@ def test_persisted_shell_output_excerpt_is_replaced_by_unread_notice(tmp_path: p
     assert {key: value for key, value in updated.items() if key != "stdout"} == {
         key: value for key, value in payload["tool_response"].items() if key != "stdout"
     }
+
+
+@pytest.mark.parametrize("owner", [None, "parent"])
+def test_writing_long_contract_returns_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], owner: str | None
+) -> None:
+    if owner is not None:
+        monkeypatch.setenv(OWNER_SESSION_ENV, owner)
+    contract = tmp_path / "work-contract.md"
+    contract.write_text("長" * 4001, encoding="utf-8")
+    monkeypatch.setattr(work_contract, "record_path", lambda _session: contract)
+    payload = {
+        "session_id": "long-contract",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(contract), "content": "本文"},
+        "tool_response": {},
+        "cwd": str(tmp_path),
+    }
+    for other in (
+        {**payload, "agent_id": "child"},
+        {**payload, "session_id": "read", "tool_name": "Read", "tool_input": {"file_path": str(contract)}},
+        {**payload, "session_id": "shell", "tool_name": "Bash", "tool_input": {"command": f"cat {contract}"}},
+    ):
+        assert posttooluse.main(json.dumps(other)) == 0
+        assert "4000文字" not in capsys.readouterr().out
+    assert posttooluse.main(json.dumps(payload)) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert validate_hook_output("PostToolUse", output) == []
+    assert output["decision"] == "block"
+    assert "作業契約が4000文字を超えています（4001文字）" in output["reason"] and str(contract) in output["reason"]
 
 
 @pytest.mark.parametrize("complete", [False, True])

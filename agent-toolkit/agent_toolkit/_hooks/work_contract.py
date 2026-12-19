@@ -8,12 +8,12 @@ import pathlib
 import re
 
 from agent_toolkit._common import delegated_session
+from agent_toolkit._common.delegated_session import RECORD_NAME
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks.notice import NoticeText, resolve_notice
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._atk.completion_correction import RECORD_NAME
 lazy from agent_toolkit._common import markdown_headings, registry_index, session_registry, state_paths
 lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_notice
 
@@ -22,6 +22,7 @@ DELEGATED_LAUNCH_KEY = "whole_contract_launch"
 """委譲先が起動時に受け取った全体作業契約の所在と本文識別子。登録簿の起動本文から1回だけ求めて保持する。"""
 
 _LONG_CONTRACT_CHARACTERS = 4_000
+_WRITE_CHECK_KEY = "work_contract_checked_mtime_ns"
 
 RETURN_CRITERION = (
     "要求・制約・訂正を含む発話を受けたら、成果物を編集する前に、作業が長引いても目的を見失わないよう、作業契約の「目的」「完遂事項」「守る制約」の該当箇所へ反映してください。"
@@ -227,12 +228,33 @@ def delegated_notice(session_id: str, *, agent: str = "main") -> tuple[NoticeTex
     return item, current
 
 
-def length_notice(path: pathlib.Path, body: str) -> str:
-    if len(body.rstrip("\n")) <= _LONG_CONTRACT_CHARACTERS:
-        return ""
+def write_error(session_id: str, tool_input: dict, *, writes: bool) -> str | None:
+    """会話のメインが自分の作業契約を書いた直後に、上限を超えていれば直し方を返す。
+
+    書くか読むか分からない操作（`writes`が偽）では、前に見た時から更新された契約だけを対象にする。
+    初めて見た契約は、サーバーが作ったものを読んだだけの場合があるため、更新時刻だけを控える。
+    pyfltr: allow-comment
+    """
+    if RECORD_NAME not in json.dumps(tool_input, ensure_ascii=False):
+        return None
+    path = record_path(session_id)
+    if path is None:
+        return None
+    try:
+        updated = path.stat().st_mtime_ns
+        length = len(path.read_text(encoding="utf-8").rstrip("\n"))
+    except OSError, UnicodeError:
+        return None
+    previous = read_state(session_id).get(_WRITE_CHECK_KEY)
+    if previous == updated:
+        return None
+    update_state(session_id, lambda state: {**state, _WRITE_CHECK_KEY: updated})
+    if length <= _LONG_CONTRACT_CHARACTERS or (previous is None and not writes):
+        return None
     return (
-        f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています: `{path}`。"
-        "`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従い、現行の要求・制約を保ち、原本から戻せる履歴を除いてください。"
+        f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています（{length}文字）: `{path}`。"
+        "次の作業へ進む前に、`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従い、"
+        "現行の要求・制約を保ち、原本から戻せる履歴を除いてください。"
     )
 
 
@@ -244,29 +266,13 @@ def owned_delegations(session_id: str) -> set[str]:
     return (physical - outgoing) | incoming
 
 
-def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
-    """所有する担当のうち、終了していない担当の起動本文が示す全体作業契約を返す。
-
-    終了した担当だけが参照する全体作業契約は、読み返す担当がいないため長さの警告の対象から外す。
-    pyfltr: allow-comment
-    """
-    paths = set()
-    for child in owned_delegations(session_id):
-        resolution = _resolve(child)
-        if resolution is None or resolution.state is not session_registry.Resolution.RUNNING:
-            continue
-        if (launch := _launch_of(resolution)) is not None and launch.whole_contract is not None:
-            paths.add(launch.whole_contract)
-    return paths
-
-
 def notice(session_id: str) -> tuple[str, str] | None:
     """圧縮後の作業契約の案内と、長さが変わる詳細（読めなかったときの診断）を返す。 pyfltr: allow-comment"""
     path = record_path(session_id)
     if path is None or not path.is_file():
         return None
     try:
-        body = path.read_text(encoding="utf-8")
+        path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return (
             f"現行の作業契約を読めない（{type(error).__name__}）。\n"
@@ -275,4 +281,4 @@ def notice(session_id: str) -> tuple[str, str] | None:
             "所在と診断を委譲元（委譲元が無ければユーザー）へ報告してください。"
             f"{RETURN_CRITERION}"
         ), f"診断: {type(error).__name__}: {error}"
-    return "\n".join(part for part in (short_notice(path), length_notice(path, body), RETURN_CRITERION) if part), ""
+    return f"{short_notice(path)}\n{RETURN_CRITERION}", ""
