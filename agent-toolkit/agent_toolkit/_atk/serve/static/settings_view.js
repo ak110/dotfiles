@@ -365,7 +365,7 @@ export function createSettingsView({content, navigation, actions}) {
     if (error) return [error];
     if (origin === "explicit") return ["環境変数で上書き: " + candidates];
     if (origin === "temporary") return ["一時指定で上書き: " + candidates];
-    if (!automatic) return [];
+    if (!automatic) return origin === "user" && candidates !== item.saved ? ["このホストの候補: " + candidates] : [];
     return [item.saved ? "設定したモデルはこの環境で使えないため、判断の候補で起動: " + candidates :
       "現在の候補: " + candidates];
   }
@@ -463,7 +463,7 @@ export function createSettingsView({content, navigation, actions}) {
       const item = data(host).settings[key];
       if (!item) continue;
       const running = host ? undefined : data("").listen?.[key];
-      let text = item.stage?.candidates ?? valueLabel(key, item, item.effective);
+      let text = (item.stage && item.saved) || (item.stage?.candidates ?? valueLabel(key, item, item.effective));
       if (running && String(running[0]) !== item.effective) text = `${running[0]}（次回起動: ${text}）`;
       parts.push([label, text, text === valueLabel(key, item, item.default)]);
     }

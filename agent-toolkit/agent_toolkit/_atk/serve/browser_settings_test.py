@@ -131,6 +131,51 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     assert "write_models" not in config_settings.load_config()
 
 
+@pytest.mark.cpu_limit(1.0, reason="隔離した実ブラウザーで設定保存と再読込後の表示を確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_stage_summary_keeps_saved_candidates_when_one_is_unavailable(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    catalog = {"gpt-6.2-astra": ["medium"]}
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: catalog if engine == "codex" else None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": width, "height": 844})
+    await page.goto(screen_harness.base_url + "/settings")
+    if width == 390:
+        await page.locator("#settings-group-picker").select_option(label="工程別モデル")
+    else:
+        await page.get_by_role("button", name="工程別モデル", exact=True).click()
+    row = page.locator('[data-setting="orchestrate_models"]')
+    summary = row.locator(":scope > summary")
+    value = summary.locator(".settings-current-values")
+    note = row.locator(".settings-row-note")
+    claude = "claude:opus[1m]/medium"
+    saved = f"{claude},codex:gpt-6.3-astra/medium"
+    await _open_setting(row)
+    field = row.locator("textarea")
+    await field.fill(saved)
+    await row.get_by_role("button", name="保存", exact=True).click()
+    await expect(row.locator(".settings-row-result")).to_contain_text("保存しました。警告:")
+    await expect(row.locator(".settings-row-result")).to_contain_text("effort medium が未確認")
+    assert config_settings.load_config()["orchestrate_models"] == saved
+    await expect(note).to_have_text(f"このホストの候補: {claude}")
+    await summary.press("Enter")
+    await expect(value).to_be_visible()
+    await expect(value).to_have_text(saved)
+    assert await value.evaluate("span => span.scrollWidth === span.clientWidth")
+    await page.reload()
+    if width == 390:
+        await page.locator("#settings-group-picker").select_option(label="工程別モデル")
+    else:
+        await page.get_by_role("button", name="工程別モデル", exact=True).click()
+    await expect(value).to_have_text(saved)
+    await _open_setting(row)
+    await expect(field).to_have_value(saved)
+    await expect(note).to_have_text(f"このホストの候補: {claude}")
+
+
 @pytest.mark.cpu_limit(1.0, reason="実サーバーでの入力検証、保存後の実効値、再読み込み後の設定値を確認する。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
