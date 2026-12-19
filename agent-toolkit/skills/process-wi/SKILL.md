@@ -82,7 +82,8 @@ description: >
 
 ### 処理中の取り込みと追加
 
-- 処理中に新たな不具合やスコープ外の改善点を見つけた場合は、現在のレーンへ無断で混ぜず、`atk agents notify`での報告や新規AWI起票（`agent-toolkit:draft-wi/SKILL.md`）で分離する。
+- 処理中に見つけた不具合は、処理中の変更が原因か、残る工程の判断や成果に影響するかを確かめる。
+  変更が原因なら同じレーンで直し、範囲外なら`atk agents notify`で報告し、メインが`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
 - ユーザー確認が必要な事項は確認UWIを登録して該当WIに依存を設定し、`atk wi return-to-inbox`または`hold`へ戻して他レーンの進行を止めない。
 - `all-repos`実行時も対象別の結果は完了報告へ直接まとめ、読み手のいない中間結果ファイルを作らない。
 - セッション終了時は起動した委譲先を`atk agents wait`と`stop`で回収し、通常の`run-skill`セッションは`atk agents-exit-session`で資源を解放する（`process-loop`オーケストレーターはスーパーバイザーの交代管理に任せる）。

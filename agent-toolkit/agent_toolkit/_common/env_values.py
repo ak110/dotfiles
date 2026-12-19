@@ -125,9 +125,7 @@ def parse_protected(text: str) -> dict[str, str]:
             except ValueError as error:
                 raise ValueError(f"{name}の正規表現を直す: {error}") from error
         elif len(value) < PROTECTED_MINIMUM_LENGTH:
-            raise ValueError(
-                f"{name}の値が{PROTECTED_MINIMUM_LENGTH}文字に満たない。短い値は関係のない出力まで伏せるため登録できない"
-            )
+            raise ValueError(f"{name}の値が{PROTECTED_MINIMUM_LENGTH}文字に満たない")
     return values
 
 

@@ -1,7 +1,7 @@
 import {BASE_PATH, valueLabel} from "./common.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
-  arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, place, rowDirty, rowSavable, setValue,
+  arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place, rowDirty, rowSavable, setValue,
 } from "./settings_parts.js";
 import {createRepositorySection} from "./settings_repositories.js";
 
@@ -321,7 +321,8 @@ export function createSettingsView({content, navigation, actions}) {
       }
       if (key === "serve_port") input.inputMode = "numeric";
       row.element.querySelector("label").htmlFor = input.id;
-      input.setAttribute("aria-describedby", `${row.item.description.id} ${row.result.id}`);
+      const format = isProtectionSetting(key) ? row.item.details.firstElementChild : null;
+      input.setAttribute("aria-describedby", [row.item.description.id, format?.id, row.result.id].filter(Boolean).join(" "));
       value.append(input);
       if (item.stage) {
         const picker = control([]);
@@ -373,6 +374,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function valueNotes(row, key, item) {
     if (item.stage) return stageNotes(row, item);
+    if (isProtectionSetting(key)) return [item.error];
     const notes = [];
     const running = row.host ? undefined : data("")?.listen?.[key];
     const hasRunning = running?.[0] != null;
@@ -533,7 +535,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function showDefaultValue(record, key, item) {
     const baseline = record.defaultValue;
-    baseline.hidden = Boolean(item.stage || item.secret || item.default === undefined);
+    baseline.hidden = Boolean(isProtectionSetting(key) || item.stage || item.secret || item.default === undefined);
     baseline.textContent = baseline.hidden ? "" : `既定値: ${item.default == null ? "不明" : valueLabel(key, item, item.default)}`;
   }
 
@@ -553,7 +555,7 @@ export function createSettingsView({content, navigation, actions}) {
       nodes.push(element("p", `守る対象の名前: ${hostLabel(host)}`), list);
       if (found.problems.length) nodes.push(element("p", `読めない設定: ${found.problems.join("、")}`, "settings-host-error"));
     }
-    if (nodes.length) nodes.push(element("p", "atk serveを動かしている環境で見つけた名前。会話だけにある環境変数は、ここに出なくても同じ条件で伏せる。"));
+    if (nodes.length) nodes.push(element("p", "会話だけにある環境変数は、ここに出なくても同じ条件で伏せる。"));
     return nodes;
   }
 
@@ -565,6 +567,7 @@ export function createSettingsView({content, navigation, actions}) {
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);
     const nodes = lines.map(line => element("p", line));
+    if (isProtectionSetting(key) && item.format) nodes[0].id = `settings-format-${key}`;
     if (key === "protected_env_names") nodes.push(...protectedNames());
     record.details.replaceChildren(...nodes);
   }

@@ -41,6 +41,10 @@ export function setValue(input, value) {
   input.dataset.initialValue = input.value;
 }
 
+export function isProtectionSetting(key) {
+  return key === "protected_env_names" || key === "protected_values";
+}
+
 export function arrayText(saved) {
   try {
     return JSON.parse(saved).join("\n");

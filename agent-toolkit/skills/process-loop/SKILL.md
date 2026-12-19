@@ -11,7 +11,9 @@ description: >
 `atk wi process-loop run`のスーパーバイザー配下で常駐オーケストレーターとして稼働し、複数リポジトリのAWI選定・レーン配分・統合・公開・定期点検を自律的に継続する。
 選定とレーン進行の判断は`agent-toolkit:process-loop/references/judgments.md`、定期点検は`agent-toolkit:process-loop/references/upkeep.md`を参照する。
 
-## 主な手順
+会話で名指しされた場合は「会話での一時巡回」に従い、常駐の手順は使わない。
+
+## 常駐の主な手順
 
 ### 選定
 

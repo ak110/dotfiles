@@ -314,5 +314,5 @@
 - 検索の目安: サーバーのツール登録と利用ガイドで `tools/list`、`@mcp.tool`、`registerTool` を探す
 - 当てはまる条件: MCPサーバーを提供する
 - 適用方法: 公開一覧の全ページと案内を操作の実装に照らし、代表的な作業を隔離環境で試し、変更する場合は同じ環境・権限・有効な機能で一覧全体の量と作業結果を比べる
-- 参照先: `agent-basics/skills/design-runtime-services/SKILL.md`「MCPサーバーの設計指針」の「評価」
+- 参照先: `agent-basics/skills/design-standards/references/runtime-services.md`「MCPサーバーの設計指針」の「応答・大規模群・評価」
 - 適用済みの見分け方: 一覧と案内が呼び出せる範囲に合い、短縮した場合も誤選択や入力の失敗が増えず、完遂率が下がっていない
