@@ -12,7 +12,7 @@ from agent_toolkit._agents_server import api_credits, retained_results, service_
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_move_pacing import UnsentMoveFailure, move_identity
 from agent_toolkit._agents_server.service_move_source import MoveSource
-from agent_toolkit._common import runtime_environment, session_registry
+from agent_toolkit._common import agents_generation_index, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
 
 if TYPE_CHECKING:
@@ -301,7 +301,18 @@ class ServiceSessionMove:
         target, transfer = source.reservation
         identifier = source.session.session_id
         ticket = {"session_id": identifier, "transfer_id": transfer}
-        status = await service_rpc.request(target, "move_status", ticket)
+        try:
+            status = await service_rpc.request(target, "move_status", ticket)
+        except OSError, EOFError, RuntimeError:
+            if identifier not in self._uncertain or not target.get("server_instance") or self._updates:
+                raise
+            alive = await run_file_operation(
+                agents_generation_index.observe_generation_process, self.directory, target.get("process")
+            )
+            if alive is not False or self._current().get("process") == target.get("process"):
+                raise
+            await self._check_restore_owner(manager, source)
+            return await self._return_ownership(manager, source, target)
         abort_replied = False
         if status.get("prepared") is True and status.get("owned") is False:
             source.abort_requested = True
@@ -320,6 +331,9 @@ class ServiceSessionMove:
             self._ended.pop(identifier, None)
             self._ended_sdk_clients.pop(identifier, None)
             return {"moved": True}
+        return await self._return_ownership(manager, source, target)
+
+    async def _return_ownership(self, manager: Any, source: MoveSource, target: dict) -> dict:
         if source.client is not None:
             await source.client.resource.operation(
                 "transfer",
@@ -341,23 +355,32 @@ class ServiceSessionMove:
         await manager.save_control_state()
         return {"moved": True}
 
+    async def _check_restore_owner(self, manager: Any, source: MoveSource) -> None:
+        identifier = source.session.session_id
+        record = await run_file_operation(session_registry.resolve, identifier)
+        if (
+            record.state is not session_registry.Resolution.TERMINAL
+            or record.inferred_terminal
+            or record.resume_pending
+            or identifier in manager._pending_resumes
+            or not record.server_instance
+            or record.server_instance != self.target.get("server_instance")
+            or record.recorded_turn_seq != source.turn_seq
+            or source.session.turn_seq != source.turn_seq
+            or source.session.turn_id != source.turn_id
+            or manager.sessions.get(identifier) is not source.session
+            or not source.session.terminal
+            or not self._ended_turn(source.session)
+        ):
+            raise PermissionError("登録簿の所有世代と終了したturnを確認できません")
+
     async def _restore_source(self, manager: Any, source: MoveSource) -> None:
         identifier = source.session.session_id
         if source.session.engine == "codex":
             manager._service_paused.add(identifier)
         try:
             if identifier in self._uncertain:
-                record = await run_file_operation(session_registry.resolve, identifier)
-                if (
-                    record.state is not session_registry.Resolution.TERMINAL
-                    or not record.server_instance
-                    or record.server_instance != self.target.get("server_instance")
-                    or record.recorded_turn_seq != source.turn_seq
-                    or source.session.turn_seq != source.turn_seq
-                    or manager.sessions.get(identifier) is not source.session
-                    or not self._ended_turn(source.session)
-                ):
-                    raise PermissionError("登録簿の所有世代と終了したturnを確認できません")
+                await self._check_restore_owner(manager, source)
             await source.confirm_owner(self._runtime)
         except (PermissionError, RuntimeError, KeyError) as error:
             self._pending_restores[identifier] = source
