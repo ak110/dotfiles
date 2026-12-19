@@ -317,6 +317,7 @@ def _public_session(session: Mapping[str, Any], *, detailed: bool = False, human
     )
     if detailed:
         fields += ("cwd", "model_type", "launch_kind", "prompt", "progress", "agent_message", "turn_start", "turn_id_known")
+        fields += ("result_held",)
     result = {key: session[key] for key in fields if key in session}
     if idle := session_listing.idle_status(session):
         result["display_status"] = idle

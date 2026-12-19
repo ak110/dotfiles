@@ -25,7 +25,7 @@ class Shard:
         return f"{self.index}/{self.count}"
 
 
-# `ci.yaml`の`pytest-root`・`pytest-toolkit`の分割と対象。違いは`lane_pytest_impact_test.py`が検出する。  pyfltr: allow-comment
+# `ci.yaml`の`pytest-root`・`pytest-toolkit`の分割と対象。違いは`ci_pytest_fetch_test.py`が検出する。  pyfltr: allow-comment
 SHARDS = (
     Shard("pytest-root", 1, 2),
     Shard("pytest-root", 2, 2),
