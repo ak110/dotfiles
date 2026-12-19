@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import codex, codex_connections, codex_providers, codex_reset, manager, resume_waits
+from agent_toolkit._agents_server.delivery_records import DeliveryRecords
 from agent_toolkit._agents_server.state_resume import fast_mode_fields
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import codex_fast_mode
@@ -214,7 +215,7 @@ async def test_resume_confirmation_mismatch_prevents_turn(monkeypatch, tmp_path,
         assert session.codex_model_provider == ("paid-b" if ambiguous else "openai")
         if ambiguous:
             assert session.turn_start_ambiguous
-            assert not await backend._switch_provider(session, client)
+            assert await backend._switch_provider(session, client) is not None
             assert len([1 for method, _ in client.requests if method == "turn/start"]) == turns
 
 
@@ -348,3 +349,38 @@ async def test_provider_transition_preserves_pending_children(monkeypatch, tmp_p
         assert session.live_child_session_ids == {"child-thread"}
         assert session.codex_model_provider == "paid-b"
         assert not session.codex_provider_resume_pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["JsonRpcResponseError", "TimeoutError", "OSError", "候補切れ"])
+async def test_switch_failure_reason_reaches_receipt_and_warning(monkeypatch, tmp_path, provider_environment, caplog, failure):
+    del provider_environment
+    client = ProviderClient()
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await fail_subscription(backend, tmp_path)
+
+        async def fail_close(*args):
+            message = "unsubscribe expired Authorization: Bearer private-test-credential"
+            if failure == "JsonRpcResponseError":
+                raise codex.JsonRpcResponseError("thread/unsubscribe", -32600, message)
+            if failure == "TimeoutError":
+                raise TimeoutError(message)
+            raise OSError(message)
+
+        if failure == "候補切れ":
+            session.codex_attempted_provider_ids.add("paid-b")
+        else:
+            monkeypatch.setattr(backend, "_close_for_provider_switch", fail_close)
+        records = DeliveryRecords(None)
+        records.reserve(session.session_id, "wake-1", attempt="first")
+        response = await backend.send_message(session, codex_providers.CONTINUE_PROMPT)
+        records.record_delivery_response(session.session_id, "wake-1", "first", response, codex=True)
+        receipt = records.receipt(session.session_id, "wake-1")
+        assert receipt and receipt["mark"] == "not_delivered"
+        reason = receipt["reason"]
+        assert reason.startswith("switch_provider: ")
+        if failure == "候補切れ":
+            assert "未試行の接続先がない" in reason
+        else:
+            assert failure in reason and "unsubscribe expired" in reason and "private-test-credential" not in reason
+        assert any(record.levelname == "WARNING" and reason in record.message for record in caplog.records)

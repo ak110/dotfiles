@@ -114,3 +114,55 @@ def test_credit_shortage_respects_subscription_guard(
     assert session.claude_connection == (expected or "credits")
     assert session.claude_api_resume_pending is (expected is not None)
     assert set(session.claude_connection_failures) == {"credits"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", ["credits", "subscription"])
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_wait_explains_connections_and_uses_available_payg(tmp_path, monkeypatch, first, allowed):
+    from agent_toolkit._agents_server import configured_model, manager
+
+    kinds = ["credits", "subscription"]
+    if allowed:
+        kinds.append("payg")
+    choices = claude_connection.Candidates(
+        tuple(claude_connection.Connection(k) for k in kinds), () if allowed else ("payg: 週予算に到達",)
+    )
+    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: choices)
+    monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _: True)
+    monkeypatch.setattr(configured_model, "claude_quota_block", lambda **_: None)
+    session = _session(tmp_path, first, "five_hour")
+    for expected in (first, "credits" if first == "subscription" else "subscription"):
+        assert session.claude_connection == expected
+        session.clear_hold()
+        session.usage_limit = UsageLimitState("rejected", "five_hour", None) if expected == "subscription" else None
+        message = samples.CREDIT_SHORTAGE_MESSAGE if expected == "credits" else "limit"
+        assert resume_waits.begin_usage_limit_wait(session, {"status": "failed", "error": {"message": message}})
+    if allowed:
+        assert session.claude_connection == "payg" and session.claude_api_resume_pending
+        return
+    assert session.usage_limit_resume_at is not None
+    async with manager.AgentsServerManager() as service:
+        service.sessions[session.session_id] = session
+        public = (await service.show_session(session.session_id))["api_error"]
+        [listed] = (await service.list_sessions())["sessions"]
+        assert listed["api_error"] == public
+    assert public["payg_reason"] == "payg: 週予算に到達"
+    assert public["connection_failures"]["credits"]["reason"] == "api_credits"
+    assert public["connection_failures"]["subscription"] == {"reason": "usage_limit", "limitType": "five_hour"}
+    assert samples.CREDIT_SHORTAGE_MESSAGE not in str(public)
+
+
+def test_credit_shortage_reports_preferred_alternative(tmp_path, monkeypatch):
+    from agent_toolkit._agents_server import configured_model
+
+    choices = claude_connection.Candidates(tuple(claude_connection.Connection(k) for k in ("credits", "subscription", "payg")))
+    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: choices)
+    monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _: True)
+    monkeypatch.setattr(configured_model, "claude_quota_block", lambda **_: "週次保護")
+    session = _session(tmp_path, "credits", "five_hour")
+    session.usage_limit = None
+    result = {"status": "failed", "error": {"message": samples.CREDIT_SHORTAGE_MESSAGE}}
+    assert not resume_waits.begin_usage_limit_wait(session, result)
+    assert "従量課金なしで起動できる別候補" in result["error"]["message"]
+    assert not session.claude_api_resume_pending

@@ -37,7 +37,13 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 _ALL = os.environ.get("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS") == "all"
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
-    ("launch-query-uncaught", "stop-ignored", "stage-candidate-return-ignored", "command-result-dropped"),
+    (
+        "launch-query-uncaught",
+        "stop-ignored",
+        "stage-candidate-return-ignored",
+        "command-result-dropped",
+        "wake-timeout-ignored",
+    ),
 )
 """既知の誤りの版。内容は`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`「検査が働く証拠」にある。
 
@@ -541,19 +547,10 @@ class _Explorer:
             retired_wakes = any(
                 attempt["session"] != child.state.orchestrator for attempt in child.state.wake_attempts.values()
             )
-            current_held = {
-                ident
-                for attempt in child.state.wake_attempts.values()
-                if attempt["session"] == child.state.orchestrator
-                for ident in attempt["items"]
-            }
-            worker_held_by_current = any(
-                item.get("session") == "worker" and item["id"] in current_held for item in child.state.pending
-            )
-            owed = child.world.owed_items() - child.world.received_items - current_held
+            owed = child.world.owed_items() - child.world.received_items
             if (
                 "probe" in child.world.delivered
-                and (not has_worker or "worker" in child.world.delivered or worker_held_by_current)
+                and (not has_worker or "worker" in child.world.delivered)
                 and not owed
                 and not retired_wakes
                 and current is not None
@@ -715,6 +712,10 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
             return query_launch
 
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, uncaught)
+    elif _MUTANT == "wake-timeout-ignored":
+        interleaving_mutants.replace(
+            monkeypatch, sv.Supervisor, "_wake_receipt_expired", _MUTANT, lambda _real: lambda *_args: False
+        )
     elif _MUTANT == "stop-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
     elif _MUTANT == "stage-candidate-return-ignored":
@@ -828,3 +829,55 @@ def test_every_sequence_keeps_the_supervisor_alive_and_stoppable(
 ) -> None:
     explorer = _explore(tmp_path / "supervisor", monkeypatch, bounds, payg)
     assert explorer.outcomes and not explorer.violations, _report(explorer)
+
+
+@pytest.mark.parametrize("failure", [sv.SEND_FAILED, "timed_out"])
+@pytest.mark.parametrize("duration", [899, 900])
+@pytest.mark.parametrize("payg", [False, True])
+@pytest.mark.parametrize("intermediate", [False, True])
+def test_wake_deadline(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str, duration: int, payg: bool, intermediate: bool
+) -> None:
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
+    explorer = _Explorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    if _MUTANT == "wake-timeout-ignored":
+        _mutate(monkeypatch)
+    world = _World()
+    node = _Node(explorer.supervisor.state, world, ())
+    explorer._step(node)
+    original = node.state.orchestrator
+    assert original
+    world.sessions[original].status = "completed"
+    world.end("worker", "failed")
+    pick = world._pick
+    attempted = []
+
+    def fail_wake(name, *opts):
+        if name == "wake":
+            attempted.append(world.now)
+            return failure
+        return pick(name, *opts)
+
+    monkeypatch.setattr(world, "_pick", fail_wake)
+    start = world.now
+    explorer._step(node)
+    if intermediate:
+        world.now = start + 30
+        explorer._step(node)
+        assert attempted == ([start, start + 30] if failure == sv.SEND_FAILED else [start])
+    world.now = start + duration
+    explorer._step(node)
+    changed = node.state.orchestrator != original or node.state.pending_handoff is not None
+    assert changed == (duration == 900), "性質14: 起こしの失敗が期限で交代に至らない"
+    monkeypatch.setattr(world, "_pick", pick)
+    for _ in range(4):
+        if "worker" in world.delivered:
+            break
+        world.now += 30
+        explorer._step(node)
+    assert "worker" in world.delivered
+    assert all(count == 1 for count in world.wake_deliveries.values())
+    assert not world.missing_predecessor_note
+    explorer._probe_recovery(node)
+    assert not explorer.violations, _report(explorer)

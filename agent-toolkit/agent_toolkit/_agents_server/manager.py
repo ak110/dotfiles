@@ -596,7 +596,7 @@ class AgentsServerManager(manager_start.ManagerStart):
             response: dict[str, Any] = {"delivery": delivery, "label": session.label}
             error = result.get("error")
             if delivery == "reply_failed" and isinstance(error, dict) and error.get("requestNotSent") is True:
-                response["error"] = {"requestNotSent": True}
+                response["error"] = {key: error[key] for key in ("requestNotSent", "beforeSendReason") if key in error}
             if (
                 delivery == "reply_failed"
                 and isinstance(error, dict)

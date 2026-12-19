@@ -205,8 +205,10 @@ async def test_start_aborts_when_init_message_never_arrives(
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     client = _SilentClient()
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
-        with pytest.raises(session_errors.SessionInitializationTimeoutError):
+        with pytest.raises(session_errors.SessionInitializationTimeoutError) as timeout:
             await manager.start("調査する", str(tmp_path))
+
+        assert timeout.value.uncreated
 
         assert not manager.sessions
         await manager.close()
@@ -230,3 +232,33 @@ async def test_auto_resume_deadline_is_independent_from_result_retention(monkeyp
     assert before + 5.0 <= deadline <= asyncio.get_running_loop().time() + 5.0
     assert session.auto_resume_deadline == deadline
     assert session.awaiting_auto_resume is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_timeout_during_registration_does_not_prove_no_session(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    from agent_toolkit._agents_server import session_identity
+
+    registering = asyncio.Event()
+
+    async def pause_registration(*args):
+        registering.set()
+        await asyncio.Future()
+
+    wait_for = asyncio.wait_for
+
+    async def expire_during_registration(fut, timeout):
+        if timeout == state.SESSION_INITIALIZATION_TIMEOUT and isinstance(fut, asyncio.Future):
+            await registering.wait()
+            timeout = 0
+        return await wait_for(fut, timeout)
+
+    monkeypatch.setattr(session_identity, "validate_identity", pause_registration)
+    monkeypatch.setattr(asyncio, "wait_for", expire_during_registration)
+    client = QueueClaudeClient([[SystemMessage("init", {"session_id": "registering"})]])
+    async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
+        with pytest.raises(session_errors.SessionInitializationTimeoutError) as timeout:
+            await manager.start("調査する", str(tmp_path))
+        assert registering.is_set() and not timeout.value.uncreated

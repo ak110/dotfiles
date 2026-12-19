@@ -50,7 +50,7 @@ class CodexConnectionsMixin:
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
 
-    async def _switch_provider(self: CodexManager, session: SessionState, client: Any) -> bool:
+    async def _switch_provider(self: CodexManager, session: SessionState, client: Any) -> Exception | str | None:
         """新しいturnを開始する前に、同じthreadを独立API認証の次候補へcold resumeする。"""
         if (
             connection_limit.current() is not None
@@ -58,7 +58,7 @@ class CodexConnectionsMixin:
             or session.turn_start_sent
             and not session.turn_completed
         ):
-            return False
+            return "切替条件を満たさない"
         selection = await codex_providers.select(
             client.request,
             session.cwd,
@@ -71,16 +71,17 @@ class CodexConnectionsMixin:
         if session.codex_subscription_provider:
             session.codex_attempted_provider_ids.add(session.codex_subscription_provider)
         original = session.codex_model_provider
+        rejection: JsonRpcResponseError | None = None
         for candidate in selection.candidates:
             if candidate in session.codex_attempted_provider_ids:
                 continue
             session.codex_attempted_provider_ids.add(candidate)
             if session.interrupt_requested:
-                return False
+                return "切替中に中断を要求された"
             try:
                 await self._close_for_provider_switch(session, client)
                 if session.interrupt_requested:
-                    return False
+                    return "切替中に中断を要求された"
                 session.codex_model_provider = candidate
                 await self._resume_thread(
                     session,
@@ -98,17 +99,18 @@ class CodexConnectionsMixin:
                     candidate,
                     exc.diagnostic()[1],
                 )
+                rejection = exc
                 continue
-            except AppServerError, TimeoutError, OSError:
+            except (AppServerError, TimeoutError, OSError) as exc:
                 session.codex_model_provider = original
                 _LOG.info("Codex接続先の再開を確定できません: session_id=%s provider=%s", session.session_id, candidate)
-                return False
+                return exc
             except BaseException:
                 session.codex_model_provider = original
                 raise
             _LOG.info("Codex接続先を確定しました: session_id=%s provider=%s", session.session_id, candidate)
-            return True
-        return False
+            return None
+        return rejection or "未試行の接続先がない"
 
     async def _close_for_provider_switch(self: CodexManager, session: SessionState, client: Any) -> None:
         async with asyncio.timeout(DEFAULT_WAIT_TIMEOUT):
