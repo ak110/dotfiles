@@ -34,7 +34,7 @@ _DIGEST = rf"[0-9a-f]{{{review_table_format.ISSUE_DIGEST_LENGTH}}}"
 _ADD_RECEIPT_PREFIX = "成功: 指摘行を"
 _RECHECK_RECEIPT_PREFIX = "成功: 再確認を記録した:"
 ADD_RECEIPT = re.compile(
-    rf"^{_ADD_RECEIPT_PREFIX}([1-9][0-9]*)件追加した: (.+\.exec-review\.tsv)"
+    rf"^{_ADD_RECEIPT_PREFIX}([1-9][0-9]*)件追加した: (.+\.tsv)"
     rf"（[0-9]+件(?:、照合値: ({_DIGEST}(?:,{_DIGEST})*))?）$",
     re.MULTILINE,
 )
@@ -492,13 +492,28 @@ def registered_issues(text: str) -> set[str]:
     return issues
 
 
+def _draft_add_matches(command: str, table: str) -> bool:
+    adds = [
+        tokens
+        for effect in extract_bash_effects(command)
+        if (tokens := effect.variable_tokens)[1:3] == ("review-table", "add") and is_atk_command(tokens)
+    ]
+    if len(adds) != 1 or len(adds[0]) < 4 or _review_options(adds[0][4:]).get("--track") != "exec-review":
+        return False
+    target = adds[0][3]
+    if absolute := _absolute_path(target):
+        return absolute == _absolute_path(table)
+    return PureWindowsPath(target).name == PureWindowsPath(table).name
+
+
 def _receipt_digests_in(command: str, output: str) -> set[str]:
     if not _RECEIPT_COMMAND.search(command):
         return set()
     digests: set[str] = set()
     for line in output.splitlines():
         if added := ADD_RECEIPT.fullmatch(line):
-            digests.update((added[3] or "").split(","))
+            if added[3] and (added[2].endswith(".exec-review.tsv") or _draft_add_matches(command, added[2])):
+                digests.update(added[3].split(","))
         elif carried := _CARRIED_RECEIPT.fullmatch(line):
             digests.add(carried[5] or "")
     digests.discard("")
@@ -525,7 +540,7 @@ def receipt_digests(text: str) -> set[str]:
     digests: set[str] = set()
     calls: dict[str, str] = {}
     for line in split_lines(text):
-        if "review-table" not in line and "exec-review.tsv" not in line:
+        if "review-table" not in line and ".tsv" not in line:
             continue
         try:
             entry = json.loads(line)
