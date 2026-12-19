@@ -9,7 +9,7 @@ import pathlib
 import re
 import sys
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._common import next_action as _next_action
@@ -70,7 +70,17 @@ _BASELINE_VERSION = 2
 RunRecord = dict[str, Any]
 
 
-JobRecord = dict[str, Any]
+class JobRecord(TypedDict):
+    name: str
+    status: str
+    conclusion: str | None
+    url: object
+    databaseId: int
+    allowFailure: bool
+    checkRunUrl: NotRequired[object]
+    runId: NotRequired[int]
+
+
 type Failure = tuple[RunRecord | JobRecord, _failed_tests.FailureKind]
 
 

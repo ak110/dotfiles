@@ -54,6 +54,14 @@ class _Grant(TypedDict):
     valid: bool
 
 
+class _GrantSummary(TypedDict):
+    request: dict[str, object]
+    source: str
+    approval: object
+    valid: bool
+    details_available: Literal[True]
+
+
 class _LegacyAnswer(TypedDict):
     source: str
     request_id: str
@@ -64,7 +72,7 @@ class _LegacyAnswer(TypedDict):
 
 class PermissionStatus(TypedDict):
     pending: list[dict[str, Any]]
-    approvals: list[dict[str, Any]]
+    approvals: list[_Grant | _GrantSummary]
     results: list[dict[str, Any]]
     legacy_answers: list[_LegacyAnswer]
     complete: bool
@@ -643,6 +651,22 @@ def permission_status(session_id: str, *, request_id: str | None = None) -> Perm
         except OSError, ValueError:
             complete = False
 
+    approvals: list[_Grant | _GrantSummary] = []
+    for grant in grants:
+        request = grant["request"]
+        if request_id is None:
+            approvals.append(
+                {
+                    "request": {name: data for name, data in request.items() if name != "tool_input"},
+                    "source": grant["source"],
+                    "approval": grant["approval"],
+                    "valid": grant["valid"],
+                    "details_available": True,
+                }
+            )
+        elif request["request_id"] == request_id:
+            approvals.append(grant)
+
     def view(value: object) -> dict[str, Any] | None:
         if not isinstance(value, dict):
             return None
@@ -664,7 +688,7 @@ def permission_status(session_id: str, *, request_id: str | None = None) -> Perm
 
     return {
         "pending": [item for value in pending if (item := view(value)) is not None],
-        "approvals": [item for value in grants if (item := view(value)) is not None],
+        "approvals": approvals,
         "results": [item for value in results if (item := view(value)) is not None],
         "legacy_answers": legacy_answers,
         "complete": complete,

@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from typing import Any, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
@@ -250,12 +250,15 @@ class ThroughputWindow(TypedDict):
     adopted_regular: int | None
 
 
+type Verdict = Literal["達成", "供給分を処理済み", "未達"]
+
+
 class Throughput(TypedDict):
     windows: list[ThroughputWindow]
     ready_regular: int | None
     ready_regular_with_processing: int | None
     backlog_regular: NotRequired[int | None]
-    verdict_regular: NotRequired[str | None]
+    verdict_regular: NotRequired[Verdict | None]
     ready: NotRequired[int]
 
 
@@ -404,7 +407,7 @@ def backlog_of(
     return backlog(listed, lane_wis, None if changes is None else changes[:2], _window_start_states(notes, now, names), now)
 
 
-def verdict(adopted: int | None, waiting: int | None) -> str | None:
+def verdict(adopted: int | None, waiting: int | None) -> Verdict | None:
     """処理量の判定。採用が上限の`TARGET_REGULAR_3H`に届くか、積み残しが無ければ未達にしない。
 
     供給が少ない時は採用が上限に届かなくても、古い仕事を残していなければ、ループは投入された仕事を処理しきっている。

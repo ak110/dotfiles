@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import wait_ci_forge
+from agent_toolkit._atk.wait_ci_records import JobRecord
 from agent_toolkit._atk.wi import merge_verification
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.next_action import ActionableError
@@ -138,18 +139,26 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
 
 
 def test_skips_are_allowed_only_for_non_test_jobs():
+    def job(name: str, conclusion: str, *, allowed: bool = False) -> JobRecord:
+        return {
+            "name": name,
+            "conclusion": conclusion,
+            "allowFailure": allowed,
+            "databaseId": 1,
+            "url": "",
+            "status": "completed",
+        }
+
     jobs = [
-        {"name": name, "conclusion": "success"}
+        job(name, "success")
         for name in ("pytest (3.15)", "pytest-toolkit (3.15)", *(f"pytest-toolkit (3.15, {i}/3)" for i in range(1, 4)))
     ]
-    jobs.append({"name": "plugin-version", "conclusion": "skipped"})
+    jobs.append(job("plugin-version", "skipped"))
     assert merge_verification._configured_checks_executed(jobs)
     jobs[2]["conclusion"] = "skipped"
     assert not merge_verification._configured_checks_executed(jobs)
     assert not merge_verification._configured_checks_executed(jobs[-1:])
-    assert merge_verification._configured_checks_executed(
-        [{"name": "lint", "conclusion": "failure", "allowFailure": True}, {"name": "test", "conclusion": "success"}]
-    )
+    assert merge_verification._configured_checks_executed([job("lint", "failure", allowed=True), job("test", "success")])
 
 
 @pytest.mark.parametrize(

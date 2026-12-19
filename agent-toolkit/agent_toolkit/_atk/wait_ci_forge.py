@@ -218,16 +218,6 @@ class _Pipeline(_RunFields):
     downstreamPipelineIds: NotRequired[list[int]]
 
 
-class _Job(TypedDict):
-    name: str
-    status: str
-    conclusion: str | None
-    url: object
-    databaseId: int
-    allowFailure: bool
-    checkRunUrl: NotRequired[object]
-
-
 def _gh_wait_record(item: dict[str, Any], target: RepositoryTarget, suite: int, ref: str, sha: str) -> _WorkflowRun | None:
     repository = item.get("repository")
     if (
@@ -416,7 +406,7 @@ def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> 
     job_payload = [item for page_jobs in job_pages for item in page_jobs]
     if not all(isinstance(item, dict) for item in job_payload):
         raise RunListError(f"gh api jobs returned unexpected job shape: {payload!r}")
-    jobs: list[_Job] = []
+    jobs: list[JobRecord] = []
     for item in job_payload:
         if not isinstance(item.get("id"), int) or isinstance(item.get("id"), bool) or not isinstance(item.get("name"), str):
             raise RunListError(f"gh api jobs returned unexpected job shape: {item!r}")
@@ -435,7 +425,7 @@ def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> 
                 "allowFailure": False,
             }
         )
-    return [dict(job) for job in jobs]
+    return jobs
 
 
 # GitLabパイプラインの未完了ステータス。`canceling`は取り消しの進行中のため未完了として待機を継続する。
@@ -646,7 +636,7 @@ def _glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -
     payload = _run_forge_json_command(command, subprocess_timeout, "glab api jobs", env=_glab_environment(repository))
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"glab api jobs returned unexpected JSON shape: {payload!r}")
-    jobs: list[_Job] = []
+    jobs: list[JobRecord] = []
     for item in payload:
         allow_failure = item.get("allow_failure")
         if not isinstance(allow_failure, bool):
@@ -667,7 +657,7 @@ def _glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -
                 "allowFailure": allow_failure,
             }
         )
-    return [dict(job) for job in jobs]
+    return jobs
 
 
 def _run_forge_json_command(

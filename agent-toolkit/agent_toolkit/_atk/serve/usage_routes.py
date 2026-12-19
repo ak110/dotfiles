@@ -3,7 +3,7 @@ import datetime
 import subprocess
 import time
 from collections.abc import Mapping
-from typing import Any, TypedDict
+from typing import Any, Literal, Never, NotRequired, TypedDict
 
 import quart
 
@@ -46,10 +46,24 @@ class _LegacyUsage(TypedDict):
     legacy: bool
 
 
-class _RemoteUsage(TypedDict, total=False):
+class _UsageSample(TypedDict):
     usage: Mapping[str, Any]
+    pending: NotRequired[Never]
+
+
+class _UsageFailure(TypedDict):
     error: str
-    pending: bool
+    usage: NotRequired[Mapping[str, Any]]
+    pending: NotRequired[Never]
+
+
+class _UsagePending(TypedDict):
+    pending: Literal[True]
+    usage: NotRequired[Never]
+    error: NotRequired[Never]
+
+
+type _RemoteUsage = _UsageSample | _UsageFailure | _UsagePending
 
 
 class _Antigravity(TypedDict):
@@ -159,7 +173,7 @@ def _legacy_usage(snapshot: dict[str, Any]) -> _LegacyUsage | None:
     }
 
 
-def _remote_usage(host: str) -> _RemoteUsage:
+def _remote_usage(host: str) -> _UsageSample | _UsageFailure:
     try:
         snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True, observe_usage=True)
     except settings_routes._ReadOnlyUnsupported:
@@ -251,12 +265,11 @@ def register_usage_routes(app: quart.Quart) -> None:
 
     def cached_remote(host: str) -> _RemoteUsage:
         sample = store.get("usage", host)
-        result: _RemoteUsage = {**(sample.value or {})}
         if sample.error:
-            result["error"] = str(sample.error)
-        elif not result:
-            result["pending"] = True
-        return result
+            return {**(sample.value or {}), "error": str(sample.error)}
+        if not sample.value:
+            return {"pending": True}
+        return {**sample.value, "usage": sample.value["usage"]}
 
     def cached_antigravity() -> _CachedAntigravity:
         sample = store.get("antigravity")

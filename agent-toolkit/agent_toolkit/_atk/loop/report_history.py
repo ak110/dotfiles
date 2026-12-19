@@ -6,12 +6,15 @@ import json
 import pathlib
 import time
 import uuid
-from typing import Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
+
+if TYPE_CHECKING:
+    from agent_toolkit._atk.loop.release_items import ReleaseItem
 
 NAME = "report-history.json"
 LIMIT = 20
@@ -66,7 +69,7 @@ def record(
     at: int,
     text: str,
     *,
-    next_release: dict[str, list[dict[str, str]]] | None = None,
+    next_release: dict[str, list[ReleaseItem]] | None = None,
 ) -> None:
     if not 0 < len(text) <= TEXT_LIMIT:
         raise ValueError(Check.MISTAKE.explain(f"点検報告は1～{TEXT_LIMIT}文字で指定する"))

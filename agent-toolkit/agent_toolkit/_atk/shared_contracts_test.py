@@ -109,3 +109,17 @@ def test_review_snapshot_keeps_all_saved_fields(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(usage_control, "_pacing", lambda *, redact: [])
     snapshot = usage_allocation.Snapshot()
     assert usage_control._snapshot(snapshot) == {**snapshot.model_dump(mode="json"), "pacing": []}
+
+    from agent_toolkit._atk import wait_ci_forge
+    from agent_toolkit._atk.loop.snapshot import Snapshot
+    from agent_toolkit._atk.serve import process_loop_status, usage_routes
+    from agent_toolkit._atk.wi.operation_permissions import permission_status
+
+    def _internal_records(snapshot: Snapshot, counts: process_loop_status.Throughput) -> None:
+        snapshot["verdict_non_merge_3h"] = "unknown"  # ty: ignore[invalid-assignment]
+        counts["verdict_regular"] = "unknown"  # ty: ignore[invalid-assignment]
+        snapshot["next_release"] = {"repo": [{"title": "test"}]}  # ty: ignore[invalid-assignment, missing-typed-dict-key]
+        wait_ci_forge._gh_job_list("repo", {}, 1)[0]["database"]  # ty: ignore[invalid-typed-dict-key]
+        wait_ci_forge._glab_job_list("repo", {}, 1)[0]["allowed"]  # ty: ignore[invalid-typed-dict-key]
+        _pending: usage_routes._RemoteUsage = {"pending": True, "usage": {}}  # ty: ignore[invalid-assignment]
+        permission_status("s", request_id="r")["approvals"][0]["requests"]  # ty: ignore[invalid-typed-dict-key]

@@ -120,11 +120,11 @@ class Snapshot(TypedDict):
     at: float
     target_non_merge_3h: int
     backlog_non_merge_3h: int | None
-    verdict_non_merge_3h: str | None
+    verdict_non_merge_3h: process_loop_status.Verdict | None
     supervisor: SupervisorSummary
     windows: dict[str, Window]
     queue: QueueSummary | None
-    next_release: dict[str, list[dict[str, str]]] | None
+    next_release: dict[str, list[release_items.ReleaseItem]] | None
     lanes: list[LaneRow] | None
     recent_integrated_lanes: list[LaneRow] | None
     resources: Resources
