@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -11,7 +10,7 @@ import quart
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._atk.serve import process_loop_remote as remote
-from agent_toolkit._atk.serve import retained
+from agent_toolkit._atk.serve import read_thread, retained
 from agent_toolkit._atk.serve.process_loop_transcript import MAX_PAGE_LIMIT, Cursor
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 
@@ -22,7 +21,7 @@ def register(app: quart.Quart, context: SessionsContext, directory: Callable[[],
         return store
 
     async def locate(_host: str) -> dict[str, Any]:
-        local = await asyncio.to_thread(state_file.is_running, directory())
+        local = await read_thread.run(state_file.is_running, directory())
         found = await remote.running_places(context, local, places(store))
         hosts = tuple(item.host for item in found) or ("",)
         if hosts != store.loop_hosts:

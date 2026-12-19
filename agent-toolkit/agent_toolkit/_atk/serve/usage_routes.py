@@ -7,7 +7,7 @@ from typing import Any
 import quart
 
 from agent_toolkit._atk import antigravity_usage, config, config_usage, payg_peers, usage_refresh
-from agent_toolkit._atk.serve import remote_reads, retained, settings_routes, usage_exchange
+from agent_toolkit._atk.serve import read_thread, remote_reads, retained, settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import payg_budget, process_tree, usage_observation, usage_settings
@@ -154,14 +154,14 @@ def register_usage_routes(app: quart.Quart) -> None:
             if state.get("refresh_failures") and not force:
                 await asyncio.sleep(1.5)
                 state = await remote_reads.run(app, usage_refresh.refresh_for_display, force=False)
-            return {**await asyncio.to_thread(_display_data, state), "manual": force}
+            return {**await read_thread.run(_display_data, state), "manual": force}
         finally:
             if force:
                 refreshing = False
 
     async def refresh_budget(_host: str) -> dict[str, Any]:
         now = time.time()
-        current = await asyncio.to_thread(_payg_budgets)
+        current = await read_thread.run(_payg_budgets)
         last = store.get("budget").value or {}
         snapshots = dict(last.get("budgets", {}))
         observed = dict(last.get("budget_observed_at", {}))
@@ -179,7 +179,7 @@ def register_usage_routes(app: quart.Quart) -> None:
         }
 
     async def refresh_rate(_host: str) -> dict[str, Any]:
-        rate = await asyncio.to_thread(usage_exchange.fetch_daily_rate)
+        rate = await read_thread.run(usage_exchange.fetch_daily_rate)
         return {"rate": rate, "expires": time.monotonic() + (1800 if rate else 300)}
 
     store.register("usage", refresh_remote_usage, interval, lambda: _payg_remote_hosts() or ())
@@ -207,7 +207,7 @@ def register_usage_routes(app: quart.Quart) -> None:
         host = payload.get("host") if isinstance(payload, dict) else None
         if not isinstance(host, str) or not host or not isinstance(payload.get("force"), bool):
             raise WebInputError("取得するホストを指定してください", next_action="利用枠画面を開き直して再取得する")
-        hosts = await asyncio.to_thread(_payg_remote_hosts)
+        hosts = await read_thread.run(_payg_remote_hosts)
         if hosts is None or host not in hosts:
             raise WebInputError(
                 "remote_hostsに登録したホストを指定してください", next_action="設定画面でremote_hostsを確認する"
@@ -226,12 +226,12 @@ def register_usage_routes(app: quart.Quart) -> None:
     @app.get("/api/usage")
     async def usage_view() -> quart.Response:
         local = store.get("local-usage")
-        display = dict(local.value or await asyncio.to_thread(_display_data))
+        display = dict(local.value or await read_thread.run(_display_data))
         display["refreshing"] = refreshing
         display["antigravity_refreshing"] = agy_refreshing
         if local.error:
             display["refresh_failures"] = ["利用枠を取得できません。"]
-        hosts = await asyncio.to_thread(_payg_remote_hosts)
+        hosts = await read_thread.run(_payg_remote_hosts)
         display["payg_remote_hosts"] = hosts
         display["remote_usage"] = {host: cached_remote(host) for host in hosts or ()}
         display["antigravity"] = cached_antigravity()
@@ -269,7 +269,7 @@ def register_usage_routes(app: quart.Quart) -> None:
 
     @app.get("/api/usage/payg-hosts")
     async def usage_payg_hosts() -> quart.Response:
-        return json_no_store({"hosts": await asyncio.to_thread(_payg_remote_hosts)})
+        return json_no_store({"hosts": await read_thread.run(_payg_remote_hosts)})
 
     @app.get("/api/usage/exchange-rate")
     async def usage_exchange_rate() -> quart.Response:

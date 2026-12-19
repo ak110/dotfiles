@@ -1,4 +1,3 @@
-import asyncio
 import pathlib
 
 import pytilpack.quart
@@ -13,6 +12,7 @@ from agent_toolkit._atk.serve import (
     process_loop_status,
     process_loop_tell,
     process_loop_transcript,
+    remote_reads,
     settings_routes,
     usage_routes,
     versions,
@@ -88,7 +88,7 @@ def create_app(
         operations or _wi_operations.Operations(private_notes, index_cache_path=_entry_index.default_cache_path()),
         _runtime.BoundedWorkers(worker_limit),
         state,
-        read_workers=_runtime.BoundedWorkers(read_worker_limit),
+        read_workers=_runtime.BoundedWorkers(read_worker_limit, read_only=True),
         timing_log=timing_log,
     )
     state.publish_listener = lambda event: _timings.record_event(timing_log, "sse-publish", event=event)
@@ -159,7 +159,7 @@ def register_version_routes(
 
     @app.get("/api/runtime-versions")
     async def runtime_versions() -> quart.Response:
-        checks = await asyncio.to_thread(checks_for_runtime)
+        checks = await remote_reads.run(app, checks_for_runtime)
         if quart.request.args.get("view") == "browser":
             return _shell_routes.json_no_store(
                 [{"service": check.service, "status": check.status, "detail": check.message()} for check in checks]
