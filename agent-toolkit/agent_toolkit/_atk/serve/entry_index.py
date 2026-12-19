@@ -9,10 +9,11 @@ import threading
 import time
 import typing
 
+from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.layout import entry_state_from_metadata, iter_entry_paths
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
@@ -253,6 +254,41 @@ class EntryIndex:
                 return [], []
             self._last_full = (started, entries, warnings)
             return [entry for entry in entries if entry.state in selected], list(warnings)
+
+    def archived_records(self, states: set[str], live: typing.Iterable[IndexedEntry]) -> dict[str, wi_archive.Record]:
+        if states.isdisjoint((wi_constants.WI_STATE_ADOPTED, wi_constants.WI_STATE_REJECTED)):
+            return {}
+        records = wi_archive.records(self._private_notes)
+        for entry in live:
+            if entry.path.name in records:
+                raise ActionableError(
+                    f"WIの現物と退避台帳に同じ名前があります: {entry.path.name}",
+                    next_action="private-notesを同期して現物と台帳の内容を確認してください",
+                )
+        return {name: record for name, record in records.items() if record.metadata["state"] in states}
+
+    def archived_entries(self, records: dict[str, wi_archive.Record]) -> typing.Iterator[IndexedEntry]:
+        if not records:
+            return
+        for name, text in archive.bodies(self._private_notes, records).items():
+            record = records[name]
+            path = self._private_notes / record.path
+            parsed = frontmatter.parse_frontmatter(text)
+            body = parsed[1] if parsed is not None else text.removeprefix("\ufeff")
+            yield IndexedEntry(
+                state=record.metadata["state"],
+                path=path,
+                parsed=_ParsedFile(
+                    os.fspath(path),
+                    (0, 0),
+                    metadata=record.metadata,
+                    body_offset=len(text) - len(body),
+                    kind=record.metadata["type"],
+                    frontmatter_broken=parsed is None,
+                    text=text,
+                ),
+                updated_at=record.closed_at or "",
+            )
 
     def _refresh_pending_locked(
         self, reusable: tuple[float, list[IndexedEntry], list[dict[str, str]]]
