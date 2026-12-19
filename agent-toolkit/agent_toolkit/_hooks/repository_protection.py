@@ -7,6 +7,7 @@ import subprocess
 
 from agent_toolkit._common import git_invocation, private_notes, shell_cwd
 from agent_toolkit._common.bash_invocations import is_unknown_word
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 from agent_toolkit._git import remote
 from agent_toolkit._hooks import tool_input
@@ -43,7 +44,7 @@ def _unresolved_commit(expression: str | None, *, initialized_in_command: bool) 
             details.append(f"解決できなかった語: {shown}。相対指定を解決する実行位置が不明です。")
     if initialized_in_command:
         details.append("`git init`が完了した後、実在する作業ツリーを絶対パスで指定し、別の呼び出しでcommitしてください。")
-    return _block(COMMIT_REPOSITORY_UNRESOLVED, details="\n".join(details))
+    return _block(COMMIT_REPOSITORY_UNRESOLVED, details="\n".join(details), check=Check.AUTHORITY)
 
 
 def _commit_target_options(options: tuple[str, ...]) -> dict[str, str]:
@@ -196,7 +197,7 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
             if any(value.partition("=")[0] in repository_variables for value in invocation.environment_assignments) or any(
                 invocation.cwd_scope[: len(scope)] == scope for scope in modified_scopes
             ):
-                return _block(COMMIT_TARGET_FROM_ENV_UNRESOLVED)
+                return _block(COMMIT_TARGET_FROM_ENV_UNRESOLVED, check=Check.AUTHORITY)
             base = pathlib.Path(current.path)
             prefix = tokens[: len(tokens) - len(parsed[1]) - 1]
             initialized = any(invocation.cwd_scope[: len(scope)] == scope for scope in initialized_scopes)
@@ -230,10 +231,14 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
             )
             if restriction:
                 if restriction is GIT_WORKTREE_UNCONFIRMED:
-                    return _block(restriction, details=_unconfirmed_commit_details(options, initialized_in_command=initialized))
-                return _block(restriction)
+                    return _block(
+                        restriction,
+                        details=_unconfirmed_commit_details(options, initialized_in_command=initialized),
+                        check=Check.AUTHORITY,
+                    )
+                return _block(restriction, check=Check.AUTHORITY)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return _block(REPOSITORY_AUTHORIZATION_UNAVAILABLE, details=str(error))
+        return _block(REPOSITORY_AUTHORIZATION_UNAVAILABLE, details=str(error), check=Check.AUTHORITY)
     return None
 
 

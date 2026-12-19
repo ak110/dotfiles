@@ -7,6 +7,7 @@ import re
 import sys
 lazy from collections.abc import Sequence
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import wait_schedule
 lazy from agent_toolkit._common.bash_invocations import (
     atk_advisory_tokens,
@@ -139,7 +140,7 @@ def _check_bash_unquoted_heredoc_substitution(command: str) -> tuple[str, bool] 
         return None
     if any(text.startswith("`") for text in found):
         reason, details = blocked_unquoted_heredoc(substitutions=found)
-        return _block_notice(reason, details=details), True
+        return _block_notice(reason, details=details, check=Check.MISTAKE), True
     return _llm_notice(unquoted_heredoc(substitutions=found), tag=_WARN_TAG, removable_cause=True), False
 
 

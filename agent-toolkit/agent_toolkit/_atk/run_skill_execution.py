@@ -47,6 +47,7 @@ from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import run_skill_batch
 lazy from agent_toolkit._atk import run_skill_batch_observation as _batch_observation
 lazy from agent_toolkit._atk import run_skill_state as _run_state
@@ -446,6 +447,7 @@ def run_locked(
                 _outcome.report_failure(
                     f"{orchestrator}を従量課金で起動しない: {error}",
                     next_action="利用枠の画面で週予算と今週の使用額を確認し、他の許可された接続で再実行する",
+                    check=Check.AUTHORITY,
                 )
                 return 1
             launched: list[bool] = []

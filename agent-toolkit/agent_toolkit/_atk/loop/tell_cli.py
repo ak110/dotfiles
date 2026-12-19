@@ -20,6 +20,7 @@ from agent_toolkit._atk.loop import message_box, orchestrator_identity, place_st
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common import private_notes as notes_location
+from agent_toolkit._common.rejection import Check
 
 USAGE_ERROR = 2
 
@@ -162,15 +163,20 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
         outcome.report_failure(
             "オーケストレーターへ伝えられるのはユーザーが起動した会話だけ",
             next_action="ユーザーに/interveneの会話から伝えてもらう",
+            check=Check.AUTHORITY,
         )
         return USAGE_ERROR
     if args.wait is not None and args.status is None:
-        outcome.report_failure("--waitは--statusと一緒に渡す", next_action="--status <ID> --wait <秒数>で渡す")
+        outcome.report_failure(
+            "--waitは--statusと一緒に渡す", next_action="--status <ID> --wait <秒数>で渡す", check=Check.MISTAKE
+        )
         return USAGE_ERROR
     if args.status is not None:
         if args.text or args.note or args.said_at or args.keep or args.to:
             outcome.report_failure(
-                "配達の照会には--wait以外の指定を渡さない", next_action="--status <ID>だけか、--status <ID> --wait <秒数>で渡す"
+                "配達の照会には--wait以外の指定を渡さない",
+                next_action="--status <ID>だけか、--status <ID> --wait <秒数>で渡す",
+                check=Check.MISTAKE,
             )
             return USAGE_ERROR
         if args.wait is not None:
@@ -184,12 +190,14 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
         outcome.report_failure(
             "エージェントによる取り消しに理由が無い",
             next_action="ユーザーが指示を撤回したのか、規範へ反映したなど別の理由かを--noteに書いて実行し直す",
+            check=Check.MISTAKE,
         )
         return USAGE_ERROR
     if args.keep and not (args.until or "").strip() and is_agent_environment():
         outcome.report_failure(
             "続けて守る指示に外す条件が無い",
             next_action="--untilに、規範への反映を待つAWIや期限など、外してよくなる条件を書いて実行し直す",
+            check=Check.MISTAKE,
         )
         return USAGE_ERROR
     record = tell_record(
@@ -206,6 +214,7 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
         outcome.report_failure(
             record,
             next_action="伝えるユーザーの指示を本文に、送り手が決めた事実を--noteに渡す（取り消しは--releaseと--noteだけ）",
+            check=Check.MISTAKE,
         )
         return USAGE_ERROR
     private_notes = wi_sync.ensure_environment(home)
@@ -216,7 +225,9 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     try:
         posted = message_box.post(private_notes, record, target=target, known=known)
     except ValueError as error:
-        outcome.report_failure(str(error), next_action="tellが示したIDと、契約の「有効なユーザーの指示」の節のIDを確かめる")
+        outcome.report_failure(
+            str(error), next_action="tellが示したIDと、契約の「有効なユーザーの指示」の節のIDを確かめる", check=Check.MISTAKE
+        )
         return USAGE_ERROR
     ident = message_box.ident_of(posted.stem, record)
     accepted = f"伝言{target}の取り消し{ident}を受け付けた" if args.release else f"伝言{ident}を受け付けた"
@@ -285,7 +296,7 @@ def _tell_status(private_notes: pathlib.Path, ident: str) -> int:
         outcome.report_failure(f"private-notesを取得できない: {error}", next_action="remoteとの通信を確かめて再実行する")
         return 1
     if seen.record is None:
-        outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる")
+        outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる", check=Check.MISTAKE)
         return USAGE_ERROR
     print("\n".join(_status_lines(ident, seen)))
     return 0
@@ -409,7 +420,9 @@ def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
             if time.monotonic() > deadline:
                 break
             if seen.record is None and seen.confirmed:
-                outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる")
+                outcome.report_failure(
+                    f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる", check=Check.MISTAKE
+                )
                 return USAGE_ERROR
             if seen.outcome is not message_box.Outcome.PENDING:
                 word, code = _WAIT_RESULTS[seen.outcome]

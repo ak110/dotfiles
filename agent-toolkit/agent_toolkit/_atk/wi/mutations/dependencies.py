@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi.repo import (
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 
 _BROKEN_ENTRY_NEXT_ACTION = recover_from_failure(
     component="WIの依存関係",
@@ -197,6 +198,7 @@ def cmd_set_dependencies(args: argparse.Namespace, private_notes: pathlib.Path) 
         _outcome.report_failure(
             "依存更新を拒否した: --depends-on（全置換）と--add・--removeは併用できません",
             next_action="全置換なら--depends-onのみ、差分更新なら--add・--removeのみを指定して再実行する",
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     target_repo = args.target_repo

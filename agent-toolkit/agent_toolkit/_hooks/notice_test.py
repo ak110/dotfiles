@@ -2,6 +2,7 @@
 
 import pytest
 
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks.notice import (
     begin_delivery,
@@ -397,3 +398,12 @@ def test_treated_cause_is_not_reported_as_untreated_on_the_next_repeat() -> None
     assert "3回目" in third and "処置したが" in third and "処置を確認できない" not in third
     fourth = warn("d")
     assert "4回目" in fourth and "処置を確認できない" in fourth
+
+
+def test_block_formatter_distinguishes_mistakes_from_other_owners() -> None:
+    block = block_formatter("test/owner")
+    mistake = block("指定に誤り", fix="指定を直す", check=Check.MISTAKE)
+    protected = block("所有者が異なる", fix="作業を止める", check=Check.OWNER)
+    assert "うっかり防止" in mistake and "自分で進めて" in mistake
+    assert "動かせない制約" in protected and "他の担当" in protected
+    assert "自分で進めて" not in protected

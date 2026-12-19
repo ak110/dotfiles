@@ -1,6 +1,7 @@
 import pytest
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._common.rejection import Check
 
 
 def test_value_result_does_not_repeat_success(capsys: pytest.CaptureFixture[str]) -> None:
@@ -49,3 +50,16 @@ def test_warning_can_identify_its_producer_without_changing_stream(capsys: pytes
         "次の操作: 対象を確かめる",
         "</atk-auto>",
     ]
+
+
+def test_rejection_explains_only_the_selected_check(capsys: pytest.CaptureFixture[str]) -> None:
+    outcome.report_failure("指定が重複", next_action="一方だけ指定する", check=Check.MISTAKE)
+    reason, guidance, action = capsys.readouterr().err.splitlines()
+    assert reason == "失敗: 指定が重複"
+    assert "うっかり防止" in guidance and "自分で進めて" in guidance
+    assert action == "次の操作: 一方だけ指定する"
+
+    outcome.report_failure("上書き不可", next_action="差分を保つ", check=Check.DATA)
+    protected = capsys.readouterr().err
+    assert "動かせない制約" in protected and "差分" in protected
+    assert "自分で進めて" not in protected

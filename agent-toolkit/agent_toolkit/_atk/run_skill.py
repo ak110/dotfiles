@@ -56,6 +56,7 @@ from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import run_skill_state as _run_state
 
@@ -179,7 +180,7 @@ def dispatch(args: argparse.Namespace) -> int:
             return run_skill_batch.dispatch(args, _dispatch_once)
         return _dispatch_once(args)
     if args.skill is None:
-        _outcome.report_failure("スキル名が必要", next_action="スキル名または--resume <RUN_ID>を指定する")
+        _outcome.report_failure("スキル名が必要", next_action="スキル名または--resume <RUN_ID>を指定する", check=Check.MISTAKE)
         return 2
     if getattr(args, "timeout", None) is None:
         args.timeout = DEFAULT_TIMEOUT_SECONDS
@@ -188,6 +189,7 @@ def dispatch(args: argparse.Namespace) -> int:
             _outcome.report_failure(
                 "振り返りbatch・週次実行は明示隔離に対応していない",
                 next_action="観測にはbatch・週次モードを使わないスキルを指定する",
+                check=Check.MISTAKE,
             )
             return 2
         from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415
@@ -385,6 +387,7 @@ def _dispatch_with_log(
             _outcome.report_failure(
                 f"同じ対象リポジトリと同じスキルの実行が進行中のため起動しなかった（ログ: {log_path}）",
                 next_action=next_action,
+                check=Check.OWNER,
             )
             return CONCURRENT_EXIT_CODE
         with _console_title.console_title(_TITLE):
@@ -587,6 +590,7 @@ def _wait_session(
                         "`agent-toolkit:report-to-user/SKILL.md`に従って保存する。"
                         "保存済みの場合はWI保存先でcommitを確認して次回の実行を待つ"
                     ),
+                    check=Check.MISTAKE,
                 )
                 return 1
             _outcome.report_success(f"スキルを実行した（ログ: {log_path}）")

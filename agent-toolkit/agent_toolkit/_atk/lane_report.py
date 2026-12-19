@@ -23,6 +23,7 @@ import pydantic
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 REPORTS = "reports"
@@ -666,6 +667,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         outcome.report_failure(
             "--reasonは--forceと併せて指定する",
             next_action="バイパスする場合は--forceを付け、通常報告なら--reasonを外して再実行する",
+            check=Check.MISTAKE,
         )
         return 2
     resubmit = "誤りを直した報告を同じコマンドで出し直す。形は`atk lane report --record <所有登録> --schema`で確かめる"
@@ -688,14 +690,18 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             raw = None
         if isinstance(raw, dict) and raw.get("phase") in _PHASE_REQUIRED:
             lines.extend(required_problems(raw["phase"], raw))
-        outcome.report_failure("\n".join(("報告の形が誤り", *(f"- {line}" for line in lines))), next_action=resubmit)
+        outcome.report_failure(
+            "\n".join(("報告の形が誤り", *(f"- {line}" for line in lines))), next_action=resubmit, check=Check.MISTAKE
+        )
         return 1
     report = fill_agent_docs_total(args.record, report)
     found_problems, bypass_warnings = problems(record, report, facts(record, report), force=force)
     found = field_problems(report) + found_problems
     if found:
         outcome.report_failure(
-            "\n".join(("報告をGitの事実と照合できない", *(f"- {line}" for line in found))), next_action=resubmit
+            "\n".join(("報告をGitの事実と照合できない", *(f"- {line}" for line in found))),
+            next_action=resubmit,
+            check=Check.MISTAKE,
         )
         return 1
     # 延期WIの照合は手動統合と関係なく担当が直せるため、`--force`でも降格しない。  pyfltr: allow-comment
@@ -705,6 +711,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         outcome.report_failure(
             "\n".join((_lane_deferred.DEFERRED_PROBLEMS_REASON, *(f"- {line}" for line in deferred))),
             next_action=_lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION,
+            check=Check.MISTAKE,
         )
         return 1
     if force and report.phase == "integrated":

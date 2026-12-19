@@ -49,6 +49,7 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 
 _DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、この単回実行の対象に加えずキューに残します（next-run）。"
 
@@ -267,6 +268,7 @@ def _cmd_add(
         _outcome.report_failure(
             "投入を拒否した: --depends-onは--type=awiでのみ指定できる",
             next_action="--depends-onを外すか、--type=awiで投入し直す",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     target_branch = getattr(args, "target_branch", None)

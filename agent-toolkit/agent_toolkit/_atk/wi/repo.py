@@ -9,6 +9,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.constants import WI_STATES, unrepairable_entry_next_action
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk.wi import attachments, lease
@@ -54,7 +55,9 @@ def resolve_local_worktree(value: str | None) -> pathlib.Path:
         expanded = os.path.expanduser(value)
         local_path = pathlib.Path(expanded)
         if (value.startswith("~") and expanded == value) or not local_path.exists():
-            _outcome.report_failure(f"ローカルパスとして存在しない: {value}", next_action="実在するローカルパスを指定する")
+            _outcome.report_failure(
+                f"ローカルパスとして存在しない: {value}", next_action="実在するローカルパスを指定する", check=Check.MISTAKE
+            )
             sys.exit(2)
         return local_path.resolve()
 
@@ -189,7 +192,9 @@ def resolve_add_target(value: str | None) -> tuple[str, pathlib.Path | None]:
         )
         if result.returncode != 0 or result.stdout.strip() != "true":
             _outcome.report_failure(
-                f"ローカルworktreeではない: {local_worktree}", next_action="Gitの作業ツリーのパスを指定して再実行する"
+                f"ローカルworktreeではない: {local_worktree}",
+                next_action="Gitの作業ツリーのパスを指定して再実行する",
+                check=Check.MISTAKE,
             )
             sys.exit(2)
         return _worktree_origin_repo_id(local_worktree), local_worktree
@@ -211,6 +216,7 @@ def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
                 f"{_in_worktree(worktree, 'git remote add origin <URL>')}を実行して対象を識別できるURL"
                 "（例: https://github.com/<owner>/<repo>）を設定し、同じコマンドを再実行する"
             ),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     try:
@@ -223,6 +229,7 @@ def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
                 "`<ホスト>/<owner>/<repo>`を表すURL（https・ssh・scp形式）へ直し、同じコマンドを再実行する。"
                 "ローカルのbareリポジトリへ送るときは`remote.origin.pushurl`へ設定する"
             ),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
 
@@ -267,6 +274,7 @@ def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD")
                 first_step=f"{_in_worktree(local_worktree, 'git rev-parse HEAD')}の出力が有効なOIDか確認する",
                 retry="有効なOIDを確認してから未反映の処理を再試行する",
             ),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     return commit
@@ -286,6 +294,7 @@ def verify_target_repo_content(
                 if edited
                 else unrepairable_entry_next_action(path.name)
             ),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     normalized_actual = _git_remote.resolve_repo_identifier(actual)
@@ -297,6 +306,7 @@ def verify_target_repo_content(
                 if edited
                 else f"実際の値で`--target-repo={normalized_actual}`を指定し直すか、別リポジトリの項目か確認する"
             ),
+            check=Check.DATA,
         )
         sys.exit(2)
 
@@ -351,6 +361,7 @@ def edit_entry(
             _outcome.report_failure(
                 f"typeは変更も欠落もできない（現在値: {previous_type}）: {filename}",
                 next_action="frontmatterのtypeを元の値へ戻して再実行する",
+                check=Check.MISTAKE,
             )
             sys.exit(2)
         if path.parent.name not in WI_STATES:
@@ -388,6 +399,7 @@ def _check_append_snapshot(
         _outcome.report_failure(
             f"typeは変更も欠落もできない（現在値: {previous_type}）: {path.name}",
             next_action="frontmatterのtypeを元の値へ戻して再実行する",
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     return True

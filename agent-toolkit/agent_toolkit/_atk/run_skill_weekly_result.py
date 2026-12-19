@@ -9,6 +9,7 @@ from typing import Any
 
 from agent_toolkit._atk import outcome, run_skill_state, weekly_schedule
 from agent_toolkit._common import weekly_work
+from agent_toolkit._common.rejection import Check
 
 
 def _committed(definition: weekly_work.WeeklyWork, slot: str, args: argparse.Namespace) -> bool:
@@ -27,6 +28,7 @@ def result_saved(definition: weekly_work.WeeklyWork, slot: str, args: argparse.N
     outcome.report_failure(
         f"{definition.title}の結果UWIが保存されていない",
         next_action="診断ログを確認して同じ回を再実行する。自動起動が有効なら次の判定で再試行する",
+        check=Check.MISTAKE,
     )
     return False
 
@@ -54,6 +56,7 @@ def resume(
         outcome.report_failure(
             "元の実行の週枠が未記録か不正",
             next_action="保存記録とログを確認する。現在の週枠を新規実行するには--resumeを外す",
+            check=Check.MISTAKE,
         )
         return 2
     args.weekly_slot = slot

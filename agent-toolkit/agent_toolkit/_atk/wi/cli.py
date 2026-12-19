@@ -9,6 +9,7 @@ import sys
 from agent_toolkit._atk.wi.cli_mutation_parsers import _add_mq_edit_parsers, _add_mq_transition_parsers, _add_wi_add_parser
 from agent_toolkit._atk.wi.cli_process_parsers import _add_mq_process_loop_parser
 from agent_toolkit._atk.wi.cli_read_parsers import _add_mq_read_parsers, _add_mq_search_and_answer_parsers
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import git_sync as _atk_git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
@@ -372,6 +373,7 @@ def _validate_uwi_add_args(args: argparse.Namespace) -> None:
                 "報告は`--question-type=post-approval`（作業完了の報告）か`--question-type=report`（回答を求めない通知）と"
                 "`--body-file`で投入する"
             ),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
 

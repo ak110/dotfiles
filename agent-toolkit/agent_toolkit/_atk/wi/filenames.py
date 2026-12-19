@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi.formatters import parse_type
 
 
@@ -26,7 +27,7 @@ def validate_filename(filename: str, base_dir: pathlib.Path) -> pathlib.Path:
         or pathlib.PurePath(filename).is_absolute()
     ):
         _outcome.report_failure(
-            f"不正なファイル名: {filename}", next_action="パス区切りを含まないファイル名を指定して再実行する"
+            f"不正なファイル名: {filename}", next_action="パス区切りを含まないファイル名を指定して再実行する", check=Check.DATA
         )
         sys.exit(2)
     filename = normalize_md_filename(filename)
@@ -38,6 +39,7 @@ def validate_filename(filename: str, base_dir: pathlib.Path) -> pathlib.Path:
         _outcome.report_failure(
             f"ファイル名が基準ディレクトリ外を指す: {filename}",
             next_action="基準ディレクトリ内のファイル名を指定して再実行する",
+            check=Check.DATA,
         )
         sys.exit(2)
     return path

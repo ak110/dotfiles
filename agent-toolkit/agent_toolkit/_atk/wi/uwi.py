@@ -38,6 +38,7 @@ from agent_toolkit._atk.wi.uwi_body import (
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import operation_approvals
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 
 __all__ = [
     "ANSWER_HEADING",
@@ -93,7 +94,9 @@ def _answer_noninteractive(private_notes: pathlib.Path, *, filename: str, answer
     """
     if ANSWER_MARKER in answer:
         _outcome.report_failure(
-            f"回答本文に回答欄マーカーを含められない: {filename}", next_action="マーカーを除いた本文だけを渡す"
+            f"回答本文に回答欄マーカーを含められない: {filename}",
+            next_action="マーカーを除いた本文だけを渡す",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     try:
@@ -102,6 +105,7 @@ def _answer_noninteractive(private_notes: pathlib.Path, *, filename: str, answer
         _outcome.report_failure(
             f"{'・'.join(_ANSWER_TARGET_STATES)}のいずれにも存在しない: {filename}",
             next_action="実在するファイル名を指定し直す",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     except WebInputError as error:
@@ -312,6 +316,7 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _outcome.report_failure(
             "UWIの回答はユーザーだけが書き込む。エージェント環境から起動したatkでは回答できない",
             next_action="ユーザーへ回答を依頼する",
+            check=Check.AUTHORITY,
         )
         sys.exit(1)
     filename = getattr(args, "filename", None)
@@ -323,6 +328,7 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _outcome.report_failure(
             "ファイル名と回答本文の一方だけが指定された",
             next_action="非対話で回答する場合はファイル名と回答本文の両方を指定する",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     editor = os.environ.get("EDITOR")

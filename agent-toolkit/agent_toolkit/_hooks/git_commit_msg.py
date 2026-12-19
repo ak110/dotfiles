@@ -15,6 +15,7 @@ import sys
 lazy import psutil
 
 from agent_toolkit._common import commit_hook_environment, inherited_venv, process_scan
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import outcome
 lazy from agent_toolkit._common import next_action
@@ -197,7 +198,7 @@ def _check_push(refs: bytes, original: dict[str, str]) -> int:
         if [oid for oid, _, _ in found] == [head]
         else f"`git rebase -i {oldest[:12]}^`の`reword`で該当のcommitの本文を直してください。"
     )
-    next_action.report("\n".join(lines), next_action=f"{fix}直した後に同じpushを再実行してください。")
+    next_action.report(Check.MISTAKE.explain("\n".join(lines)), next_action=f"{fix}直した後に同じpushを再実行してください。")
     return 1
 
 
@@ -223,8 +224,10 @@ def _delegates_active(original: dict[str, str]) -> bool:
         return False
     sessions = ", ".join(f"{session}（{label}）" if label else session for session, label in finding.blocking)
     next_action.report(
-        f"同じ作業ツリー（{worktree}）で自分の委譲先が稼働中のため、commitを止めました: {sessions}。"
-        "commitのhookは未stageの変更を一時的に退避し、その間に委譲先の試験やアプリが古い内容を読みます",
+        Check.OWNER.explain(
+            f"同じ作業ツリー（{worktree}）で自分の委譲先が稼働中のため、commitを止めました: {sessions}。"
+            "commitのhookは未stageの変更を一時的に退避し、その間に委譲先の試験やアプリが古い内容を読みます"
+        ),
         next_action=(
             "`atk agents wait`で委譲先の終了を待ってからcommitするか、委譲先自身にcommitさせる"
             "（`agent-toolkit:delegate/SKILL.md`「作業ツリーの保護」）"
@@ -267,7 +270,7 @@ def main() -> int:
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if not _HOOK_NAME.fullmatch(args.hook) or not args.directory.is_absolute() or not args.cwd.is_absolute():
-        parser.error("Git hookの絶対配置先と名前を指定する")
+        parser.error(Check.MISTAKE.explain("Git hookの絶対配置先と名前を指定する"))
     try:
         os.chdir(args.cwd)
         return run_hook(args.hook, args.arguments, args.directory)

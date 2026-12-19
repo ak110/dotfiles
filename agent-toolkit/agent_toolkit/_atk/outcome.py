@@ -18,6 +18,7 @@ from collections.abc import Callable, Generator
 
 from agent_toolkit._common import delegated_session, message_format, session_state
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.rejection import Check
 
 SUCCESS_PREFIX = "成功: "
 FAILURE_PREFIX = "失敗: "
@@ -216,11 +217,13 @@ def report_success(message: str, kind: ResultKind = ResultKind.STATE_CHANGE) -> 
         print(f"{SUCCESS_PREFIX}{message}")
 
 
-def report_failure(message: str, *, next_action: str) -> None:
+def report_failure(message: str, *, next_action: str, check: Check | None = None) -> None:
     """非0で終了する理由を失敗行へ、次に行う操作を続く行へ標準エラーへ書く。
 
     受信側が理由だけから次の行動を推測せずに済むよう、次の操作を必須の引数とする。
     """
+    if check is not None:
+        message = check.explain(message)
     _next_action.report_failure(f"{FAILURE_PREFIX}{message}", next_action=next_action)
 
 

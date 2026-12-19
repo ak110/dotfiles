@@ -7,6 +7,7 @@ import re
 import warnings
 lazy from collections.abc import Sequence
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import shell_file_reads
 lazy from agent_toolkit._common.bash_invocations import (
     _bash_substitution,
@@ -217,7 +218,7 @@ def _check_bash_process_kill_by_pattern(command: str) -> str | None:
     未知のラッパーへ語を独立した引数で渡す形は見逃すが、規範の保護が主であり、誤遮断を避けるため許容する。
     """
     if any(_has_process_kill_command(source) for source in (command, *heredoc_substitution_commands(command))):
-        return _block_notice(PROCESS_OWNER_NOT_CONFIRMED)
+        return _block_notice(PROCESS_OWNER_NOT_CONFIRMED, check=Check.OWNER)
     return None
 
 

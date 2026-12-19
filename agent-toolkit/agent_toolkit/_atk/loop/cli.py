@@ -36,6 +36,7 @@ from agent_toolkit._atk.wi import formatters, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import display_time, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 
 USAGE_ERROR = 2
 
@@ -289,6 +290,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         outcome.report_failure(
             "交代を求められるのは今のオーケストレーターの会話だけ",
             next_action="オーケストレーターの会話から実行する。今のオーケストレーターはatk wi process-loop statusで確かめる",
+            check=Check.OWNER,
         )
         return USAGE_ERROR
     source = pathlib.Path(args.file).expanduser().absolute()
@@ -321,12 +323,15 @@ def cmd_exec(args: argparse.Namespace) -> int:
     """
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:
-        outcome.report_failure("実行するatkの引数が無い", next_action="exec -- <サブコマンド> ...の形で渡す")
+        outcome.report_failure(
+            "実行するatkの引数が無い", next_action="exec -- <サブコマンド> ...の形で渡す", check=Check.MISTAKE
+        )
         return USAGE_ERROR
     if argv[:2] == ["wi", "process-loop"] or (exit_code := orchestrator_identity.rerun_as_supervisor(argv)) is None:
         outcome.report_failure(
             "スーパーバイザーの会話IDで実行できるのは今のオーケストレーターの会話からのatkの操作だけ",
             next_action="オーケストレーターの会話から実行する。今のオーケストレーターはatk wi process-loop statusで確かめる",
+            check=Check.OWNER,
         )
         return USAGE_ERROR
     return exit_code
@@ -411,6 +416,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             outcome.report_failure(
                 "selectionは--fileだけを指定する",
                 next_action="--file <JSON>だけを渡して再実行する。記録を取り消すWIは、JSONの値を空にする",
+                check=Check.MISTAKE,
             )
             return USAGE_ERROR
         try:

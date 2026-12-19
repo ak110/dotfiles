@@ -10,6 +10,7 @@ import subprocess
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import file_lock as _file_lock
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 _LOCK_NAME = "agent-toolkit-stash.lock"
@@ -104,6 +105,7 @@ def _protect_ref(ref: str, shared_ref: str, oid: str, cwd: pathlib.Path) -> int:
         _outcome.report_failure(
             f"共有保護が別の退避を指している: {ref}; protection={shared_ref}",
             next_action="両refの退避内容を確認し、復旧してからdropを行う",
+            check=Check.DATA,
         )
         return 1
     result = _run_git(["update-ref", shared_ref, oid, ""], cwd)
@@ -145,7 +147,9 @@ def _worktree_ref(label: str, cwd: pathlib.Path) -> str | None:
     check = _run_git(["check-ref-format", ref], cwd)
     if check.returncode == 0:
         return ref
-    _outcome.report_failure(f"退避ラベルが不正である: {label}", next_action="Gitのref名として有効なラベルを指定し直す")
+    _outcome.report_failure(
+        f"退避ラベルが不正である: {label}", next_action="Gitのref名として有効なラベルを指定し直す", check=Check.MISTAKE
+    )
     return None
 
 
@@ -157,7 +161,7 @@ def save(
 ) -> int:
     worktree = (cwd or pathlib.Path.cwd()).resolve()
     if _is_queue_repository(worktree, private_notes):
-        _outcome.report_failure(_QUEUE_REPOSITORY_ERROR, next_action=_QUEUE_REPOSITORY_NEXT_ACTION)
+        _outcome.report_failure(_QUEUE_REPOSITORY_ERROR, next_action=_QUEUE_REPOSITORY_NEXT_ACTION, check=Check.DATA)
         return 2
     ref = _worktree_ref(label, worktree)
     if ref is None:
@@ -180,6 +184,7 @@ def save(
                     _outcome.report_failure(
                         f"退避refが既に存在する: {ref}",
                         next_action=f"別のラベルを指定するか、`atk worktree-stash drop {ref}`で既存のrefを削除する",
+                        check=Check.DATA,
                     )
                     return 2
                 shared_exists = _ref_exists(shared_ref, worktree)
@@ -189,6 +194,7 @@ def save(
                     _outcome.report_failure(
                         f"前回の共有保護が残っている: {ref}; protection={shared_ref}",
                         next_action=f"前回の退避を復旧し、`atk worktree-stash drop {ref}`で回収するか別のlabelを指定する",
+                        check=Check.DATA,
                     )
                     return 2
                 before = _stash_oid(worktree)
@@ -205,7 +211,9 @@ def save(
                     return 1
                 after = _stash_oid(worktree)
                 if after is None or after == before:
-                    _outcome.report_failure("退避対象の変更が無い", next_action="退避は不要。変更を加えてから退避する")
+                    _outcome.report_failure(
+                        "退避対象の変更が無い", next_action="退避は不要。変更を加えてから退避する", check=Check.MISTAKE
+                    )
                     return 2
                 update_ref = _run_git(["update-ref", ref, after], worktree)
                 if update_ref.returncode != 0:
@@ -266,12 +274,15 @@ def _drop_ref(identifier: str, shared_ref: str, cwd: pathlib.Path) -> int:
                 return 1
             refs.append((ref, oid))
     if not refs:
-        _outcome.report_failure(f"退避識別子が存在しない: {identifier}", next_action="実在する識別子を確認して指定し直す")
+        _outcome.report_failure(
+            f"退避識別子が存在しない: {identifier}", next_action="実在する識別子を確認して指定し直す", check=Check.MISTAKE
+        )
         return 2
     if len(refs) == 2 and refs[0][1] != refs[1][1]:
         _outcome.report_failure(
             f"固有refと共有保護が別の退避を指している: {identifier}; protection={shared_ref}",
             next_action="両退避の内容を復旧してから回収する",
+            check=Check.DATA,
         )
         return 1
     for ref, oid in refs:
@@ -297,7 +308,7 @@ def drop(
     """
     worktree = (cwd or pathlib.Path.cwd()).resolve()
     if _is_queue_repository(worktree, private_notes):
-        _outcome.report_failure(_QUEUE_REPOSITORY_ERROR, next_action=_QUEUE_REPOSITORY_NEXT_ACTION)
+        _outcome.report_failure(_QUEUE_REPOSITORY_ERROR, next_action=_QUEUE_REPOSITORY_NEXT_ACTION, check=Check.DATA)
         return 2
     if identifier.startswith("refs/worktree/"):
         check = _run_git(["check-ref-format", identifier], worktree)
@@ -308,6 +319,7 @@ def drop(
         _outcome.report_failure(
             f"退避識別子が不正である: {identifier}",
             next_action="refs/worktree/配下のrefまたはstash@{N}形式を指定し直す",
+            check=Check.MISTAKE,
         )
         return 2
     common_dir = _common_dir(worktree)
@@ -328,7 +340,9 @@ def drop(
                 else:
                     oid = _git_output(["rev-parse", "--verify", identifier], worktree)
                     if oid is None:
-                        _outcome.report_failure(f"退避識別子が存在しない: {identifier}", next_action="git stash listで確認する")
+                        _outcome.report_failure(
+                            f"退避識別子が存在しない: {identifier}", next_action="git stash listで確認する", check=Check.MISTAKE
+                        )
                         return 2
                     deleted = _run_git(["stash", "drop", identifier], worktree)
                     if deleted.returncode != 0:

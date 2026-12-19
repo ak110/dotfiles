@@ -49,6 +49,7 @@ from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_show_attachments as _show_attachments
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
 
 _ENTRY_HEADING_RE = re.compile(
@@ -629,6 +630,7 @@ def cmd_add_batch(
         _outcome.report_failure(
             f"投入を拒否した: {_user_comment.AGENT_USER_COMMENT_ADD_ERROR}",
             next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
+            check=Check.AUTHORITY,
         )
         sys.exit(1)
     try:

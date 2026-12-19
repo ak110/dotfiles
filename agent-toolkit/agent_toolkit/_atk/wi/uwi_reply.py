@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 
 
 def reply_uwi(
@@ -89,6 +90,7 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _outcome.report_failure(
             f"inbox・processing・holdのいずれにも存在しない: {args.filename}",
             next_action="`atk wi list --type=uwi`で対象を確かめる。閉じたUWIには投稿しない",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     except WebInputError as error:

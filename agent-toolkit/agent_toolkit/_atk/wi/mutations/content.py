@@ -75,6 +75,7 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.quotation_heading import current_heading
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi import history as _history
 lazy from agent_toolkit._atk.wi import observation_record
 
@@ -262,7 +263,9 @@ def _cmd_edit(
                 key=lambda p: p.name,
             )
             if not candidates:
-                _outcome.report_failure("inboxが空のため編集対象が無い", next_action="FILENAMEを指定するか項目を投入する")
+                _outcome.report_failure(
+                    "inboxが空のため編集対象が無い", next_action="FILENAMEを指定するか項目を投入する", check=Check.MISTAKE
+                )
                 sys.exit(2)
             path = candidates[-1]
         else:
@@ -428,11 +431,13 @@ def _cmd_edit(
             _outcome.report_failure(
                 f"編集中に他プロセスが対象を変更した: {path.name}。指定した本文は反映していない",
                 next_action="同じFILENAMEと--body-fileで再実行する",
+                check=Check.DATA,
             )
         else:
             _outcome.report_failure(
                 f"編集中に他プロセスが対象を変更した: {path.name}。編集内容は{tmp_path}に残した",
                 next_action=f"再度atk wi edit {path.name}を実行し、{tmp_path}の編集内容を反映し直す",
+                check=Check.DATA,
             )
         sys.exit(1)
     if tmp_path is not None:
@@ -577,6 +582,7 @@ def cmd_append(
                 "経緯は`## 追記: <主題>`で追記し、仕様は"
                 "該当の節を直した本文全体を`atk wi edit <ファイル名> --body-file <原稿>`で置き換える"
             ),
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     archived: list[str] = []
@@ -599,6 +605,7 @@ def cmd_append(
             _outcome.report_failure(
                 _user_comment.AGENT_USER_COMMENT_EDIT_ERROR,
                 next_action=_USER_COMMENT_BROKEN_NEXT_ACTION.format(name=path.name),
+                check=Check.AUTHORITY,
             )
             sys.exit(1)
         result_boundary = (
@@ -637,6 +644,7 @@ def cmd_append(
         _outcome.report_failure(
             f"追記中に他プロセスが対象を変更した: {path.name}。指定した本文は反映していない",
             next_action="本文を確認し、同じコマンドで再実行する",
+            check=Check.DATA,
         )
         sys.exit(1)
     if dry_run:

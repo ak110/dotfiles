@@ -25,6 +25,7 @@ lazy from collections.abc import Callable
 lazy import filelock
 lazy import psutil
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import (
     config,
     config_settings,
@@ -395,6 +396,7 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
             outcome.report_failure(
                 f"{definition.title}の実行cwdには実在する絶対ディレクトリが必要",
                 next_action="--work-dirに実在する絶対ディレクトリを指定するか、Git作業ツリー内から起動する",
+                check=Check.MISTAKE,
             )
             return 2
     now = datetime.datetime.fromtimestamp(time.time(), datetime.UTC)
@@ -622,7 +624,9 @@ def _pin_prepared(manifest: dict[str, Any], *, executor: session_registry.Proces
 def dispatch(args: argparse.Namespace, execute: Callable[[argparse.Namespace], int]) -> int:
     """全repo共通排他の下で、既存run-skillによる各回の実行と結果確定を行う。"""
     if args.timeout <= 0 and getattr(args, "resume_record", None) is None:
-        outcome.report_failure("--timeoutは正の秒数で指定する", next_action="--timeoutを省略するか正の秒数で再実行する")
+        outcome.report_failure(
+            "--timeoutは正の秒数で指定する", next_action="--timeoutを省略するか正の秒数で再実行する", check=Check.MISTAKE
+        )
         return 2
 
     manual = not os.environ.get(session_review.LAUNCH_ENV) and not getattr(args, "scheduled", False)
@@ -683,7 +687,9 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
     path = session_review.directory() / "runs" / f"{args.run_id}.json"
     manifest = session_review.BatchWriter(path).load().model_dump(mode="json", exclude_unset=True)
     if str(path) != args.batch_manifest or manifest.get("run_id") != args.run_id:
-        outcome.report_failure("再開するbatchの実行識別子と保存先が一致しない", next_action="元のbatch実行記録を確認する")
+        outcome.report_failure(
+            "再開するbatchの実行識別子と保存先が一致しない", next_action="元のbatch実行記録を確認する", check=Check.MISTAKE
+        )
         return 2
     session_review.launch_result(manifest=path)
     if manifest["status"] in {"completed", "resolved"}:

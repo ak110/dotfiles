@@ -67,6 +67,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_accounts, git_sync
 lazy from agent_toolkit._atk.wi import background_sync
 
@@ -321,7 +322,9 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         try:
             _cmd_config_get_account(args)
         except ValueError as error:
-            _outcome.report_failure(str(error), next_action="対象のキーとアカウントの指定を直して再実行する")
+            _outcome.report_failure(
+                str(error), next_action="対象のキーとアカウントの指定を直して再実行する", check=Check.MISTAKE
+            )
             sys.exit(2)
         return
     requested_keys = cast(list[str], args.key)
@@ -333,6 +336,7 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         _outcome.report_failure(
             f"未知の設定キーを指定した: {', '.join(unknown_keys)}",
             next_action=f"利用可能なキーから選び直す: {', '.join([*settings, *_config_settings.MODEL_DEFAULTS])}",
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     # 工程別モデルのキーは設定ではなく、その工程の現在の候補列を返す。  pyfltr: allow-comment
@@ -384,7 +388,9 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
             sys.exit(2)
         return
     if args.value is None:
-        _outcome.report_failure("設定する値が無い", next_action=f"`atk config set {args.key} <VALUE>`で値を指定する")
+        _outcome.report_failure(
+            "設定する値が無い", next_action=f"`atk config set {args.key} <VALUE>`で値を指定する", check=Check.MISTAKE
+        )
         sys.exit(2)
     if args.key not in _config_settings.MUTABLE_KEY_DEFAULTS:
         _outcome.report_failure(
@@ -396,6 +402,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
         _outcome.report_failure(
             f"{args.key}はアカウントごとの設定であり、端末の値としては保存できない",
             next_action=account_setting_guidance(args.key),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     try:
@@ -404,6 +411,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
         _outcome.report_failure(
             f"設定値の書式が不正である。{error}",
             next_action=f"受理可能書式の値で`atk config set {args.key} <VALUE>`を再実行する",
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     value = _config_settings.normalize_setting(args.key, args.value)
@@ -421,6 +429,7 @@ def _reject_stage_model_key(key: str) -> None:
         _outcome.report_failure(
             f"{key}の代わりに{key}sを指定してください。{_config_settings.STAGE_MODEL_GUIDANCE}",
             next_action="`atk config usage`で現在の候補を確認する",
+            check=Check.MISTAKE,
         )
         sys.exit(2)
 

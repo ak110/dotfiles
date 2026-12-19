@@ -33,6 +33,7 @@ from agent_toolkit._common import (
     plugin_environment,
     skill_modes,
 )
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks import plugin_resources
 from agent_toolkit._hooks.notice import NoticeText, begin_delivery, emit_response, forget_subject_notices, new_notices
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
@@ -121,7 +122,7 @@ def compose_session_start(
     if not delegated and (raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV)):
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get("source") != "run-skill":
-            raise ValueError("起動入力はsourceがrun-skillのJSON objectで指定する")
+            raise ValueError(Check.MISTAKE.explain("起動入力はsourceがrun-skillのJSON objectで指定する"))
         # 参照先ごとに適用する時機が異なる。過去の実行のUWIの照会は作業開始前の契約であり、
         # 終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
         # 作業の始め方は目的文が示す。ここでは起動を差し込まず、終了契約の所在だけを示す。
@@ -290,9 +291,9 @@ def _parse_payload(payload_text: str) -> dict[str, Any]:
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError as exc:
-        raise ValueError("フック入力JSONの解析に失敗した") from exc
+        raise ValueError(Check.MISTAKE.explain("フック入力JSONの解析に失敗した")) from exc
     if not isinstance(payload, dict):
-        raise ValueError("フック入力はJSON objectである必要がある")
+        raise ValueError(Check.MISTAKE.explain("フック入力はJSON objectである必要がある"))
     return payload
 
 
@@ -307,7 +308,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
     if event_name == "SessionStart":
         source = payload.get("source")
         if not isinstance(source, str):
-            raise ValueError("sourceは文字列である必要がある")
+            raise ValueError(Check.MISTAKE.explain("sourceは文字列である必要がある"))
         session_temp = None
         if isinstance(session_id, str) and session_id:
             with contextlib.suppress(managed_temp.ManagedTempError, OSError):
@@ -412,7 +413,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         if session_temp is not None:
             content = f"{content}\n\n{_llm_notice(_subagent_temp_notice(session_temp, payload.get('agent_id')))}"
     else:
-        raise ValueError("hook_event_nameはSessionStartまたはSubagentStartである必要がある")
+        raise ValueError(Check.MISTAKE.explain("hook_event_nameはSessionStartまたはSubagentStartである必要がある"))
 
     try:
         repository_notice = repository_protection.start_notice(str(payload.get("cwd", "")))
@@ -431,7 +432,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             # 可変引数でhook全体がプレビューに置換されると、終了契約も失われる。
             # 大きい実行データだけをセッションのmanaged-tempへ保存し、参照と契約の導線を配送する。
             if not isinstance(session_id, str) or not session_id:
-                raise ValueError("大きい起動入力の保存にはSessionStartのsession_idが必要")
+                raise ValueError(Check.MISTAKE.explain("大きい起動入力の保存にはSessionStartのsession_idが必要"))
             path = managed_temp.resolve_session_temp(session_id) / "startup-input.json"
             path.write_text(raw, encoding="utf-8")
             encoded = html.escape(json.dumps(json.loads(raw), ensure_ascii=False))

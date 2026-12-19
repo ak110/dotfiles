@@ -9,6 +9,7 @@ from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi.constants import BULK_ACTION_LABELS, WI_STATE_PROCESSING, WI_TYPES, bulk_source_states
 from agent_toolkit._atk.wi.listing import print_entries
 from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._common.rejection import Check
 
 
 def _select_candidates(
@@ -45,6 +46,7 @@ def _ensure_processing_is_explicit(
         _outcome.report_failure(
             f"processing状態のファイルは、--forceを指定しない限り削除できない: {', '.join(protected)}",
             next_action="削除するには--forceを指定する",
+            check=Check.DATA,
         )
         sys.exit(2)
 
@@ -52,7 +54,9 @@ def _ensure_processing_is_explicit(
 def _confirm(count: int, label: str) -> bool:
     if not sys.stdin.isatty():
         _outcome.report_failure(
-            f"非対話環境では一括{label}の確認を受け取れない", next_action=f"非対話環境で一括{label}するには--yesを指定する"
+            f"非対話環境では一括{label}の確認を受け取れない",
+            next_action=f"非対話環境で一括{label}するには--yesを指定する",
+            check=Check.DATA,
         )
         sys.exit(2)
     answer = input(f"上記{count}件を{label}します。続行しますか？ [Y/n]: ")
