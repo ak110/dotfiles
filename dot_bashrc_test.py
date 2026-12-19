@@ -358,10 +358,12 @@ def test_noninteractive_startup_loads_only_what_was_measured() -> None:
         ("command -v node >/dev/null && node --version >/dev/null", "node"),
         ("python3 -c pass", "python3"),
         ('eval "$(direnv hook bash)"', "direnv"),
+        ("/usr/bin/git --version >/dev/null", "git"),
+        ("[ -x ~/.local/bin/direnv ] && ~/.local/bin/direnv export bash", "direnv"),
     ],
 )
 def test_noninteractive_startup_runs_only_what_was_measured(tmp_path: pathlib.Path, added: str, program: str | None) -> None:
-    """起動が動かすプログラムを数える。入っていないプログラムも、あるものとして数える。  pyfltr: allow-comment"""
+    """起動が動かすプログラムを数える。入っていないプログラムと、パスで指したプログラムも数える。  pyfltr: allow-comment"""
     home, stubs, started = tmp_path / "home", tmp_path / "stubs", tmp_path / "started"
     node = home / ".local/share/mise/installs/node/26.0.0/bin"
     for directory in (stubs, node):
@@ -378,6 +380,9 @@ def test_noninteractive_startup_runs_only_what_was_measured(tmp_path: pathlib.Pa
     script = f"""
 command_not_found_handle() {{ echo "$1" >>'{started}'; }}
 command() {{ if [ "$1" = -v ]; then builtin command -v "$2" || echo "$2"; else builtin command "$@"; fi; }}
+[ () {{ [[ "$1" == -x ]] || builtin [ "$@"; }}
+set -T
+trap 'word="${{BASH_COMMAND%% *}}"; [[ "$word" != */* || "$word" == *=* ]] || echo "${{word##*/}}" >>"{started}"' DEBUG
 . '{part}'
 """
     subprocess.run(

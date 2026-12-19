@@ -212,7 +212,7 @@ euryaleでは作成の2分後に、動いていた21本のCodexのどれも`/etc
 次のコマンドで、`/etc`を見張っているCodexの数を確かめられる（見張りがなければ`0`）。
 
 ```bash
-grep -ls "^inotify .*ino:$(printf '%x' "$(stat -c %i /etc)") " $(pgrep -f 'codex.*app-server' | sed 's|.*|/proc/&/fdinfo/*|') | cut -d/ -f3 | sort -u | wc -l
+grep -ls "^inotify .*ino:$(printf '%x' "$(stat -c %i /etc)") " $(pgrep -f 'codex.*app-server' | sed 's|.*|/proc/&/fdinfo/*|') /dev/null | cut -d/ -f3 | sort -u | wc -l
 ```
 
 root権限が要るため、`update-dotfiles`では作らない。
