@@ -123,7 +123,8 @@ def _fact(args: argparse.Namespace, session_id: str) -> str:
     if not decision_signals.register_fact(session_id, subject=args.subject, value=args.value, source=args.source):
         raise ValueError("セッション状態へ書き込めない")
     return (
-        f"確定した事実を登録した: {args.subject}。認可以外の区分でこの対象を尋ねる`AskUserQuestion`の問いは送信の前に止まる。"
+        f"確定した事実を登録した: {args.subject}。"
+        "認可と方針の認識合わせ以外の区分でこの対象を尋ねる`AskUserQuestion`の問いは送信の前に止まる。"
     )
 
 

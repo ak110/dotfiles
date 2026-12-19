@@ -49,7 +49,7 @@ async def test_payg_orchestrator_start_shares_running_turn(
     スーパーバイザー自身の交代は新規起動であり、handoff_fromとpayg_only_enginesは同時には渡せない。
     どちらも起動が返った時点で、仮計上を別の会話状態として復元できなければならない。
     """
-    _budget(monkeypatch, 100.0)
+    _budget(monkeypatch, 10.0)
     monkeypatch.setattr(record_paths, "find_session_record", lambda _id: record_paths.SessionRecord("claude", ()))
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", "claude:test/medium")
     monkeypatch.setattr(payg_launch, "available", lambda engine, _role: engine == "claude")

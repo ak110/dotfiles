@@ -626,7 +626,7 @@ class ClaudeServerManager(ClaudeStream):
                         launch=session.session_id,
                         turn=str(session.turn_seq + 1),
                         model=session.model,
-                        role=role,
+                        role="orchestrate" if session.model_type == "orchestrate" else role,
                         session_id=session.session_id,
                     )
                 )

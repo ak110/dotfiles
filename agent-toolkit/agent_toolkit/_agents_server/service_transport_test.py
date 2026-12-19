@@ -651,7 +651,15 @@ async def _owner_process_ended(_tmp_path: pathlib.Path, _monkeypatch: pytest.Mon
     assert not service_owner_lookup.process_ended(_REUSED)
 
 
+async def _can_retire(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    coordinator, _session, _backend = _coordinator(tmp_path, monkeypatch)
+    current = {"generation": "G4", "epoch": coordinator.target["epoch"] + 1, "process": _REUSED}
+    monkeypatch.setattr(coordinator, "_current", lambda: current)
+    assert not coordinator.can_retire()
+
+
 DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
+    "service_coordinator.ServiceCoordinator.can_retire": _can_retire,
     "codex_spawn_diagnostics.observe.record": _record_spawn,
     "service_coordinator.ServiceCoordinator.publish": _publish,
     "service_coordinator.ServiceCoordinator._commit": _commit,
