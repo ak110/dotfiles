@@ -220,6 +220,6 @@ Claude Codeの対話では材料を`send_to_user`で届け、方針の事前確�
 
 指定された変更が既存の仕組みの前提を変えるときは、撤去・縮小・統合を引く案としてエージェントが方針に含める。
 
-現行の確認条件は`agent-toolkit/skills/intake-request/SKILL.md`「依頼の種類と確認」と手順4・7にある。
-追加の発話の処置は`agent-toolkit/skills/add-awi-by-user/SKILL.md`「指摘の分類と処置」の手順5で扱う。
-実装中の方針変更は`agent-toolkit/skills/implement/SKILL.md`「手順」で扱う。
+新規目的の確認条件は`agent-toolkit/skills/intake-request/SKILL.md`「依頼の種類と確認」にある。
+追加の発話の処置は`agent-toolkit/skills/add-awi-by-user/SKILL.md`「指摘の分類と処置」で扱う。
+実装中の方針変更は`agent-toolkit/skills/confirm-with-user/SKILL.md`「要件と技術判断を分ける」で区別し、未決の要件と認可を確認する。

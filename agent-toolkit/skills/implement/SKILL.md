@@ -34,6 +34,8 @@ description: >
 ### マージ用AWIの処理
 
 `process-wi`・`process-loop`（または巡回停止時のメイン）が`merge_branch`付きAWIを取り込む時は次を守る。
+手動で取り込む前に`atk wi process-loop status`の全稼働先でオーケストレーターの停止か起動失敗の反復と他起動の不在を確かめる。
+「応答なし」の場所は停止とみなさない。
 
 1. `merge_branch`が共有系統ブランチ（`main`・`master`・`develop`等）でないことを必ず確かめてから`git fetch origin <merge_branch>`と`atk wi verify-merge`を実行する。
 2. ベースが祖先なら`--ff-only`で取り込み、分岐している場合は隔離worktreeでマージ・全体検証（競合解消commitが生じた場合は差分へ`exec-review`）を通す。
@@ -42,6 +44,3 @@ description: >
 ### 中止と後始末
 
 途中で中止する場合は未統合の押さえAWIを`atk wi return-to-inbox`へ戻し（新規起票のみで不要になったAWIは`atk wi rm`、ユーザー`hold`は維持）、隔離worktreeとローカル一時ブランチを回収する。
-
-手動で取り込む前に`atk wi process-loop status`の全稼働先でオーケストレーターの停止か起動失敗の反復と他起動の不在を確かめる。
-「応答なし」の場所は停止とみなさない。

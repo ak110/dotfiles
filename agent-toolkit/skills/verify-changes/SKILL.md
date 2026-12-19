@@ -31,4 +31,4 @@ description: >
 - **分岐条件の効果の裏付け**: 一時的にコードを壊してテスト失敗を確かめる負の対照は`atk trial-worktree`（または自専有worktreeでの`git diff --binary`退避と`git restore`復元）で行い、共有`git stash`は使わない。
 
 画像の多い検証は対象状態を重複なく分担し、一覧と前回の指摘で漏れを確かめる。
-起動の定義がなく`uvx --from pyfltr2 pyfltr`を使う場合は、モードの前に`--launcher uvx`を渡す。
+起動の定義がなく`uvx --from pyfltr2 pyfltr`を使う場合は、`atk run-script verification -- --launcher uvx fast`のように検証スクリプトへ起動方法を渡す。

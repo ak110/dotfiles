@@ -24,6 +24,7 @@ description: >
 ### 是正
 
 既存の成果物・仕様・手順が期待と異なる指摘や疑いを受けた時は「不具合・仕様不備の指摘」に従い、処置前に`agent-basics:bugfix`で期待・原因・波及範囲を確かめる。
+是正の対象への「対処して」「直して」はその是正に含め、別の要望や提案に分けない。
 
 ### 要望
 
@@ -60,5 +61,3 @@ description: >
 
 振り返り等で介入・確認を評価する際は、`single-inquiry`・`non-changing-request`・`unexplained-refusal`・`credential-report`・`necessary-confirmation`だけを除外区分とする。
 根拠の書き方は`agent-toolkit:interpret-user-input/references/intervention.md`を参照する。
-
-是正の対象への「対処して」「直して」はその是正に含め、別の要望や提案に分けない。

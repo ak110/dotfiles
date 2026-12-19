@@ -25,7 +25,12 @@ description: >
 - `confirm_plan: true`を持つAWIは、詳細化・実装の前に方針確認UWIを出してユーザー合意を得る。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
   ユーザー原文AWI（`source`未設定または`user`）の詳細化では保存前に`wi-draft-review`の独立検収を通す。
-- 回答済みUWIがある場合は回答内容を元AWIまたは作業基準へ反映し、重複AWIは作らない。
+- 元AWIがあれば回答をそこへ反映し、重複起票しない。
+- GLATasksの方針確認など回答後に新規起票する場合は、レーン担当が調査の添付と回答から宛先ごとにAWIを作り、そのinboxへ投入する。
+  `confirm_plan`を付けず、`proposal_id`を`answer/<UWIのファイル名>`（複数なら末尾に`/<連番>`）として重複を防ぐ。
+
+計画前に、全作業が成功しても目的に届かない例を探し、足りない対応を補う。
+方針案は`agent-toolkit:draft-wi/references/draft-uwi.md`に従い、変える部分と変えない部分、理由を会話の文章で示す。
 
 ### 進め方
 
@@ -42,8 +47,3 @@ description: >
 `atk serve`等で既存の保存済み計画や付属記録を閲覧できるよう、`wi-processing-lists`のfrontmatter＋H1形式（および自由形式の計画文書）の互換を保つ。
 
 - **復元・巻き戻し型の変更**: 過去の仕様へ戻す変更や既存機構を撤去する変更では、`git log`/`git blame`で当初防いでいた害を確かめ、実害のある安全保護を壊さない範囲と旧回避策の同時整理を明記する。
-
-計画前に、全作業が成功しても目的に届かない例を探し、足りない対応を補う。
-方針案は`agent-toolkit:draft-wi/references/draft-uwi.md`に従い、変える部分と変えない部分、理由を会話の文章で示す。
-回答済みUWIからは調査の添付と回答を使い、`confirm_plan`を付けず、`proposal_id`を`answer/<UWIのファイル名>`（複数なら末尾に`/<連番>`）として再投入時の重複を防ぐ。
-別のリポジトリへのAWIはその宛先のinboxへ投入する。
