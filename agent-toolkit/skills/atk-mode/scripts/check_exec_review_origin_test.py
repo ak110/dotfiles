@@ -91,7 +91,7 @@ def test_template_accepts_wi_show_output_with_atk_warnings_only(
 def _quoted_original(path: pathlib.Path) -> pathlib.Path:
     path.write_text(
         "## 反映内容と反映先\n\n- 料金を計算する。\n\n## 完成条件\n\n1. 料金を返す。\n\n"
-        "## ユーザー指摘の逐語引用\n\n次はユーザーの発話。\n\n> 誤差の少ない料金計算にして。結果は画面に出して。\n",
+        "## ユーザー発言の逐語引用\n\n次はユーザーの発話。\n\n> 誤差の少ない料金計算にして。結果は画面に出して。\n",
         encoding="utf-8",
     )
     return path
@@ -294,7 +294,7 @@ def test_review_condition_binding(
     phrase = "対象2件から機能を利用できる。"
     original.write_text(
         f"---\ntype: awi\nsource: process-wi\n---\n\n"
-        f"## 反映内容と反映先\n\n- {phrase}\n\n## 完成条件\n\n1. {phrase}\n\n## ユーザー指摘の逐語引用\n\n> {phrase}\n",
+        f"## 反映内容と反映先\n\n- {phrase}\n\n## 完成条件\n\n1. {phrase}\n\n## ユーザー発言の逐語引用\n\n> {phrase}\n",
         encoding="utf-8",
     )
     contract = tmp_path / "contract.md"
@@ -506,7 +506,7 @@ def test_cli_accepts_one_background_row_per_fence_without_skipping_actual_reques
     original.write_text(
         "---\ntype: awi\nsource: fix\n---\n\n"
         "## 反映内容と反映先\n\n- 既存操作と保存先を検査する。\n\n"
-        "## ユーザー指摘の逐語引用\n\n"
+        "## ユーザー発言の逐語引用\n\n"
         "> 最初の操作を保つ。\n\n"
         "```\nログ一行目。次の詳細。\n\nStack trace. With details!\n```\n\n"
         f"~~~~text\n保存先を示す。\n\n```console\nINFO. Detail!{log_separator}再取得。\n```\n\n"
@@ -620,7 +620,7 @@ def test_partial_reject_is_refused_with_the_wi_name(tmp_path: pathlib.Path, caps
 def _raw_review_inputs(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     original = tmp_path / "20261216-095237-001.md"
     original.write_text(
-        "---\ntype: awi\n---\n# 原本\n\n操作: 起動する。停止する。\n\n## ユーザー指摘の逐語引用\n\n> 状態を示す。\n",
+        "---\ntype: awi\n---\n# 原本\n\n操作: 起動する。停止する。\n\n## ユーザー発言の逐語引用\n\n> 状態を示す。\n",
         encoding="utf-8",
     )
     contract = tmp_path / "contract.md"

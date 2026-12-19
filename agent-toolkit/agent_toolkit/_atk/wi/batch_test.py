@@ -74,7 +74,7 @@ def test_batch_keeps_entry_saved_under_former_layout_rules(tmp_path, monkeypatch
         "order": "# 題名\n\n## 反映内容と反映先\n\n変更\n\n## 調査結果と判断根拠\n\n根拠\n\n"
         "## 完成条件\n\n- 条件\n\n## 原因分析\n\n- 原因: 実装誤り",
         "appended": "# 題名\n\n## 反映内容と反映先\n\n変更\n\n## 処理結果\n\n- 経過\n\n## 原因分析\n\n- 原因: 実装誤り",
-        "nested-quotation": "# 題名\n\n## 反映内容と反映先\n\n変更\n\n### ユーザー指摘の逐語引用\n\n> 原文",
+        "nested-quotation": "# 題名\n\n## 反映内容と反映先\n\n変更\n\n### ユーザー発言の逐語引用\n\n> 原文",
         "placeholder": "# 題名\n\n## 反映内容と反映先\n\n{{対象}}を変える",
     }[layout]
     text = _entry_text("moved.md", body=body).replace("type: awi", "type: awi\nsource: intervene")

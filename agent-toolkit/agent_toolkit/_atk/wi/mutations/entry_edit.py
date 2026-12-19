@@ -39,6 +39,7 @@ from agent_toolkit._atk.wi.repo import (
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import frontmatter as _raw_frontmatter
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._git import command as _git_command
 
 _USER_COMMENT_EDIT_NEXT_ACTION = (
@@ -186,13 +187,13 @@ def _move_user_comment(original: str, edited: str, name: str, expected: str) -> 
     if _user_comment.has_reserved_heading(edited):
         _outcome.report_failure(
             f"--move-user-commentでは本文へユーザーコメント節を含められない: {name}",
-            next_action="本文から`## ユーザーコメント`節を除き、その内容を`## ユーザー指摘の逐語引用`へ移して再実行する",
+            next_action=f"本文から`## ユーザーコメント`節を除き、その内容を`## {QUOTATION_HEADING}`へ移して再実行する",
         )
         sys.exit(1)
     if not _user_comment.quotes_user_comment(edited, comment):
         _outcome.report_failure(
-            f"保存済みのユーザーコメントの全行が本文の`## ユーザー指摘の逐語引用`に無いため、編集を反映しない: {name}",
-            next_action=f"{show_section}で現在のコメントを読み直し、全行を`## ユーザー指摘の逐語引用`へ移して再実行する",
+            f"保存済みのユーザーコメントの全行が本文の`## {QUOTATION_HEADING}`に無いため、編集を反映しない: {name}",
+            next_action=f"{show_section}で現在のコメントを読み直し、全行を`## {QUOTATION_HEADING}`へ移して再実行する",
         )
         sys.exit(1)
 

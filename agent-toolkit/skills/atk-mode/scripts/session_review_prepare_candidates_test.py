@@ -87,7 +87,7 @@ def test_prepare_marks_wi_candidates_and_similar_past_records(
         "adopted",
         "20261001-163353-001.md",
         awi,
-        f"\n# 過去の同種の是正への対策\n\n## ユーザー指摘の逐語引用\n\n```text\n{correction}。\n```\n",
+        f"\n# 過去の同種の是正への対策\n\n## ユーザー発言の逐語引用\n\n```text\n{correction}。\n```\n",
     )
     _write_wi(root, "adopted", "20261001-163353-002.md", awi, f"\n# 本文だけに同じ文を持つ項目\n\n{correction}\n")
     if dated:

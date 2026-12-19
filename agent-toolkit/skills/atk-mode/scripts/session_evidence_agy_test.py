@@ -134,7 +134,7 @@ def test_native_delegates_cost_discovery_and_quote_import(
     source = tmp_path / "events.jsonl"
     source.write_text(extracted, encoding="utf-8")
     draft = tmp_path / "draft.md"
-    draft.write_text("# 題\n\n## ユーザー指摘の逐語引用\n\n旧引用\n", encoding="utf-8")
+    draft.write_text("# 題\n\n## ユーザー発言の逐語引用\n\n旧引用\n", encoding="utf-8")
     selection = tmp_path / "selection.json"
     selection.write_text(
         json.dumps([{"source": str(source), "record": users[0]["record"], "line": users[0]["line"], "mode": "full"}]),

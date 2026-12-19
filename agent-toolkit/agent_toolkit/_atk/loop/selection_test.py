@@ -273,7 +273,7 @@ def test_selection_judgment_marks_only_agent_bug_and_records_reason_for_rest(
     for name in (eligible, human, feature, quoted, normal):
         body = "# 軽い不具合"
         if name == quoted:
-            body += "\n\n## ユーザー指摘の逐語引用\n\n> ユーザーが頼んだ"
+            body += "\n\n## ユーザー発言の逐語引用\n\n> ユーザーが頼んだ"
         _write_awi_file(notes, name, body=body)
         if name != human:
             kind = "feature" if name == feature else "bug"

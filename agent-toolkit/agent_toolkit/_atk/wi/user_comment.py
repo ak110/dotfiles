@@ -4,9 +4,9 @@ from markdown_it.token import Token
 
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi import headings as _headings
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 
 _COMMENT_HEADING = "ユーザーコメント"
-_QUOTE_HEADING = "ユーザー指摘の逐語引用"
 _QUOTE_MARKER = re.compile(r"^ {0,3}> ?")
 _AGENT_USER_COMMENT_PREFIX = "ユーザーコメントはユーザーだけが書き込みます。"
 AGENT_USER_COMMENT_ADD_ERROR = (
@@ -126,7 +126,7 @@ def same_user_comment(left: str, right: str) -> bool:
 
 def quotes_user_comment(text: str, comment: str) -> bool:
     _prefix, body = _body_parts(text)
-    section = _headings.last_h2_section_lines(body, _QUOTE_HEADING)
+    section = _headings.last_h2_section_lines(body, QUOTATION_HEADING)
     target = _comparable_lines(frontmatter.normalize_newlines(comment).split("\n"))
     if section is None or not target:
         return False
