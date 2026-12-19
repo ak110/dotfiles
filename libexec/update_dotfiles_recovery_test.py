@@ -638,6 +638,51 @@ def test_published_head_stops_before_unverified_successor(
 
 
 @pytest.mark.usefixtures("real_stash_runtime")
+def test_published_head_guides_fetch_of_missing_commit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    previous = _git(local, "rev-parse", "HEAD")
+    (seed / "tracked.txt").write_text("公開A\n", encoding="utf-8")
+    published = git_repository.commit_all(seed, "公開A")
+    _git(seed, "push")
+    _git(local, "config", "remote.origin.promisor", "true")
+    object_count = _git(local, "count-objects", "-v")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 1
+    guidance = capsys.readouterr().err
+    assert f"対象checkoutで公開OID（{published}）が未解決" in guidance
+    assert "git fetch" in guidance
+    assert _git(local, "count-objects", "-v") == object_count
+    assert _git(local, "rev-parse", "HEAD") == previous
+    assert _git(local, "rev-parse", "@{upstream}") == previous
+    assert _git(local, "status", "--porcelain") == ""
+
+    _git(local, "fetch", "origin")
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
+    assert _git(local, "rev-parse", "HEAD") == published
+
+
+@pytest.mark.usefixtures("real_stash_runtime")
+def test_published_head_guides_unresolved_upstream(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local, _seed, _remote = _create_git_pair(tmp_path)
+    published = _git(local, "rev-parse", "HEAD")
+    _git(local, "branch", "--unset-upstream")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 1
+    guidance = capsys.readouterr().err
+    assert "追跡先の取得済みOIDが未解決" in guidance
+    assert "git branch -vv" in guidance
+    assert "git fetch" in guidance
+    assert _git(local, "rev-parse", "HEAD") == published
+    assert _git(local, "status", "--porcelain") == ""
+
+
+@pytest.mark.usefixtures("real_stash_runtime")
 def test_published_head_refuses_commit_outside_upstream(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -651,7 +696,10 @@ def test_published_head_refuses_commit_outside_upstream(
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
 
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=outside) == 1
-    assert f"公開OID（{outside}）を含まない" in capsys.readouterr().err
+    guidance = capsys.readouterr().err
+    assert f"公開OID（{outside}）を含まない" in guidance
+    assert "git fetch" in guidance
+    assert "分岐していれば" in guidance
     assert _git(local, "rev-parse", "HEAD") == previous
     assert _git(local, "status", "--porcelain") == ""
 

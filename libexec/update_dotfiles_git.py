@@ -295,12 +295,23 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
 
 def _update_to_published_head(published_head: str) -> int:
     git_value = update_dotfiles_process.git_value
-    upstream_head = git_value("rev-parse", "--verify", "@{upstream}^{commit}")
-    # 追跡先が公開OIDより先へ進んでいても、fast-forwardは公開OIDまでなので未検証のcommitは入らない。  pyfltr: allow-comment
-    if upstream_head is None or git_value("merge-base", upstream_head, published_head) != published_head:
+    upstream_head = git_value("rev-parse", "--verify", "--quiet", "@{upstream}^{commit}", local_only=True)
+    if upstream_head is None:
         return _skip_git_update(
-            f"追跡先の取得済みOID（{upstream_head or '不明'}）が公開OID（{published_head}）を含まない",
-            action="追跡先と検収済みの公開OIDを照合してください。追跡先が公開OIDから分岐していれば次の検収済み公開へ引き継いでください。",
+            "追跡先の取得済みOIDが未解決",
+            action="対象checkoutでgit branch -vvを実行して追跡先を確認し、設定済みならgit fetchで追跡refを更新してください。",
+        )
+    if git_value("rev-parse", "--verify", "--quiet", f"{published_head}^{{commit}}", local_only=True) != published_head:
+        return _skip_git_update(
+            f"対象checkoutで公開OID（{published_head}）が未解決",
+            action="対象checkoutでgit fetchを実行し、追跡refが公開OIDを含むことを確かめてから再実行してください。",
+        )
+    # 追跡先が公開OIDより先へ進んでいても、fast-forwardは公開OIDまでなので未検証のcommitは入らない。  pyfltr: allow-comment
+    if git_value("merge-base", upstream_head, published_head, local_only=True) != published_head:
+        return _skip_git_update(
+            f"追跡先の取得済みOID（{upstream_head}）が公開OID（{published_head}）を含まない",
+            action="対象checkoutでgit fetchを実行し、更新後の追跡refと検収済みの公開OIDを照合してください。"
+            "追跡先が分岐していれば次の検収済み公開へ引き継いでください。",
         )
     if not _discard_mise_lock_changes():
         return _skip_git_update("mise.lockの差分を破棄できない", action=_LOG_GUIDANCE)
