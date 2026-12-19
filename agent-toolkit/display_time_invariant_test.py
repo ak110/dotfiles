@@ -53,6 +53,7 @@ _ALLOWED = (
     ),
     ("agent-toolkit/agent_toolkit/_atk/serve/static/sessions_detail.js", ".toLocaleString()", "数値の桁区切り"),
     ("agent-toolkit/agent_toolkit/_atk/weekly_schedule.py", "slot.isoformat()", "予定の識別キー"),
+    ("agent-toolkit/agent_toolkit/_atk/wi/archive_writer.py", "--before={cutoff.isoformat()}", "git rev-listに渡す履歴の期限"),
     ("agent-toolkit/agent_toolkit/_atk/wi/entries.py", "- 処理日時:", "WI本文の処理日時は読み直す機械向けの値"),
     (
         "agent-toolkit/agent_toolkit/_atk/wi/github_submission_approval.py",
