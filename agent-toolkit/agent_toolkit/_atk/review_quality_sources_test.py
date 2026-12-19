@@ -48,7 +48,7 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
     git.commit_all(notes, "comment received")
     comment.write_text("# Fix\n\n## ユーザーコメント\n\n動かない。\n\nさらに別の指摘。\n", encoding="utf-8")
     git.commit_all(notes, "second comment received")
-    comment.write_text("# Fix\n\n## ユーザー指摘の逐語引用\n\n> 動かない。\n", encoding="utf-8")
+    comment.write_text("# Fix\n\n## ユーザー発言の逐語引用\n\n> 動かない。\n", encoding="utf-8")
     git.commit_all(notes, "comment moved")
     (notes / "2026" / "12" / _ANSWER).write_text("# Question\n\n## 回答\n\n別の不良がある。\n", encoding="utf-8")
     git.commit_all(notes, "answered")

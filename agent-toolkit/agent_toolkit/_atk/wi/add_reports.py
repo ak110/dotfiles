@@ -29,6 +29,7 @@ from agent_toolkit._common import markdown_headings as _markdown_headings
 from agent_toolkit._common import skill_modes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import refs as _git_refs
 
@@ -478,7 +479,7 @@ def _deferral_rows(message: str) -> list[tuple[int, str, tuple[str, ...]]]:
     markdown = _markdown_headings.without_literal_blocks(body)
     headings = _markdown_headings.top_level_atx_headings(markdown, 2)
     for index, (token, name) in enumerate(headings):
-        if name.strip() == "ユーザー指摘の逐語引用" and token.map is not None and lines[token.map[0]].strip():
+        if name.strip() == QUOTATION_HEADING and token.map is not None and lines[token.map[0]].strip():
             following = headings[index + 1][0].map if index + 1 < len(headings) else None
             start, end = token.map[0], following[0] if following is not None else len(lines)
             lines[start:end] = [""] * (end - start)
@@ -523,7 +524,7 @@ def print_body_length(body: str, source: str | None) -> None:
     lengths: list[tuple[str, int]] = []
     for index, (start, name) in enumerate(sections):
         end = sections[index + 1][0] if index + 1 < len(sections) else len(line_sizes)
-        if name != "ユーザー指摘の逐語引用" and start < end:
+        if name != QUOTATION_HEADING and start < end:
             lengths.append((name, sum(line_sizes[start:end])))
     total = sum(size for _, size in lengths)
     if total > _BODY_LIMIT:

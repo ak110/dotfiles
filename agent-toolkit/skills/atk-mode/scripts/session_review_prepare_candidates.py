@@ -9,6 +9,7 @@ from typing import Any
 from agent_toolkit._atk.wi import layout as _wi_layout
 from agent_toolkit._atk.wi import sections as _wi_sections
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from session_review_prepare_text import _SUMMARY_TOP_COUNT, _clip_utf8, _one_line
 
 MANDATORY_KINDS = frozenset(
@@ -57,7 +58,7 @@ _SIMILAR_RECORD_KINDS = frozenset({"user-intervention", "wi-user-response"})
 """過去の同種記録を添える候補種別。ユーザーの発話を本文に持つ種別に限る。"""
 
 
-_SIMILAR_SECTIONS = ("ユーザー指摘の逐語引用", "回答", "ユーザーコメント")
+_SIMILAR_SECTIONS = (QUOTATION_HEADING, "回答", "ユーザーコメント")
 """過去の同種記録を探すWIの節。ユーザーの発話を逐語で保持する節に限り、エージェントが書いた本文との一致を除く。"""
 
 

@@ -470,12 +470,28 @@ def test_operations(context: periodic_commands.Context, atk: _Atk, candidates: l
 
 
 @pytest.mark.parametrize(
-    ("status", "count", "code", "handoff"),
-    [("ok", 0, 0, False), ("unconfigured", 0, 0, False), ("ok", 2, 0, True), ("auth_required", 0, 1, True)],
+    ("status", "tasks", "code", "reason"),
+    [
+        ("ok", [], 0, None),
+        ("unconfigured", [], 0, None),
+        ("ok", ["active", "active", "running"], 0, "未着手2件、処理中1件"),
+        ("ok", ["running"], 0, "未着手0件、処理中1件"),
+        ("auth_required", [], 2, "再連携が必要"),
+    ],
 )
-def test_glatasks(context: periodic_commands.Context, atk: _Atk, status: str, count: int, code: int, handoff: bool) -> None:
-    atk.reply("wi glatasks check --json", {"status": status, "count": count}, code)
-    assert periodic_commands.execute("glatasks", context).handoff is handoff
+def test_glatasks(
+    context: periodic_commands.Context, atk: _Atk, status: str, tasks: list[str], code: int, reason: str | None
+) -> None:
+    payload = {
+        "status": status,
+        "count": len(tasks),
+        "tasks": [{"id": index, "status": task} for index, task in enumerate(tasks)],
+    }
+    atk.reply("wi glatasks check --json", payload, code)
+    result = periodic_commands.execute("glatasks", context)
+    assert result.handoff is (reason is not None)
+    if reason:
+        assert reason in result.text
 
 
 @pytest.fixture(name="ledger")

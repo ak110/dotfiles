@@ -463,7 +463,7 @@ async def test_exec_review_contract_counts_wi_appendix(
     original.parent.mkdir(parents=True)
     added = (
         "### 反映内容と反映先（追加）\n\n2. 出力を記録する。\n\n### 完成条件（追加）\n\n2. 記録が残る。\n\n"
-        "### ユーザー指摘の逐語引用（追加）\n\n> 記録も残して。\n"
+        "### ユーザー発言の逐語引用（追加）\n\n> 記録も残して。\n"
         if appendix == "itemized"
         else "- 観測: 拒否の件数は3件。\n- 処理担当への依頼: 拒否の理由も記録する。\n"
     )
@@ -716,7 +716,7 @@ async def test_exec_review_quote_sources_preflight(
     quote_section = "\n\n".join(f"> {quote}" for quote in quotes)
     (directory / name).write_text(
         "---\ntype: awi\nsource: process-wi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n"
-        f"# 要求\n\n## 反映内容と反映先\n\n- 条件を満たす。\n\n## ユーザー指摘の逐語引用\n\n{quote_section}\n",
+        f"# 要求\n\n## 反映内容と反映先\n\n- 条件を満たす。\n\n## ユーザー発言の逐語引用\n\n{quote_section}\n",
         encoding="utf-8",
     )
     rows = [

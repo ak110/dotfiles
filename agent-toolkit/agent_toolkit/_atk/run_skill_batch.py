@@ -66,6 +66,7 @@ lazy from agent_toolkit._common import (
     weekly_work,
 )
 lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
+lazy from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 lazy from agent_toolkit._common.wi_layout import DATED_NAME
 lazy from agent_toolkit._git import command as git_command
 
@@ -202,7 +203,7 @@ def _meta_report_target(*, now: datetime.datetime) -> str:
                 or (
                     not uwi_thread.is_thread(body)
                     and any(
-                        name in {"ユーザーコメント", "回答", "ユーザー指摘の逐語引用"} and nonempty
+                        name in {"ユーザーコメント", "回答", QUOTATION_HEADING} and nonempty
                         for name, nonempty in markdown_headings.h2_sections(body)
                     )
                 )

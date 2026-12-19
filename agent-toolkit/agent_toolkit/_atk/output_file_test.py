@@ -214,7 +214,7 @@ def test_run_script_long_diagnostics_keep_reason_and_full_stderr(
     else:
         source = tmp_path / "source.txt"
         source.write_text("原文。", encoding="utf-8")
-        target.write_text("## ユーザー指摘の逐語引用\n\n" + "```text\n不一致。\n```\n\n" * count, encoding="utf-8")
+        target.write_text("## ユーザー発言の逐語引用\n\n" + "```text\n不一致。\n```\n\n" * count, encoding="utf-8")
         expected = "原文の部分文字列でもありません"
         summary = f"失敗: 逐語引用に修正が必要な箇所が{count}件ある"
         argv = [str(target), "--source", str(source)]
