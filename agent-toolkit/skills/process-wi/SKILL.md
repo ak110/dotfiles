@@ -12,7 +12,8 @@ description: >
 単回の複数レーンとall-reposでは、製品の編集・検証・統合は規模によらずレーン担当に任せ、single-laneではメインがレーン担当の工程を自分で行う。
 公開の実行者は本書「公開の時機と単位（オーケストレーターの判断基準）」だけが定める。
 手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`である。
-継続して処理するときはprocess-loop（`atk wi process-loop run`）のオーケストレーターが選定と配分を担い、起動したレーン担当は`exec`の役割文書と本書のレーン工程に従う。
+途中で届いたWIも含め、着手できるものがなくなるまで会話の中で続けるときは、ユーザーが`agent-toolkit:process-loop`を名指しする。
+常駐して処理するときはprocess-loop（`atk wi process-loop run`）のオーケストレーターが選定と配分を担い、起動したレーン担当は`exec`の役割文書と本書のレーン工程に従う。
 CLIの引数・入力ファイルの書式・出力の欄は文書に写さない（process-loopのオーケストレーターが繰り返す操作だけは、ヘルプを開く応答を減らすため`agent-toolkit:process-loop/SKILL.md`「応答の回数を減らす」に書き、その操作はそちらに従う）。
 `atk <コマンド> --help`、入力検査のエラーが示す次の操作、雛形の出力に従う。
 

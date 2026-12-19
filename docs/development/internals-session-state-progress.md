@@ -24,8 +24,8 @@
   `starting`=未受付、`accepted`=manifest移管、`settled`=正常終了/見送り、`notified`=次SessionStart通知済み。
   受付前終了を一度通知。
   実行中・未報告失敗以外は30日後sweepで回収
-- `process_wi_skill_invoked`: process-wi起動フラグ。
-  PostToolUse(Skill)・UserPromptSubmitが記録、`atk agents-exit-session`の機械可読応答で偽へ戻す。
+- `process_wi_skill_invoked`: 作業`process-wi`か、会話の中で回す`process-loop`の実行中を示す。
+  UserPromptSubmit（ユーザーの名指し）と、SessionStart（`atk run-skill`の起動入力）が記録、`atk agents-exit-session`の機械可読応答で偽へ戻す。
   セッション終了まで保持する
 
 ## 進捗の点検系
