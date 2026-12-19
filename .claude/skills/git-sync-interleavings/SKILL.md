@@ -1,5 +1,5 @@
 ---
-verified-digest: c1e7b5a0d3c66cc6a0c67e85476fd9b0f5b20d4f541bb2eda07d1f7e0861ccec
+verified-digest: 7d6899956b2cece849dc1c25ae9c83118a0650f69b90a7c8c85882a5dcd3873d
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -14,6 +14,10 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/background_sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py
+  - agent-toolkit/agent_toolkit/_atk/wi/archive_writer.py
+  - agent-toolkit/agent_toolkit/_atk/wi/archive_writer_test.py
+  - agent-toolkit/agent_toolkit/_atk/wi/restore.py
+  - agent-toolkit/agent_toolkit/_atk/wi/restore_test.py
   - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync_test.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions.py
@@ -284,6 +288,9 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
   commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
+- 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
+  再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
+  退避の前後の競合と再開は一般の同期順序の列挙とは別に、実Gitで`wi/archive_writer_test.py`と`wi/restore_test.py`を実行して確かめる。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`verifies`の対象に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。

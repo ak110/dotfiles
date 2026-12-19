@@ -454,9 +454,26 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         return
     texts = EntryTexts()
     undecodable: list[pathlib.Path] = []
+    target_values = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
+    resolved_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in target_values))
+    archive_repos = _wi_filters.TargetRepoMatcher(resolved_repos)
+    archive_types = {args.type} if isinstance(args.type, str) else set(args.type)
     all_entries = tuple(
         _wi_entries.iter_entries(
-            private_notes, WI_STATES, None, texts=texts, indexed=not ranged, on_undecodable=undecodable.append
+            private_notes,
+            WI_STATES,
+            None,
+            texts=texts,
+            indexed=not ranged,
+            on_undecodable=undecodable.append,
+            archive_states=_wi_filters.resolve_states(args.status),
+            archive_filter=lambda _, item: (
+                ("all" in archive_types or item.metadata["type"] in archive_types)
+                and archive_repos.matches(item.metadata["target_repo"])
+                and _wi_filters.source_matches_any(item.metadata.get("source"), args.source)
+            ),
+            since=since,
+            until=until,
         )
     )
     _wi_entries.warn_undecodable(undecodable)
@@ -542,8 +559,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         if args.count:
             print(total)
         return
-    target_values = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
-    resolved_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in target_values))
     readiness_target = resolved_repos[0] if len(resolved_repos) == 1 else None
     branch_settings = _wi_branches.registry()
     target_branch = _wi_branches.requested_filter(args, resolved_repos, branch_settings)

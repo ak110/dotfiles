@@ -1,0 +1,103 @@
+import dataclasses
+import datetime
+import json
+import re
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.wi_layout import DATED_NAME, WI_TYPES
+
+_OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Record:
+    path: str
+    commit: str
+    blob: str
+    metadata: dict[str, Any]
+    answered: bool
+    closed_at: str | None
+    evidence: str
+
+
+def ledger_path(notes: Path, month: str) -> Path:
+    if not re.fullmatch(r"[0-9]{4}(?:0[1-9]|1[0-2])", month):
+        raise ValueError(f"不正な退避月: {month}")
+    return notes / "wi-archive" / f"{month}.json"
+
+
+def _validate(name: str, month: str, record: Record) -> None:
+    if (
+        not DATED_NAME.fullmatch(name)
+        or name[:6] != month
+        or record.path != f"{month[:4]}/{month[4:]}/{name}"
+        or not _OID.fullmatch(record.commit)
+        or not _OID.fullmatch(record.blob)
+        or not isinstance(record.metadata, dict)
+        or record.metadata.get("state") not in ("adopted", "rejected")
+        or record.metadata.get("type") not in WI_TYPES
+        or not isinstance(record.metadata.get("target_repo"), str)
+        or not record.metadata["target_repo"]
+        or not isinstance(record.answered, bool)
+        or not isinstance(record.evidence, str)
+    ):
+        raise ValueError(f"退避記録の項目が不正: {name}")
+    datetime.date.fromisoformat(name[:8])
+    if record.closed_at is not None and datetime.datetime.fromisoformat(record.closed_at).tzinfo is None:
+        raise ValueError(f"処理日時の時間帯がありません: {name}")
+
+
+def encode(items: dict[str, Record]) -> bytes:
+    if items:
+        month = next(iter(items))[:6]
+        for name, record in items.items():
+            _validate(name, month, record)
+    data = {name: dataclasses.asdict(record) for name, record in items.items()}
+    return (json.dumps(data, ensure_ascii=False, sort_keys=True, indent=1) + "\n").encode()
+
+
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(pairs) != len(obj):
+        raise ValueError("台帳のキーが重複しています")
+    return obj
+
+
+def records(notes: Path, names: Iterable[str] | None = None) -> dict[str, Record]:
+    wanted = None if names is None else set(names)
+    root = notes / "wi-archive"
+    result: dict[str, Record] = {}
+    path = root
+    try:
+        if wanted is None:
+            try:
+                paths = sorted(file for file in root.iterdir() if file.suffix == ".json")
+            except FileNotFoundError:
+                return {}
+        else:
+            paths = [ledger_path(notes, month) for month in sorted({n[:6] for n in wanted if DATED_NAME.fullmatch(n)})]
+        for path in paths:
+            try:
+                raw = path.read_bytes()
+            except FileNotFoundError:
+                if wanted is not None and not path.is_symlink():
+                    continue
+                raise
+            data = json.loads(raw, object_pairs_hook=_unique)
+            if not isinstance(data, dict) or path != ledger_path(notes, path.stem):
+                raise ValueError("退避台帳の形式が不正です")
+            for name, fields in sorted(data.items()):
+                if wanted is not None and name not in wanted:
+                    continue
+                record = Record(**fields)
+                _validate(name, path.stem, record)
+                result[name] = record
+    except (OSError, ValueError, TypeError, RecursionError) as error:
+        raise ActionableError(
+            f"完了WIの退避台帳を読み取れません: {path}: {error}",
+            next_action="private-notesのGit履歴と台帳を比較し、破損した月の台帳を復旧してください",
+        ) from error
+    return result

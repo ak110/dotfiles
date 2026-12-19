@@ -93,6 +93,7 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         target_branch=target_branch,
         branch_settings=branch_settings,
         indexed=True,
+        submitted_since=getattr(args, "since", None),
     ):
         since = getattr(args, "since", None)
         if since is not None:
