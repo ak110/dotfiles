@@ -300,7 +300,19 @@ class TestConfigSet:
         assert f"失敗: 変更できない設定キーを指定した: {key}" in diagnostic
         assert diagnostic.count("うっかり防止") == 1
 
-    @pytest.mark.parametrize("args", [("get", "invalid_key", "--account", "foo"), ("set", "serve_port", "invalid")])
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ("get", "invalid_key", "--account", "foo"),
+            ("set", "serve_port", "invalid"),
+            ("set", "repositories", "invalid"),
+            ("set", "codex_payg_weekly_budget_usd", "invalid"),
+            ("set", "codex_payg_weekly_budget_usd", "-1"),
+            ("set", "claude_payg_env", "invalid"),
+            ("set", "claude_payg_env", 'FOO="open'),
+            ("set", "codex_payg_account", "1" * 200),
+        ],
+    )
     def test_setting_error_explains_once(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
     ) -> None:
