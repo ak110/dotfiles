@@ -11,7 +11,7 @@ master向けのPRとmasterへのpushで、配布物に差分があれば配布�
 
 CIでは比較基点を`BASE_SHA`、マージ候補またはpushしたcommitを`CURRENT_SHA`で指定する。
 手元で明示的に検査する場合は、既定でorigin/masterの最新の先端と作業ツリーを比較する。
-pre-pushは宛先がmasterの非削除行だけを、Gitが渡す新旧OIDで検査する。
+pre-pushは全refで非公開語を照合し、masterの非削除行でバージョンを検査する。
 """
 
 from __future__ import annotations
@@ -246,6 +246,22 @@ def check_push(repo_root: pathlib.Path, lines: Iterable[str]) -> list[str]:
     return failures
 
 
+def _pre_push(repo: pathlib.Path, arguments: list[str]) -> list[str]:
+    lines = list(sys.stdin)
+    if len(arguments) < 3:
+        return check_push(repo, lines)
+    result = subprocess.run(
+        [sys.executable, "-X", "utf8", str(pathlib.Path(__file__).with_name("check_push_terms.py")), arguments[2]],
+        cwd=repo,
+        input="".join(lines),
+        encoding="utf-8",
+        check=False,
+    )
+    if result.returncode:
+        return ["公開前の照合を通過できませんでした。診断を確認してから再度送信してください。"]
+    return check_push(repo, lines)
+
+
 def main() -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -257,7 +273,7 @@ def main() -> int:
             _require(_git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel"), "git rev-parse --show-toplevel")
         )
         arguments = sys.argv[1:]
-        failures = check_push(repo_root, sys.stdin) if arguments[:1] == ["--pre-push"] else check(repo_root)
+        failures = _pre_push(repo_root, arguments) if arguments[:1] == ["--pre-push"] else check(repo_root)
     except CheckError as error:
         print(str(error), file=sys.stderr)
         return 2

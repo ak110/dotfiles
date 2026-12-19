@@ -108,7 +108,7 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 # サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
-SAVED_ONLY_KEYS = ("ops_sources", PROCESS_LOOP_SERVICE_SETTING, *env_values.GEMINI_KEYS)
+SAVED_ONLY_KEYS = ("ops_sources", "private_terms", PROCESS_LOOP_SERVICE_SETTING, *env_values.GEMINI_KEYS)
 # 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
@@ -134,6 +134,7 @@ MUTABLE_KEY_DEFAULTS = {
     **WEEKLY_KEY_DEFAULTS,
     "glatasks_url": "",
     "glatasks_list_name": "",
+    "private_terms": "[]",
     # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server-start.md  pyfltr: allow-comment
     "agents_concurrency": "1.5x",
     "progress_report_minutes": "0",
@@ -389,7 +390,7 @@ def config_environment_variable_names() -> tuple[str, ...]:
     return tuple(
         config_env_name(key)
         for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
-        if key not in (*env_values.GEMINI_KEYS, "ops_sources")
+        if key not in (*env_values.GEMINI_KEYS, "ops_sources", "private_terms")
     )
 
 
@@ -486,6 +487,7 @@ _SETTING_DESCRIPTIONS = {
     ),
     "glatasks_url": "タスクを取り込むGLATasksのベースURL（空欄で無効）",
     "glatasks_list_name": "GLATasksから取り込み、方針をUWIで確かめる対象のリスト名",
+    "private_terms": "公開先への送信前と投稿後に照合する非公開の語",
     "agents_concurrency": "委譲先の同時実行数の上限",
     "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
     "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",
@@ -526,6 +528,8 @@ def setting_format(key: str) -> str:
         return "http://またはhttps://で始まるURL。空欄で無効"
     if key == "glatasks_list_name":
         return "対象のリスト名。空欄で無効"
+    if key == "private_terms":
+        return "語を並べたJSON文字列配列。大小文字を区別せず部分一致で照合。空配列なら未照合"
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
     if key in PAYG_BUDGET_KEYS:
@@ -642,6 +646,25 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
     return parsed
 
 
+def parse_private_terms(value: str) -> tuple[str, ...]:
+    try:
+        terms = json.loads(value)
+    except ValueError:
+        terms = None
+    if not isinstance(terms, list) or not all(isinstance(term, str) and term.strip() for term in terms):
+        raise ValueError(Check.MISTAKE.explain("非公開の語は空でない文字列のJSON配列で指定してください"))
+    return tuple(dict.fromkeys(terms))
+
+
+def saved_private_terms() -> tuple[str, ...]:
+    try:
+        path = shared_settings_path()
+        shared = load_shared_settings(path) if path is not None else {}
+        return parse_private_terms(raw_mutable_setting("private_terms", shared=shared))
+    except OSError, ValueError:
+        return ()
+
+
 def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
     """設定値を検査する。`stored`は保存済みの値を読むときに付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
     if key in env_values.GEMINI_KEYS:
@@ -698,6 +721,8 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
             raise ValueError(Check.MISTAKE.explain("改行を含まないリスト名、または空欄を指定する"))
     elif key == "ops_sources":
         parse_ops_sources(value)
+    elif key == "private_terms":
+        parse_private_terms(value)
     elif key == "progress_report_argv":
         parse_progress_report_argv(value)
     elif key in usage_settings.STAGE_MODEL_KEYS:

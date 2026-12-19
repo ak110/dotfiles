@@ -22,7 +22,7 @@ def test_mcp_setting_names_follow_public_config_keys(
     setting_names = config.config_environment_variable_names()
     names = mcp_environment.environment_variable_names(setting_names)
     assert "AGENT_TOOLKIT_CONFIG_GOOGLE_CREDITS_PERMITTED" not in names
-    stored_only = {*env_values.GEMINI_KEYS, "ops_sources"}
+    stored_only = {*env_values.GEMINI_KEYS, "ops_sources", "private_terms"}
     for key in stored_only:
         assert f"AGENT_TOOLKIT_CONFIG_{key.upper()}" not in names
     for key in keys - stored_only:

@@ -15,6 +15,7 @@ _MODEL_CONSUMER = "config.resolve_model_candidatesとorchestratorの候補解決
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
 
 _SETTING_USES = {
+    "private_terms": ("config_settings.saved_private_terms", "公開前と投稿後に照合する語を非公開で共有する"),
     "gemini_credits_api_key": ("agyの特典接続", "前払いの請求先を指定して利用を許可する"),
     "gemini_payg_api_key": ("agyの従量接続", "特典とは別の請求先で従量課金する"),
     "gemini_payg_account": ("config_resolution.payg_budget_status", "複数端末の使用額を合算する"),
