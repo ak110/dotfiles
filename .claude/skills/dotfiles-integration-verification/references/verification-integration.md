@@ -20,10 +20,11 @@
   `develop`のCIの失敗はホストを壊さず、修正をレーンで次のpushへ入れる。
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
-   レーン固有の検証は、統合時の検証が覆わない検証（受入の操作、統合時の検証がpytestで実行しない、変更モジュールを使う試験など）とし、なければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
-   Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）の変更では、`scripts/lane_pytest_impact.py`で試験を実行する。
+   レーン固有の検証は、統合時の検証も候補のCIも覆わない検証（受入の操作、候補のCIを通さない変更での画面試験など）とし、なければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
+   Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）の変更では、`--review-static`が成功した候補のCI全体を`scripts/ci_candidate.py`で通す。
+   変更モジュールを使う試験はこのCIが実行するため、統合準備では手元で実行しない。
    手順は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」の手順4にある。
-   その実行結果か、終了3の後に通した全件・候補CIの結果を`verification`へ含める（統合時の検証`--integration`は候補HEADの成功記録が無いと不合格にする。ただし変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
+   その結果を`verification`へ含める（統合時の検証`--integration`は候補HEADの成功記録が無いと不合格にする。ただし変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
    担当は統合の種類によらず、レーン固有の検証を統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
    統合の種類で変わるのは、その後のCLIの実行だけである。
    既定の統合ではmanifestの`verification`に入れず、CLIは実行しない。
@@ -47,8 +48,8 @@
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たるときは、比較に依らず`integration_ready`の前に次を済ませる。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
    その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。
-   `atk run-script lane-run`のレーンでは、この範囲試験と手順2を`scripts/lane_candidate.py`がまとめて実行する。
-2. 統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
+   `atk run-script lane-run`のレーンでは、この候補のCIと手順2を`scripts/lane_candidate.py`がまとめて実行する。
+2. 手順1で候補のCI全体を通さない候補は、統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
    統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告し、当たった条件を統合準備の記録へ残す。
    更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。
    更新経路の修正は、手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、この候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。

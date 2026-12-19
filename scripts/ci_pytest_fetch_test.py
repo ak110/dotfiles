@@ -13,6 +13,9 @@ from typing import Any
 import ci_pytest_fetch
 import pytest
 import testscope_merge
+import yaml
+
+_WORKFLOW = pathlib.Path(__file__).parent.parent / ".github" / "workflows" / "ci.yaml"
 
 
 def _make_zip(files: dict[str, str]) -> bytes:
@@ -41,6 +44,17 @@ def _shard_payload(tests: dict[str, list[int]], deps: list[str], boundary_nodes:
         "boundary.json": json.dumps({"version": 1, "nodes": boundary_nodes}),
         "modes.json": json.dumps({"version": 1, "modes": {}}),
     }
+
+
+def test_shards_follow_the_ci_workflow() -> None:
+    """分割の定義は、CIが記録を作る`pytest-root`・`pytest-toolkit`の行列と一致する。  pyfltr: allow-comment"""
+    jobs = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    shards = {(job, value) for job in ("pytest-root", "pytest-toolkit") for value in jobs[job]["strategy"]["matrix"]["shard"]}
+    assert shards == {(shard.job, shard.spec) for shard in testscope_merge.SHARDS}
+    for job in ("pytest-root", "pytest-toolkit"):
+        upload = next(step for step in jobs[job]["steps"] if step.get("name") == "pytestの依存の記録を成果物に保存")
+        assert upload["with"]["path"] == ".testscope"
+        assert upload["with"]["include-hidden-files"] is True
 
 
 def test_fetch_and_merge_combines_all_shards_and_skips_expired(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -119,7 +133,41 @@ def test_merged_shards_retain_all_recorded_nodes_across_shards(tmp_path: pathlib
     merged_dir = tmp_path / ".testscope"
     testscope_merge.merge_records([s1, s2], merged_dir)
     merged = json.loads((merged_dir / "map.json").read_text(encoding="utf-8"))
+    boundary = json.loads((merged_dir / "boundary.json").read_text(encoding="utf-8"))
+    assert boundary["nodes"] == ["a_test.py::test_a", "b_test.py::test_b"]
     # 分割1/2へb_test.py::test_bが移りnew_test.pyが追加されても、未記録はnew_test.pyだけ。  pyfltr: allow-comment
     collected = ["b_test.py::test_b", "new_test.py::test_new"]
     unrecorded = {node.split("::", 1)[0] for node in collected if node not in merged["tests"]}
     assert unrecorded == {"new_test.py"}
+
+
+def test_merged_record_keeps_each_tests_dependencies(tmp_path: pathlib.Path) -> None:
+    """分割の記録をまとめても、各試験の依存は同じ依存の文字列を指す。  pyfltr: allow-comment"""
+    payloads = [
+        _shard_payload({"t_test.py::one": [1]}, ["f:a.py::f", "f:b.py::g"], ["t_test.py::one"]),
+        _shard_payload({"u_test.py::two": [0, 1]}, ["f:b.py::g", "f:c.py::h"], []),
+    ]
+    merged = json.loads((_merge(tmp_path, payloads) / "map.json").read_text(encoding="utf-8"))
+    resolved = {node: sorted(merged["deps"][i] for i in ids) for node, ids in merged["tests"].items()}
+    assert resolved == {"t_test.py::one": ["f:b.py::g"], "u_test.py::two": ["f:b.py::g", "f:c.py::h"]}
+
+
+def test_records_of_different_commits_are_not_merged(tmp_path: pathlib.Path) -> None:
+    """別のcommitの記録は1つにまとめない。  pyfltr: allow-comment"""
+    first, second = _shard_payload({}, [], []), _shard_payload({}, [], [])
+    second["map.json"] = json.dumps({**json.loads(second["map.json"]), "commit": "other"})
+    with pytest.raises(ValueError, match="一致しない"):
+        _merge(tmp_path, [first, second])
+
+
+def _merge(tmp_path: pathlib.Path, payloads: list[dict[str, str]]) -> pathlib.Path:
+    directories = []
+    for index, payload in enumerate(payloads):
+        directory = tmp_path / str(index)
+        directory.mkdir()
+        for name, content in payload.items():
+            (directory / name).write_text(content, encoding="utf-8")
+        directories.append(directory)
+    merged = tmp_path / "merged"
+    testscope_merge.merge_records(directories, merged)
+    return merged

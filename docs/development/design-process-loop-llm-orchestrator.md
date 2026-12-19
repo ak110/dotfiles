@@ -229,7 +229,7 @@ Sonnetの実装で直しの確認も修正要なら、Opusが実装の会話を�
 
 3は、`pyproject.toml`の`[tool.agent-toolkit.lane-run]`の`verification`を、実装と直しの後と、統合先を取り込んだ後に実行する。
 失敗は4で1回だけ直し、取り込んだ後の失敗は、直すと未レビューの変更になるため直さずに止まる。
-担当に実行させないのは、dotfilesの範囲試験（`scripts/lane_candidate.py`）が10分を超えることがあり、1回の呼び出しの上限に収まらないためである。
+担当に実行させないのは、dotfilesの候補のCI（`scripts/lane_candidate.py`）が10分を超えることがあり、1回の呼び出しの上限に収まらないためである。
 `lane-integration`の`verification`に含めないのは、レビューの後に見つかった失敗を直すとレビューをやり直すためである。
 同じ表に置かないのは、`atk lane integrate`の旧版が`lane-integration`の知らないキーを拒否し、反映前のオーケストレーターがこの変更を統合できなくなるためである。
 
