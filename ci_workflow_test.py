@@ -12,6 +12,7 @@ import yaml
 from _test_helpers import (
     _JUNIT_UPLOAD,
     _OWNS,
+    _RESULT_RUNS,
     REPO_ROOT,
     _run_git,
     _statusline_job,
@@ -113,7 +114,7 @@ def test_statusline_version_develop_push_reaches_version_check(
 def test_required_results_use_needs(workflow_data: dict[str, object], job_name: str, dependencies: list[str]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
     assert job["needs"] == ["common-ci-owner", *dependencies]
-    assert job["if"] == "${{ !cancelled() }}"
+    assert job["if"] == f"${{{{ !cancelled() && {_RESULT_RUNS} }}}}"
     step = workflow_steps(job)[-1]
     assert workflow_mapping(step["env"]) == {
         "OWNS": "${{ needs.common-ci-owner.outputs.owns }}",
@@ -312,7 +313,7 @@ def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, objec
     assert strategy["fail-fast"] == "false"
     assert workflow_mapping(strategy["matrix"])["shard"] == ["1/2", "2/2"]
     assert result["needs"] == ["common-ci-owner", "pytest-root"]
-    assert result["if"] == "${{ !cancelled() }}"
+    assert result["if"] == f"${{{{ !cancelled() && {_RESULT_RUNS} }}}}"
     assert workflow_steps(result)[-1]["run"] == "python3 scripts/ci_result.py"
 
 
@@ -425,7 +426,7 @@ def test_linux_install_and_upgrade_have_independent_jobs(
 def test_linux_required_check_uses_both_jobs_after_failure(workflow_data: dict[str, object]) -> None:
     result = workflow_mapping(workflow_jobs(workflow_data)["test-linux-result"])
     assert result["needs"] == ["common-ci-owner", "test-linux-upgrade", "test-linux-install"]
-    assert result["if"] == "${{ always() }}"
+    assert result["if"] == f"${{{{ always() && {_RESULT_RUNS} }}}}"
     _, judge = workflow_steps(result)
     assert workflow_mapping(judge["env"])["NEEDS"] == "${{ toJSON(needs) }}"
     assert judge["run"] == "python3 scripts/ci_result.py --linux"

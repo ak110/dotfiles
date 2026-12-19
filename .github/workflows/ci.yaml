@@ -280,11 +280,13 @@ jobs:
         if: steps.selection.outputs.selected == 'true'
         with:
           shard: ${{ matrix.shard }}
+  # 結果をまとめるだけのjob（*-result）は、masterのrulesetの必須checkに名前が要るPRとrelease branchだけで動かす。
+  # 他のpushでは実行枠の列に並び直して待ちを増やすため省き、分けた各jobの結果だけでrunの成否を決める。
   browser-e2e-result:
     needs:
       - common-ci-owner
       - browser-e2e-shards
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'browser-e2e (non-owner)' || 'browser-e2e' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -688,7 +690,7 @@ jobs:
     needs:
       - common-ci-owner
       - pytest-root
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
     name: >-
       ${{ needs.common-ci-owner.outputs.owns == 'false' &&
       'pytest (3.15) (non-owner)' || 'pytest (3.15)' }}
@@ -813,7 +815,7 @@ jobs:
     needs:
       - common-ci-owner
       - pytest-toolkit
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'pytest-toolkit (3.15) (non-owner)' || 'pytest-toolkit (3.15)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -831,7 +833,7 @@ jobs:
       - common-ci-owner
       - test-linux-upgrade
       - test-linux-install
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -850,7 +852,7 @@ jobs:
       - test-windows-tests
       - test-windows-codex
       - test-windows-install
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (non-owner)' || 'test-windows' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -867,7 +869,7 @@ jobs:
     needs:
       - common-ci-owner
       - python-lint
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'python-lint (3.15) (non-owner)' || 'python-lint (3.15)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
