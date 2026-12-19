@@ -359,10 +359,10 @@ def test_an_address_is_checked_against_the_names_places_give(
     sender = hosts("aki@circe")[0]
     queried: list[tuple[str, ...]] = []
 
-    def query(names: list[str]) -> dict[str, tuple[bool | None, str | None]]:
+    def query(names: list[str]) -> dict[str, process_loop_remote.Answer]:
         assert len(message_box.read_messages(sender.notes)) == 1, "照会の前に伝言を保存する"
         queried.append(tuple(names))
-        return {name: _PLACES[name] for name in names}
+        return {name: process_loop_remote.Answer(*_PLACES[name]) for name in names}
 
     monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: json.dumps(list(_PLACES)))
     monkeypatch.setattr(process_loop_remote, "query_running", query)

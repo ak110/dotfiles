@@ -107,7 +107,7 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
     elif operation[0].startswith("agents-list"):
         assert payload["roots"] == []
     elif operation[0] == "process-loop-running":
-        assert payload == {"running": False, "place": str(place.current())}
+        assert payload == {"running": False, "place": str(here := place.current()), "system": here.system}
     elif operation[0] == "process-loop-reports":
         assert payload == {"reports": []}
     elif operation[0] == "process-loop-directives":

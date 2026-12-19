@@ -94,28 +94,37 @@ def select(places: Sequence[RunningPlace], requested: str | None) -> str | None:
     return next((item.host for item in places if item.answered), hosts[0] if hosts else "") or None
 
 
+class Answer(typing.NamedTuple):
+    """CLIからの単発照会の応答。応答しない・読めないホストはすべてNone（確かめていない）。  pyfltr: allow-comment"""
+
+    running: bool | None = None
+    name: str | None = None
+    """相手が名乗った`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
+    system: str | None = None
+    """相手のOSの種類。同じPCのWindowsとWSLは同じ名前を名乗るため、場所の照合に使う。  pyfltr: allow-comment"""
+
+
 def query_running(
     hosts: Sequence[str], runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None
-) -> dict[str, tuple[bool | None, str | None]]:
-    """`hosts`の各ホストでスーパーバイザーが動くかと、相手が名乗った`<ユーザー>@<ホスト>`を、serveの常駐接続を持たないCLIから単発SSHで照会する。
+) -> dict[str, Answer]:
+    """`hosts`の各ホストでスーパーバイザーが動くかと、相手が名乗った場所を、serveの常駐接続を持たないCLIから単発SSHで照会する。
 
     判定は`running_places`と同じヘルパーの`RUNNING`の応答に任せ、上限は画面の照会と同じ数秒とする。
-    応答しない・読めないホストはどちらもNone（確かめていない）とし、稼働していないことと区別する。  pyfltr: allow-comment
+    応答しない・読めないホストは確かめていないとし、稼働していないことと区別する。  pyfltr: allow-comment
     """
     call = sessions_remote.default_ssh_runner if runner is None else runner
 
-    async def one(host: str) -> tuple[bool | None, str | None]:
+    async def one(host: str) -> Answer:
         try:
             data = json.loads(await call(host, RUNNING, cli_argv(RUNNING, {})))
         except Exception as error:  # noqa: BLE001
             logger.debug("process-loopのスーパーバイザーの単発照会に失敗 host=%s: %s", host, error)
-            return None, None
+            return Answer()
         if not isinstance(data, dict) or not isinstance(running := data.get("running"), bool) or "read_failure" in data:
-            return None, None
-        name = data.get("place")
-        return running, name if isinstance(name, str) else None
+            return Answer()
+        return Answer(running, *(value if isinstance(value := data.get(key), str) else None for key in ("place", "system")))
 
-    async def gather() -> list[tuple[bool | None, str | None]]:
+    async def gather() -> list[Answer]:
         return list(await asyncio.gather(*(one(host) for host in hosts)))
 
     return dict(zip(hosts, asyncio.run(gather()), strict=True))
@@ -156,7 +165,7 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
         directives = loop_judgment.directives(root)
         return {"kept": kept, "directives": directives}
     if op == RUNNING:
-        return {"running": state_file.is_running(root), "place": str(place.current())}
+        return {"running": state_file.is_running(root), "place": str(here := place.current()), "system": here.system}
     if op == STATUS:
         return {"status": _collect(float(args["at"]), args.get("previous"))}
     if op == TRANSCRIPT:

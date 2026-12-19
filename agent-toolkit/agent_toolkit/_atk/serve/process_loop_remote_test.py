@@ -213,8 +213,10 @@ def test_remote_helper_answers_the_process_loop_operations(
     assert helper.main() == 0
     single = json.loads(typing.cast(io.StringIO, sys.stdout).getvalue())
 
-    assert response == {"type": "response", "id": 7, "ok": True, "running": True, "place": str(place.current())}
-    assert single == {"running": True, "place": str(place.current())}
+    here = place.current()
+    answer = {"running": True, "place": str(here), "system": here.system}
+    assert response == {"type": "response", "id": 7, "ok": True, **answer}
+    assert single == answer
     assert not capsys.readouterr().err
 
 
@@ -289,8 +291,9 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
 
     result = process_loop_remote.query_running(["busy", "idle", "down", "failed"], runner)
 
-    here = str(place.current())
-    assert result == {"busy": (True, here), "idle": (False, here), "down": (None, None), "failed": (None, None)}
+    here = (str(place.current()), place.current().system)
+    nothing = (None, None, None)
+    assert result == {"busy": (True, *here), "idle": (False, *here), "down": nothing, "failed": nothing}
     assert {(op, tuple(argv)) for _, op, argv in asked} == {(process_loop_remote.RUNNING, ())}
 
 

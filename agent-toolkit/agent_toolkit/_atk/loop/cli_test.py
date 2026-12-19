@@ -26,9 +26,10 @@ def _status(
     """手元の稼働とremote_hostsの照会の応答を与え、照会したホストの記録を返す。  pyfltr: allow-comment"""
     asked: list[tuple[str, ...]] = []
 
-    def query(hosts: tuple[str, ...]) -> dict[str, tuple[bool | None, str | None]]:
+    def query(hosts: tuple[str, ...]) -> dict[str, process_loop_remote.Answer]:
         asked.append(tuple(hosts))
-        return {host: (answers[host], None if answers[host] is None else (names or {}).get(host, host)) for host in hosts}
+        given = {host: None if answers[host] is None else (names or {}).get(host, host) for host in hosts}
+        return {host: process_loop_remote.Answer(answers[host], name) for host, name in given.items()}
 
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
     monkeypatch.setattr(service, "status_line", lambda: None)

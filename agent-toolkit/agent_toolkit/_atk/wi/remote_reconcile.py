@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
+from agent_toolkit._atk.loop import place_status as _place_status
 from agent_toolkit._atk.wi import lease as _lease
 
 REMOTE_OPERATION = "atk wi list --count"
@@ -36,10 +37,22 @@ def other_host_items(
     return owners
 
 
-def match_hosts(owners: Iterable[_place.Place], remote_hosts: Iterable[str]) -> dict[_place.Place, str | None]:
-    """所有者の場所ごとに、接続に使う`remote_hosts`の値を返す。対応する値がなければNone。  pyfltr: allow-comment"""
-    entries = list(remote_hosts)
-    return {owner: next((entry for entry in entries if _place.addressed(entry, owner)), None) for owner in owners}
+def match_hosts(
+    owners: Iterable[_place.Place], remote_hosts: Iterable[str]
+) -> dict[_place.Place, list[_place_status.RemoteState]]:
+    """所有者の場所ごとに、照合を頼む接続先を返す。当たる接続先がなければ空。  pyfltr: allow-comment
+
+    `remote_hosts`の値はSSHの別名のことがあり、同じPCのWindowsとWSLは同じ名前を名乗るため、接続先へ照会し、
+    相手が名乗った名前とOSの種類で当てる。旧版の記録などで1つに決まらなければ、当たる全ての接続先へ頼む。
+    応答した接続先に当たらなければ、応答しない接続先を`remote_hosts`の値で当てる。
+    """
+    states = _place_status.remote_states(list(remote_hosts))
+    answered = [state for state in states if state.state != _place_status.UNANSWERED]
+    silent = [state for state in states if state.state == _place_status.UNANSWERED]
+    return {
+        owner: [state for state in answered if state.at(owner)] or [state for state in silent if state.at(owner)]
+        for owner in owners
+    }
 
 
 def _default_runner(host: str, operation: str, timeout: int) -> subprocess.CompletedProcess[bytes]:
@@ -69,20 +82,23 @@ def cmd_reconcile_remote(
         return 1
     failed: list[str] = []
     done: list[str] = []
-    for owner, entry in match_hosts(owners, remote_hosts).items():
+    for owner, states in match_hosts(owners, remote_hosts).items():
         names = "、".join(owners[owner])
-        if entry is None:
-            failed.append(f"{owner}（{names}）: remote_hostsに対応する接続先が無い")
-            continue
-        try:
-            result = runner(entry, REMOTE_OPERATION, TIMEOUT_SECONDS)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            failed.append(f"{owner}（{names}）: {entry}で照合を実行できない（{type(error).__name__}: {error}）")
-            continue
-        if result.returncode != 0:
-            failed.append(f"{owner}（{names}）: {entry}の`{REMOTE_OPERATION}`が終了コード{result.returncode}で失敗した")
-            continue
-        done.append(f"{owner}（{entry}）")
+        if not states:
+            failed.append(f"{owner}（{names}）: 応答した接続先の場所にも、応答しない接続先のremote_hostsの値にも当たらない")
+        for state in states:
+            where = f"{owner}（{names}）: {state.host}"
+            try:
+                result = runner(state.host, REMOTE_OPERATION, TIMEOUT_SECONDS)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                failed.append(f"{where}で照合を実行できない（{type(error).__name__}: {error}）")
+                continue
+            if result.returncode != 0:
+                failed.append(f"{where}の`{REMOTE_OPERATION}`が終了コード{result.returncode}で失敗した")
+            elif state.state == _place_status.UNANSWERED:
+                failed.append(f"{where}で照合したが、稼働の照会に応答せず、所有者の場所かは確かめていない")
+            else:
+                done.append(f"{owner}（{state.host}）")
     if done:
         _outcome.report_success(
             f"所有者のホストで照合した: {'、'.join(done)}。所有者が終わっていた項目は、そのホストがinboxへ戻した"
@@ -90,7 +106,7 @@ def cmd_reconcile_remote(
         )
     if failed:
         _outcome.report_failure(
-            "所有者のホストで照合できなかった項目は戻していない: " + "；".join(failed),
+            "所有者の場所で照合できたと確かめられない（このホストからは戻していない）: " + "；".join(failed),
             next_action="接続先とremote_hostsの設定を確かめて再実行する。届かない間は戻さずに待つ",
         )
         return 1

@@ -30,6 +30,12 @@ class RemoteState:
     name: str
     """`tell --to`に渡せる場所の名前。相手が名乗った名前で、応答しなければ`host`と同じ。  pyfltr: allow-comment"""
     state: str
+    system: str | None = None
+    """相手のOSの種類。応答しないか、応答に無ければNone。  pyfltr: allow-comment"""
+
+    def at(self, other: place.Place) -> bool:
+        """`other`の場所か。どちらかにOSの種類が無ければ、名前だけで比べる。  pyfltr: allow-comment"""
+        return place.addressed(self.name, other) and (None in (self.system, other.system) or self.system == other.system)
 
     @property
     def label(self) -> str:
@@ -81,8 +87,8 @@ def remote_states(hosts: Sequence[str] | None = None) -> list[RemoteState]:
         return []
     labels = {True: RUNNING, False: STOPPED, None: UNANSWERED}
     return [
-        RemoteState(host, name or host, labels[running])
-        for host, (running, name) in process_loop_remote.query_running(hosts).items()
+        RemoteState(host, answer.name or host, labels[answer.running], answer.system)
+        for host, answer in process_loop_remote.query_running(hosts).items()
     ]
 
 
