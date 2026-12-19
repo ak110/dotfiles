@@ -101,7 +101,7 @@ def independent_api_auth(provider: dict[str, Any]) -> bool:
     return codex_connection.independent_api_auth(provider, runtime_environment.environment())
 
 
-def _entry_kind(entry: tuple[str, str]) -> str:
+def _entry_kind(entry: tuple[connection_limit.ConnectionKind, str]) -> connection_limit.ConnectionKind:
     return entry[0]
 
 
@@ -131,7 +131,7 @@ async def select(
     cwd: str,
     *,
     primary: str | None = None,
-    role: str = "delegate",
+    role: config_resolution.ConnectionRole = "delegate",
     client: Any = None,
     recovery_windows: bool = False,
     project_allocation: bool = False,
@@ -199,7 +199,7 @@ async def select(
             auth_observed_at,
         )
 
-    def usable(kind: str, candidate: str) -> bool | None:
+    def usable(kind: connection_limit.ConnectionKind, candidate: str) -> bool | None:
         if kind == "subscription":
             if not requires_subscription(candidate):
                 return False

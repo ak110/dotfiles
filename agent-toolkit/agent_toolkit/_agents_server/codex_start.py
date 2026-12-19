@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import (
     codex_auto_reset,
     codex_providers,
     codex_resume_state,
+    codex_types,
     session_identity,
     shared_roots,
 )
@@ -35,7 +36,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd, validate_model_effort, validate_prompt
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, initialize_turn
-from agent_toolkit._atk import codex_connection
+from agent_toolkit._atk import codex_connection, config_resolution
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.usage_limit_policy import should_wait
 from agent_toolkit._common import connection_limit, display_time, startup_features, usage_observation, usage_settings
@@ -49,7 +50,7 @@ _RECOVERY_OBSERVATION_MAX_AGE = 60.0
 
 def _quota_origin(
     client: JsonRpcProcess, provider: str | None, resets_at: int | None, limit_type: str | None
-) -> dict[str, Any] | None:
+) -> codex_types.CurrentQuotaOrigin | None:
     binding = getattr(client, "quota_binding", None)
     if (
         limit_type not in ("seven_day", "five_hour")
@@ -72,7 +73,7 @@ def _quota_origin(
     }
 
 
-def _same_recovered_quota(origin: dict[str, Any], latest: dict[str, Any]) -> bool:
+def _same_recovered_quota(origin: codex_types.QuotaOrigin, latest: codex_types.QuotaOrigin) -> bool:
     if any(origin[key] != latest[key] for key in ("provider", "account", "contract", "weekly_id")):
         return False
     old_reset, new_reset = origin["resets_at"], latest["resets_at"]
@@ -80,7 +81,7 @@ def _same_recovered_quota(origin: dict[str, Any], latest: dict[str, Any]) -> boo
     return observed > origin["observed_at"] and codex_providers.same_or_next_window(old_reset, new_reset, observed)
 
 
-def _observed_quota_recovered(origin: dict[str, Any], now: float) -> bool:
+def _observed_quota_recovered(origin: codex_types.QuotaOrigin, now: float) -> bool:
     account, contract, weekly_id = (origin[key] for key in ("account", "contract", "weekly_id"))
     short_id = "codex:primary" if weekly_id == "codex:secondary" else "codex:secondary"
     windows, metadata = usage_observation.read_codex_quota(
@@ -103,11 +104,13 @@ def _observed_quota_recovered(origin: dict[str, Any], now: float) -> bool:
     ):
         return False
     window = short if origin.get("limit_type") == "five_hour" else weekly
-    return _same_recovered_quota(origin, {**origin, "resets_at": window.resets_at, "observed_at": window.observed_at})
+    return window.resets_at is not None and _same_recovered_quota(
+        origin, {**origin, "resets_at": window.resets_at, "observed_at": window.observed_at}
+    )
 
 
 class CodexQuotaUnavailable(StartCandidateUnavailable):
-    def __init__(self, reason: str, next_action: str, origin: dict[str, Any] | None) -> None:
+    def __init__(self, reason: str, next_action: str, origin: codex_types.CurrentQuotaOrigin | None) -> None:
         super().__init__(reason, next_action=next_action)
         self.origin = origin
 
@@ -118,7 +121,7 @@ class CodexStartMixin:
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
 
-    def session_quota_origin(self: CodexManager, session: SessionState) -> dict[str, Any] | None:
+    def session_quota_origin(self: CodexManager, session: SessionState) -> codex_types.CurrentQuotaOrigin | None:
         client = self._owned_client(session)
         window = session.error.get("usageLimit") if isinstance(session.error, dict) else None
         if client is None or not isinstance(window, dict) or window.get("type") not in ("seven_day", "five_hour"):
@@ -133,7 +136,7 @@ class CodexStartMixin:
         return _quota_origin(client, session.codex_subscription_provider, resets_at, window["type"])
 
     async def recovered_quota(
-        self: CodexManager, origin: dict[str, Any], cwd: str, launch_kind: LaunchKind, model_type: str
+        self: CodexManager, origin: codex_types.QuotaOrigin, cwd: str, launch_kind: LaunchKind, model_type: str
     ) -> bool:
         if not codex_providers.has_provider_configuration():
             return False
@@ -260,11 +263,11 @@ class CodexStartMixin:
         model: str | None,
         launch_kind: LaunchKind,
         *,
-        role: str = "delegate",
+        role: config_resolution.ConnectionRole = "delegate",
         stage: str | None = None,
         effort: str | None = None,
-    ) -> tuple[dict[str, Any], codex_providers.ProviderSelection | None, set[str], str | None, str | None]:
-        params: dict[str, Any] = {
+    ) -> tuple[codex_types.StartedThread, codex_providers.ProviderSelection | None, set[str], str | None, str | None]:
+        start_params: codex_types.StartParams = {
             "cwd": cwd,
             # Codexが承認を要すると判定するコマンドは拒否され、PermissionRequest hookは呼ばれない。
             # 委譲先の標準手順は承認を要しない操作で構成し、ホストの権限制約を維持する。
@@ -272,12 +275,12 @@ class CodexStartMixin:
             "sandbox": "danger-full-access",
         }
         if model is not None:
-            params["model"] = model
+            start_params["model"] = model
         profile = startup_features.effective(launch_kind)
         config, owner_session_id, writer_session_id = self._thread_config(lightweight=profile == "lightweight", client=client)
         if launch_kind == "explore" and profile == "lightweight":
             config = await run_file_operation(self._explore_config, config)
-        params["config"] = config
+        params: dict[str, Any] = {**start_params, "config": config}
         if profile != "full":
             params = startup_features.codex_thread_config(params)
         params.update(await run_file_operation(codex_instruction_fields, launch_kind))
@@ -407,7 +410,13 @@ class CodexStartMixin:
         thread = thread_response.get("thread")
         if not isinstance(thread, dict) or not isinstance(thread.get("id"), str) or not thread["id"]:
             raise AppServerError("thread/start returned no thread.id")
-        return thread_response, selection, attempted, owner_session_id, writer_session_id
+        return (
+            typing.cast(codex_types.StartedThread, thread_response),
+            selection,
+            attempted,
+            owner_session_id,
+            writer_session_id,
+        )
 
     async def resume(
         self: CodexManager,

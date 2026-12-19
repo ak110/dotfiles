@@ -11,6 +11,7 @@ from typing import Any
 from agent_toolkit._agents_server import session_errors
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES
 from agent_toolkit._common import diagnostic_redaction
+from agent_toolkit._common.status_reader import EndStatus
 
 DEFAULT_WAIT_TIMEOUT = 300.0
 
@@ -130,7 +131,7 @@ def _client_pid(client: Any) -> int | None:
     return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
 
 
-def _public_turn_status(status: Any) -> str:
+def _public_turn_status(status: Any) -> typing.Literal["running"] | EndStatus:
     if status == "inProgress":
         return "running"
     if status in TERMINAL_STATUSES:

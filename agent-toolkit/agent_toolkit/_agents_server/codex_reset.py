@@ -8,7 +8,7 @@ import time
 import typing
 from typing import Any
 
-from agent_toolkit._agents_server import codex_auto_reset, codex_providers, resume_waits, turn_state
+from agent_toolkit._agents_server import codex_auto_reset, codex_providers, codex_types, resume_waits, turn_state
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, local_now
 from agent_toolkit._atk import usage_refresh
@@ -172,7 +172,10 @@ class CodexResetMixin:
         task.add_done_callback(self._background_tasks.discard)
 
     async def _release_on_early_recovery(
-        self: CodexManager, session: SessionState, hold: turn_state.UsageLimitWait, origin: dict[str, Any] | None
+        self: CodexManager,
+        session: SessionState,
+        hold: turn_state.UsageLimitWait,
+        origin: codex_types.CurrentQuotaOrigin | None,
     ) -> None:
         client = self._owned_client(session)
         if client is None or not hasattr(client, "request_quota"):

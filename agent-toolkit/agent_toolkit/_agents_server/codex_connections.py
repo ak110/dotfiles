@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     api_credits,
     codex_providers,
     codex_resume_state,
+    codex_types,
     configured_model,
     resume_waits,
     shared_roots,
@@ -191,7 +192,7 @@ class CodexConnectionsMixin:
             subscription = selection.subscription
         elif not codex_providers.has_provider_configuration() and target == "openai":
             subscription = True
-        resume_params: dict[str, Any] = {
+        resume_params: codex_types.ResumeParams = {
             "threadId": session.session_id,
             "cwd": session.cwd,
             "approvalPolicy": "never",
@@ -217,13 +218,13 @@ class CodexConnectionsMixin:
         owner_session_id = self._root_session_id
         if owner_session_id is not None:
             writer_session_id = writer_session_id or uuid.uuid4().hex
-            config.update(self._agents_server_config(owner_session_id, writer_session_id, client))
+            config["mcp_servers"] = self._agents_server_config(owner_session_id, writer_session_id, client)["mcp_servers"]
         if session.launch_kind == "explore" and profile == "lightweight":
             config = await run_file_operation(self._explore_config, config)
         resume_params["config"] = config
         if profile != "full":
-            resume_params = startup_features.codex_thread_config(resume_params)
-        resume_params.update(await run_file_operation(codex_instruction_fields, session.launch_kind))
+            resume_params = typing.cast(codex_types.ResumeParams, startup_features.codex_thread_config(dict(resume_params)))
+        resume_params = {**resume_params, **await run_file_operation(codex_instruction_fields, session.launch_kind)}
         if owner_session_id is not None and writer_session_id is not None:
             await run_file_operation(shared_roots.write_host_alias, owner_session_id, writer_session_id, session.session_id)
         resume_response = await self._request_thread_resume(client, resume_params, decision=decision)
@@ -290,7 +291,7 @@ class CodexConnectionsMixin:
         await self._notify_waiters()
 
     async def _request_thread_resume(
-        self: CodexManager, client: Any, params: dict[str, Any], *, decision: codex_fast_mode.FastTier | None = None
+        self: CodexManager, client: Any, params: codex_types.ResumeParams, *, decision: codex_fast_mode.FastTier | None = None
     ) -> dict[str, Any]:
         """unsubscribe後の閉鎖と再開が競合した場合だけ、閉鎖通知を待って再送する。"""
         if "baseInstructions" not in params:
@@ -300,7 +301,12 @@ class CodexConnectionsMixin:
             if decision is None:
                 return await client.request("thread/resume", params)
             return await _send_with_service_tier(
-                client, "thread/resume", params, decision, provider=params.get("modelProvider"), record_start=True
+                client,
+                "thread/resume",
+                typing.cast(dict[str, Any], params),
+                decision,
+                provider=params.get("modelProvider"),
+                record_start=True,
             )
 
         thread_id = params["threadId"]
