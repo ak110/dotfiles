@@ -116,11 +116,9 @@ function showPlaces(places, host) {
 }
 
 function selectPlace(host) {
-  if (host === (selectedPlace ?? wantedHost)) return;
+  if (host === (selectedPlace ?? wantedHost) && (statusPending || host === wantedHost)) return;
+  // pyfltr: allow-comment 押下表示は状況の応答を受けた時に、発話と介入の宛先と一緒に切り替える。
   selectedPlace = host;
-  for (const button of document.getElementById("process-loop-places").children) {
-    button.setAttribute("aria-pressed", String(button.dataset.host === host));
-  }
   if (statusPending) statusChanged = true;
   else void refreshStatus();
 }
@@ -421,9 +419,10 @@ async function refreshStatus() {
     void refreshDirectives(host);
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
-    // pyfltr: allow-comment 状況欄のホストが分からない間は、古いホストに合わせず、サーバーが選んだホストの発話を採る。
+    if (requested !== selectedPlace) return;
     showSampleTime(true);
-    wantedHost = null;
+    // pyfltr: allow-comment 場所の一覧が残る間は、選択表示と違う場所の発話を採らない。
+    if (!placeNames.size) wantedHost = null;
     reportRequest?.abort();
     reportUnavailable();
     directivesRequest?.abort();

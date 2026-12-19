@@ -424,8 +424,31 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         # pyfltr: allow-comment 表示中の場所は、色だけでなく下線の有無でも見分けられる。
         marks = await places.get_by_role("button").evaluate_all("nodes => nodes.map(n => getComputedStyle(n).boxShadow)")
         assert marks[0] != "none" and marks[1] == "none"
-        await places.get_by_role("button", name="stheno").press("Enter")
-        await expect(places.get_by_role("button", name="stheno")).to_be_focused()
+        release = asyncio.Event()
+
+        async def fail_switch(route: playwright.async_api.Route) -> None:
+            await release.wait()
+            await route.fulfill(status=503)
+
+        target = places.get_by_role("button", name="stheno")
+        status_url = "**/api/process-loop/status?place=stheno"
+        await page.route(status_url, fail_switch)
+        try:
+            async with page.expect_request(status_url):
+                await target.press("Enter")
+            await expect(target).to_be_focused()
+            await shows("aki@euryale", "動作中")
+            await page.locator("#process-loop-intervene > summary").click()
+            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: aki@euryale")
+            release.set()
+            await expect(page.locator("#process-loop-status-at")).to_contain_text("前回集計")
+            await expect(target).to_have_attribute("aria-pressed", "false")
+            await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])
+        finally:
+            release.set()
+            await page.unroute(status_url, fail_switch)
+        await target.press("Enter")
+        await expect(target).to_be_focused()
         await shows("stheno", "待機中")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-{width}.png")
