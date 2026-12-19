@@ -1,3 +1,4 @@
+import argparse
 import datetime
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import pytest
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.entry_index import EntryIndex
-from agent_toolkit._atk.wi import add_drafts, entries, filenames, frontmatter, readiness
+from agent_toolkit._atk.wi import add_drafts, alerts, entries, filenames, frontmatter, listing, readiness
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import ActionableError
@@ -124,3 +125,52 @@ def test_draft_retry_without_body(tmp_path: Path, fingerprinted: bool, capsys: p
         assert add_drafts.registered_retries(notes) == {"same": _ID}
         assert add_drafts.registered_filename(notes, "a") == _ID
         assert filenames.existing_entry_filenames(notes) == {_ID}
+
+
+@pytest.mark.parametrize("state", ["adopted", "rejected"])
+@pytest.mark.parametrize("kind", ["awi", "uwi"])
+def test_submission_history(tmp_path: Path, state: str, kind: str) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    metadata: dict[str, object] = {
+        "target_repo": _REPO,
+        "type": kind,
+        "state": state,
+        "alert_keys": "ongoing,other",
+        "github_source": "issue:10",
+    }
+    path = _store(notes, _ID, metadata, "# 通知\n")
+    for archived in (False, True):
+        if archived:
+            ledger = _archive(notes, path, metadata)
+            ledger.write_bytes(
+                ledger.read_bytes().replace(git_repository.git_output(notes, "rev-parse", "HEAD^").encode(), b"0" * 40)
+            )
+        assert alerts.existing_alert_keys(notes, _REPO) == ({"ongoing", "other"} if kind == "awi" else set())
+        assert alerts.existing_github_sources(notes, _REPO) == {"issue:10"}
+        assert alerts.existing_github_sources(notes, _REPO, entry_type="awi") == ({"issue:10"} if kind == "awi" else set())
+        assert not alerts.existing_github_sources(notes, _REPO + "2")
+        assert not alerts.existing_alert_keys(notes, _REPO + "2")
+
+
+@pytest.mark.parametrize("state", ["adopted", "rejected"])
+def test_staleness_history(tmp_path: Path, state: str, capsys: pytest.CaptureFixture[str]) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    metadata: dict[str, object] = {"target_repo": _REPO, "type": "awi", "state": state}
+    path = _store(notes, _ID, metadata, "# 通知\n")
+    active = _store(notes, "20260403-000000-001.md", dict(metadata, state="inbox"), "# 依頼\n")
+    args = argparse.Namespace(target_repo=[_REPO], status=["all"])
+    names = [_ID, active.name]
+    listing._print_named_staleness(args, notes, names)
+    expected = capsys.readouterr().out
+    assert all(name in expected for name in names)
+    ledger = _archive(notes, path, metadata)
+    listing._print_named_staleness(args, notes, names)
+    assert capsys.readouterr().out == expected
+    with pytest.raises(ActionableError, match="見つからない"):
+        listing._print_named_staleness(args, notes, ["20260404-000000-001.md"])
+    with pytest.raises(ActionableError, match="対象リポジトリ"):
+        listing._print_named_staleness(argparse.Namespace(target_repo=[_REPO + "2"], status=["all"]), notes, names)
+    ledger.write_bytes(ledger.read_bytes().replace(git_repository.git_output(notes, "rev-parse", "HEAD^").encode(), b"0" * 40))
+    listing._print_named_staleness(args, notes, [active.name])
+    with pytest.raises(ActionableError, match="退避済み"):
+        listing._print_named_staleness(args, notes, names)

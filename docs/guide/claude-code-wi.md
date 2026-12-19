@@ -187,10 +187,11 @@ atk wi answer <UWIファイル名> '<回答本文>'
 2. 全環境の対応を確認したら、1か所のprivate-notesで `wi-archive/enabled-v1` に `v1` の1行を保存し、そのファイルをcommitして共有する。
    このファイルを削除して共有すると以後の退避を止められる。すでに退避したWIは旧版から読めない。
 
-退避後も上の検索コマンドや `atk wi show <WIのファイル名>` で本文を読める。添付の場所は変わらない。
+退避後は対象リポジトリの作業ツリーで `atk wi grep --summary-only --state=all <検索語>` でファイル名と状態を調べ、`atk wi show <WIのファイル名>` で本文を読む。添付の場所は変わらない。
 履歴不足を通知されたら、private-notesで `git fetch`（浅い複製なら `git fetch --unshallow`）を実行する。
 手動で調べる場合は `wi-archive/YYYYMM.json`（採番月）のファイル名に対応する `commit` と `path` を使い、`git show <commit>:<path>` で読む。
-再開には手動でファイルを複製せず、`atk wi return-to-inbox <WIのファイル名>` を使う。同じ名前で本文が戻り、台帳からその項目が消える。
+再開には手動でファイルを複製せず、採用済みなら `atk wi return-to-inbox --state=adopted <WIのファイル名>`、不採用なら `atk wi return-to-inbox --state=rejected <WIのファイル名>` を使う。
+最後の処理結果を除いた本文が同じ名前でinboxへ戻り、台帳からその項目が消える。
 
 ## 処理対象と検証OS
 
