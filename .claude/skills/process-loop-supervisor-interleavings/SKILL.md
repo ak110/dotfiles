@@ -89,7 +89,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     定期の伝言と同じ送信にまとめる場合も、滞留の知らせを含む送信は配送IDを保存する。
     再起動後は最初に受理を照会する。
     成否が不明な場合は同じ配送IDの予約に従って再提出し、受理の前後の中断を合成試験で区別する。
-    観測の途絶、再起動、前倒しの再試行と重複抑止は \`merge_wait_test.py\` と \`supervisor_commands_test.py\` の合成時刻で確かめる。
+    観測の途絶、再起動、前倒しの再試行と重複抑止は `merge_wait_test.py` と `supervisor_commands_test.py` の合成時刻で確かめる。
     キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
     配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
     仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
