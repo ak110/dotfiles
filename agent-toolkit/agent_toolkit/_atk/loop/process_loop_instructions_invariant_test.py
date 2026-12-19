@@ -13,8 +13,8 @@ import re
 import shlex
 
 from agent_toolkit import atk
+from agent_toolkit._atk.loop import periodic_notices, supervisor_inbox, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_inbox, supervisor_lines
 
 _SKILLS = sorted((pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-loop").rglob("*.md"))
 
@@ -72,3 +72,13 @@ def test_phase_headings_match_the_lane_role() -> None:
     role = pathlib.Path(__file__).resolve().parents[3] / "skills" / "delegate" / "roles" / "exec.subagent.md"
     line = next(line for line in role.read_text(encoding="utf-8").splitlines() if "相の見出し（" in line)
     assert set(re.findall(r"`([^`]+完了)`", line)) == supervisor_inbox.PHASE_HEADINGS
+
+
+def test_periodic_notice_references_resolve() -> None:
+    skills = pathlib.Path(__file__).resolve().parents[3] / "skills"
+    for key, (_, action) in periodic_notices.NOTICES.items():
+        for target, heading in re.findall(r"([a-z][a-z0-9./_-]+)(?:の)?「([^」]+)」", action):
+            path = skills / target if target.endswith(".md") else skills / target / "SKILL.md"
+            assert path.is_file(), (key, path)
+            headings = re.findall(r"^#+ (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE)
+            assert heading in headings, (key, path, heading)

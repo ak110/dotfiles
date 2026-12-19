@@ -270,7 +270,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk wi process-loop judgment": {
         "summary": "画面の概要に点検報告を残す、または判断を記録・取消する",
         "description": "現在のオーケストレーターが、レーンを増やさない理由と、交代の後も有効な判断を記録する。reportでは画面の概要に点検報告を記録する。通知UWIは作らない。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、交代の後も有効な判断を交代の理由によらず後任へ渡す。\n利用場面: オーケストレーターがレーンを増やさないと決めたとき、稼働中のレーンへの指示を改めたか複数のレーンに交代の後も有効な判断を決めたとき（directive）、選定の候補を割り当てなかったとき（selection）。\n対象と出力: reportは同じ会話・点検秒で置き換え、直近20件を残す（--clear不可）。次のリリースのWI一覧を自動で添え、点検報告の実施時刻も記録する。`lane-reason`と`directive`は、process-loopの状態ディレクトリの`judgment.json`の指定した欄へ300文字以内の本文で書く。`lane-reason`は記録を置き換え、記録時点のレーン一覧も残す。`directive`は置き換えずに1件を足して`dir-<番号>`のIDを示し（10件まで）、`--replace <ID>`を併せると記録中の1件を外して新しいIDの判断を足す処理を1回の書き込みで行い（件数は変わらないため10件でも使える。現行のIDと本文は`process-loop status`の`記録:`が示すディレクトリの`judgment.json`にある）、スーパーバイザーが後任を起動するときに作業契約`contract.md`の「有効なオーケストレーターの判断」の節へ載せる。`selection`は、WIのファイル名をキー、60文字以内で改行のない判断を値とするJSONオブジェクトを`--file`で受け取り、複数件を1回で`selection.json`へ記録する（空の値はその1件を消す）。最後に出した`atk wi process-loop candidates`の表にないWIが1件でもあれば、何も記録しない。判断は次の表に載り、後任の作業契約には載せない。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `lane-reason`は`--clear`で記録を取り消す。`directive`は`--clear --id <ID>`で1件を外す。`selection`は、取り消すWIの値を空にした`--file`で消す。`--replace`が失敗したときは記録を変えない。",
-        "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
+        "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '着手できる未割当が5件なので、稼働中のレーンへ加えた'\n"
         "  atk wi process-loop judgment report --checked-at 2026-12-11T13:00:00+09:00 --file report.md\n"
         "  atk wi process-loop judgment lane-reason --clear\n"
         "  atk wi process-loop judgment directive --text 'lane-13: 起動指示の候補CIの条件を取り消す（外す条件: lane-13の統合）'\n"

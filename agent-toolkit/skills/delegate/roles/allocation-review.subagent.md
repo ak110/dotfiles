@@ -12,7 +12,7 @@ writes_worktree: false
 ## 手順
 
 1. `atk config allocation claim`で所有と`snapshot`を取得する（所有できなければ終了）。
-2. 5時間枠有無・週枠残量・従量予算・進行中WIから`limits`と`concurrency`および工程別`candidates`順を決める。
+2. `agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従い、5時間枠の有無・週枠残量・従量予算・進行中WIから`limits`と`concurrency`および工程別`candidates`順を決める。
 3. Codexリセット権の自動使用許可アカウントでは、`pacing`・仕事量・`codex_global_resets`から上限行使か温存（`reset_hold`に`account`と`window_end`を設定）を選び理由を`reason`へ記す。
 4. `atk config allocation commit --decision-file <パス>`で保存して反映を確かめる。
 

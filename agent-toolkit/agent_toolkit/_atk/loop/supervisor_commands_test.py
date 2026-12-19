@@ -204,7 +204,7 @@ def test_threshold_triggers_one_fresh_recheck_even_with_routine_queue_waiting(
     assert _done(tmp_path)["queue"] == boundary
 
 
-def test_a_gap_does_not_expedite_a_stale_merge_wait(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_a_gap_keeps_the_wait_and_confirms_it_before_the_notice(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ready = {"20261217-090000-001.md": "merge/a"}
     ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
@@ -212,10 +212,35 @@ def test_a_gap_does_not_expedite_a_stale_merge_wait(tmp_path: pathlib.Path, ops:
     supervisor.step(_DUE + 1, "gen-1")
     after = _DUE + 2 * periodic.INTERVAL_SECONDS + 5
     periodic.record_command(tmp_path / "supervisor", "queue", after - 1)
+    ops.results["queue"] = CommandResult(False, merge_wait={"at": after, "entries": ready})
     supervisor.step(after, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 1
-    assert not any(item.get("merge_wait") for item in supervisor.state.pending)
+    assert len(_started_keys(ops, "queue")) == 2
+    assert not any(item.get("merge_wait") for item in supervisor.state.pending), "今のキューを確かめる前には知らせない"
+    supervisor.step(after + 1, "gen-1")
+    assert supervisor.state.merge_wait is not None
+    (row,) = supervisor.state.merge_wait["entries"].values()
+    assert row["since"] == _DUE and row["notified"]
     assert ops.status[orchestrator] == "running"
+
+
+def test_failed_queries_keep_the_wait_without_repeating_the_recheck(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    ready = {"20261217-090000-001.md": "merge/a"}
+    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
+    supervisor.step(_DUE, "gen-1")
+    supervisor.step(_DUE + 1, "gen-1")
+    ops.results["queue"] = CommandResult(False, "WIキューのロックで照会を見送った")
+    boundary = _DUE + periodic.INTERVAL_SECONDS
+    for second in range(0, 600, 30):
+        supervisor.step(boundary + second, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 2, "失敗が続く間に照会を繰り返さない"
+    recovered = boundary + periodic.INTERVAL_SECONDS
+    ops.results["queue"] = CommandResult(False, merge_wait={"at": recovered, "entries": ready})
+    supervisor.step(recovered, "gen-1")
+    supervisor.step(recovered + 1, "gen-1")
+    assert supervisor.state.merge_wait is not None
+    (row,) = supervisor.state.merge_wait["entries"].values()
+    assert row["since"] == _DUE and row["notified"]
 
 
 def test_a_lost_merge_recheck_uses_the_normal_bounded_retry(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -234,7 +259,7 @@ def test_a_lost_merge_recheck_uses_the_normal_bounded_retry(tmp_path: pathlib.Pa
     supervisor.step(boundary + 3, "gen-1")
     supervisor.step(boundary + 4, "gen-1")
     assert len(_started_keys(ops, "queue")) == 4
-    assert supervisor.state.merge_wait is None
+    assert supervisor.state.merge_wait is not None and supervisor.state.merge_wait.get("stale")
     assert _done(tmp_path)["queue"] == boundary
     (item,) = [item for item in supervisor.state.pending if item.get("periodic") == "queue"]
     assert item["body"] is not None

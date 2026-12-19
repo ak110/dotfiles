@@ -20,7 +20,16 @@ import pytest
 from agent_toolkit._atk import config_settings, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
-from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, periodic, periodic_commands, report_history, snapshot
+from agent_toolkit._atk.loop import (
+    boot_state,
+    children,
+    dotfiles_update,
+    periodic,
+    periodic_commands,
+    report_history,
+    snapshot,
+    state_file,
+)
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import sync as wi_sync
@@ -692,12 +701,17 @@ def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
     queue.status["repositories"] = [{"target": REPO, "local_ready_inbox": ["committed.md"]}]
     queue.queue["unassigned"]["回答済みUWI"].update(count=1)
     queue.queue["merge_wait_entries"] = {"stale.md": "feat/candidate"}
+    known = {"waiting.md": {"branch": "feat/waiting", "since": context.now - 3600, "notified": True}}
+    (context.directory / state_file.NAME).write_text(
+        json.dumps({"merge_wait": {"at": context.now - 1800, "entries": known}}), encoding="utf-8"
+    )
     queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60)))
     queue.shortfall.append("  - 処理量: 3時間で10件")
     result = queue.run(context, reconcile=int(other_failure))
     assert result.handoff is other_failure
     assert result.merge_wait is None and not result.urgent
     assert "committed.md" in result.text
+    assert "最古 waiting.md、経過 60分0秒（最初の未割当観測から）。今回は照会できず、前回の観測による" in result.text
     assert ("reconcile-remote" in result.text) is other_failure
     for speculative in ("stale.md", "回答済みUWI", "due.md", "3時間で10件"):
         assert speculative not in result.text

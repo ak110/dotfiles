@@ -126,6 +126,10 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 #### 利用枠の配分
 
 `agents_server`が定期起動する`allocation-review`および`allocation-reset-check`が許可枠内で候補順と並行数を調整する。
+5時間枠のある契約では週次のサブスクリプション枠を残さず、5時間枠を使い切る並行数で委譲し、週次枠が尽きて従量課金だけになってから従量課金の週予算に対してペースを配分する。
+5時間枠のない契約ではClaudeの枠を手動利用・オーケストレーター・重要工程に残し、ほかの工程ではClaudeの候補を後ろへ並べる。
+ただし`chores`と`chores_fast`のSonnetとHaikuは後ろへ回さず、`chores`の先頭にSonnetを置く。
+
 着手済み作業の仕上げは`claude_quota_override`で完遂させる。
 5時間枠なし契約でペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除し、終了後に`clear`で戻す。
 
