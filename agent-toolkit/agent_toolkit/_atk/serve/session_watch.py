@@ -20,6 +20,7 @@ import typing
 from agent_toolkit._atk.serve import session_delegations
 from agent_toolkit._atk.session_record_format import CODEX_ROLLOUT_PREFIX, RECORD_SUFFIX, as_text
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
+lazy from agent_toolkit._common import watch_observer
 
 # サブエージェントの記録は同じディレクトリの`*.meta.json`で親子関係を確定するため、その作成と削除も一覧を変える。
 logger = logging.getLogger(__name__)
@@ -638,7 +639,6 @@ class RecordWatch:
 
     def start(self) -> None:
         import watchdog.events
-        import watchdog.observers
 
         watch = self
 
@@ -649,7 +649,7 @@ class RecordWatch:
 
         self._handler = Handler()
         self._event_types = watchdog.events
-        self._observer = watchdog.observers.Observer()
+        self._observer = watch_observer.new_observer()
         try:
             self._schedule_roots()
             self._observer.start()

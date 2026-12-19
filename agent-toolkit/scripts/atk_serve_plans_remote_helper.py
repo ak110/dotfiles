@@ -146,7 +146,7 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
     """
 
     import watchdog.events
-    import watchdog.observers
+    from agent_toolkit._common import watch_observer
 
     # 読み取り由来の`FileOpenedEvent`/`FileClosedNoWriteEvent`は除外し、
     # `FileMovedEvent`はatomic-write rename対応のためdest側も判定対象に含める。
@@ -155,7 +155,6 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
         watchdog.events.FileModifiedEvent,
         watchdog.events.FileDeletedEvent,
         watchdog.events.FileMovedEvent,
-        watchdog.events.FileClosedEvent,
     )
 
     specs = _root_specs()
@@ -236,7 +235,7 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
                 stop_event.set()
                 return
 
-    observer = watchdog.observers.Observer()
+    observer = watch_observer.new_observer()
     scheduled = False
     for spec in specs:
         if not spec.path.is_dir():

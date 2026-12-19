@@ -7,16 +7,16 @@ import pathlib
 import re
 from typing import Any, Literal
 
-from agent_toolkit._common import (
+from agent_toolkit._common import session_layout
+from agent_toolkit._common.process_identity import recorded_processes
+lazy from agent_toolkit._common import (
     agents_generation_index,
     display_time,
     reclaim_records,
     service_alive,
-    session_layout,
     session_registry,
     state_paths,
 )
-from agent_toolkit._common.process_identity import recorded_processes
 
 HEARTBEAT_EXPIRY_SECONDS = 120
 _ACTIVE_STATUSES = frozenset({"starting", "running"})

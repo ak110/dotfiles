@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import watchdog.observers
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers.api import ObservedWatch
@@ -25,7 +24,7 @@ from agent_toolkit._agents_server import load_breakdown, plugin_root
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import host_homes, private_directory, process_tree, service_distribution
+from agent_toolkit._common import host_homes, private_directory, process_tree, service_distribution, watch_observer
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
@@ -339,7 +338,7 @@ class _SharedWatch:
     def _add(self, owner: ClaudePluginReloader, key: _WatchKey) -> None:
         if self._observer is None:
             # 監視先を持たない状態で開始し、監視先ごとの資源確保の失敗をその登録の失敗として受ける。
-            observer = watchdog.observers.Observer()
+            observer = watch_observer.new_observer()
             observer.start()
             self._observer = observer
         entry = self._watches.get(key)
@@ -351,7 +350,9 @@ class _SharedWatch:
             except BaseException:
                 # 開始済みObserverへの登録は、emitterの開始に失敗してもhandlerの対応だけを残す。
                 with contextlib.suppress(KeyError):
-                    self._observer.remove_handler_for_watch(handler, ObservedWatch(str(path), recursive=recursive))
+                    self._observer.remove_handler_for_watch(
+                        handler, ObservedWatch(str(path), recursive=recursive, event_filter=watch_observer.CHANGE_EVENTS)
+                    )
                 raise
             entry = self._watches[key] = (watch, handler)
         entry[1].owners = entry[1].owners | {owner}
