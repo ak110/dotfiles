@@ -17,7 +17,14 @@ import pytest
 from agent_toolkit._agents_server import antigravity, backends, cli_turn, engine_availability, manager_start, session_errors
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state as shared_state
-from agent_toolkit._atk import antigravity_usage, candidate_exclusions, config
+from agent_toolkit._atk import (
+    antigravity_usage,
+    candidate_exclusions,
+    config,
+    config_resolution,
+    config_screen,
+    config_stage_models,
+)
 from agent_toolkit._common import antigravity_cli, quota_failure, unavailable_candidates, usage_observation
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
@@ -238,6 +245,27 @@ async def test_observed_exhausted_agy_group_is_not_started(
         before_reset = datetime.datetime.fromtimestamp(resets_at - 60, datetime.UTC)
         recorded = unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=before_reset)
         assert candidate in recorded, "解除の時刻まで記録を保つ"
+
+
+@pytest.mark.parametrize("action", ["set", "temporary"])
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_exhausted_writing_candidates_do_not_use_the_allocation(monkeypatch, tmp_path, action):
+    now = time.time()
+    _observe_agy(100.0, now + 86400, observed_at=now)
+    value = "agy:claude-sonnet-5-5/medium"
+    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"claude-sonnet-5-5": ["medium"]})
+    monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: "claude:opus/medium")
+    config_screen.update_settings({"action": action, "key": "write_models", "value": value})
+    assert config_resolution.stage_model_candidates("write") == (value, "user" if action == "set" else "temporary")
+    async with _manager_with_fake("claude") as (writer, other):
+        agy = FakeBackend(writer.sessions, "agy", "reply_started")
+        _install_backend(writer, "agy", agy)
+        with pytest.raises(session_errors.CandidatesQuotaExhausted) as refused:
+            await writer.start("write", "文面", str(tmp_path), launch_kind="write")
+        guidance = refused.value.next_action
+        assert "下書き" in guidance and "handoff_from" not in guidance and "起動" not in guidance
+        assert not other.start_calls and not agy.start_calls
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

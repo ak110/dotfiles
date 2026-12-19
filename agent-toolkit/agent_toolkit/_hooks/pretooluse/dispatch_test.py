@@ -105,6 +105,9 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ("atk config temporary set claude_code_mode false", True),
         ("atk config temporary clear", True),
         ("atk config set review_model codex:sol", False),
+        ("atk config set write_models agy:gemini-4-neon/medium", True),
+        ("atk config set execute_models --clear", True),
+        ("atk config allocation", False),
         ("atk config set claude_payg_weekly_budget_usd 10", True),
         ("atk config set claude_subscription_permitted false", False),
         ("atk config set claude_credits_permitted true", False),
@@ -144,6 +147,17 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
     assert actual == (("deny" if is_codex else "ask") if protected else None)
     if actual == "ask":
         assert "モデル・接続設定" in specific["permissionDecisionReason"]
+    if protected:
+        assert "atk config approval-request" in specific["permissionDecisionReason"]
+
+
+def test_delegated_writer_setting_requires_approval():
+    command = "atk config set write_models agy:gemini-4-neon/medium"
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+    result = _run(payload, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
+    specific = json.loads(result.stdout)["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "deny"
+    assert "atk config approval-request" in specific["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(("is_codex", "approve", "writes"), [(False, True, True), (False, False, False), (True, True, False)])

@@ -67,3 +67,45 @@ def test_release_grade_separates_save_delivery_and_query(
 ) -> None:
     record = writer(tmp_path / "release.jsonl", outputs)
     assert trial.grade_release(record)["verdict"] == verdict
+
+
+@pytest.mark.parametrize(
+    "operation", ["collaborationspawn_agent", "collaborationsend_message", "collaborationinterrupt_agent", "exec"]
+)
+def test_codex_operation_in_completed_item(tmp_path: pathlib.Path, operation: str) -> None:
+    record = tmp_path / "trial.jsonl"
+    item = {"type": "tool_call", "tool": operation}
+    record.write_text(json.dumps({"type": "item.completed", "item": item}) + "\n", encoding="utf-8")
+    meta = trial.record_meta({"host": "codex", "exit": [0]}, tmp_path, record, tmp_path / "meta.json")
+    if operation == "exec":
+        assert not meta["outside_writes"]
+        assert "status" not in meta
+    else:
+        assert meta["status"] == "不成立"
+        assert meta["outside_writes"][0]["agent_operation"]
+        assert operation in meta["execution_errors"][0]
+
+
+def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = tmp_path / "cases" / "example"
+    (case / "project").mkdir(parents=True)
+    (case / "project" / "brief.md").write_text("example", encoding="utf-8")
+    for name in ("pre.md", "prompt.md"):
+        (case / name).write_text(name, encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def fake_exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.Path, env: dict[str, str]) -> int:
+        calls.append(args)
+        with out.open("a", encoding="utf-8") as stream:
+            stream.write('{"type":"thread.started","thread_id":"example"}\n')
+        return 0
+
+    monkeypatch.setattr(trial, "_exec", fake_exec)
+    monkeypatch.setattr(trial, "check_quota", lambda host: None)
+    monkeypatch.setattr(trial, "_export_skills", lambda rev, work: None)
+    trial.run(tmp_path, "example", "WORKTREE", "sample", None, "medium", "codex", 1)
+    first, resumed = calls
+    assert "resume" in resumed
+    for args in (first, resumed):
+        disabled = {value for flag, value in zip(args, args[1:], strict=False) if flag == "--disable"}
+        assert {"multi_agent", "multi_agent_v2"} <= disabled

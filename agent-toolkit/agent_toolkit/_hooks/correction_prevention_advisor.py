@@ -39,10 +39,49 @@ def has_prevention_line(text: str) -> bool:
     )
 
 
+def _task_notification(entry: dict) -> bool:
+    attachment = entry.get("attachment")
+    if entry.get("type") == "attachment" and isinstance(attachment, dict):
+        return attachment.get("commandMode") == "task-notification"
+    message = entry.get("message")
+    origin = entry.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") == "task-notification":
+        return True
+    if not entry.get("isMeta") or not isinstance(message, dict):
+        return False
+    content = message.get("content")
+    return isinstance(content, str) and content.startswith("<task-notification>")
+
+
 def _report_texts(final: str, entries: list[dict]) -> Iterable[str]:
     yield final
     for _, _, text in delivered_messages(entries):
         yield text
+    before_notification = False
+    for entry in reversed(entries):
+        kind = entry.get("type")
+        if kind == "attachment":
+            if _task_notification(entry):
+                before_notification = True
+            continue
+        if kind not in {"assistant", "user"}:
+            continue
+        if kind != "assistant":
+            before_notification = _task_notification(entry)
+            continue
+        if not before_notification:
+            continue
+        before_notification = False
+        message = entry.get("message")
+        if not isinstance(message, dict) or message.get("stop_reason") not in (None, "end_turn"):
+            continue
+        content = message.get("content")
+        if isinstance(content, list):
+            blocks = [block for block in content if isinstance(block, dict)]
+            if not any(block.get("type") == "tool_use" for block in blocks):
+                yield "\n".join(
+                    block["text"] for block in blocks if block.get("type") == "text" and isinstance(block.get("text"), str)
+                )
 
 
 def _has_pending_wait(payload: dict, session_id: str, path: str) -> bool:

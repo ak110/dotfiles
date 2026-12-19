@@ -204,7 +204,7 @@ def test_execute_uses_medium_by_default_but_keeps_explicit_candidates(monkeypatc
 def test_family_candidates_track_the_latest_catalog_entry(monkeypatch):
     monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: _cutover(execute="codex:astra/high"))
     # 系列名の解決だけを見るため、既定の系列を補わない。  pyfltr: allow-comment
-    monkeypatch.setattr(config_resolution, "_usable_user_candidates", lambda *_: "")
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda *_: "")
     monkeypatch.setattr(
         codex_models,
         "list_models",
@@ -229,7 +229,16 @@ def test_shared_stage_override_and_precedence(tmp_path, monkeypatch, capsys, sta
     key = f"{stage}_models"
     monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"one": ["high"], "two": ["low"]})
     previous = config_resolution.stage_model_candidates(stage)
+    if stage == "write":
+        assert _main(tmp_path, "config", "set", key, "agy:one/high") == 0
+        with monkeypatch.context() as exhausted:
+            exhausted.setattr(config_resolution, "usable_user_candidates", lambda *_: "")
+            assert config_resolution.stage_model_candidates(stage) == ("agy:one/high", "user")
     for single, missing in (("claude:haiku", "codex"), ("codex:luna", "claude")):
+        if stage == "write":
+            assert _main(tmp_path, "config", "set", key, single) == 0
+            assert config_screen.saved_setting_value(key) == single
+            continue
         assert _main(tmp_path, "config", "set", key, single) == 2
         assert missing in capsys.readouterr().err
         with pytest.raises(ValueError, match=missing):

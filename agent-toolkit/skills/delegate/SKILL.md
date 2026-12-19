@@ -363,7 +363,8 @@ process-loopのオーケストレーターを自動で選ぶときは、Codexを
 
 - 値の確認と変更は`atk config`の各サブコマンド（`--help`）で行う。
 - ペース保護の解除と戻しは本書「利用枠の配分」だけに従い、次の項目の確認と承認の対象にしない。
-- 次の設定の書き換えはユーザーの指示があるときだけ行う: 利用許可、接続、従量課金予算、Code Mode、`account_settings`。
+- 次の設定の書き換えはユーザーの指示があるときだけ行う: 利用許可、接続、従量課金予算、Code Mode、`account_settings`、工程別モデル（`*_models`）の保存値と一時指定。
+  工程別モデルはユーザーが変更を指示した工程だけを変える。
   書き換えに当たる操作は`atk config set`、一時指定の保存・解除、`atk config update`である。
   対話中のClaude Codeでは、直前の確認で答えを得る。
   確認を出せない実行（agents_serverの担当、`claude -p`）とCodexでは、`atk config approval-request`で変更内容を書いた承認のUWIを出す。

@@ -182,6 +182,21 @@ def record_meta(meta: dict[str, object], work: pathlib.Path, out: pathlib.Path, 
     findings = subject_write_guard.scan_files([out], [work])
     if meta.get("host") == "claude":
         meta.update(subject_write_guard.trial_observations(subject_write_guard.read_records(out)))
+    elif meta.get("host") == "codex":
+        # item.completed は起動失敗でも届く。成否にかかわらず担当操作を試みた回を除く。  pyfltr: allow-comment
+        for line, record in enumerate(subject_write_guard.read_records(out), 1):
+            item = record.get("item")
+            if record.get("type") != "item.completed" or not isinstance(item, dict):
+                continue
+            tool = item.get("tool")
+            if item.get("type") == "tool_call" and tool in (
+                "collaborationspawn_agent",
+                "collaborationsend_message",
+                "collaborationfollowup_task",
+                "collaborationinterrupt_agent",
+                "collaborationclose_agent",
+            ):
+                findings.append({"record": str(out), "line": line, "tool": tool, "paths": [], "agent_operation": True})
     meta["outside_writes"] = findings
     if findings:
         meta["status"] = "不成立"
@@ -232,6 +247,10 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     # ユーザー設定・hook・プラグインを読まず、規範の版だけを変える。  pyfltr: allow-comment
     common = [
         "--ignore-user-config",
+        "--disable",
+        "multi_agent",
+        "--disable",
+        "multi_agent_v2",
         "-m",
         model,
         "-c",
