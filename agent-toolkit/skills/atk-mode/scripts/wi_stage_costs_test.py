@@ -661,13 +661,13 @@ def _observe(state: pathlib.Path, engine: str, window_id: str, points: list[tupl
 def test_weekly_quota_counts_each_percent_once(tmp_path: pathlib.Path) -> None:
     """読み取りの揺れや、同じ枠の別の識別子の値を数えると、枠の大きさを小さく見積もる。  pyfltr: allow-comment"""
     reset = _epoch(13, 0)
-    gemini = [(1, 10.0), (2, 14.0), (3, 13.0), (4, 14.0), (5, 13.5), (6, 20.0)]
+    gemini = [(0, 10.0), (1, 10.0), (2, 14.0), (3, 13.0), (4, 14.0), (5, 13.5), (6, 20.0)]
     _observe(tmp_path, "agy", "gemini-weekly", [(_epoch(6, hour), reset, used) for hour, used in gemini])
     _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, 1), reset, 61.0), (_epoch(6, 6), reset, 80.0)])
     _observe(tmp_path, "claude", "seven_day", [(_epoch(6, 5), reset, 76.0), (_epoch(6, 6), reset, 80.0)])
     _observe(tmp_path, "codex", "codex:primary", [(_epoch(6, 1), reset, 90.0), (_epoch(6, 6), reset + 604800, 5.0)])
     day = [datetime.datetime(2026, 12, day, tzinfo=datetime.UTC) for day in (6, 7)]
-    assert weekly_quota_percent_used(tmp_path, day[0], day[1]) == {"agy:gemini": 10.0, "claude": 19.0, "codex": 5.0}
+    assert weekly_quota_percent_used(tmp_path, day[0], day[1], []) == {"agy:gemini": 10.0, "claude": 19.0, "codex": 5.0}
 
 
 def test_quota_efficiency_reports_model_quota_and_integration_ready(
@@ -700,7 +700,22 @@ def test_quota_efficiency_reports_model_quota_and_integration_ready(
         "codex:primary",
         [(_epoch(6, 0.5), reset, 10.0), (_epoch(6, 3), reset + 2.0, 12.0), (_epoch(6, 5.5), reset + 1.0, 12.0)],
     )
-    result = _run(homes, capsys, "period", "--wi-dir", str(notes), "--since", since, "--until", until)
+    flags = ["period", "--wi-dir", str(notes), "--since", since, "--until", until]
+    partial = _run(homes, capsys, *flags)
+    assert any("週枠の観測履歴" in warning for warning in partial["warnings"])
+    missing = partial["quota_efficiency"]
+    assert missing["weekly_quota_percent_used"] == {}
+    assert missing["by_model"]["gpt-6.3-astra"]["estimated_weekly_percent_used"] is None
+    assert missing["by_model"]["gpt-6.3-astra"]["adopted_per_weekly_percent"] is None
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    assert main([*flags, *paths, "--table"]) == 0
+    table = capsys.readouterr()
+    assert "週枠の観測履歴" in table.err
+    assert "| codex | 不明 |" in table.out
+    _observe(homes["state"], "codex", "codex:primary", [(_epoch(6, 0), reset, 10.0)])
+    result = _run(homes, capsys, *flags)
+    assert not any("週枠の観測履歴" in warning for warning in result["warnings"])
+    assert result["api_cost"] == partial["api_cost"]
     qe = result["quota_efficiency"]
     assert qe["adopted"] == 2
     assert qe["adopted_per_3h"] == pytest.approx(1.0)
