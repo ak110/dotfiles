@@ -36,7 +36,7 @@ cargo-denyの導入例は `taiki-e/install-action@v2` と `with: tool: cargo-den
 | --- | --- |
 | dotfiles | `uv run --frozen pyfltr fast` |
 | pyfltr | 自身を `uv run` で起動 |
-| その他 | `uvx --exclude-newer-package pyfltr=false pyfltr fast` |
+| その他 | `uvx --exclude-newer-package pyfltr2=false --from pyfltr2 pyfltr fast` |
 
 miseのprek導入例: `mise exec -- prek install -c .pre-commit-config.yaml`。
 Markdownの軽量検査は `markdownlint-fast` と `textlint-fast` が受け持つ。

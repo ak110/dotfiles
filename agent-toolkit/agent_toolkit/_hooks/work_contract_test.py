@@ -39,12 +39,9 @@ def test_existing_contract_is_not_a_input_ledger(tmp_path: pathlib.Path, monkeyp
     assert path.read_text(encoding="utf-8") == "目的: A全体\n"
 
 
-@pytest.mark.parametrize("size", [4000, 4001])
-def test_compact_contract_announces_location_without_body(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, size: int
-) -> None:
+def test_compact_contract_announces_location_without_body(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "work-contract.md"
-    path.write_text("長" * size + "\n", encoding="utf-8")
+    path.write_text("長" * 4001 + "\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
     result = work_contract.notice("session")
     assert result is not None
@@ -52,14 +49,49 @@ def test_compact_contract_announces_location_without_body(
     assert str(path) in notice and not details
     assert "長" * 50 not in notice
     assert "作業契約の原本を読み取りツールで全文読み" in notice
-    assert ("作業契約が4000文字を超えています" in notice) == (size > 4000)
-    assert ("原本から戻せる履歴を除いてください" in notice) == (size > 4000)
+    assert "作業契約が4000文字を超えています" not in notice
     assert "作業が長引いても目的を見失わないよう" in notice
     assert all(heading in notice for heading in ("目的", "完遂事項", "守る制約"))
     assert "質問、状況照会、継続だけなら更新しない" in notice
     assert "「更新する時点」" in notice
     assert _WORK_CONTRACT_SKILL in notice
     assert "cat --" not in notice and "Get-Content" not in notice
+
+
+def test_long_contract_is_reported_once_per_write(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "work-contract.md"
+    monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
+    edit, shell = {"file_path": str(path), "content": "本文"}, {"command": f"cat {path}"}
+
+    def save(size: int, at: int) -> None:
+        path.write_text("長" * size + "\n", encoding="utf-8")
+        os.utime(path, (at, at))
+
+    assert work_contract.write_error("long", edit, writes=True) is None
+    save(4000, 1_000_000_000)
+    assert work_contract.write_error("long", edit, writes=True) is None
+    save(4001, 1_000_000_001)
+    assert work_contract.write_error("long", {"file_path": "README.md"}, writes=True) is None
+    error = work_contract.write_error("long", edit, writes=True)
+    assert error is not None and "作業契約が4000文字を超えています（4001文字）" in error and str(path) in error
+    assert "長" * 50 not in error
+    assert work_contract.write_error("long", shell, writes=False) is None
+    save(4001, 1_000_000_002)
+    assert work_contract.write_error("long", edit, writes=True) is not None
+    path.write_bytes(b"\xff")
+    assert work_contract.write_error("long", edit, writes=True) is None
+
+
+def test_reading_unseen_long_contract_is_not_a_write(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "work-contract.md"
+    monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
+    shell = {"command": f"cat {path}"}
+    path.write_text("長" * 4001, encoding="utf-8")
+    os.utime(path, (1_000_000_000, 1_000_000_000))
+    assert work_contract.write_error("unseen", shell, writes=False) is None
+    assert work_contract.write_error("unseen", shell, writes=False) is None
+    os.utime(path, (1_000_000_001, 1_000_000_001))
+    assert work_contract.write_error("unseen", shell, writes=False) is not None
 
 
 def test_unreadable_contract_reports_diagnostic(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

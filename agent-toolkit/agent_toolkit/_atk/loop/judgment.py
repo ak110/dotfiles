@@ -10,8 +10,8 @@ from typing import Any
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common.atomic_file import atomic_write
 
-TEXT_LIMIT = 500
-DIRECTIVE_LIMIT = 20
+TEXT_LIMIT = 300
+DIRECTIVE_LIMIT = 10
 
 
 def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:

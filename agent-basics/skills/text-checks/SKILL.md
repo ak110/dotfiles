@@ -37,7 +37,7 @@ pyfltrと表記のチェッカーを導入したプロジェクトでは、次�
 
 1. 本書「チェックの対象範囲」と「逐語引用の検出範囲」で対象を選ぶ（拡張子は`.md`、`.py`、`.txt`、`.yaml`、`.yml`、`.toml`で、コードのコメント行を含む）。
 2. プロジェクトが定める起動形でpyfltrの`run`を使う。
-   例えば、プロジェクトの依存にpyfltrがある場合は`uv run pyfltr`、起動の定義がない場合は`uvx pyfltr`を使う。
+   例えば、プロジェクトの依存にpyfltrがある場合は`uv run pyfltr`、起動の定義がない場合は`uvx --from pyfltr2 pyfltr`を使う。
    同じ設定の対象を1回にまとめ、外部のファイルには`--allow-external-paths`を付ける。
 3. JSONLの最終行の`summary`で、`completion`が`completed`、`files_reached`が指定したファイル数、指定した全コマンドが`completed_commands`に含まれることを確かめる。
    `incomplete_commands`、`missing_targets`、`fully_excluded_files`が空であることも確かめる。

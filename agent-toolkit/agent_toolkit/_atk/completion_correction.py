@@ -6,11 +6,11 @@ from agent_toolkit._atk.managed_temp.creation import find_session_temp
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.managed_temp.paths import contained_target
 from agent_toolkit._common.correction_evidence import CLAUDE_ORIGIN, classified, latest_turn, source_lines_match
+from agent_toolkit._common.delegated_session import RECORD_NAME
 from agent_toolkit._common.markdown_headings import h2_section_bodies, without_literal_blocks
 from agent_toolkit._common.session_state import state_path, update_state
 from agent_toolkit._common.storage_locations import UserStorageRefused
 
-RECORD_NAME = "work-contract.md"
 HOLD_REASON = "今回のユーザー発話に結び付く未処理の是正が作業契約に残っているため、この完了操作を一度止めた。"
 HOLD_NEXT_ACTION = (
     "同じ発話ではこの遮断を繰り返しません。操作が通っても是正済みにはなりません。"

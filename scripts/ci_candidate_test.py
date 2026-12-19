@@ -111,6 +111,29 @@ def test_failure_removes_branch_so_a_rerun_starts_a_new_run(tmp_path: pathlib.Pa
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--write-baseline", "--baseline"]
 
 
+def test_early_failure_points_to_existing_run_only_for_candidate(tmp_path, monkeypatch, capsys):
+    _repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    records = ci_candidate.wait_ci_records
+
+    def wait(argv):
+        if argv[0] == "--write-baseline":
+            pathlib.Path(argv[1]).write_text("{}", encoding="utf-8")
+            return 0
+        job = {"databaseId": 11, "runId": 7, "status": "completed", "conclusion": "failure", "name": "test"}
+        return records._report_new_failures(
+            [{"databaseId": 7, "status": "in_progress"}], [job], "github", "example/dotfiles", set(), lambda _: None
+        )
+
+    monkeypatch.setattr(ci_candidate.wait_ci, "main", wait)
+    assert ci_candidate.main([sha]) == records.EXIT_NEW_FAILURE
+    assert _branches(origin) == ""
+    error = capsys.readouterr().err
+    assert f"gh run list --commit {sha}" in error and "gh run view" in error
+    assert "同じ引数" not in error
+    assert wait(["--baseline"]) == records.EXIT_NEW_FAILURE
+    assert "同じ引数" in capsys.readouterr().err
+
+
 def test_commit_that_already_passed_ci_is_not_run_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _repository, origin, sha = _candidate(tmp_path, monkeypatch)
     calls = _fake_ci(monkeypatch, origin, [])
