@@ -224,13 +224,23 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             except Exception as error:  # noqa: BLE001  # この局所境界では起動処理を呼んでいない
                 if params.name != "start" or "handoff_from" in (params.arguments or {}):
                     raise
+                try:
+                    resolved, _, native = self.managers.caller_identity(caller, params)
+                except Exception:  # noqa: BLE001  # 診断できなくても元の起動失敗を返す
+                    has_identifier = is_codex = "unconfirmed"
+                else:
+                    has_identifier = str(bool(resolved))
+                    is_codex = str(native)
                 present = ",".join(key for key in _CALLER_SCOPE_FIELDS if key in caller.environment)
                 _LOG.error(
                     "ローカルの起動処理を呼ぶ前に失敗しました: stage=caller_scope tool=start "
-                    "reason=%s trusted_top_level=unconfirmed connection_present=%s identity_keys=%s",
+                    "reason=%s trusted_top_level=unconfirmed connection_present=%s identity_keys=%s "
+                    "identifier_present=%s native_codex=%s",
                     "actionable_error" if isinstance(error, ActionableError) else "unexpected_error",
                     caller.connection_id is not None,
                     present or "-",
+                    has_identifier,
+                    is_codex,
                 )
                 return pre_start_failure(error, stage="caller_scope")
             manager = caller_manager

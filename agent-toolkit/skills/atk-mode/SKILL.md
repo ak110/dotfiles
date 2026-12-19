@@ -184,6 +184,7 @@ process-loopに任せると他の作業と統合・CI・リリースをまとめ
 - 受付・対話: `agent-toolkit:intake-request`、`agent-toolkit:interpret-user-input`、`agent-toolkit:confirm-with-user`
 - 報告・作業契約: `agent-toolkit:report-to-user`、`agent-toolkit:work-contract`
 - WI・計画・実装: `agent-toolkit:draft-wi`、`agent-toolkit:review-wi-draft`、`agent-toolkit:manage-wi`、`agent-toolkit:write-plan`
+- 規範・開発文書・AWI・UWI・利用ガイドなどを日本語で起草・改稿する: `agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」
 - 委譲・検証・レビュー: `agent-toolkit:delegate`、`agent-toolkit:verify-changes`、`agent-toolkit:exec-review`、`agent-toolkit:exec-review-reviewer`
 - Git・公開: `agent-toolkit:commit-changes`、`agent-toolkit:publish-changes`、`agent-toolkit:review-external-writes`
 - 実行環境・ホスト: `agent-toolkit:run-commands`、`agent-toolkit:handle-permission-denial`、`agent-toolkit:host-claude-code`、`agent-toolkit:host-codex`
