@@ -112,6 +112,7 @@ def _process(
     environment: dict[str, str],
     cwd: pathlib.Path,
     *,
+    stdin: int | None = None,
     stdout: int | TextIO = subprocess.PIPE,
     stderr: int | TextIO = subprocess.PIPE,
 ) -> Generator[subprocess.Popen[str]]:
@@ -120,6 +121,7 @@ def _process(
         argv,
         cwd=cwd,
         env=environment,
+        stdin=stdin,
         stdout=stdout,
         stderr=stderr,
         text=True,
@@ -271,6 +273,24 @@ def _few_tests_project(path: pathlib.Path) -> pathlib.Path:
     return path
 
 
+def _release(holder: subprocess.Popen[str]) -> None:
+    assert holder.stdin is not None
+    holder.stdin.close()
+    assert holder.wait(timeout=30) == 0
+
+
+@contextlib.contextmanager
+def _holder(
+    root: pathlib.Path, label: str, environment: dict[str, str], project: pathlib.Path
+) -> Generator[subprocess.Popen[str]]:
+    with _process(_driver("hold", root, label), environment, project, stdin=subprocess.PIPE) as holder:
+        try:
+            yield holder
+        finally:
+            if holder.poll() is None and (root / f"{label}.ready").exists():
+                _release(holder)
+
+
 @pytest.mark.timeout(240)
 def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_path: pathlib.Path) -> None:
     """少数の試験だけを指定した実行は、共有実行枠2つを長い検証が持つ間も、専用の枠で待たずに終わる。  pyfltr: allow-comment"""
@@ -286,8 +306,10 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
     (long_project / "sample_test.py").write_text("def test_sample():\n    pass\n", encoding="utf-8")
     pytest_command = ["-m", "pytest", "-q", "-p", "no:cacheprovider"]
     with contextlib.ExitStack() as stack:
+        holders = []
         for label in ("first", "second"):
-            holder = stack.enter_context(_process(_driver("hold", tmp_path, label), environment, project))
+            holder = stack.enter_context(_holder(tmp_path, label, environment, project))
+            holders.append(holder)
             _wait(tmp_path / f"{label}.ready", holder)
         # 長い検証（ディレクトリの指定、引数なし、ブラウザーの選択）は従来どおり共有実行枠を待つ。  pyfltr: allow-comment
         long_runs = {
@@ -336,8 +358,9 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
         assert all(process.poll() is None for process in long_runs.values()), {
             label: process.returncode for label, process in long_runs.items()
         }
-        for label in ("first", "second"):
-            (tmp_path / f"{label}.release").touch()
+        for holder in holders:
+            assert holder.poll() is None
+            _release(holder)
         for label, process in long_runs.items():
             stdout, stderr = process.communicate(timeout=60)
             expected = 5 if label == "browser" else 0
@@ -354,15 +377,14 @@ def test_pytest_collect_only_does_not_wait_for_execution_slot(tmp_path: pathlib.
     )
     argv = ["-m", "pytest", "-p", "no:cacheprovider", "--collect-only", "-q", str(project / "sample_test.py")]
     with contextlib.ExitStack() as stack:
-        holder = stack.enter_context(_process(_driver("hold", tmp_path, "holder"), environment, project))
+        holder = stack.enter_context(_holder(tmp_path, "holder", environment, project))
         _wait(tmp_path / "holder.ready", holder)
         collecting = stack.enter_context(_process(_driver("entry", tmp_path, "collect", *argv), environment, project))
         stdout, stderr = collecting.communicate(timeout=60)
         assert collecting.returncode == 0, f"標準出力:\n{stdout}\n標準エラー:\n{stderr}"
         assert "sample_test.py::test_sample" in stdout
         assert not (tmp_path / "collect.waiting").exists()
-        (tmp_path / "holder.release").touch()
-        assert holder.wait() == 0
+        _release(holder)
 
 
 def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pathlib.Path) -> None:
@@ -370,23 +392,21 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
     project = tmp_path / "project"
     project.mkdir()
     with contextlib.ExitStack() as stack:
-        first = stack.enter_context(_process(_driver("hold", tmp_path, "first"), environment, project))
+        first = stack.enter_context(_holder(tmp_path, "first", environment, project))
         _wait(tmp_path / "first.ready", first)
-        second = stack.enter_context(_process(_driver("hold", tmp_path, "second"), environment, project))
+        second = stack.enter_context(_holder(tmp_path, "second", environment, project))
         _wait(tmp_path / "second.ready", second)
-        third = stack.enter_context(_process(_driver("hold", tmp_path, "third"), environment, project))
+        third = stack.enter_context(_holder(tmp_path, "third", environment, project))
         # 3件目は2つの枠が埋まっている間は取得できない。待機列への登録を待ってから、未取得を確かめる。
         deadline = time.monotonic() + 30
         while not any((tmp_path / "pyfltr-cache" / "locks").glob("execution.wait-*")):
             assert third.poll() is None and time.monotonic() < deadline
             time.sleep(0.01)
         assert not (tmp_path / "third.ready").exists()
-        (tmp_path / "first.release").touch()
-        assert first.wait() == 0
+        _release(first)
         _wait(tmp_path / "third.ready", third)
-        for label, process in (("second", second), ("third", third)):
-            (tmp_path / f"{label}.release").touch()
-            assert process.wait() == 0
+        _release(second)
+        _release(third)
 
 
 @contextlib.contextmanager
@@ -425,20 +445,17 @@ def _short_static_environment(
     # 対象は隔離したprojectのまま、uv run --frozenには試験を起動したworktreeの環境を使わせる。  pyfltr: allow-comment
     verification_env = {**environment, "UV_PROJECT": str(_PLUGIN.parent), "UV_NO_SYNC": "true"}
     run_command = ["-m", "agent_toolkit._atk.run_command", "--", executable]
-    released = False
+    holders: list[subprocess.Popen[str]] = []
 
     def release_holders() -> None:
-        nonlocal released
-        if released:
-            return
-        released = True
-        for label in ("first", "second"):
-            (tmp_path / f"{label}.release").touch()
+        while holders:
+            _release(holders.pop())
 
     with contextlib.ExitStack() as stack:
         for label in ("first", "second"):
-            holder = stack.enter_context(_process(_driver("hold", tmp_path, label), environment, project))
+            holder = stack.enter_context(_holder(tmp_path, label, environment, project))
             _wait(tmp_path / f"{label}.ready", holder)
+            holders.append(holder)
         try:
             yield environment, verification_env, project, check, short, verify, verification, run_command, release_holders
         finally:
@@ -678,7 +695,7 @@ def test_public_verification_entries_share_one_execution_interval(
     }
     observed = {}
     with contextlib.ExitStack() as stack:
-        holder = stack.enter_context(_process(_driver("hold", tmp_path, "holder"), environment, project))
+        holder = stack.enter_context(_holder(tmp_path, "holder", environment, project))
         _wait(tmp_path / "holder.ready", holder)
         running = {
             label: stack.enter_context(_process(_driver("entry", tmp_path, label, *entry), environment, project))
@@ -687,8 +704,7 @@ def test_public_verification_entries_share_one_execution_interval(
         for label in commands:
             _wait(tmp_path / f"{label}.waiting", running[label])
         assert not events.exists()
-        (tmp_path / "holder.release").touch()
-        assert holder.wait() == 0
+        _release(holder)
         for _ in commands:
             _release_probe(events)
         for label, process in running.items():

@@ -12,7 +12,17 @@ from typing import Any
 
 from agent_toolkit._common import display_time, model_pricing
 from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
-from wi_stage_costs_records import _LANE_ROLE, _LANE_RUN_ROLE, _cached, _children, _parse_time, _RecordSources, _Session, _Usage
+from wi_stage_costs_records import (
+    _LANE_ROLE,
+    _LANE_RUN_ROLE,
+    _cached,
+    _children,
+    _parse_time,
+    _RecordSources,
+    _Session,
+    _Usage,
+    load_table_records,
+)
 from wi_stage_costs_use import USES
 
 WEEKLY_TARGET = 900
@@ -85,17 +95,22 @@ def period_price(
     wakes: dict[str, dict[str, Any]] = collections.defaultdict(
         lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
     )
+    targets: dict[str, datetime.datetime | None] = {}
     while pending:
         sid = pending.pop()
         if sid in visited:
             continue
         visited.add(sid)
         item = sessions.get(sid)
-        in_run = sid in runs
-        started = runs.started_at(sid) if in_run else item.created_at if item else None
+        started = runs.started_at(sid) if sid in runs else item.created_at if item else None
         if started and started >= until:
             continue
         pending.extend(child.session_id for child in children.get(sid, []))
+        targets[sid] = started
+    load_table_records(homes, cache, set(targets))
+    for sid, started in targets.items():
+        item = sessions.get(sid)
+        in_run = sid in runs
         usage = _cached(cache, sid, homes)
         role = "オーケストレーター" if sid in roots else (item.role if item else None) or "不明"
         shares = method_shares(sid, sessions, merge_shares, runs)

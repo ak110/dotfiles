@@ -6,8 +6,10 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 import collections
+import concurrent.futures
 import dataclasses
 import datetime
+import itertools
 import json
 import os
 import pathlib
@@ -526,7 +528,38 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
     会話に現れた実行レビューの管理表のファイル名（`*.exec-review.tsv`）も、表とレーンの結び付けに残す。
     pyfltr: allow-comment
     """
-    runtime, paths, subagent_paths = _record_files(session_id, homes)
+    return _read_files(
+        _record_files(session_id, homes), homes.table_since, session_id in homes.lanes, session_id in homes.orchestrators
+    )
+
+
+def load_table_records(homes: _RecordSources, cache: dict[str, _Usage], sessions: set[str]) -> None:
+    """索引と集計順は親で保ち、表のための大量の本文の読取だけを分ける。  pyfltr: allow-comment"""
+    if homes.table_since is None:
+        return
+    ids = sorted(sessions - cache.keys())
+    workers = min(4, os.process_cpu_count() or 1)
+    if workers < 2 or len(ids) < 32:
+        return
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+        results = pool.map(
+            _read_files,
+            (_record_files(sid, homes) for sid in ids),
+            itertools.repeat(homes.table_since),
+            (sid in homes.lanes for sid in ids),
+            (sid in homes.orchestrators for sid in ids),
+            buffersize=workers * 2,
+        )
+        cache.update(zip(ids, results, strict=True))
+
+
+def _read_files(
+    files: tuple[str | None, list[pathlib.Path], list[pathlib.Path]],
+    since: datetime.datetime | None,
+    is_lane: bool,
+    orchestrator: bool,
+) -> _Usage:
+    runtime, paths, subagent_paths = files
     usage = _Usage(runtime, [], [], [], [], set(), [])
     if runtime is None:
         return usage
@@ -540,22 +573,22 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
         return usage.turns[-1]
 
     def load(path: pathlib.Path, *, lane: bool = False) -> list[_Record]:
-        if homes.table_since and runtime in {"codex", "claude", "agy"}:
-            history = historical_records(path, runtime, homes.table_since, lane=lane)
+        if since and runtime in {"codex", "claude", "agy"}:
+            history = historical_records(path, runtime, since, lane=lane)
             if history is not None:
                 return history
         return _load_records(str(path)) or []
 
     for path in paths:
         # 子や別の記録の費用も、親のturnを始めた契機へ割り当てる。  pyfltr: allow-comment
-        if session_id in homes.orchestrators and (subagent_paths or len(paths) > 1):
+        if orchestrator and (subagent_paths or len(paths) > 1):
             records = _load_records(str(path)) or []
         else:
-            records = load(path, lane=session_id in homes.lanes)
-        usage.responses.extend(_responses(runtime, records, nested=False, since=homes.table_since))
+            records = load(path, lane=is_lane)
+        usage.responses.extend(_responses(runtime, records, nested=False, since=since))
         if runtime not in {"codex", "claude"}:
             continue
-        if not homes.table_since or session_id in homes.lanes:
+        if not since or is_lane:
             for record in records:
                 if ".md" in record.text:
                     for suffix in re.finditer(r"\.md\b", record.text):
@@ -570,7 +603,7 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
                         previous = found.get(key)
                         if previous is None or (at is not None and (previous["at"] is None or at < previous["at"])):
                             found[key] = event
-        if homes.table_since and session_id not in homes.orchestrators:
+        if since and not orchestrator:
             continue
         usages = (
             {record.line: _codex_normalized_tokens(tokens) for record, tokens in _codex_token_usages(records)}
@@ -616,8 +649,8 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
                         usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
     for path in subagent_paths:
         records = load(path)
-        usage.responses.extend(_responses("claude", records, nested=True, since=homes.table_since))
-        if homes.table_since:
+        usage.responses.extend(_responses("claude", records, nested=True, since=since))
+        if since:
             continue
         for record, tokens in _latest_claude_usages(records):
             at = _record_timestamp(record)
