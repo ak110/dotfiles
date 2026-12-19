@@ -279,6 +279,8 @@ class Supervisor(Commands, Handoffs):
         if self._take_stop():
             return "stop"
         self._release_finished_periodic_wakes()
+        if self._wake_receipt_expired(now):
+            return self._begin_handoff(now, distribution, "起こしの受理を期限までに確認できない", failure=True, info=info)
         # 照会で不明（None）な会話は、turnを終えて保持期限で解放され、  # pyfltr: allow-comment
         # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
         # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。  # pyfltr: allow-comment
