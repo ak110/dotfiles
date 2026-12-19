@@ -392,7 +392,7 @@ async def test_continuing_failures_do_not_create_another_request(
     }
     state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
-    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}, frozenset()))
     monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
     monkeypatch.setattr(process_loop_status, "orchestrator_display", lambda *_args: "停止")
     (state_path.parent / "judgment.json").write_text("{}", encoding="utf-8")

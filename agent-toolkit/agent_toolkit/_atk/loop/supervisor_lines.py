@@ -73,8 +73,10 @@ def item_line(item: Mapping[str, Any], shown: set[str] | None = None) -> str:
         )
     if "periodic" in item:
         title, action = periodic_notice(item["periodic"])
+        capacity = _capacity(item) if item["periodic"] == "queue" else ""
         return (
-            f"{head} 定期: {title}。{action}。実施は記録済み。コマンドの出力 {item.get('body')}"
+            f"{head} 定期: {title}。{capacity}{action}。"
+            f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのturnで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
             + _predecessor_note(item)
         )
@@ -156,6 +158,20 @@ def report_paths(text: str | None) -> list[str]:
     return list(dict.fromkeys(_REPORT_PATH.findall(text or "")))
 
 
+def _capacity(item: Mapping[str, Any]) -> str:
+    counts = item.get("queue_counts") or {}
+    suffixes = [key.removeprefix("登録") for key in counts if key.startswith("登録:")]
+    lines = []
+    for suffix in suffixes or [""]:
+        target = f"{suffix[1:]} " if suffix else ""
+        values = []
+        for label in ("登録", "上限", "未割当"):
+            value = counts.get(label + suffix)
+            values.append(f"{label}{value if value is not None else '不明'}")
+        lines.append(target + "、".join(values))
+    return "。".join(lines) + "。"
+
+
 def _summary(item: Mapping[str, Any], text: str) -> str:
     if item.get("periodic") != "queue" and not item.get("merge_wait"):
         first = text.splitlines()[0]
@@ -174,7 +190,10 @@ def _summary(item: Mapping[str, Any], text: str) -> str:
 
     summary = "、".join(change(key) for key in ("処理量", "積み残し", "要対応", "観測期限", "未割当通常", "未割当マージ用"))
     action = {1: "未達、改善の処置を判断する", 0: "未達なし", None: "達否不明、取得状況を確認する"}[counts.get("未達")]
-    return f"\n  要約（前回配送比）: {summary}。\n  全文を読む: 3時間の処理量は{action}。対象ごとの根拠は要約に含まない。"
+    return (
+        f"\n  要約（前回配送比）: {_capacity(item)}{summary}。\n"
+        f"  全文を読む: 3時間の処理量は{action}。対象ごとの根拠は要約に含まない。"
+    )
 
 
 def _inlined(

@@ -3,6 +3,50 @@
 Geminiなどの外部のAIクライアントから、WindowsのPCをMCPで操作するための常駐サービスである。
 役割`desktop_commander_mcp`を持つホスト（現在はstheno）にだけ、`update-dotfiles`が自動で導入する。
 
+## 日常の使い方
+
+認可済みのAIクライアントからMCPでPCを操作する。
+接続を認可しても、認可プロキシで操作やファイルごとの制限がかかるわけではない。
+信頼できるクライアントだけを認可する。
+まだ接続していなければ [初回の準備](#初回の準備)、中断が必要なら [緊急時に止める](#緊急時に止める) を参照する。
+サービスの停止と発行済みトークンの無効化は別の操作である。
+
+## 初回の準備
+
+役割 `desktop_commander_mcp` が割り当てられたWindowsホストで、先にTailscaleへログインする。
+FunnelとAIクライアントの認可はユーザーが行い、Windowsの常駐登録は `update-dotfiles` が行う。
+準備が足りない場合は登録せず、足りない設定を警告する。
+
+1. ユーザーが `tailscale funnel --bg 8020` を実行する。
+   外部へ公開するのは、認可を受け付ける8020だけにする。
+   デスクトップ操作を中継する8010はローカル専用で、公開しない。
+2. Funnelで表示されたホスト名（`<マシン名>.<tailnet名>.ts.net`）を `~/.config/mcp-auth-proxy/public_host`、認可画面用のパスワードを `~/.config/mcp-auth-proxy/owner_code` に書く。
+   設定と秘密情報はリポジトリに保存しない。
+3. `update-dotfiles` を実行する。
+   2つの常駐タスクと初回のトークンは [構成](#構成) のとおり自動で用意される。
+4. AIクライアントで `https://<public_hostの名前>/mcp` を接続先にし、認可画面で `owner_code` を入力する。
+   接続できたら、AIクライアントでDesktop Commanderのツールを選ぶ。
+
+この文書は設定の手順であり、お使いの環境で外部接続が通ることを確認したものではない。
+応答しないときは、対象ホストでタスクが動き、Funnelの公開先が8020であることを確かめる。
+
+## 緊急時に止める
+
+外部からの操作を直ちに止めるときは、PowerShellで次を実行する。
+
+```powershell
+Stop-ScheduledTask -TaskName McpAuthProxy
+Stop-ScheduledTask -TaskName DesktopCommanderBridge
+Disable-ScheduledTask -TaskName McpAuthProxy
+```
+
+- `Disable-ScheduledTask`で無効にしたタスクはログオンしても起動しない。
+  `Stop-ScheduledTask`だけで止めたタスクは次のログオンで再び起動する。
+- このホストで発行済みのトークンをまとめて無効にするときは、タスクを止めた状態で`~/.config/mcp-auth-proxy`の`store.json`と`master_bearer`を消す。
+  次の起動で`master_bearer`は作り直され、AIクライアントは接続と承認をやり直す。
+- 再び使うときは`Enable-ScheduledTask -TaskName McpAuthProxy`の後に、2つのタスクを`Start-ScheduledTask`で起動する。
+  無効にしたタスクは、`update-dotfiles`も起動しない。
+
 ## 構成
 
 2つのタスクスケジューラーのタスクが、ユーザーのログオン時に起動し、失敗したら1分おきに3回まで再起動する。
@@ -19,18 +63,6 @@ Geminiなどの外部のAIクライアントから、WindowsのPCをMCPで操作
 - 設定と秘密情報は`~/.config/mcp-auth-proxy`に置き、リポジトリには入れない。
   ログ（`bridge.log`、`proxy.log`）も同じ場所にあり、起動時に10MBを超えていたら`.1`へ移す。
 
-## 初回の準備
-
-次の操作はユーザーにしかできない。
-未準備のホストでは、`update-dotfiles`が導入を見送り、足りない設定を警告する。
-
-1. Tailscaleにログインし、`tailscale funnel --bg 8020`で8020を公開する。
-2. 公開されたホスト名（`<マシン名>.<tailnet名>.ts.net`）を`~/.config/mcp-auth-proxy/public_host`へ書く。
-3. 承認画面で入力するパスワードを`~/.config/mcp-auth-proxy/owner_code`へ書く。
-4. `update-dotfiles`を実行する。
-   タスクが登録・起動され、`master_bearer`などのトークン類は初回の起動で同じディレクトリに生成される。
-5. AIクライアントの接続先に`https://<public_hostの名前>/mcp`を指定し、承認画面で`owner_code`を入力する。
-
 ## update-dotfilesの間の停止と再開
 
 `update-dotfiles`は最初の更新の前に2つのタスクとその子のプロセスを止め、更新の後に再開する。
@@ -40,23 +72,6 @@ Geminiなどの外部のAIクライアントから、WindowsのPCをMCPで操作
 30分使わずに時間切れになったセッションも同じように作り直す。
 再起動の時に実行中だったコマンドと、Desktop Commanderで開いていたプロセスは失われる。
 更新の間に止まるもの全般の扱いと、再開されない場合は[README](../../README.md)の「更新の間に止める常駐」を参照する。
-
-## 緊急時に止める
-
-外部からの操作を直ちに止めるときは、PowerShellで次を実行する。
-
-```powershell
-Stop-ScheduledTask -TaskName McpAuthProxy
-Stop-ScheduledTask -TaskName DesktopCommanderBridge
-Disable-ScheduledTask -TaskName McpAuthProxy
-```
-
-- `Disable-ScheduledTask`で無効にしたタスクはログオンしても起動しない。
-  `Stop-ScheduledTask`だけで止めたタスクは次のログオンで再び起動する。
-- 発行済みのトークンを無効にするときは、タスクを止めた状態で`~/.config/mcp-auth-proxy`の`store.json`と`master_bearer`を消す。
-  次の起動で`master_bearer`は作り直され、AIクライアントは接続と承認をやり直す。
-- 再び使うときは`Enable-ScheduledTask -TaskName McpAuthProxy`の後に、2つのタスクを`Start-ScheduledTask`で起動する。
-  無効にしたタスクは、`update-dotfiles`も起動しない。
 
 ## 別のホストへ移す
 

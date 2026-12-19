@@ -606,6 +606,18 @@ def _foreign_leases(
     ]
 
 
+def delegate_sessions(wis: typing.Iterable[str]) -> list[str]:
+    """担当一覧から消えた委譲先も、処理中のWIの所有からたどる。  pyfltr: allow-comment"""
+    leases = _lease.current_leases(private_notes.default_private_notes(), list(wis))
+    return sorted(
+        {
+            owner.session
+            for owner in leases.values()
+            if isinstance(owner, _lease.Owner) and owner.kind is _lease.Kind.DELEGATE and owner.session
+        }
+    )
+
+
 def processing_wis(record: dict[str, typing.Any]) -> list[str]:
     return sorted(_lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"]))
 

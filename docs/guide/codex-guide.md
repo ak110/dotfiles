@@ -1,20 +1,14 @@
 # Codex利用ガイド
 
 dotfiles環境でのCodex固有の操作（モデル別ランチャー、daemon再起動時の継続、プラグイン更新、フック信頼、API接続、週次枠取り置き、Codex CLI本体管理）をまとめる。
-概要・導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照。
+概要・導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の操作は[ガイドの目次](index.md)から探す。
 `atk serve`では接続を「設定」で登録し、工程別のモデル候補と出所は`atk config usage`で確認する。
 
 dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`AGENTS.md`、スキルリンク、プラグインをまとめて設定する。
 単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)）。
 
-会話では困っていることや必要な結果と時期を伝えればよい。
-エージェントが[目的に合わせて](claude-code-workflows.md#対話型)、ユーザーの要件・選好・認可の範囲で費用と成果を比べ、手段と時機を選ぶ。
-「一覧を日付順に並べたい」などの改善要望は通常、作業項目（AWI）として登録する。
-「一覧を開けず、今の集計を続けられない」など、すぐ結果が必要なら、この会話で実装して検証する。
-
-会話で手段を提案しても、その案に決まるわけではない。
-「起票だけ」「照会だけ」「公開しない」などの制限や、コマンドで指定した作業の範囲は守られる。
-`$atk-mode add-awi-by-user`は起票に限り、途中の「修正して」は原稿への指示になる。
+要望を登録するだけなら `$atk-mode add-awi-by-user` を使う。
+すぐ実装が必要な場合や、特定の操作を除外したい場合は[作業の頼み方](claude-code-workflows.md#対話型)を参照する。
 
 ## モデル別ランチャー
 
@@ -175,9 +169,20 @@ Codexの週次枠は、初回方針では取り置かず、適した仕事があ
 
 ## 委譲の起動速度
 
-`agents_server`がCodexの委譲を起動・再開するときのfast mode（高速の処理）は、エージェントが期間配分で工程・モデルごとに決める。
-判断がない間は、ChatGPT Business・Teamのサブスクリプション接続で通常と同じ料金の提供期間内だけfast modeを使い、それ以外は通常の速度を使う。
-以前の設定キー`codex_fast_mode`は廃止し、保存済みの値は無視する（詳細は[Codexの起動速度](claude-code-models.md#codexの起動速度)）。
+Codexのfast mode（高速の処理）を使うかは設定で決めず、エージェントが期間配分の見直しで工程・モデルごとに決める。
+ふだんは上乗せの費用ほど速くならないため通常の速度を使い、費用に見合う納期の短縮がある場合だけ有料のfast modeを選ぶ。
+配分がその工程・モデルの速度を決めていない間は、次の初回判断を使う。
+
+- ChatGPT Business・Teamのサブスクリプション接続で、fast modeが通常と同じ料金になる提供期間（日本時間の2027年1月1日0時まで）の間はfast modeを使う。
+- 提供期間の終了後、対象外の契約・接続（API接続、他のプラン）、契約を確認できない場合は通常の速度を使う。
+
+`atk config show`では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
+期間配分が選んだfast modeは「高速（期間配分の判断）」と表示し、同額とは示さない。
+
+旧設定キー`codex_fast_mode`は廃止した。
+保存済みの値（`auto`・`true`・`false`のどれでも）と環境変数`AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE`は読み込み時に無視し、速度にも編集欄にも反映しない。
+`atk config set`・`get`・`temporary set`で指定すると、変更できないキーとして拒否する。
+共有設定やアカウント行に残った値は消さなくても動作に影響しない。
 
 ## Codex CLI本体
 

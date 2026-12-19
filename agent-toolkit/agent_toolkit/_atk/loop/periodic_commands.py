@@ -245,6 +245,11 @@ def _queue(context: Context) -> CommandResult:
         _queue_status_failure(report, args, status)
     else:
         observed = children.json_output(status)
+        repositories = observed.get("repositories", [])
+        for row in repositories:
+            suffix = f":{row['target']}" if len(repositories) > 1 else ""
+            for label, field in (("登録", "live_lanes"), ("上限", "lane_limit"), ("未割当", "waiting")):
+                counts[label + suffix] = row.get(field)
         freshness = observed.get("freshness") or {}
         if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:
             local_reference = {

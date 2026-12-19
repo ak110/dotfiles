@@ -135,3 +135,28 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     if default_lines is not None:
         default_lines.write(matched_files, matched_lines)
     return 0
+
+
+def report_saved_active(path: pathlib.Path, remaining: int) -> None:
+    """保存した検索結果の順に、表示できる未終了の項目と残りの件数を示す。  pyfltr: allow-comment"""
+    rows: list[str] = []
+    count = 0
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            record = json.loads(line)
+            if record["state"] not in {"inbox", "processing", "hold"}:
+                continue
+            count += 1
+            if remaining >= 0:
+                row = f"{record['filename']} [{record['state']}] {record['summary']}\n"
+                remaining -= len(row.encode())
+                rows.append(row)
+    while True:
+        omitted = count - len(rows)
+        header = f"未終了: {count}件" + (f"（ほか{omitted}件は保存先）" if omitted else "") + "\n"
+        if len(header.encode()) <= remaining:
+            print(header + "".join(rows), end="")
+            return
+        if not rows:
+            return
+        remaining += len(rows.pop().encode())

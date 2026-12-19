@@ -81,6 +81,11 @@ def init_notes(tmp_path: pathlib.Path, now: int) -> pathlib.Path:
         env={"GIT_AUTHOR_DATE": f"@{now - 7200}", "GIT_COMMITTER_DATE": f"@{now - 7200}"},
     )
 
+    write_wi(
+        month / "20261207-100150-002.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: adopted",
+        body="# 通常AWIと報告UWIの同時採用",
+    )
     uwi_adopted = month / "20261207-100150-001.md"
     write_wi(
         uwi_adopted,
@@ -92,7 +97,7 @@ def init_notes(tmp_path: pathlib.Path, now: int) -> pathlib.Path:
         notes,
         "commit",
         "-m",
-        "chore: process 20261207-100150-001.md (adopted)",
+        "chore: process 2 entries (adopted)",
         env={"GIT_AUTHOR_DATE": f"@{now - 900}", "GIT_COMMITTER_DATE": f"@{now - 900}"},
     )
 

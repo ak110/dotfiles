@@ -22,7 +22,7 @@ from agent_toolkit._atk.loop import (
     state_file,
     supervisor_records,
 )
-from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
+from agent_toolkit._atk.serve import entry_index, process_loop_status
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
@@ -33,7 +33,7 @@ from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common import private_notes as wi_private_notes
 
 
-def history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
+def history(notes: pathlib.Path, now: float) -> process_loop_status.History | None:
     """新規・採用の時刻を、process-loop画面の状況欄と同じ`process_loop_status._history`で読む。
 
     採用件数の定義を画面・`atk wi process-loop status`と一致させるため、履歴の読み方を写さない。
@@ -44,14 +44,11 @@ def history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, 
     return process_loop_status._history(notes, now)  # noqa: SLF001
 
 
-def _adoptions(
-    notes: pathlib.Path, now: float, history: tuple[dict[str, int], dict[str, int]] | None
-) -> dict[str, dict[str, int | None]] | None:
+def _adoptions(now: float, history: process_loop_status.History | None) -> dict[str, dict[str, int | None]] | None:
     """画面と同じ採用数を求める。配分用に読んだキューを着手可能件数のためだけに再走査しない。  pyfltr: allow-comment"""
     if history is None:
         return None
-    merges = process_loop_status._merge_names(wi_operations.Operations(notes))  # noqa: SLF001
-    counts = process_loop_status._throughput(history, None, merges, now)  # noqa: SLF001
+    counts = process_loop_status._throughput(history, None, now)  # noqa: SLF001
     short, long = counts["windows"]
     return {"30m": short, "3h": long}
 
@@ -551,7 +548,7 @@ def collect(
     changes = history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
     added_times = None if changes is None else [float(stamp) for stamp in changes[0].values()]
-    adoptions = _adoptions(resolved_notes, resolved_now, changes)
+    adoptions = _adoptions(resolved_now, changes)
 
     windows = {
         label: {
@@ -858,7 +855,7 @@ def shortfall_lines(
     目標を満たすときはレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
     """
     target = process_loop_status.TARGET_REGULAR_3H
-    adoptions = _adoptions(private_notes, now, history(private_notes, now))
+    adoptions = _adoptions(now, history(private_notes, now))
     actual = None if adoptions is None else adoptions["3h"]["adopted_regular"]
     if counts is not None:
         counts["処理量"] = actual

@@ -178,7 +178,7 @@ def test_the_agents_child_output_shows_the_running_publisher(
     monkeypatch.setattr(children, "atk", run)
     result = periodic_commands.execute("publication", context)
     assert not result.handoff, result.text
-    assert any("publisher-1" in line for line in boot_state._agents("sup"))  # noqa: SLF001
+    assert any("publisher-1" in line for line in boot_state._agents("sup", set()))  # noqa: SLF001
 
 
 def test_publication_hands_over_an_unfinished_reflection(
@@ -286,7 +286,22 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
 def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
     """空きレーンがあっても、`lane_capacity_idle`の指摘が無ければオーケストレーターを起こさない。  pyfltr: allow-comment"""
     queue.status["repositories"].append({"target": REPO, "waiting": 3, "live_lanes": 2, "lane_limit": 3})
-    assert not queue.run(context).handoff
+    result = queue.run(context)
+    assert not result.handoff
+    assert result.queue_counts is not None
+    assert {key: result.queue_counts[key] for key in ("登録", "上限", "未割当")} == {"登録": 2, "上限": 3, "未割当": 3}
+
+
+def test_queue_keeps_capacity_and_waiting_together_per_branch(context: periodic_commands.Context, queue: _Queue) -> None:
+    from agent_toolkit._atk.loop import supervisor_lines
+
+    queue.status["repositories"] = [
+        {"target": "repo@develop", "waiting": 8, "live_lanes": 1, "lane_limit": 1},
+        {"target": "repo@master", "waiting": 0, "live_lanes": 0, "lane_limit": 1},
+    ]
+    counts = queue.run(context).queue_counts
+    text = supervisor_lines.item_line({"id": "test", "periodic": "queue", "queue_counts": counts})
+    assert "repo@develop 登録1、上限1、未割当8。repo@master 登録0、上限1、未割当0。" in text
 
 
 @pytest.mark.parametrize("label", _QUEUE_CASES)

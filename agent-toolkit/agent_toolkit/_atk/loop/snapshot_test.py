@@ -164,6 +164,18 @@ def test_integration_queue_and_snapshot_use_the_same_lane_owner(
     assert {row["lane"] for row in snapshot.collect(supervisor, notes, now=now)["lanes"]} == {"lane-01", "lane-05"}
 
 
+def test_missing_merge_file_keeps_adoption_counts(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    now = 1_796_640_000
+    notes = init_notes(tmp_path, now)
+    (notes / "2026/12/20261207-100100-001.md").unlink()
+    # 同時採用の直前までを見る。通常とマージ用が各1件。  pyfltr: allow-comment
+    at = now - 1000
+    window = snapshot.collect(tmp_path / "missing-sup", notes, now=at)["windows"]["3h"]
+    assert (window["adopted_non_merge"], window["adopted_total"]) == (1, 2)
+    loop_cli.print_throughput(notes, at)
+    assert "直近3時間 1件、直近30分 1件（マージ用AWIを含めると直近3時間 2件）" in capsys.readouterr().out
+
+
 def test_snapshot_and_status_count_adoptions_with_one_definition(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
