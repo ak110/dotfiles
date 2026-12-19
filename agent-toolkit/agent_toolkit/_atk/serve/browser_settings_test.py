@@ -105,6 +105,12 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     review = page.locator('[data-setting="review_models"]')
     await _open_setting(review)
     await expect(review.locator(".settings-row-note")).to_contain_text("環境変数で上書き: claude:sonnet/low")
+    execute = page.locator('[data-setting="execute_models"]')
+    await _open_setting(execute)
+    for candidate, missing in (("claude:haiku", "codex"), ("codex:luna", "claude")):
+        await execute.locator("textarea").fill(candidate)
+        await execute.get_by_role("button", name="保存", exact=True).click()
+        await expect(execute.locator(".settings-row-result")).to_contain_text(missing)
     row = page.locator('[data-setting="write_models"]')
     await _open_setting(row)
     note = row.locator(".settings-row-note")
@@ -114,15 +120,15 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     await expect(row).to_contain_text("空欄で期間配分の判断に任せる")
     await row.get_by_label("候補を追加").select_option("agy:fixture/high")
     save = row.get_by_role("button", name="保存", exact=True)
-    for candidate, missing in (("claude:haiku", "codex"), ("codex:luna", "claude")):
-        await row.locator("textarea").fill(candidate)
-        await save.click()
-        await expect(row.locator(".settings-row-result")).to_contain_text(missing)
+    await row.locator("textarea").fill("agy:fixture/high")
+    await save.click()
+    await expect(row.get_by_role("button", name="設定を削除")).to_be_visible()
+    assert config_screen.saved_setting_value("write_models") == "agy:fixture/high"
     value = "agy:fixture/high,claude:haiku,codex:luna"
     await row.locator("textarea").fill(value)
     await save.click()
     clear = row.get_by_role("button", name="設定を削除")
-    await expect(clear).to_be_visible()
+    await expect(row.locator("textarea")).to_have_attribute("data-initial-value", value)
     assert config_screen.saved_setting_value("write_models") == value
     await row.locator("textarea").fill("claude:haiku/ultra,codex:luna")
     await save.click()
@@ -131,7 +137,8 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     await row.locator("textarea").fill("agy:missing,claude:missing,codex:missing")
     await save.click()
     await expect(row.locator(".settings-row-result")).to_contain_text("未確認")
-    await expect(note).to_contain_text("初回の自動選定候補: ")
+    await expect(note).not_to_contain_text("初回の自動選定候補: ")
+    assert config_screen.saved_setting_value("write_models") == "agy:missing,claude:missing,codex:missing"
     await clear.click()
     await save.click()
     await expect(clear).to_be_hidden()

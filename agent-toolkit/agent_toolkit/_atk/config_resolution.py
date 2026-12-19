@@ -385,7 +385,7 @@ def with_default_families(stage: str, value: str, launch_kind: str | None = None
             missing.append(raw)
             present.add(family)
     if missing:
-        candidates.extend(raw for raw in _usable_user_candidates(stage, ",".join(missing), launch_kind).split(",") if raw)
+        candidates.extend(raw for raw in usable_user_candidates(stage, ",".join(missing), launch_kind).split(",") if raw)
     return ",".join(candidates)
 
 
@@ -405,7 +405,7 @@ def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: 
     return legacy or config_settings.MODEL_DEFAULTS[key]
 
 
-def _usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
+def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
     """明示した候補は置換せず、許可された接続のいずれかで使えるものを残す。 pyfltr: allow-comment"""
     recorded = unavailable_candidates.load_unavailable_candidates(
         stage,
@@ -472,12 +472,14 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filter
             return value, "explicit"
         if setting in temporary:
             return value, "temporary"
-        usable = _usable_user_candidates(stage, value, launch_kind)
+        usable = usable_user_candidates(stage, value, launch_kind)
         if filtered is not None:
             included = set(usable.split(","))
             filtered.extend(raw for raw in value.split(",") if raw not in included)
         if usable:
             return usable, "user"
+        if stage == "write":
+            return value, "user"
     snapshot = _allocation_snapshot()
     if allocated := _allocated_stage_candidates(snapshot, stage):
         return with_default_families(stage, allocated, launch_kind), "decision"

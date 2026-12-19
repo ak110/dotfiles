@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
+    codex_resume_state,
     handoff_next_action,
     retained_results,
     session_handoff,
@@ -81,6 +82,33 @@ def test_result_guidance_omits_handoff_without_predecessor_id(session_id: Any) -
     if session_id is not None:
         result["session_id"] = session_id
     assert handoff_next_action.result_next_action(result) is None
+
+
+@pytest.mark.parametrize("origin", ["temporary", "user", "initial", "explicit"])
+@pytest.mark.parametrize("remaining", [True, False])
+def test_write_failure_only_finishes_draft_when_settings_are_exhausted(monkeypatch, origin, remaining):
+    from agent_toolkit._atk import config_resolution
+
+    candidates = "codex:sol/medium" + (",agy:fixture/high" if remaining else "")
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *_a, **_kw: (candidates, origin))
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda *_: candidates)
+    result = {
+        "session_id": "predecessor",
+        "engine": "codex",
+        "model": "sol",
+        "model_type": "write",
+        "status": "failed",
+        "error": {"codexErrorInfo": "usageLimitExceeded"},
+    }
+    action = handoff_next_action.result_next_action(result)
+    assert action is not None
+    if remaining or origin in {"initial", "explicit"}:
+        assert "handoff_from" in action
+    else:
+        assert "下書き" in action and "handoff_from" not in action and "起動" not in action
+    result["error"] = {"codexErrorInfo": codex_resume_state.INCOMPATIBLE_STATE}
+    action = handoff_next_action.result_next_action(result)
+    assert action is not None and "handoff_from" in action
 
 
 def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path | None) -> None:

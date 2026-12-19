@@ -225,7 +225,7 @@ def test_other_engine_counts_even_if_the_decision_lists_only_claude(monkeypatch,
 
     monkeypatch.setattr(
         config_resolution,
-        "_usable_user_candidates",
+        "usable_user_candidates",
         lambda _stage, value, _kind: ",".join(
             raw for raw in value.split(",") if codex_permitted or not raw.startswith("codex:")
         ),
