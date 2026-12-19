@@ -290,7 +290,9 @@ async def test_claude_pending_resume_retains_previous_result_after_retention_dea
 
         try:
             pending, initial_ticket = manager._start_resume(
-                state.SessionResumeState.from_session(session), "準備指示", session.previous_result()
+                state.SessionResumeState.from_session(session),
+                "準備指示",
+                {"status": "completed", "agent_message": session.agent_message},
             )
             await client.query_started.wait()
             with pytest.raises(TimeoutError, match="send_message timed out: claude-pending"):

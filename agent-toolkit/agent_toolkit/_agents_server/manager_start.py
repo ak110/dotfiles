@@ -7,7 +7,7 @@ import json
 import logging
 import pathlib
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from agent_toolkit._agents_server import (
     admission,
@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
     launch_prompts,
     launch_requests,
     manager_start_lifecycle,
+    manager_types,
     plugin_root,
     result_contract,
     service_turns,
@@ -141,14 +142,16 @@ def check_antigravity_quota(model: str | None, recorded: str | None = None) -> b
     raise backends.StartCandidateUnavailable(antigravity_cli.describe_quota("観測残量0%", until), retain_until=until)
 
 
-def _check_agy_candidate(model_type: str, launch_kind: str, candidate: ModelCandidate) -> bool:
+def _check_agy_candidate(model_type: str, launch_kind: LaunchKind, candidate: ModelCandidate) -> bool:
     recorded = unavailable_candidates.load_unavailable_candidates(
         model_type, launch_kind, now=datetime.datetime.now(datetime.UTC)
     ).get(candidate)
     return check_antigravity_quota(candidate[1], recorded)
 
 
-def _clear_started_candidate(model_type: str, launch_kind: str, candidate: ModelCandidate, connection: str | None) -> None:
+def _clear_started_candidate(
+    model_type: str, launch_kind: LaunchKind, candidate: ModelCandidate, connection: str | None
+) -> None:
     """起動できた候補の除外の記録を消す。特典で起動した時は、サブスクリプションの枯渇の記録を残す。  pyfltr: allow-comment"""
     now = datetime.datetime.now(datetime.UTC)
     if connection == "credits":
@@ -228,7 +231,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         startup_document: pathlib.Path | None = None,
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
-    ) -> dict[str, Any]:
+    ) -> manager_types.Started:
         launch_requests.validate_start_label(label)
         return await self._start_with_admission(
             model_type,
@@ -259,16 +262,16 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
         task_role: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> manager_types.Started:
         observation = session_launchers.START_OBSERVATION.get()
         if observation is not None:
             in_flight = self._in_flight_starts.get(observation)
             if in_flight is not None:
-                return dict(await asyncio.shield(in_flight))
+                return (await asyncio.shield(in_flight)).copy()
             existing = self._existing_start_observation_response(observation)
             if existing is not None:
                 return existing
-            future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+            future: asyncio.Future[manager_types.Started] = asyncio.get_running_loop().create_future()
             future.add_done_callback(lambda item: item.exception() if not item.cancelled() else None)
             self._in_flight_starts[observation] = future
         else:
@@ -313,7 +316,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 raise
             finally:
                 ticket.release()
-            response.update(ticket.response_fields())
+            if fields := ticket.response_fields():
+                response["admission_wait_seconds"] = fields["admission_wait_seconds"]
+                response["admission_limit"] = fields["admission_limit"]
         except BaseException as error:
             if future is not None and not future.done():
                 future.set_exception(error)
@@ -321,30 +326,30 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         else:
             if observation is not None and future is not None:
                 self._completed_start_responses.pop(observation, None)
-                self._completed_start_responses[observation] = dict(response)
+                self._completed_start_responses[observation] = response.copy()
                 if len(self._completed_start_responses) > 128:
                     oldest = next(iter(self._completed_start_responses))
                     self._completed_start_responses.pop(oldest, None)
                 if not future.done():
-                    future.set_result(dict(response))
+                    future.set_result(response.copy())
             return response
         finally:
             if observation is not None and future is not None:
                 self._in_flight_starts.pop(observation, None)
 
-    def _existing_start_observation_response(self, observation: str) -> dict[str, Any] | None:
+    def _existing_start_observation_response(self, observation: str) -> manager_types.Started | None:
         saved = self._completed_start_responses.get(observation)
         if saved is not None:
-            response = dict(saved)
+            response: manager_types.Started = saved.copy()
             session = self.sessions.get(response["session_id"])
             if session is not None:
-                response["status"] = session.status
+                response["status"] = cast(manager_types.Status, session.status)
             return response
         for session in self.sessions.values():
             if session.start_observation == observation:
-                response = {
+                observed: manager_types.Started = {
                     "session_id": session.session_id,
-                    "status": session.status,
+                    "status": cast(manager_types.Status, session.status),
                     "engine": session.engine,
                     "model_type": session.model_type,
                     "model": session.model,
@@ -352,8 +357,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     "label": session.label,
                 }
                 if self._status_writer is not None:
-                    response["root_session_id"] = self._status_writer.root_session_id
-                return response
+                    observed["root_session_id"] = self._status_writer.root_session_id
+                return observed
         return None
 
     async def _restart_after_credits_rejection(
@@ -464,7 +469,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         task_role: str | None = None,
         retry_after_override: bool,
         creation: _CreationProgress | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> manager_types.Started | None:
         """モデル設定の候補を先頭から試し、起動できたturnを返す。
 
         端末の設定候補が全滅し、同じ受付で配分を選び直す場合だけNoneを返す。  pyfltr: allow-comment
@@ -497,7 +502,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             for candidate in candidates
             if candidate in excluded and candidate_exclusions.quota_exclusion(candidate[0], excluded[candidate])
         }
-        unavailable_response: dict[str, Any] | None = None
+        unavailable_response: manager_types.StartFields | None = None
         unavailable_session: SessionState | None = None
         excluded_session_ids: dict[ModelCandidate, str] = {}
         excluded_resets: dict[ModelCandidate, datetime.datetime] = {}
@@ -659,7 +664,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         if start_not_created_evidence(exc) is not None:
                             creation.possible = earlier_creation_possible
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
-                            preferred_codex_quota = exc.origin
+                            preferred_codex_quota = dict(exc.origin) if exc.origin is not None else None
                         if exc.scope == "launch_engine":
                             # サブスク枠の不足は同じ製品でも別の候補のクレジットを妨げない。  pyfltr: allow-comment
                             quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
@@ -742,7 +747,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         await record_candidate(session)
                     session.engine = engine
                     preferred_reason = excluded.get(preferred)
-                    launch_reason = (
+                    launch_reason: manager_types.PreferenceReason = (
                         "preferred"
                         if candidate == preferred
                         else "unknown"
@@ -779,22 +784,29 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     await self._observe_started_session(session, registration_warnings)
 
                     session.availability_checked = True
-                    response: dict[str, Any] = {
+                    response: manager_types.StartFields = {
                         "session_id": session.session_id,
-                        "status": session.status,
+                        "status": cast(manager_types.Status, session.status),
                         "engine": engine,
                         "model_type": model_type,
                         "model": model,
                         "effort": effort,
-                        "launch_preference": {k: v for k, v in session.launch_preference.items() if k != "detail"},
+                        "launch_preference": cast(
+                            manager_types.LaunchPreference,
+                            {k: v for k, v in session.launch_preference.items() if k != "detail"},
+                        ),
                     }
-                    response.update(state.fast_mode_fields(session.engine, session.fast_mode))
+                    if fast := state.fast_mode_fields(session.engine, session.fast_mode):
+                        response["fast_mode"] = fast["fast_mode"]
                     diagnostics = session.claude_connection_diagnostics + session.claude_mcp_diagnostics
                     if diagnostics:
                         response["warnings"] = list(diagnostics)
                     effective_excluded = {item: reason for item, reason in excluded.items() if item != candidate}
                     if effective_excluded:
-                        response["excluded_candidates"] = excluded_candidate_payload(effective_excluded, excluded_session_ids)
+                        response["excluded_candidates"] = cast(
+                            list[manager_types.ExcludedCandidate],
+                            excluded_candidate_payload(effective_excluded, excluded_session_ids),
+                        )
                     if self._status_writer is not None:
                         response["root_session_id"] = self._status_writer.root_session_id
                     unavailable_reason = self._unavailable_reason(session)
@@ -809,8 +821,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         persistence_warnings = await self._save_started_session(session)
                         if persistence_warnings:
                             response["persistence_warnings"] = persistence_warnings
-                        response["label"] = session.label
-                        return response
+                        return {**response, "label": session.label}
                     if unavailable_reason is None:
                         await run_file_operation(
                             _clear_started_candidate, model_type, launch_kind, candidate, session.gemini_connection
@@ -839,8 +850,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             session.status,
                             session.turn_seq,
                         )
-                        response["label"] = session.label
-                        return response
+                        return {**response, "label": session.label}
                     unavailable_response, unavailable_session, unavailable_candidate = response, session, candidate
                     excluded[candidate] = unavailable_reason
                     pass_excluded.add(candidate)
@@ -867,8 +877,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 return None
         if unavailable_response is not None:
             assert unavailable_session is not None
-            unavailable_response["excluded_candidates"] = excluded_candidate_payload(
-                excluded, excluded_session_ids, excluded_resets
+            unavailable_response["excluded_candidates"] = cast(
+                list[manager_types.ExcludedCandidate],
+                excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets),
             )
             unavailable_session.label = display_label
             unavailable_session.prompt = prompt
@@ -882,10 +893,14 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 unavailable_session.status,
                 unavailable_session.turn_seq,
             )
-            unavailable_response["label"] = unavailable_session.label
-            return unavailable_response
+            return {**unavailable_response, "label": unavailable_session.label}
         if not uncertain_start:
-            await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets))
+            await _finish_unstarted_handoff(
+                cast(
+                    list[manager_types.ExcludedCandidate],
+                    excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets),
+                )
+            )
         tried = {item: reason for item, reason in excluded.items() if reason != CALLER_EXCLUDED_REASON}
         quota_only = bool(tried) and all(
             candidate_exclusions.quota_exclusion(engine, reason) for (engine, _, _), reason in tried.items()

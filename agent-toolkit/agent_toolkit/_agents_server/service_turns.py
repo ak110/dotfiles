@@ -6,15 +6,16 @@ import contextvars
 import dataclasses
 import uuid
 from collections.abc import AsyncGenerator, Awaitable
-from typing import Any
+
+from agent_toolkit._agents_server import service_types
 
 
 class MoveRequired(BaseException):
     """未配送の入力を現行世代へ渡す。通常のbackend失敗と区別する。"""
 
-    def __init__(self, target: dict[str, Any]) -> None:
+    def __init__(self, target: service_types.TurnTarget | None = None) -> None:
         super().__init__("新しいturnの受付先が変更されました")
-        self.target = dict(target)
+        self.target = {} if target is None else target.copy()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -30,9 +31,9 @@ _GATE: contextvars.ContextVar[TurnGate | None] = contextvars.ContextVar("agents_
 
 
 class TurnGate:
-    def __init__(self, generation: str, target: dict[str, Any]) -> None:
+    def __init__(self, generation: str, target: service_types.TurnTarget) -> None:
         self.generation = generation
-        self.current = dict(target)
+        self.current = target.copy()
         self._condition = asyncio.Condition()
         self._freezes: set[str] = set()
         self._preparing = asyncio.Event()
@@ -118,11 +119,11 @@ class TurnGate:
                 self._preparing.clear()
             self._condition.notify_all()
 
-    async def observe_current(self, target: dict[str, Any]) -> None:
+    async def observe_current(self, target: service_types.TurnTarget) -> None:
         """遅れた通知で受付を戻さず、待機中の入力へ確定した移譲先を示す。"""
         async with self._condition:
             if target["epoch"] >= self.current["epoch"]:
-                self.current = dict(target)
+                self.current = target.copy()
                 self._condition.notify_all()
 
     async def drain_session(self, session_id: str) -> None:

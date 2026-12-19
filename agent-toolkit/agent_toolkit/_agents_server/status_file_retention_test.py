@@ -11,7 +11,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import retained_results, shared_layout, shared_roots, state
+from agent_toolkit._agents_server import result_types, retained_results, shared_layout, shared_roots, state
 from agent_toolkit._agents_server import status_file as subject
 from agent_toolkit._testing.agents_server_status_file_support import (
     _completed_with_retention_deadline,
@@ -104,7 +104,9 @@ async def test_writer_excludes_already_expired_session(tmp_path: pathlib.Path) -
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["completed", "failed", "interrupted"])
-async def test_writer_keeps_collected_parent_while_grandchild_runs(tmp_path: pathlib.Path, status: str) -> None:
+async def test_writer_keeps_collected_parent_while_grandchild_runs(
+    tmp_path: pathlib.Path, status: result_types.ResumeStatus
+) -> None:
     parent = _terminal_parent(tmp_path, status)
     writer = subject.StatusFileWriter(
         {parent.session_id: parent},

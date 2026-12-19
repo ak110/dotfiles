@@ -35,6 +35,7 @@ from agent_toolkit._agents_server import (
     service_owner_lookup,
     service_rpc,
     service_transport,
+    service_types,
     service_wire,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -482,7 +483,7 @@ async def run(
                 mcp_tools._SERVICE_MANAGERS = managers
                 coordinator: ServiceCoordinator | None = None
                 try:
-                    target = {
+                    target: service_types.ReadyTarget = {
                         "generation": generation,
                         "endpoint": address,
                         "process": process,
@@ -490,7 +491,8 @@ async def run(
                         "root": str(pathlib.Path(__file__).resolve().parents[2]),
                         "epoch": GenerationRegistry(directory).generations().get(generation, {}).get("epoch", 0),
                     }
-                    coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
+                    target_data = cast("dict[str, Any]", target)
+                    coordinator = ServiceCoordinator(target_data, directory, managers, projections, registry)
                     managers.review_on_start = (
                         allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
                         if allocation_review.auto_review_enabled()
@@ -507,7 +509,7 @@ async def run(
                         )
 
                     managers.observe_load = observe_load
-                    runtime = coordinator.bind_runtime(service_io.Runtime(generation, target, resources))
+                    runtime = coordinator.bind_runtime(service_io.Runtime(generation, target_data, resources))
                     with (
                         service_alive.hold(directory, target["process"]),
                         _listen_or_join(address, generation) as listener,

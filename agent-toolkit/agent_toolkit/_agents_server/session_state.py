@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import api_credits, state_publication, turn_state
+from agent_toolkit._agents_server import api_credits, manager_types, result_types, state_publication, turn_state
 from agent_toolkit._agents_server import state as contracts
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
@@ -69,7 +69,7 @@ class SessionState:
     start_request: StartRequest | None = dataclasses.field(default=None, repr=False)
     unstarted_switch_attempted: bool = False
     unstarted_switch_excluded: dict[contracts.ModelCandidate, str] = dataclasses.field(default_factory=dict, repr=False)
-    switched_from_candidates: list[dict[str, Any]] | None = dataclasses.field(default=None, repr=False)
+    switched_from_candidates: list[manager_types.ExcludedCandidate] | None = dataclasses.field(default=None, repr=False)
     followup_prompts: tuple[str, ...] = ()
     # CLIの429の再試行待ちに入った時刻と、その時点の追送の件数。  pyfltr: allow-comment
     # 利用枠の回復で同じ会話を再開する判定と、眠っている間の追送の再掲に使う。  pyfltr: allow-comment
@@ -89,7 +89,7 @@ class SessionState:
     excluded_candidates: frozenset[contracts.ModelCandidate] = dataclasses.field(default_factory=frozenset)
     turn_seq: int = 0
     turn_id: str = ""
-    status: str = "running"
+    status: result_types.ResumeStatus = "running"
     plan: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     _active_item: contracts.ActiveItem | None = None
     commentary: str = ""
@@ -270,16 +270,17 @@ class SessionState:
     def turn_start_ambiguous(self) -> bool:
         return self.turn_start is turn_state.TurnStart.AMBIGUOUS
 
-    def codex_turn_start_fields(self) -> dict[str, Any]:
+    def codex_turn_start_fields(self) -> result_types.TurnStartProjection:
         if self.engine != "codex":
             return {}
         pending = self.reply_start_pending and not self.turn_start_ambiguous
         if not pending and not self.turn_start_ambiguous:
             return {}
-        return {
-            "turn_start": "pending" if pending else self.turn_start.name.lower(),
+        fields: result_types.TurnStartFields = {
+            "turn_start": "pending" if pending else "ambiguous",
             "turn_id_known": not pending and bool(self.turn_id),
         }
+        return {**fields}
 
     def record_turn_sent(self) -> None:
         if self.turn_start is turn_state.TurnStart.UNSENT:
@@ -541,9 +542,9 @@ class SessionState:
     def registration_pending(self) -> bool:
         return self._registration_task is not None and not self._registration_task.done()
 
-    def public_status(self, *, include_result: bool = False) -> dict[str, Any]:
+    def public_status(self, *, include_result: bool = False) -> result_types.PublicStatus:
         """waitとkillが消費する状態を公開契約へ射影する。"""
-        result: dict[str, Any] = {"status": self.status}
+        result: result_types.PublicStatus = {"status": self.status}
         if self.status == "running":
             result["progress"] = self.progress
         if include_result and self.result_available:

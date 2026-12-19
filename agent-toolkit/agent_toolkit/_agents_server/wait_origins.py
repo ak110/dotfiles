@@ -122,7 +122,7 @@ def target_origins(
     root_session_id: str,
     owner_status_file: str,
     state_root: pathlib.Path | None,
-    interrupted_sessions: list[dict[str, Any]] | None = None,
+    interrupted_sessions: list[wait_summary.InterruptedTarget] | None = None,
     *,
     recipient_session_id: str | None,
     memo: Memo | None = None,

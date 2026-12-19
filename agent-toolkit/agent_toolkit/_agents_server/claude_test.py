@@ -89,6 +89,7 @@ async def test_claude_start_result_wait_and_reply(monkeypatch: pytest.MonkeyPatc
         assert session.progress == "途中経過"
         reply = await manager.send_message(session, "続行")
         assert reply["delivery"] == "reply_started"
+        assert reply["previous_result"] is not None
         assert reply["previous_result"]["agent_message"] == "状態: completed\n結果: Claude結果"
         _assert_no_forbidden_keys(reply)
         assert client.queries == ["調査", "続行"]

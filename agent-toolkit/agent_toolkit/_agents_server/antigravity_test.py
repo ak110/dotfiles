@@ -12,6 +12,7 @@ from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import (
     antigravity,
+    engine_types,
     launch_prompts,
     mcp_tools,
     service_context,
@@ -202,7 +203,7 @@ def test_send_message_starts_a_new_turn_on_the_same_conversation(
 ) -> None:
     _install_fake_agy(tmp_path, monkeypatch)
 
-    async def scenario() -> tuple[dict[str, Any], shared_state.SessionState]:
+    async def scenario() -> tuple[engine_types.CliReply, shared_state.SessionState]:
         async with antigravity.AntigravityManager() as manager:
             session = await manager.start("原稿を推敲して", str(tmp_path))
             for _ in range(200):

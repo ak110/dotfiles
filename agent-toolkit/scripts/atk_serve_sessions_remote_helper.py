@@ -279,7 +279,7 @@ def _agent_listing(include_terminated: bool) -> list[dict[str, typing.Any]]:  # 
     # セッション記録だけを読む起動では、エージェントの状態管理を読み込まない。pyfltr: allow-comment
     from agent_toolkit._agents_server.session_listing import serve_agent_listing
 
-    return serve_agent_listing(include_terminated=include_terminated)
+    return [dict(row) for row in serve_agent_listing(include_terminated=include_terminated)]
 
 
 def _agents_payload(

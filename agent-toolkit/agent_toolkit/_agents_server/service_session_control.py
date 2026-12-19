@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     service_rpc,
     service_transport,
     service_turns,
+    service_types,
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -295,7 +296,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             return {"move_required": True}
         return await self.owned_call(parent, caller, params, recover=True)
 
-    async def _read_owned_handoff(self, owners: set[str], predecessor: str) -> dict | None:
+    async def _read_owned_handoff(self, owners: set[str], predecessor: str) -> service_types.StartRecord | None:
         for owner in sorted(owners):
             if (record := await self.start_requests.read_handoff(owner, predecessor)) is not None:
                 return record
@@ -550,7 +551,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             )
         return _RESULT.validate_python(value["result"])
 
-    async def _owns(self, owner: dict, parent: str, identifier: str) -> bool:
+    async def _owns(self, owner: service_types.ReadyTarget, parent: str, identifier: str) -> bool:
         """所有世代へ所有を照会する。応答しない世代を待ち続けず、終了済みの世代は登録簿による判定へ委ねる。
 
         2026-11-17、所有世代が停止・終了した後の照会と停止が、内部の待機上限（270秒）まで戻らないか生の接続エラーで終わった。
@@ -577,7 +578,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 ),
             ) from error
 
-    def _known_owner(self, instance: str, *, generation: str | None = None) -> dict | None:
+    def _known_owner(self, instance: str, *, generation: str | None = None) -> service_types.ReadyTarget | None:
         for key, entry in self.registry.generations().items():
             if generation is not None and key != generation:
                 continue
@@ -589,7 +590,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                     return target
         return None
 
-    async def _owner(self, identifier: str) -> dict | None:
+    async def _owner(self, identifier: str) -> service_types.ReadyTarget | None:
         resolution = await asyncio.to_thread(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
         if resolution.server_instance is None:
             return None

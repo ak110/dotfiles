@@ -4,7 +4,7 @@ import json
 import pathlib
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
 from agent_toolkit._agents_server.session_errors import LaunchInputError, ReviewFormatError
@@ -95,7 +95,9 @@ def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -
     return paths
 
 
-def _check_reader_unresolved(params: Mapping[str, str], review_kind: str) -> None:
+def _check_reader_unresolved(
+    params: Mapping[str, str], review_kind: Literal["初回レビュー", "再レビュー", "引き継ぎ再レビュー"]
+) -> None:
     unresolved = params.get("未解決事項", "なし" if review_kind == "初回レビュー" else "").strip()
     if unresolved == "なし":
         return

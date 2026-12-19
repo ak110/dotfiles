@@ -9,7 +9,7 @@ import psutil
 import pytest
 
 from agent_toolkit._agents_server import service_resource_reaper
-from agent_toolkit._agents_server.service_resource_reaper import SWEEP_SECONDS, ResourceReaper
+from agent_toolkit._agents_server.service_resource_reaper import SWEEP_SECONDS, ResourceOwner, ResourceReaper
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 
 
@@ -60,7 +60,7 @@ async def test_resource_of_exited_owner_generation_is_closed(monkeypatch):
     broker, identifier = _broker(closed)
     owner = "new-instance"
     broker._resources[identifier]["owner"] = owner
-    entries = {"new": {"server_instance": owner, "process": "1:2"}}
+    entries: dict[str, ResourceOwner] = {"new": {"server_instance": owner, "process": "1:2"}}
     monkeypatch.setattr(service_resource_reaper.agents_generation_index, "generation_process_liveness", lambda _value: False)
     reaper = ResourceReaper(broker, "old-instance", lambda: entries, lambda _identifier: True)
     assert await _sweep_twice(reaper) == [identifier]
@@ -74,7 +74,7 @@ async def test_resource_of_live_owner_is_kept_unless_owner_denies_it(monkeypatch
     broker, identifier = _broker(closed)
     owner = "new-instance"
     broker._resources[identifier]["owner"] = owner
-    entries = {"new": {"server_instance": owner, "process": "1:2", "endpoint": "x"}}
+    entries: dict[str, ResourceOwner] = {"new": {"server_instance": owner, "process": "1:2", "endpoint": "x"}}
     queried: list[tuple[str, dict]] = []
 
     async def request(_target, operation, arguments, **_kwargs):
@@ -97,7 +97,7 @@ async def test_resource_denied_twice_by_live_owner_is_closed(monkeypatch):
     broker, identifier = _broker(closed)
     owner = "new-instance"
     broker._resources[identifier]["owner"] = owner
-    entries = {"new": {"server_instance": owner, "process": "1:2", "endpoint": "x"}}
+    entries: dict[str, ResourceOwner] = {"new": {"server_instance": owner, "process": "1:2", "endpoint": "x"}}
 
     async def request(*_args, **_kwargs):
         return False
@@ -148,7 +148,7 @@ async def test_resource_of_owner_replaced_by_restart_of_same_generation_is_close
         create_time = psutil.Process(exited.pid).create_time()
         exited.kill()
     _write_started(tmp_path, owner, exited.pid, create_time)
-    entries = {"new": {"server_instance": "restarted-instance", "process": "1:2"}}
+    entries: dict[str, ResourceOwner] = {"new": {"server_instance": "restarted-instance", "process": "1:2"}}
     reaper = ResourceReaper(broker, "old-instance", lambda: entries, lambda _identifier: True, tmp_path)
     assert await _sweep_twice(reaper) == [identifier]
     assert closed == [identifier]

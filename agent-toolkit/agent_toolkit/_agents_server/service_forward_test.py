@@ -23,7 +23,7 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp_types import PROTOCOL_VERSION_META_KEY
 
-from agent_toolkit._agents_server import service_forward, service_forward_link, service_rpc, service_transport
+from agent_toolkit._agents_server import service_forward, service_forward_link, service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment
 from agent_toolkit._testing import service_lifetime
@@ -356,8 +356,8 @@ def test_deferred_publication_keeps_responsive_current_owner(
 
     pyfltr: allow-comment
     """
-    candidate = {"generation": "new", "endpoint": "new-endpoint", "process": "2:new"}
-    current = {"generation": "old", "endpoint": "old-endpoint", "process": "1:old"}
+    candidate: service_types.GenerationTarget = {"generation": "new", "endpoint": "new-endpoint", "process": "2:new"}
+    current: service_types.GenerationTarget = {"generation": "old", "endpoint": "old-endpoint", "process": "1:old"}
     if current_state == "candidate":
         current = candidate
     registry = GenerationRegistry(tmp_path)

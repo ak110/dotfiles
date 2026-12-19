@@ -5,11 +5,12 @@ import datetime
 import json
 import pathlib
 import re
+from typing import TYPE_CHECKING
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, state, status_file, turn_state, wait_status, wait_targets
+from agent_toolkit._agents_server import agents_wait, result_types, state, status_file, turn_state, wait_status, wait_targets
 from agent_toolkit._common import display_time, session_registry
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
@@ -301,7 +302,9 @@ def test_agents_wait_notifies_long_codex_api_retry_once_per_retry(
     assert "handoff_from" in json.loads(capsys.readouterr().out)["next_action"]
 
 
-def _usage_limited(cwd: pathlib.Path, first_at: str, engine: str = "claude", *, switching: bool = False) -> dict[str, object]:
+def _usage_limited(
+    cwd: pathlib.Path, first_at: str, engine: str = "claude", *, switching: bool = False
+) -> result_types.SessionRow:
     session = state.SessionState("session-1", str(cwd), engine=engine, status="running")
     result = {"status": "failed", "error": {}, "agent_message": ""}
     session.hold_result(turn_state.ClaudeConnectionWait(result) if switching else turn_state.UsageLimitWait(result, 100))
@@ -422,7 +425,7 @@ def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
     reads = 0
     original = wait_status.read_sessions
 
-    def read(candidate: pathlib.Path) -> list[dict[str, object]] | None:
+    def read(candidate: pathlib.Path) -> list[wait_status.SessionRecord] | None:
         nonlocal reads
         if candidate == path:
             reads += 1
@@ -452,3 +455,12 @@ def test_retry_diagnosis_prefers_first_valid_row_and_reads_again_next_pass(tmp_p
     first.write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
     assert snapshot.find("session-1") == cleared
     assert wait_status.WaitRetryStatus(paths).find("session-1") == retry
+
+
+if TYPE_CHECKING:
+    from agent_toolkit._agents_server import wait_journal
+
+    agents_wait._activity_summary([{"status": "running"}])
+    agents_wait._activity_summary([{"status": "failed"}])  # ty: ignore[invalid-argument-type]
+    wait_journal.WrittenEntry(seq=1, at="", keys=["k"], recipient=None, row={})
+    wait_journal.WrittenEntry(seq=1, keys=["k"], recipient=None, row={})  # ty: ignore[missing-typed-dict-key]

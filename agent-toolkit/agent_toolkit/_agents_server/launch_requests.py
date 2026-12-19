@@ -17,6 +17,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     codex_spawn_diagnostics,
     launch_prompts,
+    manager_types,
     model_override,
     shared_roots,
 )
@@ -63,6 +64,7 @@ from agent_toolkit._common import (
     session_registry,
     task_documents,
 )
+from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.markdown_headings import parse_headings, without_literal_blocks
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
@@ -265,14 +267,14 @@ SUPERVISOR_LABEL = "オーケストレーター"
 """
 
 
-def supervisor_launch(mode: str, model_type: Any, label: str | None) -> bool:
+def supervisor_launch(mode: StartMode, model_type: Any, label: str | None) -> bool:
     """スーパーバイザーによるオーケストレーターの起動要求か。`orchestrate`を受理する条件。  pyfltr: allow-comment"""
     return (
         mode == "delegate" and isinstance(model_type, str) and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL
     )
 
 
-def validate_model_type_for_mode(mode: str, model_type: Any, *, label: str | None = None) -> None:
+def validate_model_type_for_mode(mode: StartMode, model_type: Any, *, label: str | None = None) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
     if supervisor_launch(mode, model_type, label):
@@ -290,7 +292,7 @@ def validate_model_type_for_mode(mode: str, model_type: Any, *, label: str | Non
     )
 
 
-def validate_start_inputs(mode: str, **inputs: Any) -> None:
+def validate_start_inputs(mode: StartMode, **inputs: Any) -> None:
     if mode not in START_MODE_INPUTS:
         raise StartInputError(
             Check.MISTAKE.explain(f"未知のmodeです: {mode}; 受理する値: {', '.join(START_MODE_INPUTS)}。"),
@@ -588,7 +590,7 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
     return False
 
 
-def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
+def task_document_inputs(subagent_md_path: str) -> manager_types.TaskInputs:
     """役割固有の入力名と説明の所在を、起動用の本文や記録を作らずに返す。 pyfltr: allow-comment"""
     document = resolve_task_document_path(subagent_md_path, for_inputs=True).resolve()
     _require_task_document(document, next_action=_INPUTS_PATH_NEXT_ACTION)

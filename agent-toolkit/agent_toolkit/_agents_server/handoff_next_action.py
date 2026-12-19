@@ -19,6 +19,8 @@ _REVIEW_HANDOFF_INPUTS = (
 
 
 def _availability_failure(engine: str, status: str, error: Any) -> bool:
+    if status != "failed":
+        return False
     session = SessionState(session_id="handoff", cwd="", engine=engine, status=status, error=error)
     if engine in {"agy", "opencode"}:
         return engine_availability.failure_error(session) is not None

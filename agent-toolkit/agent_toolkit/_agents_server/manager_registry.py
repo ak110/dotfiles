@@ -3,9 +3,14 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from typing import Any
 
-from agent_toolkit._agents_server import logging_config, manager_registry_display, result_projection, shared_layout
+from agent_toolkit._agents_server import (
+    logging_config,
+    manager_registry_display,
+    manager_types,
+    result_projection,
+    shared_layout,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import RUNNING_STOP_NEXT_ACTION, SESSION_ID_NEXT_ACTION
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError
@@ -37,7 +42,7 @@ def _stop_refusal(
 
 
 class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
-    async def stop(self, session_id: str, *, retain_result: bool = False) -> dict[str, Any]:
+    async def stop(self, session_id: str, *, retain_result: bool = False) -> manager_types.Empty:
         """終了済みsessionを破棄し、会話再開用の最小状態だけを保持する。
 
         `stopped_sessions`への在籍は、このプロセスが解放すべきbackend資源を
@@ -145,7 +150,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
         result_state = (
             None
             if not retain_result or self._status_writer is None
-            else (await self._status_writer.result_state_async(session_id, session=resume_state))
+            else await self._status_writer.result_state_async(session_id, session=resume_state)
         )
         registration = await run_file_operation(session_registry.resolve, session_id)
         # pyfltr: allow-comment 書き手だった別の世代が解放した登録は書き直さない（書き手を1つに保つ）。
@@ -251,9 +256,9 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
     async def _stop_after_terminal_response(
         self,
         session_id: str,
-        response: dict[str, Any],
+        response: manager_types.Kill,
         stop: bool,
-    ) -> dict[str, Any]:
+    ) -> manager_types.Kill:
         if stop and response.get("status") in {*TERMINAL_STATUSES, "expired"} and session_id not in self.stopped_sessions:
             await self.stop(session_id, retain_result=True)
         return response
@@ -352,7 +357,9 @@ def stop_owned_terminal_executors(session_id: str) -> tuple[bool, list[str]]:
     return stopped_any, failures
 
 
-def stopped_kill_response(session_id: str, stopped_response: dict[str, Any] | None) -> dict[str, Any]:
+def stopped_kill_response(
+    session_id: str, stopped_response: manager_types.StoppedResult | manager_types.ResultState | None
+) -> manager_types.Kill:
     """終了済み・期限切れsessionのkillで自サーバー所有の委譲先CLIを停止し、応答辞書を組み立てる。  pyfltr: allow-comment"""
     stopped_executors, stop_failures = stop_owned_terminal_executors(session_id)
     if stop_failures:
@@ -360,7 +367,7 @@ def stopped_kill_response(session_id: str, stopped_response: dict[str, Any] | No
             "; ".join(stop_failures),
             next_action="残った委譲先CLIの停止理由を解消してから`kill`を再試行する",
         )
-    response: dict[str, Any] = {**(stopped_response or {"status": "expired"}), "kill_requested": stopped_executors}
+    response: manager_types.Kill = {**(stopped_response or {"status": "expired"}), "kill_requested": stopped_executors}
     if not stopped_executors:
         foreign_live = _foreign_live_processes(session_id)
         if foreign_live:

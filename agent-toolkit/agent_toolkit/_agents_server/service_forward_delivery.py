@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import service_rpc
+from agent_toolkit._agents_server import service_rpc, service_types
 from agent_toolkit._common.next_action import with_next_action
 
 DEFAULT_SEND_MESSAGE_TIMEOUT = 270.0
@@ -83,7 +83,7 @@ def uncertain_reply(
 def stalled_response(
     identifier: str | int,
     method: str,
-    target: dict,
+    target: Mapping[str, object],
     error: str,
     stall_seconds: float,
     *,
@@ -161,7 +161,7 @@ def wait_seconds(message: dict) -> float | None:
     return min(timeout, threading.TIMEOUT_MAX) if math.isfinite(timeout) and timeout > 0 else None
 
 
-def probe(target: dict, budget: float) -> str | None:
+def probe(target: service_types.Endpoint, budget: float) -> str | None:
     outcome: list[str | None] = []
 
     def run() -> None:
@@ -203,7 +203,7 @@ class DeliveryDeadline:
         self,
         identifier: str | int,
         timeout: float,
-        target: dict[str, Any],
+        target: service_types.Endpoint,
         probe_seconds: float,
         health: PeerHealth,
         expire: Callable[[str | int, DeliveryDeadline], None],
@@ -237,7 +237,7 @@ class DeliveryDeadline:
             return started_at is not None
         return not answered
 
-    def _check_service(self, target: dict[str, Any]) -> None:
+    def _check_service(self, target: service_types.Endpoint) -> None:
         with self._probe_lock:
             started_at = time.monotonic()
             remaining = self.at - started_at

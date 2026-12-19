@@ -15,7 +15,7 @@ if __name__ == "__main__":
 
 import pytest
 
-from agent_toolkit._agents_server import service_transport, service_wire
+from agent_toolkit._agents_server import service_transport, service_types, service_wire
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import mcp_environment, runtime_environment, storage_locations
 
@@ -178,7 +178,7 @@ def _worker() -> int:
 
     write_ready = GenerationRegistry.write_ready
 
-    def announce(registry: GenerationRegistry, target: dict[str, Any]) -> None:
+    def announce(registry: GenerationRegistry, target: service_types.GenerationTarget) -> None:
         assert registry.directory == pathlib.Path(directory) and target["generation"] == generation
         write_ready(registry, target)
         sys.stdout.buffer.write(f"{generation}\n".encode())

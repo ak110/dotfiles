@@ -113,6 +113,7 @@ def test_resume_display_action_does_not_change_projection_schema() -> None:
     stopped = state.SessionResumeState.from_session(session)
     payload = codec.encode(stopped)
     assert stopped.last_action == "Read: 計画"
+    assert payload["kind"] == "dataclass"
     assert "last_action" not in payload["fields"]
     assert codec.decode(payload).last_action == ""
 

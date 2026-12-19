@@ -7,7 +7,7 @@ import asyncio
 import datetime
 import logging
 import pathlib
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 lazy import psutil
 
@@ -33,11 +33,28 @@ _DEBUG_LOG_DIR_NAME = "delegate-debug"
 _DEBUG_LOG_RETENTION = 20
 
 
+type _Stage = Literal[
+    "created", "creating_client", "connecting", "connected", "query_sent", "receiving_messages", "initialized"
+]
+
+
+class _PublicDiagnostic(TypedDict):
+    stage: _Stage
+    received_message_types: dict[str, int]
+    received_messages: list[str]
+    child_pid: int | None
+    child_processes: list[str]
+    debug_file: str | None
+    stderr: str
+    exception_type: str | None
+    exception_body: str | None
+
+
 class _InitializationDiagnostic:
     """Claude SDK初期化の到達段階と、件数と長さに上限を設けた観測値を保持する。"""
 
     def __init__(self) -> None:
-        self.stage = "created"
+        self.stage: _Stage = "created"
         self.init_received = False
         self.received_message_types: dict[str, int] = {}
         self.received_messages: list[str] = []
@@ -77,11 +94,11 @@ class _InitializationDiagnostic:
         self.exception_type = type(error).__name__
         self.exception_body = str(error) or self.exception_type
 
-    async def public_async(self) -> dict[str, Any]:
+    async def public_async(self) -> _PublicDiagnostic:
         children = await run_file_operation(_describe_child_processes, self.child_pid)
         return self.public(child_processes=children)
 
-    def public(self, *, child_processes: list[str] | None = None) -> dict[str, Any]:
+    def public(self, *, child_processes: list[str] | None = None) -> _PublicDiagnostic:
         return {
             "stage": self.stage,
             "received_message_types": dict(sorted(self.received_message_types.items())),

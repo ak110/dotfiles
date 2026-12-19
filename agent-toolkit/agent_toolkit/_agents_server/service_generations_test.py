@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from agent_toolkit._agents_server import service_transport
+from agent_toolkit._agents_server import service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index
 
@@ -22,7 +22,7 @@ def test_three_generations_publish_in_reverse_order(tmp_path: pathlib.Path) -> N
 
 
 def test_same_generation_startup_requests_join(tmp_path: pathlib.Path) -> None:
-    def reserve(_index: int) -> dict:
+    def reserve(_index: int) -> service_types.GenerationEntry:
         return GenerationRegistry(tmp_path).reserve("same-version", tmp_path, "1.0.0")
 
     with ThreadPoolExecutor(max_workers=4) as workers:
@@ -36,8 +36,8 @@ def test_same_generation_startup_requests_join(tmp_path: pathlib.Path) -> None:
 def test_live_generation_keeps_its_ready_record_and_publication(tmp_path, monkeypatch, published):
     registry = GenerationRegistry(tmp_path)
     registry.reserve("same", tmp_path, "1.0.0")
-    active = {"generation": "same", "process": "100:10", "endpoint": "active"}
-    extra = {**active, "process": "101:20", "endpoint": "extra"}
+    active: service_types.GenerationTarget = {"generation": "same", "process": "100:10", "endpoint": "active"}
+    extra: service_types.GenerationTarget = {**active, "process": "101:20", "endpoint": "extra"}
     monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process == active["process"])
     registry.write_ready(active)
     if published:
@@ -60,8 +60,8 @@ def test_live_generation_keeps_its_ready_record_and_publication(tmp_path, monkey
 def test_stopped_generation_may_be_replaced_but_cannot_remove_successors_ready_file(tmp_path):
     registry = GenerationRegistry(tmp_path)
     registry.reserve("same", tmp_path, "1.0.0")
-    old = {"generation": "same", "process": "old", "endpoint": "previous"}
-    successor = {**old, "process": "next", "endpoint": "successor"}
+    old: service_types.GenerationTarget = {"generation": "same", "process": "old", "endpoint": "previous"}
+    successor: service_types.GenerationTarget = {**old, "process": "next", "endpoint": "successor"}
     registry.write_ready(old)
     registry.publish("same", process=old["process"], endpoint=old["endpoint"])
 
@@ -84,7 +84,7 @@ def test_retirement_sweep_keeps_another_live_startups_ready_file(tmp_path, monke
         (tmp_path / "old").mkdir()
         registry.retire("old", "old")
         (tmp_path / "old").rmdir()
-    successor = {"generation": "old", "process": "101:20", "endpoint": "successor"}
+    successor: service_types.GenerationTarget = {"generation": "old", "process": "101:20", "endpoint": "successor"}
     monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process == "101:20")
     registry.write_ready(successor)
     ready = tmp_path / "old.json"

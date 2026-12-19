@@ -14,13 +14,14 @@ import time
 import traceback
 import uuid
 from collections.abc import Iterator, Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from agent_toolkit._agents_server import (
     codex_spawn_diagnostics,
     service_forward_link,
     service_rpc,
     service_transport,
+    service_types,
     service_wire,
 )
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
@@ -140,8 +141,13 @@ def _saved_identities(path: pathlib.Path) -> dict[str, str]:
     return {key: value for key, value in payload["entries"].items() if isinstance(value, str)}
 
 
+class _LaunchOptions(TypedDict, total=False):
+    creationflags: int
+    start_new_session: bool
+
+
 def _launch_service(
-    command: list[str], attempts: list[dict[str, Any]], *, stderr: Any, cwd: pathlib.Path, env: dict[str, str]
+    command: list[str], attempts: list[_LaunchOptions], *, stderr: Any, cwd: pathlib.Path, env: dict[str, str]
 ) -> subprocess.Popen[Any]:
     """起動元からの分離を強い指定から順に試し、起動元に拒否された指定だけを次の指定へ替えて管理サービスを起動する。
 
@@ -248,7 +254,7 @@ def ensure_service(
     *,
     python: pathlib.Path | None = None,
     unavailable_process: str | None = None,
-) -> dict[str, Any]:
+) -> service_types.GenerationTarget:
     """起動を世代ごとに合流し、MCPの通常導入経路だけでreadyへ到達させる。
 
     呼出元の環境が`DEFER_PUBLISH_ENV`を指定していれば、readyの世代を受付先として公開せずに返す。
@@ -389,7 +395,7 @@ def ensure_service(
                 str(directory),
                 generation,
             ]
-            attempts: list[dict[str, Any]] = [{"start_new_session": True}]
+            attempts: list[_LaunchOptions] = [{"start_new_session": True}]
             with contextlib.ExitStack() as startup:
                 job = None
                 if os.name == "nt":
@@ -495,7 +501,9 @@ def ensure_service(
             file_lock.release_lock(handle)
 
 
-def _publish_or_keep_current(registry: GenerationRegistry, record: dict[str, Any]) -> dict[str, Any]:
+def _publish_or_keep_current(
+    registry: GenerationRegistry, record: service_types.GenerationTarget
+) -> service_types.PublishedGeneration:
     """候補を公開し、旧世代の引き継ぎ準備が成立しなければ応答する現行の受付先へ接続を続ける。  pyfltr: allow-comment
 
     公開を見送った候補は受付先にならず、旧世代が書き込みの所有を保つため、現行の受付先へつないでも二重の書き込みは起きない。
@@ -522,7 +530,7 @@ def publish_service(
     *,
     timeout: float,
     approved: tuple[str, str] | None = None,
-) -> dict[str, Any]:
+) -> service_types.PublishedGeneration:
     """公開を保留して起動した候補の世代が生存していれば受付先として公開し、公開後の受付先を返す。
 
     候補の起動と接続確認に使った子プロセスの終了後に呼び出す。候補が終了していれば公開せず、受付先を変更しない。

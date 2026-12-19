@@ -5,7 +5,7 @@ import json
 import logging
 import os
 import pathlib
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 import psutil
 
@@ -63,11 +63,27 @@ def record(
         )
 
 
+class _Counts(TypedDict):
+    counts_complete: Literal[True]
+    running_total: int
+    running_by_root: dict[str, int]
+    state_read_failures: list[str]
+
+
+class _PartialCounts(TypedDict):
+    counts_complete: Literal[False]
+    running_total: None
+    running_by_root: None
+    state_read_failures: list[str]
+    observed_running_total: int
+    observed_running_by_root: dict[str, int]
+
+
 def _session_counts(
     own_root: str,
     sessions: dict[str, state.SessionState],
     state_root: pathlib.Path | None,
-) -> dict[str, Any]:
+) -> _Counts | _PartialCounts:
     cutoff = status_reader.heartbeat_cutoff()
     failures: list[str] = []
     by_id: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -96,12 +112,18 @@ def _session_counts(
         elif status not in {"starting", "completed", "failed", "interrupted"}:
             failures.append(f"{root}: invalid session status")
     total = sum(counts.values())
-    payload: dict[str, Any] = {
-        "counts_complete": not failures,
-        "running_total": total if not failures else None,
-        "running_by_root": counts if not failures else None,
+    if failures:
+        return {
+            "counts_complete": False,
+            "running_total": None,
+            "running_by_root": None,
+            "state_read_failures": failures,
+            "observed_running_total": total,
+            "observed_running_by_root": counts,
+        }
+    return {
+        "counts_complete": True,
+        "running_total": total,
+        "running_by_root": counts,
         "state_read_failures": failures,
     }
-    if failures:
-        payload.update(observed_running_total=total, observed_running_by_root=counts)
-    return payload

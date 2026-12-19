@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import gemini, session_errors, session_handoff, state
+from agent_toolkit._agents_server import gemini, manager_types, session_errors, session_handoff, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import candidate_exclusions, config_resolution, config_settings, usage_control
 from agent_toolkit._common import (
@@ -194,7 +194,7 @@ def _reject_credits() -> None:
     assert not usage_control.credits_available(_KEY)
 
 
-async def _finished(manager: server_manager.AgentsServerManager, response: dict[str, Any]):
+async def _finished(manager: server_manager.AgentsServerManager, response: manager_types.Started):
     session = manager.sessions[response["session_id"]]
     async with asyncio.timeout(10):
         while not session.terminal:

@@ -10,7 +10,7 @@ def advice_request_eligible(
     model: str,
     *,
     model_type: str,
-    launch_kind: str,
+    launch_kind: task_documents.LaunchKind,
     startup_document: pathlib.Path | None = None,
 ) -> bool:
     if parent is None or launch_kind != "delegate" or model_type in {"review", "review_fast"}:

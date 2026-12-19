@@ -457,7 +457,7 @@ def _probe_worker() -> None:
     raise SystemExit(0 if reply == {"generation": target["generation"]} else 1)
 
 
-def _same_acceptance(previous: dict[str, object], current: dict[str, object] | None) -> bool:
+def _same_acceptance(previous: Mapping[str, object], current: Mapping[str, object] | None) -> bool:
     return current is not None and all(
         current.get(key) == previous.get(key) for key in ("generation", "process", "endpoint", "epoch", "server_instance")
     )

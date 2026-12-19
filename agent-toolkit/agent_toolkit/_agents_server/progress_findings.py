@@ -147,9 +147,20 @@ def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: floa
     return boundary.isascii() and boundary.isdigit() and len(boundary) < 12 and at >= int(boundary)
 
 
+type TransferStatus = Literal[
+    "完了",
+    "待機中",
+    "操作・終了の根拠未確認",
+    "新担当が実受領済み・旧担当の終了待ち",
+    "起動受付のみ・実受領未確認",
+    "未実行",
+    "旧担当は終了・新担当の実受領なし",
+]
+
+
 def transfer_status(
     assigned: progress_evidence.Assignments, *, target: str, wi: str, previous: str, successor: str | None, waiting: bool
-) -> str:
+) -> TransferStatus:
     live = assigned.live_sessions
     received = successor is not None and (successor, target, wi) in assigned.receipts
     ended = previous in assigned.terminal_sessions

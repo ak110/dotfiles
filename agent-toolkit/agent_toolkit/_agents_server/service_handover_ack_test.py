@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from agent_toolkit._agents_server import service_rpc, service_transport
+from agent_toolkit._agents_server import service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 
@@ -25,7 +25,7 @@ async def test_handover_error_carries_only_the_acknowledged_abort(
 ) -> None:
     target = {"generation": "candidate", "process": "candidate-process"}
     coordinator = ServiceCoordinator(target, tmp_path, ServiceManagers(), Mock(), Mock())
-    previous = {"generation": "old", "process": "old-process"}
+    previous: service_types.Peer = {"generation": "old", "process": "old-process"}
 
     async def request(target, operation, arguments, *, timeout):
         assert target == previous and operation == "abort_update" and arguments == {"token": "fixture-token"}

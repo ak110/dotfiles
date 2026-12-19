@@ -11,7 +11,7 @@ import typing
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import shared_layout, shared_roots, state
+from agent_toolkit._agents_server import result_types, shared_layout, shared_roots, state
 from agent_toolkit._agents_server import status_file as subject
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import atomic_file
@@ -76,7 +76,7 @@ def _write_descendant_file(
     return path
 
 
-def _terminal_parent(tmp_path: pathlib.Path, status: str) -> state.SessionState:
+def _terminal_parent(tmp_path: pathlib.Path, status: result_types.ResumeStatus) -> state.SessionState:
     session = state.SessionState("parent", str(tmp_path), announced=True, turn_seq=1, label="lane-01-exec")
     session.status = status
     session.agent_message = "待機中: grandchild"

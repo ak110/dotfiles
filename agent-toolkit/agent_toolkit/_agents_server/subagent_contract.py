@@ -4,8 +4,8 @@ import logging
 import pathlib
 import threading
 from collections.abc import Mapping
-from typing import Any
 
+from agent_toolkit._agents_server import manager_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.launch_requests_inputs import named_input_lines
 from agent_toolkit._atk import managed_temp
@@ -224,7 +224,9 @@ def apply_followup(session_id: str, changes: Mapping[str, str], delivery: str, l
     return None
 
 
-async def record_followup(response: dict[str, Any], session_id: str, changes: Mapping[str, str], launch_prompt: str) -> None:
+async def record_followup(
+    response: manager_types.Delivered, session_id: str, changes: Mapping[str, str], launch_prompt: str
+) -> None:
     warning = await run_file_operation(apply_followup, session_id, changes, response["delivery"], launch_prompt)
     if warning is not None:
         response.setdefault("warnings", []).append({"scope": "work-contract", "message": warning})

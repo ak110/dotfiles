@@ -120,7 +120,11 @@ def test_resend_guidance_matches_the_id_reservation(wake: bool, admission: bool)
         assert evidence is not None
         public = responses.public_send_message_response({**response, "delivery_evidence": evidence})
     else:
-        failed = {**response, "error": {"requestNotSent": True}}
+        failed: delivery_records.DeliveryResponse = {
+            "delivery": "reply_failed",
+            "label": "担当",
+            "error": {"requestNotSent": True},
+        }
         records.record_delivery_response("dest", ident, token, failed, codex=True)
         public = responses.public_send_message_response(failed)
     action = public["next_action"]

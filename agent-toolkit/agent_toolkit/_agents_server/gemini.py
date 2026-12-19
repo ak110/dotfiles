@@ -5,6 +5,7 @@ import dataclasses
 import re
 from collections.abc import Generator
 from types import TracebackType
+from typing import Literal
 
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -42,7 +43,7 @@ def credit_slot() -> Generator[None]:
 
 @dataclasses.dataclass
 class Connection:
-    kind: str
+    kind: Literal["credits", "payg"]
     key: str = dataclasses.field(repr=False)
     turn: payg_spending.Turn | None = None
     session_id: str | None = None

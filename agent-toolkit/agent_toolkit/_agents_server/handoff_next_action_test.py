@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -36,7 +36,9 @@ from agent_toolkit._common import session_registry, state_paths
         {"apiErrorStatus": 429, "message": "model_not_found", "usageLimit": {"limit_type": "five_hour"}},
     ],
 )
-def test_result_guidance_preserves_backend_availability_contract(engine: str, status: str, error: Any) -> None:
+def test_result_guidance_preserves_backend_availability_contract(
+    engine: str, status: Literal["failed", "completed"], error: Any
+) -> None:
     predecessor = state.SessionResumeState("predecessor", "", None, None, engine, status=status, error=error)
     expected = session_handoff.availability_reason(predecessor) is not None
     action = handoff_next_action.result_next_action(

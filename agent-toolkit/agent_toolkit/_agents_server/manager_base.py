@@ -8,12 +8,13 @@ import json
 import logging
 import pathlib
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from typing import Any, Literal, cast
 
 from agent_toolkit._agents_server import (
     backends,
     engine_availability,
     launch_models,
+    manager_types,
     record_paths,
     resource_snapshot,
     result_projection,
@@ -45,7 +46,7 @@ class PendingResume:
     state: SessionResumeState
     task: asyncio.Task[SessionState]
     prompt: ResumePrompt
-    previous_result: dict[str, Any] | None = None
+    previous_result: manager_types.StoppedResult | None = None
 
     @property
     def delivery(self) -> str:
@@ -54,7 +55,7 @@ class PendingResume:
     def discard_previous_result(self) -> None:
         self.previous_result = None
 
-    def take_previous_result(self) -> dict[str, Any] | None:
+    def take_previous_result(self) -> manager_types.StoppedResult | None:
         result = self.previous_result
         self.discard_previous_result()
         return result
@@ -101,8 +102,8 @@ class ManagerBase:
         self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
         self._active_sends: dict[str, set[asyncio.Task[Any]]] = {}
-        self._in_flight_starts: dict[str, asyncio.Future[dict[str, Any]]] = {}
-        self._completed_start_responses: dict[str, dict[str, Any]] = {}
+        self._in_flight_starts: dict[str, asyncio.Future[manager_types.Started]] = {}
+        self._completed_start_responses: dict[str, manager_types.Started] = {}
         self._force_stopping: set[str] = set()
         self._candidate_tasks: set[asyncio.Task[None]] = set()
         self._diagnostic_tasks: set[asyncio.Task[None]] = set()
@@ -155,7 +156,7 @@ class ManagerBase:
 
     def _cancel_expiry_on_start(self, session: SessionState, event: str) -> None:
         """同じsessionで次のturnを始めたら、旧turnの保持期限を取り消す。"""
-        if event == "start" and self.sessions.get(session.session_id) is session:
+        if cast(Literal["start", "terminal"], event) == "start" and self.sessions.get(session.session_id) is session:
             self._cancel_retention_timer(session.session_id)
 
     def _schedule_session_expiry(self, session: SessionState) -> None:
@@ -381,11 +382,10 @@ class ManagerBase:
     def launcher_is_codex(self, session_id: str) -> bool:
         return session_id == self._launcher_codex_thread_id
 
-    def launcher_record_context(self) -> dict[str, Any]:
+    def launcher_record_context(self) -> manager_types.LauncherRecord:
         launcher = self.launcher_session_id()
         if launcher is None:
             return {"status": "unresolved"}
-        context: dict[str, Any] = {"launcher_session_id": launcher}
         try:
             record = record_paths.find_session_record(launcher)
         except OSError as error:
@@ -398,13 +398,22 @@ class ManagerBase:
                 error.filename if error.filename is not None else "不明（直後の例外を参照）",
                 exc_info=True,
             )
-            return {**context, "status": "unreadable", "reason": str(error)}
+            return {"launcher_session_id": launcher, "status": "unreadable", "reason": str(error)}
         if record is None or not record.paths:
-            return {**context, "status": "missing"}
-        context["record_engine"] = record.engine
+            return {"launcher_session_id": launcher, "status": "missing"}
         if len(record.paths) != 1:
-            return {**context, "status": "ambiguous", "record_candidates": [str(p.resolve()) for p in record.paths]}
-        return {**context, "status": "resolved", "record_path": str(record.paths[0].resolve())}
+            return {
+                "launcher_session_id": launcher,
+                "record_engine": record.engine,
+                "status": "ambiguous",
+                "record_candidates": [str(p.resolve()) for p in record.paths],
+            }
+        return {
+            "launcher_session_id": launcher,
+            "record_engine": record.engine,
+            "status": "resolved",
+            "record_path": str(record.paths[0].resolve()),
+        }
 
     def launcher_model(self) -> tuple[str, str] | None:
         launcher = self.launcher_session_id()
@@ -417,7 +426,7 @@ class ManagerBase:
         if resolution.state != session_registry.Resolution.MISSING:
             return None
         context = self.launcher_record_context()
-        if context.get("status") != "resolved":
+        if context["status"] != "resolved":
             return None
         engine = context["record_engine"]
         latest: str | None = None

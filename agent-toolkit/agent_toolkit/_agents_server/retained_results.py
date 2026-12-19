@@ -12,10 +12,10 @@ import pathlib
 import stat
 import threading
 import time
-from collections.abc import Generator, Iterator
-from typing import Any
+from collections.abc import Generator, Iterator, Mapping
+from typing import Any, NotRequired, TypedDict, cast
 
-from agent_toolkit._agents_server import load_breakdown
+from agent_toolkit._agents_server import load_breakdown, result_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.result_projection import (
     append_result_next_action,
@@ -30,7 +30,7 @@ from agent_toolkit._agents_server.shared_layout import (
 )
 from agent_toolkit._agents_server.turn_state import TERMINAL_STATUSES
 from agent_toolkit._agents_server.wait_targets import release_wait_target
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
 from agent_toolkit._common.next_action import ActionableError
@@ -39,7 +39,26 @@ from agent_toolkit._common.rejection import Check
 type ResultEnd = tuple[int, str]
 
 
-def result_end(payload: dict[str, Any]) -> ResultEnd | None:
+class RetainedResult(TypedDict):
+    status: status_reader.EndStatus
+    session: NotRequired[object]
+    owner_status_file: NotRequired[object]
+    turn_seq: NotRequired[Any]
+    finalized_at: NotRequired[Any]
+    agent_message: NotRequired[Any]
+    error: NotRequired[object]
+
+
+class ReadResult(TypedDict):
+    status: status_reader.EndStatus
+    agent_message: str
+    turn_seq: int
+    finalized_at: str
+    owner_status_file: NotRequired[object]
+    error: NotRequired[object]
+
+
+def result_end(payload: Mapping[str, object]) -> ResultEnd | None:
     seq, finalized = payload.get("turn_seq"), payload.get("finalized_at")
     return (seq, finalized) if isinstance(seq, int) and not isinstance(seq, bool) and isinstance(finalized, str) else None
 
@@ -250,7 +269,7 @@ def _cached_result_end(candidate: pathlib.Path) -> tuple[bool, ResultEnd | None,
 
 
 @load_breakdown.measure("result_state")
-def result_state(path: pathlib.Path, end: ResultEnd, *, inspect_only: bool = False) -> str:
+def result_state(path: pathlib.Path, end: ResultEnd, *, inspect_only: bool = False) -> result_types.ResultState:
     marker = _published(path, end)
     if inspect_only:
         try:
@@ -291,7 +310,7 @@ def _owned(payload: dict[str, Any], owner: str) -> bool:
     return recorded == owner or (recorded is None and owner == "root.json")
 
 
-def skip_missing_end(session_id: str, payload: dict[str, Any], writer: str, reported: set[tuple[str, object]]) -> bool:
+def skip_missing_end(session_id: str, payload: Mapping[str, object], writer: str, reported: set[tuple[str, object]]) -> bool:
     """終了の種別（turn_seqとfinalized_at）を欠く結果を公開せず、sessionとturnごとに1回だけ診断を残す。  pyfltr: allow-comment
 
     1件の不整合で巡回全体を止めると、他のsessionの心拍・共有状態の保存と世代交代の公開まで止まる。
@@ -317,7 +336,7 @@ def skip_missing_end(session_id: str, payload: dict[str, Any], writer: str, repo
     return True
 
 
-def publish_result(path: pathlib.Path, payload: dict[str, Any]) -> None:
+def publish_result(path: pathlib.Path, payload: Mapping[str, object]) -> None:
     end = result_end(payload)
     if end is None:
         raise ValueError(
@@ -462,14 +481,14 @@ def read_retained_result(
     owner_status_file: str | None = None,
     expected_turn_seq: int | None = None,
     expected_finalized_at: str | None = None,
-) -> dict[str, Any] | None:
+) -> RetainedResult | None:
     if not valid_session_id(session_id):
         return None
     path = results_directory(root_session_id, state_root) / f"{session_id}.json"
     try:
         return min(
             (
-                payload
+                cast(RetainedResult, payload)
                 for _, payload in _entries(path, expected_turn_seq=expected_turn_seq)
                 if payload.get("status") in TERMINAL_STATUSES
                 and (owner_status_file is None or _owned(payload, owner_status_file))
@@ -480,6 +499,19 @@ def read_retained_result(
         )
     except OSError, UnicodeError, ValueError:
         return None
+
+
+def checked_result(payload: RetainedResult | None) -> ReadResult | None:
+    if (
+        not isinstance(payload, dict)
+        or payload.get("status") not in TERMINAL_STATUSES
+        or not isinstance(payload.get("agent_message"), str)
+        or not isinstance(payload.get("turn_seq"), int)
+        or isinstance(payload.get("turn_seq"), bool)
+        or not isinstance(payload.get("finalized_at"), str)
+    ):
+        return None
+    return cast(ReadResult, payload)
 
 
 def _expected_turn(session_id: str, turn_seq: int | None, state_root: pathlib.Path | None) -> int | None:

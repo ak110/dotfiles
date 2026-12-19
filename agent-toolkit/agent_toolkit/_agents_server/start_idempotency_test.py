@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import service_forward_delivery, state
+from agent_toolkit._agents_server import manager_types, service_forward_delivery, state
 from agent_toolkit._common import session_launchers
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
@@ -36,7 +36,7 @@ async def test_manager_start_deduplicates_in_flight_and_completed_observation(
         monkeypatch.setattr(backend, "start", slow_start)
         observation = "a" * 32
 
-        async def call_start(obs: str, prompt: str) -> dict[str, Any]:
+        async def call_start(obs: str, prompt: str) -> manager_types.Started:
             with session_launchers.START_OBSERVATION.set(obs):
                 return await manager.start("execute", prompt, str(tmp_path))
 

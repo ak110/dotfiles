@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import service, service_transport
+from agent_toolkit._agents_server import service, service_transport, service_types
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment
@@ -133,7 +133,11 @@ async def _switch_with_forwarders(
                     assert not forwarding[connection_id].done()
                     await asyncio.sleep(0.01)
             registry.reserve("new", tmp_path / "new", "1.0.1")
-            new = dict(old, generation="new", process=service_transport.process_identity(resident.pid))
+            new: service_types.GenerationTarget = {
+                **old,
+                "generation": "new",
+                "process": service_transport.process_identity(resident.pid),
+            }
             registry.write_ready(new)
             registry.publish("new", endpoint=new["endpoint"], process=new["process"])
             return await settle(serving, forwarding), disconnected

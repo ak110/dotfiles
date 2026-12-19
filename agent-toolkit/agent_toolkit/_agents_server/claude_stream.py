@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import (
     claude_retry_record,
     claude_settings,
     configured_model,
+    engine_types,
     resume_waits,
     service_io,
     service_turns,
@@ -42,6 +43,7 @@ from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
 from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState
 from agent_toolkit._common import claude_usage_limit, process_tree
+from agent_toolkit._common.claude_connection import ConnectionKind
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
@@ -185,7 +187,7 @@ class ClaudeStream(ClaudeTurns):
         turn_seq: int,
         diagnostic: _InitializationDiagnostic,
         api_env_file: str | None = None,
-        connection_kind: str = "inherit",
+        connection_kind: ConnectionKind = "inherit",
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
@@ -248,7 +250,7 @@ class ClaudeStream(ClaudeTurns):
                 result_contract_recovery_consumed=result_contract_recovery_consumed,
                 claude_api_env_file=api_env_file or None,
                 claude_connection=connection_kind,
-                claude_role="orchestrator" if model_type == "cli" else "delegate",
+                claude_role=engine_types.claude_session_role(model_type),
                 context_deliveries=deliveries,
             )
             session.claude_connection = connection_kind

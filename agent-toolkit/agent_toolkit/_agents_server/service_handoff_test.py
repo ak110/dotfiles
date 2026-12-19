@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     retained_results,
     service_rpc,
     service_transport,
+    service_types,
     shared_layout,
     shared_roots,
     state,
@@ -25,7 +26,9 @@ from agent_toolkit._agents_server import (
     turn_state,
 )
 from agent_toolkit._agents_server.codex_start import CodexQuotaUnavailable
+from agent_toolkit._agents_server.codex_types import CurrentQuotaOrigin
 from agent_toolkit._agents_server.manager import AgentsServerManager
+from agent_toolkit._agents_server.manager_send import ManagerSend
 from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._agents_server.service_force import _pending_launch
 from agent_toolkit._agents_server.service_publication_test import _coordinator
@@ -252,7 +255,15 @@ async def test_recovered_preference_with_expired_cache_transfers_one_instruction
         install_backend(parent.manager, "codex", codex)
         codex_start = codex.start
         claude_start = backend.start
-        quota = {"provider": "openai", "limit_type": "five_hour", "account": "scope"}
+        quota: CurrentQuotaOrigin = {
+            "provider": "openai",
+            "limit_type": "five_hour",
+            "account": "scope",
+            "contract": "subscription",
+            "weekly_id": "weekly",
+            "observed_at": 100.0,
+            "resets_at": 300.0,
+        }
         recovered = AsyncMock(return_value=True)
         monkeypatch.setattr(codex, "recovered_quota", recovered, raising=False)
 
@@ -490,9 +501,7 @@ async def test_reconnected_service_checks_retained_candidate_before_delivery(tmp
         with runtime_environment.bind(caller):
             assert (await service.call_tool(None, params)).is_error
             send.assert_not_awaited()
-            await service.start_requests.update_handoff(
-                predecessor, {**record, "state": "started", "result": {"session_id": candidate}}
-            )
+            await service.start_requests.update_handoff(predecessor, service_types.started(record, {"session_id": candidate}))
             assert not (await service.call_tool(None, params)).is_error
             send.assert_awaited_once()
 
@@ -601,7 +610,7 @@ async def test_formal_handoff_keeps_the_child_at_its_owner(
 
     monkeypatch.setattr(AgentsServerManager, "start_explore", start_explore)
     monkeypatch.setattr(AgentsServerManager, "start_handoff", start_handoff)
-    monkeypatch.setattr(AgentsServerManager, "send_message", send_message)
+    monkeypatch.setattr(ManagerSend, "send_message", send_message)
 
     async def call(item: Conversation, name: str, **arguments: Any) -> CallToolResult:
         with runtime_environment.bind(item.caller):
@@ -750,7 +759,7 @@ async def test_public_force_kill_stops_delegation_tree_during_send(
                 session.status = "failed"
                 raise
 
-    monkeypatch.setattr(AgentsServerManager, "_send_message_response", send)
+    monkeypatch.setattr(ManagerSend, "_send_message_response", send)
     for parent, child in (("caller", "first"), ("first", "second"), ("second", "third"), ("other", "unrelated")):
         manager = AgentsServerManager(None)
         manager.sessions[child] = state.SessionState(child, str(tmp_path), status="running", engine="codex")
@@ -921,7 +930,7 @@ async def test_force_rechecks_descendant_after_queued_send_and_turn_change(
         publish(identifier, "first", "running", 2)
         return {"delivery": "reply_started", "label": ""}
 
-    monkeypatch.setattr(AgentsServerManager, "_send_message_response", deliver)
+    monkeypatch.setattr(ManagerSend, "_send_message_response", deliver)
     for parent, child in (("caller", "first"), ("first", "second")):
         mgr = AgentsServerManager(None)
         mgr.sessions[child] = state.SessionState(child, str(tmp_path), status="running", engine="codex")

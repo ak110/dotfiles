@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pathlib
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from agent_toolkit._agents_server import delegation_ownership, result_contract, result_projection, shared_layout
 from agent_toolkit._atk import lane_report
@@ -61,9 +61,13 @@ def continuation_wait_snapshot(session_id: str, *, state_root: pathlib.Path | No
     return (info.turn_seq, seconds) if seconds is not None else None
 
 
-def continuation_notices(
-    host_session_id: str | None, targets: set[str], state_root: pathlib.Path | None
-) -> list[dict[str, Any]]:
+class ReplyNotice(TypedDict):
+    session_id: str
+    status: Literal["awaiting_reply"]
+    next_action: str
+
+
+def continuation_notices(host_session_id: str | None, targets: set[str], state_root: pathlib.Path | None) -> list[ReplyNotice]:
     if host_session_id is None:
         return []
     tracked = session_state.read_state(host_session_id).get("agents_server_sessions")
@@ -99,7 +103,7 @@ def _owned_by(session_id: str, recipient: str | None, state_root: pathlib.Path |
     return transfer is None or transfer.owner == recipient
 
 
-def _reply_notice(session_id: str, seconds: int) -> dict[str, Any]:
+def _reply_notice(session_id: str, seconds: int) -> ReplyNotice:
     return {"session_id": session_id, "status": "awaiting_reply", "next_action": continuation_action(seconds)}
 
 

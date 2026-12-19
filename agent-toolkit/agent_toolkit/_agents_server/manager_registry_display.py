@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     delivery_records,
     manager_registry_restore,
+    manager_types,
     owner_lost,
     result_projection,
     session_listing,
@@ -122,7 +123,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
                 ),
             )
         for identifier, (_started, entry) in listed.items():
-            await self._apply_registry_end(identifier, entry)
+            await self._apply_registry_end(identifier, cast(manager_types.Listed, entry))
         queried = session_registry.owner_server_instance()
         for identifier, (_started, entry) in listed.items():
             if identifier in self.sessions or identifier in self._pending_resumes:
@@ -131,8 +132,9 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
                 resolution = await run_file_operation(session_registry.resolve, identifier)
                 entry["owner_server_instance"] = resolution.server_instance
         sessions = [entry for _, entry in sorted(listed.values(), key=lambda item: (item[0] is None, item[0] or ""))]
+        response: manager_types.SessionList
         if include_terminated:
-            response: dict[str, Any] = {
+            response = {
                 "sessions": [listed_public_session(session) for session in sessions],
             }
         else:
@@ -150,9 +152,9 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         for entry in response["sessions"]:
             if idle := session_listing.idle_status(entry):
                 entry["display_status"] = idle
-        return response
+        return dict(response)
 
-    async def _apply_registry_end(self, session_id: str, entry: dict[str, Any]) -> None:
+    async def _apply_registry_end(self, session_id: str, entry: manager_types.Listed) -> None:
         """稼働中の表示が登録簿の同じか後のturnの確定済み終端・解放に反するとき、登録簿の終了状態を表示する。
 
         pyfltr: allow-comment
@@ -161,9 +163,9 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
             return
         end = await run_file_operation(status_reader.registry_end_status, session_id, entry.get("turn_seq"))
         if end is not None:
-            entry["status"] = end
+            entry["status"] = cast(manager_types.ResultStatus, end)
         else:
-            await run_file_operation(session_listing.apply_owner_exit, entry)
+            await run_file_operation(session_listing.apply_owner_exit, cast(dict[str, Any], entry))
 
     def status_owner(self) -> tuple[str | None, str | None]:
         writer = self._status_writer
@@ -213,9 +215,18 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         if not locally_owned and resolution is not None and resolution.recorded_turn_seq in (None, session.turn_seq):
             owner = resolution.server_instance
         pending_reply = isinstance(session, SessionState) and session.reply_start_pending and not session.turn_start_ambiguous
-        status = "starting" if pending_reply else "running" if session_id in self._pending_resumes else session.status
+        status: manager_types.ResultStatus = (
+            "starting"
+            if pending_reply
+            else "running"
+            if session_id in self._pending_resumes
+            else cast(manager_types.ResultStatus, session.status)
+        )
         if status == "running" and session_id not in self._pending_resumes:
-            status = (await run_file_operation(status_reader.registry_end_status, session_id, session.turn_seq)) or status
+            status = cast(
+                manager_types.ResultStatus,
+                (await run_file_operation(status_reader.registry_end_status, session_id, session.turn_seq)) or status,
+            )
         result_available = bool(
             isinstance(session, SessionState) and session.result_available and not session.result_delivered
         ) or bool(
@@ -223,7 +234,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         )
         if result_available and self._status_writer is not None:
             result_available = await self._status_writer.result_state_async(session_id, session=session) != "consumed"
-        response: dict[str, Any] = {
+        details: manager_types.SessionDetails = {
             "session_id": session.session_id,
             "status": status,
             "launch_kind": session.launch_kind,
@@ -237,6 +248,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
             "owner_server_instance": owner,
             "launch_preference": session.launch_preference or {"reason": "unknown"},
         }
+        response: dict[str, Any] = dict(details)
         if isinstance(session, SessionState):
             response.update(session.codex_turn_start_fields())
         activity = result_projection.activity_projection(
@@ -318,7 +330,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         session_id = diagnosis.session_id
         info = diagnosis.resolution.resume_info
         assert info is not None
-        response: dict[str, Any] = {
+        details: manager_types.SessionDetails = {
             "session_id": session_id,
             "status": "running",
             "launch_kind": info.launch_kind,
@@ -331,6 +343,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
             "queried_server_instance": session_registry.owner_server_instance(),
             "owner_server_instance": diagnosis.resolution.server_instance,
         }
+        response: dict[str, Any] = dict(details)
         response.update(
             result_projection.activity_projection(
                 updated_at=info.session_updated_at,

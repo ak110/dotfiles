@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import datetime
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
-from agent_toolkit._agents_server import turn_state
+from agent_toolkit._agents_server import result_types, turn_state
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries, ContextPrefix
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.logging_config import redact_diagnostic_values
@@ -163,7 +163,7 @@ class ResumePrompt:
 
 
 class PreviousResult(dict[str, Any]):
-    def __init__(self, payload: dict[str, Any], origin: SessionResumeState) -> None:
+    def __init__(self, payload: Mapping[str, Any], origin: SessionResumeState) -> None:
         super().__init__(payload)
         self.origin = origin
 
@@ -214,7 +214,7 @@ class SessionResumeState:
     context_window: int | float | None = None
     turn_seq: int = 0
     excluded_candidates: frozenset[ModelCandidate] = dataclasses.field(default_factory=frozenset)
-    status: str = ""
+    status: result_types.ResumeStatus = ""
     agent_message: str = ""
     last_action: str = ""
     error: Any = None
@@ -297,14 +297,14 @@ def has_uncollected_result(session: SessionState | SessionResumeState, result_co
 def previous_result_payload(session: SessionState) -> dict[str, Any]:
     if session.result_delivered:
         return {}
-    result: dict[str, Any] = {"status": session.status, "agent_message": session.agent_message}
+    result: result_types.Message = {"status": session.status, "agent_message": session.agent_message}
     if nonempty_error(session.error):
         result["error"] = session.error
-    return PreviousResult(with_result_next_action(result, session.label), SessionResumeState.from_session(session))
+    return PreviousResult(with_result_next_action(dict(result), session.label), SessionResumeState.from_session(session))
 
 
-def terminal_result_payload(session: SessionState | SessionResumeState) -> dict[str, Any]:
-    result: dict[str, Any] = {
+def terminal_result_payload(session: SessionState | SessionResumeState) -> result_types.TerminalPayload:
+    result: result_types.TerminalPayload = {
         "status": session.status,
         "agent_message": session.agent_message,
         "turn_seq": session.turn_seq,

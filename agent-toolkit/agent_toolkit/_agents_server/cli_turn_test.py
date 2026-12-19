@@ -5,6 +5,7 @@ import pathlib
 import sys
 from asyncio.subprocess import Process
 from textwrap import indent
+from typing import TYPE_CHECKING
 
 import psutil
 import pytest
@@ -313,3 +314,13 @@ async def test_failed_child_reports_redacted_bounded_stderr(
         assert saved == "x" * 4000
     assert caplog.records
     assert all("A" * 10 not in redact_secrets(record.getMessage()) for record in caplog.records)
+
+
+if TYPE_CHECKING:
+
+    def _turn_contract(session: SessionState) -> None:
+        cli_turn.finalize_turn(session, {"status": "completed", "agent_message": "完了", "error": None})
+        cli_turn.finalize_turn(session, {"status": "failed", "agent_message": "", "error": {"message": "拒否"}})
+        cli_turn.finalize_turn(session, {"status": "interrupted", "agent_message": "", "error": None})
+        cli_turn.finalize_turn(session, {"status": "completed", "agent_message": ""})  # ty: ignore[invalid-argument-type, missing-typed-dict-key]
+        cli_turn.finalize_turn(session, {"status": "unknown", "agent_message": "", "error": None})  # ty: ignore[invalid-argument-type]

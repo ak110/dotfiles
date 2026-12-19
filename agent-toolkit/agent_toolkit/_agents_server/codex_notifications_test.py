@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     responses,
     service_io,
     service_start_requests,
+    service_types,
     state,
     turn_state,
 )
@@ -380,14 +381,20 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
         parent = await backend.start("2件の子の後で結果を返す", str(tmp_path))
 
         async def observe(operation: str, child: str, request_status: str) -> None:
-            record: dict[str, Any] = {
-                "state": request_status,
+            identity: service_types.StartIdentity = {
                 "process": "live",
                 "cwd": str(tmp_path),
-                "result": {"session_id": child, "status": "running"},
+                "owner": "parent",
+                "digest": "digest",
             }
+            record: service_types.StartRecord
             if request_status == "failed":
-                record["diagnostics"] = ["起動できない"]
+                record = service_types.failed(identity, ["起動できない"])
+            elif request_status == "started":
+                record = service_types.started(identity, {"session_id": child, "status": "running"})
+            else:
+                assert request_status == "pending"
+                record = {**identity, "state": "pending"}
             response = service_start_requests._response(f"request-{child}", record)
             await backend._handle_notification(
                 {

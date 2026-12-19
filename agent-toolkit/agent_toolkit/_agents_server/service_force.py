@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import mcp_tools, service_rpc
+from agent_toolkit._agents_server import mcp_tools, service_rpc, service_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import reclaim_records, registry_index, session_launchers, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
@@ -233,7 +233,7 @@ class ServiceForceControl:
         managers: ServiceManagers
         _force_locks: weakref.WeakValueDictionary[str, asyncio.Lock]
 
-        async def _owner(self, identifier: str) -> dict | None: ...
+        async def _owner(self, identifier: str) -> service_types.ReadyTarget | None: ...
 
     async def _require_unfenced(self, identifier: str) -> dict[str, str]:
         def read_unfenced() -> dict[str, str]:

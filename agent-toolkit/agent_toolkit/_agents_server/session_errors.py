@@ -83,7 +83,9 @@ def start_not_created_evidence(error: BaseException | None) -> tuple[str, str] |
     return None
 
 
-def attach_start_failure(error: BaseException, kind: str, excluded: list[dict[str, typing.Any]]) -> BaseException:
+def attach_start_failure(
+    error: BaseException, kind: str, excluded: typing.Sequence[typing.Mapping[str, object]]
+) -> BaseException:
     if kind not in START_FAILURE_KINDS:
         raise ValueError(kind)
     setattr(error, START_FAILURE_KEY, {"kind": kind, "excluded": excluded})
