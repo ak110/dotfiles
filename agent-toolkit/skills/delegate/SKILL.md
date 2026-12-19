@@ -229,7 +229,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 設定のキーと対応する工程は`agent-toolkit:delegate/references/model-settings.md`にある。
 
-`model_type`は工程名か候補列で、工程名では環境変数、一時指定、ユーザー設定（執筆は共通、ほかは端末別）、期間配分の判断、初回候補の順に使う。
+`model_type`は工程名か候補列で、工程名では環境変数、一時指定、ユーザー設定（全工程で同じprivate-notesを使う端末に共通）、期間配分の判断、初回候補の順に使う。
 候補列の形式、省略時の工程、直接指定と上書きの受理条件は`start`の`model_type`の説明にある。
 
 1. 既存のCLI・API・標準コマンドで済まない部分（本スキルの「要否判定」）にだけ工程を当てる。

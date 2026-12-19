@@ -39,7 +39,9 @@ Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<p
 「設定を削除」を押して保存すると、その工程を再び期間配分の判断に任せる。
 待機・取り置き・速度は引き続きエージェントが決める。
 
-全ホストで実装の候補を変更し、元に戻す例:
+同じprivate-notesを使う全ホストで実装の候補を変更し、共有設定を解除する例:
+`--clear`は変更前の値を復元しない。
+以前の候補に戻すには、変更前に`atk config get execute_models`で控えた値を設定し直す。
 
 ```sh
 atk config set execute_models agy:gemini-4-hydrogen/medium,claude:sonnet/low,codex:astra/medium
@@ -88,7 +90,7 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 | `execute_model` | `codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium` |
 | `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium` |
 | `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low` |
-| `chores_model` | `codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low,agy:claude-sonnet-5-5/low` |
+| `chores_model` | `claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:claude-sonnet-5-5/low` |
 | `chores_fast_model` | `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low` |
 | `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium` |
 
