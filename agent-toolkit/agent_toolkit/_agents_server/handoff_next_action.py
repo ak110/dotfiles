@@ -10,6 +10,7 @@ from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
 from agent_toolkit._common import session_launchers, session_registry, task_documents
 
+FINISH_DRAFT = "指定された執筆候補が使えません。依頼元が自分で下書きを仕上げ、内容を確認してください。"
 _REVIEW_ROLE = "exec-review"
 _REVIEW_HANDOFF_INPUTS = (
     "前任は実行レビューの担当のため、同じ起動の`prompt`へ今の`round`・`対象HEAD`（完全OID）・`前回確認版`を書く"
@@ -67,6 +68,27 @@ def successor_next_action(session_id: object, state_root: pathlib.Path | None = 
     )
 
 
+def _writing_exhausted(result: Mapping[str, Any]) -> bool:
+    if result.get("model_type") != "write":
+        return False
+    from agent_toolkit._atk import config, config_resolution
+
+    try:
+        value, origin = config_resolution.stage_model_candidates("write", launch_kind="write")
+        if origin not in {"user", "temporary"}:
+            return False
+        usable = config_resolution.usable_user_candidates("write", value, "write")
+        if not usable:
+            return True
+        failed = {(result.get("engine"), result.get("model"), result.get("effort") or "medium")}
+        for item in result.get("excluded_candidates") or ():
+            if isinstance(item, dict):
+                failed.add((item.get("engine"), item.get("model"), item.get("effort") or "medium"))
+        return not set(config.parse_stage_model_candidates(usable)).difference(failed)
+    except OSError, ValueError:
+        return False
+
+
 def result_next_action(result: Mapping[str, Any], *, state_root: pathlib.Path | None = None) -> str | None:
     engine = str(result.get("engine", ""))
     status = str(result.get("status", ""))
@@ -78,15 +100,16 @@ def result_next_action(result: Mapping[str, Any], *, state_root: pathlib.Path | 
         and error.get("codexErrorInfo") == codex_resume_state.WRITER_CONFLICT
     ):
         return codex_resume_state.WRITER_CONFLICT_NEXT_ACTION
-    if not _availability_failure(engine, status, error) and not (
-        engine == "codex" and codex_resume_state.handoff_failure(status, error)
-    ):
+    unavailable = _availability_failure(engine, status, error)
+    if not unavailable and not (engine == "codex" and codex_resume_state.handoff_failure(status, error)):
         return None
     session_id = result.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         return None
     if (existing := successor_next_action(session_id, state_root)) is not None:
         return existing
+    if unavailable and _writing_exhausted(result):
+        return FINISH_DRAFT
     identifier = json.dumps(session_id, ensure_ascii=False)
     action = f'`start`へ`{{"handoff_from": {identifier}}}`を渡して引き継ぐ。{HANDOFF_MODEL_INPUTS}'
     if _predecessor_role(session_id, state_root) == _REVIEW_ROLE:

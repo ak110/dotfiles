@@ -45,7 +45,7 @@ MODEL_DEFAULTS = {
 
 冷開始では、オーケストレーターはユーザーが好むClaude、choresは定型作業を軽いClaudeモデルへ回すためSonnetを先頭に置き、執筆以外の他の工程はCodexのサブスク枠を先に使う。
 agyのClaude系（Antigravityのサブスクの「Claude and GPT models」の枠）は、
-Claude・Codex・agyのGemini系が尽きた時にも担当を起動できるよう、オーケストレーターと執筆以外の工程の末尾に置く。執筆の既定はユーザーが全ホスト共通に設定した候補列と同じ値を保つ。
+Claude・Codex・agyのGemini系が尽きた時にも担当を起動できるよう、オーケストレーターと執筆以外の工程の末尾に置く。
 Codexの系列は現在の品質の選好（SolよりAstra）を表す初回の値で、判断が保存されれば判断の候補を使う。
 
 キーは編集項目ではない。保存済みの値は移行の参考値として読むだけで、`atk config set`・一時指定・設定画面では変えない。
@@ -497,7 +497,7 @@ _SETTING_DESCRIPTIONS = {
 def setting_format(key: str) -> str:
     if key in usage_settings.STAGE_MODEL_KEYS:
         return (
-            "同じprivate-notesを使う全ホストで共有。claudeとcodexを含め、<engine>:<model>[/<effort>]を"
+            "同じprivate-notesを使う全ホストで共有。執筆以外はclaudeとcodexを含め、<engine>:<model>[/<effort>]を"
             "試す順にカンマで区切る。空欄で期間配分の判断に任せる。一時指定はこのホストだけで、1候補でもよい"
         )
     if key in env_values.GEMINI_KEYS:
