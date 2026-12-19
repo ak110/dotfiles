@@ -43,7 +43,7 @@ INPUT_CONTRACT_NOTICE = (
     "委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。"
 )
 WHOLE_CONTRACT_PREPARATION = (
-    "`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。\n"
+    "通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。\n"
     "`mode`は省略する（明示する場合は`mode: task`。"
     "役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。\n"
     "全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、"
