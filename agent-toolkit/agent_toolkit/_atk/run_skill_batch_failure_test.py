@@ -93,6 +93,7 @@ def test_deleted_failure_waits_for_new_version_without_duplicate_report(tmp_path
     report.unlink()
     assert dispatch() == 0 and len(calls) == 1
     session_review.sweep(now=datetime.datetime.now(datetime.UTC).timestamp() + 365 * 86400)
+    assert key is not None
     assert session_review.failure_reported(key)
     version = "2.0"
     assert dispatch() == 1 and len(calls) == 2
@@ -291,6 +292,7 @@ def test_unreported_failure_is_recovered_before_any_retry(tmp_path, monkeypatch)
     monkeypatch.setattr(run_skill_batch.add, "add_entries", unavailable)
     assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 1
     pending = session_review.pending()[0]
+    assert pending["failure_key"] is not None
     assert pending["failure_unreported"] and not session_review.failure_reported(pending["failure_key"])
     monkeypatch.setattr(run_skill_batch.add, "add_entries", original)
     assert run_skill_batch.dispatch(run_skill_batch_test._args(), unexpected) == 1

@@ -53,7 +53,7 @@ def test_incremental_check(tmp_path, monkeypatch, capsys):
 
 
 def test_registered_source_retry_and_repeat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    sources = [{"name": "app", "repo": "example.org/team/app", "argv": ["reader", "{since}"]}]
+    sources: list[config_settings.OpsSource] = [{"name": "app", "repo": "example.org/team/app", "argv": ["reader", "{since}"]}]
     assert config_settings.parse_ops_sources(json.dumps(sources)) == sources
     with pytest.raises(ValueError):
         config_settings.parse_ops_sources(json.dumps(sources * 2))

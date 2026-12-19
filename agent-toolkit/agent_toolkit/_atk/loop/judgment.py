@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import time
-from typing import Any
+from typing import Any, TypedDict, TypeGuard
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common.atomic_file import atomic_write
@@ -15,7 +15,25 @@ TEXT_LIMIT = 300
 DIRECTIVE_LIMIT = 10
 
 
-def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
+class Directive(TypedDict):
+    id: str
+    text: str
+    at: float
+
+
+class LaneReason(TypedDict):
+    text: str
+    at: float
+    lanes: list[str]
+
+
+class Judgment(TypedDict, total=False):
+    lane_reason: LaneReason
+    directives: list[Directive]
+    directive_seq: Any
+
+
+def read_judgment(path: pathlib.Path) -> Judgment | None:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -25,25 +43,27 @@ def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
     value.pop("action", None)
+    return value if _valid(value) else None
+
+
+def _valid(value: dict[str, Any]) -> TypeGuard[Judgment]:
     if "lane_reason" in value:
         item = value["lane_reason"]
         if not isinstance(item, dict) or not isinstance(item.get("text"), str):
-            return None
+            return False
         timestamp = item.get("at")
         if type(timestamp) not in (int, float) or not 0 <= timestamp <= 8.64e12:
-            return None
+            return False
         if not isinstance(item.get("lanes"), list) or any(not isinstance(lane, str) for lane in item["lanes"]):
-            return None
+            return False
     directives = value.get("directives", [])
-    if not isinstance(directives, list) or any(
+    return isinstance(directives, list) and not any(
         not isinstance(row, dict)
         or not isinstance(row.get("id"), str)
         or not isinstance(row.get("text"), str)
         or type(row.get("at")) not in (int, float)
         for row in directives
-    ):
-        return None
-    return value
+    )
 
 
 def lane_wis() -> dict[str, frozenset[str]] | None:
@@ -74,7 +94,7 @@ def require_current(directory: pathlib.Path, session_id: str | None) -> None:
         raise ValueError(Check.OWNER.explain("判断の記録は現在のオーケストレーターの会話から行う"))
 
 
-def _current_record(directory: pathlib.Path, session_id: str | None) -> dict[str, Any]:
+def _current_record(directory: pathlib.Path, session_id: str | None) -> Judgment:
     require_current(directory, session_id)
     record = read_judgment(directory / "judgment.json")
     if record is None:
@@ -87,7 +107,7 @@ def _check_length(text: str) -> None:
         raise ValueError(Check.MISTAKE.explain(f"判断の本文は{TEXT_LIMIT}文字以内で指定する"))
 
 
-def directives(directory: pathlib.Path) -> list[dict[str, Any]] | None:
+def directives(directory: pathlib.Path) -> list[Directive] | None:
     """後任へ渡す、交代の後も有効なオーケストレーターの判断を記録順に返す。読めなければNone。  pyfltr: allow-comment"""
     record = read_judgment(directory / "judgment.json")
     return None if record is None else list(record.get("directives", []))

@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 import typing
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 
 lazy import psutil
 lazy import yaml
@@ -810,7 +810,7 @@ def integration_receipt(state: dict[str, typing.Any]) -> dict[str, typing.Any]:
     }
 
 
-def command_receipt(observed: dict[str, typing.Any]) -> dict[str, typing.Any]:
+def command_receipt(observed: Mapping[str, object]) -> dict[str, typing.Any]:
     return {
         key: observed[key]
         for key in (

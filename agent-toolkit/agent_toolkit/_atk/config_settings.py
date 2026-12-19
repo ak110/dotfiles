@@ -8,7 +8,7 @@ import pathlib
 import re
 import sys
 from collections.abc import Generator, Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from agent_toolkit._common import (
     env_values,
@@ -559,7 +559,13 @@ def setting_description(key: str) -> str:
     return _SETTING_DESCRIPTIONS.get(key, key)
 
 
-def parse_ops_sources(value: str) -> list[dict[str, Any]]:
+class OpsSource(TypedDict):
+    name: str
+    repo: str
+    argv: list[str]
+
+
+def parse_ops_sources(value: str) -> list[OpsSource]:
     try:
         sources = json.loads(value)
     except ValueError as error:
@@ -728,7 +734,9 @@ def target_key(repo_id: str, branch: str | None) -> str:
     return repo_id if branch is None else f"{repo_id}@{branch}"
 
 
-def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | None = None) -> tuple[ConfiguredRepository, ...]:
+def resolve_configured_repositories(
+    *, settings: config_repositories.Repositories | None = None
+) -> tuple[ConfiguredRepository, ...]:
     try:
         repositories = repository_settings() if settings is None else settings
         result = []
@@ -755,7 +763,7 @@ def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | Non
         ) from error
 
 
-def repository_settings(*, check_paths: bool = True, read_only: bool = False) -> dict[str, dict[str, Any]]:
+def repository_settings(*, check_paths: bool = True, read_only: bool = False) -> config_repositories.Repositories:
     data = load_config_strict()
     explicit = runtime_environment.environment().get(config_env_name("repositories"))
     if explicit:
@@ -772,13 +780,13 @@ def repository_settings(*, check_paths: bool = True, read_only: bool = False) ->
     return merged
 
 
-def persistent_repository_registration(repo_id: str) -> dict[str, Any]:
+def persistent_repository_registration(repo_id: str) -> config_repositories.RepositoryEntry:
     return _merged_repositories(load_config_strict().get("repositories", "{}"), require_complete=repo_id).get(repo_id, {})
 
 
 def _merged_repositories(
     local: object, *, require_complete: str | None = None, fetch_if_stale: bool = True
-) -> dict[str, dict[str, Any]]:
+) -> config_repositories.Repositories:
     if not isinstance(local, str):
         raise ValueError(Check.MISTAKE.explain("repositoriesの保存値はJSON文字列で指定する"))
     path = shared_settings_path(fetch_if_stale=fetch_if_stale)
@@ -829,7 +837,7 @@ def repository_scopes() -> dict[str, str]:
 
 
 def repository_branch_settings(
-    *, settings: dict[str, dict[str, Any]] | None = None
+    *, settings: config_repositories.Repositories | None = None
 ) -> dict[str, config_repositories.BranchSettings]:
     repositories = repository_settings(check_paths=False) if settings is None else settings
     return {

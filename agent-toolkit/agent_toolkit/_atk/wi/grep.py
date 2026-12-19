@@ -3,6 +3,7 @@ import datetime
 import json
 import pathlib
 import re
+from typing import NotRequired
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import output_file
@@ -10,8 +11,14 @@ from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._atk.wi.sections import summary_record
+from agent_toolkit._atk.wi.sections import SummaryRecord, summary_record
 from agent_toolkit._common import next_action as _next_action
+
+
+class _MatchSummary(SummaryRecord):
+    match_count: int
+    target_branch: NotRequired[str]
+    state: str
 
 
 class _DefaultLines:
@@ -122,12 +129,14 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         elif args.files_with_matches:
             print(path.name)
         elif args.summary_only:
-            record = summary_record(path.name, text, state, entry_type)
-            record["match_count"] = match_count
+            summary = summary_record(path.name, text, state, entry_type)
             branch = _wi_branches.effective(text, entry_repo, branch_settings)
-            if branch is not None:
-                record["target_branch"] = branch
-            record["state"] = state
+            record: _MatchSummary = {
+                **summary,
+                "match_count": match_count,
+                **({"target_branch": branch} if branch is not None else {}),
+                "state": state,
+            }
             print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
     if matched_files == 0:
         _outcome.report_no_match("検索条件に一致する行は無い。検索は正常に完了した")

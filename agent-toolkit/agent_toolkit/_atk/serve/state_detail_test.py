@@ -53,7 +53,7 @@ async def test_detail_api_round_trips_frontmatter_as_strict_json(tmp_path: pathl
 def test_detail_falls_back_on_broken_frontmatter(tmp_path: pathlib.Path) -> None:
     """frontmatterの解析に失敗した場合は本文全体の整形結果を返す。"""
     _write_detail_entry(tmp_path, "---\nkey: [unclosed\n---\n\n本文\n")
-    rendered = typing.cast(str, wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"])
+    rendered = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"]
     assert "本文" in rendered
 
     assert '<table class="frontmatter">' not in rendered
@@ -68,7 +68,7 @@ def test_detail_disables_only_bare_address_links(tmp_path: pathlib.Path) -> None
         "~~取消~~\n\n| 列 |\n| --- |\n| 値 |\n",
     )
 
-    rendered = typing.cast(str, wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"])
+    rendered = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"]
 
     assert '<a href="https://example.com">' not in rendered
     assert '<a href="http://www.example.com">' not in rendered

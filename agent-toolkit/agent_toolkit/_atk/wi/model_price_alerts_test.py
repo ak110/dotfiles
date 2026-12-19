@@ -6,13 +6,13 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_repositories, config_settings
 from agent_toolkit._atk.wi import alerts, model_price_alerts
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
 from agent_toolkit._common import model_pricing
 
 _NOW = datetime.datetime(2026, 12, 12)
-_ALLOW = {model_price_alerts.DOTFILES_REPO: {"edit": "allow", "process_loop": False}}
+_ALLOW: config_repositories.Repositories = {model_price_alerts.DOTFILES_REPO: {"edit": "allow", "process_loop": False}}
 
 
 def _write_costs(
@@ -61,7 +61,9 @@ def test_does_not_submit_the_same_model_twice(notes: pathlib.Path, tmp_path: pat
 
 
 @pytest.mark.parametrize("settings", [{}, {model_price_alerts.DOTFILES_REPO: {"edit": "awi"}}])
-def test_skips_unless_dotfiles_is_editable(notes: pathlib.Path, tmp_path: pathlib.Path, settings: dict) -> None:
+def test_skips_unless_dotfiles_is_editable(
+    notes: pathlib.Path, tmp_path: pathlib.Path, settings: config_repositories.Repositories
+) -> None:
     costs = _write_costs(tmp_path / "costs.json", {"future-sol": 1})
     result = model_price_alerts.check_and_submit(notes, now=_NOW, settings=settings, path=costs)
     assert result.submitted == 0

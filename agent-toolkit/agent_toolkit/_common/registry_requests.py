@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._common import atomic_file
@@ -47,7 +48,7 @@ def request_paths(directory: pathlib.Path, suffix: str) -> list[pathlib.Path]:
     return [directory / name for name in names if name.endswith(suffix)]
 
 
-def respond(request: pathlib.Path, response_path: pathlib.Path, response: dict[str, Any]) -> None:
+def respond(request: pathlib.Path, response_path: pathlib.Path, response: Mapping[str, object]) -> None:
     try:
         packet = json.loads(request.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -67,7 +68,7 @@ def respond(request: pathlib.Path, response_path: pathlib.Path, response: dict[s
         response_path.unlink(missing_ok=True)
 
 
-def write_request(path: pathlib.Path, packet: dict[str, Any]) -> None:
+def write_request(path: pathlib.Path, packet: Mapping[str, object]) -> None:
     atomic_file.atomic_write(path, json.dumps({**packet, "request_id": path.stem}, ensure_ascii=False) + "\n")
 
 

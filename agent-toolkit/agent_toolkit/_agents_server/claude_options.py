@@ -81,7 +81,7 @@ def _build_options(
     debug_file: pathlib.Path | None = None,
     root_session_id: str | None = None,
     api_env_file: str | None = None,
-    connection_kind: str = "inherit",
+    connection_kind: connection_settings.ConnectionKind = "inherit",
     isolation_env_files: tuple[str, ...] = (),
     handoff_prompt: str = "",
     startup_profile: startup_features.StartupProfile | None = None,

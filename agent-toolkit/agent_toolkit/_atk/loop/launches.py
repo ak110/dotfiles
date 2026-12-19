@@ -16,12 +16,15 @@ import json
 import pathlib
 import uuid
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 from agent_toolkit._atk.loop import children
 
+if TYPE_CHECKING:
+    from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
+
 State = Literal["not_found", "pending", "started", "failed", "unknown"]
-_STATES: frozenset[str] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
+_STATES: frozenset[State] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
 # 受付と照会は起動の完了を待たないので、agents_serverの応答の上限を使う。  # pyfltr: allow-comment
 _QUERY_SECONDS = 60
 
@@ -43,7 +46,7 @@ def request_id(supervisor_id: str, key: str) -> str:
     return str(uuid.UUID(bytes=digest[:16], version=4))
 
 
-def ensure(supervisor_id: str, key: str, arguments: Callable[[], dict[str, Any]], directory: pathlib.Path) -> Launch:
+def ensure(supervisor_id: str, key: str, arguments: Callable[[], LaunchArguments], directory: pathlib.Path) -> Launch:
     """鍵の起動を1回だけ受け付けさせ、その時点の記録を返す。  pyfltr: allow-comment"""
     rid = request_id(supervisor_id, key)
     current = _status(supervisor_id, rid)
@@ -71,9 +74,13 @@ def _status(supervisor_id: str, rid: str) -> Launch:
     return _parse(rid, children.json_output(result))
 
 
+def _known_state(value: object) -> TypeGuard[State]:
+    return value in _STATES
+
+
 def _parse(rid: str, value: dict[str, Any]) -> Launch:
     state = value.get("request_status")
-    if state not in _STATES:
+    if not _known_state(state):
         raise ValueError(f"起動の記録の状態を読めない: {value}")
     session = value.get("session_id") if state == "started" else None
     detail = "; ".join(str(item) for item in value.get("diagnostics", ())) or str(value.get("next_action", ""))

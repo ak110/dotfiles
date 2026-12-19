@@ -168,8 +168,8 @@ def merge_selection(
         if correction and ("係数" in correction) != ("係数" in additional_correction):
             input_errors.append("既存と追加の`見込みの補正`の形式が異なる。既存と同じ形式で追加分を記録する")
         elif correction:
-            coefficients = _selection.correction_coefficients(correction)
-            if coefficients != _selection.correction_coefficients(additional_correction):
+            coefficients = _selection.correction_coefficients(typing.cast(_selection.Correction, correction))
+            if coefficients != _selection.correction_coefficients(typing.cast(_selection.Correction, additional_correction)):
                 input_errors.append("追加YAMLの`見込みの補正`の係数が既存と異なる。同じ工程別係数で追加分を補正する")
     first, second = _rows(existing), _rows(added)
     names = Counter(str(item[_selection.WI_KEY]) for item in [*first, *second])

@@ -415,7 +415,7 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
     raise AssertionError(scenario.key)
 
 
-def _publication(world: _World, candidate: str) -> dict[str, Any]:
+def _publication(world: _World, candidate: str) -> lane_publication.Publication:
     return lane_publication.check(
         argparse.Namespace(
             work_dir=world.repo,

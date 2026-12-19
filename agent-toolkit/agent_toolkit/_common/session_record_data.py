@@ -29,7 +29,7 @@ class _RecordRecovery(NamedTuple):
     ordinal: int | None
     entry_type: str | None
     length: int
-    method: str = "superseded"
+    method: Literal["superseded", "zero-filled-skipped", "joined-fragment-superseded", "joined-fragment-lost"] = "superseded"
 
 
 class _RecordLoadFailure(NamedTuple):

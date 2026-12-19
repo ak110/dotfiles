@@ -13,6 +13,7 @@ import dataclasses
 import os
 import pathlib
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 from agent_toolkit._atk import config_env, config_resolution, config_settings
 from agent_toolkit._atk.config_resolution import connection_order, payg_budget_status
@@ -21,9 +22,13 @@ from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import next_action
 from agent_toolkit._common.rejection import Check
 
+if TYPE_CHECKING:
+    from agent_toolkit._common.connection_limit import ConnectionKind as ManagedKind
+
 AUTH_ENV = settings.AUTH_ENV
 API_KINDS = settings.API_KINDS
 Connection = settings.Connection
+ConnectionKind = settings.ConnectionKind
 clean_environment = settings.clean_environment
 connection_environment = settings.connection_environment
 connection_overrides = settings.connection_overrides
@@ -116,7 +121,7 @@ def observation_connection() -> Connection:
     return Connection("subscription", isolation_env_files=isolation_env_files())
 
 
-def configured_connection(kind: str, *, env: Mapping[str, str] | None = None, interactive: bool = False) -> Connection:
+def configured_connection(kind: ManagedKind, *, env: Mapping[str, str] | None = None, interactive: bool = False) -> Connection:
     if kind in CONNECTION_KINDS and kind not in config_resolution.allocation_kinds("claude"):
         raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
     isolation = isolation_env_files()
@@ -149,7 +154,7 @@ def candidates(
     *,
     env: Mapping[str, str] | None = None,
     cli: bool = False,
-    payg_mode: str | None = None,
+    payg_mode: config_resolution.PaygMode | None = None,
     orchestrator_prefer_payg: bool | None = None,
 ) -> Candidates:
     effective_mode = config_resolution.PAYG_MODE.get() if payg_mode is None else payg_mode

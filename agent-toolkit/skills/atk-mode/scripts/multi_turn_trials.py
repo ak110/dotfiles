@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 FIXTURES = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "multi-turn"
@@ -219,7 +219,7 @@ def _dialogue(data: dict[str, Any], trial: dict[str, Any], condition: str) -> tu
     return errors, judgments
 
 
-def _outside_writes(args: argparse.Namespace) -> list[dict[str, Any]] | None:
+def _outside_writes(args: argparse.Namespace) -> Sequence[Mapping[str, Any]] | None:
     """評価対象の記録を走査した結果。記録を渡されず走査していなければNone。  pyfltr: allow-comment"""
     if not args.subject_record:
         return None

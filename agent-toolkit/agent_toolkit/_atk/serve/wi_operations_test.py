@@ -78,7 +78,7 @@ def test_web_and_cli_agree_on_readiness_from_one_index(
     mark_changed = operations.track_index_changes()
     filters = {"type": "awi", "status": "inbox", "target_repo": repo, "target_branch": "develop"}
 
-    def web_rows() -> dict[str, dict[str, object]]:
+    def web_rows() -> dict[str, wi_operations.ListEntry]:
         with monkeypatch.context() as context:
             context.setattr(subprocess, "run", _unexpected_subprocess)
             context.setattr(listing.background_sync, "prepare_read", _unexpected_subprocess)
@@ -86,7 +86,7 @@ def test_web_and_cli_agree_on_readiness_from_one_index(
         assert not warnings
         return {str(row["filename"]): row for row in rows}
 
-    def compare(rows: dict[str, dict[str, object]]) -> None:
+    def compare(rows: dict[str, wi_operations.ListEntry]) -> None:
         with pytest.raises(SystemExit) as result:
             atk.main(
                 [

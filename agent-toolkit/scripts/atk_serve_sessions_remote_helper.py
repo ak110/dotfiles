@@ -37,7 +37,7 @@ from agent_toolkit._atk.serve import (  # noqa: E402
     session_watch,
     sessions_models,
 )
-from agent_toolkit._atk.serve.remote import read_failure_diagnostic, read_failure_payload, read_failure_status  # noqa: E402
+from agent_toolkit._atk.serve.remote import ReadFailure, read_failure_diagnostic, read_failure_payload, read_failure_status  # noqa: E402
 from agent_toolkit._common import (  # noqa: E402
     host_homes,
     session_cost_records,  # noqa: E402
@@ -302,7 +302,7 @@ def _agents_payload(
     return {"roots": roots, "records": records}
 
 
-def _read_failure(error: Exception) -> dict[str, int | str]:
+def _read_failure(error: Exception) -> ReadFailure:
     result = read_failure_payload(error)
     if result["read_failure_kind"] == "unknown":
         result["error"] = read_failure_diagnostic(error)

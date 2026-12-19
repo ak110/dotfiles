@@ -818,7 +818,7 @@ def _one_line(text: object) -> str:
 
 def _start(args: argparse.Namespace, blocked_reason: Callable[[bool], str | None]) -> int:
     record_path = args.record.resolve()
-    registration = lane_report.read_record(record_path)
+    registration = dict(lane_report.read_record(record_path))
     directory = _run_directory(record_path, registration)
     directory.mkdir(parents=True, exist_ok=True)
     with _exclusive(directory) as lock:

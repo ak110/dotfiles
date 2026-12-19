@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import datetime
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ def exhaustion(
     since: float,
     until: float,
     *,
-    block_intervals: list[dict[str, Any]] | None = None,
+    block_intervals: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     spans: list[tuple[float, float, list[str]]] = []
     for index, event in enumerate(events):

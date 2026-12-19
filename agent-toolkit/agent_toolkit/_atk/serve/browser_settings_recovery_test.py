@@ -195,9 +195,9 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
     snapshot = config_screen.settings_snapshot(tmp_path)
     shared = snapshot["settings"]["agents_concurrency"]
     shared.update(shared=True, shared_sync=True, saved="2", effective="2", source="共有")
-    snapshot.update(shared_identity="same", hosts=["remote", "overridden"])
+    snapshot["shared_identity"] = "same"
     peer = copy.deepcopy(snapshot)
-    peer.update(settings_state="ready", shared_identity="same" if same_shared else "other")
+    peer["shared_identity"] = "same" if same_shared else "other"
     peer["settings"]["agents_concurrency"]["source"] = "AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY"
     overridden = copy.deepcopy(peer)
     overridden["settings"]["agents_concurrency"].update(effective="4", source="一時指定")
@@ -215,7 +215,8 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
         else:
             is_overridden = "host=overridden" in route.request.url
             remote_snapshot = overridden if is_overridden else peer
-            await route.fulfill(json=remote_snapshot if is_remote or is_overridden else snapshot)
+            data = {**remote_snapshot, "settings_state": "ready"} if is_remote or is_overridden else snapshot
+            await route.fulfill(json={**data, "hosts": ["remote", "overridden"]})
 
     page = screen_harness.page
     await page.route("**/api/settings**", settings)

@@ -69,7 +69,7 @@ def test_detail_renders_frontmatter_as_table(tmp_path: pathlib.Path) -> None:
         "---\ntarget_repo: github.com/ak110/dotfiles\ntype: awi\n"
         "plan_file: /tmp/plan.md\ndepends_on:\n  - predecessor.md\n---\n\n本文です。\n",
     )
-    rendered = typing.cast(str, wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"])
+    rendered = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"]
     assert "<table" in rendered
     assert "target_repo" in rendered
     assert "plan_file" in rendered
@@ -81,7 +81,7 @@ def test_detail_renders_frontmatter_as_table(tmp_path: pathlib.Path) -> None:
 
 def test_detail_escapes_frontmatter_values(tmp_path: pathlib.Path) -> None:
     _write_detail_entry(tmp_path, '---\ntype: awi\nnote: "<script>alert(1)</script>"\n---\n\n本文\n')
-    rendered = typing.cast(str, wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"])
+    rendered = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"]
     assert "<script>" not in rendered
     assert "&lt;script&gt;" in rendered
 
@@ -102,7 +102,7 @@ def test_uwi_preview_hides_answer_separator_and_preserves_raw_content(
     assert detail["content"] == content
     assert detail["answer"] == (answer or None)
     for key in ("content_html", "body_html"):
-        rendered = typing.cast(str, detail[key])
+        rendered = detail[key]
         assert "ユーザーはこの行以降に回答を追記する" not in rendered
         assert "質問本文" in rendered
         assert html.escape("<!-- 一般のコメント -->") in rendered
@@ -120,7 +120,7 @@ def test_preview_preserves_marker_examples_before_answer_separator(tmp_path: pat
     detail = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")
     assert detail["content"] == content
     for key in ("content_html", "body_html"):
-        rendered = typing.cast(str, detail[key])
+        rendered = detail[key]
         assert rendered.count(html.escape(marker)) == (2 if kind == "uwi" else 3)
         assert "<code>" in rendered
         assert '<code class="language-markdown">' in rendered
@@ -128,7 +128,7 @@ def test_preview_preserves_marker_examples_before_answer_separator(tmp_path: pat
 
 def test_detail_with_empty_frontmatter_renders_body_only(tmp_path: pathlib.Path) -> None:
     _write_detail_entry(tmp_path, "---\n---\n\n本文\n")
-    rendered = typing.cast(str, wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"])
+    rendered = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"]
     assert '<table class="frontmatter">' not in rendered
 
     assert "<hr" not in rendered
@@ -156,7 +156,7 @@ def test_operations_sort_entries_by_filename_across_states_and_render_markdown(t
     assert not warnings
     assert [item["filename"] for item in entries] == ["z-last.md", "a-first.md"]
     detail = operations.detail("processing", "a-first.md")
-    rendered = typing.cast(str, detail["content_html"])
+    rendered = detail["content_html"]
     assert "<h1>見出し</h1>" in rendered
     assert "<li>項目</li>" in rendered
     assert '<code class="language-python">' in rendered

@@ -58,7 +58,7 @@ def _check_estimate_records(
     correction = selection.get(_selection.ESTIMATE_CORRECTION_KEY)
     if not isinstance(correction, dict):
         return [*errors, Violation(f"`{_selection.ESTIMATE_CORRECTION_KEY}`がない", next_action=_NEXT_CORRECTION)]
-    coefficients = _selection.correction_coefficients(correction)
+    coefficients = _selection.correction_coefficients(typing.cast(_selection.Correction, correction))
     if any(value != 1 for value in coefficients) and not correction["参照した記録"]:
         errors.append(Violation("係数が1以外の`見込みの補正`に参照した記録がない", next_action=_NEXT_CORRECTION))
     for row in costs:

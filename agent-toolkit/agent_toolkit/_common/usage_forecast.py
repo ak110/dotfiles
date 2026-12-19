@@ -5,7 +5,7 @@ import datetime
 import math
 import time
 from collections.abc import Mapping
-from typing import Any, Literal, assert_never
+from typing import Any, Literal, Required, TypedDict, assert_never
 
 from agent_toolkit._common import claude_usage_limit, display_time, usage_observation
 
@@ -77,7 +77,21 @@ def window_duration_seconds(window_id: Any) -> int | None:
     return None
 
 
-def _with_duration(window: dict[str, Any], seconds: int | None) -> dict[str, Any]:
+class MatchedWindow(TypedDict, total=False):
+    engine: Required[str]
+    window_id: str | None
+    account: str
+    contract: str
+    scope: str
+    observed_at: float | None
+    usage_observed_at: float | None
+    resets_at: float | None
+    used_percent: float | None
+    duration_seconds: float | None
+    rejected: bool
+
+
+def _with_duration(window: MatchedWindow, seconds: int | None) -> MatchedWindow:
     duration = _finite_number(window.get("duration_seconds"))
     if (duration is None or duration <= 0) and seconds is not None:
         window["duration_seconds"] = seconds
@@ -137,10 +151,10 @@ def _matching_windows(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],
     engine: str,
-) -> list[dict[str, Any]]:
+) -> list[MatchedWindow]:
     account = profile.get("account")
     contract = profile.get("contract", "")
-    matched: list[dict[str, Any]] = []
+    matched: list[MatchedWindow] = []
     for raw in observed.get("windows", ()):
         if not isinstance(raw, Mapping) or raw.get("engine") != engine:
             continue
@@ -148,27 +162,27 @@ def _matching_windows(
             continue
         if contract and not str(contract).startswith("unknown") and raw.get("contract") != contract:
             continue
-        matched.append(dict(raw))
+        matched.append({**raw, "engine": raw["engine"]})
     matched.sort(key=lambda item: _finite_number(item.get("observed_at")) or 0.0, reverse=True)
     return matched
 
 
-def _claude_kind(window: Mapping[str, Any]) -> dict[str, Any]:
+def _claude_kind(window: MatchedWindow) -> dict[str, Any]:
     kind = window.get("window_id")
     return {**window, "window_id": claude_usage_limit.REPORT_WINDOWS.get(kind, (kind,))[0]}
 
 
-def _carried(window: dict[str, Any], matched: list[dict[str, Any]]) -> dict[str, Any]:
+def _carried(window: MatchedWindow, matched: list[MatchedWindow]) -> MatchedWindow:
     filled = usage_observation.carry_claude_usage(
         _claude_kind(window), [_claude_kind(item) for item in matched if item is not window]
     )
-    return {**filled, "window_id": window.get("window_id")}
+    return {**filled, "engine": window["engine"], "window_id": window.get("window_id")}
 
 
 def claude_weekly_window(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],
-) -> dict[str, Any] | None:
+) -> MatchedWindow | None:
     matched = _matching_windows(observed, profile, "claude")
     for window in matched:
         kind = window.get("window_id")
@@ -180,7 +194,7 @@ def claude_weekly_window(
 def claude_five_hour_window(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],
-) -> dict[str, Any] | None:
+) -> MatchedWindow | None:
     matched = _matching_windows(observed, profile, "claude")
     window = next(
         (
@@ -195,7 +209,7 @@ def claude_five_hour_window(
     return _carried(_with_duration(window, window_duration_seconds(window.get("window_id"))), matched)
 
 
-def codex_windows(observed: Mapping[str, Any], profile: Mapping[str, Any]) -> list[dict[str, Any]]:
+def codex_windows(observed: Mapping[str, Any], profile: Mapping[str, Any]) -> list[MatchedWindow]:
     """今のアカウントのCodexの窓を、観測の新しい順に返す。  pyfltr: allow-comment"""
     return _matching_windows(observed, profile, "codex")
 
@@ -212,7 +226,7 @@ def same_window(first: float, second: float) -> bool:
 def codex_weekly_window(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],
-) -> dict[str, Any] | None:
+) -> MatchedWindow | None:
     for window in _matching_windows(observed, profile, "codex"):
         duration = _finite_number(window.get("duration_seconds"))
         kind = str(window.get("window_id") or "")

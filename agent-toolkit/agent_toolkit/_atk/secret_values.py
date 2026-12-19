@@ -17,7 +17,7 @@ import pathlib
 import re
 import urllib.parse
 from collections.abc import Iterator, Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._common import (
@@ -354,7 +354,17 @@ def exported(catalog: Catalog) -> dict[str, Any]:
     }
 
 
-def screen(catalog: Catalog) -> dict[str, Any]:
+class _NameState(TypedDict):
+    name: str
+    state: str
+
+
+class Screen(TypedDict):
+    names: list[_NameState]
+    problems: list[str]
+
+
+def screen(catalog: Catalog) -> Screen:
     """設定画面の一覧に出す名前と状態を返す。値は含めない。  pyfltr: allow-comment"""
     states = dict(catalog.states) | {name: "protected" for name, _ in (*catalog.values, *catalog.expressions)}
     return {

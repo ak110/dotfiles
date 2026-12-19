@@ -19,7 +19,7 @@ import dataclasses
 import math
 import time
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._common import (
     claude_quota_guard,
@@ -154,6 +154,9 @@ def limit_reached_reset(*, now: float | None = None) -> float | None:
     return resets_at if usage_forecast.forecast(window, now=current).kind == "reached" else None
 
 
+type LimitType = Literal["seven_day", "five_hour"]
+
+
 @dataclasses.dataclass(frozen=True)
 class Limit:
     """観測で上限に達した窓。`observed_at`は該当する窓のうち最も古い観測の時刻。  pyfltr: allow-comment"""
@@ -163,7 +166,7 @@ class Limit:
     observed_at: float
     weekly_only: bool
     """週次の窓だけが上限に達している（自動リセットのリセット権で回復しうる）。  pyfltr: allow-comment"""
-    limit_type: str | None = None
+    limit_type: LimitType | None = None
     """期間配分の上限の方針（`wait`）の判定に使う上限の種類。  pyfltr: allow-comment
 
     週次を含めば`seven_day`、5時間の窓だけなら`five_hour`、他は`None`。
@@ -187,12 +190,12 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
         return None
     weekly = usage_forecast.codex_weekly_window(snapshot, profile)
     weekly_id = None if weekly is None else weekly.get("window_id")
-    latest: dict[str, dict[str, Any]] = {}
+    latest: dict[str, usage_forecast.MatchedWindow] = {}
     for window in usage_forecast.codex_windows(snapshot, profile):
         if window.get("scope", "all") == "all":
             latest.setdefault(str(window.get("window_id") or ""), window)
     reached: list[tuple[str, float, float]] = []
-    kinds: set[str | None] = set()
+    kinds: set[LimitType | None] = set()
     for window_id, window in latest.items():
         resets_at = _number(window.get("resets_at"))
         observed_at = _number(window.get("observed_at"))
@@ -212,7 +215,7 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
     )
 
 
-def _limit_type(window: Mapping[str, Any], *, weekly: bool) -> str | None:
+def _limit_type(window: Mapping[str, Any], *, weekly: bool) -> LimitType | None:
     if weekly:
         return "seven_day"
     duration = _number(window.get("duration_seconds"))

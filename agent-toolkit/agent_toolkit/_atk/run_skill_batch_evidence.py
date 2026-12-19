@@ -10,7 +10,8 @@ import re
 import socket
 import stat
 import sys
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import run_skill_progress, run_skill_state
 from agent_toolkit._common import diagnostic_process, display_time, host_homes, session_record_paths, session_review
@@ -58,7 +59,95 @@ def plugin_version(root: pathlib.Path) -> str:
     return json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
 
 
-def plugin_source(root: pathlib.Path, version: str) -> dict[str, Any]:
+class PluginSource(TypedDict):
+    version: NotRequired[str]
+    commit: str | None
+    source: str
+
+
+class _StopLog(TypedDict):
+    status: Literal["実行識別子なし", "実行記録を読めない", "セッション識別子なし", "ログなし", "読取不能", "取得済み"]
+    error: NotRequired[str]
+    session_id: NotRequired[str]
+    tail: NotRequired[list[str]]
+
+
+class _RecordState(TypedDict):
+    kind: Literal["所在未記録", "その他", "存在しない", "照会不能", "ファイル", "ディレクトリ"]
+    detail: NotRequired[str]
+    error: NotRequired[str]
+    size_bytes: NotRequired[int]
+    modified_at: NotRequired[str]
+
+
+type _MissingLog = Literal[
+    "実行ログなし（モデル未起動、または所在未記録）",
+    "起動ログの所在未記録",
+    "実行ログは未作成（モデル実行前の失敗）",
+    "実行ログの所在が記録されていない",
+]
+
+
+class _LogDiagnostics(TypedDict):
+    status: _MissingLog | Literal["読取不能", "取得済み", "ログに採用できる診断がない"]
+    error: NotRequired[str]
+    total_bytes: NotRequired[int]
+    header: NotRequired[list[str]]
+    error_events: NotRequired[list[str]]
+    error_events_dropped: NotRequired[int]
+    conversation_lines_omitted: NotRequired[int]
+    excerpt_limit_bytes: NotRequired[int]
+    line_limit_bytes: NotRequired[int]
+    tail_truncated: NotRequired[bool]
+    tail: NotRequired[str]
+
+
+class _Launch(TypedDict):
+    status: Literal["起動記録なし（手動実行）", "起動記録なし（掃引済み）", "起動記録を読めない", "取得済み"]
+    error: NotRequired[str]
+    exit_code: NotRequired[int | Literal["起動元が回収していない"]]
+    log: NotRequired[_LogDiagnostics]
+
+
+class Interruption(TypedDict):
+    run_id: str | None
+    hostname: str
+    started_at: str | None
+    prepared_at: str | None
+    prepared_count: int
+    interrupted_judged_at: str | None
+    launcher_pid: int | None
+    launcher_alive_at_judgment: bool | None
+    model_launched: bool
+    launch: _Launch
+
+
+class MetaDiagnostics(TypedDict):
+    report_target: str | None
+    error: str | None
+    log: _LogDiagnostics
+
+
+class MetaFailureEvidence(TypedDict):
+    failure_version: str
+    failure_source: PluginSource
+    failure_diagnostics: MetaDiagnostics
+
+
+class _TargetEvidence(TypedDict):
+    host: NotRequired[str]
+    session_id: NotRequired[str]
+    target_repo: NotRequired[str]
+    started_at: NotRequired[str]
+    updated_at: NotRequired[str]
+    generation: NotRequired[str]
+    review_batch: NotRequired[bool]
+    record_location: str
+    record_state: _RecordState
+    previous_scope: dict[str, Any] | None
+
+
+def plugin_source(root: pathlib.Path, version: str) -> PluginSource:
     """実行したagent-toolkitの配布元commitを、別環境で同じコードを取り出せる形で返す。  pyfltr: allow-comment
 
     Claude Codeの導入記録で導入先が一致する項目、Gitで管理された作業ツリー、導入記録でバージョンが一致する項目の順に探す。
@@ -94,7 +183,7 @@ def plugin_source(root: pathlib.Path, version: str) -> dict[str, Any]:
     return {"version": version, "commit": None, "source": f"特定できない（バージョンが一致する導入記録: {len(commits)}件）"}
 
 
-def _stop_log(run_id: Any) -> dict[str, Any]:
+def _stop_log(run_id: Any) -> _StopLog:
     """会話本文を含まないStop hookの判定ログの末尾を返す。  pyfltr: allow-comment"""
     if not isinstance(run_id, str) or not run_id:
         return {"status": "実行識別子なし"}
@@ -121,7 +210,7 @@ def _stop_log(run_id: Any) -> dict[str, Any]:
     }
 
 
-def _record_state(raw: Any) -> dict[str, Any]:
+def _record_state(raw: Any) -> _RecordState:
     if not isinstance(raw, str) or not raw:
         return {"kind": "所在未記録"}
     try:
@@ -145,7 +234,7 @@ def _record_state(raw: Any) -> dict[str, Any]:
     return {"kind": "ディレクトリ" if stat.S_ISDIR(info.st_mode) else "その他"}
 
 
-def _log_diagnostics(raw: Any, *, missing: str = "実行ログなし（モデル未起動、または所在未記録）") -> dict[str, Any]:
+def _log_diagnostics(raw: Any, *, missing: _MissingLog = "実行ログなし（モデル未起動、または所在未記録）") -> _LogDiagnostics:
     if not raw:
         return {"status": missing}
     header: list[str] = []
@@ -241,7 +330,7 @@ def _record_location(target: dict[str, Any]) -> str:
     return "hookが報告した記録の場所"
 
 
-def _prepare_target(target: dict[str, Any]) -> dict[str, Any]:
+def _prepare_target(target: dict[str, Any]) -> _TargetEvidence:
     return {
         **{field: target[field] for field in _TARGET_FIELDS if target.get(field) is not None},
         "record_location": _record_location(target),
@@ -250,7 +339,7 @@ def _prepare_target(target: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def failure_details(manifest: dict[str, Any]) -> str:
+def failure_details(manifest: Mapping[str, Any]) -> str:
     reason = manifest.get("error") or ""
     stage = reason.partition(":")[0] if reason else "不明"
     prepared = {(item.get("host"), item.get("session_id")) for item in manifest.get("prepared", [])}
@@ -277,7 +366,7 @@ def failure_details(manifest: dict[str, Any]) -> str:
     return _details_block(details)
 
 
-def _launch(launch_id: Any) -> dict[str, Any]:
+def _launch(launch_id: Any) -> _Launch:
     if not isinstance(launch_id, str) or not launch_id:
         return {"status": "起動記録なし（手動実行）"}
     try:
@@ -294,7 +383,7 @@ def _launch(launch_id: Any) -> dict[str, Any]:
     }
 
 
-def interruption(manifest: dict[str, Any]) -> dict[str, Any]:
+def interruption(manifest: dict[str, Any]) -> Interruption:
     launcher = manifest.get("launcher") or {}
     judged = manifest.get("interruption") or {}
     prepared = [item["prepared_at"] for item in manifest.get("prepared", []) if item.get("prepared_at")]
@@ -312,7 +401,7 @@ def interruption(manifest: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _details_block(details: dict[str, Any]) -> str:
+def _details_block(details: Mapping[str, object]) -> str:
     return (
         "### 失敗時の入力と診断\n\n"
         + "\n".join(
@@ -362,14 +451,14 @@ def meta_failure_evidence(
     detail: str | None,
     log_path: pathlib.Path | None,
     report_target: str | None,
-) -> dict[str, Any]:
+) -> MetaFailureEvidence:
     try:
         version = plugin_version(root)
-        source = plugin_source(root, version)
+        source: PluginSource = plugin_source(root, version)
     except (OSError, ValueError, KeyError) as error:
         version = "不明"
         source = {"commit": None, "source": "バージョン・配布元を取得できない: " + _portable_text(str(error))}
-    missing = (
+    missing: _MissingLog = (
         "実行ログは未作成（モデル実行前の失敗）"
         if stage.startswith(("worktree-", "queue-"))
         else "実行ログの所在が記録されていない"

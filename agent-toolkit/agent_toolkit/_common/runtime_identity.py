@@ -1,7 +1,14 @@
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 IdentitySource = Literal["requested", "launch_candidate", "observed"]
+
+
+class PublicIdentity(TypedDict):
+    engine: str
+    model: str
+    effort: str
+    source: IdentitySource
 
 
 @dataclass(frozen=True)
@@ -15,7 +22,7 @@ class RuntimeIdentity:
     def machine(self) -> str:
         return f"{self.engine}:{self.model}/{self.effort}"
 
-    def public(self) -> dict[str, str]:
+    def public(self) -> PublicIdentity:
         return {
             "engine": self.engine,
             "model": self.model,

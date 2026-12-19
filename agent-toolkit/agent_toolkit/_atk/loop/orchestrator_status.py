@@ -1,6 +1,6 @@
 """CLIと画面が同じ待ち理由と会話の状態を使って稼働を判定する。  pyfltr: allow-comment"""
 
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._atk.loop import supervisor_payg
 from agent_toolkit._common import display_time
@@ -42,7 +42,10 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
     return waits
 
 
-def classify(waits: list[str], status: str | None) -> str | None:
+type Phase = Literal["起動待ち", "動作中", "待機中", "停止"]
+
+
+def classify(waits: list[str], status: str | None) -> Phase | None:
     if waits:
         return "起動待ち"
     if status in ("running", "pending", "starting"):

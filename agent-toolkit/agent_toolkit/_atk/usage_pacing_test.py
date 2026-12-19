@@ -23,7 +23,9 @@ def test_weekly_pace(capacity, possible, unused):
         setting_signature="test",
         active_seconds=0,
     )
-    (row,) = usage_control.review("claim", None)["snapshot"]["pacing"]
+    snapshot = usage_control.review("claim", None)["snapshot"]
+    assert snapshot is not None
+    (row,) = snapshot["pacing"]
     assert row == {
         "engine": "codex",
         "account": "account",

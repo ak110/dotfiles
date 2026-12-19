@@ -8,7 +8,7 @@ import pathlib
 import time
 import uuid
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 import psutil
 
@@ -19,6 +19,15 @@ from agent_toolkit._common import (
     session_layout,
     session_registry,
 )
+
+
+class _EffortRequest(TypedDict):
+    version: Literal[1]
+    session_id: str
+    actor: str
+    direction: Literal["up", "down"]
+    owner: dict[str, Any]
+    deadline: float
 
 
 def _actor_session(environment: Mapping[str, str], state_root: pathlib.Path | None) -> str | None:
@@ -107,7 +116,7 @@ def request(
     token = uuid.uuid4().hex
     request_path = path.parent / f"{token}.effort-request"
     response_path = request_path.with_suffix(".effort-response")
-    packet = {
+    packet: _EffortRequest = {
         "version": 1,
         "session_id": target,
         "actor": actor,
@@ -115,7 +124,7 @@ def request(
         "owner": processes[0],
         "deadline": deadline,
     }
-    registry_requests.write_request(request_path, packet)
+    registry_requests.write_request(request_path, dict(packet))
     denial: PermissionError | None = None
     while time.monotonic() < deadline:
         text, denial = registry_requests.read_result(request_path, response_path)

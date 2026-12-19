@@ -211,7 +211,7 @@ def serve_agent_listing(*, include_terminated: bool) -> list[dict[str, Any]]:
                     **dataclasses.asdict(session_status(session, now)),
                 }
             )
-        root = session_activity.root_activity(root_id)
+        root: dict[str, object] = dict(session_activity.root_activity(root_id))
         started_at = root.pop("started_at", None)
         if started_at is not None:
             root["elapsed"] = _elapsed(started_at, now)

@@ -13,7 +13,8 @@ import json
 import secrets
 import subprocess
 import time
-from typing import Any, Literal
+from collections.abc import Mapping
+from typing import Any, Literal, TypedDict
 
 import pydantic
 
@@ -22,6 +23,18 @@ from agent_toolkit._common import payg_budget, payg_spending, state_paths, usage
 from agent_toolkit._common import payg_wallet as wallet
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_resolution
+
+
+class PinReply(TypedDict):
+    host: str
+    pin: dict[str, Any] | None
+
+
+class ReviewReply(TypedDict):
+    topology: dict[str, Any]
+    review: dict[str, Any]
+    accepted: bool
+    reused: dict[str, Any] | None
 
 
 class _Message(pydantic.BaseModel):
@@ -133,7 +146,7 @@ def _plan(base: wallet.Topology) -> tuple[wallet.Topology, wallet.Topology | Non
     return target, source
 
 
-def _call(target: str, message: _Message) -> dict[str, Any]:
+def _call(target: str, message: _Message) -> Mapping[str, Any]:
     data = message.model_dump(mode="json")
     if target == _id(payg_spending.default().host):
         return dispatch(data)
@@ -150,7 +163,7 @@ def _same_turn(first: wallet.Request, second: wallet.Request) -> bool:
     return first.key == second.key and first.estimate == second.estimate
 
 
-def _exchange(group: wallet.Topology, request: wallet.Request | wallet.Review) -> dict[str, Any]:
+def _exchange(group: wallet.Topology, request: wallet.Request | wallet.Review) -> Mapping[str, Any]:
     nonce = secrets.token_hex(32)
     root = state_paths.state_dir()
     with usage_observation.allocation_database(root, write=True) as db:
@@ -275,7 +288,7 @@ def _handoff(msg: _Message, week: datetime.date, source: wallet.Topology | None)
     return transfer
 
 
-def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -> dict[str, Any]:
+def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -> ReviewReply | dict[str, Any]:
     group = msg.topology
     here = _id(payg_spending.default().host)
     ledger = wallet.Ledger(state_paths.state_dir(), here)
@@ -306,12 +319,13 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
             sorted((item.request.key, item.request.estimate) for item in remaining),
         ]
         result = ledger.review(group, bound, basis=hashlib.sha256(json.dumps(facts).encode()).hexdigest())
-        return {
+        reply: ReviewReply = {
             "topology": group.model_dump(mode="json"),
             "review": request.model_dump(mode="json"),
             "accepted": result is True,
             "reused": result.model_dump(mode="json") if isinstance(result, wallet.SharedDecision) else None,
         }
+        return reply
     claims = [item.claim for item in observations if item.claim is not None]
     if len(claims) != 1:
         raise ValueError(Check.AUTHORITY.explain("登録先で発行要求を確認できない"))
@@ -342,7 +356,7 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
     return issued.model_dump(mode="json")
 
 
-def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
+def dispatch(payload: dict[str, Any]) -> PinReply | ReviewReply | dict[str, Any]:
     msg = _Message.model_validate_json(json.dumps(payload))
     engine = msg.topology.wallet.engine
     account = payg_budget.parse_account(config_resolution.resolve_mutable_setting(payg_budget.account_setting_key(engine)))
@@ -355,7 +369,7 @@ def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
         if here not in msg.topology.members or not set(msg.topology.members).issubset({here, *_routes(hosts)}):
             raise ValueError(Check.AUTHORITY.explain("登録先を確認できない"))
         pinned = _pin(msg.topology)
-        return {"host": here, "pin": pinned.model_dump(mode="json") if pinned else None}
+        return PinReply(host=here, pin=pinned.model_dump(mode="json") if pinned else None)
     provider = config_resolution.resolve_mutable_setting("codex_payg_provider")
     own = payg_budget.check_payg_budget(
         engine,

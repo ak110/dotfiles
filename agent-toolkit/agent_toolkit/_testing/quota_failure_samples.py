@@ -35,7 +35,7 @@ WEEKLY_RESETS_AT = int(datetime.datetime(2026, 12, 12, 17, tzinfo=datetime.UTC).
 """`resets Dec 13, 2am (Asia/Tokyo)`の時刻。  pyfltr: allow-comment"""
 
 
-def _connections(*kinds: str) -> claude_connection.Candidates:
+def _connections(*kinds: claude_connection.ConnectionKind) -> claude_connection.Candidates:
     return claude_connection.Candidates(
         tuple(
             claude_connection.Connection(kind)

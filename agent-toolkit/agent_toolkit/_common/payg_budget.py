@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from time import monotonic
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import (
@@ -29,6 +29,40 @@ SPEND_CACHE_SECONDS = 60.0
 ENGINES = ("claude", "codex", "gemini")
 _spend_cache: dict[tuple[str, str, float], _SpendSample] = {}
 _spend_cache_lock = threading.Lock()
+
+
+class _StaleHost(TypedDict):
+    host: str
+    fetched_at: float
+
+
+class _BudgetSetting(TypedDict):
+    host: str
+    setting: str
+
+
+class BudgetSnapshot(TypedDict):
+    usage_state: NotRequired[Literal["positive", "zero", "unknown"]]
+    engine: str
+    reason: NotRequired[str]
+    setting: str
+    budget_usd: float | None
+    unlimited: bool
+    used_usd: float
+    remaining_usd: float | None
+    week_start: str
+    allowed: bool
+    account: str
+    own_used_usd: float
+    shared_hosts: list[str]
+    stale_hosts: list[_StaleHost]
+    missing_hosts: list[str]
+    budget_settings: list[_BudgetSetting]
+
+
+class DisplayFields(TypedDict, total=False):
+    usage_state: Literal["positive", "zero", "unknown"]
+    reason: str
 
 
 @dataclasses.dataclass(frozen=True)
@@ -84,7 +118,7 @@ class PaygBudgetStatus:
             return None
         return max(0.0, self.budget_usd - self.used_usd)
 
-    def to_json(self) -> dict[str, Any]:
+    def to_json(self) -> BudgetSnapshot:
         return {
             "engine": self.engine,
             **({"reason": self.reason} if self.reason else {}),
@@ -809,11 +843,11 @@ def gemini_models() -> tuple[frozenset[str], str]:
     return frozenset(), NO_GEMINI_RECORD
 
 
-def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> dict[str, Any]:
+def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> DisplayFields:
     """丸め前の実績と計測の有無を区別し、対処できる理由だけを画面に渡す。 pyfltr: allow-comment"""
     gemini = status.engine == "gemini"
     known = status.usage_measured and not status.reason and (not gemini or key_configured)
-    fields: dict[str, Any] = {}
+    fields: DisplayFields = {}
     if round(status.used_usd, 4) == 0:
         fields["usage_state"] = "positive" if status.used_usd > 0 else "zero" if known else "unknown"
     if status.reason and not (gemini and status.reason in (NO_GEMINI_RECORD, UNREADABLE_GEMINI_RESPONSE)):

@@ -84,7 +84,7 @@ def _failure(args: list[str], result: subprocess.CompletedProcess[str]) -> str:
     return f"atk {' '.join(args)}が失敗した（{children.tail(result)}）"
 
 
-def _repositories() -> dict[str, dict[str, Any]]:
+def _repositories() -> dict[str, config_repositories.RepositoryEntry]:
     """巡回の対象で、このホストに作業ツリーがあるリポジトリ。  pyfltr: allow-comment"""
     settings = config_settings.repository_settings(check_paths=False)
     return {repo: item for repo, item in settings.items() if item["process_loop"] and item.get("path")}

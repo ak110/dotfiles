@@ -3,7 +3,6 @@ import json
 import math
 import pathlib
 import subprocess
-import typing
 
 import pytest
 
@@ -45,7 +44,7 @@ def test_detail_preserves_frontmatter_as_strict_json_values(tmp_path: pathlib.Pa
     )
 
     detail = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")
-    entries = typing.cast(list[dict[str, typing.Any]], detail["frontmatter_entries"])
+    entries = detail["frontmatter_entries"]
     frontmatter = {item["key"]["value"]: item["value"] for item in entries}
 
     json.dumps(detail, ensure_ascii=False, allow_nan=False)
@@ -68,7 +67,7 @@ def test_detail_with_frontmatter_only_returns_empty_body_html(tmp_path: pathlib.
     detail = wi_operations.Operations(tmp_path).detail("inbox", "entry.md")
 
     assert detail["body_html"] == ""
-    assert '<table class="frontmatter">' in typing.cast(str, detail["content_html"])
+    assert '<table class="frontmatter">' in detail["content_html"]
 
 
 def test_detail_hides_only_the_structural_observation_end(tmp_path: pathlib.Path) -> None:
@@ -85,7 +84,7 @@ def test_detail_hides_only_the_structural_observation_end(tmp_path: pathlib.Path
     assert detail["content"] == raw
     assert not detail["awaiting_observation"]
     for field in ("body_html", "content_html"):
-        html = typing.cast(str, detail[field])
+        html = detail[field]
         assert html.count("atk:observation-record:end") == 2
         assert "独立した追記" in html
         assert "&lt;b&gt;HTMLの例&lt;/b&gt;" in html
@@ -117,7 +116,7 @@ def test_detail_returns_body_only_and_normalized_question_metadata(
 
     assert detail["question_type"] == expected_type
     assert detail["choices"] == expected_choices
-    body_html = typing.cast(str, detail["body_html"])
+    body_html = detail["body_html"]
     assert '<table class="frontmatter">' not in body_html
     assert "target_repo" not in body_html
     assert "質問本文" in body_html
@@ -153,7 +152,7 @@ def test_operations_human_source_filter_returns_items_with_missing_or_empty_sour
     )
     result, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"source": "human"})
     assert not warnings
-    filenames = [typing.cast(str, item["filename"]) for item in result]
+    filenames = [item["filename"] for item in result]
     filenames.sort()
     assert filenames == ["empty-source.md", "list-source.md", "no-source.md"]
 

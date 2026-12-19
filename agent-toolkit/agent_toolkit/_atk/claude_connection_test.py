@@ -102,7 +102,7 @@ def test_unmanaged_environment_inherits(monkeypatch: pytest.MonkeyPatch) -> None
 
 @pytest.mark.parametrize("kind", ["subscription", "credits", "payg"])
 @pytest.mark.parametrize("resumed", [False, True])
-def test_all_api_files_are_isolated(monkeypatch: pytest.MonkeyPatch, kind: str, resumed: bool) -> None:
+def test_all_api_files_are_isolated(monkeypatch: pytest.MonkeyPatch, kind: settings.ConnectionKind, resumed: bool) -> None:
     _configure(
         monkeypatch,
         credits_env="ANTHROPIC_API_KEY=credits-key\nCREDITS_ONLY=credits\n",
@@ -165,7 +165,7 @@ def test_invalid_env_disables_api_candidate(
     ],
 )
 def test_saved_connection_moves_only_when_outside_order(
-    monkeypatch: pytest.MonkeyPatch, saved: str, budget: str, expected: str
+    monkeypatch: pytest.MonkeyPatch, saved: settings.ConnectionKind, budget: str, expected: str
 ) -> None:
     _configure(
         monkeypatch,

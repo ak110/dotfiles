@@ -14,7 +14,7 @@ import pathlib
 import shutil
 import sqlite3
 import typing
-from typing import Any
+from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     api_credits,
@@ -225,7 +225,7 @@ class ClaudeServerManager(ClaudeStream):
         turn_seq: int = 0,
         fast_mode: bool | None = None,
         api_env_file: str | None = None,
-        connection_kind: str = "inherit",
+        connection_kind: connection_settings.ConnectionKind = "inherit",
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
@@ -250,7 +250,7 @@ class ClaudeServerManager(ClaudeStream):
         else:
             selected_connection = claude_connection.apply_current_settings(
                 connection_settings.Connection(
-                    existing_session.claude_connection or "inherit" if existing_session else connection_kind,
+                    cast(connection_settings.ConnectionKind, prior_kind),
                     api_env_file or (existing_session.claude_api_env_file if existing_session else None),
                     isolation_env_files,
                 ),
@@ -322,7 +322,7 @@ class ClaudeServerManager(ClaudeStream):
         excluded_candidates: frozenset[ModelCandidate],
         turn_seq: int,
         api_env_file: str | None = None,
-        connection_kind: str = "inherit",
+        connection_kind: connection_settings.ConnectionKind = "inherit",
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
@@ -409,7 +409,7 @@ class ClaudeServerManager(ClaudeStream):
         excluded_candidates: frozenset[ModelCandidate],
         turn_seq: int,
         api_env_file: str | None,
-        connection_kind: str,
+        connection_kind: connection_settings.ConnectionKind,
         request_prompt: str | None,
         result_contract_recovery_consumed: bool,
         existing_session: SessionState | None,
@@ -571,7 +571,7 @@ class ClaudeServerManager(ClaudeStream):
             excluded_candidates=session.excluded_candidates,
             turn_seq=session.turn_seq,
             api_env_file=session.claude_api_env_file,
-            connection_kind=session.claude_connection or "inherit",
+            connection_kind=cast(connection_settings.ConnectionKind, session.claude_connection or "inherit"),
             existing_session=session,
             request_prompt=session.prompt,
             adopted_client=client,

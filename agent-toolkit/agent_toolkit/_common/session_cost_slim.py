@@ -136,6 +136,20 @@ def _slim_codex(entry: dict[str, typing.Any], payload: dict[str, typing.Any], ca
     return None
 
 
+class _StoredSlim(typing.TypedDict):
+    version: int
+    path: str
+    size: int
+    mtime_ns: int
+    offset: int
+    head: str
+    tail: str
+    lines: int
+    calls: list[str]
+    seen: list[str]
+    entries: list[tuple[int, dict[str, typing.Any]]]
+
+
 @dataclasses.dataclass
 class _Slim:
     size: int
@@ -149,7 +163,7 @@ class _Slim:
     entries: list[tuple[int, dict[str, typing.Any]]]
 
     def to_bytes(self, path: str) -> bytes:
-        payload = {
+        payload: _StoredSlim = {
             "version": _VERSION,
             "path": path,
             "size": self.size,

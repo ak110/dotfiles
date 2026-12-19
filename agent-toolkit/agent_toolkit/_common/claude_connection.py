@@ -13,6 +13,7 @@ import sys
 import tempfile
 import uuid
 from collections.abc import Iterable, Mapping
+from typing import Literal
 
 from agent_toolkit._common import claude_settings_sources, env_values, host_homes, runtime_environment, state_paths
 
@@ -99,6 +100,8 @@ AUTH_ENV = frozenset(
 )
 
 
+type ConnectionKind = Literal["inherit", "subscription", "credits", "payg", "api"]
+
 API_KINDS = frozenset({"credits", "payg"})
 """API環境ファイルで接続する種別（有限のAPIクレジットと従量課金API）。"""
 
@@ -108,7 +111,7 @@ LEGACY_API_KIND = "api"
 
 @dataclasses.dataclass(frozen=True)
 class Connection:
-    kind: str
+    kind: ConnectionKind
     api_env_file: str | None = None
     isolation_env_files: tuple[str, ...] = ()
 

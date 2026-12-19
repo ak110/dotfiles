@@ -30,7 +30,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import psutil
 
@@ -61,6 +61,7 @@ _OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--name
 # 実在しないパスや判定できないロックは回収せず、元の失敗をそのまま返す。
 _LOCK_PATH_PATTERN = re.compile(r"'([^'\n]+\.lock)'")
 
+type _ProcessState = Literal["alive", "dead", "unknown"]
 type _Key = tuple[int, int, int]
 
 
@@ -158,7 +159,17 @@ class LockContext:
 class Assessment:
     """ロックの判定結果。`verdict`は診断の文言を選ぶ。"""
 
-    verdict: str
+    verdict: Literal[
+        "gone",
+        "owner-alive",
+        "owner-unknown",
+        "owner-gone",
+        "git-active",
+        "updater-active",
+        "scan-unknown",
+        "orphan",
+        "reclaim-busy",
+    ]
     reclaimable: bool
     immediate: bool = False
     """所有記録が一致して所有者の終了を確認できており、再観測を待たずに回収できる。"""
@@ -224,7 +235,7 @@ def _stat_key(status: os.stat_result) -> _Key:
     return (status.st_dev, status.st_ino, status.st_mtime_ns)
 
 
-def _process_state(pid: int, create_time: float) -> str:
+def _process_state(pid: int, create_time: float) -> _ProcessState:
     try:
         actual = psutil.Process(pid).create_time()
     except psutil.ZombieProcess, psutil.AccessDenied:
@@ -237,7 +248,7 @@ def _process_state(pid: int, create_time: float) -> str:
     return "alive" if math.isclose(actual, create_time, abs_tol=0.01) else "dead"
 
 
-def _owner_state(record: Record) -> str:
+def _owner_state(record: Record) -> _ProcessState:
     if record.host != socket.gethostname():
         return "unknown"
     return _process_state(record.pid, record.create_time)

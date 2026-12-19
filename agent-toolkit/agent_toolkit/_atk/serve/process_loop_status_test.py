@@ -21,9 +21,9 @@ from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERV
 def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
     calls: list[tuple[float, int | None]] = []
 
-    def collect(at: float, previous: int | None) -> dict[str, Any]:
+    def collect(at: float, previous: int | None) -> status.Throughput:
         calls.append((at, previous))
-        return {"ready": len(calls)}
+        return {"windows": [], "ready_regular": None, "ready_regular_with_processing": None, "ready": len(calls)}
 
     cache = status.Samples(collect)
     assert cache.get(18000) is cache.get(19799)
@@ -36,9 +36,9 @@ def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
 def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
     previous_values = []
 
-    def collect(_at: float, previous: int | None) -> dict[str, Any]:
+    def collect(_at: float, previous: int | None) -> status.Throughput:
         previous_values.append(previous)
-        return {"ready": 3}
+        return {"windows": [], "ready_regular": None, "ready_regular_with_processing": None, "ready": 3}
 
     cache = status.Samples(collect)
     for now in (19740, 19800, 21600, 23400):

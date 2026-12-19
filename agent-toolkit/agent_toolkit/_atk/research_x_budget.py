@@ -10,7 +10,7 @@ import sqlite3
 import urllib.parse
 from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from agent_toolkit._atk import weekly_schedule
 from agent_toolkit._common import private_directory
@@ -34,7 +34,7 @@ class Balance(NamedTuple):
 
 
 @contextlib.contextmanager
-def _transaction(path: Path, *, mode: str = "rw") -> Generator[sqlite3.Connection]:
+def _transaction(path: Path, *, mode: Literal["ro", "rw", "rwc"] = "rw") -> Generator[sqlite3.Connection]:
     with contextlib.closing(sqlite3.connect(path.absolute().as_uri() + f"?mode={mode}", uri=True)) as db, db:
         db.execute("BEGIN" if mode == "ro" else "BEGIN IMMEDIATE")
         yield db

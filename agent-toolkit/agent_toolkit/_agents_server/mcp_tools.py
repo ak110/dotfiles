@@ -526,7 +526,7 @@ async def permissions(
     if action == "list":
         if any(value is not None for value in (request_id, source_session, scope)):
             raise ValueError(Check.MISTAKE.explain("listはaction以外の入力を受け取らない"))
-        return await run_file_operation(operation_permissions.permission_status, identifier)
+        return dict(await run_file_operation(operation_permissions.permission_status, identifier))
     if not request_id:
         raise ValueError(Check.MISTAKE.explain("request_idが必要"))
     if action != "prepare" and scope is not None:
@@ -534,7 +534,7 @@ async def permissions(
     if action != "adopt" and source_session is not None:
         raise ValueError(Check.MISTAKE.explain("source_sessionはadoptだけに指定する"))
     if action == "get":
-        return await run_file_operation(operation_permissions.permission_status, identifier, request_id=request_id)
+        return dict(await run_file_operation(operation_permissions.permission_status, identifier, request_id=request_id))
     if action == "prepare":
         request = await run_file_operation(
             operation_permissions.prepare_request,
