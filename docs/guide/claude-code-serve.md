@@ -193,7 +193,7 @@ CLIでは`atk config set gemini_credits_api_key <値>`で登録・更新し、`a
 - Antigravity: `atk serve`のホストで`agy`を利用でき、観測を取得できた場合だけClaude・Codexの後に表示する（使用率の棒とリセット時刻、週・5時間枠の目盛りと経過を表示する。取得失敗時も他の枠の更新は続く）。
   週・5時間枠の上限到達は、Claude・Codexと同じ規則で表示する。
   上限見込みは窓の開始からの平均ペースに基づき、直近の消費速度を使うClaudeの全体週次枠とは計算が違う
-- 従量課金: Claude・Codex・Antigravity（Gemini API）の今週（月曜0時JST区切り）の推定使用額と週予算を、ホストごとに1行で表示する。
+- 従量課金: Claude・Codex・Antigravity（Gemini API）の今週（日曜0時JST区切り）の推定使用額と週予算を、ホストごとに1行で表示する。
   行に含まれる全ホストで週予算と今週の使用額がともに0と確認できたときは、その行を表示しない。
   Antigravity（Gemini API）は、今週の使用実績がないと確認でき、`gemini_payg_api_key`が未設定か週予算が0のホストを省く。
   使用量の読み取りや取得に失敗したホスト、判定を返さない旧版のホストは省かず、理由を添えて表示する。

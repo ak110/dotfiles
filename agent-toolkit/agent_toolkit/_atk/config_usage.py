@@ -848,7 +848,7 @@ def dispatch(
                 remaining = budget.remaining_usd or 0.0
                 print(
                     f"{label}: 上限=${budget.budget_usd:.2f}、今週の推定使用額=${budget.used_usd:.2f}、"
-                    f"残額=${remaining:.2f}（月曜0:00 JST起点）{_payg_reservation_text(budget)}"
+                    f"残額=${remaining:.2f}（日曜0:00 JST起点）{_payg_reservation_text(budget)}"
                 )
             else:
                 print(f"{label}: 禁止（0）")

@@ -1,5 +1,6 @@
 """公開設定操作と実際の候補解決の一致、期限後の最新設定を検証する。"""
 
+import datetime
 import json
 import pathlib
 import time
@@ -342,6 +343,7 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
         payg_budget, "weekly_payg_spend_usd", lambda engine, **_kwargs: {"claude": 7.5, "codex": 3.0, "gemini": 0.0}[engine]
     )
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setattr(payg_budget, "monotonic", lambda: 100.0)
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
     claude_line = next(line for line in lines if line.startswith("Claude 従量課金 週次予算"))
@@ -356,6 +358,8 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     assert not gemini["allowed"]
     assert gemini["reason"] == "agyの記録から単価のあるモデルの使用量を確認できません。"
     claude = payload["payg_budget"]["claude"]
+    start = datetime.datetime.fromisoformat(claude["week_start"])
+    assert start.weekday() == 6 and start.time() == datetime.time.min and start.tzinfo == payg_budget.JST
     assert (claude["budget_usd"], claude["used_usd"], claude["remaining_usd"], claude["allowed"]) == (25.0, 7.5, 17.5, True)
     codex = payload["payg_budget"]["codex"]
     assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)

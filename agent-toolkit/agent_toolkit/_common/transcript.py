@@ -1,7 +1,9 @@
 """Claude Code・Antigravityの実行中の記録の読み取りと、アシスタント直前ターンの抽出。
 
-hookの処理が記録のファイルを開くのは`read_transcript_bytes`だけとし、行・エントリ・バイト位置の各形は
-その結果から組み立てる。読み取りの失敗の扱い（`None`か空）をこの1か所で保つためである。
+hookの全量・増分読取は`read_transcript_bytes`、待機の末尾観測は`read_transcript_tail_signature`が担う。
+両方とも本モジュールに置き、hook側は判定と待機を扱う。
+
+pyfltr: allow-comment
 """
 
 import collections.abc
@@ -145,6 +147,31 @@ def read_transcript_bytes(transcript_path: str, *, offset: int = 0) -> bytes | N
             return stream.read()
     except OSError:
         return None
+
+
+def _signature_metadata(metadata: os.stat_result) -> tuple[int, int, int, int, int]:
+    return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns
+
+
+def read_transcript_tail_signature(path: str, *, max_bytes: int) -> tuple[tuple[int, int, int, int, int], bytes] | None:
+    """パス属性の失敗は例外、観測中の不成立はNoneで伝え、待機側が即時の全量読取と再読を区別する。  pyfltr: allow-comment"""
+    expected = _signature_metadata(os.stat(path))
+    try:
+        with pathlib.Path(path).open("rb") as stream:
+            metadata = os.fstat(stream.fileno())
+            before = _signature_metadata(metadata)
+            if expected != before:
+                return None
+            size = min(metadata.st_size, max_bytes)
+            stream.seek(metadata.st_size - size)
+            tail = stream.read(size)
+            if len(tail) == size and before == _signature_metadata(os.fstat(stream.fileno())) == _signature_metadata(
+                os.stat(path)
+            ):
+                return before, tail
+    except OSError, ValueError:
+        return None
+    return None
 
 
 class TranscriptSnapshot(typing.NamedTuple):

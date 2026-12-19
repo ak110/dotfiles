@@ -130,8 +130,8 @@ def normalize_budget(raw: str) -> str:
 
 def week_start_jst(now: datetime.datetime | None = None) -> datetime.datetime:
     current = datetime.datetime.now(tz=JST) if now is None else now.astimezone(JST)
-    monday = current - datetime.timedelta(days=current.weekday())
-    return monday.replace(hour=0, minute=0, second=0, microsecond=0)
+    sunday = current - datetime.timedelta(days=current.isoweekday() % 7)
+    return sunday.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def budget_setting_key(engine: str) -> str:
@@ -541,7 +541,7 @@ def session_charges_usd(
     claude_home: pathlib.Path | None = None,
     codex_home: pathlib.Path | None = None,
 ) -> dict[datetime.date, float] | None:
-    """1つのsessionの期間内の従量の明細を、JSTの週（月曜日）ごとの金額で返す。
+    """1つのsessionの期間内の従量の明細を、JSTの週（日曜日）ごとの金額で返す。
 
     記録が無い、時刻か単価の分からない明細がある、累計値でしか分けられない場合はNoneを返し、0と区別する。
     Claudeは親とサブエージェントの会話の記録を読み、期間内に課金される応答が無ければ空の辞書を返す。
