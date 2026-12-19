@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import codex_models, effort, model_catalog, usage_settings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+
+if TYPE_CHECKING:
+    from agent_toolkit._common.connection_limit import ConnectionKind
 
 
 def _codex_names() -> model_catalog.Catalog:
@@ -110,7 +113,7 @@ def parse_stage_model(value: str) -> tuple[str, str, str | None]:
     return engine, model, effort if effort_sep else None
 
 
-def _can_fetch(engine: str, kind: str) -> bool:
+def _can_fetch(engine: str, kind: ConnectionKind) -> bool:
     if engine != "agy" or kind == "subscription":
         return True
     from agent_toolkit._atk import config_resolution, usage_control
@@ -123,7 +126,7 @@ def _can_fetch(engine: str, kind: str) -> bool:
 
 def _catalogs(engine: str) -> Iterator[model_catalog.Catalog | None]:
     """全接続のキャッシュを先に使い、判定に足りないときだけ未取得の一覧を補う。  pyfltr: allow-comment"""
-    missing = []
+    missing: list[ConnectionKind] = []
     for kind in ("subscription", "credits", "payg"):
         try:
             if kind != "subscription" and not reference(engine, kind):

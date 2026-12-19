@@ -26,9 +26,9 @@ _NOTICE_SECONDS = 14 * 24 * 3600
 
 @dataclasses.dataclass
 class _Plan:
-    repositories: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
-    overrides: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
-    removed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    repositories: config_repositories.Repositories = dataclasses.field(default_factory=dict)
+    overrides: config_repositories.Repositories = dataclasses.field(default_factory=dict)
+    removed: config_repositories.Repositories = dataclasses.field(default_factory=dict)
     keys: dict[str, str] = dataclasses.field(default_factory=dict)
     unmovable: dict[str, str] = dataclasses.field(default_factory=dict)
 
@@ -127,10 +127,15 @@ def _merge_into_shared(plan: _Plan, shared: dict[str, str], discarded: list[dict
     return values
 
 
-def _record_discarded(discarded: list[dict[str, str]], repo_id: str, kept: dict[str, Any], local: dict[str, Any]) -> None:
+def _record_discarded(
+    discarded: list[dict[str, str]],
+    repo_id: str,
+    kept: config_repositories.RepositoryEntry,
+    local: config_repositories.RepositoryEntry,
+) -> None:
     for unit in config_repositories.SHARED_UNITS:
-        theirs = {key: kept[key] for key in unit if key in kept}
-        ours = {key: local[key] for key in unit if key in local}
+        theirs = {key: kept.get(key) for key in unit if key in kept}
+        ours = {key: local.get(key) for key in unit if key in local}
         if ours and ours != theirs:
             discarded.append(
                 {
@@ -164,7 +169,7 @@ def _clean_local(plan: _Plan, snapshot: dict[str, Any]) -> None:
                 item = plan.repositories.get(key) or plan.overrides[key]
                 repo_id, _ = config_repositories.identifier(key)
                 entries.pop(key)
-                entries[repo_id] = {name: item[name] for name in config_repositories.HOST_ATTRIBUTES if name in item}
+                entries[repo_id] = config_repositories.host_attributes(item)
             changed["repositories"] = json.dumps(entries, ensure_ascii=False)
             if entries == {} and "repositories" not in latest:
                 changed.pop("repositories")

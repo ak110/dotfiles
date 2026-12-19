@@ -541,7 +541,7 @@ def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_pat
     """`orchestrate`は上限の数と待ちから外れるため、自由本文ではスーパーバイザーの起動だけに許す。pyfltr: allow-comment"""
     from agent_toolkit._atk.loop import supervisor
 
-    arguments = supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments()
+    arguments: dict[str, Any] = dict(supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments())
     mode = arguments.pop("mode")
     arguments.pop("cwd")
     # 週次枠の保護の理由はmodeの入力ではなく、どのmodeでも受け付ける。  pyfltr: allow-comment

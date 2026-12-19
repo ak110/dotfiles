@@ -55,6 +55,7 @@ def test_journal_keeps_initial_wait_once(monkeypatch: pytest.MonkeyPatch, tmp_pa
     observed, code, failure = run_command.execute([sys.executable, "-c", "pass"], tmp_path, 10, verification=True)
     assert code == 0 and failure is None
     waits = observed["timing"]["slot_waits"]
+    assert waits is not None
     assert [(wait["kind"], wait["sequence"]) for wait in waits] == [("initial", 0)]
     assert all(wait["elapsed"] == 0.1 and wait["finished_at"] == "end" for wait in waits)
     assert json.loads((tmp_path / "timing.json").read_text(encoding="utf-8")) == observed["timing"]

@@ -11,7 +11,7 @@ import subprocess
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import config_settings, outcome
 from agent_toolkit._common import file_lock, process_tree, state_paths
@@ -37,6 +37,37 @@ _EXIT = re.compile(r"異常終了|Main process exited, code=(?:killed|dumped|exi
 _UPDATE_FAILURE = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 [1-9]\d* 件")
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
 _LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?:run=\S+ )?(\w+) (.*)")
+
+
+class _LogPosition(TypedDict, total=False):
+    inode: int
+    offset: int
+
+
+class _Cursor(_LogPosition):
+    at: float
+    failures: NotRequired[int]
+
+
+type _Kind = Literal["error", "restart", "warning"]
+
+
+class _Candidate(TypedDict):
+    kind: _Kind
+    cause: str
+    count: int
+    first: str
+    last: str
+
+
+class _Result(TypedDict):
+    name: str
+    repo: str
+    status: Literal["ok", "対象外", "失敗"]
+    candidates: list[_Candidate]
+    error: NotRequired[str]
+    failures: NotRequired[int]
+    next_action: NotRequired[str]
 
 
 def _iso(ts: float) -> str:
@@ -100,7 +131,7 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
     return events
 
 
-def _local(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> list[tuple[float, int, str]]:
+def _local(path: Path, previous: _Cursor, cursor: _LogPosition) -> list[tuple[float, int, str]]:
     stat = path.stat()
     if path.suffix == ".log":
         events = []
@@ -113,7 +144,7 @@ def _local(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> list
     return _update_events(path, previous)
 
 
-def _read_log(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> list[tuple[float, int, str]]:
+def _read_log(path: Path, previous: _Cursor, cursor: _LogPosition) -> list[tuple[float, int, str]]:
     stat = path.stat()
     events = []
     with path.open("rb") as stream:
@@ -135,7 +166,7 @@ def _read_log(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> l
     return events
 
 
-def _update_events(path: Path, previous: dict[str, Any]) -> list[tuple[float, int, str]]:
+def _update_events(path: Path, previous: _Cursor) -> list[tuple[float, int, str]]:
     stat = path.stat()
     if stat.st_mtime <= previous["at"]:
         return []
@@ -150,8 +181,9 @@ def _update_events(path: Path, previous: dict[str, Any]) -> list[tuple[float, in
     return [(stat.st_mtime, 3, key) for key in data]
 
 
-def _candidates(events: list[tuple[float, int, str]]) -> list[dict[str, Any]]:
-    groups: dict[tuple[str, str], list[float]] = defaultdict(list)
+def _candidates(events: list[tuple[float, int, str]]) -> list[_Candidate]:
+    groups: dict[tuple[_Kind, str], list[float]] = defaultdict(list)
+    kind: _Kind
     for stamp, priority, text in events:
         message = " ".join(redact_secrets(text).split())
         if priority <= 3 or _EXIT.search(message):
@@ -164,7 +196,7 @@ def _candidates(events: list[tuple[float, int, str]]) -> list[dict[str, Any]]:
             continue
         cause = re.sub(r"\b\d+\b", "#", message)
         groups[kind, cause].append(stamp)
-    result = []
+    result: list[_Candidate] = []
     for (kind, cause), stamps in groups.items():
         stamps.sort()
         if kind != "error" and not any(b - a <= 300 for a, b in zip(stamps, stamps[1:], strict=False)):
@@ -173,22 +205,22 @@ def _candidates(events: list[tuple[float, int, str]]) -> list[dict[str, Any]]:
     return result
 
 
-def check(root: Path, sources: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
+def check(root: Path, sources: list[config_settings.OpsSource], now: float) -> list[_Result]:
     path = root / "operations.json"
     saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not isinstance(saved, dict) or any(
         not isinstance(row, dict) or not isinstance(row.get("at"), (float, int)) for row in saved.values()
     ):
         raise ValueError("点検記録の形式が不正")
-    updated = {}
-    results = []
-    tasks = [(name, _REPO, []) for name in (*_JOURNALS, *_FILES)]
+    updated: dict[str, _Cursor] = {}
+    results: list[_Result] = []
+    tasks: list[tuple[str, str, list[str]]] = [(name, _REPO, []) for name in (*_JOURNALS, *_FILES)]
     tasks.extend((item["name"], item["repo"], item["argv"]) for item in sources)
     for name, repo, argv in tasks:
         key = hashlib.sha256(json.dumps([name, repo, argv]).encode()).hexdigest()
-        old = saved.get(key, {"at": now - 86400})
-        cursor = {"at": now}
-        row: dict[str, Any] = {"name": name, "repo": repo, "status": "ok", "candidates": []}
+        old: _Cursor = saved.get(key, {"at": now - 86400})
+        cursor: _Cursor = {"at": now}
+        row: _Result = {"name": name, "repo": repo, "status": "ok", "candidates": []}
         try:
             if name in _JOURNALS and not _journal_available(name) or name in _FILES and not (root / name).exists():
                 row["status"] = "対象外"
@@ -209,7 +241,7 @@ def check(root: Path, sources: list[dict[str, Any]], now: float) -> list[dict[st
     return results
 
 
-def _inspect() -> list[dict[str, Any]]:
+def _inspect() -> list[_Result]:
     root = state_paths.state_dir()
     root.mkdir(parents=True, exist_ok=True)
     sources = config_settings.parse_ops_sources(config_settings.load_config_strict().get("ops_sources", "[]"))

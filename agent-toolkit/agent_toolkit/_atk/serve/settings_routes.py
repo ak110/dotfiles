@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 import typing
+from collections.abc import Mapping
 
 import quart
 
@@ -419,19 +420,23 @@ def _request_host() -> str:
     return host
 
 
+class LocalSettings(config_screen.SettingsSnapshot):
+    listen: dict[str, list[str | int]]
+
+
 def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     locks: dict[str, asyncio.Lock] = {}
     observations = retained.for_app(app)
 
-    async def read_local(host: str) -> dict[str, typing.Any]:
+    async def read_local(host: str) -> LocalSettings:
         async with locks.setdefault(host, asyncio.Lock()):
             snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
-            snapshot["listen"] = {
+            listen: dict[str, list[str | int]] = {
                 "serve_host": [serve.host, serve.host_source],
                 "serve_port": [serve.port, serve.port_source],
                 "serve_encrypted_transport": [str(serve.encrypted_transport).lower(), "atk config"],
             }
-            return snapshot
+            return {**snapshot, "listen": listen}
 
     observations.register("local-settings", read_local, 30)
 
@@ -443,7 +448,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     observations.register("settings", read_remote, 60, lambda: _remote_hosts())
 
-    def with_host_status(snapshot: dict[str, typing.Any], hosts: tuple[str, ...], **status: str) -> quart.Response:
+    def with_host_status(snapshot: Mapping[str, typing.Any], hosts: tuple[str, ...], **status: str) -> quart.Response:
         errors = {
             name: _read_failure_reason(error)
             for name in hosts

@@ -9,7 +9,7 @@ import pathlib
 import re
 import secrets
 import subprocess
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._common import delegated_session, function_hook_requests, operation_approvals
 from agent_toolkit._common.session_state import read_state, update_state
@@ -30,7 +30,55 @@ class Authorization:
     context: str = ""
 
 
-def _call(payload: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+class _Operation(TypedDict):
+    tool_name: str
+    tool_input: dict[str, Any]
+    cwd: str
+    target_repo: str
+
+
+class _AuthorizedUse(TypedDict):
+    request_id: str
+    source: str
+    request: operation_approvals.OperationRequest
+    tool_use_id: str | None
+    tool_name: str | None
+    input_hash: str
+    status: Literal["authorized"]
+
+
+class _Grant(TypedDict):
+    request: operation_approvals.OperationRequest
+    source: str
+    approval: object
+    valid: bool
+
+
+class _GrantSummary(TypedDict):
+    request: dict[str, object]
+    source: str
+    approval: object
+    valid: bool
+    details_available: Literal[True]
+
+
+class _LegacyAnswer(TypedDict):
+    source: str
+    request_id: str
+    question: NotRequired[str]
+    answer: NotRequired[str]
+    consumption: object
+
+
+class PermissionStatus(TypedDict):
+    pending: list[dict[str, Any]]
+    approvals: list[_Grant | _GrantSummary]
+    results: list[dict[str, Any]]
+    legacy_answers: list[_LegacyAnswer]
+    complete: bool
+
+
+def _call(payload: dict[str, Any]) -> tuple[str, _Operation] | None:
     tool = payload.get("tool_name")
     inputs = payload.get("tool_input")
     cwd = payload.get("cwd")
@@ -45,7 +93,12 @@ def _call(payload: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
         return None
     if repo is None:
         return None
-    operation = {"tool_name": tool, "tool_input": inputs, "cwd": str(pathlib.Path(cwd).resolve()), "target_repo": repo}
+    operation: _Operation = {
+        "tool_name": tool,
+        "tool_input": inputs,
+        "cwd": str(pathlib.Path(cwd).resolve()),
+        "target_repo": repo,
+    }
     try:
         return operation_approvals.fingerprint(operation), operation
     except TypeError, ValueError:
@@ -113,13 +166,15 @@ def pending_requests(session_id: str) -> list[dict[str, Any]]:
     return [value for value in values.values() if isinstance(value, dict)] if isinstance(values, dict) else []
 
 
-def _remember_use(state: dict, key: str, payload: dict, request: dict, *, source: str, ongoing: bool) -> None:
+def _remember_use(
+    state: dict, key: str, payload: dict, request: operation_approvals.OperationRequest, *, source: str, ongoing: bool
+) -> None:
     pending = state.get(_PENDING)
     if isinstance(pending, dict) and not ongoing:
         pending.pop(key, None)
     results = state.get(_APPLIED)
     results = dict(results) if isinstance(results, dict) else {}
-    results[payload["tool_use_id"]] = {
+    authorized: _AuthorizedUse = {
         "request_id": request["request_id"],
         "source": source,
         "request": request,
@@ -128,6 +183,7 @@ def _remember_use(state: dict, key: str, payload: dict, request: dict, *, source
         "input_hash": operation_approvals.fingerprint(payload.get("tool_input")),
         "status": "authorized",
     }
+    results[payload["tool_use_id"]] = authorized
     state[_APPLIED] = dict(list(results.items())[-_LIMIT:])
 
 
@@ -182,7 +238,7 @@ def observe_answer(payload: dict[str, Any]) -> None:
     update_state(session, save)
 
 
-def _actual_request(request: object, operation: dict[str, Any]) -> dict[str, Any] | None:
+def _actual_request(request: object, operation: _Operation) -> operation_approvals.OperationRequest | None:
     request = operation_approvals.parse_request(request)
     if request is None or operation_approvals.operation_limit(request) is None:
         return None
@@ -300,10 +356,10 @@ def pretooluse(payload: dict[str, Any]) -> Authorization | None:
 
 
 def _consume_uwi(
-    operation: dict[str, Any],
+    operation: _Operation,
     reason: str,
     *,
-    expected_request: dict,
+    expected_request: operation_approvals.OperationRequest,
     session: str,
     key: str,
     payload: dict,
@@ -370,7 +426,7 @@ def _consume_uwi(
                         "request_hash": operation_approvals.fingerprint(request),
                         "question_hash": operation_approvals.fingerprint(question),
                         "answer_hash": operation_approvals.fingerprint(answer),
-                        "state": "consumed",
+                        "state": operation_approvals.CONSUMED,
                     }
                 elif not operation_approvals.consume(metadata, question, answer, request, choices=choices):
                     return None
@@ -385,7 +441,7 @@ def _consume_uwi(
 
             def remember(
                 state: dict,
-                request_value: dict = request,
+                request_value: operation_approvals.OperationRequest = request,
                 source_name: str = path.name,
                 ongoing: bool = grant_ongoing,
             ) -> dict:
@@ -436,7 +492,8 @@ def observe_result(payload: dict[str, Any]) -> None:
             if result.get("tool_name") != payload.get("tool_name"):
                 continue
 
-            result["status"] = "failed" if event == "PostToolUseFailure" else "returned"
+            status: Literal["failed", "returned"] = "failed" if event == "PostToolUseFailure" else "returned"
+            result["status"] = status
             result["finished_at"] = datetime.datetime.now().astimezone().isoformat()
             changed = True
         return state if changed else None
@@ -444,10 +501,10 @@ def observe_result(payload: dict[str, Any]) -> None:
     update_state(session, save)
 
 
-def prepare_request(session_id: str, request_id: str, *, scope: str = "once") -> dict[str, Any] | None:
+def prepare_request(session_id: str, request_id: str, *, scope: str = "once") -> operation_approvals.OperationRequest | None:
     if operation_approvals.operation_limit({"scope": scope}) is None:
         return None
-    prepared: dict[str, Any] | None = None
+    prepared: operation_approvals.OperationRequest | None = None
 
     def save(state: dict) -> dict | None:
         nonlocal prepared
@@ -460,17 +517,17 @@ def prepare_request(session_id: str, request_id: str, *, scope: str = "once") ->
                 continue
             if value.get("revocation_incomplete") is True:
                 return None
-            request = {**request, "scope": scope, "request_id": secrets.token_hex(16)}
-            value["request"] = request
+            renewed: operation_approvals.OperationRequest = {**request, "scope": scope, "request_id": secrets.token_hex(16)}
+            value["request"] = renewed
             value.pop("revoked", None)
-            prepared = dict(request)
+            prepared = renewed.copy()
             return state
         return None
 
     return prepared if update_state(session_id, save) else None
 
 
-def adopt_request(session_id: str, source_session: str, request_id: str) -> dict[str, Any] | None:
+def adopt_request(session_id: str, source_session: str, request_id: str) -> operation_approvals.OperationRequest | None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", source_session):
         return None
     pending = read_state(source_session).get(_PENDING)
@@ -503,11 +560,11 @@ def adopt_request(session_id: str, source_session: str, request_id: str) -> dict
             accepted = True
             return state
 
-        return dict(request) if update_state(session_id, save) and accepted else None
+        return request.copy() if update_state(session_id, save) and accepted else None
     return None
 
 
-def permission_status(session_id: str, *, request_id: str | None = None) -> dict[str, Any]:
+def permission_status(session_id: str, *, request_id: str | None = None) -> PermissionStatus:
     state = read_state(session_id)
     pending = pending_requests(session_id)
     requests = {
@@ -520,8 +577,8 @@ def permission_status(session_id: str, *, request_id: str | None = None) -> dict
     for value in results:
         if isinstance(value, dict) and operation_approvals.validate_request(value.get("request")):
             requests[value["request"]["request_id"]] = value["request"]
-    grants: list[dict[str, Any]] = []
-    legacy_answers: list[dict[str, Any]] = []
+    grants: list[_Grant] = []
+    legacy_answers: list[_LegacyAnswer] = []
     direct = state.get(_DIRECT)
     for value in direct.values() if isinstance(direct, dict) else ():
         if not isinstance(value, dict) or not isinstance(value.get("metadata"), dict):
@@ -594,6 +651,22 @@ def permission_status(session_id: str, *, request_id: str | None = None) -> dict
         except OSError, ValueError:
             complete = False
 
+    approvals: list[_Grant | _GrantSummary] = []
+    for grant in grants:
+        request = grant["request"]
+        if request_id is None:
+            approvals.append(
+                {
+                    "request": {name: data for name, data in request.items() if name != "tool_input"},
+                    "source": grant["source"],
+                    "approval": grant["approval"],
+                    "valid": grant["valid"],
+                    "details_available": True,
+                }
+            )
+        elif request["request_id"] == request_id:
+            approvals.append(grant)
+
     def view(value: object) -> dict[str, Any] | None:
         if not isinstance(value, dict):
             return None
@@ -615,7 +688,7 @@ def permission_status(session_id: str, *, request_id: str | None = None) -> dict
 
     return {
         "pending": [item for value in pending if (item := view(value)) is not None],
-        "approvals": [item for value in grants if (item := view(value)) is not None],
+        "approvals": approvals,
         "results": [item for value in results if (item := view(value)) is not None],
         "legacy_answers": legacy_answers,
         "complete": complete,
@@ -651,7 +724,7 @@ def revoke_permission(session_id: str, request_id: str) -> dict[str, bool]:
                 and isinstance(metadata.get("operation_approval"), dict)
                 and metadata["operation_approval"].get("state") != "revoked"
             ):
-                metadata["operation_approval"]["state"] = "revoked"
+                metadata["operation_approval"]["state"] = operation_approvals.REVOKED
                 changed = True
         return state
 
@@ -673,7 +746,7 @@ def revoke_permission(session_id: str, request_id: str) -> dict[str, bool]:
                             continue
                         approval = metadata.get("operation_approval")
                         if isinstance(approval, dict) and approval.get("state") != "revoked":
-                            approval["state"] = "revoked"
+                            approval["state"] = operation_approvals.REVOKED
                             frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter(metadata, body))
                             paths.append(str(path.relative_to(root)))
                 if paths:

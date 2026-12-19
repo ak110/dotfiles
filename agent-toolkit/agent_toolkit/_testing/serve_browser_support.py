@@ -325,7 +325,7 @@ class _BrowserOperations(wi_operations.Operations):
             confirm_plan=confirm_plan,
         )
 
-    def add_batch(self, text: str) -> dict[str, object]:
+    def add_batch(self, text: str) -> wi_operations.BatchResult:
         self.batch_calls.append(text)
         return super().add_batch(text)
 

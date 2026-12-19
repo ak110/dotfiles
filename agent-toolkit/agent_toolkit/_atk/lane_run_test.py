@@ -18,6 +18,7 @@ import pytest
 
 from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run
 from agent_toolkit._atk.loop import supervisor_lines, supervisor_wakes
+from agent_toolkit._atk.loop.supervisor_records import PendingItem
 from agent_toolkit._common import host_homes, state_paths
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository
@@ -171,7 +172,7 @@ def _assert_urgent(out: str) -> None:
     body = state_paths.state_dir() / "returned.txt"
     body.parent.mkdir(parents=True, exist_ok=True)
     body.write_text(_last(out), encoding="utf-8")
-    item = {"status": "completed", "body": str(body), "queued_at": 0.0}
+    item: PendingItem = {"id": "lane-report", "status": "completed", "body": str(body), "queued_at": 0.0}
     assert not supervisor_wakes._can_wait(item, 0.0, ())
 
 

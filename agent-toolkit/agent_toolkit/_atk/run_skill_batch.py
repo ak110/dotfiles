@@ -9,8 +9,8 @@ import pathlib
 import socket
 import sys
 import time
-from collections.abc import Generator
-from typing import Any
+from collections.abc import Generator, Mapping, Sequence
+from typing import Any, NotRequired, TypedDict
 lazy import argparse
 lazy import collections
 lazy import datetime
@@ -63,6 +63,7 @@ lazy from agent_toolkit._common import (
     session_registry,
     session_review,
     session_review_preparation,
+    session_review_storage,
     skill_modes,
     weekly_work,
 )
@@ -100,7 +101,7 @@ def _failure_entry(failure_key: str, states: frozenset[str]) -> tuple[pathlib.Pa
     return None
 
 
-def _blocked(target: dict[str, Any]) -> bool:
+def _blocked(target: session_review_storage.PendingTarget) -> bool:
     key = target.get("failure_key")
     if not isinstance(key, str) or not key:
         return False
@@ -139,8 +140,8 @@ def weekly_auto_start_due(work: str, *, now: float) -> bool:
     return not _failure_blocks(key, same_version=record.get("failure_version") == version)
 
 
-def _targets(*, manual: bool, attempted: set[str]) -> list[dict[str, Any]]:
-    selected = []
+def _targets(*, manual: bool, attempted: set[str]) -> list[session_review_storage.PendingTarget]:
+    selected: list[session_review_storage.PendingTarget] = []
     for target in session_review.pending():
         # 同じ呼び出しで準備に失敗した対象は、manualでも再選定せず同じ失敗の反復を避ける。
         if target["key"] in attempted:
@@ -156,18 +157,23 @@ def _targets(*, manual: bool, attempted: set[str]) -> list[dict[str, Any]]:
             continue
         if run_skill_batch_records.waiting_for_rollout(target):
             continue
-        selected.append(target)
+        selected.append(target.copy())
     return selected if any(not target.get("review_batch") for target in selected) else []
 
 
-def _report_target(targets: list[dict[str, Any]]) -> tuple[str, pathlib.Path]:
-    counts = collections.Counter(target["target_repo"] for target in targets if target.get("target_repo"))
+class _ReportTarget(TypedDict):
+    target_repo: NotRequired[str | None]
+    cwd: NotRequired[str | None]
+
+
+def _report_target(targets: Sequence[_ReportTarget]) -> tuple[str, pathlib.Path]:
+    counts = collections.Counter(name for target in targets if (name := target.get("target_repo")))
     chosen = min(counts, key=lambda item: (-counts[item], item)) if counts else _plugin_repository()
     cwd = next(
         (
-            pathlib.Path(target["cwd"])
+            pathlib.Path(directory)
             for target in targets
-            if target.get("target_repo") == chosen and target.get("cwd") and pathlib.Path(target["cwd"]).is_dir()
+            if target.get("target_repo") == chosen and (directory := target.get("cwd")) and pathlib.Path(directory).is_dir()
         ),
         PLUGIN_ROOT,
     )
@@ -186,7 +192,7 @@ def _meta_report_target(*, now: datetime.datetime) -> str:
     first = (now - datetime.timedelta(days=7)).strftime("%Y%m%d-%H%M%S")
     last = now.strftime("%Y%m%d-%H%M%S")
     batch_scopes = skill_modes.accepted_scopes("review-session", "batch")
-    targets = []
+    targets: list[_ReportTarget] = []
     for path in layout.iter_entry_paths(private_notes.default_private_notes()):
         if DATED_NAME.fullmatch(path.name) is None or not first <= path.name[:15] <= last:
             continue
@@ -216,12 +222,27 @@ def _meta_report_target(*, now: datetime.datetime) -> str:
     return _report_target(targets)[0]
 
 
-def _prepare(target: dict[str, Any]) -> dict[str, Any] | None:
+class _Prepared(TypedDict):
+    work_dir: str
+    scope_path: str
+    unconfirmed_scope: NotRequired[list[dict[str, Any]]]
+    recovered_record_lines: NotRequired[list[dict[str, Any]]]
+    partial_analysis: NotRequired[bool]
+    host: NotRequired[str]
+    session_id: NotRequired[str]
+    generation: NotRequired[str]
+    lane_parent_session_id: NotRequired[str]
+    lane_parent_engine: NotRequired[str]
+    bundle_scope_path: NotRequired[str]
+    prepared_at: NotRequired[str]
+
+
+def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
     if session_activity.review_activity({target["session_id"]}).has_activity:
         return None
     arguments = run_skill_batch_records.prepare_arguments(target)
-    if target.get("target_repo") and target.get("cwd") and pathlib.Path(target["cwd"]).is_dir():
-        arguments.extend(["--target-repo", target["cwd"]])
+    if target.get("target_repo") and (cwd := target.get("cwd")) and pathlib.Path(cwd).is_dir():
+        arguments.extend(["--target-repo", cwd])
     previous = session_review.previous_scope(target)
     if previous is not None:
         arguments.extend(["--after", str(previous)])
@@ -242,7 +263,7 @@ def _prepare(target: dict[str, Any]) -> dict[str, Any] | None:
         raise ValueError(f"prepareが終了{code}: {detail}")
     if diagnostics.getvalue():
         print(diagnostics.getvalue(), end="", file=sys.stderr)
-    prepared = json.loads(output.getvalue())
+    prepared: _Prepared = json.loads(output.getvalue())
     prepared["partial_analysis"] = bool(prepared.get("unconfirmed_scope")) or any(
         item.get("method") == "joined-fragment-lost" for item in prepared.get("recovered_record_lines", [])
     )
@@ -270,13 +291,18 @@ def _plugin_repository() -> str:
     return json.loads((PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["repository"]
 
 
+class _FailureDiagnostics(TypedDict, total=False):
+    report_sync: dict[str, Any]
+    interruptions: list[run_skill_batch_evidence.Interruption]
+
+
 def _failure(
-    manifest: dict[str, Any],
+    manifest: Mapping[str, Any],
     path: pathlib.Path,
     reason: str,
     *,
     exit_code: int | None = None,
-    diagnostics: dict[str, Any] | None = None,
+    diagnostics: _FailureDiagnostics | None = None,
 ) -> None:
     signature: list[Any] = [reason.split(":", 1)[0]]
     if signature[0].startswith("run-skill-exit-"):
@@ -288,15 +314,15 @@ def _failure(
     failure_key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode()).hexdigest()
     writer = session_review.BatchWriter(path)
     version = run_skill_batch_evidence.plugin_version(PLUGIN_ROOT)
-    manifest = writer.fail(
+    failed_batch = writer.fail(
         failure_key,
         reason,
         version=version,
-        source=run_skill_batch_evidence.plugin_source(PLUGIN_ROOT, version),
+        source=dict(run_skill_batch_evidence.plugin_source(PLUGIN_ROOT, version)),
         exit_code=exit_code,
-        diagnostics=diagnostics,
+        diagnostics=dict(diagnostics) if diagnostics is not None else None,
     )
-    sync_diagnostic = (manifest.get("failure_diagnostics") or {}).get("report_sync", {})
+    sync_diagnostic = (failed_batch.get("failure_diagnostics") or {}).get("report_sync", {})
     defer_push = sync_diagnostic.get("reason") in {
         "報告の回復を保留",
         "報告の回復に失敗",
@@ -304,7 +330,7 @@ def _failure(
     }
     saved = _save_failure_report(
         failure_key,
-        lambda: run_skill_batch_evidence.failure_message(failure_key, reason, manifest, _plugin_repository()),
+        lambda: run_skill_batch_evidence.failure_message(failure_key, reason, dict(failed_batch), _plugin_repository()),
         defer_push=defer_push,
     )
     writer.report_failure(synced=saved)
@@ -345,6 +371,22 @@ def _save_failure_report(failure_key: str, message: Callable[[], str], *, defer_
     if saved:
         session_review.failure_reported(failure_key, reported=True)
     return saved
+
+
+class _WeeklyRun(TypedDict):
+    slot: str
+    started_at: str
+    completed_slot: NotRequired[str]
+    failures: NotRequired[int]
+    failure_reported: NotRequired[bool]
+    failed_at: NotRequired[str]
+    failure_stage: NotRequired[str]
+    failure_key: NotRequired[str]
+    failure_version: NotRequired[str]
+    failure_source: NotRequired[run_skill_batch_evidence.PluginSource]
+    failure_diagnostics: NotRequired[run_skill_batch_evidence.MetaDiagnostics]
+    exit_code: NotRequired[int]
+    report_synced: NotRequired[bool]
 
 
 def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespace], int], *, manual: bool) -> int:
@@ -405,15 +447,20 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
         session_review.launch_result()
         return 0
     identifier = weekly_schedule.slot_id(work, slot)
-    record: dict[str, Any] = {"slot": identifier, "started_at": now.astimezone().isoformat()}
+    record: _WeeklyRun = {"slot": identifier, "started_at": now.astimezone().isoformat()}
     if definition.failure_policy == "count-failures" and previous.get("slot") == identifier:
-        record.update(
-            {key: previous[key] for key in ("failures", "failure_reported", "failed_at", "failure_stage") if key in previous}
-        )
+        if "failures" in previous:
+            record["failures"] = previous["failures"]
+        if "failure_reported" in previous:
+            record["failure_reported"] = previous["failure_reported"]
+        if "failed_at" in previous:
+            record["failed_at"] = previous["failed_at"]
+        if "failure_stage" in previous:
+            record["failure_stage"] = previous["failure_stage"]
     if previous.get("completed_slot"):
         record["completed_slot"] = previous["completed_slot"]
     args.weekly_slot = identifier
-    weekly_schedule.write_record(work, record)
+    weekly_schedule.write_record(work, dict(record))
     session_review.launch_result()
     stage = "worktree"
     detail = None
@@ -471,25 +518,28 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
         _weekly_failed(definition, record, stage, code)
         return code
     failure_key = hashlib.sha256(f"meta:{stage}".encode()).hexdigest()
+    evidence = run_skill_batch_evidence.meta_failure_evidence(
+        PLUGIN_ROOT,
+        stage=stage,
+        detail=detail or failure_detail.strip(),
+        log_path=getattr(args, "log_path", None),
+        report_target=report_target,
+    )
     record.update(
-        run_skill_batch_evidence.meta_failure_evidence(
-            PLUGIN_ROOT,
-            stage=stage,
-            detail=detail or failure_detail.strip(),
-            log_path=getattr(args, "log_path", None),
-            report_target=report_target,
-        ),
+        failure_version=evidence["failure_version"],
+        failure_source=evidence["failure_source"],
+        failure_diagnostics=evidence["failure_diagnostics"],
         failure_key=failure_key,
         failure_stage=stage,
         exit_code=code,
         report_synced=False,
     )
-    weekly_schedule.write_record(work, record)
-    _save_meta_failure(start, record)
+    weekly_schedule.write_record(work, dict(record))
+    _save_meta_failure(start, dict(record))
     return code
 
 
-def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], stage: str, code: int) -> None:
+def _weekly_failed(definition: weekly_work.WeeklyWork, record: _WeeklyRun | dict[str, Any], stage: str, code: int) -> None:
     failures = int(record.get("failures", 0)) + 1
     record.update(
         failures=failures,
@@ -521,7 +571,7 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
             record["failure_reported"] = True
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             _LOG.error("%sの失敗を報告できない。次の失敗で再試行する: %s", definition.title, redact_secrets(str(error)))
-    weekly_schedule.write_record(definition.mode, record)
+    weekly_schedule.write_record(definition.mode, dict(record))
 
 
 def _save_meta_failure(start: pathlib.Path, record: dict[str, Any]) -> bool:
@@ -660,7 +710,7 @@ def dispatch(args: argparse.Namespace, execute: Callable[[argparse.Namespace], i
 
 def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
     """保存済み範囲の分析と報告のローカルcommitを確認して、同じbatchだけを確定する。  pyfltr: allow-comment"""
-    diagnostics: dict[str, Any] | None = None
+    diagnostics: _FailureDiagnostics | None = None
     try:
         notes = session_review.resolve_report_notes(manifest.get("report_notes"))
         gap = add.check_run_report_sync(
@@ -803,7 +853,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             item.get("failure_unreported") and item.get("failure_key") == old.get("failure_key")
             for item in session_review.pending()
         ):
-            diagnostics = (
+            diagnostics: _FailureDiagnostics | None = (
                 {"interruptions": [run_skill_batch_evidence.interruption(item) for item in [*earlier, old]]}
                 if interrupted
                 else None
@@ -822,7 +872,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
         run_id = uuid.uuid4().hex
         path = runs / f"{run_id}.json"
         launcher = session_registry.ProcessIdentity.of(os.getpid())
-        manifest: dict[str, Any] = {
+        initial: session_review_storage.BatchInput = {
             "run_id": run_id,
             "report_scope": session_review.BATCH_SCOPE,
             "report_notes": str(private_notes.default_private_notes().resolve()),
@@ -837,10 +887,10 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             "prepared": [],
         }
         writer = session_review.BatchWriter(path)
-        manifest = writer.create(manifest)
+        manifest = writer.create(initial)
         session_review.launch_result(manifest=path)
         try:
-            prepared_items: list[tuple[str, dict[str, Any]]] = []
+            prepared_items: list[tuple[str, _Prepared]] = []
             try:
                 with session_review_preparation.batch():
                     prepared_items, failed, deferred = _prepare_targets(targets)
@@ -856,7 +906,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 prepared["bundle_scope_path"] = prepared["scope_path"]
                 prepared["scope_path"] = str(scope_path)
                 prepared["prepared_at"] = session_review.timestamp()
-                manifest = writer.prepare(prepared)
+                manifest = writer.prepare(dict(prepared))
             if failed:
                 prepare_failed = True
                 _prepare_failure(runs, target_repo, failed)
@@ -898,10 +948,10 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
 
 
 def _prepare_targets(
-    targets: list[dict[str, Any]],
-) -> tuple[list[tuple[str, dict[str, Any]]], list[tuple[dict[str, Any], str]], set[str]]:
-    prepared_items: list[tuple[str, dict[str, Any]]] = []
-    failed: list[tuple[dict[str, Any], str]] = []
+    targets: list[session_review_storage.PendingTarget],
+) -> tuple[list[tuple[str, _Prepared]], list[tuple[session_review_storage.PendingTarget, str]], set[str]]:
+    prepared_items: list[tuple[str, _Prepared]] = []
+    failed: list[tuple[session_review_storage.PendingTarget, str]] = []
     deferred: set[str] = set()
     for target in targets:
         try:
@@ -918,11 +968,13 @@ def _prepare_targets(
     return prepared_items, failed, deferred
 
 
-def _prepare_failure(runs: pathlib.Path, target_repo: str, failed: list[tuple[dict[str, Any], str]]) -> None:
+def _prepare_failure(
+    runs: pathlib.Path, target_repo: str, failed: list[tuple[session_review_storage.PendingTarget, str]]
+) -> None:
     """準備に失敗した対象群だけを独立した失敗記録へ移し、既存の失敗報告と抑止へ渡す。"""
     run_id = uuid.uuid4().hex
     path = runs / f"{run_id}.json"
-    manifest: dict[str, Any] = {
+    initial: session_review_storage.BatchInput = {
         "run_id": run_id,
         "manifest_path": str(path),
         "status": "running",
@@ -931,5 +983,6 @@ def _prepare_failure(runs: pathlib.Path, target_repo: str, failed: list[tuple[di
         "target_repo": target_repo,
         "prepared": [],
     }
-    session_review.BatchWriter(path).create(manifest)
+    manifest = dict(initial)
+    session_review.BatchWriter(path).create(initial)
     _failure(manifest, path, "prepare-or-state: " + "; ".join(reason for _, reason in failed))

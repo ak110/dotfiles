@@ -10,6 +10,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
 lazy import psutil
 
@@ -360,7 +361,7 @@ def request_termination(
     session_id: str | None = None,
     before_signal: Callable[[Target], None] | None = None,
     defer_to_hook: bool = True,
-) -> tuple[str, Target | None]:
+) -> tuple[Literal["unsupported", "changed", "exit_requested", "terminating"], Target | None]:
     """停止対象を停止直前に再識別し、一致した場合だけ単一PIDへ終了要求を送る。 pyfltr: allow-comment
 
     標準出力と標準エラーへは何も書かない。hookのように出力の形式が別に決まっている

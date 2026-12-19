@@ -4,6 +4,7 @@ import bisect
 import re
 import subprocess
 from collections.abc import Sequence
+from typing import TypedDict
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve.entry_index import IndexedEntry
@@ -36,10 +37,15 @@ def _pending_commits() -> dict[str, list[str]]:
     return result
 
 
-def collect(entries: Sequence[IndexedEntry]) -> dict[str, list[dict[str, str]]] | None:
+class ReleaseItem(TypedDict):
+    filename: str
+    title: str
+
+
+def collect(entries: Sequence[IndexedEntry]) -> dict[str, list[ReleaseItem]] | None:
     try:
         pending = _pending_commits()
-        items: dict[str, list[dict[str, str]]] = {repo: [] for repo in pending}
+        items: dict[str, list[ReleaseItem]] = {repo: [] for repo in pending}
         for entry in entries:
             repo = entry.metadata.get("target_repo")
             if entry.state != "adopted" or entry.kind != "awi" or not isinstance(repo, str) or not pending.get(repo):

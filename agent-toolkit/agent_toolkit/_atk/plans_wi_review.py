@@ -1,5 +1,6 @@
 import pathlib
 import re
+from typing import Literal, TypedDict
 
 from agent_toolkit._atk import git_sync, plans_bundle, plans_storage
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -48,6 +49,13 @@ def working_review(
     return directory, locations.working_lists_root(home, directory) / relative
 
 
+class ArchivedReview(TypedDict):
+    kind: Literal["wi-review"]
+    plan_file: str
+    paths: tuple[str, ...]
+    synced: bool
+
+
 def archive_review(
     notes: pathlib.Path,
     directory: locations.PlanDirectory,
@@ -55,7 +63,7 @@ def archive_review(
     *,
     skip_push: bool = False,
     lock_timeout: float | None = None,
-) -> dict[str, object]:
+) -> ArchivedReview:
     match = _NAME.fullmatch(table.name)
     if not match or table.is_symlink() or not table.is_file():
         raise ValueError(Check.DATA.explain(f"レビュー表は通常ファイルにしてください: {table}"))

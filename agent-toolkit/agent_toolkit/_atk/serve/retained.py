@@ -6,20 +6,20 @@ import asyncio
 import contextlib
 import dataclasses
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 import quart
 
 from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC
 
-Reader = Callable[[str], Awaitable[dict[str, Any]]]
+Reader = Callable[[str], Awaitable[Mapping[str, Any]]]
 _WATCH_CHECK_SECONDS = 1.0
 
 
 @dataclasses.dataclass
 class Sample:
-    value: dict[str, Any] | None = None
+    value: Mapping[str, Any] | None = None
     error: Exception | None = None
     wake: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     task: asyncio.Task[None] | None = None
@@ -126,7 +126,7 @@ class Observations:
     def get(self, kind: str, host: str = "") -> Sample:
         return self.samples.get((kind, host)) or Sample()
 
-    async def local(self, kind: str) -> dict[str, Any]:
+    async def local(self, kind: str) -> Mapping[str, Any]:
         sample = self.samples.get((kind, ""))
         if sample is None or quart.request.headers.get("X-Atk-Preload") != "1":
             return await self.sources[kind][0]("")

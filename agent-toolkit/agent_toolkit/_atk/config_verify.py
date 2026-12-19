@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from agent_toolkit._atk import config_defaults
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk.config_resolution import mutable_setting_source, resolve_mutable_setting
@@ -36,7 +34,7 @@ def verify_saved_setting(key: str, value: str, *, account: str | None = None) ->
     )
 
 
-def mutable_source(key: str, local: dict[str, Any], shared: dict[str, str], temporary: dict[str, str]) -> str:
+def mutable_source(key: str, local: dict[str, str], shared: dict[str, str], temporary: dict[str, str]) -> str:
     if key in _config_settings.SAVED_ONLY_KEYS:
         return mutable_setting_source(key, environment_source="", temporary={}, local=local, shared=shared)
     env = _config_settings.config_env_name(key)

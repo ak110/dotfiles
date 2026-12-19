@@ -31,6 +31,7 @@ import os
 import pathlib
 import subprocess
 from collections.abc import Callable, Iterable, Mapping
+from typing import Literal
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
@@ -74,6 +75,8 @@ lazy from agent_toolkit._common import session_activity, session_launchers, sess
 
 _LEGACY_LOG_LIMIT = 512
 
+type RegistryState = Literal["running", "terminal", "missing", "unreadable", "released", "stopped"]
+
 
 @dataclasses.dataclass(frozen=True)
 class Observer:
@@ -81,7 +84,7 @@ class Observer:
 
     host: str
     sessions: frozenset[str]
-    resolve: Callable[[str], str]
+    resolve: Callable[[str], RegistryState]
     supervisor: Callable[[], tuple[str | None, bool]] = lambda: (None, False)
     alive: Callable[[ProcessIdentity], bool | None] = lambda identity: None
     process: ProcessIdentity | None = None
@@ -110,14 +113,14 @@ _ENDED_DELEGATE = {
 _ENDED_DELEGATOR = "着手した委譲先の会話が保持期限の失効で登録から解放され、その会話を続けられる委譲元もこのホストで終わった"
 
 
-def _registry_state(session_id: str) -> str:
+def _registry_state(session_id: str) -> RegistryState:
     try:
         resolution = session_registry.resolve(session_id)
     except ValueError:
         return "unreadable"
     if resolution.state is session_registry.Resolution.RELEASED and resolution.released_reason == "stopped":
         return _STOPPED
-    return str(resolution.state)
+    return resolution.state.value
 
 
 def _delegator_continues(session_id: str) -> bool | None:

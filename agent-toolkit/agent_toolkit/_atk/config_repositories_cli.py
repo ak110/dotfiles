@@ -68,7 +68,9 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
         )
 
 
-def update_repositories(args: argparse.Namespace, *, settings_form: bool = False) -> str | dict[str, Any] | _ShortNameSaved:
+def update_repositories(
+    args: argparse.Namespace, *, settings_form: bool = False
+) -> str | config_repositories.Repositories | _ShortNameSaved:
     if args.repos_subcommand == "list":
         return config_settings.repository_settings(check_paths=False)
     stored = config_settings.load_config_strict()
@@ -84,33 +86,33 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
         raise ValueError(Check.MISTAKE.explain(f"登録済み: {repo_id}。`atk config repos set`で属性を変更する"))
     if args.repos_subcommand != "add" and not exists:
         raise ValueError(Check.MISTAKE.explain(f"未登録: {repo_id}。現在の登録: {', '.join(repositories) or 'なし'}"))
-    item: dict[str, Any] | None = None
+    item: config_repositories.RepositoryEntry | None = None
     if args.repos_subcommand != "remove":
-        item = dict(repositories.get(repo_id, {"process_loop": False, "platforms": ["linux", "windows"]}))
+        draft: dict[str, Any] = dict(repositories.get(repo_id, {"process_loop": False, "platforms": ["linux", "windows"]}))
         if args.edit is not None:
-            item["edit"] = args.edit
+            draft["edit"] = args.edit
         if (short_name := getattr(args, "short_name", None)) is not None:
-            item["short_name"] = short_name
+            draft["short_name"] = short_name
         if args.path is not None:
-            item["path"] = args.path
+            draft["path"] = args.path
         elif args.repos_subcommand == "add" and located:
-            item["path"] = located
+            draft["path"] = located
         if args.process_loop is not None:
-            item["process_loop"] = args.process_loop
+            draft["process_loop"] = args.process_loop
         if args.platforms is not None:
-            item["platforms"] = args.platforms.split(",")
+            draft["platforms"] = args.platforms.split(",")
         if args.github_issues is not None:
-            item["github_issues"] = args.github_issues
+            draft["github_issues"] = args.github_issues
         if args.github_issue_trusted_authors is not None:
             authors = args.github_issue_trusted_authors
-            item["github_issue_trusted_authors"] = (
+            draft["github_issue_trusted_authors"] = (
                 None if authors == "@default" else [name.strip() for name in authors.split(",")] if authors else []
             )
-        _apply_branch_arguments(args, item)
-        if not item.get("path"):
-            item.pop("path", None)
-        normalized = json.loads(config_settings.normalize_setting("repositories", json.dumps({repo_id: item})))
-        validated: dict[str, Any] = normalized[next(iter(normalized))]
+        _apply_branch_arguments(args, draft)
+        if not draft.get("path"):
+            draft.pop("path", None)
+        normalized = json.loads(config_settings.normalize_setting("repositories", json.dumps({repo_id: draft})))
+        validated: config_repositories.RepositoryEntry = normalized[next(iter(normalized))]
         if args.process_loop is True and not validated.get("path"):
             raise ValueError(Check.MISTAKE.explain(f"{repo_id}をこの端末で巡回するには--pathでcloneを関連付ける"))
         item = validated
@@ -201,7 +203,7 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
             if corrected_path is not None:
                 config_repository_readers.require_compatible_readers()
             entry = config_repositories.parse_local_entry(old_key, current)[1] if matches else {}
-            entry = {key: entry[key] for key in config_repositories.HOST_ATTRIBUTES if key in entry}
+            entry = config_repositories.host_attributes(entry)
             if args.path is not None or args.repos_subcommand == "add":
                 if item.get("path"):
                     entry["path"] = item["path"]
@@ -218,7 +220,7 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
     return repo_id
 
 
-def _shared_repositories() -> dict[str, dict[str, Any]]:
+def _shared_repositories() -> config_repositories.Repositories:
     path = config_settings.shared_settings_path(fetch_if_stale=True)
     shared = config_settings.load_shared_settings(path).get("repositories") if path is not None else None
     return config_repositories.parse_shared(shared) if shared is not None else {}
@@ -241,10 +243,11 @@ def _save_short_name(shared_path: pathlib.Path, alias: pathlib.Path, repo_id: st
 def _with_shared_entry(
     shared: dict[str, str],
     repo_id: str,
-    attributes: dict[str, Any] | None,
+    attributes: config_repositories.RepositoryEntry | None,
     fields: set[str] | None,
 ) -> dict[str, str]:
-    repositories = config_repositories.parse_shared(shared.get("repositories", "{}"))
+    existing = config_repositories.parse_shared(shared.get("repositories", "{}"))
+    repositories: dict[str, object] = dict(existing)
     if attributes is None:
         repositories.pop(repo_id, None)
     elif fields is None:
@@ -254,7 +257,7 @@ def _with_shared_entry(
     elif fields:
         if repo_id not in repositories:
             raise ValueError(Check.MISTAKE.explain(f"共有設定から登録が消えた: {repo_id}。`atk config repos add`で登録し直す"))
-        repositories[repo_id] = {key: value for key, value in repositories[repo_id].items() if key not in fields} | {
+        repositories[repo_id] = {key: value for key, value in existing[repo_id].items() if key not in fields} | {
             key: value for key, value in attributes.items() if key in fields
         }
     config_repositories.parse_shared(json.dumps(repositories))
@@ -285,7 +288,9 @@ def dispatch(args: argparse.Namespace) -> None:
         outcome.report_success(f"repository登録を更新した: {result}")
 
 
-def _print_repositories(repositories: dict[str, Any], scopes: dict[str, str], notices: list[dict[str, str]]) -> None:
+def _print_repositories(
+    repositories: config_repositories.Repositories, scopes: dict[str, str], notices: list[dict[str, str]]
+) -> None:
     edit = {"allow": "可", "awi": "AWIのみ", "deny": "不可"}
     for repo, entry in sorted(repositories.items()):
         print(repo)
@@ -336,7 +341,7 @@ def _apply_branch_arguments(args: argparse.Namespace, item: dict[str, Any]) -> N
             item.pop("merge_from", None)
 
 
-def _require_remote_branches(repo_id: str, item: dict[str, Any]) -> None:
+def _require_remote_branches(repo_id: str, item: config_repositories.RepositoryEntry) -> None:
     settings = config_repositories.branch_settings(item)
     if settings is None:
         return

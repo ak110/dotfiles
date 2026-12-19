@@ -6,8 +6,8 @@ import datetime
 import json
 import logging
 import pathlib
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._common import model_catalog
 from agent_toolkit._common import state_paths as _state_paths
@@ -21,12 +21,24 @@ UNAVAILABLE_CANDIDATES_RETENTION_SECONDS = 1800.0
 """
 
 
+class _Exclusion(TypedDict):
+    model_type: str
+    launch_kind: str
+    engine: str
+    model: str | None
+    effort: str | None
+    reason: str
+    excluded_at: str
+    scope: NotRequired[str]
+    retain_until: NotRequired[str]
+
+
 def unavailable_candidates_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
     root = _state_paths.state_dir() if state_root is None else state_root
     return root / "agents-server" / "unavailable-candidates.json"
 
 
-def _read_unavailable_entries(path: pathlib.Path) -> list[dict[str, Any]]:
+def _read_unavailable_entries(path: pathlib.Path) -> list[Mapping[str, Any]]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError:
@@ -39,7 +51,7 @@ def _read_unavailable_entries(path: pathlib.Path) -> list[dict[str, Any]]:
     return [entry for entry in entries if isinstance(entry, dict)]
 
 
-def _unavailable_entry_is_live(entry: dict[str, Any], now: datetime.datetime) -> bool:
+def _unavailable_entry_is_live(entry: Mapping[str, Any], now: datetime.datetime) -> bool:
     try:
         excluded_at = datetime.datetime.fromisoformat(str(entry.get("excluded_at")))
     except TypeError, ValueError:
@@ -52,7 +64,7 @@ def _unavailable_entry_is_live(entry: dict[str, Any], now: datetime.datetime) ->
     return (now - excluded_at).total_seconds() < UNAVAILABLE_CANDIDATES_RETENTION_SECONDS
 
 
-def _retain_until(entry: dict[str, Any]) -> datetime.datetime | None:
+def _retain_until(entry: Mapping[str, Any]) -> datetime.datetime | None:
     value = entry.get("retain_until")
     if not isinstance(value, str):
         return None
@@ -94,7 +106,7 @@ def _update_unavailable_candidates(
     path: pathlib.Path,
     *,
     now: datetime.datetime,
-    replace: Callable[[list[dict[str, Any]]], list[dict[str, Any]]],
+    replace: Callable[[list[Mapping[str, Any]]], list[Mapping[str, Any]]],
 ) -> None:
     """記録ファイルを排他区間で読み書きし、保持期間を過ぎた項目を取り除く。"""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -127,11 +139,11 @@ def record_unavailable_candidate(
     if scope is not None:
         retain_until = now + datetime.timedelta(days=1)
 
-    def replace(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def replace(entries: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
         kept = [
             entry for entry in entries if not _matches_candidate(entry, model_type, launch_kind, engine, model, effort, scope)
         ]
-        entry: dict[str, Any] = {
+        entry: _Exclusion = {
             "model_type": model_type,
             "launch_kind": launch_kind,
             "engine": engine,
@@ -162,14 +174,14 @@ def clear_unavailable_candidate(
     if candidate not in load_unavailable_candidates(model_type, launch_kind, now=now, state_root=state_root):
         return
 
-    def replace(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def replace(entries: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
         return [entry for entry in entries if not _matches_candidate(entry, model_type, launch_kind, engine, model, effort)]
 
     _update_unavailable_candidates(unavailable_candidates_path(state_root), now=now, replace=replace)
 
 
 def _matches_candidate(
-    entry: dict[str, Any],
+    entry: Mapping[str, Any],
     model_type: str,
     launch_kind: str,
     engine: str,
@@ -207,7 +219,7 @@ def confirm_models(scope: str, models: model_catalog.Catalog, started: float) ->
     if not rejected_models(scope).intersection(models):
         return
 
-    def replace(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def replace(entries: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
         return [
             entry
             for entry in entries

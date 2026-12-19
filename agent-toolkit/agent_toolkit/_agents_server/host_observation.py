@@ -9,7 +9,7 @@ from agent_toolkit._common import process_identity
 _HOST_EXECUTABLES = frozenset({"codex", "claude", "agy", "antigravity", "opencode", "gemini"})
 
 
-def observe_host(peer_pid: int) -> tuple[dict | None, str | None]:
+def observe_host(peer_pid: int) -> tuple[process_identity.ProcessPayload | None, str | None]:
     """uv等の中間親を越え、接続元（MCPの転送かatkのCLI）の祖先のホストCLIを所有主体として観測する。  pyfltr: allow-comment"""
     try:
         for process in process_identity.parents(psutil.Process(peer_pid)):

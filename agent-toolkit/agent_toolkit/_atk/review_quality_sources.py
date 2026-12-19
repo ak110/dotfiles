@@ -8,7 +8,7 @@ import pathlib
 import re
 import subprocess
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk.wi import frontmatter, sections
 from agent_toolkit._common import json_lines, review_quality, session_review, skill_modes
@@ -56,8 +56,43 @@ def _unclassified_id(parts: list[object]) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
 
-def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
-    items: list[dict[str, Any]] = []
+class _Locator(TypedDict):
+    record: str
+    line: int | None
+
+
+class _RecordCandidate(TypedDict):
+    id: str
+    kind: Literal[
+        "user-intervention", "wi-user-response", "confirmation-request", "user-correction", "completion-review", "question-sent"
+    ]
+    location: _Locator
+    evidence: str | None
+    mentions_unfinished: NotRequired[bool]
+
+
+class _WICandidate(TypedDict):
+    id: str
+    kind: Literal["awi-comment", "uwi-answer"]
+    wi: str
+    evidence: str
+    text: str
+
+
+type _Candidate = _RecordCandidate | _WICandidate
+
+
+class Candidates(TypedDict):
+    id: NotRequired[str]
+    notes_revision: str | None
+    previous_notes_revision: str | None
+    gaps: list[str]
+    candidates: list[_Candidate]
+    pending: list[dict[str, Any]]
+
+
+def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[list[_Candidate], list[str]]:
+    items: list[_Candidate] = []
     gaps: list[str] = []
     for target in prepared:
         session = str(target.get("session_id") or "unknown")
@@ -95,7 +130,7 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
         except FileNotFoundError:
             gaps.append(f"最終応答の索引が無い: {session}")
             continue
-        last_finals: dict[str, dict[str, Any]] = {}
+        last_finals: dict[str, _RecordCandidate] = {}
         for raw in timeline:
             event = json.loads(raw)
             if event.get("kind") != "final-result" and not (event.get("kind") == "assistant" and event.get("phase") == "final"):
@@ -103,8 +138,8 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
             record = event.get("record")
             if not record:
                 continue
-            location = {"record": record, "line": event.get("line")}
-            item = {
+            location: _Locator = {"record": record, "line": event.get("line")}
+            item: _RecordCandidate = {
                 "id": _unclassified_id(["completion-review", record, location["line"]]),
                 "kind": "completion-review",
                 "location": location,
@@ -166,7 +201,7 @@ def _reviewed_revision(batches: list[review_quality.QualityBatch], notes: pathli
     return None
 
 
-def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str) -> Iterable[dict[str, Any]]:
+def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str) -> Iterable[_WICandidate]:
     # マージ前に別ブランチで追加・移動された記入欄も、当時のcommitの本文から取得する。  pyfltr: allow-comment
     if previous:
         revisions = git.output(["rev-list", "--reverse", "--topo-order", head, f"^{previous}"], notes).splitlines()
@@ -208,7 +243,7 @@ def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str
 
 def candidates(
     notes: pathlib.Path, prepared: Iterable[Mapping[str, Any]], saved: list[review_quality.QualityBatch], since: str
-) -> dict[str, Any]:
+) -> Candidates:
     head: str | None = git.output(["rev-parse", "HEAD"], notes).strip()
     previous = _reviewed_revision(saved, notes, head)
     items, gaps = _candidates_from_records(prepared)

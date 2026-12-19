@@ -20,6 +20,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_TIMEOUT_SECONDS,
     FINISHING_REASON,
     LAUNCH_TIMEOUT_SECONDS,
+    AuditArguments,
     Operations,
     SessionInfo,
     State,
@@ -221,12 +222,12 @@ class Audits(FailureStreaks):
         st.audit_abandoned = kept
         self._save()
 
-    def _audit_arguments(self, payg: list[str] | None = None) -> dict[str, Any]:
+    def _audit_arguments(self, payg: list[str] | None = None) -> AuditArguments:
         """監査役の起動引数。`payg`は利用上限で外れ、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
         directory = self.directory / AUDIT_DIRECTORY
         directory.mkdir(exist_ok=True)
         last = directory / AUDIT_LAST
-        arguments: dict[str, Any] = {
+        arguments: AuditArguments = {
             "cwd": str(directory),
             "mode": "task",
             "subagent_md_path": AUDIT_ROLE,

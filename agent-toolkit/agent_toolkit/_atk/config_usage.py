@@ -3,484 +3,69 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import pathlib
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import asdict
 from typing import Any
 
-from agent_toolkit._atk import config_resolution, config_settings, config_stage_models, help_text, payg_peers
+from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_peers
+from agent_toolkit._atk.config_usage_view import _OTHER_CANDIDATES as _OTHER_CANDIDATES
+from agent_toolkit._atk.config_usage_view import MODEL_ORDER_POLICY as MODEL_ORDER_POLICY
+from agent_toolkit._atk.config_usage_view import USAGE_METADATA_FIELDS as USAGE_METADATA_FIELDS
+from agent_toolkit._atk.config_usage_view import USAGE_WINDOW_FIELDS as USAGE_WINDOW_FIELDS
+from agent_toolkit._atk.config_usage_view import AccountSetting as AccountSetting
+from agent_toolkit._atk.config_usage_view import CodexReserve as CodexReserve
+from agent_toolkit._atk.config_usage_view import DisplayAccount as DisplayAccount
+from agent_toolkit._atk.config_usage_view import FailedStage as FailedStage
+from agent_toolkit._atk.config_usage_view import ResetAccount as ResetAccount
+from agent_toolkit._atk.config_usage_view import ResetEditor as ResetEditor
+from agent_toolkit._atk.config_usage_view import ResolvedStage as ResolvedStage
+from agent_toolkit._atk.config_usage_view import StageView as StageView
+from agent_toolkit._atk.config_usage_view import TemporaryView as TemporaryView
+from agent_toolkit._atk.config_usage_view import UsageDisplay as UsageDisplay
+from agent_toolkit._atk.config_usage_view import WindowSource as WindowSource
+from agent_toolkit._atk.config_usage_view import _cli_metadata as _cli_metadata
+from agent_toolkit._atk.config_usage_view import _display_key as _display_key
+from agent_toolkit._atk.config_usage_view import _display_window as _display_window
+from agent_toolkit._atk.config_usage_view import _payg_reservation_text as _payg_reservation_text
+from agent_toolkit._atk.config_usage_view import _temporary_view as _temporary_view
+from agent_toolkit._atk.config_usage_view import account_display_key as account_display_key
+from agent_toolkit._atk.config_usage_view import account_settings_view as account_settings_view
+from agent_toolkit._atk.config_usage_view import allowed_temporary_key as allowed_temporary_key
+from agent_toolkit._atk.config_usage_view import cli_windows as cli_windows
+from agent_toolkit._atk.config_usage_view import display_windows as display_windows
+from agent_toolkit._atk.config_usage_view import drop_missing_from_report as drop_missing_from_report
+from agent_toolkit._atk.config_usage_view import fast_start_snapshot as fast_start_snapshot
+from agent_toolkit._atk.config_usage_view import normalized_window as normalized_window
+from agent_toolkit._atk.config_usage_view import payg_share_lines as payg_share_lines
+from agent_toolkit._atk.config_usage_view import profile_windows as profile_windows
+from agent_toolkit._atk.config_usage_view import report_fetch as report_fetch
+from agent_toolkit._atk.config_usage_view import report_window_keys as report_window_keys
+from agent_toolkit._atk.config_usage_view import reset_editor_snapshot as reset_editor_snapshot
+from agent_toolkit._atk.config_usage_view import stage_model_lines as stage_model_lines
+from agent_toolkit._atk.config_usage_view import stage_models_view as stage_models_view
+from agent_toolkit._atk.config_usage_view import update_temporary as update_temporary
+from agent_toolkit._atk.config_usage_view import usage_display_snapshot as usage_display_snapshot
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_quota_guard,
-    claude_usage_limit,
-    codex_fast_mode,
     codex_reserve,
     display_time,
     payg_budget,
-    payg_spending,
     registry_index,
     session_registry,
     usage_forecast,
     usage_observation,
     usage_settings,
 )
-from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
+from agent_toolkit._common.usage_observation import StoredWindow
+from agent_toolkit._common.usage_settings import read_metadata, read_settings, temporary_settings
 lazy from agent_toolkit._atk import usage_control
-
-
-def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
-    """残額とは別に、この端末の財布の仮計上と、新しい従量課金の起動に使える額を返す。  pyfltr: allow-comment"""
-    try:
-        reserved = payg_spending.default().reserved_usd(budget.engine, budget.account)
-    except OSError, ValueError:
-        return "、仮計上=取得不明"
-    available = max(0.0, (budget.remaining_usd or 0.0) - reserved - budget.margin_usd)
-    qualification = "（精算前の参考額。仮計上は終了済みの未精算分も含む）" if reserved > 0 else ""
-    return f"、仮計上=${reserved:.2f}、新しい起動に使える額=${available:.2f}{qualification}"
-
-
-MODEL_ORDER_POLICY = "上書きのない工程は期間配分の判断に任せ、判断がなければ移行時の初回候補を使う。"
-_OTHER_CANDIDATES = "工程の他の候補と予算内の従量課金による起動は止めない"
-
-
-def stage_models_view() -> list[dict[str, Any]]:
-    """工程ごとの現在の候補列と出所を返す。読めない工程は`error`に理由を入れる。  pyfltr: allow-comment"""
-    rows: list[dict[str, Any]] = []
-    for stage in config_settings.MODEL_TYPES:
-        try:
-            candidates, origin = config_resolution.stage_model_candidates(stage)
-        except ValueError as error:
-            rows.append({"stage": stage, "candidates": None, "origin": None, "error": str(error)})
-            continue
-        rows.append({"stage": stage, "candidates": candidates, "origin": origin})
-    return rows
-
-
-def stage_model_lines() -> list[str]:
-    lines = [MODEL_ORDER_POLICY]
-    for row in stage_models_view():
-        if row["candidates"] is None:
-            lines.append(f"{row['stage']}: 取得不可（{row['error']}）")
-        else:
-            lines.append(f"{row['stage']}: {row['candidates']}（出所: {config_resolution.STAGE_ORIGINS[row['origin']]}）")
-    return lines
-
-
-def allowed_temporary_key(key: str) -> bool:
-    return key in usage_settings.TEMPORARY_KEYS
-
-
-def _claude_account(state: dict[str, Any]) -> str:
-    account = state.get("metadata", {}).get(f"{usage_settings.context_id()}:claude", {}).get("account")
-    if not account:
-        raise ActionableError("Claudeの対象アカウントが不明", next_action="atk config usage --refreshで確認する")
-    return account
-
-
-def _temporary_view(state: dict[str, Any]) -> dict[str, Any]:
-    values = usage_settings.temporary_values(state)
-    until, reserve_until = usage_settings.temporary_deadlines(state)
-    return {"values": values or None, "until": until, usage_settings.CLAUDE_RESERVE_UNTIL: reserve_until}
-
-
-def update_temporary(
-    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False
-) -> tuple[str | None, tuple[str, ...]] | None:
-    if key is not None:
-        if key in config_settings.RETIRED_PERMISSIONS:
-            raise ValueError(Check.MISTAKE.explain(config_settings.PERMISSION_GUIDANCE))
-        if key in config_settings.MODEL_DEFAULTS:
-            raise ActionableError(
-                Check.MISTAKE.explain(
-                    f"{key}は一時指定の対象外。代わりに{key}sを指定してください。{config_settings.STAGE_MODEL_GUIDANCE}"
-                ),
-                next_action="`atk config usage`で現在の候補を確認する",
-            )
-        if not allowed_temporary_key(key):
-            raise ActionableError(
-                Check.MISTAKE.explain(f"{key}は一時指定の対象外"),
-                next_action="一時指定に使えるキーを `atk config temporary set --help` で確認する",
-            )
-        if value is not None:
-            try:
-                if key in usage_settings.STAGE_MODEL_KEYS and not value:
-                    raise ValueError(Check.MISTAKE.explain("候補を1つ以上指定してください"))
-                if key == usage_settings.CLAUDE_RESERVE_KEY:
-                    if value != "off" or not until:
-                        raise ValueError(Check.MISTAKE.explain("off と --until <次回リセットの日時> を指定してください"))
-                else:
-                    config_settings.validate_mutable_setting(key, value)
-            except ValueError as error:
-                raise ActionableError(
-                    Check.MISTAKE.explain(f"{key}の一時指定値が不正: {error}"),
-                    next_action=f"値を直して `atk config temporary set {key} <VALUE>` を再実行する",
-                ) from error
-    if until is not None:
-        try:
-            deadline(until)
-        except ValueError as error:
-            raise ActionableError(
-                Check.MISTAKE.explain("一時指定の期限は時差付きISO 8601の日時で指定する"),
-                next_action="例: --until 2030-01-01T12:00:00+09:00 を付けて `atk config temporary set` を再実行する",
-            ) from error
-    if key is not None and value is not None:
-        config_stage_models.check_new_candidates(key, value, temporary=True)
-    changed_deadline = None
-    path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
-        acquire_lock(lock)
-        try:
-            state = read_settings()
-            values: dict[str, str] = {}
-            shared_until = release = None
-            if key is not None:
-                values = temporary_settings(state)
-                shared_until, _ = usage_settings.temporary_deadlines(state)
-                release = usage_settings.claude_reserve_release(state) if usage_settings.CLAUDE_RESERVE_KEY in values else None
-                values.pop(usage_settings.CLAUDE_RESERVE_KEY, None)
-            if key == usage_settings.CLAUDE_RESERVE_KEY:
-                release = None if value is None else {"until": until, "account": _claude_account(state)}
-            elif key is not None and value is None:
-                values.pop(key, None)
-            elif key is not None and value is not None:
-                if keep_until:
-                    until = shared_until if values else None
-                others = tuple(sorted(values.keys() - {key}))
-                old_time = deadline(shared_until) if isinstance(shared_until, str) and others else None
-                new_time = deadline(until) if until is not None else None
-                if others and old_time != new_time:
-                    changed_deadline = (shared_until, others)
-                values[key] = config_settings.normalize_setting(key, value)
-                shared_until = until
-            for name in ("values", "until", "reserve_account", usage_settings.CLAUDE_RESERVE_UNTIL):
-                state.pop(name, None)
-            if values:
-                state.update(values=values, until=shared_until)
-            if release is not None:
-                state.update({usage_settings.CLAUDE_RESERVE_UNTIL: release["until"], "reserve_account": release["account"]})
-            atomic_write(path, json.dumps(state, ensure_ascii=False) + "\n")
-        finally:
-            release_lock(lock)
-    return changed_deadline
-
-
-def profile_windows(observed: dict[str, Any]) -> list[dict[str, Any]]:
-    profiles = {engine: read_metadata(engine) for engine in ("claude", "codex")}
-    result = []
-    for window in observed.get("windows", []):
-        if window["engine"] not in profiles:
-            result.append(window)
-            continue
-        profile = profiles[window["engine"]]
-        contract = profile.get("contract", "")
-        if profile.get("account") != window["account"]:
-            continue
-        if contract and not contract.startswith("unknown") and contract != window["contract"]:
-            continue
-        result.append(window)
-    return result
-
-
-def cli_windows(windows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    display_fields = {"group", "severity", "is_active", "limit_name"}
-    return [{key: value for key, value in window.items() if key not in display_fields} for window in windows]
-
-
-def _cli_metadata(metadata: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    display_fields = {
-        "claude": {"extra_usage_utilization"},
-        "codex": {
-            "weekly_window",
-            "ordinaryUsageAllowed",
-            "spendControlReached",
-            "rateLimitReachedType",
-            "credits",
-            "reset_credit_details",
-        },
-    }
-    return {
-        engine: {key: value for key, value in profile.items() if key not in display_fields[engine]}
-        for engine, profile in metadata.items()
-    }
-
-
-def normalized_window(original: dict[str, Any]) -> dict[str, Any]:
-    window = original.copy()
-    kind, scope = window["window_id"], window["scope"]
-    if window["engine"] != "claude":
-        return window
-    if kind in claude_usage_limit.REPORT_WINDOWS:
-        kind, scope = claude_usage_limit.REPORT_WINDOWS[kind]
-    elif kind in {"session", "weekly_all"}:
-        scope = "all"
-    elif kind == "weekly_scoped" and scope.startswith("{"):
-        try:
-            parts = json.loads(scope)
-        except ValueError:
-            parts = {}
-        model = parts.get("model") if isinstance(parts, dict) else None
-        if isinstance(model, dict):
-            model = model.get("display_name")
-        if isinstance(model, str):
-            family = next((part for part in ("opus", "sonnet") if part in model.lower()), "")
-            if family:
-                scope = f"model:{family}"
-    window.update(
-        window_id=kind,
-        scope=scope,
-        aliases=sorted({original["window_id"], original["scope"], kind, scope}),
-        duration_seconds=usage_forecast.known_window_duration_seconds(kind),
-    )
-    return window
-
-
-def report_window_keys(windows: list[Any]) -> list[list[str]]:
-    keys = {_display_key(normalized_window(asdict(window)))[1:] for window in windows}
-    return sorted([list(key) for key in keys])
-
-
-def report_fetch(account: object) -> dict[str, Any] | None:
-    fetches = usage_settings.read_settings().get("claude_report_fetches")
-    fetch = fetches.get(account) if isinstance(fetches, dict) and isinstance(account, str) else None
-    if (
-        not isinstance(fetch, dict)
-        or not isinstance(fetch.get("at"), (int, float))
-        or not isinstance(fetch.get("windows"), list)
-    ):
-        return None
-    return fetch
-
-
-def drop_missing_from_report(windows: list[dict[str, Any]], fetch: dict[str, Any] | None) -> list[dict[str, Any]]:
-    # pyfltr: allow-comment 最新の完全取得より前の観測で、その取得にないClaudeの枠だけを除く。後で届いたイベントの枠は残す。
-    if fetch is None:
-        return windows
-    reported = {tuple(key) for key in fetch["windows"] if isinstance(key, list)}
-    return [
-        window
-        for window in windows
-        if window["engine"] != "claude" or window["observed_at"] >= fetch["at"] or _display_key(window)[1:] in reported
-    ]
-
-
-def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
-    for original in windows:
-        window = normalized_window(original)
-        grouped.setdefault(_display_key(window), []).append(window)
-
-    visible = []
-    for observations in grouped.values():
-        ordered = sorted(observations, key=lambda window: window["observed_at"], reverse=True)
-        latest = {**ordered[0], "usage_observed_at": ordered[0]["observed_at"]}
-        if latest["engine"] == "claude" and latest["used_percent"] is None:
-            candidates = [
-                normalized_window(prior)
-                for prior in history or []
-                if prior["engine"] == "claude" and prior["account"] == latest["account"]
-            ]
-            latest = usage_observation.carry_claude_usage(latest, (*ordered[1:], *candidates))
-        visible.append(latest)
-    claude_accounts = {window["account"] for window in visible if window["engine"] == "claude"}
-    for account in claude_accounts:
-        own = [window for window in visible if window["engine"] == "claude" and window["account"] == account]
-        kept = drop_missing_from_report(own, report_fetch(account))
-        visible = [window for window in visible if window not in own or window in kept]
-
-    def order(window: dict[str, Any]) -> tuple[str, str, float, str]:
-        engine, kind, scope = _display_key(window)
-        group = scope if engine == "claude" and kind == "weekly_scoped" else ""
-        if engine == "codex" and window.get("limit_name") and window["limit_name"] != kind:
-            group = window["limit_name"]
-        return engine, group, -(window["duration_seconds"] or 0), kind
-
-    return sorted(visible, key=order)
-
-
-def reset_editor_snapshot(
-    windows: list[dict[str, Any]], history: list[dict[str, Any]], state: dict[str, Any]
-) -> dict[str, Any]:
-    claude = read_metadata("claude")
-    codex = read_metadata("codex")
-    failures = state.get("refresh_failures", []) if state.get("refresh_context") == usage_settings.context_id() else []
-    return {
-        "accounts": {
-            "claude": {"account": claude.get("account"), "plan": claude.get("contract")},
-            "codex": {"account": codex.get("permission_account"), "plan": codex.get("contract")},
-        },
-        "codex_weekly": codex.get("weekly_window"),
-        "refresh_failed": bool(failures),
-        "failed_engines": [
-            engine for engine in ("codex", "claude") if any(failure.lower().startswith(f"{engine}:") for failure in failures)
-        ],
-        "windows": display_windows(windows, history),
-    }
-
-
-USAGE_WINDOW_FIELDS = (
-    "engine",
-    "window_id",
-    "used_percent",
-    "resets_at",
-    "observed_at",
-    "usage_observed_at",
-    "scope",
-    "aliases",
-    "duration_seconds",
-    "rejected",
-    "group",
-    "severity",
-    "is_active",
-    "limit_name",
-)
-USAGE_METADATA_FIELDS = {
-    "claude": (
-        "contract",
-        "extra_usage_enabled",
-        "extra_usage_spend",
-        "extra_usage_limit",
-        "extra_usage_utilization",
-        "currency",
-    ),
-    "codex": (
-        "contract",
-        "ordinaryUsageAllowed",
-        "spendControlReached",
-        "rateLimitReachedType",
-        "credits",
-        "reset_available_count",
-    ),
-}
-
-
-def payg_share_lines(budget: payg_budget.PaygBudgetStatus) -> list[str]:
-    """同じアカウント名の端末との合算の状態を、CLIの補足行として返す。 pyfltr: allow-comment"""
-    prefix = f"アカウント{budget.account}"
-    lines = []
-    if budget.shared_hosts:
-        lines.append(f"{prefix}: {'・'.join(budget.shared_hosts)}の使用額を合算")
-    if budget.budget_settings:
-        values = "、".join(f"{host or 'この端末'}={setting}" for host, setting in budget.budget_settings)
-        lines.append(f"{prefix}: 設定不一致（{values}）。最小の上限で判定")
-    for host, fetched_at in budget.stale_hosts:
-        at = display_time.format_display_time(fetched_at)
-        lines.append(f"{prefix}: {host}は確認不能（最終取得 {at}）。最後に取得した使用額で合算")
-    if budget.missing_hosts:
-        lines.append(f"{prefix}: {'・'.join(budget.missing_hosts)}の使用額を一度も取得できていないため、合計から除いて判定")
-    return lines
-
-
-def _account_key(engine: str, value: object) -> str | None:
-    if not isinstance(value, str) or not value or value.startswith("unknown"):
-        return None
-    return hashlib.sha256(f"{engine}:{value}".encode()).hexdigest()
-
-
-def _display_account(engine: str, profile: dict[str, Any]) -> str | None:
-    return config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
-
-
-def account_display_key(engine: str) -> str | None:
-    """画面がアカウントの照合に使う鍵（端末をまたいで一致する識別子のハッシュ）を返す。  pyfltr: allow-comment"""
-    profile = read_metadata(engine)
-    return _account_key(engine, profile.get("account_key" if engine == "claude" else "account"))
-
-
-def _setting_origin(key: str, account: str) -> str:
-    return "account" if key in config_settings.account_row(account) else "default"
-
-
-def fast_start_snapshot() -> dict[str, str] | None:
-    """このホストで最後にCodexの委譲を起動したときの速度の判定を、画面と一覧の表示の形で返す。  pyfltr: allow-comment"""
-    previous = codex_fast_mode.latest_start_decision()
-    if previous is None:
-        return None
-    instant, decision = previous
-    speed = "高速" if decision.tier == "priority" else "通常"
-    if decision.source == "allocation":
-        return {"at": instant, "speed": speed, "source": "期間配分の判断", "reason": decision.explanation}
-    if decision.automatic is False:
-        return {"at": instant, "source": "廃止した設定の明示指定", "reason": decision.explanation}
-    if decision.automatic is None or decision.source == "legacy":
-        return {"at": instant, "source": "出所の記録なし", "reason": "自動判定かどうかを確認できない"}
-    start = {
-        "at": instant,
-        "reason": decision.explanation,
-        "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[decision.source],
-    }
-    if decision.source != "unavailable":
-        # 自動判定が高速を選ぶのは対象契約の同額期間内だけで、対象外の接続は通常になる。  pyfltr: allow-comment
-        start["speed"] = "高速・同額期間" if decision.tier == "priority" else "通常"
-    return start
-
-
-def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """アカウントごとの設定の現在値と出所を、観測したアカウントがあるengineについて返す。  pyfltr: allow-comment"""
-    view: dict[str, Any] = {}
-    for engine, keys in config_settings.ACCOUNT_SETTING_KEYS.items():
-        account = _display_account(engine, profiles[engine])
-        if account is None:
-            continue
-        view[engine] = [
-            {
-                "key": key,
-                "value": config_resolution.resolve_mutable_setting(key, account=account),
-                "origin": _setting_origin(key, account),
-                "choices": list(config_settings.SETTING_CHOICES.get(key, ())),
-                "description": config_settings.setting_description(key),
-                "format": config_settings.setting_format(key),
-            }
-            for key in keys
-        ]
-    return view
-
-
-def _display_window(window: dict[str, Any], now: float) -> dict[str, Any]:
-    """画面へ渡す枠。Claudeの全体週次枠には、保護と同じ直近の消費速度の見込みを`forecast`で添える。  pyfltr: allow-comment
-
-    画面はこの値があれば使い、無い枠（他の枠と、値を渡さない旧版の端末）は窓の開始からの平均で計算する。
-    """
-    result = {key: window[key] for key in USAGE_WINDOW_FIELDS if key in window}
-    if window.get("engine") == "claude" and window.get("window_id") == "weekly_all" and window.get("scope") == "all":
-        prediction = claude_quota_guard.recent_forecast(window, claude_quota_guard.weekly_history(window, now), now)
-        if prediction.kind in {"exhausted", "sufficient"}:
-            result["forecast"] = asdict(prediction)
-    return result
-
-
-def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-    profiles = {engine: read_metadata(engine) for engine in USAGE_METADATA_FIELDS}
-    # agyは画面が`/api/usage/antigravity`で直接取得して表示するため、観測を重ねない。  # pyfltr: allow-comment
-    observed_windows = [window for window in profile_windows(observed) if window["engine"] in USAGE_METADATA_FIELDS]
-    windows = display_windows(observed_windows, observed.get("history"))
-    now = time.time()
-    claude_account = profiles["claude"].get("account")
-    result: dict[str, Any] = {
-        "windows": [_display_window(window, now) for window in windows],
-        "metadata": {
-            engine: {key: profiles[engine][key] for key in fields if key in profiles[engine]}
-            for engine, fields in USAGE_METADATA_FIELDS.items()
-        },
-        "accounts": {
-            "claude": {"key": _account_key("claude", profiles["claude"].get("account_key")) if claude_account else None},
-            "codex": {"key": _account_key("codex", profiles["codex"].get("account"))},
-        },
-        "report_fetch": report_fetch(claude_account),
-        "account_settings": account_settings_view(profiles),
-    }
-    if state.get("refresh_context") == usage_settings.context_id():
-        result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))
-    return result
 
 
 def build_parser(sub: Any) -> None:
@@ -551,10 +136,6 @@ def build_parser(sub: Any) -> None:
         command.add_argument("--json", action="store_true", help="一時指定の状態をJSONで表示する")
 
 
-def _display_key(window: dict[str, Any]) -> tuple[str, str, str]:
-    return window["engine"], window["window_id"], window["scope"]
-
-
 def _scope_label(scope: str) -> str:
     if scope in ("model:opus", "model:sonnet"):
         return scope.removeprefix("model:").capitalize()
@@ -581,7 +162,7 @@ def _clean_display_label(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _window_display_name(window: dict[str, Any]) -> str:
+def _window_display_name(window: StoredWindow) -> str:
     engine, kind, scope = _display_key(window)
     if engine == "claude" and kind == "seven_day_overage_included":
         return "週の利用枠（追加利用分を含む）"
@@ -618,8 +199,8 @@ def _claude_credit_status() -> str:
     return f"{status}。最後の観測: {_display_weekday_time(observed_at)}"
 
 
-def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
-    latest_raw: dict[tuple[str, str, str], dict[str, Any]] = {}
+def _quota_report(observed: usage_observation.Snapshot, raw_windows: list[StoredWindow], failures: list[str]) -> None:
+    latest_raw: dict[tuple[str, str, str], StoredWindow] = {}
     for original in raw_windows:
         key = _display_key(normalized_window(original))
         previous = latest_raw.get(key)
@@ -657,7 +238,7 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
 
 def _codex_reserve(
     metadata: dict[str, Any], *, configured: bool, auto_reset: bool, margin_percent: str, account: str | None
-) -> dict[str, Any]:
+) -> CodexReserve:
     """`codex_auto_reset`がONなら取り置きを無効として扱う（`enabled`が偽）。  pyfltr: allow-comment
 
     `reset_held`は、期間配分の判断が今の週窓のリセット権の温存を選んでいるかを示す。
@@ -717,7 +298,7 @@ def limit_policy_line(engine: str) -> str:
     return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
 
 
-def _threshold_text(state: dict[str, Any]) -> str:
+def _threshold_text(state: CodexReserve) -> str:
     text = f"{state['threshold']:g}%"
     configured = state.get("configured_threshold")
     if isinstance(configured, (int, float)) and configured != state["threshold"]:

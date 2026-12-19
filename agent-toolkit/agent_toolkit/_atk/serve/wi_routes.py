@@ -152,7 +152,7 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("sourceのall・human・agentは否定できません")
 
 
-def state_counts(rows: list[dict[str, object]]) -> dict[str, int]:
+def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int]:
     counts = {"ready": 0, "processing": 0, "cooldown": 0, "dependency": 0}
     for row in rows:
         if row["kind"] == "uwi" and row.get("answered") is not True:
@@ -169,6 +169,15 @@ def state_counts(rows: list[dict[str, object]]) -> dict[str, int]:
             elif row.get("blocked_reason") == "dependency-unmet-external":
                 counts["dependency"] += 1
     return counts
+
+
+class _Attachment(typing.TypedDict):
+    name: str
+    image: bool
+
+
+class _DetailWithAttachments(_wi_operations.Detail):
+    attachments: list[_Attachment]
 
 
 def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> None:
@@ -255,10 +264,10 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             )
         return quart.jsonify(entries=result, warnings=warnings)
 
-    def detail_with_attachments(state_name: str, filename: str) -> dict[str, object]:
+    def detail_with_attachments(state_name: str, filename: str) -> _DetailWithAttachments:
         entry = ops.detail(state_name, filename)
         name = str(entry["filename"])
-        files = []
+        files: list[_Attachment] = []
         for path in attachments.paths(ops.private_notes, name):
             history = history_view.read(ops.private_notes, name) if path.name == attachments.HISTORY_NAME else []
             if history:

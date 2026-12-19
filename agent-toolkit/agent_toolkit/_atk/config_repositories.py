@@ -6,7 +6,7 @@ import json
 import pathlib
 import re
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 
 import pydantic
 
@@ -14,6 +14,26 @@ from agent_toolkit._common import runtime_environment, storage_locations
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 from agent_toolkit._git import remote
+
+
+class _Branches(TypedDict, total=False):
+    branches: list[str]
+    default_branch: str
+    merge_from: dict[str, str]
+
+
+class RepositoryEntry(_Branches, total=False):
+    edit: Literal["allow", "awi", "deny"]
+    short_name: str
+    path: str
+    process_loop: bool
+    github_issues: bool
+    github_issue_trusted_authors: list[str]
+    platforms: list[Literal["linux", "windows"]]
+    overrides: RepositoryEntry
+
+
+type Repositories = dict[str, RepositoryEntry]
 
 
 class RepositoryAttributes(pydantic.BaseModel):
@@ -37,7 +57,7 @@ class BranchSettings:
     merge_from: dict[str, str]
 
 
-def branch_settings(item: dict[str, Any]) -> BranchSettings | None:
+def branch_settings(item: RepositoryEntry) -> BranchSettings | None:
     if not item.get("branches"):
         return None
     return BranchSettings(tuple(item["branches"]), item["default_branch"], dict(item.get("merge_from", {})))
@@ -50,7 +70,7 @@ def branch_slug(branch: str) -> str:
     return slug
 
 
-def _validate_branches(key: str, attributes: RepositoryAttributes) -> dict[str, Any]:
+def _validate_branches(key: str, attributes: RepositoryAttributes) -> _Branches:
     if not attributes.branches:
         if attributes.default_branch or attributes.merge_from:
             raise ValueError(Check.MISTAKE.explain(f"{key}のdefault_branchとmerge_fromはbranchesを登録した場合だけ指定できる"))
@@ -77,7 +97,7 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> dict[str, 
         )
     if any(target == source for target, source in attributes.merge_from.items()):
         raise ValueError(Check.MISTAKE.explain(f"{key}のmerge_fromに同じ系統どうしの対応がある"))
-    result: dict[str, Any] = {"branches": list(names), "default_branch": attributes.default_branch}
+    result: _Branches = {"branches": list(names), "default_branch": attributes.default_branch}
     if attributes.merge_from:
         result["merge_from"] = dict(attributes.merge_from)
     return result
@@ -195,8 +215,32 @@ SHARED_UNITS = (
 )
 
 
-def shared_attributes(item: dict[str, Any]) -> dict[str, Any]:
-    return {key: item[key] for key in SHARED_ATTRIBUTES if key in item}
+def shared_attributes(item: RepositoryEntry) -> RepositoryEntry:
+    result: RepositoryEntry = {}
+    if "edit" in item:
+        result["edit"] = item["edit"]
+    if "platforms" in item:
+        result["platforms"] = item["platforms"]
+    if "branches" in item:
+        result["branches"] = item["branches"]
+    if "default_branch" in item:
+        result["default_branch"] = item["default_branch"]
+    if "merge_from" in item:
+        result["merge_from"] = item["merge_from"]
+    if "github_issues" in item:
+        result["github_issues"] = item["github_issues"]
+    if "github_issue_trusted_authors" in item:
+        result["github_issue_trusted_authors"] = item["github_issue_trusted_authors"]
+    return result
+
+
+def host_attributes(item: RepositoryEntry) -> RepositoryEntry:
+    result: RepositoryEntry = {}
+    if "path" in item:
+        result["path"] = item["path"]
+    if "process_loop" in item:
+        result["process_loop"] = item["process_loop"]
+    return result
 
 
 def is_shared_id(repo_id: str) -> bool:
@@ -240,9 +284,9 @@ def _load_object(value: str) -> dict[str, Any]:
     return data
 
 
-def parse_shared(value: str) -> dict[str, dict[str, Any]]:
+def parse_shared(value: str) -> Repositories:
     """共有先に保存した登録属性（pathを持たない）を検証して返す。  pyfltr: allow-comment"""
-    repositories: dict[str, dict[str, Any]] = {}
+    repositories: Repositories = {}
     for key, raw in _load_object(value).items():
         if not is_shared_id(key):
             raise ValueError(Check.MISTAKE.explain(f"共有する登録は正規化したリモートURLで指定する: {key}"))
@@ -255,7 +299,7 @@ def parse_shared(value: str) -> dict[str, dict[str, Any]]:
     return repositories
 
 
-def is_link(item: dict[str, Any]) -> bool:
+def is_link(item: RepositoryEntry) -> bool:
     return item.keys() <= {*HOST_ATTRIBUTES, "overrides"}
 
 
@@ -274,9 +318,9 @@ def local_entries_by_id(entries: dict[str, Any]) -> dict[str, list[tuple[str, An
     return groups
 
 
-def parse_local_entry(key: str, raw: Any) -> tuple[str, dict[str, Any]]:
+def parse_local_entry(key: str, raw: Any) -> tuple[str, RepositoryEntry]:
     if isinstance(raw, dict) and is_shared_id(key) and is_link(raw):
-        item = dict(raw)
+        item: RepositoryEntry = {**raw}
         if "path" in item:
             if not isinstance(item["path"], str) or not item["path"]:
                 raise ValueError(Check.MISTAKE.explain(f"{key}のpathは空でない文字列で指定する"))
@@ -295,16 +339,17 @@ def parse_local_entry(key: str, raw: Any) -> tuple[str, dict[str, Any]]:
             if "platforms" not in overrides:
                 item["overrides"].pop("platforms")
             # 空の組も、共有値を端末側で無効にする上書きとして残す。  # pyfltr: allow-comment
-            for field in ("branches", "github_issues"):
-                if field in overrides and field not in item["overrides"]:
-                    item["overrides"][field] = overrides[field]
+            if "branches" in overrides and "branches" not in item["overrides"]:
+                item["overrides"]["branches"] = overrides["branches"]
+            if "github_issues" in overrides and "github_issues" not in item["overrides"]:
+                item["overrides"]["github_issues"] = overrides["github_issues"]
         return key, item
     repo_id, located = identifier(key)
     return repo_id, _parse_item(key, raw, located, check_paths=False, require_path=not is_shared_id(repo_id), repo_id=repo_id)
 
 
-def parse_local(value: str) -> dict[str, dict[str, Any]]:
-    repositories: dict[str, dict[str, Any]] = {}
+def parse_local(value: str) -> Repositories:
+    repositories: Repositories = {}
     for key, raw in local_entries(value).items():
         repo_id, item = parse_local_entry(key, raw)
         if repo_id in repositories:
@@ -313,16 +358,14 @@ def parse_local(value: str) -> dict[str, dict[str, Any]]:
     return repositories
 
 
-def merge(
-    shared: dict[str, dict[str, Any]], local: dict[str, dict[str, Any]], short_names: dict[str, str] | None = None
-) -> dict[str, dict[str, Any]]:
+def merge(shared: Repositories, local: Repositories, short_names: dict[str, str] | None = None) -> Repositories:
     """共有に登録がある対象は共有の属性と端末の`path`・`process_loop`で、ない対象は端末側の登録で動かす。
 
     端末側に残る共通属性と旧形式の`overrides`は、共有へ移すまでの入力であり、共有に登録がある対象では使わない。
     共有に登録がなく`path`・`process_loop`だけを持つ端末側の記録は、
     共有側で削除した登録の残りとして使わない。  pyfltr: allow-comment
     """
-    result = {repo_id: shared_attributes(item) | {"process_loop": False} for repo_id, item in shared.items()}
+    result: Repositories = {repo_id: {**shared_attributes(item), "process_loop": False} for repo_id, item in shared.items()}
     for repo_id, item in local.items():
         if repo_id in shared:
             combined = result[repo_id]
@@ -330,28 +373,28 @@ def merge(
                 combined["path"] = item["path"]
             combined["process_loop"] = item.get("process_loop", shared[repo_id].get("process_loop", False))
         elif not is_link(item):
-            result[repo_id] = dict(item)
+            result[repo_id] = item.copy()
     for repo_id, short_name in (short_names or {}).items():
         if repo_id in shared:
             result[repo_id]["short_name"] = short_name
     return result
 
 
-def split(repositories: dict[str, dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    shared: dict[str, dict[str, Any]] = {}
-    local: dict[str, dict[str, Any]] = {}
+def split(repositories: Repositories) -> tuple[Repositories, Repositories]:
+    shared: Repositories = {}
+    local: Repositories = {}
     for repo_id, item in repositories.items():
         if not is_shared_id(repo_id):
-            local[repo_id] = dict(item)
+            local[repo_id] = item.copy()
             continue
         shared[repo_id] = shared_attributes(item)
         if item.get("path") or "process_loop" in item:
-            local[repo_id] = {key: item[key] for key in HOST_ATTRIBUTES if key in item}
+            local[repo_id] = host_attributes(item)
     return shared, local
 
 
-def parse(value: str, *, check_paths: bool = True) -> dict[str, dict[str, Any]]:
-    repositories: dict[str, dict[str, Any]] = {}
+def parse(value: str, *, check_paths: bool = True) -> Repositories:
+    repositories: Repositories = {}
     for key, raw in _load_object(value).items():
         repo_id, local = identifier(key)
         if repo_id in repositories:
@@ -370,7 +413,7 @@ def _parse_item(
     check_paths: bool,
     require_path: bool,
     repo_id: str | None = None,
-) -> dict[str, Any]:
+) -> RepositoryEntry:
     repo_id = repo_id or key
     try:
         attributes = RepositoryAttributes.model_validate(raw)
@@ -381,7 +424,7 @@ def _parse_item(
     if len(set(platforms)) != len(platforms):
         raise ValueError(Check.MISTAKE.explain(f"{key}のplatformsに重複がある"))
     path = attributes.path if "path" in attributes.model_fields_set else local
-    item: dict[str, Any] = {
+    item: RepositoryEntry = {
         "edit": attributes.edit,
         "process_loop": enabled,
         "platforms": platforms,

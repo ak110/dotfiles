@@ -251,9 +251,10 @@ def integration_command(
         descendant_slot=is_verification and not require_slot and not run_command.is_git_diff_check(argv),
         extra_env=environment,
     )
+    result = dict(observed)
     if narrow_from is not None:
-        observed["narrowed_from"] = narrow_from
-    observed = _lane_records.persist_observed(record, key, observed)
+        result["narrowed_from"] = narrow_from
+    observed = _lane_records.persist_observed(record, key, result)
     if code == 0 and (transition := _finalization_transition(key, argv)) is not None:
         observed["wi_transition"] = transition
     state.setdefault("results", {})[key] = observed
@@ -435,7 +436,7 @@ def _same_conditions(previous: str, environment: dict[str, str] | None) -> bool:
     if not isinstance(observed, dict) or not isinstance(observed.get("environment"), dict):
         return False
 
-    def without_handoff(conditions: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    def without_handoff(conditions: typing.Mapping[str, typing.Any]) -> dict[str, typing.Any]:
         variables = {name: value for name, value in conditions["environment"].items() if name != PREVIOUS_RECORD_ENV}
         return {**conditions, "environment": variables}
 

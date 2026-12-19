@@ -13,13 +13,13 @@ import dataclasses
 import datetime
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Final, Literal, NotRequired, TypedDict, cast
 
-USAGE_LIMIT = "usage_limit"
+USAGE_LIMIT: Final = "usage_limit"
 """利用上限（Claudeの5時間・週次の枠、Codexの`usageLimitExceeded`）。  pyfltr: allow-comment"""
-CREDIT_SHORTAGE = "api_credits"
+CREDIT_SHORTAGE: Final = "api_credits"
 """APIの残高不足。  pyfltr: allow-comment"""
-AUTHENTICATION = "authentication"
+AUTHENTICATION: Final = "authentication"
 CODEX_UNAUTHORIZED = "unauthorized"
 """Codexの`codexErrorInfo`が認証の失敗を示す値。  pyfltr: allow-comment"""
 _AUTHENTICATION_STATUS = frozenset({401, 403})
@@ -27,7 +27,7 @@ _AUTHENTICATION_MARKERS = ("authentication_error", "invalid_api_key", "not logge
 _AUTHENTICATION_REASON_MARKERS = (*_AUTHENTICATION_MARKERS, "unauthorized")
 REASONS = frozenset({USAGE_LIMIT, CREDIT_SHORTAGE, AUTHENTICATION})
 
-JOURNAL_KEY = "quota_failure"
+JOURNAL_KEY: Final = "quota_failure"
 """失敗で終わったsessionの判定を、`atk agents show`の行と待機記録の行に載せる鍵。  pyfltr: allow-comment
 
 結果の回収の前は状態ファイルの行（`show`）に、回収の後は回収した待機が追記した待機記録の行に残る。
@@ -51,18 +51,47 @@ _USAGE_LIMIT_PATTERN = re.compile(r"usage ?limit|usage_limit|hit your (?:[a-z-]+
 """
 
 
+type FailureKind = Literal["usage_limit", "api_credits"]
+type ConnectionReason = FailureKind | Literal["authentication"]
+
+
+class PublicConnection(TypedDict):
+    reason: ConnectionReason
+    waits: bool
+    limit_type: NotRequired[str]
+    resets_at: NotRequired[str]
+    api_error_status: NotRequired[int]
+
+
+class PublicFailure(TypedDict):
+    kind: FailureKind
+    waits: bool
+    limit_type: NotRequired[str]
+    resets_at: NotRequired[str]
+    engine: NotRequired[str]
+    connections: NotRequired[dict[str, PublicConnection]]
+
+
+class Authentication(TypedDict):
+    kind: Literal["authentication"]
+
+
+class StatusField(TypedDict):
+    quota_failure: NotRequired[PublicFailure | Authentication]
+
+
 @dataclasses.dataclass(frozen=True)
 class Connection:
     """1つの接続が拒否された理由。`waits`は失敗の時点に生成側が確定した、解除まで待つ対象かの判断。  pyfltr: allow-comment"""
 
-    reason: str
+    reason: ConnectionReason
     waits: bool = False
     limit_type: str | None = None
     resets_at: str | None = None
     api_error_status: int | None = None
 
-    def public(self) -> dict[str, Any]:
-        value: dict[str, Any] = {"reason": self.reason, "waits": self.waits}
+    def public(self) -> PublicConnection:
+        value: PublicConnection = {"reason": self.reason, "waits": self.waits}
         if self.limit_type is not None:
             value["limit_type"] = self.limit_type
         if self.resets_at is not None:
@@ -79,15 +108,15 @@ class Failure:
     `connections`はClaudeの接続ごとの理由で、接続を持たない形（Codex、単一の接続）では空にし、最上位の値だけを持つ。
     """
 
-    kind: str
+    kind: FailureKind
     waits: bool = False
     limit_type: str | None = None
     resets_at: str | None = None
     connections: Mapping[str, Connection] = dataclasses.field(default_factory=dict)
     engine: str | None = None
 
-    def public(self) -> dict[str, Any]:
-        value: dict[str, Any] = {"kind": self.kind, "waits": self.waits}
+    def public(self) -> PublicFailure:
+        value: PublicFailure = {"kind": self.kind, "waits": self.waits}
         if self.engine is not None:
             value["engine"] = self.engine
         if self.limit_type is not None:
@@ -190,7 +219,7 @@ def authentication(error: object) -> bool:
     )
 
 
-def public_judgement(error: object, engine: str | None = None) -> dict[str, Any] | None:
+def public_judgement(error: object, engine: str | None = None) -> PublicFailure | Authentication | None:
     """`error`の判定の公開形。利用上限・残高不足でなければ、認証の失敗かだけを示す。  pyfltr: allow-comment
 
     認証の失敗はユーザーの操作が要るため、スーパーバイザーが利用上限に起因する停止と区別する。
@@ -216,7 +245,7 @@ def is_authentication(value: object) -> bool:
     return isinstance(value, Mapping) and value.get("kind") == AUTHENTICATION
 
 
-def status_field(status: str | None, error: object, engine: str | None) -> dict[str, Any]:
+def status_field(status: str | None, error: object, engine: str | None) -> StatusField:
     """失敗で終わったsessionの判定を、結果の回収の後も`atk agents show`で照会できるよう状態の行へ載せる欄。
 
     `error`は結果が未回収の間、`api_error`は実行中の間だけ公開されるため、process-loopのスーパーバイザーが
@@ -240,7 +269,7 @@ def from_public(value: object) -> Failure | None:
         else {}
     )
     return Failure(
-        str(value["kind"]),
+        cast(FailureKind, str(value["kind"])),
         value.get("waits") is True,
         _text(value.get("limit_type")),
         _text(value.get("resets_at")),
@@ -286,7 +315,7 @@ def _single(node: object) -> Failure | None:
     return _single(node.get("cause"))
 
 
-def _text_reason(text: str) -> str | None:
+def _text_reason(text: str) -> FailureKind | None:
     folded = text.casefold()
     if _credit_shortage(folded):
         return CREDIT_SHORTAGE
@@ -310,7 +339,7 @@ def _detail(raw: object) -> Connection | None:
         return None
     status = raw.get("apiErrorStatus")
     return Connection(
-        str(raw["reason"]),
+        cast(ConnectionReason, str(raw["reason"])),
         raw.get("waits") is True,
         _text(raw.get("limitType")),
         _text(raw.get("resetsAt")),
@@ -323,7 +352,7 @@ def _public_connection(raw: object) -> Connection | None:
         return None
     status = raw.get("api_error_status")
     return Connection(
-        str(raw["reason"]),
+        cast(ConnectionReason, str(raw["reason"])),
         raw.get("waits") is True,
         _text(raw.get("limit_type")),
         _text(raw.get("resets_at")),

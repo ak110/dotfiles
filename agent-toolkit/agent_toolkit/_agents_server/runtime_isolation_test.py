@@ -35,7 +35,7 @@ async def _ignore_message(_value: dict[str, Any]) -> None:
 @pytest.mark.parametrize("configured", [False, True])
 @pytest.mark.asyncio
 async def test_sdk_child_environment(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str, configured: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: claude_connection.ConnectionKind, configured: bool
 ) -> None:
     api = configure_claude_payg(
         monkeypatch, "ANTHROPIC_API_KEY=api-key\nAWS_PROFILE=api-profile\nCUSTOM_CONNECTION=api-value\n"
@@ -82,7 +82,7 @@ async def test_sdk_child_environment(
 @pytest.mark.parametrize("cold", [False, True])
 @pytest.mark.asyncio
 async def test_api_only_continues_same_conversation(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, initial: str, cold: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, initial: claude_connection.ConnectionKind, cold: bool
 ) -> None:
     configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=api-key\n")
     monkeypatch.setattr(child_environment, "_INHERITED", {})

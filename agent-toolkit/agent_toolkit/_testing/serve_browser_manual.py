@@ -193,7 +193,7 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
     _seed_manual_repositories(root, root)
     local_snapshot = config_screen.settings_snapshot(root)
 
-    def remote_snapshot(_host: str, **_kwargs: object) -> tuple[dict[str, typing.Any], None]:
+    def remote_snapshot(_host: str, **_kwargs: object) -> tuple[config_screen.SettingsSnapshot, None]:
         data = copy.deepcopy(local_snapshot)
         return data, None
 

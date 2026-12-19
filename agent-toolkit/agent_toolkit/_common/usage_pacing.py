@@ -4,7 +4,8 @@ import bisect
 import math
 import statistics
 from collections import defaultdict
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, TypedDict
 
 from agent_toolkit._common import usage_forecast, usage_observation
 
@@ -13,7 +14,7 @@ def _same(first: float | None, second: float | None) -> bool:
     return first == second or (first is not None and second is not None and usage_forecast.same_window(first, second))
 
 
-def _capacity(weekly: list[dict[str, Any]], hits: dict[float, float], duration: float) -> float | None:
+def _capacity(weekly: Sequence[Mapping[str, Any]], hits: dict[float, float], duration: float) -> float | None:
     values = [row for row in weekly if row["used_percent"] is not None]
     stamps = [row["observed_at"] for row in values]
     increases = []
@@ -30,7 +31,17 @@ def _capacity(weekly: list[dict[str, Any]], hits: dict[float, float], duration: 
     return statistics.median(increases) if increases else None
 
 
-def estimate(rows: list[dict[str, Any]], now: float) -> dict[str, Any]:
+class Pace(TypedDict):
+    W: float | None
+    N: int | None
+    S: float | None
+    P: float | None
+    will_leave_unused: bool | None
+    unused_percent: float | None
+    weekly_exhausted_at: float | None
+
+
+def estimate(rows: Sequence[Mapping[str, Any]], now: float) -> Pace:
     weekly = []
     short = []
     for row in rows:
@@ -83,7 +94,7 @@ def estimate(rows: list[dict[str, Any]], now: float) -> dict[str, Any]:
     }
 
 
-def by_account(now: float) -> dict[tuple[str, str], dict[str, Any]]:
+def by_account(now: float) -> dict[tuple[str, str], Pace]:
     groups = defaultdict(list)
     for row in usage_observation.pacing_history(now):
         if row["scope"] == "all":

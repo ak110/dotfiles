@@ -21,7 +21,7 @@ def _work(tmp_path: pathlib.Path) -> pathlib.Path:
     return work.resolve()
 
 
-def _decide(work: pathlib.Path, tool: str, tool_input: dict) -> dict | None:
+def _decide(work: pathlib.Path, tool: str, tool_input: dict) -> subject_write_guard.Denial | None:
     return subject_write_guard.decide({"tool_name": tool, "tool_input": tool_input, "cwd": str(work)}, [work])
 
 

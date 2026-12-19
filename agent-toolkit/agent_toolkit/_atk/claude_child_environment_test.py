@@ -18,7 +18,7 @@ def _probe(tmp_path: pathlib.Path, environment: dict[str, str]) -> None:
 @pytest.mark.parametrize("kind", ["subscription", "payg"])
 @pytest.mark.parametrize("source", ["none", "user", "project", "local"])
 def test_cli_descendants_receive_only_configured_empty_keys(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str, source: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: claude_connection.ConnectionKind, source: str
 ) -> None:
     git_repository.init_repository(tmp_path)
     api = tmp_path / "api.env"

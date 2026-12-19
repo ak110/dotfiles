@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from typing import Literal
 
 from agent_toolkit._common import decision_signals, delegated_session, wi_layout
 from agent_toolkit._common.rejection import Check
@@ -142,7 +143,7 @@ def _fact(args: argparse.Namespace, session_id: str) -> str:
 
 
 def _remove(args: argparse.Namespace, session_id: str) -> str:
-    section = "pending" if args.kind == "pending" else "facts"
+    section: Literal["pending", "facts"] = "pending" if args.kind == "pending" else "facts"
     if not decision_signals.remove(session_id, section, args.subject):
         raise ValueError(Check.MISTAKE.explain(f"登録の無い対象: {args.subject}"))
     return f"登録を外した: {args.subject}"

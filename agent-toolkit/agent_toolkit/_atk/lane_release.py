@@ -4,7 +4,7 @@ import argparse
 import json
 import pathlib
 import subprocess
-from typing import Any
+from typing import Literal, TypedDict
 
 from agent_toolkit._atk import lane_integration_input, lane_records, outcome
 from agent_toolkit._atk.managed_temp import trial_registry
@@ -12,9 +12,19 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 
+class AlreadyMerged(TypedDict):
+    merged_head: str
+    already_merged: Literal[True]
+
+
+class MergedRelease(TypedDict):
+    merged_head: str
+    release_head: str
+
+
 def merge_release(
     target: pathlib.Path, release_head: str, upstream_head: str | None = None, accepted_head: str | None = None
-) -> dict[str, Any]:
+) -> AlreadyMerged | MergedRelease:
     release = trial_registry.oid(release_head)
     if not target.is_absolute():
         raise ValueError(Check.MISTAKE.explain("統合先worktreeは絶対パスで指定する"))

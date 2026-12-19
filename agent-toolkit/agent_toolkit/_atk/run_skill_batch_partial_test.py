@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit._atk import managed_temp, run_script, run_skill_batch
 from agent_toolkit._atk.managed_temp import paths, sweep, sweep_lock
 from agent_toolkit._atk.wi import add, layout
-from agent_toolkit._common import session_activity, session_review
+from agent_toolkit._common import session_activity, session_review, session_review_storage
 from agent_toolkit._testing import git_repository, session_evidence_support
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
@@ -21,8 +21,8 @@ from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
-def _register(path: pathlib.Path) -> dict:
-    target = {
+def _register(path: pathlib.Path) -> session_review_storage.PendingTarget:
+    target: session_review_storage.PendingTarget = {
         "host": "claude",
         "session_id": path.stem,
         "key": session_review.key("claude", path.stem),
@@ -32,7 +32,7 @@ def _register(path: pathlib.Path) -> dict:
         "target_repo": None,
     }
     with session_review.locked():
-        session_review.TargetGeneration("claude", path.stem).register(target)
+        session_review.TargetGeneration("claude", path.stem).register(dict(target))
     return target
 
 

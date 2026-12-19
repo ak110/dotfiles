@@ -47,6 +47,7 @@ from agent_toolkit._agents_server.wait_targets import release_wait_target
 from agent_toolkit._common import display_time, interval_gate, quota_failure, session_launchers, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.process_identity import ProcessPayload
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.status-file")
@@ -788,7 +789,7 @@ class StatusFileWriter:
             self._retention_handle = asyncio.get_running_loop().call_at(min(deadlines), self._flush_scheduled)
 
 
-def _writer_process_payload() -> dict[str, Any] | None:
+def _writer_process_payload() -> ProcessPayload | None:
     process = session_registry.owner_process()
     return None if process is None else session_registry.process_payload(process)
 
