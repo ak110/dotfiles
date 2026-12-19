@@ -866,7 +866,7 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "lane-worker")
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "sup-live")
-    monkeypatch.setattr(lease, "_supervisor_id", lambda: "sup-live")
+    monkeypatch.setattr("agent_toolkit._atk.wi.lease_owner._supervisor_id", lambda: "sup-live")
 
     code, result, stderr = lane_support._invoke(capsys, *_integration_args(record, repo, manifest, head))  # noqa: SLF001
     assert code == 0 and result["phase"] == "finalized", stderr
@@ -907,4 +907,15 @@ def test_processless_conversation_timeout(tmp_path, monkeypatch, capsys, attachm
     capsys.readouterr()
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "reject", "--note", "古い担当の結果") != 0
     _assert_guidance_order(capsys.readouterr().err)
+    body = tmp_path / "body.md"
+    body.write_text("# 表題\n\n新しい本文。\n", encoding="utf-8")
+    edit = ("edit", "--body-file", str(body))
+    entry = host_a / "2026" / "12" / _NAME
+    before = entry.read_bytes()
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, *edit) != 0
+    _assert_guidance_order(capsys.readouterr().err)
+    assert entry.read_bytes() == before
+    assert _atk(host_a, "session-b", monkeypatch, tmp_path, *edit) == 0
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "edit", "--append", "--body-file", str(body)) == 0
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, *edit) == 0
