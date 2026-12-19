@@ -114,8 +114,8 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     item.write_text("---\ntype: awi\nstate: adopted\n---\n# 採用\n", encoding="utf-8")
     git("commit", "-am", f"chore: process {name} (adopted)")
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
-    assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at})  # noqa: SLF001
-    assert status._history(tmp_path, at, observations=True) == ({}, {name: at})  # noqa: SLF001
+    assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at}, frozenset())  # noqa: SLF001
+    assert status._history(tmp_path, at, observations=True) == ({}, {name: at}, frozenset())  # noqa: SLF001
 
 
 def test_collect_returns_only_the_items_the_remote_screen_reads(
@@ -181,13 +181,13 @@ def test_lanes_count_only_ready_unfinished_lanes(tmp_path: pathlib.Path, monkeyp
         return {"errors": [], "records": rows}
 
     monkeypatch.setattr(lane_records, "list_resources", resources)
-    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
+    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
     assert observations["lanes"] == 5
 
 
 def test_lanes_are_unknown_when_registrations_cannot_be_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
+    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
     monkeypatch.setattr(judgment, "lanes", lambda: None)
     assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["lanes"] is None
 
@@ -290,8 +290,7 @@ def test_status_counts_only_unstarted_ready_regular_wis(
         ]
     )
     monkeypatch.setattr(status, "_queue", lambda _ops: queue)
-    monkeypatch.setattr(status, "_history", lambda *_args, **_kwargs: ({}, {}))
-    monkeypatch.setattr(status, "_merge_names", lambda _notes: frozenset())
+    monkeypatch.setattr(status, "_history", lambda *_args, **_kwargs: ({}, {}, frozenset()))
     now = 1796562000
 
     loop_cli.print_throughput(tmp_path, now)
