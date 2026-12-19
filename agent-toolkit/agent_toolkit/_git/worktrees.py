@@ -116,8 +116,6 @@ def _resolve_reftable_heads(entries: list[Worktree], repo: pathlib.Path, timeout
     if len(unresolved) != len(unresolved_paths):
         raise WorktreeListError("Duplicate registered reftable worktree location")
 
-    # Reftable's physical HEAD is a compatibility placeholder. Preserve the
-    # registry-derived locations and get authoritative refs for those locations.
     storage = _git(repo, ["config", "--local", "--default", "files", "extensions.refStorage"], timeout).strip()
     if storage != "reftable":
         raise WorktreeListError("Unexpected reftable HEAD placeholder")
@@ -183,7 +181,6 @@ def list_worktrees(repo: pathlib.Path, *, timeout: float | None = None, strict_l
     for gitdir in identifiers:
         try:
             pointer = (gitdir / "gitdir").read_bytes()
-            # Git's pointer ends at the .git marker; CR inside the path is data.
             terminator = b"\r\n" if pointer.endswith((b"/.git\r\n", b"\\.git\r\n", b"/.\r\n")) else b"\n"
             location = os.fsdecode(pointer.removesuffix(terminator))
         except OSError as error:

@@ -60,10 +60,27 @@ def lane_ref_format(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, req
     return ref_format
 
 
+@pytest.mark.parametrize("lane_ref_format", ["files"], indirect=True)
 @pytest.mark.cpu_limit(
     3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.766秒。"
 )
 def test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
+) -> None:
+    _check_owned_lane(tmp_path, monkeypatch, capsys, lane_ref_format)
+
+
+@pytest.mark.parametrize("lane_ref_format", ["reftable"], indirect=True)
+@pytest.mark.cpu_limit(
+    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.766秒。"
+)
+def test_reftable_lane_ownership(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
+) -> None:
+    _check_owned_lane(tmp_path, monkeypatch, capsys, lane_ref_format)
+
+
+def _check_owned_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
 ) -> None:
     repo, selected, first = _create(tmp_path, monkeypatch, capsys)
