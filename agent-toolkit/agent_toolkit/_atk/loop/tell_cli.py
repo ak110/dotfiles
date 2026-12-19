@@ -29,7 +29,7 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
         "text",
         nargs="?",
         metavar="TEXT",
-        help="ユーザーの指示の欄。ユーザーの発話の逐語だけを渡す。送り手の依頼は--noteへ入れる。注記だけの伝言では省く",
+        help="ユーザーの指示の欄。単発は逐語。継続指示の仲介は置き換えも含めて「要約」と明記し、本文だけで判断できるようにする。送り手の依頼は--noteへ入れる。注記だけの伝言では省く",
     )
     parser.add_argument(
         "--note",
