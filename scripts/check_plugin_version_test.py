@@ -255,3 +255,38 @@ def test_broken_manifest_reports_next_action(tmp_path: Path, broken: str) -> Non
     assert result.returncode == 2, result.stderr
     assert "同じ検証コマンドを再実行してください" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import io
+
+    import check_plugin_version
+    import check_push_terms
+    from agent_toolkit._atk import config_settings
+    from agent_toolkit._git import public_destination
+
+    checkout, old = _repository(tmp_path)
+    _write(checkout / "例.txt", "QZ")
+    new = _commit(checkout)
+    url = _git(checkout, "remote", "get-url", "origin")
+    monkeypatch.setattr(config_settings, "saved_private_terms", lambda: ("qz", "架空"))
+    args = ["--pre-push", "origin", url]
+
+    def push(ref: str) -> list[str]:
+        line = f"HEAD {new} refs/heads/develop {old}\nHEAD {new} refs/{ref} {'0' * 40}\n"
+        return check_push_terms.check(checkout, url, line.splitlines())
+
+    for ref in ("heads/master", "heads/ci-candidate/架空", "tags/架空", "heads/topic"):
+        errors = push(ref)
+        assert any("例.txt:1" in error and "qz" in error for error in errors)
+        if "架空" in ref:
+            assert any("送信先ref" in error for error in errors)
+    monkeypatch.setattr(public_destination, "private_repository", lambda *_args: True)
+    assert not push("tags/架空")
+    monkeypatch.setattr(config_settings, "saved_private_terms", tuple)
+    assert not push("tags/架空")
+    assert capsys.readouterr().err.count("照合せず") == 1
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"HEAD {new} refs/heads/develop {old}\n"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    assert not check_plugin_version._pre_push(checkout, args)

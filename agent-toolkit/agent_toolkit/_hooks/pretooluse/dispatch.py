@@ -139,7 +139,7 @@ lazy from agent_toolkit._hooks.notice_text import (
     USER_OUTPUT_MAIN_ONLY,
 )
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
-lazy from agent_toolkit._hooks.pretooluse import decision_signal_checks, intake_edit, user_facing_checks
+lazy from agent_toolkit._hooks.pretooluse import decision_signal_checks, gh_content, intake_edit, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse import operation_skills as _operation_skills
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
@@ -642,6 +642,22 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
                 BACKGROUND_OUTPUT_INCOMPLETE, tag=_WARN_TAG, removable_cause=True, subject=command, escalate_on_repeat=False
             )
         )
+    if "gh" in command:
+        refusal, notice = gh_content.check_posts(command, cwd)
+        if refusal:
+            return Decision(
+                block=_block_notice(refusal, fix="指摘された箇所を一般的な表現に直してください。", check=Check.SECRET)
+            )
+        if notice:
+            warnings.append(
+                _llm_notice(
+                    notice,
+                    tag=_WARN_TAG,
+                    fix="設定画面で非公開の語の一覧を確認してください。",
+                    removable_cause=True,
+                    escalate_on_repeat=False,
+                )
+            )
     return Decision(notices=tuple(warnings))
 
 
