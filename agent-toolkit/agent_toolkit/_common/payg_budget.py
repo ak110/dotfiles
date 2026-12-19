@@ -71,6 +71,7 @@ class PaygBudgetStatus:
     shared_unresolved: bool = False
     wallet_protocol: bool = False
     reason: str = ""
+    usage_measured: bool = False
 
     @property
     def requires_shared_authority(self) -> bool:
@@ -431,6 +432,11 @@ def _outside_windows(ledger: session_cost.ChargeLedger, windows: tuple[Window, .
     )
 
 
+@dataclasses.dataclass
+class _Measurement:
+    complete: bool = False
+
+
 def weekly_payg_spend_usd(
     engine: str,
     *,
@@ -440,6 +446,7 @@ def weekly_payg_spend_usd(
     codex_home: pathlib.Path | None = None,
     state_root: pathlib.Path | None = None,
     excluded_windows: Mapping[str, tuple[Window, ...]] | None = None,
+    measurement: _Measurement | None = None,
 ) -> float:
     """今週の従量課金の推定使用額を返す。
 
@@ -470,6 +477,15 @@ def weekly_payg_spend_usd(
         for path in locations[session_id]:
             files.add(session_id, path)
     recorded = _record_ledgers(engine, files.paths, start, end, state_root)
+    if measurement is not None:
+        measurement.complete = (
+            bool(recorded)
+            and len(recorded) == len(files.paths)
+            and all(
+                not item.weekly.unseparated and (item.weekly.charges or item.weekly.snapshot is not None)
+                for item in recorded.values()
+            )
+        )
     amounts: list[float] = []
     for sessions, keys in files.groups():
         ledgers = {key: recorded[key] for key in keys if key in recorded}
@@ -607,6 +623,7 @@ class _SpendSample(NamedTuple):
     measured_at: float
     used: float
     usd_per_second: float
+    complete: bool = False
 
     def estimate(self, current: float) -> tuple[float, float]:
         return self.used, self.usd_per_second * max(0.0, current - self.measured_at)
@@ -620,15 +637,20 @@ def _spend_sample(used: float, current: float, week_elapsed: float, previous: _S
     return _SpendSample(current, used, speed)
 
 
-def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.datetime) -> tuple[float, float]:
+def _cached_weekly_spend(
+    engine: str, codex_payg_provider: str, start: datetime.datetime, measurement: _Measurement | None = None
+) -> tuple[float, float]:
     key = (engine, codex_payg_provider, start.timestamp())
     current = monotonic()
     with _spend_cache_lock:
         cached = _spend_cache.get(key)
         if cached is not None and current - cached.measured_at < SPEND_CACHE_SECONDS:
+            if measurement is not None:
+                measurement.complete = cached.complete
             return cached.estimate(current)
-    used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=start)
-    sample = _spend_sample(used, current, time.time() - start.timestamp(), cached)
+    evidence = measurement or _Measurement()
+    used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=start, measurement=evidence)
+    sample = _spend_sample(used, current, time.time() - start.timestamp(), cached)._replace(complete=evidence.complete)
     with _spend_cache_lock:
         for stale in [cached_key for cached_key in _spend_cache if cached_key[0] == engine]:
             del _spend_cache[stale]
@@ -670,6 +692,7 @@ def with_peers(status: PaygBudgetStatus, peers: list[PeerUsage], missing: tuple[
     )
 
 
+UNREADABLE_GEMINI_RESPONSE = "agyの記録に、使用量か単価を読めない応答があります。"
 NO_GEMINI_RECORD = "agyの記録から単価のあるモデルの使用量を確認できません。"
 
 
@@ -733,23 +756,19 @@ def gemini_models() -> tuple[frozenset[str], str]:
     if measured:
         return frozenset(measured), ""
     if unreadable:
-        return frozenset(), "agyの記録に、使用量か単価を読めない応答があります。"
+        return frozenset(), UNREADABLE_GEMINI_RESPONSE
     return frozenset(), NO_GEMINI_RECORD
 
 
 def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> dict[str, Any]:
-    """画面に出す理由と、Antigravity（Gemini API）の欄を省いてよいかを返す。鍵の値は含めない。
-
-    該当する記録が無いだけの理由は使用額0と同じ事実のため示さない。
-    省けるのは、今週の使用額が0で未使用を確かめられ、鍵が無いか週予算が0の時だけとする。
-    pyfltr: allow-comment
-    """
-    no_record = status.reason == NO_GEMINI_RECORD
-    fields: dict[str, Any] = {"reason": status.reason} if status.reason and not no_record else {}
-    if status.engine == "gemini":
-        unused = status.used_usd == 0.0 and (not status.reason or no_record)
-        disabled = not key_configured or (status.budget_usd == 0.0 and not status.unlimited)
-        fields["omittable"] = unused and disabled
+    """丸め前の実績と計測の有無を区別し、対処できる理由だけを画面に渡す。 pyfltr: allow-comment"""
+    gemini = status.engine == "gemini"
+    known = status.usage_measured and not status.reason and (not gemini or key_configured)
+    fields: dict[str, Any] = {}
+    if round(status.used_usd, 4) == 0:
+        fields["usage_state"] = "positive" if status.used_usd > 0 else "zero" if known else "unknown"
+    if status.reason and not (gemini and status.reason in (NO_GEMINI_RECORD, UNREADABLE_GEMINI_RESPONSE)):
+        fields["reason"] = status.reason
     return fields
 
 
@@ -775,10 +794,11 @@ def check_payg_budget(
             allowed=False,
             account=account,
         )
+    measurement = _Measurement()
     used, margin = (
-        _cached_weekly_spend(engine, codex_payg_provider, start)
+        _cached_weekly_spend(engine, codex_payg_provider, start, measurement)
         if now is None
-        else (weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=now), 0.0)
+        else (weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=now, measurement=measurement), 0.0)
     )
     reason = gemini_models()[1] if engine == "gemini" else ""
     unlimited = budget is None
@@ -794,4 +814,5 @@ def check_payg_budget(
         reason=reason,
         account=account,
         margin_usd=margin,
+        usage_measured=measurement.complete,
     )
