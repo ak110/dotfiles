@@ -444,7 +444,11 @@ class _Explorer:
         node.state = self.supervisor.state
         return outcome
 
-    def _branches(self, node: _Node, advance: float, event: str) -> Iterator[tuple[_Node, sv.Outcome, _Choices]]:
+    def _branches(
+        self, node: _Node, advance: float, event: str, *, limit: int | None = None
+    ) -> Iterator[tuple[_Node, sv.Outcome, _Choices]]:
+        if limit is not None and node.deviations + (event != "なし") > limit:
+            return
         prefixes: list[tuple[int, ...]] = [()]
         while prefixes:
             choices = _Choices(prefixes.pop())
@@ -454,13 +458,14 @@ class _Explorer:
             child.world.choices = choices
             outcome = self._step(child)
             child.world.choices = None
-            prefixes.extend(choices.alternatives())
             results = ", ".join(label for label, _, _ in choices.taken) or "外部の操作なし"
             child.trace = (*node.trace, f"{advance:.0f}秒後、{event}: {results}")
             for label, _, _ in choices.taken:
                 kind = label.split()[0].split(":")[0] + "=" + label.rpartition("=")[2]
                 self.outcomes[kind] = self.outcomes.get(kind, 0) + 1
             child.deviations += (event != "なし") + sum(index > 0 for _, index, _ in choices.taken)
+            if limit is None or child.deviations < limit:
+                prefixes.extend(choices.alternatives())
             yield child, outcome, choices
 
     def _violate(self, name: str, node: _Node) -> None:
@@ -607,10 +612,10 @@ class _Explorer:
             for node in frontier:
                 for advance in _ADVANCES if level else (0.0,):
                     for event in _events(node.world):
-                        for child, _outcome, _choices in self._branches(node, advance, event):
+                        for child, _outcome, _choices in self._branches(node, advance, event, limit=deviations):
                             mark = _fingerprint(child)
                             known = seen.get(mark)
-                            if child.deviations > deviations or (known is not None and known <= child.deviations):
+                            if known is not None and known <= child.deviations:
                                 continue
                             seen[mark] = child.deviations
                             following.append(child)
@@ -634,6 +639,7 @@ def _fingerprint(node: _Node) -> str:
         "last_periodic_at",
         "last_decision_at",
         "delivered_queue",
+        "last_throughput",
         "audit_succeeded_at",
         "audit_failure_count",
         "audit_last_failure_at",

@@ -33,7 +33,7 @@ from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common import private_notes as wi_private_notes
 
 
-def history(notes: pathlib.Path, now: float) -> process_loop_status.History | None:
+def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> process_loop_status.History | None:
     """新規・採用の時刻を、process-loop画面の状況欄と同じ`process_loop_status._history`で読む。
 
     採用件数の定義を画面・`atk wi process-loop status`と一致させるため、履歴の読み方を写さない。
@@ -41,7 +41,7 @@ def history(notes: pathlib.Path, now: float) -> process_loop_status.History | No
     """
     if not (notes / ".git").exists():
         return None
-    return process_loop_status._history(notes, now)  # noqa: SLF001
+    return process_loop_status._history(notes, now, revision=revision)  # noqa: SLF001
 
 
 def _adoptions(now: float, history: process_loop_status.History | None) -> dict[str, dict[str, int | None]] | None:
@@ -838,6 +838,11 @@ def recovery_lines(directory: pathlib.Path) -> list[str]:
     return [f"  - {row['text']}。利用枠の実測と配分を見直す。" for row in directives if row["text"].startswith("臨時回復:")]
 
 
+def regular_adoptions(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> int | None:
+    adoptions = _adoptions(now, history(notes, now, revision=revision))
+    return None if adoptions is None else adoptions["3h"]["adopted_regular"]
+
+
 def shortfall_lines(
     directory: pathlib.Path,
     private_notes: pathlib.Path,
@@ -855,8 +860,7 @@ def shortfall_lines(
     目標を満たすときはレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
     """
     target = process_loop_status.TARGET_REGULAR_3H
-    adoptions = _adoptions(now, history(private_notes, now))
-    actual = None if adoptions is None else adoptions["3h"]["adopted_regular"]
+    actual = regular_adoptions(private_notes, now)
     if counts is not None:
         counts["処理量"] = actual
     if actual is None:

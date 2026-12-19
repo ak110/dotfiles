@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit import hook
 from agent_toolkit._common import session_state
-from agent_toolkit._hooks import antigravity, host, notice, notice_render, rules_context
+from agent_toolkit._hooks import antigravity, host, notice, notice_render, rules_context, work_contract
 from agent_toolkit._hooks.antigravity import _Response
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._hooks.pretooluse.decision import Decision
@@ -247,6 +247,20 @@ def test_native_children_are_owned_and_reconciled(tmp_path: pathlib.Path, capsys
     assert not state[antigravity.NATIVE_SUBAGENTS]
 
     assert "child-1" in state["background_task_ids"]
+
+
+def test_post_tool_error_is_injected_into_next_invocation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    contract = tmp_path / "work-contract.md"
+    contract.write_text("長" * 4001, encoding="utf-8")
+    monkeypatch.setattr(work_contract, "record_path", lambda _session: contract)
+    raw = _payload(
+        tmp_path, toolCall={"name": "write_file", "args": {"Path": str(contract), "Content": "本文"}, "result": "{}"}
+    )
+    assert _run(raw, "PostToolUse", capsys) == {}
+    steps = _run(_payload(tmp_path), "PreInvocation", capsys)["injectSteps"]
+    assert any("作業契約が4000文字を超えています" in step["ephemeralMessage"] for step in steps)
 
 
 def test_structured_denial_defers_notice_receipts_until_injection(tmp_path, monkeypatch, capsys) -> None:

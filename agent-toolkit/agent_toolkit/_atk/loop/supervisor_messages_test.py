@@ -367,10 +367,10 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
 def test_a_full_directive_record_is_updated_by_replacing_one_directive(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
 ) -> None:
-    """上限の20件でも既存の判断を1件置き換えられ、後任には新しい判断と他の19件が渡る。  pyfltr: allow-comment
+    """上限まで埋まっていても既存の判断を1件置き換えられ、後任には新しい判断と他の判断が渡る。  pyfltr: allow-comment
 
     2026-12-11に満杯の記録で判断の追加が2回拒まれ、改めた指示を後任へ渡せなかった。失敗した置換と、対象を指さない
-    21件目の追加は記録を変えない。
+    追加は記録を変えない。
     pyfltr: allow-comment
     """
     directory = tmp_path / "supervisor"
@@ -394,7 +394,7 @@ def test_a_full_directive_record_is_updated_by_replacing_one_directive(
     before = path.read_bytes()
 
     with pytest.raises(ValueError, match="--replace"):
-        judgment(first, "directive", "--text", "21件目は対象を指さないので拒む")
+        judgment(first, "directive", "--text", "上限を超える判断は対象を指さないので拒む")
     with pytest.raises(ValueError, match="dir-999"):
         judgment(first, "directive", "--text", "無い対象は置き換えない", "--replace", "dir-999")
     with pytest.raises(ValueError, match="文字以内"):

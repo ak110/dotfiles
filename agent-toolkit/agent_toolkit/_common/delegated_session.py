@@ -33,6 +33,8 @@ CALLER_PLUGIN_ROOT_ENV = "AGENT_TOOLKIT_CALLER_PLUGIN_ROOT"
 管理サービスはこの値でバージョンの差を検出し、委譲先へ委譲元の起動部分を伝える。pyfltr: allow-comment
 """
 
+RECORD_NAME = "work-contract.md"
+
 FINAL_RESPONSE_NOTICE = (
     "agents_serverの委譲元が受け取るのは最後の応答の本文だけである。"
     "完了報告を書いた後に作業を続けた場合は、最後の応答へ完了報告の全文を書き直せ（前の応答を参照して省かない）。"
@@ -144,7 +146,7 @@ def prompt_own_contract_path(prompt: str, root: pathlib.Path) -> pathlib.Path | 
     if not line.startswith(OWN_CONTRACT_LINE_PREFIX):
         return None
     path = pathlib.Path(line.removeprefix(OWN_CONTRACT_LINE_PREFIX))
-    if path.name != "work-contract.md" or not path.parent.name.startswith("work-contract-"):
+    if path.name != RECORD_NAME or not path.parent.name.startswith("work-contract-"):
         return None
     try:
         return path if path.parent.parent == root and path.resolve() == root.resolve() / path.parent.name / path.name else None

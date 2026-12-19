@@ -678,9 +678,7 @@ def subagent_entry(*, playbook: str) -> NoticeText:
     return NoticeText(templates.ASSEMBLY["SUBAGENT_ENTRY_BODY"].format(playbook=playbook))
 
 
-def delegated_compaction(
-    *, playbook: str, contract: str | None, whole_contract: str | None, handoff: str | None, warning: str = ""
-) -> NoticeText:
+def delegated_compaction(*, playbook: str, contract: str | None, whole_contract: str | None, handoff: str | None) -> NoticeText:
     # すべてのパスを示し、通知が長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     targets = [
         templates.ASSEMBLY["DELEGATED_COMPACTION_TARGETS"].format(playbook=playbook),
@@ -692,8 +690,7 @@ def delegated_compaction(
         targets.append(templates.ASSEMBLY["DELEGATED_COMPACTION_PART_2"].format(whole_contract=whole_contract))
     if handoff is not None:
         targets.append(templates.ASSEMBLY["DELEGATED_COMPACTION_PART_3"].format(handoff=handoff))
-    body = templates.DELEGATED_COMPACT_NOTICE + "、".join(targets) + "。"
-    return NoticeText(f"{body}\n{warning}" if warning else body)
+    return NoticeText(templates.DELEGATED_COMPACT_NOTICE + "、".join(targets) + "。")
 
 
 def claude_conversation_source(*, command: str | None) -> NoticeText:
