@@ -744,3 +744,32 @@ def test_period_table_matches_full_history(
         datetime.datetime.fromisoformat(end),
     )
     assert capsys.readouterr().out == expected + "\n"
+
+
+def test_table_parallel_lanes_match_serial_with_missing_records(
+    homes: dict[str, pathlib.Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import os
+
+    import wi_stage_costs_records as records
+
+    for number in range(32):
+        sid = f"30000000-0000-4000-8000-{number:012d}"
+        _register(homes["state"], sid, task_role="exec.subagent.md", launcher_session_id=SUPERVISOR)
+        if number % 2:
+            _rollout(homes["codex"], sid, [_usage("2026-12-06T02:00:00Z", number, number + 1)])
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    args = ["period", *paths, "--since", "2026-12-06T01:00:00Z", "--until", "2026-12-06T08:00:00Z", "--table"]
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 1)
+    assert main(args) == 0
+    serial = capsys.readouterr()
+    read = records.read_usage
+
+    def read_other(session_id: str, sources: records._RecordSources) -> records._Usage:
+        assert session_id not in sources.lanes
+        return read(session_id, sources)
+
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    monkeypatch.setattr(records, "read_usage", read_other)
+    assert main(args) == 0
+    assert capsys.readouterr() == serial
