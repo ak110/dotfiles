@@ -352,7 +352,7 @@ error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error): (?P<rule>[^:
 [tool.pyfltr.custom-commands.check-script-imports]
 type = "linter"
 path = "uv"
-args = ["run", "--no-project", "--script", "scripts/check_script_imports.py"]
+args = ["run", "--no-project", "--no-frozen", "--script", "scripts/check_script_imports.py"]
 targets = ["*.py", "pyproject.toml"]
 # importの依存先と層の制約をリポジトリ全体で調べる。
 fast = false
@@ -362,7 +362,7 @@ subproject-aware = false
 [tool.pyfltr.custom-commands.check-entry-imports]
 type = "linter"
 path = "uv"
-args = ["run", "--no-project", "--script", "scripts/check_entry_imports.py"]
+args = ["run", "--no-project", "--no-frozen", "--script", "scripts/check_entry_imports.py"]
 targets = ["*.py", "pyproject.toml"]
 # 入口ごとの環境で、遅延importが隠す外部依存の不足と循環importを調べる。
 fast = false
