@@ -32,12 +32,13 @@ cargo-denyの導入例は `taiki-e/install-action@v2` と `with: tool: cargo-den
 
 ## フックのコマンド対応
 
-| リポジトリ | `pyfltr fast` の起動 |
+| リポジトリ | フックの起動コマンド |
 | --- | --- |
 | dotfiles | `uv run --project . --frozen python scripts/pyfltr_precommit.py --hook` |
 | pyfltr | 自身を `uv run` で起動 |
 | その他 | `uvx --exclude-newer-package pyfltr2=false --from pyfltr2 pyfltr fast` |
 
+dotfilesではprekから対象パスを受け取り、`fast` サブコマンドではなく `run --commands=fast` を使う。
 miseのprek導入例: `mise exec -- prek install -c .pre-commit-config.yaml`。
 Markdownの軽量検査は `markdownlint-fast` と `textlint-fast` が受け持つ。
 
