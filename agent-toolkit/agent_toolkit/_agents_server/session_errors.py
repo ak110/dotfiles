@@ -20,7 +20,7 @@ class ProcessIdentityMismatch(PermissionError):
 
 
 class SessionInitializationTimeoutError(RuntimeError):
-    pass
+    uncreated: bool = False
 
 
 class DelegateBackendError(RuntimeError):

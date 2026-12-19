@@ -57,6 +57,7 @@ from agent_toolkit._agents_server.session_errors import (
     CALLER_EXCLUDED_REASON,
     ActionableRuntimeError,
     CandidatesQuotaExhausted,
+    SessionInitializationTimeoutError,
     attach_start_failure,
     confirm_before_creation,
     mark_start_not_created,
@@ -690,6 +691,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     except session_identity.DuplicateSessionIdentityError:
                         raise
                     except Exception as exc:
+                        if (
+                            isinstance(exc, SessionInitializationTimeoutError)
+                            and exc.uncreated
+                            and not earlier_creation_possible
+                        ):
+                            mark_start_not_created(exc, "backend_initialization")
                         if not backend_type.START_FAILURE_EXCLUDES_CANDIDATE:
                             raise
                         reason = str(exc) or type(exc).__name__

@@ -111,6 +111,12 @@ Claude Codeの`Agent`経由で入口が案内だけの場合は、SubagentStart�
 引数はMCPツールのスキーマで確かめて`start`を1回発行する。
 Claude Codeの起動形とhookは`agent-toolkit:host-claude-code/references/launch-and-permissions.md`と`agent-toolkit:host-claude-code`「ツールの入出力」に従う。
 Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
+通常の起動で`pending`は処理中だが、`unknown`は照会を繰り返しても成否が確定するとは限らない。
+起動を依頼した会話で、同じ要求IDを`start_status`に渡す。
+過去の受付を調べるときは、状態ディレクトリの`services/agents-server/start-requests/<要求ID>`と`agents-server.log`を照合する。
+全候補・全試行で初期化待ちを取り消し、所有タスクを回収したかを確かめる。
+一覧にないことや時間切れだけでは未作成とせず、`unknown`のままなら別IDで起動しない。
+委譲先は要求IDと診断を委譲元へ返し、最上位では当該の起動を保留して他の作業を続ける。
 
 ### `<役割名>.parent.md`を持つ委譲の起動
 
