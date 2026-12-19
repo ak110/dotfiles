@@ -54,10 +54,10 @@ def _history(repo: pathlib.Path, revisions: list[str]) -> Iterator[Content]:
         yield from _added_lines(commit, patch)
 
 
-def push_content(repo: pathlib.Path, updates: Iterable[str]) -> Iterator[Content]:
-    """送信先が持つと更新行から確認できる履歴だけを除く。  pyfltr: allow-comment"""
+def push_content(repo: pathlib.Path, updates: Iterable[str], *, remote_tips: Iterable[str]) -> Iterator[Content]:
+    """remote_tips には送信先で確認した全refのOIDを渡す。ローカルの追跡refは使わない。  pyfltr: allow-comment"""
     tips: set[str] = set()
-    known: set[str] = set()
+    known = set(remote_tips)
     for line in updates:
         _, oid, destination, old = line.rstrip("\r\n").split(" ")
         if old.strip("0"):

@@ -24,7 +24,7 @@ def test_updates(tmp_path: pathlib.Path) -> None:
         f"refs/tags/v1 {tag} refs/tags/v1 {zero}\n",
         f"(delete) {zero} refs/heads/削除 {base}\n",
     ]
-    contents = list(push_content(repo, updates))
+    contents = list(push_content(repo, updates, remote_tips=[base]))
     assert Content("送信先ref refs/heads/公開", "refs/heads/公開") in contents
     assert Content("送信先ref refs/tags/v1", "refs/tags/v1") in contents
     assert Content(f"{tip} パス 小星雲 図", "小星雲 図") in contents
@@ -43,13 +43,13 @@ def test_new_ref(tmp_path: pathlib.Path) -> None:
     base = git_output(repo, "rev-parse", "HEAD")
     tip = commit_all(repo, "空")
     zero = "0" * len(tip)
-    contents = list(push_content(repo, [f"HEAD {tip} refs/heads/new {zero}"]))
+    contents = list(push_content(repo, [f"HEAD {tip} refs/heads/new {zero}"], remote_tips=[]))
     assert Content(f"{base} パス 最初", "最初") in contents
     assert Content(f"{base} 最初:1", "本文") in contents
     assert Content(f"{tip} メッセージ", "空\n") in contents
-    assert not list(push_content(repo, [f"(delete) {zero} refs/heads/new {tip}"]))
+    assert not list(push_content(repo, [f"(delete) {zero} refs/heads/new {tip}"], remote_tips=[]))
     with pytest.raises(subprocess.CalledProcessError):
-        list(push_content(repo, [f"HEAD {'1' * len(tip)} refs/heads/new {zero}"]))
+        list(push_content(repo, [f"HEAD {'1' * len(tip)} refs/heads/new {zero}"], remote_tips=[]))
 
 
 def test_independent_branches_and_rename(tmp_path: pathlib.Path) -> None:
@@ -67,8 +67,30 @@ def test_independent_branches_and_rename(tmp_path: pathlib.Path) -> None:
                 f"refs/heads/l {left} refs/heads/l {base}",
                 f"refs/heads/r {right} refs/heads/r {base}",
             ],
+            remote_tips=[base],
         )
     )
     assert Content(f"{left} パス 新 規", "新 規") in contents
     assert Content(f"{right} old:3", "独立") in contents
     assert not find_matches(contents, ["元の行", "初版"])
+
+
+def test_new_refs_on_populated_remote(tmp_path: pathlib.Path) -> None:
+    repo = init_repository(tmp_path, files={"a": "旧語\n"}, commit_message="初版")
+    (repo / "a").unlink()
+    sent = commit_all(repo, "削除")
+    remote = tmp_path / "destination.git"
+    run_git(repo, "clone", "--bare", ".", str(remote))
+    (repo / "a").write_text("中間語\n", encoding="utf-8")
+    commit_all(repo, "途中")
+    (repo / "a").unlink()
+    tip = commit_all(repo, "最後")
+    run_git(repo, "tag", "-a", "v2", "-m", "注釈")
+    tag = git_output(repo, "rev-parse", "v2")
+    zero = "0" * len(tip)
+    tips = [line.split()[0] for line in git_output(repo, "ls-remote", "--refs", str(remote)).splitlines()]
+    branch = f"HEAD {tip} refs/heads/new {zero}"
+    release = f"refs/tags/v2 {tag} refs/tags/v2 {zero}"
+    for updates in ([branch], [release], [branch, release, f"HEAD {tip} refs/heads/main {sent}"]):
+        contents = push_content(repo, updates, remote_tips=tips)
+        assert {m.term for m in find_matches(contents, ["旧語", "中間語", "初版"])} == {"中間語"}
