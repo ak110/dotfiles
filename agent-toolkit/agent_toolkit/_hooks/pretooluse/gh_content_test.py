@@ -63,3 +63,27 @@ def test_post_argument_roles(args: str, refused: bool, tmp_path: Path, monkeypat
     monkeypatch.setattr(gh_content, "default_repo", lambda _cwd: "")
     monkeypatch.setattr(gh_content, "private_repository", lambda repo, _cwd: repo == "org/hidden")
     assert bool(gh_content.check_posts(f"gh {args}", str(tmp_path))[0]) == refused
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "pr create -f -R DEST -t Qz",
+        "pr create --repo DEST -f -t Qz",
+        "pr review -c -R DEST -b Qz",
+        "pr review -a -R DEST -b Qz",
+        "pr review -r -R DEST -b Qz",
+        "pr merge -r -R DEST -b Qz",
+        "pr close -c Qz --repo DEST",
+        "api -f body=Qz repos/DEST/issues",
+    ],
+)
+@pytest.mark.parametrize(
+    ("default", "dest"), [("org/hidden", "org/public"), ("org/public", "org/hidden"), ("", "org/public"), ("", "org/hidden")]
+)
+def test_option_arity(args: str, default: str, dest: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gh_content, "saved_private_terms", lambda: ("qz",))
+    monkeypatch.setattr(gh_content, "default_repo", lambda _cwd: default)
+    monkeypatch.setattr(gh_content, "private_repository", lambda repo, _cwd: repo == "org/hidden")
+    reason, _ = gh_content.check_posts("gh " + args.replace("DEST", dest), str(tmp_path))
+    assert bool(reason) == (dest == "org/public")

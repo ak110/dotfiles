@@ -70,6 +70,33 @@ def _api_content(args: tuple[str, ...], cwd: CwdResolution) -> Iterator[Content]
                 yield Content(field, text)
 
 
+def _value_flags(positionals: list[str]) -> set[str]:
+    if not positionals:
+        return {"--hostname"}
+    if positionals[0] == "api":
+        return _FIELDS | {
+            "--input",
+            "-H",
+            "--header",
+            "--method",
+            "-X",
+            "--hostname",
+            "--jq",
+            "-q",
+            "--template",
+            "-t",
+            "--cache",
+        }
+    flags = _TEXT_FLAGS | _FILE_FLAGS | {"--target", "--template", "--milestone", "--project"}
+    if positionals[0] == "release":
+        return flags | {"-n", "-t"}
+    if positionals[1:2] in (["review"], ["merge"], ["comment"]):
+        return flags | {"-b", "-t", "-A", "--author-email", "--match-head-commit"}
+    if positionals[1:2] in (["close"], ["reopen"]):
+        return flags | {"-c", "--comment", "--reason", "-r"}
+    return flags | {"-b", "-t", "--base", "--head", "--label", "--assignee", "--reviewer", "-H", "-B", "-l", "-a", "-r"}
+
+
 def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
     # 宛先オプションはコマンド名の前後に置ける。本文などの値は位置引数から除く。  pyfltr: allow-comment
     positionals = []
@@ -87,40 +114,7 @@ def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
             repo = value if sep else next(it, "")
         elif token.startswith("-R"):
             repo = token[2:]
-        elif (
-            not sep
-            and name
-            in (
-                _FIELDS
-                | _TEXT_FLAGS
-                | _FILE_FLAGS
-                | {
-                    "--input",
-                    "-H",
-                    "--header",
-                    "--method",
-                    "-X",
-                    "-b",
-                    "-t",
-                    "-n",
-                    "--comment",
-                    "--hostname",
-                    "--reason",
-                    "--base",
-                    "--head",
-                    "--label",
-                    "--assignee",
-                    "--reviewer",
-                    "--template",
-                    "--target",
-                    "--milestone",
-                    "--project",
-                }
-            )
-            or not sep
-            and name == "-c"
-            and positionals[-1:] in (["close"], ["reopen"])
-        ):
+        elif not sep and name in _value_flags(positionals):
             next(it, None)
     return tuple(positionals), repo
 
