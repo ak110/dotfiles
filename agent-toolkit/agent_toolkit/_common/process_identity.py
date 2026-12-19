@@ -4,7 +4,8 @@ import math
 import pathlib
 import sys
 import uuid
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, NotRequired, TypedDict
 
 import psutil
 
@@ -115,6 +116,12 @@ def parents(process: psutil.Process) -> list[psutil.Process]:
     return found
 
 
+class ProcessPayload(TypedDict):
+    pid: int
+    create_time: float
+    start_id: NotRequired[str]
+
+
 @dataclasses.dataclass(frozen=True, eq=False)
 class ProcessIdentity:
     """互換用の壁時計時刻と、時計補正に依存しない世代識別を保持する。"""
@@ -209,14 +216,14 @@ class ProcessIdentity:
         except psutil.Error, OSError, ValueError:
             return True
 
-    def payload(self, *, legacy: bool = False) -> dict[str, Any]:
-        result: dict[str, Any] = {"pid": self.pid, "create_time": self.create_time}
+    def payload(self, *, legacy: bool = False) -> ProcessPayload:
+        result: ProcessPayload = {"pid": self.pid, "create_time": self.create_time}
         if not legacy and self.start_id is not None:
             result["start_id"] = self.start_id
         return result
 
 
-def recorded_processes(payload: dict[str, Any]) -> tuple[ProcessIdentity, ...]:
+def recorded_processes(payload: Mapping[str, object]) -> tuple[ProcessIdentity, ...]:
     entries = payload.get("processes")
     if not isinstance(entries, list) or not entries:
         return ()

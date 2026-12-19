@@ -113,7 +113,9 @@ def pending_requests(session_id: str) -> list[dict[str, Any]]:
     return [value for value in values.values() if isinstance(value, dict)] if isinstance(values, dict) else []
 
 
-def _remember_use(state: dict, key: str, payload: dict, request: dict, *, source: str, ongoing: bool) -> None:
+def _remember_use(
+    state: dict, key: str, payload: dict, request: dict | operation_approvals.OperationRequest, *, source: str, ongoing: bool
+) -> None:
     pending = state.get(_PENDING)
     if isinstance(pending, dict) and not ongoing:
         pending.pop(key, None)
@@ -303,7 +305,7 @@ def _consume_uwi(
     operation: dict[str, Any],
     reason: str,
     *,
-    expected_request: dict,
+    expected_request: operation_approvals.OperationRequest,
     session: str,
     key: str,
     payload: dict,
@@ -385,7 +387,7 @@ def _consume_uwi(
 
             def remember(
                 state: dict,
-                request_value: dict = request,
+                request_value: dict | operation_approvals.OperationRequest = request,
                 source_name: str = path.name,
                 ongoing: bool = grant_ongoing,
             ) -> dict:

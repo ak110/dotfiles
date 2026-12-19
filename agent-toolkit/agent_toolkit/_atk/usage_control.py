@@ -9,7 +9,7 @@ import subprocess
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NotRequired, cast
 
 import pydantic
 
@@ -548,8 +548,14 @@ def _commit_shared(
     return decision
 
 
+class _DemandForecast(usage_demand.Demand):
+    manual_estimate_with_buffer_usd: NotRequired[float | None]
+    payg_covers_history: NotRequired[bool]
+    suggested_reserve_percent: NotRequired[int | None]
+
+
 def _demand(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> dict[str, Any]:
-    forecast = usage_demand.forecast()
+    forecast: _DemandForecast = {**usage_demand.forecast()}
     wallets = {}
     for engine, status in statuses.items():
         available = status.allowed and not status.requires_shared_authority

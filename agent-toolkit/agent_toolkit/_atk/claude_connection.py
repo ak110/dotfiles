@@ -13,6 +13,7 @@ import dataclasses
 import os
 import pathlib
 from collections.abc import Mapping
+from typing import cast
 
 from agent_toolkit._atk import config_env, config_resolution, config_settings
 from agent_toolkit._atk.config_resolution import connection_order, payg_budget_status
@@ -23,6 +24,7 @@ from agent_toolkit._common import next_action
 AUTH_ENV = settings.AUTH_ENV
 API_KINDS = settings.API_KINDS
 Connection = settings.Connection
+ConnectionKind = settings.ConnectionKind
 clean_environment = settings.clean_environment
 connection_environment = settings.connection_environment
 connection_overrides = settings.connection_overrides
@@ -134,7 +136,7 @@ def configured_connection(kind: str, *, env: Mapping[str, str] | None = None, in
     file, warning = _api_env_file(kind)
     if file is None:
         raise ValueError(warning or f"atk config set claude_{kind}_envで認証を設定してください。")
-    return Connection(kind, file, isolation)
+    return Connection(cast(ConnectionKind, kind), file, isolation)
 
 
 def candidates(
@@ -185,7 +187,7 @@ def candidates(
             if "credits" in api_files:
                 warnings.append(CLI_CREDITS_EXCLUDED)
         elif kind in api_files:
-            connections.append(Connection(kind, api_files[kind], isolation))
+            connections.append(Connection(cast(ConnectionKind, kind), api_files[kind], isolation))
     if not connections and config_resolution.allocation_kinds("claude") != {"payg", "subscription", "credits"}:
         diagnostics.append(config_resolution.ALLOCATION_DENIAL)
     return Candidates(tuple(connections), (*warnings, *diagnostics), tuple(warnings), role)

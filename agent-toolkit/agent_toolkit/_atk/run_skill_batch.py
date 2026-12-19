@@ -9,7 +9,7 @@ import pathlib
 import socket
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from typing import Any
 lazy import argparse
 lazy import collections
@@ -62,6 +62,7 @@ lazy from agent_toolkit._common import (
     session_registry,
     session_review,
     session_review_preparation,
+    session_review_storage,
     skill_modes,
     weekly_work,
 )
@@ -99,7 +100,7 @@ def _failure_entry(failure_key: str, states: frozenset[str]) -> tuple[pathlib.Pa
     return None
 
 
-def _blocked(target: dict[str, Any]) -> bool:
+def _blocked(target: session_review_storage.PendingTarget) -> bool:
     key = target.get("failure_key")
     if not isinstance(key, str) or not key:
         return False
@@ -155,7 +156,7 @@ def _targets(*, manual: bool, attempted: set[str]) -> list[dict[str, Any]]:
             continue
         if run_skill_batch_records.waiting_for_rollout(target):
             continue
-        selected.append(target)
+        selected.append(dict(target))
     return selected if any(not target.get("review_batch") for target in selected) else []
 
 
@@ -215,7 +216,7 @@ def _meta_report_target(*, now: datetime.datetime) -> str:
     return _report_target(targets)[0]
 
 
-def _prepare(target: dict[str, Any]) -> dict[str, Any] | None:
+def _prepare(target: Mapping[str, Any]) -> dict[str, Any] | None:
     if session_activity.review_activity({target["session_id"]}).has_activity:
         return None
     arguments = run_skill_batch_records.prepare_arguments(target)

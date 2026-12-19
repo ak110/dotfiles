@@ -32,7 +32,7 @@ from agent_toolkit._agents_server.state import (
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import delivery_class, display_time, session_registry
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.runtime_identity import distinct_identities
+from agent_toolkit._common.runtime_identity import PublicIdentity, distinct_identities
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = contextvars.ContextVar(
@@ -41,7 +41,7 @@ ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = con
 """呼び出し元が待たずに去った再開と、その要求の番号。配送管理表を再開の終了時に確定するために渡す。  pyfltr: allow-comment"""
 
 
-def observed_session_identity(session_id: str) -> dict[str, str] | None:
+def observed_session_identity(session_id: str) -> PublicIdentity | None:
     found = record_paths.find_session_record(session_id)
     if found is None or len(found.paths) != 1:
         return None
@@ -386,7 +386,7 @@ class ManagerResponses(manager_base.ManagerBase):
         *,
         include_progress: bool = True,
         include_result: bool = True,
-        observed_identity: dict[str, str] | None = None,
+        observed_identity: PublicIdentity | None = None,
         identity_read: bool = False,
     ) -> dict[str, Any]:
         response: dict[str, Any] = session.public_status(include_result=include_result and session.result_available)

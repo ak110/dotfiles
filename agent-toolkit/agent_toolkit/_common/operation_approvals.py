@@ -3,7 +3,27 @@
 import hashlib
 import json
 import re
-from typing import Any, TypeGuard
+from collections.abc import Mapping
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
+
+
+class OperationRequest(TypedDict):
+    request_id: str
+    tool_name: str
+    cwd: str
+    target_repo: str
+    scope: str
+    allow_choice: str
+    tool_input: dict[str, Any]
+    source_session: NotRequired[object]
+
+
+class _Approval(TypedDict):
+    request_hash: str
+    answer_hash: str
+    question_hash: str
+    state: Literal["approved", "invalid", "consumed", "revoked", "superseded"]
+    remaining: NotRequired[str]
 
 
 def fingerprint(value: Any) -> str:
@@ -11,7 +31,7 @@ def fingerprint(value: Any) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def validate_request(value: Any) -> TypeGuard[dict[str, Any]]:
+def validate_request(value: Any) -> TypeGuard[OperationRequest]:
     if not isinstance(value, dict):
         return False
     required = ("request_id", "tool_name", "cwd", "target_repo", "scope", "allow_choice")
@@ -32,11 +52,11 @@ def validate_request(value: Any) -> TypeGuard[dict[str, Any]]:
     return True
 
 
-def request_display(request: dict[str, Any]) -> str:
+def request_display(request: Mapping[str, Any]) -> str:
     return json.dumps(request, sort_keys=True, ensure_ascii=False, allow_nan=False, indent=2)
 
 
-def parse_request(value: Any) -> dict[str, Any] | None:
+def parse_request(value: Any) -> OperationRequest | None:
     if isinstance(value, str):
         try:
             value = json.loads(value)
@@ -45,7 +65,7 @@ def parse_request(value: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) and validate_request(value) else None
 
 
-def operation_limit(request: dict[str, Any]) -> int | None:
+def operation_limit(request: Mapping[str, Any]) -> int | None:
     scope = request.get("scope")
     if scope == "once":
         return 1
@@ -58,7 +78,7 @@ def legacy_request(
     question: str,
     answer: str,
     requests: list[dict[str, Any]],
-) -> dict[str, Any] | None:
+) -> OperationRequest | None:
     if "permission_request" in metadata or "legacy_operation_approval" in metadata:
         return None
     if answer.strip().removesuffix(" (Recommended)") not in {
@@ -82,7 +102,7 @@ def legacy_request(
             or any(f"```{language}\n{value}\n```" in question for language in ("", "sh", "bash", "javascript", "js"))
         )
 
-    matched: dict[str, dict[str, Any]] = {}
+    matched: dict[str, OperationRequest] = {}
     for request in requests:
         if not validate_request(request) or request["scope"] != "once":
             continue
@@ -146,7 +166,7 @@ def bind_answer(metadata: dict[str, Any], question: str, answer: str, *, choices
     ):
         invalidate()
         return
-    approval: dict[str, Any] = {
+    approval: _Approval = {
         "request_hash": fingerprint(request),
         "answer_hash": fingerprint(answer),
         "question_hash": fingerprint(question),
@@ -170,7 +190,7 @@ def bind_answer(metadata: dict[str, Any], question: str, answer: str, *, choices
 
 
 def matches(
-    metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any], *, choices: list[str] | None = None
+    metadata: dict[str, Any], question: str, answer: str, operation: Mapping[str, Any], *, choices: list[str] | None = None
 ) -> bool:
     candidate = dict(metadata)
     bind_answer(candidate, question, answer, choices=choices)
@@ -188,7 +208,7 @@ def matches(
 
 
 def consume(
-    metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any], *, choices: list[str] | None = None
+    metadata: dict[str, Any], question: str, answer: str, operation: Mapping[str, Any], *, choices: list[str] | None = None
 ) -> bool:
     """一致する許可を消費する。呼出側は同じ保存排他内で永続化する。"""
     limit = operation_limit(operation)

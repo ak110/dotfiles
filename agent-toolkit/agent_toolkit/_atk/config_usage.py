@@ -9,7 +9,7 @@ import math
 import pathlib
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
@@ -171,7 +171,7 @@ def update_temporary(
     return changed_deadline
 
 
-def profile_windows(observed: dict[str, Any]) -> list[dict[str, Any]]:
+def profile_windows(observed: Mapping[str, Any]) -> list[dict[str, Any]]:
     profiles = {engine: read_metadata(engine) for engine in ("claude", "codex")}
     result = []
     for window in observed.get("windows", []):
@@ -188,7 +188,7 @@ def profile_windows(observed: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
-def cli_windows(windows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def cli_windows(windows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     display_fields = {"group", "severity", "is_active", "limit_name"}
     return [{key: value for key, value in window.items() if key not in display_fields} for window in windows]
 
@@ -211,8 +211,8 @@ def _cli_metadata(metadata: dict[str, dict[str, Any]]) -> dict[str, dict[str, An
     }
 
 
-def normalized_window(original: dict[str, Any]) -> dict[str, Any]:
-    window = original.copy()
+def normalized_window(original: Mapping[str, Any]) -> dict[str, Any]:
+    window = dict(original)
     kind, scope = window["window_id"], window["scope"]
     if window["engine"] != "claude":
         return window
@@ -270,7 +270,9 @@ def drop_missing_from_report(windows: list[dict[str, Any]], fetch: dict[str, Any
     ]
 
 
-def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def display_windows(
+    windows: Sequence[Mapping[str, Any]], history: Sequence[Mapping[str, Any]] | None = None
+) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for original in windows:
         window = normalized_window(original)
@@ -305,7 +307,7 @@ def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]]
 
 
 def reset_editor_snapshot(
-    windows: list[dict[str, Any]], history: list[dict[str, Any]], state: dict[str, Any]
+    windows: list[dict[str, Any]], history: Sequence[Mapping[str, Any]], state: dict[str, Any]
 ) -> dict[str, Any]:
     claude = read_metadata("claude")
     codex = read_metadata("codex")
@@ -455,7 +457,7 @@ def _display_window(window: dict[str, Any], now: float) -> dict[str, Any]:
     return result
 
 
-def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+def usage_display_snapshot(observed: Mapping[str, Any], state: dict[str, Any]) -> dict[str, Any]:
     profiles = {engine: read_metadata(engine) for engine in USAGE_METADATA_FIELDS}
     # agyは画面が`/api/usage/antigravity`で直接取得して表示するため、観測を重ねない。  # pyfltr: allow-comment
     observed_windows = [window for window in profile_windows(observed) if window["engine"] in USAGE_METADATA_FIELDS]
@@ -615,7 +617,7 @@ def _claude_credit_status() -> str:
     return f"{status}。最後の観測: {_display_weekday_time(observed_at)}"
 
 
-def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
+def _quota_report(observed: Mapping[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
     latest_raw: dict[tuple[str, str, str], dict[str, Any]] = {}
     for original in raw_windows:
         key = _display_key(normalized_window(original))

@@ -110,7 +110,7 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
 
 def claude_quota_block(
     *, model_type: str = "delegate", refresh: Callable[[], bool] | None = None, finishing: bool = False
-) -> tuple[dict[str, Any], usage_forecast.ForecastResult, claude_quota_guard.GuardDecision] | None:
+) -> tuple[usage_forecast.MatchedWindow, usage_forecast.ForecastResult, claude_quota_guard.GuardDecision] | None:
     """サブスクリプションの週次枠で起動を止める根拠を返す。止めなければNone。  pyfltr: allow-comment
 
     古い観測を取り直すのは起動時だけ。

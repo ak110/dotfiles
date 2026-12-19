@@ -122,7 +122,7 @@ def test_credit_shortage_respects_subscription_guard(
 async def test_wait_explains_connections_and_uses_available_payg(tmp_path, monkeypatch, first, allowed):
     from agent_toolkit._agents_server import configured_model, manager
 
-    kinds = ["credits", "subscription"]
+    kinds: list[claude_connection.ConnectionKind] = ["credits", "subscription"]
     if allowed:
         kinds.append("payg")
     choices = claude_connection.Candidates(

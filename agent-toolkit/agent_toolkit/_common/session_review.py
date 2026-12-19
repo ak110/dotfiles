@@ -16,7 +16,7 @@ import pathlib
 import shlex
 import uuid
 from collections.abc import Generator, Iterable, Iterator, Mapping
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, cast
 
 import filelock
 import pydantic
@@ -33,11 +33,13 @@ from agent_toolkit._common import (
     session_launchers,
     session_record_paths,
     session_registry,
+    session_review_storage,
     session_state,
     skill_modes,
     state_paths,
     weekly_work,
 )
+from agent_toolkit._common.session_review_storage import BatchStatus as BatchStatus
 from agent_toolkit._common.session_review_storage import directory as directory
 from agent_toolkit._common.session_review_storage import read as read
 
@@ -115,14 +117,6 @@ class LaunchAttempt(pydantic.BaseModel):
         return LaunchAttempt.model_validate({**self.model_dump(exclude_unset=True), "status": LaunchStatus.NOTIFIED})
 
 
-class BatchStatus(enum.StrEnum):
-    RUNNING = "running"
-    USAGE_LIMIT_PAUSED = "usage-limit-paused"
-    FAILED = "failed"
-    COMPLETED = "completed"
-    RESOLVED = "resolved"
-
-
 class ReviewBatch(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="allow", frozen=True, strict=True)
     status: BatchStatus
@@ -180,7 +174,7 @@ class PendingGeneration(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="allow", frozen=True, strict=True)
     generation: str
     key: str
-    host: Literal["claude", "codex", "opencode"]
+    host: session_review_storage.PendingHost
     session_id: str
     failure_key: str | None = None
     failure_unreported: bool = False
@@ -193,6 +187,9 @@ class PendingGeneration(pydantic.BaseModel):
         if self.key != key(self.host, self.session_id):
             raise ValueError("待ち世代の会話識別子が一致しない")
         return self
+
+    def payload(self) -> session_review_storage.PendingTarget:
+        return cast(session_review_storage.PendingTarget, self.model_dump(mode="json", exclude_unset=True))
 
 
 class TargetGeneration:
@@ -213,7 +210,7 @@ class TargetGeneration:
 
     def register(self, value: dict[str, Any]) -> None:
         self.pending = PendingGeneration.model_validate(value)
-        write(self.pending_path, self.pending.model_dump(mode="json", exclude_unset=True))
+        write(self.pending_path, self.pending.payload())
 
     def fail(self, generation: str, failure_key: str, *, reported: bool, version: str | None = None) -> None:
         """遅れた失敗結果で後続の入力世代を変更しない。"""
@@ -264,11 +261,11 @@ class BatchWriter:
         write(self.path, result)
         return result
 
-    def _active(self) -> dict[str, Any]:
+    def _active(self) -> session_review_storage.ActiveBatch:
         batch = self.load()
         if batch.status in {BatchStatus.COMPLETED, BatchStatus.RESOLVED}:
             raise ValueError("確定済みbatchは更新できない")
-        return batch.model_dump(exclude_unset=True)
+        return cast(session_review_storage.ActiveBatch, batch.model_dump(exclude_unset=True))
 
     def fail(
         self,
@@ -314,12 +311,12 @@ class BatchWriter:
             value = self._active()
             if value["status"] != BatchStatus.FAILED:
                 raise ValueError("失敗していないbatchの失敗報告は確定できない")
-            value = self._save({**value, "report_synced": synced})
-            for target in value["targets"]:
+            saved = self._save({**value, "report_synced": synced})
+            for target in saved["targets"]:
                 TargetGeneration(target["host"], target["session_id"]).fail(
-                    target["generation"], value["failure_key"], reported=synced, version=value.get("failure_version")
+                    target["generation"], saved["failure_key"], reported=synced, version=saved.get("failure_version")
                 )
-            return value
+            return saved
 
     def pause_for_usage_limit(self, resume_at: float, exit_code: int) -> None:
         with locked():
@@ -422,7 +419,7 @@ def key(host: str, session_id: str) -> str:
     return f"{host}-{session_id}"
 
 
-def write(path: pathlib.Path, value: dict[str, Any]) -> None:
+def write(path: pathlib.Path, value: Mapping[str, object]) -> None:
     atomic_file.atomic_write(path, json.dumps(value, ensure_ascii=False) + "\n")
 
 
@@ -435,12 +432,12 @@ def locked(*, timeout: float = 10) -> Generator[None]:
         yield
 
 
-def discard_pending(target: Mapping[str, Any]) -> bool:
+def discard_pending(target: session_review_storage.PendingTarget) -> bool:
     with locked():
         return TargetGeneration(target["host"], target["session_id"]).discard(target["generation"])
 
 
-def failure_version(target: Mapping[str, Any], current: str) -> str:
+def failure_version(target: session_review_storage.PendingTarget, current: str) -> str:
     """失敗時のプラグインバージョンを保存していない旧記録は最初の照会時のバージョンで固定し、後続の登録世代は変更しない。"""
     with locked():
         state = TargetGeneration(target["host"], target["session_id"])
@@ -467,11 +464,8 @@ def failure_reported(failure_key: str, *, reported: bool | None = None) -> bool:
         return True
 
 
-def pending() -> list[dict[str, Any]]:
-    return [
-        PendingGeneration.model_validate(read(path)).model_dump(mode="json", exclude_unset=True)
-        for path in sorted((directory() / "pending").glob("*.json"))
-    ]
+def pending() -> list[session_review_storage.PendingTarget]:
+    return [PendingGeneration.model_validate(read(path)).payload() for path in sorted((directory() / "pending").glob("*.json"))]
 
 
 def auto_start_due(*, now: float) -> bool:
@@ -676,7 +670,7 @@ def scope_records(
     after: pathlib.Path | None = None,
     inherited: pathlib.Path | None = None,
     detached: set[str] | None = None,
-) -> dict[str, Any]:
+) -> session_review_storage.CollectedScope:
     saved = read(after) if after is not None else {}
     previous = saved.get("records", {})
     transferred = dict(saved.get("transferred", {}))
@@ -689,7 +683,7 @@ def scope_records(
     for record_id in detached or ():
         if record_id in previous:
             transferred[record_id] = previous.pop(record_id)
-    records: dict[str, Any] = {}
+    records: dict[str, session_review_storage.RecordedRange] = {}
     for item in collected:
         physical_rows = (
             sorted((*item.records, *item.fork_context), key=lambda row: row.line) if item.fork_context else item.records
@@ -710,7 +704,10 @@ def scope_records(
     if missing:
         raise ValueError(f"前回の子孫記録を再収集できない: {', '.join(sorted(missing))}")
 
-    return {"version": 1, "records": records, **({"transferred": transferred} if transferred else {})}
+    scope: session_review_storage.CollectedScope = {"version": 1, "records": records}
+    if transferred:
+        scope["transferred"] = transferred
+    return scope
 
 
 def _relocated_codex_record(record_id: str, original: pathlib.Path) -> pathlib.Path | None:
@@ -733,7 +730,7 @@ def _relocated_codex_record(record_id: str, original: pathlib.Path) -> pathlib.P
     return matches[0] if len(matches) == 1 else None
 
 
-def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = False) -> dict[str, Any]:
+def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = False) -> session_review_storage.Completion:
     partial = allow_partial_analysis and prepared.get("partial_analysis") is True
     if prepared.get("unconfirmed_scope") and not partial:
         raise ValueError("未確認範囲を含む準備は成功確定できない")
@@ -803,7 +800,7 @@ def complete(prepared: Mapping[str, Any], *, allow_partial_analysis: bool = Fals
     return {"session_id": session_id, "pending_count": len(pending())}
 
 
-def prepare_identity(host: str, session_id: str) -> dict[str, Any]:
+def prepare_identity(host: str, session_id: str) -> session_review_storage.PreparedIdentity:
     with locked():
         state = TargetGeneration(host, session_id)
         return {

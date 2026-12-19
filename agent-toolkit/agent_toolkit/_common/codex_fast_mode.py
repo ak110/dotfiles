@@ -12,7 +12,7 @@ import logging
 import pathlib
 import re
 from collections.abc import Awaitable, Callable, Generator
-from typing import Any, Literal
+from typing import Any, Literal, Never, NotRequired, TypedDict, TypeGuard
 
 import filelock
 
@@ -40,11 +40,43 @@ def allocation_deadline(updated_at: float, next_review_at: float) -> datetime.da
     return deadline
 
 
+type Tier = Literal["priority", "default"]
+type Source = Literal["current", "previous", "unavailable", "legacy", "allocation"]
+
+
+class OutgoingMetadata(TypedDict):
+    provider: str | None
+    tier: Tier
+    explanation: str
+    source: Source
+    observed_at: str | None
+    allowed_until: str | None
+    identity: str | None
+    record_start: bool
+    automatic: bool | None
+
+
+class _Invalidated(TypedDict):
+    at: str
+    workspace: NotRequired[Never]
+
+
+class _CachedDecision(TypedDict):
+    workspace: str
+    until: str
+    at: str
+    tier: Tier
+    explanation: str
+
+
+type _Record = _Invalidated | _CachedDecision
+
+
 @dataclasses.dataclass(frozen=True)
 class FastTier:
-    tier: str
+    tier: Tier
     explanation: str
-    source: Literal["current", "previous", "unavailable", "legacy", "allocation"] = "current"
+    source: Source = "current"
     observed_at: datetime.datetime | None = dataclasses.field(default=None, compare=False, repr=False)
     allowed_until: datetime.datetime | None = dataclasses.field(default=None, compare=False, repr=False)
     identity: str | None = dataclasses.field(default=None, compare=False, repr=False)
@@ -173,7 +205,8 @@ def outgoing_decision(provider: str | None, decision: FastTier, instant: datetim
             if record is not None and _valid_record(record, instant):
                 current_at = datetime.datetime.fromisoformat(record["at"])
                 if current_at > decision.observed_at and (
-                    record.get("tier") != "priority"
+                    "workspace" not in record
+                    or record.get("tier") != "priority"
                     or record.get("workspace") != decision.identity
                     or datetime.datetime.fromisoformat(record["until"]) <= instant
                 ):
@@ -181,7 +214,7 @@ def outgoing_decision(provider: str | None, decision: FastTier, instant: datetim
         yield selected
 
 
-def outgoing_metadata(provider: str | None, decision: FastTier, *, record_start: bool) -> dict[str, Any]:
+def outgoing_metadata(provider: str | None, decision: FastTier, *, record_start: bool) -> OutgoingMetadata:
     return {
         "provider": provider,
         "tier": decision.tier,
@@ -196,7 +229,7 @@ def outgoing_metadata(provider: str | None, decision: FastTier, *, record_start:
 
 
 @contextlib.contextmanager
-def apply_outgoing_metadata(params: dict[str, Any], metadata: dict[str, Any]) -> Generator[None]:
+def apply_outgoing_metadata(params: dict[str, Any], metadata: OutgoingMetadata) -> Generator[None]:
     instant = datetime.datetime.now(datetime.UTC)
     observed, deadline = metadata["observed_at"], metadata["allowed_until"]
     decision = FastTier(
@@ -218,7 +251,7 @@ def apply_outgoing_metadata(params: dict[str, Any], metadata: dict[str, Any]) ->
 
 
 @contextlib.contextmanager
-def apply_legacy_outgoing_metadata(params: dict[str, Any], metadata: dict[str, Any]) -> Generator[None]:
+def apply_legacy_outgoing_metadata(params: dict[str, Any], metadata: OutgoingMetadata) -> Generator[None]:
     if metadata["tier"] == "priority" and metadata["observed_at"] is not None:
         metadata = {
             **metadata,
@@ -263,14 +296,14 @@ def _cache_decision(
 
 
 def _transition(
-    previous: dict[str, Any] | None,
+    previous: _Record | None,
     identity: str | None,
     instant: datetime.datetime,
     decision: FastTier | None,
     deadline: datetime.datetime | None,
     *,
     read_at: datetime.datetime | None = None,
-) -> tuple[dict[str, Any] | None, FastTier | None]:
+) -> tuple[_Record | None, FastTier | None]:
     if previous is not None and not _valid_record(previous, instant):
         previous = None
     if previous is not None and datetime.datetime.fromisoformat(previous["at"]) > instant:
@@ -301,7 +334,7 @@ def _transition(
     )
 
 
-def _valid_record(record: Any, instant: datetime.datetime) -> bool:
+def _valid_record(record: Any, instant: datetime.datetime) -> TypeGuard[_Record]:
     if not isinstance(record, dict):
         return False
     try:

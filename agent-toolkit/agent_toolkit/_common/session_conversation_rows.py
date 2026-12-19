@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import collections
 import re
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple, TypedDict
 
 from agent_toolkit._common import display_time
 
@@ -69,7 +69,12 @@ def _report_identity(text: str) -> str | tuple[str, ...]:
     return _compact_status_lines(stripped)[0]
 
 
-def compact_assistant_reports(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+class CompactionCounts(TypedDict):
+    redundant_assistant_count: int
+    redundant_status_line_count: int
+
+
+def compact_assistant_reports(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], CompactionCounts]:
     reported: dict[str, tuple[str | tuple[str, ...], int]] = {}
     kept: list[dict[str, Any] | None] = []
     omitted = 0
@@ -166,6 +171,9 @@ def main_turns(events: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return turns
 
 
+type _RowKind = Literal["操作", "ユーザー", "アシスタント", "委譲の依頼", "委譲先の発話", "委譲先の経過"]
+
+
 class ConversationRow(NamedTuple):
     prefix: str
     text: str
@@ -173,7 +181,7 @@ class ConversationRow(NamedTuple):
     locator: str
     timestamp: str | None = None
     source_index: int | None = None
-    kind: str = "操作"
+    kind: _RowKind = "操作"
 
 
 _RANK_USER = 0
@@ -232,7 +240,7 @@ def main_turn_rows(events: list[dict[str, Any]], *, compact_calls: int = 0) -> l
                 continue
         if item["kind"] == "utterance":
             user = item.get("role") == "user"
-            kind = "ユーザー" if user else "アシスタント"
+            kind: _RowKind = "ユーザー" if user else "アシスタント"
             prefix = f"- {kind} {display_time.format_display_iso(item.get('timestamp') or '', unknown='時刻なし')} {locator}: "
             rank = _RANK_USER if user else _RANK_ASSISTANT
         else:

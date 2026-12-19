@@ -430,7 +430,7 @@ def _scan_uv_options(
     without_value: frozenset[str],
     *,
     expanded: bool = False,
-) -> tuple[int, str]:
+) -> tuple[int, Literal["terminal", "reached", "unresolved"]]:
     """`uv`のオプション列を走査し、到達位置と走査結果の状態を返す。
 
     解析の前提は「意味を確定できる構文だけを受理する」ことであり、個別のオプション名を事象ごとに追加しない。

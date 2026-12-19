@@ -4,7 +4,7 @@ import contextlib
 import contextvars
 import dataclasses
 from collections.abc import Callable, Generator
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._common.process_identity import ProcessIdentity
 
@@ -14,6 +14,18 @@ class PublicationIdentity:
     owner: ProcessIdentity | None
     server_instance: str | None
     effort_receiver: ProcessIdentity | None
+
+
+type RegistryOperation = Literal[
+    "publish",
+    "claim_resume",
+    "transfer_owner",
+    "release_resume_claim",
+    "release",
+    "record_interrupted_turn",
+    "write_root_alias",
+    "write_host_alias",
+]
 
 
 _IDENTITY: contextvars.ContextVar[PublicationIdentity | None] = contextvars.ContextVar("registry_owner", default=None)
@@ -26,7 +38,7 @@ def identity() -> PublicationIdentity | None:
     return _IDENTITY.get()
 
 
-def forward(operation: str, arguments: dict[str, Any]) -> tuple[bool, Any]:
+def forward(operation: RegistryOperation, arguments: dict[str, Any]) -> tuple[bool, Any]:
     callback = _FORWARD.get()
     return (False, None) if callback is None else callback(operation, arguments)
 

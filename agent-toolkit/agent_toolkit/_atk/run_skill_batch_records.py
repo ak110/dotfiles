@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._common import session_record_paths
 
 
-def _registered_codex_home(target: dict[str, Any]) -> pathlib.Path | None:
+def _registered_codex_home(target: Mapping[str, Any]) -> pathlib.Path | None:
     raw = target.get("transcript_path")
     if target["host"] != "codex" or not isinstance(raw, str):
         return None
@@ -20,7 +21,7 @@ def _registered_codex_home(target: dict[str, Any]) -> pathlib.Path | None:
     return None
 
 
-def lacks_record(target: dict[str, Any]) -> bool:
+def lacks_record(target: Mapping[str, Any]) -> bool:
     if target["host"] not in {"claude", "codex"} or target.get("lane_parent_session_id"):
         return False
     path = target.get("transcript_path")
@@ -42,7 +43,7 @@ def lacks_record(target: dict[str, Any]) -> bool:
     return False
 
 
-def waiting_for_rollout(target: dict[str, Any]) -> bool:
+def waiting_for_rollout(target: Mapping[str, Any]) -> bool:
     return (
         target["host"] == "codex"
         and not target.get("transcript_path")
@@ -50,7 +51,7 @@ def waiting_for_rollout(target: dict[str, Any]) -> bool:
     )
 
 
-def prepare_arguments(target: dict[str, Any]) -> list[str]:
+def prepare_arguments(target: Mapping[str, Any]) -> list[str]:
     arguments = (
         ["--agents-session-id", target["session_id"]]
         if target.get("lane_parent_session_id")

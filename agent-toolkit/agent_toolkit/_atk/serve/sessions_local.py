@@ -331,9 +331,10 @@ def read_local_cost(context: SessionsContext, engine: str, raw_path: str) -> dic
         state_dir=context.state_dir,
         slim=context.state.slim_records,
     )
+    cost = dict(estimated.cost)
     if estimated.reusable:
-        context.state.family_costs.put(pathlib.Path(raw_path), estimated.members, estimated.cost, started_ns)
-    return estimated.cost
+        context.state.family_costs.put(pathlib.Path(raw_path), estimated.members, cost, started_ns)
+    return cost
 
 
 def _preceding_codex_context(path: pathlib.Path, omitted: int) -> dict[str, typing.Any] | None:

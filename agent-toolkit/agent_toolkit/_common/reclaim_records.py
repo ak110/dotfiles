@@ -94,7 +94,7 @@ def save(
     )
 
 
-def _identities(processes: list[psutil.Process]) -> list[dict[str, object]]:
+def _identities(processes: list[psutil.Process]) -> list[process_identity.ProcessPayload]:
     identities = []
     for process in processes:
         with contextlib.suppress(psutil.Error):

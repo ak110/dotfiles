@@ -3,7 +3,8 @@ from __future__ import annotations
 import hashlib
 import math
 import time
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, TypedDict
 
 from agent_toolkit._common import usage_observation, usage_settings
 
@@ -47,14 +48,23 @@ def activity() -> list[int]:
         return [row[0] for row in db.execute("SELECT slot FROM manual_activity WHERE account=? ORDER BY slot", (key,))]
 
 
-def estimate(slots: list[int], history: list[dict[str, Any]], now: float) -> dict[str, Any]:
+class Demand(TypedDict):
+    manual_half_hours_last_day: int
+    observed_at: float | None
+    resets_at: float | None
+    matching_half_hours: int | None
+    manual_window_percent: float | None
+    other_window_percent: float | None
+
+
+def estimate(slots: list[int], history: Sequence[Mapping[str, Any]], now: float) -> Demand:
     """4週分の同じ時間帯を比べる。手動と自動が混ざる区間の消費は手動需要の上側に使う。 pyfltr: allow-comment"""
     latest = history[0] if history else {}
     reset = latest.get("resets_at")
     current = int(now) // _SLOT
     recent = {slot for slot in slots if 0 <= current - slot <= _HISTORY // _SLOT}
     today = sum(current - slot < 86400 // _SLOT for slot in recent)
-    result: dict[str, Any] = {
+    result: Demand = {
         "manual_half_hours_last_day": today,
         "observed_at": latest.get("observed_at"),
         "resets_at": reset,
@@ -103,7 +113,7 @@ def estimate(slots: list[int], history: list[dict[str, Any]], now: float) -> dic
     return result
 
 
-def forecast() -> dict[str, Any]:
+def forecast() -> Demand:
     now = time.time()
     account = usage_settings.read_metadata("claude").get("account")
     history = usage_observation.claude_weekly_history(account, observed_since=now - _HISTORY) if account else []
