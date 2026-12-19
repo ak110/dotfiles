@@ -230,7 +230,13 @@ async def test_start_submit_classifies_observed_dispatch_boundary(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("actionable", "connected", "fixed_reason"), [(True, True, "actionable_error"), (False, False, "unexpected_error")]
+    ("actionable", "connected", "fixed_reason", "thread", "resolution"),
+    [
+        (True, True, "actionable_error", None, "identifier_present=True native_codex=False"),
+        (False, False, "unexpected_error", None, "identifier_present=False native_codex=False"),
+        (True, True, "actionable_error", "fixture-thread", "identifier_present=True native_codex=True"),
+        (False, True, "unexpected_error", "../fixture-invalid", "identifier_present=unconfirmed native_codex=unconfirmed"),
+    ],
 )
 async def test_sync_caller_scope_logs_only_fixed_metadata(
     tmp_path: pathlib.Path,
@@ -239,6 +245,8 @@ async def test_sync_caller_scope_logs_only_fixed_metadata(
     actionable: bool,
     connected: bool,
     fixed_reason: str,
+    thread: str | None,
+    resolution: str,
 ) -> None:
     service = _public_service(tmp_path, monkeypatch)
     detail = f"fixture error {tmp_path / 'private-fixture'}"
@@ -252,8 +260,11 @@ async def test_sync_caller_scope_logs_only_fixed_metadata(
     env = {"UNRELATED_ENV": "fixture-other"}
     if connected:
         env["CLAUDE_CODE_SESSION_ID"] = "fixture-caller"
+        env["CODEX_THREAD_ID"] = "fixture-codex"
     caller = runtime_environment.CallerContext(env, tmp_path, connection_id="fixture-connection" if connected else None)
-    params = CallToolRequestParams(name="start", arguments={"prompt": "fixture-prompt"})
+    params = CallToolRequestParams.model_validate(
+        {"name": "start", "arguments": {"prompt": "fixture-prompt"}, "_meta": {"threadId": thread}}
+    )
     result = await service._call_local(None, params, caller)
     expected = service_session_local.pre_start_failure(error, stage="caller_scope")
     assert result.model_dump() == expected.model_dump()
@@ -263,11 +274,42 @@ async def test_sync_caller_scope_logs_only_fixed_metadata(
     (record,) = [item for item in caplog.records if "stage=caller_scope" in item.getMessage()]
     assert record.levelno == logging.ERROR
     assert record.exc_info is None
-    expected_keys = "CLAUDE_CODE_SESSION_ID" if connected else "-"
+    expected_keys = "CLAUDE_CODE_SESSION_ID,CODEX_THREAD_ID" if connected else "-"
     assert record.getMessage() == (
         "ローカルの起動処理を呼ぶ前に失敗しました: stage=caller_scope tool=start "
         f"reason={fixed_reason} trusted_top_level=unconfirmed connection_present={connected} "
-        f"identity_keys={expected_keys}"
+        f"identity_keys={expected_keys} {resolution}"
     )
+    assert "fixture-" not in caplog.text
     for private in ("fixture-caller", "fixture-other", "fixture-connection", "fixture-prompt", str(tmp_path)):
         assert private not in caplog.text
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_sync_start_rejects_invalid_owner_without_falling_back_to_process_root(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    service = _public_service(tmp_path, monkeypatch)
+    dispatch = AsyncMock()
+    monkeypatch.setattr(mcp_tools.mcp, "_call_registered_tool", dispatch)
+    caller = runtime_environment.CallerContext(
+        {
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+            "ANTIGRAVITY_CONVERSATION_ID": "fixture-conversation",
+            "AGENT_TOOLKIT_OWNER_SESSION": "../fixture-owner",
+        },
+        tmp_path,
+    )
+    params = CallToolRequestParams(name="start", arguments={"prompt": "fixture-prompt"})
+    async with service.managers:
+        with runtime_environment.bind(caller):
+            result = await service._call_local(None, params, caller)
+        assert result.is_error
+        assert "stage=caller_scope (ActionableError)" in result.content[0].text
+        assert "呼出元の会話と状態を所有するrootの組を特定できません" in result.content[0].text
+        assert not service.managers.conversations
+        dispatch.assert_not_awaited()
+    assert "identifier_present=True native_codex=False" in caplog.text
+    assert "fixture-" not in caplog.text
