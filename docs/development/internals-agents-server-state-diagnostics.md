@@ -35,9 +35,10 @@ stdio転送のEOFと、会話を制御するserviceの終了は別々の停止�
 
 ### Claudeの受信中のKeyError
 
-`agents-server.log` の `claude_session_failure` で `error=KeyError` の場合、直前の `claude_key_error_trace` に発生経路のファイル名・関数名・行番号が残る。
-この経路には例外のキー、ソース行、ローカル変数を含めない。
-会話の登録と入出力資源の登録は別なので、どちらが見つからなかったかを発生行で確かめる。
+`agents-server.log` の `claude_session_failure` で `error=KeyError` の場合、先に出力した `claude_key_error_trace` に発生経路のファイル名・関数名・行番号が残る。
+この経路には会話ID、例外のキー、ソース行、ローカル変数を含めない。
+複数世代のログが混在するため、行の順序だけではどの失敗に対応するかを断定できない。
+発生行で参照している辞書を調べ、会話や入出力資源の登録だけでなく、イベントの種別などほかの参照先も確かめる。
 
 ### 稼働中の管理サービスの区間負荷
 

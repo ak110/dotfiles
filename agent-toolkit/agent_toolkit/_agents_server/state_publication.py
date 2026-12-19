@@ -18,11 +18,11 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.state import SessionState
 
 
-def add_lifecycle_listener(listener: Callable[[SessionState, str], None]) -> None:
+def add_lifecycle_listener(listener: Callable[[SessionState, state.LifecycleEvent], None]) -> None:
     state._LIFECYCLE_LISTENERS.add(listener)
 
 
-def remove_lifecycle_listener(listener: Callable[[SessionState, str], None]) -> None:
+def remove_lifecycle_listener(listener: Callable[[SessionState, state.LifecycleEvent], None]) -> None:
     state._LIFECYCLE_LISTENERS.discard(listener)
 
 
@@ -97,7 +97,7 @@ def touch(self: SessionState) -> None:
     else:
         self.retention_deadline = None
     registry_terminal = self.result_available
-    event = None
+    event: state.LifecycleEvent | None = None
     if self.status == "running" and not self._lifecycle_running:
         self._lifecycle_running = True
         event = "start"

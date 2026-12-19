@@ -8,7 +8,7 @@ import functools
 import logging
 import pathlib
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
-from typing import Any, cast
+from typing import cast
 
 from agent_toolkit._agents_server import (
     backends,
@@ -59,8 +59,8 @@ START_RESOURCE_GUARD: contextvars.ContextVar[Callable[[SessionState | None], Awa
 HANDOFF_RESERVE: contextvars.ContextVar[Callable[[str], Awaitable[None]] | None] = contextvars.ContextVar(
     "HANDOFF_RESERVE", default=None
 )
-HANDOFF_FINISH: contextvars.ContextVar[Callable[[dict[str, Any]], Awaitable[None]] | None] = contextvars.ContextVar(
-    "HANDOFF_FINISH", default=None
+HANDOFF_FINISH: contextvars.ContextVar[Callable[[manager_types.HandoffOutcome], Awaitable[None]] | None] = (
+    contextvars.ContextVar("HANDOFF_FINISH", default=None)
 )
 HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
     "HANDOFF_CANDIDATE", default=None
@@ -87,7 +87,7 @@ class NoResolvedCandidates(ActionableError):
 async def _finish_unstarted_handoff(excluded: list[manager_types.ExcludedCandidate] | None = None) -> None:
     if finish := HANDOFF_FINISH.get():
         failure: manager_types.HandoffFailed = {"status": "failed", "excluded_candidates": excluded or []}
-        await finish(dict(failure))
+        await finish(failure)
 
 
 @contextlib.asynccontextmanager
@@ -461,7 +461,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         if finish := HANDOFF_FINISH.get():
             if response["status"] not in {"running", "completed"} and (failed := self.sessions.get(response["session_id"])):
                 await self._backend(failed.engine).release_session(failed)
-            await finish(dict(response))
+            await finish(response)
         return response
 
     async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:

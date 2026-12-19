@@ -8,7 +8,7 @@ import pathlib
 import re
 import sys
 from collections.abc import Generator, Mapping
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import (
     env_values,
@@ -409,7 +409,10 @@ def validate_stage_model_candidates(value: str) -> None:
         )
 
 
-def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
+type ConcurrencySetting = tuple[Literal["absolute", "factor"], float]
+
+
+def parse_agents_concurrency(value: str) -> ConcurrencySetting | None:
     text = value.strip()
     if text == "off":
         return None

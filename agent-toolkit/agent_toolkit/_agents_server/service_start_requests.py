@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
-from agent_toolkit._agents_server import service_types
+from agent_toolkit._agents_server import manager_types, service_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
 from agent_toolkit._agents_server.launch_requests import REJECTED_START_VALUE
@@ -50,7 +50,7 @@ def pre_start_failure(error: Exception, *, stage: str) -> CallToolResult:
     )
 
 
-def handoff_failure_diagnostics(response: service_types.HandoffFailure) -> list[str]:
+def handoff_failure_diagnostics(response: manager_types.HandoffOutcome) -> list[str]:
     return [
         HANDOFF_FAILED,
         *(

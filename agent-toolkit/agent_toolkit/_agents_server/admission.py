@@ -33,7 +33,6 @@ import pathlib
 import time
 import uuid
 from collections.abc import Callable, Generator
-from typing import Literal, cast
 
 import psutil
 
@@ -98,7 +97,7 @@ def resolve_limit(setting: str, cpu_count: int | None = None) -> Limit:
     parsed = config_settings.parse_agents_concurrency(setting)
     if parsed is None:
         return Limit(None, f"{CONFIG_KEY}=off")
-    kind, number = cast(tuple[Literal["absolute", "factor"], float], parsed)
+    kind, number = parsed
     if kind == "absolute":
         return Limit(int(number), f"{CONFIG_KEY}={setting}")
     cpus = cpu_count if cpu_count is not None else (os.cpu_count() or 1)

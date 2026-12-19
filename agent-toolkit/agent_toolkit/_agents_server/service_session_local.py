@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import (
     launch_requests,
     manager_start,
+    manager_types,
     mcp_tools,
     plugin_root,
     service_rpc,
@@ -515,11 +516,10 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                             handoff_record["candidate"] = candidate.session_id
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
-                    async def finish_handoff(raw: dict[str, Any]) -> None:
+                    async def finish_handoff(response: manager_types.HandoffOutcome) -> None:
                         nonlocal handoff_finished, handoff_record
                         assert isinstance(predecessor, str) and handoff_record
-                        response = cast("service_types.HandoffOutcome", raw)
-                        published = response if service_types.published(response) else None
+                        published = response if manager_types.published(response) else None
                         if published is not None or response["status"] == "failed":
                             await run_file_operation(
                                 session_registry.finish_handoff,
@@ -533,7 +533,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                             origin.started_children.add(successor)
                             self.managers.publish_handoff_children(origin, predecessor, successor, prepared)
                             result_data: service_types.StartResult = {
-                                **cast("service_types.StartResult", public_start_response(raw)),
+                                **cast("service_types.StartResult", public_start_response(response)),
                                 "cwd": published["cwd"],
                                 "model_type": published["model_type"],
                             }

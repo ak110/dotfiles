@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Literal, NotRequired, ReadOnly, TypedDict, TypeIs
+from typing import Any, Literal, NotRequired, ReadOnly, TypedDict
 
 
 class Endpoint(TypedDict):
@@ -63,37 +63,6 @@ class GenerationIndex(TypedDict):
     repository_reader_minimum: NotRequired[list[int]]
 
 
-class ExcludedCandidate(TypedDict):
-    engine: str
-    model: str
-    effort: str
-    reason: str
-
-
-class HandoffFailure(TypedDict):
-    status: Literal["failed"]
-    excluded_candidates: NotRequired[list[ExcludedCandidate]]
-
-
-class HandoffSuccess(TypedDict):
-    status: Literal["running", "completed"]
-    session_id: str
-    label: str
-    cwd: str
-    model_type: str
-
-
-class HandoffUnresolved(TypedDict):
-    status: Literal["starting", "interrupted"]
-
-
-type HandoffOutcome = HandoffSuccess | HandoffFailure | HandoffUnresolved
-
-
-def published(response: HandoffOutcome) -> TypeIs[HandoffSuccess]:
-    return response["status"] in {"running", "completed"}
-
-
 class StartIdentity(TypedDict):
     owner: str
     digest: str
@@ -110,7 +79,7 @@ class Pending(StartIdentity):
 class StartResult(TypedDict):
     session_id: str
     cwd: NotRequired[str]
-    model_type: NotRequired[str]
+    model_type: NotRequired[str | None]
     status: NotRequired[Literal["starting", "running", "completed", "failed", "interrupted"]]
 
 

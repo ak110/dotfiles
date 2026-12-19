@@ -8,7 +8,7 @@ import json
 import logging
 import pathlib
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, Literal, cast
+from typing import Any
 
 from agent_toolkit._agents_server import (
     backends,
@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.state import (
+    LifecycleEvent,
     ModelCandidate,
     ResumePrompt,
     SessionResumeState,
@@ -154,9 +155,9 @@ class ManagerBase:
         if self._status_writer is not None:
             await self._status_writer.flush_heartbeat()
 
-    def _cancel_expiry_on_start(self, session: SessionState, event: str) -> None:
+    def _cancel_expiry_on_start(self, session: SessionState, event: LifecycleEvent) -> None:
         """同じsessionで次のturnを始めたら、旧turnの保持期限を取り消す。"""
-        if cast(Literal["start", "terminal"], event) == "start" and self.sessions.get(session.session_id) is session:
+        if event == "start" and self.sessions.get(session.session_id) is session:
             self._cancel_retention_timer(session.session_id)
 
     def _schedule_session_expiry(self, session: SessionState) -> None:
@@ -201,7 +202,7 @@ class ManagerBase:
                 if task.done() and self._resource_release_tasks.get(session_id) is task:
                     del self._resource_release_tasks[session_id]
 
-    def _record_resources(self, session: SessionState, event: str) -> None:
+    def _record_resources(self, session: SessionState, event: LifecycleEvent) -> None:
         if self._status_writer is None or self.sessions.get(session.session_id) is not session:
             return
         task = asyncio.create_task(

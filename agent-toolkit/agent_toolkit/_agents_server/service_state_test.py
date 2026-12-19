@@ -54,6 +54,7 @@ async def test_transfer_retains_control_state_and_creates_new_locks(hold: turn_s
         payg_turn=_VALIDATED_SAMPLES["payg_turn"],
     )
     session.context_deliveries.record(session.context_deliveries.prefix("server", "案内"))
+    session.switched_from_candidates = [{"engine": "codex", "model": None, "effort": None, "reason": "limit"}]
     copied = service_state.restore(json.loads(json.dumps(await service_state.snapshot(session))))
     for field in dataclasses.fields(session):
         if field.name in {"turn_control_lock", "_registration_lock"}:
@@ -339,6 +340,10 @@ def test_every_wire_field_type_has_a_conversion() -> None:
         name, hint = pending.pop()
         for cls in _leaf_types(hint) - seen:
             seen.add(cls)
+            if typing.is_typeddict(cls):
+                pending.append((name, dict))
+                pending.extend((f"{name}.{key}", value) for key, value in typing.get_type_hints(cls).items())
+                continue
             assert cls in converted, f"{name}: {cls.__qualname__}の変換がservice_stateにない"
             if cls in codec._names:
                 # 型検査時だけimportする名前は、再公開しているstateの名前空間で解決する。 pyfltr: allow-comment

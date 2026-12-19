@@ -139,7 +139,10 @@ async def test_generation_move_keeps_background_wait(
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
-def test_missing_resource_diagnostic_keeps_frames_without_key(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.asyncio
+async def test_missing_resource_diagnostic_keeps_frames_without_key(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
     session = SessionState("failed-worker", str(tmp_path), engine="claude")
     try:
         raise KeyError("fixture-generation:private-resource")
