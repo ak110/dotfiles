@@ -14,6 +14,7 @@ import re
 import pytest
 
 from agent_toolkit import atk  # noqa: E402
+from agent_toolkit._atk import output_file
 from agent_toolkit.atk_test import (
     _FIXED_TIMESTAMP,
     _setup_notes,
@@ -93,6 +94,40 @@ class TestGrepBasic:
         assert code == 0
         assert "fb-002.md" in out
         assert _run_wi(["grep", "nonexistent"], tmp_path, capsys)[:2] == (1, "")
+
+    @pytest.mark.parametrize("extra", [0, 1])
+    def test_default_line_budget_counts_utf8_prefix_and_newline(
+        self, extra: int, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        row = "a.md:7:内容"
+        monkeypatch.setattr(output_file, "AUTO_SAVE_THRESHOLD_BYTES", len((row + "\n").encode("utf-8")))
+        _write_awi_file(notes, "a.md", body="内容" + "x" * extra)
+        code, out, _ = _run_wi(["grep", "内容"], tmp_path, capsys)
+        assert code == 0
+        if extra:
+            assert "1件のWIで1行" in out
+            assert "内容" not in out
+        else:
+            assert out == row + "\n"
+
+    def test_broad_default_returns_totals_and_retrieval_for_same_corpus(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        huge = "日" * 50000 + "needle"
+        _write_awi_file(notes, "a.md", body="needle\n" + huge)
+        _write_awi_file(notes, "b.md", body="needle")
+        code, out, _ = _run_wi(["grep", "needle"], tmp_path, capsys)
+        assert code == 0
+        assert "2件のWIで3行" in out
+        assert "--summary-only" in out and "--state=active" in out
+        assert "具体的な検索語" in out and "--state=inbox" in out
+        assert len(out.encode("utf-8")) < 1024 and "needle" not in out
+        assert _run_wi(["grep", "needle", "--state=active"], tmp_path, capsys)[:2] == (
+            0,
+            f"a.md:7:needle\na.md:8:{huge}\nb.md:7:needle\n",
+        )
 
     def test_ignore_case_option_decides_case_sensitivity(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
