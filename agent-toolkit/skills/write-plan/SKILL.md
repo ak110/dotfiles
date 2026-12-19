@@ -85,8 +85,11 @@ frontmatterに`confirm_plan: true`を持つAWIは、詳細化（`atk wi edit --d
   回答で前提・方針・完成条件が変わるときだけ「詳細化」に従って元のAWIの本文を更新する。
   UWIは一覧に載るため実装担当が読み、実行レビューはUWIのユーザーの回答を原文要求として判定する。
 - UWIが元のAWIを持たないときだけ、回答から`atk wi add --detailed --start-processing`で詳細化済みのAWIを作って一覧へ加える。
-  原稿のfrontmatterの`proposal_id`は`answer/<UWIのファイル名>`とし、中断後の再投入では保存済みの1件を使う。
+  原稿のfrontmatterの`proposal_id`は`answer/<UWIのファイル名>`（AWIが複数になる時は`answer/<UWIのファイル名>/<連番>`）とし、中断後の再投入では保存済みのAWIを使う。
   加えたAWIは検査の集合へ含める（レーンでは`wi-processing-list-check`の`--added-wi`、single-laneでは対応表へ加えて`--expected-wi`）。
+  方針は回答で確かめ終えているので`confirm_plan`を付けず、UWIに調査の記録が添付されていれば読んで再調査を省く。
+  記録がユーザーの発言を示していれば、UWIの回答と合わせてAWIの`## ユーザー発言の逐語引用`へ写す（投稿の抜粋は写さない）。
+  UWIと違うリポジトリのAWIは着手も一覧への追加もせず、`--target-repo`でそのリポジトリを指定してinboxへ投入する。
 - 元のAWIが終了済み・回答待ち・別の担当の処理中なら新しいAWIを作らず、process-wiの選定工程の扱いに従う。
 - 回答が独立した新しい作業を明示したときは、元のAWIの状態によらず、manage-wiの回答の遷移の手順で独立したAWIを起草するかを判定する。
 - 作業を伴わない回答（質問への回答だけ、提案を退ける回答）はAWIを加えない。
@@ -115,7 +118,7 @@ frontmatterに`confirm_plan: true`を持つAWIは、詳細化（`atk wi edit --d
 - `atk wi edit --detail`は、印を持たず、`source`が`add-awi-by-user`・`process-user-comments`・`implement`でないAWIへ受け付ける。
   この対象外のAWIで本文の追補や訂正が必要なら、詳細化を繰り返さず通常の編集で扱う。
   起票時の印付けは`agent-toolkit:draft-wi`「投入と取得」に従い、過去のAWIへは一律に適用しない。
-- 新しく保存するAWIの原稿にはfrontmatterの`proposal_id`を付ける（回答から作るAWIは`answer/<UWIのファイル名>`、協調モードの依頼は`implement/<会話の識別子>/<連番>`）。
+- 新しく保存するAWIの原稿にはfrontmatterの`proposal_id`を付ける（回答から作るAWIは「回答済みUWIの扱い」の値、協調モードの依頼は`implement/<会話の識別子>/<連番>`）。
   保存の後に中断しても、同じ原稿を再投入すると`atk wi add`が保存済みの1件を示すため、それを使う。
 - 変更が`agent-basics:formal-verification`「当てるかの判定」の対象に触れるときは、同節で判定し、`形式検証の判定:`の行を、詳細化するWIでは`## 調査結果と判断根拠`へ、詳細化しないWIでは引き継ぎ記録へ行頭から書く。
 

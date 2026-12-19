@@ -247,6 +247,7 @@ process-wi、process-loopのオーケストレーターとその担当、`atk ru
 CLIは自律の起動単位・由来や、現在のprocess-wiまたはrun-skillの記録で対象を判定する。
 `agent_decides`なら保存せず、起草者が既存の認可の範囲で決め、作業の報告があれば「自ら確定した判断」へ書く。
 `ask_user`なら、質問入力の`frontmatter.question_review`へ`status: ask_user`と`reason`（返却の理由）を書いて保存する。
+GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認をユーザーが指定しているため、この役割を起動せず、`status: ask_user`とその旨の`reason`を書いて保存する。
 判定担当が起動できなかったり、有効な判定を受け取れなかったりした時は、既存の`confirm-with-user`で確認が必要な問いだけを残す。
 その問いの`status: unavailable`と判定できなかった理由を記す。
 `handle-permission-denial`で未達とする操作の迂回を、この記録で尋ねない。

@@ -23,6 +23,7 @@ AUTH_FILENAME = "glatasks-auth.json"
 OAUTH_STATE_TTL_SECONDS = 600.0
 REQUEST_TIMEOUT_SECONDS = 30.0
 VALID_TASK_STATUSES = frozenset({"active", "running", "completed", "archived"})
+OPEN_TASK_STATUSES = ("active", "running")
 _PROTOCOL_VERSION = "2025-03-26"
 
 
@@ -438,7 +439,7 @@ def _task_text(task: dict[str, Any]) -> str:
     return f"{title}\n{notes}" if notes else title
 
 
-def list_active_tasks(
+def list_open_tasks(
     base_url: str,
     list_name: str,
     *,
@@ -452,7 +453,7 @@ def list_active_tasks(
     list_id = int(matched["id"])
     tasks_payload = call_mcp_tool(base_url, "tasks.list", {"listId": list_id, "showType": "active"}, client=client)
     tasks = _extract_items(tasks_payload, "data", "tasks")
-    active_tasks = [
+    open_tasks = [
         {
             "id": int(task["id"]),
             "text": _task_text(task),
@@ -461,9 +462,9 @@ def list_active_tasks(
             "kind": str(task.get("kind", "normal")),
         }
         for task in tasks
-        if task.get("status") == "active"
+        if task.get("status") in OPEN_TASK_STATUSES
     ]
-    return {"list_id": list_id, "list_name": list_name, "count": len(active_tasks), "tasks": active_tasks}
+    return {"list_id": list_id, "list_name": list_name, "count": len(open_tasks), "tasks": open_tasks}
 
 
 def update_task_status(
