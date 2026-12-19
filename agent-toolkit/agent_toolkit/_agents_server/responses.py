@@ -32,6 +32,7 @@ from agent_toolkit._agents_server.state import (
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import delivery_class, display_time, session_registry
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.runtime_identity import distinct_identities
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -326,7 +327,8 @@ class ManagerResponses(manager_base.ManagerBase):
         if parsed is None or str(parsed) != session_id.lower():
             return delivery_class.mark(
                 ActionableError(
-                    f"{label} identifier scheme mismatch: {session_id}; expected UUID", next_action=SESSION_ID_NEXT_ACTION
+                    Check.MISTAKE.explain(f"{label} identifier scheme mismatch: {session_id}; expected UUID"),
+                    next_action=SESSION_ID_NEXT_ACTION,
                 ),
                 delivery_class.REJECTED,
             )
@@ -347,7 +349,9 @@ class ManagerResponses(manager_base.ManagerBase):
             )
         return delivery_class.mark(
             ActionableError(
-                f"unknown {label}: {session_id}; no agents_server on this host has a record of this session",
+                Check.MISTAKE.explain(
+                    f"unknown {label}: {session_id}; no agents_server on this host has a record of this session"
+                ),
                 next_action=UNKNOWN_SESSION_NEXT_ACTION,
             ),
             delivery_class.REJECTED,

@@ -52,6 +52,7 @@ from agent_toolkit._common import (
     task_documents,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -98,7 +99,7 @@ def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict
     unknown = sorted(wanted - SUPPORTED_ENGINES)
     if unknown:
         raise ActionableError(
-            f"excluded_enginesに未知のengineがあります: {', '.join(unknown)}",
+            Check.MISTAKE.explain(f"excluded_enginesに未知のengineがあります: {', '.join(unknown)}"),
             next_action=f"excluded_enginesには{', '.join(sorted(SUPPORTED_ENGINES))}のいずれかを渡す",
         )
     try:
@@ -205,17 +206,19 @@ def register_session_tools(
                 handoff_from is not None or (mode or "delegate") not in {"delegate", "task"}
             ):
                 raise ActionableError(
-                    "excluded_enginesとpayg_only_enginesはmode=delegateかmode=taskの新規起動だけで指定できます",
+                    Check.MISTAKE.explain(
+                        "excluded_enginesとpayg_only_enginesはmode=delegateかmode=taskの新規起動だけで指定できます"
+                    ),
                     next_action="引き継ぎと他のmodeではexcluded_enginesとpayg_only_enginesを省く",
                 )
             if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
                 raise ActionableError(
-                    "管理サービスで前任の失敗を確認した引き継ぎだけを再試行できます",
+                    Check.MISTAKE.explain("管理サービスで前任の失敗を確認した引き継ぎだけを再試行できます"),
                     next_action="前任のshowとstart_statusで要求IDとfailedを確認してから、handoff_fromと共に指定する",
                 )
             if handoff_from is not None:
                 if startup_profile is not None:
-                    raise ValueError("引き継ぎでは元のstartup_profileを使うため指定できない")
+                    raise ValueError(Check.MISTAKE.explain("引き継ぎでは元のstartup_profileを使うため指定できない"))
                 launch_requests.validate_handoff_inputs(
                     handoff_from,
                     cwd=cwd,
@@ -252,7 +255,9 @@ def register_session_tools(
                 return handoff
 
             if handoff_record_only:
-                raise ActionableError("handoff_record_onlyにはhandoff_fromが必要です", next_action=HANDOFF_FROM_DESCRIPTION)
+                raise ActionableError(
+                    Check.MISTAKE.explain("handoff_record_onlyにはhandoff_fromが必要です"), next_action=HANDOFF_FROM_DESCRIPTION
+                )
             launch_mode = mode or agents_server_tools.default_start_mode(
                 subagent_md_path=subagent_md_path, prompt=prompt, whole_contract_path=whole_contract_path
             )
@@ -481,7 +486,9 @@ def register_session_tools(
                 raise delivery_class.annotate(
                     delivery_class.mark(
                         ActionableError(
-                            "promptとmessageは同じ本文の別名であり、同時には指定できません。配送していません。",
+                            Check.MISTAKE.explain(
+                                "promptとmessageは同じ本文の別名であり、同時には指定できません。配送していません。"
+                            ),
                             next_action="本文をpromptだけに入れて同じsession_idのsend_messageを再実行する",
                         ),
                         delivery_class.REJECTED,

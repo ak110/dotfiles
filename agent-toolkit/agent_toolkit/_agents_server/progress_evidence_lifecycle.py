@@ -18,6 +18,7 @@ from agent_toolkit._agents_server.progress_history import (
     review_requests,
     review_response_times,
 )
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 
@@ -36,20 +37,20 @@ _UNKNOWN_REFLECTION: Reflection = (None, None, None)
 
 def read_evidence(path: pathlib.Path) -> str:
     if path.is_symlink() or not path.is_file():
-        raise ValueError("点検資料が通常ファイルではない")
+        raise ValueError(Check.MISTAKE.explain("点検資料が通常ファイルではない"))
     with path.open("rb") as stream:
         data = stream.read(MAX_RECORD_BYTES + 1)
     if len(data) > MAX_RECORD_BYTES:
-        raise ValueError("点検資料の読取上限を超えた")
+        raise ValueError(Check.MISTAKE.explain("点検資料の読取上限を超えた"))
     return data.decode("utf-8")
 
 
 def read_owned_evidence(root: pathlib.Path, raw: object) -> str:
     if not isinstance(raw, str):
-        raise ValueError("証拠の参照がない")
+        raise ValueError(Check.MISTAKE.explain("証拠の参照がない"))
     source = pathlib.Path(raw)
     if not source.is_absolute() or not source.resolve().is_relative_to(root.resolve()):
-        raise ValueError("対象一覧が所有する証拠ではない")
+        raise ValueError(Check.OWNER.explain("対象一覧が所有する証拠ではない"))
     return read_evidence(source)
 
 

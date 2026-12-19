@@ -12,6 +12,7 @@ from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import parse_headings
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._review import table_inputs
 
 _REQUIRED_INPUT_LINE_FORMAT = (
@@ -60,7 +61,10 @@ def check_declared_inputs(
     missing = [name for name in declaration.required_for(extra_params) if name not in extra_params]
     if missing:
         raise ActionableError(
-            f"必須入力が欠けています: {', '.join(missing)}; `subagent_md_path`: {task_document}; {_REQUIRED_INPUT_LINE_FORMAT}",
+            Check.MISTAKE.explain(
+                f"必須入力が欠けています: {', '.join(missing)}; "
+                f"`subagent_md_path`: {task_document}; {_REQUIRED_INPUT_LINE_FORMAT}"
+            ),
             next_action=(
                 _input_contract_guidance(task_document) + "欠けた入力名をキーとして`extra_params`へ加え、`start`を再発行する"
             ),
@@ -68,8 +72,10 @@ def check_declared_inputs(
     undeclared = [name for name in extra_params if name not in declaration.accepted]
     if undeclared:
         raise ActionableError(
-            f"`<役割名>.subagent.md`が宣言していない入力です: {', '.join(undeclared)}; "
-            f"受理する入力名: {', '.join(sorted(declaration.accepted))}; `subagent_md_path`: {task_document}。",
+            Check.MISTAKE.explain(
+                f"`<役割名>.subagent.md`が宣言していない入力です: {', '.join(undeclared)}; "
+                f"受理する入力名: {', '.join(sorted(declaration.accepted))}; `subagent_md_path`: {task_document}。"
+            ),
             next_action=(
                 _input_contract_guidance(task_document)
                 + "今回限りの補足を渡す欄は無いため、値を`<役割名>.subagent.md`が宣言した入力へ収めるか、"
@@ -83,7 +89,9 @@ def check_declared_inputs(
         role = extra_params.get("担当種別")
         table = extra_params.get("レビュー指摘管理表")
         if role == "レビュー修正担当" and table is None:
-            raise ActionableError("レビュー指摘管理表がありません", next_action="現在の管理表を指定してstartを再発行する")
+            raise ActionableError(
+                Check.MISTAKE.explain("レビュー指摘管理表がありません"), next_action="現在の管理表を指定してstartを再発行する"
+            )
         if role in ("レビュー修正担当", "CI修正担当") and table is not None:
             for path in input_file_list("レビュー指摘管理表", table):
                 table_inputs.require_repair_decisions(path)
@@ -94,16 +102,22 @@ def input_file_list(name: str, value: str) -> list[pathlib.Path]:
     try:
         items = json.loads(value) if value.lstrip().startswith("[") else [value]
     except json.JSONDecodeError as error:
-        raise ActionableError(f"パス配列入力{name}のJSONを読めません: {value}", next_action=guidance) from error
+        raise ActionableError(
+            Check.MISTAKE.explain(f"パス配列入力{name}のJSONを読めません: {value}"), next_action=guidance
+        ) from error
     if not isinstance(items, list) or not items:
-        raise ActionableError(f"パス配列入力{name}には空でない配列が必要です: {value}", next_action=guidance)
+        raise ActionableError(
+            Check.MISTAKE.explain(f"パス配列入力{name}には空でない配列が必要です: {value}"), next_action=guidance
+        )
     paths: list[pathlib.Path] = []
     for item in items:
         if not isinstance(item, str) or not pathlib.Path(item).is_absolute() or not pathlib.Path(item).is_file():
-            raise ActionableError(f"パス配列入力{name}の要素を受理できません: {item!r}", next_action=guidance)
+            raise ActionableError(
+                Check.MISTAKE.explain(f"パス配列入力{name}の要素を受理できません: {item!r}"), next_action=guidance
+            )
         paths.append(pathlib.Path(item))
     if len(set(paths)) != len(paths):
-        raise ActionableError(f"パス配列入力{name}に重複があります: {value}", next_action=guidance)
+        raise ActionableError(Check.MISTAKE.explain(f"パス配列入力{name}に重複があります: {value}"), next_action=guidance)
     return paths
 
 

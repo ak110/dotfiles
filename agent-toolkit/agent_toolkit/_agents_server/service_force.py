@@ -18,6 +18,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import reclaim_records, registry_index, session_launchers, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.service_context import ServiceManagers
@@ -58,7 +59,7 @@ def _change_launch_fence(state_root: pathlib.Path, identifier: str, token: str, 
             except FileNotFoundError:
                 current = ""
             if _active_launch_fence(current):
-                raise ActionableError("強制停止の処理中です", next_action="先行した停止の結果を確認する")
+                raise ActionableError(Check.OWNER.explain("強制停止の処理中です"), next_action="先行した停止の結果を確認する")
             path.parent.mkdir(parents=True, exist_ok=True)
         if begin:
             owner = session_registry.ProcessIdentity.of(os.getpid())
@@ -219,7 +220,8 @@ def _force_target(name: str, arguments: dict[str, Any]) -> str | None:
         or not isinstance(arguments.get("stop", False), bool)
     ):
         raise ActionableError(
-            "強制停止の引数が不正のため未配送です", next_action="session_id、timeout、stopの型と値を確認して送り直す"
+            Check.MISTAKE.explain("強制停止の引数が不正のため未配送です"),
+            next_action="session_id、timeout、stopの型と値を確認して送り直す",
         )
     return identifier
 
@@ -237,7 +239,9 @@ class ServiceForceControl:
         def read_unfenced() -> dict[str, str]:
             epoch = _launch_fence(self.directory.parent.parent, identifier)
             if any(_active_launch_fence(value) for value in epoch.values()):
-                raise ActionableError("委譲経路の強制停止中のため要求は未配送です", next_action="停止結果を確認する")
+                raise ActionableError(
+                    Check.OWNER.explain("委譲経路の強制停止中のため要求は未配送です"), next_action="停止結果を確認する"
+                )
             return epoch
 
         return await run_file_operation(read_unfenced)
@@ -277,7 +281,7 @@ class ServiceForceControl:
                     return
             break
         raise ActionableError(
-            f"下位session {identifier} の所有または停止を確認できません",
+            Check.OWNER.explain(f"下位session {identifier} の所有または停止を確認できません"),
             next_action="管理サービスの登録簿を照会し、所有を確認してから再試行する",
         )
 
@@ -322,7 +326,7 @@ class ServiceForceControl:
                 unconfirmed_launcher is not None and identifier not in children.get(unconfirmed_launcher, ())
             ):
                 raise ActionableError(
-                    f"session {identifier} の起動元を確認できないため、下位session は未停止です",
+                    Check.OWNER.explain(f"session {identifier} の起動元を確認できないため、下位session は未停止です"),
                     next_action="元の委譲元会話から強制停止を再試行する",
                 )
             current_failures = [failure for failure in failures if attempts & failure.attempts]

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-# 移譲元のbackendとmanagerが持つ実行資源を、同じsessionの境界で操作する。
 import asyncio
 import dataclasses
 import uuid
 from typing import Any
 
 from agent_toolkit._agents_server import service_io, service_state, service_turns
+
+# 移譲元のbackendとmanagerが持つ実行資源を、同じsessionの境界で操作する。
+from agent_toolkit._common.rejection import Check
 
 
 @dataclasses.dataclass
@@ -62,7 +64,7 @@ class MoveSource:
             assert runtime is not None
             resource = service_io.Resource.attach(runtime, self.descriptor)
             if not await resource.operation("transfer", expected_owner=runtime.owner, new_owner=runtime.owner):
-                raise PermissionError("旧生I/Oの制御所有を確認できません")
+                raise PermissionError(Check.OWNER.explain("旧生I/Oの制御所有を確認できません"))
         elif self.session.engine == "codex" and self.client is not None and self.client.transferred:
             await self.client.resume()
 

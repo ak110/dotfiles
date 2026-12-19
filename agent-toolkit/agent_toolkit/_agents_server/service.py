@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# service内の協調役として、既存MCP定義とManagerの内部状態を一体で管理する。
 import asyncio
 import contextlib
 import dataclasses
@@ -60,6 +59,9 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.next_action import with_next_action
+
+# service内の協調役として、既存MCP定義とManagerの内部状態を一体で管理する。
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _MESSAGE = TypeAdapter(JSONRPCMessage)
@@ -236,7 +238,7 @@ async def serve_peer(
         peer_state.redirect_supported = hello.get("forwarder_protocol") == service_wire.FORWARDER_PROTOCOL
         caller_directory = await run_file_operation(service_transport.namespace, caller)
         if caller_directory.resolve() != directory.resolve():
-            raise PermissionError("異なる状態領域の要求を同じ管理サービスへ渡せません")
+            raise PermissionError(Check.OWNER.explain("異なる状態領域の要求を同じ管理サービスへ渡せません"))
         with runtime_environment.bind(caller):
             await owned.call(service_transport.send, service_wire.READY)
             peer_state.pending.discard("handshake")
@@ -767,11 +769,11 @@ def _finished(task: asyncio.Task[None], tasks: set[asyncio.Task[None]]) -> None:
 def main() -> int:
     """内部起動の状態領域・世代だけを受け取り、設定や認証値を保存しない。"""
     if len(sys.argv) != 3:
-        raise ValueError("管理サービスの内部起動には状態領域と世代が必要")
+        raise ValueError(Check.MISTAKE.explain("管理サービスの内部起動には状態領域と世代が必要"))
     directory = pathlib.Path(sys.argv[1])
     generation = sys.argv[2]
     if not directory.is_absolute() or directory.parent.name != "services":
-        raise ValueError("管理サービスには絶対パスの状態領域が必要")
+        raise ValueError(Check.MISTAKE.explain("管理サービスには絶対パスの状態領域が必要"))
 
     root = pathlib.Path(__file__).resolve().parents[2]
     if (root.parent / ".agent-toolkit-plugin-root.json").is_file():

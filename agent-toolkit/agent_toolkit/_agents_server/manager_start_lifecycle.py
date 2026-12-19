@@ -48,6 +48,7 @@ from agent_toolkit._common import (
     usage_settings,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
@@ -194,7 +195,9 @@ async def check_model_override(
     next_action = "該当する工程名で起動し直す。taskではmodel_typeを省略できる。"
     if reason == "user_instruction":
         if len(model_type.splitlines()) != 1 or "\r" in model_type or "\n" in model_type:
-            raise ActionableError("モデルの指定は1行で渡す。委譲先は起動していない。", next_action=next_action)
+            raise ActionableError(
+                Check.MISTAKE.explain("モデルの指定は1行で渡す。委譲先は起動していない。"), next_action=next_action
+            )
     elif reason == "fallback_failure":
         known_phase = default_type or fallback_phase
         phase = evidence.removeprefix("phase:") if evidence and evidence.startswith("phase:") else None
@@ -206,13 +209,17 @@ async def check_model_override(
             or not await manager.has_weekly_limit_for_all(phase, launch_kind, launch)
         ):
             raise ActionableError(
-                "工程設定の全候補に、今回の起動区分に対応する週間上限を確認できない。委譲先は起動していない。",
+                Check.AUTHORITY.explain(
+                    "工程設定の全候補に、今回の起動区分に対応する週間上限を確認できない。委譲先は起動していない。"
+                ),
                 next_action=next_action + "設定内の継続手段を使う。",
             )
     else:
         hint = await run_file_operation(_configured_selection_hint, default_type, launch_kind)
         raise ActionableError(
-            "候補外の起動には、ユーザー指定または全候補の週間上限を示すmodel_overrideが必要です。委譲先は起動していない。",
+            Check.AUTHORITY.explain(
+                "候補外の起動には、ユーザー指定または全候補の週間上限を示すmodel_overrideが必要です。委譲先は起動していない。"
+            ),
             next_action=next_action + hint + "ユーザーが明示した場合だけmodel_override=user_instructionを渡す。",
         )
     return [
@@ -305,7 +312,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
             candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
             if not candidates:
                 raise ActionableError(
-                    f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。",
+                    Check.AUTHORITY.explain(f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。"),
                     next_action=f"{limit.engine} のモデル候補を指定する",
                 )
         preferred = candidates[0] if candidates else None
@@ -353,7 +360,9 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         assert predecessor.model_type is not None
         if instruction is not None and predecessor.launch_kind == "shell":
             raise StartInputError(
-                "コマンド実行の前任の引き継ぎには追加の指示を渡せません。後任の起動本文は前任のコマンドです。",
+                Check.MISTAKE.explain(
+                    "コマンド実行の前任の引き継ぎには追加の指示を渡せません。後任の起動本文は前任のコマンドです。"
+                ),
                 next_action="`prompt`を省いて引き継ぐか、別のコマンドは`mode=shell`の新規起動で実行する",
             )
         if cwd is None:
