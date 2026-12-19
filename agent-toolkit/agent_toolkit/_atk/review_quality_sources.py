@@ -12,6 +12,7 @@ from typing import Any
 
 from agent_toolkit._atk.wi import frontmatter, sections
 from agent_toolkit._common import json_lines, review_quality, session_review, skill_modes
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 
@@ -46,7 +47,7 @@ def reports(notes: pathlib.Path) -> list[review_quality.QualityBatch]:
             continue
         batch = review_quality.QualityBatch.model_validate_json(git.output(["show", f"{head}:{name}"], notes))
         if batch.id != metadata.get("run_skill_run_id"):
-            raise ValueError(f"品質の添付の実行IDが、報告用UWIと一致しない: {wi}")
+            raise ValueError(Check.MISTAKE.explain(f"品質の添付の実行IDが、報告用UWIと一致しない: {wi}"))
         found.append(batch)
     return found
 
@@ -161,7 +162,7 @@ def _reviewed_revision(batches: list[review_quality.QualityBatch], notes: pathli
         if result.returncode == 0:
             return rev
         if result.returncode != 1:
-            raise ValueError("品質報告が記録したWIの観測位置を検証できない")
+            raise ValueError(Check.MISTAKE.explain("品質報告が記録したWIの観測位置を検証できない"))
     return None
 
 

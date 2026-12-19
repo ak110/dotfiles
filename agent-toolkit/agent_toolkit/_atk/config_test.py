@@ -258,6 +258,7 @@ class TestConfigGet:
         captured = capsys.readouterr()
         assert not captured.out
         assert "execute_model" in captured.err
+        assert "うっかり防止" in captured.err and "自分で進めて" in captured.err
 
     def test_get_known_and_unknown_keys_is_atomic(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         assert _main(tmp_path, "config", "get", "config_dir", "no-such-key", "data_dir") == 2

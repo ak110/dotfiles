@@ -159,7 +159,7 @@ def run_locked(
     resume_cli = record is not None and (not record.launch_deferred or record.session_id is not None)
     notes: pathlib.Path | None = getattr(args, "isolated_private_notes", None)
     if record is not None and record.isolated_private_notes != notes:
-        raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
+        raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
     remaining = float(args.timeout)
     scope = skill_modes.invocation_scope(args.skill, args.args)
     requires_weekly_result = scope in weekly_work.REQUIRED_RESULT_SCOPES
@@ -361,14 +361,14 @@ def run_locked(
         if notes is not None:
             run_skill_isolation.validate_queue(notes)
             if record is not None and _run_state.load(run_id).isolated_private_notes != notes:
-                raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
+                raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
         try:
             if orchestrator == "claude" and connection is not None:
                 connection = _connection.apply_current_settings(connection, role="orchestrate", env=env, cli=True)
             elif orchestrator == "codex" and codex_connection.outside_order(
                 provider, "orchestrate", subscription_provider=codex_connection.subscription_provider_for(provider)
             ):
-                raise ValueError(config_resolution.ALLOCATION_DENIAL)
+                raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
         except ValueError as error:
             args.batch_failure = f"connection-{orchestrator}: {error}"
             log_line(log, f"終了状態: {orchestrator}の接続を使えないため起動しなかった（{error}）")
@@ -552,7 +552,7 @@ def run_locked(
         if notes is not None:
             record = _run_state.load(run_id)
             if record.isolated_private_notes != notes:
-                raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
+                raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
         alternatives = (
             tuple(
                 item

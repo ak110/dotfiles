@@ -127,7 +127,7 @@ def continuation_prompt(
             raise ValueError(Check.MISTAKE.explain(f"instructionに説明行が混在しています: {instruction}"))
         params = dict(extra_params or {}) if instruction is not None else task_documents.parse_named_inputs(lines[1:])
     except ValueError as error:
-        raise ActionableError(str(error), next_action="最小の再実行形: " + minimal_form) from error
+        raise ActionableError(Check.MISTAKE.explain(str(error)), next_action="最小の再実行形: " + minimal_form) from error
     missing = [name for name in contract.required if not params.get(name)]
     undeclared = [name for name in params if name not in contract.accepted]
     minimal = {name: params.get(name, f"<{name}>") for name in contract.required}
@@ -150,7 +150,7 @@ def continuation_prompt(
                 name: json.dumps([f"<{name}の実在するファイルの絶対パス>"], ensure_ascii=False),
             }
             raise ActionableError(
-                str(error),
+                Check.MISTAKE.explain(str(error)),
                 next_action="実在するファイルの絶対パス1件か、重複の無いその非空JSON配列を渡す。最小の再実行形: "
                 + json.dumps({"instruction": contract.instruction, "extra_params": corrected}, ensure_ascii=False),
             ) from error

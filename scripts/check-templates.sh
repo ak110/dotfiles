@@ -86,4 +86,7 @@ for file in "$@"; do
     esac
 done
 
+if [ "$fail" -ne 0 ]; then
+    cat "$(dirname "${BASH_SOURCE[0]}")/mistake_notice.txt" >&2
+fi
 exit $fail

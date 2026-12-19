@@ -430,14 +430,18 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
                     break
             if research_repo is None:
                 if work_dir is None or not targets:
-                    raise ValueError("外部情報の調査には `atk config repos` で登録したGit作業ツリーが必要")
+                    raise ValueError(
+                        Check.MISTAKE.explain("外部情報の調査には `atk config repos` で登録したGit作業ツリーが必要")
+                    )
                 research_repo = next(iter(targets))
         if work_dir is None:
             source = repo.resolve_repo_id_or_raise(research_repo or _plugin_repository())
             registered = config_settings.repository_settings(check_paths=False).get(source)
             if registered is None or not (work_dir := pathlib.Path(registered["path"])).is_dir():
                 if definition.failure_policy == "sync-before-start":
-                    raise ValueError(f"{definition.title}のGit作業ツリーを `atk config repos` で登録する: {source}")
+                    raise ValueError(
+                        Check.MISTAKE.explain(f"{definition.title}のGit作業ツリーを `atk config repos` で登録する: {source}")
+                    )
                 work_dir = PLUGIN_ROOT
         stage = "queue"
         args.target_repo = report_target = (

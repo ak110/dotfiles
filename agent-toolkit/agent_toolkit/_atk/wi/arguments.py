@@ -2,6 +2,7 @@ import argparse
 import pathlib
 from typing import Any
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
@@ -14,11 +15,11 @@ def _source_filter_type(value: str) -> str:
     remainder = value[1:] if value.startswith("!") else value
     if not remainder:
         raise _cli_support.argument_type_error(
-            "空文字列は指定できません", "空でない投入元識別子を指定する（例: --source=session-review）"
+            Check.MISTAKE.explain("空文字列は指定できません"), "空でない投入元識別子を指定する（例: --source=session-review）"
         )
     if value.startswith("!") and remainder in _wi_filters.SOURCE_CATEGORIES:
         raise _cli_support.argument_type_error(
-            f"`{value}`は指定できません（{remainder}は分類の予約語で否定できない）",
+            Check.MISTAKE.explain(f"`{value}`は指定できません（{remainder}は分類の予約語で否定できない）"),
             "人が書いた項目は--source=human、エージェントが起票した項目は--source=agentで指定する",
         )
     return value
@@ -76,7 +77,7 @@ def _absolute_note_path(raw_path: str) -> pathlib.Path:
     path = pathlib.Path(raw_path)
     if not path.is_absolute():
         raise _cli_support.argument_type_error(
-            f"--note-fileが絶対パスではない: {raw_path}", "--note-fileには絶対パスを指定する"
+            Check.MISTAKE.explain(f"--note-fileが絶対パスではない: {raw_path}"), "--note-fileには絶対パスを指定する"
         )
     return path
 

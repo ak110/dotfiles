@@ -41,6 +41,7 @@ import tempfile
 from agent_toolkit._agents_server import direct_launch_quota
 from agent_toolkit._common import process_tree, session_review, subject_write_guard
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.rejection import Check
 
 HARNESS = pathlib.Path(__file__).resolve().parent
 REPO = HARNESS.parents[3]
@@ -174,7 +175,7 @@ class QuotaBlocked(RuntimeError):
 def check_quota(host: str) -> None:
     reason = direct_launch_quota.blocked_reason(host)
     if reason is not None:
-        raise QuotaBlocked(f"利用枠の保護により{host}を起動しない: {reason}")
+        raise QuotaBlocked(Check.AUTHORITY.explain(f"利用枠の保護により{host}を起動しない: {reason}"))
 
 
 def record_meta(meta: dict[str, object], work: pathlib.Path, out: pathlib.Path, meta_path: pathlib.Path) -> dict[str, object]:
@@ -353,7 +354,7 @@ def main() -> None:
             print(json.dumps(grade_release(pathlib.Path(record)), ensure_ascii=False))
         return
     if a.out is None:
-        ap.error("--out が必要")
+        ap.error(Check.MISTAKE.explain("--out が必要"))
     try:
         check_quota(a.host)
     except QuotaBlocked as error:

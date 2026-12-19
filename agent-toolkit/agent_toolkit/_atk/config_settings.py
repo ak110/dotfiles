@@ -22,6 +22,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_repositories, config_secret_readers
 
 CONFIG_FILENAME = "config.json"
@@ -246,7 +247,7 @@ def load_config_strict() -> dict[str, Any]:
         ) from error
     if not isinstance(data, dict):
         raise _next_action.ActionableError(
-            f"設定ファイル{path}がJSONのobjectではない",
+            Check.MISTAKE.explain(f"設定ファイル{path}がJSONのobjectではない"),
             next_action=f"{path}をJSONのobjectへ直して再実行する",
         )
     try:
@@ -306,10 +307,10 @@ def shared_storage_path() -> pathlib.Path | None:
 def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
     try:
         if path.is_symlink():
-            raise ValueError("シンボリックリンクは使えません")
+            raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            raise ValueError("共有する設定キーだけをJSON objectで指定してください")
+            raise ValueError(Check.MISTAKE.explain("共有する設定キーだけをJSON objectで指定してください"))
         data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
         # 工程別モデルの保存値は編集できないため、読めない値で共有設定を止めず参考から外す。  pyfltr: allow-comment
         for key in MODEL_DEFAULTS.keys() & data.keys():
@@ -319,7 +320,7 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
                 del data[key]
         for key, value in data.items():
             if not isinstance(value, str):
-                raise ValueError(f"{key}は文字列で指定してください")
+                raise ValueError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"))
             if key == "repositories":
                 config_repositories.parse_shared(value)
             else:
@@ -397,8 +398,10 @@ def validate_stage_model_candidates(value: str) -> None:
         for candidate in candidates
     ):
         raise ValueError(
-            "受理可能書式: <claude|codex|agy>:<model>[/<effort>]、"
-            "opencode:<provider>/<model>[@<effort>]（複数候補はASCIIカンマ区切り）"
+            Check.MISTAKE.explain(
+                "受理可能書式: <claude|codex|agy>:<model>[/<effort>]、"
+                "opencode:<provider>/<model>[@<effort>]（複数候補はASCIIカンマ区切り）"
+            )
         )
 
 
@@ -409,11 +412,11 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
     if text.endswith("x"):
         factor = float(text[:-1])
         if not math.isfinite(factor) or factor <= 0:
-            raise ValueError("係数は正の数で指定する")
+            raise ValueError(Check.MISTAKE.explain("係数は正の数で指定する"))
         return "factor", factor
     if text.isdecimal() and int(text) >= 1:
         return "absolute", float(int(text))
-    raise ValueError("受理可能書式: 論理CPU数への係数（例: 1.5x）、1以上の整数（絶対値）、off（無効化）")
+    raise ValueError(Check.MISTAKE.explain("受理可能書式: 論理CPU数への係数（例: 1.5x）、1以上の整数（絶対値）、off（無効化）"))
 
 
 SETTING_CHOICES = {
@@ -533,16 +536,16 @@ def setting_description(key: str) -> str:
 def parse_ops_sources(value: str) -> list[dict[str, Any]]:
     sources = json.loads(value)
     if not isinstance(sources, list):
-        raise ValueError(setting_format("ops_sources"))
+        raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
     names = {"process-loop", "serve", "agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json"}
     for source in sources:
         if not isinstance(source, dict) or set(source) != {"name", "repo", "argv"}:
-            raise ValueError(setting_format("ops_sources"))
+            raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
         name, repo, argv = source["name"], source["repo"], source["argv"]
         if not isinstance(name, str) or not name.strip() or name in names or not isinstance(repo, str) or not repo.strip():
-            raise ValueError(setting_format("ops_sources"))
+            raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
         if not isinstance(argv, list) or not argv or any(not isinstance(s, str) or not s or "\0" in s for s in argv):
-            raise ValueError(setting_format("ops_sources"))
+            raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
         names.add(name)
     return sources
 
@@ -550,7 +553,7 @@ def parse_ops_sources(value: str) -> list[dict[str, Any]]:
 def parse_progress_report_argv(value: str) -> tuple[str, ...]:
     args = json.loads(value)
     if not isinstance(args, list) or any(not isinstance(arg, str) or not arg.strip() or "\0" in arg for arg in args):
-        raise ValueError(setting_format("progress_report_argv"))
+        raise ValueError(Check.MISTAKE.explain(setting_format("progress_report_argv")))
     return tuple(args)
 
 
@@ -571,9 +574,9 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
     try:
         table = json.loads(value)
     except json.JSONDecodeError as error:
-        raise ValueError(f"JSONとして読めない: {error}") from error
+        raise ValueError(Check.MISTAKE.explain(f"JSONとして読めない: {error}")) from error
     if not isinstance(table, dict):
-        raise ValueError(setting_format("account_settings"))
+        raise ValueError(Check.MISTAKE.explain(setting_format("account_settings")))
     parsed: dict[str, dict[str, str]] = {}
     for account, row in table.items():
         engine, separator, identifier = account.partition(":")
@@ -581,18 +584,20 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
             parsed[account] = dict(row)
             continue
         if engine not in ACCOUNT_SETTING_KEYS or not separator or account_identifier(engine, identifier) is None:
-            raise ValueError(f"アカウントの行のキーが不正である: {account}（codex:<識別子>で指定する）")
+            raise ValueError(Check.MISTAKE.explain(f"アカウントの行のキーが不正である: {account}（codex:<識別子>で指定する）"))
         if not isinstance(row, dict):
-            raise ValueError(f"{account}の行はJSONオブジェクトで指定する")
+            raise ValueError(Check.MISTAKE.explain(f"{account}の行はJSONオブジェクトで指定する"))
         for key, setting in row.items():
             if keep_unknown and key not in ACCOUNT_SETTING_ENGINE:
                 continue
             if key not in ACCOUNT_SETTING_KEYS[engine]:
                 raise ValueError(
-                    f"{account}の行に置けないキーである: {key}（{', '.join(ACCOUNT_SETTING_KEYS[engine])}だけを置ける）"
+                    Check.MISTAKE.explain(
+                        f"{account}の行に置けないキーである: {key}（{', '.join(ACCOUNT_SETTING_KEYS[engine])}だけを置ける）"
+                    )
                 )
             if not isinstance(setting, str):
-                raise ValueError(f"{account}の{key}は文字列で指定する")
+                raise ValueError(Check.MISTAKE.explain(f"{account}の{key}は文字列で指定する"))
             validate_mutable_setting(key, setting)
         if row:
             parsed[account] = dict(row)
@@ -607,12 +612,12 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
             or value.startswith(env_values.OBFUSCATED_PREFIX)
             or any(char.isspace() or not char.isprintable() for char in value)
         ):
-            raise ValueError("Gemini APIキーは新しいキー1つ、または削除する場合は空欄を指定してください")
+            raise ValueError(Check.MISTAKE.explain("Gemini APIキーは新しいキー1つ、または削除する場合は空欄を指定してください"))
     elif key in env_values.SETTING_FILES:
         env_values.parse(value)
     elif key in SETTING_CHOICES:
         if value not in SETTING_CHOICES[key]:
-            raise ValueError(f"受理可能値: {setting_format(key)}")
+            raise ValueError(Check.MISTAKE.explain(f"受理可能値: {setting_format(key)}"))
     elif key in PAYG_BUDGET_KEYS:
         payg_budget.parse_budget(value)
     elif key in PAYG_ACCOUNT_KEYS:
@@ -621,13 +626,15 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         parse_account_settings(value, keep_unknown=stored)
     elif key in PROVIDER_KEYS:
         if any(char.isspace() or char == "," for char in value):
-            raise ValueError("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
+            raise ValueError(
+                Check.MISTAKE.explain("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
+            )
     elif key == "serve_host":
         if not value.strip():
-            raise ValueError("待受ホストを空でない文字列で指定する")
+            raise ValueError(Check.MISTAKE.explain("待受ホストを空でない文字列で指定する"))
     elif key == "serve_port":
         if not value.isdecimal() or not 1 <= int(value) <= 65535:
-            raise ValueError("1から65535までの整数で指定する")
+            raise ValueError(Check.MISTAKE.explain("1から65535までの整数で指定する"))
     elif key in SERVE_HOSTS_KEYS:
         parse_remote_hosts(value)
     elif key == "repositories":
@@ -636,13 +643,13 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         parse_agents_concurrency(value)
     elif key == "glatasks_url":
         if value and not re.fullmatch(r"https?://\S+", value.strip()):
-            raise ValueError("http://またはhttps://で始まるURL、または空欄を指定する")
+            raise ValueError(Check.MISTAKE.explain("http://またはhttps://で始まるURL、または空欄を指定する"))
     elif key == "glatasks_list_name":
         if "\n" in value or "\r" in value:
-            raise ValueError("改行を含まないリスト名、または空欄を指定する")
+            raise ValueError(Check.MISTAKE.explain("改行を含まないリスト名、または空欄を指定する"))
     elif key == "progress_report_minutes":
         if not value.isascii() or not value.isdecimal():
-            raise ValueError(setting_format(key))
+            raise ValueError(Check.MISTAKE.explain(setting_format(key)))
         int(value)
     elif key == "ops_sources":
         parse_ops_sources(value)
@@ -654,7 +661,9 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
     elif key in MODEL_DEFAULTS:
         validate_stage_model_candidates(value)
         if key == "orchestrate_model" and any(candidate.startswith("opencode:") for candidate in value.split(",")):
-            raise ValueError(f"受理可能書式: {key}はclaude、codex、agyの候補だけをASCIIカンマ区切りで指定する")
+            raise ValueError(
+                Check.MISTAKE.explain(f"受理可能書式: {key}はclaude、codex、agyの候補だけをASCIIカンマ区切りで指定する")
+            )
     else:
         validate_stage_model_candidates(value)
 
@@ -690,7 +699,7 @@ def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | Non
                 continue
             location = config_repositories.locate(pathlib.Path(item["path"]))
             if location is None:
-                raise ValueError(f"登録先のGit作業ツリーを解決できない: {item['path']}")
+                raise ValueError(Check.MISTAKE.explain(f"登録先のGit作業ツリーを解決できない: {item['path']}"))
             branches = config_repositories.branch_settings(item)
             if branches is None:
                 result.append(ConfiguredRepository(repo_id, location.worktree, location.common_dir))
@@ -718,7 +727,9 @@ def repository_settings(*, check_paths: bool = True, read_only: bool = False) ->
             if item["process_loop"] and item.get("path"):
                 location = config_repositories.locate(pathlib.Path(item["path"]))
                 if location is None or location.repo_id != repo_id:
-                    raise ValueError(f"{repo_id}のprocess-loop対象には同じrepositoryの実在するworktreeのpathが必要")
+                    raise ValueError(
+                        Check.MISTAKE.explain(f"{repo_id}のprocess-loop対象には同じrepositoryの実在するworktreeのpathが必要")
+                    )
     return merged
 
 
@@ -730,7 +741,7 @@ def _merged_repositories(
     local: object, *, require_complete: str | None = None, fetch_if_stale: bool = True
 ) -> dict[str, dict[str, Any]]:
     if not isinstance(local, str):
-        raise ValueError("repositoriesの保存値はJSON文字列で指定する")
+        raise ValueError(Check.MISTAKE.explain("repositoriesの保存値はJSON文字列で指定する"))
     path = shared_settings_path(fetch_if_stale=fetch_if_stale)
     shared = load_shared_settings(path).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
@@ -746,7 +757,7 @@ def _merged_repositories(
                 short_names[repo_id] = name
     merged = config_repositories.merge(shared_entries, local_entries, short_names)
     if require_complete is not None and require_complete in local_entries and require_complete not in merged:
-        raise ValueError(f"{require_complete} の端末登録に対応する共有登録がありません")
+        raise ValueError(Check.MISTAKE.explain(f"{require_complete} の端末登録に対応する共有登録がありません"))
     return merged
 
 
@@ -793,9 +804,11 @@ def parse_remote_hosts(value: str) -> tuple[str, ...]:
     try:
         hosts = json.loads(value)
     except json.JSONDecodeError as error:
-        raise ValueError('SSH接続先名のJSON文字列配列で指定する（例: ["remote-host"]、空配列も可）') from error
+        raise ValueError(
+            Check.MISTAKE.explain('SSH接続先名のJSON文字列配列で指定する（例: ["remote-host"]、空配列も可）')
+        ) from error
     if not isinstance(hosts, list) or any(not isinstance(host, str) or not host.strip() for host in hosts):
-        raise ValueError("空でないSSH接続先名のJSON文字列配列で指定する（空配列も可）")
+        raise ValueError(Check.MISTAKE.explain("空でないSSH接続先名のJSON文字列配列で指定する（空配列も可）"))
     return tuple(hosts)
 
 
@@ -803,9 +816,9 @@ def parse_string_list(value: str) -> tuple[str, ...]:
     try:
         items = json.loads(value)
     except json.JSONDecodeError as error:
-        raise ValueError('空でない文字列のJSON配列で指定する（例: ["value"]、空配列も可）') from error
+        raise ValueError(Check.MISTAKE.explain('空でない文字列のJSON配列で指定する（例: ["value"]、空配列も可）')) from error
     if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() for item in items):
-        raise ValueError("空でない文字列のJSON配列で指定する（空配列も可）")
+        raise ValueError(Check.MISTAKE.explain("空でない文字列のJSON配列で指定する（空配列も可）"))
     return tuple(dict.fromkeys(item.strip() for item in items))
 
 

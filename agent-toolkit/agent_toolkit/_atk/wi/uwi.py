@@ -63,7 +63,10 @@ def _resolve_active_entry(
 ) -> pathlib.Path:
     closed = (WI_STATE_ADOPTED, WI_STATE_REJECTED) if include_closed else ()
     if state is not None and state not in (*WI_PROCESSABLE_STATES, WI_STATE_HOLD, *closed):
-        raise WebInputError(f"stateが不正です: {state}", next_action="stateはinbox、processingまたはholdで指定してください")
+        raise WebInputError(
+            Check.MISTAKE.explain(f"stateが不正です: {state}"),
+            next_action="stateはinbox、processingまたはholdで指定してください",
+        )
     normalized = _wi_filenames.validate_filename(filename, private_notes).name
     states = (state,) if state else (*_ANSWER_TARGET_STATES, *closed)
     dated = unique_dated_entry_path(private_notes, normalized)
@@ -78,7 +81,7 @@ def require_uwi_entry(path: pathlib.Path, text: str) -> None:
     entry_type = _wi_entries.entry_type_of(path, text)
     if entry_type != WI_TYPE_UWI:
         raise WebInputError(
-            f"回答はUWIのエントリにのみ適用できます（type={entry_type}）: {path.name}",
+            Check.MISTAKE.explain(f"回答はUWIのエントリにのみ適用できます（type={entry_type}）: {path.name}"),
             next_action="`atk wi list --type=uwi`で回答対象のUWIを確認し、そのファイル名を指定し直す",
         )
 
@@ -136,7 +139,7 @@ def answer_uwi(
     pyfltr: allow-comment
     """
     if not answer.strip() and not allow_clear:
-        raise WebInputError("回答本文が空です", next_action="回答を記入して再実行する")
+        raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
     with storage.mutation(private_notes) as mutation:
         try:
             path = _resolve_active_entry(private_notes, filename, state, include_closed=True)
@@ -156,10 +159,12 @@ def answer_uwi(
         if _wi_entries.entry_state_of(path, text) not in _ANSWER_TARGET_STATES:
             raise FileNotFoundError(filename)
         if not answer.strip() and not _wi_uwi_scan.is_uwi_answered(text):
-            raise WebInputError("削除できる回答がありません", next_action="現在の回答を確認してから再実行する")
+            raise WebInputError(
+                Check.MISTAKE.explain("削除できる回答がありません"), next_action="現在の回答を確認してから再実行する"
+            )
         if ANSWER_MARKER not in text:
             raise WebInputError(
-                f"回答欄マーカーがありません: {path.name}",
+                Check.MISTAKE.explain(f"回答欄マーカーがありません: {path.name}"),
                 next_action=recover_from_failure(
                     component="UWIの回答反映",
                     evidence="保存原本",
@@ -229,7 +234,7 @@ def _post_user_answer(
     if edit_latest and editable is not None:
         if not answer.strip():
             if not allow_clear:
-                raise WebInputError("回答本文が空です", next_action="回答を記入して再実行する")
+                raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
             posts.pop()
         elif answer.strip("\n") == editable.body:
             return False
@@ -237,7 +242,7 @@ def _post_user_answer(
             posts[-1] = _uwi_thread.user_post(answer)
     elif not answer.strip():
         raise WebInputError(
-            "取り消せる回答がありません",
+            Check.MISTAKE.explain("取り消せる回答がありません"),
             next_action="閉じたUWIとエージェントの投稿の後の訂正は、新しい返信として書く",
         )
     else:

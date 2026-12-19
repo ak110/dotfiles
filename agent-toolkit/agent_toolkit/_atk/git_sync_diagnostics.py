@@ -10,6 +10,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import network_failures
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 _REPORTED_ATTRIBUTE = "_atk_sync_failure_reported"
@@ -134,6 +135,7 @@ def report_divergence(
             f"中止する場合は{_recovery_command(private_notes, '-c', 'submodule.recurse=false', 'rebase', '--abort')}"
             "を実行してください。"
         ),
+        check=Check.DATA,
     )
 
 

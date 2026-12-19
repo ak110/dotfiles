@@ -30,6 +30,7 @@ from agent_toolkit._common import skill_modes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import refs as _git_refs
 
@@ -346,13 +347,13 @@ def print_draft_openings(
         if output_paths is not None:
             if len(targets) != len(openings) or len(set(targets)) != len(targets):
                 raise WebInputError(
-                    "冒頭抜粋の保存先が原稿と一対一で対応しない",
+                    Check.MISTAKE.explain("冒頭抜粋の保存先が原稿と一対一で対応しない"),
                     next_action="原稿と同じ件数・順序で異なる--opening-outputを指定する",
                 )
             inputs = {pathlib.Path(path).expanduser().resolve() for path in sources}
             if inputs.intersection(targets):
                 raise WebInputError(
-                    "冒頭抜粋の出力先と原稿が同じ",
+                    Check.MISTAKE.explain("冒頭抜粋の出力先と原稿が同じ"),
                     next_action="作業用の--opening-outputを原稿と異なるパスに指定する",
                 )
         for index, (source, opening) in enumerate(openings):

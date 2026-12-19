@@ -13,6 +13,7 @@ import tempfile
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST
 from agent_toolkit._common import inherited_venv
+from agent_toolkit._common.rejection import Check
 from check_function_hooks_types import _bundled_types
 
 _DESTINATIONS = {
@@ -30,7 +31,7 @@ def _produce(kind: str, worktree: pathlib.Path, output: pathlib.Path, arguments:
         argv = [sys.executable, "-m", "pytest", *arguments]
     elif kind == "statusline":
         if arguments:
-            raise ValueError("statuslineは追加引数を取らない")
+            raise ValueError(Check.MISTAKE.explain("statuslineは追加引数を取らない"))
         env["CARGO_TARGET_DIR"] = str(output)
         argv = [
             "mise",
@@ -44,7 +45,7 @@ def _produce(kind: str, worktree: pathlib.Path, output: pathlib.Path, arguments:
         ]
     else:
         if arguments:
-            raise ValueError("claude-typesは追加引数を取らない")
+            raise ValueError(Check.MISTAKE.explain("claude-typesは追加引数を取らない"))
         bundled, version = _bundled_types()
         if not bundled:
             raise ValueError(f"対象Claude Codeの同梱型がない: {version}。plugin-authoringを起動してから再実行する")
@@ -59,12 +60,12 @@ def _publish(output: pathlib.Path, target: pathlib.Path) -> None:
     for path in sorted(output.rglob("*")):
         relative = path.relative_to(output)
         if path.is_symlink() or path.is_junction() or ".git" in {part.casefold() for part in relative.parts}:
-            raise ValueError(f"所有を確かめられない生成出力: {relative}")
+            raise ValueError(Check.DATA.explain(f"所有を確かめられない生成出力: {relative}"))
         if path.is_dir():
             directories.append(path)
             continue
         if not path.is_file() or relative == PROJECTION_MANIFEST:
-            raise ValueError(f"所有を確かめられない生成出力: {relative}")
+            raise ValueError(Check.DATA.explain(f"所有を確かめられない生成出力: {relative}"))
         with path.open("rb") as stream:
             files[relative.as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
     if not files:
@@ -87,9 +88,9 @@ def main(argv: list[str] | None = None) -> int:
         worktree = pathlib.Path.cwd().resolve()
         target = worktree / _DESTINATIONS[args.kind]
         if not target.parent.is_dir() or target.parent.resolve() != target.parent:
-            raise ValueError(f"生成先の親はリポジトリ内の実ディレクトリを指定する: {target.parent}")
+            raise ValueError(Check.DATA.explain(f"生成先の親はリポジトリ内の実ディレクトリを指定する: {target.parent}"))
         if os.path.lexists(target):
-            raise ValueError(f"既存の出力を保持した: {target}。別のレーンか出力先を空にした後に再実行する")
+            raise ValueError(Check.DATA.explain(f"既存の出力を保持した: {target}。別のレーンか出力先を空にした後に再実行する"))
         root = managed_temp.temp_root_path()
         root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=root, prefix="lane-generated-") as temporary:

@@ -23,6 +23,7 @@ from typing import Any
 from agent_toolkit._common import payg_budget, state_paths, usage_observation
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
+from agent_toolkit._common.rejection import Check
 
 _cache: dict[tuple[str, str, str, tuple[str, ...]], tuple[float, list[payg_budget.PeerUsage], tuple[str, ...]]] = {}
 _cache_lock = threading.Lock()
@@ -153,16 +154,16 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
     budgets = snapshot.get("payg_budget")
     budget: Any = budgets.get(engine) if isinstance(budgets, dict) else None
     if not isinstance(budget, dict) or not isinstance(budget.get("account"), str):
-        raise ValueError(f"{host}の財布の名前を確認できない")
+        raise ValueError(Check.AUTHORITY.explain(f"{host}の財布の名前を確認できない"))
     if budget["account"] != account:
         return time.time()
     if budget.get("week_start") != week_start:
-        raise ValueError(f"{host}の集計週が一致しない")
+        raise ValueError(Check.AUTHORITY.explain(f"{host}の集計週が一致しない"))
     used = budget.get("own_used_usd", budget.get("used_usd"))
     limit = budget.get("budget_usd")
     unlimited = budget.get("unlimited") is True
     if not isinstance(used, (int, float)) or (not unlimited and not isinstance(limit, (int, float))):
-        raise ValueError(f"{host}の使用額か週次上限を解釈できない")
+        raise ValueError(Check.AUTHORITY.explain(f"{host}の使用額か週次上限を解釈できない"))
     return payg_budget.PeerUsage(
         host=host,
         used_usd=float(used),

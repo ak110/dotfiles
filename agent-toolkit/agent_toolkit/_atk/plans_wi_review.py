@@ -4,6 +4,7 @@ import re
 from agent_toolkit._atk import git_sync, plans_bundle, plans_storage
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import locations
 
 _NAME = re.compile(r"wi-([0-9a-f]{7,64})-([0-9]{8}-[0-9]{6}-[0-9]{3})\.exec-review\.tsv")
@@ -28,7 +29,7 @@ def archive_lane_review(initial_head: str, wis: list[str]) -> None:
     if not tables:
         return
     if len(tables) != 1:
-        raise ValueError(f"保存対象のレビュー表が一意ではありません: {tables}")
+        raise ValueError(Check.DATA.explain(f"保存対象のレビュー表が一意ではありません: {tables}"))
     directory, table = tables[0]
     archive_review(private_notes.default_private_notes(), directory, table)
 
@@ -41,7 +42,7 @@ def working_review(
         return None
     if directory is None or saved or len(relative.parts) != 1:
         raise WebInputError(
-            f"WI単独のレビュー指摘管理表は作業先直下の絶対パスで指定してください: {value}",
+            Check.MISTAKE.explain(f"WI単独のレビュー指摘管理表は作業先直下の絶対パスで指定してください: {value}"),
             next_action="作業先の表を絶対パスで指定し直してください",
         )
     return directory, locations.working_lists_root(home, directory) / relative
@@ -57,7 +58,7 @@ def archive_review(
 ) -> dict[str, object]:
     match = _NAME.fullmatch(table.name)
     if not match or table.is_symlink() or not table.is_file():
-        raise ValueError(f"レビュー表は通常ファイルにしてください: {table}")
+        raise ValueError(Check.DATA.explain(f"レビュー表は通常ファイルにしてください: {table}"))
     sources = plans_bundle.with_similar_review(table)
     year, month, _day = plans_storage.birth_date(table).split("/")
     relative = pathlib.Path(year, month, table.name)
@@ -71,7 +72,8 @@ def archive_review(
         git_sync.commit_and_push(notes, f"chore: update WI review {match[2]}", paths, skip_push=skip_push)
         if sync and not git_sync.remote_contains_head(notes):
             raise WebInputError(
-                "レビュー表のcommitがremote branchへ到達していません", next_action=plans_bundle.UNPUSHED_NEXT_ACTION
+                Check.MISTAKE.explain("レビュー表のcommitがremote branchへ到達していません"),
+                next_action=plans_bundle.UNPUSHED_NEXT_ACTION,
             )
         plans_storage.remove_checked_out_working_bundle(
             sources,

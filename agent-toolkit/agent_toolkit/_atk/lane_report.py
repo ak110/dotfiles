@@ -322,10 +322,10 @@ def _waiting_after_integration(record: dict[str, Any], report: LaneReport) -> bo
 def read_record(record_path: pathlib.Path) -> dict[str, Any]:
     record = json.loads(record_path.read_text(encoding="utf-8"))
     if not isinstance(record, dict):
-        raise ValueError(f"所有登録がJSONオブジェクトではない: {record_path}")
+        raise ValueError(Check.MISTAKE.explain(f"所有登録がJSONオブジェクトではない: {record_path}"))
     missing = [key for key in ("lane", "repo", "branch", "base_branch") if not isinstance(record.get(key), str)]
     if missing:
-        raise ValueError(f"所有登録に{'、'.join(missing)}が無い: {record_path}")
+        raise ValueError(Check.MISTAKE.explain(f"所有登録に{'、'.join(missing)}が無い: {record_path}"))
     return record
 
 

@@ -159,15 +159,17 @@ def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentP
         return
     if getattr(args, "configured_repos", False):
         if args.target_repo is not None:
-            parser.error("--configured-reposと--target-repoは同時に指定できません。")
+            parser.error(Check.MISTAKE.explain("--configured-reposと--target-repoは同時に指定できません。"))
         return
     raw = args.target_repo
     values = raw if isinstance(raw, list) else ([] if raw is None else [raw])
     if _wi_repo.TARGET_REPO_ALL in values:
         if not getattr(args, "_target_repo_allow_all", False):
             parser.error(
-                f"--target-repo={_wi_repo.TARGET_REPO_ALL}は、単一の対象リポジトリを確定する"
-                f"`atk wi {args.wi_subcommand}`では指定できません。"
+                Check.MISTAKE.explain(
+                    f"--target-repo={_wi_repo.TARGET_REPO_ALL}は、単一の対象リポジトリを確定する"
+                    f"`atk wi {args.wi_subcommand}`では指定できません。"
+                )
             )
         args.target_repo = None
         return
@@ -211,11 +213,12 @@ def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser
     try:
         args.note = note_file.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
-        parser.error(
+        detail = (
             f"--note-fileをUTF-8として読み込めません: {note_file}: {error}。"
             "対象ファイルの存在・読取権限・UTF-8の文字コードを確認し、"
             "修正後に同じ--note-file付きコマンドを再実行してください"
         )
+        parser.error(Check.MISTAKE.explain(detail) if isinstance(error, UnicodeError) else detail)
 
 
 def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -226,10 +229,11 @@ def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParse
     try:
         args.reply = reply_file.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
-        parser.error(
+        detail = (
             f"--reply-fileをUTF-8として読み込めません: {reply_file}: {error}。"
             "対象ファイルの存在・読取権限・UTF-8の文字コードを確認し、修正後に同じコマンドを再実行してください"
         )
+        parser.error(Check.MISTAKE.explain(detail) if isinstance(error, UnicodeError) else detail)
 
 
 def _validate_add_args(args: argparse.Namespace) -> None:
@@ -345,7 +349,7 @@ def _reject_note_placeholders(args: argparse.Namespace, parser: argparse.Argumen
         return
     note = getattr(args, "note", None)
     if isinstance(note, str) and (problem := note_placeholder_problem(note)):
-        parser.error(problem)
+        parser.error(Check.MISTAKE.explain(problem))
 
 
 def _validate_uwi_add_args(args: argparse.Namespace) -> None:

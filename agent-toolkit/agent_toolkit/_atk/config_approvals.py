@@ -25,6 +25,7 @@ from agent_toolkit._atk import git_sync_diagnostics as _git_sync_diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import env_values, operation_approvals
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_settings as _config_settings
 lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 lazy from agent_toolkit._common import claude_quota_guard, usage_forecast, usage_settings
@@ -341,18 +342,20 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     if arguments[:2] == ["atk", "config"]:
         arguments = arguments[2:]
     if not args.reason.strip():
-        raise ValueError("--reasonに変更する理由を書いてください")
+        raise ValueError(Check.MISTAKE.explain("--reasonに変更する理由を書いてください"))
     if operation_approvals.operation_limit({"scope": args.scope}) is None:
-        raise ValueError(f"--scopeは`once`か`count:N`で指定してください: {args.scope}")
+        raise ValueError(Check.MISTAKE.explain(f"--scopeは`once`か`count:N`で指定してください: {args.scope}"))
     operation = json.load(sys.stdin) if arguments == ["update"] else None
     target = operation.get("key") if isinstance(operation, dict) else _config_set_key(arguments)
     if target in (*env_values.GEMINI_KEYS, "gemini_api_key"):
-        raise ValueError("APIキーを承認依頼に書かず、設定画面の「接続・資格情報」で登録してください")
+        raise ValueError(Check.SECRET.explain("APIキーを承認依頼に書かず、設定画面の「接続・資格情報」で登録してください"))
     if not (protects_update(operation) if arguments == ["update"] else protects_arguments(arguments)):
-        raise ValueError(f"承認の要らない操作です: {command_text(arguments)}。承認のUWIを出さずに実行してください")
+        raise ValueError(
+            Check.MISTAKE.explain(f"承認の要らない操作です: {command_text(arguments)}。承認のUWIを出さずに実行してください")
+        )
     tool_input = normalize(arguments, operation)
     if tool_input is None:
-        raise ValueError(f"`atk config`の引数として解析できません: {command_text(arguments)}")
+        raise ValueError(Check.MISTAKE.explain(f"`atk config`の引数として解析できません: {command_text(arguments)}"))
     request = build_request(tool_input, scope=args.scope)
     command = command_text(arguments, operation)
     message = render_message(request, command=command, reason=args.reason)

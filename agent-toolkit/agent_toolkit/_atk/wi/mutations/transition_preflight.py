@@ -31,6 +31,7 @@ from agent_toolkit._atk.wi.repo import (
     verify_target_repo_content,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 
 _AGENT_REMOVE_NEXT_ACTION = "削除はユーザーへ依頼する。不要になった項目なら`atk wi reject`で不採用にする"
 
@@ -57,9 +58,13 @@ def answer_disposition_notes(
     try:
         values = {} if raw is None else json.loads(raw)
     except ValueError as exc:
-        raise WebInputError("--answer-dispositionsはJSONオブジェクトで指定する", next_action=_ANSWER_DISPOSITIONS_NEXT) from exc
+        raise WebInputError(
+            Check.MISTAKE.explain("--answer-dispositionsはJSONオブジェクトで指定する"), next_action=_ANSWER_DISPOSITIONS_NEXT
+        ) from exc
     if not isinstance(values, dict):
-        raise WebInputError("--answer-dispositionsはJSONオブジェクトで指定する", next_action=_ANSWER_DISPOSITIONS_NEXT)
+        raise WebInputError(
+            Check.MISTAKE.explain("--answer-dispositionsはJSONオブジェクトで指定する"), next_action=_ANSWER_DISPOSITIONS_NEXT
+        )
     invalid = []
     notes = {}
     for name, path in required.items():
@@ -85,7 +90,8 @@ def answer_disposition_notes(
         if extra:
             problems.append("今回の判定対象外: " + "、".join(extra))
         raise WebInputError(
-            "回答の保存判定を確認できない（" + "；".join(problems) + "）", next_action=_ANSWER_DISPOSITIONS_NEXT
+            Check.MISTAKE.explain("回答の保存判定を確認できない（" + "；".join(problems) + "）"),
+            next_action=_ANSWER_DISPOSITIONS_NEXT,
         )
     return notes
 
@@ -120,13 +126,14 @@ def reject_agent_hold(paths: list[pathlib.Path], *, action: str, actor_is_agent:
         return
     if action in {"hold", "unhold"}:
         raise WebInputError(
-            f"エージェント環境では{action}を実行できません（ユーザーの指示の指定が無い）", next_action=_AGENT_HOLD_NEXT_ACTION
+            Check.AUTHORITY.explain(f"エージェント環境では{action}を実行できません（ユーザーの指示の指定が無い）"),
+            next_action=_AGENT_HOLD_NEXT_ACTION,
         )
     if action == "start-processing":
         held = [path.name for path in paths if _wi_entries.entry_state_of(path) == WI_STATE_HOLD]
         if held:
             raise WebInputError(
-                f"ユーザーが保留した項目はエージェント環境から着手できません: {', '.join(held)}",
+                Check.AUTHORITY.explain(f"ユーザーが保留した項目はエージェント環境から着手できません: {', '.join(held)}"),
                 next_action=_AGENT_HOLD_NEXT_ACTION,
             )
 
@@ -141,12 +148,12 @@ def validate_transition_options(
 ) -> None:
     if action not in {"start-processing", "return-to-inbox", "hold", "unhold", "adopt", "reject", "remove"}:
         raise WebInputError(
-            f"未知のエントリ操作です: {action}",
+            Check.MISTAKE.explain(f"未知のエントリ操作です: {action}"),
             next_action="start-processing・return-to-inbox・hold・unhold・adopt・reject・removeのいずれかを指定する",
         )
     if cooldown.specified and action != "return-to-inbox":
         raise WebInputError(
-            "冷却期限はreturn-to-inboxでだけ指定できます",
+            Check.MISTAKE.explain("冷却期限はreturn-to-inboxでだけ指定できます"),
             next_action="冷却期限の指定を外すか、return-to-inboxで指定して再実行する",
         )
     accepted_states = TRANSITION_EXPLICIT_STATES.get(action, ())
@@ -154,7 +161,7 @@ def validate_transition_options(
     if state is not None and not state_is_valid:
         rendered_states = "、".join(accepted_states) if accepted_states else "なし"
         raise WebInputError(
-            f"操作{action}はstate={state}を受理しません。明示stateとして受理する状態: {rendered_states}",
+            Check.MISTAKE.explain(f"操作{action}はstate={state}を受理しません。明示stateとして受理する状態: {rendered_states}"),
             next_action=(
                 f"stateの指定を外すか、{rendered_states}のいずれかを指定して再実行する"
                 if accepted_states
@@ -163,7 +170,7 @@ def validate_transition_options(
         )
     if expected_content is not None and (action != "remove" or len(filenames) != 1):
         raise WebInputError(
-            "expected_contentはremoveで1件を指定する場合に限り使用できます",
+            Check.MISTAKE.explain("expected_contentはremoveで1件を指定する場合に限り使用できます"),
             next_action="expected_contentの指定を外すか、removeで対象を1件だけ指定して再実行する",
         )
 
@@ -179,7 +186,10 @@ def resolve_transition_paths(
 ) -> list[pathlib.Path]:
     removable_states = (*WI_AGENT_REMOVABLE_STATES, WI_STATE_PROCESSING) if actor_is_agent else WI_USER_REMOVABLE_STATES
     if action == "remove" and state is not None and state not in removable_states:
-        raise WebInputError(f"エージェント環境ではstate={state}の項目を削除できません", next_action=_AGENT_REMOVE_NEXT_ACTION)
+        raise WebInputError(
+            Check.DATA.explain(f"エージェント環境ではstate={state}の項目を削除できません"),
+            next_action=_AGENT_REMOVE_NEXT_ACTION,
+        )
     try:
         records, missing = _wi_entries.read_named_entries(
             private_notes, _wi_entries.validate_named_filenames(private_notes, filenames), target_repo=None
@@ -213,7 +223,7 @@ def _reject_unowned_processing_removal(private_notes: pathlib.Path, records: lis
         holder = _lease.holder_of(parsed[0]) if parsed is not None else None
         if holder is None or not _lease.owns(holder, os.environ, private_notes, path.name):
             raise WebInputError(
-                f"エージェント環境では、所有を持たないprocessingの項目を削除できません: {path.name}",
+                Check.OWNER.explain(f"エージェント環境では、所有を持たないprocessingの項目を削除できません: {path.name}"),
                 next_action=(
                     "自分が`atk wi start-processing`で押さえた項目だけを削除できる。"
                     "別の担当の項目は所有者に任せ、`atk wi list`で所有者の判定（JSON Linesの`owner.status`）を確かめる"
@@ -234,7 +244,8 @@ def _select_transition_paths(
     for _path, actual_state in candidates:
         if action == "remove" and actual_state not in removable_states:
             raise WebInputError(
-                f"エージェント環境ではstate={actual_state}の項目を削除できません", next_action=_AGENT_REMOVE_NEXT_ACTION
+                Check.DATA.explain(f"エージェント環境ではstate={actual_state}の項目を削除できません"),
+                next_action=_AGENT_REMOVE_NEXT_ACTION,
             )
     accepted = (
         (state,)
@@ -256,6 +267,7 @@ def _select_transition_paths(
         _outcome.report_failure(
             f"{'・'.join(accepted)}に存在しない: {', '.join(missing)}",
             next_action="`atk wi list --state=all`でファイル名と保存状態を確認して再実行する",
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     return [path for path, _ in candidates]
@@ -297,6 +309,7 @@ def validate_transition_targets(
                     next_action=(
                         f"実際の値を--target-repoへ指定し直すか、`atk wi show {path.name}`で別リポジトリの項目でないか確認する"
                     ),
+                    check=Check.DATA,
                 )
                 sys.exit(2)
     if cooldown.until is not None or cooldown.recheck:
@@ -305,7 +318,7 @@ def validate_transition_targets(
         ]
         if non_awi:
             raise WebInputError(
-                f"冷却期限はAWI専用です: {', '.join(non_awi)}",
+                Check.MISTAKE.explain(f"冷却期限はAWI専用です: {', '.join(non_awi)}"),
                 next_action="冷却期限の対象からAWI以外の項目を外して再実行する",
             )
     if action == "remove" and not force:
@@ -314,6 +327,7 @@ def validate_transition_targets(
             _outcome.report_failure(
                 f"processing状態のファイルは、--forceを指定しない限り削除できない: {', '.join(protected)}",
                 next_action="削除するには--force（Web APIはforce指定）を指定する",
+                check=Check.MISTAKE,
             )
             sys.exit(2)
     return current_content

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Literal
 
 from agent_toolkit._common import model_pricing, payg_budget, payg_wallet, session_registry, state_paths, usage_observation
+from agent_toolkit._common.rejection import Check
 
 MICRO_USD = 1_000_000
 HISTORY_SAMPLES = 10
@@ -222,23 +223,27 @@ class Spending:
         engine = status.engine
         self.settle()
         if status.requires_shared_authority and (not status.wallet_protocol or reserve_shared is None):
-            raise Refused(f"{engine}の共有財布の代表・構成世代を相互確認できない")
+            raise Refused(Check.AUTHORITY.explain(f"{engine}の共有財布の代表・構成世代を相互確認できない"))
         if not status.allowed:
-            raise Refused(f"{engine}の週予算が無効か上限に達している")
+            raise Refused(Check.AUTHORITY.explain(f"{engine}の週予算が無効か上限に達している"))
         estimate = self.estimate_usd(engine, model, role)
         if estimate is None and status.unlimited:
             estimate = _assumed_price(engine, None)
         if estimate is None:
-            raise Refused(f"{engine}の{model or '既定のモデル'}（{role}）の見込み額を実績からも単価からも出せない")
+            raise Refused(
+                Check.AUTHORITY.explain(
+                    f"{engine}の{model or '既定のモデル'}（{role}）の見込み額を実績からも単価からも出せない"
+                )
+            )
         reserve = 0.0
         if engine == "claude" and role == "delegate" and not status.unlimited and status.budget_usd is not None:
             reserve = self.estimate_usd("claude", None, "orchestrate")
             if reserve is None:
-                raise Refused("Claudeのオーケストレーターの取り置き額を見積もれない")
+                raise Refused(Check.AUTHORITY.explain("Claudeのオーケストレーターの取り置き額を見積もれない"))
         wallet_topology = topology(engine, status.account, self._host)
         ledger = self._ledger()
         if not ledger.register(wallet_topology, approved=True):
-            raise Refused(f"{engine}の財布をこの端末で管理できない")
+            raise Refused(Check.AUTHORITY.explain(f"{engine}の財布をこの端末で管理できない"))
         now = self._clock()
         week = payg_budget.week_start_jst(now)
         with self._write() as db:
@@ -291,7 +296,7 @@ class Spending:
             )
             policy = ledger.current_policy(wallet_topology, week.date())
             if policy is None or now.timestamp() >= policy.valid_until:
-                raise Refused(f"{engine}の今週の確定額を記録できない")
+                raise Refused(Check.AUTHORITY.explain(f"{engine}の今週の確定額を記録できない"))
             receipt = ledger.reserve(
                 wallet_topology,
                 request,
@@ -301,7 +306,7 @@ class Spending:
                 observed=_micro(status.used_usd),
             )
         if receipt is None:
-            raise Refused(self._refusal(status, wallet_topology, week, estimate, reserve))
+            raise Refused(Check.AUTHORITY.explain(self._refusal(status, wallet_topology, week, estimate, reserve)))
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)

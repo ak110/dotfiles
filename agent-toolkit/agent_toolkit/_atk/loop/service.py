@@ -28,6 +28,7 @@ from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as S
 from agent_toolkit._common import file_lock, process_tree, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 _SYSLOG_IDENTIFIER = "atk-process-loop"
 UNIT = f"{_SYSLOG_IDENTIFIER}.service"
@@ -161,7 +162,7 @@ def saving(value: str) -> Generator[Restore]:
             file_lock.acquire_lock(handle, blocking=False)
         except OSError as error:
             raise ActionableError(
-                f"別の保存がprocess-loopのサービスを操作しているため、設定{SETTING}を保存できない",
+                Check.OWNER.explain(f"別の保存がprocess-loopのサービスを操作しているため、設定{SETTING}を保存できない"),
                 next_action="少し待ってから、設定画面を読み込み直して保存し直す",
             ) from error
         _deadline = time.monotonic() + SAVE_SECONDS
@@ -245,7 +246,7 @@ def enable() -> Restore:
     pid = _supervisor_pid()
     if pid is not None and not in_service(pid):
         raise ActionableError(
-            f"process-loopが既に端末から稼働している（PID {pid}）ため、サービスとして起動できない",
+            Check.OWNER.explain(f"process-loopが既に端末から稼働している（PID {pid}）ため、サービスとして起動できない"),
             next_action=(
                 "`atk wi process-loop stop`で止め、`atk wi process-loop status`で停止を確かめてから、もう一度有効にする"
             ),

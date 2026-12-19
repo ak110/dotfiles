@@ -305,7 +305,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
                 launch_kind=launch_kind,
             )
         except ValueError as error:
-            raise ActionableError(str(error), next_action=MODEL_TYPE_NEXT_ACTION) from error
+            raise ActionableError(Check.MISTAKE.explain(str(error)), next_action=MODEL_TYPE_NEXT_ACTION) from error
         if models is not None:
             await run_file_operation(models.inspect_candidates, candidates, launch_kind)
         if limit := connection_limit.current():

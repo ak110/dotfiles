@@ -106,7 +106,7 @@ def _apply_cooldown_edit(
     parsed = _frontmatter.parse_frontmatter(content)
     if parsed is None:
         raise WebInputError(
-            "frontmatterが破損しているため期限を変更できません",
+            Check.DATA.explain("frontmatterが破損しているため期限を変更できません"),
             next_action=_BROKEN_STORED_NEXT_ACTION.format(name=filename),
         )
     data, body = parsed
@@ -118,7 +118,7 @@ def _apply_cooldown_edit(
     entry_type = _constants.normalized_wi_type(data.get("type"))
     if entry_type != WI_TYPE_AWI:
         raise WebInputError(
-            f"冷却期限を設定できるのはAWIだけです（この項目の種別: {entry_type or '不明'}）",
+            Check.MISTAKE.explain(f"冷却期限を設定できるのはAWIだけです（この項目の種別: {entry_type or '不明'}）"),
             next_action=(
                 "AWIを指定して再実行する。"
                 f"この項目に保存済みの期限を除く場合は`atk wi edit {filename} --cooldown-until ''`で解除する"
@@ -143,7 +143,7 @@ def _mark_detailed(content: str, filename: str) -> str:
     data, body = parsed
     if _constants.normalized_wi_type(data.get("type")) != WI_TYPE_AWI:
         raise WebInputError(
-            f"詳細化済みの印を付けられるのはAWIだけです: {filename}",
+            Check.MISTAKE.explain(f"詳細化済みの印を付けられるのはAWIだけです: {filename}"),
             next_action="--detailを外して保存する",
         )
     data[DETAILED_KEY] = True
@@ -169,7 +169,7 @@ def _apply_edit_draft_basis(content: str, args: argparse.Namespace) -> str:
     worktree = candidate_local_worktree(args.target_repo)
     if not isinstance(repo, str) or worktree is None or resolve_repo_id(str(worktree)) != repo:
         raise WebInputError(
-            "起草の基点を照合するworktreeが編集後のtarget_repoと一致しない",
+            Check.MISTAKE.explain("起草の基点を照合するworktreeが編集後のtarget_repoと一致しない"),
             next_action="宛先worktreeへ移動し、--target-repoを付けずに同じ原稿と基点で再実行する",
         )
     branch = _wi_branches.resolve_for_save(repo, _wi_branches.stored(content), _wi_branches.registry())
@@ -514,24 +514,26 @@ def _prepare_awi_append(original: str, message: str, filename: str) -> tuple[str
     if parsed is None:
         if normalized.startswith("---\n") and "\n---\n" in normalized[3:]:
             raise WebInputError(
-                "AWIの追記原稿のfrontmatterを読めません",
+                Check.MISTAKE.explain("AWIの追記原稿のfrontmatterを読めません"),
                 next_action="先頭の区切りの間にマージの指定をYAMLのマッピングで書き直して再実行する",
             )
         return original, message
     updates, body = parsed
     if extra := updates.keys() - _constants.WI_MERGE_KEYS:
         raise WebInputError(
-            f"AWIの追記にはマージの指定以外のキーを書けません: {'・'.join(sorted(map(str, extra)))}",
+            Check.MISTAKE.explain(f"AWIの追記にはマージの指定以外のキーを書けません: {'・'.join(sorted(map(str, extra)))}"),
             next_action="frontmatterにはmerge_branch、merge_ci_workflow、merge_local_verificationだけを残して再実行する",
         )
     if _add_validation.body_is_effectively_empty(body):
-        raise WebInputError("追記の本文が空です", next_action="frontmatterの後に追記する本文を書いて再実行する")
+        raise WebInputError(
+            Check.MISTAKE.explain("追記の本文が空です"), next_action="frontmatterの後に追記する本文を書いて再実行する"
+        )
     if not updates:
         return original, body
     stored = _frontmatter.parse_frontmatter(_frontmatter.normalize_newlines(original))
     if stored is None:
         raise WebInputError(
-            f"frontmatterが破損しているため編集できません: {filename}",
+            Check.MISTAKE.explain(f"frontmatterが破損しているため編集できません: {filename}"),
             next_action=_BROKEN_STORED_NEXT_ACTION.format(name=filename),
         )
     metadata = {**stored[0], **updates}

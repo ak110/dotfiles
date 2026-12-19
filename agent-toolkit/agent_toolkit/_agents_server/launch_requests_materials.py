@@ -91,7 +91,7 @@ def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -
         except (OSError, UnicodeError) as error:
             errors.append(f"UTF-8で読めない: {path}: {error}")
     if errors:
-        raise _material_error(name, "\n".join(errors))
+        raise _material_error(name, Check.MISTAKE.explain("\n".join(errors)))
     return paths
 
 
@@ -186,7 +186,7 @@ def _patch_target_error(patch: str, current: pathlib.Path) -> str | None:
 def _check_patch_consistency(name: str, before: str, patch_path: pathlib.Path, current: pathlib.Path) -> None:
     patch = patch_path.read_text(encoding="utf-8")
     if error := _patch_target_error(patch, current):
-        raise _material_error(name, error)
+        raise _material_error(name, Check.MISTAKE.explain(error))
     expected = current.read_text(encoding="utf-8")
     applied = _apply_unified_diff(before, patch) if patch else before
     if applied != expected:
@@ -255,7 +255,7 @@ def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = F
                 if len(scope_paths) != 1:
                     raise _material_error("判定範囲差分", Check.MISTAKE.explain("成果物ごとに1件の差分ファイルが必要"))
                 if error := _patch_target_error(scope_paths[0].read_text(encoding="utf-8"), actual[0]):
-                    raise _material_error("判定範囲差分", error)
+                    raise _material_error("判定範囲差分", Check.MISTAKE.explain(error))
         if covered != set(current):
             raise _material_error("比較資料", Check.MISTAKE.explain("全成果物に比較資料を1件ずつ対応付ける必要がある"))
     else:
@@ -650,7 +650,7 @@ def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.
             originals = _material_paths("評価用WI原本", original)
             return review_contract.read_wi_originals(originals[0], names)
         except ValueError as error:
-            raise _material_error("評価用WI原本", str(error)) from error
+            raise _material_error("評価用WI原本", Check.MISTAKE.explain(str(error))) from error
     else:
         if not names:
             return {}
@@ -697,11 +697,10 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
                     original_paths={name: path for name, (path, _text) in inputs.items()},
                 )
         except (OSError, ValueError) as error:
-            if needs_table:
-                raise _material_error(
-                    "review_contract", Check.MISTAKE.explain(f"{', '.join(required)}: {error}。条件表の書式: {reference}")
-                ) from error
-            raise _material_error("review_contract", str(error)) from error
+            detail = f"{', '.join(required)}: {error}。条件表の書式: {reference}" if needs_table else str(error)
+            if isinstance(error, ValueError):
+                detail = Check.MISTAKE.explain(detail)
+            raise _material_error("review_contract", detail) from error
 
 
 def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib.Path]) -> None:
@@ -732,7 +731,7 @@ def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib
         if len(scope_paths) != 1:
             raise _material_error("判定範囲差分", Check.MISTAKE.explain("成果物ごとに1件の差分ファイルが必要"))
         if error := _patch_target_error(scope_paths[0].read_text(encoding="utf-8"), pathlib.Path(repository) / path):
-            raise _material_error("判定範囲差分", error)
+            raise _material_error("判定範囲差分", Check.MISTAKE.explain(error))
     for key in ("base", "head"):
         revision = materials[key]
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{7,40}", revision):

@@ -143,7 +143,8 @@ def resolve_repo_id_or_raise(value: str | None, *, cwd: pathlib.Path | None = No
             repo_id = _git_remote.normalize_remote_url(value)
         except ValueError as exc:
             raise WebInputError(
-                f"パスが存在せずリモートURLとしても解析できない: {value}", next_action=_TARGET_REPO_NEXT_ACTION
+                Check.MISTAKE.explain(f"パスが存在せずリモートURLとしても解析できない: {value}"),
+                next_action=_TARGET_REPO_NEXT_ACTION,
             ) from exc
         if warn_non_origin:
             _warn_non_origin_remote(repo_id, cwd)

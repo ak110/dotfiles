@@ -148,13 +148,13 @@ def dispatch(args: argparse.Namespace) -> int:
                 getattr(args, name, None) is not None
                 for name in ("target_repo", "work_dir", "timeout", "isolated_private_notes")
             ) or (explicit_arguments and (args.args or None) != (record.input.arguments or None)):
-                raise ValueError("--resumeでは元の対象・cwd・時間予算・スキル引数・隔離先を変更できない")
+                raise ValueError(Check.MISTAKE.explain("--resumeでは元の対象・cwd・時間予算・スキル引数・隔離先を変更できない"))
             if (
                 args.skill is not None
                 and args.skill != saved_skill
                 and (explicit_arguments or not _is_entry_of(args.skill, saved_skill))
             ):
-                raise ValueError("--resumeのスキルが元の実行と一致しない")
+                raise ValueError(Check.MISTAKE.explain("--resumeのスキルが元の実行と一致しない"))
         except (OSError, ValueError) as error:
             _outcome.report_failure(
                 str(error), next_action="ログの実行識別子と保存した入力を確認し、--resume <RUN_ID>で再実行する"
@@ -519,7 +519,7 @@ def _wait_session(
                         residual = _stop_executor(process, executor)
                         if residual:
                             raise ActionableError(
-                                f"接続切替前に旧CLIの終了を確認できない: {residual}",
+                                Check.OWNER.explain(f"接続切替前に旧CLIの終了を確認できない: {residual}"),
                                 next_action="記録したPID世代の旧CLIの終了を確認して同じ実行を再開する",
                             ) from None
                         returncode = process.returncode or 1
@@ -573,7 +573,7 @@ def _wait_session(
                 notes = _private_notes.default_private_notes()
                 if isolated_private_notes is not None:
                     if _run_state.load(run_id).isolated_private_notes != isolated_private_notes:
-                        raise ValueError("観測用run-skillの実行記録が起動時の指定と一致しない")
+                        raise ValueError(Check.DATA.explain("観測用run-skillの実行記録が起動時の指定と一致しない"))
                     run_skill_isolation.validate_queue(isolated_private_notes)
                     notes = isolated_private_notes
                 saved = _wi_add.has_committed_run_report(notes, run_id=run_id, scope=scope)

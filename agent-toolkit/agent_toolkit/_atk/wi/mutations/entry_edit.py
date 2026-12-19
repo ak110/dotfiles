@@ -237,12 +237,12 @@ def _require_interactive_awi_metadata(original: str, edited: str) -> None:
     source = current.get("source")
     if is_agent_environment() and "source" in previous and not (isinstance(source, str) and source):
         raise WebInputError(
-            "エージェント環境ではsourceの明示が必須です。",
+            Check.MISTAKE.explain("エージェント環境ではsourceの明示が必須です。"),
             next_action="本文先頭のfrontmatterで元のsourceを復元して再実行する",
         )
     if parse_target_repo(original) != "(unknown)" and parse_target_repo(edited) == "(unknown)":
         raise WebInputError(
-            "frontmatterにtarget_repoが無い。",
+            Check.MISTAKE.explain("frontmatterにtarget_repoが無い。"),
             next_action="本文先頭のfrontmatterで元のtarget_repoを復元して再実行する",
         )
 
@@ -253,7 +253,9 @@ def _require_unchanged_draft_retry_fingerprint(previous: str, updated: str) -> N
     before = (_frontmatter.parse_frontmatter(previous) or ({}, previous))[0]
     after = (_frontmatter.parse_frontmatter(updated) or ({}, updated))[0]
     if before.get(key, absent) != after.get(key, absent):
-        raise WebInputError(f"{key}は予約キーのため変更できない", next_action=_RESERVED_EDIT_KEY_NEXT_ACTIONS[key])
+        raise WebInputError(
+            Check.DATA.explain(f"{key}は予約キーのため変更できない"), next_action=_RESERVED_EDIT_KEY_NEXT_ACTIONS[key]
+        )
 
 
 def _check_edited_awi(content: str, filename: str, *, check_layout: bool = True) -> None:
@@ -292,7 +294,9 @@ def edit_entry_content(
         else WI_EDITABLE_STATES
     )
     if state not in editable_states:
-        raise WebInputError("編集可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
+        raise WebInputError(
+            Check.MISTAKE.explain("編集可能状態はinbox、processingまたはholdです"), next_action=_EDITABLE_STATE_NEXT_ACTION
+        )
 
     directory = private_notes / state
 
@@ -336,7 +340,9 @@ def append_entry_content(
     history: list[str] | None = None,
 ) -> bool:
     if state not in WI_EDITABLE_STATES:
-        raise WebInputError("追記可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
+        raise WebInputError(
+            Check.MISTAKE.explain("追記可能状態はinbox、processingまたはholdです"), next_action=_EDITABLE_STATE_NEXT_ACTION
+        )
 
     return _append_entry(
         private_notes,
@@ -369,16 +375,21 @@ def normalize_thread_edit(
     pyfltr: allow-comment
     """
     if updated_data.get("question_type") != stored_data.get("question_type"):
-        raise WebInputError("スレッド形式のUWIの回答形式は変えられない", next_action="question_typeを保存済みの値に戻す")
+        raise WebInputError(
+            Check.DATA.explain("スレッド形式のUWIの回答形式は変えられない"), next_action="question_typeを保存済みの値に戻す"
+        )
     if "choices" in updated_data and "choices" not in stored_data:
-        raise WebInputError("スレッド形式のUWIの選択肢はfrontmatterに書かない", next_action="frontmatterからchoicesを除く")
+        raise WebInputError(
+            Check.MISTAKE.explain("スレッド形式のUWIの選択肢はfrontmatterに書かない"),
+            next_action="frontmatterからchoicesを除く",
+        )
     if not edited_body.strip() or edited_body.strip() == stored_body.strip():
         return stored_body
     try:
         stored = _uwi_thread.parse(stored_body)
     except _uwi_thread.ThreadFormatError as error:
         raise WebInputError(
-            f"保存済みのやりとりを解析できないため本文を編集できない: {error}",
+            Check.DATA.explain(f"保存済みのやりとりを解析できないため本文を編集できない: {error}"),
             next_action=(
                 "frontmatterだけを編集する。補足は回答欄（`atk wi answer`）から送る。エージェントは`atk wi reply`で投稿する"
             ),
@@ -389,7 +400,7 @@ def normalize_thread_edit(
             edited = _uwi_thread.parse(edited_body)
         except _uwi_thread.ThreadFormatError as error:
             raise WebInputError(
-                f"やりとりの形が崩れている: {error}",
+                Check.MISTAKE.explain(f"やりとりの形が崩れている: {error}"),
                 next_action="表題の行と投稿の区切りの行（`<!-- atk-uwi-` で始まる行）を保存済みのまま残し、"
                 "表題と1件目の本文だけを直して保存し直す",
             ) from error
@@ -398,7 +409,7 @@ def normalize_thread_edit(
         title, first = _edited_first_post(stored, edited, own_question=own_question)
     elif own_question:
         raise WebInputError(
-            "自分で作った質問は投稿の区切りの行を残して直す",
+            Check.MISTAKE.explain("自分で作った質問は投稿の区切りの行を残して直す"),
             next_action="投稿の区切りの行（`<!-- atk-uwi-` で始まる行）を保存済みのまま残し、表題と1件目の本文だけを直す",
         )
     else:
@@ -406,7 +417,7 @@ def normalize_thread_edit(
         title, first = replaced.title, dataclasses.replace(stored.posts[0], body=replaced.posts[0].body)
     title = title.strip()
     if not title:
-        raise WebInputError("表題が空です", next_action="1行目の`# `の後に表題を書く")
+        raise WebInputError(Check.MISTAKE.explain("表題が空です"), next_action="1行目の`# `の後に表題を書く")
     _uwi_thread.reject_reserved_markup(first.body, what="1件目の本文")
     if own_question:
         if stored.posts[0].question == stored.title:
@@ -418,7 +429,9 @@ def normalize_thread_edit(
         if question_type == _constants.QUESTION_TYPE_REPORT:
             _add_validation.validate_report_body(document, stored_data.get("choices"))
         elif not _uwi_body.is_work_report(document, question_type=question_type, metadata=stored_data):
-            raise WebInputError("報告の表題は`# 報告: `で始める", next_action="1行目を`# 報告: <要点>`にして保存し直す")
+            raise WebInputError(
+                Check.MISTAKE.explain("報告の表題は`# 報告: `で始める"), next_action="1行目を`# 報告: <要点>`にして保存し直す"
+            )
     return dataclasses.replace(stored, title=title, posts=(first, *stored.posts[1:])).render()
 
 
@@ -432,11 +445,11 @@ def _require_first_post_editable(stored: _uwi_thread.Thread, stored_data: Mappin
         return False
     if stored.posts[0].author == _uwi_thread.AUTHOR_USER:
         raise WebInputError(
-            "自分で作った質問は、エージェントの投稿の後は書き換えられない",
+            Check.DATA.explain("自分で作った質問は、エージェントの投稿の後は書き換えられない"),
             next_action="補足や訂正は回答欄（`atk wi answer`）から新しい投稿として送る",
         )
     raise WebInputError(
-        "本文を直せるのは、返事のない報告と自分の質問だけ",
+        Check.MISTAKE.explain("本文を直せるのは、返事のない報告と自分の質問だけ"),
         next_action="補足や訂正は回答欄（`atk wi answer`）から送る。エージェントは`atk wi reply`で投稿する",
     )
 
@@ -458,7 +471,7 @@ def _edited_first_post(
         or dataclasses.replace(new_first, **editable) != dataclasses.replace(first, **editable)
     ):
         raise WebInputError(
-            "書き換えられるのは表題と1件目の本文だけ",
+            Check.DATA.explain("書き換えられるのは表題と1件目の本文だけ"),
             next_action="投稿の区切りの行と他の投稿を保存済みのままにして保存し直す",
         )
     return edited.title, new_first
@@ -502,7 +515,7 @@ def _validate_merge_settings(updated_data: dict[str, object], updates: Mapping[s
             or _git_command.run(["check-ref-format", f"refs/heads/{branch}"], check=False, capture_output=True).returncode != 0
         ):
             raise WebInputError(
-                "merge_branchは有効なブランチ名か明示解除の空文字で指定してください",
+                Check.MISTAKE.explain("merge_branchは有効なブランチ名か明示解除の空文字で指定してください"),
                 next_action='マージ指定を解除する場合はmerge_branch: ""と書く',
             )
 
@@ -511,7 +524,7 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
     parsed = _frontmatter.parse_frontmatter(original)
     if parsed is None:
         raise WebInputError(
-            f"frontmatterが破損しているため編集できません: {path.name}",
+            Check.MISTAKE.explain(f"frontmatterが破損しているため編集できません: {path.name}"),
             next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name),
         )
     stored_data, stored_body = parsed
@@ -520,7 +533,7 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
     message_frontmatter, message_body = _add.parse_entry_message(message, entry_type=entry_type, check_thread=False)
     if entry_type == WI_TYPE_UWI and _uwi_thread.is_thread(message_body) and not _uwi_thread.is_thread(stored_body):
         raise WebInputError(
-            f"旧形式のUWIの本文には投稿の区切りの行を書けない: {path.name}",
+            Check.MISTAKE.explain(f"旧形式のUWIの本文には投稿の区切りの行を書けない: {path.name}"),
             next_action="`<!-- atk-uwi-` で始まる行を除き、質問の本文だけを書いて`atk wi edit --body-file`で保存し直す",
         )
     normalized_message_body = message_body.strip("\n")
@@ -537,7 +550,7 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
         uwi_only_keys = sorted({"scope", "question_type", "choices"} & message_frontmatter.keys())
         if uwi_only_keys:
             raise WebInputError(
-                f"AWIでは指定できないメタデータです: {', '.join(uwi_only_keys)}",
+                Check.MISTAKE.explain(f"AWIでは指定できないメタデータです: {', '.join(uwi_only_keys)}"),
                 next_action=f"frontmatterから{'・'.join(uwi_only_keys)}を除いて再実行する",
             )
 
@@ -547,14 +560,14 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
         raw_target_repo = updates["target_repo"]
         if not isinstance(raw_target_repo, str):
             raise WebInputError(
-                "target_repoは文字列で指定してください",
+                Check.MISTAKE.explain("target_repoは文字列で指定してください"),
                 next_action="frontmatterのtarget_repoへローカルworktreeのパスかremote URLを文字列で指定する",
             )
         updates["target_repo"] = resolve_repo_id(raw_target_repo, warn_non_origin=True)
     for reserved_key, reserved_next_action in _RESERVED_EDIT_KEY_NEXT_ACTIONS.items():
         if reserved_key in updates and (reserved_key not in stored_data or updates[reserved_key] != stored_data[reserved_key]):
             raise WebInputError(
-                f"{reserved_key}は予約キーのため atk wi edit では指定できません",
+                Check.DATA.explain(f"{reserved_key}は予約キーのため atk wi edit では指定できません"),
                 next_action=(
                     f"{reserved_next_action}。frontmatterには変更する欄（merge_branchなど）だけを書く。"
                     "予約キーは保存済みと同じ値なら残してよい"
@@ -597,24 +610,27 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
     )
     if question_type not in accepted_question_types:
         raise WebInputError(
-            f"question_typeが不正です: {question_type}",
+            Check.MISTAKE.explain(f"question_typeが不正です: {question_type}"),
             next_action="frontmatterのquestion_typeへchoice、yes-no、post-approval、reportを指定する（free-formは新しく指定できない）",
         )
     if question_type == _constants.QUESTION_TYPE_CHOICE and not updated_data.get("choices"):
         raise WebInputError(
-            "choice形式にはchoicesが必要です",
+            Check.MISTAKE.explain("choice形式にはchoicesが必要です"),
             next_action="frontmatterのchoicesへ選択肢を指定するか、question_typeをyes-noへ変える",
         )
 
     if question_type == _constants.QUESTION_TYPE_POST_APPROVAL:
         if "choices" in updates:
-            raise WebInputError("post-approval形式の選択肢は固定です", next_action="編集本文のfrontmatterからchoicesを外す")
+            raise WebInputError(
+                Check.MISTAKE.explain("post-approval形式の選択肢は固定です"),
+                next_action="編集本文のfrontmatterからchoicesを外す",
+            )
         updated_data.pop("choices", None)
 
     if question_type == _constants.QUESTION_TYPE_REPORT or stored_data.get("question_type") == _constants.QUESTION_TYPE_REPORT:
         if question_type != stored_data.get("question_type"):
             raise WebInputError(
-                "報告と質問の回答形式は相互に変えられない",
+                Check.MISTAKE.explain("報告と質問の回答形式は相互に変えられない"),
                 next_action="frontmatterのquestion_typeを保存済みの値に戻し、質問が必要なら別のUWIとして投入する",
             )
         _add_validation.validate_report_body(normalized_message_body, updated_data.get("choices"))
@@ -624,12 +640,14 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
 
     marker_index = stored_body.rfind(_uwi.ANSWER_MARKER)
     if marker_index < 0:
-        raise WebInputError("回答欄マーカーがありません", next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name))
+        raise WebInputError(
+            Check.MISTAKE.explain("回答欄マーカーがありません"), next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name)
+        )
     answer_heading_index = stored_body.rfind(_uwi.ANSWER_HEADING, 0, marker_index)
     question_heading_index = stored_body.rfind(_uwi.QUESTION_HEADING, 0, answer_heading_index)
     if answer_heading_index < 0 or question_heading_index < 0:
         raise WebInputError(
-            "UWIの質問見出しまたは回答見出しがありません",
+            Check.MISTAKE.explain("UWIの質問見出しまたは回答見出しがありません"),
             next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name),
         )
     question_heading_end = question_heading_index + len(_uwi.QUESTION_HEADING)

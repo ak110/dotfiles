@@ -16,6 +16,7 @@ from agent_toolkit._common import (
     state_paths,
     storage_locations,
 )
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, remote
 
 _SERVICE_SCOPE = "run-skill-observation"
@@ -111,7 +112,7 @@ def _check_layout(notes: pathlib.Path) -> None:
         )
         or not pathlib.Path(storage_locations.environment_directory("XDG_STATE_HOME") or "").is_absolute()
     ):
-        raise ValueError("HOME・ホスト設定・XDGの状態と設定を観測用キューと同じ試行領域に置く")
+        raise ValueError(Check.DATA.explain("HOME・ホスト設定・XDGの状態と設定を観測用キューと同じ試行領域に置く"))
 
 
 def validate_queue(notes: pathlib.Path) -> None:
@@ -119,11 +120,11 @@ def validate_queue(notes: pathlib.Path) -> None:
     common = _common_dir(notes)
     top = _git(notes, "rev-parse", "--show-toplevel") if common is not None else None
     if not top or pathlib.Path(top).resolve() != notes or common is None or not _inside(common, root):
-        raise ValueError("観測用のprivate-notesには試行領域内の既存Git作業ツリーを指定する")
+        raise ValueError(Check.DATA.explain("観測用のprivate-notesには試行領域内の既存Git作業ツリーを指定する"))
     names = set(_git(notes, "remote").splitlines())
     routes = _git(notes, "config", "--get-regexp", r"^(branch\..*\.(remote|pushremote)|remote\.pushdefault)$", missing=(1,))
     if any(line.partition(" ")[2] not in names | {"."} for line in routes.splitlines()):
-        raise ValueError("観測用キューの同期先は登録したローカルremoteで指定する")
+        raise ValueError(Check.DATA.explain("観測用キューの同期先は登録したローカルremoteで指定する"))
     for url in set(_remote_urls(notes)):
         path = _local_remote(url, notes)
         if (
@@ -134,7 +135,7 @@ def validate_queue(notes: pathlib.Path) -> None:
             or (common := _common_dir(path)) is None
             or not _inside(common, root)
         ):
-            raise ValueError("観測用キューのfetch先とpush先は試行領域内の裸のGitリポジトリに限る")
+            raise ValueError(Check.DATA.explain("観測用キューのfetch先とpush先は試行領域内の裸のGitリポジトリに限る"))
 
 
 def _login_home() -> pathlib.Path:
@@ -145,10 +146,10 @@ def _login_home() -> pathlib.Path:
 
 def prepare(notes: pathlib.Path, *, resume: bool) -> None:
     if sys.platform != "linux":
-        raise ValueError("明示隔離はLinuxのClaude Code起動に限る")
+        raise ValueError(Check.MISTAKE.explain("明示隔離はLinuxのClaude Code起動に限る"))
     login_home = _login_home()
     if login_home.is_relative_to(notes.parent):
-        raise ValueError("観測用キューはログインホームを含まない試行領域に置く")
+        raise ValueError(Check.DATA.explain("観測用キューはログインホームを含まない試行領域に置く"))
     _check_layout(notes)
     validate_queue(notes)
     active = private_notes.default_private_notes()
@@ -160,12 +161,12 @@ def prepare(notes: pathlib.Path, *, resume: bool) -> None:
     if any(same_queue(notes, path) for path in defaults) or (
         (not resume or active.resolve() != notes) and same_queue(notes, active)
     ):
-        raise ValueError("観測用には通常のprivate-notesとは別のGitキューを指定する")
+        raise ValueError(Check.DATA.explain("観測用には通常のprivate-notesとは別のGitキューを指定する"))
 
 
 def check_cwd(cwd: pathlib.Path, notes: pathlib.Path) -> None:
     if not cwd.resolve().is_relative_to(notes.parent):
-        raise ValueError("実行cwdを観測用キューと同じ試行領域に置く")
+        raise ValueError(Check.DATA.explain("実行cwdを観測用キューと同じ試行領域に置く"))
 
 
 def child_environment(notes: pathlib.Path) -> dict[str, str]:
@@ -185,7 +186,7 @@ def check_launch_environment(before: Mapping[str, str], after: Mapping[str, str]
         mcp_environment.SESSION_START_INPUT_ENV,
     ):
         if before.get(key) != after.get(key):
-            raise ValueError(f"Claude Codeの接続設定が観測用の環境変数 {key} を変更している")
+            raise ValueError(Check.DATA.explain(f"Claude Codeの接続設定が観測用の環境変数 {key} を変更している"))
 
 
 def report_destination(notes: pathlib.Path) -> pathlib.Path:
@@ -198,7 +199,7 @@ def report_destination(notes: pathlib.Path) -> pathlib.Path:
     if not (run_skill_state.is_isolated_id(run_id) or run_skill_state.is_isolated_id(startup_id)):
         return notes
     if run_id != startup_id:
-        raise ValueError("観測用run-skillの起動入力と実行識別子が一致しない")
+        raise ValueError(Check.DATA.explain("観測用run-skillの起動入力と実行識別子が一致しない"))
     try:
         record = run_skill_state.load(run_id)
         child_input = run_skill_state.StartupInput.model_validate(startup)
@@ -212,7 +213,7 @@ def report_destination(notes: pathlib.Path) -> pathlib.Path:
         or os.environ.get(private_notes.PRIVATE_NOTES_ENV) != str(expected)
         or os.environ.get(service_distribution.SCOPE_ENV) != _SERVICE_SCOPE
     ):
-        raise ValueError("観測用run-skillの保存先または状態領域が起動時の指定と一致しない")
+        raise ValueError(Check.DATA.explain("観測用run-skillの保存先または状態領域が起動時の指定と一致しない"))
     _check_layout(expected)
     validate_queue(expected)
     return expected

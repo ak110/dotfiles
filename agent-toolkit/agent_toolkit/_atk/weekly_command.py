@@ -24,6 +24,7 @@ from agent_toolkit._common import file_lock, session_review, storage_locations, 
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.process_tree import run_with_timeout
+from agent_toolkit._common.rejection import Check
 
 UNIT_NAME = "atk-weekly"
 TASK_NAME = "agent-toolkit-weekly"
@@ -114,7 +115,7 @@ def _stable_atk(explicit: str | None) -> pathlib.Path:
     if explicit is not None:
         path = pathlib.Path(explicit).expanduser()
         if not path.is_absolute() or not path.is_file():
-            raise ValueError(f"--atk-commandには実在する絶対パスを指定する: {explicit}")
+            raise ValueError(Check.MISTAKE.explain(f"--atk-commandには実在する絶対パスを指定する: {explicit}"))
         return path
     temporary = managed_temp_paths.temp_root_path()
     for directory in os.environ.get("PATH", "").split(os.pathsep):

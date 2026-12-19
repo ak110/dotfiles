@@ -34,7 +34,7 @@ def _entry_dependencies(path: pathlib.Path, data: dict[str, object]) -> tuple[st
     raw_dependencies = data.get("depends_on", [])
     if not isinstance(raw_dependencies, list) or not all(isinstance(value, str) for value in raw_dependencies):
         raise WebInputError(
-            f"depends_onが不正です: {path.name}",
+            Check.MISTAKE.explain(f"depends_onが不正です: {path.name}"),
             next_action=f"`atk wi set-dependencies {path.name} --depends-on <依存先>`で依存を指定し直す",
         )
     return tuple(raw_dependencies)
@@ -64,25 +64,25 @@ def set_entry_dependencies(
         parsed = _frontmatter.parse_frontmatter(text)
         if parsed is None:
             raise WebInputError(
-                f"frontmatterが破損しているため依存を更新できません: {path.name}",
+                Check.MISTAKE.explain(f"frontmatterが破損しているため依存を更新できません: {path.name}"),
                 next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=path.name),
             )
         data, body = parsed
         if _wi_entries.entry_type_of(path, text) != WI_TYPE_AWI:
             raise WebInputError(
-                f"AWIだけ依存を更新できます: {path.name}",
+                Check.MISTAKE.explain(f"AWIだけ依存を更新できます: {path.name}"),
                 next_action="依存を更新するAWIのファイル名を指定し直す",
             )
         raw_entry_repo = data.get("target_repo")
         if not isinstance(raw_entry_repo, str):
             raise WebInputError(
-                f"target_repoが不正です: {path.name}",
+                Check.MISTAKE.explain(f"target_repoが不正です: {path.name}"),
                 next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=path.name),
             )
         entry_repo = resolve_repo_id(raw_entry_repo)
         if normalized_target_repo is not None and entry_repo != normalized_target_repo:
             raise WebInputError(
-                f"target_repoが一致しません: {path.name}は{entry_repo}、指定値は{normalized_target_repo}",
+                Check.DATA.explain(f"target_repoが一致しません: {path.name}は{entry_repo}、指定値は{normalized_target_repo}"),
                 next_action=(
                     f"実際の値を--target-repoへ指定し直すか、`atk wi show {path.name}`で別リポジトリの項目でないか確認する"
                 ),
@@ -100,7 +100,7 @@ def set_entry_dependencies(
             )
         if path.name in canonical_dependencies:
             raise WebInputError(
-                f"自分自身を依存先へ指定できません: {path.name}",
+                Check.MISTAKE.explain(f"自分自身を依存先へ指定できません: {path.name}"),
                 next_action="--depends-onから自分自身を外して再実行する",
             )
         dependency_graph = _active_dependency_graph(inbox_dir, processing_dir, hold_dir)
@@ -108,7 +108,7 @@ def set_entry_dependencies(
         cycle = _dependency_cycle(dependency_graph, path.name, canonical_dependencies)
         if cycle is not None:
             raise WebInputError(
-                f"循環する依存を指定できません: {path.name}（依存先の並び: {' → '.join(cycle)}）",
+                Check.MISTAKE.explain(f"循環する依存を指定できません: {path.name}（依存先の並び: {' → '.join(cycle)}）"),
                 next_action=(
                     f"`atk wi show {cycle[1]}`で依存先を確認し、循環の原因となる依存先を--depends-onの指定から外して再実行する"
                 ),
@@ -144,7 +144,7 @@ def _active_dependency_graph(
         parsed = _frontmatter.parse_frontmatter(entry_text)
         if parsed is None:
             raise WebInputError(
-                f"active項目のfrontmatterが破損しているため依存を更新できません: {name}",
+                Check.MISTAKE.explain(f"active項目のfrontmatterが破損しているため依存を更新できません: {name}"),
                 next_action=_BROKEN_ENTRY_NEXT_ACTION.format(name=name),
             )
         data, _body = parsed
@@ -153,7 +153,7 @@ def _active_dependency_graph(
         raw_dependencies = data.get("depends_on", [])
         if not isinstance(raw_dependencies, list) or not all(isinstance(value, str) for value in raw_dependencies):
             raise WebInputError(
-                f"active項目のdepends_onが不正なため依存を更新できません: {name}",
+                Check.MISTAKE.explain(f"active項目のdepends_onが不正なため依存を更新できません: {name}"),
                 next_action=f"`atk wi set-dependencies {name} --depends-on <依存先>`で依存を指定し直してから再実行する",
             )
         graph[name] = {_wi_filenames.validate_filename(value, inbox_dir).name for value in raw_dependencies}

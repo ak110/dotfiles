@@ -46,7 +46,7 @@ def _ensure_processing_is_explicit(
         _outcome.report_failure(
             f"processing状態のファイルは、--forceを指定しない限り削除できない: {', '.join(protected)}",
             next_action="削除するには--forceを指定する",
-            check=Check.DATA,
+            check=Check.MISTAKE,
         )
         sys.exit(2)
 
@@ -56,7 +56,7 @@ def _confirm(count: int, label: str) -> bool:
         _outcome.report_failure(
             f"非対話環境では一括{label}の確認を受け取れない",
             next_action=f"非対話環境で一括{label}するには--yesを指定する",
-            check=Check.DATA,
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     answer = input(f"上記{count}件を{label}します。続行しますか？ [Y/n]: ")

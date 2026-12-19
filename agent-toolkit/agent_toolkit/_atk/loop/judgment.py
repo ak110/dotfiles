@@ -9,6 +9,7 @@ from typing import Any
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 
 TEXT_LIMIT = 500
 DIRECTIVE_LIMIT = 20
@@ -70,7 +71,7 @@ def lanes() -> frozenset[str] | None:
 
 def require_current(directory: pathlib.Path, session_id: str | None) -> None:
     if state_file.current(directory, session_id) is None:
-        raise ValueError("判断の記録は現在のオーケストレーターの会話から行う")
+        raise ValueError(Check.OWNER.explain("判断の記録は現在のオーケストレーターの会話から行う"))
 
 
 def _current_record(directory: pathlib.Path, session_id: str | None) -> dict[str, Any]:
@@ -83,7 +84,7 @@ def _current_record(directory: pathlib.Path, session_id: str | None) -> dict[str
 
 def _check_length(text: str) -> None:
     if len(text) > TEXT_LIMIT:
-        raise ValueError(f"判断の本文は{TEXT_LIMIT}文字以内で指定する")
+        raise ValueError(Check.MISTAKE.explain(f"判断の本文は{TEXT_LIMIT}文字以内で指定する"))
 
 
 def directives(directory: pathlib.Path) -> list[dict[str, Any]] | None:
@@ -103,8 +104,10 @@ def add_directive(directory: pathlib.Path, session_id: str | None, text: str) ->
     rows = list(record.get("directives", []))
     if len(rows) >= DIRECTIVE_LIMIT:
         raise ValueError(
-            f"判断は{DIRECTIVE_LIMIT}件までで、同じ事項の判断を改めるなら--replace <ID>で置き換え、"
-            "当てはまらない判断は--clear --idで外してから記録する"
+            Check.MISTAKE.explain(
+                f"判断は{DIRECTIVE_LIMIT}件までで、同じ事項の判断を改めるなら--replace <ID>で置き換え、"
+                "当てはまらない判断は--clear --idで外してから記録する"
+            )
         )
     sequence = int(record.get("directive_seq", 0)) + 1
     ident = f"dir-{sequence}"
@@ -126,7 +129,7 @@ def replace_directive(directory: pathlib.Path, session_id: str | None, ident: st
     rows = list(record.get("directives", []))
     replaced = next((row for row in rows if row["id"] == ident), None)
     if replaced is None:
-        raise ValueError(f"記録中の判断に{ident}が無い")
+        raise ValueError(Check.MISTAKE.explain(f"記録中の判断に{ident}が無い"))
     sequence = int(record.get("directive_seq", 0)) + 1
     new_ident = f"dir-{sequence}"
     kept = [row for row in rows if row["id"] != ident]
@@ -142,7 +145,7 @@ def release_directive(directory: pathlib.Path, session_id: str | None, ident: st
     rows = list(record.get("directives", []))
     kept = [row for row in rows if row["id"] != ident]
     if len(kept) == len(rows):
-        raise ValueError(f"記録中の判断に{ident}が無い")
+        raise ValueError(Check.MISTAKE.explain(f"記録中の判断に{ident}が無い"))
     record["directives"] = kept
     atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
     return next(str(row.get("text", "")) for row in rows if row["id"] == ident)

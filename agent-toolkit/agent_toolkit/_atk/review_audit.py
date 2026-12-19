@@ -25,6 +25,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _IDENTIFIER_RE = re.compile(r"^(?:dependabot:)?[1-9][0-9]*$")
@@ -74,14 +75,14 @@ def _record_path() -> Path:
 def _validate_repository(repository: str) -> None:
     if _REPOSITORY_RE.fullmatch(repository) is None:
         raise _next_action.ActionableError(
-            f"リポジトリの形式が不正: {repository}", next_action="--repoへ<owner>/<repo>形式で指定する"
+            Check.MISTAKE.explain(f"リポジトリの形式が不正: {repository}"), next_action="--repoへ<owner>/<repo>形式で指定する"
         )
 
 
 def _validate_identifiers(identifiers: list[str]) -> None:
     if any(_IDENTIFIER_RE.fullmatch(identifier) is None for identifier in identifiers):
         raise _next_action.ActionableError(
-            "10進数の正の整数でも`dependabot:<番号>`でもない識別子がある",
+            Check.MISTAKE.explain("10進数の正の整数でも`dependabot:<番号>`でもない識別子がある"),
             next_action="reviewは10進数の正の整数、Dependabotアラートは`dependabot:<番号>`で指定する",
         )
 

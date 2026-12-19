@@ -19,6 +19,7 @@ from agent_toolkit._atk.config_resolution import connection_order, payg_budget_s
 from agent_toolkit._atk.config_settings import CONNECTION_KINDS
 from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import next_action
+from agent_toolkit._common.rejection import Check
 
 AUTH_ENV = settings.AUTH_ENV
 API_KINDS = settings.API_KINDS
@@ -117,23 +118,29 @@ def observation_connection() -> Connection:
 
 def configured_connection(kind: str, *, env: Mapping[str, str] | None = None, interactive: bool = False) -> Connection:
     if kind in CONNECTION_KINDS and kind not in config_resolution.allocation_kinds("claude"):
-        raise ValueError(config_resolution.ALLOCATION_DENIAL)
+        raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
     isolation = isolation_env_files()
     if kind == "subscription":
         selected = Connection(kind, isolation_env_files=isolation)
         prepared = connection_environment(os.environ if env is None else env, selected)
         if subscription_available(prepared, isolation_keys=isolation_keys(selected)):
             return selected
-        raise ValueError("claude auth loginでサブスクリプションへログインしてください。")
+        raise ValueError(Check.AUTHORITY.explain("claude auth loginでサブスクリプションへログインしてください。"))
     if kind not in API_KINDS:
-        raise ValueError(f"Claudeで指定できない接続です: {kind}")
+        raise ValueError(Check.MISTAKE.explain(f"Claudeで指定できない接続です: {kind}"))
     if kind == "credits" and interactive:
-        raise ValueError("月次APIクレジットは対話起動に使えません。--printまたはClaude Agent SDKで利用してください。")
+        raise ValueError(
+            Check.AUTHORITY.explain(
+                "月次APIクレジットは対話起動に使えません。--printまたはClaude Agent SDKで利用してください。"
+            )
+        )
     if kind == "payg" and not payg_budget_status("claude").allowed:
-        raise ValueError("Claudeの週予算が無効または上限に達しているため、従量課金では起動できません。")
+        raise ValueError(
+            Check.AUTHORITY.explain("Claudeの週予算が無効または上限に達しているため、従量課金では起動できません。")
+        )
     file, warning = _api_env_file(kind)
     if file is None:
-        raise ValueError(warning or f"atk config set claude_{kind}_envで認証を設定してください。")
+        raise ValueError(Check.AUTHORITY.explain(warning or f"atk config set claude_{kind}_envで認証を設定してください。"))
     return Connection(kind, file, isolation)
 
 

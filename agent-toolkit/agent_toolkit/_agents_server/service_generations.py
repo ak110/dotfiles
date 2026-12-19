@@ -13,6 +13,7 @@ from typing import Any
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._common import agents_generation_index
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import service_load
 
 
@@ -23,7 +24,7 @@ def _allowed_reader(data: dict[str, Any], version: str) -> bool:
 
 def _require_generation_owner(generation: str, process: str, recorded: object) -> None:
     if recorded != process and agents_generation_index.generation_process_alive(recorded):
-        raise ValueError(f"同じ世代の管理サービスが既に稼働しています: generation={generation}")
+        raise ValueError(Check.OWNER.explain(f"同じ世代の管理サービスが既に稼働しています: generation={generation}"))
 
 
 def _ready_process(path: pathlib.Path) -> str | None:
@@ -95,12 +96,14 @@ class GenerationRegistry:
                 if not for_update and current is not None and _allowed_reader(data, current["version"]):
                     return dict(current)
                 raise ValueError(
-                    "設定の移行後は旧バージョンの管理サービスを起動できません。新しいバージョンから再接続してください"
+                    Check.DATA.explain(
+                        "設定の移行後は旧バージョンの管理サービスを起動できません。新しいバージョンから再接続してください"
+                    )
                 )
             requested = agents_generation_index.version_tuple(version)
             accepted = agents_generation_index.version_tuple(current["version"]) if current else ()
             if for_update and accepted > requested:
-                raise ValueError(f"現在の受付より古い版は公開できません: generation={generation}")
+                raise ValueError(Check.DATA.explain(f"現在の受付より古い版は公開できません: generation={generation}"))
             if generation not in entries:
                 if accepted > requested:
                     return dict(current)
@@ -114,11 +117,11 @@ class GenerationRegistry:
                 data["next_epoch"] += 1
             entry = entries[generation]
             if for_update and entry.get("retired"):
-                raise ValueError(f"退役した候補は更新で公開できません: generation={generation}")
+                raise ValueError(Check.DATA.explain(f"退役した候補は更新で公開できません: generation={generation}"))
             if current is not None and current["epoch"] > entry["epoch"]:
                 if for_update:
                     if entry.get("process") or entry.get("ready"):
-                        raise ValueError(f"公開済みの受付を旧候補へ戻せません: generation={generation}")
+                        raise ValueError(Check.DATA.explain(f"公開済みの受付を旧候補へ戻せません: generation={generation}"))
                     # pyfltr: allow-comment 公開延期後の再試行で、古い予約順だけを理由に指定版が選ばれないのを防ぐ。
                     entry["epoch"] = data["next_epoch"]
                     data["next_epoch"] += 1
@@ -139,7 +142,7 @@ class GenerationRegistry:
             entries = data["generations"]
             entry = entries[generation]
             if not _allowed_reader(data, entry["version"]):
-                raise ValueError("設定の移行後は旧バージョンを受付先として公開できません")
+                raise ValueError(Check.DATA.explain("設定の移行後は旧バージョンを受付先として公開できません"))
             _require_generation_owner(generation, process, entry.get("process"))
             _require_generation_owner(generation, process, _ready_process(self.directory / f"{generation}.json"))
             previous = entries.get(data["current"])

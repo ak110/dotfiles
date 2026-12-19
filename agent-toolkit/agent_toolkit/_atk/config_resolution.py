@@ -26,6 +26,7 @@ from agent_toolkit._common import (
     usage_settings,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.usage_settings import temporary_settings
 
 ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD = 90.0
@@ -460,7 +461,7 @@ def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filter
             config_settings.validate_mutable_setting(key, explicit)
         except ValueError as error:
             raise ActionableError(
-                f"環境変数{env_name}の値が不正です（値: {explicit}）。{error}",
+                Check.MISTAKE.explain(f"環境変数{env_name}の値が不正です（値: {explicit}）。{error}"),
                 next_action=f"環境変数{env_name}を受理可能書式の値へ直すか解除して再実行する",
             ) from error
         return explicit, "explicit"
@@ -793,7 +794,9 @@ def resolve_mutable_setting(
             else f"`atk config set {key} <VALUE>`で受理可能書式の値へ直して再実行する"
         )
         displayed = "[REDACTED]" if key in env_values.SETTING_FILES or key in env_values.GEMINI_KEYS else value
-        raise ActionableError(f"{source}の値が不正です（値: {displayed}）。{error}", next_action=next_action) from error
+        raise ActionableError(
+            Check.MISTAKE.explain(f"{source}の値が不正です（値: {displayed}）。{error}"), next_action=next_action
+        ) from error
     if key == "account_settings":
         table = config_settings.parse_account_settings(value, keep_unknown=True)
         for row in table.values():

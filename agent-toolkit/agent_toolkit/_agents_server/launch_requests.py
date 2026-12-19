@@ -483,7 +483,7 @@ def _task_document_declaration(
             body = document_text if document_text is not None else task_document.read_text(encoding="utf-8")
             if body.startswith("---"):
                 raise ActionableError(
-                    declaration,
+                    Check.MISTAKE.explain(declaration),
                     next_action="役割文書のfrontmatterを直して同じstartを再発行する。委譲先は起動していない",
                 )
     return declaration
@@ -584,7 +584,7 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
         except codex_models.CatalogResolutionError as error:
             unresolved.append(str(error))
     if unresolved:
-        raise ValueError(" / ".join(unresolved))
+        raise ValueError(Check.MISTAKE.explain(" / ".join(unresolved)))
     return False
 
 
@@ -595,7 +595,7 @@ def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
     declaration = task_documents.read_declaration_unchecked(document)
     if isinstance(declaration, str):
         raise ActionableError(
-            declaration,
+            Check.MISTAKE.explain(declaration),
             next_action=(
                 "役割文書の入力宣言の問題を直し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
             ),

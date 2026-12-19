@@ -384,10 +384,10 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
 def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> int:
     if args.field == "report":
         if not args.file or not args.checked_at or args.directive_id is not None or args.replace_id is not None:
-            raise ValueError("reportは--checked-atと--fileだけを指定する")
+            raise ValueError(Check.MISTAKE.explain("reportは--checked-atと--fileだけを指定する"))
         checked = datetime.datetime.fromisoformat(args.checked_at)
         if checked.tzinfo is None or not 0 < checked.timestamp() <= time.time():
-            raise ValueError("点検時刻は時差付きで現在までの時刻を指定する")
+            raise ValueError(Check.MISTAKE.explain("点検時刻は時差付きで現在までの時刻を指定する"))
         text = args.file.read_text(encoding="utf-8").strip()
         directory, session = runner.root(), _own_session()
         try:
@@ -434,27 +434,27 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             print(f"{name}: 判断を記録。{reason}。")
         return 0
     if args.file is not None or args.checked_at is not None:
-        raise ValueError("--fileはreportとselection、--checked-atはreportだけに使う")
+        raise ValueError(Check.MISTAKE.explain("--fileはreportとselection、--checked-atはreportだけに使う"))
     text = "" if args.clear else args.text.strip()
     if not text and not args.clear:
-        raise ValueError("判断の本文を指定するか、--clearで記録を取り消す")
+        raise ValueError(Check.MISTAKE.explain("判断の本文を指定するか、--clearで記録を取り消す"))
     if args.replace_id is not None and (args.field != "directive" or args.clear):
-        raise ValueError("--replaceはdirectiveの--textと併せて使う")
+        raise ValueError(Check.MISTAKE.explain("--replaceはdirectiveの--textと併せて使う"))
     if args.field != "directive":
         if args.directive_id is not None:
-            raise ValueError("--idはdirectiveの取り消しだけに使う")
+            raise ValueError(Check.MISTAKE.explain("--idはdirectiveの取り消しだけに使う"))
         judgment.update_lane_reason(runner.root(), _own_session(), text)
         outcome.report_success("判断の記録を更新した")
         return 0
     if args.clear:
         if not args.directive_id:
-            raise ValueError("外すdirectiveを--id <ID>で指定する")
+            raise ValueError(Check.MISTAKE.explain("外すdirectiveを--id <ID>で指定する"))
         released = judgment.release_directive(runner.root(), _own_session(), args.directive_id)
         outcome.report_success(f"判断{args.directive_id}を外した（{_summary(released)}）。次の後任の契約から消える")
         return 0
     if args.replace_id is not None:
         if args.directive_id is not None:
-            raise ValueError("--idは--clearで外す時だけに使い、置き換える判断は--replace <ID>で指す")
+            raise ValueError(Check.MISTAKE.explain("--idは--clearで外す時だけに使い、置き換える判断は--replace <ID>で指す"))
         ident, replaced = judgment.replace_directive(runner.root(), _own_session(), args.replace_id, text)
         outcome.report_success(
             f"判断{args.replace_id}（{_summary(replaced)}）を判断{ident}（{_summary(text)}）に置き換えた。"

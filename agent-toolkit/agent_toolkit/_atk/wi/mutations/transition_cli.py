@@ -43,7 +43,7 @@ def _cooldown(args: argparse.Namespace) -> Cooldown:
     clear = raw == ""
     if clear and recheck:
         raise WebInputError(
-            "--recheckと空文字列の--cooldown-untilは同時に指定できません",
+            Check.MISTAKE.explain("--recheckと空文字列の--cooldown-untilは同時に指定できません"),
             next_action="待ちを外すなら--cooldown-until ''だけを、再確認で待ち直すなら--recheckだけを指定する",
         )
     return Cooldown(_add.normalize_cooldown_until(until) if until else None, reason, recheck, clear)
@@ -65,7 +65,7 @@ def _bulk_transition(
     lease: _lease.Owner | None = None,
 ) -> list[str]:
     if getattr(args, "force_lease", None) is not None:
-        raise ValueError("--force-leaseは--allと併用できない（個別指定のファイル名で実行する）")
+        raise ValueError(Check.MISTAKE.explain("--force-leaseは--allと併用できない（個別指定のファイル名で実行する）"))
     note = getattr(args, "note", None)
     commit = getattr(args, "commit", None)
     skip_push = getattr(args, "skip_push", False)

@@ -179,7 +179,7 @@ class CodexTurnsMixin:
             and (subscription or provider is None or provider == session.codex_subscription_provider)
             and "subscription" not in allocation
         ):
-            raise ValueError(config_resolution.ALLOCATION_DENIAL)
+            raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
         params: dict[str, Any] = {
             "threadId": session.session_id,
             "input": [{"type": "text", "text": prompt}],

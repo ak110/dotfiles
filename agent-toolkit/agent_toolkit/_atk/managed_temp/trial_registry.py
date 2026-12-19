@@ -12,6 +12,7 @@ import typing
 
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._common import atomic_file, process_identity
+from agent_toolkit._common.rejection import Check
 
 ID = re.compile(r"[0-9a-f]{32}")
 OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -56,7 +57,7 @@ def regular(path: pathlib.Path) -> bool:
 
 def oid(value: str) -> str:
     if not OID.fullmatch(value):
-        raise ValueError("Git OIDが不正")
+        raise ValueError(Check.MISTAKE.explain("Git OIDが不正"))
     return value
 
 
@@ -67,7 +68,7 @@ def directory(state: pathlib.Path) -> pathlib.Path:
 
 def record_file(state: pathlib.Path, trial_id: str) -> pathlib.Path:
     if not ID.fullmatch(trial_id):
-        raise ValueError("試行IDが不正")
+        raise ValueError(Check.MISTAKE.explain("試行IDが不正"))
     return directory(state) / f"{trial_id}.json"
 
 
@@ -154,7 +155,7 @@ def files(state: pathlib.Path) -> list[pathlib.Path]:
     except FileNotFoundError:
         return []
     if paths.is_link(metadata) or not stat.S_ISDIR(metadata.st_mode):
-        raise ValueError("試行登録の保存先が通常ディレクトリではない")
+        raise ValueError(Check.DATA.explain("試行登録の保存先が通常ディレクトリではない"))
     return sorted(file for file in location.iterdir() if file.suffix == ".json")
 
 
@@ -165,7 +166,7 @@ def protected_paths(state_root: pathlib.Path) -> set[pathlib.Path]:
         try:
             target = load(file).trial.path
         except (OSError, ValueError, TypeError, KeyError) as error:
-            raise ValueError(f"試行登録から保護対象を確認できない: {file}: {error}") from error
+            raise ValueError(Check.DATA.explain(f"試行登録から保護対象を確認できない: {file}: {error}")) from error
         protected.update(path for path in (target, *target.parents) if path != root and path.is_relative_to(root))
     return protected
 

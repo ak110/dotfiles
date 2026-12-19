@@ -32,6 +32,7 @@ lazy import uuid
 lazy import platformdirs
 
 from agent_toolkit._common import next_action, runtime_environment
+from agent_toolkit._common.rejection import Check
 
 APP_NAME = "agent-toolkit"
 # 実ユーザーの位置は実ホストのOSで決まる。  # pyfltr: allow-comment
@@ -224,7 +225,7 @@ def _storage_root() -> pathlib.Path | None:
     root = pathlib.Path(value)
     if not root.is_absolute():
         raise next_action.ActionableError(
-            f"{STORAGE_ROOT_ENV}が絶対パスではない: {value}",
+            Check.MISTAKE.explain(f"{STORAGE_ROOT_ENV}が絶対パスではない: {value}"),
             next_action=f"{STORAGE_ROOT_ENV}へ絶対パスを指定して再実行する",
         )
     return root

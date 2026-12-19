@@ -4,10 +4,12 @@ import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from check_rejection import Check
+
 
 def read_durations(paths: list[Path]) -> dict[str, float]:
     if len(paths) not in {9, 10, 11} or len({path.resolve() for path in paths}) != len(paths):
-        raise ValueError("toolkitの8本とブラウザーE2Eの1〜3本を重複なしで指定してください")
+        raise ValueError(Check.MISTAKE.explain("toolkitの8本とブラウザーE2Eの1〜3本を重複なしで指定してください"))
     durations: dict[str, float] = {}
     for path in paths:
         try:
@@ -15,27 +17,27 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
         except OSError as error:
             raise ValueError(f"JUnitを読み取れません: {path}: {error}") from error
         except ET.ParseError as error:
-            raise ValueError(f"JUnit XMLが不正です: {path}: {error}") from error
+            raise ValueError(Check.MISTAKE.explain(f"JUnit XMLが不正です: {path}: {error}")) from error
         cases = list(root.iter("testcase"))
         if root.tag not in {"testsuites", "testsuite"} or not cases:
-            raise ValueError(f"JUnitの試験がありません: {path}")
+            raise ValueError(Check.MISTAKE.explain(f"JUnitの試験がありません: {path}"))
         for case in cases:
             classname = case.get("classname", "").split(".")
             name = case.get("name", "")
             module = next((i for i, part in enumerate(classname) if part.endswith("_test")), None)
             if module is None or not name or any(not part for part in classname):
-                raise ValueError(f"pytestの識別子が不正です: {path}: {case.attrib}")
+                raise ValueError(Check.MISTAKE.explain(f"pytestの識別子が不正です: {path}: {case.attrib}"))
             nodeid = "/".join(classname[: module + 1]) + ".py::" + "::".join([*classname[module + 1 :], name])
             try:
                 duration = float(case.attrib["time"])
             except (ValueError, KeyError) as error:
-                raise ValueError(f"試験所要が不正です: {nodeid}: {case.get('time')}") from error
+                raise ValueError(Check.MISTAKE.explain(f"試験所要が不正です: {nodeid}: {case.get('time')}")) from error
             if not math.isfinite(duration) or duration < 0:
-                raise ValueError(f"試験所要が不正です: {nodeid}: {duration}")
+                raise ValueError(Check.MISTAKE.explain(f"試験所要が不正です: {nodeid}: {duration}"))
             if nodeid in durations:
-                raise ValueError(f"試験が重複しています: {nodeid}")
+                raise ValueError(Check.MISTAKE.explain(f"試験が重複しています: {nodeid}"))
             if case.find("failure") is not None or case.find("error") is not None:
-                raise ValueError(f"未成功の試験です: {nodeid}")
+                raise ValueError(Check.MISTAKE.explain(f"未成功の試験です: {nodeid}"))
             durations[nodeid] = duration
     return durations
 

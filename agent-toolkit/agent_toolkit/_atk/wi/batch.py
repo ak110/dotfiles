@@ -104,18 +104,18 @@ def _entry_boundaries(lines: list[str]) -> list[int]:
 def _validate_entry(name: str, raw_text: str) -> BatchEntry:
     parsed = _frontmatter.parse_frontmatter(raw_text)
     if parsed is None:
-        raise WebInputError(f"frontmatterを解析できません: {name}", next_action=_SHOW_FORMAT_NEXT_ACTION)
+        raise WebInputError(Check.MISTAKE.explain(f"frontmatterを解析できません: {name}"), next_action=_SHOW_FORMAT_NEXT_ACTION)
     frontmatter, body = parsed
     entry_type = frontmatter.get("type")
     if entry_type not in WI_TYPES:
         raise WebInputError(
-            f"frontmatterのtypeがawi・uwiのいずれかではありません: {name}",
+            Check.MISTAKE.explain(f"frontmatterのtypeがawi・uwiのいずれかではありません: {name}"),
             next_action="frontmatterのtypeへawiかuwiを書いて再投入する",
         )
     target_repo = frontmatter.get("target_repo")
     if not isinstance(target_repo, str) or not target_repo.strip():
         raise WebInputError(
-            f"frontmatterのtarget_repoが空または文字列ではない: {name}",
+            Check.MISTAKE.explain(f"frontmatterのtarget_repoが空または文字列ではない: {name}"),
             next_action="frontmatterのtarget_repoへローカルworktreeのパスかremote URLを書いて再投入する",
         )
     try:
@@ -125,7 +125,7 @@ def _validate_entry(name: str, raw_text: str) -> BatchEntry:
     else:
         _wi_repo.resolve_repo_id_or_raise(target_repo, warn_non_origin=True)
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
-        raise WebInputError(f"AWI本文が実質空です: {name}", next_action="本文を記入して再投入する")
+        raise WebInputError(Check.MISTAKE.explain(f"AWI本文が実質空です: {name}"), next_action="本文を記入して再投入する")
     check_agent_awi_sections(
         body, frontmatter, entry_type=str(entry_type), source=None, intake_name=name, allow_legacy=True, check_layout=False
     )
@@ -194,7 +194,7 @@ def parse_show_batch(text: str) -> list[BatchEntry]:
     structure_error = _structure_error(lines, boundaries)
     if structure_error is not None:
         reason, next_action = structure_error
-        raise WebInputError(reason, next_action=next_action)
+        raise WebInputError(Check.MISTAKE.explain(reason), next_action=next_action)
     entries: list[BatchEntry] = []
     for position, start in enumerate(boundaries):
         end = boundaries[position + 1] if position + 1 < len(boundaries) else len(lines)
@@ -220,7 +220,7 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
     remaining = _show_attachments.without_list(entry_lines, count)
     if remaining is None:
         raise WebInputError(
-            f"エントリ見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {name}",
+            Check.MISTAKE.explain(f"エントリ見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {name}"),
             next_action=(
                 "`atk wi show`の出力を編集せずに渡すか、"
                 f"エントリ見出しの` {_show_attachments.COUNT_KEY}=<件数>`と本文の後の添付一覧の行を一緒に削除して再実行する"
@@ -313,8 +313,10 @@ def _skipped_original_names(
     misapplied |= {name: "入力に同名の見出しが無い" for name in resolutions if name not in input_names}
     if misapplied:
         raise WebInputError(
-            "解消の指定を受け付けない名前があります: "
-            + "、".join(f"{name}（{reason}）" for name, reason in sorted(misapplied.items())),
+            Check.MISTAKE.explain(
+                "解消の指定を受け付けない名前があります: "
+                + "、".join(f"{name}（{reason}）" for name, reason in sorted(misapplied.items()))
+            ),
             next_action=(
                 "`--batch-same`・`--batch-distinct`には、同名の既存項目と対象・種類・作成元が一致し"
                 "内容が違うとして拒否された見出しのファイル名だけを指定する"
@@ -322,8 +324,10 @@ def _skipped_original_names(
         )
     if unresolved:
         raise WebInputError(
-            "同名の既存項目と対象・種類・作成元が一致し内容が違うため、同じ項目か別の項目かを決められません: "
-            + "、".join(unresolved),
+            Check.MISTAKE.explain(
+                "同名の既存項目と対象・種類・作成元が一致し内容が違うため、同じ項目か別の項目かを決められません: "
+                + "、".join(unresolved)
+            ),
             next_action=_RESOLVE_NEXT_ACTION,
         )
     return skipped
@@ -381,7 +385,9 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
     if not renamed:
         if isinstance(raw_dependencies, str) and key(raw_dependencies) in renames_by_key:
             raise WebInputError(
-                f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}",
+                Check.MISTAKE.explain(
+                    f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}"
+                ),
                 next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
             )
         return entry.raw_text
@@ -394,14 +400,16 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
             continue
         if _has_inline_value(heading.group("inline")):
             raise WebInputError(
-                f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}",
+                Check.MISTAKE.explain(
+                    f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}"
+                ),
                 next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
             )
         heading_index = index
         break
     if heading_index is None:
         raise WebInputError(
-            f"depends_onのブロックを特定できないため読み替えできません: {entry.original_name}",
+            Check.MISTAKE.explain(f"depends_onのブロックを特定できないため読み替えできません: {entry.original_name}"),
             next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
         )
     elements: list[tuple[int, str, str]] = []
@@ -414,7 +422,7 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
     parsed_block = _frontmatter.parse_frontmatter(block)
     if parsed_block is None or parsed_block[0].get("depends_on") != dependencies:
         raise WebInputError(
-            f"depends_onの要素行を一意に特定できないため読み替えできません: {entry.original_name}",
+            Check.MISTAKE.explain(f"depends_onの要素行を一意に特定できないため読み替えできません: {entry.original_name}"),
             next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
         )
     for (index, indent, value), dependency in zip(elements, dependencies, strict=True):
@@ -424,7 +432,10 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sens
         assert split is not None
         if split.group("scalar") != dependency:
             raise WebInputError(
-                f"depends_onの要素行で値とコメントの境界を特定できないため読み替えできません: {entry.original_name}（{value}）",
+                Check.MISTAKE.explain(
+                    "depends_onの要素行で値とコメントの境界を特定できないため読み替えできません: "
+                    f"{entry.original_name}（{value}）"
+                ),
                 next_action=f"depends_onの要素行から行末のコメントを除き、{_DEPENDS_ON_BLOCK_NEXT_ACTION}",
             )
 
@@ -475,7 +486,7 @@ def _parse_batch_entries(
     source_texts: list[str] | None = None,
 ) -> list[BatchEntry]:
     if not texts:
-        raise WebInputError("取り込む本文が無い", next_action="取り込む本文を1件以上指定してください")
+        raise WebInputError(Check.MISTAKE.explain("取り込む本文が無い"), next_action="取り込む本文を1件以上指定してください")
     entries = [entry for text in texts for entry in parse_show_batch(text)]
     if source_texts is not None:
         _require_matching_source(entries, [entry for text in source_texts for entry in parse_show_batch(text)])
@@ -498,16 +509,22 @@ def _require_matching_source(entries: list[BatchEntry], source: list[BatchEntry]
     next_action = "元の保存版と取り込み用原稿を照合し、同じ対象と完全な本文を指定する"
     for entry in source:
         if entry.original_name in expected:
-            raise WebInputError(f"照合元に同名の項目が複数あります: {entry.original_name}", next_action=next_action)
+            raise WebInputError(
+                Check.MISTAKE.explain(f"照合元に同名の項目が複数あります: {entry.original_name}"), next_action=next_action
+            )
         expected[entry.original_name] = entry.body
     seen: set[str] = set()
     for entry in entries:
         name = entry.original_name
         if name in seen or expected.get(name) != entry.body:
-            raise WebInputError(f"照合元と本文または項目の対応が一致しません: {name}", next_action=next_action)
+            raise WebInputError(
+                Check.MISTAKE.explain(f"照合元と本文または項目の対応が一致しません: {name}"), next_action=next_action
+            )
         seen.add(name)
     if missing := expected.keys() - seen:
-        raise WebInputError(f"取り込み対象に見つかりません: {', '.join(sorted(missing))}", next_action=next_action)
+        raise WebInputError(
+            Check.MISTAKE.explain(f"取り込み対象に見つかりません: {', '.join(sorted(missing))}"), next_action=next_action
+        )
 
 
 def add_batch_entries(
@@ -547,7 +564,7 @@ def _save_batch_entries(
         )
         if duplicated:
             raise WebInputError(
-                f"元ファイル名が重複しています: {'、'.join(duplicated)}",
+                Check.MISTAKE.explain(f"元ファイル名が重複しています: {'、'.join(duplicated)}"),
                 next_action="重複した見出しのファイル名を別名にして再投入する",
             )
         existing = _wi_filenames.existing_entry_filenames(private_notes)

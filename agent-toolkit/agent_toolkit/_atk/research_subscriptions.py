@@ -10,6 +10,7 @@ from agent_toolkit._atk.wi import sync
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 
 FILENAME = "research-subscriptions.json"
@@ -25,21 +26,23 @@ def _identity(field: str, value: str) -> str:
 
 def _values(items: object, *, field: str) -> tuple[str, ...]:
     if not isinstance(items, (list, tuple)) or any(not isinstance(item, str) or not item.strip() for item in items):
-        raise ValueError(f"{field}は空でない文字列のJSON配列で指定する（空配列も可）")
+        raise ValueError(Check.MISTAKE.explain(f"{field}は空でない文字列のJSON配列で指定する（空配列も可）"))
     unique: dict[str, str] = {}
     for item in items:
         value = item.strip()
         if field == "accounts":
             value = value.removeprefix("@")
             if not re.fullmatch(ACCOUNT, value):
-                raise ValueError("Xのアカウントは英数字またはアンダースコアの1〜15文字で指定する（先頭の@は省略可）")
+                raise ValueError(
+                    Check.MISTAKE.explain("Xのアカウントは英数字またはアンダースコアの1〜15文字で指定する（先頭の@は省略可）")
+                )
         unique.setdefault(_identity(field, value), value)
     return tuple(unique.values())
 
 
 def parse(data: object) -> Subscriptions:
     if not isinstance(data, dict) or data.keys() - set(FIELDS):
-        raise ValueError(f"{FILENAME}はaccountsとqueriesを持つJSON objectで指定する（各キーは省略可）")
+        raise ValueError(Check.MISTAKE.explain(f"{FILENAME}はaccountsとqueriesを持つJSON objectで指定する（各キーは省略可）"))
     return {key: _values(items, field=key) for key, items in data.items()}
 
 
@@ -50,7 +53,7 @@ def root() -> pathlib.Path:
 def read(private_notes: pathlib.Path) -> Subscriptions:
     path = private_notes / FILENAME
     if path.is_symlink():
-        raise ValueError(f"{FILENAME}にシンボリックリンクは使えない")
+        raise ValueError(Check.DATA.explain(f"{FILENAME}にシンボリックリンクは使えない"))
     try:
         return parse(json.loads(path.read_text(encoding="utf-8")))
     except FileNotFoundError:
@@ -64,7 +67,7 @@ def _save(private_notes: pathlib.Path, subscriptions: Subscriptions) -> None:
 def _require_clean(private_notes: pathlib.Path) -> None:
     if git.output(["status", "--porcelain", "--ignored=matching", "--", FILENAME], private_notes):
         raise ActionableError(
-            f"{FILENAME}に未保存の変更がある",
+            Check.DATA.explain(f"{FILENAME}に未保存の変更がある"),
             next_action=f"private-notesの作業ツリーで{FILENAME}の変更を確認し、解消してから再実行する",
         )
 
@@ -102,7 +105,7 @@ def update(*, add: Subscriptions, remove: Subscriptions) -> Subscriptions:
         )
         for field in FIELDS
     ):
-        raise ValueError("同じ購読を追加と削除の両方に指定できない")
+        raise ValueError(Check.MISTAKE.explain("同じ購読を追加と削除の両方に指定できない"))
     notes = root()
     with sync.DEFAULT_STORAGE.mutation(notes) as transaction:
         _require_clean(notes)

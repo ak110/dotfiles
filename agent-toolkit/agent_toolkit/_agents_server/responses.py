@@ -345,7 +345,8 @@ class ManagerResponses(manager_base.ManagerBase):
                 turns = result_projection.interrupted_turns_projection(resolution.interrupted_turns)
                 message += "; interrupted_turns=" + json.dumps(turns, ensure_ascii=False)
             return delivery_class.mark(
-                ActionableError(message, next_action=UNKNOWN_SESSION_NEXT_ACTION), delivery_class.REJECTED
+                ActionableError(Check.MISTAKE.explain(message), next_action=UNKNOWN_SESSION_NEXT_ACTION),
+                delivery_class.REJECTED,
             )
         return delivery_class.mark(
             ActionableError(

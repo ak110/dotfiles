@@ -16,6 +16,8 @@ import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 
+from check_rejection import Check
+
 LEDGER_PATH = "scripts/golden_paths.json"
 _FIX = (
     "直し方: 一覧（scripts/golden_paths.json）の経路の`tests`が実在する試験を指すように直すか、"
@@ -48,18 +50,20 @@ def load(root: pathlib.Path) -> Ledger | None:
     except FileNotFoundError:
         return None
     if not isinstance(data, dict) or not isinstance(data.get("paths"), dict):
-        raise ValueError(f"{LEDGER_PATH}: 最上位に`paths`の対応表が要る")
+        raise ValueError(Check.MISTAKE.explain(f"{LEDGER_PATH}: 最上位に`paths`の対応表が要る"))
     paths = []
     for identifier, entry in data["paths"].items():
         if not isinstance(entry, dict):
-            raise ValueError(f"{LEDGER_PATH}: 経路{identifier}が対応表でない")
+            raise ValueError(Check.MISTAKE.explain(f"{LEDGER_PATH}: 経路{identifier}が対応表でない"))
         owners, tests = entry.get("owners"), entry.get("tests")
         if not _strings(owners) or not _strings(tests):
-            raise ValueError(f"{LEDGER_PATH}: 経路{identifier}の`owners`と`tests`は空でない文字列の配列にする")
+            raise ValueError(
+                Check.MISTAKE.explain(f"{LEDGER_PATH}: 経路{identifier}の`owners`と`tests`は空でない文字列の配列にする")
+            )
         paths.append(GoldenPath(identifier, tuple(owners), tuple(tests)))
     shared = data.get("shared", [])
     if not isinstance(shared, list) or not all(isinstance(value, str) for value in shared):
-        raise ValueError(f"{LEDGER_PATH}: `shared`は文字列の配列にする")
+        raise ValueError(Check.MISTAKE.explain(f"{LEDGER_PATH}: `shared`は文字列の配列にする"))
     return Ledger(tuple(shared), tuple(paths))
 
 
@@ -214,6 +218,7 @@ def main() -> int:
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
+        print(Check.MISTAKE, file=sys.stderr)
         return 1
     print(f"重要経路の試験: {len(ledger.paths)}経路の結果を確かめた", file=sys.stderr)
     return 0

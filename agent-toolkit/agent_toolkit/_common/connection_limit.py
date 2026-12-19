@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import atomic_file, next_action, runtime_environment, session_launchers, session_registry
 
 ENV = "AGENT_TOOLKIT_CONVERSATION_CONNECTION"
@@ -17,7 +18,9 @@ class ConnectionLimit(NamedTuple):
     def require_match(self, engine: str, kind: str | None) -> None:
         if self != (engine, kind):
             raise next_action.ActionableError(
-                f"起点の接続は {self.to_environment()} に固定されています。指定した接続では実行できません。",
+                Check.AUTHORITY.explain(
+                    f"起点の接続は {self.to_environment()} に固定されています。指定した接続では実行できません。"
+                ),
                 next_action="起点と同じ製品・接続を使用する会話を選ぶ",
             )
 
@@ -79,7 +82,7 @@ def require_session_scope(session_id: str, state_root: Path | None = None) -> No
         scope = current()
         if scope is None:
             raise next_action.ActionableError(
-                f"対象会話の接続は {required.to_environment()} に固定されています。",
+                Check.AUTHORITY.explain(f"対象会話の接続は {required.to_environment()} に固定されています。"),
                 next_action="同じ接続を明示して起点の会話から再実行する",
             )
         required.require_match(*scope)

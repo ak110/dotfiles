@@ -240,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
     names = parser.parse_args(argv).names
     unknown = sorted(set(names) - {mutant.name for mutant in MUTANTS})
     if unknown:
-        parser.error(f"定義されていない変異: {', '.join(unknown)}")
+        parser.error(Check.MISTAKE.explain(f"定義されていない変異: {', '.join(unknown)}"))
     selected = [mutant for mutant in MUTANTS if not names or mutant.name in names]
     with execution_slot.hold(label="interleaving-mutants", on_wait=_notify_slot_wait):
         return _check_mutants(selected)

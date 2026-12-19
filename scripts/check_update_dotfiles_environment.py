@@ -8,6 +8,7 @@ import shutil
 import typing
 from collections.abc import Mapping, Sequence
 
+from check_rejection import Check
 from check_update_dotfiles_diagnostics import UpgradeCheckError
 
 RegistryValues = dict[str, tuple[object, int]]
@@ -322,7 +323,7 @@ def register_upgrade_checkout(checkout: pathlib.Path, env: Mapping[str, str], pl
 def require_inside(root: pathlib.Path, label: str, value: str | pathlib.Path) -> pathlib.Path:
     path = pathlib.Path(value)
     if not path.is_absolute() or not (resolved := path.resolve()).is_relative_to(root):
-        raise UpgradeCheckError(f"検証領域外の{label}: {path}。更新を起動しない。")
+        raise UpgradeCheckError(Check.DATA.explain(f"検証領域外の{label}: {path}。更新を起動しない。"))
     return resolved
 
 

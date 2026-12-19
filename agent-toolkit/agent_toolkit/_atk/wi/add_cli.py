@@ -97,12 +97,12 @@ def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool
         return
     if args.type != WI_TYPE_AWI or getattr(args, "batch", None) or (hold and start):
         raise WebInputError(
-            "--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる",
+            Check.MISTAKE.explain("--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる"),
             next_action="--type=awiで、--holdか--start-processingの一方だけを指定して再投入する",
         )
     if hold and is_agent_environment() and not getattr(args, "user_instruction", False):
         raise WebInputError(
-            "エージェント環境では--holdで保存できない（ユーザーの指示の指定が無い）",
+            Check.AUTHORITY.explain("エージェント環境では--holdで保存できない（ユーザーの指示の指定が無い）"),
             next_action=(
                 "保存と同時に押さえる時は--start-processingを使う。"
                 "先行WIの終了やユーザーの回答を待つ時は--holdを外して保存し、"
@@ -133,13 +133,13 @@ def read_question_files(args: argparse.Namespace, paths: list[str], now: datetim
         messages.append(_uwi_thread.question_message(question, frontmatter=frontmatter, now=now))
     if len(question_types) != 1 or (args.question_type is not None and question_types != {args.question_type}):
         raise WebInputError(
-            "質問の入力のquestion_typeが--question-typeか他の入力と一致しない",
+            Check.MISTAKE.explain("質問の入力のquestion_typeが--question-typeか他の入力と一致しない"),
             next_action="question_typeを省くか、全ての入力と--question-typeで同じ値にする",
         )
     resolved = question_types.pop()
     if resolved not in (QUESTION_TYPE_CHOICE, QUESTION_TYPE_POST_APPROVAL):
         raise WebInputError(
-            f"質問の入力で使えない回答形式: {resolved}",
+            Check.MISTAKE.explain(f"質問の入力で使えない回答形式: {resolved}"),
             next_action="question_typeはchoice（既定）かpost-approvalにする。報告は--body-fileで投入する",
         )
     args.question_type = resolved
@@ -203,7 +203,7 @@ def _cmd_add(
         if question_files:
             if body_files or args.type != WI_TYPE_UWI:
                 raise WebInputError(
-                    "--question-fileは--type=uwiで、--body-fileと併用せずに指定する",
+                    Check.MISTAKE.explain("--question-fileは--type=uwiで、--body-fileと併用せずに指定する"),
                     next_action="質問は--question-file、報告は--body-fileで、それぞれ別に投入する",
                 )
             messages = read_question_files(args, question_files, now)
@@ -233,7 +233,7 @@ def _cmd_add(
         try:
             if is_agent_environment() and _user_comment.has_reserved_heading(message):
                 raise WebInputError(
-                    _user_comment.AGENT_USER_COMMENT_ADD_ERROR,
+                    Check.AUTHORITY.explain(_user_comment.AGENT_USER_COMMENT_ADD_ERROR),
                     next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
@@ -249,9 +249,11 @@ def _cmd_add(
                 preview = message.strip().splitlines()[0] if message.strip() else "(空文字列)"
                 validation_errors.append(
                     WebInputError(
-                        "投入を拒否した: 本文が実質空である"
-                        "（空文字・空白のみ・箇条書きマーカー単独文字のいずれか）。"
-                        f"該当メッセージの先頭: {preview}",
+                        Check.MISTAKE.explain(
+                            "投入を拒否した: 本文が実質空である"
+                            "（空文字・空白のみ・箇条書きマーカー単独文字のいずれか）。"
+                            f"該当メッセージの先頭: {preview}"
+                        ),
                         next_action=_EMPTY_AWI_NEXT_ACTION,
                     )
                 )
@@ -286,7 +288,7 @@ def _cmd_add(
         if draft is not None:
             if args.type != WI_TYPE_AWI or local_worktree is None or not isinstance(target_repo, str):
                 raise WebInputError(
-                    "起草の基点は宛先worktreeを指定したAWIで使う",
+                    Check.MISTAKE.explain("起草の基点は宛先worktreeを指定したAWIで使う"),
                     next_action="--target-repoに宛先のworktreeを指定して、同じ原稿と基点で再実行する",
                 )
             draft_basis = _add_drafts.DraftBasis(
@@ -296,7 +298,7 @@ def _cmd_add(
                 draft_basis.verify(commit_branch)
             except _add_drafts.BasisMismatch as error:
                 if not args.dry_run:
-                    raise
+                    raise WebInputError(Check.MISTAKE.explain(error.reason), next_action=error.next_action) from error
                 basis_mismatch = _warn_basis_mismatch(error)
             target_commit = draft_basis.oid
         else:

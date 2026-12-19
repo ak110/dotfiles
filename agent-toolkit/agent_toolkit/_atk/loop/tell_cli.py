@@ -86,9 +86,9 @@ def _wait_seconds(value: str) -> float:
     try:
         seconds = float(value)
     except ValueError as error:
-        raise argparse.ArgumentTypeError(f"秒数を読めない: {value}") from error
+        raise argparse.ArgumentTypeError(Check.MISTAKE.explain(f"秒数を読めない: {value}")) from error
     if not math.isfinite(seconds) or seconds <= 0:
-        raise argparse.ArgumentTypeError(f"正の秒数を渡す: {value}")
+        raise argparse.ArgumentTypeError(Check.MISTAKE.explain(f"正の秒数を渡す: {value}"))
     return seconds
 
 

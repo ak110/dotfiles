@@ -30,6 +30,7 @@ from agent_toolkit._atk.wi.repo import (
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
 
@@ -62,7 +63,9 @@ def _resolve_state_targets(
             raise RuntimeError("編集中に他プロセスが対象を変更しました")
         for name in missing:
             _outcome.report_failure(
-                f"{'・'.join(states)}のいずれにも存在しない: {name}", next_action=_MISSING_TARGET_NEXT_ACTION
+                f"{'・'.join(states)}のいずれにも存在しない: {name}",
+                next_action=_MISSING_TARGET_NEXT_ACTION,
+                check=Check.MISTAKE,
             )
         sys.exit(2)
     return [candidates[name] for name in names]
@@ -74,6 +77,7 @@ def entry_target_repo(path: pathlib.Path, text: str) -> str:
         _outcome.report_failure(
             f"frontmatterを解析できないため処理を停止した: {path}",
             next_action=_unrepairable_entry_next_action(path.name),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     raw_target_repo = parsed[0].get("target_repo")
@@ -81,6 +85,7 @@ def entry_target_repo(path: pathlib.Path, text: str) -> str:
         _outcome.report_failure(
             f"frontmatterにtarget_repoが無いため処理を停止した: {path}",
             next_action=_unrepairable_entry_next_action(path.name),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     return resolve_repo_id(raw_target_repo)
@@ -243,7 +248,7 @@ def invalidate_repo_bound_metadata(original: str, updated: str) -> str:
     if branch is not None:
         if not isinstance(branch, str) or not branch or not isinstance(target_repo, str):
             raise WebInputError(
-                "target_branchは空でない文字列で指定してください",
+                Check.MISTAKE.explain("target_branchは空でない文字列で指定してください"),
                 next_action="frontmatterのtarget_branchへ登録した系統の名前を指定するか、行を除いてdefault_branchの系統へ戻す",
             )
         _wi_branches.resolve_for_save(target_repo, branch, _wi_branches.registry())
@@ -330,7 +335,7 @@ def _git_head(private_notes: pathlib.Path) -> str:
     commit = result.stdout.strip()
     if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit) is None:
         raise WebInputError(
-            f"管理repoのHEADが40桁または64桁OIDではありません: {commit!r}",
+            Check.MISTAKE.explain(f"管理repoのHEADが40桁または64桁OIDではありません: {commit!r}"),
             next_action=recover_from_failure(
                 component="GitのHEAD",
                 evidence="Gitの診断と元の出力",

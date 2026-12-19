@@ -16,6 +16,8 @@ import pathlib
 import subprocess
 import sys
 
+from check_rejection import Check
+
 _EXCLUDED_PREFIXES = ("docs/",)
 
 
@@ -74,6 +76,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"消したファイル{path}への参照が残る: {', '.join(hits)}")
     if found:
         print("参照先を残ったファイルへ付け替えるか、参照を除いてから統合時の検証を始める。")
+    if found:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if found else 0
 
 
