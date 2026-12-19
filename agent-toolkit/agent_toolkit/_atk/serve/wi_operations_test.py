@@ -463,6 +463,11 @@ def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(tm
     assert result["leaf.md"]["ready"] is True
     assert result["middle.md"]["candidate"] is True
     assert result["middle.md"]["blocked_reason"] == "dependency-unmet-internal"
+    assert {name for name, row in result.items() if row["startable_together"]} == {"middle.md"}
+
+    leaf.write_text(leaf.read_text(encoding="utf-8").replace("state: inbox\n", "state: processing\n"), encoding="utf-8")
+    rows, _warnings = operations.entries_with_warnings({"status": "processable"})
+    assert not any(row["startable_together"] for row in rows)
 
 
 def test_active_entries_expose_only_actionable_agent_questions(tmp_path):

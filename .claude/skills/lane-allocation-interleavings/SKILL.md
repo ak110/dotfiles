@@ -1,15 +1,16 @@
 ---
-verified-digest: ca278df83960d8ddaf384e63ee8fe6078af4f98d80c11aabdc1facec87195b70
+verified-digest: 0cec8f9c607db5545d14d5af3981cfcfbd6730007432be642620a20b98deb08e
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
-  レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、
+  レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
   統合（`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・計画保存・入力差替え（`lane_integration_steps.py`・`lane_plan_save.py`・`lane_integration_input.py`）、
   作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
-  WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開が起きないかを確かめる時に起動する。
+  WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違いが起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_atk/lane_create.py
+  - agent-toolkit/agent_toolkit/_atk/lane_claims.py
   - agent-toolkit/agent_toolkit/_atk/lane_records.py
   - agent-toolkit/agent_toolkit/_atk/lane_cleanup.py
   - agent-toolkit/agent_toolkit/_atk/loop/retired_lane_metrics.py
@@ -44,7 +45,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 ```
 
 - 変数がないときは全シナリオが`skip`になる。
-  全11シナリオは計147通りで約62秒（2026年12月17日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
+  全13シナリオは計155通りで約53秒（2026年12月20日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
   ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
   ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
@@ -61,12 +62,18 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   - 登録の一覧（`lane_records.list_resources`）、保存（`lane_records.save`）、集計を伴う登録の移動（`lane_records.retire_record`）。
   - 統合済みの判定（`lane_retirement.prove`）、作業ツリーの除去（`lane_worktree_cleanup.remove_registered_worktree`）、レーンの作業ツリーでの1回の書き込み（未commitの変更）と1回のcommit。
   - 公開する主体による、候補にする統合先の先端の読み取りと、その候補の照合（それぞれ1手順）。
+  - 割り当てるWIの状態と所有の読み取り（`lane_claims._plan`）、着手か返却（`transition_entries`）、別の場所の会話による着手（それぞれ1手順）。
 - 前提:
   - 実際のファイルロックは検査の排他の内側で取るため、主体はファイルロックで待たない。
     非待機の取得は、検査の保持表を読んだ後に排他を取るまでの間に他の主体が先に取ると、失敗せずに待つ。
     この順序は「他の主体が解放した後に取得した」順序と同じ結果になる。
   - 割当のWIのリース（`wi.lease.current_leases`）と上限（`lane_records.lane_limit`）は、シナリオごとの固定値へ差し替える。
+    着手と返却を手順に含むシナリオ（`start-vs-elsewhere`・`discard-vs-create`）では、リースをWIのファイルから読む。
     private-notesの同期と上限の算出は範囲の外とする（同期の順序は`.claude/skills/git-sync-interleavings/SKILL.md`）。
+    着手と返却は、状態と所有を確かめて書く結果だけを1手順で表す。
+  - 1つの会話は操作を1つずつ行う。
+    同じ会話が`--discard`と同じWIの作成を同時に行うと、WIが割り当てに入ったまま`inbox`へ戻る順序がある。
+    この順序は範囲の外で、レーンの担当の着手で`processing`へ戻る。
   - 作業ツリーを使うプロセスの検査（`lane_activity.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
   - 範囲は主体2つ、割当2つ、WI2件、統合先branch1つ、手順・hook・準備の出力のないレーンである。
 
@@ -83,6 +90,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | 性質4: 統合と回収のどの順序でも、レーンの成果のcommitが統合先かレーンのbranchから辿れ、統合が成功したら統合先が成果を含む | 統合途中の回収で成果が失われる | `integrate-vs-delete` |
 | 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-early`、`handover-leased` |
 | 性質6: 公開範囲（最初の統合先の先端から候補まで）に処置を終えていないWIのcommitがあれば公開前の照合を通らず、全て終えていれば通る。判定は照合のコードを使わず、commitの本文とWIの状態から求める | 最終化していないレーンの変更が公開される。正しい公開が止まる | `integrate-vs-publish`（並行する照合）、統合先が進んだ全シナリオ（終了時の照合） |
+| 性質7: 割り当てたWIのうち着手できるもの（冷却期限・回答などの待ちも採否の確定もないもの。シナリオのWIは全てこれに当たる）は、割り当てた会話が処理中にしている。どの割り当てにもないWIを、操作した会話が処理中のまま残さない（別の場所の会話が処理中にしたWIを除く）。判定は着手と返却のコードを使わず、登録とWIのファイルから求める | 別の場所から未割当に見えて同じWIを二重に処理する。担当のいないWIが処理中のまま残り、次の割り当てに出ない | `start-vs-elsewhere`、`discard-vs-create` |
 | 停止: どの順序でも、すべての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | すべて |
 
 性質の文面の独立した確認は、この検査を作った担当と別の実行レビュー担当が行った（2026年12月7日、round 1）。
@@ -140,7 +148,9 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 | `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 3通り | 統合の後の回収 2通り、回収の判定が先で保持 1通り |
 | `integrate-vs-publish` | `integrate-vs-delete`と同じ統合と並行して、Bが統合先の先端を読んで公開前の照合を行う | 91通り | 採用の後の照合が通る 33通り、統合前・採用前・候補が古い照合を拒否 58通り |
 | `failed-reuse-vs-create` | `--wi X --wi Y`でXだけを統合・最終化し、branchが統合先より先行した`lane-<X>`を、Aが`--wi Z`で再開して早送りで失敗し、Bが`lane-<Y>`を`--wi Z`で作成 | 4通り | Aは拒否、Bの作成 3通り、Aが先に保存したZのためBも拒否 1通り（Aの失敗後の再実行で作成できる） |
-| `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 6通り、回収の後にAが新しく作成 1通り |
+| `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 3通り | 再利用・commit・保持 2通り、回収の後にAが新しく作成 1通り |
+| `start-vs-elsewhere` | Aが`lane-<X>`を`--wi X --wi Y`で作成し、別の場所のCが、割り当ての登録を見ずにXへ着手 | 3通り | Cの着手が先で、AはXを外してYだけで作成 2通り、Aの着手が先でCは拒否 1通り |
+| `discard-vs-create` | Aが作った`lane-<X>`（X）を、Aが`--discard`で回収し、Bが`lane-<Y>`を`--wi X`で作成 | 9通り | Aの回収とBの作成 3通り、Aの回収だけでBは拒否 6通り（Xは`inbox`へ戻り、Bの再実行で作成できる） |
 
 2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて「実行」の全シナリオを再検査し、10件が成功した。
 実運用のレーンは対象にせず、試験の一時レーンと記録を使った。
@@ -189,6 +199,12 @@ Linuxで11シナリオ（52秒）が通った。
 祖先の照合にはcommitオブジェクト自体の親を使い、replace参照と旧graftsを設定した場合も別系統を取り込み待ちに残す。
 上の2つの変更（WI 20261216-233851-003・20261218-002508-001）を合わせたコードでも、全11シナリオ（49.39秒）と2つの変異を再実行し、違反はなく変異も検出された。
 
+2026年12月20日、割り当てる操作の中でWIを処理中にし、割り当てから外す操作で`inbox`へ戻す変更を入れた（`lane_claims.py`、WI 20261220-011947-001）。
+性質7とシナリオ2つを足し、Linuxで全13シナリオ（155通り、53.13秒）と4つの変異を実行し、違反はなく変異も検出された。
+担当が引き継ぐ前の返却をcommitの件名で分けた後にも、全13シナリオと4つの変異を再実行し、結果は同じだった。
+`returned-reuse-vs-delete`の順序は、着手を先に行うため7通りから3通りに減った。
+待ちのあるWI、選定原本による割り当て、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。
+
 ## 検査が働く証拠
 
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
@@ -202,6 +218,12 @@ Linuxで11シナリオ（52秒）が通った。
 - `publication-ignores-state`: `lane_publication._settlement`を、WIの状態と記録を読まずに全て採用済みとする版へ差し替える。
   期待する失敗は、`integrate-vs-publish`で性質6が破れる（採用の前の照合が通る）ことである。
   `integrate-vs-publish`だけを実行する（約38秒、2026年12月17日、Linux）。
+- `claim-ignores-holder`: `lane_records.foreign_holders`を、別の会話や場所の所有を返さない版へ差し替える。
+  期待する失敗は、`start-vs-elsewhere`で性質7が破れる（別の場所が処理中のWIを割り当てに残す）ことである。
+  `start-vs-elsewhere`だけを実行する（約2秒、2026年12月20日、Linux）。
+- `discard-keeps-started`: `lane_claims.release`を、何も戻さない版へ差し替える。
+  期待する失敗は、`discard-vs-create`で性質7が破れる（回収した割り当てのWIが処理中のまま残る）ことである。
+  `discard-vs-create`だけを実行する（約5秒、2026年12月20日、Linux）。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
@@ -226,7 +248,8 @@ Linuxで11シナリオ（52秒）が通った。
 
 ## 欠陥と検証の誤りの区別
 
-反例の各行は、主体と、その主体が止まった手順の名前（`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`write`、`commit`）である。
+反例の各行は、主体と、その主体が止まった手順の名前である。
+手順の名前は、`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`write`、`commit`と、WIの状態を扱う`read-queue`、`start-processing`、`return-to-inbox`、`start-elsewhere`である。
 各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_instrument`の差し替え、`_restore`の作り直し、前提）の誤りとして直す。
 すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
 性質の判定は`_violations`にあり、性質を変えるのは意図した契約の変更の根拠（試験、設計文書、commitの説明）がある場合だけにする。

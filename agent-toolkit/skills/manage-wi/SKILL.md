@@ -20,13 +20,13 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 
 | 遷移 | 操作 | 実行する主体と契機 |
 | --- | --- | --- |
-| `inbox`→`processing` | `atk wi start-processing` | 項目の作業に着手する主体か、調査・本文の修正・マージ用への更新・代表へまとめる間に項目を押さえる主体が、開始の契機によらず着手の時点で先に実行する。対象は通常のAWI、作業を伴う回答済みUWI（是正を求める回答が保存された事後承認型UWIと、元項目での追加作業を求める回答済みの事前承認型UWI）、依存の解消で`inbox`へ戻った元項目である。開始の契機は`process-wi`の選定、中断した実行の再開、実行中の回答の反映、`process-wi`の外での回答の反映を含む。新規のAWIは`atk wi add --start-processing`で保存と同時に着手する。所有の判定と自動の解放、`processing`の項目を変えられる会話は`agent-toolkit:manage-wi/references/wi-fields.md`「押さえ」に従う |
-| `processing`→`processing` | `atk wi start-processing` | 担当交代の後任か再開した会話が、所有を引き継ぐ時（所有を持つ会話からだけ受け付ける） |
+| `inbox`→`processing` | `atk wi start-processing` | 項目の作業に着手する主体か、調査・本文の修正・マージ用への更新・代表へまとめる間に項目を押さえる主体が、開始の契機によらず着手の時点で先に実行する。レーンへの割り当てでは`atk lane create`が行い、待ちのあるWIは`inbox`に残す。対象は通常のAWI、作業を伴う回答済みUWI（是正を求める回答が保存された事後承認型UWIと、元項目での追加作業を求める回答済みの事前承認型UWI）、依存の解消で`inbox`へ戻った元項目である。開始の契機は`process-wi`の選定、中断した実行の再開、実行中の回答の反映、`process-wi`の外での回答の反映を含む。新規のAWIは`atk wi add --start-processing`で保存と同時に着手する。所有の判定と自動の解放、`processing`の項目を変えられる会話は`agent-toolkit:manage-wi/references/wi-fields.md`「押さえ」に従う |
+| `processing`→`processing` | `atk wi start-processing` | レーンの担当、担当交代の後任、再開した会話が、所有を引き継ぐ時（所有を持つ会話とその委譲先からだけ受け付ける） |
 | `inbox`→`adopted` | `atk wi adopt` | `process-wi`のメインエージェントが、回答済みで作業を残さないUWIを、本書「明示的に終了する前の保存判定」を経て終える時 |
 | `processing`→`adopted` | `atk wi adopt` | メインエージェントが回答済みUWIを終了する時と、作業レーンがマージの完了後かコード変更を伴わない要求充足の確定後にAWIを終了するとき。実装commitは`--commit`で渡し、コード差分のない充足では`--commit`を省き、充足の根拠を処理結果に書く |
 | `processing`→`rejected` | `atk wi reject` | 計画工程で確定した全要求の不採用を、メインエージェントが確かめた後にレーンが実行する |
 | `hold`→`adopted`か`rejected` | `atk wi adopt`、`atk wi reject` | ユーザーが保留した項目について、ユーザーが採否を指示して残作業がない時 |
-| `processing`→`inbox` | `atk wi return-to-inbox` | 押さえた作業を続けないとき、上流リポジトリへ投入したAWIの終了を待つ項目をキューへ戻す時（draft-wiの「上流リポジトリへの投入と元項目」）、依存の保存の後、冷却期限（`--cooldown-until`と`--cooldown-reason`か`--recheck`）を付けて待たせる時 |
+| `processing`→`inbox` | `atk wi return-to-inbox` | 押さえた作業を続けないとき、上流リポジトリへ投入したAWIの終了を待つ項目をキューへ戻す時（draft-wiの「上流リポジトリへの投入と元項目」）、依存の保存の後、冷却期限（`--cooldown-until`と`--cooldown-reason`か`--recheck`）を付けて待たせる時。割り当てをやめたWIは、`atk lane create`（準備の失敗、`--wi`の縮小）と`atk lane delete`（`--discard`、`--force`）が、操作した会話の所有するものを自動で戻す。指定のない`atk lane delete`は、処理中のWIが残る割り当てを回収せずに残す |
 | `adopted`か`rejected`→`inbox` | `atk wi return-to-inbox --state=<adoptedかrejected>` | 誤って採否を確定した項目から過去の処理結果を除き、キューへ戻すとき。直す場合は戻した後に`atk wi start-processing`で着手してから直す |
 
 `hold`はユーザーが置き、ユーザーが解く。

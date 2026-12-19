@@ -47,6 +47,7 @@ def test_operations_reads_local_entries_and_detail_without_pull(
         "ready": True,
         "candidate": True,
         "waiting_for_answer": False,
+        "startable_together": False,
         "cooldown_until": None,
         "plan": False,
         "merge_branch": None,

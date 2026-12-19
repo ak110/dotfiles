@@ -430,6 +430,8 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         if args.lane_subcommand == "create" and is_agent_environment():
             keys = ("lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
             shown = {key: result[key] for key in keys}
+            claim_keys = ("started_wis", "not_started_wis", "dropped_wis", "returned_wis")
+            shown |= {key: result[key] for key in claim_keys if result.get(key)}
             if "integration_worktree" in result:
                 shown["integration_worktree"] = result["integration_worktree"]
             shown["display_lane"] = _lane_records.display_lane(result)
@@ -438,6 +440,11 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
                 path_keys = ("record_path", "stdout_path", "stderr_path")
                 shown["prepare"] = {key: prepare[key] for key in path_keys if key in prepare}
         _print_result(shown)
+        if dropped := result.get("dropped_wis"):
+            outcome.report_warning(
+                f"別の会話か場所が処理中のWIを割り当てから外した: {'、'.join(entry['reason'] for entry in dropped)}",
+                next_action="外したWIは担当へ渡さず、所有が解けてから選び直してください",
+            )
         if result.get("target_advanced"):
             outcome.report_warning(
                 f"統合先が準備の時点から進んだ: {result['target_advanced']['actual']}", next_action=result["next_action"]

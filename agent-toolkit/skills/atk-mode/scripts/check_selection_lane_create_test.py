@@ -5,7 +5,6 @@ import sys
 
 import pytest
 import yaml
-from agent_toolkit._atk import lane
 from agent_toolkit._atk.wi.listing import selection_snapshot
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _invoke
@@ -21,10 +20,11 @@ def test_lane_create_uses_bound_from_generated_and_merged_selection(
 ) -> None:
     repo, notes = env
     git_repository.commit_all(repo, "初期状態")
-    monkeypatch.setenv(lane.SESSION_ENV, "selection-lane-create")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "selection-lane-create")
     names = [f"20261204-100000-{index:03d}.md" for index in range(1, 12)]
     for name in names[:-1]:
-        _awi(notes, name, "処理するWI")
+        _awi(notes, name, "処理するWI", state="inbox")
+    git_repository.init_repository(notes, initial_branch="main", commit_message="処理するWI")
     judgment = tmp_path / "judgment.yaml"
     judgment.write_text(
         yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"} for name in names[:-1]]}, allow_unicode=True),
@@ -44,6 +44,7 @@ def test_lane_create_uses_bound_from_generated_and_merged_selection(
 
     added = names[-1]
     _awi(notes, added, "追加のWI", state="inbox")
+    git_repository.commit_all(notes, "追加のWI")
     candidate_file = tmp_path / "candidates.jsonl"
     candidates = selection_snapshot(notes, repo).candidate_records()
     candidate_file.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in candidates), encoding="utf-8")

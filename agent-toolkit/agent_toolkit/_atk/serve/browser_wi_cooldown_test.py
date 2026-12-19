@@ -41,8 +41,16 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
         "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\ndepends_on: [wait-prerequisite.md]\n---\n\n# 依存あり\n",
         encoding="utf-8",
     )
+    _entry_path(harness.root, "wait-started.md").write_text(
+        "---\ntype: awi\nstate: processing\ntarget_repo: example/repo\n---\n\n# 処理中の前提\n", encoding="utf-8"
+    )
+    _entry_path(harness.root, "wait-behind-awi.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\ndepends_on: [wait-started.md]\n---\n\n# 処理中の依存あり\n",
+        encoding="utf-8",
+    )
     await page.goto(harness.base_url + "/")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    behind = page.locator('.entry-row:has(.entry-select[data-key="wait-behind-awi.md"]) .blocked-badge')
     row = page.locator('.entry-select[data-key="waiting-awi.md"]')
     awi_row = page.locator('.entry-select[data-key="wait-another-awi.md"]')
     await playwright.async_api.expect(row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("blocked")
@@ -50,6 +58,7 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
     await playwright.async_api.expect(row).not_to_have_accessible_name(re.compile("waiting_for_answer"))
     await playwright.async_api.expect(awi_row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("一括着手可")
     await playwright.async_api.expect(awi_row).to_have_accessible_name(re.compile("、一括着手可、"))
+    await playwright.async_api.expect(behind).to_have_text("blocked")
     await playwright.async_api.expect(row.locator("..").locator("..").locator(".state-badge")).to_have_text("inbox")
     question_badges = page.locator('.entry-row:has(.entry-select[data-key="wait-question.md"]) .blocked-badge')
     await playwright.async_api.expect(question_badges).to_have_count(0)

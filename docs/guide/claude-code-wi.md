@@ -88,8 +88,11 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
   関連機能の提案がある場合はその場で範囲に含めるか選べ、本文保存前の一律承認は求めない
 - コメントの反映（`/agent-toolkit:atk-mode process-user-comments`）: 登録済みAWIの原文・対象・目的・完成条件を変えるときは、本文を直接編集せず`## ユーザーコメント`に書いてこの作業を依頼する（詳細は[process-user-comments](../../agent-toolkit/skills/process-user-comments/SKILL.md)）。
   コメント直後に`atk serve`か`atk wi hold`で保留しておくと、起動前に古い本文のまま自動着手されない（元から保留の項目は反映後も保留のまま残す）
-- 着手前後の編集境界: 担当が決まっただけのAWIは着手まで`inbox`に残り編集できる。
-  着手後は`processing`へ移り、着手後の更新は統合・採否の前にエージェントが確かめる
+- 着手前後の編集境界: AWIは、process-loopか手動の`process-wi`が担当のレーンへ割り当てた時に`processing`へ移る。
+  冷却期限・回答・別リポジトリの依存先を待つ項目は、割り当てても`inbox`に残る。
+  `processing`の項目は、`atk serve`の詳細から本文の編集と保留ができる。
+  `## ユーザーコメント`の追記とコメントの反映は、`inbox`か`hold`の間だけできる。
+  担当は計画を作る直前に本文を読むため、その後に加えたい要望は新しいAWIとして登録する
 - 廃止オプション: `atk wi add`・`atk wi edit`の以前の`--origin-review`と`--compare-opening-file`は廃止され、指定するとエラーになる
 
 ### 要望を正式配布より先に反映する

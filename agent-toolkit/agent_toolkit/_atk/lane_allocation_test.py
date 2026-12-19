@@ -185,6 +185,7 @@ def test_successor_and_owner_of_the_starting_delegate_may_write_the_allocation(
     )
     assert code == 0, stderr
     got = lease.acquire(datetime.datetime.now(datetime.UTC), started)
+    (notes / "processing").mkdir(exist_ok=True)
     (notes / "processing" / _WI).write_text(
         serialize_frontmatter({"state": "processing", lease.KEY: got.to_frontmatter()}, "本文\n"), encoding="utf-8"
     )

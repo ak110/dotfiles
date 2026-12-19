@@ -160,6 +160,22 @@ MUTANTS = (
         (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
     ),
     Mutant(
+        f"{_ATK}/lane_allocation_interleaving_test.py",
+        "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+        "claim-ignores-holder",
+        "性質7: 割り当てたWIを、割り当てた会話が処理中にしていない",
+        ("test_every_interleaving_keeps_lane_allocation_contract[start-vs-elsewhere]",),
+        (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
+        f"{_ATK}/lane_allocation_interleaving_test.py",
+        "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+        "discard-keeps-started",
+        "性質7: どの割り当てにも無いWIが処理中のまま残った",
+        ("test_every_interleaving_keeps_lane_allocation_contract[discard-vs-create]",),
+        (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "launch-query-uncaught",
