@@ -387,7 +387,7 @@ def config_environment_variable_names() -> tuple[str, ...]:
     return tuple(
         config_env_name(key)
         for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
-        if key not in (*env_values.GEMINI_KEYS, "ops_sources")
+        if key not in (*env_values.GEMINI_KEYS, "ops_sources", "private_terms")
     )
 
 

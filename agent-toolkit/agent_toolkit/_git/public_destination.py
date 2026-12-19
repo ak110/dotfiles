@@ -2,6 +2,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from agent_toolkit._common import process_tree
 from agent_toolkit._git import command
 
 
@@ -9,7 +10,7 @@ def private_repository(repo: str, cwd: Path) -> bool:
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo) or repo.split("/")[1] in {".", ".."}:
         return False
     try:
-        result = subprocess.run(
+        result = process_tree.run_with_timeout(
             ["gh", "api", "--hostname", "github.com", f"repos/{repo}", "--jq", ".private"],
             cwd=cwd,
             stdin=subprocess.DEVNULL,

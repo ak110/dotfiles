@@ -14,6 +14,7 @@ def test_private_terms_follow_the_shared_settings(tmp_path: Path, monkeypatch: p
     monkeypatch.setattr(config_settings, "shared_settings_path", lambda **_kwargs: path)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PRIVATE_TERMS", '["override"]')
     assert "private_terms" in config_settings.SHARED_SETTING_KEYS
+    assert "AGENT_TOOLKIT_CONFIG_PRIVATE_TERMS" not in config_settings.config_environment_variable_names()
     assert not config_settings.saved_private_terms()
     value = '["架空", "Qz", "架空"]'
     path.write_text(json.dumps({"private_terms": value}), encoding="utf-8")
