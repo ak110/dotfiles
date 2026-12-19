@@ -1,0 +1,93 @@
+# 実ブラウザーの試験とコマンド
+
+守る結果: 普段の利用環境を汚さずに隔離環境で実描画と保存結果を確かめ、ユーザーが迷わず判断・操作できる画面品質を保つ。
+
+## atk serveの画面と実ブラウザー
+
+画面差分の計画と実行レビューの証拠には、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」に照らした表を置く。
+既存のまま残す要素も含め、要素ごとに判断か操作、常時表示・開閉・画面外の別を示し、対応を求める経路がUWIだけかを確かめる。
+
+画面の配置は次に従い、実装前とUI/UXレビューで通常幅・狭幅を同種画面と比べる。
+画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
+
+- 端末間の設定差の見落としを防ぐため、端末ごとの比較・編集は切替ドロップダウンで隠さず1端末1行で並べる（一覧フィルター・狭幅移動・単一作成先選択は除く）。
+  同じアカウントの複数の端末の値は1つにまとめ、合算できないときは理由を添える。
+- CLIと画面の表示値・表示条件をそろえ、件数・状態・案内は操作対象の近くに置き、取得失敗では影響する対象と取れる操作を示す。
+- WIファイル名だけを太字にせず、詳細題名は本文以上のサイズにし、狭幅の折り返しで状態や閉じる操作を覆わず、同じ役割の部品は既存の配置・余白・文字階層を使う。
+- ページや区画の操作ボタンと端末ごとの入力欄は右端、左は見出しと読む情報に使う（狭い幅の一覧へ戻るボタンのような移動の操作は除く）。
+- 設定の行は意味の近い項目を隣に並べる（engine-orderは最後の`*_model`の行の直後）。
+- 隠すと判断や操作が速くなる長い内容だけを折り畳み、常に使う操作や短い情報は題名や操作の行へまとめる。
+- 表は列ごとの典型的な長さで幅を割り当て、短い値は長文の列の幅を奪わないよう別の列の補足へまとめ、同時に値を持たない列は1列にまとめる。
+
+UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザー試験を変えたら、`make test-browser`と同条件で影響操作を確かめ、代表操作をテストの入力とassertionへ対応付け、表示と最終の保存結果を区別して検収する。
+レーンは本書「レーンのブラウザー受入」を使い、全量と統合の判定はCIの`browser-e2e`に任せる。
+
+- Linuxの実ブラウザー試験はCIと同じ固定のフォント（`agent_toolkit/_testing/browser_fonts.py`）だけで描き、取得できないときに試験が示す取得のコマンドを実行してから再実行する。
+- ホスト環境の無断変更を防ぐため、`make setup-browser`と`make setup-pwsh`は端末所有者の初期セットアップに任せ、エージェントは認可なしにシステム設定を変えない。
+  前提がなければ認可済みの使い捨て環境か、pushしたbranchのCI（`browser-e2e`）で確かめ、どちらもできないときだけ不足と未実施の検証を報告して導入を依頼する。
+- 手動描画は空の一時領域と空きポートで起動し、importの前にホームと状態を隔離する。
+  WI・計画・セッション記録・キャッシュの実体が一時領域にあることを確かめ、領域外のパスや実リモートを拒否し（CLIの現行・旧形式の設定も同じ）、Web Pushとホストを操作する週次処理を起動しない。
+  時刻表示を変えたら前日・日付またぎ・冷却を含むデータで確かめる。
+  描画はブラウザーツールか既存のPlaywrightで観測し、止め方は本書「手動検証の公開操作」に従う。
+- 失敗時はpytest末尾かCI job要約の「ブラウザー試験の失敗」から証拠の所在を読み、`failure.txt`と`*-trace.zip`で操作を調べる。
+
+### レーンのブラウザー受入
+
+レーンの実ブラウザー受入は、変更した操作・共通部品の利用側に関わるファイルかpytestのnode IDを指定する。
+ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
+
+操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
+レーンは選んだ試験を実ブラウザーで実行し、統合で再利用するなら同じargv・cwdの`verify-command`で実行した`record_path`を渡す。
+
+## 試験と代表操作
+
+| 目的 | データ・代表操作・結果 | 既存テスト（`agent-toolkit/agent_toolkit/_atk/serve/`配下） |
+| --- | --- | --- |
+| WIの登録・回答・編集・状態変更と外部更新時の入力保持 | 隔離WIを開き本文を編集・保存し、表示と保存本文・状態を確かめる。画面制御だけの代用と製品更新・実保存の保証を区別する | 登録は`browser_wi_creation_test.py`、編集・状態変更は`browser_wi_mutation_test.py`。共有fixtureは`agent-toolkit/agent_toolkit/_testing/`の`serve_browser_support.py`（ブラウザーと試験用アプリの起動）、`serve_browser_harness_support.py`（画面の試験の補助）、`serve_browser_wi_support.py`（WIの合成データ） |
+| 計画の選択・本文・図・変更反映 | 一時計画を一覧から選択し、本文更新後の描画を確認する | `browser_plans_test.py` |
+| 保存済み会話の一覧・検索・選択・発話とツール入力 | 両engineのfixtureを使い、会話を検索・選択して内容を確認する | `browser_sessions_test.py` |
+
+## 手動検証の公開操作
+
+| 対象 | コマンド・場所 |
+| --- | --- |
+| 製品の`atk serve`を合成データで隔離起動する | 空のディレクトリを先に作り、`uv run --frozen python -m agent_toolkit._testing.serve_browser_manual cli <その空のディレクトリの絶対パス> --port <空きポート>`。`http://127.0.0.1:<空きポート>/`を開く。中身のあるディレクトリは拒否される |
+| 製品のCLIを通さず、画面の試験と同じ試験用アプリを合成データで起動する | 同コマンドの `cli` を `fixture` にした形式（空のディレクトリの要件と確認先は同じ）。2台目のホストは応答を合成し、`ssh`は記録して失敗する代わりに置き換えるため、起動ログに接続の失敗が出る |
+| 短い表示の観測（共有の実行枠を待たない） | 上の`fixture`の形式で起動し、`uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/<画面のパス> <保存先.png>`で撮る。操作を伴う観測は同じ起動先へPlaywrightのスクリプトから接続する。必須の画面試験（`-m browser`）の代わりにはしない |
+| Chromiumとシステム依存、Ubuntu/Debian用PowerShell | `make setup-browser`、 `make setup-pwsh`（端末所有者向け） |
+| ブラウザーバイナリ | `~/.cache/ms-playwright` |
+| Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
+
+同じ合成データでWIの処理候補を調べるには、別の端末を開き、`cli`を起動したときと同じ作業ツリーのルートに移動する。
+以下の`<D>`には、起動時に`cli`へ渡した隔離先の絶対パスを指定する。
+`uv run --frozen python -m agent_toolkit._testing.serve_browser_manual atk <D> -- <atkの引数>`で、起動中の画面と同じ設定と記録を使える。
+
+1. 上の`<atkの引数>`に`wi list --state=processable --selection-candidates --configured-repos --skip-pull --jsonl`を渡して実行する。
+   `<D>/private-notes/2026/10/unknown.md`には`type`がなく、一覧が終了コード2で止まる。
+   これは壊れたWIを検出するための動作である。
+2. 選定を確かめるときだけ、この隔離先の合成ファイル`<D>/private-notes/2026/10/unknown.md`だけを削除して、同じコマンドを実行する。
+   `invalid.md`はUTF-8として読めず警告付きで一覧から除かれるので残す。
+   終了コード0で、`example.test/team/alpha`宛てのWIが`"ready":true`で出る。
+
+手動の起動は`timeout <秒> uv run ...`で包んで背景で起動し、同じシェルで直後に`$!`でその`timeout`のPIDを控える。
+止める前に`ps`でそのPIDの子孫（`uv`、`python`、`--isolated-child`付きの`python`）のPIDも控え、`timeout`のPIDだけへ`kill`を送り、控えた全PIDが終わったことを確かめてから一時領域を回収する。
+パターン一致の`pkill`・`killall`はhookが遮断する。
+`atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
+
+ローカルの失敗証拠は、OSの一時ディレクトリ内のブラウザー試験専用領域に直近3回分を保持する。
+pytest末尾の「ブラウザー試験の失敗」で保存先を確認する。
+CIではブラウザー失敗証拠のartifactにある。
+
+CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の起動形（`--entrypoint bash --user root`、読み取り専用の複製元と専用ボリューム）を使う。
+画面試験では、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）に合わせて`--init`と`--env PYTHONDEVMODE=1 --env UV_FROZEN=1 --env UV_PYTHON=3.15`を加える。
+コンテナー内の準備は`.github/actions/ci-browser-e2e/action.yml`の手順と同じである。
+複製の後に`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`を実行する。
+個別の試験を確かめるときは、`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
+`addopts`を空にしないと既定の並列実行が残り、コンテナー内では起動準備が時間切れで失敗することがある。
+CIでは個々の試験を90秒（`PYTEST_TIMEOUT=90`）、依存の導入から結果の保存までを16分、準備を含むジョブ全体を22分（`browser-e2e-shards`の`timeout-minutes: 22`）で打ち切る。
+ジョブの上限は、コンテナーの初期化などに365秒、依存の導入から終了までに2分割の時点で測った各工程の最長時間（608秒＋終了処理5秒）の1.5倍を見込み、分単位に切り上げた。
+3分割では各分割の工程が短くなるため、この上限を据え置いている。
+試験の失敗箇所と例外は、全件の終了を待たずに `PYTEST_REPORT_FAILURES_IMMEDIATELY=1` でログへ出す。
+試験単位の時間切れや分割に関わる失敗は、`ci-browser-e2e/action.yml`の「ブラウザーE2E」と同じ条件で再現する。
+`--env PYTEST_TIMEOUT=90 --env PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/3`を付ける。
+CIのjobのログで、準備の各段と試験の所要、最後に動いていた試験を確かめ、手元では同じ分割の合計所要を測って比べる。

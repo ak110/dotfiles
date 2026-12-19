@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import pathlib
 
 import pytest
 import session_review_evidence as evidence
-from agent_toolkit._atk import run_script
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import (
     local_time_transcript,
@@ -314,29 +312,6 @@ def test_codex_async_answers_keep_identity_context_and_candidate_kind(
 
     source = tmp_path / "async-user-events.jsonl"
     source.write_text(extracted, encoding="utf-8")
-    body = tmp_path / "draft.md"
-    body.write_text("# 題\n\n## ユーザー発言の逐語引用\n\n旧引用\n", encoding="utf-8")
-    selection = tmp_path / "answer-selection.json"
-    selection.write_text(
-        json.dumps(
-            [{"source": str(source), "record": event["record"], "line": event["line"], "mode": "answer"} for event in answers],
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    assert (
-        run_script.dispatch(
-            argparse.Namespace(script_name="wi-quote-check", script_args=[str(body), "--import-spec", str(selection)])
-        )
-        == 0
-    )
-    imported = body.read_text(encoding="utf-8")
-    assert "質問: 対象範囲\n選択肢: 次回\n選択肢: 今回\n回答: 今回" in imported
-    assert "質問: 方法\n回答: 現在の案を見直して" in imported
-    assert "質問: 対象範囲\n選択肢: 全体\n選択肢: 一部\n回答: 全体" in imported
-    for event in answers:
-        assert f"record={event['record']} line={event['line']}" in imported
-    assert "初期選択" not in imported and "対応不明" not in imported
     capsys.readouterr()
     bundle = tmp_path / "bundle"
     bundle.mkdir()

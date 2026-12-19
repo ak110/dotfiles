@@ -1,6 +1,6 @@
 """`再発防止:`の行の先頭に置く対策の種類の語と、その判定。  pyfltr: allow-comment
 
-語の定義元は`agent-basics:bugfix-prevention-and-ci/SKILL.md`「`再発防止:`の行」である。
+語の定義元は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」である。
 AWIの原因分析の保存時の検査（`_plan/structure/sections_bugs.py`）で使う。
 """
 
@@ -36,7 +36,7 @@ KINDS_GUIDANCE = (
     + "・".join(f"`{kind}`" for kind in ("被覆", UNRESOLVED_KIND))
     + "には所在（WIのファイル名、7桁以上の16進のcommitのOID、原稿キーの参照`{{key:<キー名>}}`のどれか）を添える。"
     "複数の策は`自動検出: <策>。文書: <策>`のように策ごとに語を置く"
-    "（定義元は`agent-basics:bugfix-prevention-and-ci/SKILL.md`「`再発防止:`の行」）"
+    "（定義元は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」）"
 )
 
 

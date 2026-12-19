@@ -401,7 +401,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             "kill_requested": True,
             "stopped_processes": [session_registry.process_payload(process) for process in stopped],
             "next_action": (
-                "書き込みの解放を確認してから、同じ`session_id`へ新しい指示を送る。配送の成否が不明な指示は再送しない"
+                "書き込みの解放を確認してから同じ`session_id`へ新しい指示を送る。二重実行を防ぐため配送成否が不明な指示は先に状態を確認し未適用と分かるまで再送しない"
             ),
         }
 

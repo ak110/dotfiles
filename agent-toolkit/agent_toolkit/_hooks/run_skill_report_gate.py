@@ -28,6 +28,7 @@ from agent_toolkit._hooks.notice import formatter
 lazy from agent_toolkit._atk import run_skill_isolation, run_skill_state
 lazy from agent_toolkit._atk.wi import add as _wi_add
 lazy from agent_toolkit._atk.wi.add_reports import RunReportGap
+lazy from agent_toolkit._common import completion_exit, review_batch_observation
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import mcp_environment as _mcp_environment
 lazy from agent_toolkit._common import private_notes as _private_notes
@@ -35,14 +36,29 @@ lazy from agent_toolkit._common import skill_modes as _skill_modes
 lazy from agent_toolkit._common import weekly_work as _weekly_work
 lazy from agent_toolkit._common.runtime_inserted import report_lines
 lazy from agent_toolkit._common.session_state import read_state
-lazy from agent_toolkit._hooks import completion_progress
+lazy from agent_toolkit._hooks import plugin_resources
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work_from_payload
+lazy from agent_toolkit._hooks.host import is_codex_payload
 lazy from agent_toolkit._hooks.notice_render import skill_report_unsaved
 lazy from agent_toolkit._hooks.notice_text import SKILL_TRIAL_SAVE_TARGET_MISSING
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
-lazy from agent_toolkit._hooks.termination_evidence_state import completion_playbook_path
+lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
+
+
+def completion_playbook_path() -> pathlib.Path:
+    return plugin_resources.skill_document_path(review_batch_observation.REPORT_PLAYBOOK)
+
+
+def _reserves_compaction(payload: dict) -> bool:
+    if is_codex_payload(payload):
+        return False
+    source = payload.get("transcript_path")
+    if not isinstance(source, str) or not source:
+        return False
+    return completion_exit.turn_reserves_compaction(read_stop_entries(source))
+
 
 _HOOK_ID = "run_skill_report_gate"
 
@@ -100,7 +116,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if is_pending_async_work_from_payload(payload, session_id, session_state=read_state(session_id)):
         append_stop_log(session_id, "approve_run_skill_pending_async", {})
         return "approve", ""
-    if completion_progress.reserves_compaction(payload):
+    if _reserves_compaction(payload):
         append_stop_log(session_id, "approve_run_skill_compaction_reserved", {})
         return "approve", ""
 
@@ -121,8 +137,6 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         saved = False
     if saved:
         append_stop_log(session_id, "approve_run_skill_report_saved", checked)
-        if name:
-            return completion_progress.run_result(payload, name)
         return "approve", ""
 
     if scope == _weekly_work.DEFINITIONS["ui-sweep"].scope:
@@ -139,10 +153,6 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         "warn_run_skill_report_unsaved",
         {**checked, "scope": scope, "report_check": "unsaved" if confirmed_unsynced else "unknown"},
     )
-    if confirmed_unsynced:
-        decision = completion_progress.run_result(payload, "")
-        if decision[0] != "approve":
-            return decision
     reason = _notice(
         skill_report_unsaved(playbook=str(completion_playbook_path())),
         tag="warn",

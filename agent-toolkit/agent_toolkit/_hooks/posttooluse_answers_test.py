@@ -62,7 +62,7 @@ def test_free_text_content_notices_match_prompt(tmp_path: pathlib.Path, field: s
     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "事実の主張か是正を求める対象を含む場合がある" not in context
     assert "この注記は`AskUserQuestion`" not in context
-    assert "resolve-user-input/SKILL.md" in context
+    assert "interpret-user-input/references/resolve-user-input.md" in context
     assert "`agent-toolkit:confirm-with-user`「手段の選択」" in context
     if text.startswith("https://"):
         assert "URL（1行目）" in context

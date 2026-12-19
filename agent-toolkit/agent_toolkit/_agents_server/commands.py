@@ -161,7 +161,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                     component="effortの変更",
                     evidence="診断と対象sessionの状態",
                     first_step="`atk agents show`で対象と設定済みのeffortを確認してください",
-                    retry="応答を失っただけなら再発行しないでください。未適用を確認できた場合だけ再試行してください",
+                    retry="二重実行を防ぐため応答を失っただけなら再発行せず、未適用を確認できた場合だけ再試行してください",
                 ),
             )
             return 1

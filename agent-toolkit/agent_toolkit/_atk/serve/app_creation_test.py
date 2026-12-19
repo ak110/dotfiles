@@ -114,9 +114,8 @@ async def test_batch_api_input_error_returns_reason_and_next_action(
 @pytest.mark.parametrize(
     ("body", "problem"),
     [
-        ("# 題名\n\n不完全な本文\n", "反映内容と反映先"),
-        ("## 反映内容と反映先\n\n変更対象\n", "H1"),
-        ("# 題名\n\n# 重複\n\n## 反映内容と反映先\n\n変更対象\n", "H1"),
+        ("-\n", "実質空"),
+        ("# 題名\n\n自由記述の本文\n", None),
         ("# 題名\n\n## 反映内容と反映先\n\n変更対象\n", None),
     ],
 )

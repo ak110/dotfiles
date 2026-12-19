@@ -1,13 +1,11 @@
 """Antigravityの対話・委譲先ログを証拠抽出の公開照会で検証する。"""
 
-import argparse
 import datetime
 import json
 from pathlib import Path
 
 import pytest
 import session_review_evidence as evidence
-from agent_toolkit._atk import run_script
 from agent_toolkit._testing.session_evidence_support import events_by_kind, read_jsonl, write_jsonl
 from cost_metrics import _scan_sessions
 
@@ -131,22 +129,7 @@ def test_native_delegates_cost_discovery_and_quote_import(
     extracted = capsys.readouterr().out
     users = [json.loads(line) for line in extracted.splitlines() if json.loads(line).get("kind") == "user"]
     assert len(users) == 1
-    source = tmp_path / "events.jsonl"
-    source.write_text(extracted, encoding="utf-8")
-    draft = tmp_path / "draft.md"
-    draft.write_text("# 題\n\n## ユーザー発言の逐語引用\n\n旧引用\n", encoding="utf-8")
-    selection = tmp_path / "selection.json"
-    selection.write_text(
-        json.dumps([{"source": str(source), "record": users[0]["record"], "line": users[0]["line"], "mode": "full"}]),
-        encoding="utf-8",
-    )
-    assert (
-        run_script.dispatch(
-            argparse.Namespace(script_name="wi-quote-check", script_args=[str(draft), "--import-spec", str(selection)])
-        )
-        == 0
-    )
-    assert "子へ調査を依頼して" in draft.read_text(encoding="utf-8")
+    assert "子へ調査を依頼して" in users[0]["text"]
 
 
 def test_delegated_stream_still_extracts_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

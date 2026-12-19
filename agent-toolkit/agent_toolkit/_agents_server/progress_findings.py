@@ -288,7 +288,7 @@ type Overrun = tuple[str, float, float, int, bool]
 NEW_LANE_MIN_WIS = 8
 """稼働中のレーンがある時に、新しいレーンを起こす未割当WIの最少件数。
 
-これ未満なら新しいレーンを作らず、稼働中のレーンへ加える（`agent-toolkit:process-wi-selection/SKILL.md`「レーン分けと配分」）。
+これ未満なら新しいレーンを作らず、稼働中のレーンへ加える（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 pyfltr: allow-comment
 """
 

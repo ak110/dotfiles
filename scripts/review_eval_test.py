@@ -272,11 +272,12 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: 評価用生成から公開startへの入力を検証する。\n", encoding="utf-8")
     params = {"レビュー基準": "計画", "計画": str(plan_dir / "01-0000_case.md"), "引き継ぎ記録先": "/x/handoff.md（新規）"}
-    with pytest.raises(ActionableError, match="review_contract"):
-        await mcp_tools.start(
-            str(tmp_path), subagent_md_path="exec-review", extra_params=params, whole_contract_path=str(whole)
-        )
-    sender.assert_not_awaited()
+    without_contract = await mcp_tools.start(
+        str(tmp_path), subagent_md_path="exec-review", extra_params=params, whole_contract_path=str(whole)
+    )
+    assert without_contract["session_id"] == "review"
+    sender.assert_awaited_once()
+    sender.reset_mock()
 
     out = trial_paths.temp_root() / "out"
     _save_notes(notes, review_eval.CASES_PATH)
@@ -336,10 +337,8 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
         assert response["session_id"] == "review"
         sender.assert_awaited_once()
         sender.reset_mock()
-        pathlib.Path(extra_params["review_contract"]).write_text(
-            "\n".join(line for line in contract.splitlines() if f"| {second_number} | 補足条件 |" not in line), encoding="utf-8"
-        )
-        with pytest.raises(ActionableError, match="補足条件 1/2件"):
+        pathlib.Path(extra_params["review_contract"]).unlink()
+        with pytest.raises(ActionableError, match="review_contract"):
             await mcp_tools.start(**prepared["start"])
         sender.assert_not_awaited()
     finally:

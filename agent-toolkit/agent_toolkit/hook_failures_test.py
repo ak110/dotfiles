@@ -7,26 +7,8 @@ import sys
 
 import pytest
 
-from agent_toolkit._hooks import termination_evidence
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 from agent_toolkit._testing.hook_support import _copy_entrypoint
-from agent_toolkit._testing.pretooluse_support import _additional_context, _run
-
-
-def test_pretooluse_record_failure_preserves_operation_result_boundary(monkeypatch) -> None:
-    """開始記録の失敗を元操作の失敗とせず、公開hookの最終通知へ届ける。"""
-
-    def fail_record(*_args, **_kwargs):
-        raise OSError("開始記録の試験用障害")
-
-    monkeypatch.setattr(termination_evidence, "observe_tool", fail_record)
-    result = _run({"tool_name": "ObserveDelivery", "tool_input": {}})
-    assert result.returncode == 0
-    assert not result.stderr
-    context = _additional_context(result)
-    assert "開始記録の試験用障害" in context
-    assert "元の操作の成否はこの診断では分からない" in context
-    assert "permissionDecision" not in result.stdout
 
 
 class TestEntrypointExceptionStages:

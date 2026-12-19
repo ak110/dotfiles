@@ -27,13 +27,13 @@
 | --- | --- |
 | 共通の段を持たないWebの既定文字下限 | 本文・一覧・フォーム・ナビゲーション・ボタンはブラウザー既定の16px（1rem）。日時・件数・補足・バッジは14px（既定の0.875rem） |
 | 状態遷移の時間 | 150〜250msを目安とする業務画面の例 |
-| コンポーネントの役割 | 月や日付の表示変更・ページ送り・絞り込みは表示の対象を切り替える操作で、送信用フォームとは異なる |
+| コンポーネントの役割 | 月や日付の表示変更・ページ送り・条件抽出は表示の対象を切り替える操作で、送信用フォームとは異なる |
 | そのまま読むと誤る値の名称 | 単価が一部取得できず、取れた分だけを足した結果は「推定費用（一部）」などと区別できる |
 | 内部値の置き換え | 「state=stale（pid 4812）」なら「停止中」へ置き換え、次にできることは再開ボタンの名前で示す |
 
 参考: USWDSの[Typography](https://designsystem.digital.gov/components/typography/)と[Spacing units](https://designsystem.digital.gov/design-tokens/spacing-units/)から、読みやすい行長と余白の段の決め方を取り入れた（[公開方針](https://designsystem.digital.gov/about/website-policies-notices/)・[許諾](https://github.com/uswds/uswds/blob/develop/LICENSE.md)）。
 GOV.UKの[Check answers](https://design-system.service.gov.uk/patterns/check-answers/)は、見出し・ラベル・値・操作の区別の比較例である（特記がない箇所は[Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)）。
-どちらも判断の参考とし、配色・数値・図版・コード・原文は転載しない。
+どちらも判断の参考とし、許諾条件の混入や権利侵害を防ぐため配色・数値・図版・コード・原文は転載せず、考え方と構成原則だけを独自の記述と実装へ活かす。
 
 [unslop-ui 1.0.2](https://github.com/felipebasurto/unslop-ui/blob/78cf65d311da128c7f0a9ea25f62731056834251/skills/unslop-ui/SKILL.md)からは、見出し・自明な操作や状態の再掲を省く観点を取り入れた。
 英語表記・語数・装飾の一律の規則は取り入れておらず、外部スキルの導入や本文・コードの転載もない。

@@ -30,8 +30,8 @@ export function automatedMessage(source: string, kind: string, body: string): st
 export const languageNotices = {
   unavailable: ({ diagnostic }: { diagnostic: string }) =>
     automatedMessage("response-language", "warn",
-      "記述言語を判定できず、元の操作を続けた。\n次の操作: 元の操作を再発行しないでください。診断を保全し、検査スクリプトの配置と終了状態を調べてください。" +
-      "不具合なら agent-basics:bugfix で認可内の配布物・設定を修復し、言語検査だけを確かめてください。" +
+      "記述言語を判定できず、元の操作を続けた。\n次の操作: 二重実行を防ぐため元の操作は再発行せず、診断を保全して検査スクリプトの配置と終了状態を調べてください。" +
+      "不具合なら agent-basics:bugfix で認可内の配布物・設定を修復し、不要な再操作を避けるため言語検査だけを確かめてください（正常なら修復は不要）。" +
       "回復結果か、回復できない分の影響・試した手段・再開の条件を伝えてください。" +
       `\n診断: ${diagnostic}。`),
   englishInput: () => automatedMessage("response-language", "block",
@@ -69,7 +69,7 @@ export const compactionNotices = {
     "同じ通知が示すスキルと手順書も、作業を再開する前に読み直してください。"),
 };
 
-const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/SKILL.md「後任の起動と子の回収」に従ってください。";
+const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/references/continuation.md「後任の起動と子の回収」に従ってください。";
 type RuntimeResults = { results: RuntimeChange["results"]; unanswered: string[] };
 
 function runtimeChangeBody(results: RuntimeResults): string {
@@ -80,7 +80,7 @@ function runtimeChangeBody(results: RuntimeResults): string {
     failed: results.results.filter(({ error }) => error !== undefined).map(({ target }) => target),
     unverified: [...results.unanswered, ...results.results.filter(({ error }) => error === undefined).map(({ target }) => target)],
   };
-  return guidance + "\n長い診断を省略した。診断を表示していない対象を成功とみなさないでください。\n" +
+  return guidance + "\n長い診断を省略した。未反映のまま進む害を防ぐため、診断を表示していない対象は成功とみなさず状態を確認してください。\n" +
     JSON.stringify(summary).replaceAll("<", "\\u003c");
 }
 
@@ -113,11 +113,11 @@ export function sendRouteNotice({ tool, listed }: { tool: string; listed: boolea
 
 export function permissionRequestNotice({ requestId, display }: { requestId: string; display: string }): string {
   const instructions = "要求JSON全体を質問本文に逐語で含め、AskUserQuestionでユーザーへ確認してください。" +
-    "allow_choiceの選択肢と拒否の選択肢を提示し、回答を代筆せず実回答を待ってください。" +
+    "無認可実行と情報欠落を防ぐため、allow_choiceの選択肢と拒否の選択肢を提示して回答を代筆せず実回答を待ち、" +
     "コード全体・実入力・出所・scopeを省略しないでください。";
   const inline = instructions + "\n" + display;
   const readRequest = JSON.stringify({ action: "get", request_id: requestId });
-  const reference = `要求全文は通知の上限を超えた。agents_serverのpermissionsで ${readRequest} を取得し、保留中の要求と既存UWIの回答原文・出所を確認してください。全文を取得できない場合は確認を進めないでください。\n` + instructions;
+  const reference = `要求全文は通知の上限を超えた。agents_serverのpermissionsで ${readRequest} を取得し、保留中の要求と既存UWIの回答原文・出所を確認してください。未確認の承認を防ぐため、全文を取得できない場合は確認を進めないでください。\n` + instructions;
   return automatedMessage("permissions-panel", "notice", fitsNotice(inline) ? inline : reference);
 }
 

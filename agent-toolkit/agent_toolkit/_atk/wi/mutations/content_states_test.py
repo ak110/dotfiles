@@ -186,7 +186,7 @@ class TestCooldownEdit:
         with pytest.raises(SystemExit) as edited:
             atk.main(
                 [
-                    *_edit_body_args(tmp_path, "entry.md", "# 編集後\n"),
+                    *_edit_body_args(tmp_path, "entry.md", "# 編集後\n\n{{未記入}}\n"),
                     "--cooldown-until",
                     "2999-01-01T00:00:00+00:00",
                     "--cooldown-reason",
@@ -196,7 +196,7 @@ class TestCooldownEdit:
             )
 
         assert edited.value.code == 1
-        assert "非空の必須節がありません: 反映内容と反映先" in capsys.readouterr().err
+        assert "未置換のプレースホルダー" in capsys.readouterr().err
         assert path.read_bytes() == before
 
     @pytest.mark.parametrize("state", ["inbox", "hold"])

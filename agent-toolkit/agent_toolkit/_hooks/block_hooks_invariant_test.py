@@ -1,10 +1,4 @@
-"""遮断するhookの一覧を固定し、遮断の追加をレビューで確認できる変更にする。  pyfltr: allow-comment
-
-遮断は`agent-basics:agent-hook-design/SKILL.md`「遮断と警告の選択」の条件
-（認可・破壊・データの整合性・公開契約）と、特定の手段の可否に依存しない解消の操作を満たす時に限る。
-資料の取得やスキルの起動だけで解消する遮断は、観測できないホストや起動できない状況で回復できなくなった（2026-11-24、Antigravity）。
-各項目の値は、スキルや資料の可否に依存しない解消の操作を書く。
-"""
+"""遮断するhookの一覧を固定し、遮断の追加をレビューで確認できる変更にする。  pyfltr: allow-comment"""
 
 import ast
 import re
@@ -16,32 +10,17 @@ ALLOWED_BLOCK_HOOKS = {
         "認可の境界。登録の編集可否を変えるのはユーザーの判断。巡回のオーケストレーターは書かずに担当へ渡す"
     ),
     "pretooluse": "統合フック。安全・認可・公開契約の判定だけを遮断し、資料の取得の観測に依存する判定は警告にする",
-    "completion_report_gate": "処置可能な残件を解消し、必要な完了報告だけを届ける。中止・待機・続行不能は根拠を記録する",
-    "completion_exit_gate": "完了報告の後の自動終了の要求の漏れ。要求の実行で解消し、作業・待ちが不明なら止めない",
 }
 
 ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
-    ("agent_checks", "_check_task_stop"): "所有・停滞検知記録の無いTaskStopを遮断し他者のタスクを守る",
+    ("agent_checks", "_check_task_stop"): "自セッション所有記録の無いTaskStopを遮断し他者のタスクを守る",
     ("agent_checks", "_check_agents_server_continuation_target"): "起動を回復した主体と異なる主体からの操作を遮断する",
-    ("agent_checks", "check_generic_agent_launch"): (
-        "汎用定義の起動を主体の初回に遮断する。同じ依頼をagents_serverのstartへ出すか、同一入力の再発行で解消する"
-    ),
-    ("decision_signal_checks", "question_fact_block"): (
-        "担当が確定した事実として登録した対象を、認可と方針の認識合わせ以外の区分でユーザーへ尋ねる問いを表示の前に遮断する。"
-        "問いを外すか、事実の登録を直すか外して解消する"
-    ),
-    ("decision_signal_checks", "pending_edit_block"): (
-        "回答待ちとして登録した適用先の編集を回答の前に遮断する。他の箇所は編集でき、回答の記録か登録の取り下げで解消する"
-    ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
     (
         "shell_checks",
         "_check_bash_unquoted_heredoc_substitution",
     ): "文書のバッククォートが本文の文字列ではなくコマンドとして実行される時だけ止める",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
-    ("user_facing_checks", "_confirmation_block"): (
-        "確認区分か確認の対象を欠く質問を表示前に遮断する。方針の事前確認には方針の認識合わせと要旨を、ほかの質問には区分と対象を書き足すか、調査で決まる問いを取り下げて解消する"
-    ),
     ("shell_checks_git", "duplicate_autosquash_subject"): (
         "統合先を一意に決められないfixupを止め、未公開の履歴の誤った統合を防ぐ。`fixup! <完全OID>`の件名で作り直して解消する"
     ),

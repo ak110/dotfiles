@@ -150,10 +150,10 @@ def test_edit_refuses_incomplete_body_without_style_warning(
     before = path.read_bytes()
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     with pytest.raises(SystemExit) as result:
-        atk.main(_edit_body_args(tmp_path, "entry.md", "本文\u2014補足"), home=tmp_path)
+        atk.main(_edit_body_args(tmp_path, "entry.md", "本文\u2014{{未記入}}"), home=tmp_path)
     assert result.value.code == 1
     error = capsys.readouterr().err
-    assert "必須節" in error
+    assert "未置換のプレースホルダー" in error
     assert "表記診断" not in error
     assert path.read_bytes() == before
 

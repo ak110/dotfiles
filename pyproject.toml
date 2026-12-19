@@ -182,7 +182,6 @@ writing-check-dash-subproject-aware = false
 dotfiles-markdown-structure-subproject-aware = false
 file-lines-subproject-aware = false
 file-lines = true
-overrides = [{ when = "DOTFILES_FILE_LINES_ALL", file-lines-pass-filenames = false }]
 # rust/claude-statusline/はCargo.tomlを持つためサブプロジェクトとして検出され、スクリプトの相対パスが
 # サブプロジェクト基準で解決できなくなる。判定はリポジトリ全体の履歴を使うため分割を無効にする。
 statusline-version-subproject-aware = false
@@ -214,8 +213,6 @@ colloquial-check-exclude = [
     # 日付付きの監査記録。
     "docs/development/audit-sol-2026-11-14.json",
     # 口語の言い訳の文を検出する正規表現と、その検出試験の入力。
-    "agent-toolkit/agent_toolkit/_hooks/norm_excuse_gate.py",
-    "agent-toolkit/agent_toolkit/_hooks/norm_excuse_gate_test.py",
     "agent-toolkit/agent_toolkit/_hooks/output_contract_test.py",
     "agent-toolkit/agent_toolkit/_hooks/stop_intermission_test.py",
     "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_test.py",

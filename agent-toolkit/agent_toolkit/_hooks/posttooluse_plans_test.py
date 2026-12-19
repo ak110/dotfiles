@@ -1,12 +1,10 @@
 """posttooluse_plansの契約テスト。"""
 
-import json
 import pathlib
-import shlex
 
 import pytest
 
-from agent_toolkit._testing.helpers import _read_state, auto_message_opening_attributes
+from agent_toolkit._testing.helpers import _read_state
 from agent_toolkit._testing.posttooluse_support import _run
 
 
@@ -119,9 +117,9 @@ class TestPlanFilePostWriteNotice:
         plans.mkdir(parents=True)
         return plans / "sample.md"
 
-    def test_notice_emitted_on_plan_file_write(self, tmp_path: pathlib.Path) -> None:
+    def test_plan_file_write_records_path_without_check_nag(self, tmp_path: pathlib.Path) -> None:
         plan_path = self._make_plan_path(tmp_path)
-        sid = "post-write-notice"
+        sid = "post-write-quiet"
         result = _run(
             {
                 "session_id": sid,
@@ -133,41 +131,8 @@ class TestPlanFilePostWriteNotice:
             plan_mode_skill_invoked=True,
         )
         assert result.returncode == 0
-        payload = json.loads(result.stdout)
-        message = payload["hookSpecificOutput"]["additionalContext"]
-        assert "処理対象WI一覧" in message
-        assert "run-script wi-processing-list-check --" in message
-        assert auto_message_opening_attributes(message)["source"] == "posttooluse"
-
-    def test_plan_file_write_notice_is_executable_as_written(self, tmp_path: pathlib.Path) -> None:
-        plan_path = self._make_plan_path(tmp_path)
-        work_dir = tmp_path / "target repo"
-        work_dir.mkdir()
-        result = _run(
-            {
-                "session_id": "post-write-notice-executable",
-                "tool_name": "Write",
-                "tool_input": {"file_path": str(plan_path), "content": "# x\n"},
-                "cwd": str(work_dir),
-            },
-            state_dir=tmp_path,
-            home_dir=plan_path.parents[2],
-            plan_mode_skill_invoked=True,
-        )
-        assert result.returncode == 0
-        message = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "CLAUDE_PLUGIN_ROOT" not in message
-        command = next(part for part in message.split("`") if part.startswith("run-script wi-processing-list-check --"))
-        assert shlex.split(command) == [
-            "run-script",
-            "wi-processing-list-check",
-            "--",
-            str(plan_path),
-            "--work-dir",
-            str(work_dir),
-        ]
-
-        assert f"--work-dir {shlex.quote(str(work_dir))}" in message
+        assert not result.stdout
+        assert _read_state(tmp_path, sid).get("current_plan_file_path") == str(plan_path)
 
     @pytest.mark.parametrize("case", ["detail", "plan-mode-not-invoked", "non-plan", "edit", "sidecar"])
     def test_no_notice_unless_plan_file_written_in_plan_mode(self, tmp_path: pathlib.Path, case: str) -> None:

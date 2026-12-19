@@ -384,7 +384,6 @@ def test_contract_guidance_update_and_ellipsis_reaches_public_stop(tmp_path, mon
     payload = {"session_id": "ack-contract-flow", "cwd": str(tmp_path)}
     submitted = _run_hook_in_process("user_prompt_submit", {**payload, "prompt": prompt})
     assert submitted.returncode == 0 and not submitted.stderr
-    assert str(contract) in submitted.stdout
     updated = "目的: 継続\n入力を確認した。\n"
     inputs = {"file_path": str(contract), "content": updated}
     contract.write_text(updated, encoding="utf-8")

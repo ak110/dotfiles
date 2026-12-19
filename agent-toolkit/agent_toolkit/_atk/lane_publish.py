@@ -172,7 +172,7 @@ class _Publication:
         if code:
             report_failure(
                 f"CIの成功を確認できない（wait-ciが終了{code}）",
-                next_action="`agent-toolkit:publish-ci/SKILL.md`「待機の終了値から選ぶ操作」で処置する。"
+                next_action="`agent-toolkit:publish-changes/references/ci-checks.md`「待機の終了値から選ぶ操作」で処置する。"
                 f"待機を続ける時は{_RERUN}",
             )
             raise _Stopped("ci")

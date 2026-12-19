@@ -4,7 +4,15 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._hooks.pretooluse import operation_skills
+from agent_toolkit._common import write_targets
+
+
+def _resolved_writes(command: str) -> list[str]:
+    return [
+        str(pathlib.Path(p).resolve())
+        for p in write_targets.bash_write_paths(command, "")
+        if p and not write_targets.is_discard_path(pathlib.Path(p))
+    ]
 
 
 @pytest.mark.parametrize("suffix", ["setup.sh", "note.md", "app.py"])
@@ -20,10 +28,10 @@ def test_variable_write_matches_literal(tmp_path: pathlib.Path, suffix: str, ref
     directory.mkdir(parents=True)
     target = directory / suffix
     target.write_text("a", encoding="utf-8")
-    literal = {"command": command.format(path=str(target))}
-    variable = {"command": f"T={directory}; " + command.format(path=f"{reference}/{suffix}")}
-    assert operation_skills.written_paths("Bash", variable, "") == [str(target)]
-    assert operation_skills.written_paths("Bash", variable, "") == operation_skills.written_paths("Bash", literal, "")
+    literal_cmd = command.format(path=str(target))
+    variable_cmd = f"T={directory}; " + command.format(path=f"{reference}/{suffix}")
+    assert _resolved_writes(variable_cmd) == [str(target)]
+    assert _resolved_writes(variable_cmd) == _resolved_writes(literal_cmd)
 
 
 @pytest.mark.parametrize(
@@ -40,4 +48,4 @@ def test_variable_write_matches_literal(tmp_path: pathlib.Path, suffix: str, ref
     ],
 )
 def test_unresolved_assignment_is_not_a_known_path(prefix: str) -> None:
-    assert not operation_skills.written_paths("Bash", {"command": prefix + "cat > $T/app.py <<'EOF'\nx\nEOF\n"}, "")
+    assert not _resolved_writes(prefix + "cat > $T/app.py <<'EOF'\nx\nEOF\n")

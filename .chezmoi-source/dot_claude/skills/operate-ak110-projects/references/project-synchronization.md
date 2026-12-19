@@ -36,7 +36,7 @@
 - pytilpackの`docs.yaml`に`paths:`なし（pytilpackのみ）: mkdocstringsがPythonのソースから文書を生成するため、ソースの変更でもdocs workflowを起動する。
 - Dependabot alertsの有効・無効（dotfiles・GLATasksは有効、pytilpackは無効）: pytilpackはライブラリであり、ロックファイルが開発専用のため、エンドユーザーの実行環境への脆弱性の影響が限られる。
 - dotfilesの`AGENTS.md`に「開発手順」「注意点」の章なし（dotfilesのみ）: dotfilesの`AGENTS.md`は概要と参照先の案内だけにし、開発手順と注意点を`.claude/skills/`配下のスキルへ置く。
-  そのため、`references/doc-structure.md`の`AGENTS.md`の必須の章のうちこの2章を適用から外す。
+  そのため、`operate-ak110-projects/references/doc-structure.md`の`AGENTS.md`の必須の章のうちこの2章を適用から外す。
 
 ## 一覧の所在と項目
 
@@ -44,10 +44,10 @@
 | --- | --- | --- |
 | 設定 | Markdownと文書 | `apply-followup-ledger/references/followup-ledger-settings-markdown.md` |
 | 設定 | 依存と開発ツール | `apply-followup-ledger/references/followup-ledger-settings-dependencies.md` |
-| 設定 | CIとテスト | `followup-ledger-testing/references/followup-ledger-settings-testing.md` |
+| 設定 | CIとテスト | `apply-followup-ledger/references/followup-ledger-settings-testing.md` |
 | 設定 | 品質基準とスキル | `apply-followup-ledger/references/followup-ledger-settings-skills.md` |
-| 見直し | 並行処理・常駐・公開・時刻・画面の実行時の振る舞い | `followup-ledger-testing/references/followup-ledger-reviews-runtime.md` |
-| 見直し | その他 | `followup-ledger-reviews/references/followup-ledger-reviews.md` |
+| 見直し | 並行処理・常駐・公開・時刻・画面の実行時の振る舞い | `apply-followup-ledger/references/followup-ledger-reviews-runtime.md` |
+| 見直し | その他 | `apply-followup-ledger/references/followup-ledger-reviews.md` |
 
 項目の形式は、項目ID、実施日、内容、理由、当てはまる条件、適用方法、参照先、適用済みの見分け方からなる。
 現行の設定例はpyfltrの `docs/guide/recommended.md` と `docs/guide/recommended-nonpython.md` にある。

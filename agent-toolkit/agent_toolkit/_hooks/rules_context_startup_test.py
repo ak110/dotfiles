@@ -14,7 +14,7 @@ import pytest
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_environment, plugin_roots, session_state, skill_modes, windows_powershell
-from agent_toolkit._hooks import plugin_resources, rules_context, termination_evidence_state
+from agent_toolkit._hooks import plugin_resources, rules_context
 from agent_toolkit._testing.hook_input_contract import build_hook_input
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND, _output, _session_start_length_report
@@ -22,9 +22,7 @@ from agent_toolkit._testing.rules_context_support import _disable_review_model_s
 
 _ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
 # 完了報告の手順書の所在は本番の定義から取り、plugin rootの違いに依らないよう相対部分で照合する。
-_COMPLETION_PLAYBOOK = (
-    termination_evidence_state.completion_playbook_path().relative_to(plugin_resources.plugin_root()).as_posix()
-)
+_COMPLETION_PLAYBOOK = rules_context.completion_playbook_path().relative_to(plugin_resources.plugin_root()).as_posix()
 
 
 @pytest.mark.parametrize("host", ["claude", "codex"])
@@ -269,5 +267,5 @@ def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, c
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     before, contract = _output(capsys).split("終了契約", 1)
-    assert _ANSWER_TRANSITIONS in before and "review-session-batch/SKILL.md" in before
-    assert _COMPLETION_PLAYBOOK in contract and "review-session-batch/SKILL.md" not in contract
+    assert _ANSWER_TRANSITIONS in before and "review-session/references/batch.md" in before
+    assert _COMPLETION_PLAYBOOK in contract and "review-session/references/batch.md" not in contract
