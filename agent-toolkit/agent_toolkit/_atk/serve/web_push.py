@@ -21,6 +21,7 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._common import network_failures, network_retry, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -404,7 +405,7 @@ def register(
     async def push_worker():
         # Quartのファイル応答は別スレッドで開くため、開く途中で取り消されるとファイルが残る。  pyfltr: allow-comment
         # 読み込みをスレッドの中で閉じ終えてから応答する。  pyfltr: allow-comment
-        script = await asyncio.to_thread(WORKER_SCRIPT.read_bytes)
+        script = await read_thread.run(WORKER_SCRIPT.read_bytes)
         return await quart.send_file(
             io.BytesIO(script),
             mimetype="text/javascript",

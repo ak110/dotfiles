@@ -228,7 +228,7 @@ def test_an_automatic_wake_wait_logs_the_reason_without_sending_a_push(
     ops.status[old] = "completed"
     ops.replies = ["lost_response" if handoff else "timeout"]
     supervisor.step(NOW + 10, "gen-1")
-    ops.status[old] = "completed"
+    ops.status[old] = "completed" if handoff else "running"
     key = sv.WAKE_RELEASE if handoff else sv.WAKE_RECEIPT
     label = "前任オーケストレーターの書き込みの解放確認" if handoff else "オーケストレーターを起こす伝言の受理照会"
     if handoff:
@@ -236,6 +236,7 @@ def test_an_automatic_wake_wait_logs_the_reason_without_sending_a_push(
         (tmp_path / "supervisor" / "handoff.json").write_text(json.dumps({"session_id": old}), encoding="utf-8")
     for offset in range(30, supervisor_records.FAILURE_NOTICE_SECONDS + 120, 30):
         supervisor.step(NOW + 10 + offset, "gen-1")
+    assert supervisor.state.orchestrator == old
     assert capsys.readouterr().out.count(label + "が") == 1
     assert supervisor.state.failure_streaks[key]["label"] == label
     assert "次の点検で" in supervisor.state.failure_streaks[key]["hint"]

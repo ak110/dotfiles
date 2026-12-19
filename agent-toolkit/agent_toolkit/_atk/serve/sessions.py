@@ -10,8 +10,8 @@ import typing
 import zlib
 
 from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk.serve import read_thread, session_parents, session_watch
 from agent_toolkit._atk.serve import session_costs as _session_costs
-from agent_toolkit._atk.serve import session_parents, session_watch
 from agent_toolkit._atk.serve.remote import read_failure_status
 from agent_toolkit._atk.serve.sessions_events import (
     deliver_record,
@@ -130,7 +130,7 @@ async def list_sessions(context: SessionsContext) -> tuple[list[SessionSummary],
 
 async def _collect_sessions(context: SessionsContext) -> tuple[list[SessionSummary], list[dict[str, str]]]:
     local_entries, remote_results = await asyncio.gather(
-        asyncio.to_thread(list_local_sessions, context),
+        read_thread.run(list_local_sessions, context),
         asyncio.gather(*(_remote_sessions(context, host) for host in context.remote_hosts)),
     )
     entries: list[SessionSummary] = list(local_entries)
@@ -212,7 +212,7 @@ async def search_sessions(
 
     async def search_host(host: str, candidates: list[SessionSummary]) -> list[SessionSummary]:
         if host == context.hostname:
-            paths, unavailable, retry_paths = await asyncio.to_thread(_search_local, context, candidates, query)
+            paths, unavailable, retry_paths = await read_thread.run(_search_local, context, candidates, query)
             if unavailable:
                 denied.add(host)
             if retry_paths:
@@ -260,7 +260,7 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     if engine not in {"claude", "codex"}:
         raise SessionNotFoundError(f"未知の実行系です: {engine}")
     if host == context.hostname:
-        return await asyncio.to_thread(read_local_detail, context, engine, path)
+        return await read_thread.run(read_local_detail, context, engine, path)
     if host not in context.remote_hosts:
         raise SessionNotFoundError(f"未知のホストです: {host}")
     if not is_safe_remote_record_path(path):
@@ -322,7 +322,7 @@ def _remote_record_bytes(payload: dict[str, typing.Any], host: str) -> bytes:
 async def session_cost(context: SessionsContext, engine: str, host: str, path: str) -> dict[str, typing.Any]:
     if host != context.hostname:
         raise SessionNotFoundError(f"推定費用を別に取得できるのはローカルの記録だけです: {host}")
-    return await asyncio.to_thread(read_local_cost, context, engine, path)
+    return await read_thread.run(read_local_cost, context, engine, path)
 
 
 async def host_status(context: SessionsContext) -> dict[str, str]:

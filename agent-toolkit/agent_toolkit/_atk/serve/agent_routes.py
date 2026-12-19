@@ -1,11 +1,10 @@
-import asyncio
 import copy
 import typing
 from collections.abc import Callable
 
 import quart
 
-from agent_toolkit._atk.serve import retained
+from agent_toolkit._atk.serve import read_thread, retained
 from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, TitleCache, agent_ids, single_record
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
@@ -56,10 +55,10 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
     titles = TitleCache()
 
     async def read_local(_host: str, *, terminated: bool = False) -> dict[str, typing.Any]:
-        roots = await asyncio.to_thread(listing or _empty_listing, terminated)
+        roots = await read_thread.run(listing or _empty_listing, terminated)
         try:
             watch = context.state.record_watch
-            records = await asyncio.to_thread(
+            records = await read_thread.run(
                 record_index.locate,
                 context.claude_home,
                 context.codex_home,
@@ -139,5 +138,5 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             for child in row["children"]:
                 _attach_record(child, records, host or context.hostname)
         if host is None:
-            await asyncio.to_thread(titles.attach, roots)
+            await read_thread.run(titles.attach, roots)
         return json_no_store({"roots": roots})
