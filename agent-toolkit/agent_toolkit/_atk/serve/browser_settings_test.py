@@ -4,11 +4,13 @@ import os
 import pathlib
 import re
 import threading
+import time
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import (
+    billing_connection,
     config,
     config_screen,
     config_settings,
@@ -123,7 +125,7 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     await row.locator("textarea").fill("agy:missing")
     await save.click()
     await expect(row.locator(".settings-row-result")).to_contain_text("未確認")
-    await expect(note).to_contain_text("設定したモデルはこの環境で使えないため、判断の候補で起動")
+    await expect(note).to_contain_text("初回の自動選定候補: ")
     await clear.click()
     await save.click()
     await expect(clear).to_be_hidden()
@@ -134,11 +136,32 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
 @pytest.mark.cpu_limit(1.0, reason="隔離した実ブラウザーで設定保存と再読込後の表示を確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [1280, 390])
-async def test_stage_summary_keeps_saved_candidates_when_one_is_unavailable(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+@pytest.mark.parametrize("claude_available", [True, False])
+async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_differs(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int, claude_available: bool
 ) -> None:
-    catalog = {"gpt-6.2-astra": ["medium"]}
+    catalog = {"gpt-6.2-astra": ["medium", "high"]}
     monkeypatch.setattr(model_catalog, "cached", lambda engine: catalog if engine == "codex" else None)
+    observed_at = time.time()
+    profile = {"billing_observed_at": observed_at}
+    profiles = {
+        "claude": dict(
+            profile,
+            account="browser-claude",
+            account_key="browser-claude",
+            billing_account="browser-claude",
+            extra_usage_enabled=False,
+        )
+        if claude_available
+        else {},
+        "codex": dict(
+            profile,
+            account="browser-codex",
+            billing_account="browser-codex",
+            individual_limit={"unit": "credit", "limit": "0", "resetsAt": int(observed_at) + 1200},
+        ),
+    }
+    monkeypatch.setattr(billing_connection, "profile_for_launch", lambda engine: profiles.get(engine, {}))
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": width, "height": 844})
@@ -153,6 +176,9 @@ async def test_stage_summary_keeps_saved_candidates_when_one_is_unavailable(
     note = row.locator(".settings-row-note")
     claude = "claude:opus[1m]/medium"
     saved = f"{claude},codex:gpt-6.3-astra/medium"
+    candidates = claude if claude_available else f"{claude},codex:astra/high"
+    label = "このホストの候補" if claude_available else "初回の自動選定候補"
+    expected_note = f"{label}: {candidates}"
     await _open_setting(row)
     field = row.locator("textarea")
     await field.fill(saved)
@@ -160,7 +186,15 @@ async def test_stage_summary_keeps_saved_candidates_when_one_is_unavailable(
     await expect(row.locator(".settings-row-result")).to_contain_text("保存しました。警告:")
     await expect(row.locator(".settings-row-result")).to_contain_text("effort medium が未確認")
     assert config_settings.load_config()["orchestrate_models"] == saved
-    await expect(note).to_have_text(f"このホストの候補: {claude}")
+    response = await page.request.get(screen_harness.base_url + "/api/settings")
+    assert response.ok
+    setting = (await response.json())["settings"]["orchestrate_models"]
+    assert setting["stage"] == {
+        "stage": "orchestrate",
+        "candidates": candidates,
+        "origin": "user" if claude_available else "initial",
+    }
+    await expect(note).to_have_text(expected_note)
     await summary.press("Enter")
     await expect(value).to_be_visible()
     await expect(value).to_have_text(saved)
@@ -173,7 +207,7 @@ async def test_stage_summary_keeps_saved_candidates_when_one_is_unavailable(
     await expect(value).to_have_text(saved)
     await _open_setting(row)
     await expect(field).to_have_value(saved)
-    await expect(note).to_have_text(f"このホストの候補: {claude}")
+    await expect(note).to_have_text(expected_note)
 
 
 @pytest.mark.cpu_limit(1.0, reason="実サーバーでの入力検証、保存後の実効値、再読み込み後の設定値を確認する。")
