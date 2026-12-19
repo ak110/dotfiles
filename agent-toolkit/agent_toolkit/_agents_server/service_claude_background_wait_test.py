@@ -11,8 +11,12 @@ import claude_agent_sdk
 import pytest
 
 from agent_toolkit._agents_server import claude, service_io, service_rpc, service_state
+from agent_toolkit._agents_server.claude_diagnostics import _InitializationDiagnostic
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
+from agent_toolkit._agents_server.service_coordinator_test import _coordinator
+from agent_toolkit._agents_server.service_resource_reaper import SWEEP_SECONDS, ResourceReaper
 from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import task_documents
 
 SID = "held-move"
@@ -44,6 +48,11 @@ async def test_generation_move_keeps_background_wait(
 
         async def query(self, prompt, session_id="default"):
             del prompt, session_id
+            # pyfltr: allow-comment 初回入力を受け、まだinitを返さない間に旧世代の回収が2回走る。
+            (identifier,) = broker.owners()
+            assert coordinator.resource_held(identifier)
+            assert await reaper.sweep(0) == []
+            assert await reaper.sweep(SWEEP_SECONDS) == []
             await messages.put(claude_agent_sdk.SystemMessage("init", {"session_id": SID}))
             await messages.put(_state("running"))
             await messages.put(
@@ -82,6 +91,10 @@ async def test_generation_move_keeps_background_wait(
     first = service_io.Runtime("G1", {"generation": "G1"}, broker, boundary=boundary)
     third = service_io.Runtime("G3", {"generation": "G3"}, ResourceBroker("G3"))
     async with claude.ClaudeServerManager(client_factory=Raw) as source, claude.ClaudeServerManager() as target:
+        coordinator, _, _ = _coordinator(tmp_path, monkeypatch, current=False)
+        coordinator.managers.conversations["parent"].manager._backends = {"claude": source}
+        coordinator.start_requests.tasks = {}
+        reaper = ResourceReaper(broker, "G1", dict, coordinator.resource_held)
         async with asyncio.timeout(60):
             with service_io.bind(first):
                 role = task_documents.require_role_document(SERVER_PLUGIN_ROOT, "add-wi")
@@ -89,6 +102,9 @@ async def test_generation_move_keeps_background_wait(
                 while not (session.awaiting_auto_resume and session.cli_turn_state == "idle"):
                     await asyncio.sleep(0)
                 assert set(session.live_tasks) == {"bg-1"}
+                assert not source._unassigned_clients
+                assert await reaper.sweep(2 * SWEEP_SECONDS) == []
+                assert await reaper.sweep(3 * SWEEP_SECONDS) == []
 
                 auxiliary = {"wait_compaction": {"legacy": True}}
                 client = clients[0]
@@ -120,3 +136,15 @@ async def test_generation_move_keeps_background_wait(
                 await target.release_session(copied)
     assert held_after_pause, "旧世代の受信列終了で保留を確定した"
     assert final == ("completed", "状態: completed\n結果: 最終結果", None)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_missing_resource_diagnostic_keeps_frames_without_key(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+    session = SessionState("failed-worker", str(tmp_path), engine="claude")
+    try:
+        raise KeyError("fixture-generation:private-resource")
+    except KeyError as error:
+        claude.ClaudeServerManager._record_failure(session, error, diagnostic=_InitializationDiagnostic())
+    assert session.status == "failed"
+    assert "service_claude_background_wait_test.py:test_missing_resource_diagnostic_keeps_frames_without_key:" in caplog.text
+    assert "fixture-generation" not in caplog.text and "private-resource" not in caplog.text

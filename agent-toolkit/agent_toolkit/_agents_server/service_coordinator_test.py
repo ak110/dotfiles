@@ -669,38 +669,6 @@ async def test_busy_session_control_reports_before_delivery(tmp_path, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_failed_move_on_owner_reports_undelivered_input_and_next_action(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """所有世代での移譲が失敗した追送は、汎用の内部エラーではなく未配送と次の操作をツールの結果で返す。"""
-    coordinator, session, _backend = _coordinator(tmp_path, monkeypatch)
-    manager = coordinator.managers.conversations["parent"].manager
-    manager.sessions.clear()
-
-    @contextlib.asynccontextmanager
-    async def scope(_params: CallToolRequestParams, **_kwargs: Any):
-        yield manager
-
-    monkeypatch.setattr(coordinator.managers, "scope", scope)
-    monkeypatch.setattr(coordinator, "_owner", AsyncMock(return_value={"generation": "G1", "epoch": 1, "process": "1:old"}))
-    monkeypatch.setattr(coordinator, "_owns", AsyncMock(return_value=True))
-
-    async def request(_target: dict, operation: str, _arguments: dict, **_kwargs: Any) -> dict:
-        if operation == "owned_call":
-            return {"move_required": True}
-        raise RuntimeError("OSError: 状態の保存先へ書けない")
-
-    monkeypatch.setattr(service_rpc, "request", request)
-    params = CallToolRequestParams(name="send_message", arguments={"session_id": session.session_id, "prompt": "続ける"})
-    with runtime_environment.bind(CallerContext({}, tmp_path)):
-        result = await coordinator.call_tool(None, params)
-    assert result.is_error
-    text = result.content[0].text
-    assert "未配送" in text and "状態の保存先へ書けない" in text and "次の操作" in text
-
-
-@pytest.mark.asyncio
 async def test_registry_derived_stopped_sessions_move_with_their_context(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

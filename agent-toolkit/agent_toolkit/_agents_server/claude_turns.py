@@ -6,7 +6,9 @@ import contextlib
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import logging
+import pathlib
 import re
+import traceback
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -425,6 +427,12 @@ class ClaudeTurns(ClaudeRuntime):
                 childPid=diagnostic.child_pid,
                 debugFile=diagnostic.debug_file,
             )
+            if isinstance(error, KeyError):
+                locations = [
+                    f"{pathlib.Path(frame.f_code.co_filename).name}:{frame.f_code.co_name}:{line}"
+                    for frame, line in traceback.walk_tb(error.__traceback__)
+                ]
+                _LOG.error("claude_key_error_trace frames=%s", " > ".join(locations))
             _LOG.error(
                 "claude_session_failure session_id=%s engine=%s model=%s child_pid=%s debug_file=%s error=%s stderr=%s",
                 session.session_id,
@@ -432,7 +440,7 @@ class ClaudeTurns(ClaudeRuntime):
                 session.model,
                 diagnostic.child_pid,
                 diagnostic.debug_file,
-                f"{type(error).__name__}: {error}",
+                "KeyError" if isinstance(error, KeyError) else f"{type(error).__name__}: {error}",
                 stderr,
             )
         cls._finalize_turn(

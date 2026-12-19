@@ -272,6 +272,7 @@ class ClaudeStream(ClaudeTurns):
             session.touch()
             self._channels[session_id] = channel
             self._sdk_clients[session_id] = client
+            self._unassigned_clients.pop(id(client), None)
             current_task = asyncio.current_task()
             if current_task is not None:
                 self._task_sessions[current_task] = session_id
@@ -307,6 +308,7 @@ class ClaudeStream(ClaudeTurns):
                     runtime, self._client_factory, options, close_io, reloader=reloader
                 )
                 proxy_created = True
+                self._unassigned_clients[id(client)] = client
             else:
                 assert reloader is not None
                 client = self._client_factory(options)
@@ -629,6 +631,7 @@ class ClaudeStream(ClaudeTurns):
                     if not proxy_created:
                         resources.push_async_callback(run_file_operation, claude_settings.cleanup_settings, options)
                     resources.callback(channel.close)
+                    resources.callback(self._unassigned_clients.pop, id(client), None)
                     if session is not None:
                         resources.callback(self._channels.pop, session.session_id, None)
                         resources.callback(self._sdk_clients.pop, session.session_id, None)

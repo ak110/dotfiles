@@ -35,7 +35,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     note_start_result,
     pre_start_failure,
 )
-from agent_toolkit._common import runtime_environment, session_launchers, session_registry
+from agent_toolkit._common import delivery_class, runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 from agent_toolkit._common.rejection import Check
 
@@ -334,10 +334,13 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                             ),
                         ) from error
                     if not moved.get("moved"):
-                        raise ActionableError(
+                        rejection = ActionableError(
                             Check.OWNER.explain("移譲可能な終了境界を待っています。新しい入力は未配送です"),
                             next_action="showで状態を確認し、現在の処理の終了後に同じ入力を送る",
                         )
+                        if params.name == "send_message":
+                            delivery_class.annotate(delivery_class.mark(rejection, delivery_class.RESENDABLE))
+                        raise rejection
                     return await self._call_local(context, params, caller, transfer=transfer)
             send_epoch = None
             if params.name == "send_message" and isinstance(identifier, str) and session_launchers.valid_launcher(identifier):

@@ -33,6 +33,12 @@ stdio転送のEOFと、会話を制御するserviceの終了は別々の停止�
 このログには識別値や例外の本文を残さない。
 接続IDや変数があっても、最上位の呼び出し元であることは未確認（`trusted_top_level=unconfirmed`）である。
 
+### Claudeの受信中のKeyError
+
+`agents-server.log` の `claude_session_failure` で `error=KeyError` の場合、直前の `claude_key_error_trace` に発生経路のファイル名・関数名・行番号が残る。
+この経路には例外のキー、ソース行、ローカル変数を含めない。
+会話の登録と入出力資源の登録は別なので、どちらが見つからなかったかを発生行で確かめる。
+
 ### 稼働中の管理サービスの区間負荷
 
 サービスの既存監視周期で、同じ起動のCPU・I/Oの累積値から約5分ごとの差分を求める。
