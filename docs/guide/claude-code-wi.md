@@ -202,6 +202,7 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 `atk wi process-loop run`で、登録リポジトリのWIを自律処理するスーパーバイザーを前景起動する。
 スーパーバイザーがLLMオーケストレーターの起動・起こし・交代・停止を担い、WI選定・レーン担当の検収・統合・公開はオーケストレーターが判断する。
 同じOSアカウントで稼働できるのは1つだけで、2つ目の起動は終了コード0で戻る（詳細は`atk wi process-loop run --help`を参照）。
+常駐させずに会話の中で一時的に処理させる方法は、[一時巡回型](claude-code-workflows.md#一時巡回型)にある。
 
 ### サービスのログを点検する
 

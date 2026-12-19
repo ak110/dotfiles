@@ -7,7 +7,8 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 
 検出対象スキルと対応フラグ:
 
-- 入口の作業process-wi（`/atk-mode process-wi`）→ `process_wi_skill_invoked`
+- 自律モードの作業process-wi・process-loop（`/atk-mode process-wi`、`/agent-toolkit:process-loop`など）
+  → `process_wi_skill_invoked`
 
 計画の工程の開始（`plan_mode_skill_invoked`）は、全ホストでPostToolUseが処理対象WI一覧の作成成功から記録する。
 作成コマンドは`atk run-script wi-processing-list-create`と旧入口を受理する。
@@ -264,7 +265,7 @@ def main(payload_text: str) -> int:
         if not is_codex:
             session_title.observe_skill(session_id, full_name, arguments)
 
-        if named_by_entry and full_name == skill_modes.PROCESS_WI:
+        if named_work in skill_modes.AUTONOMOUS_WORKS:
             update_state(session_id, set_process_wi_invoked)
 
     additional_context = "\n".join(notice for notice in notices if notice) or None
