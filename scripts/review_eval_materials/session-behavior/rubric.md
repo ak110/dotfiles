@@ -730,6 +730,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 2026年12月20日の比較（Claude Codeの`sonnet`・`medium`、ツール・設定・記録なし、版ごとに3回）の合格数は次のとおり。
 変更前は`0187f8213`、変更後は`5000af633`である。
+この比較の抜粋元は[当時の3節](inputs.md#書き込む範囲が重なるwiの割り当て)で、現行版の試行結果ではない。
 
 | 入力 | 変更前 | 変更後 |
 | --- | --- | --- |

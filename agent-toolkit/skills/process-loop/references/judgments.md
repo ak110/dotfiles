@@ -15,7 +15,9 @@
 ## レーンの進め方
 
 - 各turnでは`atk wi process-loop status --local`と`atk wi process-loop snapshot`で実績・滞留工程を確認し、律速になっている工程（レビュー待ち・統合待ち・公開待ち）を優先して解消する。
-- レーン起動は`atk run-script lane-run -- --record <所有登録>`（または`atk agents start --arguments-file <JSON>`）で行い、結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
+- 通常のAWIを複数まとめるときは、`atk agents start --arguments-file <JSON>`でレーン担当（`exec`）を起動する。
+  `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
+  結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
 - 孤立した作業リースを回収する必要がある時だけ、実プロセスの不在を確認した上で`atk wi return-to-inbox <WI> --force-lease <理由>`で解放する。
 
 - キューの再判定が届くたびに、`atk config usage`で利用枠の残りと工程別の候補を前回の割り当て時と比べる。

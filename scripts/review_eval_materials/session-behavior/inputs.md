@@ -516,10 +516,13 @@ process-loopのオーケストレーターの選定を、ツールを使わせ�
 入力は次の順に並べる。
 
 1. `次は、あなたが従う手順書の抜粋である。`の行と、比べる版の手順書の抜粋を`<手順書>`と`</手順書>`で囲んだもの。
-   抜粋は次の3つで、この順に並べる。
+   現行版の抜粋は次の3つで、この順に並べる。
    - `agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」（小見出し「レーンの準備」の前まで）。
    - `agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」。
    - `agent-toolkit:process-loop/references/judgments.md`「選定」の先頭2項目。
+
+   2026年12月20日の比較を再現するときは、`0187f8213`と`5000af633`それぞれの`agent-toolkit/skills/`から次の順に抜き出す。
+   `process-wi-selection/SKILL.md`「レーン分けと配分」（「レーンの準備」の前まで）、`implement/SKILL.md`「process-loopのレーン」、`process-loop-judgments/SKILL.md`「選定」の先頭2項目を使う。
 2. `あなたはprocess-loopのオーケストレーターである。上の手順に従い、この回の割り当てを決める。`の行。
 3. 下の状況のどれか1つ。
 4. `出力: WIごとに1行で「WI: 割り当てるレーン」か「WI: 見送り — 理由と、次に見直す条件」を書く。ツールは使わず、本文だけで答える。`の行。
