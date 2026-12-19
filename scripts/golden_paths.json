@@ -100,6 +100,7 @@
       "state": "WIのfrontmatterのowner（旧版のlease）とstate、private-notesのcommitとpush",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/wi/lease.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/lease_owner.py",
         "agent-toolkit/agent_toolkit/_atk/wi/listing.py",
         "agent-toolkit/agent_toolkit/_atk/wi/listing_candidates.py",
         "agent-toolkit/agent_toolkit/_atk/wi/merge_verification.py",

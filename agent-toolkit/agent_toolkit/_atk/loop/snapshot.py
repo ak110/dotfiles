@@ -842,7 +842,12 @@ def recovery_lines(directory: pathlib.Path) -> list[str]:
 
 
 def shortfall_lines(
-    directory: pathlib.Path, private_notes: pathlib.Path, *, now: float, queue: Mapping[str, Any] | None = None
+    directory: pathlib.Path,
+    private_notes: pathlib.Path,
+    *,
+    now: float,
+    queue: Mapping[str, Any] | None = None,
+    counts: dict[str, int | None] | None = None,
 ) -> list[str]:
     """3時間の非マージ採用が目標に届かないときに、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
 
@@ -855,12 +860,16 @@ def shortfall_lines(
     target = process_loop_status.TARGET_REGULAR_3H
     adoptions = _adoptions(private_notes, now, history(private_notes, now))
     actual = None if adoptions is None else adoptions["3h"]["adopted_regular"]
+    if counts is not None:
+        counts["処理量"] = actual
     if actual is None:
         return [f"  - 処理量: 3時間の非マージ採用を取得できず、目標{target}件と比べられない。{SNAPSHOT_GUIDE}。"]
     if queue is None:
         queue = scan_queue(private_notes, now, scan_entries(private_notes))
     waiting = None if queue is None else queue["backlog_regular"]
     result = process_loop_status.verdict(actual, waiting)
+    if counts is not None:
+        counts["未達"] = None if result is None else int(result == "未達")
     if result is None:
         return [
             f"  - 処理量: 3時間の非マージ採用 {actual}件 / 目標{target}件。積み残しを取得できず、"

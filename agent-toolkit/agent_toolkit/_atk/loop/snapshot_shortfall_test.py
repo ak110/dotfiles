@@ -162,7 +162,9 @@ def test_shortfall_includes_recent_partial_integration_and_its_verification(
         os.utime(path, (now - offset, now - offset))
 
     data = snapshot.collect(sup_dir, notes, now=now)
-    lines = snapshot.shortfall_lines(sup_dir, notes, now=now)
+    counts: dict[str, int | None] = {}
+    lines = snapshot.shortfall_lines(sup_dir, notes, now=now, counts=counts)
+    assert counts == {"処理量": data["windows"]["3h"]["adopted_non_merge"], "未達": 1}
 
     assert [row["lane"] for row in data["recent_integrated_lanes"]] == ["lane-05"]
     active = next(row for row in data["lanes"] if row["lane"] == "lane-05")["timeline"]

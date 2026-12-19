@@ -441,6 +441,7 @@ class Handoffs(Wakes):
         st.send_failed_since = None
         st.wake_release_required = False
         st.last_wake_at = now
+        st.last_decision_at = now
         st.quota_seen = {}
         if st.periodic_origin is None:
             st.periodic_origin = now

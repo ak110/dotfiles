@@ -1,5 +1,5 @@
 ---
-verified-digest: bd91821a15eb610a44ea4959a403cc6e74d9183e7740e9122252510c6006a50b
+verified-digest: 198b9b3b204ac796b43b75458044cafc3b36025a9f0e18e58b27444799865061
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -133,6 +133,12 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月19日、実装候補の枯渇中に定期の処理だけが続いたときの監査間隔と、キューの前回配送時の件数の記録を変えた。
+網羅モデルは実機の枠を参照せず、枯渇なしで列挙する。
+配送した件数も状態遷移を変えない。
+Linuxで`short`の点検回数の一致（7246回・7092回）と、変異`launch-query-uncaught`・`stop-ignored`・`command-result-dropped`・`stage-candidate-return-ignored`の検出を確かめた。
+`wide`と`deep`は直前の全範囲の結果を使い、枯渇と配送の条件は`supervisor_audit_test.py`と`supervisor_notices_test.py`で直接確かめる。
 
 2026年12月19日、週予算による停止の照合を加えた（WI 20261218-101648-001）。
 網羅モデルは予算変更の提案を常に返さず、停止中の依頼の保存・再開は`supervisor_budget_test.py`で直接確かめる。
