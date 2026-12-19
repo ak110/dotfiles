@@ -1,0 +1,83 @@
+"""Claudeの従量課金で統括を再開できる週予算を求め、停止ごとに一度だけ変更の承認を求める。  pyfltr: allow-comment"""
+
+import datetime
+import math
+import sqlite3
+from collections.abc import Callable
+
+from agent_toolkit._atk import claude_connection, config_resolution, config_stage_models
+from agent_toolkit._atk.loop.supervisor_records import Operations, State
+from agent_toolkit._common import payg_spending
+
+NOTICE = "オーケストレーターはClaudeの週予算で停止中、設定で解除できる"
+
+
+def proposal() -> tuple[int, str] | None:
+    """従量課金が設定済みで統括のどのClaude候補も予算に収まらないときだけ、今週限りの上限を返す。  pyfltr: allow-comment"""
+    if not claude_connection.payg_configured():
+        return None
+    if "payg" not in config_resolution.allocation_kinds("claude"):
+        return None
+    status = config_resolution.payg_budget_status("claude")
+    if (
+        not status.budget_usd
+        or status.unlimited
+        or status.reason
+        or status.stale_hosts
+        or status.missing_hosts
+        or status.shared_unresolved
+        or status.requires_shared_authority
+        and not status.wallet_protocol
+    ):
+        return None
+    candidates, _ = config_resolution.stage_model_candidates("orchestrate")
+    estimates = []
+    for raw in candidates.split(","):
+        engine, model, _ = config_stage_models.parse_stage_model(raw)
+        if engine == "claude" and (price := payg_spending.default().estimate_usd(engine, model, "orchestrate")) is not None:
+            estimates.append(price)
+    if not estimates:
+        return None
+    needed = status.used_usd + status.reserved_usd + status.margin_usd + min(estimates)
+    if status.allowed and round(needed, 6) <= status.budget_usd:
+        return None
+    until = status.week_start + datetime.timedelta(days=7)
+    return max(math.ceil(needed), math.floor(status.budget_usd) + 1), until.isoformat()
+
+
+def reconcile(state: State, ops: Operations, save: Callable[[], None], now: float, *, waiting: bool, interval: int) -> None:
+    """週予算の待ちと承認依頼を照合する。保存の応答が失われても同じ提案IDで照会し直す。  pyfltr: allow-comment"""
+    wait = state.budget_wait
+    if waiting:
+        if now < state.budget_check_at:
+            return
+        state.budget_check_at = now + interval
+        try:
+            change = proposal()
+        except (OSError, ValueError, sqlite3.Error) as error:
+            print(f"Claudeの週予算を確認できない。次の点検で再試行する: {error}", flush=True)
+            return
+        if change is not None:
+            if wait is None:
+                print(NOTICE, flush=True)
+                amount, until = change
+                wait = state.budget_wait = {
+                    "proposal": f"{state.supervisor_id}/weekly-budget-{int(now * 1000)}",
+                    "amount": amount,
+                    "until": until,
+                }
+                save()
+            if "uwi" not in wait:
+                try:
+                    wait["uwi"] = ops.open_failure(str(wait["proposal"]), NOTICE, context={"weekly_budget": wait})
+                except (Exception, SystemExit) as error:  # noqa: BLE001
+                    print(f"週予算の承認依頼を保存できない。次の点検で再試行する: {error}", flush=True)
+                    return
+                save()
+            return
+    else:
+        state.budget_check_at = 0
+    if wait is not None:
+        state.recovered_failures[wait["proposal"]] = wait.get("uwi")
+        state.budget_wait = None
+        save()

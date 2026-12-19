@@ -431,6 +431,10 @@ class State:
     """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""
     distribution_first_at: float | None = None
     distribution_changed_at: float | None = None
+    budget_wait: dict[str, Any] | None = None
+    """Claudeの週予算で待つ区間の提案ID・期限・金額・保存済みの承認依頼。  pyfltr: allow-comment"""
+    budget_check_at: float = 0
+    usage_wait_claude: bool = False
     usage_limit_until: float | None = None
     """オーケストレーターが解除を待つ上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
     rejected_engines: dict[str, float] = dataclasses.field(default_factory=dict)

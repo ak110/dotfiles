@@ -1,0 +1,104 @@
+"""週予算による起動待ちと通常の利用上限を、承認依頼と復帰を含めて照合する。  pyfltr: allow-comment"""
+
+import dataclasses
+import datetime
+
+import pytest
+
+from agent_toolkit._atk import claude_connection, config_resolution, payg_launch
+from agent_toolkit._atk.loop import cli, failure_questions, supervisor, supervisor_budget, supervisor_payg
+from agent_toolkit._atk.loop.message_box_test import _hosts, _poll_every_step  # noqa: F401
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
+from agent_toolkit._atk.loop.supervisor_usage_wait_test import _LIMITED, _no_candidates, _waiting
+from agent_toolkit._atk.wi import frontmatter, layout
+from agent_toolkit._common import operation_approvals, payg_budget, payg_spending
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+@pytest.fixture
+def budget(monkeypatch):
+    status = payg_budget.PaygBudgetStatus(
+        engine="claude",
+        raw="100",
+        budget_usd=100,
+        unlimited=False,
+        used_usd=90,
+        week_start=payg_budget.week_start_jst(),
+        allowed=True,
+        reserved_usd=3,
+        margin_usd=1,
+    )
+    current = [status]
+    monkeypatch.setattr(claude_connection, "payg_configured", lambda: True)
+    monkeypatch.setattr(config_resolution, "allocation_kinds", lambda _engine: {"payg"})
+    monkeypatch.setattr(config_resolution, "stage_model_candidates", lambda *a, **kw: ("claude:opus", "user"))
+    monkeypatch.setattr(config_resolution, "payg_budget_status", lambda _engine: current[0])
+    monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *a: 10)
+    monkeypatch.setattr(payg_launch, "available", lambda engine, role: engine == "claude" and current[0].allowed)
+    return current
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_budget_wait_survives_restart_until_a_turn_fits(tmp_path, budget, running, capsys):
+    ops = FakeOps(tmp_path)
+    loop, first = _started(tmp_path, ops)
+    ops.quota[first] = dataclasses.replace(_waiting(NOW + 86400), waits=True, limit_type="seven_day")
+    if running:
+        ops.server_start = lambda *_: _no_candidates(("codex", "model", _LIMITED))
+    else:
+        ops.status[first] = "failed"
+        budget[0] = dataclasses.replace(budget[0], used_usd=100, allowed=False)
+    now = NOW + 10
+    loop.step(now, "gen-1")
+    line = cli.orchestrator_line(dataclasses.asdict(loop.state), ops.status[first])
+    notice = "週予算で停止中、設定で解除できる"
+    assert notice in line and "利用上限の解除待ち" not in line
+    assert notice in capsys.readouterr().out
+    assert ops.notified == [supervisor_budget.NOTICE]
+    loop = supervisor.Supervisor(loop.directory, ops)
+    now += supervisor_payg.CHECK_SECONDS
+    loop.step(now, "gen-1")
+    assert len(ops.notified) == 1 and loop.state.orchestrator == first
+    assert notice not in capsys.readouterr().out
+    budget[0] = dataclasses.replace(budget[0], budget_usd=120, allowed=True)
+    ops.server_start = None
+    loop.step(now + supervisor_payg.CHECK_SECONDS, "gen-1")
+    assert loop.state.orchestrator not in (None, first)
+    assert loop.state.budget_wait is None
+    assert ops.arguments[-1]["payg_only_engines"] == ["claude"]
+    assert len(ops.notified) == 1
+
+
+def test_regular_quota_or_missing_credentials_do_not_request_a_budget(tmp_path, monkeypatch, budget):
+    ops = FakeOps(tmp_path)
+    loop, first = _started(tmp_path, ops)
+    monkeypatch.setattr(claude_connection, "payg_configured", lambda: False)
+    ops.quota[first] = dataclasses.replace(_waiting(NOW + 86400), waits=True, limit_type="seven_day")
+    ops.status[first] = "failed"
+    loop.step(NOW + 10, "gen-1")
+    assert not ops.notified
+    assert "利用上限の解除待ち" in cli.orchestrator_line(dataclasses.asdict(loop.state), "failed")
+    monkeypatch.setattr(claude_connection, "payg_configured", lambda: True)
+    original = budget[0]
+    for update in ({"budget_usd": 0}, {"budget_usd": 104}, {"missing_hosts": ("other",)}, {"reason": "不明"}):
+        budget[0] = dataclasses.replace(original, **update)
+        assert supervisor_budget.proposal() is None
+
+
+def test_budget_question_is_a_single_config_approval_even_after_lost_reply(hosts, budget):
+    (host,) = hosts("local")
+    until = (budget[0].week_start + datetime.timedelta(days=7)).isoformat()
+    assert supervisor_budget.proposal() == (104, until)
+    context = {"weekly_budget": {"amount": 104, "until": until}}
+    for _ in range(2):
+        failure_questions.open_question(host.notes, "same-stop", supervisor_budget.NOTICE, context=context)
+    (path,) = layout.iter_entry_paths(host.notes)
+    parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    metadata, body = parsed
+    request = operation_approvals.parse_request(metadata["permission_request"])
+    assert request is not None
+    assert request["tool_name"] == "atk config" and request["scope"] == "once"
+    assert request["tool_input"]["until"] == until
+    assert "atk config temporary set claude_payg_weekly_budget_usd 104 --until" in body

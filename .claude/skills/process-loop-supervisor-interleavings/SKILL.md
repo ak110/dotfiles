@@ -1,10 +1,10 @@
 ---
-verified-digest: 145b5de282233d04dcbd16f381cc3dec56a8130031b9e0c6ff1b1b0662460fd0
+verified-digest: 956e81f9cc8b0f0740b42610dcebcede8cdccf438c787139ba87b734f69467c0
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
-  `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・
+  `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
   監査役の扱いと、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
@@ -13,6 +13,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_budget.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_commands.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
@@ -132,6 +133,11 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月19日、週予算による停止の照合を加えた（WI 20261218-101648-001）。
+網羅モデルは予算変更の提案を常に返さず、停止中の依頼の保存・再開は`supervisor_budget_test.py`で直接確かめる。
+Linuxで`short`の点検回数は7246回・7092回で変わらず、`wide`と`deep`は直前の全範囲の結果を使った。
+変異`launch-query-uncaught`・`stop-ignored`・`stage-candidate-return-ignored`・`command-result-dropped`を検出した。
 
 2026年12月18日、WI 20261217-210259-001（未割当のマージ用AWIの滞留の前倒し）とWI 20261218-100423-001（engine別の交代の上限）を同じ統合候補へ合成した。
 後者はモデルが列挙しない分岐に閉じる。

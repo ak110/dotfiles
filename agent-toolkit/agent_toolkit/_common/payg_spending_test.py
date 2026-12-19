@@ -62,7 +62,9 @@ def _status(
 
 
 def _fixed_estimates(monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, amounts: dict[str, float]) -> None:
-    monkeypatch.setattr(spending, "estimate_usd", lambda _engine, model, _role: amounts.get(model or ""))
+    monkeypatch.setattr(
+        spending, "estimate_usd", lambda _engine, model, role: 0.0 if role == "orchestrate" else amounts.get(model or "")
+    )
 
 
 def _open(
@@ -658,3 +660,18 @@ def test_turns_settled_before_the_boundary_column_keep_their_window(
     assert windows == {
         "s": ((turn.started_at.astimezone(datetime.UTC), datetime.datetime.fromtimestamp(ended_at, datetime.UTC)),)
     }
+
+
+def test_delegate_leaves_room_for_recent_orchestrator_on_a_different_model(spending, clock, monkeypatch):
+    actuals = iter((2.0, 6.0, 4.0))
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_MONDAY.date(): next(actuals)})
+    for session in ("first", "second", "third"):
+        turn = spending.open(
+            _status(), launch=session, turn="1", model="claude-opus-5-5", role="orchestrate", session_id=session
+        )
+        clock.now += datetime.timedelta(minutes=1)
+        spending.end(turn, "finished")
+        spending.settle()
+    turn = _open(spending, "claude-sonnet-5-5", "worker")
+    assert turn.receipt.request.margin == 6_000_000
+    assert spending.reserved_usd("claude", "shared") == turn.receipt.request.estimate / payg_spending.MICRO_USD

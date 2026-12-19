@@ -251,7 +251,7 @@ def _cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ") or "-"
 
 
-def render_message(request: dict[str, Any], *, command: str, reason: str) -> str:
+def render_message(request: dict[str, Any], *, command: str, reason: str, proposal: str | None = None) -> str:
     """承認のUWIの原稿を固定の雛形から組み立てる。エージェントが渡すのはコマンドと理由だけにする。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 
@@ -300,7 +300,10 @@ def render_message(request: dict[str, Any], *, command: str, reason: str) -> str
         verification="不要（変更の可否を決める判断で、環境の状態を確かめずに答えられる）",
         body=background,
     )
-    return _uwi_thread.question_message(question, frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)})
+    metadata = {"permission_request": json.dumps(request, ensure_ascii=False)}
+    if proposal is not None:
+        metadata["proposal_id"] = proposal
+    return _uwi_thread.question_message(question, frontmatter=metadata)
 
 
 def build_parser(sub: argparse._SubParsersAction) -> None:
