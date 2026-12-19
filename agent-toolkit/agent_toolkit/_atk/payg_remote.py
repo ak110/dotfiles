@@ -236,13 +236,14 @@ def _inspect(msg: _Message, own: payg_budget.PaygBudgetStatus, provider: str) ->
 
 
 def _collect(
-    msg: _Message, week: datetime.date, ledger: wallet.Ledger, active: frozenset[wallet.Receipt]
+    msg: _Message, week: datetime.date, ledger: wallet.Ledger, active: frozenset[wallet.Receipt], owner: wallet.Topology
 ) -> tuple[list[_Observation], frozenset[wallet.Receipt]]:
     group = msg.topology
     observations = []
     remaining = set(active)
+    requested = active | ledger.legacy_finished(owner, week)
     for host in group.members:
-        local = [r for r in active if r.request.host == host]
+        local = [r for r in requested if r.request.host == host]
         query = _Message(op="inspect", topology=group, nonce=msg.nonce, requests=tuple(r.request for r in local))
         item = _Observation.model_validate_json(json.dumps(_call(host, query)))
         if item.host != host or item.topology != group or item.week != week or (item.claim and item.claim.host != host):
@@ -251,10 +252,10 @@ def _collect(
         for receipt in local:
             report = item.reports.get(receipt.request.key)
             if report is not None:
-                if not ledger.report(receipt.topology, receipt, report):
+                if not ledger.report(owner, receipt, report):
                     raise ValueError("共有財布の実績を照合できない")
                 if report.phase != "running":
-                    remaining.remove(receipt)
+                    remaining.discard(receipt)
     return observations, frozenset(remaining)
 
 
@@ -265,7 +266,7 @@ def _handoff(msg: _Message, week: datetime.date, source: wallet.Topology | None)
     ledger = wallet.Ledger(state_paths.state_dir(), here)
     active = ledger.unsettled(source)
     if active is not None:
-        _, remaining = _collect(msg, week, ledger, active)
+        _, remaining = _collect(msg, week, ledger, active, source)
         if remaining:
             raise ValueError("旧世代の実績を確定できない")
     if not ledger.freeze(source, msg.topology, approved=True, idle_only=True) or (transfer := ledger.transfer(source)) is None:
@@ -290,7 +291,7 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
     if active is None:
         raise ValueError("共有財布の発行は終了した")
     _pin(group, install=True)
-    observations, remaining = _collect(msg, week, ledger, active)
+    observations, remaining = _collect(msg, week, ledger, active, group)
     if msg.op == "review":
         reviews = [(item.host, item.review) for item in observations if item.review]
         if len(reviews) != 1:

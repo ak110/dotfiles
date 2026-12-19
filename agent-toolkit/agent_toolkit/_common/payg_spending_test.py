@@ -13,8 +13,8 @@ import pytest
 
 from agent_toolkit._common import model_pricing, payg_budget, payg_spending, session_registry, state_paths, usage_observation
 
-_MONDAY = datetime.datetime(2026, 12, 7, tzinfo=payg_budget.JST)
-_NOW = _MONDAY + datetime.timedelta(days=2, hours=10)
+_SUNDAY = datetime.datetime(2026, 12, 6, tzinfo=payg_budget.JST)
+_NOW = _SUNDAY + datetime.timedelta(days=2, hours=10)
 
 
 class _Clock:
@@ -150,7 +150,7 @@ def test_unknown_end_keeps_the_estimate_until_reported(
 ) -> None:
     _fixed_estimates(monkeypatch, spending, {"sixty": 60.0})
     _open(spending, "sixty", "crashed")
-    clock.now = _MONDAY + datetime.timedelta(days=13)
+    clock.now = _SUNDAY + datetime.timedelta(days=13)
     with pytest.raises(payg_spending.Refused):
         _open(spending, "sixty", "next-week", now=clock.now)
     assert spending.reserved_usd("claude", "shared") == 60.0
@@ -189,7 +189,7 @@ def test_estimate_uses_history_maximum_then_falls_back_to_pricing(
     assert priced is not None
     assert spending.estimate_usd("claude", "claude-opus-5-5", "delegate") == priced
     actuals = iter((1.0, 4.0, 2.0))
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_MONDAY.date(): next(actuals)})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_SUNDAY.date(): next(actuals)})
     for launch in ("a", "b", "c"):
         turn = spending.open(_status(), launch=launch, turn="1", model="claude-opus-5-5", role="delegate", session_id=launch)
         spending.end(turn, "finished")
@@ -202,7 +202,7 @@ def test_settled_overrun_stops_paid_starts_but_not_other_products(
     spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_MONDAY.date(): 101.0})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_SUNDAY.date(): 101.0})
     turn = spending.open(_status(), launch="s", turn="1", model="ten", role="delegate", session_id="s")
     spending.end(turn, "finished")
     spending.settle()
@@ -223,25 +223,25 @@ def test_budget_zero_refuses_and_releases_nothing_twice(
     assert spending.reserved_usd("claude", "shared") == 10.0
 
 
-def test_monday_boundary_counts_each_week_once(
+def test_sunday_boundary_counts_each_week_once(
     spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _fixed_estimates(monkeypatch, spending, {"forty": 40.0})
-    sunday = _MONDAY + datetime.timedelta(days=6, hours=23, minutes=50)
-    following = _MONDAY + datetime.timedelta(days=7)
-    clock.now = sunday
+    saturday = _SUNDAY + datetime.timedelta(days=6, hours=23, minutes=50)
+    following = _SUNDAY + datetime.timedelta(days=7)
+    clock.now = saturday
     monkeypatch.setattr(
         payg_budget,
         "session_charges_usd",
-        lambda *_args, **_kwargs: {_MONDAY.date(): 30.0, following.date(): 30.0},
+        lambda *_args, **_kwargs: {_SUNDAY.date(): 30.0, following.date(): 30.0},
     )
-    turn = spending.open(_status(now=sunday), launch="s", turn="1", model="forty", role="delegate", session_id="s")
+    turn = spending.open(_status(now=saturday), launch="s", turn="1", model="forty", role="delegate", session_id="s")
     clock.now = following + datetime.timedelta(minutes=10)
     spending.end(turn, "finished")
     spending.settle()
-    _open(spending, "forty", "monday-1", now=clock.now)
+    _open(spending, "forty", "sunday-1", now=clock.now)
     with pytest.raises(payg_spending.Refused):
-        _open(spending, "forty", "monday-2", now=clock.now)
+        _open(spending, "forty", "sunday-2", now=clock.now)
 
 
 def test_session_charges_split_by_week_and_exclude_outside_window(
@@ -250,9 +250,9 @@ def test_session_charges_split_by_week_and_exclude_outside_window(
     project = tmp_path / "claude" / "projects" / "work"
     project.mkdir(parents=True)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
-    sunday = datetime.datetime(2026, 12, 13, 23, 59, tzinfo=payg_budget.JST)
-    monday = sunday + datetime.timedelta(minutes=2)
-    moments = (sunday - datetime.timedelta(hours=1), sunday, monday)
+    saturday = datetime.datetime(2026, 12, 12, 23, 59, tzinfo=payg_budget.JST)
+    sunday = saturday + datetime.timedelta(minutes=2)
+    moments = (saturday - datetime.timedelta(hours=1), saturday, sunday)
     entries = [
         {
             "type": "assistant",
@@ -264,10 +264,10 @@ def test_session_charges_split_by_week_and_exclude_outside_window(
     (project / "session.jsonl").write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
     unit = model_pricing.response_price("claude-opus-5-5", {"input_tokens": 1_000_000})
     charges = payg_budget.session_charges_usd(
-        "claude", "session", sunday - datetime.timedelta(minutes=1), monday + datetime.timedelta(minutes=1)
+        "claude", "session", saturday - datetime.timedelta(minutes=1), sunday + datetime.timedelta(minutes=1)
     )
-    assert charges == {_MONDAY.date(): unit, (_MONDAY + datetime.timedelta(days=7)).date(): unit}
-    assert payg_budget.session_charges_usd("claude", "missing", sunday, monday) is None
+    assert charges == {_SUNDAY.date(): unit, (_SUNDAY + datetime.timedelta(days=7)).date(): unit}
+    assert payg_budget.session_charges_usd("claude", "missing", saturday, sunday) is None
 
 
 def test_tracked_turn_windows_are_excluded_from_confirmed_spend(
@@ -338,7 +338,7 @@ def test_bound_session_is_excluded_from_confirmed_spend(
 @pytest.mark.parametrize(("other", "posted", "room"), [(80, 10, 10), (0, 85, 15), (80, 3, 10)])
 def test_running_usage_and_unposted_difference(spending, clock, monkeypatch, other, posted, room):
     _fixed_estimates(monkeypatch, spending, {"running": 10, "fits": room, "too": room + 1})
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_MONDAY.date(): posted})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_SUNDAY.date(): posted})
     status = _status(peers=other)
     turn = spending.open(status, launch="active", turn="1", model="running", role="delegate", session_id="active")
     clock.now += datetime.timedelta(seconds=1)
@@ -403,7 +403,7 @@ def test_unconfirmed_usage_waits_for_measured_zero(tmp_path, spending, clock, mo
 
 
 def test_restart_after_end_reconciles_once(tmp_path, spending, clock, monkeypatch):
-    clock.now = _MONDAY + datetime.timedelta(days=7, seconds=-1)
+    clock.now = _SUNDAY + datetime.timedelta(days=7, seconds=-1)
     _fixed_estimates(monkeypatch, spending, {"running": 10})
     turn = spending.open(_status(now=clock.now), launch="s", turn="1", model="running", role="delegate", session_id="s")
     clock.now += datetime.timedelta(seconds=2)
@@ -418,7 +418,7 @@ def test_restart_after_end_reconciles_once(tmp_path, spending, clock, monkeypatc
     after = restart()
     after.settle()
     assert after.reserved_usd("claude", "shared") == 10
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_MONDAY.date(): 81, clock.now.date(): 15})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_SUNDAY.date(): 81, clock.now.date(): 15})
     after.settle()
     after.settle()
     assert after.reserved_usd("claude", "shared") == 0
@@ -485,7 +485,7 @@ def test_codex_measured_zero_is_not_missing(tmp_path):
         )
 
     assert read({}) is None
-    assert read({"input_tokens": 0, "output_tokens": 0}) == {_MONDAY.date(): 0.0}
+    assert read({"input_tokens": 0, "output_tokens": 0}) == {_SUNDAY.date(): 0.0}
 
 
 @pytest.mark.parametrize(("seq", "detail", "expected"), [(1, True, 0), (2, True, 10), (1, False, 10)])
@@ -503,7 +503,7 @@ def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, t
         state_root=state,
         session_updated_at=clock.now.isoformat(),
     )
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_MONDAY.date(): 0.004} if detail else None)
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_SUNDAY.date(): 0.004} if detail else None)
     restarted = payg_spending.Spending(tmp_path / "wallet", "host-a", clock=clock, state_root=state)
     restarted.settle()
     clock.now += datetime.timedelta(days=7)
@@ -556,7 +556,7 @@ def test_untimed_cost_state_and_subagents_are_itemized(tmp_path: pathlib.Path, m
     subagents.mkdir(parents=True)
     _write_claude_record(tmp_path, "agent-1", [_NOW], name="parent/subagents/agent-1")
     charges = payg_budget.session_charges_usd("claude", "parent", start, _NOW + datetime.timedelta(minutes=1))
-    assert charges == {_MONDAY.date(): pytest.approx(2 * _unit())}, "期間外の応答と累計は数えず、親と子の期間内の応答を数える"
+    assert charges == {_SUNDAY.date(): pytest.approx(2 * _unit())}, "期間外の応答と累計は数えず、親と子の期間内の応答を数える"
     assert (
         payg_budget.session_charges_usd(
             "claude", "parent", _NOW + datetime.timedelta(hours=1), _NOW + datetime.timedelta(hours=2)
@@ -635,7 +635,7 @@ def test_failed_turns_before_output_are_not_estimate_samples(
 ) -> None:
     """完成条件6: 起動直後に失敗したturnは精算するが、見込み額の標本に入れない。 pyfltr: allow-comment"""
     actuals = iter((4.0, 4.0, 4.0, 0.1, 0.1, 0.1))
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_MONDAY.date(): next(actuals)})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_SUNDAY.date(): next(actuals)})
     for index, outcome in enumerate(("finished",) * 3 + ("failed",) * 3):
         turn = spending.open(
             _status(), launch=f"l{index}", turn="1", model="claude-opus-5-5", role="delegate", session_id=f"l{index}"
@@ -664,7 +664,7 @@ def test_turns_settled_before_the_boundary_column_keep_their_window(
 
 def test_delegate_leaves_room_for_recent_orchestrator_on_a_different_model(spending, clock, monkeypatch):
     actuals = iter((2.0, 6.0, 4.0))
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_MONDAY.date(): next(actuals)})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_SUNDAY.date(): next(actuals)})
     for session in ("first", "second", "third"):
         turn = spending.open(
             _status(), launch=session, turn="1", model="claude-opus-5-5", role="orchestrate", session_id=session

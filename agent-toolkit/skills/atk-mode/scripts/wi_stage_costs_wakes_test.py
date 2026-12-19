@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._testing.session_evidence_support import write_jsonl
+from wi_stage_costs import main
 from wi_stage_costs_period import cost_table
 from wi_stage_costs_records import wake_kind
 from wi_stage_costs_test import ORCHESTRATOR, SUPERVISOR, _run
@@ -90,6 +91,23 @@ def test_period_splits_the_orchestrator_cost_by_wake(tmp_path: pathlib.Path, cap
     }
     assert list(wakes)[0] == "定期の仕事だけ", "費用の大きい順に並べる"
     assert sum(row["known_usd"] for row in wakes.values()) == pytest.approx(api["known_usd_by_role"]["オーケストレーター"])
+
+    child = homes["claude"] / "projects" / "p" / ORCHESTRATOR / "subagents" / "agent-a.jsonl"
+    write_jsonl(child, [answered(5, "child", 100_000)])
+    paths = ["--state-dir", str(homes["state"]), "--claude-home", str(homes["claude"]), "--codex-home", str(homes["codex"])]
+    for minute, count in ((5, 1), (4, 2)):
+        since = f"2026-12-06T12:0{minute}:00Z"
+        flags = ["--since", since, "--until", period[-1]]
+        full = _run(homes, capsys, "period", *flags)
+        assert full["api_cost"]["orchestrator_wakes"]["定期の仕事だけ"]["responses"] == count
+        assert main(["period", *paths, *flags, "--table"]) == 0
+        assert (
+            capsys.readouterr().out
+            == cost_table(
+                full["api_cost"], {}, datetime.datetime.fromisoformat(since), datetime.datetime.fromisoformat(period[-1])
+            )
+            + "\n"
+        )
 
 
 def test_the_table_names_every_role_in_cost_order() -> None:

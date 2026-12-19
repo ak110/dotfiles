@@ -39,7 +39,7 @@ async def _tick(client, source: str, host: str = "") -> None:
 
 @pytest.mark.asyncio
 async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
-    one_second_before = datetime.datetime(2026, 11, 29, 14, 59, 59, tzinfo=datetime.UTC)
+    one_second_before = datetime.datetime(2026, 11, 28, 14, 59, 59, tzinfo=datetime.UTC)
     current = one_second_before
     raw = {"claude": "20", "codex": "unlimited", "gemini": "10"}
     usage = {"claude": 7.5, "codex": 3.25, "gemini": 1.5}
@@ -50,7 +50,7 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
         assert include_usage_when_disabled and not include_peers
         week = payg_budget.week_start_jst(current)
         budget = payg_budget.parse_budget(raw[engine])
-        amount = usage[engine] if week.day == 23 else 0.0
+        amount = usage[engine] if week.day == 22 else 0.0
         return payg_budget.PaygBudgetStatus(engine, raw[engine], budget, budget is None, amount, week, False)
 
     monkeypatch.setattr(config, "payg_budget_status", snapshot)
@@ -64,7 +64,7 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
         "budget_usd": 20,
         "used_usd": 7.5,
         "remaining_usd": 12.5,
-        "resets_at": "2026-11-30T00:00:00+09:00",
+        "resets_at": "2026-11-29T00:00:00+09:00",
         "unlimited": False,
         "account": "",
         "peers": [],
@@ -77,7 +77,7 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
     assert disabled["budget_usd"] == 0 and disabled["used_usd"] == 7.5
     current += datetime.timedelta(seconds=1)
     next_week = (await budgets())["claude"]
-    assert next_week["used_usd"] == 0 and next_week["resets_at"] == "2026-12-07T00:00:00+09:00"
+    assert next_week["used_usd"] == 0 and next_week["resets_at"] == "2026-12-06T00:00:00+09:00"
 
 
 @pytest.mark.asyncio

@@ -25,7 +25,7 @@ from agent_toolkit._common import background_priority, display_time, host_homes,
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
-from wi_stage_costs_period import cost_table, period_price, quota_efficiency
+from wi_stage_costs_period import cost_table, period_price, quota_efficiency, weekly_quota_percent_used
 from wi_stage_costs_records import (
     _LANE_ROLE,
     _STAGES,
@@ -384,7 +384,7 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
             current = homes.record_layout()
             if current is None:
                 break
-            if current == layout:
+            if current == layout or homes.table_since and homes.same_records(layout, current):
                 return result
     return _period_costs(args, _homes(args))
 
@@ -413,6 +413,11 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         )
     sessions = load_registry(args.state_dir)
     cache: dict[str, _Usage] = {}
+    orchestrator_rows = [(str(entry.get("session_id")), entry) for entry in supervisor.get("orchestrators") or []]
+    if args.table and not args.self_reviews and args.private_notes is None:
+        homes.table_since = args.since
+        homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
+        homes.orchestrators = {sid for sid, _ in orchestrator_rows}
     instances = lane_instances(sessions, homes, cache)
     population = [
         instance
@@ -425,6 +430,26 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
     by_lane = [wi for wi in processed if wi["name"] not in run_wis]
     price_instances = [instance.copy() for instance in instances]
     price_unassigned = assign_wis(price_instances, by_lane, sessions, cache)
+    api_cost_result = period_price(
+        sessions,
+        homes,
+        cache,
+        period,
+        {sid for sid, _ in orchestrator_rows},
+        {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
+        processed,
+        {wi["name"] for wi in price_unassigned},
+        lane_runs,
+        merge_shares(price_instances, processed),
+        pruned,
+        args.wi_dir is not None and args.wi_dir.is_dir(),
+    )
+    if homes.table_since is not None:
+        return {
+            "api_cost": api_cost_result,
+            "quota_efficiency": {"weekly_quota_percent_used": weekly_quota_percent_used(args.state_dir, *period)},
+            "warnings": warnings,
+        }
     unassigned = assign_wis(population, by_lane, sessions, cache)
     states = {wi["name"]: wi["state"] for wi in processed}
     lanes = []
@@ -442,7 +467,6 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         tables = wi_review_findings.exec_review_findings(args.private_notes, lanes, mentions, period)
     receipts = _self_review_receipts(args, homes) if args.self_reviews else None
     children = _children(sessions)
-    orchestrator_rows = [(str(entry.get("session_id")), entry) for entry in supervisor.get("orchestrators") or []]
     excluded = {session_id for lane in lanes for session_id in lane["lane_sessions"]}
     excluded |= {session_id for session_id, _ in orchestrator_rows}
     summary: dict[str, Any] = {}
@@ -484,20 +508,6 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
             summary[mode]["self_reviews"] = wi_review_findings.self_review_costs(
                 items, receipts, lambda session_id: _cached(cache, session_id, homes)
             )
-    api_cost_result = period_price(
-        sessions,
-        homes,
-        cache,
-        period,
-        {sid for sid, _ in orchestrator_rows},
-        {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
-        processed,
-        {wi["name"] for wi in price_unassigned},
-        lane_runs,
-        merge_shares(price_instances, processed),
-        pruned,
-        args.wi_dir is not None and args.wi_dir.is_dir(),
-    )
     integration_ready_count = sum(
         1
         for lane in lanes

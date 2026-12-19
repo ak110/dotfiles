@@ -258,10 +258,10 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
                 "budget_usd": 0.008,
                 "remaining_usd": 0.0068,
                 "used_usd": 0.0012,
-                "resets_at": "2026-12-07T00:00:00+09:00",
+                "resets_at": "2026-12-06T00:00:00+09:00",
             },
-            "codex": {"unlimited": True, "used_usd": 0, "resets_at": "2026-12-07T00:00:00+09:00"},
-            "gemini": {"budget_usd": 0, "used_usd": 0, "resets_at": "2026-12-07T00:00:00+09:00"},
+            "codex": {"unlimited": True, "used_usd": 0, "resets_at": "2026-12-06T00:00:00+09:00"},
+            "gemini": {"budget_usd": 0, "used_usd": 0, "resets_at": "2026-12-06T00:00:00+09:00"},
         }
 
     monkeypatch.setattr(usage_routes, "_payg_budgets", budget)
