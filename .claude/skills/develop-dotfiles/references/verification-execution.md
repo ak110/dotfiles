@@ -85,6 +85,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    広い範囲の試験を手元で実行しない（`make test`や、変更が壊しうると分かっている試験を超えるpytest）。
    並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになり、やり直しがさらに負荷を上げるためである。
    CIの同時実行の枠も全レーンで分け合うため、実行レビューへ渡す候補と統合準備を報告する候補だけに実行し、直している途中のHEADには実行しない。
+   同じ作業ツリーから新しい候補を出すと、前の候補のCIは取り消され、前の候補を待っていた側は、失敗ではなく新しい候補への置き換わりとして終わる。
    成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する（変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
    Pythonファイルも役割文書も変えないレーンが候補のCIを待つかは、`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」の手順2で判定する。
    更新経路（`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`）の修正は、同じ手順2のとおり候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
@@ -126,7 +127,31 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
   ハング検出の鈍化を防ぐため、共通プラグインが`PYTEST_TIMEOUT`や`--timeout`まで自動引き上げする前提に任せ、CIの遅さだけを理由に個別マーカー値を足したり上げたりしない。
 
-CI workflowの全体の改善判断値は、実行開始から必須ジョブの終了までの実時間10分（キュー待ちと承認待ちは除く。以前の同じworkflowの成功実績8〜9分に余裕を持たせた値）とし、公開とPRの検収の担当は律速ジョブの準備・本体・終了処理の内訳を記録して、超えたら原因を調べる。
+CI workflowの全体の改善判断値は、CIの作成から終了までの実時間（順番待ちを含み、承認待ちを除く）で12分とする。
+変更を出した担当が待つのは順番待ちを含む時間で、実行時間だけを見ると、ジョブを増やすほど順番待ちが延びることに気付けないためである。
+12分は、12月19日のCIの記録を使った試算から決めた。
+候補のCIのジョブを同時に動く20ジョブの枠の待ち行列で動かし直すと、中央値は変更前の構成で19.5分、集約ジョブを省き、置き換わった候補のCIを取り消す構成で11.9分だった。
+
+- 公開とPRの検収の担当は、検収するCIごとに、順番待ちと、律速ジョブの準備・本体・終了処理の内訳を記録する。
+- 検収したCIが12分を超えたら、同じ担当がその場で、候補のCIのうち直近に成功した20件の中央値を測る。
+  中央値も12分を超えていれば、順番待ちと実行のどちらが延びたかを分けて原因を調べる。
+  候補のCIだけを数えるのは、結果の再利用や影響する試験の選択がなく、いつも全部の検査を動かすためである。
+- ジョブを分ける・足す変更をする担当は、同じ中央値を、変更を`develop`へ公開する前と後に測って比べる。
+  後の値は、`--created '>=<公開した日時>'`（例: `2026-12-20T03:00:00+09:00`）を足して公開の後に始まったCIだけを数え、件数が20になってから使う。
+
+中央値は次のコマンドで測る。
+
+```sh
+gh run list --workflow ci.yaml --status success --limit 100 --json headBranch,createdAt,updatedAt --jq '[.[]|select(.headBranch|startswith("ci-candidate/"))][:20]|map(((.updatedAt|fromdate)-(.createdAt|fromdate))/60)|sort|length as $n|{"件数":$n,"中央値(分)":(if $n==0 then null else (.[($n-1)/2|floor]+.[$n/2|floor])*5|round/10 end)}'
+```
+
+律速ジョブは、最後に終わったジョブである。
+順番待ちは、律速ジョブと、そこから`needs`をたどった先行ジョブ（複数あれば最後に終わったもの）の、`created_at`（先行ジョブが終わって列に並んだ時刻）から`started_at`までの合計とする。
+次のコマンドが、終わった順に、ジョブごとの順番待ちと実行の分を出す。
+
+```sh
+gh api --paginate "repos/{owner}/{repo}/actions/runs/<run ID>/jobs?per_page=100" --jq '.jobs[]|select(.conclusion!="skipped")|[.completed_at,.name,(((.started_at|fromdate)-(.created_at|fromdate))/6|round/10),(((.completed_at|fromdate)-(.started_at|fromdate))/6|round/10)]|@tsv' | sort
+```
 
 `ci.yaml`・`audit.yaml`・`release-statusline.yaml`の各ジョブの`timeout-minutes`は遅延を失敗として検出する上限である。
 値は同じジョブ（OS・行列・所有の有無）の直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。

@@ -280,6 +280,8 @@ def _record_identity(path: Path, text: str) -> str:
 
 
 def _unattributed_reason(issues: list[str], writers: dict[str, dict[Path, str]]) -> str:
+    if not issues:
+        return "登録と照合できる指摘行が無い"
     counts = [len(writers.get(issue, {})) for issue in issues]
     if not any(counts):
         return _REASON_NO_RECORD

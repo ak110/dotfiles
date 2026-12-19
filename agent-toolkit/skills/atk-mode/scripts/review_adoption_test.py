@@ -12,6 +12,7 @@ import pytest
 import review_registrations
 from agent_toolkit import atk
 from agent_toolkit._atk import run_script
+from agent_toolkit._review import review_table_format
 from agent_toolkit._testing import git_repository, review_bodies
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from review_adoption import _confirmed_free_review_tables, _table_models
@@ -539,7 +540,7 @@ def test_body_evidence_requires_one_record_for_every_row(tmp_path: Path) -> None
             "mixed.exec-review.tsv": "行の登録が複数の記録に分かれる",
             "partial.exec-review.tsv": "一部の行が一致しない",
             "missing.exec-review.tsv": "登録を確かめられる担当の記録が無い",
-            "empty.exec-review.tsv": "登録を確かめられる担当の記録が無い",
+            "empty.exec-review.tsv": "登録と照合できる指摘行が無い",
         },
     )
 
@@ -745,9 +746,32 @@ def test_windows_cwd_does_not_merge_unc_and_posix_looking_paths_for_invalidation
     assert _table_models(list(rows), [tmp_path], rows)[0] == {"official.exec-review.tsv": "codex:gpt-6.2-sol/high"}
 
 
-@pytest.mark.parametrize("with_digest", [True, False])
+def test_draft_receipt_requires_a_successful_exec_review_add(tmp_path: Path) -> None:
+    issue = "登録した指摘"
+    digest = review_table_format.issue_digest(issue)
+    receipt = f"成功: 指摘行を1件追加した: /scratch/review-table.tsv（1件、照合値: {digest}）"
+    add = "atk review-table add /scratch/review-table.tsv --track exec-review"
+    rows = {"saved.exec-review.tsv": [issue]}
+    _body_review(
+        tmp_path / "rollout-other.jsonl",
+        [
+            _shell_event("cat /scratch/review-table.tsv", receipt),
+            _shell_event(add.replace("exec-review", "plan-review"), receipt),
+            _shell_event(add, receipt, exit_code=1),
+            _shell_event(add.replace("review-table.tsv", "other.tsv"), receipt),
+        ],
+    )
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {}
+    _body_review(tmp_path / "rollout-reviewer.jsonl", [_shell_event(add, receipt)])
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {"saved.exec-review.tsv": "codex:gpt-6.2-sol/high"}
+
+
+@pytest.mark.parametrize(
+    ("with_digest", "draft_name"),
+    [(True, "claude.exec-review.tsv"), (True, "review-table.tsv"), (False, "review-table.tsv")],
+)
 def test_receipt_digest_attributes_expanded_bodies_registered_to_a_draft_and_copied(
-    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], with_digest: bool
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], with_digest: bool, draft_name: str
 ) -> None:
     """本文を変数展開・f-string・sed -iで作って一時表へ登録し、計画の表へ複製しても、受領行の照合値で帰属する。
 
@@ -772,7 +796,7 @@ def test_receipt_digest_attributes_expanded_bodies_registered_to_a_draft_and_cop
         receipt = capsys.readouterr().out.rstrip("\n")
         return receipt if with_digest else re.sub(r"、照合値: [0-9a-f,]+", "", receipt)
 
-    draft, claude_draft = work / "draft.exec-review.tsv", work / "claude.exec-review.tsv"
+    draft, claude_draft = work / "draft.exec-review.tsv", work / draft_name
     single = (f"--location-file={location}", f"--issue-file={issue_file}")
     issue_file.write_text(expanded, encoding="utf-8")
     receipts = [add(draft, *single)]
@@ -821,7 +845,7 @@ def test_receipt_digest_attributes_expanded_bodies_registered_to_a_draft_and_cop
         marked=False,
         model="gpt-6.1-sol",
     )
-    command = "M=$(cat /scratch/summary)\natk review-table add /scratch/claude.exec-review.tsv --round 1 --track exec-review"
+    command = f"T=$PWD/{draft_name}\natk review-table add $T --round 1 --track exec-review"
     write_jsonl(
         claude / "p/reviewer.jsonl",
         [

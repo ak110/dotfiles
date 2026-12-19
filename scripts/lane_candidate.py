@@ -21,7 +21,7 @@ _RETRY_CI = 75
 def _candidate_ci(argv: list[str]) -> int:
     code = ci_candidate.main(argv)
     if code in {wait_ci.EXIT_TIMEOUT, wait_ci.EXIT_GH_ERROR, wait_ci.EXIT_NO_RUNS}:
-        print("候補CIの判定待ち。次の操作: CIの実行状況・接続を確認し、同じ候補で検証を再実行する。", file=sys.stderr)
+        print("候補CIの判定待ち。次の操作: 上の`ci-candidate:`の案内に従い、同じ検証を再実行する。", file=sys.stderr)
         return _RETRY_CI
     return code
 

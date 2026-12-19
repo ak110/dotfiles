@@ -27,6 +27,7 @@ from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontm
 from agent_toolkit._atk.wi.uwi_scan import has_pending_user_post as _has_pending_user_post
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
+from agent_toolkit._common import wi_archive
 from agent_toolkit._git import remote as _git_remote
 
 type RepairKind = Literal["frontmatter"]
@@ -546,6 +547,12 @@ def calculate_readiness(
         for path, repo, text, state, kind in snapshot
         if state in (WI_STATE_ADOPTED, WI_STATE_REJECTED) and path.name in dependency_names
     )
+    missing = dependency_names.difference(entry.filename for entry in (*all_active, *terminal))
+    for record in wi_archive.records(private_notes, missing).values():
+        data = record.metadata
+        text = EntryText.from_parsed("", (data, ""))
+        archived = _queue_entry(private_notes / record.path, data["target_repo"], text, data["type"])
+        terminal += (dataclasses.replace(archived, uwi_answered=record.answered),)
     compared, ambiguous = _repository_comparison_names(all_active, terminal, all_dependency_map, dependency_names)
 
     def normalized(entry: QueueEntry, *, needed: bool) -> QueueEntry:

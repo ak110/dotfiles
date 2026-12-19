@@ -162,7 +162,11 @@ HELP: dict[str, dict[str, str]] = {
     "atk config get": {
         "summary": "1件以上の設定値を取得する",
         "description": "1件以上の設定値を取得する。\n\n目的: 指定した設定キーの値を指定順に1行ずつ出力する。工程別モデルの上書きは複数形（`execute_models`など）で、未設定なら空行を返す。単数形（`execute_model`など）は、その工程の現在の候補列（系列名を含む）を返す。\n利用場面: シェルから`private_notes`などの解決値または工程の現在の候補列を取得するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ値だけを書く。未知のキーは終了コード2で理由を示す。\n前提: KEYは`atk config show`が出力するキーと同じ名前で指定する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
-        "epilog": "実行例:\n\n  atk config get private_notes",
+        "epilog": (
+            "実行例:\n\n  atk config get private_notes\n  atk config get write_models execute_models\n\n"
+            "  execute_modelsだけが未設定なら、1行目はwrite_modelsの値、2行目はexecute_modelsの空行です。\n"
+            "  末尾の空行が見分けにくいときは、atk config get execute_models で単独の値を確認できます。"
+        ),
     },
     "atk config approval-request": {
         "summary": "接続・課金の設定の変更をユーザーに承認してもらうUWIを出す",

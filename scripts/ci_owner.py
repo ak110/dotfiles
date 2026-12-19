@@ -13,27 +13,30 @@ from check_rejection import Check
 _BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/3)" for shard in range(1, 4))
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
 _TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/8)" for shard in range(1, 9))
+_LINUX_CHECKS = frozenset({"test-linux (upgrade)", "test-linux (install)"})
+# 結果をまとめるだけのjob。PRとrelease branchのpushだけで動き、統合候補では飛ばされる。  pyfltr: allow-comment
+_RESULT_CHECKS = frozenset(
+    {"test-linux", "test-windows", "browser-e2e", "python-lint (3.15)", "pytest (3.15)", "pytest-toolkit (3.15)"}
+)
+# GitHubは、job-levelの条件で飛ばしたjobの表示名を評価せず、式のまま返す。  pyfltr: allow-comment
+_SKIPPED_RESULT_CHECKS = frozenset(
+    f"needs.common-ci-owner.outputs.owns == 'false' && '{name} (non-owner)' || '{name}'" for name in _RESULT_CHECKS
+)
 _COMMON_CHECKS = frozenset(
     {
         "common-ci-owner",
-        "test-linux",
-        "test-linux (upgrade)",
-        "test-linux (install)",
+        *_RESULT_CHECKS,
+        *_LINUX_CHECKS,
         "test-windows (tests)",
         "test-windows (codex)",
         "test-windows (install)",
-        "test-windows",
         "update-dotfiles-upgrade (windows)",
-        "browser-e2e",
         *_BROWSER_SHARDS,
         "rust-lint",
         "atk-launcher-build (ubuntu-latest)",
         "atk-launcher-build (windows-latest)",
         "python-lint-other (3.15)",
-        "python-lint (3.15)",
-        "pytest (3.15)",
         *_ROOT_PYTEST_SHARDS,
-        "pytest-toolkit (3.15)",
         *_TOOLKIT_PYTEST_SHARDS,
     }
 )
@@ -96,10 +99,14 @@ def _has_candidate_lint_evidence(steps: list[dict[str, typing.Any]], compare_mar
     )
 
 
-def _has_required_checks(jobs: typing.Iterable[dict[str, typing.Any]], *, compare_marker: str | None) -> bool:
+def _has_required_checks(
+    jobs: typing.Iterable[dict[str, typing.Any]], *, compare_marker: str | None, attempt_started_at: str = ""
+) -> bool:
     release = compare_marker is None
-    required = _COMMON_CHECKS | ({_STATUSLINE_VERSION_CHECK} if release else set())
-    expected_skips = _MASTER_ONLY_SKIPPED if release else _MASTER_ONLY_SKIPPED | {_STATUSLINE_VERSION_CHECK}
+    required = _COMMON_CHECKS | {_STATUSLINE_VERSION_CHECK} if release else _COMMON_CHECKS - _RESULT_CHECKS
+    expected_skips = (
+        _MASTER_ONLY_SKIPPED if release else _MASTER_ONLY_SKIPPED | _SKIPPED_RESULT_CHECKS | {_STATUSLINE_VERSION_CHECK}
+    )
     seen = set()
     checks = set()
     selected_steps = {
@@ -129,6 +136,10 @@ def _has_required_checks(jobs: typing.Iterable[dict[str, typing.Any]], *, compar
             and not _has_candidate_lint_evidence(job["steps"], compare_marker)
         ):
             return False
+        # 失敗したjobだけの再実行では、前の試行の結果が元の開始時刻のまま一覧に残る。  pyfltr: allow-comment
+        # release branchではtest-linuxが確かめるこの条件を、集約を飛ばす候補ではここで確かめる。  pyfltr: allow-comment
+        if not release and name in _LINUX_CHECKS and job["started_at"] < attempt_started_at:
+            return False
         if (step := selected_steps.get(name)) is not None and not any(
             item["name"] == step and item["conclusion"] == "success" for item in job["steps"]
         ):
@@ -157,8 +168,12 @@ def _reusable_run(repository: str, sha: str, *, candidate_base: str | None = Non
             continue
         run_id, attempt = int(run["id"]), int(run["run_attempt"])
         jobs = _paginated(f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100", "jobs")
-        compare_marker = None if candidate_base is None else f"{_COMPARE_BASE_STEP_PREFIX}{candidate_base} (attempt {attempt})"
-        if _has_required_checks(jobs, compare_marker=compare_marker):
+        if candidate_base is None:
+            complete = _has_required_checks(jobs, compare_marker=None)
+        else:
+            marker = f"{_COMPARE_BASE_STEP_PREFIX}{candidate_base} (attempt {attempt})"
+            complete = _has_required_checks(jobs, compare_marker=marker, attempt_started_at=run["run_started_at"])
+        if complete:
             return run
     return None
 

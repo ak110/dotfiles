@@ -49,13 +49,43 @@ def _lease_lane_wi(selected: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hold
     return hold_leases(monkeypatch, {_LEASED_WI: holder})
 
 
+@pytest.fixture(params=["files", "reftable"])
+def lane_ref_format(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> str:
+    ref_format: str = request.param
+    if ref_format == "reftable":
+        init_help = git_repository.run_git(tmp_path, "init", "-h", check=False)
+        if "--ref-format" not in init_help.stdout + init_help.stderr:
+            pytest.skip("Git does not support reftable")
+    monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", ref_format)
+    return ref_format
+
+
+@pytest.mark.parametrize("lane_ref_format", ["files"], indirect=True)
 @pytest.mark.cpu_limit(
     3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.766秒。"
 )
 def test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
+) -> None:
+    _check_owned_lane(tmp_path, monkeypatch, capsys, lane_ref_format)
+
+
+@pytest.mark.parametrize("lane_ref_format", ["reftable"], indirect=True)
+@pytest.mark.cpu_limit(
+    3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.766秒。"
+)
+def test_reftable_lane_ownership(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
+) -> None:
+    _check_owned_lane(tmp_path, monkeypatch, capsys, lane_ref_format)
+
+
+def _check_owned_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
 ) -> None:
     repo, selected, first = _create(tmp_path, monkeypatch, capsys)
+    if lane_ref_format == "reftable":
+        assert git_repository.git_output(repo, "rev-parse", "--show-ref-format") == "reftable"
     assert first["worktree"] == str(_fixed(repo, "lane-01")) and first["managed_temp"] is None
 
     assert not git_repository.git_output(repo, "status", "--porcelain=v1", "--untracked-files=all")
@@ -492,9 +522,15 @@ def test_hook_owned_resource(
     ),
 )
 def test_hook_cannot_adopt_preexisting_worktree(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], returned: str
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    returned: str,
+    lane_ref_format: str,
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
+    if lane_ref_format == "reftable":
+        assert git_repository.git_output(repo, "rev-parse", "--show-ref-format") == "reftable"
     (repo / "user.txt").write_text("保存済み", encoding="utf-8")
     other = tmp_path / "other"
     settings = repo / ".claude/settings.local.json"

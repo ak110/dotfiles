@@ -13,10 +13,10 @@ import markdown_it
 import mdit_py_plugins.footnote
 
 from agent_toolkit._atk.serve import uwi_thread_view
+from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
-from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi import observation_record as wi_observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
@@ -25,6 +25,7 @@ from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi.formatters import uwi_question_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common.markdown_headings import normalize_newlines, top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -405,9 +406,19 @@ def _uwi_answer(text: str, kind: str) -> str | None:
     return text.rsplit(uwi_mutations.ANSWER_MARKER, maxsplit=1)[1].strip() or None
 
 
-def read_detail(private_notes: pathlib.Path, path: pathlib.Path, filename: str, normalized: str) -> Detail:
+def read_detail(private_notes: pathlib.Path, path: pathlib.Path | None, filename: str, normalized: str) -> Detail:
     try:
-        text = path.read_text(encoding="utf-8")
+        updated_at = None
+        if path is None:
+            records = wi_archive.records(private_notes, [normalized])
+            if normalized not in records:
+                raise FileNotFoundError(filename)
+            record = records[normalized]
+            path = private_notes / record.path
+            text = archive.bodies(private_notes, records)[normalized]
+            updated_at = record.closed_at or ""
+        else:
+            text = path.read_text(encoding="utf-8")
         try:
             state = entry_state_of(path, text)
         except ActionableError:
@@ -418,7 +429,7 @@ def read_detail(private_notes: pathlib.Path, path: pathlib.Path, filename: str, 
         kind = wi_constants.normalized_wi_type(metadata.get("type"))
         question_type, choices = _question_metadata(metadata, kind or "unknown")
         detail_entry: _OwnedEntry = {
-            **_entry(path, kind or "unknown", state, text, metadata, body),
+            **_entry(path, kind or "unknown", state, text, metadata, body, updated_at),
             **_branch_field(_target_branch(metadata, metadata.get("target_repo"), wi_branches.registry())),
             "owner": wi_listing.OwnerView().describe(path.name, metadata)
             if state == wi_constants.WI_STATE_PROCESSING

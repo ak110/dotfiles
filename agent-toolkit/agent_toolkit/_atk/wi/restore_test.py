@@ -1,0 +1,120 @@
+import datetime
+from pathlib import Path
+
+import pytest
+
+from agent_toolkit._atk.wi import attachments, batch, bulk_sync, mutations, sync, uwi, uwi_thread
+from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import wi_archive
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository
+
+_AWI = "20260101-120000-001.md"
+_UWI = "20260101-120000-002.md"
+_REPO = "github.com/owner/repo"
+_TEXT = f"---\ntype: awi\nstate: adopted\ntarget_repo: {_REPO}\n---\n元の本文\n"
+_LOCAL = sync.Storage(local_only=True)
+_NOW = datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.UTC)
+
+
+@pytest.fixture
+def notes(tmp_path: Path) -> Path:
+    thread = uwi_thread.new_report_thread("# 報告: 結果\n\n確認済み").render()
+    content = f"---\ntype: uwi\nstate: rejected\ntarget_repo: {_REPO}\n---\n{thread}"
+    root = init_repository(
+        tmp_path / "notes",
+        files={
+            f"2026/01/{_AWI}": _TEXT,
+            f"2026/01/{_UWI}": content,
+            f"attachments/{_AWI[:-3]}/memo.txt": "資料",
+        },
+        commit_message="完了",
+    )
+    items = {}
+    for name, kind, state in [(_AWI, "awi", "adopted"), (_UWI, "uwi", "rejected")]:
+        path = f"2026/01/{name}"
+        items[name] = wi_archive.Record(
+            path,
+            git_output(root, "rev-parse", "HEAD"),
+            git_output(root, "rev-parse", f"HEAD:{path}"),
+            {"type": kind, "state": state, "target_repo": _REPO},
+            False,
+            None,
+            "過去の採否",
+        )
+        (root / path).unlink()
+    ledger = wi_archive.ledger_path(root, "202601")
+    ledger.parent.mkdir()
+    ledger.write_bytes(wi_archive.encode(items))
+    commit_all(root, "退避")
+    return root
+
+
+@pytest.mark.parametrize(("action", "destination"), [("return-to-inbox", "inbox"), ("hold", "hold")])
+def test_reopen(notes: Path, action: str, destination: str) -> None:
+    mutations.transition_entries(notes, action=action, filenames=[_AWI[:-3]], state="adopted", now=_NOW, storage=_LOCAL)
+    assert set(git_output(notes, "diff", "--name-only", "HEAD^", "HEAD").splitlines()) == {
+        f"2026/01/{_AWI}",
+        "wi-archive/202601.json",
+    }
+    assert set(wi_archive.records(notes)) == {_UWI}
+    text = git_output(notes, "show", f"HEAD:2026/01/{_AWI}")
+    assert f"state: {destination}" in text and "元の本文" in text
+    assert attachments.read_attachment(notes, _AWI, "memo.txt")[0].decode() == "資料"
+
+
+def test_answer_and_conflict(notes: Path) -> None:
+    with pytest.raises(RuntimeError, match="編集中"):
+        uwi.answer_uwi(notes, filename=_UWI, answer="追伸", expected_content="古い内容", storage=_LOCAL)
+    assert not git_output(notes, "status", "--porcelain")
+    assert uwi.answer_uwi(notes, filename=_UWI, answer="追伸", storage=_LOCAL)
+    text = git_output(notes, "show", f"HEAD:2026/01/{_UWI}")
+    assert "追伸" in text and "state: inbox" in text
+    assert set(wi_archive.records(notes)) == {_AWI}
+
+
+def test_reject_overwrite(notes: Path) -> None:
+    path = notes / "2026/01" / _AWI
+    path.write_text("未保存", encoding="utf-8")
+    with pytest.raises(ActionableError, match="競合"):
+        mutations.transition_entries(notes, action="hold", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
+    assert path.read_text(encoding="utf-8") == "未保存"
+    assert _AWI in wi_archive.records(notes)
+
+
+def test_batch_name_conflict(notes: Path) -> None:
+    text = f"### {_AWI}\n{_TEXT}"
+    assert batch.add_batch_entries(notes, texts=[text], now=_NOW, storage=_LOCAL) == ([], [_AWI], [])
+    changed = text.replace("元の本文", "別の本文")
+    with pytest.raises(WebInputError, match="決められません"):
+        batch.add_batch_entries(notes, texts=[changed], now=_NOW, storage=_LOCAL)
+    mapping, _, _ = batch.add_batch_entries(notes, texts=[changed], now=_NOW, storage=_LOCAL, resolutions={_AWI: "distinct"})
+    assert mapping == [(_AWI, "20260101-120000-003.md")]
+    assert set(wi_archive.records(notes)) == {_AWI, _UWI}
+
+
+def test_bulk_remove(notes: Path) -> None:
+    with sync.repo_lock(notes):
+        bulk_sync.remove_candidates(notes, [(notes / "2026/01" / _AWI, _REPO, _TEXT, "adopted", "awi")], note=None)
+    assert not attachments.paths(notes, _AWI)
+    assert set(wi_archive.records(notes)) == {_UWI}
+
+
+def test_terminal_edit(notes: Path) -> None:
+    assert mutations.edit_entry_content(
+        notes,
+        state="adopted",
+        filename=_AWI,
+        content=_TEXT.replace("元の本文", "訂正した本文"),
+        allow_terminal=True,
+        expected_content=_TEXT,
+        storage=_LOCAL,
+    )
+    assert "訂正した本文" in git_output(notes, "show", f"HEAD:2026/01/{_AWI}")
+    assert set(wi_archive.records(notes)) == {_UWI}
+
+
+def test_remove_one(notes: Path) -> None:
+    mutations.transition_entries(notes, action="remove", filenames=[_AWI], now=_NOW, storage=_LOCAL)
+    assert not attachments.paths(notes, _AWI)
+    assert set(wi_archive.records(notes)) == {_UWI}

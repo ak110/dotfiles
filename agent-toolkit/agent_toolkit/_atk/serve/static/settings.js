@@ -141,7 +141,7 @@ function showSaving(record) {
   record.outcome.replaceChildren(progress);
 }
 
-function showResult(row, message, failed, warning) {
+function showResult(row, message, failed, warning, single) {
   if (failed) {
     row.result.setAttribute("role", "alert");
     row.result.textContent = message;
@@ -149,8 +149,14 @@ function showResult(row, message, failed, warning) {
       const [input] = row.inputs;
       input.focus({preventScroll: true});
       input.scrollIntoView({block: "center"});
-    } else {
-      revealResult(row.result, row.item);
+      return;
+    }
+    revealResult(row.result, row.item);
+    const [input] = row.inputs;
+    const active = document.activeElement;
+    if (single && row.inputs.length === 1 && rowDirty(row) && [row.item.submit, input, document.body].includes(active)) {
+      input.focus({preventScroll: true});
+      input.scrollIntoView({block: "nearest"});
     }
     return;
   }
@@ -206,7 +212,7 @@ function saveRows(rows) {
         });
       }
       showSaving(row.item);
-      showResult(row, message, failed, warning);
+      showResult(row, message, failed, warning, rows.length === 1);
       updateUnsaved();
     });
   }

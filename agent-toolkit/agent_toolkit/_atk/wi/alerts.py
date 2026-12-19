@@ -20,19 +20,20 @@ import re
 import subprocess
 import time
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import wait_ci_failed_tests as _wait_ci_failed_tests
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import filters
 from agent_toolkit._atk.wi.constants import WI_STATES, WI_TYPE_AWI
-from agent_toolkit._atk.wi.entry_text import parse_frontmatter
+from agent_toolkit._atk.wi.entry_text import EntryText, parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_alert_keys
 from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import json_command as _json_command
-from agent_toolkit._common import network_retry
+from agent_toolkit._common import network_retry, wi_archive
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, diagnostic_line_excerpt, redact_secrets
 from agent_toolkit._git import command as _git_command
@@ -44,7 +45,6 @@ GH_SUBPROCESS_TIMEOUT = 30.0
 _GLAB_SUBPROCESS_TIMEOUT = 30.0
 _GIT_SUBPROCESS_TIMEOUT = 10.0
 _FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
-_ALL_AWI_STATES = WI_STATES
 _DIAGNOSTIC_JOBS = 3
 _DIAGNOSTIC_ERROR_LINES = 10
 _DIAGNOSTIC_TAIL_LINES = 20
@@ -511,18 +511,25 @@ def collect_gitlab_schedule_failures(
     return alerts
 
 
+def _submission_entries(private_notes: pathlib.Path, target_repo: str, entry_type: str) -> Iterator[str]:
+    for _, _, text, _, _ in _wi_entries.iter_entries(private_notes, WI_STATES, target_repo, entry_type):
+        yield text
+    matcher = filters.TargetRepoMatcher(target_repo)
+    for item in wi_archive.records(private_notes).values():
+        metadata = item.metadata
+        if entry_type != "all" and metadata["type"] != entry_type:
+            continue
+        if matcher.matches(metadata["target_repo"]) and not (private_notes / item.path).exists():
+            yield EntryText.from_parsed("", (metadata, ""))
+
+
 def existing_alert_keys(private_notes: pathlib.Path, target_repo: str) -> set[str]:
-    keys: set[str] = set()
-    for _path, _entry_repo, text, _state, _entry_type in _wi_entries.iter_entries(
-        private_notes, _ALL_AWI_STATES, target_repo, WI_TYPE_AWI
-    ):
-        keys.update(parse_alert_keys(text))
-    return keys
+    return {key for text in _submission_entries(private_notes, target_repo, WI_TYPE_AWI) for key in parse_alert_keys(text)}
 
 
 def existing_github_sources(private_notes: pathlib.Path, target_repo: str, *, entry_type: str = "all") -> set[str]:
     sources: set[str] = set()
-    for _path, _repo, text, _state, _type in _wi_entries.iter_entries(private_notes, WI_STATES, target_repo, entry_type):
+    for text in _submission_entries(private_notes, target_repo, entry_type):
         parsed = parse_frontmatter(text)
         if parsed is not None and isinstance(source := parsed[0].get("github_source"), str):
             sources.add(source)

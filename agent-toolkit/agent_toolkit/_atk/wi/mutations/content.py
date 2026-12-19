@@ -268,13 +268,20 @@ def _cmd_edit(
                 )
                 sys.exit(2)
             path = candidates[-1]
+            snapshot = path.read_bytes()
         else:
             _wi_filenames.validate_filenames_only([args.filename], inbox_dir)
             if not args.dry_run:
                 _wi_sync.pull(private_notes)
-            paths = resolve_editable_targets([args.filename], private_notes)
-            path = paths[0]
-        snapshot = path.read_bytes()
+            named, _ = _wi_entries.read_named_entries(
+                private_notes, _wi_entries.validate_named_filenames(private_notes, [args.filename]), target_repo=None
+            )
+            if named and named[0][3] == _constants.WI_STATE_ADOPTED and _uwi_scan.is_report(named[0][2]):
+                path = named[0][0]
+                snapshot = named[0][2].encode()
+            else:
+                path = resolve_editable_targets([args.filename], private_notes)[0]
+                snapshot = path.read_bytes()
         original = _frontmatter.decode_entry_text(snapshot)
         editing_body = message is not None or deadline is None
         normalized_target_repo = resolve_repo_id(args.target_repo) if args.target_repo is not None else None
@@ -413,7 +420,7 @@ def _cmd_edit(
     try:
         edit_entry_content(
             private_notes,
-            state=_wi_entries.entry_state_of(path),
+            state=_wi_entries.entry_state_of(path, original),
             filename=path.name,
             content=edited,
             target_repo=args.target_repo,

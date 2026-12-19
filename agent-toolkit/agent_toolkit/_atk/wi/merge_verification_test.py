@@ -138,27 +138,47 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
             merge_verification.check(_body(), head=_COMMIT)
 
 
-def test_skips_are_allowed_only_for_non_test_jobs():
-    def job(name: str, conclusion: str, *, allowed: bool = False) -> JobRecord:
-        return {
-            "name": name,
-            "conclusion": conclusion,
-            "allowFailure": allowed,
-            "databaseId": 1,
-            "url": "",
-            "status": "completed",
-        }
+def _job(name: str, conclusion: str, *, allowed: bool = False) -> JobRecord:
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "allowFailure": allowed,
+        "databaseId": 1,
+        "url": "",
+        "status": "completed",
+    }
 
+
+def test_skips_are_allowed_only_for_non_test_jobs():
     jobs = [
-        job(name, "success")
+        _job(name, "success")
         for name in ("pytest (3.15)", "pytest-toolkit (3.15)", *(f"pytest-toolkit (3.15, {i}/3)" for i in range(1, 4)))
     ]
-    jobs.append(job("plugin-version", "skipped"))
+    jobs.append(_job("plugin-version", "skipped"))
     assert merge_verification._configured_checks_executed(jobs)
     jobs[2]["conclusion"] = "skipped"
     assert not merge_verification._configured_checks_executed(jobs)
     assert not merge_verification._configured_checks_executed(jobs[-1:])
-    assert merge_verification._configured_checks_executed([job("lint", "failure", allowed=True), job("test", "success")])
+    assert merge_verification._configured_checks_executed([_job("lint", "failure", allowed=True), _job("test", "success")])
+
+
+@pytest.mark.parametrize(
+    ("name", "ignored"),
+    [
+        *((name, True) for name in ("test-linux", "test-windows", "browser-e2e")),
+        *((name, True) for name in ("python-lint (3.15)", "pytest (3.15)", "pytest-toolkit (3.15)")),
+        *((name, False) for name in ("test-linux (install)", "test-windows (tests)", "update-dotfiles-upgrade (windows)")),
+        *((name, False) for name in ("pytest (3.15, 1/2)", "pytest-toolkit (3.15, 2/8)", "browser-e2e (1/3)")),
+        *((name, False) for name in ("python-lint-other (3.15)", "rust-lint")),
+    ],
+)
+def test_only_skipped_summary_jobs_are_ignored(name: str, *, ignored: bool):
+    # job-levelの条件で飛ばされたjobは、名前が式のまま返る。  pyfltr: allow-comment
+    expression = f"needs.common-ci-owner.outputs.owns == 'false' && '{name} (non-owner)' || '{name}'"
+    skipped = _job(expression, "skipped")
+    executed = _job("pytest (3.15, 2/2)", "success")
+    assert merge_verification._configured_checks_executed([executed, skipped]) is ignored
+    assert not merge_verification._configured_checks_executed([skipped])
 
 
 @pytest.mark.parametrize(
