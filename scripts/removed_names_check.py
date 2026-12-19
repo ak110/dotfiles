@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 _QUERY_TIMEOUT_SECONDS = 60
@@ -541,6 +542,8 @@ def main(argv: list[str] | None = None) -> int:
     report = check(pathlib.Path.cwd(), args.base)
     if text := render(report, all_candidates=args.all):
         print(text)
+    if report.blocking:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if report.blocking else 0
 
 

@@ -19,6 +19,7 @@ import sys
 from collections.abc import Iterable
 from typing import NamedTuple
 
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 from pytools._internal.common import format_cli_error
@@ -272,6 +273,8 @@ def check_repository(
         return 2
     for diagnostic in diagnostics:
         print(diagnostic)
+    if diagnostics:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if diagnostics else 0
 
 

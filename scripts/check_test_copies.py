@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tokenize
 
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 _MARKER = "test-copy-contract:"
@@ -983,6 +984,8 @@ def main(argv: list[str] | None = None) -> int:
             print(_NEXT_ACTION, file=sys.stderr)
     if any(item["kind"] in {"input-error", "invalid-exception"} for item in diagnostics):
         return 2
+    if diagnostics:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if diagnostics else 0
 
 
