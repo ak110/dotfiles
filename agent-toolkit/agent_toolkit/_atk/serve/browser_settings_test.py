@@ -669,6 +669,7 @@ async def test_closed_items_show_values_and_hide_descriptions(
 
 
 @pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.cpu_limit(3.0, reason="通常幅と狭幅で一覧を追加、変更、削除して毎回ページを読み直す。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_private_terms_edit(screen_harness: _ScreenHarness, width: int) -> None:
     page = screen_harness.page
@@ -681,6 +682,6 @@ async def test_private_terms_edit(screen_harness: _ScreenHarness, width: int) ->
         field = row.locator('input:not([type="hidden"]), textarea').first
         await field.fill(value)
         await row.get_by_role("button", name="保存", exact=True).click()
-        await playwright.async_api.expect(row.locator(".settings-row-result")).to_contain_text("保存")
+        await playwright.async_api.expect(row.get_by_text("保存しました。", exact=True)).to_contain_text("保存")
         assert config_settings.saved_private_terms() == tuple(json.loads(value))
         await page.reload()

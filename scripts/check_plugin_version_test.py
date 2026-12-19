@@ -261,6 +261,7 @@ def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     import io
 
     import check_plugin_version
+    import check_push_terms
     from agent_toolkit._atk import config_settings
     from agent_toolkit._git import public_destination
 
@@ -273,8 +274,7 @@ def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
 
     def push(ref: str) -> list[str]:
         line = f"HEAD {new} refs/heads/develop {old}\nHEAD {new} refs/{ref} {'0' * 40}\n"
-        monkeypatch.setattr(sys, "stdin", io.StringIO(line))
-        return check_plugin_version._pre_push(checkout, args)
+        return check_push_terms.check(checkout, url, line.splitlines())
 
     for ref in ("heads/master", "heads/ci-candidate/架空", "tags/架空", "heads/topic"):
         errors = push(ref)
@@ -286,3 +286,7 @@ def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr(config_settings, "saved_private_terms", tuple)
     assert not push("tags/架空")
     assert capsys.readouterr().err.count("照合せず") == 1
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"HEAD {new} refs/heads/develop {old}\n"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    assert not check_plugin_version._pre_push(checkout, args)

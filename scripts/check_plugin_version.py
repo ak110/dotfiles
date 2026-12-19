@@ -250,17 +250,16 @@ def _pre_push(repo: pathlib.Path, arguments: list[str]) -> list[str]:
     lines = list(sys.stdin)
     if len(arguments) < 3:
         return check_push(repo, lines)
-    from agent_toolkit._atk.config_settings import saved_private_terms  # noqa: PLC0415
-    from agent_toolkit._git.public_destination import github_repo, private_repository  # noqa: PLC0415
-    from agent_toolkit._git.push_guard import check_updates  # noqa: PLC0415
-
-    url = arguments[2]
-    terms = saved_private_terms()
-    private = bool(terms) and private_repository(github_repo(url), repo)
-    failures, notice = check_updates(repo, url, lines, terms, private=private)
-    if notice:
-        print(notice, file=sys.stderr)
-    return failures or check_push(repo, lines)
+    result = subprocess.run(
+        [sys.executable, "-X", "utf8", str(pathlib.Path(__file__).with_name("check_push_terms.py")), arguments[2]],
+        cwd=repo,
+        input="".join(lines),
+        encoding="utf-8",
+        check=False,
+    )
+    if result.returncode:
+        return ["公開前の照合を通過できませんでした。診断を確認してから再度送信してください。"]
+    return check_push(repo, lines)
 
 
 def main() -> int:
