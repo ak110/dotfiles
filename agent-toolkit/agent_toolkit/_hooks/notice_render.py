@@ -339,11 +339,10 @@ def norm_excuse(*, phrase: str) -> NoticeText:
     )
 
 
-def correction_prevention(*, kinds_guidance: str, review_started: bool = True) -> NoticeText:
-    fix_key = "CORRECTION_PREVENTION_FIX" if review_started else "CORRECTION_PREVENTION_REVIEW_FIRST_FIX"
+def correction_prevention(*, kinds_guidance: str) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["CORRECTION_PREVENTION_BODY"].format(kinds_guidance=kinds_guidance),
-        templates.ASSEMBLY[fix_key],
+        templates.ASSEMBLY["CORRECTION_PREVENTION_FIX"],
     )
 
 

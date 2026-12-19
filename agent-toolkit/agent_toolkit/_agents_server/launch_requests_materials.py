@@ -396,7 +396,6 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
     required_files = {
         "external-write-review": ("文面ファイル",),
         "bulk-replace-review": ("差分ファイル",),
-        "recurrence-review": ("是正の記録",),
         "ui-ux-review": ("ユーザー像",),
     }
     for name in required_files.get(role, ()):

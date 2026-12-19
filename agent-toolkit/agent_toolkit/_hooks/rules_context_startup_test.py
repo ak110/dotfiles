@@ -102,6 +102,7 @@ def test_session_start_context_fits_cap_with_maximum_instruction(
     root = pathlib.Path("/" + "r" * (root_length - 1))
     assert len(str(root)) == root_length
     session_temp = root / "cache" / "agent-toolkit" / "managed-temp" / "session-0123456789abcdef"
+    monkeypatch.setenv("PATH", "/user/tools")
     # 仮のrootでも、Windowsでは引用の説明を含む長い方の通知を測る。
     monkeypatch.setattr(windows_powershell, "can_run_script", lambda _script: True)
     cli_instructions = plugin_environment.cli_instructions
