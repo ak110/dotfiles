@@ -6,7 +6,7 @@ import dataclasses
 import logging
 import typing
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._agents_server import state_resume, turn_state
 from agent_toolkit._agents_server.result_projection import append_result_next_action
@@ -83,7 +83,8 @@ LaunchKind = task_documents.LaunchKind
 _TOUCH_LISTENERS: set[Callable[[], None]] = set()
 _TOUCH_OWNERS: dict[Callable[[], None], tuple[dict[str, SessionState], Callable[[str], None] | None]] = {}
 _TERMINAL_LISTENERS: set[Callable[[SessionState], None]] = set()
-_LIFECYCLE_LISTENERS: set[Callable[[SessionState, str], None]] = set()
+type LifecycleEvent = Literal["start", "terminal"]
+_LIFECYCLE_LISTENERS: set[Callable[[SessionState, LifecycleEvent], None]] = set()
 
 
 def append_bounded(existing: str, delta: str, limit: int = 4000) -> str:

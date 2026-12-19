@@ -8,7 +8,7 @@ import functools
 import logging
 import pathlib
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
-from typing import Any
+from typing import cast
 
 from agent_toolkit._agents_server import (
     backends,
@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import (
     launch_models,
     launch_requests,
     manager_mode_start,
+    manager_types,
     session_handoff,
     state,
     status_file,
@@ -58,8 +59,8 @@ START_RESOURCE_GUARD: contextvars.ContextVar[Callable[[SessionState | None], Awa
 HANDOFF_RESERVE: contextvars.ContextVar[Callable[[str], Awaitable[None]] | None] = contextvars.ContextVar(
     "HANDOFF_RESERVE", default=None
 )
-HANDOFF_FINISH: contextvars.ContextVar[Callable[[dict[str, Any]], Awaitable[None]] | None] = contextvars.ContextVar(
-    "HANDOFF_FINISH", default=None
+HANDOFF_FINISH: contextvars.ContextVar[Callable[[manager_types.HandoffOutcome], Awaitable[None]] | None] = (
+    contextvars.ContextVar("HANDOFF_FINISH", default=None)
 )
 HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
     "HANDOFF_CANDIDATE", default=None
@@ -83,9 +84,10 @@ class NoResolvedCandidates(ActionableError):
         attach_start_failure(self, "no_candidates", excluded_candidate_payload(excluded))
 
 
-async def _finish_unstarted_handoff(excluded: list[dict[str, Any]] | None = None) -> None:
+async def _finish_unstarted_handoff(excluded: list[manager_types.ExcludedCandidate] | None = None) -> None:
     if finish := HANDOFF_FINISH.get():
-        await finish({"status": "failed", "excluded_candidates": excluded or []})
+        failure: manager_types.HandoffFailed = {"status": "failed", "excluded_candidates": excluded or []}
+        await finish(failure)
 
 
 @contextlib.asynccontextmanager
@@ -94,7 +96,11 @@ async def _confirm_prelaunch_failure(*, confirmed: bool = True) -> AsyncGenerato
         yield
     except Exception as error:
         if confirmed:
-            excluded = excluded_candidate_payload(error.excluded) if isinstance(error, NoResolvedCandidates) else None
+            excluded = (
+                cast(list[manager_types.ExcludedCandidate], excluded_candidate_payload(error.excluded))
+                if isinstance(error, NoResolvedCandidates)
+                else None
+            )
             await _finish_unstarted_handoff(excluded)
         raise
 
@@ -175,7 +181,7 @@ async def check_model_override(
     default_type: str | None = None,
     reason: str | None = None,
     evidence: str | None = None,
-    launch: Mapping[str, Any],
+    launch: manager_types.Launch,
     launch_kind: LaunchKind = "delegate",
     fallback_phase: str | None = None,
     allow_configured_selection: bool = True,
@@ -266,10 +272,10 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
         task_role: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> manager_types.Started:
         raise NotImplementedError
 
-    async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: Mapping[str, Any]) -> bool:
+    async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: manager_types.Launch) -> bool:
         try:
             candidates, excluded, _ = await self._resolve_start_candidates(phase, launch_kind=launch_kind)
         except ActionableError:
@@ -351,7 +357,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         record_only: bool = False,
         cwd: str | None = None,
         instruction: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> manager_types.HandoffStarted:
         if instruction is not None:
             validate_prompt(instruction)
         await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
@@ -438,7 +444,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
             state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
             FINISHING_LAUNCH.set(True),
         ):
-            response = await self._start_with_admission(
+            started = await self._start_with_admission(
                 successor_type,
                 prompt,
                 cwd,
@@ -449,7 +455,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
                 explicit_role_model=model_type is not None or launch_requests.role_model_was_explicit(predecessor),
                 task_role=predecessor.task_role,
             )
-        response["cwd"] = cwd
+        response: manager_types.HandoffStarted = {**started, "cwd": cwd}
         if warnings:
             response.setdefault("warnings", []).extend(warnings)
         if finish := HANDOFF_FINISH.get():

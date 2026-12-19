@@ -5,12 +5,12 @@ from __future__ import annotations
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import pathlib
-from typing import Any
+from typing import TYPE_CHECKING, Any, assert_type
 
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import manager_start, service_turns, session_errors, state
+from agent_toolkit._agents_server import manager_start, manager_types, service_turns, session_errors, state
 from agent_toolkit._agents_server.antigravity_acp import AutoModeRejected
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
@@ -38,6 +38,7 @@ async def test_start_resolves_codex_family_from_existing_backend_catalog(
     )
     async with _manager_with_fake("codex") as (manager, backend):
         result = await manager.start("execute", "調査", str(tmp_path))
+        assert_type(result, manager_types.Started)
 
         assert result["status"] == "running"
         assert backend.start_calls == [("gpt-6-sol", "medium", "delegate")]
@@ -125,7 +126,7 @@ async def test_publication_bypasses_only_post_delivery_start_observation(
             observing.set()
             await model_output.wait()
 
-        async def start_publicly() -> dict[str, Any]:
+        async def start_publicly() -> manager_types.Started:
             async with gate.admit(new_turn=True):
                 return await manager.start("execute", "調査", str(tmp_path))
 
@@ -560,3 +561,13 @@ async def test_async_initialization_requires_evidence_for_every_attempt(tmp_path
             assert all(f"attempt={i}" in result["diagnostics"][0] for i in (1, 2))
         finally:
             await requests.close()
+
+
+if TYPE_CHECKING:
+
+    def _start_contract(started: manager_types.Started) -> None:
+        started["status"] = "running"
+        started["status"] = "unknown"  # ty: ignore[invalid-assignment]
+        del started["session_id"]  # ty: ignore[invalid-argument-type]
+        manager_types.AdmittedTicket(pid=1, host_session_id=None, admitted_at=0.0)
+        manager_types.AdmittedTicket(pid=1, host_session_id=None)  # ty: ignore[missing-typed-dict-key]

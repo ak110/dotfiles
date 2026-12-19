@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import pathlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import shared_layout
@@ -14,6 +14,24 @@ from agent_toolkit._common.rejection import Check
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
     from agent_toolkit._agents_server.service_context import ServiceManagers
+
+
+class _Received(TypedDict):
+    session_id: str
+    owner: str
+
+
+class _Skipped(TypedDict):
+    session_id: str
+    reason: Literal["破棄済み", "存在しない", "自分が起動した子", "別の会話へ移譲済み"]
+    owner: NotRequired[str]
+
+
+class _HandoffResponse(TypedDict):
+    sessions: list[_Received]
+    skipped: list[_Skipped]
+    root_session_id: NotRequired[str]
+    warnings: NotRequired[list[str]]
 
 
 class ServiceHandoff:
@@ -94,7 +112,7 @@ class ServiceHandoff:
         predecessor: str | None,
         identifier: str | None,
         inspect: bool = False,
-    ) -> dict[str, Any]:
+    ) -> _HandoffResponse:
         if (
             predecessor == successor
             or predecessor is None
@@ -117,8 +135,8 @@ class ServiceHandoff:
             targets = sorted(set(recorded.get(predecessor, ())) | local | {row.session_id for row in assigned})
         else:
             targets = [identifier]
-        received = []
-        skipped = []
+        received: list[_Received] = []
+        skipped: list[_Skipped] = []
         refresh_statusline = False
         statusline_current = True
         try:
@@ -166,7 +184,7 @@ class ServiceHandoff:
         finally:
             if refresh_statusline and not inspect:
                 statusline_current = await run_file_operation(ownership.refresh_statusline, root)
-        response: dict[str, Any] = {"sessions": received, "skipped": skipped}
+        response: _HandoffResponse = {"sessions": received, "skipped": skipped}
         caller_root, _writer = manager.status_owner()
         if caller_root is not None:
             response["root_session_id"] = caller_root

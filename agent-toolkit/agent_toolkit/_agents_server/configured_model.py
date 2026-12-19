@@ -4,16 +4,23 @@ import datetime
 import logging
 import shutil
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve
+from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve, engine_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, config_settings
 from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates, usage_forecast
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
-_LIMIT_MARKERS = ("codexErrorInfo", "usageLimit")
+
+
+class ChangedModelError(TypedDict):
+    message: str
+    apiErrorStatus: Literal[429]
+    configuredModelChanged: Literal[True]
+    codexErrorInfo: NotRequired[object]
+    usageLimit: NotRequired[object]
 
 
 class ConfiguredModelChanged(Exception):
@@ -22,12 +29,12 @@ class ConfiguredModelChanged(Exception):
     工程設定の変更で委譲元へ引き継ぎ起動を返す時と、設定が待たない利用上限で保留しない時に使う。  pyfltr: allow-comment
     """
 
-    def __init__(self, error: dict[str, Any]) -> None:
+    def __init__(self, error: ChangedModelError) -> None:
         super().__init__(error["message"])
         self.error = error
 
 
-async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | None = None) -> ChangedModelError | None:
     """工程設定で自身より前に起動できる候補があれば、既存の可用性失敗へ変換する。  pyfltr: allow-comment
 
     呼出側が利用上限の拒否を確定してから呼ぶ。effortだけの変更と候補列の直接指定は切替の契機にしない。
@@ -99,12 +106,17 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
             continue
         if engine != session.engine and not await run_file_operation(_engine_pass1_available, engine, model_type):
             continue
-        return {
+        error_result: ChangedModelError = {
             "message": "利用上限で拒否され、工程設定のモデルが変更されているため、前任の記録を後任へ引き継ぐ",
             "apiErrorStatus": 429,
             "configuredModelChanged": True,
-            **{key: cause[key] for key in _LIMIT_MARKERS if cause is not None and key in cause},
         }
+        if cause is not None:
+            if "codexErrorInfo" in cause:
+                error_result["codexErrorInfo"] = cause["codexErrorInfo"]
+            if "usageLimit" in cause:
+                error_result["usageLimit"] = cause["usageLimit"]
+        return error_result
     return None
 
 
@@ -150,7 +162,7 @@ def continuation_available(model_type: str) -> bool:
 
     手段は、同じエンジンの従量課金（週予算の残り）かAPIクレジットの接続と、工程の候補にある他のエンジンである。
     """
-    role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
+    role = engine_types.claude_connection_role(model_type)
     connections = claude_connection.candidates(role, cli=role == "cli", payg_mode="all").connections
     if any(connection.kind in claude_connection.API_KINDS for connection in connections):
         return True
@@ -182,7 +194,7 @@ def _engine_pass1_available(engine: str, model_type: str) -> bool:
             )
         return True
     if engine == "claude":
-        role = "orchestrate" if model_type == "orchestrate" else "delegate"
+        role: Literal["orchestrate", "delegate"] = "orchestrate" if model_type == "orchestrate" else "delegate"
         choices = claude_connection.candidates(role, payg_mode="exclude").connections
         if not choices:
             return False

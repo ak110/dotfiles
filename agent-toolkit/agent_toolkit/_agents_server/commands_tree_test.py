@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import commands, resume_waits, shared_layout
+from agent_toolkit._agents_server import commands, resume_waits, session_listing, shared_layout
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_commands_support import _human_environment, _write_root_sessions
@@ -39,7 +39,8 @@ def test_agents_list_shows_status_line_right_of_session_id(
 
 def test_human_tree_keeps_session_id_and_shortens_description_on_narrow_terminal() -> None:
     now = datetime.datetime(2026, 9, 13, 0, 5, tzinfo=datetime.UTC)
-    session = {
+    session: session_listing.ListingRow = {
+        "result_available": False,
         "session_id": "01a10606-6bb6-78e1-88cb-daaa70c15281",
         "status": "running",
         "label": "r01-add-wi",
@@ -70,10 +71,11 @@ def test_human_tree_leaves_description_width_on_narrow_terminal() -> None:
         "last_action": "Bash: cd /home/user/project && uv run --frozen pyfltr run agent-toolkit/agent_toolkit",
         "started_at": "2026-09-13T00:11:26+00:00",
     }
-    sessions = [
-        {**base, "session_id": parent_id, "label": "lane-01-exec"},
+    sessions: list[session_listing.ListingRow] = [
+        {**base, "result_available": False, "session_id": parent_id, "label": "lane-01-exec"},
         {
             **base,
+            "result_available": False,
             "session_id": "9ccd12ff-c38a-48fa-a762-8316adc49bd5",
             "label": "lane01-gA",
             "owner_status_file": f"{parent_id}.json",
@@ -98,27 +100,37 @@ def test_human_tree_prefers_usage_limit_and_api_retry_over_progress() -> None:
         "model": "opus",
         "last_action": "Bash: 実行中",
     }
-    sessions = [
+    sessions: list[session_listing.ListingRow] = [
         {
             **base,
+            "result_available": False,
             "session_id": "limit",
             "started_at": "2026-09-13T00:00:00+00:00",
-            "api_error": {
-                "type": resume_waits.USAGE_LIMIT_ERROR_TYPE,
-                "http_status": 429,
-                "first_at": "2026-09-13T00:30:00+00:00",
-                "count": 1,
-                "limit_type": "five_hour",
-                "resets_at": "2026-09-13T02:00:00+00:00",
+            **{
+                "api_error": {
+                    "type": resume_waits.USAGE_LIMIT_ERROR_TYPE,
+                    "http_status": 429,
+                    "first_at": "2026-09-13T00:30:00+00:00",
+                    "count": 1,
+                    "limit_type": "five_hour",
+                    "resets_at": "2026-09-13T02:00:00+00:00",
+                }
             },
         },
         {
             **base,
+            "result_available": False,
             "session_id": "retry",
             "started_at": "2026-09-13T00:00:01+00:00",
-            "api_error": {"type": "overloaded", "http_status": 529, "first_at": "2026-09-13T00:59:00+00:00", "count": 3},
+            **{"api_error": {"type": "overloaded", "http_status": 529, "first_at": "2026-09-13T00:59:00+00:00", "count": 3}},
         },
-        {**base, "session_id": "normal", "started_at": "2026-09-13T00:00:02+00:00", "progress": "進捗"},
+        {
+            **base,
+            "result_available": False,
+            "session_id": "normal",
+            "started_at": "2026-09-13T00:00:02+00:00",
+            "progress": "進捗",
+        },
     ]
 
     lines = commands._human_tree([("root-a", sessions)], columns=200, now=now).splitlines()

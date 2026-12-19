@@ -288,7 +288,9 @@ def test_wi_draft_review_generated_arguments_match_start() -> None:
     implicit = agents_server_tools.start_mode("start", arguments)
     assert implicit is not None
     validate_start_inputs(implicit, **arguments)
-    validate_start_inputs(explicit[1], **arguments)
+    declared = agents_server_tools.start_mode("start", {"mode": explicit[1], **arguments})
+    assert declared == implicit
+    validate_start_inputs(declared, **arguments)
     with pytest.raises(ValueError, match="受理しない.*extra_params.*subagent_md_path"):
         validate_start_inputs("delegate", prompt="依頼", **arguments)
 

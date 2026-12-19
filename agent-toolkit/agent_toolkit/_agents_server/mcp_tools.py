@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     child_environment,
     lifetime,
     logging_config,
+    manager_types,
     send_retry,
     shared_roots,
     state,
@@ -379,7 +380,7 @@ async def send_to_user_preflight(
     caller = runtime_environment.current()
     if (_UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment)) or not checked:
         raise ValueError(Check.MISTAKE.explain("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。"))
-    return {"ready": ready}
+    return dict(manager_types.Preflight(ready=ready))
 
 
 @mcp.tool(
@@ -452,7 +453,7 @@ async def send_to_user(
     guidance = ""
 
     visible = normalize_completion_message(message) if kind == COMPLETION_KIND else message
-    inputs: dict[str, Any] = {"message": visible}
+    inputs: manager_types.UserMessage = {"message": visible}
     if kind is not None:
         inputs["kind"] = kind
     if tool_use_id:
@@ -460,7 +461,7 @@ async def send_to_user(
     if retry:
         inputs["misdetection_checks"] = sorted(retry)
     request = functools.partial(_ui_request, original_message=message)
-    result, sources = await send_retry.deliver(request, inputs, session_id, retry, message)
+    result, sources = await send_retry.deliver(request, dict(inputs), session_id, retry, message)
     if kind == COMPLETION_KIND:
         guidance += await run_file_operation(completion_exit.keep_delivered_report, session_id, result, visible)
     if (
@@ -572,7 +573,8 @@ async def permissions(
 async def compact_conversation(
     resume: Annotated[bool, Field(description="trueなら圧縮成功後に対話画面の次のターンを開始する")] = False,
 ) -> dict[str, Any]:
-    return await _ui_request("compact_conversation", {"resume": resume} if resume else {})
+    inputs: manager_types.Compact = {"resume": resume} if resume else {}
+    return await _ui_request("compact_conversation", dict(inputs))
 
 
 @mcp.tool(
@@ -590,7 +592,7 @@ async def apply_runtime_changes(
 ) -> dict[str, Any]:
     if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server"}:
         raise ValueError(Check.MISTAKE.explain("targetsはpluginsとagents_serverから重複せず指定する"))
-    return await _ui_request("apply_runtime_changes", {"targets": targets})
+    return await _ui_request("apply_runtime_changes", dict(manager_types.RuntimeChanges(targets=targets)))
 
 
 def _prepare_child_environment() -> None:

@@ -20,7 +20,7 @@ import json
 import os
 import pathlib
 from collections.abc import Generator, Iterable, Mapping
-from typing import Any
+from typing import Any, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._agents_server import shared_layout
 from agent_toolkit._common import json_lines
@@ -84,10 +84,33 @@ def _fold(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
+class Entry(TypedDict):
+    seq: int
+    recipient: NotRequired[object]
+    keys: list[object]
+    row: dict[str, Any]
+
+
+class WrittenEntry(TypedDict):
+    seq: int
+    at: str
+    keys: list[str]
+    recipient: str | None
+    row: dict[str, Any]
+
+
+class Folded(TypedDict):
+    folded: list[str]
+
+
+def _is_entry(value: dict[str, Any]) -> TypeGuard[Entry]:
+    return isinstance(value.get("seq"), int) and isinstance(value.get("keys"), list) and isinstance(value.get("row"), dict)
+
+
 class Snapshot:
     """記録を読んだ時点の行と、案内済みの鍵（行の鍵と畳んだ鍵）。  pyfltr: allow-comment"""
 
-    def __init__(self, entries: list[dict[str, Any]], folded: list[str]) -> None:
+    def __init__(self, entries: list[Entry], folded: list[str]) -> None:
         self.entries = entries
         self.folded = folded
         self._keys = {key for entry in entries for key in entry["keys"] if isinstance(key, str)}
@@ -107,7 +130,7 @@ def read(path: pathlib.Path) -> Snapshot:
         data = path.read_bytes()
     except FileNotFoundError:
         return Snapshot([], [])
-    entries: list[dict[str, Any]] = []
+    entries: list[Entry] = []
     folded: list[str] = []
     for line in json_lines.split_lines(data[: data.rfind(b"\n") + 1].decode("utf-8", errors="replace")):
         try:
@@ -118,16 +141,16 @@ def read(path: pathlib.Path) -> Snapshot:
             continue
         if isinstance(value.get("folded"), list):
             folded = [key for key in value["folded"] if isinstance(key, str)]
-        elif isinstance(value.get("seq"), int) and isinstance(value.get("keys"), list) and isinstance(value.get("row"), dict):
+        elif _is_entry(value):
             entries.append(value)
     return Snapshot(entries, folded)
 
 
-def entries(path: pathlib.Path) -> list[dict[str, Any]]:
+def entries(path: pathlib.Path) -> list[Entry]:
     return read(path).entries
 
 
-def find(path: pathlib.Path, seq: int) -> dict[str, Any] | None:
+def find(path: pathlib.Path, seq: int) -> Entry | None:
     return next((entry for entry in entries(path) if entry["seq"] == seq), None)
 
 
@@ -163,7 +186,7 @@ class Writer:
         _truncate_torn_tail(path)
         self._snapshot = read(path)
         self._last = max((entry["seq"] for entry in self._snapshot.entries), default=0)
-        self._added: list[dict[str, Any]] = []
+        self._added: list[WrittenEntry] = []
         self._added_keys: set[str] = set()
 
     def announced(self, keys: list[str]) -> bool:
@@ -211,8 +234,8 @@ def record(
         return seqs
 
 
-def _compacted(snapshot: Snapshot, added: list[dict[str, Any]]) -> str:
-    kept = list(added)
+def _compacted(snapshot: Snapshot, added: list[WrittenEntry]) -> str:
+    kept: list[WrittenEntry | Entry] = list(added)
     budget = KEEP_BYTES - sum(len(_line(entry).encode("utf-8")) for entry in added)
     older = list(snapshot.entries)
     while older and len(kept) < KEEP_ENTRIES:
@@ -245,7 +268,7 @@ def _truncate_torn_tail(path: pathlib.Path) -> None:
         return
 
 
-def _line(entry: Mapping[str, Any]) -> str:
+def _line(entry: Entry | WrittenEntry | Folded) -> str:
     return json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 

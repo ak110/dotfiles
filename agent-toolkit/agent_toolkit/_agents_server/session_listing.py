@@ -4,18 +4,107 @@ import dataclasses
 import datetime
 import json
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, Literal, NotRequired, ReadOnly, TypedDict, cast
 
 from agent_toolkit._agents_server import (
     context_usage,
     delegation_ownership,
     owner_lost,
     result_projection,
+    result_types,
     retained_results,
     shared_layout,
     turn_state,
 )
-from agent_toolkit._common import display_time, session_activity, session_registry, session_registry_state, status_reader
+from agent_toolkit._common import (
+    display_time,
+    session_activity,
+    session_registry,
+    session_registry_state,
+    status_reader,
+    task_documents,
+)
+
+
+class ActivitySummary(TypedDict):
+    running: int
+    idle: int
+
+
+class ListingRow(TypedDict):
+    label: NotRequired[ReadOnly[str]]
+    model: NotRequired[ReadOnly[str | None]]
+    effort: NotRequired[ReadOnly[str | None]]
+    last_action: NotRequired[ReadOnly[str]]
+    owner_status_file: NotRequired[ReadOnly[object]]
+    progress: NotRequired[ReadOnly[str]]
+    session_id: str
+    result_available: bool
+    status: NotRequired[ReadOnly[object]]
+    host_session_id: NotRequired[ReadOnly[str | None]]
+    started_at: NotRequired[ReadOnly[object]]
+    engine: NotRequired[ReadOnly[object]]
+    error: NotRequired[object]
+
+
+class Release(TypedDict):
+    reason: session_registry.ReleaseReason | None
+    at: str | None
+    next_action: str
+
+
+class RegistryRow(ListingRow):
+    status: result_types.SessionStatus
+    cwd: str
+    engine: str
+    model: str | None
+    effort: str | None
+    model_type: str | None
+    launch_kind: task_documents.LaunchKind
+    started_at: NotRequired[str]
+    last_action: NotRequired[str]
+    released: NotRequired[Release]
+    next_action: NotRequired[str]
+    ownership: NotRequired[Literal["owner_lost"]]
+    recorded_processes: NotRequired[list[owner_lost.RecordedProcess]]
+    owner_root_session_id: NotRequired[str | None]
+    stranded_notice_count: NotRequired[int]
+
+
+class RetainedRow(ListingRow, result_projection.Activity):
+    status: status_reader.EndStatus
+    owner_status_file: object
+    agent_message: NotRequired[object]
+
+
+class ChildRow(TypedDict):
+    id: str
+    engine: object
+    depth: int
+    name: str
+    running: bool
+    action: str
+    status: str
+    elapsed: str | None
+    usage: str | None
+    retry_detail: str | None
+    retry_count: str | None
+
+
+class RootDetails(session_activity.RootActivity):
+    elapsed: NotRequired[str | None]
+    name: NotRequired[str]
+
+
+class RootRow(RootDetails):
+    id: str
+    root: Literal[True]
+    children: list[ChildRow]
+
+
+type Groups = list[tuple[str, list[ListingRow]]]
+type BranchRow = tuple[tuple[bool, ...], ListingRow]
+
 
 _RIGHT_SEPARATOR = " · "
 _IDLE_SECONDS = 60
@@ -29,15 +118,15 @@ def idle_status(session: Mapping[str, Any]) -> str | None:
     return None
 
 
-def activity_summary(sessions: Iterable[Mapping[str, Any]]) -> dict[str, int]:
-    summary = {"running": 0, "idle": 0}
+def activity_summary(sessions: Iterable[Mapping[str, Any]]) -> ActivitySummary:
+    summary: ActivitySummary = {"running": 0, "idle": 0}
     for session in sessions:
         if session.get("status") == "running":
             summary["idle" if idle_status(session) else "running"] += 1
     return summary
 
 
-def add_activity_summary(row: dict[str, Any], summary: dict[str, int]) -> None:
+def add_activity_summary(row: dict[str, Any], summary: ActivitySummary | dict[str, int]) -> None:
     if any(summary.values()):
         row["summary"] = summary
 
@@ -48,7 +137,7 @@ def list_groups(
     root_session_id: str | None,
     include_terminated: bool,
     logical_owner: str | None = None,
-) -> list[tuple[str, list[dict[str, Any]]]]:
+) -> Groups:
     """委譲先の一覧をrootごとに返す。  pyfltr: allow-comment"""
     living_roots = session_activity.living_root_session_ids() if human else frozenset()
     root_ids = (
@@ -77,12 +166,12 @@ pyfltr: allow-comment
 
 
 def _with_running_registry_sessions(
-    groups: list[tuple[str, list[dict[str, Any]]]],
+    groups: Groups,
     *,
     root_session_id: str | None,
     logical_owner: str | None,
     human: bool,
-) -> list[tuple[str, list[dict[str, Any]]]]:
+) -> Groups:
     """statusファイルへ未反映でも登録簿で稼働中の担当を一覧へ補う。  pyfltr: allow-comment"""
     directory = session_registry.registry_directory()
     if not directory.is_dir():
@@ -91,7 +180,7 @@ def _with_running_registry_sessions(
     roots = {root_id for root_id, _ in groups}
     if root_session_id:
         roots.add(root_session_id)
-    added: dict[str, list[dict[str, Any]]] = {}
+    added: dict[str, list[RegistryRow]] = {}
     recent = datetime.datetime.now(datetime.UTC).timestamp() - _REGISTRY_SCAN_SECONDS
     for path in directory.glob("*.json"):
         session_id = path.stem
@@ -132,16 +221,14 @@ def _with_running_registry_sessions(
     return list(by_root.items())
 
 
-def _list_logical_children(
-    owner: str, root: str | None, groups: list[tuple[str, list[dict[str, Any]]]]
-) -> list[tuple[str, list[dict[str, Any]]]]:
+def _list_logical_children(owner: str, root: str | None, groups: Groups) -> Groups:
     transfers = delegation_ownership.children(owner)
     transferred = {grant.session_id for grant in transfers}
     outgoing = {grant.session_id for grant in delegation_ownership.physical_children(owner) if grant.owner != owner}
     sessions = {
         row["session_id"]: row for _, group in groups for row in group if row["session_id"] not in outgoing | transferred
     }
-    sources: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+    sources: dict[tuple[str, str], dict[str, ListingRow]] = {}
     for transfer in transfers:
         route = (transfer.source_root, transfer.source_writer)
         if route not in sources:
@@ -152,8 +239,8 @@ def _list_logical_children(
 
 
 def transferred_session(
-    transfer: delegation_ownership.Transfer, *, projected: Mapping[str, dict[str, Any]] | None = None
-) -> dict[str, Any] | None:
+    transfer: delegation_ownership.Transfer, *, projected: Mapping[str, ListingRow] | None = None
+) -> ListingRow | None:
     root, writer, identifier = transfer.source_root, transfer.source_writer, transfer.session_id
     if projected is None:
         projected = {row["session_id"]: row for row in load_sessions(root, owner_status_file=writer)}
@@ -165,9 +252,9 @@ def transferred_session(
 
 
 def tree_rows(
-    groups: list[tuple[str, list[dict[str, Any]]]],
-) -> list[str | tuple[str, dict[str, Any]]]:
-    rows: list[str | tuple[str, dict[str, Any]]] = []
+    groups: Groups,
+) -> list[str | tuple[str, ListingRow]]:
+    rows: list[str | tuple[str, ListingRow]] = []
     for root_id, sessions in groups:
         rows.append(f"root {root_id}")
         for branches, session in _tree_sessions(sessions):
@@ -177,10 +264,10 @@ def tree_rows(
     return rows
 
 
-def _tree_sessions(sessions: list[dict[str, Any]]) -> list[tuple[tuple[bool, ...], dict[str, Any]]]:
-    children: dict[str | None, list[dict[str, Any]]] = {}
+def _tree_sessions(sessions: list[ListingRow]) -> list[BranchRow]:
+    children: dict[str | None, list[ListingRow]] = {}
     attached: set[str] = set()
-    rows: list[tuple[tuple[bool, ...], dict[str, Any]]] = []
+    rows: list[BranchRow] = []
     for session in sessions:
         children.setdefault(session.get("host_session_id"), []).append(session)
     _append_children(children, None, (), attached, rows)
@@ -194,24 +281,31 @@ def _tree_sessions(sessions: list[dict[str, Any]]) -> list[tuple[tuple[bool, ...
     return rows
 
 
-def serve_agent_listing(*, include_terminated: bool) -> list[dict[str, Any]]:
+def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
     groups = list_groups(human=True, root_session_id=None, include_terminated=include_terminated)
     now = datetime.datetime.now(datetime.UTC)
-    roots: list[dict[str, Any]] = []
+    roots: list[RootRow] = []
     for root_id, sessions in groups:
-        children = []
+        children: list[ChildRow] = []
         for branches, session in _tree_sessions(sessions):
+            name = session_name(session)
+            details = session_status(session, now)
             children.append(
                 {
                     "id": session["session_id"],
                     "engine": session.get("engine"),
                     "depth": len(branches),
-                    "name": session_name(session),
+                    "name": name,
                     "running": session.get("status") == "running",
-                    **dataclasses.asdict(session_status(session, now)),
+                    "action": details.action,
+                    "status": details.status,
+                    "elapsed": details.elapsed,
+                    "usage": details.usage,
+                    "retry_detail": details.retry_detail,
+                    "retry_count": details.retry_count,
                 }
             )
-        root: dict[str, object] = dict(session_activity.root_activity(root_id))
+        root: RootDetails = {**session_activity.root_activity(root_id)}
         started_at = root.pop("started_at", None)
         if started_at is not None:
             root["elapsed"] = _elapsed(started_at, now)
@@ -233,11 +327,11 @@ def serve_agent_listing(*, include_terminated: bool) -> list[dict[str, Any]]:
 
 
 def _append_children(
-    children: dict[str | None, list[dict[str, Any]]],
+    children: dict[str | None, list[ListingRow]],
     owner: str | None,
     branches: tuple[bool, ...],
     attached: set[str],
-    rows: list[tuple[tuple[bool, ...], dict[str, Any]]],
+    rows: list[BranchRow],
 ) -> None:
     entries = children.get(owner, [])
     for index, session in enumerate(entries):
@@ -336,7 +430,7 @@ def _elapsed(start: object, end: object) -> str | None:
     return f"{seconds}s"
 
 
-def load_sessions(root_session_id: str, *, owner_status_file: str | None = None) -> list[dict[str, Any]]:
+def load_sessions(root_session_id: str, *, owner_status_file: str | None = None) -> list[ListingRow]:
     by_id = status_reader.load_root(root_session_id, owner_status_file=owner_status_file).sessions
     for session in by_id.values():
         apply_owner_exit(session)
@@ -351,7 +445,9 @@ def load_sessions(root_session_id: str, *, owner_status_file: str | None = None)
             is not None
         )
         add_output_activity(session)
-    return sorted(by_id.values(), key=lambda session: display_time.iso_sort_key(session.get("started_at", "")))
+    return sorted(
+        cast(Iterable[ListingRow], by_id.values()), key=lambda session: display_time.iso_sort_key(session.get("started_at", ""))
+    )
 
 
 def apply_owner_exit(session: dict[str, Any]) -> None:
@@ -369,7 +465,7 @@ def apply_owner_exit(session: dict[str, Any]) -> None:
         session["error"] = result_projection.resolution_interruption_error(resolution)
 
 
-def add_output_activity(session: dict[str, Any]) -> None:
+def add_output_activity(session: dict[str, Any] | RetainedRow) -> None:
     updated_at = session.get("updated_at")
     output_updated_at = session.get("output_updated_at")
     started_at = session.get("started_at")
@@ -379,27 +475,28 @@ def add_output_activity(session: dict[str, Any]) -> None:
         started_at=started_at if isinstance(started_at, str) else None,
         api_error=session.get("api_error") if isinstance(session.get("api_error"), dict) else None,
     )
-    session.update(activity)
+    session.update(**activity)
 
 
-def retained_session(root_session_id: str, session_id: str, *, owner_status_file: str | None = None) -> dict[str, Any] | None:
+def retained_session(root_session_id: str, session_id: str, *, owner_status_file: str | None = None) -> RetainedRow | None:
     result = retained_results.read_retained_result(root_session_id, session_id, owner_status_file=owner_status_file)
     if result is None:
         return None
     stored = result.get("session")
-    session = dict(stored) if isinstance(stored, dict) and stored.get("session_id") == session_id else {}
-    session.update(
-        session_id=session_id,
-        status=result["status"],
-        owner_status_file=result.get("owner_status_file"),
-        result_available=True,
-    )
+    session = stored if isinstance(stored, dict) and stored.get("session_id") == session_id else {}
+    row: RetainedRow = {
+        **session,
+        "session_id": session_id,
+        "status": result["status"],
+        "owner_status_file": result.get("owner_status_file"),
+        "result_available": True,
+    }
     if "agent_message" in result:
-        session["agent_message"] = result["agent_message"]
+        row["agent_message"] = result["agent_message"]
     if result_projection.nonempty_error(result.get("error")):
-        session["error"] = result["error"]
-    add_output_activity(session)
-    return session
+        row["error"] = result["error"]
+    add_output_activity(row)
+    return row
 
 
 RELEASED_ACTION = "解放済み（send_messageで同じ会話を継続できる）"
@@ -413,15 +510,15 @@ RELEASED_OMITTED_NEXT_ACTION = "省いた委譲先も、session_idが分かれ�
 
 
 def with_released(
-    groups: list[tuple[str, list[dict[str, Any]]]],
-) -> tuple[list[tuple[str, list[dict[str, Any]]]], int]:
+    groups: Groups,
+) -> tuple[Groups, int]:
     """保持期限などで解放したが、送信で再開できる委譲先を、所有するrootの一覧へ加える。  pyfltr: allow-comment
 
     登録簿を走査するので1回の照会だけで使う。rootごとに解放が新しい`RELEASED_LIMIT`件だけを加え、省いた件数も返す。
     """
     listed = {row["session_id"] for _, sessions in groups for row in sessions}
     roots = {root_id for root_id, _ in groups}
-    added: dict[str, list[dict[str, Any]]] = {}
+    added: dict[str, list[RegistryRow]] = {}
     for path in session_registry.registry_directory().glob("*.json"):
         if path.stem in listed or not shared_layout.valid_session_id(path.stem):
             continue
@@ -451,9 +548,7 @@ def with_released(
     return merged, omitted
 
 
-def registry_session(
-    session_id: str, root_session_id: str | None, *, physical_root: str | None = None
-) -> dict[str, Any] | None:
+def registry_session(session_id: str, root_session_id: str | None, *, physical_root: str | None = None) -> RegistryRow | None:
     if not shared_layout.valid_session_id(session_id):
         return None
     resolution = session_registry.resolve(session_id)
@@ -464,7 +559,7 @@ def registry_session(
 
 def _registry_row(
     session_id: str, root_session_id: str | None, resolution: session_registry.SessionResolution
-) -> dict[str, Any] | None:
+) -> RegistryRow | None:
     """登録簿の記録から、照会に出す委譲先の行を作る。  pyfltr: allow-comment
 
     解放済みは、送信で再開できるか中断したturnがあるときだけ出す。
@@ -475,7 +570,7 @@ def _registry_row(
     resumable = released and session_registry_state.resumable_after_release(resolution)
     if info is None or not (resolution.state in shown or released and (resolution.interrupted_turns or resumable)):
         return None
-    session: dict[str, Any] = {
+    session: RegistryRow = {
         "session_id": session_id,
         "status": "running" if resolution.state is session_registry.Resolution.RUNNING else info.status,
         "result_available": False,
@@ -503,5 +598,5 @@ def _registry_row(
         session["error"] = error
     diagnosis = owner_lost.diagnose(session_id, resolution, own_root_session_id=root_session_id)
     if diagnosis is not None:
-        session.update(diagnosis.diagnostics(), next_action=owner_lost.OWNER_LOST_NEXT_ACTION)
+        session.update(**diagnosis.diagnostics(), next_action=owner_lost.OWNER_LOST_NEXT_ACTION)
     return session

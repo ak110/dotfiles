@@ -9,7 +9,7 @@ import pathlib
 import uuid
 import weakref
 from collections.abc import AsyncGenerator, Callable
-from typing import Any
+from typing import Any, cast
 
 import psutil
 
@@ -28,7 +28,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._agents_server.service_generations import GenerationRegistry, service_types
 from agent_toolkit._agents_server.service_move_source import MoveSource
 from agent_toolkit._agents_server.service_projection import ProjectionHub, seed_from_previous
 from agent_toolkit._agents_server.service_registry import RegistryForwarder, restore_generation
@@ -81,7 +81,7 @@ class ServiceCoordinator(ServiceSessionControl):
         self.registrations = registrations
         self.registry = GenerationRegistry(directory)
         self.start_requests = StartRequests(directory, target["process"])
-        self.gate = service_turns.TurnGate(self.generation, target)
+        self.gate = service_turns.TurnGate(self.generation, cast("service_types.TurnTarget", target))
         self._ended: dict[str, tuple[int, str | None]] = {}
         self._ended_sdk_clients: dict[str, Any] = {}
         self._moving: dict[str, asyncio.Task[dict]] = {}
@@ -110,13 +110,13 @@ class ServiceCoordinator(ServiceSessionControl):
         self.managers.terminal_release = self._release_unheld_terminal
 
     def record_discovery(self) -> None:
-        self.registry.write_ready(self.target)
+        self.registry.write_ready(cast("service_types.ReadyTarget", self.target))
         self._discovery_written = True
 
     def registration_lost(self) -> bool:
         return self._discovery_written and self.registry.displaced(self.generation, self.target["process"])
 
-    async def publish(self) -> dict:
+    async def publish(self) -> service_types.PublishedGeneration:
         async with self._publish_lock:
             with (self.directory / "publish.lock").open("a+", encoding="utf-8") as handle:
                 await run_file_operation(file_lock.acquire_lock, handle)
@@ -165,7 +165,7 @@ class ServiceCoordinator(ServiceSessionControl):
                     finally:
                         file_lock.release_lock(handle)
 
-    async def _deferred(self, previous: dict, token: str, error: Exception) -> service_rpc.HandoverDeferred:
+    async def _deferred(self, previous: service_types.Peer, token: str, error: Exception) -> service_rpc.HandoverDeferred:
         """準備が成立しなかった旧世代へ取消を送り、受付を移していないことと次の操作を示す。  pyfltr: allow-comment
 
         公開前の準備では会話を移さないため、取消の成否によらず旧世代が受付と書き込みの所有を保つ。
@@ -195,7 +195,7 @@ class ServiceCoordinator(ServiceSessionControl):
             abort_acknowledged_for=(previous["generation"], previous["process"]) if abort_acknowledged else None,
         )
 
-    async def _commit(self, previous: dict, token: str) -> None:
+    async def _commit(self, previous: service_types.PublishedGeneration, token: str) -> None:
         """確定を再送し、応答を失った場合は今回の移転の確定記録で判断する。"""
         arguments = {"token": token, "current": self._current()}
         loop = asyncio.get_running_loop()
@@ -273,7 +273,7 @@ class ServiceCoordinator(ServiceSessionControl):
         current = self.registry.current()
         if current is not None and current["process"] == self.target["process"]:
             self.target["epoch"] = current["epoch"]
-        return current or self.target
+        return cast("dict", current or self.target)
 
     def _superseded(self) -> bool:
         return self._current()["epoch"] > self.target["epoch"]
@@ -635,7 +635,7 @@ class ServiceCoordinator(ServiceSessionControl):
             else:
                 await restore_generation(self.registry)
                 current = self._current()
-            await self.gate.observe_current(current)
+            await self.gate.observe_current(cast("service_types.TurnTarget", current))
         finally:
             aborting.cancel()
             # どの段が失敗しても後続の解除を続け、待機側を解くreleasedは全段の解除の後に立てる。
@@ -689,7 +689,7 @@ class ServiceCoordinator(ServiceSessionControl):
         current = self._current()
         if current["generation"] != self.generation and not self._updates and await self._reclaim_from_older(current):
             current = self._current()
-        await self.gate.observe_current(current)
+        await self.gate.observe_current(cast("service_types.TurnTarget", current))
         for identifier in tuple(self._pending_restores):
             if self._conversation(identifier) is None:
                 del self._pending_restores[identifier]

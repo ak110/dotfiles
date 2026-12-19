@@ -14,7 +14,13 @@ import traceback
 import uuid
 from typing import Any
 
-from agent_toolkit._agents_server import logging_config, service_forward_delivery, service_transport, service_wire
+from agent_toolkit._agents_server import (
+    logging_config,
+    service_forward_delivery,
+    service_transport,
+    service_types,
+    service_wire,
+)
 from agent_toolkit._common import plugin_environment, runtime_environment
 from agent_toolkit._common.next_action import with_next_action
 
@@ -22,7 +28,7 @@ _STALL_SECONDS = 10.0
 PROBE_SECONDS = 10.0
 
 
-def _probe(target: dict) -> str | None:
+def _probe(target: service_types.GenerationTarget) -> str | None:
     return service_forward_delivery.probe(target, PROBE_SECONDS)
 
 
@@ -156,7 +162,7 @@ class Forwarder:
         self.closed = False
         self.failure: Exception | None = None
         self.progress = 0
-        self.target: dict | None = None
+        self.target: service_types.GenerationTarget | None = None
         self.sent_at: dict[str | int, float] = {}
         self.delivery_deadlines: dict[str | int, service_forward_delivery.DeliveryDeadline] = {}
         self._peer_health = service_forward_delivery.PeerHealth()

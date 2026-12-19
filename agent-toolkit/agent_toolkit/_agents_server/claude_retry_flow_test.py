@@ -9,6 +9,7 @@ import json
 import math
 import pathlib
 import time
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
@@ -542,7 +543,7 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
             terminal_during_init_log: list[bool] = []
             original_public = claude._InitializationDiagnostic.public_async
 
-            async def inspect_during_init_log(self: Any) -> dict[str, Any]:
+            async def inspect_during_init_log(self: Any) -> Mapping[str, object]:
                 terminal_during_init_log.append(session.terminal)
                 return await original_public(self)
 

@@ -8,11 +8,11 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import time
-from typing import Any
+from typing import NotRequired, ReadOnly, cast
 
 lazy import psutil
 
-from agent_toolkit._agents_server import service_rpc, service_transport
+from agent_toolkit._agents_server import service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 
 _REQUEST_TIMEOUT = 5.0
@@ -37,7 +37,11 @@ class PruneReport:
         return "受付先でない管理サービスの世代: " + "、".join(parts)
 
 
-def _label(target: dict[str, Any]) -> str:
+class _PruneTarget(service_types.GenerationTarget):
+    version: NotRequired[ReadOnly[str | None]]
+
+
+def _label(target: _PruneTarget) -> str:
     return f"{target.get('version') or target['generation'][:8]}（pid {str(target['process']).split(':', 1)[0]}）"
 
 
@@ -51,9 +55,7 @@ def _service_processes() -> list[tuple[int, list[str]]]:
     return found
 
 
-def _unrecorded_processes(
-    directory: pathlib.Path, candidates: list[tuple[int, list[str]]] | None = None
-) -> list[dict[str, Any]]:
+def _unrecorded_processes(directory: pathlib.Path, candidates: list[tuple[int, list[str]]] | None = None) -> list[_PruneTarget]:
     """世代の記録や受付記録から外れても、同じ管理領域で動くサービス本体を起動形から見つける。  pyfltr: allow-comment"""
     found = []
     resolved = directory.resolve()
@@ -62,7 +64,7 @@ def _unrecorded_processes(
         try:
             if pathlib.Path(argv[-2]).resolve() != resolved:
                 continue
-            target = {
+            target: _PruneTarget = {
                 "generation": generation,
                 "endpoint": service_transport.endpoint(directory, generation),
                 "process": service_transport.process_identity(pid),
@@ -77,11 +79,11 @@ def _unrecorded_processes(
 
 def _targets(
     directory: pathlib.Path, registry: GenerationRegistry, candidates: list[tuple[int, list[str]]] | None = None
-) -> list[dict[str, Any]]:
+) -> list[_PruneTarget]:
     current = registry.current()
     entries = registry.generations()
     current_epoch = current["epoch"] if current is not None else None
-    targets: dict[str, dict[str, Any]] = {}
+    targets: dict[str, _PruneTarget] = {}
     for entry in entries.values():
         process = entry.get("process")
         if (
@@ -92,7 +94,7 @@ def _targets(
             or "endpoint" not in entry
         ):
             continue
-        targets[process] = entry
+        targets[process] = cast("_PruneTarget", entry)
     for found in _unrecorded_processes(directory, candidates):
         entry = entries.get(found["generation"])
         if found["process"] in targets or (current is not None and found["process"] == current["process"]):
@@ -106,7 +108,7 @@ def _targets(
     return list(targets.values())
 
 
-def _request_shutdown(target: dict[str, Any]) -> list[str] | str:
+def _request_shutdown(target: _PruneTarget) -> list[str] | str:
     try:
         result = service_rpc.request_sync(target, "request_retire", {}, timeout=_REQUEST_TIMEOUT)
     except RuntimeError as error:

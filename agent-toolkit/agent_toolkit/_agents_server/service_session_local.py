@@ -9,13 +9,22 @@ import logging
 import os
 import pathlib
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 from pydantic import TypeAdapter
 
 from agent_toolkit._agents_server import delegation_ownership as ownership
-from agent_toolkit._agents_server import launch_requests, manager_start, mcp_tools, plugin_root, service_rpc, shared_roots
+from agent_toolkit._agents_server import (
+    launch_requests,
+    manager_start,
+    manager_types,
+    mcp_tools,
+    plugin_root,
+    service_rpc,
+    service_types,
+    shared_roots,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import public_start_response
 from agent_toolkit._agents_server.service_force import (
@@ -35,7 +44,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     note_start_result,
     pre_start_failure,
 )
-from agent_toolkit._common import runtime_environment, session_launchers, session_registry
+from agent_toolkit._common import delivery_class, runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 from agent_toolkit._common.rejection import Check
 
@@ -57,7 +66,7 @@ _CALLER_SCOPE_FIELDS = (
 
 
 def _show_recorded_owner(
-    state_root: pathlib.Path, transfer: ownership.Transfer, owner: dict, queried: dict
+    state_root: pathlib.Path, transfer: ownership.Transfer, owner: service_types.ReadyTarget, queried: dict
 ) -> CallToolResult | None:
     resolution = session_registry.resolve(transfer.session_id, state_root=state_root, include_recorded_at=True)
     info = resolution.resume_info or resolution.handoff_info
@@ -112,7 +121,7 @@ def _with_caller_root(result: Any, caller: AgentsServerManager) -> Any:
 
 
 def _show_handoff(
-    result: Any, origin: Conversation, identifier: str, attempt: dict[str, Any] | None, registered: str | None = None
+    result: Any, origin: Conversation, identifier: str, attempt: service_types.StartRecord | None, registered: str | None = None
 ) -> Any:
     if not isinstance(result, CallToolResult) or result.is_error or result.structured_content is None:
         return result
@@ -144,8 +153,8 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
 
         def registration_lost(self) -> bool: ...
         async def call_tool(self, context: Any, params: CallToolRequestParams) -> Any: ...
-        async def _owner(self, identifier: str) -> dict | None: ...
-        async def _owns(self, owner: dict, parent: str, identifier: str) -> bool: ...
+        async def _owner(self, identifier: str) -> service_types.ReadyTarget | None: ...
+        async def _owns(self, owner: service_types.ReadyTarget, parent: str, identifier: str) -> bool: ...
         async def _check_handoff_send(self, parent: str, manager: AgentsServerManager, identifier: str) -> None: ...
 
     async def _handoff_owners(
@@ -310,7 +319,9 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         )
                     if not value.get("move_required"):
                         result = _with_caller_root(
-                            mcp_tools.relay_result(params.name, _RESULT.validate_python(value["result"]), owner, self.target),
+                            mcp_tools.relay_result(
+                                params.name, _RESULT.validate_python(value["result"]), dict(owner), self.target
+                            ),
                             caller_manager,
                         )
                         return (
@@ -334,10 +345,13 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                             ),
                         ) from error
                     if not moved.get("moved"):
-                        raise ActionableError(
+                        rejection = ActionableError(
                             Check.OWNER.explain("移譲可能な終了境界を待っています。新しい入力は未配送です"),
                             next_action="showで状態を確認し、現在の処理の終了後に同じ入力を送る",
                         )
+                        if params.name == "send_message":
+                            delivery_class.annotate(delivery_class.mark(rejection, delivery_class.RESENDABLE))
+                        raise rejection
                     return await self._call_local(context, params, caller, transfer=transfer)
             send_epoch = None
             if params.name == "send_message" and isinstance(identifier, str) and session_launchers.valid_launcher(identifier):
@@ -453,7 +467,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
 
                     await self._recheck_send_epoch(identifier, send_epoch)
 
-                    handoff_record: dict[str, Any] = {}
+                    handoff_record: service_types.StartRecord | None = None
                     handoff_claimed = False
                     handoff_finished = False
 
@@ -502,33 +516,33 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                             handoff_record["candidate"] = candidate.session_id
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
-                    async def finish_handoff(response: dict[str, Any]) -> None:
-                        nonlocal handoff_finished
+                    async def finish_handoff(response: manager_types.HandoffOutcome) -> None:
+                        nonlocal handoff_finished, handoff_record
                         assert isinstance(predecessor, str) and handoff_record
-                        published = response["status"] in {"running", "completed"}
-                        if published or response["status"] == "failed":
+                        published = response if manager_types.published(response) else None
+                        if published is not None or response["status"] == "failed":
                             await run_file_operation(
                                 session_registry.finish_handoff,
                                 predecessor,
-                                response["session_id"] if published else None,
+                                published["session_id"] if published is not None else None,
                                 state_root=state_root,
                             )
                             handoff_finished = True
-                        if published:
-                            successor = response["session_id"]
+                        if published is not None:
+                            successor = published["session_id"]
                             origin.started_children.add(successor)
                             self.managers.publish_handoff_children(origin, predecessor, successor, prepared)
-                            handoff_record["result"] = {
-                                **public_start_response(response),
-                                "cwd": response["cwd"],
-                                "model_type": response["model_type"],
+                            result_data: service_types.StartResult = {
+                                **cast("service_types.StartResult", public_start_response(response)),
+                                "cwd": published["cwd"],
+                                "model_type": published["model_type"],
                             }
+                            handoff_record = service_types.started(handoff_record, result_data)
                         elif response["status"] == "failed":
-                            handoff_record["diagnostics"] = handoff_failure_diagnostics(response)
+                            handoff_record = service_types.failed(handoff_record, handoff_failure_diagnostics(response))
                         else:
                             return
                         handoff_record.pop("candidate", None)
-                        handoff_record["state"] = "started" if published else "failed"
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
                     resolved_documents: list[pathlib.Path] = []
@@ -590,7 +604,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         return result
                     finally:
                         if handoff_record and isinstance(predecessor, str) and handoff_record["state"] == "pending":
-                            handoff_record["state"] = "unknown"
+                            handoff_record = service_types.unknown(handoff_record)
                             await self.start_requests.update_handoff(predecessor, handoff_record)
                         if handoff_claimed and not handoff_finished and isinstance(predecessor, str):
                             await run_file_operation(session_registry.finish_handoff, predecessor, None, state_root=state_root)

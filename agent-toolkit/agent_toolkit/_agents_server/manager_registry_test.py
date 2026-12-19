@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import pathlib
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -453,7 +454,7 @@ async def test_four_observation_paths_share_the_same_activity_projection(
 
         threshold = state.STALL_NOTICE_SECONDS
 
-        def _stalled(payload: dict[str, Any]) -> bool:
+        def _stalled(payload: Mapping[str, Any]) -> bool:
             return cast(float, payload["seconds_since_activity"]) >= threshold
 
         flags = [

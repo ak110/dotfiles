@@ -6,9 +6,10 @@ import inspect
 import math
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 # JSONの組み込み型と許可したSDK型だけを受理し、同名の派生型を混ぜない。
+from agent_toolkit._agents_server import service_types
 from agent_toolkit._common.rejection import Check
 
 
@@ -16,11 +17,29 @@ class ResourceCallNotStarted(PermissionError):
     pass
 
 
+class _Event(TypedDict):
+    sequence: int
+    payload: object
+
+
+class _Resource(TypedDict):
+    owner: str
+    operations: dict[str, Callable[..., Awaitable[Any]]]
+    lock: asyncio.Lock
+    condition: asyncio.Condition
+    events: list[_Event]
+    sequence: int
+    released: bool
+    moving: bool
+    closing: bool
+    inflight: int
+
+
 class ResourceBroker:
     def __init__(self, origin_generation: str, *, owner_identity: str | None = None) -> None:
         self.origin_generation = origin_generation
         self.owner_identity = owner_identity or origin_generation
-        self._resources: dict[str, dict[str, Any]] = {}
+        self._resources: dict[str, _Resource] = {}
         self._event_limit = 256
         self.emitted_events = 0
 
@@ -42,7 +61,7 @@ class ResourceBroker:
         }
         return identifier
 
-    def _owned(self, resource: dict[str, Any], owner: str) -> None:
+    def _owned(self, resource: _Resource, owner: str) -> None:
         if resource["owner"] != owner:
             raise PermissionError(Check.OWNER.explain("資源の制御所有世代が一致しません"))
 
@@ -217,7 +236,7 @@ class DataclassCodec:
     def _field_names(self, cls: type) -> tuple[str, ...]:
         return tuple(field.name for field in dataclasses.fields(cast(Any, cls)))
 
-    def encode(self, value: Any) -> Any:
+    def encode(self, value: Any) -> service_types.Encoded:
         if type(value) in self._names:
             return {
                 "kind": "dataclass",

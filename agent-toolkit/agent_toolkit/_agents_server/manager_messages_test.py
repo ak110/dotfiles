@@ -10,7 +10,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, plugin_root, result_projection, state
+from agent_toolkit._agents_server import launch_requests, plugin_root, result_projection, result_types, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import review_table
@@ -301,7 +301,7 @@ async def test_stopped_review_session_previous_result_guides_review_findings(
 @pytest.mark.parametrize("label", ["add-wi", "lane-01-exec-review", "lane-01-reader-fit-review"])
 @pytest.mark.parametrize("status", ["completed", "failed", "interrupted"])
 async def test_send_message_previous_and_stopped_results_relay_improvements(
-    engine: str, label: str, status: str, tmp_path: pathlib.Path
+    engine: str, label: str, status: result_types.ResumeStatus, tmp_path: pathlib.Path
 ) -> None:
     async with _manager_with_fake(engine, "reply_started") as (manager, _):
         message = "完了\n  気付いた改善点: 再読した\n気付いた改善点: 反復した"

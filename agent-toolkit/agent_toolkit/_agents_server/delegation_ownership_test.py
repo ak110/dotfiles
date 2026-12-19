@@ -29,6 +29,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.manager import AgentsServerManager
+from agent_toolkit._agents_server.manager_send import ManagerSend
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._common import (
     registry_index,
@@ -346,7 +347,7 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
         delivered.append(prompt)
         return {"delivery": "steered", "label": "", "root_session_id": "middle"}
 
-    monkeypatch.setattr(AgentsServerManager, "send_message", send)
+    monkeypatch.setattr(ManagerSend, "send_message", send)
 
     async def call(conversation, name, **arguments):
         with runtime_environment.bind(conversation.caller):

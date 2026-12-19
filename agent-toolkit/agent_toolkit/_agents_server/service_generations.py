@@ -8,16 +8,16 @@ import os
 import pathlib
 import time
 from contextlib import AbstractContextManager
-from typing import Any
+from typing import Literal, cast
 
-from agent_toolkit._agents_server import service_transport
+from agent_toolkit._agents_server import service_transport, service_types
 from agent_toolkit._common import agents_generation_index
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import service_load
 
 
-def _allowed_reader(data: dict[str, Any], version: str) -> bool:
+def _allowed_reader(data: service_types.GenerationIndex, version: str) -> bool:
     minimum = data.get("repository_reader_minimum")
     return minimum is None or agents_generation_index.version_tuple(version) >= tuple(minimum)
 
@@ -38,10 +38,18 @@ class GenerationRegistry:
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
 
-    def _locked(self, *, write: bool = True) -> AbstractContextManager[dict[str, Any]]:
-        return agents_generation_index.locked_index(self.directory, write=write)
+    def _locked(self, *, write: bool = True) -> AbstractContextManager[service_types.GenerationIndex]:
+        return cast(
+            "AbstractContextManager[service_types.GenerationIndex]",
+            agents_generation_index.locked_index(self.directory, write=write),
+        )
 
-    def _record_acceptance_change(self, cause: str, before: dict[str, Any] | None, after: dict[str, Any]) -> None:
+    def _record_acceptance_change(
+        self,
+        cause: Literal["publish", "restore_after_exit"],
+        before: service_types.PublishedGeneration | None,
+        after: service_types.PublishedGeneration,
+    ) -> None:
         if before is not None and before["process"] == after["process"] and before["generation"] == after["generation"]:
             return
         old = "-" if before is None else f"{before['generation']}/{before['process']}/{before['epoch']}"
@@ -51,7 +59,7 @@ class GenerationRegistry:
                 f"service_acceptance at={time.time():.3f} cause={cause} actor_pid={os.getpid()} old={old} new={new}\n".encode()
             )
 
-    def write_ready(self, target: dict[str, Any]) -> None:
+    def write_ready(self, target: service_types.GenerationTarget) -> None:
         generation = target["generation"]
         path = self.directory / f"{generation}.json"
         with self._locked(write=False) as data:
@@ -60,7 +68,7 @@ class GenerationRegistry:
             _require_generation_owner(generation, target["process"], _ready_process(path))
             atomic_write(path, json.dumps(target))
 
-    def read_ready(self, generation: str) -> dict[str, Any] | None:
+    def read_ready(self, generation: str) -> service_types.GenerationTarget | None:
         """readyを置換・削除と同じ排他の内側で読む。記録が無ければNoneを返す。  pyfltr: allow-comment
 
         読めない（PermissionError）時は記録の不在とせずに送出し、読み直すかを呼出側に任せる。
@@ -88,13 +96,15 @@ class GenerationRegistry:
             # pyfltr: allow-comment 未公開の正当な起動は、自分の受付記録を持つが、世代の記録にまだ反映されていない。
             return _ready_process(self.directory / f"{generation}.json") != process
 
-    def reserve(self, generation: str, root: pathlib.Path, version: str, *, for_update: bool = False) -> dict[str, Any]:
+    def reserve(
+        self, generation: str, root: pathlib.Path, version: str, *, for_update: bool = False
+    ) -> service_types.GenerationEntry:
         with self._locked() as data:
             entries = data["generations"]
             current = entries.get(data["current"])
             if not _allowed_reader(data, version):
                 if not for_update and current is not None and _allowed_reader(data, current["version"]):
-                    return dict(current)
+                    return current.copy()
                 raise ValueError(
                     Check.DATA.explain(
                         "設定の移行後は旧バージョンの管理サービスを起動できません。新しいバージョンから再接続してください"
@@ -105,8 +115,8 @@ class GenerationRegistry:
             if for_update and accepted > requested:
                 raise ValueError(Check.DATA.explain(f"現在の受付より古い版は公開できません: generation={generation}"))
             if generation not in entries:
-                if accepted > requested:
-                    return dict(current)
+                if current is not None and accepted > requested:
+                    return current.copy()
                 entries[generation] = {
                     "generation": generation,
                     "epoch": data["next_epoch"],
@@ -125,9 +135,9 @@ class GenerationRegistry:
                     # pyfltr: allow-comment 公開延期後の再試行で、古い予約順だけを理由に指定版が選ばれないのを防ぐ。
                     entry["epoch"] = data["next_epoch"]
                     data["next_epoch"] += 1
-                    return dict(entry)
-                return dict(current)
-            return dict(entry)
+                    return entry.copy()
+                return current.copy()
+            return entry.copy()
 
     def publish(
         self,
@@ -137,7 +147,7 @@ class GenerationRegistry:
         process: str,
         server_instance: str | None = None,
         root: pathlib.Path | None = None,
-    ) -> dict[str, Any]:
+    ) -> service_types.PublishedGeneration:
         with self._locked() as data:
             entries = data["generations"]
             entry = entries[generation]
@@ -146,7 +156,7 @@ class GenerationRegistry:
             _require_generation_owner(generation, process, entry.get("process"))
             _require_generation_owner(generation, process, _ready_process(self.directory / f"{generation}.json"))
             previous = entries.get(data["current"])
-            before = None if previous is None else dict(previous)
+            before = None if previous is None else cast("service_types.PublishedGeneration", previous.copy())
             if entry.get("process") != process:
                 entry.pop("handover_source", None)
                 entry.pop("handover_confirmed", None)
@@ -162,7 +172,7 @@ class GenerationRegistry:
                     entry.pop("handover_confirmed", None)
                 data["current"] = generation
                 current = entry
-            after = dict(current)
+            after = cast("service_types.PublishedGeneration", current.copy())
         self._record_acceptance_change("publish", before, after)
         return after
 
@@ -188,7 +198,7 @@ class GenerationRegistry:
             if current is not None and current.get("handover_source") == [generation, process]:
                 current["handover_confirmed"] = True
 
-    def handover_confirmed(self, target: dict, previous: dict) -> bool:
+    def handover_confirmed(self, target: service_types.GenerationTarget, previous: service_types.GenerationTarget) -> bool:
         """今回の受付先と移転元の起動単位が両方一致する確定記録だけを使う。"""
         with self._locked(write=False) as data:
             entry = data["generations"].get(target["generation"], {})
@@ -198,11 +208,11 @@ class GenerationRegistry:
                 and entry.get("handover_confirmed") is True
             )
 
-    def current(self) -> dict[str, Any] | None:
+    def current(self) -> service_types.PublishedGeneration | None:
         """現行受付先を読み、接続先の生存・認証は通信境界で確かめる。"""
-        return agents_generation_index.current_generation(self.directory)
+        return cast("service_types.PublishedGeneration | None", agents_generation_index.current_generation(self.directory))
 
-    def restore(self) -> dict[str, Any] | None:
+    def restore(self) -> service_types.PublishedGeneration | None:
         """受付先のプロセスが終了していれば、復帰できる世代へ受付を戻し、戻した後の受付先を返す。  pyfltr: allow-comment
 
         復帰できる世代は、生存し、ready・非退役で、設定を読める版の世代に限り、そのうちepoch最大の世代を選ぶ。
@@ -224,7 +234,7 @@ class GenerationRegistry:
             entries = data["generations"]
             exited = entries.get(data["current"])
             if exited is None or service_transport.process_alive(exited["process"]):
-                return dict(exited) if exited is not None else None
+                return cast("service_types.PublishedGeneration", exited.copy()) if exited is not None else None
             survivors = [
                 entry
                 for entry in entries.values()
@@ -235,9 +245,9 @@ class GenerationRegistry:
                 and service_transport.process_alive(entry["process"])
             ]
             if not survivors:
-                return dict(exited)
+                return cast("service_types.PublishedGeneration", exited.copy())
             survivor = max(survivors, key=lambda entry: entry["epoch"])
-            before = dict(exited)
+            before = cast("service_types.PublishedGeneration", exited.copy())
             released = exited["epoch"]
             for entry in entries.values():
                 if entry["epoch"] > released:
@@ -246,15 +256,15 @@ class GenerationRegistry:
             data["next_epoch"] += 1
             exited["ready"] = False
             data["current"] = survivor["generation"]
-            after = dict(survivor)
+            after = cast("service_types.PublishedGeneration", survivor.copy())
         self._record_acceptance_change("restore_after_exit", before, after)
         return after
 
-    def generations(self) -> dict[str, dict[str, Any]]:
+    def generations(self) -> dict[str, service_types.GenerationEntry]:
         with self._locked(write=False) as data:
-            return {name: dict(entry) for name, entry in data["generations"].items()}
+            return {name: entry.copy() for name, entry in data["generations"].items()}
 
-    def withdraw_idle(self, target: dict, source: pathlib.Path) -> None:
+    def withdraw_idle(self, target: service_types.GenerationTarget, source: pathlib.Path) -> None:
         with self._locked() as data:
             current = data["generations"].get(data["current"])
             if (

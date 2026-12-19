@@ -15,7 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools, state
+from agent_toolkit._agents_server import manager_send, mcp_tools, state
 from agent_toolkit._testing.agents_server_support import (
     _manager_with_fake,
     _observed_input_params,
@@ -199,7 +199,7 @@ async def test_public_timeout_description_matches_effective_wait(
         manager.sessions[session.session_id] = session
         async with session.turn_control_lock:
             with monkeypatch.context() as scoped:
-                scoped.setattr(server_manager, "asyncio", proxy)
+                scoped.setattr(manager_send if operation == "send_message" else server_manager, "asyncio", proxy)
                 with pytest.raises(ToolError, match="timed out"):
                     await mcp_tools.mcp.call_tool(
                         operation,

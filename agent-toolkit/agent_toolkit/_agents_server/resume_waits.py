@@ -7,7 +7,7 @@ import dataclasses
 import logging
 import time
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import (
     api_credits,
@@ -277,11 +277,20 @@ def clear_usage_limit_wait(session: SessionState) -> None:
         session.clear_hold()
 
 
-def _connection_failure_fields(session: SessionState) -> dict[str, Any]:
+class ConnectionFailureFields(TypedDict):
+    connectionFailures: dict[str, str]
+    connectionDetails: dict[str, dict[str, Any]]
+
+
+def _connection_failure_fields(session: SessionState) -> ConnectionFailureFields:
     return {
         "connectionFailures": dict(session.claude_connection_failures),
         quota_failure.CONNECTION_DETAILS_KEY: dict(session.claude_connection_failure_details),
     }
+
+
+def _default_role(session: SessionState) -> Literal["orchestrator", "delegate"]:
+    return "orchestrator" if session.model_type == "cli" else "delegate"
 
 
 def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> bool:
@@ -312,8 +321,10 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         clear_usage_limit_wait(session)
         return False
     original_error = result.get("error")
-    role = session.claude_role or ("orchestrator" if session.model_type == "cli" else "delegate")
-    reason = "authentication" if auth_error else "api_credits" if credit_error else "usage_limit"
+    role = session.claude_role or _default_role(session)
+    reason: quota_failure.ConnectionReason = (
+        "authentication" if auth_error else "api_credits" if credit_error else "usage_limit"
+    )
     if current == "credits" and credit_shortage:
         # 同じプロセスで後から起動する委譲先がクレジットで同じ失敗を繰り返さないよう、観測を一定時間共有する。
         api_credits.record_shortage("claude", source=session.claude_credit_source)
@@ -348,7 +359,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         and current != "inherit"
     )
     wait_for_subscription = reason == "usage_limit" and current in {"subscription", "inherit"}
-    session.claude_connection_failure_details[current] = _connection_detail(reason, limit, original_error)
+    session.claude_connection_failure_details[current] = dict(_connection_detail(reason, limit, original_error))
     payg_reason = next((message for message in choices.diagnostics if message.startswith("payg:")), None)
     if (
         role == "delegate"
@@ -433,13 +444,23 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     return True
 
 
-def _connection_detail(reason: str, limit: claude_usage_limit.UsageLimitState | None, error: Any) -> dict[str, Any]:
+class ConnectionDetail(TypedDict):
+    reason: quota_failure.ConnectionReason
+    waits: bool
+    apiErrorStatus: NotRequired[int]
+    limitType: NotRequired[str | None]
+    resetsAt: NotRequired[str | None]
+
+
+def _connection_detail(
+    reason: quota_failure.ConnectionReason, limit: claude_usage_limit.UsageLimitState | None, error: Any
+) -> ConnectionDetail:
     """接続ごとの拒否の判定を、失敗の時点で確定する。本文は含めない。
 
     待機の対象を拒否時に判定し、スーパーバイザーへ渡す。
     pyfltr: allow-comment
     """
-    detail: dict[str, Any] = {"reason": reason, "waits": False}
+    detail: ConnectionDetail = {"reason": reason, "waits": False}
     status = error.get("apiErrorStatus") if isinstance(error, dict) else None
     if isinstance(status, int) and not isinstance(status, bool):
         detail["apiErrorStatus"] = status

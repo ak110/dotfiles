@@ -5,9 +5,10 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from agent_toolkit._agents_server import service_transport, service_wire
+from agent_toolkit._agents_server import service_transport, service_types, service_wire
 from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._agents_server.session_errors import DelegateBackendError
@@ -84,7 +85,7 @@ def _result(response: service_wire.RpcReply) -> Any:
     return response["result"]
 
 
-def request_sync(target: dict[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270) -> Any:
+def request_sync(target: Mapping[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270) -> Any:
     """同期の登録処理を現行writerへ渡し、応答喪失後の変更を再送しない。"""
     with service_transport.connect(target["endpoint"], target["process"]) as peer:
         service_transport.send(peer, service_wire.rpc_request(operation, arguments))
@@ -95,7 +96,7 @@ def request_sync(target: dict[str, Any], operation: str, arguments: dict[str, An
 
 
 async def request(
-    target: dict[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270, mark_unsent: bool = False
+    target: Mapping[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270, mark_unsent: bool = False
 ) -> Any:
     with contextlib.ExitStack() as stack:
         try:
@@ -116,7 +117,7 @@ async def request(
     return _result(response)
 
 
-async def forward_tool_call(target: dict, operation: str, params: CallToolRequestParams, arguments: dict) -> Any:
+async def forward_tool_call(target: Mapping[str, Any], operation: str, params: CallToolRequestParams, arguments: dict) -> Any:
     mutation = params.name in {"send_message", "kill"} or operation == "recover_owner"
     try:
         return await request(
@@ -143,6 +144,6 @@ async def forward_tool_call(target: dict, operation: str, params: CallToolReques
         ) from error
 
 
-def discovery(directory: pathlib.Path, generation: str) -> dict[str, Any]:
+def discovery(directory: pathlib.Path, generation: str) -> service_types.ReadyTarget:
     """元世代の接続記録を読む。requestの認証で、実際の相手が記録の世代と一致するか確かめる。"""
     return json.loads((directory / f"{generation}.json").read_text(encoding="utf-8"))

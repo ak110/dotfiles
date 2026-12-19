@@ -18,7 +18,7 @@ import json
 import pathlib
 import subprocess
 import sys
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import orchestrator
@@ -103,7 +103,7 @@ class AgentsServer:
     """agents_serverの層の部品。`_atk`からimportできないため、起動層（`atk.py`）が渡す。  pyfltr: allow-comment"""
 
     ensure: Callable[[CallerContext], object]
-    journal: Callable[[str], Iterable[dict[str, Any]]]
+    journal: Callable[[str], Iterable[Mapping[str, Any]]]
     delivery: Callable[[str, str, str], dict[str, str] | None]
     scope: Callable[[CallerContext], str]
     """呼出元が今つながる管理領域の値（通常領域は`service_distribution.NORMAL_SCOPE`）。  pyfltr: allow-comment"""

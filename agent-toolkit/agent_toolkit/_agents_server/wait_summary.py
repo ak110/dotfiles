@@ -12,7 +12,7 @@ import json
 import pathlib
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from agent_toolkit._atk import output_file
 from agent_toolkit._common import session_registry
@@ -244,13 +244,20 @@ def _unfinished_wait_count(error: object) -> int | None:
     )
 
 
-def interrupted_targets_text(interrupted_sessions: list[dict[str, Any]]) -> str:
+class InterruptedTarget(TypedDict):
+    session_id: str
+    turn_seq: int
+    interruptionReason: session_registry.InterruptionReason
+    diagnostics: Mapping[str, object]
+
+
+def interrupted_targets_text(interrupted_sessions: list[InterruptedTarget]) -> str:
     return "中断で終了した待機対象: interrupted_sessions=" + json.dumps(interrupted_sessions, ensure_ascii=False)
 
 
 def interrupted_target(
     session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None
-) -> dict[str, Any] | None:
+) -> InterruptedTarget | None:
     error = result_projection.resolution_interruption_error(resolution, state_root=state_root)
     if error is None:
         return None

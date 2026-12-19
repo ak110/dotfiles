@@ -6,13 +6,16 @@ import contextlib
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import logging
+import pathlib
 import re
+import traceback
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     claude_mcp,
     configured_model,
+    engine_types,
     launch_requests,
     result_contract,
     result_projection,
@@ -146,9 +149,11 @@ class ClaudeTurns(ClaudeRuntime):
             session.api_error = None
             session.usage_limit = None
 
-        if session.effort_resume_turn != session.turn_seq and result_contract.hold_invalid_result(session, result):
+        if session.effort_resume_turn != session.turn_seq and result_contract.hold_invalid_result(
+            session, cast(dict[str, Any], result)
+        ):
             return
-        if resume_waits.begin_usage_limit_wait(session, result):
+        if resume_waits.begin_usage_limit_wait(session, cast(dict[str, Any], result)):
             return
         # 自動再開したturnもバックグラウンドタスクを残して待機を表明し得るため、`origin`によらず保留を判定する。
         # 完了通知は`ResultMessage`より前にも届く。Stop hookの実行中にバックグラウンドタスクが終わると、
@@ -159,7 +164,7 @@ class ClaudeTurns(ClaudeRuntime):
         # 「agent-toolkit/agent_toolkit/_agents_server/claude.py：結果の保留とturn状態の報告：2026年10月4日」
         if resume_waits.has_pending_auto_resume_targets(session):
             self._log_turn_state_fallback(session)
-            resume_waits.begin_auto_resume_wait(session, result)
+            resume_waits.begin_auto_resume_wait(session, cast(dict[str, Any], result))
             session.touch()
         else:
             self._log_turn_state_fallback(session)
@@ -337,7 +342,7 @@ class ClaudeTurns(ClaudeRuntime):
         return aiter(client.receive_messages()) if kind == "reply" and iterator is None else iterator
 
     @staticmethod
-    def _result_values(session: SessionState, message: Any) -> dict[str, Any]:
+    def _result_values(session: SessionState, message: Any) -> engine_types.TurnResult:
         terminal_reason = getattr(message, "terminal_reason", None)
         if terminal_reason in {"aborted_streaming", "aborted_tools"}:
             status = "interrupted"
@@ -374,7 +379,7 @@ class ClaudeTurns(ClaudeRuntime):
         return {"status": status, "agent_message": agent_message, "error": error}
 
     @staticmethod
-    def _finalize_turn(session: SessionState, result: dict[str, Any]) -> None:
+    def _finalize_turn(session: SessionState, result: engine_types.TurnResult) -> None:
         session.clear_hold()
         session.status = result["status"]
         session.agent_message = result["agent_message"]
@@ -425,6 +430,12 @@ class ClaudeTurns(ClaudeRuntime):
                 childPid=diagnostic.child_pid,
                 debugFile=diagnostic.debug_file,
             )
+            if isinstance(error, KeyError):
+                locations = [
+                    f"{pathlib.Path(frame.f_code.co_filename).name}:{frame.f_code.co_name}:{line}"
+                    for frame, line in traceback.walk_tb(error.__traceback__)
+                ]
+                _LOG.error("claude_key_error_trace frames=%s", " > ".join(locations))
             _LOG.error(
                 "claude_session_failure session_id=%s engine=%s model=%s child_pid=%s debug_file=%s error=%s stderr=%s",
                 session.session_id,
@@ -432,7 +443,7 @@ class ClaudeTurns(ClaudeRuntime):
                 session.model,
                 diagnostic.child_pid,
                 diagnostic.debug_file,
-                f"{type(error).__name__}: {error}",
+                "KeyError" if isinstance(error, KeyError) else f"{type(error).__name__}: {error}",
                 stderr,
             )
         cls._finalize_turn(

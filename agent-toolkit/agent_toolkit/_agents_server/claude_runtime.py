@@ -85,6 +85,7 @@ class ClaudeRuntime:
         self._channels: dict[str, _CommandChannel] = {}
         self._reply_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._sdk_clients: dict[str, Any] = {}
+        self._unassigned_clients: dict[int, Any] = {}
 
         self._disconnects: set[asyncio.Task[None]] = set()
         self._residual_processes: dict[str, list[psutil.Process]] = {}

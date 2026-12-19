@@ -1,11 +1,12 @@
 import asyncio
 import threading
 import uuid
+from typing import TYPE_CHECKING
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import manager_start, service_start_requests, session_errors, session_handoff
+from agent_toolkit._agents_server import manager_start, service_start_requests, service_types, session_errors, session_handoff
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
@@ -57,9 +58,7 @@ async def test_explicit_failed_token_authorizes_exactly_one_new_attempt(tmp_path
     record = await first.reserve_handoff("owner", predecessor, str(tmp_path))
     with pytest.raises(ActionableError, match="受付済み"):
         await second.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=first_id)
-    await first.update_handoff(
-        predecessor, {**record, "state": "failed", "diagnostics": [service_start_requests.HANDOFF_FAILED]}
-    )
+    await first.update_handoff(predecessor, service_types.failed(record, [service_start_requests.HANDOFF_FAILED]))
     outcomes = await asyncio.gather(
         first.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=first_id),
         second.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=first_id),
@@ -79,9 +78,7 @@ async def test_explicit_failed_token_authorizes_exactly_one_new_attempt(tmp_path
 
     assert await status(first_id) == "failed"
     assert await status(second_id) == "pending"
-    await second.update_handoff(
-        predecessor, {**retry, "state": "failed", "diagnostics": [service_start_requests.HANDOFF_FAILED]}
-    )
+    await second.update_handoff(predecessor, service_types.failed(retry, [service_start_requests.HANDOFF_FAILED]))
     with pytest.raises(ActionableError, match="受付済み"):
         await second.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=first_id)
     assert await status(second_id) == "failed"
@@ -122,9 +119,9 @@ async def test_handoff_submit_accepts_only_an_additional_instruction(tmp_path, m
     async def start(params):
         received.append(params.arguments)
         record = await requests.reserve_handoff("owner", "old-session", str(tmp_path))
-        result = {"session_id": "new-session", "status": "running"}
-        await requests.update_handoff("old-session", {**record, "state": "started", "result": result})
-        return CallToolResult(content=[], structured_content=result)
+        result: service_types.StartResult = {"session_id": "new-session", "status": "running"}
+        await requests.update_handoff("old-session", service_types.started(record, result))
+        return CallToolResult(content=[], structured_content=dict(result))
 
     if not accepted:
         with pytest.raises(ActionableError, match="handoff_from"):
@@ -154,9 +151,9 @@ async def test_handoff_submit_answers_once_the_record_is_reserved_and_the_launch
         starts += 1
         record = await requests.reserve_handoff("owner", "old-session", str(tmp_path))
         await release.wait()
-        result = {"session_id": "new-session", "status": "running"}
-        await requests.update_handoff("old-session", {**record, "state": "started", "result": result})
-        return CallToolResult(content=[], structured_content=result)
+        result: service_types.StartResult = {"session_id": "new-session", "status": "running"}
+        await requests.update_handoff("old-session", service_types.started(record, result))
+        return CallToolResult(content=[], structured_content=dict(result))
 
     async def state():
         query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
@@ -193,17 +190,17 @@ async def test_handoff_submit_answers_before_the_predecessor_conversation_is_ext
         predecessor = started["session_id"]
         _complete(manager.sessions[predecessor], message="残作業")
         requests = service_start_requests.StartRequests(tmp_path / "server", "live")
-        record: dict = {}
+        record: service_types.Pending
 
         async def reserve(cwd):
-            record.update(await requests.reserve_handoff("owner", predecessor, cwd))
+            nonlocal record
+            record = await requests.reserve_handoff("owner", predecessor, cwd)
 
         async def finish(response):
             if response["status"] == "failed":
-                failed = {**record, "state": "failed"}
-                failed["diagnostics"] = service_start_requests.handoff_failure_diagnostics(response)
+                failed = service_types.failed(record, service_start_requests.handoff_failure_diagnostics(response))
             else:
-                failed = {**record, "state": "started", "result": {"session_id": response["session_id"]}}
+                failed = service_types.started(record, {"session_id": response["session_id"]})
             await requests.update_handoff(predecessor, failed)
 
         async def start(params):
@@ -368,7 +365,7 @@ async def test_successor_of_a_handed_off_launcher_may_hand_off_its_children(tmp_
     async def start(predecessor: str, successor: str) -> None:
         record = await requests.reserve_handoff("root", predecessor, str(tmp_path))
         await requests.update_handoff(
-            predecessor, {**record, "state": "started", "result": {"session_id": successor, "status": "running"}}
+            predecessor, service_types.started(record, {"session_id": successor, "status": "running"})
         )
 
     assert not await requests.succeeds(first, second)
@@ -378,13 +375,13 @@ async def test_successor_of_a_handed_off_launcher_may_hand_off_its_children(tmp_
     assert not await requests.succeeds(None, second)
 
     failed = await requests.reserve_handoff("root", second, str(tmp_path))
-    await requests.update_handoff(second, {**failed, "state": "failed"})
+    await requests.update_handoff(second, service_types.failed(failed, []))
     assert not await requests.succeeds(first, third)
     retried = await requests.reserve_handoff(
         "root", second, str(tmp_path), retry_failed=requests.handoff_id(second, failed.get("attempt", 1))
     )
     assert not await requests.succeeds(first, third)
-    await requests.update_handoff(second, {**retried, "state": "started", "result": {"session_id": third, "status": "running"}})
+    await requests.update_handoff(second, service_types.started(retried, {"session_id": third, "status": "running"}))
     assert await requests.succeeds(first, third)
 
     await start(third, first)
@@ -524,3 +521,15 @@ async def test_start_failure_keeps_the_reason_and_fails_only_before_creation(
         await requests.close()
     assert result["request_status"] == expected_state
     assert result["diagnostics"][0].startswith(expected_diagnostic)
+
+
+if TYPE_CHECKING:
+
+    def _check_start_record(attempt: service_types.Pending) -> None:
+        service_types.started(attempt, {"session_id": "successor"})
+        service_types.failed(attempt, ["error"])
+        service_types.unknown(attempt)
+        service_types.Failed(owner="parent", digest="handoff", process="p", cwd=".", state="failed")  # ty: ignore[missing-typed-dict-key]
+        attempt["state"] = "unexpected"  # ty: ignore[invalid-assignment]
+        service_types.GenerationTarget(generation="g", endpoint="e", process="p")
+        service_types.GenerationTarget(generation="g", endpoint="e")  # ty: ignore[missing-typed-dict-key]

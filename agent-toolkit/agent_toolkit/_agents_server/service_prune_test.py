@@ -7,7 +7,13 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import service_prune, service_rpc, service_shutdown_order_test, service_transport
+from agent_toolkit._agents_server import (
+    service_prune,
+    service_rpc,
+    service_shutdown_order_test,
+    service_transport,
+    service_types,
+)
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index
 from agent_toolkit._testing import service_lifetime
@@ -62,7 +68,7 @@ def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
         overwriter.wait()
 
 
-def service_forward_start(caller: Any, source: pathlib.Path) -> dict[str, Any]:
+def service_forward_start(caller: Any, source: pathlib.Path) -> service_types.GenerationTarget:
     from agent_toolkit._agents_server import service_forward
 
     return service_forward.ensure_service(caller, source)

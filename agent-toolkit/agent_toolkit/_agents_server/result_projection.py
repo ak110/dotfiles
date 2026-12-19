@@ -6,7 +6,7 @@ import logging
 import pathlib
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import logging_config, turn_state
 from agent_toolkit._common import runtime_inserted, session_registry
@@ -301,13 +301,47 @@ API_ERROR_USAGE_LIMIT_KEYS = ("limit_type", "resets_at", "connection_failures", 
 API_ERROR_PUBLIC_KEYS = ("type", "http_status", "elapsed_seconds", "retry_at", *API_ERROR_USAGE_LIMIT_KEYS)
 
 
+class ApiError(TypedDict):
+    type: object
+    http_status: object
+    elapsed_seconds: int
+    limit_type: NotRequired[object]
+    resets_at: NotRequired[object]
+    connection_failures: NotRequired[object]
+    payg_reason: NotRequired[object]
+    retry_at: NotRequired[object]
+
+
+class Activity(TypedDict, total=False):
+    seconds_since_activity: int
+    api_error: NotRequired[ApiError]
+
+
+class Interruption(TypedDict):
+    heldRepliesNotDelivered: NotRequired[object]
+    heldRepliesMessage: NotRequired[object]
+    message: str
+    interruptionReason: session_registry.InterruptionReason
+    diagnostics: logging_config.DiagnosticReference
+
+
+class InterruptedTurn(TypedDict):
+    turn_seq: int
+    interruptionReason: session_registry.InterruptionReason
+    diagnostics: Mapping[str, object]
+
+
+class ErrorField(TypedDict):
+    error: NotRequired[object]
+
+
 def activity_projection(
     *,
     updated_at: str | None,
     output_updated_at: str | None,
     started_at: str | None,
     api_error: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> Activity:
     """最後の活動からの経過とAPI失敗を公開項目へ射影する。
 
     停滞の判定入力は活動時刻とする。テキスト出力の時刻を判定入力にすると、
@@ -320,7 +354,7 @@ def activity_projection(
     seconds_since_activity = elapsed_seconds(updated_at or started_at)
     if seconds_since_activity is None:
         return {}
-    projection: dict[str, Any] = {"seconds_since_activity": seconds_since_activity}
+    projection: Activity = {"seconds_since_activity": seconds_since_activity}
     if api_error is not None:
         first_at = api_error.get("first_at")
         elapsed = elapsed_seconds(first_at) if isinstance(first_at, str) else None
@@ -372,9 +406,10 @@ def interruption_error(
     server_instance: str | None,
     turn_seq: int,
     state_root: pathlib.Path | None = None,
-) -> dict[str, Any]:
+) -> Interruption:
     return {
-        **session_registry.interruption_error(reason),
+        "message": session_registry.interruption_error(reason)["message"],
+        "interruptionReason": reason,
         "diagnostics": logging_config.diagnostics_reference(
             logging_config.InstanceReference(server_instance, turn_seq), state_root=state_root
         ),
@@ -383,7 +418,7 @@ def interruption_error(
 
 def resolution_interruption_error(
     resolution: session_registry.SessionResolution, *, state_root: pathlib.Path | None = None
-) -> dict[str, Any] | None:
+) -> Interruption | None:
     info = resolution.resume_info
     if resolution.interruption is None or info is None:
         return None
@@ -398,7 +433,7 @@ def resolution_interruption_error(
 
 def interrupted_turns_projection(
     turns: tuple[session_registry.InterruptedTurn, ...], *, state_root: pathlib.Path | None = None
-) -> list[dict[str, Any]]:
+) -> list[InterruptedTurn]:
     return [
         {
             "turn_seq": turn.turn_seq,
@@ -417,7 +452,7 @@ def refresh_error_diagnostics(error: Any) -> Any:
     return {**error, "diagnostics": logging_config.refresh_diagnostics_reference(error["diagnostics"])}
 
 
-def terminal_error_field(status: str | None, error: Any) -> dict[str, Any]:
+def terminal_error_field(status: str | None, error: Any) -> ErrorField:
     """CLIの`atk agents show`が状態ファイルから失敗の原因を読めるよう、終了したsessionの`error`を伏せて残す欄。
 
     pyfltr: allow-comment

@@ -10,7 +10,14 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from agent_toolkit._agents_server import lane_naming, result_projection, service_forward_delivery, state, subagent_contract
+from agent_toolkit._agents_server import (
+    lane_naming,
+    manager_types,
+    result_projection,
+    service_forward_delivery,
+    state,
+    subagent_contract,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
 from agent_toolkit._agents_server.session_listing import activity_summary, add_activity_summary
@@ -68,7 +75,7 @@ _QUOTA_DESCRIPTION = (
 )
 
 
-async def _classified_send(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+async def _classified_send[T](call: Awaitable[T]) -> T:
     try:
         return await call
     except ActionableError as error:
@@ -250,7 +257,7 @@ def register_session_tools(
                     public = public_start_response(response)
                     public["cwd"] = response["cwd"]
                     public["model_type"] = response["model_type"]
-                    return public
+                    return dict(public)
 
                 return handoff
 
@@ -279,7 +286,13 @@ def register_session_tools(
             if prompt is not None:
                 validate_prompt(prompt)
             assert cwd is not None
-            launch = {**inputs, "cwd": cwd, "mode": launch_mode, "label": launch_label, "startup_profile": startup_profile}
+            launch: manager_types.NewLaunch = {
+                **inputs,
+                "cwd": cwd,
+                "mode": launch_mode,
+                "label": launch_label,
+                "startup_profile": startup_profile,
+            }
             default_type = agents_server_tools.START_MODE_MODEL_TYPES.get(launch_mode)
             warnings = (
                 []
@@ -302,7 +315,7 @@ def register_session_tools(
             handoff_path = None
             ci_fix = False
             replacement_head = None
-            start_operation: Callable[[], Awaitable[dict[str, Any]]]
+            start_operation: Callable[[], Awaitable[manager_types.Started]]
             if launch_mode == "task":
                 assert subagent_md_path is not None
                 params = await run_file_operation(launch_requests.task_start_inputs, subagent_md_path, extra_params or {}, cwd)
@@ -411,7 +424,7 @@ def register_session_tools(
                 public = public_start_response(response)
                 if handoff_path is not None:
                     public["handoff_record_path"] = str(handoff_path)
-                return public
+                return dict(public)
 
             return execute
 
@@ -559,7 +572,7 @@ def register_session_tools(
     ) -> dict[str, Any]:
         service = service_managers()
         if service is None:
-            return {"status": "expired"}
+            return dict(manager_types.Expired(status="expired"))
         deadline = asyncio.get_running_loop().time() + timeout
         return await service.poll_handoff_children(_manager(), deadline, collection_seq)
 
@@ -629,7 +642,7 @@ def register_session_tools(
         structured_output=True,
     )
     async def stop_session(session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)]) -> dict[str, Any]:
-        return await _manager().stop(session_id)
+        return dict(await _manager().stop(session_id))
 
     @mcp.tool(
         name="list",

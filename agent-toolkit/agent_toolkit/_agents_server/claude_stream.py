@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import (
     claude_retry_record,
     claude_settings,
     configured_model,
+    engine_types,
     resume_waits,
     service_io,
     service_turns,
@@ -42,6 +43,7 @@ from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
 from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState
 from agent_toolkit._common import claude_usage_limit, process_tree
+from agent_toolkit._common.claude_connection import ConnectionKind
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
@@ -185,7 +187,7 @@ class ClaudeStream(ClaudeTurns):
         turn_seq: int,
         diagnostic: _InitializationDiagnostic,
         api_env_file: str | None = None,
-        connection_kind: str = "inherit",
+        connection_kind: ConnectionKind = "inherit",
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
@@ -248,7 +250,7 @@ class ClaudeStream(ClaudeTurns):
                 result_contract_recovery_consumed=result_contract_recovery_consumed,
                 claude_api_env_file=api_env_file or None,
                 claude_connection=connection_kind,
-                claude_role="orchestrator" if model_type == "cli" else "delegate",
+                claude_role=engine_types.claude_session_role(model_type),
                 context_deliveries=deliveries,
             )
             session.claude_connection = connection_kind
@@ -272,6 +274,7 @@ class ClaudeStream(ClaudeTurns):
             session.touch()
             self._channels[session_id] = channel
             self._sdk_clients[session_id] = client
+            self._unassigned_clients.pop(id(client), None)
             current_task = asyncio.current_task()
             if current_task is not None:
                 self._task_sessions[current_task] = session_id
@@ -307,6 +310,7 @@ class ClaudeStream(ClaudeTurns):
                     runtime, self._client_factory, options, close_io, reloader=reloader
                 )
                 proxy_created = True
+                self._unassigned_clients[id(client)] = client
             else:
                 assert reloader is not None
                 client = self._client_factory(options)
@@ -629,6 +633,7 @@ class ClaudeStream(ClaudeTurns):
                     if not proxy_created:
                         resources.push_async_callback(run_file_operation, claude_settings.cleanup_settings, options)
                     resources.callback(channel.close)
+                    resources.callback(self._unassigned_clients.pop, id(client), None)
                     if session is not None:
                         resources.callback(self._channels.pop, session.session_id, None)
                         resources.callback(self._sdk_clients.pop, session.session_id, None)

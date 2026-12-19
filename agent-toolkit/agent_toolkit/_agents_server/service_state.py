@@ -9,7 +9,7 @@ from typing import Any
 
 import pydantic
 
-from agent_toolkit._agents_server import load_breakdown, state, turn_state
+from agent_toolkit._agents_server import load_breakdown, service_types, state, turn_state
 from agent_toolkit._agents_server.service_resources import DataclassCodec
 from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry
 
@@ -88,7 +88,7 @@ class _StateCodec(DataclassCodec):
             return tuple(name for name in names if name not in ("last_action", "context_deliveries"))
         return names
 
-    def encode(self, value: Any) -> Any:
+    def encode(self, value: Any) -> service_types.Encoded:
         if isinstance(value, enum.Enum):
             name = next((name for name, kind in self._enums.items() if type(value) is kind), None)
             if name is None:
@@ -123,7 +123,7 @@ def _read_retry(count: object, first_at: object) -> state.RetryChain | None:
     return state.RetryChain(count, first_at) if type(count) is int and count > 0 and isinstance(first_at, str) else None
 
 
-async def snapshot(session: state.SessionState) -> dict[str, Any]:
+async def snapshot(session: state.SessionState) -> dict[str, service_types.Encoded]:
     """登録公開の完了を待ってから、保留・期限・追跡・配送段階を損失なくコピーする。  pyfltr: allow-comment
 
     完了を待つ間に、届いた通知が新しい登録公開を始めることがある。
@@ -140,7 +140,7 @@ async def snapshot(session: state.SessionState) -> dict[str, Any]:
 
 
 @load_breakdown.measure("restore")
-def restore(payload: dict[str, Any]) -> state.SessionState:
+def restore(payload: dict[str, service_types.Encoded]) -> state.SessionState:
     """受信側の既知schemaだけを復元し、同期資源と公開差分cacheは受信側で作る。"""
     declared = [field for field in dataclasses.fields(state.SessionState) if field.name not in _NON_WIRE_FIELDS]
     payload = {name: value for name, value in payload.items() if name not in _RETIRED_FIELDS}

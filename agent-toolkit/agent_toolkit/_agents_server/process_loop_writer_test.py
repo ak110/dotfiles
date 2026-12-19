@@ -17,6 +17,7 @@ import pytest
 
 from agent_toolkit._agents_server import agents_wait, shared_layout, wait_journal, wait_origins, wait_targets
 from agent_toolkit._atk.loop import children, runner, sessions, supervisor_records
+from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._common import session_layout, state_paths
 
@@ -222,8 +223,9 @@ def test_the_writer_wait_does_not_delay_a_restart_after_an_absent_end(
 @pytest.mark.parametrize(
     ("projection", "host_result"), [("root.json", False), ("host", False), ("root.json", True), ("other.json", False)]
 )
+@pytest.mark.parametrize("outcome", ["completed", "failed"])
 def test_result_after_projection_switch(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, projection: str, host_result: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, projection: str, host_result: bool, outcome: str
 ) -> None:
     """2026-12-12、結果の保存後に同じ宛先の投影先が替わり、どちらの待機も終了を取り込まなかった。  pyfltr: allow-comment"""
     ops = FakeOps(tmp_path)
@@ -234,14 +236,14 @@ def test_result_after_projection_switch(
     results.mkdir(parents=True)
     result = results / "worker.json"
     payload = {
-        "status": "completed",
+        "status": outcome,
         "turn_seq": 1,
         "finalized_at": "2026-12-12T01:41:19Z",
         "owner_status_file": f"{root}.json" if host_result else "root.json",
     }
     result.write_text(json.dumps(payload), encoding="utf-8")
     writer = f"{root}.json" if projection == "host" else projection
-    status = {"version": 1, "sessions": [{"session_id": "worker", "status": "completed", "turn_seq": 1}]}
+    status = {"version": 1, "sessions": [{"session_id": "worker", "status": outcome, "turn_seq": 1}]}
     (directory / writer).write_text(
         json.dumps(dict(status, host_session_id=None if writer == "root.json" else writer[:-5])), encoding="utf-8"
     )
@@ -268,7 +270,13 @@ def test_result_after_projection_switch(
     assert len(wait_journal.entries(journal)) == 1
     ops.status[orchestrator] = "completed"
     deadline = NOW + 5 + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    if outcome == "failed":
+        assert supervisor.state.pending[0]["status"] == "failed"
+        ops.replies = [supervisor_records.SEND_FAILED]
     supervisor.step(deadline, "gen-1")
+    if outcome == "failed":
+        assert not ops.sent and not supervisor.state.held_wake_items()
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.step(deadline + 5, "gen-1")
     assert len(ops.sent) == 1 and "worker" in ops.sent[0][1]
 

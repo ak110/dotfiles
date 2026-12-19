@@ -8,7 +8,7 @@ import contextlib
 import logging
 import pathlib
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -318,3 +318,17 @@ async def test_close_preserves_backend_failure_when_cleanup_also_fails(
                 await manager.close()
             assert any("writer回収失敗" in note for note in caught.value.__notes__)
             assert not writer._active
+
+
+if TYPE_CHECKING:
+    from agent_toolkit._agents_server import manager_base, manager_start_lifecycle
+    from agent_toolkit._atk import config_settings
+
+    async def _reject_invalid_internal_values(manager: manager_base.ManagerBase, session: state.SessionState) -> None:
+        manager._cancel_expiry_on_start(session, "unknown")  # ty: ignore[invalid-argument-type]
+        for listener in state._LIFECYCLE_LISTENERS:
+            listener(session, "unknown")  # ty: ignore[invalid-argument-type]
+        if finish := manager_start_lifecycle.HANDOFF_FINISH.get():
+            await finish({"status": "running"})  # ty: ignore[invalid-argument-type]
+        invalid: config_settings.ConcurrencySetting = ("unknown", 2.0)  # ty: ignore[invalid-assignment]
+        del invalid

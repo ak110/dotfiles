@@ -3,10 +3,10 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import service_owner_lookup, service_transport
+from agent_toolkit._agents_server import service_owner_lookup, service_transport, service_types
 
 
-def _target(directory: pathlib.Path, instance: str) -> dict:
+def _target(directory: pathlib.Path, instance: str) -> service_types.ReadyTarget:
     return {
         "server_instance": instance,
         "generation": "the-same-generation",

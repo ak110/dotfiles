@@ -5,9 +5,9 @@ import pathlib
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, TypedDict, cast
 
-from agent_toolkit._agents_server import service_rpc, shared_roots
+from agent_toolkit._agents_server import service_rpc, service_types, shared_roots
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_state import _StateCodec
@@ -16,8 +16,20 @@ from agent_toolkit._common import registry_forwarding, session_registry
 _RECOVERY_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agents-server-recovery")
 
 
-async def restore_generation(registry: GenerationRegistry) -> dict[str, Any] | None:
+async def restore_generation(registry: GenerationRegistry) -> service_types.PublishedGeneration | None:
     return await finish_task(asyncio.get_running_loop().run_in_executor(_RECOVERY_EXECUTOR, registry.restore))
+
+
+class _Identity(TypedDict):
+    owner: service_types.Encoded
+    server_instance: str | None
+    effort_receiver: service_types.Encoded
+
+
+class _Mutation(TypedDict):
+    operation: str
+    arguments: service_types.Encoded
+    identity: _Identity
 
 
 class RegistryForwarder:
@@ -49,7 +61,7 @@ class RegistryForwarder:
         normalized = {
             key: str(value) if key == "state_root" and value is not None else value for key, value in arguments.items()
         }
-        payload = {
+        payload: _Mutation = {
             "operation": operation,
             "arguments": self._codec.encode(normalized),
             "identity": {
@@ -74,9 +86,9 @@ class RegistryForwarder:
 
     async def apply(self, payload: dict[str, Any]) -> Any:
         """OS認証済みRPCの許可された登録操作だけを、元の所有者識別で実行する。"""
-        return await run_file_operation(self._apply_sync, payload)
+        return await run_file_operation(self._apply_sync, cast("_Mutation", payload))
 
-    def _apply_sync(self, payload: dict[str, Any]) -> Any:
+    def _apply_sync(self, payload: _Mutation) -> Any:
         # 同期APIのworkerをloop経由で同じexecutorへ戻すと、多接続で空き枠がなくなり保存が進まない。
         # 保存と世代の静止を同じ同期区間へ集め、通常の保存は元のworkerで完走させる。
         while True:
@@ -88,14 +100,14 @@ class RegistryForwarder:
                         continue
                     return self._save(payload)
             try:
-                return service_rpc.request_sync(target, "registry_mutation", payload)
+                return service_rpc.request_sync(target, "registry_mutation", dict(payload))
             except FileNotFoundError, ConnectionRefusedError:
                 # 受付先の世代は終了している。接続前の失敗なので配送は起きておらず、戻した受付先で保存し直せる。
                 restored = _RECOVERY_EXECUTOR.submit(self.registry.restore).result()
                 if restored is None or restored["process"] == target["process"]:
                     raise
 
-    def _save(self, payload: dict[str, Any]) -> Any:
+    def _save(self, payload: _Mutation) -> Any:
         operation = payload.get("operation")
         if operation not in self._operations:
             raise ValueError("未対応の登録簿更新操作")

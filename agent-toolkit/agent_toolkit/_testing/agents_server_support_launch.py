@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import launch_requests, manager_types, mcp_tools
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import task_documents
@@ -126,7 +126,7 @@ async def _start_late_unavailability(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     candidates: list[tuple[str, str, str]],
-) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, dict[str, Any]]]:
+) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, manager_types.Started]]:
     """起動応答の返却後に最初の候補を失敗させ、結果の回収前で返す。"""
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)

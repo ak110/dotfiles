@@ -12,7 +12,7 @@ import types
 import uuid
 import weakref
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from typing import Any
+from typing import Literal, NotRequired, TypedDict, cast
 
 from mcp.types import CallToolRequestParams
 
@@ -103,6 +103,22 @@ class Conversation:
         self.manager._outgoing_moves = self.moving
 
 
+class _HandoffEvent(TypedDict):
+    session_id: str
+    status: Literal["running", "failed", "interrupted", "completed"]
+
+
+class _OperationUnavailable(TypedDict):
+    reason: str
+    next_action: str | None
+
+
+class _ListedChild(TypedDict):
+    session_id: str
+    owner_server_instance: NotRequired[str | None]
+    operation_unavailable: NotRequired[_OperationUnavailable]
+
+
 @dataclasses.dataclass
 class _HandoffGrant:
     predecessor: str
@@ -111,12 +127,20 @@ class _HandoffGrant:
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
     sequence: int = 0
     expires_at: float | None = None
-    response: dict[str, Any] | None = None
+    response: _HandoffEvent | None = None
 
-    def replay(self, now: float) -> dict[str, Any] | None:
+    def replay(self, now: float) -> _HandoffEvent | None:
         if self.expires_at is not None and now >= self.expires_at:
             self.response = None
         return self.response
+
+
+class _GenerationView(TypedDict):
+    generation: str
+    epoch: int | None
+    server_instance: str | None
+    current: bool
+    queried: bool
 
 
 class ServiceManagers:
@@ -163,8 +187,8 @@ class ServiceManagers:
         return await collect(parent, include_terminated)
 
     async def logical_children(
-        self, manager: object, listed: list[dict[str, Any]], *, include_terminated: bool
-    ) -> list[dict[str, Any]]:
+        self, manager: object, listed: list[_ListedChild], *, include_terminated: bool
+    ) -> list[_ListedChild]:
         owner = next((key for key, item in self.conversations.items() if item.manager is manager), None)
         if owner is None:
             return listed
@@ -191,7 +215,7 @@ class ServiceManagers:
                 )
         return result
 
-    async def generations(self) -> list[dict[str, object]]:
+    async def generations(self) -> list[_GenerationView]:
         if self._projections is None:
             return []
         queried = self._projections.generation
@@ -216,7 +240,7 @@ class ServiceManagers:
         scopes = await run_file_operation(_foreign_owner_scopes, directory, instances)
         return {owner: service_rpc.scope_mismatch(directory, scope) for owner, scope in scopes.items()}
 
-    async def annotate_foreign_owners(self, sessions: list[dict[str, Any]]) -> None:
+    async def annotate_foreign_owners(self, sessions: list[_ListedChild]) -> None:
         queried = session_registry.owner_server_instance()
         owners = {
             owner
@@ -439,7 +463,7 @@ class ServiceManagers:
                 return {"status": "expired"}
             if collection_seq == grant.sequence and grant.expires_at is not None:
                 response = grant.replay(asyncio.get_running_loop().time())
-                return copy.deepcopy(response) if response is not None else {"status": "expired"}
+                return cast("dict", copy.deepcopy(response)) if response is not None else {"status": "expired"}
             if collection_seq > grant.sequence + 1 or (
                 collection_seq > grant.sequence and grant.sequence > 0 and grant.expires_at is None
             ):
@@ -468,7 +492,7 @@ class ServiceManagers:
                 child = owner.manager.sessions.get(response["session_id"])
                 if child is not None and child.retention_deadline is not None:
                     expires = min(expires, child.retention_deadline)
-                grant.response = copy.deepcopy(response)
+                grant.response = cast("_HandoffEvent", copy.deepcopy(response))
                 grant.expires_at = expires
             return response
 
@@ -717,9 +741,9 @@ class ServiceManagers:
             gate = conversation.runtime.gate if conversation.runtime else None
             try:
                 if identifier in conversation.manager._service_paused:
-                    raise service_turns.MoveRequired({})
+                    raise service_turns.MoveRequired()
                 async with gate.admit(new_turn=False, session_id=identifier) if gate else contextlib.nullcontext():
-                    return await conversation.manager.stop(identifier, retain_result=retain_result)
+                    return dict(await conversation.manager.stop(identifier, retain_result=retain_result))
             except service_turns.MoveRequired:
                 raise ActionableError(
                     Check.OWNER.explain("対象会話の所有を移譲中のため解放は未実行"),

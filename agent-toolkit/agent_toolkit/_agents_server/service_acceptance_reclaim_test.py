@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import service_context, service_transport
+from agent_toolkit._agents_server import service_context, service_transport, service_types
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.state import SessionState
@@ -42,7 +42,7 @@ async def _resident(
 def _overwrite_and_exit(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, survives: bool) -> None:
     """同じ世代鍵の起動が常駐を生存と判定できずに受付を上書きし、終了処理で記録を離れる順序。  pyfltr: allow-comment"""
     registry = GenerationRegistry(directory)
-    duplicate = {"generation": "same", "process": _DUPLICATE, "endpoint": "duplicate-endpoint"}
+    duplicate: service_types.GenerationTarget = {"generation": "same", "process": _DUPLICATE, "endpoint": "duplicate-endpoint"}
     _liveness(monkeypatch, {_DUPLICATE})
     registry.write_ready(duplicate)
     registry.publish("same", endpoint=duplicate["endpoint"], process=_DUPLICATE)
@@ -148,7 +148,7 @@ async def _restored_to_older(directory: pathlib.Path, monkeypatch: pytest.Monkey
     registry.publish("older", endpoint="older-endpoint", process=_OLDER)
     coordinator = await _resident(directory, service_context.ServiceManagers(state_root=directory))
     assert await coordinator.tick()
-    duplicate = {"generation": "same", "process": _DUPLICATE, "endpoint": "duplicate-endpoint"}
+    duplicate: service_types.GenerationTarget = {"generation": "same", "process": _DUPLICATE, "endpoint": "duplicate-endpoint"}
     _liveness(monkeypatch, {_DUPLICATE, _OLDER})
     registry.write_ready(duplicate)
     registry.publish("same", endpoint=duplicate["endpoint"], process=_DUPLICATE)
