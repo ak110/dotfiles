@@ -181,6 +181,53 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
     assert len(list(tmp_path.glob("browser-failure-*"))) == 6
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="ブラウザーの試験はPOSIXだけで実行する")
+def test_browser_evidence_goes_to_the_users_managed_temp_while_tests_cannot_resolve_it(tmp_path: pathlib.Path) -> None:
+    """試験中は実ユーザーの保存先を解決できなくても、証拠の保存先はCIの指定なしで用意できる。  pyfltr: allow-comment
+
+    実ユーザーのホームは、入れ子のpytestの中でだけ一時領域へ置き換えて模す。
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    (tmp_path / "conftest.py").write_text(
+        textwrap.dedent(f"""\
+            import pathlib
+            from agent_toolkit._common import storage_locations
+
+            storage_locations.account_home = lambda: pathlib.Path({str(home)!r})
+            """),
+        encoding="utf-8",
+    )
+    probe = tmp_path / "probe_test.py"
+    probe.write_text(
+        textwrap.dedent("""\
+            import pytest
+            from agent_toolkit._common import storage_locations
+
+            def test_probe(browser_evidence_root):
+                assert browser_evidence_root.is_dir()
+                print("evidence:", browser_evidence_root)
+                with pytest.raises(storage_locations.UserStorageRefused):
+                    storage_locations.managed_temp_dir()
+            """),
+        encoding="utf-8",
+    )
+    # 外側の試験の隔離と標識、CIの指定を渡さない。  # pyfltr: allow-comment
+    environment = {"PATH": os.environ["PATH"], "HOME": str(home)}
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rP", "-o", "addopts=", "-p", pytest_plugin.__name__, str(probe)],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"evidence: {home / '.cache' / 'agent-toolkit' / 'managed-temp'}" in result.stdout
+
+
 @pytest.mark.parametrize("engine", sorted(backends.SUPPORTED_ENGINES))
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
