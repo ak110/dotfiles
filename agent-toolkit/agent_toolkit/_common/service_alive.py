@@ -69,7 +69,7 @@ def held(identity: object) -> bool:
 
 def held_in_namespace(directory: pathlib.Path, identity: str) -> bool:
     """指定した管理領域で、その起動単位の生存印を保持しているかを返す。  pyfltr: allow-comment"""
-    return os.name != "nt" and _held_in((directory,), identity)
+    return os.name != "nt" and _held_in((directory,), identity, strict=True)
 
 
 def owner_held(state_root: pathlib.Path, pid: int, start_id: str | None) -> bool:
@@ -86,11 +86,15 @@ def service_directories(state_root: pathlib.Path) -> tuple[pathlib.Path, ...]:
         return ()
 
 
-def _held_in(directories: tuple[pathlib.Path, ...], identity: str) -> bool:
+def _held_in(directories: tuple[pathlib.Path, ...], identity: str, *, strict: bool = False) -> bool:
     for directory in directories:
         try:
             handle = marker(directory, identity).open("rb")
+        except FileNotFoundError:
+            continue
         except OSError:
+            if strict:
+                raise
             continue
         with handle:
             try:
@@ -98,6 +102,8 @@ def _held_in(directories: tuple[pathlib.Path, ...], identity: str) -> bool:
             except BlockingIOError:
                 return True
             except OSError:
+                if strict:
+                    raise
                 continue
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
     return False

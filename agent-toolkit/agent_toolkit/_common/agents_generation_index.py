@@ -169,18 +169,22 @@ def observe_non_accepting(directory: pathlib.Path) -> tuple[int, int] | None:
         if name == current:
             continue
         process = entry.get("process") if isinstance(entry, dict) else None
-        if not isinstance(process, str) or not re.fullmatch(r"[1-9][0-9]{0,9}:[0-9]{1,20}", process):
-            unknown += 1
-            continue
-        try:
-            visible = _generation_process_liveness(process, unknown_start=None)
-            if visible is not True and service_alive.held_in_namespace(directory, process):
-                visible = True
-        except OSError, OverflowError:
-            visible = None
+        visible = observe_generation_process(directory, process)
         live += visible is True
         unknown += visible is None
     return live, unknown
+
+
+def observe_generation_process(directory: pathlib.Path, process: object) -> bool | None:
+    if not isinstance(process, str) or not re.fullmatch(r"[1-9][0-9]{0,9}:[0-9]{1,20}", process):
+        return None
+    try:
+        visible = _generation_process_liveness(process, unknown_start=None)
+        if visible is not True and service_alive.held_in_namespace(directory, process):
+            return True
+        return visible
+    except OSError, OverflowError:
+        return None
 
 
 def generation_process_alive(value: object) -> bool:
