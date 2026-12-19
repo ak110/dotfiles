@@ -20,6 +20,7 @@ from agent_toolkit._atk import config
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
+from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
@@ -56,14 +57,17 @@ def _git_read(notes: pathlib.Path, args: list[str], *, request: bytes | None = N
     return result.stdout if not result.returncode else None
 
 
-def _observation_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, bool] | None:
+type History = tuple[dict[str, int], dict[str, int], frozenset[str]]
+
+
+def _history_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, str] | None:
     if not oids:
         return {}
     raw = _git_read(notes, ["cat-file", "--batch"], request=b"\n".join(sorted(oids)) + b"\n")
     if raw is None or len(raw) > 4 * 1024 * 1024:
         return None
     stream = io.BytesIO(raw)
-    observed = {}
+    matched = {}
     for _ in oids:
         header = stream.readline().split()
         if len(header) != 3 or header[0] not in oids or header[1] != b"blob" or not header[2].isdigit():
@@ -72,11 +76,11 @@ def _observation_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, boo
         if stream.read(1) != b"\n":
             return None
         try:
-            lines = observation_record.latest_lines(blob.decode("utf-8")) or ()
+            text = blob.decode("utf-8")
         except UnicodeError:
             return None
-        observed[header[0]] = next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE
-    return observed if observed.keys() == oids else None
+        matched[header[0]] = text
+    return matched if matched.keys() == oids else None
 
 
 def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dict[str, int] | None:
@@ -97,20 +101,24 @@ def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dic
                 return None
             events.append((name, int(stamp), parts[2] if parts[4] == b"M" else None, parts[3]))
 
-    blobs = _observation_blobs(notes, {oid for _, _, before, after in events for oid in (before, after) if oid is not None})
+    oids = {oid for _, _, before, after in events for oid in (before, after) if oid is not None}
+    blobs = _history_blobs(notes, oids)
     if blobs is None:
         return None
+    waiting = set()
+    for oid, text in blobs.items():
+        lines = observation_record.latest_lines(text) or ()
+        if next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE:
+            waiting.add(oid)
     result: dict[str, int] = {}
     for name, stamp, before, after in events:
-        if blobs[after] and (before is None or not blobs[before]):
+        if after in waiting and before not in waiting:
             result[name] = max(stamp, result.get(name, 0))
     return result
 
 
-def _history(
-    notes: pathlib.Path, now: float, *, observations: bool = False, touched: bool = False
-) -> tuple[dict[str, int], dict[str, int]] | None:
-    """直近3時間のWIの新規と採用の時刻を返す。
+def _history(notes: pathlib.Path, now: float, *, observations: bool = False, touched: bool = False) -> History | None:
+    """直近3時間のWIの新規と採用の時刻、採用時点でマージ用だったAWIの名前を返す。
 
     `observations`は観測待ちへ移った時刻、`touched`は採用に限らず変更された最後の時刻を2つ目に返す。  pyfltr: allow-comment
     """
@@ -118,15 +126,16 @@ def _history(
     if observations:
         args += ["-G", OBSERVATION_ONLY_RESUME_LINE, "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
     else:
-        args += ["--format=%x1e%ct%x00%s", "--name-status", "-z"]
+        args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
     raw = _git_read(notes, [*args, "HEAD", "--"])
     if raw is None or len(raw) > 512 * 1024 or raw.count(b"\x1e") > 256:
         return None
     if observations:
         waiting = _observation_transitions(notes, raw, now)
-        return None if waiting is None else ({}, waiting)
+        return None if waiting is None else ({}, waiting, frozenset())
     added: dict[str, int] = {}
     changed: dict[str, int] = {}
+    candidates: dict[str, bytes] = {}
     for block in raw.split(b"\x1e")[1:]:
         raw_stamp, _, rest = block.partition(b"\0")
         title, _, paths = rest.partition(b"\0")
@@ -140,11 +149,31 @@ def _history(
             path = pathlib.PurePosixPath(raw.decode("utf-8", errors="surrogateescape"))
             if not DATED_NAME.fullmatch(path.name):
                 continue
-            if change == b"A":
+            parts = change.split()
+            if len(parts) != 5 or parts[4] not in {b"A", b"M"}:
+                return None
+            if parts[4] == b"A":
                 added[path.name] = min(stamp, added.get(path.name, stamp))
-            if touched or (title.startswith(b"chore: process ") and title.endswith(b" (adopted)")):
+            if touched:
                 changed[path.name] = max(stamp, changed.get(path.name, stamp))
-    return added, changed
+            elif title.startswith(b"chore: process ") and title.endswith(b" (adopted)") and stamp > changed.get(path.name, -1):
+                changed[path.name] = stamp
+                candidates[path.name] = parts[3]
+    merges: set[str] = set()
+    if candidates:
+        blobs = _history_blobs(notes, set(candidates.values()))
+        if blobs is None:
+            return None
+        for name, oid in candidates.items():
+            parsed = wi_frontmatter.parse_frontmatter(blobs[oid])
+            if parsed is None:
+                return None
+            metadata = parsed[0]
+            if metadata.get("type") != "awi" or metadata.get("state") != "adopted":
+                del changed[name]
+            elif wi_filters.merge_branch("awi", metadata) is not None:
+                merges.add(name)
+    return added, changed, frozenset(merges)
 
 
 def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bool | None:
@@ -222,23 +251,13 @@ def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | No
     return None if warnings or any(row["kind"] == "unknown" for row in rows) else rows
 
 
-def _merge_names(operations: wi_operations.Operations) -> frozenset[str] | None:
-    try:
-        names, warnings = operations.merge_awi_names()
-    except OSError, ValueError:
-        return None
-    return None if warnings else names
-
-
 def _throughput(
-    history: tuple[dict[str, int], dict[str, int]] | None,
+    history: History | None,
     queue: list[dict[str, object]] | None,
-    merges: frozenset[str] | None,
     now: float,
 ) -> dict[str, Any]:
-    adopted = None if history is None else history[1]
-    regular = None if adopted is None or merges is None else [t for name, t in adopted.items() if name not in merges]
-    every = None if adopted is None else list(adopted.values())
+    regular = None if history is None else [t for name, t in history[1].items() if name not in history[2]]
+    every = None if history is None else list(history[1].values())
     return {
         "windows": [
             {"adopted": _count(every, now, window), "adopted_regular": _count(regular, now, window)}
@@ -342,7 +361,7 @@ def backlog_of(
     listed = list(rows)
     names = [str(row["filename"]) for row in listed if row["kind"] == "awi" and not row.get("merge_branch")]
     changes = _history(notes, now, touched=True)
-    return backlog(listed, lane_wis, changes, _window_start_states(notes, now, names), now)
+    return backlog(listed, lane_wis, None if changes is None else changes[:2], _window_start_states(notes, now, names), now)
 
 
 def verdict(adopted: int | None, waiting: int | None) -> str | None:
@@ -379,7 +398,7 @@ def throughput(operations: wi_operations.Operations, now: float, *, judged: bool
     読めない値は0件と区別してNoneにする。  pyfltr: allow-comment
     """
     queue = _queue(operations)
-    counts = _throughput(_history(operations.private_notes, now), queue, _merge_names(operations), now)
+    counts = _throughput(_history(operations.private_notes, now), queue, now)
     if judged:
         waiting = backlog_of(operations.private_notes, queue, lane_wi_names(), now)
         counts["backlog_regular"] = waiting
@@ -395,7 +414,7 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
     del previous
     state = state_file.read(directory)
     lane_ids = loop_judgment.lanes()
-    counts = _throughput(_history(operations.private_notes, now), None, _merge_names(operations), now)
+    counts = _throughput(_history(operations.private_notes, now), None, now)
     heartbeat = directory / "runner.json"
     running = None if heartbeat.exists() and state_file.read_heartbeat(directory) is None else state_file.is_running(directory)
     return {

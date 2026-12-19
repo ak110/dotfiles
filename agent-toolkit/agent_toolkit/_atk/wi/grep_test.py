@@ -574,3 +574,23 @@ def test_public_read_commands_tolerate_legacy_important_and_priority_metadata(
     assert code == 0
     assert not error
     assert {name for name in ("legacy.md", "ordinary.md") if name in output} == {"legacy.md", "ordinary.md"}
+
+
+def test_saved_summary_preserves_all_rows_and_displays_active_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    for i in range(25):
+        path = _write_awi_file(notes, f"20261219-100000-{i:03d}.md", body=f"# needle {i}")
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
+    _write_awi_file(notes, "20261219-100001-001.md", body="# needle active")
+    args = ["grep", "--summary-only", "needle", "--state=all"]
+    code, original, _ = _run_wi(args, tmp_path, capsys)
+    assert code == 0
+    monkeypatch.setattr(atk, "is_agent_environment", lambda: True)
+    monkeypatch.setattr(output_file, "AUTO_SAVE_THRESHOLD_BYTES", 1024)
+    code, out, _ = _run_wi(args, tmp_path, capsys)
+    assert code == 0 and "未終了: 1件" in out
+    assert "20261219-100001-001.md [inbox] # needle active" in out and "adopted" not in out
+    assert pathlib.Path(out.splitlines()[0].removeprefix("保存先: ")).read_text(encoding="utf-8") == original
+    assert "未終了: 0件" in _run_wi([*args[:-1], "--state=adopted"], tmp_path, capsys)[1]
