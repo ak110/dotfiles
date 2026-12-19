@@ -143,7 +143,9 @@ frontmatterに`confirm_plan: true`を持つAWIは、詳細化（`atk wi edit --d
    実装中に生じた同様の判断も同じである。
    方針を確定する前に、原則9に従って同種の既存例と比べ、比較先と結論を詳細化するWIの`## 調査結果と判断根拠`（詳細化しないWIは引き継ぎ記録）へ書く。
    方針や完成条件を良くする見込みがあるときは、intake-requestの一流の専門家の問いも適用し、見込みがなければ省く。
-4. frontmatterとH1だけを置く。
+4. 一覧を作る前に、予定の作業がすべて成功しても原要求の目的を達成できない具体例を探す。
+   見つかったら、作業を変える、不要な作業を省く、結果を独立に確かめる方法のうち、不足を埋める最小の対応を選ぶ。
+   一覧にはfrontmatterとH1だけを置く。
    `agent-toolkit:write-plan/references/plan-format.md`の「初回起草の雛形」へ対象WIを記入し、原稿をmanaged-tempへ保存する。
    `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --name <名称> --work-dir <対象リポジトリ>`で処理対象WI一覧を作る（レーン担当は`--name`の代わりに`--lane <レーン識別子>`）。
 5. 実装に着手する前に`wi-processing-list-check`を単独で実行し（本書「計画構造の自動チェック」）、終了コード0と警告がないことを確かめる。
