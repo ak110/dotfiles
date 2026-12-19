@@ -222,6 +222,8 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
         "shared-failed",
         "legacy-peer",
         "tiny",
+        "yen",
+        "shared-yen",
         "unknown",
         "positive-budget",
         "unlimited",
@@ -253,6 +255,10 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
             local = {"gemini": {**unused, "account": "team", "used_usd": 2, "usage_state": "positive"}}
             legacy["account"] = "team"
         remote["circe"] = {"gemini": {**legacy, "omittable": True}}
+    if case in ("yen", "shared-yen"):
+        account = "team" if case == "shared-yen" else ""
+        local = {"gemini": {**unused, "account": account}}
+        remote["circe"] = {"gemini": {**unused, "account": account, "used_usd": 0.4, "usage_state": "positive"}}
     if case == "tiny":
         remote["circe"] = {"gemini": {**unused, "usage_state": "positive"}}
     if case == "unknown":
@@ -297,6 +303,9 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
         await expect(rows).to_contain_text("circe")
         if case == "tiny":
             await expect(rows).to_contain_text("USD 1未満")
+            await expect(rows.locator(".metric-reading")).not_to_have_attribute("data-tooltip", re.compile(".+"))
+        if case in ("yen", "shared-yen"):
+            await expect(rows.locator(".metric-reading")).to_have_attribute("data-tooltip", re.compile("約.*60"))
         if case == "unknown":
             await expect(rows).to_contain_text("不明 / USD 20")
         if case in ("legacy-peer", "unknown", "mixed"):

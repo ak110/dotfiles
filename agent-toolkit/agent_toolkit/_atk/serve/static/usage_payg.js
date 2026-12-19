@@ -98,7 +98,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   if (Number.isFinite(end)) values(row, [["次回リセット", resetTime(end, now)]]);
   appendForecast(row, id, prediction, limited);
   const yen = budget.used_usd * currentRate()?.jpy_per_usd;
-  if (!unknown && !tiny && Number.isFinite(yen)) {
+  if (!unknown && Number.isFinite(yen) && (!tiny || Math.round(yen) > 0)) {
     reading.tabIndex = 0;
     reading.dataset.tooltip = `使用額の目安 約${currencies.jpy.format(yen)}`;
     reading.setAttribute("aria-description", reading.dataset.tooltip);
