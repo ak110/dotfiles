@@ -20,7 +20,8 @@ _DESCRIPTION = (
     "HEADのcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を返す。"
     "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
     "--required-onlyでは、統合先からの差分がCIだけの検査に当たる時だけ候補のCIを待ち、当たらなければpushせずに終了0を返す。"
-    "時間内に終わらなければ一時ブランチを残して終了2を返し、同じ引数の再実行で同じrunの待機を再開する。"
+    "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
+    "同じ引数で再実行すると同じrunの待機を再開する。"
     "待つ間に新しい候補へ置き換わった時も終了2を返し、再実行すると今のHEADを確かめる。"
     "終了したrunは成否にかかわらず、候補を指したままの一時ブランチだけを消す。"
     "成功済みの同じcommitは再実行せず成功を返す。"
@@ -138,7 +139,7 @@ def _delete(branch: str, candidate: str) -> None:
         print(f"ci-candidate: 一時ブランチ {branch} は別のcommit {remote} を指すため削除しなかった。")
 
 
-def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool = False) -> int:
+def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool = False, share: bool = True) -> int:
     candidate = _run("git", "rev-parse", "HEAD")
     if (
         base is not None
@@ -163,7 +164,8 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     own = _own_branch(prefix)
     heads = _remote_heads(f"{prefix}*")
     # 同じcommitを別の作業ツリーが確かめている間は、そのrunを待つ。  pyfltr: allow-comment
-    branch = next((name for name in (own, *heads) if heads.get(name) == candidate), own)
+    shared = heads if share else ()
+    branch = next((name for name in (own, *shared) if heads.get(name) == candidate), own)
     repository = _repository()
     baseline = state_dir() / "ci-candidate" / f"{candidate}.json"
     target = ["--repo", repository, "--forge", "github", "--ref", f"refs/heads/{branch}", "--source-ref", "HEAD"]
@@ -192,8 +194,8 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     if code == wait_ci.EXIT_TIMEOUT:
         print(f"ci-candidate: CIは実行中。{branch} を残したので、同じ引数で再実行すると同じrunの待機を再開する。")
         return code
-    baseline.unlink(missing_ok=True)
     if code != wait_ci.EXIT_SUCCESS and (current := _remote_head(branch)) not in {"", candidate}:
+        baseline.unlink(missing_ok=True)
         print(
             f"ci-candidate: 候補 {candidate} の判定の前に、{branch} が新しい候補 {current} へ置き換わった。"
             "上に出た取り消しはこの置き換えによるもので、調べなくてよい。"
@@ -201,12 +203,25 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
             flush=True,
         )
         return wait_ci.EXIT_TIMEOUT
+    if code == wait_ci.EXIT_GH_ERROR:
+        # 消すと再実行がpushし直しになり、実行中のrunを取り消す。  pyfltr: allow-comment
+        print(
+            f"ci-candidate: 候補 {candidate} のCIの結果を照会できなかった（終了{code}）。CIの失敗を示すものではない。"
+            f"{branch} を残したので、照会できない原因を解消してから同じ引数で再実行すると、同じrunの待機を再開する。"
+        )
+        return code
+    baseline.unlink(missing_ok=True)
+    if code == wait_ci.EXIT_NO_RUNS and branch != own:
+        print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へpushして確かめる。", flush=True)
+        return verify(base, prefix=prefix, timeout=timeout, share=False)
     # 別の作業ツリーのブランチは、その作業ツリーの待機が消す。  pyfltr: allow-comment
     if branch == own:
         _delete(branch, candidate)
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
         verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
+    elif code == wait_ci.EXIT_NO_RUNS:
+        print(f"ci-candidate: 候補 {candidate} のCIは登録されなかった（終了{code}）。同じ引数で再実行し、pushし直す。")
     else:
         print(f"ci-candidate: 候補 {candidate} はCIに成功しなかった（終了{code}）。失敗を直したcommitで再実行する。")
     return code

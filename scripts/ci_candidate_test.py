@@ -122,6 +122,23 @@ def test_same_commit_running_for_another_worktree_is_shared(
     assert _branches(origin) == branches
 
 
+def test_unregistered_run_of_another_worktree_is_replaced_by_an_own_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_TIMEOUT])
+    assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    branches = _branches(origin)
+    worktree = tmp_path / "other"
+    run_git(repository, "worktree", "add", "--detach", str(worktree), sha)
+    monkeypatch.chdir(worktree)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_NO_RUNS, 0])
+    assert ci_candidate.main([sha]) == 0
+    assert [call[0] for call in calls] == ["--baseline", "--write-baseline", "--baseline"]
+    assert f"refs/heads/{_own_branch()}" in calls[1]
+    assert _branches(origin) == branches
+
+
 def test_branch_name_does_not_expose_the_host_or_the_path(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _candidate(tmp_path, monkeypatch)
     assert re.fullmatch(r"ci-candidate/[0-9a-f]{12}", _own_branch())
@@ -192,6 +209,35 @@ def test_timeout_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--baseline"]
     assert _branches(origin) == ""
+
+
+def test_failed_query_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_GH_ERROR, 0])
+    assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_GH_ERROR
+    assert _branches(origin) == f"refs/heads/{_own_branch()} {sha}"
+    output = capsys.readouterr().out
+    assert "照会できなかった" in output and "同じ引数で再実行すると、同じrunの待機を再開する" in output
+    assert "失敗を直したcommit" not in output
+    assert ci_candidate.main([sha]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--baseline"]
+    assert _branches(origin) == ""
+
+
+def test_unregistered_run_is_started_again_by_the_same_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_NO_RUNS, 0])
+    assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_NO_RUNS
+    assert _branches(origin) == ""
+    output = capsys.readouterr().out
+    assert "登録されなかった" in output and "同じ引数で再実行し" in output
+    assert "失敗を直したcommit" not in output
+    assert ci_candidate.main([sha]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--write-baseline", "--baseline"]
 
 
 def test_failure_removes_branch_so_a_rerun_starts_a_new_run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
