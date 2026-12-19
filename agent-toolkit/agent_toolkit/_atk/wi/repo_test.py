@@ -8,15 +8,18 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import repo as repo_module
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import entry_path
 from agent_toolkit.atk_test import _setup_notes
 
 
-def _failure_and_next_action(stderr: str) -> tuple[str, str]:
+def _failure_and_next_action(stderr: str, check: Check | None = None) -> tuple[str, str]:
     """標準エラーの失敗行と次の操作の行を返す。失敗行が1本だけであることも確かめる。"""
     lines = stderr.splitlines()
     assert [line for line in lines if line.startswith("失敗: ")] == [lines[0]]
+    if check is not None:
+        assert lines.pop(1) == check
     assert lines[1].startswith("次の操作: ")
     return lines[0], lines[1]
 
@@ -34,7 +37,7 @@ def test_resolve_repo_id_reports_one_failure_line(capsys: pytest.CaptureFixture[
         repo_module.resolve_repo_id("not-a-repository")
 
     assert exc_info.value.code == 2
-    failure, next_action = _failure_and_next_action(capsys.readouterr().err)
+    failure, next_action = _failure_and_next_action(capsys.readouterr().err, Check.MISTAKE)
     assert "not-a-repository" in failure
     assert "--target-repo" in next_action
 
@@ -77,7 +80,7 @@ def test_edit_without_target_repo_guides_to_executable_show(
 
     assert exc_info.value.code == exit_code
     captured = capsys.readouterr()
-    _failure, next_action = _failure_and_next_action(captured.err)
+    _failure, next_action = _failure_and_next_action(captured.err, Check.MISTAKE)
     if exit_code == 2:
         argv = shlex.split(next_action.split("`")[1])
         assert argv == ["atk", "wi", "show", path.name]
@@ -103,5 +106,5 @@ def test_verify_target_repo_content_mismatch_guides_actual_value(
         )
 
     assert exc_info.value.code == 2
-    _failure, next_action = _failure_and_next_action(capsys.readouterr().err)
+    _failure, next_action = _failure_and_next_action(capsys.readouterr().err, Check.DATA)
     assert "`--target-repo=github.com/example/other`" in next_action

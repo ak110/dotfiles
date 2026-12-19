@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing.wi_mutations_support import (
     _disable_convert_git,
     _disable_transition_git,
@@ -254,7 +255,8 @@ def test_agent_environment_rejects_user_comment_change_in_each_cli_route(
 
     assert exc_info.value.code == 1
     assert path.read_bytes() == original
-    failure, next_action = capsys.readouterr().err.splitlines()
+    failure, guidance, next_action = capsys.readouterr().err.splitlines()
+    assert guidance == Check.AUTHORITY
     assert failure == _USER_COMMENT_ERROR
 
     assert next_action.startswith("次の操作: ")
