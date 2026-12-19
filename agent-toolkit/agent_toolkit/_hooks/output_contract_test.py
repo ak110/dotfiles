@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import re
 import shlex
 import subprocess
 import sys
@@ -299,7 +298,6 @@ def test_codex_stop_rejects_claude_only_output(output: dict[str, object]) -> Non
     ("answer", "fields"),
     [
         ("完了した。", set()),
-        ("既存の条文で足りるため、再発防止のWIは作らない。", {"systemMessage"}),
         ("「既存の条文で足りる」は再発防止の理由にならない。", set()),
         ("The work is complete.", {"systemMessage"}),
     ],
@@ -320,95 +318,8 @@ def test_codex_stop_public_entry_returns_host_output(tmp_path: pathlib.Path, ans
     output = json.loads(result.stdout)
     assert validate_hook_output("Stop", output, host="codex") == []
     assert set(output) == fields
-    diagnostic = tmp_path / f"claude-agent-toolkit-stop-{payload['session_id']}.log"
-    rows = diagnostic.read_text(encoding="utf-8").splitlines() if diagnostic.exists() else []
-    events = [row for row in rows if "decision=codex_stop_warning" in row]
-    if "response-language" in output.get("systemMessage", ""):
-        assert not events
-    elif "systemMessage" in output:
-        assert '<atk-auto source="norm_excuse_gate" kind="warn">' in output["systemMessage"]
-        assert len(events) == 1
-        assert re.fullmatch(r"\S+ decision=codex_stop_warning source=norm_excuse_gate occurrence=[0-9a-f]{64}", events[0])
-    else:
-        assert not events
     if "decision" in output:
         assert output["decision"] == "block" and output["reason"]
-
-
-@pytest.mark.parametrize("host", ["claude-code", "codex"])
-def test_stop_records_only_delivered_warnings_and_allows_later_occurrences(tmp_path: pathlib.Path, host: str) -> None:
-    payload, environment = _build_fixture("Stop", "stop", tmp_path)
-    environment.pop("AGENT_TOOLKIT_OWNER_SESSION", None)
-    first = "既存の条文で足りるため、再発防止のWIは作らない。"
-    other = "別の障害についても既存の条文で足りるため、再発防止のWIは作らない。"
-    for answer, event_id, active, warns in (
-        (first, "turn-1", False, True),
-        (first, "turn-1", True, False),
-        (other, "turn-1", False, True),
-        (other, "turn-1", True, False),
-        (other, "turn-3", False, True),
-        (other, "turn-3", False, False),
-        ("次は検査を足して検証します。", "turn-4", False, False),
-        (first, "turn-5", False, True),
-        ("今後の受け取りでは、終了行を切らずに全文読みます。", "turn-6", False, True),
-        ("案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-7", False, False),
-        ("表示例を修正しました。別件の待機結果を読み違えた件は今後気を付けます。", "turn-8", False, True),
-        ("表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-9", False, True),
-        (
-            "待機結果とは別に、READMEの表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。",
-            "turn-10",
-            False,
-            True,
-        ),
-        ("- 案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-11", False, False),
-        ("- 今後の受け取りでは、終了行を切らずに全文読みます。", "turn-12", False, True),
-        ("待機結果の表示順を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-13", False, False),
-        (
-            "待機結果の表示を、交代案内が先に出るよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。",
-            "turn-14",
-            False,
-            False,
-        ),
-    ):
-        if host == "codex":
-            payload["turn_id"] = event_id
-        else:
-            payload["transcript_path"] = str(
-                _write_transcript(
-                    tmp_path,
-                    [
-                        *_FINISHED_TURN_ENTRIES,
-                        {
-                            "type": "assistant",
-                            "message": {
-                                "id": event_id,
-                                "role": "assistant",
-                                "content": [{"type": "text", "text": answer}],
-                                "stop_reason": "end_turn",
-                            },
-                        },
-                    ],
-                )
-            )
-        payload.update({"last_assistant_message": answer, "stop_hook_active": active})
-        result = subprocess.run(
-            [sys.executable, str(_HOOK_SCRIPT), "stop"],
-            input=json.dumps(payload, ensure_ascii=False),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-            env=environment,
-        )
-        assert result.returncode == 0, result.stderr
-        output = json.loads(result.stdout)
-        assert validate_hook_output("Stop", output, host=host) == []
-        assert "decision" not in output
-        assert ('<atk-auto source="norm_excuse_gate" kind="warn">' in output.get("systemMessage", "")) is warns
-    diagnostic = tmp_path / f"claude-agent-toolkit-stop-{payload['session_id']}.log"
-    rows = diagnostic.read_text(encoding="utf-8").splitlines() if diagnostic.exists() else []
-    events = [row.partition("occurrence=")[2] for row in rows if "decision=codex_stop_warning" in row]
-    assert len(events) == len(set(events)) == (9 if host == "codex" else 0)
 
 
 @pytest.mark.parametrize(

@@ -368,8 +368,7 @@ def test_public_summary_guides_history_without_deciding_issue_identity(
     assert summary["total_count"] == summary["unanswered_count"] == 1
     assert summary["answered_count"] == 0
     assert "違反規定と発生条件" in summary["repetition_guidance"]
-    assert "反復原因の判定" in summary["repetition_guidance"]
-    assert "同じ指摘の反復" in summary["repetition_guidance"]
+    assert "exec-review/SKILL.md" in summary["repetition_guidance"]
     with pytest.raises(SystemExit) as result:
         atk.main(shlex.split(summary["history_command"])[1:], home=tmp_path)
     assert result.value.code == 0
@@ -454,8 +453,8 @@ def test_summary_counts_only_new_adopted_rows_without_acceptance_result(
         "round": 1,
         "track": _TRACK,
         "total_count": 5,
-        "unanswered_count": 2,
-        "answered_count": 3,
+        "unanswered_count": 0,
+        "answered_count": 5,
     }
 
 

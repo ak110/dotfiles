@@ -43,18 +43,12 @@ INPUT_CONTRACT_NOTICE = (
     "委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。"
 )
 WHOLE_CONTRACT_PREPARATION = (
-    "通常起動の前に"
-    "`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。\n"
     "`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。\n"
     "`mode`は省略する（明示する場合は`mode: task`。"
     "役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。\n"
-    "全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。"
+    "全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、"
+    "その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。"
 )
-"""通常起動だけが前提にする共通の準備。`start`は全体作業契約が解決できない通常起動を拒否する。
-
-役割の入力一覧だけを完全な一覧として示すと、全体作業契約を作らずに起動して拒否され、作り直して起動し直す往復が起きた。
-軽量の起動（`explore`・`shell`・`write`）は全体作業契約を検査しないため、この準備を案内しない。
-"""
 WORKER_PROCEDURE_PATTERN = re.compile(r"(?:返却|返す|返し)(?:の)?前に|てから返|自分(?:で|でも)|自ら")
 """委譲元へコピーする範囲（`## 出力`と`caller-input`）に入った担当の作業手順の手掛かり。pyfltr: allow-comment
 

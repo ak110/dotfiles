@@ -2,114 +2,43 @@
 name: write-plan
 user-invocable: false
 description: >
-  リポジトリを変える作業の計画（処理対象WI一覧）を作る・更新する・読む時に使う。
+  複数WIやレーン作業で処理対象WI一覧（計画）を作る・更新する時、および未詳細化AWIを詳細化する時に使う。
 ---
 
 # 計画の作成
 
-リポジトリを変更する作業の対象WIを処理対象WI一覧（計画）に固定し、担当交代があっても同じ契約で実装・検収・保存・公開まで完遂する手順を示す。
-処理対象WI一覧は内部索引（現行のfrontmatterとH1のみの形式で作成し、旧形式保存計画は参照専用）であるため承認審査は設けず、構造は`atk run-script wi-processing-list-check`、中身は実装後の実行レビューで検収する。
-調査のみの依頼では無認可変更を防ぐため計画もcommitも作らず説明・推奨を返して終え、ファイル操作や`atk`不在環境では計画原稿と未実施範囲だけを返す。
+## 目的
 
-## 進む先と読む資料
+複数WIを束ねる作業や`process-wi`レーン作業で対象WI一覧を整理し、未詳細化AWIの要件・完成条件を着手前に明確化する。
+単一AWIの即時実装や小変更では計画ファイルの作成は任意であり、AWI本文または原文を直接基準として実装・実行レビューまで完遂してよい。
 
-- 変更作業着手時は「処理対象WI一覧を作る条件」で要否を決め、作成時は「進め方」、省略時は「メインによる起動の実装と終了」へ進む。
-  一覧の書式は`agent-toolkit:write-plan/references/plan-format.md`、保存名と所在は`agent-toolkit:write-plan/references/plan-storage.md`を参照する。
-- Codex計画時は「処理対象WI一覧の起草を始める条件」と「Plan modeの扱い」、不変性契約時は「保持・不変性・完全復元の契約」、巻き戻し・契約撤去時は「復元・巻き戻し型の変更」を適用する。
+## 主な手順
 
-## 処理対象WI一覧を作る条件
+### 処理対象WI一覧を作る条件
 
-`process-wi`のレーンとWIを持つ作業、および原因分析記録や継続方針保存が生じる依頼では引き継ぎ欠落を防ぐため計画を作る（指摘管理表は計画と同stemに置く）。
-WIのない協調モードの小変更で原文と検証記録だけで実装・検収基準が完結する場面では、理由をユーザーへ伝えて計画とAWI作成を省く。
-公開時点で`再開位置: 計画なし`の進行中レーンも計画なしで統合まで終え、継続方針の保存（`agent-toolkit:draft-wi/references/awi-specification.md`「継続的な方針の保存」）は計画有無によらず行う。
+- **作成する場面**: `process-wi`のレーン作業や複数WIをまとめて追跡する場面では`atk run-script wi-processing-list-create`で処理対象WI一覧を作る。
+  書式は`agent-toolkit:write-plan/references/plan-format.md`を参照する。
+- **省略できる場面**: 単一AWIの`implement`や協調モードの小変更では、計画ファイルや計画メタ情報を作らずAWI本文（または原文要求）だけで実装・`exec-review`・公開まで進めてよい。
 
-## 方針確認の関門
+### 詳細化と方針確認
 
-frontmatterに`confirm_plan: true`を持つAWIは意図違いの手戻りを防ぐため、詳細化・新規AWI登録・実装commitの前にUWIスレッドで合意（「この方針で進めて」の最新ユーザー投稿）を得る（印のないAWIは対象外）。
+- `confirm_plan: true`を持つAWIは、詳細化・実装の前に方針確認UWIを出してユーザー合意を得る。
+- 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
+  ユーザー原文AWI（`source`未設定または`user`）の詳細化では保存前に`wi-draft-review`の独立検収を通す。
+- 回答済みUWIがある場合は回答内容を元AWIまたは作業基準へ反映し、重複AWIは作らない。
 
-- `agent-toolkit:add-awi-by-user/SKILL.md`「起草の調査と判断の共通定義」で調査する。
-  変更内容・ユーザーから見た変化・対象外・補った前提を見出しなしの会話文、選択肢を「この方針で進めて」「直してほしい点がある」としたUWIを出してAWIの`depends_on`へ加える（調査根拠も残す）。
-- 異論や追加希望が返った場合は依存解除だけで進まず同UWIスレッドへ改訂案を投稿して聞き直し、合意後に1回だけ詳細化・実装へ進む。
-  詳細化分割新規AWIには`confirm_plan`を付けず相互参照を残し、途中で合意方針から外れる必要が判明した時だけ同スレッドで聞き直す。
+### 進め方
 
-## 詳細化
+#### 名前と保存の契機
 
-着手前に次表で本文詳細化の要否を判定する。
+1. 計画を作る時は`agent-toolkit:write-plan/references/plan-format.md`「初回起草の雛形」の原稿を用意する。
+   その原稿で`atk run-script wi-processing-list-create -- --main-source <原稿> --name <名称> --work-dir <対象リポジトリ>`を実行する。
+2. 実装・検証・`agent-toolkit:exec-review`の収束後、作成した計画ファイルがある場合は`atk wi-processing-lists commit <一覧絶対パス>`で保存する。
 
-| 入力 | 扱い |
-| --- | --- |
-| 詳細化済み印あり、または`source`が`add-awi-by-user`・`process-user-comments`・`implement`のAWI | 根拠が現行ならそのまま使い、根拠不足・新観測・要求変更時のみ影響部分を再調査して更新する |
-| それ以外のAWI | `atk wi edit <ファイル名> --body-file <原稿> --detail`で詳細化本文へ置換し印を付ける |
-| 回答済みUWI | 一覧へ残し、下の「回答済みUWIの扱い」に従う |
-| WIのない協調モード依頼（計画作成時） | `atk wi add --detailed --start-processing`（`proposal_id: implement/<会話ID>/<連番>`）で保存・着手して一覧に載せ、完了時`atk wi adopt`で終える |
-
-回答済みUWIの扱い:
-
-- `agent-toolkit:draft-wi/references/wi-provenance.md`「ユーザー専用の記入欄と是正要求」を先に適用し、異論・追加質問には同UWIスレッドで返事・聞き直しをして確定回答を基準にする。
-- 元AWIが同レーンにある場合は詳細化時か前提・方針・完成条件変更時に本文へ反映し、それ以外はUWI回答自体を基準にする。
-  重複起票と担当競合を防ぐため元AWIが終了・回答待ち・他担当処理中または作業不要回答なら新規AWIを作らない（独立新作業明示時のみ`agent-toolkit:manage-wi/references/records.md`で新規AWI起草を判定する）。
-- 元AWIを持たない作業回答だけ`atk wi add --detailed --start-processing`（`proposal_id: answer/<UWI名>`）でAWIを作る。
-  一覧と確認集合（`--added-wi`または`--expected-wi`）へ加え、統合・終了時にUWIと追加AWIを閉じる。
-
-詳細化の実施基準:
-
-- `agent-toolkit:add-awi-by-user/SKILL.md`「起草の調査と判断の共通定義」の読み替えと`agent-toolkit:draft-wi`の書式で書く。
-  既存の逐語引用節は位置と内容を保ち、人間由来要求の縮小は承認を得て、要求外の付加機能には`判断の印`を付け、未確認外部仕様は認識合わせ結果を残す。
-- ユーザー原文AWI（`source`未設定か`user`）の詳細化およびユーザー起点の原文・対象・目的・完成条件を変える更新は、要求脱落を防ぐため保存前に必ず`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の独立検収に合格させる。
-- 前提・方針・完成条件変更時は経緯追記でなく該当節と必要なH1を現在内容へ書き直す（既に印等があり`--detail`対象外のAWIは通常`edit`を使う）。
-  基点比較は同系統が`target_commit`・別系統が共通祖先を使い、`agent-basics:formal-verification`対象接触時は`形式検証の判定:`行を記録する。
-
-## 進め方
-
-1. 「処理対象WI一覧を作る条件」で要否を決める（不要時は「進む先と読む資料」に従う）。
-2. 「詳細化」で対象WIを確定・詳細化する（バグ対応で原因分析未記載・修正時は先に`agent-basics:bugfix`で`## 原因分析`を書き、未知方式は原則9と比較・必要な最小試作で決める）。
-3. 未確定判断を`agent-toolkit:confirm-with-user`で仕分け、原則9の既存例比較結果を`## 調査結果と判断根拠`（非詳細化WIは引き継ぎ記録）へ残す。
-4. `agent-toolkit:write-plan/references/plan-format.md`「初回起草の雛形」の原稿をmanaged-tempへ書く。
-   `atk run-script wi-processing-list-create -- --main-source <原稿絶対パス> --name <名称> --work-dir <対象リポジトリ>`（レーンは`--lane <識別子>`）で一覧を作る。
-5. 実装着手前に「計画構造の自動チェック」を実行し、終了コード0・警告なしを確かめる。
-6. メイン起動は「メインによる起動の実装と終了」、`process-wi`レーン担当は`agent-toolkit:process-wi/SKILL.md`「2. 詳細化と計画」へ進む。
-   着手後は一覧記載AWI本文を凍結し、実装中の要件変更・解釈は実行レビュー指摘管理表、非詳細化WIの補助入力は引き継ぎ記録へ残す。
-
-### 処理対象WI一覧の起草を始める条件
-
-調査で未確定事項を解消し、対象・完成条件・認可が確定した時点で初版を起草する（ユーザー判断事項は確認またはUWI退避を済ませ、内部方式試作は計画チェック後に行い詳細化不能時のみ委譲元へ返す）。
-Codexの`update_plan`では調査完了時の`explanation`へ確認結果を記す努力目標とし、事実不足判明時は調査へ戻る。
-
-### Plan modeの扱い
-
-ターン開始時のホスト状態で判定し、ネイティブPlan mode有効時はホスト公開仕様の遮断範囲と承認遷移を使い、無効時は開始・終了宣言の互換運用で計画中の本実装を控えて両者の保証範囲を区別して記す（どちらも読取調査は可能）。
+## 注意点
 
 ### 計画構造の自動チェック
 
-`atk run-script wi-processing-list-check -- <一覧絶対パス>`に`--agent-rule-path`・`--handoff-file`を付けて実行し、診断があれば修正して再実行する。
-レーンは`--selection-file`・`--lane`・必要な`--added-wi`、選定不使用時は`--expected-wi`、分割計画は全計画並記、基盤変更時は`--runtime-change`を添える。
+`atk serve`等で既存の保存済み計画や付属記録を閲覧できるよう、`wi-processing-lists`のfrontmatter＋H1形式（および自由形式の計画文書）の互換を保つ。
 
-## 保持・不変性・完全復元の契約
-
-不変性や完全復元を契約・選択肢へ書く前に、入力形式と経由処理（保存・読込・UI・エディター等のトリムや正規化）を実装コードで確かめ、不変対象・許容変換・成立範囲を契約・完成条件・選択肢で一致させる。
-
-## 復元・巻き戻し型の変更
-
-過去状態への復元や契約撤去では、項目別の維持・修正・撤去と導入目的、および後続commitや仕様から意図的再設計でないか（再設計なら根拠付きで除外）を確かめる。
-さらに最終更新者だけに頼らない記述単位の`git blame -L`と削除親commit調査、ならびに旧方式前提の回避策・分岐・規定の同時撤去または維持根拠を調べて`## 反映内容と反映先`へ書く。
-
-## 名前と保存の契機
-
-`atk wi-processing-lists list`で自分が所有する一覧だけを一意な境界で更新する（計画外作業ファイルは別名でmanaged-tempへ置き、private-notes更新は同コマンド群で取得元へ戻す）。
-収束後（または収束前終了レーンの統合記録追記時・レビュー対象外計画完了時・履歴書換追随完了時）に`atk wi-processing-lists commit <作業パス>`で付属記録ごと保存し、終了0・警告なしを確かめる。
-完了済み計画は次セッションで流用せず新規作成し、`wi-processing-lists/`根への切替は読取互換配布後とする。
-
-## メインによる起動の実装と終了
-
-メインは要求時点の作業ツリー（ユーザー未commit差分と重なる場合のみ隔離worktree）で計画から公開まで担う（依存順破壊と競合を防ぐため`process-wi`で選定原本の後続WIを先回り開始せず現段階の完了後に進む）。
-
-1. **実装・自己検収・commit**: 完成条件ごとに公開操作・入力・期待結果・失敗様態と検証層（`agent-basics:testing-standards`）を定める。
-   Git管理外の再生成不能ファイルは変更前に複製を記録し、`agent-basics:design-standards`の劣化確認と「変更した契約」の作成・利用・受け渡し検証を通してcommitする。
-2. **実行レビューと修正**: `agent-toolkit:exec-review`で実行レビューを受けて修正し、`agent-toolkit:commit-changes`で履歴を整える。
-3. **収束確認**: 未解決指摘0件（画面差分時は`類例の比較:`付きのUI/UXレビュー`合格`または`未確定`）と`気付いた改善点:`の既存不良引き渡しを確かめる（全体検証・CI条件は公開工程で判定）。
-4. **計画保存とAWI終了**: 計画作成時は`atk wi-processing-lists commit <一覧絶対パス>`で保存し、WIなし依頼で起こしたAWIは`atk wi adopt`で終える。
-5. **公開と完了報告**: 合意範囲で`agent-toolkit:publish-changes`の公開と`agent-toolkit:report-to-user`の完了報告・終了処理を行い、同期振り返りは起動しない。
-
-## 返す報告に含める項目
-
-計画要否、詳細化・新規保存AWI、一覧絶対パス、`wi-processing-list-create`/`check`の終了コードと警告、確認事項、およびメイン起動時は実装・実行レビュー・保存・公開の結果。
+- **復元・巻き戻し型の変更**: 過去の仕様へ戻す変更や既存機構を撤去する変更では、`git log`/`git blame`で当初防いでいた害を確かめ、実害のある安全保護を壊さない範囲と旧回避策の同時整理を明記する。

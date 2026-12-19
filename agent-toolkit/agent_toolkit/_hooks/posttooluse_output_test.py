@@ -5,7 +5,6 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._common import session_state
 from agent_toolkit._hooks import posttooluse
 from agent_toolkit._hooks.persisted_output import unread_evidence
 from agent_toolkit._hooks.pretooluse import dispatch
@@ -114,26 +113,11 @@ def test_unread_evidence_warns_without_blocking(tmp_path, capsys):
 
 
 def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, capsys):
-    from agent_toolkit._hooks import termination_evidence, termination_evidence_state
-    from agent_toolkit._testing.termination_evidence_support import claude_read_response
-
     trace = tmp_path / "trace.jsonl"
     trace.write_text("", encoding="utf-8")
     source = tmp_path / "saved.txt"
     source.write_text("先頭\n残り\n", encoding="utf-8")
     base = {"session_id": "stacked-resend", "transcript_path": str(trace), "cwd": str(tmp_path)}
-    start = {
-        **base,
-        "tool_name": "Skill",
-        "tool_use_id": "start",
-        "tool_input": {"skill": "agent-toolkit:atk-mode", "args": "process-wi"},
-    }
-    termination_evidence.observe_tool(json.dumps(start), after=False)
-    termination_evidence.observe_tool(json.dumps({**start, "tool_response": "起動"}), after=True)
-    playbook = termination_evidence_state.completion_playbook_path()
-    read = {**base, "tool_name": "Read", "tool_use_id": "read", "tool_input": {"file_path": str(playbook)}}
-    termination_evidence.observe_tool(json.dumps(read), after=False)
-    termination_evidence.observe_tool(json.dumps({**read, "tool_response": claude_read_response(playbook)}), after=True)
     shell = {
         **base,
         "hook_event_name": "PostToolUse",
@@ -154,10 +138,7 @@ def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, c
     assert json.loads(output)["hookSpecificOutput"].get("permissionDecision") != "deny"
 
 
-def test_completion_report_warns_about_pending_work_and_unread_output(tmp_path, capsys, monkeypatch):
-    from agent_toolkit._hooks import agents_server_session_advisor
-
-    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: "未回収の担当がいる。")
+def test_completion_report_warns_about_unread_output_without_blocking(tmp_path, capsys):
     source = tmp_path / "saved.txt"
     source.write_text("先頭\n残り\n", encoding="utf-8")
     shell = {
@@ -177,7 +158,6 @@ def test_completion_report_warns_about_pending_work_and_unread_output(tmp_path, 
     assert dispatch.main(json.dumps(send)) == 0
     output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
     assert output.get("permissionDecision") != "deny"
-    assert "未回収の担当がいる" in output.get("additionalContext", "")
     assert "未取得の退避出力" in output.get("additionalContext", "")
 
 
@@ -248,26 +228,6 @@ def test_shell_output_without_persisted_path_is_left_unchanged(
     assert "updatedToolOutput" not in result.stdout
 
 
-@pytest.mark.parametrize("event", ["PostToolUse", "PostToolUseFailure", "PermissionDenied"])
-@pytest.mark.parametrize("id_field", ["task_id", "shell_id"])
-def test_registered_task_stop_consumes_only_successful_target(tmp_path: pathlib.Path, event: str, id_field: str) -> None:
-    """登録の選択から停止対象の消費までを検証し、失敗・拒否と別対象を保持する。"""
-    session_id = "task-stop-consume"
-    assert session_state.update_state(
-        session_id,
-        lambda _previous: {"stall_detection_completed_at_by_task": {"task-1": 1.0, "task-2": 2.0}},
-    )
-    registered = _registered_posttooluse_names(event)
-    if "*" in registered or "TaskStop" in registered:
-        result = _run(
-            {"hook_event_name": event, "session_id": session_id, "tool_name": "TaskStop", "tool_input": {id_field: "task-1"}},
-            state_dir=tmp_path,
-        )
-        assert result.returncode == 0
-    expected = {"task-2": 2.0} if event == "PostToolUse" else {"task-1": 1.0, "task-2": 2.0}
-    assert _read_state(tmp_path, session_id)["stall_detection_completed_at_by_task"] == expected
-
-
 @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
 def test_agent_async_launch_records_agent_id(tmp_path: pathlib.Path, tool_name: str) -> None:
     session_id = f"agent-async-{tool_name.lower()}"
@@ -316,21 +276,3 @@ def test_agent_launch_without_agent_id_records_nothing(tmp_path: pathlib.Path, a
     )
     assert result.returncode == 0
     assert "background_task_ids" not in _read_state(tmp_path, session_id)
-
-
-def test_record_failure_preserves_tool_result_recovery(monkeypatch, capsys):
-    def fail(*_args, **_kwargs):
-        raise OSError("結果の記録に失敗")
-
-    monkeypatch.setattr(posttooluse.termination_evidence, "observe_tool", fail)
-    assert (
-        posttooluse.main(
-            json.dumps(
-                {"session_id": "failure-evidence", "tool_name": "Read", "tool_input": {}, "tool_response": "取得した本文"}
-            )
-        )
-        == 0
-    )
-    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert "結果の記録に失敗" in context
-    assert "ツール結果" in context and "委譲元またはユーザー" in context

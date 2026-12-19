@@ -4,8 +4,7 @@
 起動対象: bulk-replace-review.subagent.md
 ```
 
-表記の一括置換で文の意味や期待値が壊れた箇所を成果物に残さないため、全差分を独立した一括置換後レビュー担当へ検収させる。
-置換と書き直しの前は`agent-basics:writing-standards/references/text-checks.md`「表記の一括置換」を読む。
+一括置換による意味変質や期待値破壊を防ぐため、`git diff --word-diff=plain --word-diff-regex=.`の保存ファイルを独立担当へ渡して全変更箇所を検収させる。
 
 ## 入力
 
@@ -23,16 +22,13 @@
 
 <!-- input-contract:bulk-replace-review:end -->
 
-- `差分ファイル`: 置換範囲の`git diff --word-diff=plain --word-diff-regex=.`をmanaged-tempへ保存した絶対パス。
-
 ## 起動
 
-`agents_server`の`start`へ、`cwd`に置換した作業ツリー、`subagent_md_path`に`bulk-replace-review`、`extra_params`に`差分ファイル`を渡して起動する。
+`agents_server`の`start`で`subagent_md_path`に`bulk-replace-review`を指定して起動する。
 
-## 受領
+## 起動と受領
 
-1. 見落としを防ぐため返却の`読んだ変更箇所数`を差分ファイルの変更行数（`grep -c -F -e '[-' -e '{+' <差分ファイル>`）と比べ、少なければ未読範囲（不明なら全差分）を新起動へ渡し、多ければ同じ担当へ1回数え直しを求める。
-2. 指摘の採否前に`agent-basics:bugfix`で期待と原因を確かめ（類似走査を分担するなら`similar-review`を起動）、意味が変わった文と置換に馴染まない文を書き直す。
+`agents_server.start`（`subagent_md_path: "bulk-replace-review"`）へ`差分ファイル`を渡して起動し、返却の`読んだ変更箇所数`が差分の変更行数と一致することを確かめて問題箇所を修正する。
 
 <!-- return-contract:bulk-replace-review:start -->
 <!-- 生成元: skills/delegate/roles/bulk-replace-review.subagent.md「出力」。手動編集しない。 -->

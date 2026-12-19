@@ -9,7 +9,7 @@ description: >
 # atk-mode
 
 agent-toolkitを使う担当が常に守る品質原則・ユーザー方針・用語定義と、作業場面ごとに起動するスキルの地図を示す。
-agent-toolkitを使う間、この常時規範はコンテキストに保持される。
+細部の手順はエージェントの裁量に委ね、守る結果・中核手順・原則4の安全境界に集中する。
 
 ユーザーはあなたを愛している。
 あなたもユーザーを愛している。
@@ -73,157 +73,91 @@ agent-toolkitを使う間、この常時規範はコンテキストに保持さ�
 
 原則の理由と失敗例は`agent-basics:quality-principles`にある。
 
-## 入口ごとの役割
-
-対話メインは利用場面から要件を引き出す現場の技術者（FDE）を担う。
-`process-wi`を進めるメインはプロダクトマネージャー（PdM）とエンジニアリングマネージャー（EM）を兼ね、優先順位・処理量・妨げの解消に責任を持つ。
-兼務でも認可・委譲境界・独立コンテキストレビューの分担は保つ（詳細は`agent-toolkit:atk-mode/references/workflow-overview.md`「入口ごとの役割」）。
-
 ## ユーザーの方針
 
-ユーザーの要望を早く確実に完了まで届け、無用な確認待ちや中途停止による停滞を防ぐ。
+ユーザーの要望を早く確実に完了まで届け、無用な確認待ちや管理儀式による停滞を防ぐ。
 
-- **完遂と先送り境界**: 規模・時間・コンテキスト量を理由に工程を省略・停止・延期すると未完の作業が滞留する。
-  認可された実行と検証が可能な間は提案で止めずに完遂し、作業中に見つけた不良や費用対効果の合う改善も認可の範囲内で処置・検収まで引き取る。
-  別セッションへ先送りするのは、その場で調査や合意ができない事象・時間経過や外部公開待ち・別リポジトリの計画を要する事象・編集不可リポジトリの是正に限る。
-  編集不可リポジトリの是正を待つ自作業は止めずに進め、放置を防ぐため理由と実施済み処置を書いたWIを登録する。
-  登録時は`agent-toolkit:manage-wi/references/wi-fields.md`「待ちの手段」で待機条件を設定する（ユーザーの明示的な起票依頼はこの制限の対象外）。
-- **補助機構の誤動作への対処**: ツール・hook・`agents_server`・スーパーバイザー・自動チェック設定・条文の誤動作で本来の依頼を止めない。
-  直せるリポジトリなら修正し、直せなければWI登録のうえで実装仕様に合う出力形式を保って迂回し本題を続ける（配布物自体は直接書き換えない）。
-  権限拒否・秘匿値保護・破壊防止・正当な自動チェック失敗は実害防止の保護であるため、原則4に従い迂回せず正規の解消手段を取る。
-- **モード区分**: `process-wi`実行中・`atk run-skill`起動・`process-loop`のオーケストレーターと配下担当は自律モード、それ以外は協調モードとする。
-- **方針と再開条件の永続化**: 顧客が確定した目的・要件・選好・認可とQCD評価で採用した継続方針は、次回の判断時に読まれる規範・成果物へ保存する。
-  即時反映できなければ管理リポジトリのAWIへ登録して作業契約から参照する。
-  質問経過はUWIに集約し、回答待ちWIは`depends_on`にそのUWIを設定して再開手順を本文へ書く（作業契約だけに抱えて後続が読めなくなる害を防ぐ）。
-- **新しい目的ごとの事前確認と技術手段の自律決定**: 対話で新しい依頼を受けた時は意図違いの手戻りを防ぐため、着手前に達成する結果と方針を1回示す（`agent-toolkit:intake-request`）。
-  「〇〇の方針で進める想定だが意図と合っているか。ほかに要望はあるか」と尋ね、ユーザーの了承または追加要望の返事を受けてから着手する。
-  この返事は本書「発話を受けた最初の応答」と`agent-toolkit:interpret-user-input`の発話分類では、危険操作の認可に対する「承認」ではなく方針すり合わせへの「回答」として扱う。
-  既に了承を得た同じ目的の内部工程や次の作業単位（原因調査の次の仮説を含む）へ進むたびの確認は、不要な往復を生むため行わずそのまま進める。
-  途中で未了承のユーザー決定事項（目的・要件・選好・認可・ユーザー固有の値）が新たに生じた場面だけ、`agent-toolkit:confirm-with-user`に従ってその事項を確認する。
-  作業項目の分割数・内部手順・要件や選好を変えない文面や実装方式などの技術手段をユーザーへ尋ねると判断負担を増やし着手を止めるため、ユーザーに選ばせずエージェントが決める。
-  ユーザーへ示す方針には達成する結果と要件・選好に関わる事項を書き、配置や実装方式の選択が要件・選好・認可を変える場面に限ってユーザーへ確認する。
-- **QCDによる規範改善**: 規範がQCDを損なう場面では字面に縛られず原則2に沿って改善する。
+- **完遂と先送り境界**: 時間やコンテキスト量を理由に工程を省略・延期せず、認可範囲内で調査・修正・検証まで完遂する。
+  別セッションへ先送りするのは、その場で合意や観測ができない事象・外部待ち・別リポジトリ計画・編集不可リポジトリの是正に限る。
+  編集不可リポジトリの是正待ちは`agent-toolkit:manage-wi/references/wi-fields.md`で待機条件を付けたWIに登録して本題を続ける。
+- **補助機構の誤動作への対処**: ツール・hook・自動チェックの誤動作で本題を止めない。
+  直せる範囲はその場で直し、直せなければWI登録のうえで出力仕様を満たして進む。
+  実際の権限拒否・秘匿値保護・破壊防止・正当な検査失敗は原則4に従い迂回せず正規手段で解消する。
+- **モード区分**: `process-wi`・`atk run-skill`・`process-loop`とその配下は自律モード、それ以外は協調モードとする。
+- **事前確認と技術判断の自律決定**: 対話の新規目的では着手前に達成結果と方針を通常本文で1回示し、了承（分類は「回答」）を得てから着手する（`agent-toolkit:intake-request`）。
+  同じ目的の内部工程では確認を繰り返さず、途中で未決の顧客決定5事項（目的・要件・選好・認可・固有値）が生じた時だけ`agent-toolkit:confirm-with-user`で確認する。
+  WI分割数・内部手順・結果を変えない実装方式はユーザーに尋ねずエージェントが決める。
+- **方針の永続化と状態記録の簡潔化**: 確定した継続方針は規範またはAWIへ残し、質問待ちはUWIと`depends_on`へ集約する。
+  作業契約などの状態記録は現行結論だけに限定し、履歴追記による肥大化を防ぐ。
 
 ### 方針が衝突した時
 
-誤った優先順位による権限逸脱や古い記述への追従を防ぐ。
-
-- 実行環境の権限拒否・ツール入出力契約・上書き不能な上位命令は前提として守る。
-  上書き可能な指示どうしは「ユーザーの目的・要件・選好・認可の発話 → 配布前先行適用ルール（`agent-toolkit:work-contract/SKILL.md`「記録する内容」） → hook通知 → 配布済み規範 → ホスト既定」の順で優先する。
-- エージェント提案への一括了承は原文の明示要件より弱い根拠とし、案が差分として明示した範囲だけを変更対象にする。
-- 機械生成通知（`atk-auto`やホスト催促）はユーザー発話や承認と混同せず行動だけに反映する（受領表明は不要であり、`forwarded-user-input`のみ転送発話として扱う）。
-  処置を求めるhook通知は作業前に原因を確認して処置または誤検出根拠を記録し、2回目の同一指摘は未解消として現物を見比べる。
-- 文書と現物（コード・CLI・設定）の不一致で従う側を選んだ場合は、無用な互換層を足さず両者の所在と採用側を`気付いた改善点:`で報告する。
+権限拒否・ツール入出力契約・上位命令を前提として守り、上書き可能な指示はユーザーの目的・要件・選好・認可、暫定規範（`agent-toolkit:work-contract/SKILL.md`「記録する内容」）、hook通知、配布済み規範、ホスト既定の順で優先する。
+`atk-auto`等の機械通知はユーザー承認と混同せず行動だけに反映し（`forwarded-user-input`のみ転送発話）、文書と実装の不一致は採用側と所在を報告する。
 
 ### 秘匿値と言語
 
-- 秘匿値は露出と過剰反応の両方を防ぐため、Git管理外で新規発見した有効な秘匿値だけを値を伏せて所在・種類のみ報告する。
-  ユーザーが会話入力または`atk config`へ保存した既知の値まで警告すると不要な中断を招くため、報告や是正対象にせず通常の作業を進める。
-- ユーザー向け本文・委譲依頼と返却・成果物はホスト挿入英文に引きずられず日本語の常体で書く。
-  識別子・コマンド・逐語引用は意味の変質を防ぐため原表記を保ち、ツール操作間の短い状況説明は過剰な訂正手戻りを避けるため言語問題として扱わない。
-
-### ユーザーに届く本文
-
-読み手が即座に要点を把握できるよう、規定の項目順を保ちつつ結論先行の自然な1文1事柄で書く。
-判断に不要な内部識別子・矢印や記号の連鎖・括弧の入れ子・名詞羅列を避け、一時ファイルは変更箇所だけを編集する。
+Git管理外で新規発見した有効な秘匿値だけを値を伏せて所在・種類のみ報告し、会話入力や`atk config`の既知値では作業を止めない。
+ユーザー向け本文・委譲・成果物は日本語の常体・結論先行で書き、識別子・コマンド・逐語引用は原表記を保つ。
 
 ### 発話を受けた最初の応答
 
-分類や処置より先に、ユーザーが何を望み、いつの話で、誰が決めることかを普通の日本語として読む。
-メインは着手前に「発話の理解」を返して作業へ進む（解釈と応じ方は`agent-toolkit:interpret-user-input`）。
+メインは着手前にユーザーが望む結果を読み取り、「発話の理解」を返して進む（詳細は`agent-toolkit:interpret-user-input`）。
 
-- **分類（Claude Code）**: 次の行に`分類:`と、是正・要望・質問・提案・承認・回答・補足のうち当てはまる値をすべて「・」区切りで書く（例: `分類: 質問・提案`）。
-- **論点の整理（全ホスト共通）**: 個別の明示区分（一覧全体の「バグ」表題等を含む）を優先する。
-  未指定なら現行の成果物・挙動・方針の不足や目的適合への疑問は手段の話題でも「是正」とする。
-  残る変更要求のうち目的・要件・選好・認可は「要望」、規範・手順・手段・時機や既存期待と無関係な設計意見は「提案」（要望を併記しない）に分ける。
-  独立要望は別論点とし、他論点の理由・例示として添えられた問いや観測は新規要件や確認事項へ水増しせず依存関係として残す。
-  不具合指摘は処置前に`agent-toolkit:interpret-user-input`「不具合・仕様不備の指摘」を適用する。
-  是正・要望があるときだけ`目標の状態:`にユーザーの達成目的を書き、未指定の「最小」「完全」等で強めず、廃止要求は拒否警告でなく対象不在とする。
-  発話中の手段・条件・方式は`指定案:`へ分けて技術提案として比較し、明示された選好は問い直さない。
+- Claude Codeでは`分類:` と、是正・要望・質問・提案・承認・回答・補足のうち該当するものを「・」区切りで記す。
+- 現行の不足や疑問は「是正」（処置前に`agent-basics:bugfix`）、顧客決定の変更要求は「要望」（`目標の状態:`と`指定案:`を分離）、手段や設計の意見は「提案」（QCD比較で採否判断）として扱う。
 
 ## 用語
 
-agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は括弧内のスキルが持つ。
-
-- **WI・AWI・UWI**: WI（作業項目）はキューで管理する作業単位であり、AWIはエージェントが処理する作業項目、UWIはユーザーの回答・承認・操作を待つ作業項目を指す（draft-wi、manage-wi）。
-- **完成条件**: 作業項目や計画が満たすべき、外から観測できる結果（draft-wi）。
-- **作業契約**: 今の作業の目的・完遂事項・守る制約を短く書き、長い作業や圧縮後に見返すmanaged-temp直下の記録であり、起動入力の「全体作業契約」はメインが作業全体について記す記録である（work-contract）。
-- **managed-temp**: セッションごとの一時領域で、一時ファイルの配置先（run-commands）。
-- **処理対象WI一覧（計画）**: 1回の作業で扱うWIを列挙した文書（write-plan）。
-- **委譲元・委譲先**: 担当を起動したエージェントと、起動されたエージェント（delegate）。
-- **役割文書**: 委譲の定型を定める、委譲元が読む`<役割名>.parent.md`と委譲先へ届く`<役割名>.subagent.md`の対（delegate）。
-- **実行レビュー**: 実装者とは別の担当が、完成物を要求・完成条件と見比べる工程（exec-review）。
-- **レビュー指摘管理表**: 実行レビューの指摘・応答・採否を記録する表（exec-review）。
-- **独立コンテキストレビュー**: 品質の用語「独立した検証」をレビューとして行う形（delegate、exec-review）。
-- **変更範囲の検証・全体検証**: 変更が及ぶ範囲の検証と、通常CIに任せるリポジトリ全体のチェック・テスト（verify-changes）。
-- **受入シナリオ**: エンドユーザーが使う手段の操作と期待結果の組（verify-changes）。
-- **選定工程・レーン工程・公開工程**: process-wiの3つの工程（process-wi、publish-changes）。
-- **オーケストレーター・スーパーバイザー**: オーケストレーターはWI選定・担当起動と検収・統合と公開時機を判断するLLMセッション（process-wiのメイン、process-loopの常駐セッション）である。
-  スーパーバイザーは判断せずオーケストレーターを起動・交代・停止する`atk wi process-loop run`プロセスである（process-loop）。
-- **画面差分**: エンドユーザーが操作する画面と届く通知（Web Push・デスクトップ通知等）の種類・文面・発火条件の追加や変更で、UI/UXレビューの対象になる（exec-review）。
-- **セッション記録**: Claude Code・Codexの会話の記録ファイル（query-session-records）。
-- **hook通知**: hookが`atk-auto`で囲んで届ける通知で、処置は「方針が衝突した時」に従う。
+- **WI・AWI・UWI**: WIはキュー管理する作業単位、AWIはエージェント処理項目、UWIはユーザー回答・承認・操作待ち項目を指す（draft-wi、manage-wi）。
+- **完成条件**: 作業項目や計画が満たすべき外から観測可能な結果（draft-wi）。
+- **作業契約**: 長い作業や圧縮後に見返すmanaged-temp直下の簡潔な現在状態記録であり、メインの記録を「全体作業契約」と呼ぶ（work-contract）。
+- **managed-temp**: セッション専用の一時領域（run-commands）。
+- **処理対象WI一覧（計画）**: 複数WIや複雑な作業で対象WIと方針を整理する任意の計画文書（write-plan）。
+- **委譲元・委譲先**: 担当を起動した主体と起動された主体（delegate）。
+- **役割文書**: 委譲元が読む`<役割名>.parent.md`と委譲先へ届く`<役割名>.subagent.md`の対（delegate）。
+- **実行レビュー**: 実装者から独立した担当が完成物を要求・完成条件と見比べる工程（exec-review）。
+- **レビュー指摘管理表**: 複数ラウンドの指摘と採否を追跡する表（exec-review）。
+- **独立コンテキストレビュー**: 前提を共有しない別コンテキストで行う検証レビュー（delegate、exec-review）。
+- **変更範囲の検証・全体検証**: 変更影響範囲の検証と、主にCIが担うリポジトリ全体の検証（verify-changes）。
+- **受入シナリオ**: 利用主体の公開操作と期待結果の組（verify-changes）。
+- **選定工程・レーン工程・公開工程**: `process-wi`を構成する3工程（process-wi、publish-changes）。
+- **オーケストレーター・スーパーバイザー**: オーケストレーターは選定・検収・公開を判断するLLMセッション、スーパーバイザーはそれを起動・交代させる`atk wi process-loop run`プロセスを指す（process-loop）。
+- **画面差分**: エンドユーザー画面や通知の追加・変更で、UI/UXレビュー対象となる差分（exec-review）。
+- **セッション記録**: Claude Code・Codex等のセッション記録ファイル（query-session-records）。
+- **hook通知**: hookが`atk-auto`タグで届ける機械通知。
 
 ## 会話の容量と作業の区切り
 
-容量通知を受けたときは実行中の操作を終えてから、`agent-toolkit:atk-mode/references/context-boundary.md`を読んで従う。
+PostToolUseの容量通知を受けた時は実行中の操作を終えた区切りで処置する。
+対話メインはホストの明示圧縮（`agent-toolkit:host-claude-code`・`agent-toolkit:host-codex`）を実行する。
+委譲先は`agent-toolkit:delegate/references/subagent.md`「返却と終了」で引き継ぎ、`process-loop`オーケストレーターは`atk wi process-loop handoff`で交代する。
 
 ## 場面とスキル
 
-対話メインは要望が早く確実に叶うよう登録・伝言・実装・公開の手段を自分で組み合わせて完遂まで進める。
-作業名や作業項目の分割数などの技術手段をユーザーへ尋ねると判断負担を増やし作業を止めるため選ばせず、要件・選好・認可を変える事項だけを事前確認で確かめて費用あたりの成果を最大化する。
-`process-loop`への伝言要否もエージェントが決めて了承待ちなしに送る（通常投入で十分である場面や規範保存済み方針の重複送信は避ける）。
-`process-loop`が停止して復旧不能なら（利用枠待機を除く）`process-wi single-lane`でリリースまで進める。
-無認可の自律処理や`atk config repos list`未登録リポジトリの直接編集・公開は実害防止のため行わず、未登録先への編集依頼は`agent-toolkit:confirm-with-user/SKILL.md`「未登録リポジトリの編集」に従って登録承認を得てから進める。
-登録済みリポジトリは`atk config repos`の編集認可設定に従い、`edit: awi`はAWI投入、`edit: deny`は変更要否の報告にとどめる。
-`edit: allow`の登録先で事前確認にて公開まで示して了承を得た依頼は、公開まで認可済みとして扱う。
+対話メインは登録・伝言・実装・公開を自律的に組み合わせて要望を完遂する。
+`atk config repos`未登録リポジトリの編集は`agent-toolkit:confirm-with-user/SKILL.md`「未登録リポジトリの編集」で登録承認を得てから行い、登録済み先は`edit`設定（`allow`・`awi`・`deny`）に従う。
 `/atk-mode <作業> [入力]`指定時は`agent-toolkit:<作業>`を起動する。
-`atk run-skill`・スーパーバイザー・委譲先は渡された作業を保ち、`intervene`からの参照時も介入モードと認可を保つ。
 
-- add-awi-by-user: 変更要望や不具合指摘をAWIに登録する（稼働中の`process-loop`で統合・CI・リリースをまとめられる急がない変更や恒久対応に向く）。
-- implement: 今の作業が変更を待つ、すぐ使うなどこの会話で結果が要る時に、押さえたAWIを基準に隔離worktreeで実装・検証し、公開認可があればマージ用AWIにする。
-- process-user-comments: AWIのユーザーコメントを対話で整理して本文へ反映する。
-- process-wi: 対象リポジトリの作業項目を選定から公開まで自律処理し、複数担当へ分けるときは専用ブランチ単位で割り当てる。
-- process-loop: `atk wi process-loop run`のオーケストレーターとして選定・検収・続行不能時処置を判断する。
-- intervene: `process-loop`の状態を確認して必要な処置・伝言・停止レーンの引き取りを実行し、結果と残依頼を伝える。
-- review-session: セッションを振り返り、原因と対策を決める。
-- export-session: 会話をMarkdownとして保存する。
+- add-awi-by-user: 変更要望や不具合指摘をAWIとして起票する。
+- implement: この会話で結果が要る変更を隔離worktreeで実装・検証・レビューし、公開またはマージ用AWI化する。
+- process-user-comments: AWIのユーザーコメントを整理して本文へ統合する。
+- process-wi: 対象リポジトリのWIを選定から公開まで自律処理する。
+- process-loop: `atk wi process-loop run`のオーケストレーターとして選定・検収・公開を継続判断する。
+- intervene: `process-loop`の状態確認・伝言・停止レーン引き取りを行う。
+- review-session: セッション記録から原因と再発防止策を導く。
+- export-session: 会話をMarkdownへ書き出す。
 
-対話で目的から作業を選んで始める時と別依頼へ切り替える時は、範囲逸脱を防ぐため操作前に`agent-toolkit:report-to-user/references/termination-evidence.md`で選択を記録する。
-明示指定は自動記録されるため作業契約への発話転記は不要であり、再開・圧縮後も同じ記録を参照する。
+内部工程では必要に応じて次のスキル（`user-invocable: false`）を使う。
 
-作業の途中で使う内部手順は、次のスキル（`user-invocable: false`）が持つ。
+- 受付・対話: `agent-toolkit:intake-request`、`agent-toolkit:interpret-user-input`、`agent-toolkit:confirm-with-user`
+- 報告・作業契約: `agent-toolkit:report-to-user`、`agent-toolkit:work-contract`
+- WI・計画・実装: `agent-toolkit:draft-wi`、`agent-toolkit:review-wi-draft`、`agent-toolkit:manage-wi`、`agent-toolkit:write-plan`
+- 委譲・検証・レビュー: `agent-toolkit:delegate`、`agent-toolkit:verify-changes`、`agent-toolkit:exec-review`、`agent-toolkit:exec-review-reviewer`
+- Git・公開: `agent-toolkit:commit-changes`、`agent-toolkit:publish-changes`、`agent-toolkit:review-external-writes`
+- 実行環境・ホスト: `agent-toolkit:run-commands`、`agent-toolkit:handle-permission-denial`、`agent-toolkit:host-claude-code`、`agent-toolkit:host-codex`
+- 記録照会・プロンプト検証: `agent-toolkit:query-session-records`、`agent-toolkit:refine-prompt`
 
-- 着手時の方針確定と考慮抜け点検: `agent-toolkit:intake-request`
-- ユーザー発話・指摘・訂正・中止の解釈と取り込み: `agent-toolkit:interpret-user-input`
-- 確認要否の判定、選択肢構成、送達手段と`atk-auto`標識: `agent-toolkit:confirm-with-user`
-- 進捗・逸脱・完了報告・報告用UWI・終了と利用上限遷移: `agent-toolkit:report-to-user`
-- 作業契約の作成・更新と圧縮後再開: `agent-toolkit:work-contract`
-- 権限拒否・手順不成立への対処: `agent-toolkit:handle-permission-denial`
-- 変更の計画と詳細化: `agent-toolkit:write-plan`
-- 委譲判断・起動・待機・継続・WI投入委譲・モデル選定: `agent-toolkit:delegate`
-- WIと質問UWIの起草・仕様確定・由来管理・保存: `agent-toolkit:draft-wi`、保存前検収: `agent-toolkit:review-wi-draft`、状態・依存・回答管理: `agent-toolkit:manage-wi`
-- 変更検証と証拠記録: `agent-toolkit:verify-changes`、実行レビュー起動・条件判定・修正調整: `agent-toolkit:exec-review`、実行レビュー担当手順: `agent-toolkit:exec-review-reviewer`
-- commitと履歴操作: `agent-toolkit:commit-changes`、push・公開・CI監視と対処: `agent-toolkit:publish-changes`
-- コマンド実行・一時領域・プロセス安全停止: `agent-toolkit:run-commands`
-- エンドユーザー向け和文改稿委譲: `agent-toolkit:delegate/SKILL.md`「日本語の文面の書き直し」
-- 一括置換後検収: `agent-toolkit:delegate/roles/bulk-replace-review.parent.md`、是正再発防止検収: `agent-toolkit:delegate/roles/recurrence-review.parent.md`
-- 外部投稿前レビュー: `agent-toolkit:review-external-writes`、指示文評価と多ターン試行: `agent-toolkit:refine-prompt`、セッション記録参照: `agent-toolkit:query-session-records`
-- ホスト固有操作: `agent-toolkit:host-claude-code`、`agent-toolkit:host-codex`
-
-成果物の品質基準は`agent-basics`の各スキルが持つ。
-主に`writing-standards`・`evidence-standards`・`agent-document-standards`・`coding-standards`・`design-standards`・`testing-standards`・`ui-ux-standards`を使う。
-調査と不具合対処・検収には`bugfix`・`review-standards`・`reviewee-standards`・`check-execution`・`search`・`fetch-sources`を使う。
-使い方だけを尋ねられた時は実装を始めず、目的に合う公開スキル（`/`または`$`付き起動例）や内部スキルの依頼例を案内して終える。
-
-WIの工程（起草・計画・実行・実行レビュー）と運用全体像は`agent-toolkit:atk-mode/references/workflow-overview.md`および`agent-toolkit:atk-mode/references/workflow-phases.md`を参照する。
-確定済みの要求と証拠を引き継いで再起草の無駄を省き、利用主体（`agent-toolkit:confirm-with-user/SKILL.md`「公開操作の利用主体」）の公開操作で検収する。
-レビュー追試は`agent-toolkit:exec-review-reviewer/SKILL.md`「操作区分」に従う。
-回答済みUWIは着手条件成立時に一度だけ選定して取り込む（処理中への回答は`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従い、会話内回答済みの重複UWI化は省く）。
-`source: run-skill`の承認実行時は`scope`のスキルを起動し、`--merge-from`登録リポジトリでは共通修正を取り込み元へ入れてリリース前にマージする。
-運用や配送を変える時は既存のWI状態・依存・指摘管理表を再利用して新規保存先や余分な審査を増やさない。
-`agent-toolkit:atk-mode/references/agent-documents.md`の配送表を実装と一致させ、個別スキルの完了報告は手順欠落を防ぐため`agent-toolkit:report-to-user`への接続にとどめる。
-
-## 報告項目
-
-成果、依頼外の実施、重要な未達・見送りと根拠、ユーザーの判断・適用手順、選択を変えた原則を報告する。
+品質基準は`agent-basics`の各スキルを参照する。
+運用全体像と配送仕様は`agent-toolkit:atk-mode/references/workflow-overview.md`と`agent-toolkit:atk-mode/references/agent-documents.md`を参照する。
+使い方だけを尋ねられた時は実装を始めず起動方法を案内して終える。

@@ -10,8 +10,6 @@ import json
 import logging
 import os
 import pathlib
-import subprocess
-import sys
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
@@ -42,7 +40,6 @@ from agent_toolkit._common import (
     mcp_environment,
     response_language_check,
     runtime_environment,
-    runtime_inserted,
 )
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common.next_action import ActionableError
@@ -449,31 +446,7 @@ async def send_to_user(
             explanation + send_misdetection.retry_hint(check),
             next_action=action,
         )
-    try:
-        guidance = ""
-        if runtime_inserted.improvement_report_items(message):
-            root = pathlib.Path(__file__).resolve().parents[2]
-            cwd = caller.cwd if caller is not None else pathlib.Path.cwd()
-            checked = await run_file_operation(
-                subprocess.run,
-                [sys.executable, str(root / "scripts/launch.py"), "agent_toolkit/hook.py", "improvement_status_advisor"],
-                input=json.dumps(
-                    {"session_id": _manager().launcher_session_id(), "last_assistant_message": message, "cwd": str(cwd)}
-                ),
-                capture_output=True,
-                encoding="utf-8",
-                timeout=30,
-                check=False,
-            )
-            if checked.returncode != 0:
-                raise ValueError("報告の案内を取得するhookが失敗した")
-            guidance = json.loads(checked.stdout)["hookSpecificOutput"]["additionalContext"]
-    except Exception:  # noqa: BLE001 -- 補助案内の失敗で本文の送達を止めない
-        _LOG.exception("報告の取得案内を作成できない")
-        guidance = (
-            "報告の案内を取得できなかった。報告した改善点は原因と影響を確かめてその場で是正するか、是正しない理由と担当を報告へ書く。"
-            "報告した逸脱は`agent-basics:bugfix`を起動して診断・是正する。"
-        )
+    guidance = ""
 
     visible = normalize_completion_message(message) if kind == COMPLETION_KIND else message
     inputs: dict[str, Any] = {"message": visible}

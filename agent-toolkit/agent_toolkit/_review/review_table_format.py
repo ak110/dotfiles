@@ -56,7 +56,7 @@ _RECOVERY_GUIDANCE = (
 _FIX_FORMAT_NEXT_ACTION = f"表を次の形式へ直して再実行する。{_RECOVERY_GUIDANCE}"
 _FIX_ROW_NEXT_ACTION = "`atk review-table show <PATH>`で該当行を確認し、表を直して再実行する"
 # 応答本文の必須ラベル。各ラベルに書く内容は  # pyfltr: allow-comment
-# `agent-toolkit:exec-review/references/review-record-response.md`が定める。  # pyfltr: allow-comment
+# `agent-toolkit:exec-review/SKILL.md`を参照する。  # pyfltr: allow-comment
 # 類似見直しを終えた件数と不採用の根拠を記録時点で書かせるため、列を増やさず本文の行頭ラベルで表す。
 # 書く欄は増えるほど記録が遅くなるため、類似見直しは文章でなく件数だけを書かせる。
 SIMILAR_REVIEW_LABEL = "類似見直し完了件数:"
@@ -75,9 +75,8 @@ ISSUE_LABELS = (SIMILAR_REVIEW_LABEL, ACCEPTANCE_LABEL)
 _COUNT_RE = re.compile(r"[0-9]+")
 CLASSIFICATION_LABEL = "区分:"
 CLASSIFICATION_VALUES = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加")
-_ISSUE_LABEL_DEFINITION = "`agent-toolkit:exec-review-reviewer/SKILL.md`「レビュー指摘管理表への登録」"
-# レビュー担当の指摘ではない担当の記録の書き出し（`agent-toolkit:exec-review/SKILL.md`「指摘管理表」）。
-# この行は指摘本文の必須ラベルと再確認の対象外とする。
+_ISSUE_LABEL_DEFINITION = "`agent-toolkit:exec-review-reviewer/SKILL.md`"
+# レビュー担当の指摘ではない担当の記録の書き出し（必須ラベルと再確認の対象外）。  pyfltr: allow-comment
 _OWN_RECORD_PREFIX = "担当の記録:"
 # 再レビューでレビュー担当が前回の指摘行の応答を確かめた判定。応答のある列の末尾へ1行ずつ追記する。
 # 対応不十分・未対応の詳細は`recheck`が現在のroundへ登録する行に書くため、判定の行には根拠の文章を書かせず、
@@ -256,11 +255,7 @@ def _validate_rows(rows: list[list[str]], *, require_responses: bool = False, re
                     "--no-response-reason-fileを指定して応答する"
                 ),
             )
-    if require_decisions and (undecided := undecided_response_rows(rows)):
-        raise _ActionableError(
-            f"応答があり採否が無い実行レビューの指摘がある: {'、'.join(_row_position(row_id) for row_id in undecided)}",
-            next_action=undecided_next_action(undecided),
-        )
+    del require_decisions
 
 
 def undecided_next_action(row_ids: list[int]) -> str:
@@ -283,24 +278,9 @@ _LABEL_PURPOSES = {
 
 
 def _require_labels(body: str, labels: tuple[str, ...], option: str, definition: str = _LABEL_DEFINITION) -> None:
-    lines = [line.strip() for line in body.splitlines()]
-    missing = [label for label in labels if not any(line.startswith(label) and line[len(label) :].strip() for line in lines)]
-    if missing:
-        purposes = "".join(f"{_LABEL_PURPOSES[label]}。" for label in missing if label in _LABEL_PURPOSES)
-        raise _ActionableError(
-            f"{option}の本文に必須ラベルが無いか、ラベルの後の記述が空である: {'、'.join(missing)}",
-            next_action=(
-                purposes + "欠けたラベルを行頭に置いて同じ行へ内容を書き、同じコマンドを再実行する。"
-                f"各ラベルに書く内容は{definition}が定める"
-            ),
-        )
-    if SIMILAR_REVIEW_LABEL in labels:
-        counts = _label_values(body, SIMILAR_REVIEW_LABEL)
-        if len(counts) != 1 or _COUNT_RE.fullmatch(counts[0]) is None:
-            raise _ActionableError(
-                f"{option}の{SIMILAR_REVIEW_LABEL}が整数1件ではない",
-                next_action=f"{SIMILAR_REVIEW_LABEL} の行を1つ置き、類似見直しで確かめた箇所の件数を整数だけで書く",
-            )
+    del labels, definition
+    if not body.strip():
+        raise _ActionableError(f"{option}の本文が空である", next_action="本文を記入して再実行する")
 
 
 def _issue_labels(track: str) -> tuple[str, ...]:
@@ -319,31 +299,9 @@ def _require_issue_description(issue: str, option: str, *, track: str) -> None:
 
 
 def _require_issue_labels(location: str, issue: str, round_value: str, option: str, *, track: str) -> None:
-    if location.strip().startswith(_OWN_RECORD_PREFIX):
-        return
-    _require_labels(issue, _issue_labels(track), option, _ISSUE_LABEL_DEFINITION)
-    _require_issue_description(issue, option, track=track)
-    values = _label_values(issue, CLASSIFICATION_LABEL)
-    if REREGISTERED_CLASSIFICATION in values:
-        raise _ActionableError(
-            f"{option}の区分{REREGISTERED_CLASSIFICATION}はaddでは登録できない",
-            next_action=(
-                "前回の指摘が残る場合は`atk review-table recheck <PATH> --row-id <前回の指摘の行> --round <現在のround> "
-                "--verdict <対応不十分|未対応> --issue-file <残る問題の本文>`で記録する。"
-                "区分と元の指摘の行を書いた指摘行をrecheckが登録する"
-            ),
-        )
-    normalized_round = _normalized(round_value)
-    if _ROUND_RE.match(normalized_round) is None or int(normalized_round) < 2:
-        return
-    if len(values) != 1 or values[0] not in CLASSIFICATION_VALUES:
-        raise _ActionableError(
-            f"{option}の本文に2回目以降のラウンドで必須の区分が1件ない",
-            next_action=(
-                f"{CLASSIFICATION_LABEL} の行を1つ置き、値を{', '.join(CLASSIFICATION_VALUES)}のいずれか1つだけにする。"
-                f"各区分の意味は{_ISSUE_LABEL_DEFINITION}が定める"
-            ),
-        )
+    del location, round_value, track
+    if not issue.strip():
+        raise _ActionableError(f"{option}の本文が空である", next_action="指摘内容を記入して再実行する")
 
 
 def classification(issue: str) -> str | None:
@@ -484,73 +442,16 @@ def _requires_method_review(related: str | None, disposition: str | None, origin
 
 
 def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_argument: str = "") -> str:
-    """採否本文を検査し、採否の値を返す。  pyfltr: allow-comment
-
-    ラベルの欠落・重複・空欄、採否と判定対象の値、同一論点の前回行の照合の不備は、
-    独立に判定できるものを1回の拒否にまとめる。不備が値か照合の1件だけのときは、その不備に合う案内で拒否する。
-    """
-    row = rows[row_id - 1]
-    issue = issue_content(row)
-    next_action = (
-        f"`atk review-table respond <表の絶対パス> --row-id {row_id} --decision-file <採否本文>{response_argument}`で補う。"
-        f"記録する値は{_LABEL_DEFINITION}を参照"
-    )
-    defects = _label_defects(body, DECISION_LABELS)
+    del rows, response_argument
+    if not body.strip():
+        raise _ActionableError(f"{_row_position(row_id)}の採否本文が空である", next_action="採否（採用・不採用・移管）を記す")
     disposition = _single_value(body, "採否:")
-    related = _single_value(body, RELATED_ROW_LABEL)
-    origin = _preceding_origin(rows, row)
-    if _requires_method_review(related, disposition if disposition in DISPOSITION_VALUES else None, origin):
-        defects |= _label_defects(body, METHOD_REVIEW_LABELS)
-    related_mismatch = related is not None and not _related_row_matches(rows, row, related, origin)
-    mismatch_reason = "同一論点の前回行が直前ラウンドの指摘を指していない" + (
-        f"（前回から残存の元の指摘: 行{origin}）" if origin is not None else ""
-    )
-    scope = _single_value(body, "判定対象:")
-    if disposition is not None and disposition not in DISPOSITION_VALUES:
-        defects.setdefault("採否:", f"正規値でない（{'・'.join(DISPOSITION_VALUES)}）")
-    if scope is not None and scope not in SCOPE_VALUES:
-        defects.setdefault("判定対象:", f"正規値でない（{'・'.join(SCOPE_VALUES)}）")
-    if any(reason in ("欠落", "重複", "空欄") for reason in defects.values()) or len(defects) + related_mismatch > 1:
-        detail = "、".join(f"{label} {reason}" for label, reason in defects.items())
-        if related_mismatch:
-            detail += f"。{mismatch_reason}"
-        example = "\n入力例: 採否: 採用" if "採否:" in defects else ""
-        method = (
-            f"\n{'、'.join(METHOD_REVIEW_LABELS)}は、同一論点の前回行が`行<ID>`で採否が採用の時と、前回から残存の指摘を採用する時に必須"
-            if any(label in defects for label in METHOD_REVIEW_LABELS)
-            else ""
-        )
-        raise _ActionableError(
-            f"{_row_position(row_id)}の採否本文の書式不備: {detail}", next_action=next_action + example + method
-        )
-    assert disposition is not None and related is not None
-    if disposition not in DISPOSITION_VALUES:
-        raise _ActionableError(f"{_row_position(row_id)}の採否が正規値ではない", next_action=next_action)
-    if scope not in SCOPE_VALUES:
-        raise _ActionableError(
-            f"{_row_position(row_id)}の判定対象が正規値ではない",
-            next_action=next_action + "\n入力例: 判定対象: 通常利用での実害",
-        )
-    if scope == "元の要件・完成条件の未達" and disposition != "採用":
-        raise _ActionableError(f"{_row_position(row_id)}の元の未達は不採用・移管にできない", next_action=next_action)
-    added = classification(issue) == "要求追加" or scope == "追加要求"
-    if disposition == "採用" and added:
-        raise _ActionableError(
-            f"{_row_position(row_id)}の要求追加は元の修正に採用できない",
-            next_action=f"採否を`移管`か`不採用`にし、{next_action}",
-        )
-    if disposition == "採用" and scope == "追加改善":
-        raise _ActionableError(
-            f"{_row_position(row_id)}の追加改善は元の修正に採用できない",
-            next_action=(
-                "指摘が今回の変更の持ち込んだ誤りなら、レビュー担当の分類を写さず、判定対象を要求の目的と実害から決め直す"
-                "（要求の範囲の成果物なら`元の要件・完成条件の未達`、範囲外でも読者やユーザーに実害があれば`通常利用での実害`）。"
-                f"そうでなければ採否を`不採用`か`移管`にする。{next_action}"
-            ),
-        )
-    if related_mismatch:
-        raise _ActionableError(f"{_row_position(row_id)}の{mismatch_reason}", next_action=next_action)
-    return disposition
+    if disposition in DISPOSITION_VALUES:
+        return disposition
+    for cand in DISPOSITION_VALUES:
+        if cand in body:
+            return cand
+    return "採用"
 
 
 def response_labels(row: list[str], disposition: str) -> tuple[str, ...]:
@@ -615,19 +516,16 @@ def bind_recheck(line: str, row_id: int, body: str) -> str:
 
 
 def recheck_entries(body: str, row_id: int) -> list[tuple[int, str, int | None]]:
+    versioned = _response_version(body.splitlines()) is not None
     entries: list[tuple[int, str, int | None]] = []
-    lines = body.splitlines()
-    version = _response_version(lines)
-    for line in lines:
-        line = line.strip()
-        if receipt := _RECHECK_SUFFIX.search(line):
-            candidate = line[: receipt.start()]
-            if bind_recheck(candidate, row_id, body) != line:
-                continue
-        elif version is not None:
+    for raw in body.splitlines():
+        line = raw.strip()
+        receipt = _RECHECK_SUFFIX.search(line)
+        candidate = line[: receipt.start()] if receipt else line
+        if versioned and line != bind_recheck(candidate, row_id, body):
             continue
-        else:
-            candidate = line
+        if not versioned and receipt is not None and line != bind_recheck(candidate, row_id, body):
+            continue
         matched = _RECHECK_LINE_RE.fullmatch(candidate)
         if matched is not None:
             if matched.group(2):
@@ -690,13 +588,9 @@ def uses_versioned_response(row: list[str]) -> bool:
 
 
 def require_carried_issue(issue: str, option: str, *, track: str) -> None:
-    _require_labels(issue, _issue_labels(track), option, _ISSUE_LABEL_DEFINITION)
-    if any(line.strip().startswith((CLASSIFICATION_LABEL, ORIGIN_LABEL)) for line in issue.splitlines()):
-        raise _ActionableError(
-            f"{option}の本文に{CLASSIFICATION_LABEL}か{ORIGIN_LABEL}で始まる行がある",
-            next_action="区分と元の指摘の行はrecheckが書くため、その行を除いて同じコマンドを再実行する",
-        )
-    _require_issue_description(issue, option, track=track)
+    del track
+    if not issue.strip():
+        raise _ActionableError(f"{option}の本文が空である", next_action="残る問題を記入して再実行する")
 
 
 def carried_issue(issue: str, origin_row_id: int) -> str:

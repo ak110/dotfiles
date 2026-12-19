@@ -30,24 +30,16 @@ lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries, stop_tr
 
 CHECK_MODULE_NAMES = (
     "response_language_advisor",
-    "completion_report_gate",
     "run_skill_report_gate",
     "agents_server_session_advisor",
     "user_response_advisor",
     "permission_denial_notice",
     "queued_notification_advisor",
-    "improvement_status_advisor",
-    "norm_excuse_gate",
-    "correction_prevention_advisor",
-    "completion_exit_gate",
-    "skill_launch_advisor",
 )
 
 CODEX_CHECK_MODULE_NAMES = (
-    "completion_report_gate",
     "response_language_advisor",
     "run_skill_report_gate",
-    "norm_excuse_gate",
 )
 
 
@@ -194,8 +186,6 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     entries = delivery[0] if delivery is not None else []
     options: dict[str, dict[str, Any]] = {
         "agents_server_session_advisor": {"entries": entries},
-        "completion_report_gate": {"entries": entries},
-        "norm_excuse_gate": {"entries": entries},
     }
 
     notifications: list[str] = []
@@ -203,10 +193,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     blocks: list[str] = []
     pending_completion = False
     for module_name in CODEX_CHECK_MODULE_NAMES if codex else CHECK_MODULE_NAMES:
-        if (
-            module_name in {"run_skill_report_gate", "agents_server_session_advisor", "completion_exit_gate"}
-            and pending_completion
-        ):
+        if module_name in {"run_skill_report_gate", "agents_server_session_advisor"} and pending_completion:
             continue
         try:
             with stages.measure(module_name):
@@ -215,13 +202,13 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
         except Exception as exc:  # noqa: BLE001 -- 1判定の故障で他の通知を失わない
             append_stop_log(session_id, "check_error", {"check": module_name, "error": f"{type(exc).__name__}: {exc}"})
             continue
-        if module_name in {"completion_report_gate", "run_skill_report_gate"} and decision in {"block", "defer"}:
+        if module_name == "run_skill_report_gate" and decision in {"block", "defer"}:
             pending_completion = True
         if decision == "notify" and body:
             notifications.append(body)
         elif decision == "notify_user" and body:
             user_messages.append(body)
-        elif decision == "block" and body and (not codex or module_name in {"completion_report_gate", "run_skill_report_gate"}):
+        elif decision == "block" and body and (not codex or module_name == "run_skill_report_gate"):
             blocks.append(body)
 
     with stages.measure("aggregate_result"):

@@ -4,7 +4,11 @@
 起動対象: recurrence-review.subagent.md
 ```
 
-ユーザーの是正を受けた際に原因へ作用しない形だけの再発防止を報告してしまう害を防ぐため、`agent-basics:bugfix/SKILL.md`「記録」の検収を読み取り専用の独立担当へ任せる（修正・採否・ユーザーへの報告は委譲元が持つ）。
+ユーザーの是正に対する`agent-basics:bugfix`記録が、形だけの注意喚起でなく原因に作用する再発防止になっているかを独立検収する契約を示す。
+
+## 起動
+
+`agents_server`の`start`で`subagent_md_path`に`recurrence-review`を指定して起動する。
 
 ## 入力
 
@@ -22,17 +26,7 @@
 
 <!-- input-contract:recurrence-review:end -->
 
-- `是正の記録`: 書き終えたbugfix記録とユーザーへの報告の下書きを保存した1ファイルの絶対パス（予断を防ぐため作業経緯や期待する判定は添えない）。
-- `原因の観測の所在`: `原因:`・`構造:`が根拠とするファイル・ログ・セッション記録（`<record>:<line>`）の所在。
-
-## 起動
-
-`agents_server`の`start`へ、対象作業ツリーの`cwd`、`subagent_md_path`の`recurrence-review`、2つの`extra_params`を渡して起動する（委譲手段がない環境では同じ観点を自力点検し、担当未起動の旨を報告へ添える）。
-
-## 受領と採否
-
-1. `判定: 不足`なら指摘された要因ごとに処置を見直して実施または担当・再開条件付きで引き継ぎ（`agent-toolkit:refine-prompt`の小課題比較条件に当たる場合は試行結果も添え）、同じ担当の再検収で`合格`を得てから報告する（不採用時は理由を`再発防止:`行へ残す）。
-2. ユーザーへの報告には、検収の判定と指摘を受けて改善した処置を含める。
+`subagent_md_path: "recurrence-review"`へ`是正の記録`と`原因の観測の所在`を渡して起動し、`不足`判定時は要因ごとの処置を見直して`合格`を得てから報告する。
 
 <!-- return-contract:recurrence-review:start -->
 <!-- 生成元: skills/delegate/roles/recurrence-review.subagent.md「出力」。手動編集しない。 -->

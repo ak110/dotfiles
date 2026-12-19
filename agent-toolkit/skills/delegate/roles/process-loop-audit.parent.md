@@ -4,13 +4,7 @@
 起動対象: process-loop-audit.subagent.md
 ```
 
-監査役は、`process-loop`のオーケストレーターが自分の会話内では気付きにくい滞留・放置・方針逸脱を独立会話から見つけ、伝言・AWI・UWIで前進を回復させる。
-起動と受領はスーパーバイザー（`agent_toolkit/_atk/loop/supervisor.py`）が自動実行し、監査の独立性を守るためオーケストレーター自身は起動・停止・回収しない。
-
-## 起動
-
-スーパーバイザーは、前回監査から1時間経過し、稼働中オーケストレーターが利用上限待ちでも起動待ちでもないことを確かめる。
-その間に`last_wake_at`が進んだか未配達の項目・期限超過の定期ジョブ（`periodic.due_jobs`）がある場面で、`subagent_md_path`へ`process-loop-audit`を渡して同時に1つだけ起動する（条件未成立時は空回りを防ぐため省く）。
+スーパーバイザーが1時間ごとに独立会話で起動し、`process-loop`の滞留・放置・過剰停止を点検させる契約を示す。
 
 ## 入力
 
@@ -19,10 +13,9 @@
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
 委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動の前に`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。
 `agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
 `mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。
+全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `スーパーバイザーの記録`、`前回の監査結果`
 
@@ -30,15 +23,15 @@
   - この役割自身への定型の継続指示はない。
   - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
 
-- `スーパーバイザーの記録`: スーパーバイザーの状態ディレクトリ（`<atkの状態ディレクトリ>/process-loop/supervisor/`）の絶対パス。
-- `前回の監査結果`: 前回の監査役の返却をコピーしたファイルの絶対パスか`なし`。
+- `スーパーバイザーの記録`: `<atkの状態ディレクトリ>/process-loop/supervisor/`の絶対パス。
+- `前回の監査結果`: 前回監査返却ファイルの絶対パスか`なし`。
 
 <!-- input-contract:process-loop-audit:end -->
 
-## 受領
+## 起動
 
-スーパーバイザーは返却を`audit/last.md`へ保存して次回入力へ回し、`オーケストレーターへの伝言: なし`なら単独では起こさず次回起床へ添える。
-`【重要】`なしの伝言は起床コストを抑えるため他契機を最長10分待ってまとめ、`【重要】`付きは即時起床で渡す（ユーザー通知は出さず、オーケストレーターは各伝言を処置するか見送り理由を出力へ残す）。
+`agents_server`の`start`で`subagent_md_path`に`process-loop-audit`を指定して起動する。
+スーパーバイザーが自動起動・回収して`audit/last.md`へ保存し、`【重要】`付きの伝言は即時起床、通常伝言は最長10分まとめてオーケストレーターへ届ける（オーケストレーター自身は監査役を起動・停止しない）。
 
 <!-- return-contract:process-loop-audit:start -->
 <!-- 生成元: skills/delegate/roles/process-loop-audit.subagent.md「出力」。手動編集しない。 -->

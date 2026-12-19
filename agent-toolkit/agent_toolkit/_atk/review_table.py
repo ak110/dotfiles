@@ -33,11 +33,7 @@ from agent_toolkit._review.review_table_format import (
     _OWN_RECORD_PREFIX,
     _ROUND_RE,
     _TRACK_READ_VALUES,
-    _TRANSFER_TARGET_RE,
-    ACCEPTANCE_RESULT_LABEL,
     COLUMNS,
-    DECISION_MAKER_VALUES,
-    NO_RESPONSE_REASON_LABELS,
     RECHECK_DONE,
     RECHECK_LABEL,
     RECHECK_VERDICTS,
@@ -334,20 +330,6 @@ def respond(
         )
     needed = "yes" if replacement else "no"
     reject_recheck_label(replacement or reason, "--response-file" if replacement else "--no-response-reason-file")
-    if not replacement:
-        _require_labels(reason, NO_RESPONSE_REASON_LABELS, "--no-response-reason-file")
-        makers = _label_values(reason, "判断主体:")
-        if len(makers) != 1 or makers[0] not in DECISION_MAKER_VALUES:
-            raise _ActionableError(
-                "--no-response-reason-fileの判断主体が正規値1件ではない",
-                next_action=f"判断主体: の行を1つ置き、値を{', '.join(DECISION_MAKER_VALUES)}から指定する",
-            )
-        targets = _label_values(reason, "移管先:")
-        if targets and (len(targets) != 1 or not _TRANSFER_TARGET_RE.fullmatch(targets[0])):
-            raise _ActionableError(
-                "--no-response-reason-fileの移管先がWIのファイル名1件ではない",
-                next_action="移管先: の行を1つ置き、登録済みWIのファイル名（YYYYMMDD-HHMMSS-NNN.md）を書く",
-            )
     track = _normalize_track(track)
     given = [
         (index, _normalized(value)) for index, value in enumerate((round_value, track, location, issue)) if _normalized(value)
@@ -415,15 +397,6 @@ def respond(
                 )
             decision = corrected_decision.strip()
             final_issue = issue_with_decision(row[3], decision)
-        if _is_repair_finding(row) and not decision:
-            raise _ActionableError(
-                f"{_row_position(position)}は採否が未記録のため、応答を記録できない",
-                next_action=(
-                    "先に採否だけを記録し、検収後に同じ応答を記録する。前のroundの指摘でも採否を記録できる。"
-                    f"\n入力例: atk review-table respond <表の絶対パス> --row-id {position}"
-                    " --decision-file <採否本文の絶対パス>"
-                ),
-            )
         if decision:
             response_argument = ""
             if corrected_decision is not None:
@@ -437,8 +410,6 @@ def respond(
                     f"{_row_position(position)}の応答は記録した採否（{disposition}）と一致しない",
                     next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision-fileと応答を同時に指定する",
                 )
-        if replacement:
-            _require_similar_review_record(target, replacement, position)
         body = response_with_history(replacement or reason, row[5], row[6])
         expected.append(body)
         updated = [*rows]
@@ -537,16 +508,10 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
 
 
 def _response_requirements(table: Path, row_id: int, row: list[str], disposition: str) -> str:
-    labels = "、".join(response_labels(row, disposition))
-    if disposition != "採用":
-        transfer = "。移管は`移管先:`へ登録済みWIのファイル名を1件書く" if disposition == "移管" else ""
-        return f"次の応答（--no-response-reason-file）に要る行頭ラベル: {labels}{transfer}"
-    record = _similar_review.record_path(table)
-    heading = _similar_review.section_heading(row_id)
-    return (
-        f"次の応答（--response-file）に要る行頭ラベル: {labels}\n"
-        f"{SIMILAR_REVIEW_LABEL}が1以上なら、応答の前に{record}へ`{heading}`の節を置く"
-    )
+    del table, row_id, row
+    option = "--response-file" if disposition == "採用" else "--no-response-reason-file"
+    transfer = "（移管は`移管先: <WIファイル名>`を添える）" if disposition == "移管" else ""
+    return f"次の応答は{option}へ対応内容または理由を記す{transfer}"
 
 
 def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remaining_issue: str = "") -> int:
@@ -678,15 +643,7 @@ def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -
     rows = _summary_rows(path)
     track = _normalize_track(track)
     selected = [row for row in rows if _normalized(row[0]) == str(round_value) and row[1] == track]
-    unanswered = sum(
-        (not row[5].strip() and not row[6].strip())
-        or (
-            bool(row[5].strip())
-            and requires_acceptance_result(row)
-            and not any(_label_values(response_content(row[5]), ACCEPTANCE_RESULT_LABEL))
-        )
-        for row in selected
-    )
+    unanswered = sum(not row[5].strip() and not row[6].strip() for row in selected)
     result: _Summary = {
         **_round_numbers(rows, track),
         "round": round_value,
@@ -714,8 +671,8 @@ def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -
         )
         result["repetition_guidance"] = (
             "過去の指摘・応答と今回の指摘を読み、"
-            "agent-toolkit/skills/exec-review/SKILL.md「反復原因の判定」と"
-            "agent-basics/skills/reviewee-standards/SKILL.md「同じ指摘の反復」に従い、"
+            "agent-toolkit/skills/exec-review/SKILL.mdと"
+            "agent-basics/skills/reviewee-standards/SKILL.mdに従い、"
             "違反規定と発生条件を比較して反復原因を判定する"
         )
     return result

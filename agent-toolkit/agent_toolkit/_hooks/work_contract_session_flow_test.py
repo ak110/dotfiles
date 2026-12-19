@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import delegation_ownership, launch_requests
 from agent_toolkit._common import session_activity, session_registry
-from agent_toolkit._hooks import pretooluse, progress_self_check, rules_context, user_prompt_submit, work_contract
+from agent_toolkit._hooks import pretooluse, progress_self_check, rules_context, work_contract
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process as run_hook
 
 
@@ -27,7 +27,9 @@ def _publish_launch(
     state: session_registry.PublicationState = session_registry.PublicationState.RESULT_COMPLETED,
 ) -> None:
     """`agents_server`が委譲先を起動した時と同じ起動入力（全体作業契約の全文と引き継ぎ記録先）を登録簿へ置く。"""
-    prompt = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
+    whole_ref = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
+    assert whole_ref is not None
+    prompt = whole_ref
     if handoff is not None:
         prompt = launch_requests.handoff_notice(handoff, whole.parent) + "\n\n" + prompt
     session_registry.publish(
@@ -41,40 +43,45 @@ def _publish_launch(
 
 
 @pytest.mark.parametrize("codex", [False, True])
-def test_user_prompt_delivers_contract_metadata_only_when_version_changes(
+def test_user_prompt_stays_quiet_and_posttooluse_warns_on_bloat(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, codex: bool
 ) -> None:
     path = tmp_path / "work-contract.md"
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
-    monkeypatch.setattr(user_prompt_submit.termination_evidence, "observe_user", lambda *_args: None)
     extra = {"turn_id": "turn"} if codex else {}
     session = "contract-body-" + ("codex" if codex else "claude")
-    for turn, version in enumerate(("A全体", "A全体", "B全体", "A全体")):
-        path.write_text(f"目的: {version}の完了\n", encoding="utf-8")
-        result = run_hook(
-            "user_prompt_submit", {"session_id": session, "hook_event_name": "UserPromptSubmit", "prompt": "状況は？", **extra}
-        )
-        assert result.returncode == 0
-        context = (
-            (json.loads(result.stdout) if result.stdout else {}).get("hookSpecificOutput", {}).get("additionalContext", "")
-        )
-        assert (str(path) in context) is (turn != 1)
-        assert ("発話の理解" in context) is (turn == 0)
-        assert f"目的: {version}の完了" not in context
-    machine = run_hook(
-        "user_prompt_submit",
-        {
-            "session_id": session,
-            "hook_event_name": "UserPromptSubmit",
-            "prompt": '<atk-auto source="agents-server" kind="delivery">追送</atk-auto>',
-            **extra,
-        },
+    path.write_text("目的: A全体の完了\n", encoding="utf-8")
+    result = run_hook(
+        "user_prompt_submit", {"session_id": session, "hook_event_name": "UserPromptSubmit", "prompt": "状況は？", **extra}
     )
-    if machine.stdout.strip():
-        machine_context = json.loads(machine.stdout).get("hookSpecificOutput", {}).get("additionalContext", "")
-        assert str(path) not in machine_context
+    assert result.returncode == 0
+    parsed = json.loads(result.stdout) if result.stdout else {}
+    context = parsed.get("hookSpecificOutput", {}).get("additionalContext", "")
+    assert str(path) not in context
+    assert "発話の理解" in context
+    short_payload = {
+        "session_id": session,
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(path), "content": "短い契約\n"},
+        **extra,
+    }
+    short_edit = run_hook("posttooluse", short_payload)
+    assert short_edit.returncode == 0 and "4,000文字" not in short_edit.stdout
+    long_body = "目的: 肥大化の防止\n" + ("記録行\n" * 1100)
+    path.write_text(long_body, encoding="utf-8")
+    long_payload = {
+        "session_id": session,
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(path), "content": long_body},
+        **extra,
+    }
+    long_edit = run_hook("posttooluse", long_payload)
+    assert long_edit.returncode == 0
+    assert "4,000文字を超えている" in long_edit.stdout
 
 
 def test_compaction_delivers_the_contract_reference(

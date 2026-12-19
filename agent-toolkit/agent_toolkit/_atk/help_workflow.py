@@ -49,7 +49,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "--grepと--tool-callsは、長い出力を保存したときだけ一致一覧を表示する（--summary-onlyと--fixed-stringを除く）。\n"
             "一覧に載らない発話や一致は保存先から読む。"
         ),
-        "epilog": "実行例:\n\n  atk run-script wi-processing-list-check -- <処理対象WI一覧の絶対パス>",
+        "epilog": "実行例:\n\n  atk run-script wi-processing-list-create -- --help",
     },
     "atk run-skill": {
         "summary": "定期実行から任意のスキルを自律モードで1回実行する",

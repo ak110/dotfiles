@@ -139,8 +139,7 @@ _INTAKE_BOUNDARY = (
 
 # 実行の停止と進捗の報告  # pyfltr: allow-comment
 INTAKE_PROMPT = NoticeText(
-    "直前の作業は `add-awi-by-user` です。独立した依頼なら目的から作業を選び直し、"
-    "`agent-toolkit:report-to-user/references/termination-evidence.md`で開始を記録してください。"
+    "直前の作業は `add-awi-by-user` です。独立した依頼なら目的から作業を選び直してください。"
     "起票の続きで変更を頼まれた場合は、" + _INTAKE_BOUNDARY
 )
 INTAKE_PROMPT_START_REQUEST = NoticeText(
@@ -178,14 +177,9 @@ REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
     "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、最後の回答は通常のテキストで書いてください。",
 )
 TASK_STOP_OWNER_UNCONFIRMED = NoticeText(
-    "TaskStopの対象には、バックグラウンドタスクの所有記録も停滞検知完了記録も無い。",
+    "TaskStopの対象には、このセッションのバックグラウンドタスクの所有記録が無い。",
     "自セッションが起動した対象はバックグラウンドタスクの所有記録に一致する識別子を指定してください。"
-    "その他の対象は、`active_tool_uses`と`api_error`が無く活動が止まっていることを確かめて停滞を確定し、"
-    "対象別の停滞検知完了記録を作成してからTaskStopを実行してください。"
-    "途中成果の喪失を防ぐためユーザーの介入では停止せず、採否を確定した差分を稼働中の担当へ追送してください。"
-    "記録は`atk run-script record-stall-detection -- "
-    "--session-id <現在のCLAUDE_CODE_SESSION_ID> --task-id <停止対象の完全なタスクID>`で作成し、"
-    "終了コード0を返した対象だけを5分以内に停止してください。",
+    "他の主体が起動したタスクの強制停止は途中成果の喪失を防ぐため遮断します。",
 )
 TASK_STOP_OWNER_MISMATCH = NoticeText(
     "起動を回復した主体と操作の呼出主体が異なる。",

@@ -79,15 +79,11 @@ lazy from agent_toolkit._hooks import (
     provisional,
     queued_utterances,
     session_title,
-    termination_evidence,
-    work_contract,
 )
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402
 lazy from agent_toolkit._hooks.notice_text import TASK_COMPLETION_RESUMED, UNDERSTAND_UTTERANCE
-lazy from agent_toolkit._hooks.pretooluse import intake_edit
-lazy from agent_toolkit._hooks.queued_utterances import _work_contract_notice
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
 _SKILL_COMMAND_PATTERN = re.compile(r"\A(?:agent-toolkit:)?([A-Za-z0-9][A-Za-z0-9_-]*)\b")
@@ -183,28 +179,12 @@ def main(payload_text: str) -> int:
     arguments = command_text[1 + match.end() :] if match is not None else None
     full_name, arguments = skill_modes.resolve_work(typed_name, arguments) if not delegated else (typed_name, arguments)
     named_by_entry = full_name != typed_name
-    work = full_name.removeprefix("agent-toolkit:")
-    # 入口を介さない`/<作業>`の直接の起動も、ユーザーが作業を名指しした入力として記録する。 pyfltr: allow-comment
-    named_work = work if named_by_entry else None if delegated else skill_modes.entry_work(typed_name)
 
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
     policy = provisional.changes(session_id, resolve_hook_agent_id(payload), payload, "user_prompt_submit")
     if is_normal_prompt and (language_notice := deferred_language_notice(payload)):
         initial_notices.append(language_notice)
-    try:
-        if is_normal_prompt and named_work is not None and not payload.get("agent_id"):
-            termination_evidence.observe_user(payload_text, named_work=named_work)
-        else:
-            termination_evidence.observe_user(payload_text)
-    except (OSError, ValueError, TypeError, KeyError) as error:
-        initial_notices.append(
-            _llm_notice(
-                notice_render.utterance_record_failed(error=str(error)),
-                tag="warn",
-                removable_cause=False,
-            )
-        )
 
     with contextlib.suppress(OSError, ValueError):
         queued_utterances.start_turn(payload, session_id)
@@ -236,23 +216,8 @@ def main(payload_text: str) -> int:
         if not is_codex and not payload.get("agent_id") and not is_antigravity_payload(payload):
             with contextlib.suppress(OSError, ValueError):
                 usage_demand.record_manual()
-        try:
-            contract_notice = work_contract.observe_input(session_id)
-        except (OSError, ValueError) as error:
-            notices.append(
-                _llm_notice(
-                    notice_render.utterance_work_contract_record_failed(error=str(error)),
-                    tag="warn",
-                    removable_cause=False,
-                )
-            )
-        else:
-            if contract_notice is not None:
-                notices.append(_work_contract_notice(*contract_notice))
         notices.extend(content_notices(prompt, "user_prompt_submit"))
         notices.append(_utterance_notice())
-        if boundary := intake_edit.prompt_notice(payload, session_id):
-            notices.append(boundary)
     if self_check_notice is not None:
         notices.append(self_check_notice)
 

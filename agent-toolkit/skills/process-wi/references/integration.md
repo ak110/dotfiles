@@ -1,22 +1,21 @@
-# レーンの統合の入出力契約
+# レーンの統合
 
-守る結果: レーン統合の起動入力とAWI終了区分・返却形式を単一契約に揃え、部分統合時の重複保存や状態不整合を防ぐ。
+検収済みレーンの変更を統合先worktreeへ取り込み、計画・WI状態・エージェント向け文書変更一覧を確定する手順を定める。
 
-統合の許可・前・後・回復・受領の手順は`agent-toolkit:process-wi/SKILL.md`「レーンの統合」にある。
-公開操作の仕様は`atk lane integrate --help`、`atk wi-processing-lists --help`、`atk lane delete --help`に従う。
+## 手順
 
-同一レーンの後続部分統合では、保存記録で一致を確認できる計画と既に状態一致済みのWI採否は重複実行されない。
-内容不一致や前回保存未確認なら壊れた状態で統合が進む害を防ぐためGit統合前に停止する。
-停止時は診断ファイルと保存済み原本の差を確認し、取得済みなら取得先で採用差分を残す。
-取得記録のない作業コピーは別場所へ退避し、`atk wi-processing-lists checkout <保存先絶対パス>`で取り直して採用差分を反映し`atk wi-processing-lists commit <取得した計画本体の絶対パス>`で保存する。
-確認した保存版を使う場合は`commands: []`と`saved`に保存先絶対パスを指定する。
-次回統合へ残すWIは`wis`に並べたまま今回の`processed_wis`から外す。
+1. `atk wi-processing-lists --help`・`atk lane integrate --help`・`atk lane delete --help`に従い、統合先ブランチへ採用commitを取り込む。
+   計画ファイルがある場合は`atk wi-processing-lists checkout`と`commit`で最新化する。
+2. 完成したAWIは`atk wi adopt`、不要化は`atk wi reject`、上流待ちは`atk wi set-dependencies`と`atk wi return-to-inbox`、保留は`atk wi hold`へ遷移させ、未採用差分が統合範囲へ混ざらないよう切り分ける。
+3. 統合前後のHEAD間で`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を実行し、変更されたエージェント向け文書一覧を返却に含める。
 
-## 統合の起動
+## 統合を担うレーン担当の起動契約
 
 ```text
 起動対象: lane-integration.subagent.md
 ```
+
+### 入力
 
 <!-- input-contract:lane-integration:start -->
 <!-- 生成元: skills/delegate/roles/lane-integration.subagent.mdの入力と継続の宣言。手動編集しない。 -->
@@ -33,20 +32,13 @@
 
 <!-- input-contract:lane-integration:end -->
 
-### AWI終了区分
-
-`AWI終了区分`の指定値とmanifestの該当WI行の対応は次のとおりとする。
-
-- `終了しない`: `commands: []`で状態を変えず、`processed_wis`へ入れない。
-- `延期adopt`: `commands: []`で`processed_wis`へ入れず、統合前の再開記録は`agent-toolkit:process-wi/references/observation.md`「反映後の観測と効果記録」に従う。
-- `上流待ちで差し戻す`: `commands`に`atk wi set-dependencies <WI> --add <上流ファイル名>`と`atk wi return-to-inbox <WI>`を置いて`processed_wis`へ入れる。
-  指定書式は`<元WI>: 上流待ちで差し戻す・<上流WI>`、`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」参照。
-- `成果を送らずに戻す`: `commands`の最後を`atk wi return-to-inbox <WI>`または`atk wi hold <WI>`として`processed_wis`へ入れ、未採用差分が混ざる害を防ぐため今回のcommitは統合範囲から外す。
-  `--recheck`・`--cooldown-until`付き可。
-  過去の未公開統合commitが残る場合は最終化が途中成果の統合記録を追記する。
-- `途中成果を送って処理を続ける`: `processing`継続のtrailer付きcommitを含めるときは、統合ごとに`commands: []`と`"partial_continue": true`を置いて`processed_wis`へ入れない。
-  最終化が承認HEADを`## 途中成果の統合記録`へ追記する。
-- 値を指定しない項目: 実行レビュー結果に従い`atk wi adopt`または`atk wi reject`を置いて`processed_wis`へ入れる。
+- `統合区分`: `マージあり`または`マージなし`などの統合種別。
+- `実行レビュー済みHEAD`: 実行レビューが合格した40桁commit OID。
+- `計画ファイル名一覧`: 対象計画の保存名一覧（計画なしの場合は空または規定表記）。
+- `AWI終了区分`: 対象AWIごとの終了遷移区分。
+- `書込担当一覧`: レーン内で書込を行った担当セッションの一覧。
+- `完成条件証拠`: 完成条件判定の証拠パス（任意）。
+- `プロジェクト固有の公開後の操作の順序`: 公開後操作の順序指定（任意）。
 
 <!-- return-contract:lane-integration:start -->
 <!-- 生成元: skills/delegate/roles/lane-integration.subagent.md「出力」。手動編集しない。 -->

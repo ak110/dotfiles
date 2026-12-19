@@ -5,7 +5,6 @@ from collections.abc import Mapping
 import markdown_it
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import observation_record as _observation_record
@@ -216,39 +215,12 @@ def check_agent_awi_sections(
     allow_legacy: bool = False,
     check_layout: bool = True,
 ) -> None:
-    """エージェントが起草したAWIの本文の見出しとプレースホルダーを確かめる。
-
-    `check_layout`が偽なら、本文の欠落の兆候（H1、必須節、空の節）だけを確かめる。
-    一括取り込みとserveの本文編集は、保存済みの項目やユーザーの入力を受けるため、起草の書式
-    （節の並び、引用の見出しの位置、未置換のプレースホルダー）では拒否しない。
-    pyfltr: allow-comment
-    """
+    """未置換プレースホルダー（`{{...}}`）と実質空本文のみを検査する。  pyfltr: allow-comment"""
+    del allow_legacy
     if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=source):
         return
     if check_layout:
         reject_unfilled_placeholders(body, frontmatter, entry_type=entry_type, source=source, intake_name=intake_name)
-    problems = _plan_structure.awi_body_problems(body, allow_legacy=allow_legacy, check_layout=check_layout)
-    if not problems:
-        return
-    order = "、".join(_plan_structure.REQUEST_H2_ORDER)
-    required = "、".join(_plan_structure.REQUEST_H2_REQUIRED)
-    if not check_layout and intake_name is not None:
-        raise WebInputError(
-            f"{intake_name}: " + "。".join(problems),
-            next_action=f"元の本文と比べて欠けた部分を補い、保存し直す。新形式はH1を1つ置き、{required}へ本文を書く",
-        )
-    if intake_name is not None:
-        raise WebInputError(
-            f"{intake_name}: " + "。".join(problems),
-            next_action=f"原稿の見出しと本文を直して再投入する。新形式はH1を1つ置き、H2は{order}の順に置く",
-        )
-    outcome.report_warning(
-        "。".join(problems)
-        + f"。`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
-        + f"{required}を必須とすること、"
-        + "設置した節には本文を書くことを定めます。",
-        next_action=(f"本文のH2を{order}の順に並べ、{required}へ本文を書く。設置した節にも本文を書く"),
-    )
 
 
 def warn_cause_analysis_format(
@@ -259,36 +231,9 @@ def warn_cause_analysis_format(
     strict: bool = False,
     draft: str | None = None,
 ) -> None:
-    """エージェントが保存するAWIの`## 原因分析`が、バグ単位ごとに記録の行をそろえていることを確かめる。  pyfltr: allow-comment
-
-    記録の形は`agent-basics:bugfix`の`SKILL.md`「記録」が定め、検査は`cause_record_errors`が行う。
-    UWIは`## 原因分析`の記録先ではないため対象外とする。
-    既存項目の編集で`## 原因分析`節が変わらない場合（追記など）は、保存済みの旧形式の表を理由に警告しない。
-    `draft`は複数の原稿を検証するときの原稿の所在で、診断の行に添えてどの原稿を直すかを示す。
-    """
-    if entry_type == WI_TYPE_UWI or not is_agent_environment():
-        return
-    sections = dict(markdown_headings.h2_section_bodies(body))
-    saved_sections = dict(markdown_headings.h2_section_bodies(original)) if original is not None else None
-    _warn_recurrence_record(sections, saved_sections, strict=strict, draft=draft)
-    section = sections.get(_CAUSE_ANALYSIS_HEADING)
-    if section is None:
-        return
-    content = "\n".join(section)
-    saved = saved_sections.get(_CAUSE_ANALYSIS_HEADING) if saved_sections is not None else None
-    if saved is not None and "\n".join(saved).strip() == content.strip():
-        return
-    _reject_retired_prevention_kinds(content)
-    if errors := _plan_structure.cause_record_errors(content):
-        labels = "・".join(f"`{label}:`" for label in _plan_structure.CAUSE_RECORD_REQUIRED_LABELS)
-        _report_cause_problem(
-            _cause_format_heading(draft) + "。".join(errors),
-            strict=strict,
-            next_action=(
-                f"`## 原因分析`のバグ単位（H3が無ければ節全体、あればH3ごと）に{labels}で始まる行を置き、"
-                "各行の本文を同じ行に書く。書く内容は`agent-basics:bugfix`の`SKILL.md`「記録」に従う"
-            ),
-        )
+    """本文の`## 原因分析`への固定行頭語強制は行わない。  pyfltr: allow-comment"""
+    del body, original, entry_type, strict, draft
+    return None
 
 
 def _recurrence_sections(sections: dict[str, list[str]]) -> tuple[str, str, str]:

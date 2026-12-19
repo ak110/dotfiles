@@ -50,7 +50,7 @@ agents_serverへfork機能を実装する案は、ホスト標準の起動手段
 
 委譲は入口`agent-toolkit:atk-mode`のスキルの地図から`agent-toolkit:delegate`を選び、対象、読み取り・書き込み権限、完了条件および受領後に成果物を直接確かめる検収を確定する。
 工程別モデル設定、継続、停滞検知または巻き取りでは、同書が条件ごとに示す次の資料を必要なときだけ読む。
-待機と受領の資料は`agent-toolkit:delegate/SKILL.md`と`agent-toolkit:delegate/references/delegation-receiving.md`である。
+待機と受領の資料は`agent-toolkit:delegate/SKILL.md`と`agent-toolkit:delegate/references/wait.md`である。
 継続と復旧の資料は`agent-toolkit:delegate/references/delegation-recovery.md`、工程別モデル設定の資料は`agent-toolkit:delegate/references/model-settings.md`である。
 
 委譲元が委譲プロンプトへ載せる値に起因する欠落は、委譲元が起動前に防ぐ。

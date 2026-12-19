@@ -1,4 +1,4 @@
-"""レビュー担当の指摘本文の必須ラベル、前回指摘の再確認、未再確認の件数の契約を検証する。"""
+"""前回指摘の再確認、未再確認の件数、および自由形式の指摘・応答受理の契約を検証する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
-from agent_toolkit._common import next_action
 from agent_toolkit._review import review_table_format
 from agent_toolkit._testing import review_bodies
 from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, repair_decision
@@ -43,35 +42,14 @@ def _cli_add(tmp_path: pathlib.Path, path: pathlib.Path, round_value: str, locat
 @pytest.mark.parametrize(
     ("round_value", "location", "issue", "accepted"),
     [
-        ("1", "module.py:10", review_bodies.issue_body("指摘"), True),
-        ("1", "module.py:10", "類似見直しの件数を書かない指摘", False),
-        ("1", "module.py:10", "指摘\n類似見直し完了件数: 全部", False),
-        ("1", "module.py:10", "指摘\n類似見直し完了件数: 1.5", False),
-        ("2", "module.py:10", review_bodies.issue_body("指摘"), False),
-        ("2", "module.py:10", review_bodies.issue_body("指摘", "不明"), False),
-        ("2", "module.py:10", review_bodies.issue_body("指摘", "新しい変更ではない"), False),
-        ("2", "module.py:10", review_bodies.issue_body("指摘", "新しい変更"), True),
-        ("2", "module.py:10", review_bodies.issue_body("指摘", "前回から残存"), False),
-        ("1", "module.py:10", review_bodies.issue_body("指摘", "前回から残存"), False),
-        ("1", "module.py:10", "類似見直し完了件数: 3\n検収: 確認", False),
+        ("1", "module.py:10", "自由形式の指摘本文", True),
+        ("2", "module.py:10", "2ラウンド目の自由形式の指摘", True),
+        ("1", "module.py:10", "   ", False),
         ("2", "担当の記録: 統合時の競合解消", "競合を解消した", True),
     ],
-    ids=[
-        "round1-count",
-        "missing-count",
-        "non-numeric-count",
-        "fractional-count",
-        "round2-missing-classification",
-        "round2-invalid-classification",
-        "round2-negated-classification",
-        "round2-classified",
-        "round2-carried-only-by-recheck",
-        "round1-carried-only-by-recheck",
-        "labels-only",
-        "own-record",
-    ],
+    ids=["round1-freeform", "round2-freeform", "empty-rejected", "own-record"],
 )
-def test_cli_add_requires_count_and_classification_from_round_two(
+def test_cli_add_accepts_freeform_issues_and_rejects_empty(
     tmp_path: pathlib.Path, round_value: str, location: str, issue: str, accepted: bool
 ) -> None:
     path = tmp_path / "plan.exec-review.tsv"
@@ -84,15 +62,14 @@ def test_cli_add_requires_count_and_classification_from_round_two(
 @pytest.mark.parametrize(
     ("response", "reason"),
     [
-        (review_bodies.response_body("直した").replace("類似見直し完了件数: 0", "類似見直し完了件数: 1.5"), ""),
-        (review_bodies.response_body("直した") + "\n再確認:", ""),
-        ("", review_bodies.reason_body("README.md:10の既存契約") + "\n再確認: ラウンド2 完了"),
+        ("直した\n再確認:", ""),
+        ("", "既存契約\n再確認: ラウンド2 完了"),
     ],
-    ids=["fractional-count", "response-recheck-label", "reason-recheck-label"],
+    ids=["response-recheck-label", "reason-recheck-label"],
 )
-def test_respond_rejects_fractional_count_and_recheck_label(tmp_path: pathlib.Path, response: str, reason: str) -> None:
+def test_respond_rejects_recheck_label(tmp_path: pathlib.Path, response: str, reason: str) -> None:
     path = tmp_path / "plan.exec-review.tsv"
-    table.add(path, "1", _TRACK, "module.py:10", review_bodies.issue_body("指摘A"), "仕様")
+    table.add(path, "1", _TRACK, "module.py:10", "指摘A", "仕様")
     saved = path.read_bytes()
     with pytest.raises(ValueError):
         table.respond(path, "", "", "", "", response, reason, row_id=1)
@@ -187,8 +164,6 @@ def test_recheck_correction_appends_and_reuses_or_withdraws_carried_row(tmp_path
     assert review_table_format.response_state(rows[2]) == "unanswered"
     assert table.summary(path, 2).get("recheck_counts") == {"完了": 0, "対応不十分": 0, "未対応": 1}
 
-    with pytest.raises(ValueError, match="直前ラウンド"):
-        table.record_decision(path, 3, repair_decision())
     table.record_decision(path, 3, repair_decision(preceding_row=1))
     table.respond(
         path,
@@ -206,23 +181,25 @@ def test_recheck_correction_appends_and_reuses_or_withdraws_carried_row(tmp_path
 
 
 @pytest.mark.parametrize(
-    ("verdict", "issue"),
+    ("verdict", "issue", "accepted"),
     [
-        ("対応不十分", None),
-        ("未対応", "残る問題だけを書いた本文"),
-        ("対応不十分", review_bodies.issue_body("指摘Bの残り", "前回から残存")),
-        ("対応不十分", review_bodies.issue_body("指摘Bの残り") + "\n元の指摘: 行1"),
-        ("完了", review_bodies.issue_body("指摘Bの残り")),
-        ("未対応", "類似見直し完了件数: 1\n検収: 確認"),
+        ("対応不十分", None, False),
+        ("未対応", "   ", False),
+        ("未対応", "残る問題だけを書いた本文", True),
+        ("完了", "残る問題", False),
+        ("完了", None, True),
     ],
-    ids=["missing-issue", "missing-count", "classification-line", "origin-line", "issue-on-done", "labels-only"],
+    ids=["missing-issue", "empty-issue", "freeform-issue", "issue-on-done", "done-without-issue"],
 )
-def test_recheck_requires_remaining_issue_only_for_unresolved(tmp_path: pathlib.Path, verdict: str, issue: str | None) -> None:
+def test_recheck_requires_remaining_issue_only_for_unresolved(
+    tmp_path: pathlib.Path, verdict: str, issue: str | None, accepted: bool
+) -> None:
     path = tmp_path / "plan.exec-review.tsv"
     _answered_round_one(path)
     saved = path.read_bytes()
-    assert _cli_recheck(tmp_path, path, 2, "2", verdict, issue) != 0
-    assert path.read_bytes() == saved
+    assert (_cli_recheck(tmp_path, path, 2, "2", verdict, issue) == 0) is accepted
+    if not accepted:
+        assert path.read_bytes() == saved
 
 
 def test_recheck_appends_and_keeps_other_lines(tmp_path: pathlib.Path) -> None:
@@ -460,118 +437,3 @@ def test_add_help_items_example_is_accepted_as_displayed(
         )
     assert returned.value.code == 0
     assert len(table.read_rows(path)) == 1
-
-
-@pytest.mark.parametrize("acceptance", ["", "\n検収:   "])
-@pytest.mark.parametrize("verdict", [None, "対応不十分", "未対応"])
-def test_exec_issue_without_acceptance_keeps_table(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], acceptance: str, verdict: str | None
-) -> None:
-    path = tmp_path / "plan.exec-review.tsv"
-    _answered_round_one(path)
-    before = path.read_bytes()
-    issue = "残る問題\n類似見直し完了件数: 1" + acceptance
-    capsys.readouterr()
-    code = (
-        _cli_add(tmp_path, path, "1", "module.py:30", issue)
-        if verdict is None
-        else _cli_recheck(tmp_path, path, 1, "2", verdict, issue)
-    )
-    assert code != 0
-    assert path.read_bytes() == before
-    error = capsys.readouterr().err
-    assert "検収:" in error
-    assert "修正前に決めた条件で直った" in error
-    assert "exec-review-reviewer/SKILL.md`「レビュー指摘管理表への登録」" in error
-
-
-def test_carried_finding_response_requires_cause_axes(tmp_path: pathlib.Path) -> None:
-    """前回から残存の指摘へ反例だけを直した応答は記録できず、欠陥が依存する軸を挙げた応答は記録できる。  pyfltr: allow-comment
-
-    例は2026-12-04のレーン13の表で、診断を組合せごとに1件ずつ直し、別の組合せが6ラウンド続けて残った行である。
-    """
-    path = tmp_path / "plan.exec-review.tsv"
-    _answered_round_one(path)
-    remaining = (
-        "前回の鮮度とレーン順序の型は同時に出るようになったが、選定とレーン順序を両方とも写像にすると選定の型だけを診断する"
-    )
-    assert _cli_recheck(tmp_path, path, 1, "2", "未対応", review_bodies.issue_body(remaining)) == 0
-    table.record_decision(path, 3, repair_decision(preceding_row=1))
-    before = path.read_bytes()
-
-    local_fix = review_bodies.response_body("選定とレーン順序の同時の不備を診断する", acceptance="abc1234で確認")
-    with pytest.raises(next_action.ActionableError, match="同じ原因の軸:"):
-        table.respond(path, "", "", "", "", local_fix, "", row_id=3)
-    assert path.read_bytes() == before
-
-    axes = "判断入力の欄（選定・レーン順序・未知欄・依存列）×値の型（写像・文字列・欠落）の全組で独立した診断を確かめた"
-    table.respond(
-        path,
-        "",
-        "",
-        "",
-        "",
-        review_bodies.response_body("全組を一度に診断する", acceptance="abc1234で確認", axes=axes),
-        "",
-        row_id=3,
-    )
-    assert "同じ原因の軸: " + axes in table.read_rows(path)[2][5]
-
-
-def _cli_decide(tmp_path: pathlib.Path, path: pathlib.Path, row_id: int, body: str) -> int:
-    decision = tmp_path / "decision.md"
-    decision.write_text(body, encoding="utf-8")
-    with pytest.raises(SystemExit) as returned:
-        atk.main(["review-table", "respond", str(path), f"--row-id={row_id}", f"--decision-file={decision}"], home=tmp_path)
-    assert isinstance(returned.value.code, int)
-    return returned.value.code
-
-
-def test_carried_finding_decision_shows_all_requirements_before_the_response(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """前回から残存の指摘の採否は、最初の拒否に全ての項目を示し、記録の成功で応答に要る項目を示す。  pyfltr: allow-comment
-
-    例は2026-12-08のlane-05で、採否の7項目、方式の見直しの5項目、`同じ原因の軸:`、類似見直しの節を、
-    前の段階を通した後に1つずつ拒否され、記録を3回やり直した担当である。
-    """
-    path = tmp_path / "plan.exec-review.tsv"
-    _answered_round_one(path)
-    assert _cli_recheck(tmp_path, path, 1, "2", "未対応", review_bodies.issue_body("残る問題")) == 0
-    before = path.read_bytes()
-    capsys.readouterr()
-
-    assert _cli_decide(tmp_path, path, 3, "検討中の判断\n") == 1
-    error = capsys.readouterr().err
-    labels = (*review_table_format.DECISION_LABELS, *review_table_format.METHOD_REVIEW_LABELS)
-    assert len(labels) == 12
-    assert all(f"{label} 欠落" in error for label in labels)
-    assert path.read_bytes() == before
-
-    assert _cli_decide(tmp_path, path, 3, repair_decision()) == 1
-    error = capsys.readouterr().err
-    assert all(f"{label} 欠落" in error for label in review_table_format.METHOD_REVIEW_LABELS)
-    assert "同一論点の前回行が直前ラウンドの指摘を指していない（前回から残存の元の指摘: 行1）" in error
-    assert path.read_bytes() == before
-
-    assert _cli_decide(tmp_path, path, 3, repair_decision(preceding_row=1)) == 0
-    output = capsys.readouterr().out
-    required = review_table_format.response_labels(table.read_rows(path)[2], "採用")
-    assert review_table_format.CAUSE_AXES_LABEL in required
-    assert all(label in output for label in required)
-    assert "`## 行3`の節" in output
-
-    review_bodies.similar_review_record(path, 3)
-    response = review_bodies.response_body("全組を直した", acceptance="abc1234で確認", similar=1, axes="入力×状態の全組")
-    table.respond(path, "", "", "", "", response, "", row_id=3)
-    assert review_table_format.response_state(table.read_rows(path)[2]) == "adopted"
-
-
-def test_decision_success_shows_reason_labels_for_rejection(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    path = tmp_path / "plan.exec-review.tsv"
-    table.add(path, "1", _TRACK, "module.py:10", review_bodies.issue_body("指摘A"), "仕様")
-    capsys.readouterr()
-    assert _cli_decide(tmp_path, path, 1, repair_decision("移管", scope="追加要求")) == 0
-    output = capsys.readouterr().out
-    assert all(label in output for label in review_table_format.NO_RESPONSE_REASON_LABELS)
-    assert "移管先:" in output

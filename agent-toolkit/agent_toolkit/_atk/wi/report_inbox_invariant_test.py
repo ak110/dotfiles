@@ -2,7 +2,6 @@
 
 報告はユーザーが確認するまでinboxに残る。選定・回答済みUWIの候補・未回答の集計・待ち対象・依存の解除の
 どれかが報告を未回答の質問や回答済みの項目と同じに扱うと、回答の来ない待ちや誤った着手が起きる。
-終了判定の確認待ちに報告を使えないことは`_hooks/termination_evidence_decisions_test.py`が確かめる。
 """
 
 import argparse
@@ -10,7 +9,6 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import decision_signal
 from agent_toolkit._atk.loop import snapshot as loop_snapshot
 from agent_toolkit._atk.wi import filters, uwi_scan, wait
 
@@ -75,13 +73,3 @@ def test_inbox_report_is_not_a_wait_target(
     error = capsys.readouterr().err
     assert f"{_REPORT}は回答を求めない報告" in error
     assert _QUESTION not in error
-
-
-def test_decision_signal_rejects_report(
-    tmp_path: pathlib.Path, notes: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    del notes
-    target = str(tmp_path / "names.md")
-    assert decision_signal.main(["pending", "--subject", "表示名", "--target", target, "--uwi", _REPORT]) == 2
-    assert "回答を求めない報告" in capsys.readouterr().err
-    assert decision_signal.main(["pending", "--subject", "表示名", "--target", target, "--uwi", _QUESTION]) == 0

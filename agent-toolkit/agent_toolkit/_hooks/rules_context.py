@@ -68,9 +68,12 @@ lazy from agent_toolkit._hooks.notice_text import (
     FINAL_REPLY_WITHOUT_SCREEN,
     QUESTIONS_WITH_TOOL,
 )
-lazy from agent_toolkit._hooks.pretooluse import operation_skills
 lazy from agent_toolkit._hooks.review_receipt import forget_reads as forget_review_receipt_reads
-lazy from agent_toolkit._hooks.termination_evidence_state import completion_playbook_path
+
+
+def completion_playbook_path() -> pathlib.Path:
+    return plugin_resources.skill_document_path(review_batch_observation.REPORT_PLAYBOOK)
+
 
 _HOOK_ID = "rules_context"
 _llm_notice = _notice_formatter(_HOOK_ID)
@@ -372,7 +375,6 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         if isinstance(session_id, str) and session_id:
             if source in {"clear", "compact"}:
                 forget_review_receipt_reads(session_id, subject, retain_requirements=source == "compact")
-                operation_skills.forget_subject(session_id, subject)
             if source == "compact" and subject == MAIN_AGENT_ID:
                 work_contract.reset_notice(session_id)
             if source == "compact":

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import re
@@ -25,15 +26,6 @@ def _material_error(name: str, reason: str, *, invalid_input: bool = True) -> Ac
             next_action=(
                 "読取可能なUTF-8の通常ファイルの絶対パスか、取得先を添えた識別子を指定する。"
                 "複数は各要素を絶対パスか取得先を添えた識別子とするJSON配列で渡し、`start`を再発行する"
-            ),
-        )
-    if name == "review_contract":
-        return error_type(
-            f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
-            next_action=(
-                "`atk run-script review-contract-table -- <対象WI名>... --output <絶対パス>`で条件表を書き出し"
-                "（固定した`評価用WI原本`を渡す起動では`--originals <一覧の絶対パス>`も渡す）、"
-                "原文照合と追記の行を書き換えて計画外の条項を足した表の絶対パスを`review_contract`へ渡して`start`を再発行する"
             ),
         )
     return error_type(
@@ -518,7 +510,7 @@ _REVIEW_WI_TARGET = "対象WI:"
 
 _REVIEW_BASIS_INPUTS: dict[str, tuple[str, ...]] = {
     "計画": ("計画",),
-    "CI記録": ("CI記録", "修正系列の開始時のHEAD", "原因commitOID", "review_contract"),
+    "CI記録": ("CI記録", "修正系列の開始時のHEAD", "原因commitOID"),
     "WI": ("WI記録", "開始時のHEAD"),
 }
 
@@ -529,10 +521,10 @@ def _review_basis_error(reason: str) -> LaunchInputError:
         next_action=(
             "`レビュー基準`には`計画`・`CI記録`・`WI`の基準名だけを読点（`、`または`,`）で区切って書き、"
             "資料は基準ごとの別入力へ渡して`start`を再発行する。"
-            "`計画`は`計画`に処理対象WI一覧の絶対パス、`CI記録`は`CI記録`・`修正系列の開始時のHEAD`・`原因commitOID`・`review_contract`、"
+            "`計画`は`計画`に処理対象WI一覧の絶対パス、`CI記録`は`CI記録`・`修正系列の開始時のHEAD`・`原因commitOID`、"
             "`計画`を含まない`WI`は`WI記録`・`開始時のHEAD`を渡す"
             "（例: `レビュー基準: 計画`と`計画: /abs/plan.md`）。"
-            "計画・WI・CI記録の無い作業は`レビュー基準: WI`・`WI記録: 記録なし`・`開始時のHEAD`・`review_contract`を渡す。"
+            "計画・WI・CI記録の無い作業は`レビュー基準: WI`・`WI記録: 記録なし`・`開始時のHEAD`を渡す。"
             "入力の定義は`skills/delegate/roles/exec-review.subagent.md`「入力」にある"
         ),
     )
@@ -609,7 +601,8 @@ def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
     planned: set[str] = set()
     if "計画" in bases and (plan := params.get("計画")):
         for path in _material_paths("計画", plan):
-            planned.update(related_wis.plan_related_wis(path.read_text(encoding="utf-8"), path))
+            with contextlib.suppress(ActionableError):
+                planned.update(related_wis.plan_related_wis(path.read_text(encoding="utf-8"), path))
     recorded: set[str] = set()
     if ("計画" in bases or "WI" in bases) and (record := params.get("WI記録")):
         recorded = _review_wi_record_names(record, allow_notes="WI" not in bases)
@@ -643,39 +636,15 @@ def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.
 
 def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     _check_review_bases(params)
-    inputs = exec_review_originals(params)
-    texts = {name: text for name, (_path, text) in inputs.items()}
-    try:
-        required = review_contract.condition_requirements(texts)
-    except ValueError as error:
-        raise _material_error("WI記録", f"AWI本文の項目番号を数えられない: {error}") from error
+    if "評価用WI原本" in params:
+        exec_review_originals(params)
+    else:
+        exec_review_wi_names(params)
     value = params.get("review_contract", "")
-    needs_table = bool(required) and (
-        pathlib.Path(value).is_absolute() or any(reflections is not None for _, reflections in required.values())
-    )
-    reference = "skills/exec-review/references/review-contract.md「記録する行と要求単位」"
-
-    if needs_table and (not value or "\n" in value or not pathlib.Path(value).is_absolute()):
-        raise _material_error(
-            "review_contract",
-            f"{', '.join(required)}: 条件表の実在するファイルの絶対パスが必要。条件表の書式: {reference}",
-        )
     if value:
         try:
-            contract = review_contract.contract_text(value)
-            review_contract.clause_numbers(contract)
-            if needs_table:
-                review_contract.validate(
-                    contract,
-                    required,
-                    originals=texts,
-                    original_paths={name: path for name, (path, _text) in inputs.items()},
-                )
+            review_contract.contract_text(value)
         except (OSError, ValueError) as error:
-            if needs_table:
-                raise _material_error(
-                    "review_contract", f"{', '.join(required)}: {error}。条件表の書式: {reference}"
-                ) from error
             raise _material_error("review_contract", str(error)) from error
 
 

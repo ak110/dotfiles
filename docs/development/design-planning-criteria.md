@@ -61,7 +61,7 @@ process-wiのすべてのレーンで計画を作るのは、add-awi-by-userのA
 明示要件との差を管理する確認状態を新しい表で永続化する案は、既存の確認済み回答とレビュー完了時の判定で要件を満たし、状態の二重管理と別の失敗要因を増やすため採用しない。
 
 知識境界は次のとおり分ける。
-`agent-toolkit:write-plan/references/plan-format.md`と`agent-toolkit:write-plan/references/plan-storage.md`は、作成された計画が満たす成果物要件だけを持つ。
+`agent-toolkit:write-plan/references/plan-format.md`と`agent-toolkit:write-plan/SKILL.md`は、作成された計画が満たす成果物要件だけを持つ。
 要求の書き方は`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」とその条件別の節が持ち、計画ファイルの基準へ再掲しない。
 `agent-toolkit:write-plan/SKILL.md`は調査から起動形態ごとの終了までの工程制御だけを持ち、成果物契約は作成基準を参照する。
 起動主体は渡す資源の絶対パスを工程の開始時に1回解決し、同じ工程では同じ値を使う。

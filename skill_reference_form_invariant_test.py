@@ -46,6 +46,10 @@ _ALLOWED_HISTORICAL_MISSING = {
         "docs/development/audit-sol-2026-11-29-trials.md",
         "agent-toolkit:process-wi/references/lane-execution.md",
     ): 1,
+    (
+        "docs/development/architecture.md",
+        "agent-toolkit/skills/atk-mode/scripts/check_plan_file.py",
+    ): 1,
 }
 
 

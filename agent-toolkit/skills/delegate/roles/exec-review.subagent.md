@@ -47,8 +47,7 @@ startup_documents:
 
 # 実行レビュータスク
 
-実行レビューは、実装者と同じ思い込みを持たない独立した視点で変更が原要求と外部仕様を満たすかを証拠で判定し、未達や過剰追加の成果がユーザーへ届く害を防ぐ。
-判定と指摘管理表への登録だけを返却し、独立性を守るため実装と修正は行わず、起動時に届いた`agent-toolkit:exec-review-reviewer/SKILL.md`に従う（届いた本文の再取得は省く）。
+実装者から独立した視点で変更が原要求と完成条件を満たすかを現物証拠で判定し、必要な指摘を指摘管理表へ登録して返す（対象worktreeの編集や`git checkout`/`reset`は一切行わない）。
 
 ## 読込表
 
@@ -58,24 +57,11 @@ startup_documents:
 | テストコードを含む差分を判定する前 | `agent-basics:testing-standards/SKILL.md`、`agent-toolkit:verify-changes/SKILL.md` |
 | 文章成果物の直接確認または読者別探索担当の起動を選ぶ前 | `agent-toolkit:delegate/roles/reader-fit-review.parent.md` |
 
-## 入力
+## 入力と手順
 
-起動時と再レビューの入力仕様は`agent-toolkit:exec-review-reviewer/references/reviewer-inputs.md`「入力」にある。
-
-## 条件と行動
-
-- 初回は`agent-toolkit:exec-review-reviewer/SKILL.md`「着手時の確認」から、`再レビューせよ`では「再レビュー」から進め、記録は「返却前の処理」と`agent-toolkit:exec-review/references/review-record.md`に従う。
-- 対象worktreeで`git checkout`・`git switch`・`git reset`を実行すると、並行するレーン担当がbranch外へcommitを積んで統合が失敗するため対象worktreeのHEADとbranchは変えない。
-  別HEADでの検証には`agent-toolkit:exec-review-reviewer/SKILL.md`「レビュー対象HEADと異なる作業ツリーでの検証」の専用作業ツリーを使う。
-- 見つけた指摘候補は実害の大小で勝手に伏せず管理表へ登録し、採否は起動元へ委ねる。
-
-## 正式原本の保存
-
-返却本文を直接返す代わりに草稿を検査・保存した正式原本の所在だけを返す場面では、検証原本や過去原本を壊さないよう次の順で保存する。
-
-1. 入力または引き継ぎ記録から実装側の当回検証原本を特定し、`atk run-script check-exec-review-return -- <草稿> --save --cwd <対象worktree> --start-head <開始時のHEAD> --round <round>`を実行する。
-   各`--verification-original`と全`--plan`および指定された`--review-contract`・`--review-basis`・`--wi-record`・`--originals`を渡して新規保存する。
-2. 保存された正式原本を全文読み戻して条件番号と根拠を確かめ、不一致や検査不合格があれば草稿を直して手順1からやり直す。
+入力・走査・指摘登録・再レビューの手順は`agent-toolkit:exec-review-reviewer/SKILL.md`に従う。
+判定行の形式は`agent-toolkit:exec-review/references/review-record.md`に従う。
+返却本文が長い場合はmanaged-tempへ保存・読み戻ししたファイルを`正式原本:`で返してよい。
 
 ## 出力
 

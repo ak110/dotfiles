@@ -56,7 +56,7 @@ async def test_public_start_delivers_whole_contract_reference(
     mode: Literal["task", "delegate"],
     handoff_input: str | None,
 ) -> None:
-    """契約不足では記録先を生成せず未起動を返し、作成後の再発行で同じ全体記録を配送する。"""
+    """作業契約が未作成なら全体契約なしで起動でき、作成後は同じ全体記録を配送する。  pyfltr: allow-comment"""
     whole = tmp_path / "work-contract.md"
     own = tmp_path / "child-handoff.md"
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", ("whole-session",))
@@ -81,17 +81,10 @@ async def test_public_start_delivers_whole_contract_reference(
             inputs["extra_params"]["引き継ぎ記録先"] = f"{own}（{handoff_input}）"
     else:
         inputs = {"prompt": "Aを実装・検収する", "model_type": "chores"}
-    before = set(tmp_path.iterdir())
-    with pytest.raises(ActionableError) as caught:
-        await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
-    diagnostic = caught.value.message
-    assert str(whole) in diagnostic
-    assert "委譲先は起動していない" in diagnostic
-    assert "skills/work-contract/SKILL.md" in diagnostic
-    assert "作成" in diagnostic and "再発行" in diagnostic
-    manager.start.assert_not_awaited()
-    allocate.assert_not_called()
-    assert set(tmp_path.iterdir()) == before
+    without_contract = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    assert f"全体作業契約: {whole}" not in manager.start.await_args.args[1]
+    assert without_contract["session_id"] == "child"
+    allocate.reset_mock()
     whole.write_text("目的: A全体\n保持対象: Aの利点・X・Y・ZZ\n", encoding="utf-8")
     response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
     prompt = manager.start.await_args.args[1]
@@ -128,13 +121,14 @@ def test_codex_contract_reference_survives_environment_stripping(
     launch_requests.capture_handoff_session()
     monkeypatch.delenv("CODEX_THREAD_ID")
     assert launch_requests._HANDOFF_SESSION == ("whole-session",)
-    assert f"全体作業契約: {whole}" in launch_requests.whole_contract_reference()
+    ref = launch_requests.whole_contract_reference()
+    assert ref is not None and f"全体作業契約: {whole}" in ref
 
 
 @pytest.mark.parametrize("session_id", [None, "mcp-generated", "unresolved-session"])
 @pytest.mark.parametrize("mode", ["task", "delegate"])
 @pytest.mark.asyncio
-async def test_unresolved_whole_contract_requires_explicit_path(
+async def test_unresolved_whole_contract_starts_without_contract_reference(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     session_id: str | None,
@@ -142,18 +136,14 @@ async def test_unresolved_whole_contract_requires_explicit_path(
 ) -> None:
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", (session_id,))
     _session_areas(monkeypatch, {})
-    allocate = Mock(side_effect=AssertionError("拒否する起動で記録先を生成した"))
-    monkeypatch.setattr(launch_requests, "_default_handoff_path", allocate)
+    own = tmp_path / "child-handoff.md"
+    monkeypatch.setattr(launch_requests, "_default_handoff_path", lambda _launcher=None: own)
     manager = _manager()
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
-    with pytest.raises(ActionableError) as caught:
-        await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
-    assert "委譲先は起動していない" in caught.value.reason
-    assert "whole_contract_path" in caught.value.next_action
-    assert "再発行" in caught.value.next_action
-    manager.start.assert_not_awaited()
-    allocate.assert_not_called()
+    response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    assert response["session_id"] == "child"
+    assert "全体作業契約:" not in manager.start.await_args.args[1]
 
 
 @pytest.mark.parametrize("auto_resolvable", [False, True])
@@ -291,9 +281,9 @@ async def test_registered_launcher_reference_is_inherited(
     whole.write_text("目的: メインの全体要求\n", encoding="utf-8")
     launcher_area = tmp_path / "launcher-area"
     launcher_area.mkdir()
-    delivered = "依頼本文の例示: 全体作業契約: /not/the/reference.md\n\n" + launch_requests.whole_contract_reference(
-        whole_contract_path=str(whole)
-    )
+    whole_ref = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
+    assert whole_ref is not None
+    delivered = "依頼本文の例示: 全体作業契約: /not/the/reference.md\n\n" + whole_ref
     session_registry.publish(
         "lane-session",
         state=session_registry.PublicationState.RESULT_COMPLETED,
@@ -326,7 +316,7 @@ async def test_registered_launcher_reference_is_inherited(
     assert "/not/the/reference.md\n担当工程" not in prompt
     assert str(launcher_area / "work-contract.md") not in prompt
     assert f"引き継ぎ記録先: {own}（新規）" in prompt
-    monkeypatch.setattr(mcp_tools, "_MANAGER", _manager("legacy-session"))
-    with pytest.raises(ActionableError) as caught:
-        await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
-    assert f"全体作業契約が未作成です: {launcher_area / 'work-contract.md'}" in caught.value.reason
+    legacy_manager = _manager("legacy-session")
+    monkeypatch.setattr(mcp_tools, "_MANAGER", legacy_manager)
+    await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
+    assert "全体作業契約:" not in legacy_manager.start.await_args.args[1]

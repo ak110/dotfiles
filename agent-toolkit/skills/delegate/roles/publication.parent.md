@@ -4,31 +4,18 @@
 起動対象: publication.subagent.md
 ```
 
-公開工程は、検収済みの変更をCIの成功と必要な反映確認まで通してユーザーの環境へ安全に届けるためにある。
-公開の時機・単位・CI修正は`agent-toolkit:process-wi/SKILL.md`（CI記録項目は`agent-toolkit:process-wi/references/publishing.md`）に従う。
-延期adoptと反映後観測は同書「反映後の観測と効果記録」に従い、総費用比較で直接実行か公開担当の起動を選ぶ。
+検収済み変更の採番・push・CI待機・公開後操作・延期adoptを担う役割`publication`の起動契約を示す。
 
-## 送信の引き渡し
-
-期限切れ削除による証拠消失を防ぐため、巡回の公開単位ごとに状態領域`process-loop/publications/`直下の専用ディレクトリへ`pending.md`を作って候補・統合・検証証拠を集め、`引き継ぎ記録先`として渡す。
-修正後の再送信は別単位とし、公開検収または送信前取下げ確認が終わった時点でだけ`completed.md`へ改名する。
-
-## 起動前の前提
-
-1. 未送信候補の公開では対象WIの処置を終了コード0で確かめ（採番・生成物同期は公開担当側で実施可）、送信済み候補のCI・反映再開では二重pushを防ぐため送信時に固定した公開先と完全OIDを使って未完工程だけを進める（同一対象の公開は1件ずつ直列に進める）。
-2. 公開対象を持つ主作業ツリー（all-reposでは対象要素の`worktree`）を`cwd`とし、並行作業を壊さないようcheckout中のブランチを切り替えない。
-
-## 渡す入力
+## 入力
 
 <!-- input-contract:publication:start -->
 <!-- 生成元: skills/delegate/roles/publication.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
 委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動の前に`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。
 `agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
 `mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。
+全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `bump種別`、`引き継ぎ記録先`
 - 任意入力名: `公開先`、`配備前の準備`、`プロジェクト固有の公開後の操作`、`延期adopt`、`公開対象のadopt済みAWI`、`回収するレーン`
@@ -39,21 +26,15 @@
 
 <!-- input-contract:publication:end -->
 
-- `公開先`: 認可済みの実リポジトリと宛先ブランチの組（別branch検収時は`ref`と`destination_observed`を添え、上流追跡先をそのまま使う場合は省略可）。
-- `bump種別`: 確定した種別と根拠要約（不要なら`bump不要`、未確定なら`公開担当が判定`）。
-- `配備前の準備`: 対象・操作・担当・認可と結果証拠の所在（範囲外準備は先に別担当で済ませて渡し、未調査の設定待ちを前提にしない）。
-- `プロジェクト固有の公開後の操作`: 公開担当が実行する工程と依存順（`引き継ぎ記録先`の反映予定も重複なく含め、記録自体は認可の代わりにならないため認可・時刻条件・CI成功がそろった予定だけを実施させ、push後レビューコメント確認やリリース周期判定の指定もここへ含める）。
-- `延期adopt`・`公開対象のadopt済みAWI`・`回収するレーン`: 延期項目のAWI名・先行工程・実装commitOID・観測手段、今回含まれるadopt済みAWI集合、早期回収条件を満たす所有登録パスを渡す。
+状態領域`process-loop/publications/`配下の`pending.md`を`引き継ぎ記録先`として渡し、主作業ツリーを`cwd`にして1件ずつ直列に起動する（完了検収後に`completed.md`へ改名する）。
+
+## 起動
+
+`agents_server`の`start`で`subagent_md_path`に`publication`を指定して起動する。
 
 ## 直接実行
 
-直接実行するメインも委譲時と同じ公開先・認可確認とbump判断を保ち、`agent-toolkit:delegate/roles/publication.subagent.md`の「入力」から「延期adoptの終了」までを適用して出力項目を進捗記録へ残す。
-次節「受領と検収」で公開状態を確かめ、CI修正担当の起動中は競合防止のため自分の書込を止める。
-
-## 起動方法
-
-1. `agents_server`の`start`へ、主作業ツリーの`cwd`、`subagent_md_path`の`publication`、`extra_params`を渡して1件起動する。
-2. 新commit統合後の追加公開（CI修正後は検収済み統合OIDを使用）は新単位で起動し、送信済み候補のCI未判定や公開後操作の残りは二重送信を防ぐため既存`引き継ぎ記録先`と固定OIDで残工程だけを再開する（採番完了確認済みなら`bump不要`へ更新する）。
+メインが直接公開する場合も同じ認可確認・`publish-candidate`または`publish-changes`手順・延期adopt判定を適用し、公開状態の4項目とCI通過を検収する。
 
 <!-- return-contract:publication:start -->
 <!-- 生成元: skills/delegate/roles/publication.subagent.md「出力」。手動編集しない。 -->
@@ -97,10 +78,3 @@ CI記録: <既存のCI記録の所在>
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 `CI実行対象外`は`wait_ci.py`終了8の出力とローカル検証成功を記し、CI照会不能や前提不足は`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能の受渡し」で返す。
 <!-- return-contract:publication:end -->
-
-## 受領と検収
-
-1. 続行不能返却は完了済み工程を保って切り分ける（`CI修正待ち`は「CI修正」で統合後に次pushへ進め、準備不足・CI照会不能・push前失敗はそれぞれの回復手順で足りない項目だけを補う）。
-2. `公開完了`は実装差分を読み直さず、`公開先`の認可一致、`git ls-remote`での`ベースbranchのHEAD`一致、`CIの結果`（GitLab実行IDや生成commit差分を含む）を確かめる。
-   さらに公開先規範が求める`レビューコメントの確認:`（未確認や重大未処置は処置手配まで受理保留）、`agent-toolkit:publish-changes`「公開状態の4項目」、`版数`、`実行した公開工程`の網羅、`延期後にadoptしたAWI`の状態を確かめる。
-3. 未adoptの残項目を「反映後の観測と効果記録」へ引き継ぎ、全WIの処置保存を確かめて終える。

@@ -1,10 +1,10 @@
-"""agents_serverの観測の記録の書き込みと読み取り。
+"""agents_serverの観測の記録の書き込みと読み取り。  pyfltr: allow-comment
 
 記録はセッション状態の`agents_server_sessions`（委譲先sessionごとの公開状態、観測待ち`pending_observation`と
 呼出主体`owner_agent_id`）と`agents_server_cwd_by_session`（委譲先sessionごとの`cwd`）である。
 PostToolUseがagents_serverのMCPツールと`atk agents wait`の実行結果を本モジュールで記録し、
 Stopの未観測作業の警告（`agents_server_session_advisor`）・Stopの継続判定（`background_tasks`）・
-終了工程の証拠（`termination_evidence`）・PreToolUseの続行判定（`pretooluse/agent_checks`）が同じ記録を本モジュールで読む。
+PreToolUseの続行判定（`pretooluse/agent_checks`）が同じ記録を本モジュールで読む。
 記録の形を知るモジュールを1つにし、書き手と読み手の食い違いを防ぐ。
 """
 
