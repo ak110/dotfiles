@@ -2,7 +2,8 @@ import asyncio
 import datetime
 import subprocess
 import time
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, TypedDict
 
 import quart
 
@@ -13,8 +14,64 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import payg_budget, process_tree, usage_observation, usage_settings
 
 
-def _payg_budgets() -> dict[str, dict[str, Any]]:
-    budgets: dict[str, dict[str, Any]] = {}
+class _Peer(TypedDict):
+    host: str
+    used_usd: float
+    budget_usd: float | None
+    unlimited: bool
+    fetched_at: float
+
+
+class _Budget(payg_budget.DisplayFields, total=False):
+    budget_usd: float | None
+    unlimited: bool
+    used_usd: float
+    remaining_usd: float | None
+    account: str
+    resets_at: str
+    peers: list[_Peer]
+
+
+class _Budgets(TypedDict):
+    budgets: dict[str, _Budget]
+    budget_observed_at: dict[str, float]
+    budget_failures: list[str]
+
+
+class _LegacyUsage(TypedDict):
+    windows: list[dict[str, Any]]
+    metadata: dict[str, dict[str, str]]
+    accounts: dict[str, dict[str, None]]
+    refresh_failures: list[str]
+    legacy: bool
+
+
+class _RemoteUsage(TypedDict, total=False):
+    usage: Mapping[str, Any]
+    error: str
+    pending: bool
+
+
+class _Antigravity(TypedDict):
+    windows: list[dict[str, Any]]
+    observed_at: float | None
+
+
+class _CachedAntigravity(_Antigravity):
+    stale: bool
+
+
+class _LocalUsage(config_usage.UsageDisplay):
+    manual: bool
+
+
+class _Rate(TypedDict):
+    rate: dict[str, str | float] | None
+    expires: float
+
+
+def _payg_budgets() -> dict[str, _Budget]:
+    budgets: dict[str, _Budget] = {}
     hosts = _payg_remote_hosts() or ()
     for engine in payg_budget.ENGINES:
         try:
@@ -29,7 +86,11 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
             stored = payg_peers.stored_peers(engine, budget.account, display["week_start"]) if budget.account else {}
             stored = {host: peer for host, peer in stored.items() if host in hosts}
             budgets[engine] = {
-                **{key: display[key] for key in ("budget_usd", "unlimited", "used_usd", "remaining_usd", "account")},
+                "budget_usd": display["budget_usd"],
+                "unlimited": display["unlimited"],
+                "used_usd": display["used_usd"],
+                "remaining_usd": display["remaining_usd"],
+                "account": display["account"],
                 **payg_budget.display_fields(budget, key_configured=_gemini_key_configured()),
                 "resets_at": (budget.week_start + datetime.timedelta(days=7)).isoformat(),
                 "peers": [
@@ -61,7 +122,7 @@ def _payg_remote_hosts() -> tuple[str, ...] | None:
         return None
 
 
-def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
+def _display_data(refresh: dict[str, Any] | None = None) -> config_usage.UsageDisplay:
     state = usage_settings.read_settings() if refresh is None else refresh
     observed = usage_observation.snapshot(include_history=True)
     result = config_usage.usage_display_snapshot(observed, state)
@@ -77,7 +138,7 @@ def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
     return result
 
 
-def _legacy_usage(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+def _legacy_usage(snapshot: dict[str, Any]) -> _LegacyUsage | None:
     editor = snapshot.get("reset_editor")
     windows = editor.get("windows") if isinstance(editor, dict) else None
     if not isinstance(editor, dict) or not isinstance(windows, list) or not all(isinstance(row, dict) for row in windows):
@@ -98,7 +159,7 @@ def _legacy_usage(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _remote_usage(host: str) -> dict[str, Any]:
+def _remote_usage(host: str) -> _RemoteUsage:
     try:
         snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True, observe_usage=True)
     except settings_routes._ReadOnlyUnsupported:
@@ -120,14 +181,14 @@ def register_usage_routes(app: quart.Quart) -> None:
     refreshing = False
     agy_refreshing = False
 
-    async def refresh_antigravity(_host: str) -> dict[str, Any]:
+    async def refresh_antigravity(_host: str) -> _Antigravity:
         nonlocal agy_refreshing
         try:
             return await read_antigravity(_host)
         finally:
             agy_refreshing = False
 
-    async def read_antigravity(_host: str) -> dict[str, Any]:
+    async def read_antigravity(_host: str) -> _Antigravity:
         nonlocal agy_reclaim
         if agy_reclaim is not None:
             if await remote_reads.run(app, agy_reclaim.retry):
@@ -140,13 +201,13 @@ def register_usage_routes(app: quart.Quart) -> None:
             raise
         return {"windows": windows, "observed_at": time.time() if windows else None}
 
-    async def refresh_remote_usage(host: str) -> dict[str, Any]:
+    async def refresh_remote_usage(host: str) -> _RemoteUsage:
         result = await remote_reads.run(app, _remote_usage, host)
         if "error" in result:
             raise OSError(result["error"])
         return result
 
-    async def refresh_local(_host: str) -> dict[str, Any]:
+    async def refresh_local(_host: str) -> _LocalUsage:
         nonlocal manual, refreshing
         force, manual = manual, False
         try:
@@ -159,7 +220,7 @@ def register_usage_routes(app: quart.Quart) -> None:
             if force:
                 refreshing = False
 
-    async def refresh_budget(_host: str) -> dict[str, Any]:
+    async def refresh_budget(_host: str) -> _Budgets:
         now = time.time()
         current = await read_thread.run(_payg_budgets)
         last = store.get("budget").value or {}
@@ -178,7 +239,7 @@ def register_usage_routes(app: quart.Quart) -> None:
             "budget_failures": [engine for engine in payg_budget.ENGINES if not current.get(engine)],
         }
 
-    async def refresh_rate(_host: str) -> dict[str, Any]:
+    async def refresh_rate(_host: str) -> _Rate:
         rate = await read_thread.run(usage_exchange.fetch_daily_rate)
         return {"rate": rate, "expires": time.monotonic() + (1800 if rate else 300)}
 
@@ -188,16 +249,16 @@ def register_usage_routes(app: quart.Quart) -> None:
     store.register("budget", refresh_budget, interval)
     store.register("rate", refresh_rate, 1800)
 
-    def cached_remote(host: str) -> dict[str, Any]:
+    def cached_remote(host: str) -> _RemoteUsage:
         sample = store.get("usage", host)
-        result = dict(sample.value or {})
+        result: _RemoteUsage = {**(sample.value or {})}
         if sample.error:
             result["error"] = str(sample.error)
         elif not result:
             result["pending"] = True
         return result
 
-    def cached_antigravity() -> dict[str, Any]:
+    def cached_antigravity() -> _CachedAntigravity:
         sample = store.get("antigravity")
         return {"windows": [], "observed_at": None, **(sample.value or {}), "stale": sample.error is not None}
 

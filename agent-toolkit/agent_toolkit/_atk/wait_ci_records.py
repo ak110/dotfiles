@@ -71,6 +71,7 @@ RunRecord = dict[str, Any]
 
 
 JobRecord = dict[str, Any]
+type Failure = tuple[RunRecord | JobRecord, _failed_tests.FailureKind]
 
 
 RunListFn = Callable[[str], list[RunRecord]]
@@ -171,7 +172,9 @@ def _forge_error_next_action(repository: str, error: RunListError | None = None,
     return _NEXT_ACTION_FORGE_ERROR
 
 
-def _failure_next_action(record: RunRecord | JobRecord, record_type: str, repository: str, forge: str) -> str:
+def _failure_next_action(
+    record: RunRecord | JobRecord, record_type: _failed_tests.FailureKind, repository: str, forge: str
+) -> str:
     """検出済みの対象と状態から、待機を追加せず成立するログ取得を案内する。"""
     identifier = str(record.get("databaseId", "?"))
     return _forge_cli.failure_next_action(
@@ -304,12 +307,12 @@ def _emit_summary(runs: list[RunRecord]) -> None:
         print(f"{r.get('name', '?')}: {r.get('status', '?')}/{r.get('conclusion', '?')} {r.get('url', '')}")
 
 
-def _emit_failure_summary(record: RunRecord | JobRecord, record_type: str) -> None:
+def _emit_failure_summary(record: RunRecord | JobRecord, record_type: _failed_tests.FailureKind) -> None:
     state = record.get("conclusion") or record.get("status") or "?"
     print(f"{record_type} {record.get('name', '?')}: {state} {record.get('url', '')}")
 
 
-def _emit_failures(failures: list[tuple[RunRecord | JobRecord, str]], forge: str) -> frozenset[int]:
+def _emit_failures(failures: list[Failure], forge: str) -> frozenset[int]:
     details = _failed_tests.describe_failures(failures, forge)
     for record, kind in failures:
         _emit_failure_summary(record, kind)
@@ -326,12 +329,12 @@ _NEXT_ACTION_SAVED_LOGS = (
 
 
 def _logs_next_action(
-    failures: list[tuple[RunRecord | JobRecord, str]],
+    failures: list[Failure],
     saved: frozenset[int],
     repository: str,
     forge: str,
     *,
-    known_jobs: list[tuple[RunRecord | JobRecord, str]],
+    known_jobs: list[Failure],
 ) -> list[str]:
     # 保存済みのログは所在だけを示し、未取得のjobはjob単位、失敗jobの不明なrunだけrun単位で取得させる。 pyfltr: allow-comment
     runs_with_jobs = {record.get("runId") for record, kind in known_jobs if kind == "job"}
@@ -354,9 +357,9 @@ _GITHUB_EARLY_FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "action_r
 _GITHUB_EARLY_FAILURE_RUN_CONCLUSIONS = _GITHUB_EARLY_FAILURE_CONCLUSIONS | frozenset({"startup_failure", "stale"})
 
 
-def _failures(runs: list[RunRecord], jobs: list[JobRecord], forge: str) -> list[tuple[RunRecord | JobRecord, str]]:
+def _failures(runs: list[RunRecord], jobs: list[JobRecord], forge: str) -> list[Failure]:
     """確定したrunとjobの失敗を全件返す。GitLabの許容されたjob失敗は含めない。"""
-    failures = [
+    failures: list[Failure] = [
         (run, "run")
         for run in runs
         if run.get("status") == "completed" and run.get("conclusion") in _GITHUB_EARLY_FAILURE_RUN_CONCLUSIONS
@@ -388,7 +391,7 @@ def _report_new_failures(
     """未終了スナップショットの新規失敗を保存して返す。保存失敗を早期報告成功にしない。"""
     if _snapshot_completed(runs, jobs):
         return None
-    new = []
+    new: list[Failure] = []
     for record, kind in _failures(runs, jobs, forge):
         identifier = record.get("databaseId")
         if not isinstance(identifier, int) or isinstance(identifier, bool) or identifier < 0:

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING
 
 from agent_toolkit._common import session_record_paths
 
+if TYPE_CHECKING:
+    from agent_toolkit._common.session_review_storage import PendingTarget
 
-def _registered_codex_home(target: Mapping[str, Any]) -> pathlib.Path | None:
+
+def _registered_codex_home(target: PendingTarget) -> pathlib.Path | None:
     raw = target.get("transcript_path")
     if target["host"] != "codex" or not isinstance(raw, str):
         return None
@@ -21,7 +23,7 @@ def _registered_codex_home(target: Mapping[str, Any]) -> pathlib.Path | None:
     return None
 
 
-def lacks_record(target: Mapping[str, Any]) -> bool:
+def lacks_record(target: PendingTarget) -> bool:
     if target["host"] not in {"claude", "codex"} or target.get("lane_parent_session_id"):
         return False
     path = target.get("transcript_path")
@@ -43,7 +45,7 @@ def lacks_record(target: Mapping[str, Any]) -> bool:
     return False
 
 
-def waiting_for_rollout(target: Mapping[str, Any]) -> bool:
+def waiting_for_rollout(target: PendingTarget) -> bool:
     return (
         target["host"] == "codex"
         and not target.get("transcript_path")
@@ -51,8 +53,8 @@ def waiting_for_rollout(target: Mapping[str, Any]) -> bool:
     )
 
 
-def prepare_arguments(target: Mapping[str, Any]) -> list[str]:
-    arguments = (
+def prepare_arguments(target: PendingTarget) -> list[str | None]:
+    arguments: list[str | None] = (
         ["--agents-session-id", target["session_id"]]
         if target.get("lane_parent_session_id")
         else ["--transcript", target["transcript_path"]]
@@ -61,7 +63,9 @@ def prepare_arguments(target: Mapping[str, Any]) -> list[str]:
     )
     if (home := _registered_codex_home(target)) is not None:
         try:
-            pathlib.Path(target["transcript_path"]).lstat()
+            path = target["transcript_path"]
+            assert path is not None
+            pathlib.Path(path).lstat()
         except FileNotFoundError:
             if not session_record_paths.find_codex_records(target["session_id"], codex_home=home):
                 home = None

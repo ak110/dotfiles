@@ -169,7 +169,8 @@ def compact_input(
     candidate_file: pathlib.Path | None = None,
 ) -> tuple[dict[str, object], int]:
     if candidate_file is None:
-        candidates = selection_snapshot(_plan_file.private_notes_root(), work_dir).candidate_records()
+        snapshot = selection_snapshot(_plan_file.private_notes_root(), work_dir)
+        candidates = [dict(row) for row in snapshot.candidate_records()]
     else:
         target = selection_target(work_dir)
         matcher = TargetRepoMatcher(target.repo_id)

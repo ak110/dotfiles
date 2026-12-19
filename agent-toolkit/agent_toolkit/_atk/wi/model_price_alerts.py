@@ -90,7 +90,7 @@ def check_and_submit(
     private_notes: pathlib.Path,
     *,
     now: datetime.datetime,
-    settings: dict[str, dict] | None = None,
+    settings: config_repositories.Repositories | None = None,
     path: pathlib.Path | None = None,
 ) -> ModelPriceResult:
     repositories = config_settings.repository_settings(check_paths=False) if settings is None else settings

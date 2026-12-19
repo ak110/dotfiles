@@ -102,12 +102,12 @@ class TestNormalizeGitlabPipeline:
         """GitLabのcanceledをGitHub綴りのcancelledへ変換する。"""
         record = _normalize_gitlab_pipeline({"id": 8, "status": "canceled"})
         assert record["conclusion"] == "cancelled"
-        assert _all_cancelled([record]) is True
+        assert _all_cancelled([dict(record)]) is True
 
     def test_manual_is_completed_and_not_success(self) -> None:
         record = _normalize_gitlab_pipeline({"id": 9, "status": "manual"})
         assert record["status"] == "completed"
-        assert _all_success([record]) is False
+        assert _all_success([dict(record)]) is False
 
     def test_pending_statuses_are_incomplete(self) -> None:
         for status in ("created", "pending", "running", "canceling", "preparing", "scheduled"):
@@ -121,7 +121,7 @@ class TestNormalizeGitlabPipeline:
     def test_unknown_status_is_completed_and_not_success(self) -> None:
         record = _normalize_gitlab_pipeline({"id": 5, "status": "unknown_future_state"})
         assert record["status"] == "completed"
-        assert _all_success([record]) is False
+        assert _all_success([dict(record)]) is False
 
 
 class TestRunJsonCommand:

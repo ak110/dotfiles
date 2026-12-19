@@ -249,17 +249,17 @@ class BatchWriter:
     def load(self) -> ReviewBatch:
         return ReviewBatch.model_validate_json(self.path.read_text(encoding="utf-8"))
 
-    def create(self, value: dict[str, Any]) -> dict[str, Any]:
+    def create(self, value: session_review_storage.BatchInput) -> session_review_storage.SavedBatch:
         with locked():
             if self.path.exists():
                 raise ValueError("既存batchは作成し直せない")
             return self._save({**value, "status": BatchStatus.RUNNING})
 
-    def _save(self, value: dict[str, Any]) -> dict[str, Any]:
+    def _save(self, value: session_review_storage.ActiveBatch) -> session_review_storage.SavedBatch:
         batch = ReviewBatch.model_validate_json(json.dumps(value))
         result = batch.model_dump(mode="json", exclude_unset=True)
         write(self.path, result)
-        return result
+        return cast(session_review_storage.SavedBatch, result)
 
     def _active(self) -> session_review_storage.ActiveBatch:
         batch = self.load()
@@ -276,7 +276,7 @@ class BatchWriter:
         exit_code: int | None = None,
         diagnostics: dict[str, Any] | None = None,
         source: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> session_review_storage.SavedBatch:
         """失敗報告を所有する未確定のbatchへ移す。  pyfltr: allow-comment
 
         `diagnostics`は失敗の識別に使わない観測値（ファイル名、commitなど）で、`failure_diagnostics`へ保存する。
@@ -294,18 +294,16 @@ class BatchWriter:
             elif value.get("error") != reason:
                 # 未報告の失敗を同じ理由で報告し直すときだけ、前回の診断を保つ。  # pyfltr: allow-comment
                 value.pop("failure_diagnostics", None)
-            return self._save(
-                {
-                    **value,
-                    "status": BatchStatus.FAILED,
-                    "failure_key": failure_key,
-                    "error": reason,
-                    "failure_version": value.get("failure_version") if same_failure else version,
-                    "exit_code": exit_code if exit_code is not None else value.get("exit_code"),
-                }
-            )
+            update: session_review_storage.FailureUpdate = {
+                "status": BatchStatus.FAILED,
+                "failure_key": failure_key,
+                "error": reason,
+                "failure_version": value.get("failure_version") if same_failure else version,
+                "exit_code": exit_code if exit_code is not None else value.get("exit_code"),
+            }
+            return self._save({**value, **update})
 
-    def report_failure(self, *, synced: bool) -> dict[str, Any]:
+    def report_failure(self, *, synced: bool) -> session_review_storage.SavedBatch:
         """失敗報告の同期結果を対象の入力世代へ反映する。"""
         with locked():
             value = self._active()
@@ -314,20 +312,18 @@ class BatchWriter:
             saved = self._save({**value, "report_synced": synced})
             for target in saved["targets"]:
                 TargetGeneration(target["host"], target["session_id"]).fail(
-                    target["generation"], saved["failure_key"], reported=synced, version=saved.get("failure_version")
+                    target["generation"], cast(str, saved["failure_key"]), reported=synced, version=saved.get("failure_version")
                 )
             return saved
 
     def pause_for_usage_limit(self, resume_at: float, exit_code: int) -> None:
         with locked():
-            self._save(
-                {
-                    **self._active(),
-                    "status": BatchStatus.USAGE_LIMIT_PAUSED,
-                    "usage_resume_at": resume_at,
-                    "exit_code": exit_code,
-                }
-            )
+            update: session_review_storage.PauseUpdate = {
+                "status": BatchStatus.USAGE_LIMIT_PAUSED,
+                "usage_resume_at": resume_at,
+                "exit_code": exit_code,
+            }
+            self._save({**self._active(), **update})
 
     def resume_usage_limited(self) -> None:
         with locked():
@@ -343,7 +339,7 @@ class BatchWriter:
             entry = {"step": step, "run_id": value["run_id"], **details}
             self._save({**value, "report_steps": [*steps[-19:], entry]})
 
-    def analyze(self) -> dict[str, Any]:
+    def analyze(self) -> session_review_storage.SavedBatch:
         with locked():
             value = self._active()
             if not value.get("prepared") or any(
@@ -352,12 +348,14 @@ class BatchWriter:
                 raise ValueError("未準備または未確認範囲のあるbatchは完了できない")
             return self._save({**value, "analysis_succeeded": True})
 
-    def prepare(self, prepared: dict[str, Any]) -> dict[str, Any]:
+    def prepare(self, prepared: dict[str, Any]) -> session_review_storage.SavedBatch:
         with locked():
             value = self._active()
             return self._save({**value, "prepared": [*value.get("prepared", []), prepared]})
 
-    def select(self, targets: list[dict[str, Any]], target_repo: str) -> dict[str, Any]:
+    def select(
+        self, targets: list[session_review_storage.PendingTarget], target_repo: str
+    ) -> session_review_storage.SavedBatch:
         """活動再開や準備失敗を除いた実行対象へ更新する。"""
         with locked():
             value = self._active()
@@ -373,7 +371,7 @@ class BatchWriter:
                 }
             )
 
-    def complete(self, *, report_synced: bool = False, report_committed: bool = False) -> dict[str, Any]:
+    def complete(self, *, report_synced: bool = False, report_committed: bool = False) -> session_review_storage.SavedBatch:
         """分析と報告のローカル保存が揃った範囲だけを成功確定する。  pyfltr: allow-comment"""
         with locked():
             value = self._active()
@@ -388,7 +386,7 @@ class BatchWriter:
                 cleanup_prepared(prepared, allow_partial_analysis=True)
             return saved
 
-    def retry_interrupted(self, reason: str) -> dict[str, Any]:
+    def retry_interrupted(self, reason: str) -> session_review_storage.SavedBatch:
         """診断を残さずに実行プロセスが終了した回を終了扱いにし、対象を待ちに残して次の選定で再試行させる。"""
         with locked():
             value = self._active()
@@ -396,7 +394,7 @@ class BatchWriter:
                 raise ValueError("実行中でないbatchは中断の再試行へ移せない")
             return self._save({**value, "status": BatchStatus.RESOLVED, "error": reason, "interrupted_retry": True})
 
-    def resolve(self, *, waiting: set[str] | None = None) -> dict[str, Any]:
+    def resolve(self, *, waiting: set[str] | None = None) -> session_review_storage.SavedBatch:
         """通常対象がない回、または失敗対象が解消した回を終了する。"""
         with locked():
             value = self._active()
@@ -932,7 +930,7 @@ def sweep(*, now: float) -> None:
                 and value.get("report_synced")
                 and all(target["key"] not in waiting for target in value["targets"])
             ):
-                runs[path] = BatchWriter(path).resolve(waiting=waiting)
+                runs[path] = dict(BatchWriter(path).resolve(waiting=waiting))
         active_bundles = frozenset(_active_bundles(runs.values()))
         for path, value in runs.items():
             cleanup_succeeded = True

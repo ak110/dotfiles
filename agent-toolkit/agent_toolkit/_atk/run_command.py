@@ -12,8 +12,8 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, NotRequired, TypedDict
 
 from pyfltr.command import execution_slot
 
@@ -199,6 +199,63 @@ def _short_static_request(argv: list[str], cwd: pathlib.Path, env: dict[str, str
     return True, None
 
 
+class _DescendantWait(TypedDict):
+    kind: Literal["descendant"]
+    sequence: int
+    started_at: str
+    finished_at: str
+    elapsed: float
+    outcome: Literal["released", "ended"]
+
+
+class _Timing(TypedDict):
+    started_at: str
+    finished_at: str | None
+    elapsed: float | None
+    command_started_at: str | None
+    command_finished_at: str | None
+    command_elapsed: float | None
+    slot_waits: list[Mapping[str, object]] | None
+    slot_wait_timed_out: bool
+
+
+class ExecutionConditions(TypedDict):
+    version: Literal[8]
+    python: dict[str, str]
+    environment: dict[str, str]
+
+
+class _Identity(TypedDict):
+    argv_digest: str
+
+
+class CommandRecord(_Identity):
+    cwd: str
+    git_head: str | None
+    git_status: list[str] | None
+    child_exit_code: int | None
+    timed_out: bool
+    slot_wait_timed_out: bool
+    signal: int | None
+    stdout_path: str | None
+    stderr_path: str | None
+    stdout_lines: int | None
+    stdout_bytes: int | None
+    stderr_lines: int | None
+    stderr_bytes: int | None
+    _metric_errors: NotRequired[list[str]]
+    record_path: NotRequired[str | None]
+    execution_conditions: NotRequired[ExecutionConditions | None]
+    wrapper_exit_code: NotRequired[int]
+    failure: NotRequired[str | None]
+    timing: NotRequired[_Timing]
+    timing_path: NotRequired[str]
+    verification_inputs_version: NotRequired[int | None]
+    verification_inputs: NotRequired[verification_inputs.Attributes | None]
+    verification_inputs_failure: NotRequired[str]
+    pyfltr_run: NotRequired[dict[str, str]]
+
+
 def _metadata(
     *,
     argv: list[str],
@@ -211,8 +268,19 @@ def _metadata(
     stdout_path: pathlib.Path | None,
     stderr_path: pathlib.Path | None,
     slot_wait_timed_out: bool = False,
-) -> dict[str, Any]:
-    result: dict[str, Any] = {
+) -> CommandRecord:
+    metric_errors: list[str] = []
+
+    def metrics(name: str, path: pathlib.Path | None) -> tuple[int | None, int | None]:
+        try:
+            return _file_metrics(path) if path is not None else (0, 0)
+        except OSError as error:
+            metric_errors.append(f"{name}の属性を取得できない: {error}")
+            return None, None
+
+    stdout_lines, stdout_bytes = metrics("stdout", stdout_path)
+    stderr_lines, stderr_bytes = metrics("stderr", stderr_path)
+    return {
         "argv_digest": argv_digest(argv),
         "cwd": str(cwd),
         "git_head": git_head,
@@ -223,19 +291,12 @@ def _metadata(
         "signal": signal_number,
         "stdout_path": str(stdout_path) if stdout_path is not None else None,
         "stderr_path": str(stderr_path) if stderr_path is not None else None,
+        "stdout_lines": stdout_lines,
+        "stdout_bytes": stdout_bytes,
+        "stderr_lines": stderr_lines,
+        "stderr_bytes": stderr_bytes,
+        "_metric_errors": metric_errors,
     }
-    metric_errors = []
-    for name, path in (("stdout", stdout_path), ("stderr", stderr_path)):
-        lines: int | None
-        size: int | None
-        try:
-            lines, size = _file_metrics(path) if path is not None else (0, 0)
-        except OSError as error:
-            lines, size = None, None
-            metric_errors.append(f"{name}の属性を取得できない: {error}")
-        result[name + "_lines"], result[name + "_bytes"] = lines, size
-    result["_metric_errors"] = metric_errors
-    return result
 
 
 def execute(
@@ -249,7 +310,7 @@ def execute(
     extra_env: dict[str, str] | None = None,
     descendant_slot: bool = False,
     slot_wait_timeout: float | None = None,
-) -> tuple[dict[str, Any], int, str | None]:
+) -> tuple[CommandRecord, int, str | None]:
     """コマンドを実行して記録を返す。  pyfltr: allow-comment
 
     `descendant_slot`は、子孫（pyfltrなど）が共有の実行枠を取る検証を示す。
@@ -258,7 +319,7 @@ def execute(
     上限に達したら子を起動せず、記録の`slot_wait_timed_out`を真にして`_EXIT_SLOT_WAIT_TIMEOUT`を返す。
     """
     started = time.monotonic()
-    timing: dict[str, Any] = {
+    timing: _Timing = {
         "started_at": datetime.datetime.now().astimezone().isoformat(),
         "finished_at": None,
         "elapsed": None,
@@ -296,8 +357,10 @@ def execute(
         timing["slot_waits"] = list(waits.values())
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
 
-    def record_descendant_wait(wait: dict[str, Any]) -> None:
-        timing["slot_waits"].append(wait)
+    def record_descendant_wait(wait: _DescendantWait) -> None:
+        intervals = timing["slot_waits"]
+        assert intervals is not None
+        intervals.append(wait)
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
 
     slot_wait_deadline: float | None = None
@@ -342,7 +405,7 @@ def execute(
                     on_wait_interval=record_wait,
                     priority=priority,
                 )
-    observed: dict[str, Any] | None = None
+    observed: CommandRecord | None = None
     try:
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
         if slot_wait_timeout is not None:
@@ -380,8 +443,8 @@ def execute(
                 f"{failure}。記録: {directory}",
                 next_action="検証は未実行の初回であり、成功済みの再実行に当たらないため、同じ対象をそのまま起動し直してよい",
             )
-        if observed.get("record_path") is not None:
-            atomic_write(pathlib.Path(observed["record_path"]), json.dumps(observed, ensure_ascii=False, sort_keys=True) + "\n")
+        if (saved_path := observed.get("record_path")) is not None:
+            atomic_write(pathlib.Path(saved_path), json.dumps(observed, ensure_ascii=False, sort_keys=True) + "\n")
     except KeyboardInterrupt:
         outcome.report_warning(
             f"コマンドが中断された。待機・到達状態の記録: {journal}",
@@ -414,7 +477,7 @@ def execute(
 
 def _slot_wait_timeout_record(
     argv: list[str], cwd: pathlib.Path, directory: pathlib.Path, limit: float
-) -> tuple[dict[str, Any], int, str]:
+) -> tuple[CommandRecord, int, str]:
     metadata = _metadata(
         argv=argv,
         cwd=cwd,
@@ -441,7 +504,7 @@ def _slot_wait_timeout_record(
     return metadata, _EXIT_SLOT_WAIT_TIMEOUT, failure
 
 
-def execution_conditions(environment: dict[str, str] | None = None) -> dict[str, Any]:
+def execution_conditions(environment: dict[str, str] | None = None) -> ExecutionConditions:
     environment = dict(os.environ if environment is None else environment)
     strip_inherited_venv(environment)
     strip_distribution_pythonpath(environment)
@@ -507,7 +570,7 @@ def _reusable_success(
     argv: list[str],
     cwd: pathlib.Path,
     *,
-    identity: dict[str, Any],
+    identity: _Identity,
     equivalent_head: str | None,
     next_action: str,
     input_files: tuple[pathlib.Path, ...] = (),
@@ -531,8 +594,8 @@ def _reusable_success(
             if not isinstance(previous, dict) or previous.get("version") != conditions["version"]:
                 reasons.append("実行条件の項目別内訳がない、または形式が異なる")
             else:
-                for section in ("python", "environment"):
-                    old, current = previous.get(section), conditions[section]
+                for section, current in (("python", conditions["python"]), ("environment", conditions["environment"])):
+                    old = previous.get(section)
                     if not isinstance(old, dict):
                         reasons.append(f"{section}: 内訳がない")
                         continue
@@ -604,7 +667,7 @@ def _slots_held_by_others(pid: int) -> list[execution_slot.SlotOwner] | None:
 
 
 def _wait_processing(
-    process: subprocess.Popen[bytes], timeout: float | None, on_wait: Callable[[dict[str, Any]], None]
+    process: subprocess.Popen[bytes], timeout: float | None, on_wait: Callable[[_DescendantWait], None]
 ) -> None:
     """子孫が実行枠を待つ区間を除いた処理時間が`timeout`を超えたら`TimeoutExpired`を送出する。  pyfltr: allow-comment
 
@@ -649,7 +712,9 @@ def _wait_processing(
             on_wait(_descendant_wait(sequence, waiting, time.monotonic(), "ended"))
 
 
-def _descendant_wait(sequence: int, waiting: tuple[str, float], now: float, result: str) -> dict[str, Any]:
+def _descendant_wait(
+    sequence: int, waiting: tuple[str, float], now: float, result: Literal["released", "ended"]
+) -> _DescendantWait:
     return {
         "kind": "descendant",
         "sequence": sequence,
@@ -669,8 +734,8 @@ def _execute(
     capture_inputs: bool,
     input_files: tuple[pathlib.Path, ...],
     extra_env: dict[str, str] | None = None,
-    on_descendant_wait: Callable[[dict[str, Any]], None] | None = None,
-) -> tuple[dict[str, Any], int, str | None]:
+    on_descendant_wait: Callable[[_DescendantWait], None] | None = None,
+) -> tuple[CommandRecord, int, str | None]:
     """終了する子プロセスを実行して記録を保存し、表示とは別に結果・終了コード・保存の失敗を返す。"""
     child_env = dict(os.environ)
     child_env.update(extra_env or {})
@@ -848,7 +913,7 @@ def main() -> int:
     return code
 
 
-def _print_result(observed: dict[str, Any], *, reused_from: pathlib.Path | None = None) -> None:
+def _print_result(observed: Mapping[str, object], *, reused_from: pathlib.Path | None = None) -> None:
     fields = ("record_path", "git_head", "git_status", "stdout_path", "stderr_path", "wrapper_exit_code", "failure")
     result = {key: observed[key] for key in fields}
     # この欄の追加前に保存した成功記録を再利用するときは、待ちの上限で終えていない。  pyfltr: allow-comment

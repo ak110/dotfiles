@@ -9,7 +9,7 @@ import subprocess
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, NotRequired, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast, overload
 
 import pydantic
 
@@ -207,7 +207,55 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
     return snapshot
 
 
-def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
+class PermissionView(TypedDict):
+    engine: str
+    account_key: str
+    subscription: bool | None
+    credits: bool | None
+    codex_auto_reset: bool
+    weekly_budget_usd: float | Literal["unlimited"] | None
+
+
+class AutomaticReview(TypedDict):
+    started_at: float | None
+    retry_after: float | None
+    failures: int
+    failure_reason: str | None
+    stopped: bool
+
+
+class PaceView(usage_pacing.Pace):
+    engine: str
+    account: NotRequired[str]
+    account_key: NotRequired[str]
+
+
+class LimitView(TypedDict):
+    engine: Literal["claude", "codex"]
+    wait: Literal["never", "five-hour", "always"]
+    reserve_percent: int | None
+    origin: str
+    auto_reset_disables_reserve: NotRequired[bool]
+
+
+class Projection(TypedDict):
+    schema_version: Literal[1] | None
+    permission_revision: int
+    observation_revision: int
+    permissions: list[PermissionView]
+    pacing: list[PaceView]
+    automatic_review: AutomaticReview
+    plan_revision: int | None
+    current: bool
+    reason: str | None
+    observed_at: float | None
+    updated_at: float | None
+    next_check_at: float | None
+    stage_candidates: list[dict[str, Any]]
+    limits: list[LimitView]
+
+
+def projection(snapshot: allocation.Snapshot | None = None) -> Projection:
     snapshot = snapshot or local_store().snapshot()
     saved = snapshot.last_decision
     return {
@@ -247,9 +295,14 @@ def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
     }
 
 
-def _limit_view(snapshot: allocation.Snapshot, engine: str) -> dict[str, Any]:
+def _limit_view(snapshot: allocation.Snapshot, engine: str) -> LimitView:
     policy, origin = config_resolution.limit_policy_in(snapshot, engine)
-    view: dict[str, Any] = {**policy.model_dump(mode="json"), "origin": origin}
+    view: LimitView = {
+        "engine": policy.engine,
+        "wait": policy.wait,
+        "reserve_percent": policy.reserve_percent,
+        "origin": origin,
+    }
     if engine == "codex":
         reserving = policy.reserve_percent is not None
         view["auto_reset_disables_reserve"] = reserving and config_resolution.codex_auto_reset_enabled()
@@ -288,7 +341,7 @@ def review_inputs(snapshot: allocation.Snapshot) -> str:
     )
 
 
-def _automatic(snapshot: allocation.Snapshot) -> dict[str, Any]:
+def _automatic(snapshot: allocation.Snapshot) -> AutomaticReview:
     review = local_store().automatic_review()
     review = review.resolved(snapshot, review_inputs(snapshot) if review.stopped_on else "")
     return {
@@ -310,7 +363,7 @@ def review_notice() -> str | None:
     return None
 
 
-def _pacing(*, redact: bool) -> list[dict[str, Any]]:
+def _pacing(*, redact: bool) -> list[PaceView]:
     return [
         {
             "engine": engine,
@@ -321,8 +374,27 @@ def _pacing(*, redact: bool) -> list[dict[str, Any]]:
     ]
 
 
-def _snapshot(snapshot: allocation.Snapshot) -> dict[str, Any]:
-    return {**snapshot.model_dump(mode="json"), "pacing": _pacing(redact=False)}
+class ReviewSnapshot(TypedDict):
+    work_revision: str | None
+    cutover: dict[str, Any] | None
+    revisions: dict[str, int]
+    permissions: list[dict[str, Any]]
+    observations: list[dict[str, Any]]
+    last_decision: dict[str, Any] | None
+    pacing: list[PaceView]
+
+
+def _snapshot(snapshot: allocation.Snapshot) -> ReviewSnapshot:
+    data = snapshot.model_dump(mode="json")
+    return {
+        "work_revision": data["work_revision"],
+        "cutover": data["cutover"],
+        "revisions": data["revisions"],
+        "permissions": data["permissions"],
+        "observations": data["observations"],
+        "last_decision": data["last_decision"],
+        "pacing": _pacing(redact=False),
+    }
 
 
 def reset_held(account: str, window_end: float | None) -> bool:
@@ -422,11 +494,27 @@ def _basis(
     )
 
 
-def _windows() -> dict[str, list[dict[str, Any]]]:
+class DemandWindow(TypedDict):
+    window_id: str
+    scope: str
+    used_percent: float | None
+    rejected: bool
+    resets_at: float | None
+    contract: str
+
+
+def _windows() -> dict[str, list[DemandWindow]]:
     account = usage_settings.read_metadata("claude").get("account")
     return {
         engine: [
-            {key: row.get(key) for key in ("window_id", "scope", "used_percent", "rejected", "resets_at", "contract")}
+            {
+                "window_id": row.get("window_id"),
+                "scope": row.get("scope"),
+                "used_percent": row.get("used_percent"),
+                "rejected": row.get("rejected"),
+                "resets_at": row.get("resets_at"),
+                "contract": row.get("contract"),
+            }
             for row in usage_observation.latest_windows(engine, identity)
         ]
         for engine, identity in (
@@ -555,9 +643,24 @@ class _DemandForecast(usage_demand.Demand):
     suggested_reserve_percent: NotRequired[int | None]
 
 
-def _demand(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> dict[str, Any]:
+class WalletView(TypedDict):
+    used_usd: float
+    reserved_usd: float
+    margin_usd: float
+    shared: bool
+    remaining_after_margin_usd: float | None
+
+
+class DemandView(TypedDict):
+    claude: _DemandForecast
+    wallets: dict[str, WalletView]
+    windows: dict[str, list[DemandWindow]]
+    shared_decisions: NotRequired[dict[allocation.Engine, dict[str, Any]]]
+
+
+def _demand(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> DemandView:
     forecast: _DemandForecast = {**usage_demand.forecast()}
-    wallets = {}
+    wallets: dict[str, WalletView] = {}
     for engine, status in statuses.items():
         available = status.allowed and not status.requires_shared_authority
         remaining = status.remaining_usd
@@ -667,7 +770,49 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
             raise ValueError(Check.MISTAKE.explain("指定モデルが受理しないeffortです"))
 
 
-def review(action: str, source: Path | None, *, work_revision: str | None = None, reset_check: bool = False) -> dict[str, Any]:
+class Claimed(TypedDict):
+    claim: dict[str, Any]
+    snapshot: ReviewSnapshot
+    demand: DemandView
+    catalogs: dict[str, model_catalog.Catalog | None]
+    model_observations: list[dict[str, Any]]
+    gemini_payg_models: list[str]
+    codex_global_resets: Mapping[str, Any] | None
+    submission_schema: dict[str, Any]
+    next_action: str
+
+
+class Skipped(TypedDict):
+    claim: None
+    snapshot: None
+    concurrency: int | None
+
+
+@overload
+def review(
+    action: Literal["snapshot"], source: Path | None, *, work_revision: str | None = None, reset_check: bool = False
+) -> ReviewSnapshot: ...
+
+
+@overload
+def review(
+    action: Literal["claim"], source: Path | None, *, work_revision: str | None = None, reset_check: bool = False
+) -> Claimed | Skipped: ...
+
+
+@overload
+def review(
+    action: Literal["commit"], source: Path | None, *, work_revision: str | None = None, reset_check: bool = False
+) -> Projection: ...
+
+
+def review(
+    action: Literal["snapshot", "claim", "commit"],
+    source: Path | None,
+    *,
+    work_revision: str | None = None,
+    reset_check: bool = False,
+) -> ReviewSnapshot | Claimed | Skipped | Projection:
     store = local_store()
     if action == "snapshot":
         return _snapshot(store.snapshot())

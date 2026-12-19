@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-from collections.abc import Mapping
-from typing import Any
 
 from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop.periodic_notices import periodic_notice
-from agent_toolkit._atk.loop.supervisor_records import AUDIT_LINE_FINDINGS, AUDIT_LINE_QUIET, KEPT_HEADING
+from agent_toolkit._atk.loop.supervisor_records import (
+    AUDIT_LINE_FINDINGS,
+    AUDIT_LINE_QUIET,
+    KEPT_HEADING,
+    KeptInstruction,
+    PendingItem,
+)
 from agent_toolkit._common import display_time, message_format
 
 NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない。依頼の採否はオーケストレーターが決める）"
@@ -58,7 +62,7 @@ def integration_line(repo: str, branch: str, lanes: list[str]) -> str:
     )
 
 
-def item_line(item: Mapping[str, Any], shown: set[str] | None = None) -> str:
+def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
     """項目1件の文面。  pyfltr: allow-comment
 
     `shown`は同じ伝言で全文を添えた報告のパスで、項目をまたいで渡すと同じ報告の全文を1回だけ添える。
@@ -158,7 +162,7 @@ def report_paths(text: str | None) -> list[str]:
     return list(dict.fromkeys(_REPORT_PATH.findall(text or "")))
 
 
-def _throughput(item: Mapping[str, Any]) -> str:
+def _throughput(item: PendingItem) -> str:
     counts = item.get("queue_counts") or {}
     if (actual := counts.get("処理量")) is not None:
         stamp = counts.get("観測時刻")
@@ -173,7 +177,7 @@ def _throughput(item: Mapping[str, Any]) -> str:
     return f"3時間の非マージ採用は今回未確認、{previous}。"
 
 
-def _capacity(item: Mapping[str, Any]) -> str:
+def _capacity(item: PendingItem) -> str:
     counts = item.get("queue_counts") or {}
     suffixes = [key.removeprefix("登録") for key in counts if key.startswith("登録:")]
     lines = []
@@ -187,7 +191,7 @@ def _capacity(item: Mapping[str, Any]) -> str:
     return "。".join(lines) + "。"
 
 
-def _summary(item: Mapping[str, Any], text: str) -> str:
+def _summary(item: PendingItem, text: str) -> str:
     if item.get("periodic") != "queue" and not item.get("merge_wait"):
         first = text.splitlines()[0]
         excerpt = first[:100] + ("…" if len(first) > 100 else "")
@@ -211,9 +215,7 @@ def _summary(item: Mapping[str, Any], text: str) -> str:
     )
 
 
-def _inlined(
-    path: object, shown: set[str], label: str = "本文の全文（担当の出力）", item: Mapping[str, Any] | None = None
-) -> str:
+def _inlined(path: object, shown: set[str], label: str = "本文の全文（担当の出力）", item: PendingItem | None = None) -> str:
     """本文と、本文が指すレーンの報告の全文。別に読む手数をなくすために添え、大きいものは所在だけにする。
 
     本文が上限を超える時も、報告は単独で判定して添える。`shown`にある報告は同じ伝言で既に添えたので省く。
@@ -237,7 +239,7 @@ def _quoted(label: str, text: str) -> str:
     return f"\n  {label}:\n{quoted}"
 
 
-def _predecessor_note(item: Mapping[str, Any]) -> str:
+def _predecessor_note(item: PendingItem) -> str:
     if not (predecessor := item.get("unconfirmed_predecessor")):
         return ""
     return (
@@ -245,14 +247,14 @@ def _predecessor_note(item: Mapping[str, Any]) -> str:
     )
 
 
-def _improvement_note(item: Mapping[str, Any]) -> str:
+def _improvement_note(item: PendingItem) -> str:
     """受付へ保存できなかった本文の改善点の扱い。保存できた項目と改善点のない項目では空。  pyfltr: allow-comment"""
     if not (count := item.get("unsaved_improvements")):
         return ""
     return f"\n  改善点{count}件を受付へ保存できなかった。受付（atk run-script improvement-intake）の状態を直してcaptureする。"
 
 
-def kept_line(row: Mapping[str, Any]) -> str:
+def kept_line(row: KeptInstruction) -> str:
     said = f"、{clock(float(row['said_at']))}の発話" if isinstance(row.get("said_at"), (int, float)) else ""
     text = str(row["text"]).replace("\n", "\n  ")
     until = f"\n  外す条件: {row['until']}" if row.get("until") else ""

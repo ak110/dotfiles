@@ -93,7 +93,7 @@ class ProbeContext:
 
     validate_environment: Callable[[Mapping[str, str], Mapping[str, str]], None] | None = None
 
-    role: str = "orchestrate"
+    role: typing.Literal["cli", "orchestrate"] = "orchestrate"
     subscription_only: bool = False
     cancelled: threading.Event | None = None
 
@@ -238,7 +238,7 @@ def select_available_with_provider(
         if context.record_connection is not None:
             context.record_connection(event, reason, kinds)
 
-    def _claude_conns(payg_mode: str) -> tuple[_connection.Connection, ...]:
+    def _claude_conns(payg_mode: config_resolution.PaygMode) -> tuple[_connection.Connection, ...]:
         nonlocal missing_claude
         if not any(engine == "claude" for engine, _, _ in candidates):
             return ()
@@ -282,7 +282,7 @@ def select_available_with_provider(
                 missing_claude = error
         return conns
 
-    def _codex_provs(payg_mode: str) -> tuple[str | None, ...]:
+    def _codex_provs(payg_mode: config_resolution.PaygMode) -> tuple[str | None, ...]:
         if not any(engine == "codex" for engine, _, _ in candidates):
             return ()
         if context.subscription_only:
@@ -309,7 +309,12 @@ def select_available_with_provider(
 
     if not two_pass:
         pass_configs: list[
-            tuple[str, list[tuple[str, str, str]], tuple[_connection.Connection, ...], tuple[str | None, ...]]
+            tuple[
+                config_resolution.PaygMode,
+                list[tuple[str, str, str]],
+                tuple[_connection.Connection, ...],
+                tuple[str | None, ...],
+            ]
         ] = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
     else:
         regular_claude = _claude_conns("exclude")

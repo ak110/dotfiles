@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping
+from typing import Literal
 
 import filelock
 
@@ -259,7 +260,10 @@ def _terminal_commit_is_redundant(private_notes: pathlib.Path, commit: str) -> b
     count = int(match.group("count"))
     if (count == 1) != (match.group("noun") == "entry"):
         return False
-    outcome = match.group("outcome")
+    raw_outcome = match.group("outcome")
+    if raw_outcome not in ("adopted", "rejected"):
+        return False
+    outcome: Literal["adopted", "rejected"] = raw_outcome
     output = _git_command.optional_stdout(
         ["diff-tree", "--no-commit-id", "--name-status", "-z", "-r", "--no-renames", commit],
         private_notes,

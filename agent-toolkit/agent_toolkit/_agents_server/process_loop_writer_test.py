@@ -96,7 +96,9 @@ def test_a_worker_end_left_for_the_supervisor_writer_wakes_the_orchestrator_by_t
 
     ends = [item for item in supervisor.state.pending if item.get("session") == "worker-session"]
     assert [item["status"] for item in ends] == ["completed"]
-    body = pathlib.Path(ends[0]["body"])
+    path = ends[0]["body"]
+    assert path is not None
+    body = pathlib.Path(path)
     assert body.parent == tmp_path / "supervisor" / "events" and body.read_text(encoding="utf-8") == "計画を作った"
     # 材料が無くなった書込主体の待機は起動し直さない。  # pyfltr: allow-comment
     loop._poll_waiters()

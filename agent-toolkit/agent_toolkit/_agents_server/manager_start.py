@@ -7,7 +7,7 @@ import json
 import logging
 import pathlib
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._agents_server import (
     admission,
@@ -508,9 +508,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
             parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
-        if connection_limit.current() is not None:
-            passes: list[tuple[str, list[ModelCandidate]]] = [("all", candidates)]
-        elif model_type == "cli":
+        type Passes = list[tuple[_config_resolution.PaygMode | Literal["recorded"], list[ModelCandidate]]]
+        passes: Passes
+        if connection_limit.current() is not None or model_type == "cli":
             passes = [("all", candidates)]
         else:
             payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
@@ -519,20 +519,27 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             for candidate in payg_only:
                 excluded[candidate] = CALLER_EXCLUDED_REASON
             regular = [candidate for candidate in candidates if candidate not in payg_only]
-            passes = await run_file_operation(
-                _config_resolution.payment_passes,
-                model_type,
-                [candidate for candidate in regular if candidate not in excluded],
-                payg_candidates,
-                not explicit_model_spec,
+            passes = []
+            passes.extend(
+                await run_file_operation(
+                    _config_resolution.payment_passes,
+                    model_type,
+                    [candidate for candidate in regular if candidate not in excluded],
+                    payg_candidates,
+                    not explicit_model_spec,
+                )
             )
             retry = [candidate for candidate in regular if candidate in recorded]
             if retry:
                 index = len(passes) - int(bool(passes and passes[-1][0] == "only"))
                 passes.insert(index, ("recorded", retry))
         if last_candidate in candidates:
-            others = [(mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes]
-            fallback = [(mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes]
+            others: Passes = [
+                (mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes
+            ]
+            fallback: Passes = [
+                (mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes
+            ]
             passes = others + fallback
         passes = [(mode, batch) for mode, batch in passes if batch]
         # 接続の拒否で同じ候補の別の支払いを除外しない。記録だけで外した候補は再試行の巡に残す。  pyfltr: allow-comment

@@ -78,9 +78,14 @@ def parsed_records(path: pathlib.Path) -> Iterator[dict[str, typing.Any]]:
                 yield record
 
 
+type EventKind = typing.Literal[
+    "user", "developer", "assistant", "injected", "compact_boundary", "thinking", "tool_call", "tool_result", "usage", "error"
+]
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class SessionEvent:
-    kind: str
+    kind: EventKind
     timestamp: str | None
     text: str | None = None
     name: str | None = None
@@ -173,7 +178,7 @@ def claude_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list
         content = message.get("content")
         if not isinstance(content, list):
             text = as_text(content)
-            event_kind = (
+            event_kind: EventKind = (
                 "injected" if kind == "user" and (runtime_generated or text and is_runtime_inserted_text(text)) else kind
             )
             event = SessionEvent(kind=event_kind, timestamp=timestamp, text=text, usage=usage, message_id=message_id)
@@ -195,7 +200,7 @@ def claude_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list
 
 def _claude_block_event(
     block: dict[str, typing.Any],
-    kind: str,
+    kind: EventKind,
     timestamp: str | None,
     usage: dict[str, typing.Any] | None,
     *,
@@ -224,7 +229,7 @@ def _claude_block_event(
             call_id=block.get("tool_use_id") if isinstance(block.get("tool_use_id"), str) else None,
         )
     text = as_text(block.get("text"))
-    event_kind = (
+    event_kind: EventKind = (
         "injected"
         if kind == "user" and block_type == "text" and (runtime_generated or text and is_runtime_inserted_text(text))
         else kind
@@ -405,15 +410,8 @@ def _codex_payload_event(payload: dict[str, typing.Any], timestamp: str | None) 
     if payload_type not in (None, "message") or payload_type is None and "content" not in payload:
         return None
     role = payload.get("role")
-    kind = (
-        {
-            "user": "user",
-            "developer": "developer",
-            "assistant": "assistant",
-        }.get(role, "assistant")
-        if isinstance(role, str)
-        else "assistant"
-    )
+    roles: dict[str, EventKind] = {"user": "user", "developer": "developer", "assistant": "assistant"}
+    kind: EventKind = roles.get(role, "assistant") if isinstance(role, str) else "assistant"
     text = as_text(payload.get("content"))
     if kind in {"user", "developer"} and text and is_runtime_inserted_text(text):
         kind = "injected"

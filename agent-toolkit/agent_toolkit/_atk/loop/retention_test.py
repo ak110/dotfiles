@@ -75,6 +75,7 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
     publication = loop / "publications" / "awaiting-ci"
     marker = _old(publication / "pending.md", old, "初回CIを監視中")
     proof = _old(publication / "evidence" / "verification.json", old, "{}")
+    assert pending[0] is not None
     kept = [
         marker,
         proof,

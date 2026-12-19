@@ -41,6 +41,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["windows"]["3h"]["adopted_non_merge"] == 2
     assert data["windows"]["3h"]["rotations"] == 1
 
+    assert data["queue"] is not None
     assert data["queue"]["ready"] == 3
     assert data["queue"]["ready_inbox"] == 3
     assert data["queue"]["merge"] == {"ready": 1, "hold": 1, "processing": 0}
@@ -48,6 +49,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["queue"]["cooldown"] == 1
     assert data["queue"]["unanswered_uwi"] == 1
 
+    assert data["lanes"] is not None
     assert len(data["lanes"]) == 1
     lane = data["lanes"][0]
     assert lane["lane"] == "lane-01"
@@ -129,6 +131,7 @@ def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path,
 
     after = snapshot.collect(sup_dir, notes, now=now)["queue"]
 
+    assert before is not None and after is not None
     assert (after["ready"], after["ready_inbox"]) == (before["ready"] + 1, before["ready_inbox"])
 
 
@@ -161,7 +164,9 @@ def test_integration_queue_and_snapshot_use_the_same_lane_owner(
     operations = AgentsOperations(supervisor)
     operations.supervisor_id = "sup-session-1"
     assert operations.integration_queue() == [("/tmp/dotfiles", "develop", ["lane-01", "lane-05"])]
-    assert {row["lane"] for row in snapshot.collect(supervisor, notes, now=now)["lanes"]} == {"lane-01", "lane-05"}
+    rows = snapshot.collect(supervisor, notes, now=now)["lanes"]
+    assert rows is not None
+    assert {row["lane"] for row in rows} == {"lane-01", "lane-05"}
 
 
 def test_missing_merge_file_keeps_adoption_counts(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -212,6 +217,7 @@ def test_recently_integrated_lanes_are_listed_with_timeline(tmp_path: pathlib.Pa
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
 
+    assert data["lanes"] is not None and data["recent_integrated_lanes"] is not None
     assert [lane["lane"] for lane in data["lanes"]] == ["lane-01"]
     assert [lane["lane"] for lane in data["recent_integrated_lanes"]] == ["lane-02"], "3時間より前の統合は出さない"
     recent = data["recent_integrated_lanes"][0]
@@ -356,6 +362,7 @@ def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
 
+    assert data["recent_integrated_lanes"] is not None
     assert [lane["lane"] for lane in data["recent_integrated_lanes"]] == ["lane-09"], "3時間より前と登録の残るレーンは足さない"
     retired = data["recent_integrated_lanes"][0]
     assert retired["registration"] == "retired"
@@ -388,6 +395,7 @@ def test_retired_lane_without_ready_report_shows_unrecorded_counts(
 
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
 
+    assert data["recent_integrated_lanes"] is not None
     (retired,) = data["recent_integrated_lanes"]
     assert retired["timeline"]["integrated_at"] == now - 600
     assert retired["integration_ready_count"] is None
@@ -426,6 +434,7 @@ def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
 
     data = snapshot.collect(sup_dir, notes, now=now)
 
+    assert data["lanes"] is not None
     assert sorted(lane["lane"] for lane in data["lanes"]) == ["lane-01", "lane-05"]
     lane = next(lane for lane in data["lanes"] if lane["lane"] == "lane-05")
     assert lane["wi_count"] == 2
@@ -460,6 +469,7 @@ def test_integrating_lane_after_releasing_leases_is_counted_as_active(
     (lanes_dir / "lane-06.json").write_text(json.dumps(integrating), encoding="utf-8")
     data = snapshot.collect(sup_dir, notes, now=now)
 
+    assert data["lanes"] is not None
     lane = next((lane for lane in data["lanes"] if lane["lane"] == "lane-06"), None)
     assert lane is not None and lane["wi_count"] == 1, "統合を終えるまで処理中に数える"
     assert "lane-02" not in [lane["lane"] for lane in data["lanes"]], "全て処置して統合したレーンは数えない"
@@ -482,6 +492,7 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
     ], "実施を記録した仕事と、届け済みで再通知の間隔内の仕事は含めない"
     assert summary["periodic_in_flight"] == []
     renotify = snapshot._supervisor_summary(tmp_path, state, origin + interval + standalone + 60)  # noqa: SLF001
+    assert renotify["overdue_periodic"] is not None
     assert {"job": "queue", "overdue_seconds": 60, "delivered_unperformed": True} in renotify["overdue_periodic"], (
         "配送済みで実施の記録が無い仕事は、再通知の期限の超過として届いていない仕事と区別する"
     )

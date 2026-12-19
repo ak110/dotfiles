@@ -711,7 +711,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
 
         def uncaught(_real: Any) -> Any:
             def query_launch(
-                supervisor: sv.Supervisor, _now: float, key: str, arguments: dict[str, Any]
+                supervisor: sv.Supervisor, _now: float, key: str, arguments: supervisor_records.LaunchArguments
             ) -> supervisor_records.Launch | None:
                 return supervisor.ops.start(key, arguments)
 

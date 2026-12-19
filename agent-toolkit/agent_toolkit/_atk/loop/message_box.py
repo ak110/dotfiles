@@ -24,7 +24,7 @@ import re
 import subprocess
 import time
 from collections.abc import Collection, Iterable, Mapping
-from typing import Any
+from typing import Any, Required, TypedDict
 
 from agent_toolkit._atk import git_sync, place
 from agent_toolkit._atk.wi import lease
@@ -332,9 +332,21 @@ class Posted:
     """取り消しか置き換えを書いた時点の、その伝言の結果。  pyfltr: allow-comment"""
 
 
+class Message(TypedDict, total=False):
+    at: Required[float]
+    to: str
+    text: str
+    note: str
+    said_at: float
+    keep: bool
+    until: str
+    replaces: str
+    release: str
+
+
 def post(
     private_notes: pathlib.Path,
-    record: Mapping[str, Any],
+    record: Message,
     *,
     target: str | None = None,
     known: Iterable[str] = (),

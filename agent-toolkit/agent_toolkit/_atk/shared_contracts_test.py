@@ -78,3 +78,34 @@ if TYPE_CHECKING:
     session_cost.CostRecord("r", "codex", [], "unknown")  # ty: ignore[invalid-argument-type]
     session_cost.CostEstimate().to_json()["known_dollars"]  # ty: ignore[invalid-typed-dict-key]
     claude_connection.Connection("unknown")  # ty: ignore[invalid-argument-type]
+
+    from agent_toolkit._atk import config_usage, run_skill_batch_evidence
+    from agent_toolkit._atk.loop import snapshot
+    from agent_toolkit._atk.serve import wi_operations
+    from agent_toolkit._atk.wi import operation_permissions
+    from agent_toolkit._common import operation_approvals, session_review_storage
+
+    def _reject_unknown_fields(
+        summary: snapshot.Snapshot,
+        result: wi_operations.BatchResult,
+        interruption: run_skill_batch_evidence.Interruption,
+        approval: operation_approvals.Approval,
+        batch: session_review_storage.ActiveBatch,
+    ) -> None:
+        config_usage.ResolvedStage(stage="x", candidates="x")  # ty: ignore[missing-typed-dict-key]
+        summary["misspelled"]  # ty: ignore[invalid-typed-dict-key]
+        operation_permissions.permission_status("session")["missing_status"]  # ty: ignore[invalid-typed-dict-key]
+        result["misspelled"]  # ty: ignore[invalid-typed-dict-key]
+        interruption["misspelled"]  # ty: ignore[invalid-typed-dict-key]
+        approval["state"] = "unknown-approval"  # ty: ignore[invalid-assignment]
+        batch["failure_ky"]  # ty: ignore[invalid-typed-dict-key]
+        batch["status"] = "unknown-batch"  # ty: ignore[invalid-assignment]
+
+
+def test_review_snapshot_keeps_all_saved_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_toolkit._atk import usage_control
+    from agent_toolkit._common import usage_allocation
+
+    monkeypatch.setattr(usage_control, "_pacing", lambda *, redact: [])
+    snapshot = usage_allocation.Snapshot()
+    assert usage_control._snapshot(snapshot) == {**snapshot.model_dump(mode="json"), "pacing": []}

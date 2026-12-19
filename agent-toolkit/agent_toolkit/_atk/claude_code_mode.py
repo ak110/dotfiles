@@ -12,9 +12,13 @@ import json
 import pathlib
 import re
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import atomic_file, host_homes
+
+if TYPE_CHECKING:
+    from agent_toolkit._common.claude_connection import ConnectionKind
 
 ENV = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"
 SETTING = "claude_code_mode"
@@ -28,7 +32,7 @@ def enabled() -> bool:
         return True
 
 
-def settings_env(*, connection_kind: str | None = None) -> dict[str, str]:
+def settings_env(*, connection_kind: ConnectionKind | None = None) -> dict[str, str]:
     return {ENV: "1" if connection_kind != "payg" and enabled() else "0"}
 
 

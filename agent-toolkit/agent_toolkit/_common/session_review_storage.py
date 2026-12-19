@@ -3,9 +3,11 @@ from __future__ import annotations
 import enum
 import json
 import pathlib
+from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._common import state_paths
+from agent_toolkit._common.process_identity import ProcessPayload
 
 
 def directory() -> pathlib.Path:
@@ -74,11 +76,25 @@ class BatchStatus(enum.StrEnum):
     RESOLVED = "resolved"
 
 
-class ActiveBatch(TypedDict):
-    status: BatchStatus
+class _BatchFields(TypedDict):
     run_id: str
     targets: list[PendingTarget]
+    manifest_path: NotRequired[str]
     prepared: NotRequired[list[dict[str, Any]]]
+    started_at: NotRequired[str]
+    target_repo: NotRequired[str]
+    report_scope: NotRequired[str]
+    report_notes: NotRequired[str]
+    hostname: NotRequired[str]
+    launcher: NotRequired[Mapping[str, object] | None]
+    launch_id: NotRequired[str | None]
+
+
+class BatchInput(_BatchFields):
+    status: NotRequired[Literal["running"]]
+
+
+class _BatchRecord(_BatchFields):
     analysis_succeeded: NotRequired[bool]
     report_synced: NotRequired[bool]
     error: NotRequired[str | None]
@@ -88,3 +104,30 @@ class ActiveBatch(TypedDict):
     failure_source: NotRequired[dict[str, Any]]
     failure_diagnostics: NotRequired[dict[str, Any]]
     report_steps: NotRequired[list[dict[str, Any]]]
+    failure_key: NotRequired[str | None]
+    report_committed: NotRequired[bool]
+    interrupted_retry: NotRequired[bool]
+    processes: NotRequired[list[ProcessPayload]]
+    process_identities: NotRequired[list[ProcessPayload]]
+
+
+class ActiveBatch(_BatchRecord):
+    status: BatchStatus
+
+
+class SavedBatch(_BatchRecord):
+    status: Literal["running", "usage-limit-paused", "failed", "completed", "resolved"]
+
+
+class FailureUpdate(TypedDict):
+    status: Literal[BatchStatus.FAILED]
+    failure_key: str
+    error: str
+    failure_version: str | None
+    exit_code: int | None
+
+
+class PauseUpdate(TypedDict):
+    status: Literal[BatchStatus.USAGE_LIMIT_PAUSED]
+    usage_resume_at: float
+    exit_code: int

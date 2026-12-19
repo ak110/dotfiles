@@ -47,7 +47,7 @@ class RunningSession:
     label: str
     cwd: str
     worktree: pathlib.Path
-    launch_kind: str
+    launch_kind: task_documents.LaunchKind
 
     task_document: pathlib.Path | None
 

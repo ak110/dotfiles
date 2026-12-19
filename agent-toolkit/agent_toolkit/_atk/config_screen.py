@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 import pathlib
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
     config_defaults,
@@ -72,12 +72,60 @@ def _payg_display(engine: str) -> payg_budget.BudgetSnapshot:
     return {**display, **payg_budget.display_fields(status, key_configured=key_configured)}
 
 
-def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
+class _Setting(TypedDict):
+    effective: str | None
+    error: NotRequired[str]
+    saved: str
+    default: str
+    source: str
+    pinned: NotRequired[bool]
+    shared: bool
+    shared_sync: bool
+    description: str
+    environment: NotRequired[bool]
+    storage: NotRequired[str]
+    format: str
+    choices: tuple[str, ...] | None
+    secret: NotRequired[bool]
+    array: bool
+    temporary: bool
+    host_reason: str | None
+    account_setting: NotRequired[bool]
+    stage: NotRequired[config_usage.StageView]
+
+
+class _Temporary(TypedDict):
+    values: dict[str, str]
+    until: object
+    claude_weekly_reserve_until: object
+    individual: bool
+
+
+class SettingsSnapshot(TypedDict):
+    settings: dict[str, _Setting]
+    model_catalogs: dict[str, model_catalog.Catalog | None]
+    shared_identity: str | None
+    paths: dict[str, str]
+    temporary: _Temporary
+    repositories: object
+    repository_scopes: dict[str, str]
+    migration_notices: list[dict[str, str]]
+    payg_protocol: Literal[1]
+    payg_budget: dict[str, payg_budget.BudgetSnapshot]
+    provider_warnings: list[dict[str, str]]
+    usage: list[dict[str, Any]]
+    can_observe_usage: bool
+    reset_editor: config_usage.ResetEditor
+    codex_account: str | None
+    usage_display: config_usage.UsageDisplay
+
+
+def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
     local, shared_path, shared, shared_sync = _setting_sources()
     state = usage_settings.read_settings()
     temporary = usage_settings.temporary_settings(state)
     temporary_until, reserve_until = usage_settings.temporary_deadlines(state)
-    settings: dict[str, dict[str, Any]] = {}
+    settings: dict[str, _Setting] = {}
     for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
         shared_key = shared_sync and key in _config_settings.SHARED_SETTING_KEYS
         failure = None

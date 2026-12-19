@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
@@ -245,7 +245,45 @@ def _count(times: Sequence[float] | None, now: float, window: int) -> int | None
     return None if times is None else sum(now - window < stamp <= now for stamp in times)
 
 
-def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | None:
+class ThroughputWindow(TypedDict):
+    adopted: int | None
+    adopted_regular: int | None
+
+
+class Throughput(TypedDict):
+    windows: list[ThroughputWindow]
+    ready_regular: int | None
+    ready_regular_with_processing: int | None
+    backlog_regular: NotRequired[int | None]
+    verdict_regular: NotRequired[str | None]
+    ready: NotRequired[int]
+
+
+class _CachedThroughput(Throughput):
+    boundary_ready: int | None
+
+
+class _RecentWindow(TypedDict):
+    adopted_regular: int | None
+
+
+class _Actions(TypedDict):
+    スーパーバイザーの停止: bool | None
+
+
+class Status(TypedDict):
+    at: float
+    lanes: int | None
+    windows: list[_RecentWindow]
+    orchestrator_status: str | None
+    actions: _Actions
+
+
+class _HostStatus(Status):
+    host: str | None
+
+
+def _queue(operations: wi_operations.Operations) -> list[wi_operations.QueueRow] | None:
     try:
         rows, warnings = operations.process_loop_queue()
     except OSError, ValueError:
@@ -255,9 +293,9 @@ def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | No
 
 def _throughput(
     history: History | None,
-    queue: list[dict[str, object]] | None,
+    queue: list[wi_operations.QueueRow] | None,
     now: float,
-) -> dict[str, Any]:
+) -> Throughput:
     regular = None if history is None else [t for name, t in history[1].items() if name not in history[2]]
     every = None if history is None else list(history[1].values())
     return {
@@ -392,7 +430,7 @@ def lane_wi_names() -> frozenset[str] | None:
     return None if lanes is None else frozenset(name for names in lanes.values() for name in names)
 
 
-def throughput(operations: wi_operations.Operations, now: float, *, judged: bool = False) -> dict[str, Any]:
+def throughput(operations: wi_operations.Operations, now: float, *, judged: bool = False) -> Throughput:
     """直近30分と3時間の採用件数（全体とマージ用AWIを除く値）と、着手できる通常のAWIの件数（未着手の`ready_regular`と処理中を含む`ready_regular_with_processing`）を数える。
 
     process-loop画面と、オーケストレーター・監査役が読む`atk wi process-loop status`が同じ定義で数えるため1か所に置く。
@@ -408,7 +446,7 @@ def throughput(operations: wi_operations.Operations, now: float, *, judged: bool
     return counts
 
 
-def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
+def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> Status:
     """別ホストのatk serve（`register`の`sample`）が読む項目だけを集計する。
 
     `previous`は呼び出しの互換のために受け取り、使わない。  pyfltr: allow-comment
@@ -429,12 +467,12 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
 
 
 class Samples:
-    def __init__(self, sample: Callable[[float, int | None], dict[str, Any]]) -> None:
+    def __init__(self, sample: Callable[[float, int | None], Throughput]) -> None:
         self._sample = sample
         self._lock = threading.Lock()
-        self._rows: dict[int, dict[str, Any]] = {}
+        self._rows: dict[int, _CachedThroughput] = {}
 
-    def get(self, now: float) -> dict[str, Any]:
+    def get(self, now: float) -> _CachedThroughput:
         bucket = int(now) // INTERVAL
         with self._lock:
             if bucket not in self._rows:
@@ -454,7 +492,7 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
     store = loop_observations.register(app, context, runner.root)
     local = Samples(lambda now, _previous: throughput(operations, now))
 
-    async def sample(host: str) -> dict[str, Any]:
+    async def sample(host: str) -> _HostStatus:
         now = clock()
         if host:
             at = int(now) // INTERVAL * INTERVAL

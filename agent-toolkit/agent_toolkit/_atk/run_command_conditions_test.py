@@ -69,6 +69,7 @@ def test_ignored_input_changes_invalidate_clean_record(
     argv = [sys.executable, "-c", f"import pathlib; raise SystemExit(pathlib.Path({name!r}).read_text() != 'pass')"]
     observed, code, _ = run_command.execute(argv, repo, 30)
     assert code == 0
+    assert observed["record_path"] is not None
     record = pathlib.Path(observed["record_path"])
     assert run_command.reusable_success(record, argv, repo) is not None
     replacement = tmp_path / "replacement"
@@ -117,6 +118,7 @@ def test_saved_success_explains_conditions_and_preserves_normalization(
     argv = [sys.executable, "-c", "print('verified')"]
     observed, code, failure = run_command.execute(argv, repo, 30)
     assert code == 0 and failure is None
+    assert observed["record_path"] is not None
     path = pathlib.Path(observed["record_path"])
     assert "before-value" not in path.read_text(encoding="utf-8")
     assert run_command.reusable_success(path, argv, repo) is not None
@@ -155,9 +157,10 @@ def test_saved_success_explains_conditions_and_preserves_normalization(
     elif change == "path":
         monkeypatch.setenv("PATH", str(tmp_path / "path-entry-value") + os.pathsep + os.environ["PATH"])
     elif change == "legacy":
-        observed["execution_conditions"] = "old-aggregate-without-details"
-        path.write_text(json.dumps(observed), encoding="utf-8")
+        legacy = {**observed, "execution_conditions": "old-aggregate-without-details"}
+        path.write_text(json.dumps(legacy), encoding="utf-8")
     else:
+        assert observed["stdout_path"] is not None
         pathlib.Path(observed["stdout_path"]).unlink()
     reused = run_command.reusable_success(path, argv, repo)
     assert (reused is not None) == (change in {"launch", "python-alias", "session", "tool-call", "mise"})
@@ -206,6 +209,7 @@ def test_tool_caches_written_by_the_check_keep_inputs_identified(
         assert str(repo / "data") in observed["verification_inputs_failure"]
     else:
         assert observed["verification_inputs"] is not None and "verification_inputs_failure" not in observed
+        assert observed["record_path"] is not None
         assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None
 
 
@@ -233,6 +237,7 @@ def test_virtual_environment_is_identified_by_installed_distributions(
     assert code == 0 and observed["verification_inputs"] is not None
     (venv / "bin" / "tool").unlink()
     (venv / "bin" / "tool").write_text("script", encoding="utf-8")
+    assert observed["record_path"] is not None
     if change == "reinstall":
         (distribution / "RECORD").write_text(record.format("after"), encoding="utf-8")
         assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None
@@ -265,6 +270,7 @@ def test_reuse_ignores_only_per_launch_values(
     observed, code, _failure = run_command.execute(argv, repo, 30)
     assert code == 0
     monkeypatch.setenv(name, original + os.pathsep + "second")
+    assert observed["record_path"] is not None
     assert (run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None) is reused
     monkeypatch.delenv(name)
     assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is None

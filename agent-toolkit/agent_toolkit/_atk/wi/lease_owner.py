@@ -9,6 +9,7 @@ import os
 import pathlib
 import uuid
 from collections.abc import Callable, Iterable, Mapping
+from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.environment import is_agent_environment
@@ -31,6 +32,17 @@ LEGACY_TTL = datetime.timedelta(hours=6)
 """旧版の`lease`の期限の長さ。旧版の項目を旧版と同じ期限で判定するためだけに使う。  pyfltr: allow-comment"""
 _DELEGATOR_DEPTH = 8
 _HELD = "wi_held_leases"
+
+
+class _OwnerFields(TypedDict):
+    id: str
+    host: str
+    user: NotRequired[str]
+    system: NotRequired[str]
+    kind: Literal["delegate", "process_loop", "conversation", "user"]
+    session: NotRequired[str]
+    process: NotRequired[dict[str, str]]
+    acquired: str
 
 
 class Kind(enum.StrEnum):
@@ -71,14 +83,14 @@ class Owner:
     def place(self) -> _place.Place:
         return _place.Place(self.host, self.user, self.system)
 
-    def to_frontmatter(self) -> dict[str, object]:
+    def to_frontmatter(self) -> _OwnerFields:
         # frontmatterの読取は値をすべて文字列で返すため、書く時点で文字列にそろえる。  # pyfltr: allow-comment
         return {
             "id": self.id,
             "host": self.host,
             **({"user": self.user} if self.user is not None else {}),
             **({"system": self.system} if self.system is not None else {}),
-            "kind": str(self.kind),
+            "kind": self.kind.value,
             **({"session": self.session} if self.session is not None else {}),
             **({"process": {key: str(value) for key, value in self.process.payload().items()}} if self.process else {}),
             "acquired": self.acquired.isoformat(timespec="seconds"),

@@ -56,7 +56,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
     saved = notes / directory / saved_relative
     other_directory = "plans" if directory == "wi-processing-lists" else "wi-processing-lists"
     assert first["plan_file"] == saved_relative.as_posix()
-    assert first["kind"] == "ci-review"
+    assert first.get("kind") == "ci-review"
     assert saved.is_file()
     assert not working.exists()
     assert git_repository.run_git(notes, "status", "--short").stdout == ""
@@ -236,7 +236,7 @@ def test_ci_review_edit_returns_to_explicit_new_root(tmp_path: pathlib.Path) -> 
     saved.write_bytes(before)
     result = _atk_plans.commit_plan(notes, working.name, home=home, skip_push=True)
 
-    assert result["kind"] == "ci-review"
+    assert result.get("kind") == "ci-review"
     assert result["paths"] == (f"wi-processing-lists/{relative.as_posix()}",)
     assert saved.read_bytes() == expected
     assert old.read_bytes() == before
@@ -289,7 +289,7 @@ def test_explicit_wi_review_save_keeps_other_work_and_retries_conflict(
     assert record.read_bytes() == content
     saved.unlink()
     result = _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
-    assert result["kind"] == "wi-review"
+    assert result.get("kind") == "wi-review"
     assert not working.exists() and not record.exists()
     assert other.is_file()
     assert saved.read_bytes() == b""

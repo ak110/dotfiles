@@ -373,7 +373,7 @@ def integrating_deferred_wis(
     return {name for name, (_, commit) in candidates.items() if not lane_records.is_ancestor(tree, commit, target_head)}
 
 
-def reported_deferred_problems(record: dict[str, Any], report: lane_report.LaneReport) -> list[str]:
+def reported_deferred_problems(record: lane_report.ReportRecord, report: lane_report.LaneReport) -> list[str]:
     """`integrated`の報告の延期WIを統合前と同じ`deferred_commit`で照合し、WIごとの不一致を返す。
 
     公開担当の検査で初めて止まらないよう、報告の受理の時点でWIの現在の原本を照らす。

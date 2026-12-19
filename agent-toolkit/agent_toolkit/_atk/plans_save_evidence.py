@@ -6,7 +6,7 @@ import pathlib
 import re
 import subprocess
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import git_sync, plans_bundle, plans_checkout, plans_storage
 from agent_toolkit._common.atomic_file import atomic_write
@@ -65,6 +65,22 @@ def _fingerprints(contents: dict[str, bytes]) -> dict[str, str]:
     return {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()}
 
 
+class Cleanup(TypedDict):
+    working_main: str
+    checked_out: bool
+    metadata: dict[str, str]
+
+
+class SaveEvidence(TypedDict):
+    notes: str
+    directory: locations.PlanDirectory
+    relative: str
+    files: dict[str, str]
+    working_files: dict[str, str]
+    cleanup: NotRequired[Cleanup]
+    commit: NotRequired[str]
+
+
 def record(
     evidence: pathlib.Path,
     notes: pathlib.Path,
@@ -75,8 +91,8 @@ def record(
     *,
     working_main: pathlib.Path | None = None,
     checked_out: bool = False,
-) -> dict[str, object]:
-    entry: dict[str, object] = {
+) -> SaveEvidence:
+    entry: SaveEvidence = {
         "notes": str(notes.resolve()),
         "directory": directory,
         "relative": relative.as_posix(),
@@ -98,7 +114,7 @@ def record(
     return entry
 
 
-def record_commit(evidence: pathlib.Path, entry: dict[str, object], notes: pathlib.Path) -> None:
+def record_commit(evidence: pathlib.Path, entry: SaveEvidence, notes: pathlib.Path) -> None:
     entry["commit"] = git.output(["rev-parse", "--verify", "HEAD"], notes)
     atomic_write(evidence, json.dumps(entry, ensure_ascii=False) + "\n", fsync=True)
 
@@ -147,7 +163,7 @@ def _snapshots_match(
 
 
 def _finish_cleanup(
-    data: dict[str, Any],
+    data: SaveEvidence,
     source: pathlib.Path,
     notes: pathlib.Path,
     directory: locations.PlanDirectory,

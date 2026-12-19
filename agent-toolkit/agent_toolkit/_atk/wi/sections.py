@@ -6,6 +6,7 @@
 
 import collections.abc
 import sys
+from typing import NotRequired, TypedDict
 
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_UWI, normalized_wi_type
 from agent_toolkit._atk.wi.formatters import body_summary, markdown_body_lines, uwi_body_summary, uwi_question_line
@@ -49,9 +50,15 @@ def title(text: str) -> str:
     return next((line.strip() for line in question.splitlines() if line.strip()), "")
 
 
-def summary_record(filename: str, text: str, state: str, entry_type: str | None) -> dict[str, object]:
+class SummaryRecord(TypedDict):
+    filename: str
+    summary: str
+    outcome: NotRequired[str]
+
+
+def summary_record(filename: str, text: str, state: str, entry_type: str | None) -> SummaryRecord:
     summary = uwi_body_summary(text, sys.maxsize) if entry_type == WI_TYPE_UWI else body_summary(text, sys.maxsize)
-    record: dict[str, object] = {"filename": filename, "summary": summary}
+    record: SummaryRecord = {"filename": filename, "summary": summary}
     if state in (WI_STATE_ADOPTED, WI_STATE_REJECTED):
         result = h2_sections(text).get("処理結果", "")
         note = ""

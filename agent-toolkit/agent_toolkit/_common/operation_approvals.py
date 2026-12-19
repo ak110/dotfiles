@@ -18,11 +18,16 @@ class OperationRequest(TypedDict):
     source_session: NotRequired[object]
 
 
-class _Approval(TypedDict):
+type ApprovalState = Literal["approved", "invalid", "consumed", "revoked", "superseded"]
+REVOKED: ApprovalState = "revoked"
+CONSUMED: ApprovalState = "consumed"
+
+
+class Approval(TypedDict):
     request_hash: str
     answer_hash: str
     question_hash: str
-    state: Literal["approved", "invalid", "consumed", "revoked", "superseded"]
+    state: ApprovalState
     remaining: NotRequired[str]
 
 
@@ -119,7 +124,7 @@ def legacy_request(
     return next(iter(matched.values())) if len(matched) == 1 else None
 
 
-def _remaining(approval: dict[str, Any], limit: int) -> int | None:
+def _remaining(approval: Mapping[str, Any], limit: int) -> int | None:
     value = approval.get("remaining")
     if not isinstance(value, str) or re.fullmatch(r"0|[1-9][0-9]{0,5}", value) is None:
         return None
@@ -127,7 +132,7 @@ def _remaining(approval: dict[str, Any], limit: int) -> int | None:
     return remaining if remaining <= limit else None
 
 
-SUPERSEDED = "superseded"
+SUPERSEDED: ApprovalState = "superseded"
 """スレッド形式で、後の投稿か聞き直しにより外れた承認。同じ要求への後の許可で有効へ戻る。  pyfltr: allow-comment"""
 
 
@@ -146,7 +151,7 @@ def bind_answer(metadata: dict[str, Any], question: str, answer: str, *, choices
     def invalidate() -> None:
         if isinstance(previous, dict):
             state = previous.get("state")
-            state = (SUPERSEDED if state == "approved" else state) if thread else "revoked"
+            state = (SUPERSEDED if state == "approved" else state) if thread else REVOKED
             metadata["operation_approval"] = {**previous, "state": state}
 
     request = parse_request(metadata.get("permission_request"))
@@ -166,7 +171,7 @@ def bind_answer(metadata: dict[str, Any], question: str, answer: str, *, choices
     ):
         invalidate()
         return
-    approval: _Approval = {
+    approval: Approval = {
         "request_hash": fingerprint(request),
         "answer_hash": fingerprint(answer),
         "question_hash": fingerprint(question),
@@ -214,7 +219,7 @@ def consume(
     limit = operation_limit(operation)
     if limit is None or not matches(metadata, question, answer, operation, choices=choices):
         return False
-    approval = {**metadata["operation_approval"]}
+    approval: Approval = {**metadata["operation_approval"]}
     if limit > 1:
         remaining = _remaining(approval, limit)
         if remaining is None or remaining <= 0:

@@ -143,7 +143,7 @@ class LaunchModels:
     async def attempts(
         self,
         batch: list[ModelCandidate],
-        mode: str,
+        mode: config_resolution.PaygMode,
         excluded: dict[ModelCandidate, str],
         skipped: set[ModelCandidate],
         backend: Callable[[str], backends.Backend],

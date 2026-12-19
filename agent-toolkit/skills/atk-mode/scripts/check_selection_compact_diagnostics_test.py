@@ -174,7 +174,7 @@ def test_independent_compact_judgment_diagnostics_are_accumulated(env, tmp_path,
     for name in names:
         _awi(notes, name, "試験用WI", state="inbox")
     candidate = tmp_path / "candidates.jsonl"
-    rows = selection_snapshot(notes, repo).candidate_records()
+    rows = [dict(row) for row in selection_snapshot(notes, repo).candidate_records()]
     for path, value in itertools.chain.from_iterable(map(_mutations, faults)):
         if path[0] == "候補" and len(path) == 3:
             next(row for row in rows if row["filename"] == path[1])[path[2]] = value

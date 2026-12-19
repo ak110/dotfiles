@@ -8,7 +8,7 @@ import pathlib
 import re
 import subprocess
 import time
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 from urllib.parse import quote, urlsplit
 
 from agent_toolkit._atk import config_settings
@@ -195,7 +195,40 @@ def _gh_linked_run_id(target: RepositoryTarget, item: dict[str, Any]) -> int | N
     return None
 
 
-def _gh_wait_record(item: dict[str, Any], target: RepositoryTarget, suite: int, ref: str, sha: str) -> RunRecord | None:
+class _RunFields(TypedDict):
+    name: object
+    url: object
+    conclusion: object
+    createdAt: object
+
+
+class _WorkflowRun(_RunFields):
+    databaseId: int
+    event: str
+    headSha: str
+    status: str
+    workflowName: object
+
+
+class _Pipeline(_RunFields):
+    databaseId: object
+    event: object
+    headSha: object
+    status: Literal["completed", "in_progress"]
+    downstreamPipelineIds: NotRequired[list[int]]
+
+
+class _Job(TypedDict):
+    name: str
+    status: str
+    conclusion: str | None
+    url: object
+    databaseId: int
+    allowFailure: bool
+    checkRunUrl: NotRequired[object]
+
+
+def _gh_wait_record(item: dict[str, Any], target: RepositoryTarget, suite: int, ref: str, sha: str) -> _WorkflowRun | None:
     repository = item.get("repository")
     if (
         not isinstance(repository, dict)
@@ -239,7 +272,7 @@ def _gh_wait_suite_runs(
     except RunListError as error:
         rows, problems = [], (str(error),)
     issues = list(problems)
-    validated: dict[int, RunRecord] = {}
+    validated: dict[int, _WorkflowRun] = {}
     for item in rows:
         try:
             if (run := _gh_wait_record(item, target, suite, ref, sha)) is not None:
@@ -294,7 +327,7 @@ def _gh_wait_suite_runs(
                     issues.append(str(error))
         except RunListError as error:
             issues.append(str(error))
-    return RunDiscovery(list(validated.values()), tuple(dict.fromkeys(issues)), pending_registration)
+    return RunDiscovery([dict(run) for run in validated.values()], tuple(dict.fromkeys(issues)), pending_registration)
 
 
 def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_unpublished: bool) -> RunDiscovery:
@@ -383,7 +416,7 @@ def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> 
     job_payload = [item for page_jobs in job_pages for item in page_jobs]
     if not all(isinstance(item, dict) for item in job_payload):
         raise RunListError(f"gh api jobs returned unexpected job shape: {payload!r}")
-    jobs: list[JobRecord] = []
+    jobs: list[_Job] = []
     for item in job_payload:
         if not isinstance(item.get("id"), int) or isinstance(item.get("id"), bool) or not isinstance(item.get("name"), str):
             raise RunListError(f"gh api jobs returned unexpected job shape: {item!r}")
@@ -402,7 +435,7 @@ def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> 
                 "allowFailure": False,
             }
         )
-    return jobs
+    return [dict(job) for job in jobs]
 
 
 # GitLabパイプラインの未完了ステータス。`canceling`は取り消しの進行中のため未完了として待機を継続する。
@@ -435,7 +468,7 @@ _GITLAB_STATUS_TO_CONCLUSION = {
 }
 
 
-def _normalize_gitlab_pipeline(pipeline: dict[str, Any]) -> RunRecord:
+def _normalize_gitlab_pipeline(pipeline: dict[str, Any]) -> _Pipeline:
     status = str(pipeline.get("status", ""))
     pipeline_id = pipeline.get("id")
     completed = status not in _GITLAB_PENDING_STATUSES
@@ -538,7 +571,7 @@ def _glab_expand_pipelines(repository: str, payload: list[dict[str, Any]], subpr
             if child_id not in seen_ids:
                 pipelines.append(_normalize_gitlab_pipeline(child))
                 seen_ids.add(child_id)
-    return pipelines
+    return [dict(run) for run in pipelines]
 
 
 def _glab_downstream_pipelines(
@@ -613,7 +646,7 @@ def _glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -
     payload = _run_forge_json_command(command, subprocess_timeout, "glab api jobs", env=_glab_environment(repository))
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"glab api jobs returned unexpected JSON shape: {payload!r}")
-    jobs: list[JobRecord] = []
+    jobs: list[_Job] = []
     for item in payload:
         allow_failure = item.get("allow_failure")
         if not isinstance(allow_failure, bool):
@@ -634,7 +667,7 @@ def _glab_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -
                 "allowFailure": allow_failure,
             }
         )
-    return jobs
+    return [dict(job) for job in jobs]
 
 
 def _run_forge_json_command(

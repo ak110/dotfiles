@@ -193,7 +193,7 @@ def normalize(arguments: Sequence[str], operation: object = None) -> dict[str, A
     return values
 
 
-def build_request(tool_input: dict[str, Any], *, scope: str = "once") -> dict[str, Any]:
+def build_request(tool_input: dict[str, Any], *, scope: str = "once") -> operation_approvals.OperationRequest:
     return {
         "request_id": secrets.token_hex(8),
         "tool_name": TOOL_NAME,
@@ -252,7 +252,9 @@ def _cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ") or "-"
 
 
-def render_message(request: dict[str, Any], *, command: str, reason: str, proposal: str | None = None) -> str:
+def render_message(
+    request: operation_approvals.OperationRequest, *, command: str, reason: str, proposal: str | None = None
+) -> str:
     """承認のUWIの原稿を固定の雛形から組み立てる。エージェントが渡すのはコマンドと理由だけにする。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 

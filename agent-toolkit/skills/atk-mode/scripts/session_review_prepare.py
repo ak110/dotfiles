@@ -313,7 +313,7 @@ def _unconfirmed_lines(events: list[dict[str, Any]], recovered: list[dict[str, A
 @session_evidence_execution.shell_parse_scope()
 def _phase_report(
     args: argparse.Namespace, conversation: list[dict[str, Any]], observed_at: datetime.datetime
-) -> dict[str, Any]:
+) -> phase_costs.Report:
     reference = [event for source in args.phase_reference for event in _read_jsonl(source)]
     handoffs = {str(path): path.read_text(encoding="utf-8") for path in dict.fromkeys(args.phase_handoff)}
     closed_reference = [path.read_text(encoding="utf-8") for path in dict.fromkeys(args.phase_reference_handoff)]
@@ -683,7 +683,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         (bundle_dir / "wi-phase-operations.json").write_text(
             json.dumps(phase_operations, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        stats.append(phase_operations)
+        stats.append(dict(phase_operations))
     stats_text = _stats_document(stats) + unconfirmed_text
     claims = send_misdetection.summary(session_id)
     if len((stats_text + claims).encode("utf-8")) <= _STATS_MAX_BYTES:

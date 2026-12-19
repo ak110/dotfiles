@@ -46,7 +46,7 @@ class FakeOps:
         """認証の失敗で終わったと照会で分かる会話。  pyfltr: allow-comment"""
         self.arguments: list[dict[str, Any]] = []
         """起動のたびに渡した引数。  pyfltr: allow-comment"""
-        self.server_start: Callable[[str, Mapping[str, Any]], supervisor_records.Launch | None] | None = None
+        self.server_start: Callable[[str, supervisor_records.LaunchArguments], supervisor_records.Launch | None] | None = None
         """起動の結果を返す偽物の外の処理（実際のagents_serverを通す試験が使う）。Noneを返すと従来の偽物で起動する。
 
         pyfltr: allow-comment
@@ -90,7 +90,7 @@ class FakeOps:
             self.crash_after = None
             raise Crash(point)
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
         self.launches.append(key)
         self.arguments.append(dict(arguments))
         self.contracts.append(pathlib.Path(arguments["whole_contract_path"]).read_text(encoding="utf-8"))
@@ -99,8 +99,8 @@ class FakeOps:
                 self.started.append(key)
                 self.status.setdefault(served.session_id, "running")
             return served
-        if self.launch_results.get(key) in ("failed", "unknown"):
-            return supervisor_records.Launch(self.launch_results[key], detail="起動の結果")
+        if (state := self.launch_results.get(key)) in ("failed", "unknown"):
+            return supervisor_records.Launch(state, detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
             self.started.append(key)
             self.counter += 1

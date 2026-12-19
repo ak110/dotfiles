@@ -10,7 +10,7 @@ from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict, TypeGuard, cast
+from typing import Any, NotRequired, TypedDict, TypeGuard, cast, overload
 
 from agent_toolkit._common import file_lock, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -59,6 +59,33 @@ class StoredWindow(TypedDict):
     severity: str | None
     is_active: bool | None
     limit_name: str | None
+
+
+class NormalizedWindow(StoredWindow):
+    aliases: NotRequired[list[str]]
+
+
+class DisplayWindow(NormalizedWindow):
+    usage_observed_at: float
+
+
+def stored_window(window: QuotaWindow) -> StoredWindow:
+    return StoredWindow(
+        engine=window.engine,
+        account=window.account,
+        window_id=window.window_id,
+        used_percent=window.used_percent,
+        resets_at=window.resets_at,
+        observed_at=window.observed_at,
+        scope=window.scope,
+        contract=window.contract,
+        duration_seconds=window.duration_seconds,
+        rejected=window.rejected,
+        group=window.group,
+        severity=window.severity,
+        is_active=window.is_active,
+        limit_name=window.limit_name,
+    )
 
 
 class _Observation(TypedDict):
@@ -155,7 +182,17 @@ def _settled_row(row: _Observation) -> _Observation:
     return row
 
 
-def carry_claude_usage(latest: dict[str, Any], earlier: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+@overload
+def carry_claude_usage(latest: DisplayWindow, earlier: Iterable[Mapping[str, Any]]) -> DisplayWindow: ...
+
+
+@overload
+def carry_claude_usage(latest: dict[str, Any], earlier: Iterable[Mapping[str, Any]]) -> dict[str, Any]: ...
+
+
+def carry_claude_usage(
+    latest: DisplayWindow | dict[str, Any], earlier: Iterable[Mapping[str, Any]]
+) -> DisplayWindow | dict[str, Any]:
     """使用率のないClaudeの最新の観測へ、同じ枠の直前の値ありの観測の使用率と観測時刻を補う。 pyfltr: allow-comment
 
     同じ枠はアカウント・正規化済みの枠名・範囲・分の境界にそろえたリセット時刻の一致で判定する。補えなければlatestをそのまま返す。
@@ -530,22 +567,7 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
             )
             if window.engine == "claude" and window.resets_at is not None:
                 window = replace(window, resets_at=claude_reset_at(window.resets_at))
-            payload = StoredWindow(
-                engine=window.engine,
-                account=window.account,
-                window_id=window.window_id,
-                used_percent=window.used_percent,
-                resets_at=window.resets_at,
-                observed_at=window.observed_at,
-                scope=window.scope,
-                contract=window.contract,
-                duration_seconds=window.duration_seconds,
-                rejected=window.rejected,
-                group=window.group,
-                severity=window.severity,
-                is_active=window.is_active,
-                limit_name=window.limit_name,
-            )
+            payload = stored_window(window)
             key = _identity(payload)
             before = _latest(db, key)
             old = _settled_row(json.loads(before["payload"])) if before is not None else None
