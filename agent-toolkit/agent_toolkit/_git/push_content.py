@@ -72,4 +72,14 @@ def push_content(repo: pathlib.Path, updates: Iterable[str], *, remote_tips: Ite
             oid = header.splitlines()[0].removeprefix("object ")
         tips.add(oid)
     if tips:
-        yield from _history(repo, [*sorted(tips), "--not", *sorted(known)])
+        # 別端末から送られた未取得の枝は履歴の除外に使えない。送信する側の欠落はgit logで失敗させる。  pyfltr: allow-comment
+        objects = command.run(
+            ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+            repo,
+            input="".join(f"{oid}^{{commit}}\n" for oid in sorted(known)),
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        excluded = [line.removesuffix(" commit") for line in objects.splitlines() if line.endswith(" commit")]
+        yield from _history(repo, [*sorted(tips), "--not", *excluded])

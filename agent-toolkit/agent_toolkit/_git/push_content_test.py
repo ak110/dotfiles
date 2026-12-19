@@ -81,6 +81,8 @@ def test_new_refs_on_populated_remote(tmp_path: pathlib.Path) -> None:
     sent = commit_all(repo, "削除")
     remote = tmp_path / "destination.git"
     run_git(repo, "clone", "--bare", ".", str(remote))
+    peer = init_repository(tmp_path / "peer", files={"other": "別端末"}, commit_message="別枝")
+    run_git(peer, "push", str(remote), "HEAD:refs/heads/other")
     (repo / "a").write_text("中間語\n", encoding="utf-8")
     commit_all(repo, "途中")
     (repo / "a").unlink()
