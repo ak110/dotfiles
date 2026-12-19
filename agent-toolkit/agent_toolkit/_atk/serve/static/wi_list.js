@@ -275,9 +275,14 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   if (!added.length || await pushHandlesNotifications()) return;
   const filenames = added.map(entry => entry.filename);
-  new Notification(newPosts ? 'UWIに新しい投稿' : '新規未回答UWI', {
+  const notice = new Notification(newPosts ? 'UWIに新しい投稿' : '新規未回答UWI', {
     body: filenames.length === 1 ? filenames[0] : `${filenames.length}件: ${filenames.join('、')}`
   });
+  notice.onclick = event => {
+    event.preventDefault();
+    window.focus();
+    notice.close();
+  };
 }
 
 export async function enableNotifications() {
