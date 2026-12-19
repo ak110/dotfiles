@@ -15,7 +15,7 @@ CODEX_LONG_CONTEXT_TOKENS = 272_000
 超えると入力は2倍、出力は1.5倍になる。
 """
 CODEX_BOUNDARY_TOKENS = 230_000
-"""Codexの区切りの目安。単価が上がる前に区切れるよう、通知から交代までの伸びを見込んで下げる。  pyfltr: allow-comment
+"""Codexのオーケストレーターの交代の目安。単価が上がる前に交代できるようにする。  pyfltr: allow-comment
 
 2026年12月13〜18日のeuryaleでは、Codexの費用の半分が入力27.2万超の応答で、委譲先は38.5万の通知の後も約200応答を続けた。
 """
@@ -37,7 +37,7 @@ def orchestrator_boundary_tokens(engine: str | None = None) -> int:
 
 
 def boundary_due(tokens: int | float | None, engine: str | None = None) -> bool:
-    return tokens is not None and tokens > boundary_tokens(engine)
+    return engine != "codex" and tokens is not None and tokens > BOUNDARY_TOKENS
 
 
 def orchestrator_boundary_due(tokens: int | float | None, engine: str | None = None) -> bool:

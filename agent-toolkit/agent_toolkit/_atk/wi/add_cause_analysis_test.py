@@ -422,7 +422,7 @@ def test_public_add_warns_about_missing_recurrence_line_when_quote_mentions_repe
     monkeypatch.setenv("CLAUDECODE", "1")
     body = (
         "# 同じ指摘の反復を減らす\n\n説明\n\n## 反映内容と反映先\n対象\n\n"
-        f"## 調査結果と判断根拠\n\n{findings}\n\n## ユーザー指摘の逐語引用\n\n```text\n{_REPEATED_QUOTE}\n```\n"
+        f"## 調査結果と判断根拠\n\n{findings}\n\n## ユーザー発言の逐語引用\n\n```text\n{_REPEATED_QUOTE}\n```\n"
     )
     args = _cmd_add_args(tmp_path, body, source="test", dry_run=True)
     if rejected:
@@ -463,7 +463,7 @@ def test_public_add_accepts_steady_behavior_wording_without_recurrence_line(
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")
     body = (
-        f"# 確認画面に説明を足す\n\n説明\n\n## 反映内容と反映先\n対象\n\n## ユーザー指摘の逐語引用\n\n```text\n{quote}\n```\n"
+        f"# 確認画面に説明を足す\n\n説明\n\n## 反映内容と反映先\n対象\n\n## ユーザー発言の逐語引用\n\n```text\n{quote}\n```\n"
     )
     args = _cmd_add_args(tmp_path, body, source="test", dry_run=True)
     _run_public_add(args, notes, _FIXED_DT, tmp_path)
@@ -489,7 +489,7 @@ def test_public_add_warns_about_missing_recurrence_line_for_repeated_complaints(
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")
     body = (
-        f"# 同じ指摘の反復を減らす\n\n説明\n\n## 反映内容と反映先\n対象\n\n## ユーザー指摘の逐語引用\n\n```text\n{quote}\n```\n"
+        f"# 同じ指摘の反復を減らす\n\n説明\n\n## 反映内容と反映先\n対象\n\n## ユーザー発言の逐語引用\n\n```text\n{quote}\n```\n"
     )
     _run_public_add(_cmd_add_args(tmp_path, body, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     assert "反復の候補に当たるのに`再発:`の行が無い" in capsys.readouterr().err
@@ -507,7 +507,7 @@ def test_public_add_accepts_not_applicable_line_for_non_recurring_quote(
     body = (
         "# 文言を直す\n\n説明\n\n## 反映内容と反映先\n対象\n\n"
         "## 調査結果と判断根拠\n\n- 再発: 該当なし: 前に1回指摘しただけで、同じ問題の反復ではない。\n\n"
-        "## ユーザー指摘の逐語引用\n\n```text\n前に文言を1回指摘しただけだけど、ここも直して。\n```\n"
+        "## ユーザー発言の逐語引用\n\n```text\n前に文言を1回指摘しただけだけど、ここも直して。\n```\n"
     )
     args = _cmd_add_args(tmp_path, body, source="test", dry_run=True)
     _run_public_add(args, notes, _FIXED_DT, tmp_path)

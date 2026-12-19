@@ -125,7 +125,7 @@ def test_append_archives_only_old_observation_and_charges_growth(
     assert int((notes / "attachments/cumulative-bytes").read_text().split()[0]) == len(saved)
 
 
-@pytest.mark.parametrize("heading", ["完成条件", "反映内容と反映先", "ユーザー指摘の逐語引用"])
+@pytest.mark.parametrize("heading", ["完成条件", "反映内容と反映先", "ユーザー発言の逐語引用"])
 def test_requirements_remain_in_body_with_mixed_history(heading: str) -> None:
     current = f"## 追記: 仕様\n\n### {heading}（追加）\n\n追加分\n"
     past = "## 追記: 実測\n\n旧測定\n"

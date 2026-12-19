@@ -652,7 +652,7 @@ jobs:
             echo "testscope_artifact=pytest-root-testscope-$shard"
           } >> "$GITHUB_OUTPUT"
           # 作業ブランチへのpushは、testscopeの記録から影響する試験だけを実行する（scripts/ci_pytest_impact.sh）。
-          # developへのpushは全件を実行しながら記録し、レーンの範囲試験の選定へ成果物として渡す（scripts/lane_pytest_impact.py）。
+          # developへのpushは全件を実行しながら記録し、作業ブランチのCIの選定へ成果物として渡す（scripts/ci_pytest_fetch.py）。
           if [[ "$PYTEST_IMPACT" == true || "$PYTEST_RECORD" == true ]]; then
             exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD" "${targets[@]}"
           fi
@@ -765,7 +765,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のjobが担う。
           # 作業ブランチへのpushは、分割ごとのtestscopeの記録から影響する試験だけを実行する（scripts/ci_pytest_impact.sh）。
-          # developへのpushは全件を実行しながら記録し、レーンの範囲試験の選定へ成果物として渡す（scripts/lane_pytest_impact.py）。
+          # developへのpushは全件を実行しながら記録し、作業ブランチのCIの選定へ成果物として渡す（scripts/ci_pytest_fetch.py）。
           if [[ "$PYTEST_IMPACT" == true || "$PYTEST_RECORD" == true ]]; then
             exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD" agent-toolkit
           fi

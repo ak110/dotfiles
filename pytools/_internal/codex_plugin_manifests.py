@@ -39,7 +39,6 @@ from pytools._internal.codex_hook_projection import (
 )
 from pytools._internal.local_plugin_release import CODEX_PLUGIN_ROOT_TARGET as CODEX_PLUGIN_ROOT_TARGET
 from pytools._internal.local_plugin_release import LOCAL_MARKETPLACE as LOCAL_MARKETPLACE
-from pytools._internal.local_plugin_release import LOCAL_RELEASE_RETENTION as LOCAL_RELEASE_RETENTION
 from pytools._internal.local_plugin_release import LOCAL_RELEASES as LOCAL_RELEASES
 from pytools._internal.local_plugin_release import MARKETPLACE_SOURCE as MARKETPLACE_SOURCE
 from pytools._internal.local_plugin_release import MARKETPLACE_TARGET as MARKETPLACE_TARGET

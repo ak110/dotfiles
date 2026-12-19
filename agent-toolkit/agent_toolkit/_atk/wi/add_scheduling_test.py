@@ -346,7 +346,7 @@ def test_public_add_start_processing_saves_awi_already_owned_by_the_caller(
     if agent:
         monkeypatch.setenv("CLAUDECODE", "1")
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-start")
-        monkeypatch.setattr(lease, "_supervisor_id", lambda: None)
+        monkeypatch.setattr("agent_toolkit._atk.wi.lease_owner._supervisor_id", lambda: None)
     args = _cmd_add_args(tmp_path, "# 既存の処理結果を確認する\n\n## 反映内容と反映先\n\n今の条件で照合する。\n")
     argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], "--start-processing"]
     with pytest.raises(SystemExit) as finished:

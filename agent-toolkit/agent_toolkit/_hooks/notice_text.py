@@ -107,11 +107,6 @@ CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
     "`agent-toolkit:interpret-user-input`の「不具合・仕様不備の指摘」で論点を確認し、該当する指摘は診断の前に"
     "`agent-basics:bugfix`を起動してください。",
 )
-RECURRENCE_REVIEW_NOT_STARTED = NoticeText(
-    "是正に分類した直近のユーザー発話の後、`再発防止:`を含む報告を、独立した検収の担当（役割`recurrence-review`）を"
-    "起動せずに送った。",
-    "`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、指摘を直してから報告し直してください。",
-)
 INTAKE_REQUEST_NOT_STARTED = NoticeText(
     "作業`add-awi-by-user`の起動後に、`agent-toolkit:intake-request`の起動を確認できないまま"
     "`atk wi add`を実行しようとしている。",
@@ -505,9 +500,6 @@ ASSEMBLY: dict[str, str] = {
     "{kinds_guidance}",
     "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
     "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
-    "CORRECTION_PREVENTION_REVIEW_FIRST_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の"
-    "手順4）、先に`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、合格してから"
-    "`再発防止: <種類の語>: <要旨>`の1行を報告に書いてください。合格前の応答や待機の伝言には書かないでください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
     "CLOCK_NOTATION_FIX": "時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",
@@ -542,13 +534,13 @@ ASSEMBLY: dict[str, str] = {
     "CONFIRMATION_WITHOUT_SUBJECT_BODY": "有効な確認区分と対象がないため送信を止めました: {display}。",
     "CONFIRMATION_WITHOUT_SUBJECT_QUESTIONS": "質問{index}",
     "CONFIRMATION_WITHOUT_SUBJECT_FIX": "ユーザーだけが決められるなら、該当する問いに「確認区分: 区分: 決めてもらう対象」と、"
-    "手元の証拠で決められない理由を書いて送り直す。区分は目的・要件・選好・認可・ユーザー固有の値。"
+    "手元の証拠で決められない理由を書いて送り直す。区分は目的・要件・選好・認可・ユーザー固有の値・方針の認識合わせ。"
     "認可は`confirm-with-user`「認可を要する操作」と、`atk config repos`の`edit`で許されない編集に限る。"
     "確認が必要な事項は回答前に進めない。選好は結果についてのユーザーの好みに限り、"
     "技術判断（設計・規範の文面と置き場所・実装方式）や作業の選び方・着手時機・費用・手段は区分に当たらないため、尋ねずに決めて問いを取り下げる。"
-    "方針の事前確認は、取り下げずに通常の本文で聞く。",
+    "方針の事前確認は取り下げず、「確認区分: 方針の認識合わせ: 方針の要旨」を付けて`AskUserQuestion`で聞く。",
     "DECISION_FACT_QUESTION_BODY": "質問{index}の確認対象「{subject}」は、この会話で調査により確定し"
-    "た事実として登録済みである: {value}（出所: {source}）。認可以外の区分では、確定した事実をユ"
+    "た事実として登録済みである: {value}（出所: {source}）。認可と方針の認識合わせ以外の区分では、確定した事実をユ"
     "ーザーへ尋ね直さない。",
     "DECISION_FACT_QUESTION_FIX": "登録済みの事実で判断を進め、この質問を外して残りを送るか、質問をやめてください。"
     "事実が誤っているか古い場合は、調べ直した値を`atk run-script decision-signal -"

@@ -23,6 +23,8 @@ _LIST_SECONDS = 60
 
 def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: str, *, now: float) -> str:
     """起動時点の状態の節。読めない部分は、読めなかったことと読み直すコマンドを示す。  pyfltr: allow-comment"""
+    visible: set[str] = set()
+    agents = _part("担当", "atk agents list", lambda: _agents(supervisor_id, visible))
     parts = [
         f"{HEADING}（{display_time.format_display_time(now)}）\n\n"
         "スーパーバイザーが次の記録から抜き出した。この時刻より後の変化は伝言で届くので、判断に足りない値だけを元の記録から読む。",
@@ -32,8 +34,8 @@ def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: st
             "atk wi process-loop status",
             lambda: [intake_status.display_line(now=now), "再開可は見直しの目安であり、保留の解除や承認ではない。"],
         ),
-        _part("レーン", "atk lane delete --list", lambda: _lanes(supervisor_id, now)),
-        _part("担当", "atk agents list", lambda: _agents(supervisor_id)),
+        _part("レーン", "atk lane delete --list", lambda: _lanes(supervisor_id, now, visible)),
+        agents,
         _part("完了していない公開", "process-loop/publications/*/pending.md", lambda: publications(directory.parent)),
     ]
     return "\n\n".join(parts) + "\n"
@@ -51,7 +53,7 @@ def _throughput(directory: pathlib.Path, private_notes: pathlib.Path, now: float
     return [f"- {line}" for line in snapshot.summary_lines(snapshot.collect(directory, private_notes, now=now))]
 
 
-def _lanes(supervisor_id: str, now: float) -> Iterable[str]:
+def _lanes(supervisor_id: str, now: float, visible: set[str]) -> Iterable[str]:
     listed = lane_records.list_resources()
     if listed["errors"]:
         raise ValueError(listed["errors"][0])
@@ -60,10 +62,10 @@ def _lanes(supervisor_id: str, now: float) -> Iterable[str]:
         record, path = row["record"], pathlib.Path(row["record_path"])
         if record.get("ready") is not True or lane_records.recovered(record):
             continue
-        yield _lane_line(record, path, callers, now)
+        yield _lane_line(record, path, callers, now, visible)
 
 
-def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset[str], now: float) -> str:
+def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset[str], now: float, visible: set[str]) -> str:
     lane = str(record.get("lane") or "")
     try:
         allocation = lane_records.allocation(dict(record))
@@ -72,6 +74,10 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
         wis = f"残り{len(rest)}件（{'、'.join(rest) or 'なし'}）、処置済み{len(done)}件"
         state, _ = lane_records.lane_wi_ownership(dict(record), callers)
         ownership = {"owned": "", "unleased": "。リースなし", "foreign": "。他の会話のリースを含む"}[state]
+        sessions = lane_records.delegate_sessions(allocation["lane_wis"])
+        ownership += "。委譲先: " + ("、".join(sessions) or "なし")
+        if missing := sorted(set(sessions) - visible):
+            ownership += f"。担当一覧にない{'、'.join(missing)}は`atk agents send-message`で同じ会話を続けられる"
     except Exception as error:  # noqa: BLE001  # 割当を読めない登録も、あることは示す
         wis, ownership = f"読めない（{error}）", ""
     reports = [entry for entry in lane_timeline.report_entries(path, lane) if entry[0] <= now]
@@ -86,12 +92,13 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
     )
 
 
-def _agents(supervisor_id: str) -> Iterable[str]:
+def _agents(supervisor_id: str, visible: set[str]) -> Iterable[str]:
     result = children.atk(["agents", "list", "--json"], session_id=supervisor_id, timeout=_LIST_SECONDS)
     if result.returncode != 0:
         raise ValueError(children.tail(result, 300))
     sessions: Sequence[Mapping[str, Any]] = children.json_output(result)["sessions"]
     for row in sessions:
+        visible.add(row["session_id"])
         model = "/".join(str(row[key]) for key in ("engine", "model", "effort") if row.get(key))
         facts = [model, str(row.get("status")), "結果は未回収" if row.get("result_available") else ""]
         yield f"- {row.get('label') or '名前なし'}: {row['session_id']}（{'、'.join(filter(None, facts))}）"

@@ -19,7 +19,9 @@ RECEIPT_LINE = (
     "このIDの正式対応の結果か、残る工程・担当・再開条件を残してから処理済みにする（agent-toolkit:process-loop「制約」）。"
 )
 INLINE_LIMIT_BYTES = 4096
-"""伝言へ全文を載せる本文・報告の大きさの上限。超えるものは所在だけを示す。  pyfltr: allow-comment
+"""伝言へ全文を載せる本文・報告の大きさの上限。  pyfltr: allow-comment
+
+超える定期の出力と取り込み待ちには要約と全文を読む理由を添える。
 
 2026年12月16日10時からの24時間では、本文の90%が2,372バイト以下、報告の最大が3,474バイトだった。
 """
@@ -71,15 +73,17 @@ def item_line(item: Mapping[str, Any], shown: set[str] | None = None) -> str:
         )
     if "periodic" in item:
         title, action = periodic_notice(item["periodic"])
+        capacity = _capacity(item) if item["periodic"] == "queue" else ""
         return (
-            f"{head} 定期: {title}。{action}。実施は記録済み。コマンドの出力 {item.get('body')}"
-            + _inlined(item.get("body"), shown, "出力の全文")
+            f"{head} 定期: {title}。{capacity}{action}。"
+            f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのturnで行う。コマンドの出力 {item.get('body')}"
+            + _inlined(item.get("body"), shown, "出力の全文", item)
             + _predecessor_note(item)
         )
     if item.get("merge_wait"):
         return (
             f"{head} 取り込み待ちの判断: 未割当のマージ用AWIが30分を超えた。本文 {item.get('body')}"
-            + _inlined(item.get("body"), shown, "キュー再確認の結果")
+            + _inlined(item.get("body"), shown, "キュー再確認の結果", item)
             + _predecessor_note(item)
         )
     if "uwi_answered" in item:
@@ -154,7 +158,47 @@ def report_paths(text: str | None) -> list[str]:
     return list(dict.fromkeys(_REPORT_PATH.findall(text or "")))
 
 
-def _inlined(path: object, shown: set[str], label: str = "本文の全文（担当の出力）") -> str:
+def _capacity(item: Mapping[str, Any]) -> str:
+    counts = item.get("queue_counts") or {}
+    suffixes = [key.removeprefix("登録") for key in counts if key.startswith("登録:")]
+    lines = []
+    for suffix in suffixes or [""]:
+        target = f"{suffix[1:]} " if suffix else ""
+        values = []
+        for label in ("登録", "上限", "未割当"):
+            value = counts.get(label + suffix)
+            values.append(f"{label}{value if value is not None else '不明'}")
+        lines.append(target + "、".join(values))
+    return "。".join(lines) + "。"
+
+
+def _summary(item: Mapping[str, Any], text: str) -> str:
+    if item.get("periodic") != "queue" and not item.get("merge_wait"):
+        first = text.splitlines()[0]
+        excerpt = first[:100] + ("…" if len(first) > 100 else "")
+        return f"\n  要約（冒頭）: {excerpt}\n  全文を読む: 対象と処置の詳細が省かれている。"
+    counts = item.get("queue_counts") or {}
+    previous = item.get("previous") or {}
+
+    def change(key: str) -> str:
+        value = counts.get(key)
+        if value is None:
+            return f"{key}不明"
+        before = previous.get(key)
+        delta = "前回不明" if before is None else f"{value - before:+d}"
+        return f"{key}{value}件（{delta}）"
+
+    summary = "、".join(change(key) for key in ("処理量", "積み残し", "要対応", "観測期限", "未割当通常", "未割当マージ用"))
+    action = {1: "未達、改善の処置を判断する", 0: "未達なし", None: "達否不明、取得状況を確認する"}[counts.get("未達")]
+    return (
+        f"\n  要約（前回配送比）: {_capacity(item)}{summary}。\n"
+        f"  全文を読む: 3時間の処理量は{action}。対象ごとの根拠は要約に含まない。"
+    )
+
+
+def _inlined(
+    path: object, shown: set[str], label: str = "本文の全文（担当の出力）", item: Mapping[str, Any] | None = None
+) -> str:
     """本文と、本文が指すレーンの報告の全文。別に読む手数をなくすために添え、大きいものは所在だけにする。
 
     本文が上限を超える時も、報告は単独で判定して添える。`shown`にある報告は同じ伝言で既に添えたので省く。
@@ -162,6 +206,8 @@ def _inlined(path: object, shown: set[str], label: str = "本文の全文（担�
     """
     text = _WRAPPER.sub("", read_body(path) or "").strip()
     quoted = _quoted(label, text)
+    if item is not None and text and not quoted:
+        quoted = _summary(item, text)
     for report in report_paths(text):
         if report not in shown:
             shown.add(report)

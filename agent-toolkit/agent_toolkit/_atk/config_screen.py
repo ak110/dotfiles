@@ -66,7 +66,7 @@ def _payg_display(engine: str) -> dict[str, Any]:
     try:
         key_configured = bool(resolve_mutable_setting("gemini_payg_api_key"))
     except OSError, ValueError:
-        key_configured = True
+        key_configured = False
     display = status.to_json()
     display.pop("reason", None)
     return display | payg_budget.display_fields(status, key_configured=key_configured)

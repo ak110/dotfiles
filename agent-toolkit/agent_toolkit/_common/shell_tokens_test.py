@@ -1,3 +1,4 @@
+import os
 import pathlib
 import shlex
 
@@ -28,6 +29,21 @@ def test_atk_launcher_names_are_one_definition(windows: bool) -> None:
     ):
         segments = shell_segments.extract_execution_segments(f"{launcher} {suffix}")
         assert any(segment.resolved and predicate(segment.tokens) for segment in segments)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="PATHの`atk`を案内するのはPOSIXだけ")
+def test_posix_instructions_name_atk_on_path_instead_of_release_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "releases/0123456789abcdef/agent-toolkit"
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert f"起動部分: {root / 'scripts/atk'}" in plugin_environment.cli_instructions(root).splitlines()
+    command = tmp_path / "atk"
+    command.touch()
+    command.chmod(0o755)
+    instructions = plugin_environment.cli_instructions(root)
+    assert "起動部分: atk" in instructions.splitlines()
+    assert str(root) not in instructions
 
 
 @pytest.mark.parametrize("name", ["atk", "atk.ps1", "atk.cmd", "atk.py"])

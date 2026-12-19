@@ -25,7 +25,7 @@ from agent_toolkit._common import background_priority, display_time, host_homes,
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
-from wi_stage_costs_period import cost_table, period_price, quota_efficiency
+from wi_stage_costs_period import cost_table, period_price, quota_efficiency, weekly_quota_percent_used
 from wi_stage_costs_records import (
     _LANE_ROLE,
     _STAGES,
@@ -38,6 +38,7 @@ from wi_stage_costs_records import (
     _iso,
     _non_cache,
     _parse_time,
+    _RecordSources,
     _Session,
     _total,
     _Turn,
@@ -54,12 +55,13 @@ _ATTRIBUTION_BEFORE = datetime.timedelta(hours=3)
 _ATTRIBUTION_AFTER = datetime.timedelta(minutes=10)
 
 
-def _homes(args: argparse.Namespace) -> dict[str, pathlib.Path | None]:
-    return {
-        "codex": args.codex_home or host_homes.codex_home(),
-        "claude": args.claude_home or host_homes.claude_config_dir(),
-        "state": args.state_dir,
-    }
+def _homes(args: argparse.Namespace, *, indexed: bool = False) -> _RecordSources:
+    return _RecordSources(
+        args.codex_home or host_homes.codex_home(),
+        args.claude_home or host_homes.claude_config_dir(),
+        args.state_dir,
+        indexed=indexed,
+    )
 
 
 def _read_state(path: pathlib.Path, label: str, warnings: list[str]) -> dict[str, Any]:
@@ -80,7 +82,7 @@ def _read_state(path: pathlib.Path, label: str, warnings: list[str]) -> dict[str
 
 def lane_instances(
     sessions: dict[str, _Session],
-    homes: dict[str, pathlib.Path | None],
+    homes: _RecordSources,
     cache: dict[str, _Usage],
     only: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -202,7 +204,7 @@ def launcher_costs(
     sessions: dict[str, _Session],
     excluded: set[str],
     period: tuple[datetime.datetime, datetime.datetime],
-    homes: dict[str, pathlib.Path | None],
+    homes: _RecordSources,
     cache: dict[str, _Usage],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
     """レーンを起動した主体が直接起動した、レーン担当以外の担当（公開、WIの登録、回復・検収など）の期間内の消費。
@@ -241,7 +243,7 @@ def _period_turns(usage: _Usage, period: tuple[datetime.datetime, datetime.datet
 def orchestrator_costs(
     entries: list[tuple[str, dict[str, Any]]],
     period: tuple[datetime.datetime, datetime.datetime],
-    homes: dict[str, pathlib.Path | None],
+    homes: _RecordSources,
     cache: dict[str, _Usage],
 ) -> dict[str, Any]:
     """オーケストレーターの期間内のトークン、起こされた回数（turn）と、交代後の最初のturnの消費を集計する。
@@ -371,6 +373,23 @@ def _summarize(
 
 
 def period_costs(args: argparse.Namespace) -> dict[str, Any]:
+    # 配置が変わった時は索引を一度作り直し、変化が続くか照合できない場合は従来の個別探索を使う。  # pyfltr: allow-comment
+    if not args.self_reviews:
+        for _ in range(2):
+            homes = _homes(args, indexed=True)
+            layout = homes.record_layout()
+            if layout is None:
+                break
+            result = _period_costs(args, homes)
+            current = homes.record_layout()
+            if current is None:
+                break
+            if current == layout or homes.table_since and homes.same_records(layout, current):
+                return result
+    return _period_costs(args, _homes(args))
+
+
+def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, Any]:
     period = (args.since, args.until)
     warnings: list[str] = []
     supervisor = _read_state(args.supervisor_dir / "state.json", "スーパーバイザーの記録（LLMのオーケストレーター）", warnings)
@@ -393,8 +412,12 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
             "次の操作: 期間を保持期間の内に狭めるか、欠けた部分を除いて読む"
         )
     sessions = load_registry(args.state_dir)
-    homes = _homes(args)
     cache: dict[str, _Usage] = {}
+    orchestrator_rows = [(str(entry.get("session_id")), entry) for entry in supervisor.get("orchestrators") or []]
+    if args.table and not args.self_reviews and args.private_notes is None:
+        homes.table_since = args.since
+        homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
+        homes.orchestrators = {sid for sid, _ in orchestrator_rows}
     instances = lane_instances(sessions, homes, cache)
     population = [
         instance
@@ -407,6 +430,26 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
     by_lane = [wi for wi in processed if wi["name"] not in run_wis]
     price_instances = [instance.copy() for instance in instances]
     price_unassigned = assign_wis(price_instances, by_lane, sessions, cache)
+    api_cost_result = period_price(
+        sessions,
+        homes,
+        cache,
+        period,
+        {sid for sid, _ in orchestrator_rows},
+        {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
+        processed,
+        {wi["name"] for wi in price_unassigned},
+        lane_runs,
+        merge_shares(price_instances, processed),
+        pruned,
+        args.wi_dir is not None and args.wi_dir.is_dir(),
+    )
+    if homes.table_since is not None:
+        return {
+            "api_cost": api_cost_result,
+            "quota_efficiency": {"weekly_quota_percent_used": weekly_quota_percent_used(args.state_dir, *period)},
+            "warnings": warnings,
+        }
     unassigned = assign_wis(population, by_lane, sessions, cache)
     states = {wi["name"]: wi["state"] for wi in processed}
     lanes = []
@@ -424,7 +467,6 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
         tables = wi_review_findings.exec_review_findings(args.private_notes, lanes, mentions, period)
     receipts = _self_review_receipts(args, homes) if args.self_reviews else None
     children = _children(sessions)
-    orchestrator_rows = [(str(entry.get("session_id")), entry) for entry in supervisor.get("orchestrators") or []]
     excluded = {session_id for lane in lanes for session_id in lane["lane_sessions"]}
     excluded |= {session_id for session_id, _ in orchestrator_rows}
     summary: dict[str, Any] = {}
@@ -466,20 +508,6 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
             summary[mode]["self_reviews"] = wi_review_findings.self_review_costs(
                 items, receipts, lambda session_id: _cached(cache, session_id, homes)
             )
-    api_cost_result = period_price(
-        sessions,
-        homes,
-        cache,
-        period,
-        {sid for sid, _ in orchestrator_rows},
-        {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
-        processed,
-        {wi["name"] for wi in price_unassigned},
-        lane_runs,
-        merge_shares(price_instances, processed),
-        pruned,
-        args.wi_dir is not None and args.wi_dir.is_dir(),
-    )
     integration_ready_count = sum(
         1
         for lane in lanes
@@ -536,21 +564,20 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def _self_review_receipts(
-    args: argparse.Namespace, homes: dict[str, pathlib.Path | None]
-) -> dict[str, list[draft_review_rounds._Receipt]]:
-    claude = homes["claude"] or host_homes.claude_config_dir()
-    codex = homes["codex"] or host_homes.codex_home()
-    roots = args.record_root or [claude / "projects", *session_record_paths.codex_record_roots(codex)]
+def _self_review_receipts(args: argparse.Namespace, homes: _RecordSources) -> dict[str, list[draft_review_rounds._Receipt]]:
+    roots = args.record_root or [homes.claude / "projects", *session_record_paths.codex_record_roots(homes.codex)]
     # 索引は`review-second-round`と同じ名前で、`--state-dir`の下に置く。  pyfltr: allow-comment
     index = args.state_dir / "session-review" / "draft-review-index" / draft_review_rounds.index_path(roots).name
     return wi_review_findings.collect_receipts(roots, index)
 
 
 def _time(value: str) -> datetime.datetime:
-    parsed = _parse_time(value)
-    if parsed is None:
-        raise argparse.ArgumentTypeError(f"ISO 8601の日時ではない: {value}")
+    try:
+        parsed = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"ISO 8601の日時を指定する: {value}") from None
+    if parsed.utcoffset() is None:
+        raise argparse.ArgumentTypeError(f"時刻の末尾にタイムゾーンのオフセット（+09:00など）かZを付ける: {value}")
     return parsed
 
 
@@ -584,8 +611,20 @@ def build_parser() -> argparse.ArgumentParser:
             "採用1件あたりの費用（api_cost.usd_per_adopted）は採用ゼロや費用・帰属が不明の場合はnullになる。"
         ),
     )
-    period.add_argument("--since", type=_time, required=True, metavar="DATETIME", help="期間の開始（ISO 8601）。")
-    period.add_argument("--until", type=_time, required=True, metavar="DATETIME", help="期間の終了（ISO 8601）。")
+    period.add_argument(
+        "--since",
+        type=_time,
+        required=True,
+        metavar="DATETIME",
+        help="期間の開始（ISO 8601。+09:00などのオフセットかZが必須）。",
+    )
+    period.add_argument(
+        "--until",
+        type=_time,
+        required=True,
+        metavar="DATETIME",
+        help="期間の終了（ISO 8601。+09:00などのオフセットかZが必須）。",
+    )
     period.add_argument(
         "--wi-dir",
         type=pathlib.Path,

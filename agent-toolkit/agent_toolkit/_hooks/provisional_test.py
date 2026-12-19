@@ -139,7 +139,7 @@ def test_selection(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> N
         _BODY.replace("type: awi", "type: uwi"),
         _BODY.replace("source: add-awi-by-user", ""),
         _BODY.replace("source: add-awi-by-user", "source: human"),
-        _BODY.replace("## 反映内容と反映先", "## ユーザー指摘の逐語引用"),
+        _BODY.replace("## 反映内容と反映先", "## ユーザー発言の逐語引用"),
         _BODY.replace("### 先行適用", "~~~\n### 先行適用") + "\n~~~",
         _BODY.replace("根拠: 誤報を防ぐ", "根拠: "),
         _BODY + "\n## ユーザーコメント\n\n撤回します。",

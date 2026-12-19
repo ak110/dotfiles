@@ -43,6 +43,7 @@ ROOT_EPILOG += """
 目的から操作を探す（ここでは実行しない）:
   利用枠を確かめる: atk config usage --help
   次のリリースに入るAWIと依存先も含めて選べる件数を調べる: atk wi process-loop snapshot --help
+  process-loopが動いている場所を調べる: atk wi process-loop status --help
   process-loopのサービス状態と直近ログを調べる: atk wi process-loop logs --help
   結果・通知を待つ:
     通常の委譲元は atk agents wait --help。MCPのlist・showは状態照会であり、結果回収ではない。
@@ -150,7 +151,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config": {
         "summary": "XDG関連パスとモデル設定を確認・変更する",
-        "description": "XDG関連パスと設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果と変更できる設定を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。工程別のモデル候補は期間配分の判断をホストごとに上書きでき、`atk config usage`で確認する。\n利用場面: 接続・予算・許可などの設定を切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: サブコマンドを省略した場合はshowと同じく、設定ファイルと環境変数から解決した値を標準出力へ書く。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesをすべてその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`で変更した値は`set`で元の値へ戻す。",
+        "description": "XDG関連パスと設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果と変更できる設定を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。実装の候補順は`atk config set execute_models`で共有する。このホストだけで候補列を一時的に置き換えるには`atk config temporary set execute_models`を使う。現在の候補は`atk config usage`で確認する。\n利用場面: 接続・予算・許可などの設定を切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: サブコマンドを省略した場合はshowと同じく、設定ファイルと環境変数から解決した値を標準出力へ書く。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesをすべてその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`で変更した値は`set`で元の値へ戻す。",
         "epilog": "実行例:\n\n  atk config show\n  atk config get private_notes\n\n" + CONNECTION_GUIDE_NOTICE,
     },
     "atk config show": {
@@ -180,7 +181,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n工程別モデル:\n  orchestrate_models、execute_models、review_models、review_fast_models、chores_models、chores_fast_models、write_models。\n  執筆（write_models）は共有、ほかはホスト別。許可と予算は変えない。試す順にASCIIカンマで区切る。\n  claude・codex・agyは <engine>:<model>[/<effort>]、OpenCodeは opencode:<provider>/<model>[@<effort>]（orchestrate_modelsでは不可）。省略時はmedium。非対応なら列全体を保存せず使える値を示す。確認できなければ警告して保存する。\n  設定: atk config set execute_models claude:sonnet/low,claude:haiku/medium\n  確認: atk config get execute_models（現在の候補は atk config usage）\n  解除: atk config set execute_models --clear\n  単数形のキーと旧atk config engine-orderは終了2で移行先を案内する。\n\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週枠を取り置かない（リセット前に尽きる見込みで、従量課金の週予算も他のエンジンもない時だけ新しい作業を後回しにする）。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する（期間配分の見直しが温存を選んだ週の期間は使わない）。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。どちらの状態かはatk serveの設定画面に「既定値に従う」「固定」で示す。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。\n復元・後始末: `--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n工程別モデル:\n  orchestrate_models、execute_models、review_models、review_fast_models、chores_models、chores_fast_models、write_models。\n  実装はexecute_models、日本語の書き直しはwrite_modelsを使う。全工程の候補順を共有し、ホスト別の一時指定だけは単独の候補でもよい。通常はclaudeとcodexを各1つ以上含める。許可と予算は変えない。試す順にASCIIカンマで区切る。\n  claude・codex・agyは <engine>:<model>[/<effort>]、OpenCodeは opencode:<provider>/<model>[@<effort>]（orchestrate_modelsでは不可）。省略時はmedium。非対応なら列全体を保存せず使える値を示す。確認できなければ警告して保存する。\n  設定: atk config set execute_models claude:sonnet/low,codex:astra/medium\n  確認: atk config get execute_models（現在の候補は atk config usage）\n  解除: atk config set execute_models --clear\n  単数形のキーと旧atk config engine-orderは終了2で移行先を案内する。\n\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週枠を取り置かない（リセット前に尽きる見込みで、従量課金の週予算も他のエンジンもない時だけ新しい作業を後回しにする）。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する（期間配分の見直しが温存を選んだ週の期間は使わない）。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。どちらの状態かはatk serveの設定画面に「既定値に従う」「固定」で示す。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。\n復元・後始末: `--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "gemini_credits_api_key: "
         + env_values.GEMINI_NOTICE
         + "\n\n実行例:\n\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n  atk config set agents_concurrency --clear\n\n"
@@ -529,17 +530,17 @@ HELP["atk wi verify-merge"]["description"] += (
     "  同等検証記録SHA-256: <記録ファイルのSHA-256>\n"
 )
 HELP["atk wi glatasks"] = {
-    "summary": "GLATasksの対象リストの未着手タスク照会と状態更新を行う",
+    "summary": "GLATasksの対象リストの未完了タスク照会と状態更新を行う",
     "description": (
-        "目的: 設定されたGLATasksの対象リストから未着手タスク（active）を取得し、処理開始・完了時に状態を更新する。\n"
-        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksのタスクを方針確認付きAWIへ取り込むとき。"
+        "目的: 設定されたGLATasksの対象リストから未完了のタスク（activeとrunning）を取得し、取り込みの開始・完了時に状態を更新する。\n"
+        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksのタスクを取り込み、方針をUWIで確かめるとき。"
     ),
     "epilog": "実行例:\n\n  atk wi glatasks check --json\n  atk wi glatasks update --list-id 1 --task-id 10 --status running",
 }
 HELP["atk wi glatasks check"] = {
-    "summary": "設定されたGLATasksの対象リストから未着手タスク（active）を取得する",
+    "summary": "設定されたGLATasksの対象リストから未完了のタスク（activeとrunning）を取得する",
     "description": (
-        "目的: glatasks_urlとglatasks_list_nameで指定したリストからstatus=activeのタスクを取得する。\n"
+        "目的: glatasks_urlとglatasks_list_nameで指定したリストからstatusがactive（未着手）とrunning（処理中）のタスクを取得する。\n"
         "対象と出力: 未設定または取得成功は終了コード0、未連携・トークン失効は終了コード2、その他の接続・設定エラーは終了コード1。"
         "非0で終了する実行は標準エラーへ失敗の理由を書く。"
     ),
@@ -548,14 +549,14 @@ HELP["atk wi glatasks check"] = {
 HELP["atk wi glatasks update"] = {
     "summary": "GLATasksのタスクの状態（running・completed・active等）を更新する",
     "description": (
-        "目的: GLATasks上の指定タスクの状態を更新し、必要なら本文末尾へAWIファイル名などの1行を追記する。\n"
+        "目的: GLATasks上の指定タスクの状態を更新し、必要なら本文末尾へUWIファイル名などの1行を追記する。\n"
         "対象と出力: 状態変更が成立した実行は標準出力の1行目へ`成功: `で始まる行を書く。"
         "非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
     ),
     "epilog": (
         "実行例:\n\n"
         "  atk wi glatasks update --list-id 1 --task-id 10 --status running\n"
-        "  atk wi glatasks update --list-id 1 --task-id 10 --status completed --append-note 'AWI: <ファイル名>'"
+        "  atk wi glatasks update --list-id 1 --task-id 10 --status completed --append-note 'UWI: <ファイル名>'"
     ),
 }
 HELP["atk wi show"]["description"] += (

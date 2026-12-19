@@ -254,3 +254,33 @@ async def test_rotation_bounds_two_generations_across_midnight(
         rotated,
         metrics_path.with_name(metrics_path.name + ".lock"),
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "result"),
+    [("unresolved", "invalid_input"), ("review", "invalid_input"), ("git", "unexpected_error"), ("cwd", "unexpected_error")],
+)
+async def test_send_message_only_classifies_review_format_errors(metrics_path, tmp_path, case, result):
+    from agent_toolkit._agents_server import draft_review_responses, launch_requests_materials
+
+    server = mcp_transport.AgentsServerMCP("agents_server", instructions="")
+
+    @server.tool()
+    def send_message() -> None:
+        if case == "unresolved":
+            launch_requests_materials._check_reader_unresolved({"未解決事項": "なし（修正済み）"}, "再レビュー")
+        elif case == "review":
+            path = tmp_path / "response.md"
+            path.write_text("扱い: 修正済み", encoding="utf-8")
+            draft_review_responses.require_draft_responses(path)
+        elif case == "git":
+            raise launch_requests_materials._material_error("比較資料", "Git情報の取得に失敗")
+        else:
+            raise ActionableError("作業場所がない", next_action="確認する")
+
+    response = await server._call_registered_tool(None, CallToolRequestParams(name="send_message", arguments={}))
+    assert isinstance(response, CallToolResult) and response.is_error
+    _, end = _read(metrics_path)
+    assert end["result"] == result
+    assert ("exception_type" in end) == (result == "unexpected_error")

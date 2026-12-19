@@ -6,6 +6,7 @@ import sys
 import pytest
 
 from agent_toolkit._agents_server import progress_evidence, progress_findings
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi import lease, listing
 from agent_toolkit._atk.wi.formatters import NewWorkItem
@@ -104,11 +105,8 @@ def test_capacity_needs_the_minimum_batch_while_lanes_run(
     entries = tuple((tmp_path / name, repo.repo_id, "# WI\n", "inbox", "awi") for name in names)
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(names)), tmp_path)
     assigned = progress_evidence.Assignments(complete=True)
-    if running:
-        assigned.selection.update((repo.key, name) for name in lane)
-        assigned.wis.update((repo.key, name) for name in lane)
-        assigned.lane_worktrees[(repo.key, "lane-session")] = tmp_path / "lane"
-    monkeypatch.setattr(listing, "_lane_wis", frozenset)
+    records = [{"record": {"common_dir": str(repo.common_dir), "wis": lane}}] if running else []
+    monkeypatch.setattr(lane_records, "list_resources", lambda: {"records": records, "errors": []})
 
     observed = progress_findings.inspect_scope(scope, assigned, 0.0, lambda *_: {})
 

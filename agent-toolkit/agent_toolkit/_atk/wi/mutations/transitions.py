@@ -301,7 +301,7 @@ def transition_entries(
             )
             lease_check = None
         else:
-            lease_check = _lease.guard(private_notes, paths) if actor_is_agent else None
+            lease_check = _lease.guard(private_notes, paths, claiming=action == "start-processing") if actor_is_agent else None
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
@@ -383,7 +383,7 @@ def apply_bulk_transition(
         paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
     )
     inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
-    lease_check = _lease.guard(notes, paths) if actor_is_agent else None
+    lease_check = _lease.guard(notes, paths, claiming=action == "start-processing") if actor_is_agent else None
     originals = _wi_sync.claim_snapshot(notes, paths) if action == "start-processing" else None
     _apply_transition(
         paths,

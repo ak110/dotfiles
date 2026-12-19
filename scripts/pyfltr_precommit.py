@@ -40,7 +40,12 @@ _PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 _INPUTS_LINE = "統合の検証: 入力の同定値 "
 # 変わると全試験の前提が変わるため、再実行を絞らずに全体を実行するファイル。  pyfltr: allow-comment
 _TEST_PREMISE_NAMES = frozenset({"pyproject.toml", "uv.lock", "conftest.py", ".python-version"})
-_TEST_PREMISE_PATHS = frozenset({"agent-toolkit/agent_toolkit/_testing/pytest_plugin.py"})
+_TEST_PREMISE_PATHS = frozenset(
+    {
+        "agent-toolkit/agent_toolkit/_testing/pytest_plugin.py",
+        "agent-toolkit/agent_toolkit/_testing/browser_evidence.py",
+    }
+)
 # serveの画面のスクリプトが変わったら、模擬DOMで動かすNodeの画面試験を変わった試験と同じく実行する。  pyfltr: allow-comment
 # 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。  pyfltr: allow-comment
 _SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"

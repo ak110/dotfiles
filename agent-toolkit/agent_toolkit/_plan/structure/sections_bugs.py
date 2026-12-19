@@ -27,6 +27,7 @@ from agent_toolkit._plan.structure.constants import (
     PLAN_H2_BUG,
     PLAN_LEGACY_BUG_TABLE_HEADERS,
     PLAN_METADATA_BUG_FIELD,
+    REQUEST_H2_QUOTATION,
 )
 from agent_toolkit._plan.structure.markdown import (
     PlanHeading,
@@ -179,7 +180,7 @@ def recurrence_quote_errors(cause_content: str, quote_content: str) -> list[str]
     if any(line.label == "再発" and line.text for line in cause_record_lines(cause_content)):
         return []
     return [
-        "`## ユーザー指摘の逐語引用`が過去の指摘の反復の候補に当たるのに`再発:`の行が無い"
+        f"`## {REQUEST_H2_QUOTATION}`が過去の指摘の反復の候補に当たるのに`再発:`の行が無い"
         f"（候補は語による検出で、反復とは限らない。同じ問題の再発かを確かめて書く。{RECURRENCE_GUIDANCE}）"
     ]
 

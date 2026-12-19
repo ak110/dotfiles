@@ -40,7 +40,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
 
     async def locate(_context, _local, _previous):
         calls.append(("zeta", "locate"))
-        return "zeta"
+        return (process_loop_remote.RunningPlace("zeta", "user@zeta"),)
 
     async def read(_context, host, operation, args):
         calls.append((host, operation))
@@ -51,7 +51,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
         return {"events": [], "before": None}
 
     context = _context(tmp_path, remote_hosts=["zeta", "alpha"], ssh_runner=ssh)
-    monkeypatch.setattr(process_loop_remote, "supervisor_host", locate)
+    monkeypatch.setattr(process_loop_remote, "running_places", locate)
     monkeypatch.setattr(process_loop_remote, "read", read)
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: context.remote_hosts)
     monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
@@ -69,7 +69,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
     await app.startup()
     try:
         async with asyncio.timeout(4):
-            while not store.get("loop-log").value or any(sample.value is None for sample in store.samples.values()):
+            while not store.get("loop-log", "zeta").value or any(sample.value is None for sample in store.samples.values()):
                 await asyncio.sleep(0.01)
         before = list(calls)
         for host in context.remote_hosts:

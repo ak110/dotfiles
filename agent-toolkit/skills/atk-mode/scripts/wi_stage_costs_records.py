@@ -9,15 +9,18 @@ import collections
 import dataclasses
 import datetime
 import json
+import os
 import pathlib
 import re
 import shlex
+import stat
 from typing import Any
 
 from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._common import session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
+from wi_stage_costs_history import historical_records
 from wi_stage_costs_use import (
     _COMMAND_SPLIT,
     _EXEC_CELL_COMMAND,
@@ -64,6 +67,110 @@ _REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子",
 _WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
 _TABLE_SUFFIX = ".exec-review.tsv"
 _NAME_BOUNDARY = frozenset(" \t\r\n/\\\"'`<>|:*?")
+
+
+type _Layout = dict[pathlib.Path, tuple[int, ...]]
+
+
+def _record_tree(path: pathlib.Path, depth: int, entries: _Layout) -> None:
+    stamp = path.stat()
+    if not stat.S_ISDIR(stamp.st_mode) or not stamp.st_ino:
+        raise ValueError("記録の配置を照合できない")
+    entries[path] = (stamp.st_dev, stamp.st_ino)
+    with os.scandir(path) as children:
+        for child in children:
+            if depth:
+                if child.is_dir():
+                    _record_tree(path / child.name, depth - 1, entries)
+            elif child.name.lower().endswith(session_record_paths.RECORD_SUFFIX):
+                entry = path / child.name
+                current = entry.stat()
+                if not current.st_ino:
+                    raise ValueError("記録の実体を照合できない")
+                entries[entry] = (current.st_dev, current.st_ino, current.st_mode)
+
+
+class _RecordSources:
+    """同じ集計の中だけ記録の所在を共有する。  pyfltr: allow-comment"""
+
+    def __init__(self, codex: pathlib.Path, claude: pathlib.Path, state: pathlib.Path, *, indexed: bool) -> None:
+        self.codex = codex
+        self.claude = claude
+        self._state = state
+        self._index = (
+            session_record_paths.RecordLocator(codex_home=codex, claude_home=claude, state_root=state) if indexed else None
+        )
+        self.table_since: datetime.datetime | None = None
+        self._requested: set[str] = set()
+        self.lanes: set[str] = set()
+        self.orchestrators: set[str] = set()
+        self._codex_ids: set[str] | None = None
+
+    def record_layout(self) -> _Layout | None:
+        """記録の名前と実体を照合する。本文の追記は通常どおり各記録を開いて読む。  pyfltr: allow-comment"""
+        entries: _Layout = {}
+        sessions, archive = session_record_paths.codex_record_roots(self.codex)
+        for path, depth in ((self.claude / "projects", 1), (sessions, 3), (archive, 0)):
+            try:
+                path.stat()
+            except FileNotFoundError:
+                entries[path] = ()
+                continue
+            except OSError:
+                return None
+            try:
+                _record_tree(path, depth, entries)
+            except OSError, ValueError:
+                return None
+        if self._index is not None and self._codex_ids is None:
+            try:
+                self._codex_ids = self._index.index_codex()
+            except OSError:
+                return None
+        return entries
+
+    def same_records(self, before: _Layout, after: _Layout) -> bool:
+        """集計中に別の会話が始まっても、照会した記録の候補が同じなら再集計しない。  pyfltr: allow-comment"""
+        return all(
+            path.stem not in self._requested and session_record_paths.codex_session_id(path) not in self._requested
+            for path, _ in before.items() ^ after.items()
+            if path.suffix == session_record_paths.RECORD_SUFFIX
+        )
+
+    def _could_have_codex(self, session_id: str) -> bool:
+        if self._codex_ids is None:
+            self._codex_ids = {
+                session_record_paths.codex_session_id(path) for path in session_record_paths.codex_rollouts(self.codex)
+            }
+        return session_id in self._codex_ids
+
+    def find(self, session_id: str) -> session_record_paths.SessionRecord | None:
+        self._requested.add(session_id)
+        if self._index is not None and not session_id.startswith("agent-"):
+            try:
+                found = self._index.find(session_id)
+                if found is None:
+                    return None
+                if _can_use_indexed_record(found, session_id) and (
+                    found.engine in {"claude", "codex"} or not self._could_have_codex(session_id)
+                ):
+                    return found
+            except OSError:
+                self._index = None
+        # 曖昧な候補や移動した記録は、実行系と保存先の従来の優先順で確定する。  # pyfltr: allow-comment
+        return session_record_paths.find_session_record(
+            session_id, codex_home=self.codex, claude_home=self.claude, state_root=self._state
+        )
+
+
+def _can_use_indexed_record(found: session_record_paths.SessionRecord, session_id: str) -> bool:
+    if found.engine == "codex":
+        if len(found.paths) != 1:
+            return False
+        name = found.paths[0].name.removeprefix(session_record_paths.CODEX_ROLLOUT_PREFIX)
+        if not name.endswith(f"-{session_id}{session_record_paths.RECORD_SUFFIX}"):
+            return False
+    return all(path.is_file() for path in found.paths)
 
 
 @dataclasses.dataclass
@@ -281,12 +388,8 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
     return events, markers
 
 
-def _record_files(
-    session_id: str, homes: dict[str, pathlib.Path | None]
-) -> tuple[str | None, list[pathlib.Path], list[pathlib.Path]]:
-    found = session_record_paths.find_session_record(
-        session_id, codex_home=homes["codex"], claude_home=homes["claude"], state_root=homes["state"]
-    )
+def _record_files(session_id: str, homes: _RecordSources) -> tuple[str | None, list[pathlib.Path], list[pathlib.Path]]:
+    found = homes.find(session_id)
     if found is None:
         return None, [], []
     paths = list(found.paths)
@@ -404,13 +507,15 @@ def wake_kind(text: str) -> str | None:
 
 
 def _responses(
-    runtime: str, records: list[_Record], *, nested: bool
+    runtime: str, records: list[_Record], *, nested: bool, since: datetime.datetime | None = None
 ) -> list[tuple[session_cost.ResponsePrice, bool, dict[str, float]]]:
     prices = list(session_cost.response_prices(runtime, [record.entry for record in records]))
+    if since is not None and all(price.moment and price.moment < since for price in prices):
+        return [(price, nested, {}) for price in prices]
     return [(price, nested, uses) for price, uses in zip(prices, response_uses(runtime, records, prices), strict=True)]
 
 
-def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:
+def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
     """セッション記録をturnごとに分け、集計に使う値だけを残す。
 
     Codexは`task_started`、Claude Codeは`promptId`の変わり目をturnの開始とし、turnの`user`の発言を残して指示と対応付ける。
@@ -434,10 +539,38 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
             usage.turns.append(_Turn(started_at=_record_timestamp(record)))
         return usage.turns[-1]
 
+    def load(path: pathlib.Path, *, lane: bool = False) -> list[_Record]:
+        if homes.table_since and runtime in {"codex", "claude", "agy"}:
+            history = historical_records(path, runtime, homes.table_since, lane=lane)
+            if history is not None:
+                return history
+        return _load_records(str(path)) or []
+
     for path in paths:
-        records = _load_records(str(path)) or []
-        usage.responses.extend(_responses(runtime, records, nested=False))
+        # 子や別の記録の費用も、親のturnを始めた契機へ割り当てる。  pyfltr: allow-comment
+        if session_id in homes.orchestrators and (subagent_paths or len(paths) > 1):
+            records = _load_records(str(path)) or []
+        else:
+            records = load(path, lane=session_id in homes.lanes)
+        usage.responses.extend(_responses(runtime, records, nested=False, since=homes.table_since))
         if runtime not in {"codex", "claude"}:
+            continue
+        if not homes.table_since or session_id in homes.lanes:
+            for record in records:
+                if ".md" in record.text:
+                    for suffix in re.finditer(r"\.md\b", record.text):
+                        if suffix.start() >= 19 and (match := _WI_NAME.match(record.text, suffix.start() - 19)):
+                            usage.mentions.add(match[1])
+                for _, output in _tool_output(record.entry, runtime):
+                    at = _record_timestamp(record)
+                    events, markers = _lane_events(at, output)
+                    usage.markers.extend(markers)
+                    for event in events:
+                        key = (event["lane"], event["source"])
+                        previous = found.get(key)
+                        if previous is None or (at is not None and (previous["at"] is None or at < previous["at"])):
+                            found[key] = event
+        if homes.table_since and session_id not in homes.orchestrators:
             continue
         usages = (
             {record.line: _codex_normalized_tokens(tokens) for record, tokens in _codex_token_usages(records)}
@@ -470,28 +603,22 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
             if record.line in usages:
                 _count(current(record), usages[record.line], at)
                 usage.points.append((at, usages[record.line]))
-            if ".md" in record.text:
-                usage.mentions.update(_WI_NAME.findall(record.text))
             if _TABLE_SUFFIX in record.text:
                 usage.tables.update(table_names(record.text))
             for call_id, read_input in _read_calls(record, runtime):
-                paths = _read_paths(read_input)
-                if paths & read_inputs:
+                inputs = _read_paths(read_input)
+                if inputs & read_inputs:
                     repeated_calls.add(call_id)
-                read_inputs.update(paths)
-            for call_id, output in _tool_output(record.entry, runtime):
-                if call_id in repeated_calls:
-                    usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
-                events, markers = _lane_events(at, output)
-                usage.markers.extend(markers)
-                for event in events:
-                    key = (event["lane"], event["source"])
-                    previous = found.get(key)
-                    if previous is None or (at is not None and (previous["at"] is None or at < previous["at"])):
-                        found[key] = event
+                read_inputs.update(inputs)
+            if repeated_calls:
+                for call_id, output in _tool_output(record.entry, runtime):
+                    if call_id in repeated_calls:
+                        usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
     for path in subagent_paths:
-        records = _load_records(str(path)) or []
-        usage.responses.extend(_responses("claude", records, nested=True))
+        records = load(path)
+        usage.responses.extend(_responses("claude", records, nested=True, since=homes.table_since))
+        if homes.table_since:
+            continue
         for record, tokens in _latest_claude_usages(records):
             at = _record_timestamp(record)
             if not usage.turns:
@@ -528,7 +655,7 @@ def table_names(text: str) -> set[str]:
     return names
 
 
-def _cached(cache: dict[str, _Usage], session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:
+def _cached(cache: dict[str, _Usage], session_id: str, homes: _RecordSources) -> _Usage:
     if session_id not in cache:
         cache[session_id] = read_usage(session_id, homes)
     return cache[session_id]

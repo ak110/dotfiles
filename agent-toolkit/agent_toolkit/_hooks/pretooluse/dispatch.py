@@ -10,7 +10,7 @@ warn種別のcheckはstdoutの`hookSpecificOutput.additionalContext`へ警告を
 
 AskUserQuestion / ExitPlanMode:
 
-- 確定した事実として登録済みの判断対象を、認可以外の確認区分で尋ねる`AskUserQuestion`の問いを表示の前に遮断 (block)
+- 登録済みの事実を、認可と方針の認識合わせ以外の確認区分で尋ねる`AskUserQuestion`の問いを表示の前に遮断 (block)
 - ユーザーが直接読む質問本文・計画本文の文字化けの警告 (warn)
 - ユーザーが直接読む英語主体の質問本文・計画本文の案内 (warn)
 

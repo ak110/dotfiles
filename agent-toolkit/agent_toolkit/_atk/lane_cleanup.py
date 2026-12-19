@@ -659,6 +659,7 @@ def summarize_resources(
             "display_lane": _lane_records.display_lane(raw) if isinstance(raw.get("lane"), str) else None,
             "repo": rec_repo,
             "base_branch": raw.get("base_branch"),
+            "delegate_sessions": _lane_records.delegate_sessions(alloc["lane_wis"]) if alloc else [],
             "wis_count": len(alloc["lane_wis"]) if alloc is not None else None,
             "processed_count": len(alloc["processed_wis"]) if alloc is not None else None,
             "integration_phase": phase,

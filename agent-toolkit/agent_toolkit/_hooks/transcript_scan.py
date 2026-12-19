@@ -1,7 +1,9 @@
 """Stop系の判定とPreToolUse・PostToolUseが共有する、transcriptのエントリの取得と走査。
 
-記録のファイルは`agent_toolkit._common.transcript`が読み、本モジュールは同じhookプロセスでの解析結果の再利用、
+判定用の記録と待機の末尾署名は`agent_toolkit._common.transcript`が読み、本モジュールは同じhookプロセスでの解析結果の再利用、
 Stop時の書き込み完了の待機、走査範囲（sidechainの扱い）とtool_use・tool_resultの取り出しを担う。
+
+pyfltr: allow-comment
 """
 
 import contextlib
@@ -10,7 +12,6 @@ import dataclasses
 import functools
 import json
 lazy import collections.abc
-lazy import os
 lazy import time
 
 lazy from agent_toolkit._common import transcript as _transcript
@@ -35,8 +36,7 @@ class _StopTranscript:
 
     @functools.cached_property
     def snapshot(self) -> _transcript.TranscriptSnapshot | None:
-        wait_for_end_turn(self.path)
-        return _transcript.read_transcript_snapshot(self.path)
+        return _waited_snapshot(self.path)
 
 
 _STOP_TRANSCRIPT: contextvars.ContextVar[_StopTranscript | None] = contextvars.ContextVar("stop_transcript", default=None)
@@ -84,51 +84,55 @@ def read_transcript_entries_cached(transcript_path: str) -> list[dict]:
         return read_stop_entries(transcript_path)
     if transcript_path in _TRANSCRIPT_ENTRIES_CACHE:
         return _TRANSCRIPT_ENTRIES_CACHE[transcript_path]
-    wait_for_end_turn(transcript_path)
-    entries = _transcript.read_transcript_entries(transcript_path)
+    snapshot = _waited_snapshot(transcript_path)
+    entries = [] if snapshot is None else list(snapshot.entries_by_line.values())
     _TRANSCRIPT_ENTRIES_CACHE.clear()
     _TRANSCRIPT_ENTRIES_CACHE[transcript_path] = entries
     return entries
 
 
-def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> None:
+def _waited_snapshot(path: str) -> _transcript.TranscriptSnapshot | None:
+    snapshot = wait_for_end_turn(path)
+    return snapshot if snapshot is not None else _transcript.read_transcript_snapshot(path)
+
+
+def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcript.TranscriptSnapshot | None:
     """Stop hook起動とClaude Code側transcriptフラッシュとのレース状態に対処する。
 
     Claude Codeはassistant最終メッセージのtranscript書き込みとStop hook起動が
     並行することがあり、hookが読んだ時点で最終assistantエントリが未到着の場合がある。
     末尾走査で最新assistantエントリ（非sidechain）の`stop_reason`が`end_turn`であれば
-    フラッシュ完了とみなして即時戻る。未到着なら短時間ポーリングし、`timeout`経過で終了する。
+    フラッシュ完了とみなして即時戻る。未到着なら短時間ポーリングし、`timeout`経過で終了する。終了時に比較した最新の解析結果を返す。
     1回の呼び出しの中では記録のファイル識別、サイズ、更新時刻と末尾`_TAIL_BYTES`バイトの内容を観測し、
     前回のpollから変わっていない間は全量の読取・デコード・行分割を省いて直前の判定（未到着）を使い続ける。
     追記、置換と縮小はファイルの観測値で、更新時刻の分解能の内側で起きた同サイズの更新は末尾の内容で検出する。
+
+    pyfltr: allow-comment
     """
     deadline = time.monotonic() + timeout
     poll = 0.05
-    observed: tuple[object, ...] | None = None
+    observed: tuple[tuple[int, int, int, int, int], bytes] | None = None
+    snapshot: _transcript.TranscriptSnapshot | None = None
     while True:
         try:
-            metadata = os.stat(transcript_path)
+            signature = _transcript.read_transcript_tail_signature(transcript_path, max_bytes=_TAIL_BYTES)
         except OSError, ValueError:
-            return
-        tail = _transcript.read_transcript_bytes(transcript_path, offset=max(0, metadata.st_size - _TAIL_BYTES))
-        signature = (
-            metadata.st_dev,
-            metadata.st_ino,
-            metadata.st_size,
-            metadata.st_mtime_ns,
-            metadata.st_ctime_ns,
-            tail,
-        )
-        if signature != observed:
+            return None
+        if signature is None or signature != observed:
             observed = signature
-            lines = _transcript.read_transcript_lines(transcript_path)
-            if lines is None:
-                return
-            if _latest_assistant_ended(lines):
-                return
+            snapshot = _transcript.read_transcript_snapshot(transcript_path)
+            if snapshot is None:
+                return None
+            if _latest_assistant_ended(snapshot.lines):
+                break
         if time.monotonic() >= deadline:
-            return
+            break
         time.sleep(poll)
+    with contextlib.suppress(OSError, ValueError):
+        final_signature = _transcript.read_transcript_tail_signature(transcript_path, max_bytes=_TAIL_BYTES)
+        if final_signature is not None and final_signature == observed:
+            return snapshot
+    return None
 
 
 def _latest_assistant_ended(lines: list[str]) -> bool:

@@ -1,7 +1,7 @@
 """レーンの候補が統合の前に要る検証を続けて実行する。  pyfltr: allow-comment
 
 `atk run-script lane-run`が、レビューの前と、統合先を取り込んだ後に呼ぶ（`pyproject.toml`の`[tool.agent-toolkit.lane-run]`）。
-範囲試験は候補HEADの成功記録があれば省き、範囲を選べない時は候補のCI全体で代える。
+Pythonファイルか役割文書を変えた候補は、CI全体の成功記録が無い時に候補のCIを通す。
 """
 
 import argparse
@@ -9,7 +9,6 @@ import pathlib
 import sys
 
 import ci_candidate
-import lane_pytest_impact
 import pyfltr_precommit
 import verification_records
 from agent_toolkit import wait_ci
@@ -43,11 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     if code := pyfltr_precommit.main(["--review-static", base]):
         return 1 if code == _RETRY_CI else code
     if verification_records.head_without_impact_record(root, base) is not None:
-        code = lane_pytest_impact.main([])
-        if code == lane_pytest_impact.FULL_RUN_EXIT:
-            return _candidate_ci([base])
-        if code:
-            return 1 if code == _RETRY_CI else code
+        return _candidate_ci([base])
     return _candidate_ci(["--required-only", base])
 
 

@@ -11,7 +11,7 @@ from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, uniqu
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
-lazy from agent_toolkit._atk.wi import attachments
+lazy from agent_toolkit._atk.wi import attachments, lease
 lazy from agent_toolkit._atk.wi import entries as _wi_entries
 lazy from agent_toolkit._atk.wi import filenames as _wi_filenames
 lazy from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -344,6 +344,7 @@ def edit_entry(
             finalized_content["content"] = content
         if previous == content:
             return False
+        lease.check_expired_owner(private_notes, filename)
         previous_type = _wi_entries.entry_type_of(path, previous)
         new_type = parse_type(content)
         if new_type != previous_type:

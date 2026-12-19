@@ -380,3 +380,45 @@ def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pat
     assert "失敗 " not in line_after
     assert "最後の理由:" not in line_after
     assert "最後の成功 なし" not in line_after
+
+
+@pytest.mark.parametrize("decision", ["none", "message", "publication", "pending", "available"])
+def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkeypatch, decision):
+    supervisor, orchestrator = _started(tmp_path, ops)
+    st = supervisor.state
+    interval = supervisor_records.AUDIT_INTERVAL_SECONDS
+    st.audit_started_at = NOW + 1
+    st.last_wake_at = st.last_periodic_at = NOW + 20
+    if decision in {"message", "publication"}:
+        st.pending.append({"id": "m", "periodic": "publication"} if decision == "publication" else {"id": "m"})
+        attempt = supervisor_records.WakeAttempt(
+            session=orchestrator,
+            items=["m"],
+            at=NOW + 10,
+            periodic={},
+            rotation=None,
+            cutoff=None,
+            load_seen={},
+            token_notice=False,
+        )
+        supervisor._accept_wake(attempt)  # noqa: SLF001
+    if decision == "pending":
+        st.pending.append({"id": "undelivered"})
+    monkeypatch.setattr(supervisor_audit, "_execution_exhausted", lambda _: decision != "available")
+    monkeypatch.setattr(supervisor, "_due_jobs", lambda _: [])
+    supervisor._audit(NOW + interval + 1)  # noqa: SLF001
+    if decision == "none":
+        assert not _audits(ops)
+        supervisor._audit(NOW + 2 * interval + 1)  # noqa: SLF001
+    assert _audits(ops) == ["audit:0"]
+
+
+@pytest.mark.parametrize("reset,payg,expected", [(None, False, False), (NOW + 60, False, True), (NOW + 60, True, False)])
+def test_execution_exhaustion_requires_evidence_for_every_candidate(monkeypatch, reset, payg, expected):
+    candidates = [("claude", "opus", "medium"), ("codex", "gpt", "medium")]
+    monkeypatch.setattr(supervisor_audit.config, "parse_unresolved_model_candidates", lambda *a, **kw: candidates)
+    monkeypatch.setattr(supervisor_audit.config_resolution, "connection_order", lambda *_: ("subscription",))
+    monkeypatch.setattr(supervisor_audit.unavailable_candidates, "load_unavailable_candidates", lambda *a, **kw: {})
+    monkeypatch.setattr(supervisor_audit.supervisor_limits, "observed_reset", lambda e, _: NOW + 60 if e == "codex" else reset)
+    monkeypatch.setattr(payg_launch, "available", lambda *_: payg)
+    assert supervisor_audit._execution_exhausted(NOW) is expected  # noqa: SLF001

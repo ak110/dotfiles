@@ -9,6 +9,7 @@ import pathlib
 import re
 
 from agent_toolkit._common import prevention_kinds
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 
 
 def canonical_h2_name(text: str) -> str:
@@ -42,7 +43,7 @@ PLAN_H2_CURRENT_PROGRESS: str = "進捗ログ"
 
 REQUEST_H2_REQUEST: str = "反映内容と反映先"
 REQUEST_H2_CAUSE: str = "原因分析"
-REQUEST_H2_QUOTATION: str = "ユーザー指摘の逐語引用"
+REQUEST_H2_QUOTATION: str = QUOTATION_HEADING
 REQUEST_H2_ORDER: tuple[str, ...] = (
     REQUEST_H2_REQUEST,
     REQUEST_H2_CAUSE,
@@ -424,7 +425,7 @@ _PREVENTION_NOT_ADOPTED_WORDS = "・".join(f"`{kind}`" for kind in prevention_ki
 CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
     "期待": "起きるはずだったことと、その期待が正しく必要である根拠。見直した場合はその結果",
     "原因": "`<結果の語>・<原因の語>。`で始め、起こしたものと観測の所在を書く。推測は推測と書く",
-    "構造": "同じ種類の不具合を生む構造と観測の所在、検出を遅らせた仕組み。それぞれなければないと判断した根拠",
+    "構造": "今あるもののうち、なくせば起きなかったものと観測の所在、検出を遅らせた仕組み。それぞれなければないと判断した根拠",
     "対策": "なくす・単純にする・直す・足すのどれかとその結果。比較して採った理由。または行わない理由",
     "回帰防止": "用いた試験・検査と修正前後の結果。または行わない理由",
     "類似見直し": "各母集団の検索式と件数、該当箇所ごとの処置結果。または行わない理由",

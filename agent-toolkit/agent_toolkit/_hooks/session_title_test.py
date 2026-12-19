@@ -187,7 +187,7 @@ def test_user_typed_entry_starts_autonomous_work(capsys):
     assert "add_awi_skill_invoked" not in state
 
 
-@pytest.mark.parametrize("arguments", ["add-awi-by-user https://example.com/a", "process-wi all-repos"])
+@pytest.mark.parametrize("arguments", ["add-awi-by-user https://example.com/a", "process-wi all-repos", "process-loop"])
 @pytest.mark.parametrize("skill", ["agent-toolkit:atk-mode", "atk-mode"])
 def test_agent_invoked_entry_grants_no_state(skill, arguments, capsys):
     session = f"entry-agent-{skill}-{arguments.split()[0]}"

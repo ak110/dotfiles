@@ -17,13 +17,14 @@ NOTICES = {
     "operations": ("サービスのログ点検", "候補を既存WIと照合して起票か追記をし、失敗した観測元を確かめる"),
     "glatasks": (
         "GLATasksのタスク取り込み",
-        "未着手タスクは1回の委譲でまとめて方針確認付きAWIへ登録してタスク状態を更新し、連携の失敗は再連携を求める",
+        "process-loop-upkeepの「GLATasksのタスク取り込み」に従い、未完了のタスクの方針をまとめてUWIで確かめ、認証の失敗は再連携を求める",
     ),
     "followup": ("追従一覧の確認", "読み取りの失敗を解消する"),
     "efficiency": ("efficiency（効率の点検）", "枯渇・費用・採用の内訳・見送りを調べ、最大の要因を直すAWIを優先する"),
     "queue": (
         "キューの再判定",
-        "atk wi process-loop candidates --pullで全候補を取り直し、先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う",
+        "atk wi process-loop candidates --pullで全候補を取り直し、"
+        "空きと未割当があればprocess-wi-selectionの「レーン分けと配分」に従い同じturnで割り当てを決める",
     ),
 }
 

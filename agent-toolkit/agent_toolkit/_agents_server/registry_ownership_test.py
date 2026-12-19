@@ -394,8 +394,8 @@ async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once
 
         await complete("待機中: child")
         await manager._advance_child_session_wait(parent)
-        await parent.drain_registration()
-        writer.flush()
+        # CLIへ現在の状態を渡すため、予約済みの保存と同じ排他で投影を書き込む。  pyfltr: allow-comment
+        await writer.flush_async()
         with pytest.raises(SystemExit) as waiting:
             atk.main(["agents", "wait", "--root-session-id", "root-session"])
         assert waiting.value.code == 3
@@ -405,8 +405,7 @@ async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once
         assert sum(method == "turn/start" for method, _params in client.requests) == 2
         final_message = "状態: completed\n結果: 残作業を完了した結果"
         await complete(final_message)
-        await parent.drain_registration()
-        writer.flush()
+        await writer.flush_async()
         with pytest.raises(SystemExit) as collected:
             atk.main(["agents", "wait", "--root-session-id", "root-session"])
         assert collected.value.code == 0

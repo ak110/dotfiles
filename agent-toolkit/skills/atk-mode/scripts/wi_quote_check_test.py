@@ -7,6 +7,7 @@ import re
 
 import pytest
 from agent_toolkit._atk import run_script
+from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
 
 _UTTERANCE = "検索画面の表示を直して。 最近の記録も調べて。手順を簡潔にして。"
 _POSITION = re.compile(r"^逐語引用 text\[(\d+)\] 文字(\d+)-(\d+): (.+)$")
@@ -16,7 +17,7 @@ def _body(*fences: str) -> str:
     blocks = "\n\n".join(f"```text\n{fence}\n```" for fence in fences)
     return (
         "---\ntype: awi\nsource: agent\n---\n\n# 題\n\n## 完成条件\n\n- 条件\n\n"
-        f"## ユーザー指摘の逐語引用\n\n出所: 会話\n\n{blocks}\n\n回答済み: 問いには回答済みである。\n"
+        f"## ユーザー発言の逐語引用\n\n出所: 会話\n\n{blocks}\n\n回答済み: 問いには回答済みである。\n"
     )
 
 
@@ -63,14 +64,15 @@ def _spec(tmp_path: pathlib.Path, *selections: dict[str, object]) -> pathlib.Pat
     return path
 
 
+@pytest.mark.parametrize("heading", [QUOTATION_HEADING, FORMER_QUOTATION_HEADING])
 def test_normal_success_reports_locations_without_reprinting_quote(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], heading: str
 ) -> None:
     quote = "同じ逐語引用を毎回再出力する工程を整理して。"
     source = tmp_path / "source.txt"
     source.write_text(quote, encoding="utf-8")
     body = tmp_path / "draft.md"
-    body.write_text(_body(quote), encoding="utf-8")
+    body.write_text(_body(quote).replace(QUOTATION_HEADING, heading), encoding="utf-8")
     before = body.read_bytes()
     assert _run(body, source, detail=False) == 0
     normal = capsys.readouterr()
@@ -96,7 +98,7 @@ def test_public_import_uses_saved_source_and_checks_result(tmp_path: pathlib.Pat
     assert _run(body, import_spec=spec) == 0
     output = capsys.readouterr().out
     after = body.read_text(encoding="utf-8")
-    assert after.partition("## ユーザー指摘の逐語引用")[0] == before.partition("## ユーザー指摘の逐語引用")[0]
+    assert after.partition("## ユーザー発言の逐語引用")[0] == before.partition("## ユーザー発言の逐語引用")[0]
     assert after.partition("## 次の節")[2] == before.partition("## 次の節")[2]
     assert f"record={event['record']} line={event['line']}" in after
     assert str(events) not in after
@@ -258,7 +260,7 @@ def test_import_preserves_verbatim_line_endings_and_draft_bytes(
     events = tmp_path / "events.jsonl"
     events.write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
     body = tmp_path / "body.md"
-    prefix = b"\xef\xbb\xbf" + "# 題\r\n\r\n## ユーザー指摘の逐語引用\r\n".encode()
+    prefix = b"\xef\xbb\xbf" + "# 題\r\n\r\n## ユーザー発言の逐語引用\r\n".encode()
     suffix = "## 次の節\r\n保持する。\r\n".encode()
     body.write_bytes(prefix + "\r\n旧引用\r\n\r\n".encode() + suffix)
     spec = _spec(tmp_path, {"source": str(events), "record": event["record"], "line": event["line"]})

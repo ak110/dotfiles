@@ -47,11 +47,11 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
 
 
 def _gemini_key_configured() -> bool:
-    """agyの従量課金用キーが設定されているかを返す。読めない時は設定ありとみなし、欄を省かない。 pyfltr: allow-comment"""
+    """agyの従量課金用キーが設定されているかを返す。読めない時は使用額0と断定しない。 pyfltr: allow-comment"""
     try:
         return bool(config.resolve_mutable_setting("gemini_payg_api_key"))
     except OSError, ValueError:
-        return True
+        return False
 
 
 def _payg_remote_hosts() -> tuple[str, ...] | None:
@@ -236,10 +236,12 @@ def register_usage_routes(app: quart.Quart) -> None:
         display["remote_usage"] = {host: cached_remote(host) for host in hosts or ()}
         display["antigravity"] = cached_antigravity()
         remote_budgets = {}
+        week = payg_budget.week_start_jst()
         for host in hosts or ():
             entry = store.get("settings", host)
             settings = entry.value or {}
             remote_budgets[host] = {
+                "week_start": week.isoformat(),
                 "payg_budget": settings.get("payg_budget", {}),
                 "fetched_at": settings.get("fetched_at"),
                 "pending": entry.value is None
@@ -250,7 +252,7 @@ def register_usage_routes(app: quart.Quart) -> None:
             }
         display["remote_budgets"] = remote_budgets
         snapshot = dict(store.get("budget").value or {})
-        week_start = payg_budget.week_start_jst().timestamp()
+        week_start = week.timestamp()
         if snapshot.get("budget_observed_at") and all(at < week_start for at in snapshot["budget_observed_at"].values()):
             snapshot.pop("budgets", None)
         rate = store.get("rate").value or {}

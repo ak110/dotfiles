@@ -68,37 +68,6 @@ def _edit_call(tool_use_id: str = "e1") -> list[dict]:
     ]
 
 
-def _review_start(tool_use_id: str = "r1", review_session_id: str = "rev-1") -> list[dict]:
-    return [
-        {
-            "type": "assistant",
-            "message": {
-                "content": [
-                    {
-                        "type": "tool_use",
-                        "name": "mcp__plugin_agent-toolkit_agents_server__start",
-                        "id": tool_use_id,
-                        "input": {"mode": "task", "subagent_md_path": "recurrence-review"},
-                    }
-                ]
-            },
-        },
-        {
-            "type": "user",
-            "message": {
-                "content": [
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": tool_use_id,
-                        "is_error": False,
-                        "content": [{"type": "text", "text": json.dumps({"session_id": review_session_id})}],
-                    }
-                ]
-            },
-        },
-    ]
-
-
 def _write(
     path: pathlib.Path,
     *,
@@ -220,7 +189,7 @@ def test_warning_after_large_record(tmp_path: pathlib.Path) -> None:
     assert _warns(path, "以上です。")
 
 
-def test_unstarted_review_guides_review_first_and_skips_proposal_turn(tmp_path: pathlib.Path) -> None:
+def test_proposal_turn_is_skipped_and_changed_turn_is_guided(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "transcript.jsonl"
     _write(path, changed=False)
     assert not _warns(path, "方針案です。この方向で進めてよいでしょうか。")
@@ -228,8 +197,7 @@ def test_unstarted_review_guides_review_first_and_skips_proposal_turn(tmp_path: 
     _write(path, changed=True)
     decision, body = correction_prevention_advisor.evaluate(_payload(path, "直しました。"))
     assert decision == "notify"
-    assert "recurrence-review.parent.md" in body
-    assert "合格前の応答や待機の伝言には書かない" in body
+    assert "報告に含めてください" in body
     assert "handle-rule-failure" in body
 
 
@@ -245,60 +213,20 @@ def test_correction_persists_across_approval_turn_until_mutation(tmp_path: pathl
     path.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
     decision, body = correction_prevention_advisor.evaluate(_payload(path, "変更しました。"))
     assert decision == "notify"
-    assert "recurrence-review.parent.md" in body
 
 
-def test_review_started_suppresses_while_pending_and_uses_original_fix_after(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_waiting_turn_is_not_warned_until_the_wait_ends(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from agent_toolkit._hooks import agents_server_observations
 
     pending = ["rev-1"]
     monkeypatch.setattr(agents_server_observations, "pending_session_ids", lambda *_a, **_kw: list(pending))
 
     path = tmp_path / "transcript.jsonl"
-    _write(path, extra=_review_start())
-    assert not _warns(path, "検収の結果を待ちます。")
+    _write(path)
+    assert not _warns(path, "担当の結果を待ちます。")
 
     pending.clear()
     decision, body = correction_prevention_advisor.evaluate(_payload(path, "修正を完了しました。"))
     assert decision == "notify"
-    assert "recurrence-review.parent.md" not in body
     assert "報告に含めてください" in body
     assert "handle-rule-failure" in body
-
-
-def test_send_message_to_existing_review_session_counts_as_review(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "transcript.jsonl"
-    entries = [
-        {"type": "user", "origin": {"kind": "human"}, "uuid": "h1", "message": {"content": _UTTERANCE}},
-        _assistant_text("発話の理解: 指摘1。\n分類: 是正"),
-        *_edit_call("e1"),
-        *_review_start("r1", "rev-1"),
-        _assistant_text("直しました。\n再発防止: 自動検出: 試験を追加した"),
-        {"type": "user", "origin": {"kind": "human"}, "uuid": "h2", "message": {"content": "別の指摘です"}},
-        _assistant_text("発話の理解: 指摘2。\n分類: 是正"),
-        *_edit_call("e2"),
-        {
-            "type": "assistant",
-            "message": {
-                "content": [
-                    {
-                        "type": "tool_use",
-                        "name": "mcp__plugin_agent-toolkit_agents_server__send_message",
-                        "id": "sm1",
-                        "input": {"session_id": "rev-1", "message": "追加の検収をお願いします"},
-                    }
-                ]
-            },
-        },
-        {
-            "type": "user",
-            "message": {"content": [{"type": "tool_result", "tool_use_id": "sm1", "is_error": False, "content": "ok"}]},
-        },
-    ]
-    path.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
-    decision, body = correction_prevention_advisor.evaluate(_payload(path, "修正を完了しました。"))
-    assert decision == "notify"
-    assert "recurrence-review.parent.md" not in body
-    assert "報告に含めてください" in body

@@ -48,7 +48,7 @@ def test_subscription_launch_does_not_reserve(spending: payg_spending.Spending) 
 def test_payg_launch_reserves_then_releases_or_settles(
     spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch, launched: bool
 ) -> None:
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 7): 2.0})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 2.0})
     connection = claude_connection.Connection("payg", "payg.env")
     turn = run_skill_execution._open_payg_turn("claude", "claude-opus-5-5", connection, None, "orchestrator-session")
     assert turn is not None

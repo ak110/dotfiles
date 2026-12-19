@@ -1,6 +1,6 @@
 """AWI本文の逐語引用が出所の原文と一致するかを確かめ、要求単位ごとの引用位置を出力する。
 
-`## ユーザー指摘の逐語引用`にある言語指定`text`のフェンスを出現順に`text[1]`、`text[2]`と番号付けし、
+`## ユーザー発言の逐語引用`にある言語指定`text`のフェンスを出現順に`text[1]`、`text[2]`と番号付けし、
 各フェンスの内容が出所のいずれかの原文の部分文字列であるかを判定する。
 フェンスが確認回答の記録（行頭`回答: `か`自由記述: `の行を持つ書式）の場合は、ユーザーの値である回答・自由記述と
 記録より前の地の文だけを原文と比べ、エージェントが書いた質問と選択肢は比べない。
@@ -38,8 +38,8 @@ import pydantic
 from agent_toolkit._common import atomic_file, requirement_units
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING, current_heading
 
-QUOTE_HEADING = "## ユーザー指摘の逐語引用"
 ANSWER_LABELS = ("質問: ", "選択肢: ", "回答: ", "自由記述: ")
 
 USER_ANSWER_LABELS = ("回答: ", "自由記述: ")
@@ -209,9 +209,13 @@ def import_selections(
 def _quote_section(body: str) -> tuple[int, int]:
     lines = body.splitlines(keepends=True)
     inside = {index for first, last, _ in requirement_units.fenced_blocks(lines) for index in range(first, last + 1)}
-    starts = [index for index, line in enumerate(lines) if index not in inside and line.rstrip() == QUOTE_HEADING]
+    starts = [
+        index
+        for index, line in enumerate(lines)
+        if index not in inside and line.startswith("## ") and current_heading(line[3:].rstrip()) == QUOTATION_HEADING
+    ]
     if len(starts) != 1:
-        raise InputError(f"本文に『{QUOTE_HEADING.removeprefix('## ')}』の見出しが{len(starts)}件あります（1件が必要です）")
+        raise InputError(f"本文に『{QUOTATION_HEADING}』の見出しが{len(starts)}件あります（1件が必要です）")
     start = starts[0] + 1
     end = next(
         (index for index in range(start, len(lines)) if index not in inside and lines[index].startswith("## ")), len(lines)
@@ -364,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--detail", action="store_true", help="要求単位の位置に原文も表示する")
     parser.add_argument(
-        "body", type=pathlib.Path, metavar="PATH", help="`## ユーザー指摘の逐語引用`を持つWI本文ファイルの絶対パス"
+        "body", type=pathlib.Path, metavar="PATH", help=f"`## {QUOTATION_HEADING}`を持つWI本文ファイルの絶対パス"
     )
     parser.add_argument(
         "--source",

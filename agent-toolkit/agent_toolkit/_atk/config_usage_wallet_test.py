@@ -35,6 +35,7 @@ def test_usage_explains_pending_reservation_without_settling_it(
     monkeypatch.setattr(spending, "settle", lambda: pytest.fail("表示から精算を呼んだ"))
     assert _main(tmp_path, "config", "usage") == 0
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 従量課金 週次予算"))
+    assert "日曜0:00 JST起点" in line
     assert "仮計上=$4.00" in line and "新しい起動に使える額=$13.00" in line, line
     assert "終了済みの未精算分" in line and "精算前の参考額" in line, line
     assert spending.reserved_usd("claude", "shared") == 4.0

@@ -222,6 +222,7 @@ async def test_start_and_resume_pass_the_same_stable_plugin_root_to_all_launch_k
     plugin_root = plugin_roots.resolve_stable_plugin_root(source)
     shutil.rmtree(source)
     monkeypatch.setattr(plugin_roots, "SERVER_PLUGIN_ROOT", plugin_root)
+    monkeypatch.setenv("PATH", "/user/tools")
     monkeypatch.setattr(windows_powershell, "can_run_script", lambda script: script.is_file())
     cli_instructions = plugin_environment.cli_instructions
     monkeypatch.setattr(plugin_environment, "cli_instructions", lambda root: cli_instructions(root, windows=windows))

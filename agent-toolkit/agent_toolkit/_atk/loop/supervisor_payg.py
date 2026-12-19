@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from agent_toolkit._atk import payg_launch
+from agent_toolkit._atk.loop import supervisor_budget
 from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import FAILURE_WINDOW_SECONDS, SessionInfo, State
 from agent_toolkit._common import quota_failure
@@ -86,12 +87,14 @@ def usable(state: State, now: float, model_type: str = "orchestrate") -> list[st
     return sorted(
         engine
         for engine, until in state.rejected_engines.items()
-        if until > now and state.rejected_payg.get(engine, 0.0) <= now and _available(engine, model_type)
+        if until > now and state.rejected_payg.get(engine, 0.0) <= now and available(engine, model_type)
     )
 
 
-def _available(engine: str, model_type: str) -> bool:
+def available(engine: str, model_type: str) -> bool:
     try:
-        return payg_launch.available(engine, model_type)
+        if not payg_launch.available(engine, model_type):
+            return False
+        return engine != "claude" or model_type != "orchestrate" or supervisor_budget.proposal() is None
     except OSError, ValueError:
         return False

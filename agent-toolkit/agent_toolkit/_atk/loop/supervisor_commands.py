@@ -103,6 +103,8 @@ class Commands:
             atomic_write(body, result.text)
             st.pending.append({"id": ident, "periodic": key, "body": str(body)} | ({"urgent": True} if result.urgent else {}))
         if key == "queue":
+            if result.handoff and not merge_check_only and result.queue_counts is not None:
+                st.pending[-1].update(queue_counts=result.queue_counts, previous=st.delivered_queue.get("queue"))
             st.merge_wait = (
                 None
                 if result.merge_wait is None
@@ -114,5 +116,7 @@ class Commands:
                 body.parent.mkdir(exist_ok=True)
                 atomic_write(body, notice)
                 st.pending.append({"id": ident, "body": str(body), "urgent": True, "merge_wait": True})
+                if result.queue_counts is not None:
+                    st.pending[-1].update(queue_counts=result.queue_counts, previous=st.delivered_queue.get("merge_wait"))
         del st.periodic_runs[key]
         self._save()

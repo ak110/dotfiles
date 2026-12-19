@@ -9,10 +9,6 @@
   直近のユーザー発話の後に`agent-basics:bugfix`の起動を観測しないまま次のツールを呼ぶか、ターンを終えると案内する。
   Codexは応答本文をStopの`last_assistant_message`でしか受け取れず、Stopの非遮断の通知をモデルへ返す経路がないため対象外とする
   （`docs/development/internals-session-state-operation-skills.md`）。
-- 再発防止の検収（Claude Codeのメインだけ）: 是正に分類した直近のユーザー発話の後、`send_to_user`で完了報告を届けたか、
-  最終応答に`再発防止:`の行があり、
-  同じ発話の後に役割`recurrence-review`の起動（agents_serverの`start`・`start_submit`か`atk agents start`）を
-  セッション記録に観測できないときに、ターンの終わりで案内する。
 - AWIの起草: 作業`add-awi-by-user`の起動の後に`agent-toolkit:intake-request`の起動を観測しないまま
   `atk wi add`（`--dry-run`を含む）を実行するときに案内する。
 - 公開（対話のメインだけ）: `agent-toolkit:publish-changes`の起動を観測しないままBashで`git push`を実行する
@@ -31,17 +27,13 @@ import json
 import os
 import pathlib
 import re
-from typing import TYPE_CHECKING, NamedTuple
-
-if TYPE_CHECKING:
-    from agent_toolkit._hooks.notice import NoticeText
+from typing import NamedTuple
 
 lazy from agent_toolkit._atk.run_skill_state import RUN_ID_ENV
 lazy from agent_toolkit._common import full_reads, git_invocation
-lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects
 lazy from agent_toolkit._common.claude_turn import human_prompt_text
-lazy from agent_toolkit._common.completion_exit import delivered_messages, has_delivered_result
+lazy from agent_toolkit._common.completion_exit import delivered_messages
 lazy from agent_toolkit._common.correction_evidence import _reverse_lines, classified, latest_turn, unquoted_lines
 lazy from agent_toolkit._common.prevention_kinds import states_summary
 lazy from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
@@ -55,7 +47,6 @@ lazy from agent_toolkit._hooks.notice_text import (
     CORRECTION_BUGFIX_NOT_STARTED,
     CORRECTION_CLASSIFICATION_MISSING,
     INTAKE_REQUEST_NOT_STARTED,
-    RECURRENCE_REVIEW_NOT_STARTED,
 )
 lazy from agent_toolkit._hooks.pretooluse import intake_edit, operation_skills
 lazy from agent_toolkit._hooks.transcript_scan import read_correction_turn
@@ -63,18 +54,12 @@ lazy from agent_toolkit._hooks.transcript_scan import read_correction_turn
 CORRECTION_SOURCE = "bugfix-correction"
 _CLASSIFICATION_SOURCE = "correction-classification-missing"
 FETCH_SOURCES_SOURCE = "fetch-sources-x-post"
-RECURRENCE_SOURCE = "recurrence-review"
 INTAKE_SOURCE = "intake-request-launch"
 PUBLISH_SOURCE = "publish-changes-launch"
 _STATE_KEY = "skill_launch_notices"
 _WORK = "add-awi-by-user"
 _SKILL_ENTRY_NAMES = frozenset({"SKILL.md", "antigravity-full-instructions.md"})
-_RECURRENCE_ROLE = "recurrence-review"
-_RECURRENCE_LINE = re.compile(r"^\s*(?:[-*] )?再発防止[：:][ \t]*\S")
 _PREVENTION_LABEL = re.compile(r"^\s*(?:[-*+][ \t]+|[0-9]+[.)][ \t]+)?[*_]*再発防止[*_]*[ \t]*[:：]")
-_CLI_START = re.compile(r"\bagents\s+start(?:-submit)?\b")
-_CLI_SEND = re.compile(r"\bagents\s+send[-_]message\b")
-_SESSION_ID_TEXT = re.compile(r"""(?:["']?session_id["']?\s*[:=]\s*["']?)([0-9a-zA-Z_-]+)""")
 _MUTATION_TOOLS = frozenset({"Edit", "Write", "NotebookEdit", "MultiEdit"})
 _WI_MUTATION_SUBCOMMANDS = frozenset(
     {"add", "edit", "adopt", "reject", "rm", "set-dependencies", "return-to-inbox", "commit", "hold", "answer"}
@@ -86,7 +71,6 @@ class CorrectionSpan(NamedTuple):
     human_id: str
     entries: list[dict]
     current_entries: list[dict]
-    review_started: bool
     has_mutation: bool
 
 
@@ -236,95 +220,6 @@ def correction_notices(payload: dict, tool_name: str, tool_input: dict, session_
     return [part for part in texts if part]
 
 
-def _starts_recurrence_review(name: object, args: object) -> bool:
-    if not isinstance(name, str) or not isinstance(args, dict):
-        return False
-    if name in ATK_SHELL_TOOLS:
-        command = args.get("command")
-        return isinstance(command, str) and _RECURRENCE_ROLE in command and _CLI_START.search(command) is not None
-    if not any(name in (namespace + "start", namespace + "start_submit") for namespace in MCP_NAMESPACES):
-        return False
-    arguments = args.get("arguments") if name.endswith("__start_submit") else args
-    role = arguments.get("subagent_md_path") if isinstance(arguments, dict) else None
-    return isinstance(role, str) and _RECURRENCE_ROLE in role
-
-
-def _sends_to_recurrence_review(name: object, args: object, review_sessions: set[str]) -> bool:
-    if not review_sessions or not isinstance(name, str) or not isinstance(args, dict):
-        return False
-    if name in ATK_SHELL_TOOLS:
-        command = args.get("command")
-        return (
-            isinstance(command, str)
-            and _CLI_SEND.search(command) is not None
-            and any(sid in command for sid in review_sessions)
-        )
-    if not any(name == namespace + "send_message" for namespace in MCP_NAMESPACES):
-        return False
-    sid = args.get("session_id")
-    return isinstance(sid, str) and sid in review_sessions
-
-
-def _extract_session_id_from_content(content: object) -> str | None:
-    texts: list[str] = []
-    if isinstance(content, str):
-        texts.append(content)
-    elif isinstance(content, list):
-        texts.extend(block["text"] for block in content if isinstance(block, dict) and isinstance(block.get("text"), str))
-    for text in texts:
-        try:
-            parsed = json.loads(text)
-        except ValueError:
-            parsed = None
-        if isinstance(parsed, dict):
-            sid = parsed.get("session_id")
-            if isinstance(sid, str) and sid:
-                return sid
-            inner = parsed.get("result")
-            if isinstance(inner, dict) and isinstance(inner.get("session_id"), str) and inner["session_id"]:
-                return inner["session_id"]
-        if match := _SESSION_ID_TEXT.search(text):
-            return match.group(1)
-    return None
-
-
-def _collect_review_sessions(turns: list[tuple[str, list[dict]]]) -> set[str]:
-    start_ids: set[str] = set()
-    sessions: set[str] = set()
-    for _, entries in reversed(turns):
-        for entry in entries:
-            message = entry.get("message")
-            content = message.get("content") if isinstance(message, dict) else None
-            for block in content if isinstance(content, list) else ():
-                if not isinstance(block, dict):
-                    continue
-                btype = block.get("type")
-                if btype == "tool_use" and _starts_recurrence_review(block.get("name"), block.get("input")):
-                    tid = block.get("id")
-                    if isinstance(tid, str) and tid:
-                        start_ids.add(tid)
-                elif (
-                    btype == "tool_result"
-                    and block.get("tool_use_id") in start_ids
-                    and (sid := _extract_session_id_from_content(block.get("content")))
-                ):
-                    sessions.add(sid)
-    return sessions
-
-
-def _has_review_activity(entries: list[dict], review_sessions: set[str]) -> bool:
-    for entry in entries:
-        message = entry.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        for block in content if isinstance(content, list) else ():
-            if not isinstance(block, dict) or block.get("type") != "tool_use":
-                continue
-            name, args = block.get("name"), block.get("input")
-            if _starts_recurrence_review(name, args) or _sends_to_recurrence_review(name, args, review_sessions):
-                return True
-    return False
-
-
 def _is_mutation_tool(name: object, args: object) -> bool:
     if not isinstance(name, str) or not isinstance(args, dict):
         return False
@@ -432,10 +327,9 @@ def active_correction_span(path: str, last_message: object = None) -> Correction
     human_id = turns[corr_idx][0]
     if not human_id:
         return None
-    review_sessions = _collect_review_sessions(turns)
     span_turns = list(reversed(turns[: corr_idx + 1]))
     prior_entries = [entry for _, ents in span_turns[:-1] for entry in ents]
-    if corr_idx > 0 and _has_review_activity(prior_entries, review_sessions) and _entries_have_valid_prevention(prior_entries):
+    if corr_idx > 0 and _entries_have_valid_prevention(prior_entries):
         return None
     span_entries = [entry for _, ents in span_turns for entry in ents]
     current_entries = turns[0][1]
@@ -443,45 +337,7 @@ def active_correction_span(path: str, last_message: object = None) -> Correction
         human_id=human_id,
         entries=span_entries,
         current_entries=current_entries,
-        review_started=_has_review_activity(span_entries, review_sessions),
         has_mutation=_has_mutation(current_entries),
-    )
-
-
-def recurrence_preflight_warning(payload: dict, draft: object) -> NoticeText | None:
-    """send_to_user_preflightの下書きに`再発防止:`があり検収未起動なら警告文を返す。  pyfltr: allow-comment"""
-    if (
-        not is_main_agent_context(payload)
-        or is_codex_payload(payload)
-        or is_antigravity_payload(payload)
-        or not isinstance(draft, str)
-        or not any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(draft))
-    ):
-        return None
-    path = payload.get("transcript_path")
-    if not isinstance(path, str) or not path:
-        return None
-    span = active_correction_span(path)
-    if span is None or span.review_started:
-        return None
-    return RECURRENCE_REVIEW_NOT_STARTED
-
-
-def _recurrence_notice(session_id: str, last_message: object, span: CorrectionSpan) -> str:
-    if span.review_started:
-        return ""
-    if not has_delivered_result(span.current_entries) and not (
-        isinstance(last_message, str) and any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(last_message))
-    ):
-        return ""
-    if not _claim(session_id, "recurrence", span.human_id):
-        return ""
-    return notice.warning_formatter(RECURRENCE_SOURCE)(
-        RECURRENCE_REVIEW_NOT_STARTED,
-        cause=RECURRENCE_SOURCE,
-        session_id=session_id,
-        removable_cause=True,
-        fingerprint_input=span.human_id,
     )
 
 
@@ -500,17 +356,6 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         texts.append(_missing_classification_notice(entries, last_message, session_id, human_id))
         if _classified_as_correction(entries, last_message):
             texts.append(_correction_notice(session_id, human_id))
-    path = payload.get("transcript_path")
-    if (
-        session_id
-        and is_main_agent_context(payload)
-        and not is_codex_payload(payload)
-        and not is_antigravity_payload(payload)
-        and isinstance(path, str)
-        and _position(path)
-        and (span := active_correction_span(path, last_message)) is not None
-    ):
-        texts.append(_recurrence_notice(session_id, last_message, span))
     text = "\n".join(part for part in texts if part)
     return ("notify", text) if text else ("approve", "")
 

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
-from agent_toolkit._agents_server.session_errors import LaunchInputError
+from agent_toolkit._agents_server.session_errors import LaunchInputError, ReviewFormatError
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._common import private_notes, storage_locations, task_documents
@@ -17,8 +17,10 @@ from agent_toolkit._plan import related_wis, review_contract
 lazy from agent_toolkit._atk import managed_temp
 
 
-def _material_error(name: str, reason: str, *, invalid_input: bool = True) -> ActionableError:
+def _material_error(name: str, reason: str, *, invalid_input: bool = True, malformed: bool = False) -> ActionableError:
     error_type = LaunchInputError if invalid_input else ActionableError
+    if name == "未解決事項" and malformed:
+        error_type = ReviewFormatError
     if name == "根拠の所在":
         return error_type(
             f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
@@ -58,9 +60,9 @@ def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -
         try:
             items = json.loads(value)
         except json.JSONDecodeError as error:
-            raise _material_error(name, "パス配列のJSONを読めない") from error
+            raise _material_error(name, "パス配列のJSONを読めない", malformed=True) from error
         if not isinstance(items, list) or not items or any(not isinstance(item, str) or not item.strip() for item in items):
-            raise _material_error(name, "空でない文字列を要素とする空でないJSON配列が必要")
+            raise _material_error(name, "空でない文字列を要素とする空でないJSON配列が必要", malformed=True)
         if allow_identifiers:
             items = [item for item in items if item.startswith("/") or pathlib.PureWindowsPath(item).is_absolute()]
             if not items:
@@ -96,7 +98,9 @@ def _check_reader_unresolved(params: Mapping[str, str], review_kind: str) -> Non
         return
     if not unresolved.startswith("[") and not (pathlib.Path(unresolved).is_absolute() and pathlib.Path(unresolved).is_file()):
         raise _material_error(
-            "未解決事項", "値は保存ファイルの絶対パス、その絶対パスのJSON配列か`なし`だけにし、説明は保存物へ書く"
+            "未解決事項",
+            "値は保存ファイルの絶対パス、その絶対パスのJSON配列か`なし`だけにし、説明は保存物へ書く",
+            malformed=not pathlib.Path(unresolved).is_absolute(),
         )
     _material_paths("未解決事項", unresolved)
 
@@ -404,7 +408,6 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
     required_files = {
         "external-write-review": ("文面ファイル",),
         "bulk-replace-review": ("差分ファイル",),
-        "recurrence-review": ("是正の記録",),
         "ui-ux-review": ("ユーザー像",),
     }
     for name in required_files.get(role, ()):

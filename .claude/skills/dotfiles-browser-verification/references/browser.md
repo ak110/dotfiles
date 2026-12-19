@@ -74,7 +74,9 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 パターン一致の`pkill`・`killall`はhookが遮断する。
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
 
-ローカルの失敗証拠はmanaged-tempの保持期限内、CIではブラウザー失敗証拠のartifactにある。
+ローカルの失敗証拠は、OSの一時ディレクトリ内のブラウザー試験専用領域に直近3回分を保持する。
+pytest末尾の「ブラウザー試験の失敗」で保存先を確認する。
+CIではブラウザー失敗証拠のartifactにある。
 
 CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の起動形（`--entrypoint bash --user root`、読み取り専用の複製元と専用ボリューム）を使う。
 画面試験では、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）に合わせて`--init`と`--env PYTHONDEVMODE=1 --env UV_FROZEN=1 --env UV_PYTHON=3.15`を加える。

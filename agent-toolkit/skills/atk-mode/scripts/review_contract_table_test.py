@@ -6,6 +6,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests_materials
 from agent_toolkit._atk import run_script
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
 from agent_toolkit._plan import review_contract
 
 _NEW = "20261208-100000-001.md"
@@ -21,11 +22,11 @@ _ORIGINALS = {
     "## 原因分析\n\n- 手でコピーしていた。\n\n"
     "## 完成条件\n\n2. 有効な入力を受理し、\n   折り返した条件も`x | y`を含めて照合する。\n"
     "3. 空の入力は理由を示して拒否する。\n\n- 番号の無い条件は残る最小の番号になる。\n\n"
-    "## ユーザー指摘の逐語引用\n\n> 起動し直す往復を減らして。\n\n```text\n表は機械で作って\n```\n",
+    "## ユーザー発言の逐語引用\n\n> 起動し直す往復を減らして。\n\n```text\n表は機械で作って\n```\n",
     _APPENDED: _FRONT + "# 要求\n\n## 反映内容と反映先\n\n- 一覧を出す。\n\n"
     "## 完成条件\n\n1. 一覧が出る。\n\n"
     "## 追記（2026-12-08 項目の追加）\n\n### 反映内容と反映先（追加）\n\n- 件数も出す。\n\n"
-    "### 完成条件（追加）\n\n2. 件数が出る。\n\n### ユーザー指摘の逐語引用（追加）\n\n> 件数も見たい。\n\n"
+    "### 完成条件（追加）\n\n2. 件数が出る。\n\n### ユーザー発言の逐語引用（追加）\n\n> 件数も見たい。\n\n"
     "## 追記（2026-12-08 経過）\n\n実装担当が着手した。\n",
     _OLD: "---\ntype: awi\nstate: inbox\n---\n\n# 旧形式\n\n## 適用範囲\n\n対象。\n\n## 完成条件\n\n- 旧形式の条件。\n",
     _UWI: "---\ntype: uwi\nstate: inbox\n---\n\n# 質問\n\n## 完成条件\n\n- 回答がある。\n",
@@ -97,6 +98,20 @@ def test_written_table_passes_the_launch_check(
     if _OLD in names:
         assert (_OLD, "1", "補足条件", "完成条件1") in keys
     assert all(row[0] != _UWI for row in rows)
+
+
+def test_former_quotation_heading_makes_the_same_table(tmp_path: pathlib.Path) -> None:
+    names = [_NEW, _APPENDED]
+    tables = []
+    for heading in (QUOTATION_HEADING, FORMER_QUOTATION_HEADING):
+        manifest = _write_originals(tmp_path / heading, names)
+        for name in names:
+            path = tmp_path / heading / name
+            path.write_text(path.read_text(encoding="utf-8").replace(QUOTATION_HEADING, heading), encoding="utf-8")
+        contract = tmp_path / f"{heading}.md"
+        assert _run(*names, "--originals", str(manifest), "--output", str(contract)) == 0
+        tables.append(contract.read_text(encoding="utf-8"))
+    assert tables[0] == tables[1]
 
 
 def test_hand_copied_table_without_appendix_rows_is_rejected(tmp_path: pathlib.Path) -> None:

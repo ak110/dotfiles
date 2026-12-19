@@ -70,8 +70,9 @@ async def test_weekly_payg_remote_observation_states(
             raise ValueError("接続できません")
         spent = 0 if host == ready_host else 2.25
         budgets = {"claude": {"week_start": period, "used_usd": spent, "budget_usd": 40, "remaining_usd": 40 - spent}}
+        budgets["claude"]["usage_state"] = "positive" if spent else "zero"
         if not fail_ready:
-            budgets["gemini"] = {"week_start": period, "used_usd": 0, "budget_usd": 0}
+            budgets["gemini"] = {"week_start": period, "used_usd": 0, "budget_usd": 0, "usage_state": "zero"}
             budgets["codex"] = {"week_start": period, "used_usd": 3.5, "unlimited": True}
         return {"settings": {}, "fetched_at": fetched_at, "payg_budget": budgets}
 
@@ -138,10 +139,11 @@ async def test_weekly_payg_remote_observation_states(
         release_ready.set()
 
 
+@pytest.mark.parametrize("expired", [True, False])
 @pytest.mark.real_host
 @pytest.mark.asyncio(loop_scope="session")
 async def test_remote_payg_explains_expired_week_while_idle_and_loading(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, expired: bool
 ) -> None:
     host = "remote-expired"
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: [host])
@@ -151,7 +153,12 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
     expect = playwright.async_api.expect
     release = asyncio.Event()
     fetches = 0
-    old_budget = {"week_start": "2020-01-06T00:00:00+09:00", "budget_usd": 10, "used_usd": 0}
+    different_week = payg_budget.week_start_jst() + datetime.timedelta(days=1)
+    old_budget = {
+        "week_start": "2020-01-06T00:00:00+09:00" if expired else different_week.isoformat(),
+        "budget_usd": 10,
+        "used_usd": 0,
+    }
 
     async def expired_settings(_host: str):
         nonlocal fetches
@@ -165,17 +172,24 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
     await screen_harness.prepare_values()
     try:
         await page.goto(screen_harness.base_url + "/usage")
-        status = _status(page, host)
-        await expect(status).to_have_text(f"{host}の今週の値がありません。")
-        await expect(_status(page, host, "codex")).to_have_text(f"{host}の今週の値がありません。")
+
+        async def check_period() -> None:
+            for engine in ("claude", "codex"):
+                if expired:
+                    await expect(_status(page, host, engine)).to_have_text(f"{host}の今週の値がありません。")
+                    await expect(_row(page, engine, host)).to_have_count(0)
+                else:
+                    await expect(_row(page, engine, host)).to_contain_text("週の起点が異なります。")
+                    await expect(_status(page, host, engine)).to_be_empty()
+
+        await check_period()
         assert fetches == 1
         await page.locator("#usage-refresh").click()
         while fetches < 2:
             await asyncio.sleep(0.01)
-        await expect(status).to_have_text(f"{host}の今週の値がありません。")
-        await expect(_rows(page, host)).to_have_count(0)
+        await check_period()
         release.set()
-        await expect(status).to_have_text(f"{host}の今週の値がありません。")
+        await check_period()
         assert fetches == 2
     finally:
         release.set()
@@ -346,6 +360,18 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     await page.locator("#usage-refresh").click()
     await expect(team.get_by_text(re.compile("確認不能"))).to_have_count(0)
     await expect(team).to_contain_text(re.compile(r"USD\s+12\s*/\s*10"))
+
+    current = period
+    period = (payg_budget.week_start_jst() + datetime.timedelta(days=1)).isoformat()
+    await page.locator("#usage-refresh").click()
+    await expect(team.locator(".payg-share-note")).to_have_text(["peer-aは週の起点が異なるため、合計に含めていません。"])
+    await expect(team).to_contain_text(re.compile(r"USD\s+6\s*/\s*10"))
+    await expect(_status(page, "peer-a")).to_be_empty()
+    await expect(_row(page, "claude", "peer-b")).to_contain_text("週の起点が異なります。")
+    period = current
+    await page.locator("#usage-refresh").click()
+    await expect(team).to_contain_text(re.compile(r"USD\s+12\s*/\s*10"))
+    await expect(claude.get_by_text(re.compile("週の起点"))).to_have_count(0)
 
 
 _MISMATCH_NOTE = (

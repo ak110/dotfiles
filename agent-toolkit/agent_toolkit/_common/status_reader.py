@@ -10,6 +10,7 @@ from typing import Any
 from agent_toolkit._common import (
     agents_generation_index,
     display_time,
+    reclaim_records,
     service_alive,
     session_layout,
     session_registry,
@@ -79,6 +80,24 @@ def owner_processes_exited(
         not resolution.inferred_terminal
         or resolution.interruption != session_registry.OWNER_PROCESSES_EXITED
         or resolution.resume_pending
+    ):
+        return False
+    return no_live_writer(session_id, resolution, state_root)
+
+
+def no_live_writer(
+    session_id: str,
+    resolution: session_registry.SessionResolution,
+    state_root: pathlib.Path | None = None,
+) -> bool:
+    if resolution.state is not session_registry.Resolution.TERMINAL or resolution.resume_pending:
+        return False
+    if not resolution.inferred_terminal and (
+        resolution.owner_process is None
+        or any(
+            process.exists() or reclaim_records.pending(process.pid, process.create_time)
+            for process in (resolution.owner_process, *resolution.executor_processes)
+        )
     ):
         return False
     cutoff = heartbeat_cutoff()
