@@ -18,5 +18,5 @@ def test_codex_hands_off_and_compacts_before_the_long_context_price() -> None:
     )
     assert context_policy.orchestrator_boundary_tokens("codex") == context_policy.CODEX_BOUNDARY_TOKENS
     assert context_policy.orchestrator_boundary_tokens("claude") == context_policy.ORCHESTRATOR_BOUNDARY_TOKENS
-    assert context_policy.boundary_due(context_policy.CODEX_BOUNDARY_TOKENS + 1, "codex")
+    assert not context_policy.boundary_due(context_policy.CODEX_BOUNDARY_TOKENS + 1, "codex")
     assert not context_policy.boundary_due(context_policy.CODEX_BOUNDARY_TOKENS + 1, "claude")

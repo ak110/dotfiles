@@ -313,8 +313,9 @@ class ScopeEvidence:
     unassigned: set[str]
     live_lanes: set[str]
     assignment: CheckStatus
-    available_wis: tuple[str, ...] | None
+    available_wis: tuple[str, ...]
     overruns: tuple[tuple[Overrun, ...], tuple[str, ...]] | None
+    registered_wis: tuple[frozenset[str], ...] = ()
     scheduled_observations: frozenset[str] = frozenset()
     observation_deadlines: tuple[tuple[str, str], ...] = ()
 
@@ -364,9 +365,20 @@ def inspect_scope(
     scheduled_observations, deadline_problems = observation_deadlines(scope, observations, now)
     reflections = progress_evidence_lifecycle.read_reflections(scope, observations, now)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates)
-    unassigned = {
-        wi for wi in ready - observations if (key, wi) not in assigned.selection and assigned.for_wi(key, wi) is False
-    }
+    from agent_toolkit._atk import lane_records
+
+    registered = tuple(
+        frozenset(lane_records.allocation(record)["lane_wis"])
+        for entry in lane_records.list_resources()["records"]
+        if (record := entry["record"]).get("common_dir") == str(scope.repository.common_dir)
+        and not lane_records.recovered(record)
+        and (
+            scope.repository.branch is None
+            or lane_records.registered_branch(scope.repository.worktree, record["base_branch"]) == scope.repository.branch
+        )
+    )
+    inbox = {path.name for path, _, _, state, _ in scope.candidates if state == constants.WI_STATE_INBOX}
+    unassigned = (ready & inbox).difference(*registered)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
     assignment = assignment_status(
         processable_count=len(ready),
@@ -392,12 +404,9 @@ def inspect_scope(
                 if waiting is True or (available is not None and available > now)
             ),
         )
-    available: tuple[str, ...] | None = ()
-    if unassigned and len(live_lanes) < scope.lane_limit:
-        if not assigned.complete or key in assigned.uncertain:
-            available = None
-        else:
-            available = new_lane_wis(tuple(sorted(unassigned)), running=bool(live_lanes))
+    available = ()
+    if unassigned and len(registered) < scope.lane_limit:
+        available = new_lane_wis(tuple(sorted(unassigned)), running=bool(registered))
     return ScopeEvidence(
         observations,
         reflections,
@@ -407,6 +416,7 @@ def inspect_scope(
         assignment,
         available,
         overruns,
+        registered,
         scheduled_observations,
         deadline_problems,
     )
@@ -630,15 +640,11 @@ def collect_progress_findings(
                 unknown_start.append(wi)
         if unknown_start:
             unconfirmed_rows.append((key, f"着手・再開の根拠未確認{len(unknown_start)}件（例 {unknown_start[0]}）"))
-        live_lanes = observed.live_lanes
         unassigned = sorted(observed.unassigned)
         if unassigned:
             remarks.add("担当のいないWI")
-        if live_lanes and unassigned:
-            if observed.available_wis is None:
-                unconfirmed_rows.append((key, "追加配分を判定するための割当の記録が未確認"))
             for wi in unassigned:
-                unassigned_rows.append((key, wi, len(live_lanes), scope.lane_limit, wi in (observed.available_wis or ())))
+                unassigned_rows.append((key, wi, len(observed.registered_wis), scope.lane_limit, wi in observed.available_wis))
             if observed.available_wis:
                 verify_capacity = True
         assignment = observed.assignment
