@@ -100,7 +100,7 @@ atk serve
 - `atk`: キュー、設定、委譲先、Web画面などを操作するCLI
 
 検証や横断検索にはプロジェクトが定めるpyfltrの起動方法（例: `uv run pyfltr`）を使う。
-起動方法の指定がなければ`uvx pyfltr`を使う。
+起動方法の指定がなければ`uvx --from pyfltr2 pyfltr`を使う。
 
 警告や遮断が表示された場合は、本文が示す次の操作に従う。
 ホストごとのフックの対応範囲は[フックの設計資料](https://github.com/ak110/dotfiles/blob/master/docs/development/design-hooks-host-support.md)を参照。
