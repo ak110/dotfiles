@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import contextlib
 import os
 import pathlib
@@ -262,9 +263,13 @@ class _Transport:
             self._closed = True
             peers = tuple(self._peers.values())
             self._peers.clear()
-        for peer in peers:
+
+        def close_peer(peer: _Peer) -> None:
             with peer.lock:
                 self._stop(peer)
+
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            list(pool.map(close_peer, peers))
         self._resources.close()
         self._directory = None
 

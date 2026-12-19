@@ -12,6 +12,7 @@ import typing
 
 import quart
 
+from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._common import process_tree
 
 STOP_SECONDS = 3.0
@@ -53,7 +54,7 @@ async def run[T](app: quart.Quart, func: typing.Callable[..., T], /, *args: typi
         except process_tree.ProcessCancelled as error:
             raise Stopped("atk serveの停止により、子プロセスの読み取りを打ち切りました") from error
 
-    task = asyncio.create_task(asyncio.to_thread(call))
+    task = asyncio.create_task(read_thread.run(call))
     reads.tasks.add(task)
     task.add_done_callback(reads.settle)
     return await asyncio.shield(task)
