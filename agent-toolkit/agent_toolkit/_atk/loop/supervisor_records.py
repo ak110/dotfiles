@@ -407,6 +407,7 @@ class State:
     last_decision_at: float | None = None
     last_periodic_at: float | None = None
     delivered_queue: dict[str, dict[str, int | None]] = dataclasses.field(default_factory=dict)
+    last_throughput: dict[str, int] | None = None
     token_notice: bool = False
     orchestrators: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     pending_handoff: dict[str, str] | None = None

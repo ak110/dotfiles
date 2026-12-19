@@ -269,6 +269,15 @@ def _queue(context: Context) -> CommandResult:
                 report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
     if local_reference is not None:
+        revision = local_reference["wi_queue_revision"]
+        actual = None
+        if isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
+            actual = snapshot.regular_adoptions(context.notes, context.now, revision=revision)
+        counts["処理量"] = actual
+        if actual is not None:
+            counts["観測時刻"] = int(context.now)
+        shown = "未確認" if actual is None else f"{actual}件"
+        report.outputs.append(f"3時間の非マージ採用 {shown}。積み残しが不明のため達否保留。")
         if directives := snapshot.recovery_lines(context.directory):
             report.reasons.append("臨時回復の判断か未取得がある")
             report.outputs += directives
@@ -289,6 +298,8 @@ def _queue(context: Context) -> CommandResult:
     for kind in ("通常", "マージ用"):
         counts[f"未割当{kind}"] = queue["unassigned"].get(kind, {}).get("count")
     shortfall = snapshot.shortfall_lines(context.directory, context.notes, now=context.now, queue=queue, counts=counts)
+    if counts.get("処理量") is not None:
+        counts["観測時刻"] = int(context.now)
     directives = snapshot.recovery_lines(context.directory)
     for label, lines in (("処理量の不足か未取得", shortfall), ("臨時回復の判断か未取得", directives)):
         if lines:

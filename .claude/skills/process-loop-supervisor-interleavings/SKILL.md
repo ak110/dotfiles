@@ -1,5 +1,5 @@
 ---
-verified-digest: 64f75747f4e087f31f803edf747bcdca0e44dad3bb2dd3b48d9677a1620b53a0
+verified-digest: 8db1db740eceeeadecf6aa44ea04a79141f53b05bf6f65c87c02ffedd7c9b477
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -37,6 +37,7 @@ agents_serverの操作は結果を選べる代用（`_World`）にし、工程�
 ## 実行
 
 dotfilesの作業ツリーのルートで実行する。
+モデルに選択肢か状態を足した時は、全範囲の前に`short`を実行し、従量課金なし・ありのどちらか一方でも点検の回数が同じ設定の直前の記録の1.5倍を超えていたら、調べる組を減らせるかを比べてから全範囲を実行する。
 
 ```bash
 AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
@@ -67,6 +68,10 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
   従量課金を使える場合と使えない場合を別に調べる。
+  出来事だけで上限を超える枝は実行せず、上限に達したら同じ点検の別の結果を追加しない。
+  `_Choices.alternatives`は選択済みの先頭部分を保ち、後ろの成功を1つだけ別の結果に換えるため、合計は必ず1つ増える。
+  省くのは従来も性質の判定と次の列への追加の前に捨てていた上限外の枝だけである。
+  範囲内の全ての列と到達状態を保ち、停止・回復・交代の追加点検や候補復帰と送信期限の専用試験には上限を加えないため、性質1〜14の判定は変わらない。
 - 同じ振る舞いをする状態は、時刻を今からの差に直して1つにまとめる（`_fingerprint`）。
 - 前提:
   - 点検は1つのプロセスが逐次に行う（`run.lock`）。
@@ -85,6 +90,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     再起動後は最初に受理を照会する。
     成否が不明な場合は同じ配送IDの予約に従って再提出し、受理の前後の中断を合成試験で区別する。
     観測の途絶、再起動、前倒しの再試行と重複抑止は \`merge_wait_test.py\` と \`supervisor_commands_test.py\` の合成時刻で確かめる。
+    キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
+    配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
     仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`_World`に持たせる。
   - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄での起動確認を確かめる。
@@ -134,6 +141,16 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月19日、キューの集計成功値を伝言に加え、上限外の組を点検前に除いた（WI 20261219-223342-001・20261219-193311-001）。
+Linuxで全範囲の23件が786.38秒で成功した（共有枠の待ちを除く。他レーンの試験と一部同時に実行）。
+登録済みの変異5件は全て検出した。
+変更前の`short`と変更後の`short`の状態数は、ともに従量課金なしで360、ありで354だった。
+実行した点検の回数と所要は次のとおり（従量課金なし・ありの順）。
+
+- `short`: 5513回・5383回（3.6秒・3.2秒）
+- `wide`: 392408回・382353回（190.1秒・185.2秒）
+- `deep`: 433542回・429672回（213.6秒・190.2秒）
 
 2026年12月19日、今の宛先で未確定の項目も回復後に届くことを性質7に含め、性質14を加えた。
 Linuxで`short`は7246回・7092回、`wide`は1082647回・1047950回を点検し、違反はなかった（従量課金なし・ありの順）。
@@ -215,6 +232,9 @@ engineごとの値は`context_policy_test.py`が直接確かめる。
 2026年12月16日、`supervisor_inbox.py`の伝言の取り消しへ理由を、続けて守る指示へ外す条件を載せた。
 網羅モデルは伝言の受付を起こさない前提（本書の「対応と前提」）のため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 取り消しの知らせは`supervisor_messages_test.py`が直接確かめる。
+2026年12月19日、`supervisor_handoff.py`が契約の「有効なユーザーの指示」の節へ書く説明文だけを変えた（WI 20261219-151209-001.md）。
+状態遷移は変わらないため、`short`の点検回数の一致（7246回・7092回）を確かめ、`wide`と`deep`は2026年12月18日の全範囲の結果（WI 20261217-234844-003）を使った。
+当時の登録変異4件（3af4583の`launch-query-uncaught`・`stop-ignored`・`stage-candidate-return-ignored`・`command-result-dropped`）も検出した。
 2026年12月16日、`periodic.py`の`record`へ任意の`wi`（`efficiency`でつないだWI名）の保存と`efficiency_wi`の読み取りを加えた。
 `due_jobs`の期日計算・順序・再通知と網羅モデルの列挙は変わらないため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 保存とキュー再判定への掲載は`snapshot_shortfall_test.py`が直接確かめる。
@@ -272,7 +292,7 @@ engineごとの値は`context_policy_test.py`が直接確かめる。
 Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行）、性質に違反はなかった。
 変異`launch-query-uncaught`と`stop-ignored`も検出された。
 点検回数を、従量課金なし・ありの順に示す。
-前の記録より増えたのは、取り込み待ちの知らせを稼働中に届ける変更（commit `f55571e20`ほか）による。
+前の記録より増えたのは、定期の仕事のコマンドの起動と結果を既存の全ての組で試すようにした変更（commit `51c450509`）による。
 
 - `short`: 7246回・7092回（3秒ずつ）
 - `wide`: 1078494回・1043733回（690秒・603秒）
@@ -353,6 +373,7 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
   期待する失敗は、通常の範囲（`short`）で本書「性質と害」の性質1・2・5・7が破れることである。
 - `stop-ignored`: `supervisor.Supervisor._take_stop`を、停止要求を読まず常に偽を返す版へ差し替える。
   期待する失敗は、`short`で本書「性質と害」の性質6が破れることである。
+- `stage-candidate-return-ignored`: 候補の復帰を無視し、性質12が破れる（試験は本節末尾）。
 - `wake-timeout-ignored`: 今の宛先への起こしの期限を無視する。
   `test_wake_deadline`で未確定のまま900秒たっても交代せず、性質14が破れる。
 - `command-result-dropped`: `supervisor.Supervisor._finish_command`を、渡すと決まった結果も渡すものなしとして扱う版へ差し替える。

@@ -40,6 +40,8 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
 16. ターンの途中に届いた人の発話（セッション記録の`queued_command`）ごとに、発話の冒頭を含む「発話の理解」の通知と、
     UserPromptSubmitの通常の発話と同じ内容別の注記・作業契約の案内を1回ずつ返す
     (全ツール共通。Claude Codeのメインだけ。`queued_utterances`が判定する)
+17. 作業契約を書いた結果が上限の文字数を超えた時の、直し方を添えたエラー
+    (Read以外の全ツール共通。`agents_server`の委譲先を含む、会話のメインだけ。`work_contract`が判定する)
 """
 
 import json
@@ -71,6 +73,7 @@ lazy from agent_toolkit._hooks import (
     clock_claims,
     codex_truncation,
     completion_guidance,
+    message_format,
     permission_denial_notice,
     process_wi_notifications,
     queued_utterances,
@@ -78,6 +81,7 @@ lazy from agent_toolkit._hooks import (
     session_title,
     skill_launch_advisor,
     termination_evidence,
+    work_contract,
 )
 lazy from agent_toolkit._hooks import persisted_output as _persisted_output
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
@@ -556,7 +560,7 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
             and response["message"].startswith(_TASK_STOP_SUCCESS_PREFIX)
         ):
             function_hook_requests.enqueue(session_id, "background_complete", {"id": response["task_id"]})
-    elif tool_name in ("Write", "Edit", "MultiEdit", _hook_tool_input.CODEX_APPLY_PATCH_TOOL):
+    elif tool_name in _hook_tool_input.EDIT_TOOLS:
         notices.extend(_observe_edit_tool(session_id, tool_name, tool_input, cwd))
     elif tool_name in ATK_SHELL_TOOLS:
         _observe_bash_tool(payload, session_id, tool_input)
@@ -568,6 +572,7 @@ def main(payload_text: str) -> int:
     notices: list[str] = []
     self_check_notice: str | None = None
     utterance_notices: list[str] = []
+    contract_error: str | None = None
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError, ValueError:
@@ -617,6 +622,8 @@ def main(payload_text: str) -> int:
         if language_notice := deferred_language_notice(payload):
             notices.append(language_notice)
         self_check_notice = _progress_self_check.claim_notice(payload)
+        if event_name == "PostToolUse" and resolve_hook_agent_id(payload) == MAIN_AGENT_ID:
+            contract_error = work_contract.write_error(session_id, tool_input, writes=tool_name in _hook_tool_input.EDIT_TOOLS)
     try:
         termination_evidence.observe_tool(payload_text, after=True)
     except (OSError, ValueError, TypeError, KeyError) as error:
@@ -638,7 +645,7 @@ def main(payload_text: str) -> int:
     # 点検通知は期日ごとに同じ本文を届けるため、周期の管理に任せて重複の除外から外す。  pyfltr: allow-comment
     if self_check_notice is not None:
         notices.append(self_check_notice)
-    if notices or updated_output is not None:
+    if notices or updated_output is not None or contract_error is not None:
         event_name = payload.get("hook_event_name", "PostToolUse")
         if event_name not in {"PostToolUse", "PostToolUseFailure"}:
             event_name = "PostToolUse"
@@ -647,5 +654,8 @@ def main(payload_text: str) -> int:
             hook_specific["additionalContext"] = "\n".join(notices)
         if updated_output is not None:
             hook_specific["updatedToolOutput"] = updated_output
-        emit_response({"hookSpecificOutput": hook_specific})
+        response: dict[str, object] = {"hookSpecificOutput": hook_specific}
+        if contract_error is not None:
+            response |= {"decision": "block", "reason": message_format.llm_notice(contract_error, _HOOK_ID, tag="block")}
+        emit_response(response)
     return 0

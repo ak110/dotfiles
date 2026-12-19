@@ -29,11 +29,12 @@ from agent_toolkit._common import state_paths, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.atk_support import _write_awi_file
-from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+from agent_toolkit._testing.process_loop_snapshot_support import git, init_notes, write_wi
 
 NOW = 1_797_552_000.0
 SINCE = NOW - periodic.INTERVAL_SECONDS
 _REAL_ATK = children.atk
+_REAL_SHORTFALL = snapshot.shortfall_lines
 REPO = "github.com/example/app"
 
 
@@ -698,8 +699,41 @@ def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
     assert result.merge_wait is None and not result.urgent
     assert "committed.md" in result.text
     assert ("reconcile-remote" in result.text) is other_failure
-    for speculative in ("stale.md", "回答済みUWI", "due.md", "処理量"):
+    for speculative in ("stale.md", "回答済みUWI", "due.md", "3時間で10件"):
         assert speculative not in result.text
+    assert result.queue_counts["処理量"] is None and "未確認" in result.text
+
+
+def test_contended_queue_counts_adoptions_at_the_reported_revision(
+    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = init_notes(context.notes.parent, int(context.now))
+    monkeypatch.setattr(snapshot, "shortfall_lines", _REAL_SHORTFALL)
+    queue.queue["backlog_regular"] = 0
+    revision = git_repository.git_output(notes, "rev-parse", "HEAD")
+    normal = queue.run(context).queue_counts
+    assert normal["処理量"] == 2 and normal["観測時刻"] == int(context.now)
+
+    name = "20261207-111500-001.md"
+    write_wi(notes / "2026" / "12" / name, frontmatter=f"target_repo: {REPO}\ntype: awi\nstate: adopted", body="# 通常")
+    git(notes, "add", ".")
+    git(notes, "commit", "-m", f"chore: process {name} (adopted)", env={"GIT_COMMITTER_DATE": f"@{int(NOW) - 90}"})
+    assert queue.run(context).queue_counts["処理量"] == 3
+    (notes / "2026/12/20261207-100100-001.md").unlink()
+    queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_revision": revision}
+    with repo_lock(notes):
+        locked = queue.run(context)
+    assert not locked.handoff and locked.merge_wait is None
+    assert locked.queue_counts["処理量"] == normal["処理量"]
+    assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
+    assert locked.queue_counts.get("未達") is None
+    assert "非マージ採用 2件" in locked.text and "達否保留" in locked.text
+    monkeypatch.setattr(snapshot.process_loop_status, "_history_blobs", lambda *_: None)
+    unreadable = queue.run(context)
+    assert unreadable.queue_counts["処理量"] is None and "未確認" in unreadable.text
+    queue.status["freshness"]["wi_queue_revision"] = git_repository.git_output(notes, "rev-list", "--max-parents=0", "HEAD")
+    empty = queue.run(context)
+    assert empty.queue_counts["処理量"] == 0 and "非マージ採用 0件" in empty.text
 
 
 def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:

@@ -103,8 +103,14 @@ class Commands:
             atomic_write(body, result.text)
             st.pending.append({"id": ident, "periodic": key, "body": str(body)} | ({"urgent": True} if result.urgent else {}))
         if key == "queue":
-            if result.handoff and not merge_check_only and result.queue_counts is not None:
-                st.pending[-1].update(queue_counts=result.queue_counts, previous=st.delivered_queue.get("queue"))
+            counts = result.queue_counts or {}
+            actual, observed = counts.get("処理量"), counts.get("観測時刻")
+            if actual is not None and observed is not None:
+                st.last_throughput = {"count": actual, "at": observed}
+            if result.handoff and not merge_check_only:
+                st.pending[-1].update(queue_counts=counts, previous=st.delivered_queue.get("queue"))
+                if actual is None:
+                    st.pending[-1]["last_throughput"] = st.last_throughput
             st.merge_wait = (
                 None
                 if result.merge_wait is None

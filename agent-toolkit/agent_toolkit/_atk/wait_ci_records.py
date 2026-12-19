@@ -156,6 +156,7 @@ def _finish(code: int, next_action: str) -> int:
 
 
 _INFERRED_GITLAB_HOST = contextvars.ContextVar("wait_ci_inferred_gitlab_host", default=False)
+EARLY_FAILURE_GUIDANCE = contextvars.ContextVar("wait_ci_early_failure_guidance", default="")
 _FIXED_CI_RECORD = contextvars.ContextVar("wait_ci_fixed_record", default=False)
 
 
@@ -406,7 +407,7 @@ def _report_new_failures(
             print(f"[wait_ci] 報告済み失敗の保存に失敗: {exc}", file=sys.stderr)
             return _finish(EXIT_GH_ERROR, "待機記録の保存先が書き込めることを確かめ、同じ引数で再実行する")
     saved_logs = _emit_failures(new, forge)
-    resume = (
+    resume = EARLY_FAILURE_GUIDANCE.get() or (
         "同じ引数で呼び直すと残りのjobの終了まで待てる"
         if save is not None
         else "`--failure-record <記録ファイル>`を付けて呼び直し、以降は同じ引数で残りのjobの終了まで待つ"

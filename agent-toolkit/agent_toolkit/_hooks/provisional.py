@@ -29,7 +29,7 @@ def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool =
         version = plugin_roots.installed_plugin_version(plugin_resources.plugin_root(), "agent-toolkit")
         if not version:
             raise ValueError("配布版が不明")
-        items = provisional.current(root, str(payload.get("cwd") or ""), version)
+        items = provisional.current(root, str(payload.get("cwd") or ""))
         after = {key: _digest((str(root), policy, version)) for key, policy in items.items()}
         if before == after and not suspended and not (start and items):
             return ""

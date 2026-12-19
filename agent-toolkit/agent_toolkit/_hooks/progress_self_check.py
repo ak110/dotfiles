@@ -26,10 +26,9 @@ from agent_toolkit._agents_server.progress_findings import (
 from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
 from agent_toolkit._hooks import notice as _notice
-from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
+from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
-lazy from agent_toolkit._hooks import work_contract
 lazy from agent_toolkit._hooks.notice_render import progress_self_check
 lazy from agent_toolkit._hooks.notice_text import (
     PROGRESS_SELF_CHECK_DELEGATED,
@@ -144,20 +143,6 @@ def _orphan_worktree_notice(cwd: object, now: float) -> tuple[str, str]:
     return "".join(f"\n{line}" for line in lines), ""
 
 
-def _contract_notice(session_id: str) -> str:
-    path = work_contract.record_path(session_id)
-    paths = work_contract.owned_contract_paths(session_id)
-    texts = []
-    for candidate in ([path] if path is not None else []) + sorted(paths - {path}):
-        try:
-            body = candidate.read_text(encoding="utf-8")
-        except OSError, UnicodeError:
-            continue
-        if warning := work_contract.length_notice(candidate, body):
-            texts.append(f"\n{warning}")
-    return "".join(texts)
-
-
 def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool = False) -> str | None:
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:
@@ -257,11 +242,10 @@ def _render_notice(
     instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
     answered = answered_wi_notice(session_id) if parent_notice else ""
     orphans, orphan_details = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ("", "")
-    contract = _contract_notice(session_id) if agent_id == MAIN_AGENT_ID else ""
-    # 作業契約ごとの超過の案内と一覧の診断は件数と長さが変わるため詳細へ分け、求める点検を本文に残す。  pyfltr: allow-comment
+    # 一覧の診断は件数と長さが変わるため詳細へ分け、求める点検を本文に残す。  pyfltr: allow-comment
     substance = instruction + PROGRESS_SELF_CHECK_RECORDS + orphans
-    details = "\n".join(part.strip() for part in (contract, orphan_details) if part.strip())
-    whole = contract + substance + orphan_details
+    details = orphan_details.strip()
+    whole = substance + orphan_details
     identity = f"{current_time}\n{whole}{answered}" if answered else whole
     with _notice.notice_cycle(session_id, _NOTICE_SCOPE, agent_id):
         text = _llm_notice(
