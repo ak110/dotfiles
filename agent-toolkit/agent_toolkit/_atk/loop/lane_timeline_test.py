@@ -119,19 +119,20 @@ def test_timeline_reports_stage_times_waits_and_counts(tmp_path: pathlib.Path, m
 
 
 @pytest.mark.parametrize(
-    ("latest", "show_handoff"),
+    ("latest", "kind"),
     [
-        ("context_handoff", True),
-        ("other", False),
-        ("other_lane", False),
-        ("wrong_phase", False),
-        ("corrupt", False),
-        ("missing", False),
-        ("newer_phase", False),
+        ("context_handoff", "context_handoff"),
+        ("external_wait", "external_wait"),
+        ("other", None),
+        ("other_lane", None),
+        ("wrong_phase", None),
+        ("corrupt", None),
+        ("missing", None),
+        ("newer_phase", None),
     ],
 )
-def test_timeline_only_displays_current_valid_capacity_handoff(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, latest: str, show_handoff: bool
+def test_timeline_only_displays_current_valid_handoff_or_external_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, latest: str, kind: str | None
 ) -> None:
     record, record_path = _setup(tmp_path, monkeypatch)
     reports = lane_timeline.lane_report.reports_directory(record_path)
@@ -144,11 +145,16 @@ def test_timeline_only_displays_current_valid_capacity_handoff(
         "blocker": {"kind": "context_handoff", "detail": "表示に載せない状況の詳細"},
     }
     prior.write_text(json.dumps(raw), encoding="utf-8")
+    waiting = {**raw, "blocker": {"kind": "external_wait", "detail": "表示に載せない状況の詳細"}}
+    prior_wait = reports / f"{LANE}-{(NOW - 45) * 1_000_000_000}-blocked.json"
+    prior_wait.write_text(json.dumps(waiting), encoding="utf-8")
     phase = "plan_ready" if latest == "newer_phase" else "blocked"
     current = reports / f"{LANE}-{(NOW - 30) * 1_000_000_000}-{phase}.json"
     entries = [*lane_timeline.report_entries(record_path, LANE), (NOW - 30, phase, current)]
+    if latest == "external_wait":
+        raw = waiting
     if latest == "other":
-        raw["blocker"] = {"kind": "other", "detail": "旧来の任意の理由"}
+        raw["blocker"] = {"kind": "other", "detail": "外部の完了を待つ旧来の報告"}
     if latest == "other_lane":
         raw["lane_id"] = "lane-other"
     if latest == "wrong_phase":
@@ -158,9 +164,11 @@ def test_timeline_only_displays_current_valid_capacity_handoff(
     timeline = lane_timeline.collect(record, record_path, NOW, {}, entries)
     stages = timeline["stages"]
     assert stages[-1]["phase"] == phase
-    assert ("blocker_kind" in stages[-1]) is show_handoff
-    assert "blocker_kind" not in stages[-2]
-    assert ("blocked (context_handoff)" in "\n".join(snapshot._timeline_lines(timeline))) is show_handoff
+    assert stages[-1].get("blocker_kind") == kind
+    assert all("blocker_kind" not in stage for stage in stages[:-1])
+    output = "\n".join(snapshot._timeline_lines(timeline))
+    for displayed in ("context_handoff", "external_wait"):
+        assert (f"blocked ({displayed})" in output) is (kind == displayed)
     assert "表示に載せない状況の詳細" not in json.dumps(timeline, ensure_ascii=False)
     retired = lane_timeline.collect(record, pathlib.Path(), NOW, {}, entries)
     assert "blocker_kind" not in retired["stages"][-1]

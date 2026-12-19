@@ -41,19 +41,17 @@ def report_entries(record_path: pathlib.Path, lane: str) -> list[tuple[float, st
     return sorted(entries, key=lambda item: item[0])
 
 
-def _is_context_handoff(path: pathlib.Path, record_path: pathlib.Path, lane: str) -> bool:
+def _reported_blocker_kind(path: pathlib.Path, record_path: pathlib.Path, lane: str) -> str | None:
     if not record_path.is_absolute() or path.parent != lane_report.reports_directory(record_path):
-        return False
+        return None
     try:
         report = lane_report.read_report(path)
     except OSError, UnicodeError, ValueError:
-        return False
-    return (
-        report.lane_id == lane
-        and report.phase == "blocked"
-        and report.blocker is not None
-        and report.blocker.kind == "context_handoff"
-    )
+        return None
+    if report.lane_id != lane or report.phase != "blocked" or report.blocker is None:
+        return None
+    kind = report.blocker.kind
+    return kind if kind in ("context_handoff", "external_wait") else None
 
 
 def _verification_runs(record: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -192,8 +190,8 @@ def collect(
     stages.extend({"phase": phase, "at": stamp} for stamp, phase, _path in entries)
     if entries:
         _stamp, phase, path = entries[-1]
-        if phase == "blocked" and _is_context_handoff(path, record_path, lane):
-            stages[-1]["blocker_kind"] = "context_handoff"
+        if phase == "blocked" and (kind := _reported_blocker_kind(path, record_path, lane)) is not None:
+            stages[-1]["blocker_kind"] = kind
     previous: float | None = None
     for stage in stages:
         at = stage["at"]
