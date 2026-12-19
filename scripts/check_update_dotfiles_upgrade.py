@@ -127,6 +127,21 @@ def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner =
     return _git_value(repo, "rev-list", "--first-parent", "-1", f"--before=@{cutoff}", published, runner=runner)
 
 
+def windows_old_commit(repo: pathlib.Path, event: str, branch: str) -> str:
+    current = _git_value(repo, "rev-parse", "HEAD")
+    published = "refs/remotes/origin/master"
+    if event == "push" and branch not in {"develop", "master"} and not branch.startswith(("release/", "ci-candidate/")):
+        ancestors = set(_git_value(repo, "rev-list", current).splitlines())
+        releases = _git_value(repo, "rev-list", "--first-parent", published).splitlines()
+        old = next((oid for oid in releases if oid in ancestors), None)
+        if not old:
+            raise UpgradeCheckError("取り込み済みの公開版がない。origin/masterの履歴を取得し、取り込んで再実行する。")
+    else:
+        timestamp = _git_value(repo, "show", "-s", "--format=%ct", current)
+        old = _git_value(repo, "rev-list", "--first-parent", "-1", f"--before=@{timestamp}", published)
+    return _git_value(repo, "rev-parse", f"{old}^1") if old == current else old
+
+
 def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runner: Runner = subprocess.run) -> None:
     """更新元が更新先の祖先であることを確かめる。 pyfltr: allow-comment
 
@@ -527,7 +542,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "windows"), required=True)
     parser.add_argument("--repo", type=pathlib.Path, default=pathlib.Path.cwd())
-    parser.add_argument("--old-ref", help="更新元のcommit。省略時は更新先の72時間前までにmasterで公開した最新のcommit")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--windows-ci", nargs=2, metavar=("EVENT", "BRANCH"), help="WindowsのCIで更新元を選ぶ")
+    source.add_argument("--old-ref", help="更新元のcommit。省略時は更新先の72時間前までにmasterで公開した最新のcommit")
     parser.add_argument(
         "--keep-verification-root",
         action="store_true",
@@ -535,6 +552,8 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
+        if args.windows_ci:
+            args.old_ref = windows_old_commit(args.repo.resolve(), *args.windows_ci)
         run_upgrade_check(
             args.repo.resolve(), args.platform, keep_verification_root=args.keep_verification_root, old_ref=args.old_ref
         )
