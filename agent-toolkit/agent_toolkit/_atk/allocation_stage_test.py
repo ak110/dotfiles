@@ -62,7 +62,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
     for candidate in (
         _candidate("chores_fast", "codex", _ASTRA, "low"),
         _candidate("review_fast", "claude", "sonnet[1m]"),
-        _candidate("write", "codex", _ASTRA),
+        _candidate("write", "codex", "gpt-6-luna"),
         _candidate("review", "agy", "gemini-4-neon"),
         _candidate("orchestrate", "claude", "sonnet[1m]"),
         _candidate("orchestrate", "agy", "claude-sonnet-5-5"),
@@ -74,6 +74,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
         assert candidate["stage"] in error and candidate["model"] in error
         assert store.snapshot() == before
     candidates = [
+        _candidate("write", "codex", _ASTRA),
         _candidate("review", "agy", "gemini-4-hydrogen"),
         _candidate("review", "claude", "sonnet"),
         _candidate("review", "codex", _ASTRA, "low"),
