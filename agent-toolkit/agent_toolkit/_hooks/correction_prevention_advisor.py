@@ -78,13 +78,12 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if any(has_prevention_line(text) for text in _report_texts(final, span.entries)):
         resolve_notice(session_id, _SOURCE, _CAUSE)
         return "approve", ""
-    if span.review_started:
-        if _has_pending_wait(payload, session_id, path):
-            return "approve", ""
-    elif not span.has_mutation and not has_delivered_result(span.current_entries):
+    if not span.has_mutation and not has_delivered_result(span.current_entries):
+        return "approve", ""
+    if _has_pending_wait(payload, session_id, path):
         return "approve", ""
     warning = warning_formatter(_SOURCE)(
-        correction_prevention(kinds_guidance=KINDS_GUIDANCE, review_started=span.review_started),
+        correction_prevention(kinds_guidance=KINDS_GUIDANCE),
         cause=_CAUSE,
         session_id=session_id,
         removable_cause=True,

@@ -275,7 +275,6 @@ interveneから起票・実装の手順を参照するときは、介入のモ�
 - コマンドを実行・待機する、一時ファイルを置く、設定や設定領域（`/etc`など）を変更する前に退避の要否と前に読んだ値の照合を決める: run-commands
 - エンドユーザー向け日本語文書の節を追加・改稿する: `agent-toolkit:delegate/SKILL.md`「日本語の文面の書き直し」
 - 表記を一括置換した: `agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で一括置換後レビュー担当を起動し、受領する
-- ユーザーの是正への再発防止を報告する前: `agent-toolkit:delegate/roles/recurrence-review.parent.md`で再発防止の検収担当を起動し、受領する
 - 外部へ投稿する前: review-external-writes。
   指示文を評価する: refine-prompt
 - Claude Code固有の操作: host-claude-code。

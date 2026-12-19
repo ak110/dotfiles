@@ -107,11 +107,6 @@ CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
     "`agent-toolkit:interpret-user-input`の「不具合・仕様不備の指摘」で論点を確認し、該当する指摘は診断の前に"
     "`agent-basics:bugfix`を起動してください。",
 )
-RECURRENCE_REVIEW_NOT_STARTED = NoticeText(
-    "是正に分類した直近のユーザー発話の後、`再発防止:`を含む報告を、独立した検収の担当（役割`recurrence-review`）を"
-    "起動せずに送った。",
-    "`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、指摘を直してから報告し直してください。",
-)
 INTAKE_REQUEST_NOT_STARTED = NoticeText(
     "作業`add-awi-by-user`の起動後に、`agent-toolkit:intake-request`の起動を確認できないまま"
     "`atk wi add`を実行しようとしている。",
@@ -505,9 +500,6 @@ ASSEMBLY: dict[str, str] = {
     "{kinds_guidance}",
     "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
     "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
-    "CORRECTION_PREVENTION_REVIEW_FIRST_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の"
-    "手順4）、先に`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、合格してから"
-    "`再発防止: <種類の語>: <要旨>`の1行を報告に書いてください。合格前の応答や待機の伝言には書かないでください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
     "CLOCK_NOTATION_FIX": "時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",

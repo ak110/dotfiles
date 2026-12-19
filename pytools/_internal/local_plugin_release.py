@@ -312,7 +312,7 @@ def published_snapshot(root: Path, commit: str) -> Generator[Path]:
     作業ツリーとHEADに触れずに公開OIDの内容を読むためにある。
     `git archive`は公開OIDの`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく適用する。
     modeは実行ビットの有無から0755か0644に決め、同じcommitの作業ツリーから作る配布物と同じ`release_id`になるようにする。
-    途中で止まって残った一時ディレクトリは、`.staging-`の接頭辞により`_remove_expired_releases`が回収する。pyfltr: allow-comment
+    途中で止まって残った一時ディレクトリは、`.staging-`の接頭辞により`_remove_unused_releases`が回収する。pyfltr: allow-comment
     """
     archive = subprocess.run(  # noqa: S603
         ["git", "archive", "--format=tar", commit, "--", *(path.as_posix() for path in _SNAPSHOT_PATHS)],

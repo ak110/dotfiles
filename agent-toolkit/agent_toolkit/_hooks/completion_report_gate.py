@@ -22,7 +22,6 @@ lazy from agent_toolkit._hooks import (
     context_boundary,
     notice_text,
     run_skill_report_gate,
-    skill_launch_advisor,
     work_contract,
 )
 lazy from agent_toolkit._hooks import completion_progress as progress
@@ -137,13 +136,6 @@ def completion_prerequisite(payload: dict, session_id: str, text: object = None)
         issue = None
     if issue:
         parts.append(_notice(issue, tag="warn", removable_cause=True, repeat_identity=repeat_id))
-    try:
-        recurrence_issue = skill_launch_advisor.recurrence_preflight_warning(payload, text)
-    except Exception as error:  # noqa: BLE001 -- 送達前の照会失敗では送信を遮断しない
-        _log_check_error(session_id, "recurrence_preflight", error)
-        recurrence_issue = None
-    if recurrence_issue:
-        parts.append(_notice(recurrence_issue, tag="warn", removable_cause=True, repeat_identity=repeat_id))
     return "\n\n".join(parts) if parts else None
 
 
