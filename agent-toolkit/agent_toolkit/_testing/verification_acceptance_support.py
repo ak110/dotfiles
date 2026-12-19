@@ -8,7 +8,6 @@ import runpy
 import socket
 import sys
 import threading
-import time
 from collections.abc import Callable
 from typing import Any
 
@@ -17,15 +16,6 @@ from pyfltr.command import execution_slot
 
 from agent_toolkit._atk.serve import app, config, plans, sessions, state, wi_operations
 from agent_toolkit._common.atomic_file import atomic_write
-
-
-def _wait_release(root: pathlib.Path, label: str) -> None:
-    deadline = time.monotonic() + 150
-    while not (root / f"{label}.release").exists():
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"解放の指示が届かない: {label}")
-        time.sleep(0.01)
-
 
 _WAIT_MARKER_ENV = "ATK_VERIFICATION_TEST_WAIT_MARKER"
 
@@ -152,7 +142,8 @@ def main() -> None:
     with execution_slot.hold(label=label):
         if mode == "hold":
             (root / f"{label}.ready").touch()
-            _wait_release(root, label)
+            # 親が解放を指示するか、親が終了するとパイプが閉じる。  pyfltr: allow-comment
+            sys.stdin.read()
         elif mode == "serve":
             asyncio.run(_serve(root, failure=label == "failure"))
         else:
