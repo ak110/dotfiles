@@ -363,10 +363,15 @@ def test_initial_skill_ranges_reconstruct_both_distributions() -> None:
     text = launch_prompts.plugin_resource_instructions(_SERVER_ROOT, "codex", str(_SERVER_ROOT), starting=True)
     for root in (_SERVER_ROOT, _SERVER_ROOT.parent / "agent-basics"):
         prefix = root.name + ": "
-        entries = next(line.removeprefix(prefix) for line in text.splitlines() if line.startswith(prefix))
-        ranges = dict(entry.split(":") for entry in entries.split())
         skills = {path.parent.name: path.read_bytes() for path in (root / "skills").glob("*/SKILL.md")}
-        assert ranges and ranges.keys() == {name for name, data in skills.items() if len(data) > 24_000}
+        large = {name for name, data in skills.items() if len(data) > 24_000}
+        matched = [line.removeprefix(prefix) for line in text.splitlines() if line.startswith(prefix)]
+        if not large:
+            assert not matched
+            continue
+        assert len(matched) == 1
+        ranges = dict(entry.split(":") for entry in matched[0].split())
+        assert ranges and ranges.keys() == large
         for name, ends in ranges.items():
             lines = skills[name].splitlines(keepends=True)
             parts = []

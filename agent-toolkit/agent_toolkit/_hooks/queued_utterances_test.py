@@ -159,20 +159,20 @@ def test_content_notices_follow_the_queued_utterance(tmp_path: pathlib.Path) -> 
     assert "原文の保持と取り込み" in context
 
 
-def test_work_contract_notice_uses_the_user_prompt_condition(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_work_contract_notice_is_omitted_for_optional_memo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     record = tmp_path / "work-contract.md"
     record.write_text("## 目的\n\n初版\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda _session: record)
     case = Case(tmp_path)
     location = work_contract.short_notice(record)
-    assert location in case.prompt("始めて")
+    assert location not in case.prompt("始めて")
     case.append(_queued("補足1", "a"))
     context = case.tool()
     assert _mid_turn(context) == 1
     assert location not in context
     record.write_text("## 目的\n\n改訂版\n", encoding="utf-8")
     case.append(_queued("補足2", "b"))
-    assert location in case.tool()
+    assert location not in case.tool()
 
 
 def test_user_prompt_turn_start_notices_are_unchanged(tmp_path: pathlib.Path) -> None:

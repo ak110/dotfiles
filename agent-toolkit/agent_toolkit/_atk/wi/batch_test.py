@@ -19,7 +19,7 @@ from agent_toolkit._testing.wi_batch_support import setup_notes as _setup_notes
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 
 
-@pytest.mark.parametrize("incomplete", ["required", "empty-section", "source", "missing-title", "extra-title", None])
+@pytest.mark.parametrize("incomplete", ["empty", "source", None])
 def test_batch_checks_all_entries_before_saving(tmp_path, monkeypatch, capsys, incomplete):
     notes = _setup_notes(tmp_path)
     commits = _patch_repo_operations(monkeypatch)
@@ -32,13 +32,10 @@ def test_batch_checks_all_entries_before_saving(tmp_path, monkeypatch, capsys, i
     def draft(body):
         return _entry_text("draft.md", body=body).replace("type: awi", "type: awi\nsource: agent")
 
-    complete = draft("# 題名\n\n本文\n\n## 反映内容と反映先\n\n変更対象\n\n- 原本だけに残る末尾")
+    complete = draft("# 題名\n\n本文だけ\n\n- 原本だけに残る末尾")
     supplied = {
-        "required": draft("# 題名\n\n本文だけ"),
-        "empty-section": draft("# 題名\n\n本文\n\n## 反映内容と反映先\n\n変更対象\n\n## 完成条件\n"),
+        "empty": draft("-"),
         "source": complete.replace("\n\n- 原本だけに残る末尾", ""),
-        "missing-title": complete.replace("# 題名\n\n", ""),
-        "extra-title": complete.replace("# 題名\n\n", "# 題名\n\n# 余分な見出し\n\n"),
         None: complete,
     }[incomplete]
     args = _batch_args(tmp_path, prefix + supplied)
@@ -51,15 +48,10 @@ def test_batch_checks_all_entries_before_saving(tmp_path, monkeypatch, capsys, i
             batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
         error = capsys.readouterr().err
         expected = {
-            "required": "非空の必須節",
-            "empty-section": "本文が空の節",
+            "empty": "実質空",
             "source": "照合元と本文",
-            "missing-title": "H1",
-            "extra-title": "H1",
         }[incomplete]
         assert refused.value.code == 1 and expected in error and "draft.md" in error
-        if incomplete != "source":
-            assert "元の本文と比べて欠けた部分を補い" in error
         assert not commits and not list((notes / "2024" / "01").iterdir())
     else:
         batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)

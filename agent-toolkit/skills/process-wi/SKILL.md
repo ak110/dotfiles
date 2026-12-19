@@ -13,6 +13,8 @@ description: >
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・独立検収・統合・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
 選定と配分は`agent-toolkit:process-wi/references/selection.md`、レーン統合は`agent-toolkit:process-wi/references/integration.md`を参照する。
 公開時のCI記録は`agent-toolkit:process-wi/references/publishing.md`、Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照する。
+`lane-run`の下調べ・実装は`agent-toolkit:process-wi/references/lane-run/reader.md`と`agent-toolkit:process-wi/references/lane-run/worker.md`に置く。
+`lane-run`の検収は`agent-toolkit:process-wi/references/lane-run/reviewer.md`に置く。
 
 ## 主な手順
 
@@ -30,11 +32,12 @@ description: >
 
 #### 進行の観測
 
-レーン担当からは`atk lane report`と`atk agents wait`（またはスーパーバイザー通知）を通じて相の区切り（`計画作成完了`・`計画なし準備完了`・`統合準備完了`・`統合完了`）を受け取り、停滞や続行不能（`blocked`）が起きた時は記録を確認して継続・交代・差し戻しを判断する。
+レーン担当からは`atk lane report`と`atk agents wait`等で相の区切り（`計画作成完了`・`計画なし準備完了`・`統合準備完了`・`統合完了`）を受け取る。
+停滞や続行不能（`blocked`）が起きた時は記録を確認して継続・交代・差し戻しを判断する。
 
 #### 監査担当のDependabot判定
 
-公開前または定期点検でDependabot等の自動PRやCopilotレビュー指摘がある場合は、監査担当（`copilot-review-audit`等）の結果を確認し、重大な互換性破壊や脆弱性がなければ統合・公開対象へ含め、問題があれば修正AWIまたは保留へ切り分ける。
+公開前または定期点検でDependabot等の自動PRやCopilotレビュー指摘がある場合は、監査担当（`copilot-review-audit`等）の結果を確認し、重大な互換性破壊や脆弱性がなければ統合・公開対象へ含め、問題があれば修正AWIまたは保留へ分ける。
 
 #### 統合の許可（オーケストレーター）
 
@@ -48,7 +51,8 @@ description: >
 
 ### レーン担当の工程
 
-1. **着手と詳細化**: `atk wi start-processing`と`atk wi show`で最新本文を押さえ、複数AWIや設計整理が必要な場合のみ`agent-toolkit:write-plan/SKILL.md`で計画を作る（単一AWIは`計画なし準備完了`またはそのまま実装へ進んでよい）。
+1. **着手と詳細化**: `atk wi start-processing`と`atk wi show`で最新本文を押さえる。
+   複数AWIや設計整理が必要な場合のみ`agent-toolkit:write-plan/SKILL.md`で計画を作る（単一AWIは`計画なし準備完了`またはそのまま実装へ進んでよい）。
 2. **計画の報告**: `所有登録`があるレーンでは`plan_ready`を報告し、オーケストレーターから`実装開始`（または`実装なし`）を受けてから次へ進む。
 
 #### 3. 実装
@@ -68,7 +72,7 @@ description: >
 
 #### CI修正
 
-公開または待機中にCI失敗が見つかった場合は、失敗ログの原本から原因を切り分け、フレークでない不具合は修正commitと再検証・独立コンテキストレビューを経て再度CIを通す。
+公開または待機中にCI失敗が見つかった場合は、失敗ログの原本から原因を特定し、フレークでない不具合は修正commitと再検証・独立コンテキストレビューを経て再度CIを通す。
 
 #### 反映後の観測と効果記録
 

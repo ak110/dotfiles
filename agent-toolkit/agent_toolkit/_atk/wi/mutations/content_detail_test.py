@@ -50,12 +50,13 @@ def test_detail_saves_and_marks_processing_awi(agent_env: pathlib.Path, tmp_path
     ("heading", "quotation", "expected"),
     [
         ("## 追記: 要求の訂正", "### ユーザー指摘の逐語引用（追加）", 0),
-        ("## 調査結果と判断根拠", "### ユーザー指摘の逐語引用（追加）", 1),
-        ("## 追記: 要求の訂正", "#### ユーザー指摘の逐語引用（追加）", 1),
-        ("## 追記: 要求の訂正", "### ユーザー指摘の逐語引用", 1),
+        ("## 調査結果と判断根拠", "### ユーザー指摘の逐語引用（追加）", 0),
+        ("## 追記: 要求の訂正", "#### ユーザー指摘の逐語引用（追加）", 0),
+        ("## 追記: 要求の訂正", "### ユーザー指摘の逐語引用", 0),
+        ("## 追記: 要求の訂正", "### {{未置換}}", 1),
     ],
 )
-def test_detail_preserves_only_supported_appendix_quotes(
+def test_detail_accepts_free_form_quotes_and_rejects_unfilled_placeholder(
     agent_env: pathlib.Path, tmp_path: pathlib.Path, heading: str, quotation: str, expected: int
 ) -> None:
     path = _processing_entry(agent_env)

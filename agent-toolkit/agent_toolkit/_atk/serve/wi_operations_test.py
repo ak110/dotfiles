@@ -270,12 +270,10 @@ _APPENDED_LAYOUT = (
 
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.parametrize(
-    ("edited_body", "rejected"),
-    [("本文だけ直す", None), ("必須節", "非空の必須節"), ("H1", "H1には"), ("空の節", "本文が空の節")],
+    "edited_body",
+    ["本文だけ直す", "必須節", "H1", "空の節"],
 )
-def test_web_edit_checks_only_missing_parts_of_agent_awi(
-    tmp_path: pathlib.Path, edited_body: str, rejected: str | None
-) -> None:
+def test_web_edit_checks_only_missing_parts_of_agent_awi(tmp_path: pathlib.Path, edited_body: str) -> None:
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
     path = entries.entry_path(notes, "20261214-151508-001.md")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -284,19 +282,18 @@ def test_web_edit_checks_only_missing_parts_of_agent_awi(
     )
     path.write_text(original, encoding="utf-8")
     edited = original.replace("変更\n", "変更した本文\n")
-    if rejected is not None:
-        edited = {
-            "必須節": edited.replace("## 反映内容と反映先\n\n変更した本文\n\n", ""),
-            "H1": edited.replace("# 題名\n\n", ""),
-            "空の節": edited.replace("- 条件\n\n", ""),
-        }[edited_body]
-        with pytest.raises(WebInputError, match=rejected):
-            wi_operations.Operations(notes).edit("inbox", path.name, edited, original)
-        return
+    edited = {
+        "本文だけ直す": edited,
+        "必須節": edited.replace("## 反映内容と反映先\n\n変更した本文\n\n", ""),
+        "H1": edited.replace("# 題名\n\n", ""),
+        "空の節": edited.replace("- 条件\n\n", ""),
+    }[edited_body]
     assert wi_operations.Operations(notes).edit("inbox", path.name, edited, original)
     assert path.read_text(encoding="utf-8") == edited
     with pytest.raises(WebInputError, match="未置換のプレースホルダー"):
-        wi_mutations.edit_entry_content(notes, state="inbox", filename=path.name, content=edited.replace("条件", "別の条件"))
+        wi_mutations.edit_entry_content(
+            notes, state="inbox", filename=path.name, content=edited.replace("実装誤り", "別の原因")
+        )
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

@@ -116,7 +116,7 @@ def test_edit_dry_run_opening_and_unchanged_input(
         (_prepare_reserved_key, 1),
         (_prepare_type_change, 2),
         (_prepare_user_comment, 1),
-        (_prepare_missing_sections, 1),
+        (_prepare_missing_sections, 0),
         (_prepare_undetermined_cause, 0),
         (_prepare_legacy_body, 0),
         (_prepare_colloquial_body, 0),
@@ -149,8 +149,6 @@ def test_edit_dry_run_matches_save_judgement(
             assert any(line.startswith("冒頭保存先:") for line in output)
 
     assert results["save"][0] == expected_code, results["save"][1]
-    if prepare is _prepare_missing_sections:
-        assert "非空の必須節" in results["save"][1]
     assert results["dry-run"] == results["save"]
     if expected_code:
         assert "次の操作: " in results["save"][1]
