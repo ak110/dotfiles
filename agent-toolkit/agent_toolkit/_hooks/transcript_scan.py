@@ -9,6 +9,7 @@ import contextvars
 import dataclasses
 import functools
 import json
+import pathlib
 lazy import collections.abc
 lazy import os
 lazy import time
@@ -95,19 +96,25 @@ def _waited_snapshot(path: str) -> _transcript.TranscriptSnapshot | None:
     return snapshot if snapshot is not None else _transcript.read_transcript_snapshot(path)
 
 
-def _transcript_signature(path: str) -> tuple[object, ...] | None:
+def _signature_metadata(metadata: os.stat_result) -> tuple[int, int, int, int, int]:
+    return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns
+
+
+def _transcript_signature(path: str) -> tuple[tuple[int, int, int, int, int], bytes] | None:
     try:
-        metadata = os.stat(path)
+        with pathlib.Path(path).open("rb") as stream:
+            metadata = os.fstat(stream.fileno())
+            before = _signature_metadata(metadata)
+            size = min(metadata.st_size, _TAIL_BYTES)
+            stream.seek(metadata.st_size - size)
+            tail = stream.read(size)
+            if len(tail) == size and before == _signature_metadata(os.fstat(stream.fileno())) == _signature_metadata(
+                os.stat(path)
+            ):
+                return before, tail
     except OSError, ValueError:
         return None
-    return (
-        metadata.st_dev,
-        metadata.st_ino,
-        metadata.st_size,
-        metadata.st_mtime_ns,
-        metadata.st_ctime_ns,
-        _transcript.read_transcript_bytes(path, offset=max(0, metadata.st_size - _TAIL_BYTES)),
-    )
+    return None
 
 
 def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcript.TranscriptSnapshot | None:
@@ -125,13 +132,11 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
     """
     deadline = time.monotonic() + timeout
     poll = 0.05
-    observed: tuple[object, ...] | None = None
+    observed: tuple[tuple[int, int, int, int, int], bytes] | None = None
     snapshot: _transcript.TranscriptSnapshot | None = None
     while True:
         signature = _transcript_signature(transcript_path)
-        if signature is None:
-            return None
-        if signature != observed:
+        if signature is None or signature != observed:
             observed = signature
             snapshot = _transcript.read_transcript_snapshot(transcript_path)
             if snapshot is None:
@@ -141,8 +146,9 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
         if time.monotonic() >= deadline:
             break
         time.sleep(poll)
-    if _transcript_signature(transcript_path) != observed:
-        return _transcript.read_transcript_snapshot(transcript_path)
+    final_signature = _transcript_signature(transcript_path)
+    if final_signature is None or final_signature != observed:
+        return None
     return snapshot
 
 

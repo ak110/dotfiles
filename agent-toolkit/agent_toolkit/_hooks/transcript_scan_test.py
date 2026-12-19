@@ -231,9 +231,61 @@ def test_wait_for_end_turn_detects_changed_tail_with_equal_metadata(
         path.write_text(after, encoding="utf-8")
         os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
 
-    monkeypatch.setattr(_transcript_scan, "os", types.SimpleNamespace(stat=lambda _path: metadata))
+    monkeypatch.setattr(_transcript_scan, "os", types.SimpleNamespace(stat=lambda _path: metadata, fstat=lambda _fd: metadata))
     counter = _ClockAndReads(monkeypatch, [rewrite])
     found = _transcript_scan.wait_for_end_turn(str(path), timeout=5)
     assert found is not None
     assert list(found.entries_by_line.values()) == [_assistant("end_turn")]
     assert (counter.reads, counter.polls) == (2, 1)
+
+
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_stop_observes_replacement_during_the_final_tail_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "replacement.jsonl"
+    alternative = tmp_path / "new-record.jsonl"
+    tail = _jsonl([_user_entry("x" * (64 * 1024)), _assistant("end_turn")])
+    path.write_text(_jsonl([_user_entry("old")]) + tail, encoding="utf-8")
+    alternative.write_text(_jsonl([_user_entry("new")]) + tail, encoding="utf-8")
+    assert path.stat().st_size == alternative.stat().st_size
+    file_open = pathlib.Path.open
+    opens = 0
+
+    def opening(target: pathlib.Path, *args, **kwargs):
+        nonlocal opens
+        if target == path:
+            opens += 1
+            if opens == 3:
+                os.replace(alternative, path)
+        return file_open(target, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "open", opening)
+    with _transcript_scan.stop_transcript_scope(str(path)):
+        entries = _transcript_scan.read_stop_entries(str(path))
+    assert entries[0] == _user_entry("new")
+    assert opens == 4
+
+
+@pytest.mark.parametrize("final_read", ["readable", "unreadable"])
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_stop_uses_a_fresh_read_when_tail_observation_fails(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, final_read: str
+) -> None:
+    path = tmp_path / "read-error.jsonl"
+    final = _assistant("end_turn")
+    path.write_text(_jsonl([_user_entry("fixture"), final]), encoding="utf-8")
+    file_open = pathlib.Path.open
+    opens = 0
+
+    def opening(target: pathlib.Path, *args, **kwargs):
+        nonlocal opens
+        if target == path:
+            opens += 1
+            if opens in {1, 3} or (opens == 4 and final_read == "unreadable"):
+                raise OSError("synthetic read failure")
+        return file_open(target, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "open", opening)
+    with _transcript_scan.stop_transcript_scope(str(path)):
+        entries = _transcript_scan.read_stop_entries(str(path))
+    assert entries == ([] if final_read == "unreadable" else [_user_entry("fixture"), final])
+    assert opens == 4
