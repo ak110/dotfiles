@@ -13,7 +13,7 @@ from agent_toolkit._common import codex_fast_mode
 def test_confirmed_observations_cannot_be_reversed_by_transient_failures():
     start = datetime.datetime(2026, 11, 26, tzinfo=datetime.UTC)
     valid_until = start + datetime.timedelta(minutes=4)
-    events = {
+    events: dict[str, tuple[str | None, codex_fast_mode.Tier | None, bool]] = {
         "business-a": ("a", "priority", True),
         "business-b": ("b", "priority", True),
         "plus-a": ("a", "default", True),

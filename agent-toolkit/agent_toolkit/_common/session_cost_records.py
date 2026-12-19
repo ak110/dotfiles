@@ -42,7 +42,7 @@ def estimate_detail_cost(
     codex_home: Path | None = None,
     state_root: Path | None = None,
     broken_lines: int = 0,
-) -> dict[str, Any]:
+) -> session_cost.FamilyCost:
     return estimate_detail_family(
         engine,
         path,
@@ -57,7 +57,7 @@ def estimate_detail_cost(
 
 @dataclasses.dataclass(frozen=True)
 class DetailCost:
-    cost: dict[str, Any]
+    cost: session_cost.FamilyCost
     members: tuple[Path, ...]
     complete: bool
     """全ての子孫を解決し、全行を解析できたか。  pyfltr: allow-comment"""

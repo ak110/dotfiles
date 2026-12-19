@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from typing import Literal
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
@@ -19,7 +20,10 @@ _CLAUDE_ADAPTER = "# CLAUDE.md\n\n@AGENTS.md\n"
 _SKILLS_LINK_TARGET = "../.claude/skills"
 
 
-def _classify_instruction_path(path: Path, *, expected_target: str) -> str:
+type _PathKind = Literal["expected_symlink", "other_symlink", "missing", "directory", "adapter", "regular_file", "unknown"]
+
+
+def _classify_instruction_path(path: Path, *, expected_target: str) -> _PathKind:
     if path.is_symlink():
         return "expected_symlink" if os.readlink(path) == expected_target else "other_symlink"
     if not path.exists():

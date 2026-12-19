@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping
+from typing import Literal, TypedDict
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_settings as _config_settings
@@ -90,7 +91,17 @@ from agent_toolkit._git import command as _git_command
 _DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
 
 
-def _state_readiness(state: str, filename: str, readiness: ReadinessResult) -> str:
+class OwnerDescription(TypedDict):
+    kind: Literal["delegate", "process_loop", "conversation", "user", "legacy", "lane"]
+    host: str
+    place: str
+    status: Literal["alive", "other_host", "unknown", "ended"]
+    session: str | None
+    acquired: str
+    elapsed_seconds: int
+
+
+def _state_readiness(state: str, filename: str, readiness: ReadinessResult) -> Literal["complete", "ready", "blocked"]:
     if state not in WI_PROCESSABLE_STATES:
         return "complete"
     return "ready" if filename in readiness.ready else "blocked"
@@ -114,13 +125,13 @@ class OwnerView:
             self._lane_wis = _lane_wis()
         return self._lane_wis
 
-    def describe(self, name: str, metadata: Mapping[str, object]) -> dict[str, object] | None:
+    def describe(self, name: str, metadata: Mapping[str, object]) -> OwnerDescription | None:
         holder = _lease.holder_of(metadata)
         if holder is None:
             return None
         observer = self.observer()
         status = _lease.judge(holder, now=self.now, observer=observer).status
-        kind = str(holder.kind) if isinstance(holder, _lease.Owner) else ("delegate" if holder.delegated else "legacy")
+        kind = holder.kind.value if isinstance(holder, _lease.Owner) else ("delegate" if holder.delegated else "legacy")
         # レーンの所有登録はホストごとにあり、手元の登録で見分けられるのは手元の委譲先だけである。  # pyfltr: allow-comment
         # 別のホストの所有者は記録された種類をそのまま出す。  # pyfltr: allow-comment
         if kind == "delegate" and holder.place.same(observer.place) and name in self.lane_wis():
@@ -129,7 +140,7 @@ class OwnerView:
             "kind": kind,
             "host": holder.host,
             "place": str(holder.place),
-            "status": str(status),
+            "status": status.value,
             "session": holder.session,
             "acquired": holder.acquired.astimezone().isoformat(timespec="seconds"),
             "elapsed_seconds": max(int((self.now - holder.acquired).total_seconds()), 0),
@@ -160,7 +171,7 @@ def _owner_suffix(view: OwnerView, name: str, metadata: Mapping[str, object]) ->
     described = view.describe(name, metadata)
     if described is None:
         return " owner=未記録"
-    elapsed = format_elapsed(int(str(described["elapsed_seconds"])))
+    elapsed = format_elapsed(described["elapsed_seconds"])
     return f" owner={described['kind']}@{described['place']} owner_status={described['status']} elapsed={elapsed}"
 
 

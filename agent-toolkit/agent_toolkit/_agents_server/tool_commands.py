@@ -225,7 +225,7 @@ def _caller(environment: Mapping[str, str]) -> runtime_environment.CallerContext
         {**environment, delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root)},
         pathlib.Path.cwd(),
         parent_settings=settings,
-        host_process=host,
+        host_process=dict(host) if host is not None else None,
     )
     return service_transport.plugin_caller(caller, root)
 

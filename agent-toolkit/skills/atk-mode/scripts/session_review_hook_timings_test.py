@@ -198,7 +198,7 @@ def test_completion_during_pending_scan_does_not_drop_other_metrics(tmp_path, mo
         (area / sweep.OWNER_FILE).write_text(managed_temp_support.ended_owner_token(monkeypatch), encoding="ascii")
         timing.record_stages(payload, "sessionstart", [("total", 2.0, "ok")])
         _age(area, 2)
-        return session_review.prepare_identity("codex", target)
+        return dict(session_review.prepare_identity("codex", target))
 
     completed = "11111111-2222-4333-8444-555555555555"
     waiting = "66666666-7777-4888-8999-000000000000"

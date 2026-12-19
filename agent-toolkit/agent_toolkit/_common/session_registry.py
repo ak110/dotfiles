@@ -13,7 +13,7 @@ from agent_toolkit._common import file_lock, private_directory, registry_forward
 from agent_toolkit._common import session_launchers as _session_launchers
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
+from agent_toolkit._common.process_identity import ProcessIdentity, ProcessPayload, recorded_processes
 from agent_toolkit._common.session_registry_records import (
     OWNER_PROCESSES_EXITED,
     OWNER_SERVER_STOPPED,
@@ -105,7 +105,7 @@ def owner_process_is_cached() -> bool:
     return registry_forwarding.identity() is not None or _OWNER_PROCESS is not None and _OWNER_PROCESS.pid == os.getpid()
 
 
-def process_payload(process: ProcessIdentity) -> dict[str, Any]:
+def process_payload(process: ProcessIdentity) -> ProcessPayload:
     return process.payload()
 
 

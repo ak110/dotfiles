@@ -196,7 +196,7 @@ class CodexResource:
             method: str,
             params: dict | None,
             ticket: str | None,
-            outgoing_speed: dict | None = None,
+            outgoing_speed: codex_fast_mode.OutgoingMetadata | None = None,
             quota_generation: int | None = None,
         ) -> dict:
             outgoing_params = params if params is not None else {}
@@ -317,7 +317,7 @@ class CodexResource:
         params: dict | None = None,
         *,
         on_sent: Callable[[], None] | None = None,
-        outgoing_speed: dict | None = None,
+        outgoing_speed: codex_fast_mode.OutgoingMetadata | None = None,
     ) -> dict:
         response = await self._request(method, params, on_sent=on_sent, outgoing_speed=outgoing_speed)
         return response["result"]
@@ -363,7 +363,7 @@ class CodexResource:
         params: dict | None,
         *,
         on_sent: Callable[[], None] | None,
-        outgoing_speed: dict | None,
+        outgoing_speed: codex_fast_mode.OutgoingMetadata | None,
         quota_generation: int | None = None,
     ) -> dict:
         if outgoing_speed is not None and not self._supports_outgoing_speed:

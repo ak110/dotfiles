@@ -37,7 +37,7 @@ def _legacy(**changes: object) -> lease.Lease:
 
 def _observer(
     *sessions: str,
-    registry: str = "missing",
+    registry: lease.RegistryState = "missing",
     supervisor: tuple[str | None, bool] = (None, False),
     alive: bool | None = None,
     process: ProcessIdentity | None = None,

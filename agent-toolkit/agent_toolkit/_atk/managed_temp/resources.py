@@ -15,7 +15,7 @@ import shutil
 import stat
 import subprocess
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import NotRequired, TypedDict
 
 import psutil
 
@@ -28,7 +28,21 @@ _DESCRIPTOR_SCAN = os.scandir in os.supports_fd and os.open in os.supports_dir_f
 _CACHE_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
 
 
-def log_retained(retained: list[dict[str, Any]]) -> None:
+class Retained(TypedDict):
+    path: str
+    reason: str
+    retryable: bool
+    path_limited: NotRequired[bool]
+    failed: NotRequired[bool]
+
+
+class CleanupResult(TypedDict):
+    next_action: NotRequired[str]
+    removed: list[str]
+    retained: list[Retained]
+
+
+def log_retained(retained: list[Retained]) -> None:
     """通常の除外は集約し、再試行できる保持には対象と診断を残す。"""
     logger = logging.getLogger(__name__)
     retryable = [row for row in retained if row["retryable"]]
@@ -246,13 +260,13 @@ def cleanup_regenerable(
     *,
     references: Callable[[], list[pathlib.Path] | None],
     observe_parent: Callable[[pathlib.Path], Callable[[set[str]], None]] | None = None,
-) -> dict[str, Any]:
+) -> CleanupResult:
     """所有・消費終了を確定した領域の環境を回収し、保持理由も同じ結果へ返す。
 
     登録worktreeは呼出側で所有を確定する。通常のプロジェクトをこの操作へ渡さない。
     リンクを辿らず、再生成物の配下へは走査を進めない。
     """
-    result: dict[str, Any] = {"removed": [], "retained": []}
+    result: CleanupResult = {"removed": [], "retained": []}
     if root.is_symlink() or root.is_junction() or not root.is_dir():
         result["retained"].append({"path": str(root), "reason": "所有領域の実体を確認できない", "retryable": True})
         return result

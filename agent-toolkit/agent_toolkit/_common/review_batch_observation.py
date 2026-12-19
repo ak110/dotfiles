@@ -4,7 +4,7 @@ import json
 import pathlib
 import re
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Literal, TypedDict
 
 ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
 BATCH_PLAYBOOK = "review-session-batch/SKILL.md"
@@ -37,10 +37,10 @@ def states_guide(states: Mapping[str, tuple[bool, str]]) -> str:
 REPORT = "報告用UWI"
 ITEMS = (ANSWER_TRANSITIONS, BATCH_PLAYBOOK, *AGGREGATES, REPORT_PLAYBOOK, REPORT)
 LOG_PREFIX = "[batch-observation] "
-VERDICTS = ("実施を確認", "対象外", "未観測", "明確な未達")
 
 Verdict = Literal["実施を確認", "対象外", "未観測", "明確な未達"]
 Evidence = Literal["success", "failure", "unknown"]
+VERDICTS: tuple[Verdict, ...] = ("実施を確認", "対象外", "未観測", "明確な未達")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -69,8 +69,17 @@ def classify(expected: Mapping[str, bool | None], evidence: Mapping[str, Evidenc
     return tuple(findings)
 
 
-def summarize(log_root: pathlib.Path, since: datetime.datetime, until: datetime.datetime) -> dict[str, Any]:
-    counts = dict.fromkeys(VERDICTS, 0)
+class ObservationSummary(TypedDict):
+    intervals: int
+    malformed_rows: int
+    counts: dict[Verdict, int]
+    expected: int
+    confirmed_ratio: float | None
+    unobserved_ratio: float | None
+
+
+def summarize(log_root: pathlib.Path, since: datetime.datetime, until: datetime.datetime) -> ObservationSummary:
+    counts: dict[Verdict, int] = dict.fromkeys(VERDICTS, 0)
     intervals = malformed = 0
     for path in sorted(log_root.glob("*-agent-toolkit_review-session_batch-*.log")):
         if path.stat().st_mtime < since.timestamp():

@@ -6,7 +6,7 @@ import pathlib
 import re
 import subprocess
 from collections.abc import Generator, Iterator
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._atk import config_repositories, config_settings, outcome
 from agent_toolkit._atk.wi import add, alerts, branches, entries, sync, uwi_thread
@@ -92,7 +92,10 @@ def _quote(value: object, limit: int, source: str) -> str:
     return quoted
 
 
-def _submission_body(source: str, kind: str, row: dict[str, Any], author: str, filenames: list[str]) -> str:
+type _SubmissionKind = Literal["issues", "pull"]
+
+
+def _submission_body(source: str, kind: _SubmissionKind, row: dict[str, Any], author: str, filenames: list[str]) -> str:
     label = "Issue" if kind == "issues" else "PR"
     number = row["number"]
     action = (
@@ -167,7 +170,8 @@ def _collect(repo_id: str, existing: set[str], configured: list[str] | None) -> 
         if repo_info.get("visibility") != "public" or repo_info.get("private") is not False:
             raise alerts.AlertCollectError("GitHubリポジトリが公開であることを確認できません")
         trusted = _trusted_authors(repo_info, repo, configured)
-    for resource, kind, label in (("issues", "issues", "Issue一覧"), ("pulls", "pull", "PR一覧")):
+    resources: tuple[tuple[str, _SubmissionKind, str], ...] = (("issues", "issues", "Issue一覧"), ("pulls", "pull", "PR一覧"))
+    for resource, kind, label in resources:
         endpoint = f"repos/{repo}/{resource}?state=open&per_page=100"
         with _with_diagnosis(label, _list_action(endpoint)):
             for row in _github_rows(endpoint):

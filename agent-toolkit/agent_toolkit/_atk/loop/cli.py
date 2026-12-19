@@ -103,7 +103,7 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
     now = time.time() if args.at is None else args.at
     data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
     running = state_file.is_running(runner.root())
-    data["places"] = [
+    places = [
         {"place": str(place.current()), "local": True, "state": place_status.RUNNING if running else place_status.STOPPED}
     ]
     if not args.local:
@@ -115,10 +115,8 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
                 next_action="atk config get remote_hostsで値を確かめる",
             )
         else:
-            data["places"] += [
-                {"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes
-            ]
-    print(json.dumps(data, ensure_ascii=False))
+            places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
+    print(json.dumps({**data, "places": places}, ensure_ascii=False))
 
 
 _FOREGROUND_LOGS = "前景で起動した場合は起動元の端末でログを確かめる"

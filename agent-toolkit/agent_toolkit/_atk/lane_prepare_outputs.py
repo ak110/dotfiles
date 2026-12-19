@@ -5,11 +5,13 @@ import ntpath
 import os
 import pathlib
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from typing import Literal
 
 from agent_toolkit._common.rejection import Check
 
-type Fingerprint = tuple[str, str]
+type FileKind = Literal["link", "junction", "directory", "file", "special"]
+type Fingerprint = tuple[FileKind, str]
 type Inventory = dict[pathlib.Path, Fingerprint]
 
 _DIRECTORY = ("directory", "")
@@ -30,7 +32,7 @@ def relative_path(raw: str) -> pathlib.Path:
     return pathlib.Path(*posix.parts)
 
 
-def _kind(path: pathlib.Path) -> str:
+def _kind(path: pathlib.Path) -> FileKind:
     mode = path.lstat().st_mode
     if stat.S_ISLNK(mode):
         return "link"
@@ -67,7 +69,7 @@ def absent_roots(worktree: pathlib.Path, raw_roots: Iterable[str]) -> list[pathl
     return roots
 
 
-def _fingerprint(path: pathlib.Path, kind: str) -> Fingerprint:
+def _fingerprint(path: pathlib.Path, kind: FileKind) -> Fingerprint:
     if kind in {"link", "junction"}:
         return kind, os.readlink(path)
     if kind == "file":
@@ -86,7 +88,7 @@ def _nested_git_marker(children: list[pathlib.Path]) -> pathlib.Path | None:
 
 
 def _observe(
-    worktree: pathlib.Path, roots: Iterable[pathlib.Path], *, expected: Inventory | None = None
+    worktree: pathlib.Path, roots: Iterable[pathlib.Path], *, expected: Mapping[pathlib.Path, tuple[str, str]] | None = None
 ) -> tuple[Inventory, set[pathlib.Path]]:
     entries: Inventory = {}
     blocked: set[pathlib.Path] = set()

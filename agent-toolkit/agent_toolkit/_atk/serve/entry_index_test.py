@@ -8,7 +8,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, entry_index, wi_operations
+from agent_toolkit._atk.serve import config, entry_index, wi_operations, wi_presentation
 from agent_toolkit._atk.serve import state as serve_state
 
 
@@ -318,13 +318,13 @@ def test_target_repos_does_not_reparse_terminal_entries(
     os.utime(old, ns=(old_ns, old_ns))
     operations = wi_operations.Operations(tmp_path)
     heading_calls: list[str] = []
-    original_headings = wi_operations.top_level_atx_headings
+    original_headings = wi_presentation.top_level_atx_headings
 
     def counting_headings(text: str, level: int) -> typing.Any:
         heading_calls.append(text)
         return original_headings(text, level)
 
-    monkeypatch.setattr(wi_operations, "top_level_atx_headings", counting_headings)
+    monkeypatch.setattr(wi_presentation, "top_level_atx_headings", counting_headings)
 
     assert operations.target_repos("active") == ["example/recent.md"]
     assert operations.target_repos("active") == ["example/recent.md"]

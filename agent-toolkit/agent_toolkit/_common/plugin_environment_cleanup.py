@@ -3,6 +3,7 @@ import os
 import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Literal, NotRequired, TypedDict
 
 import psutil
 
@@ -77,18 +78,25 @@ def _release_reason(target: Path, sources: object, environment: Mapping[str, str
     return "更新器の登録と旧キーのどちらも確認できない"
 
 
-def cleanup(required: Sequence[Path], environment: Mapping[str, str], *, python_executable: Path) -> list[dict[str, object]]:
+class CleanupResult(TypedDict):
+    path: str
+    status: Literal["retained", "deferred", "deleted"]
+    sources: object
+    reason: NotRequired[str]
+
+
+def cleanup(required: Sequence[Path], environment: Mapping[str, str], *, python_executable: Path) -> list[CleanupResult]:
     """環境ごとの保持・回収理由を返す。個別失敗は他の対象の回収を妨げない。"""
     directory = plugin_environment.runtime_data(environment) / "environments"
     required_set = {path.absolute() for path in required}
     references, uncertain = _process_references()
-    results: list[dict[str, object]] = []
+    results: list[CleanupResult] = []
     if not directory.is_dir():
         return results
     for target in sorted(directory.iterdir()):
         if target.is_symlink() or not target.is_dir():
             continue
-        row: dict[str, object] = {"path": str(target), "status": "retained", "sources": {}}
+        row: CleanupResult = {"path": str(target), "status": "retained", "sources": {}}
         results.append(row)
         try:
             metadata = target / ".agent-toolkit-sources.json"

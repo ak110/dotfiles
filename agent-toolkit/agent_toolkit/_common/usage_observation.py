@@ -8,9 +8,9 @@ import time
 import uuid
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import closing, contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any, NotRequired, TypedDict, TypeGuard, cast, overload
 
 from agent_toolkit._common import file_lock, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -42,6 +42,77 @@ class QuotaWindow:
     severity: str | None = None
     is_active: bool | None = None
     limit_name: str | None = None
+
+
+class StoredWindow(TypedDict):
+    engine: str
+    account: str
+    window_id: str
+    used_percent: float | None
+    resets_at: float | None
+    observed_at: float
+    scope: str
+    contract: str
+    duration_seconds: float | None
+    rejected: bool
+    group: str | None
+    severity: str | None
+    is_active: bool | None
+    limit_name: str | None
+
+
+class NormalizedWindow(StoredWindow):
+    aliases: NotRequired[list[str]]
+
+
+class DisplayWindow(NormalizedWindow):
+    usage_observed_at: float
+
+
+def stored_window(window: QuotaWindow) -> StoredWindow:
+    return StoredWindow(
+        engine=window.engine,
+        account=window.account,
+        window_id=window.window_id,
+        used_percent=window.used_percent,
+        resets_at=window.resets_at,
+        observed_at=window.observed_at,
+        scope=window.scope,
+        contract=window.contract,
+        duration_seconds=window.duration_seconds,
+        rejected=window.rejected,
+        group=window.group,
+        severity=window.severity,
+        is_active=window.is_active,
+        limit_name=window.limit_name,
+    )
+
+
+class _Observation(TypedDict):
+    identity: tuple[str, str, str, str, float] | list[str | float]
+    window: StoredWindow
+    setting: str
+    rate: float | None
+    mixed: bool
+    active_seconds: float | None
+    activity_total: float
+    producer: str
+
+
+class _History(TypedDict):
+    observations: list[_Observation]
+    latest: dict[str, _Observation]
+    mixed: bool
+
+
+class Snapshot(TypedDict):
+    windows: list[StoredWindow]
+    current_windows: list[StoredWindow]
+    rates: dict[str, float]
+    mixed: bool
+    activity_ratio: float | None
+    last_observed_at: float | None
+    history: NotRequired[list[StoredWindow]]
 
 
 def rate_key(window: QuotaWindow) -> str:
@@ -100,18 +171,28 @@ def claude_reset_at(value: float) -> float:
     return float(round(value / 60) * 60)
 
 
-def _settled(window: dict[str, Any]) -> dict[str, Any]:
-    if window.get("engine") == "claude" and _valid(window.get("resets_at")):
-        window["resets_at"] = claude_reset_at(window["resets_at"])
+def _settled(window: StoredWindow) -> StoredWindow:
+    if window.get("engine") == "claude" and _valid(reset := window.get("resets_at")):
+        window["resets_at"] = claude_reset_at(reset)
     return window
 
 
-def _settled_row(row: dict[str, Any]) -> dict[str, Any]:
+def _settled_row(row: _Observation) -> _Observation:
     _settled(row["window"])
     return row
 
 
-def carry_claude_usage(latest: dict[str, Any], earlier: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+@overload
+def carry_claude_usage(latest: DisplayWindow, earlier: Iterable[Mapping[str, Any]]) -> DisplayWindow: ...
+
+
+@overload
+def carry_claude_usage(latest: dict[str, Any], earlier: Iterable[Mapping[str, Any]]) -> dict[str, Any]: ...
+
+
+def carry_claude_usage(
+    latest: DisplayWindow | dict[str, Any], earlier: Iterable[Mapping[str, Any]]
+) -> DisplayWindow | dict[str, Any]:
     """使用率のないClaudeの最新の観測へ、同じ枠の直前の値ありの観測の使用率と観測時刻を補う。 pyfltr: allow-comment
 
     同じ枠はアカウント・正規化済みの枠名・範囲・分の境界にそろえたリセット時刻の一致で判定する。補えなければlatestをそのまま返す。
@@ -190,11 +271,11 @@ def _set_value(db: sqlite3.Connection, name: str, value: Any) -> None:
     db.execute("INSERT OR REPLACE INTO values_store VALUES (?, ?)", (name, _encode(value)))
 
 
-def _identity(window: dict[str, Any]) -> str:
+def _identity(window: StoredWindow) -> str:
     return _encode([window[field] for field in ("engine", "account", "window_id", "scope")])
 
 
-def _different_window(prior: dict[str, Any], window: dict[str, Any]) -> bool:
+def _different_window(prior: StoredWindow, window: StoredWindow) -> bool:
     return (
         prior["contract"] != window["contract"]
         or prior.get("duration_seconds") != window.get("duration_seconds")
@@ -211,9 +292,7 @@ def _latest(db: sqlite3.Connection, key: str) -> sqlite3.Row | None:
     return db.execute("SELECT seq, run, ordinal, payload FROM latest WHERE identity=?", (key,)).fetchone()
 
 
-def _put_latest(
-    db: sqlite3.Connection, key: str, window: dict[str, Any], seq: int, run: int, ordinal: int, payload: str
-) -> None:
+def _put_latest(db: sqlite3.Connection, key: str, window: StoredWindow, seq: int, run: int, ordinal: int, payload: str) -> None:
     db.execute(
         """INSERT INTO latest VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(identity) DO UPDATE SET account=excluded.account, contract=excluded.contract,
@@ -223,7 +302,7 @@ def _put_latest(
 
 
 def _insert(
-    db: sqlite3.Connection, key: str, row: dict[str, Any], before: sqlite3.Row | None, old: dict[str, Any] | None, seq: int
+    db: sqlite3.Connection, key: str, row: _Observation, before: sqlite3.Row | None, old: _Observation | None, seq: int
 ) -> None:
     window = row["window"]
     run, ordinal = seq, 0
@@ -271,7 +350,7 @@ def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None)
                 db.execute("DELETE FROM latest")
                 db.execute("DELETE FROM values_store")
                 db.execute("DELETE FROM metadata")
-                working: dict[str, dict[str, Any]] = {}
+                working: dict[str, _Observation] = {}
                 for seq, row in enumerate(data["observations"], 1):
                     key = _identity(row["window"])
                     _insert(db, key, row, _latest(db, key), working.get(key), seq)
@@ -403,11 +482,11 @@ def update_codex_metadata(context: str, update: Callable[[dict[str, Any]], dict[
         )
 
 
-def _read() -> dict[str, Any]:
+def _read() -> _History:
     root = state_dir()
     legacy = _load_legacy(root)
     if legacy != _FORMAT:
-        return legacy
+        return cast(_History, legacy)
     with _database(root, read_only=True) as db:
         return {
             "observations": [
@@ -421,7 +500,7 @@ def _read() -> dict[str, Any]:
         }
 
 
-def latest_windows(engine: str, account: str) -> list[dict[str, Any]]:
+def latest_windows(engine: str, account: str) -> list[StoredWindow]:
     root = state_dir()
     legacy = _load_legacy(root)
     if legacy != _FORMAT:
@@ -437,7 +516,7 @@ def latest_windows(engine: str, account: str) -> list[dict[str, Any]]:
         ]
 
 
-def claude_weekly_history(account: str, *, observed_since: float) -> list[dict[str, Any]]:
+def claude_weekly_history(account: str, *, observed_since: float) -> list[StoredWindow]:
     root = state_dir()
     legacy = _load_legacy(root)
     kinds = ("weekly_all", "seven_day")
@@ -488,7 +567,7 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
             )
             if window.engine == "claude" and window.resets_at is not None:
                 window = replace(window, resets_at=claude_reset_at(window.resets_at))
-            payload = asdict(window)
+            payload = stored_window(window)
             key = _identity(payload)
             before = _latest(db, key)
             old = _settled_row(json.loads(before["payload"])) if before is not None else None
@@ -556,12 +635,12 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
             _set_value(db, name, value)
 
 
-def snapshot(*, now: float | None = None, include_history: bool = False) -> dict[str, Any]:
+def snapshot(*, now: float | None = None, include_history: bool = False) -> Snapshot:
     if now is None:
         now = time.time()
     data = _read()
     rows = list(data["latest"].values())
-    current: dict[str, dict[str, Any]] = {}
+    current: dict[str, StoredWindow] = {}
     for row in rows:
         window = row["window"]
         previous = current.get(window["engine"])
@@ -574,7 +653,7 @@ def snapshot(*, now: float | None = None, include_history: bool = False) -> dict
             key = rate_key(QuotaWindow(**window))
             rates[key] = row["rate"]
 
-    result = {
+    result: Snapshot = {
         "windows": [row["window"] for row in rows],
         "current_windows": [
             row["window"]
@@ -592,7 +671,7 @@ def snapshot(*, now: float | None = None, include_history: bool = False) -> dict
     return result
 
 
-def _codex_activity_ratio(observations: list[dict[str, Any]], now: float) -> float | None:
+def _codex_activity_ratio(observations: list[_Observation], now: float) -> float | None:
     samples = {
         row["window"]["observed_at"]: row
         for row in observations
@@ -627,7 +706,7 @@ def _codex_activity_ratio(observations: list[dict[str, Any]], now: float) -> flo
     return active / span if intervals >= 2 and span >= 1800 and active > 0 else None
 
 
-def pacing_history(now: float) -> list[dict[str, Any]]:
+def pacing_history(now: float) -> list[StoredWindow]:
     root = state_dir()
     since = now - 14 * 86400
     legacy = _load_legacy(root)

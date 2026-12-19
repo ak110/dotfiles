@@ -269,8 +269,18 @@ def parse_report_name(path: pathlib.Path) -> tuple[str, int, str] | None:
     return parts[0], int(parts[1]), parts[2]
 
 
+class ReportRecord(typing.TypedDict):
+    lane: str
+    repo: str
+    branch: str
+    base_branch: str
+    integration: typing.NotRequired[object]
+    worktree: typing.NotRequired[object]
+    wis: typing.NotRequired[list[str]]
+
+
 def integration_groups(
-    *directories: pathlib.Path, include: Callable[[dict[str, Any], pathlib.Path], bool] | None = None
+    *directories: pathlib.Path, include: Callable[[ReportRecord, pathlib.Path], bool] | None = None
 ) -> list[tuple[str, str, list[str]]]:
     """最新の有効な報告がマージありの統合準備であるレーンを、取り込み先と準備順でまとめる。pyfltr: allow-comment"""
     latest: dict[str, tuple[int, str, pathlib.Path]] = {}
@@ -302,7 +312,7 @@ def integration_groups(
     ]
 
 
-def _waiting_after_integration(record: dict[str, Any], report: LaneReport) -> bool:
+def _waiting_after_integration(record: ReportRecord, report: LaneReport) -> bool:
     state = record.get("integration")
     if not isinstance(state, dict) or state.get("phase") != "finalized":
         return True
@@ -319,8 +329,8 @@ def _waiting_after_integration(record: dict[str, Any], report: LaneReport) -> bo
     )
 
 
-def read_record(record_path: pathlib.Path) -> dict[str, Any]:
-    record = json.loads(record_path.read_text(encoding="utf-8"))
+def read_record(record_path: pathlib.Path) -> ReportRecord:
+    record: ReportRecord = json.loads(record_path.read_text(encoding="utf-8"))
     if not isinstance(record, dict):
         raise ValueError(Check.MISTAKE.explain(f"所有登録がJSONオブジェクトではない: {record_path}"))
     missing = [key for key in ("lane", "repo", "branch", "base_branch") if not isinstance(record.get(key), str)]
@@ -333,7 +343,7 @@ def _git(repo: str, *argv: str) -> subprocess.CompletedProcess[str]:
     return git_command.run(list(argv), repo, capture_output=True, text=True)
 
 
-def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
+def facts(record: ReportRecord, report: LaneReport) -> ReportFacts:
     tip = _git(record["repo"], "rev-parse", "--verify", "--quiet", f"refs/heads/{record['branch']}^{{commit}}")
     contained = report.integrated_head is not None and (
         _git(
@@ -353,7 +363,7 @@ def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
 
 
 def problems(
-    record: dict[str, Any], report: LaneReport, observed: ReportFacts, *, force: bool = False
+    record: ReportRecord, report: LaneReport, observed: ReportFacts, *, force: bool = False
 ) -> tuple[list[str], list[str]]:
     found: list[str] = []
     warnings: list[str] = []

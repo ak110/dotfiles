@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from agent_toolkit._atk import candidate_exclusions, config_resolution, config_stage_models
 from agent_toolkit._atk.loop import (
@@ -76,7 +76,9 @@ class Handoffs(Wakes):
 
         def _excluded_engines(self, now: float) -> list[str]: ...
 
-        def _query_launch(self, now: float, key: str, arguments: dict[str, Any]) -> supervisor_records.Launch | None: ...
+        def _query_launch(
+            self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments
+        ) -> supervisor_records.Launch | None: ...
 
         def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool: ...
 
@@ -172,9 +174,11 @@ class Handoffs(Wakes):
         origin = f"前任 {pending['predecessor']} から交代した（理由: {pending['reason']}）。"
         return f"{BOOT_PROMPT}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
 
-    def _arguments(self, excluded: list[str] | None = None, payg: list[str] | None = None) -> dict[str, Any]:
+    def _arguments(
+        self, excluded: list[str] | None = None, payg: list[str] | None = None
+    ) -> supervisor_records.OrchestratorArguments:
         contract = self._write_contract()
-        arguments: dict[str, Any] = {
+        arguments: supervisor_records.OrchestratorArguments = {
             "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
             "model_type": "orchestrate",

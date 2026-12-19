@@ -194,7 +194,7 @@ def _local_fixes(
                 name, number, checked_digest, marker, revision, location = match.groups()
                 label = f"{name} 条項{number} 契約 {digest}"
                 if (
-                    name not in expected
+                    (name not in expected if expected else name != "記録なし")
                     or number not in numbers
                     or number in clauses
                     or checked_digest != digest
@@ -225,7 +225,7 @@ def _local_fixes(
             if not _verification_matches(pathlib.Path(location), label, head):
                 raise ValueError(f"{name} 完成条件{number}: 指定の修正後HEADと条件の検証記録が無い")
             corrected[name].add(number)
-    if raw and rechecks[0] not in visible:
+    if (raw or (clauses and not originals)) and rechecks[0] not in visible:
         raise ValueError("再レビュー不要が独立コンテキストレビューの本文で確定していない")
     if not clauses and not any(corrected.values()) and not raw:
         raise ValueError("指摘管理表にこの採用対象の受理した完成条件が無い")
@@ -315,7 +315,7 @@ def main() -> int:
         "--local-fix",
         nargs=2,
         metavar=("TABLE", "ROUND"),
-        help="受理した完成条件・原文形式の本文の原文要求の修正を記した指摘管理表とラウンド。",
+        help="完成条件・原文要求・条項の修正を受理した指摘管理表とラウンド。対象WIなしの条項はWI名を「記録なし」とする。",
     )
     parser.add_argument(
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
@@ -364,6 +364,7 @@ def main() -> int:
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
             table = review_contract.contract_text(args.review_contract)
             conditions = _condition_ids(table, originals, paths, list(originals))
+            clause_only = not originals and not args.pending_observation and not review_contract.condition_rows(table)
             corrected, clauses, raw_fixes = (
                 _local_fixes(
                     result,
@@ -372,7 +373,7 @@ def main() -> int:
                     args.adoption_head,
                     conditions,
                     originals,
-                    table if args.pending_observation else None,
+                    table if clause_only or (args.pending_observation and originals) else None,
                     same_head=args.adoption_head == args.review_head,
                 )
                 if args.local_fix

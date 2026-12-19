@@ -187,7 +187,7 @@ class _ServedOps(FakeOps):
         self.served: dict[str, str] = {}
         """起動の鍵から、実際のagents_serverが起動した会話ID。  pyfltr: allow-comment"""
 
-    def _serve(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch | None:
+    def _serve(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch | None:
         self.real.supervisor_id = self._supervisor_id()
         launch = self.real.start(key, arguments)
         if launch.state == "started" and launch.session_id:

@@ -10,9 +10,27 @@ import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, Literal, NotRequired, Protocol, TypedDict
 
 from agent_toolkit._common import path_ownership, registry_requests, session_layout, session_registry
+from agent_toolkit._common.process_identity import ProcessPayload
+
+
+class _ReleaseRequest(TypedDict):
+    version: Literal[1]
+    session_id: str
+    worktree: str
+    record_digest: str
+    deadline: float
+    owner: ProcessPayload
+    owner_identity: ProcessPayload
+    worktree_paths: NotRequired[list[str]]
+
+
+class _ReleaseResponse(TypedDict):
+    session_id: str
+    record_digest: str
+    error: NotRequired[str]
 
 
 class OwnedSession(Protocol):
@@ -56,19 +74,18 @@ def request_release(
         return None
     request = session_registry.registry_directory(state_root) / f"{uuid.uuid4().hex}.release-request"
     response_path = request.with_suffix(".release-response")
-    registry_requests.write_request(
-        request,
-        {
-            "version": 1,
-            "session_id": session_id,
-            "worktree": str(worktree),
-            "record_digest": digest,
-            "deadline": deadline,
-            "owner": processes[0].payload(legacy=True),
-            "owner_identity": processes[0].payload(),
-            **({"worktree_paths": [str(path) for path in worktree_paths]} if worktree_paths is not None else {}),
-        },
-    )
+    packet: _ReleaseRequest = {
+        "version": 1,
+        "session_id": session_id,
+        "worktree": str(worktree),
+        "record_digest": digest,
+        "deadline": deadline,
+        "owner": processes[0].payload(legacy=True),
+        "owner_identity": processes[0].payload(),
+    }
+    if worktree_paths is not None:
+        packet["worktree_paths"] = [str(path) for path in worktree_paths]
+    registry_requests.write_request(request, packet)
     started = time.monotonic()
     next_progress = started
     denial: PermissionError | None = None
@@ -134,7 +151,7 @@ def pending(state_root: pathlib.Path | None = None) -> list[tuple[pathlib.Path, 
 
 async def process_requests(
     sessions: Mapping[str, OwnedSession],
-    stop: Callable[..., Awaitable[dict[str, Any]]],
+    stop: Callable[..., Awaitable[object]],
     *,
     state_root: pathlib.Path | None = None,
     requests: Sequence[tuple[pathlib.Path, dict[str, Any]]] | None = None,
@@ -149,7 +166,7 @@ async def process_requests(
         response_path = request.with_suffix(".release-response")
         try:
             session_id = payload["session_id"]
-            response = {"session_id": session_id, "record_digest": payload["record_digest"]}
+            response: _ReleaseResponse = {"session_id": session_id, "record_digest": payload["record_digest"]}
             remaining = payload["deadline"] - time.monotonic()
             if remaining <= 0:
                 continue

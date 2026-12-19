@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Sequence
-from typing import Any
+from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_deferred, lane_records
 from agent_toolkit._atk.outcome import report_failure
@@ -30,6 +30,9 @@ from agent_toolkit._plan import locations
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
+type Settlement = Literal["adopted", "rejected", "observation", "partial"]
+
+
 @dataclasses.dataclass(frozen=True)
 class TrailerWi:
     """範囲のcommitの`WI:` trailerが示すWI。
@@ -40,15 +43,17 @@ class TrailerWi:
     name: str
     commits: frozenset[str]
     state: str | None
-    settlement: str | None
+    settlement: Settlement | None
 
     def describe(self) -> str:
         return f"{self.name}（状態 {self.state or '原本なし'}）: {', '.join(sorted(self.commits))}"
 
 
-def _settlement(work: pathlib.Path, commits: frozenset[str], state: str, text: str) -> str | None:
-    if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
-        return state
+def _settlement(work: pathlib.Path, commits: frozenset[str], state: str, text: str) -> Settlement | None:
+    if state == WI_STATE_ADOPTED:
+        return WI_STATE_ADOPTED
+    if state == WI_STATE_REJECTED:
+        return WI_STATE_REJECTED
     if lane_deferred.observation_only(text):
         return "observation"
     if heads := partial_record.heads(text):
@@ -147,7 +152,23 @@ def published_head(work: pathlib.Path, branch: str) -> str | None:
     return (result.stdout.decode("utf-8").strip() or None) if result.returncode == 0 else None
 
 
-def check(args: argparse.Namespace) -> dict[str, Any]:
+class PublicationWi(TypedDict):
+    name: str
+    settlement: Settlement | None
+
+
+class Publication(TypedDict):
+    repository: str
+    ref: str
+    integration_ref: NotRequired[str]
+    destination_observed: NotRequired[str | None]
+    base: str
+    candidate: str
+    wis: list[PublicationWi]
+    commits_without_wi: int
+
+
+def check(args: argparse.Namespace) -> Publication:
     work = args.work_dir.resolve(strict=True)
     tracking = _check_origin(work, args.repository, args.branch)
     ref = f"refs/heads/{args.branch}"

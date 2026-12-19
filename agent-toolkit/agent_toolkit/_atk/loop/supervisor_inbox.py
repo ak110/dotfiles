@@ -12,6 +12,7 @@ import filelock
 
 from agent_toolkit._atk.loop import intake_status, message_box, retention, supervisor_lines
 from agent_toolkit._atk.loop.supervisor_audit import Audits
+from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingItem
 from agent_toolkit._atk.wi import uwi_answers
 from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
@@ -54,6 +55,7 @@ class Inbox(Audits):
         )
         if entries and entries[0]["seq"] > st.ingested + 1 and st.ingested:
             st.pending.append({"id": f"lost-{entries[0]['seq']}", "lost": entries[0]["seq"] - 1 - st.ingested})
+        item: PendingItem
         for entry in entries:
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
@@ -190,13 +192,13 @@ class Inbox(Audits):
             self.state.pending.append({"id": ident, "text": f"（読めない伝言 {stem}.json）"})
             return
         target = message_box.target_of(raw)
-        inherited = None
+        inherited: PendingItem | None = None
         if target is not None and not view.received(target):
             replaced, keep = view.inherited(target)
             inherited = {"id": target, "replaces": replaced, "keep": keep, "until": (view.record(target) or {}).get("until")}
         self._queue_message(ident, raw, inherited)
 
-    def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: dict[str, Any] | None) -> None:
+    def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: PendingItem | None) -> None:
         st = self.state
         target = message_box.target_of(raw)
         withdrawn = next((item for item in st.pending if isinstance(target, str) and item["id"] == target), None)
@@ -208,9 +210,12 @@ class Inbox(Audits):
             # 取り下げた置き換えが指していた配達済みの指示も、ユーザーは取り消している。  # pyfltr: allow-comment
             released = target if withdrawn is None else withdrawn.get("replaces")
             if released is not None:
-                st.pending.append({"id": ident, "release": released} | ({"note": raw["note"]} if raw.get("note") else {}))
+                cancellation: PendingItem = {"id": ident, "release": released}
+                if raw.get("note"):
+                    cancellation["note"] = raw["note"]
+                st.pending.append(cancellation)
             return
-        item: dict[str, Any] = {"id": ident}
+        item: PendingItem = {"id": ident}
         for key in ("text", "note", "said_at", "until"):
             if raw.get(key) is not None:
                 item[key] = raw[key]
@@ -228,7 +233,7 @@ class Inbox(Audits):
             item["keep"] = True
         st.pending.append(item)
 
-    def _apply_kept(self, items: list[dict[str, Any]], now: float) -> None:
+    def _apply_kept(self, items: list[PendingItem], now: float) -> None:
         """届いた伝言・知らせを、続けて守る指示の一覧へ反映する。  pyfltr: allow-comment"""
         st = self.state
         before = list(st.kept)
@@ -237,7 +242,7 @@ class Inbox(Audits):
             index = next((i for i, row in enumerate(st.kept) if row["id"] == target), None)
             replaced = st.kept.pop(index) if index is not None else {}
             if item.get("keep") and "text" in item and all(row["id"] != item["id"] for row in st.kept):
-                row = {"id": item["id"], "text": item["text"], "at": now}
+                row: KeptInstruction = {"id": item["id"], "text": item["text"], "at": now}
                 if item.get("said_at") is not None:
                     row["said_at"] = item["said_at"]
                 if until := item.get("until") or replaced.get("until"):

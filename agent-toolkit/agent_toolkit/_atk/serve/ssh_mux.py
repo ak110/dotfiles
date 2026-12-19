@@ -132,11 +132,11 @@ class MuxProcess:
         self.stderr = asyncio.StreamReader(limit=limit)
         self._exited: asyncio.Future[int] = asyncio.get_running_loop().create_future()
 
-    def send(self, kind: str, **fields: object) -> None:
+    def send(self, kind: typing.Literal["open", "in", "eof", "kill"], **fields: object) -> None:
         if self.connection is not None and self.returncode is None:
             self.connection.send(kind, self.number, **fields)
 
-    def feed(self, kind: str, data: bytes) -> None:
+    def feed(self, kind: typing.Literal["out", "err"], data: bytes) -> None:
         if self.returncode is None:
             (self.stdout if kind == "out" else self.stderr).feed_data(data)
 
@@ -232,7 +232,7 @@ class _Connection:
             raise
         return cls(host, process, idle_timeout)
 
-    def send(self, kind: str, channel: int, **fields: object) -> None:
+    def send(self, kind: typing.Literal["open", "in", "eof", "kill"], channel: int, **fields: object) -> None:
         if not self.alive:
             return
         assert self._process.stdin is not None

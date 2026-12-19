@@ -526,7 +526,7 @@ def test_compact_candidate_input_recommends_clean_selection_jsonl(
     repo, notes = env
     name = "20261129-041000-001.md"
     _awi(notes, name, "対象")
-    row = selection_snapshot(notes, repo).candidate_records()[0]
+    row = dict(selection_snapshot(notes, repo).candidate_records()[0])
     if invalid == "repo":
         row["target_repo"] = "github.com/other/repo"
     elif invalid == "branch":

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import reclaim_records
 from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
@@ -398,8 +398,17 @@ def with_interrupted_turn(turns: tuple[InterruptedTurn, ...], turn: InterruptedT
     return (turn, *turns)[:INTERRUPTED_TURNS_LIMIT]
 
 
-def interrupted_turns_payload(turns: tuple[InterruptedTurn, ...]) -> list[dict[str, Any]]:
-    return [dataclasses.asdict(turn) for turn in turns]
+class InterruptedTurnPayload(TypedDict):
+    turn_seq: int
+    reason: InterruptionReason
+    server_instance: str | None
+    at: str
+
+
+def interrupted_turns_payload(turns: tuple[InterruptedTurn, ...]) -> list[InterruptedTurnPayload]:
+    return [
+        InterruptedTurnPayload(turn_seq=t.turn_seq, reason=t.reason, server_instance=t.server_instance, at=t.at) for t in turns
+    ]
 
 
 def optional_model_override_record(payload: dict[str, Any]) -> str | None:

@@ -178,7 +178,7 @@ async def test_entries_api_returns_identical_pages_while_reusing_unchanged_files
     original_entry = wi_operations._entry
     original_resolve = pathlib.Path.resolve
 
-    def counting_entry(path: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> dict[str, object]:
+    def counting_entry(path: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> wi_operations._Entry:
         built.append(path.name)
         return original_entry(path, *args, **kwargs)
 

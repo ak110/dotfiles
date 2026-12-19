@@ -21,8 +21,8 @@ import pathlib
 import re
 import subprocess
 import time
-from collections.abc import Callable, Generator, Sequence
-from typing import Any
+from collections.abc import Callable, Generator, Mapping, Sequence
+from typing import Any, Literal
 
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._git import forge_cli as _forge_cli
@@ -133,7 +133,10 @@ class FailureDetails:
     saved: frozenset[int]
 
 
-def describe_failures(failures: Sequence[tuple[dict[str, Any], str]], forge: str) -> FailureDetails:
+type FailureKind = Literal["run", "job"]
+
+
+def describe_failures(failures: Sequence[tuple[Mapping[str, Any], FailureKind]], forge: str) -> FailureDetails:
     diagnostics = _ACTIVE.get()
     if diagnostics is None or forge != "github":
         return FailureDetails({}, frozenset())

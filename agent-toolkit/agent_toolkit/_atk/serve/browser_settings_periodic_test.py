@@ -28,7 +28,6 @@ async def test_periodic_settings_reads_neither_refresh_usage_nor_replace_a_draft
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)
         host = query.get("host", [""])[0]
         data = copy.deepcopy(snapshot)
-        data.update(hosts=["demo-host"], settings_state="ready")
         value = "local" if not host else "before" if state == "initial" else "after"
         data["settings"]["serve_host"].update(saved=value, effective=value)
         if host:
@@ -36,7 +35,7 @@ async def test_periodic_settings_reads_neither_refresh_usage_nor_replace_a_draft
         if host and state == "unavailable":
             await route.fulfill(status=403, json={"error": "隔離試験の読み取り失敗"})
         else:
-            await route.fulfill(json=data)
+            await route.fulfill(json={**data, "hosts": ["demo-host"], "settings_state": "ready"})
 
     page = screen_harness.page
     await page.clock.install()

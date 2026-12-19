@@ -419,7 +419,7 @@ async def test_settings_provenance_keeps_unknown_values_and_sources_distinct(
     original = config_screen.settings_snapshot
     unrecognized = "/synthetic/private/origin"
 
-    def snapshot(home: pathlib.Path) -> dict:
+    def snapshot(home: pathlib.Path) -> config_screen.SettingsSnapshot:
         settings = original(home)
         item = settings["settings"]["agents_concurrency"]
         item["effective"] = None
@@ -448,7 +448,7 @@ async def test_settings_provenance_keeps_unknown_values_and_sources_distinct(
 async def test_serve_port_distinguishes_the_running_value_from_the_effective_setting(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, running: int | None
 ) -> None:
-    settings = config_screen.settings_snapshot(tmp_path)
+    settings: settings_routes.LocalSettings = {**config_screen.settings_snapshot(tmp_path), "listen": {}}
     settings["settings"]["serve_port"].update(saved="54001", effective="54001", source="保存値")
     raw_source = "/synthetic/private/start-origin"
     settings["listen"] = {"serve_port": [running, raw_source]} if running is not None else {}
@@ -600,7 +600,7 @@ async def test_settings_screen_has_no_account_rows_without_observed_accounts(
 
 
 class _FakeRemotes:
-    def __init__(self, local: dict, hosts: dict[str, dict[str, str]]) -> None:
+    def __init__(self, local: config_screen.SettingsSnapshot, hosts: dict[str, dict[str, str]]) -> None:
         self.local = local
         self.values = hosts
         self.failures: dict[str, Exception] = {}
@@ -608,7 +608,7 @@ class _FakeRemotes:
         self.updates: list[tuple[str, dict]] = []
         self.repositories: dict[str, dict] = {}
 
-    def snapshot(self, host: str, **_kwargs: object) -> tuple[dict, None]:
+    def snapshot(self, host: str, **_kwargs: object) -> tuple[config_screen.SettingsSnapshot, None]:
         if host in self.failures:
             raise self.failures[host]
         data = copy.deepcopy(self.local)

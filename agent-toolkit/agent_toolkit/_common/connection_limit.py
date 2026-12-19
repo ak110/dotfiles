@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import atomic_file, next_action, runtime_environment, session_launchers, session_registry
@@ -8,9 +8,12 @@ lazy from agent_toolkit._common import atomic_file, next_action, runtime_environ
 ENV = "AGENT_TOOLKIT_CONVERSATION_CONNECTION"
 
 
+type ConnectionKind = Literal["subscription", "credits", "payg"]
+
+
 class ConnectionLimit(NamedTuple):
     engine: str
-    kind: str
+    kind: ConnectionKind
 
     def to_environment(self) -> str:
         return f"{self.engine}:{self.kind}"

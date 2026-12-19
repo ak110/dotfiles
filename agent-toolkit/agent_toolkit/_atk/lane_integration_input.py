@@ -346,7 +346,7 @@ def _continues_frozen_wis(
 ) -> bool:
     integration = record.get("integration") or {}
     phase = integration.get("phase")
-    if phase not in _SAVED_INPUT_PHASES:
+    if not _saved_input_phase(phase):
         return False
     # Git統合前の--restart-reviewは新しい統合を始めるため、受理済みの入力を使わない。  pyfltr: allow-comment
     if phase in {"prepared", "merging", "verified"} and args.restart_review:
@@ -364,7 +364,12 @@ def _continues_frozen_wis(
     return {row["name"] for row in frozen} == names and affected <= expected
 
 
-_SAVED_INPUT_PHASES = frozenset({"prepared", "merging", "verified", "git-integrated", "finalized"})
+_SavedInputPhase = typing.Literal["prepared", "merging", "verified", "git-integrated", "finalized"]
+_SAVED_INPUT_PHASES = frozenset(typing.get_args(_SavedInputPhase))
+
+
+def _saved_input_phase(phase: object) -> typing.TypeGuard[_SavedInputPhase]:
+    return phase in _SAVED_INPUT_PHASES
 
 
 def finalization_wis(manifest: dict[str, typing.Any]) -> set[str]:

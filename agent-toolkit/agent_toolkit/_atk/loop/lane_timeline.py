@@ -4,7 +4,7 @@ import datetime
 import json
 import pathlib
 import re
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_records, lane_report
 from agent_toolkit._atk.loop import lane_review_rounds
@@ -54,7 +54,31 @@ def _reported_blocker_kind(path: pathlib.Path, record_path: pathlib.Path, lane: 
     return kind if kind in ("context_handoff", "external_wait") else None
 
 
-def _verification_runs(record: dict[str, Any]) -> list[dict[str, Any]] | None:
+class VerificationRun(TypedDict):
+    at: float
+    failed: bool
+
+
+class Stage(TypedDict):
+    phase: str
+    at: float | None
+    blocker_kind: NotRequired[str]
+    since_previous_seconds: NotRequired[int | None]
+
+
+class Timeline(TypedDict):
+    stages: list[Stage]
+    integration_ready_count: int | None
+    integrated_at: float | None
+    ready_to_integrated_seconds: int | None
+    ready_to_integrated_running: bool
+    integration_permits: int | None
+    verification_runs: int | None
+    verification_failures: list[float] | None
+    review_count: int | None
+
+
+def _verification_runs(record: dict[str, Any]) -> list[VerificationRun] | None:
     # 時刻は実行ごとにコピーした`record.json`の更新時刻（実行の終了後に書かれる）とする。  # pyfltr: allow-comment
     try:
         directory = lane_records.integration_directory(record)
@@ -62,7 +86,7 @@ def _verification_runs(record: dict[str, Any]) -> list[dict[str, Any]] | None:
         return None
     if not directory.is_dir():
         return []
-    runs = []
+    runs: list[VerificationRun] = []
     for path in directory.glob("verification-*/*/record.json"):
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
@@ -142,14 +166,24 @@ def _integration_wait(ready_times: list[float], integrated_times: list[float], n
     return (None if ready is None else max(0, int(end - ready))), False
 
 
-def completed_projection(timeline: dict[str, Any]) -> dict[str, Any]:
+def completed_projection(timeline: Timeline) -> Timeline:
     end = timeline["integrated_at"]
     if end is None:
         return timeline
     started, *reports = timeline["stages"]
-    completed = [stage for stage in reports if stage["at"] <= end]
-    ready = [stage["at"] for stage in completed if stage["phase"] == "integration_ready"]
-    integrated = [stage["at"] for stage in completed if stage["phase"] == "integrated"]
+    completed: list[Stage] = []
+    ready: list[float] = []
+    integrated: list[float] = []
+    for stage in reports:
+        at = stage["at"]
+        if at is None:
+            raise TypeError("報告の時刻がない")
+        if at <= end:
+            completed.append(stage)
+            if stage["phase"] == "integration_ready":
+                ready.append(at)
+            if stage["phase"] == "integrated":
+                integrated.append(at)
     if not integrated or end > integrated[-1]:
         integrated.append(end)
     seconds, _ = _integration_wait(ready, integrated, end)
@@ -182,11 +216,11 @@ def collect(
     entries: list[tuple[float, str, pathlib.Path]] | None = None,
     *,
     review_sessions: list[tuple[str, dict[str, Any]]] | None = None,
-) -> dict[str, Any]:
+) -> Timeline:
     """`entries`を渡すと報告のファイルの代わりに使う（回収で報告が消えたレーン）。  pyfltr: allow-comment"""
     lane = str(record.get("lane") or "")
     entries = report_entries(record_path, lane) if entries is None else entries
-    stages: list[dict[str, Any]] = [{"phase": "started", "at": stamp_of(record.get("lane_started_at"))}]
+    stages: list[Stage] = [{"phase": "started", "at": stamp_of(record.get("lane_started_at"))}]
     stages.extend({"phase": phase, "at": stamp} for stamp, phase, _path in entries)
     if entries:
         _stamp, phase, path = entries[-1]

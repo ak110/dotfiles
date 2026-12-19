@@ -91,7 +91,7 @@ def test_commit_plan_moves_direct_working_bundle_to_birth_month(tmp_path: pathli
 
     saved_relative = pathlib.Path(year, month, relative.name)
     assert result["plan_file"] == saved_relative.as_posix()
-    assert result["message"] == "chore: update plan 計画保存先移行"
+    assert result.get("message") == "chore: update plan 計画保存先移行"
     current_sources = {main, main.with_name(main.stem + ".bugs.md"), main.with_name(main.stem + ".exec-review.tsv")}
     for source, content in contents.items():
         destination = notes / "plans" / year / month / source.name

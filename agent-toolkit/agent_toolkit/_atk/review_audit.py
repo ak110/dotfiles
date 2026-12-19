@@ -15,7 +15,7 @@ import re
 import urllib.parse
 from collections.abc import Generator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
@@ -263,7 +263,24 @@ def _optional_str(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def dependabot_pending(repository: str) -> dict[str, Any]:
+class _Alert(TypedDict):
+    number: int
+    manifest_path: str
+    package: str | None
+    ecosystem: str | None
+    first_patched_version: str | None
+    category: Literal["manifest_present", "inaccurate"]
+
+
+class DependabotPending(TypedDict):
+    status: Literal["available", "disabled", "unauthorized"]
+    alerts: list[_Alert]
+    message: NotRequired[str]
+    default_branch: NotRequired[str]
+    revision: NotRequired[str]
+
+
+def dependabot_pending(repository: str) -> DependabotPending:
     """未判定のopenなDependabotアラートを判定区分付きで返す。
 
     戻り値の`status`は`available`・`disabled`（機能が無効）・`unauthorized`（権限不足。`message`に応答本文）のいずれかとする。
@@ -297,7 +314,7 @@ def dependabot_pending(repository: str) -> dict[str, Any]:
             raise _dependabot_error("Dependabotアラートの番号が不正である")
         if f"{DEPENDABOT_PREFIX}{number}" not in recorded:
             unjudged.append(item)
-    alerts: list[dict[str, Any]] = []
+    alerts: list[_Alert] = []
     if unjudged:
         presence: dict[str, bool] = {}
         for item in sorted(unjudged, key=lambda alert: alert["number"]):
@@ -430,6 +447,11 @@ def summarize_saved_pending(path: Path) -> None:
     print(json.dumps({"counts": counts, "dependabot_status": result["dependabot"]["status"]}, ensure_ascii=False))
 
 
+class _AuditRecord(TypedDict):
+    recorded_at: str
+    revision: str
+
+
 def _mark(repository: str, identifiers: list[str], revision: str | None = None) -> int:
     _validate_repository(repository)
     _validate_identifiers(identifiers)
@@ -442,7 +464,8 @@ def _mark(repository: str, identifiers: list[str], revision: str | None = None) 
         recorded_at = datetime.datetime.now().astimezone().isoformat()
         for identifier in identifiers:
             if identifier.startswith(DEPENDABOT_PREFIX) and revision is not None:
-                repository_records[identifier] = {"recorded_at": recorded_at, "revision": revision}
+                record: _AuditRecord = {"recorded_at": recorded_at, "revision": revision}
+                repository_records[identifier] = record
             else:
                 repository_records.setdefault(identifier, recorded_at)
         atomic_write(path, json.dumps(records, ensure_ascii=False, indent=2, sort_keys=True) + "\n", fsync=True)

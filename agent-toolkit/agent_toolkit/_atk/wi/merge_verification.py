@@ -6,13 +6,13 @@ import json
 import pathlib
 import re
 import subprocess
-from collections.abc import Mapping, Sequence
-from typing import Any, NamedTuple
+from collections.abc import Sequence
+from typing import NamedTuple
 
 import yaml
 
 from agent_toolkit._atk import outcome, wait_ci_forge, wait_ci_polling
-from agent_toolkit._atk.wait_ci_records import RunRecord
+from agent_toolkit._atk.wait_ci_records import JobRecord, RunRecord
 from agent_toolkit._atk.wi import branches, frontmatter, merge_ci_failures, sync
 from agent_toolkit._atk.wi.mutations.targets import resolve_editable_targets
 from agent_toolkit._common.next_action import ActionableError
@@ -110,7 +110,7 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
     return f"CI非対象。対象OID {sha} の同等検証記録: {reference}"
 
 
-def _configured_checks_executed(jobs: Sequence[Mapping[str, Any]]) -> bool:
+def _configured_checks_executed(jobs: Sequence[JobRecord]) -> bool:
     jobs = [
         job for job in jobs if not (job.get("conclusion") == "skipped" and _SKIPPED_RESULT_JOB.fullmatch(str(job.get("name"))))
     ]

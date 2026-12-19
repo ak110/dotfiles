@@ -10,7 +10,7 @@ import dataclasses
 import hashlib
 import math
 import re
-from typing import Any
+from typing import Literal, TypedDict
 
 PRICE_DATE = "2026-12-16"
 OPENAI_SOURCE = "https://developers.openai.com/api/docs/pricing"
@@ -122,7 +122,16 @@ def response_price(model: str | None, tokens: dict[str, int], *, short_write_tok
     return None if parts is None else math.fsum(parts)
 
 
-def pricing_metadata() -> dict[str, Any]:
+class PricingMetadata(TypedDict):
+    as_of: str
+    currency: Literal["USD"]
+    sources: list[str]
+    processing: Literal["standard API equivalent"]
+    formula: str
+    cache_write_assumption: str
+
+
+def pricing_metadata() -> PricingMetadata:
     return {
         "as_of": PRICE_DATE,
         "currency": "USD",

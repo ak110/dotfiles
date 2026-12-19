@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import threading
+from typing import Literal
 
 _CHUNK = 65536
 _SIGNAL_EXIT = 255
@@ -50,7 +51,7 @@ class _Output:
         self._stream = stream
         self._lock = threading.Lock()
 
-    def send(self, kind: str, channel: int, **fields: object) -> None:
+    def send(self, kind: Literal["ready", "started", "out", "err", "exit"], channel: int, **fields: object) -> None:
         data = encode_frame(kind, channel, **fields)
         with self._lock, contextlib.suppress(OSError, ValueError):
             self._stream.write(data)
@@ -105,7 +106,7 @@ class _Channel:
             threading.Thread(target=self._feed, daemon=True).start()
         threading.Thread(target=self._finish, args=(readers,), daemon=True).start()
 
-    def _pump(self, stream, kind: str) -> None:
+    def _pump(self, stream, kind: Literal["out", "err"]) -> None:
         with stream:
             while True:
                 try:

@@ -11,7 +11,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal, TypedDict
 lazy import asyncio
 
 if __package__ in {None, ""}:
@@ -20,8 +20,25 @@ if __package__ in {None, ""}:
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.atomic_file import atomic_write
 
+type RequestKind = Literal["ui-request", "ui-response"]
 
-def state_path(session_id: str, kind: str) -> pathlib.Path:
+
+class _HookRequest(TypedDict):
+    id: str
+    operation: str
+    input: dict[str, Any]
+    expires: float
+    detached: bool
+    created: str
+
+
+class _Receipt(TypedDict):
+    id: str
+    collected: Literal[True]
+    expires: float
+
+
+def state_path(session_id: str, kind: RequestKind) -> pathlib.Path:
     if re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
         raise ValueError("会話IDが不正")
     if kind not in {"ui-request", "ui-response"}:
@@ -31,7 +48,7 @@ def state_path(session_id: str, kind: str) -> pathlib.Path:
     return host_homes.claude_config_dir() / "agent-toolkit-function-hooks" / "ui-requests" / shard / f"{kind}-{session_id}.txt"
 
 
-def request_path(session_id: str, kind: str, identifier: str) -> pathlib.Path:
+def request_path(session_id: str, kind: RequestKind, identifier: str) -> pathlib.Path:
     if re.fullmatch(r"[a-f0-9]{32}", identifier) is None:
         raise ValueError("リクエストIDが不正")
     base = state_path(session_id, kind)
@@ -83,19 +100,15 @@ def enqueue(
     cleanup(session_id)
     identifier = uuid.uuid4().hex
     expires = time.time() + timeout
-    atomic_write(
-        request_path(session_id, "ui-request", identifier),
-        json.dumps(
-            {
-                "id": identifier,
-                "operation": operation,
-                "input": inputs,
-                "expires": expires,
-                "detached": detached,
-                "created": str(time.monotonic_ns()),
-            }
-        ),
-    )
+    packet: _HookRequest = {
+        "id": identifier,
+        "operation": operation,
+        "input": inputs,
+        "expires": expires,
+        "detached": detached,
+        "created": str(time.monotonic_ns()),
+    }
+    atomic_write(request_path(session_id, "ui-request", identifier), json.dumps(packet))
     return identifier, expires
 
 
@@ -133,7 +146,8 @@ async def request(session_id: str, operation: str, inputs: dict[str, Any], *, ti
                     if now < apply_by <= now + 60_000:
                         # Modはリクエストの消失を受付回収とみなさない。 pyfltr: allow-comment
                         # 肯定応答を読んだ呼出元だけが確定する。 pyfltr: allow-comment
-                        atomic_write(response, json.dumps({"id": identifier, "collected": True, "expires": apply_by / 1000}))
+                        receipt: _Receipt = {"id": identifier, "collected": True, "expires": apply_by / 1000}
+                        atomic_write(response, json.dumps(receipt))
                         collected = True
                 return result
             await asyncio.sleep(0.1)

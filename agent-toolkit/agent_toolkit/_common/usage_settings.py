@@ -7,7 +7,7 @@ import logging
 import os
 import pathlib
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 from agent_toolkit._common import state_paths, storage_locations, usage_observation
 from agent_toolkit._common.atomic_file import atomic_write
@@ -72,7 +72,12 @@ TEMPORARY_KEYS = frozenset(
 )
 
 
-def claude_reserve_release(state: dict[str, Any]) -> dict[str, Any] | None:
+class ReserveRelease(TypedDict):
+    account: str | None
+    until: str | None
+
+
+def claude_reserve_release(state: dict[str, Any]) -> ReserveRelease | None:
     """Claudeの取り置きの解除（`until`と対象の`account`）を返す。  pyfltr: allow-comment
 
     `values`に解除を含む保存値は、期限を1つで共有していた版が書いたものなので、共有の期限を解除の期限として読む。
