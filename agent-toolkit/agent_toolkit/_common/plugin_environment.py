@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 lazy import logging
+lazy import shutil
 lazy import sysconfig
 
 from agent_toolkit._common import inherited_venv, storage_locations
@@ -445,10 +446,15 @@ def launcher_command(root: Path, *, windows: bool | None = None) -> tuple[str, s
 def cli_instructions(root: Path, *, windows: bool | None = None) -> str:
     is_windows = os.name == "nt" if windows is None else windows
     command, argument_note = launcher_command(root, windows=is_windows)
+    version_note = "CLIはこの配布物と、そのバージョンの依存環境を使う。"
+    if not is_windows and shutil.which(shell_tokens.ATK_POSIX):
+        # 会話のPATHの先頭にこの配布物がある。版ごとのパスを示すと、接続先でも同じ形を探させる。  pyfltr: allow-comment
+        command = shell_tokens.ATK_POSIX
+        version_note = "SSHの接続先でも`atk`で呼び、`releases/`の下の版は選ばない。"
     shell = "Windows PowerShell 5.1で" if is_windows else ""
     return (
         f"起動部分: {command}\n{shell}この起動部分へサブコマンドと引数を続けよ。"
         "長い出力は`atk`が保存先を示すので、原則として`--help`でもパイプやリダイレクト（`2>&1`を含む）を使わず"
         "単独で呼ぶ（例外と詳細は`agent-toolkit:run-commands/SKILL.md`「`atk`の呼び出し」を参照）。"
-        f"CLIはこの配布物と、そのバージョンの依存環境を使う。{argument_note}"
+        f"{version_note}{argument_note}"
     )
