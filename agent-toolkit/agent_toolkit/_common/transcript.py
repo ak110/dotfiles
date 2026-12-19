@@ -1,7 +1,9 @@
 """Claude Code・Antigravityの実行中の記録の読み取りと、アシスタント直前ターンの抽出。
 
-hookが使う行・エントリ・バイト位置は`read_transcript_bytes`の結果から組み立てる。
-フラッシュ待機で変更を確かめる末尾署名は`read_transcript_tail_signature`が同じファイル記述子から取得する。
+hookの全量・増分読取は`read_transcript_bytes`、待機の末尾観測は`read_transcript_tail_signature`が担う。
+両方とも本モジュールに置き、hook側は判定と待機を扱う。
+
+pyfltr: allow-comment
 """
 
 import collections.abc
@@ -152,11 +154,7 @@ def _signature_metadata(metadata: os.stat_result) -> tuple[int, int, int, int, i
 
 
 def read_transcript_tail_signature(path: str, *, max_bytes: int) -> tuple[tuple[int, int, int, int, int], bytes] | None:
-    """名前側と同じファイルから安定した観測値と、最大max_bytesの末尾を返す。
-
-    最初に名前側の属性を取得できなければ、そのエラーを呼び出し側へ返す。
-    取得中の読取失敗や属性変化ではNoneを返し、呼び出し側が最新の全量読取を選べるようにする。
-    """
+    """パス属性の失敗は例外、観測中の不成立はNoneで伝え、待機側が即時の全量読取と再読を区別する。  pyfltr: allow-comment"""
     expected = _signature_metadata(os.stat(path))
     try:
         with pathlib.Path(path).open("rb") as stream:
