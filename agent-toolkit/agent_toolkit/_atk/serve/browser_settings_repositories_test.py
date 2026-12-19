@@ -375,7 +375,7 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
     async def targets(route: playwright.async_api.Route) -> None:
         await route.fulfill(json={"running": True, "targets": [{"repo": repo, "path": "/" + repo} for repo in repos]})
 
-    await page.route("**/api/process-loop/intervene", targets)
+    await page.route("**/api/process-loop/intervene*", targets)
     for repo in repos:
         config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
         wi_entry_files.entry_path(screen_harness.root.parent, f"{repo[-1]}.md").write_text(

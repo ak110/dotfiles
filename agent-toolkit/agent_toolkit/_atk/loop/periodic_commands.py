@@ -27,6 +27,7 @@ from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import lease, process_loop_alerts, uwi_scan
+from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git
@@ -36,6 +37,8 @@ _ALERTS_SECONDS = 1200.0
 _PUBLICATION_ISSUES = frozenset({"integrated_not_published", "publication_pending"})
 """`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
+FOLLOWUP_RECORDS = "process-loop/followup-records"
+"""追従一覧の確認記録を、process-loopの動く場所の間で共有するprivate-notesの置き場所。  pyfltr: allow-comment"""
 _LEDGER_SKILLS = ("apply-followup-ledger", "followup-ledger-testing", "followup-ledger-reviews")
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
 _WI_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
@@ -390,9 +393,42 @@ def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
         f"当てはまる項目を適用して検証する。反映先は`{repo}`とする。\n\n{listed}\n\n"
         "一覧は`~/.claude/skills/`の`apply-followup-ledger/references/`・`followup-ledger-testing/references/`・"
         "`followup-ledger-reviews/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
-        "## 調査結果と判断根拠\n\nこのホストの確認記録に、上の項目の判定がないか、再確認の時期が来ている。\n\n"
+        "## 調査結果と判断根拠\n\n場所の間で共有する確認記録に、上の項目の判定がないか、再確認の時期が来ている。\n\n"
         "## 完成条件\n\n上の全項目の判定が同手順の確認記録に保存され、適用した項目の検証が成功している。\n"
     )
+
+
+def _share_followup_records(notes: pathlib.Path, legacy: pathlib.Path, report: _Report) -> set[str]:
+    """共有の受付と同じprivate-notesを取得し、手元の旧い確認記録にだけある項目と確認日が新しい項目を共有の記録へ移す。
+
+    手元の旧い記録は変えない。読めない記録は共有の記録へ混ぜず、理由を示してファイル名を返す。  pyfltr: allow-comment
+    """
+    shared = notes / FOLLOWUP_RECORDS
+    unreadable: set[str] = set()
+    with wi_sync.DEFAULT_STORAGE.mutation(notes) as mutation:
+        written: list[str] = []
+        for path in sorted(legacy.glob("*.json")):
+            target = shared / path.name
+            try:
+                old = json.loads(path.read_text(encoding="utf-8"))
+                record = json.loads(target.read_text(encoding="utf-8")) if target.exists() else {**old, "items": {}}
+                moved = {
+                    ident: item
+                    for ident, item in old["items"].items()
+                    if ident not in record["items"] or item.get("checked_on", "") > record["items"][ident].get("checked_on", "")
+                }
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+                report.reasons.append(f"追従一覧の確認記録を読めない（{path}）: {type(error).__name__}: {error}")
+                unreadable.add(path.name)
+                continue
+            if moved:
+                record["items"].update(moved)
+                shared.mkdir(parents=True, exist_ok=True)
+                atomic_write(target, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+                written.append(target.relative_to(notes).as_posix())
+        if written:
+            mutation.commit(f"process-loop: 追従一覧の確認記録{len(written)}件を共有する", written)
+    return unreadable
 
 
 def _followup(context: Context) -> CommandResult:
@@ -410,6 +446,7 @@ def _followup(context: Context) -> CommandResult:
             raise ValueError("追従一覧の項目が見つからない")
     except (OSError, ValueError) as error:
         return CommandResult(True, f"追従一覧を読めない: {error}")
+    unreadable = _share_followup_records(context.notes, home / ".local/state/dotfiles/followup-records", report)
     entries = snapshot.scan_entries(context.notes)
     if entries is None:
         return CommandResult(True, "WIの一覧を読めない")
@@ -422,7 +459,9 @@ def _followup(context: Context) -> CommandResult:
         if item.get("edit") == "deny" or repo in filed or pathlib.Path(item["path"]).resolve() in siblings:
             continue
         name = re.sub(r"[/:]", "_", repo) + ".json"
-        path = home / ".local/state/dotfiles/followup-records" / name
+        if name in unreadable:
+            continue
+        path = context.notes / FOLLOWUP_RECORDS / name
         try:
             record = json.loads(path.read_text(encoding="utf-8"))["items"] if path.exists() else {}
             unchecked = _unchecked(ids, record, today, answers.__contains__)

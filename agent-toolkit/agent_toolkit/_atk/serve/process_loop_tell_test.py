@@ -10,6 +10,7 @@ import time
 import pytest
 import quart
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import message_box
 from agent_toolkit._atk.serve import process_loop_tell, shell_routes
 from agent_toolkit._testing import git_repository
@@ -56,8 +57,8 @@ async def test_screen_message_has_the_shape_of_tell_and_is_pushed(
     assert record.get("keep", False) is keep
     assert body["id"] == message_box.ident_of(next(iter(message_box.read_messages(notes))), record)
     # pyfltr: allow-comment CLIと同じ受付へpush済みで、別のホストの複製からも同じ伝言を取得できる。
-    status, mark, _followers = message_box.status(clone(tmp_path, "other"), body["id"])
-    assert status == record and mark is None
+    seen = message_box.status(clone(tmp_path, "other"), body["id"])
+    assert seen.record == record and not seen.marks
 
 
 @pytest.mark.asyncio
@@ -71,7 +72,8 @@ async def test_status_shows_undelivered_then_the_first_delivery_mark(tmp_path: p
     # pyfltr: allow-comment 別のホストのスーパーバイザーが配達の印をpushした後は、配達の印のホストと時刻を示す。
     assert message_box.claim(clone(tmp_path, "euryale"), "supervisor-1", now=NOW) is not None
     body = await (await client.get(f"/api/process-loop/tell/{sent['id']}")).get_json()
-    assert body["state"] == "delivered" and body["at"] == NOW and body["host"], body
+    assert body["state"] == "delivered", body
+    assert [(row["place"], row["at"]) for row in body["places"]] == [(str(place.current()), NOW)]
     assert body["followers"] == []
     missing = await client.get("/api/process-loop/tell/msg-1-nowhere-1")
     assert missing.status_code == 404
@@ -86,6 +88,8 @@ async def test_status_shows_undelivered_then_the_first_delivery_mark(tmp_path: p
         ({"json": {"text": "x"}}, 400),
         ({"json": {"text": "x", "keep": "yes"}}, 400),
         ({"json": {"text": "x", "keep": False, "note": "n"}}, 400),
+        ({"json": {"text": "x", "keep": False, "to": 1}}, 400),
+        ({"json": {"text": "x", "keep": False, "to": "a b"}}, 409),
         ({"json": {"text": " \n", "keep": False}}, 409),
         ({"json": {"text": "x" * 8001, "keep": False}}, 409),
     ],

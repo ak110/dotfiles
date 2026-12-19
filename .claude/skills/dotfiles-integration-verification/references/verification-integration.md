@@ -133,7 +133,8 @@ manifestの`verification_timeout`はレーン固有と既定の検証の両方�
 
 - lintの実行が成功し、pytestの実行が`completion: completed`で、試験の失敗（`rc: 1`）だけで終わり、失敗したファイルを取り出せる。
 - 失敗の件数がaddoptsの`--maxfail`（dotfilesは5）に達していない（達していれば打ち切りで実行されなかった試験がある）。
-- H1からH2までに試験の前提ファイル（`pyproject.toml`、`uv.lock`、`conftest.py`、`.python-version`、`agent-toolkit/agent_toolkit/_testing/pytest_plugin.py`）が変わっていない。
+- H1からH2までに試験の前提ファイルが変わっていない。
+  対象は`pyproject.toml`・`uv.lock`・`conftest.py`・`.python-version`と、`agent-toolkit/agent_toolkit/_testing/`の`pytest_plugin.py`・`browser_evidence.py`である。
 - 前回の出力の「統合の検証: 入力の同定値」の行（pyfltrの全体設定の所在と内容、pyfltrとPythonのバージョンのハッシュ）が今と一致する。
 
 1つでも欠ければ理由を出力し、初回と同じ範囲で実行する。

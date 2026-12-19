@@ -122,11 +122,12 @@ class OwnerView:
         kind = str(holder.kind) if isinstance(holder, _lease.Owner) else ("delegate" if holder.delegated else "legacy")
         # レーンの所有登録はホストごとにあり、手元の登録で見分けられるのは手元の委譲先だけである。  # pyfltr: allow-comment
         # 別のホストの所有者は記録された種類をそのまま出す。  # pyfltr: allow-comment
-        if kind == "delegate" and holder.host == observer.host and name in self.lane_wis():
+        if kind == "delegate" and holder.place.same(observer.place) and name in self.lane_wis():
             kind = "lane"
         return {
             "kind": kind,
             "host": holder.host,
+            "place": str(holder.place),
             "status": str(status),
             "session": holder.session,
             "acquired": holder.acquired.astimezone().isoformat(timespec="seconds"),
@@ -159,7 +160,7 @@ def _owner_suffix(view: OwnerView, name: str, metadata: Mapping[str, object]) ->
     if described is None:
         return " owner=未記録"
     elapsed = format_elapsed(int(str(described["elapsed_seconds"])))
-    return f" owner={described['kind']}@{described['host']} owner_status={described['status']} elapsed={elapsed}"
+    return f" owner={described['kind']}@{described['place']} owner_status={described['status']} elapsed={elapsed}"
 
 
 def _cooldown_basis(metadata: Mapping[str, object]) -> str:

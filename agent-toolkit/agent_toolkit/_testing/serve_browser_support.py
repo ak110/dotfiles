@@ -28,7 +28,7 @@ from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths, windows_job
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
+from agent_toolkit._testing.browser_evidence import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
 _READ_RETRY_TIMEOUT_SEC = 10.0
