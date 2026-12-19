@@ -21,12 +21,12 @@ import mdit_py_plugins.footnote
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import entry_index, uwi_thread_view
 from agent_toolkit._atk.wi import add as awi_add
+from agent_toolkit._atk.wi import archive, frontmatter
 from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
-from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi import mutations as awi_mutations
 from agent_toolkit._atk.wi import observation_record as wi_observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
@@ -40,6 +40,7 @@ from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.formatters import uwi_question_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._atk.wi.mutations.when_idle import set_when_idle
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common.markdown_headings import normalize_newlines, top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -458,50 +459,63 @@ class Operations:
         )
         ready = set(readiness.ready)
         candidates = listing_candidates.selection_names(snapshot, readiness) if needs_readiness else set()
-        for indexed in scanned:
-            if indexed.state not in selected_states:
-                continue
-            if kind_filter not in ("all", indexed.kind):
-                continue
+
+        def matches(name: str, state: str, kind: str | None, metadata: JsonObject) -> bool:
+            if state not in selected_states:
+                return False
+            if kind_filter not in ("all", kind):
+                return False
             if created_after is not None:
-                created_at = _created_at(indexed.path.name)
+                created_at = _created_at(name)
 
                 if created_at is not None and created_at < created_after:
-                    continue
-            metadata = indexed.metadata
-            is_plan = indexed.kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str)
+                    return False
+            is_plan = kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str)
             if plan_filter != "all" and is_plan != (plan_filter == "plan"):
-                continue
+                return False
             merge_pending_filter = filters.get("merge_pending", "all")
             if merge_pending_filter != "all" and wi_filters.is_merge_pending(
-                indexed.state, wi_filters.merge_branch(indexed.kind, metadata)
+                state, wi_filters.merge_branch(kind, metadata)
             ) != (merge_pending_filter == "yes"):
-                continue
+                return False
             idle_filter = filters.get("when_idle", "all")
-            marked = indexed.kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata)
+            marked = kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata)
             if idle_filter != "all" and marked != (idle_filter == "yes"):
-                continue
+                return False
             cooldown_filter = filters.get("cooldown", "all")
-            if cooldown_filter != "all" and _cooling_down(indexed.kind, indexed.state, metadata, now) != (
-                cooldown_filter == "yes"
-            ):
+            if cooldown_filter != "all" and _cooling_down(kind, state, metadata, now) != (cooldown_filter == "yes"):
+                return False
+            item_target_repo = metadata.get("target_repo")
+            return (
+                target_repo_matcher.matches(item_target_repo)
+                and wi_filters.source_matches_any(
+                    wi_filters.normalized_source(metadata.get("source")), filters.get("source") or None
+                )
+                and (
+                    target_branch_filter is None
+                    or _target_branch(metadata, item_target_repo, branch_registry) == target_branch_filter
+                )
+                and (answered_filter == "all" or kind == wi_constants.WI_TYPE_UWI)
+            )
+
+        selected = [row for row in scanned if matches(row.path.name, row.state, row.kind, row.metadata)]
+        records = self._entry_index.archived_records(selected_states, scanned)
+        selected.extend(
+            self._entry_index.archived_entries(
+                {
+                    name: record
+                    for name, record in records.items()
+                    if matches(name, record.metadata["state"], record.metadata["type"], record.metadata)
+                }
+            )
+        )
+        for indexed in selected:
+            if not wi_filters.answered_matches(indexed.kind, indexed.text, answered_filter):
                 continue
+            metadata = indexed.metadata
             source = _json_compatible(metadata.get("source"))
             item_target_repo = _json_compatible(metadata.get("target_repo"))
-            if not wi_filters.selection_matches(
-                kind=indexed.kind,
-                kinds={kind_filter},
-                text=indexed.text,
-                target_repo=item_target_repo,
-                repository=target_repo_matcher,
-                answered=answered_filter,
-                source=wi_filters.normalized_source(source),
-                sources=filters.get("source") or None,
-            ):
-                continue
             item_branch = _target_branch(metadata, item_target_repo, branch_registry)
-            if target_branch_filter is not None and item_branch != target_branch_filter:
-                continue
             if query_terms:
                 search_values = (
                     indexed.text_folded,
@@ -617,10 +631,18 @@ class Operations:
             raise WebApiInputError("stateが不正です")
         normalized = wi_web_input.validate_filename(filename, self.private_notes).name
         path = self._entry_file(normalized)
-        if path is None:
-            raise FileNotFoundError(filename)
         try:
-            text = path.read_text(encoding="utf-8")
+            updated_at = None
+            if path is None:
+                records = wi_archive.records(self.private_notes, [normalized])
+                if normalized not in records:
+                    raise FileNotFoundError(filename)
+                record = records[normalized]
+                path = self.private_notes / record.path
+                text = archive.bodies(self.private_notes, records)[normalized]
+                updated_at = record.closed_at or ""
+            else:
+                text = path.read_text(encoding="utf-8")
             try:
                 state = entry_state_of(path, text)
             except ActionableError:
@@ -631,7 +653,7 @@ class Operations:
             kind = wi_constants.normalized_wi_type(metadata.get("type"))
             question_type, choices = _question_metadata(metadata, kind or "unknown")
             detail_entry = {
-                **_entry(path, kind or "unknown", state, text, metadata, body),
+                **_entry(path, kind or "unknown", state, text, metadata, body, updated_at),
                 **_branch_field(_target_branch(metadata, metadata.get("target_repo"), wi_branches.registry())),
                 "owner": wi_listing.OwnerView().describe(path.name, metadata)
                 if state == wi_constants.WI_STATE_PROCESSING
@@ -768,6 +790,11 @@ class Operations:
         )
         current_time = (now or datetime.datetime.now(datetime.UTC)).astimezone(datetime.UTC)
         cutoff = current_time - _RECENT_REPO_RETENTION
+        records = self._entry_index.archived_records(set(wi_filters.resolve_states(status)), indexed_entries)
+        for record in records.values():
+            repo = record.metadata["target_repo"]
+            if repo:
+                found.add(_git_remote.canonical_repo(repo, resolver_cache) or repo)
         for indexed in indexed_entries:
             if status == "active" and indexed.state not in wi_constants.WI_ACTIVE_STATES:
                 if datetime.datetime.fromisoformat(indexed.updated_at) < cutoff - _PROCESSED_TIME_CLOCK_MARGIN:
