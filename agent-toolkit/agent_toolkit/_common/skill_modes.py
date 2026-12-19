@@ -20,7 +20,8 @@ ENTRY_WORKS = (
 )
 """入口が受け付ける、ユーザーが名指しする作業の名前。"""
 
-DIALOGUE_WORKS = frozenset(ENTRY_WORKS) - {"process-wi", "process-loop"}
+AUTONOMOUS_WORKS = frozenset({"process-wi", "process-loop"})
+DIALOGUE_WORKS = frozenset(ENTRY_WORKS) - AUTONOMOUS_WORKS
 
 
 PROCESS_WI = "agent-toolkit:process-wi"
