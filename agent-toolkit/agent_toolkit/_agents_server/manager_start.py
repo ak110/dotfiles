@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     configured_model,
     engine_availability,
     gemini,
+    handoff_next_action,
     launch_models,
     launch_prompts,
     launch_requests,
@@ -892,7 +893,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         payload = excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets)
         failure = (CandidatesQuotaExhausted if quota_only else ActionableRuntimeError)(
             f"no available model candidates: {model_type}; excluded={payload}",
-            next_action="\n".join(
+            next_action=handoff_next_action.FINISH_DRAFT
+            if models.configured_writing and not uncertain_start
+            else "\n".join(
                 f"{engine}:{model}/{effort}: "
                 + candidate_actions.get(
                     (engine, model, effort),

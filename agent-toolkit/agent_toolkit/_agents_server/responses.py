@@ -267,7 +267,15 @@ class ManagerResponses(manager_base.ManagerBase):
         if resume_state.error is not None and resume_state.error != "" and resume_state.error != {}:
             response["error"] = resume_state.error
         next_action = handoff_next_action.result_next_action(
-            {"session_id": resume_state.session_id, "engine": resume_state.engine, **response}
+            {
+                "session_id": resume_state.session_id,
+                "engine": resume_state.engine,
+                "model": resume_state.model,
+                "effort": resume_state.effort,
+                "model_type": resume_state.model_type,
+                "excluded_candidates": excluded_candidate_payload(dict.fromkeys(resume_state.excluded_candidates, "")),
+                **response,
+            }
         )
         if next_action is not None:
             response = result_projection.append_result_next_action(response, next_action)

@@ -38,6 +38,7 @@ SUBCOMMAND = "approval-request"
 
 PROTECTED_POLICY_KEYS = frozenset(
     {
+        *usage_settings.STAGE_MODEL_KEYS,
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
         "claude_payg_account",

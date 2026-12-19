@@ -167,7 +167,7 @@ def check_new_candidates(key: str, value: str, *, temporary: bool = False) -> No
     if key not in usage_settings.STAGE_MODEL_KEYS or not value:
         return
     candidates = value.split(",")
-    if not temporary:
+    if not temporary and key != "write_models":
         engines = {candidate.partition(":")[0] for candidate in candidates}
         if missing := sorted({"claude", "codex"} - engines):
             raise ActionableError(
