@@ -152,6 +152,25 @@ def _receive_environment(objects: pathlib.Path, quarantine: pathlib.Path) -> dic
     return {**os.environ, "GIT_OBJECT_DIRECTORY": str(quarantine)}
 
 
+def _quote_alternate_directory(path: pathlib.Path) -> str:
+    escaped = (
+        path.as_posix().replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def _pack_environment(objects: pathlib.Path, quarantine: pathlib.Path) -> dict[str, str]:
+    """一時packを移し先のobjects配下で作らせ、別ファイルシステムの一時領域からの改名を防ぐ。  pyfltr: allow-comment"""
+    alternate = _quote_alternate_directory(quarantine)
+    existing = os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+    alternates = f"{alternate}{os.pathsep}{existing}" if existing else alternate
+    return {
+        **os.environ,
+        "GIT_OBJECT_DIRECTORY": str(objects),
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES": alternates,
+    }
+
+
 def _receive(notes: pathlib.Path, remote: str, ref: str, before: str, env: dict[str, str]) -> str:
     def tip() -> str:
         output = git.output(["ls-remote", "--exit-code", "--refs", "--", remote, ref], notes)
@@ -211,9 +230,10 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
         with contextlib.ExitStack() as stack:
             if stop is not None and objects is not None:
                 quarantine = pathlib.Path(stack.enter_context(tempfile.TemporaryDirectory()))
-                env = _receive_environment(objects, quarantine)
+                receive_env = _receive_environment(objects, quarantine)
+                pack_env = _pack_environment(objects, quarantine)
                 with process_tree.cancel_scope(stop):
-                    received = _receive(notes, remote, ref, before, env), env, objects
+                    received = _receive(notes, remote, ref, before, receive_env), pack_env, objects
             else:
                 received = None
                 with _periodic_transfer(stop):
@@ -231,18 +251,21 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
             if received is None:
                 upstream = git.output(["rev-parse", fetched_ref], notes)
             else:
-                upstream, env, objects = received
+                upstream, pack_env, objects = received
                 if upstream != before:
                     # 受信中に先端が進み、再照会したcommitが手元になければ再取得する。  # pyfltr: allow-comment
-                    if git.run(["cat-file", "-e", f"{upstream}^{{commit}}"], notes, env=env, capture_output=True).returncode:
+                    if git.run(
+                        ["cat-file", "-e", f"{upstream}^{{commit}}"], notes, env=pack_env, capture_output=True
+                    ).returncode:
                         _report(status, "pending", last_fetch=last_fetch)
                         return True
+                    (objects / "pack").mkdir(exist_ok=True)
                     git.run(
                         ["pack-objects", "--revs", "--non-empty", "--quiet", str(objects / "pack" / "pack")],
                         notes,
                         input=f"{upstream}\n^{before}\n",
                         text=True,
-                        env=env,
+                        env=pack_env,
                         capture_output=True,
                         check=True,
                     )
