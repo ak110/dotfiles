@@ -78,8 +78,9 @@ class _Scenario:
     name: str
     updates: tuple[_Update, ...]
     conflict: bool
-    worker_clone: str | None = None
     """真なら2つの主体が同じ項目を別の内容へ更新する（性質2）。偽なら全て別の項目（性質1）。"""
+    worker_clone: str | None = None
+    periodic: bool = False
 
 
 _SEPARATE_CLONES = _Scenario(
@@ -565,7 +566,9 @@ def _schedules(
         _ACTOR.name = "W"
         assert scenario.worker_clone is not None
         notes = repositories.path(scenario.worker_clone)
-        if background_sync.run(notes):
+        with background_sync.PERIODIC_STOP.set(threading.Event() if scenario.periodic else None):
+            reached = background_sync.run(notes)
+        if reached:
             return "synced"
         return str(background_sync.read_status(notes).get("state") or "unknown")
 
@@ -656,12 +659,23 @@ def _summary(exploration: _Exploration) -> str:
     return "\n".join(lines)
 
 
-_SCENARIOS = (_SEPARATE_CLONES, _SHARED_CLONE, _CONFLICT, _CONFLICT_WITH_SHARED_CLONE, _WORKER_EXTERNAL, _WORKER_CONFLICT)
+_SCENARIOS = (
+    _SEPARATE_CLONES,
+    _SHARED_CLONE,
+    _CONFLICT,
+    _CONFLICT_WITH_SHARED_CLONE,
+    _WORKER_EXTERNAL,
+    _WORKER_CONFLICT,
+    dataclasses.replace(_WORKER_EXTERNAL, key="periodic-external", periodic=True),
+    dataclasses.replace(_WORKER_CONFLICT, key="periodic-conflict", periodic=True),
+)
 _KNOWN_FINDINGS: dict[str, set[str]] = {}
 """現在のコードで反例が見つかっている性質。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「既知の反例」にある。"""
 
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
-_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT", ("rebase-prefers-local",))
+_MUTANT = interleaving_mutants.selected(
+    "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT", ("rebase-prefers-local", "unlocked-periodic-tracking")
+)
 """既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
 
 pyfltr: allow-comment
@@ -679,10 +693,20 @@ pytestmark = [
 
 @pytest.fixture(name="mutant")
 def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
-    """既知の誤りを`git_sync`へ当てる。
+    """既知の誤りをGit同期へ当てる。
 
     pyfltr: allow-comment
     """
+    if _MUTANT == "unlocked-periodic-tracking":
+
+        def unlocked(real: Callable[..., str]) -> Callable[..., str]:
+            def receive(notes: pathlib.Path, remote: str, ref: str, _before: str, env: dict[str, str]) -> str:
+                return real(notes, remote, ref, git_command.output(["rev-parse", "@{u}"], notes), env)
+
+            return receive
+
+        interleaving_mutants.replace(monkeypatch, background_sync, "_receive", _MUTANT, unlocked)
+        return
     if _MUTANT != "rebase-prefers-local":
         return
 
