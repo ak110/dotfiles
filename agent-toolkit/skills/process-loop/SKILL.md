@@ -27,6 +27,8 @@ description: >
 
 常駐時の所有は`atk wi process-loop status --local`で確かめる。
 伝言ごとに処置結果か残工程・担当・再開条件を残して処理済みにし、長い伝言は差分だけで決めず全文を読む。
+継続指示で「要約」と明示された本文は逐語引用として扱わない。
+判断は本文の条件に従い、解除は別記された条件の成立を確かめてから行う。
 規範にする是正はAWIの先行適用へ書き、判断記録への二重管理を避ける。
 
 - レーン担当や公開担当の起動・追送には`atk agents start --arguments-file <JSON>`や`atk agents send-message --arguments-file <JSON>`を使う。
