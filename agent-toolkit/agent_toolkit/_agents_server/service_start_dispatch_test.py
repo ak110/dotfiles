@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import logging
 import pathlib
 import uuid
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
@@ -40,7 +42,11 @@ from agent_toolkit._common.next_action import ActionableError
     ],
 )
 async def test_start_submit_classifies_observed_dispatch_boundary(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str, expected: str
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    case: str,
+    expected: str,
 ) -> None:
     service = _public_service(tmp_path, monkeypatch)
     service.target["epoch"] = service.gate.current["epoch"] = 1
@@ -214,7 +220,54 @@ async def test_start_submit_classifies_observed_dispatch_boundary(
             assert calls == [] and forwarded == ["start"] and service.managers.conversations == {}
         elif case == "real-registered-start":
             assert calls == [("actual-launcher", "actual-root")] * 2
+            assert not any("stage=caller_scope" in item.getMessage() for item in caplog.records)
         else:
             assert calls == [("actual-launcher", "actual-root")]
         if expected == "unknown":
             assert "同じ要求ID" in result["next_action"]
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("actionable", "connected", "fixed_reason"), [(True, True, "actionable_error"), (False, False, "unexpected_error")]
+)
+async def test_sync_caller_scope_logs_only_fixed_metadata(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    actionable: bool,
+    connected: bool,
+    fixed_reason: str,
+) -> None:
+    service = _public_service(tmp_path, monkeypatch)
+    detail = f"fixture error {tmp_path / 'private-fixture'}"
+    error = ActionableError(detail, next_action="隔離試験") if actionable else RuntimeError(detail)
+    scope = MagicMock()
+    scope.__aenter__ = AsyncMock(side_effect=error)
+    monkeypatch.setattr(service.managers, "scope", lambda _params: scope)
+    dispatch = AsyncMock()
+    monkeypatch.setattr(mcp_tools.mcp, "_call_registered_tool", dispatch)
+
+    env = {"UNRELATED_ENV": "fixture-other"}
+    if connected:
+        env["CLAUDE_CODE_SESSION_ID"] = "fixture-caller"
+    caller = runtime_environment.CallerContext(env, tmp_path, connection_id="fixture-connection" if connected else None)
+    params = CallToolRequestParams(name="start", arguments={"prompt": "fixture-prompt"})
+    result = await service._call_local(None, params, caller)
+    expected = service_session_local.pre_start_failure(error, stage="caller_scope")
+    assert result.model_dump() == expected.model_dump()
+    dispatch.assert_not_awaited()
+    assert not service.managers.conversations
+
+    (record,) = [item for item in caplog.records if "stage=caller_scope" in item.getMessage()]
+    assert record.levelno == logging.ERROR
+    assert record.exc_info is None
+    expected_keys = "CLAUDE_CODE_SESSION_ID" if connected else "-"
+    assert record.getMessage() == (
+        "ローカルの起動処理を呼ぶ前に失敗しました: stage=caller_scope tool=start "
+        f"reason={fixed_reason} trusted_top_level=unconfirmed connection_present={connected} "
+        f"identity_keys={expected_keys}"
+    )
+    for private in ("fixture-caller", "fixture-other", "fixture-connection", "fixture-prompt", str(tmp_path)):
+        assert private not in caplog.text
