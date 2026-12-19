@@ -644,3 +644,10 @@ def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
     assert ("reconcile-remote" in result.text) is other_failure
     for speculative in ("stale.md", "回答済みUWI", "due.md", "処理量"):
         assert speculative not in result.text
+
+
+def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:
+    queue.status["attention"] = [{"kind": "observation_deadline"}, {"kind": "processing_long"}]
+    queue.queue["unassigned"].update({"通常": {"count": 7}, "マージ用": {"count": 4}})
+    queue.queue["backlog_regular"] = 6
+    assert queue.run(context).queue_counts == {"要対応": 2, "観測期限": 1, "未割当通常": 7, "未割当マージ用": 4, "積み残し": 6}

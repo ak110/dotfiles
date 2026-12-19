@@ -231,6 +231,7 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
 
 def _queue(context: Context) -> CommandResult:
     report = _Report()
+    counts: dict[str, int | None] = {}
     args = ["wi", "reconcile-remote"]
     if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:
         report.reasons.append(_failure(args, remote))
@@ -253,6 +254,8 @@ def _queue(context: Context) -> CommandResult:
                 ],
             }
         attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
+        counts["要対応"] = len(attention)
+        counts["観測期限"] = sum(row["kind"] == "observation_deadline" for row in attention)
         for label, rows in (("要対応", attention), ("未確認", observed["unconfirmed"])):
             if rows:
                 report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
@@ -262,19 +265,22 @@ def _queue(context: Context) -> CommandResult:
             report.reasons.append("臨時回復の判断か未取得がある")
             report.outputs += directives
         report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))
-        return report.result()
+        return dataclasses.replace(report.result(), queue_counts=counts)
     entries = snapshot.scan_entries(context.notes)
     queue = snapshot.scan_queue(context.notes, context.now, entries)
     observed_at = time.time()
     if entries is None or queue is None or queue["unassigned"] is None:
         report.reasons.append("キューかレーンの登録を読めない")
-        return report.result()
+        return dataclasses.replace(report.result(), queue_counts=counts)
     if answered := queue["unassigned"]["回答済みUWI"]["count"]:
         report.reasons.append(f"未割当の回答済みUWIが{answered}件ある")
     for label, names in zip(("期限が来た項目", "根拠のない冷却期限"), _cooldowns(entries, context), strict=True):
         if names:
             report.reasons.append(f"{label}が{len(names)}件ある: {'、'.join(names)}")
-    shortfall = snapshot.shortfall_lines(context.directory, context.notes, now=context.now, queue=queue)
+    counts["積み残し"] = queue.get("backlog_regular")
+    for kind in ("通常", "マージ用"):
+        counts[f"未割当{kind}"] = queue["unassigned"].get(kind, {}).get("count")
+    shortfall = snapshot.shortfall_lines(context.directory, context.notes, now=context.now, queue=queue, counts=counts)
     directives = snapshot.recovery_lines(context.directory)
     for label, lines in (("処理量の不足か未取得", shortfall), ("臨時回復の判断か未取得", directives)):
         if lines:
@@ -288,7 +294,7 @@ def _queue(context: Context) -> CommandResult:
             queue, state_file.read(context.directory), observed_at, observed=observed is not None
         )
         report.outputs += snapshot.queue_lines(context.directory, queue, entries, merge_line)
-    result = report.result()
+    result = dataclasses.replace(report.result(), queue_counts=counts)
     return dataclasses.replace(result, merge_wait={"at": observed_at, "entries": observed}) if observed is not None else result
 
 

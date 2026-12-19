@@ -1,5 +1,5 @@
 ---
-verified-digest: 145b5de282233d04dcbd16f381cc3dec56a8130031b9e0c6ff1b1b0662460fd0
+verified-digest: 3a0a2d9d80f74ebc17a475f9c6fddb150a53c07b497ba0553b2b24635eec732a
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -132,6 +132,12 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月19日、実装候補の枯渇中に定期の処理だけが続いたときの監査間隔と、キューの前回配送時の件数の記録を変えた。
+網羅モデルは実機の枠を参照せず、枯渇なしで列挙する。
+配送した件数も状態遷移を変えない。
+Linuxで`short`の点検回数の一致（7246回・7092回）と、変異`launch-query-uncaught`・`stop-ignored`・`command-result-dropped`・`stage-candidate-return-ignored`の検出を確かめた。
+`wide`と`deep`は直前の全範囲の結果を使い、枯渇と配送の条件は`supervisor_audit_test.py`と`supervisor_notices_test.py`で直接確かめる。
 
 2026年12月18日、WI 20261217-210259-001（未割当のマージ用AWIの滞留の前倒し）とWI 20261218-100423-001（engine別の交代の上限）を同じ統合候補へ合成した。
 後者はモデルが列挙しない分岐に閉じる。
