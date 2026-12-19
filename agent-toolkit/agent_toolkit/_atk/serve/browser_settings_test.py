@@ -666,3 +666,21 @@ async def test_closed_items_show_values_and_hide_descriptions(
     await expect(item.locator("summary .settings-current-values")).to_be_hidden()
     await expect(item.locator("summary .settings-row-label")).to_be_visible()
     await _screenshot(page, f"settings-item-open-{width}")
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_private_terms_edit(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 844})
+    await page.goto(screen_harness.base_url + "/settings")
+    for value in ('["架空","Qz"]', '["Qz"]', "[]"):
+        await page.locator("#settings-search").fill("private_terms")
+        row = page.locator('[data-setting="private_terms"]')
+        await _open_setting(row)
+        field = row.locator('input:not([type="hidden"]), textarea').first
+        await field.fill(value)
+        await row.get_by_role("button", name="保存", exact=True).click()
+        await playwright.async_api.expect(row.locator(".settings-row-result")).to_contain_text("保存")
+        assert config_settings.saved_private_terms() == tuple(json.loads(value))
+        await page.reload()
