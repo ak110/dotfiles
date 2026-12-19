@@ -46,6 +46,15 @@ def test_cold_start_puts_codex_first_except_orchestration(stage):
         assert first.startswith("codex:luna/" if stage.endswith("_fast") else "codex:astra/"), candidates
 
 
+def test_get_keeps_an_empty_line_at_either_end(tmp_path, capsys):
+    value = "claude:haiku,codex:luna"
+    _write_config(tmp_path, {"write_models": value})
+    assert _main(tmp_path, "config", "get", "write_models", "execute_models") == 0
+    assert capsys.readouterr().out == f"{value}\n\n"
+    assert _main(tmp_path, "config", "get", "execute_models", "write_models") == 0
+    assert capsys.readouterr().out == f"\n{value}\n"
+
+
 def test_unset_stage_uses_initial_candidates_without_writing(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(
         codex_models,
