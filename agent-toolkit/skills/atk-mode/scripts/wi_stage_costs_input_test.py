@@ -189,3 +189,43 @@ def test_period_uses_original_search_if_layout_changes_on_both_attempts(
     args = argparse.Namespace(codex_home=codex, claude_home=claude, state_dir=state, self_reviews=False)
     assert wi_stage_costs.period_costs(args) == {"attempt": 3}
     assert indexed == [True, True, False]
+
+
+def test_table_layout_ignores_only_unrelated_arrivals(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    codex, claude, state = (tmp_path / part for part in ("codex", "claude", "state"))
+    active = _touch(codex / "sessions/2026/12/06" / f"rollout-start-{_V7_ID}.jsonl")
+    sources = _RecordSources(codex, claude, state, indexed=True)
+    before = sources.record_layout()
+    assert before is not None
+
+    def unexpected(*_args: object) -> None:
+        pytest.fail("UUIDv7の保存先を識別子ごとに列挙した")
+
+    monkeypatch.setattr(session_record_paths, "codex_thread_directories", unexpected)
+    assert sources.find(_V7_ID) == session_record_paths.SessionRecord("codex", (active,))
+    _touch(claude / "projects/p" / f"{_V4_ID}.jsonl")
+    other = sources.record_layout()
+    assert other and sources.same_records(before, other)
+    _touch(claude / "projects/p" / f"{_V7_ID}.jsonl")
+    preferred = sources.record_layout()
+    assert preferred and not sources.same_records(before, preferred)
+
+
+@pytest.mark.parametrize("runtime", ["codex", "claude", "agy"])
+def test_period_preserves_old_samples_and_checks_late_and_untimed_responses(tmp_path: pathlib.Path, runtime: str) -> None:
+    from wi_stage_costs_history import historical_records
+
+    path = tmp_path / "record.jsonl"
+    since = datetime.datetime.fromisoformat(_SINCE)
+    usage = {"input_tokens": 100, "output_tokens": 1}
+    row = {
+        "codex": {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": usage}}},
+        "claude": {"type": "assistant", "message": {"usage": usage}},
+        "agy": {"type": "agent_response", "usage": usage},
+    }[runtime]
+    old = json.dumps(dict(row, timestamp="2026-12-18T17:59:59Z")) + "\n"
+    path.write_text(old, encoding="utf-8")
+    assert historical_records(path, runtime, since, lane=False)
+    for stamp in ("2026-12-18T18:00:00Z", None):
+        path.write_text(old + json.dumps(dict(row, timestamp=stamp)) + "\n" + old, encoding="utf-8")
+        assert historical_records(path, runtime, since, lane=False) is None

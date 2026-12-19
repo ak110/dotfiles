@@ -20,6 +20,7 @@ from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._common import session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
+from wi_stage_costs_history import historical_records
 from wi_stage_costs_use import (
     _COMMAND_SPLIT,
     _EXEC_CELL_COMMAND,
@@ -73,13 +74,9 @@ type _Layout = dict[pathlib.Path, tuple[int, ...]]
 
 def _record_tree(path: pathlib.Path, depth: int, entries: _Layout) -> None:
     stamp = path.stat()
-    if (
-        not stat.S_ISDIR(stamp.st_mode)
-        or not stamp.st_ino
-        or stamp.st_mtime_ns % 1_000_000_000 == stamp.st_ctime_ns % 1_000_000_000 == 0
-    ):
+    if not stat.S_ISDIR(stamp.st_mode) or not stamp.st_ino:
         raise ValueError("記録の配置を照合できない")
-    entries[path] = (stamp.st_dev, stamp.st_ino, stamp.st_mtime_ns, stamp.st_ctime_ns)
+    entries[path] = (stamp.st_dev, stamp.st_ino)
     with os.scandir(path) as children:
         for child in children:
             if depth:
@@ -103,6 +100,10 @@ class _RecordSources:
         self._index = (
             session_record_paths.RecordLocator(codex_home=codex, claude_home=claude, state_root=state) if indexed else None
         )
+        self.table_since: datetime.datetime | None = None
+        self._requested: set[str] = set()
+        self.lanes: set[str] = set()
+        self.orchestrators: set[str] = set()
         self._codex_ids: set[str] | None = None
 
     def record_layout(self) -> _Layout | None:
@@ -121,7 +122,20 @@ class _RecordSources:
                 _record_tree(path, depth, entries)
             except OSError, ValueError:
                 return None
+        if self._index is not None and self._codex_ids is None:
+            try:
+                self._codex_ids = self._index.index_codex()
+            except OSError:
+                return None
         return entries
+
+    def same_records(self, before: _Layout, after: _Layout) -> bool:
+        """集計中に別の会話が始まっても、照会した記録の候補が同じなら再集計しない。  pyfltr: allow-comment"""
+        return all(
+            path.stem not in self._requested and session_record_paths.codex_session_id(path) not in self._requested
+            for path, _ in before.items() ^ after.items()
+            if path.suffix == session_record_paths.RECORD_SUFFIX
+        )
 
     def _could_have_codex(self, session_id: str) -> bool:
         if self._codex_ids is None:
@@ -131,6 +145,7 @@ class _RecordSources:
         return session_id in self._codex_ids
 
     def find(self, session_id: str) -> session_record_paths.SessionRecord | None:
+        self._requested.add(session_id)
         if self._index is not None and not session_id.startswith("agent-"):
             try:
                 found = self._index.find(session_id)
@@ -492,9 +507,11 @@ def wake_kind(text: str) -> str | None:
 
 
 def _responses(
-    runtime: str, records: list[_Record], *, nested: bool
+    runtime: str, records: list[_Record], *, nested: bool, since: datetime.datetime | None = None
 ) -> list[tuple[session_cost.ResponsePrice, bool, dict[str, float]]]:
     prices = list(session_cost.response_prices(runtime, [record.entry for record in records]))
+    if since is not None and all(price.moment and price.moment < since for price in prices):
+        return [(price, nested, {}) for price in prices]
     return [(price, nested, uses) for price, uses in zip(prices, response_uses(runtime, records, prices), strict=True)]
 
 
@@ -522,10 +539,34 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
             usage.turns.append(_Turn(started_at=_record_timestamp(record)))
         return usage.turns[-1]
 
+    def load(path: pathlib.Path, *, lane: bool = False) -> list[_Record]:
+        if homes.table_since and runtime in {"codex", "claude", "agy"}:
+            history = historical_records(path, runtime, homes.table_since, lane=lane)
+            if history is not None:
+                return history
+        return _load_records(str(path)) or []
+
     for path in paths:
-        records = _load_records(str(path)) or []
-        usage.responses.extend(_responses(runtime, records, nested=False))
+        records = load(path, lane=session_id in homes.lanes)
+        usage.responses.extend(_responses(runtime, records, nested=False, since=homes.table_since))
         if runtime not in {"codex", "claude"}:
+            continue
+        if not homes.table_since or session_id in homes.lanes:
+            for record in records:
+                if ".md" in record.text:
+                    for suffix in re.finditer(r"\.md\b", record.text):
+                        if suffix.start() >= 19 and (match := _WI_NAME.match(record.text, suffix.start() - 19)):
+                            usage.mentions.add(match[1])
+                for _, output in _tool_output(record.entry, runtime):
+                    at = _record_timestamp(record)
+                    events, markers = _lane_events(at, output)
+                    usage.markers.extend(markers)
+                    for event in events:
+                        key = (event["lane"], event["source"])
+                        previous = found.get(key)
+                        if previous is None or (at is not None and (previous["at"] is None or at < previous["at"])):
+                            found[key] = event
+        if homes.table_since and session_id not in homes.orchestrators:
             continue
         usages = (
             {record.line: _codex_normalized_tokens(tokens) for record, tokens in _codex_token_usages(records)}
@@ -558,8 +599,6 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
             if record.line in usages:
                 _count(current(record), usages[record.line], at)
                 usage.points.append((at, usages[record.line]))
-            if ".md" in record.text:
-                usage.mentions.update(_WI_NAME.findall(record.text))
             if _TABLE_SUFFIX in record.text:
                 usage.tables.update(table_names(record.text))
             for call_id, read_input in _read_calls(record, runtime):
@@ -567,19 +606,15 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
                 if paths & read_inputs:
                     repeated_calls.add(call_id)
                 read_inputs.update(paths)
-            for call_id, output in _tool_output(record.entry, runtime):
-                if call_id in repeated_calls:
-                    usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
-                events, markers = _lane_events(at, output)
-                usage.markers.extend(markers)
-                for event in events:
-                    key = (event["lane"], event["source"])
-                    previous = found.get(key)
-                    if previous is None or (at is not None and (previous["at"] is None or at < previous["at"])):
-                        found[key] = event
+            if repeated_calls:
+                for call_id, output in _tool_output(record.entry, runtime):
+                    if call_id in repeated_calls:
+                        usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
     for path in subagent_paths:
-        records = _load_records(str(path)) or []
-        usage.responses.extend(_responses("claude", records, nested=True))
+        records = load(path)
+        usage.responses.extend(_responses("claude", records, nested=True, since=homes.table_since))
+        if homes.table_since:
+            continue
         for record, tokens in _latest_claude_usages(records):
             at = _record_timestamp(record)
             if not usage.turns:
