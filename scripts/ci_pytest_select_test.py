@@ -130,7 +130,7 @@ exit 99
 def _files(prefix: str = "", extra: dict[str, str] | None = None) -> dict[str, str]:
     scripts = {
         f"scripts/{name}": (_SCRIPTS / name).read_text(encoding="utf-8")
-        for name in ("ci_pytest_select.py", "ci_pytest_impact.sh", "golden_paths.py")
+        for name in ("ci_pytest_select.py", "ci_pytest_impact.sh", "golden_paths.py", "check_rejection.py")
     }
     tests = {f"{prefix}{path}": content for path, content in {**_TESTS, **(extra or {})}.items()}
     return {**scripts, **tests, "conftest.py": _CONFTEST, "pytest.ini": "[pytest]\n", "README.md": "# sample\n"}
