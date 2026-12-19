@@ -337,6 +337,16 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
     await page.goto(browser_harness.base_url + "/")
     await _open_filters(page)
     muted = page.locator('[data-terminal="true"] .entry-select[data-key^="muted-"]')
+    active = page.get_by_role("row").filter(has=page.locator('.entry-select[data-key="muted-inbox.md"]'))
+    await playwright.async_api.expect(active).to_be_visible()
+    await page.mouse.move(0, 0)
+    effective_background = """element => {
+      for (let node = element; node; node = node.parentElement) {
+        const paint = getComputedStyle(node).backgroundColor;
+        if (paint !== 'rgba(0, 0, 0, 0)') return paint;
+      }
+    }"""
+    active_background = await active.evaluate(effective_background)
     await playwright.async_api.expect(muted).to_have_count(2)
     await playwright.async_api.expect(page.get_by_text(re.compile(r"^表示中: \d+件"))).to_have_count(0)
     await playwright.async_api.expect(
@@ -346,11 +356,19 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
         row = muted.filter(has_text=f"muted-{state}.md")
         await playwright.async_api.expect(row).to_be_visible()
         await playwright.async_api.expect(row).not_to_have_attribute("aria-label", re.compile("unanswered"))
-        assert await row.evaluate("(node) => getComputedStyle(node).color") != await page.locator(
-            '.entry-select[data-key="muted-inbox.md"]'
-        ).evaluate("(node) => getComputedStyle(node).color")
+        card = page.get_by_role("row").filter(has=row)
+        await playwright.async_api.expect(card.locator(".state-badge")).to_have_text(state)
+        resting = await card.evaluate(effective_background)
+        assert resting != active_background
+        await card.hover()
+        hovered = await card.evaluate(effective_background)
+        assert hovered != resting
+        await page.mouse.move(0, 0)
         await row.press("Enter")
         await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(f"muted-{state}.md")
+        await playwright.async_api.expect(row).to_have_attribute("aria-current", "true")
+        selected = await card.evaluate(effective_background)
+        assert selected not in {resting, hovered}
         await page.keyboard.press("Escape")
 
 
