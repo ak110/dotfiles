@@ -70,8 +70,9 @@ async def test_weekly_payg_remote_observation_states(
             raise ValueError("接続できません")
         spent = 0 if host == ready_host else 2.25
         budgets = {"claude": {"week_start": period, "used_usd": spent, "budget_usd": 40, "remaining_usd": 40 - spent}}
+        budgets["claude"]["usage_state"] = "positive" if spent else "zero"
         if not fail_ready:
-            budgets["gemini"] = {"week_start": period, "used_usd": 0, "budget_usd": 0}
+            budgets["gemini"] = {"week_start": period, "used_usd": 0, "budget_usd": 0, "usage_state": "zero"}
             budgets["codex"] = {"week_start": period, "used_usd": 3.5, "unlimited": True}
         return {"settings": {}, "fetched_at": fetched_at, "payg_budget": budgets}
 

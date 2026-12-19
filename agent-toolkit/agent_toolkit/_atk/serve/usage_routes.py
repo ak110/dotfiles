@@ -47,11 +47,11 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
 
 
 def _gemini_key_configured() -> bool:
-    """agyの従量課金用キーが設定されているかを返す。読めない時は設定ありとみなし、欄を省かない。 pyfltr: allow-comment"""
+    """agyの従量課金用キーが設定されているかを返す。読めない時は使用額0と断定しない。 pyfltr: allow-comment"""
     try:
         return bool(config.resolve_mutable_setting("gemini_payg_api_key"))
     except OSError, ValueError:
-        return True
+        return False
 
 
 def _payg_remote_hosts() -> tuple[str, ...] | None:

@@ -1,4 +1,4 @@
-import {orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, textWithIdentifiers} from "./common.js";
+import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, textWithIdentifiers} from "./common.js";
 import {hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 
@@ -46,10 +46,15 @@ function disabledAndUnused(budget) {
   return budget?.budget_usd === 0 && !budget.unlimited && budget.used_usd === 0;
 }
 
-// pyfltr: allow-comment 省いてよいかは端末が判定した値（omittable）を使う。判定を返さない旧版の端末と取得前は、従来どおり予算0・使用額0・理由なしの時だけ省く。
-function omittable(budget) {
-  if (typeof budget?.omittable === "boolean") return budget.omittable;
-  return disabledAndUnused(budget) && !budget.reason;
+// pyfltr: allow-comment 旧版の省略判定には鍵なしや未計測も含まれるため、丸め前の実績を確認できた応答だけを使う。
+function omittable(engine, {host, budget, stale, staleAt, observed, end}) {
+  return disabledAndUnused(budget) && budget.usage_state === "zero" && !budget.reason &&
+    !stale && staleAt === undefined && recentlyObserved(observed * 1000) && end > Date.now() / 1000 &&
+    (host ? remoteState(host, engine) === "ready" : !budgetLoading && !budgetFailures.has(engine));
+}
+
+function unknownSpend(budget) {
+  return budget.usage_state === "unknown" || (budget.used_usd === 0 && !["zero", "positive"].includes(budget.usage_state));
 }
 
 // pyfltr: allow-comment 週の使用額と予算を、サブスクリプションの枠と同じ形式（使用率、週の目盛りと経過、次回リセット、見込み）で示す。
@@ -72,11 +77,16 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   const now = Date.now() / 1000;
   const end = !disabledAndUnused(budget) && Number.isFinite(timing.end) && timing.end > now ? timing.end : NaN;
   const limit = budget.budget_usd;
-  const limited = budget.unlimited !== true && limit > 0;
+  const unknown = unknownSpend(budget);
+  const limited = !unknown && budget.unlimited !== true && limit > 0;
   const ratio = limited ? budget.used_usd / limit : NaN;
-  const ceiling = limited ? Math.round(limit) : budget.unlimited === true ? "無制限" : "無効";
+  const ceiling = Number.isFinite(limit) && limit > 0 ?
+    (unknown ? "USD " : "") + (limit < 0.5 ? "1未満" : Math.round(limit)) : budget.unlimited === true ? "無制限" : "無効";
   row.append(rowHead(heading, limited ? `使用率 ${percent.format(ratio)}` : ""));
-  reading.textContent = `${formatUsd(budget.used_usd, {whole: true})} / ${ceiling}`;
+  const tiny = budget.used_usd < 0.5 && (budget.used_usd > 0 || budget.usage_state === "positive");
+  const oldZero = budget.used_usd === 0 && (timing.old || !recentlyObserved(timing.observed * 1000));
+  const spend = unknown ? "不明" : tiny ? "USD 1未満" : oldZero ? "最終取得時 USD 0" : formatUsd(budget.used_usd, {whole: true});
+  reading.textContent = `${spend} / ${ceiling}`;
   row.append(reading);
   if (budget.reason) row.append(note(budget.reason));
   const prediction = limited ?
@@ -88,7 +98,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   if (Number.isFinite(end)) values(row, [["次回リセット", resetTime(end, now)]]);
   appendForecast(row, id, prediction, limited);
   const yen = budget.used_usd * currentRate()?.jpy_per_usd;
-  if (Number.isFinite(yen)) {
+  if (!unknown && Number.isFinite(yen) && (!tiny || Math.round(yen) > 0)) {
     reading.tabIndex = 0;
     reading.dataset.tooltip = `使用額の目安 約${currencies.jpy.format(yen)}`;
     reading.setAttribute("aria-description", reading.dataset.tooltip);
@@ -108,14 +118,17 @@ function settingText(budget) {
 function sharedBudget(members) {
   const used = members.reduce((total, member) => total + (member.budget.own_used_usd ?? member.budget.used_usd), 0);
   const limit = Math.min(...members.map(member => limitOf(member.budget)));
-  return Number.isFinite(limit) ? {used_usd: used, budget_usd: limit, unlimited: false} : {used_usd: used, unlimited: true};
+  const known = members.every(member => !unknownSpend(member.budget));
+  const positive = used > 0 || members.some(member => member.budget.usage_state === "positive");
+  return {used_usd: used, budget_usd: limit, unlimited: !Number.isFinite(limit), usage_state: !known ? "unknown" : positive ? "positive" : "zero"};
 }
 
 // pyfltr: allow-comment 同じアカウントの端末は同じ週を数えるため、週の終わりは分かる端末の値を使い、観測時刻は最も新しい端末の時刻とする。
 function sharedTiming(members) {
   const end = members.map(member => member.end).find(Number.isFinite);
   const observed = Math.max(...members.map(member => member.observed).filter(Number.isFinite));
-  return {end, observed: Number.isFinite(observed) ? observed : undefined};
+  const old = members.some(member => !recentlyObserved(member.observed * 1000));
+  return {end, old, observed: Number.isFinite(observed) ? observed : undefined};
 }
 
 function weekEnd(budget) {
@@ -166,7 +179,9 @@ function accountRows(engine, members) {
   const shown = [];
   const rowId = () => `usage-payg-${engine}-${shown.length}`;
   for (const {account, members: group} of groups.values()) {
-    if (group.every(({budget, stale}) => !stale && omittable(budget))) continue;
+    if ((!account || (!hostListFailed && !budgetFailures.has(engine) &&
+        [...remoteEntries.values()].every(entry => typeof entry.accounts[engine] === "string" || remoteState(entry.host, engine) === "ready"))) &&
+        group.every(member => omittable(engine, member))) continue;
     if (group.length === 1) {
       const message = group[0].weekMismatch ? "週の起点が異なります。" : "取得中";
       shown.push(hostRow(rowId(), [group[0].host], group[0].budget, message, "", group[0]));
@@ -258,7 +273,10 @@ function renderRemoteStatus(entry, now = Date.now()) {
 function acceptRemote(entry, data, products) {
   const at = Date.parse(data?.fetched_at);
   for (const engine of products) {
-    const budget = data?.payg_budget?.[engine];
+    let budget = data?.payg_budget?.[engine];
+    if (engine === "gemini" && budget?.reason === "agyの記録に、使用量か単価を読めない応答があります。") {
+      budget = {...budget, reason: ""};
+    }
     if (typeof budget?.account === "string") entry.accounts[engine] = budget.account;
     const weekStart = Date.parse(budget?.week_start);
     if (Number.isFinite(at) && Number.isFinite(weekStart) && Number.isFinite(budget.used_usd) &&
@@ -275,9 +293,9 @@ function acceptRemote(entry, data, products) {
 
 export function updateRemotePaygHosts(hosts, snapshots) {
   if (hosts === null) {
-    if (remoteEntries.size) return;
     hostListFailed = true;
     renderPayg();
+    if (remoteEntries.size) return;
     remoteHostStatus.textContent = "登録済み端末を取得できません。再取得を試してください。";
     return;
   }
@@ -335,7 +353,7 @@ export function renderPayg() {
           host: entry.host, budget: value.budget, stale: entry.failed.has(engine), at: value.at, end: value.end / 1000, observed: value.at / 1000,
         });
       }
-      else if (value?.weekMismatch && !entry.failed.has(engine) && !omittable(value.budget)) {
+      else if (value?.weekMismatch && !entry.failed.has(engine)) {
         members.push({host: entry.host, weekMismatch: true});
       }
       else if (entry.pending && !Object.keys(entry.values).length) members.push({host: entry.host});

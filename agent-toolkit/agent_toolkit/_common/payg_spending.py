@@ -19,7 +19,7 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 from agent_toolkit._common import model_pricing, payg_budget, payg_wallet, session_registry, state_paths, usage_observation
 
@@ -113,6 +113,11 @@ def topology(engine: str, account: str, host: str) -> payg_wallet.Topology:
     )
 
 
+class _Homes(TypedDict):
+    claude_home: Path | None
+    codex_home: Path | None
+
+
 class Spending:
     def __init__(
         self,
@@ -127,7 +132,7 @@ class Spending:
         self._fixed_root = root
         self._host = socket.gethostname() if host is None else host
         self._clock = clock or (lambda: datetime.datetime.now(datetime.UTC))
-        self._homes = {"claude_home": claude_home, "codex_home": codex_home}
+        self._homes: _Homes = {"claude_home": claude_home, "codex_home": codex_home}
         self._state_root = state_root
 
     @property
