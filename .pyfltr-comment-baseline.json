@@ -1264,7 +1264,7 @@
     "bucketごとに省略時に使う待機上限を導出し、同じbucketの以降の呼び出しへ再利用する。 導出は`claude auth status`の実行を伴い得るため、イベントループ上で直接実行しない。": 1,
     "保持するsessionの終了と保持期限内の結果を待ち、到着した結果と通知を返す。": 1,
     "保留中の結果を進める判定は待機の刻みごとに1回だけ行う。": 1,
-    "委譲先の終了を待ち、終了時だけ結果本文を返す。 引数を受け取らない。対象は本MCPサーバープロセスが保持する起動中のsession全体とし、最初に終了した1件の結果を返す。 残るsessionの終了時の結果は次の呼び出しまで保持する。 待機上限はプロンプトキャッシュの保持期間から導出した値とし、委譲先として起動されたセッションでは240秒を上限とする。 この上限へ達した応答は`status`と`elapsed_seconds`を返す。 保持中のsessionの最終活動時刻と停滞の印は`show`が返す。待機せずに現状態を確認する場合は`show`を発行する。 完了通知で同じセッションへ再開できる待機は、対象の種類・件数によらず、 `atk agents wait`をホストのバックグラウンドタスクとして起動する。 通知による再開がない環境では、委譲元は公開された待機手段で終了を確定する。 起動と回収は`agent-toolkit:delegate/SKILL.md`「待機区間の構成」に従う。 委譲先がバックグラウンドタスクを残してturnを終えた場合は、同じsessionを一度だけ自動的に再開し、再開したturnの終了まで待つ。 委譲元はバックグラウンドタスクの完了後に`send_message`で再開を指示しない。 終了前に`status: running`が返った場合は、本ツールを再発行して待機を継続する。 終了時の結果は委譲元が最初の呼び出しで受領するまで保持し、経過時間では解放しない。 受領した終了時の結果のsessionを破棄する場合は`stop`を発行する。 未回収の結果、実行中・保留中の作業、再開対象がなくなった場合は、`status`が`expired`の応答を返す。 委譲先が実行中に`atk agents notify`で送った通知が未回収である場合は、終了前でもその通知を`notices`へ載せて復帰する。 再待機の要否は`status`で判定する。 `status`が`completed`、`failed`、`interrupted`のいずれかである応答は終了であり、`notices`を含む場合も結果本文とともに受領して本ツールを再発行しない。 応答へ載せた通知は回収済みとして再び返さない。": 1,
+    "委譲先の終了を待ち、終了時だけ結果本文を返す。 引数を受け取らない。対象は本MCPサーバープロセスが保持する起動中のsession全体とし、最初に終了した1件の結果を返す。 残るsessionの終了時の結果は次の呼び出しまで保持する。 待機上限はプロンプトキャッシュの保持期間から導出した値とし、委譲先として起動されたセッションでは240秒を上限とする。 この上限へ達した応答は`status`と`elapsed_seconds`を返す。 保持中のsessionの最終活動時刻と停滞の印は`show`が返す。待機せずに現状態を確認する場合は`show`を発行する。 完了通知で同じセッションへ再開できる待機は、対象の種類・件数によらず、 `atk agents wait`をホストのバックグラウンドタスクとして起動する。 通知による再開がない環境では、委譲元は公開された待機手段で終了を確定する。 起動と回収は`agent-toolkit:delegate/references/wait.md`「待機区間の構成」に従う。 委譲先がバックグラウンドタスクを残してturnを終えた場合は、同じsessionを一度だけ自動的に再開し、再開したturnの終了まで待つ。 委譲元はバックグラウンドタスクの完了後に`send_message`で再開を指示しない。 終了前に`status: running`が返った場合は、本ツールを再発行して待機を継続する。 終了時の結果は委譲元が最初の呼び出しで受領するまで保持し、経過時間では解放しない。 受領した終了時の結果のsessionを破棄する場合は`stop`を発行する。 未回収の結果、実行中・保留中の作業、再開対象がなくなった場合は、`status`が`expired`の応答を返す。 委譲先が実行中に`atk agents notify`で送った通知が未回収である場合は、終了前でもその通知を`notices`へ載せて復帰する。 再待機の要否は`status`で判定する。 `status`が`completed`、`failed`、`interrupted`のいずれかである応答は終了であり、`notices`を含む場合も結果本文とともに受領して本ツールを再発行しない。 応答へ載せた通知は回収済みとして再び返さない。": 1,
     "存在確認と消費の間に別の親が回収できるため、本文の返却可否は排他回収の結果だけで決める。": 1,
     "待機の対象となる保持中sessionを識別子順に返す。 未回収の終了時の結果を持つ破棄済みまたは期限切れsessionも対象へ含め、 委譲元が回収する前に結果本文を失わないようにする。": 1,
     "旧rootの結果の復元は上のI/O待機中にも完了する。復元済み本文を回収してから終了を判定する。": 1,
@@ -5570,12 +5570,6 @@
     "CI失敗1/6だけを保持し、待機の終了を不具合の失敗にしない。": 1,
     "別の実行・ターン・主体の失敗や本文中の終了コードを、現在のCI失敗に流用しない。": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/clock_claims.py": {
-    "明示された現在時刻と、同じ呼出主体の時刻観測を比較する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/clock_claims_test.py": {
-    "明示された現在時刻だけを警告し、引用や正しい観測を保つ。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/codex_record_copy_invariant_test.py": {
     "取得済みの判定がCodexの保存用写しへ依存しないことを検証する。": 1
   },
@@ -5598,14 +5592,6 @@
   "agent-toolkit/agent_toolkit/_hooks/host.py": {
     "hookの入力がCodexから届いたかを返す。 Codexはターン単位のhook入力へ非空文字列の`turn_id`を付加する。 CodexのUserPromptSubmitは発話（`prompt`）とともにモデル名（`model`）も渡し、 Claude CodeのUserPromptSubmitは`model`を渡さない。このため`prompt`と`model`を併せ持つ入力もCodexと判定する。 ツール名の推測は判定に使わない。": 1,
     "アダプターが正規化したAntigravityの入力かを返す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/improvement_status_advisor.py": {
-    "Claude Codeメインの直接応答に該当する報告行があれば、非遮断の通知を返す。": 1,
-    "`不要`の理由の先頭に置く区分名。": 1,
-    "区分は`agent-toolkit:report-to-user/SKILL.md`「進捗報告」とそろえる。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/improvement_status_advisor_test.py": {
-    "`improvement_status_advisor`が、改善点の報告の書式と未調査の理由を送達の前後に通知することを確かめる。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/message_format.py": {
     "Claude Code agent-toolkit: コーディングエージェント宛てメッセージ整形共通モジュール。 LLMに行動を促すメッセージは用途に応じて出力先を使い分ける。 次のユーザー入力ターンまで待ってよい誘導は`hookSpecificOutput.additionalContext`へ優先して出力する。 Stop/SubagentStopでそのターンの継続を強制する誘導（必要なスキルの起動等、次のユーザー入力を待たず即時に続ける必要がある場面）は `decision: \"block\"`＋`reason`を採用する。 PostToolUseで`decision: \"block\"`を返す場合、ホストは`reason`をblock理由として直前のツール結果に添えてLLMへ渡す。 `systemMessage`はユーザー向けでLLMに届かない。 Claude Codeの最上位メインでは、エージェントに操作や是正を求める通知の写しを、 hookの入口（`agent_toolkit/hook.py`）が同じXML包装を保って同じ応答の`systemMessage`へ加える。 LLM宛て出力は生成主体、種別および配送単位を属性に持つXML要素で囲む。 包装の実装は`agent_toolkit._common.message_format`が持ち、本モジュールはhookから呼び出せるよう再公開する。 hook以外の呼び出し元も同じ実装を使うため、包装の実装を層の順序で最も前にある`_common`へ置く。 フィールドの詳細と規約の背景は `agent-basics:agent-hook-design/references/claude-hooks-block-warn.md`を参照する。": 1
@@ -5712,10 +5698,6 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_plan_create_test.py": {
     "公開された計画ファイル作成コマンドのPostToolUse記録を検証する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/posttooluse_plan_format_test.py": {
-    "Codex apply_patch入力を組み立てる。": 1,
-    "計画書き込み後の案内と状態記録を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_plans_test.py": {
     "`create_plan_files.py`のBash標準出力からも現在の計画パスを記録する。": 1,
@@ -5840,12 +5822,6 @@
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/operation_skills_invariant_test.py": {
     "Claude backendは委譲先の環境へ起動区分を設定し、継承した値を上書きする。": 1,
     "Codex backendはsessionのApp Serverの子環境へ起動区分を設定し、照会用の接続では継承した値を除く。 所有接続の取得（開始・再開）は起動区分を渡し、モデル一覧などの照会用の接続は起動区分を持たない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/operation_skills_test.py": {
-    "オプションの値と終端以後のファイル名を、内容を書き込む対象と区別する。": 1,
-    "保存ログの表示、ヘルプ・一覧などの照会、構築と導入を検証の実行と判定しない。": 1,
-    "未知の出力先と未知の接頭部を持つ出力先は、推測した実パスへ変えない。": 1,
-    "未知の実行でも、静的な絶対出力先は通常の書込先として返す。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks.py": {
     "PreToolUse統合フックのBashコマンドに対する実害保護と手順支援。": 1,
@@ -6100,53 +6076,6 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/subagent_stop_advisor_test.py": {
     "`SubagentStop`の助言フックの構造的な完了判定を検証する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence.py": {
-    "工程外の呼び出しは現在の作業の失敗証拠に限って採取する。": 1,
-    "工程外の成功した呼び出しは状態を読み書きせず、全ツール呼び出しの排他更新を避ける。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_async_test.py": {
-    "termination_evidence_asyncの契約テスト。": 1,
-    "作業不一致・所有者違い・待機解消を対象ごとの理由で拒否する。": 1,
-    "委譲開始とPostToolUseの観測更新を経て、CLIの待機所有権で公開wait判断を受理する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_context_test.py": {
-    "Claude Codeが人間の入力と同じ`prompt_id`で届けるtask-notificationの後も、人間の本文と識別子で終了判断を記録できる。": 1,
-    "termination_evidence_contextの契約テスト。": 1,
-    "人間入力の無い取得から委譲先待機は記録でき、証拠を欠く判断と無効な状態の拒否は維持される。": 1,
-    "拒否理由は、actionごとの証拠条件（実際の失敗応答、所有する委譲先、人間の原入力）を示す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_decisions.py": {
-    "終了工程の判断記録と公開CLI。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_decisions_test.py": {
-    "termination_evidence_decisionsの契約テスト。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_operations.py": {
-    "Codex・Antigravityはスキルを読取で始めるため、手順書の全文を受け取った読取を起動証拠にする。": 1,
-    "「agent-toolkit/agent_toolkit/_hooks/termination_evidence.py：終了工程の証拠のStop判定：2026年10月3日」にある。": 1,
-    "ツール呼び出しから、成果作業・起動証拠・非同期の待機対象の記録を返す。 成果作業と起動証拠は成功した応答の後だけで返す。非同期の待機対象は開始時点の作業へ対応付けるため、 開始前にも返す。": 1,
-    "読取の`tool_response`の形とStopの出力契約の監査記録は`docs/development/audit-records.md`の": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_state.py": {
-    "Claude Codeのセッション記録に`queued_command`として届いた入力を、前回の読取位置から取り込む。 ターンの途中で人間が送った指示はUserPromptSubmitを経ずに`attachment.type=queued_command`として記録される。 人間の入力は記録の`origin.kind=human`で判定し、通知や他エージェントの配送は非人間入力として保存する。": 1,
-    "`git push`の値を伴うオプション。値のトークンを実行抑止の判定から除く。": 1,
-    "入力を1件の事象として保存し、直近の入力と人間入力の参照を進める。 Claude Codeの`prompt_id`は人間の入力と同じターンに届くtask-notificationなどにも付くため、事象の一意キーにならない。 同じキーに本文か由来の異なる入力が既にある場合は別のキーで保存し、人間入力の本文と由来を書き換えない。 同じ入力を重ねて観測した場合は同じキーを使う。": 1,
-    "入口`atk-mode`の作業のうち、開始した時点で成果作業となる名前。適用条件は完了報告の手順書「適用の判定」に従う。 同名スキルか入口の起動の引数の先頭語、またはスキル本文`skills/<名前>/SKILL.md`の読取（スキルを読取で始めるホスト）で開始を観測する。 開始の記録は終了時の報告の要求に使い、認可には使わない。": 1,
-    "実際の失敗呼び出しを欠く技術的不成立を表す。": 1,
-    "所有する委譲先への有効な待機が終わっていることを表す。": 1,
-    "現在の会話の観測済み作業のうち、中止・置換・技術的不成立・正当な待機に当たらないものを返す。": 1,
-    "終了工程の作業状態と入力の保持。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_test.py": {
-    "termination_evidenceの契約テスト。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_wait_test.py": {
-    "termination_evidence_waitの契約テスト。": 1,
-    "公開保存の年月UWIを待機判断と走査で共有し、回答後は残工程へ戻る。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/termination_evidence_work_test.py": {
-    "termination_evidence_workの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/timing.py": {
     "hookの所要を、入力本文を含めずセッションの一時領域へ記録する。": 1
@@ -6494,7 +6423,7 @@
     "保存済みの旧形式から`response-needed`列を除き、現行の7列へそろえる。 列数が8の行は`level`と`response-needed`の双方を持つ旧形式である。 列数が7の行は現行形式と、`level`を持たない旧形式のいずれかであり、5列目の値域で判別する。 5列目が`level`の正規値であれば現行形式、yes/noの値域であれば旧形式とする。 5列目が空の行は、残る2列が空であれば両解釈が同じ値へ帰着するため現行形式として扱い、 いずれかが埋まっていればlevelを空とする現行形式と確定する。": 1,
     "再レビューでレビュー担当が前回の指摘行の応答を確かめた判定。応答のある列の末尾へ1行ずつ追記する。": 1,
     "対応不十分・未対応の詳細は`recheck`が現在のroundへ登録する行に書くため、判定の行には根拠の文章を書かせず、": 1,
-    "応答本文の必須ラベル。各ラベルに書く内容は`agent-toolkit:exec-review-fix/references/review-record-response.md`が定める。": 1,
+    "応答本文の必須ラベル。各ラベルに書く内容は`agent-toolkit:exec-review/references/review-record-response.md`が定める。": 1,
     "書く欄は増えるほど記録が遅くなるため、類似見直しは文章でなく件数だけを書かせる。": 1,
     "登録した行の識別子だけを書く。登録先の行をレビュー担当に選ばせると、別の指摘の行を指しても収束と判定できたため、": 1,
     "登録はこのCLIだけが行い、登録した行へ元の指摘の識別子（`元の指摘: 行<row-id>`）を書く。": 1,
@@ -7066,10 +6995,6 @@
   "agent-toolkit/agent_toolkit/_testing/stop_check_runner.py": {
     "Stop判定の1モジュールを単独で実行し、その判定だけを返すhook応答を標準出力へ書くテスト用の起動スクリプト。 本番のStopは`agent_toolkit._hooks.stop`がすべての判定を集約して1つの応答にするため、1つの判定の結果だけを 確かめるテストは集約の影響（他の判定の遮断や連続blockの計数）を受ける。本スクリプトは第1引数で指定した 判定モジュールの`evaluate`だけを呼び、結果をStopの応答の形へ写す。終了の許可は何も書かない。 環境変数と一時ディレクトリをテストごとに分けるため、`fork_runner.run_script`で別プロセスとして起動する。": 1
   },
-  "agent-toolkit/agent_toolkit/_testing/termination_evidence_support.py": {
-    "Claude CodeのReadのPostToolUseの`tool_response`を、指定した行範囲で返す。 形はClaude Code 2.1.303の本体の結果（`type`・`file`）から写した。": 1,
-    "ターンの途中に届いた入力を、Claude Codeのセッション記録の`queued_command`の形で追記する。": 1
-  },
   "agent-toolkit/agent_toolkit/_testing/verification_acceptance_support.py": {
     "一時データの配信と監視を実行し、外部Gitとの同期を省く。": 1
   },
@@ -7585,18 +7510,6 @@
     "ホストの自動実行制限を保ち、ユーザーの再起動だけを補助する。": 1,
     "一般背景Bashもeligibleになり得る。所有子を持つ単独atk agents waitだけがsessionsを返す。": 1
   },
-  "agent-toolkit/hooks/send_to_user.tsx": {
-    "Stopの直接応答でも同じ判定を行う（`agent_toolkit/_hooks/improvement_status_advisor.py`の`UNINVESTIGATED_REASON`）。判定語を変える場合は両方を合わせる。": 1,
-    "`AWI化ステータス`の値ごとに、理由の先頭に置く区分名と、区分名で始まらない場合の警告を対応付ける。": 1,
-    "`不要`の理由（区分名の後）の冒頭が、原因を調べていないことを見送りの根拠にしている形。「未調査を理由に見送らない」のように助詞が続く説明は除く。": 1,
-    "`済`の着手状態と根拠、`修正`の意味判定は担当が行い、この書式検査では判定しない。": 1,
-    "「原因は未確定だが、既存AWIへ引き継ぎ済み」のように逆接が続く形は、後段の処置・担当を理由にしているため除く。": 1,
-    "判定は区分名と冒頭の語句との文字列照合だけとし、理由の意味は推定しない。送達は止めない。": 1,
-    "引用と字下げのコード例を除き、項目記号と字下げを外した報告の本文行。": 1,
-    "書式と区分の定義元は`skills/report-to-user/SKILL.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。": 1,
-    "気付いた改善点の行。送達ツールでは、30分点検の「改善案:」に続く項目も報告として受け取る。": 1,
-    "自動挿入の要素とフェンス内を除いた行。Pythonの`runtime_inserted.report_lines`と同じ境界にし、フェンスの境界はnullで返す。": 1
-  },
   "agent-toolkit/hooks/session_exit.test.ts": {
     "終了要求を受けた`turn.complete`が`/exit`を実行し、交代と協調の終了をStopの証拠で判定することを検証する。": 1
   },
@@ -7965,22 +7878,6 @@
     "公開問い合わせを実行する。": 1,
     "曜日を公開問い合わせから返す課題。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/append_progress_log.py": {
-    "引き継ぎ記録の末尾へ、記録時刻（UTC）付きの1行を追記する。 記録先は値を書く時点で初めて作るため、未作成のファイルは新規に作る。": 1,
-    "現行形式と読み取り互換形式の進捗ログ見出しを返す。": 1,
-    "進捗ログを安全に更新できない場合のエラー。理由と次の操作を持つ。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/append_progress_log_test.py": {
-    "UTF-8でない入力は変更しない。": 1,
-    "保存済み計画の領域の計画は変更せずに失敗し、取得と保存の手順を示す。": 1,
-    "原子的書込みが失敗した場合は元ファイルを保つ。": 1,
-    "既存のCRLFを維持し、末尾改行が無い表にも1行を追加する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file.py": {
-    "`## 要件・外部仕様`などの固定8節を持つ1ファイル形式。保存済みの計画の読み取りと進行中の計画の完了に使う。": 1,
-    "受理は登録の記録だけに基づく。削除が移管先の引受（別環境への移動など）によるものかは履歴の本文で確かめる。": 1,
-    "計画に必要な情報と実体が揃っているか確かめる。 計画メタ情報、見出し構造、`関連WI`、スキル・サブエージェント参照を共有parserで読み取り、基準を満たすか判定する。 旧単一ファイル形式と旧二ファイル形式は読み取り互換で受理し、現行形式への移行をwarningで案内する。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/check_selection.py": {
     "目標の設定は先行する`check`の呼び出しで検証済みのため、ここでは読込の失敗が起きない。": 1
   },
@@ -8092,12 +7989,6 @@
     "保存例ごとに未達となる検査ID。課題の期待集合（private/grade.py）と保存例の提出内容から導いた。": 1,
     "全固定課題を隔離起動し、提出物のimport失敗と採点側の起動失敗を区別する。": 1,
     "公開採点のreport失敗に、提出物の修正と再採点の案内を保存する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/record_stall_detection.py": {
-    "停滞検知を完了したTaskStop対象をセッション状態へ記録する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/record_stall_detection_test.py": {
-    "記録に失敗した場合は記録先と再試行の可否を次の操作として示し、終了コード2で終える。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/review_adoption.py": {
     "Codexの記録で、モデルの出力として現れる`response_item`の種類。これより前の入力だけを依頼文の候補にする。": 1,
@@ -8744,13 +8635,6 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/wait_compaction_context_test.py": {
     "再起動前の待機所有照会を、所有・起動区分の入力で確認する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/wi_quote_check.py": {
-    "AWI本文の逐語引用が出所の原文と一致するかを確かめ、要求単位ごとの引用位置を出力する。 `## ユーザー発言の逐語引用`にある言語指定`text`のフェンスを出現順に`text[1]`、`text[2]`と番号付けし、 各フェンスの内容が出所のいずれかの原文の部分文字列であるかを判定する。 フェンスが確認回答の記録（行頭`回答: `か`自由記述: `の行を持つ書式）の場合は、ユーザーの値である回答・自由記述と 記録より前の地の文だけを原文と比べ、エージェントが書いた質問と選択肢は比べない。 全フェンスが一致した場合は、対象・出所・要求単位ごとの`逐語引用 text[N] 文字A-B`を出力する。 原文の再表示には`--detail`を指定する。引用節への正確な保存と不一致の検出は表示指定によらない。 引用節のtextフェンスの外にある本文の参照も、現在のフェンスの番号と要求単位の開始・終了位置に一致するか確かめる。 参照がずれている場合は位置の一覧を出力し、該当行と書き換え方法を標準エラーへ示す。 A-Bはフェンスの内容の先頭を1とし、改行も1文字として数えるUnicodeコードポイントの範囲で、単位の最初の文字から 最後の文字までを含む。要求単位への分け方は`requirement_units`に従う。 textフェンスの番号付け、文字範囲の数え方、確認回答の記録から回答と自由記述を取り出す規則は本スクリプトだけが持ち、 起草規範はこのスクリプトの実行を案内する。終了コードは一致が0、フェンスの不一致か本文の参照のずれが1、 引数の誤りと読めない入力が2である。 `--import-spec PATH`は保存済みuser-eventsから引用節へ取り込む。PATHは選択オブジェクトのJSON配列で、 各要素にsource（保存済みJSONLの絶対パス）、record、lineを指定する。同位置に複数イベントがある場合はsequenceも指定する。 modeはfull、range（1始まり・両端を含むstart/end）、command-args、answerから選び、省略時はfullを使う。 answerはassistant_contextの質問と全選択肢、user_responseの回答と自由記述を区別して生成する。 全選択を検証してから引用節を更新し、一致と引用位置を返す。入力不成立と不一致では原稿を変更しない。 引用節に保存する出所はrecord・line・任意のsequenceである。sourceは取り込み時の読取先として使う。 取り込みの一致表示は各フェンスに選択したイベントの位置を示す。`--source`との比較は各フェンスに一致する全候補を示す。": 1,
-    "単体・原稿群で同じ選択契約を使い、共通出所の再読を省く。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/wi_quote_check_test.py": {
-    "CRLFの原稿の節外をバイト列で保ち、原文の改行を原稿への取り込みと原文の比較で維持する。": 1
   },
   "agent-toolkit/skills/atk_mode_entry_invariant_test.py": {
     "Claude Code 2.1.327のtranscriptの`invoked_skills`では、この内容を19,900文字に縮め、短縮の印を付けて計20,000文字にしていた。": 1,
@@ -11904,7 +11788,7 @@
   "scripts/check_script_imports.py": {
     "PEP 723インラインメタデータブロックの抽出パターン（公式仕様のリファレンス実装に準拠）。": 1,
     "PEP 723スクリプトと`[project.scripts]`のimport解決可能性を検査する。 スクリプトを実行しない静的解析（`ast.parse`）のみで判定し、副作用を起こさない。 対象種別ごとに検査方式を分ける。 - 対象種別1: `scripts/`・`libexec/`・`agent-toolkit/scripts/` 配下のPEP 723単独実行スクリプト（`*_test.py`を除く）。起点ごとのPEP 723依存と、 静的に評価できる`sys.path.insert`が示す探索パスを用い、到達する内部モジュールを 推移走査する。`ImportError`または`ModuleNotFoundError`で保護されたimportは除外する - 対象種別2: `pyproject.toml`の`[project.scripts]`が参照する`module:function`形式。 参照先のモジュールファイルが実在し、そのファイルに対象関数の定義（または再エクスポートによる 束縛）があるかを`ast.parse`で確認する。プロジェクト依存の解決は`--no-project`環境では 成立しないため対象外とする - 対象種別3: `agent-toolkit/agent_toolkit/`配下の責務別サブパッケージを再帰走査し、 層の順序に反する絶対importと、テスト側のモジュール（`*_test.py`・`conftest.py`・`_testing`配下）以外から `_testing`へのimportを検出する - 対象種別4: `agent-toolkit/agent_toolkit/`と`agent-toolkit/skills/*/scripts/`を走査し、 uvプロジェクトへ集約したPythonからPEP 723宣言が除去されていることを検査する - 対象種別5: `agent-toolkit/agent_toolkit/`直下の`*.py`（`*_test.py`を除く）が、配布物の外部から 絶対パスで解決される公開スクリプトと`__init__.py`・`conftest.py`だけであることを検査する。 対象種別3は責務別サブパッケージだけを走査するため、層に収まらない実装モジュールを直下へ置くと 層の検査を経ずに配置の規定から外れる - 対象種別6: `agent-toolkit/agent_toolkit/`と`agent-toolkit/skills/*/scripts/`の非テストのPython （`*_test.py`と`conftest.py`を除く）を1回ずつ構文解析し、モジュールの書き方の規則を検査する。 ファイル単位の`# ruff: noqa`による`F821`（未定義名）の抑止と、モジュールのトップレベルで 名前空間へ書き込む処理（`vars(...)`・`globals()`への代入・`setdefault`・`update`、 `sys.modules[...]`の`__class__`の置換）を失敗とする。どちらも使う名前を実行時に別の場所から 注入する構造を許し、静的解析が名前を解決できなくなるため。行単位の`# noqa: F821`は前方参照など 特定の1行だけを抑止し、注入を必要としないため対象から外す。 同じ走査で、層の外から起動されるスクリプト（`agent_toolkit/`直下の公開スクリプトと`skills/*/scripts/`配下）のimportも検査する。 起動スクリプトはすべての層をimportできるが、`_hooks`をimportできるのは`hook.py`だけとし、`_testing`はimportできない。 hook以外の起動スクリプトが`_hooks`へ依存すると、hookの実装の層にhook以外から使う部品が残るため 同じ走査で、`_git/`と`_testing/`の外から`subprocess`へ`[\"git\", ...]`を渡して起動する箇所も失敗にする。 Gitの起動は`_git/command.py`の共通関数へ集め、時間上限・終了コードの扱い・文字コードの指定を1か所で保つため。 さらに同じ走査で、リポジトリ直下の`pyproject.toml`が宣言し、agent-toolkitの実行依存の固定内容 （`agent-toolkit/scripts/launch.py.lock`）にないパッケージのimportを失敗にする（`_testing`配下を除く）。 開発環境は直下の1つの仮想環境にpytoolsと開発用の依存も導入するためテストは成功するが、 配布先の環境にはなく、そのモジュールを読み込んだ時点で失敗するため。`_testing`配下は本番のコードから importできないことを対象種別3が保証するため、テスト専用の依存を使ってよい スクリプトをimportまたは実行する方式は採らない。生成処理・ファイル書き込みなどの副作用を 実行し得るうえ、`--help`への対応も保証されていないため。 対象一覧は対象ディレクトリの走査と`pyproject.toml`から機械的に取得し、本スクリプト側に 重複した一覧を持たない。 注記: `agent-toolkit/hooks/hooks.json`の登録コマンドは`hook.py`単一エントリポイント 経由のため、hookスクリプト個別名を登録定義から機械取得できない。「自動処理の登録定義から 一覧を機械取得する」設計は現構造では成立しないため、対象ディレクトリの走査で代替する。 error・warning区分: 本スクリプトが報告する全項目は`error`区分（exit code 1）とする。 importが解決できない状態は起動時に確実に失敗する致命的な問題であり、警告に留める余地がないため。": 1,
-    "`.claude/skills/agent-toolkit-edit/SKILL.md`「agent_toolkitパッケージの配置と層」が定める。": 1,
+    "`.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」が定める。": 1,
     "`_testing`をimportできるテスト側のモジュール（`*_test.py`・`conftest.py`・`_testing`配下）かを返す。": 1,
     "`agent_toolkit/`と`skills/*/scripts/`の非テストのPythonを構文解析し、(対象, 解析の失敗)を返す。": 1,
     "`pyproject.toml`の`[project.scripts]`が参照するモジュール・関数の実在を検査する。": 1,

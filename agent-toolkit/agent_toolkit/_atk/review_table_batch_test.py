@@ -85,10 +85,7 @@ def test_public_add_items_preserves_bodies_and_uses_one_locked_save_and_readback
         {"location": "  ", "issue": _LABELS + "不正", "level": "詳細"},
         {"location": "正常", "issue": _LABELS + "最初の行", "level": "詳細"},
         {"location": "既存", "issue": _LABELS + "保存済み", "level": "詳細"},
-        {"location": "後半", "issue": "類似見直し完了件数を書いていない", "level": "詳細"},
-        {"location": "後半", "issue": "類似見直し完了件数: 全部\n区分: 新しい変更", "level": "詳細"},
-        {"location": "後半", "issue": _LABELS.replace("新しい変更", "不明") + "指摘", "level": "詳細"},
-        {"location": "後半", "issue": "指摘\n類似見直し完了件数: 3\n区分: 新しい変更", "level": "詳細"},
+        {"location": "後半", "issue": "  ", "level": "詳細"},
     ],
     ids=[
         "level",
@@ -99,10 +96,7 @@ def test_public_add_items_preserves_bodies_and_uses_one_locked_save_and_readback
         "empty-location",
         "batch-duplicate",
         "existing-duplicate",
-        "missing-similar-review",
-        "non-numeric-similar-review",
-        "invalid-classification",
-        "missing-acceptance",
+        "empty-issue",
     ],
 )
 def test_public_add_items_rejects_invalid_later_item_without_partial_write(
@@ -127,9 +121,6 @@ def test_public_add_items_rejects_invalid_later_item_without_partial_write(
     output = capsys.readouterr()
     assert not output.out
     assert "次の操作:" in output.err
-    if suffix.get("issue") == "指摘\n類似見直し完了件数: 3\n区分: 新しい変更":
-        assert "検収:" in output.err
-        assert "exec-review-reviewer/SKILL.md`「レビュー指摘管理表への登録」" in output.err
 
 
 @pytest.mark.parametrize("option", ["--level=詳細", "--location-file=location.txt", "--issue-file=issue.txt"])

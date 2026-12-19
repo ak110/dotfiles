@@ -80,7 +80,7 @@ Dependabotアラートも同じ監査へ集約する。
 このため旧構成の待機中確認の目的を、定期の仕事`queue`（30分ごとのキューの再判定）が引き継ぐ。
 着手する候補がなかったときに、スーパーバイザーが動かす`queue`のコマンドが`atk review-audit pending`を実行する。
 1件以上か取得失敗なら、その出力をオーケストレーターへ届け、オーケストレーターは保存された本文のファイルを`pending取得結果`として選定へ渡し、再照会しない。
-手順は`agent-toolkit:process-loop-upkeep`「キューの再判定（`queue`）」にある。
+手順は`agent-toolkit:process-loop/references/upkeep.md`「キューの再判定（`queue`）」にある。
 `pending取得結果`の定義は`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」にある。
 
 バージョンの比較を要する判定は監査担当が担う。

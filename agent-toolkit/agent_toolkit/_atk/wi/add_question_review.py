@@ -14,7 +14,7 @@ _AUTONOMOUS_SOURCES = ("process-loop", "process-loop-audit", "process-wi", "run-
 _AUTONOMOUS_SCOPES = ("agent-toolkit:process-loop", "agent-toolkit:process-wi")
 _REVIEW_KEY = "question_review"
 _REVIEW_NEXT_ACTION = (
-    "draft-uwiの「自律モードの質問を保存する前に」に従い、"
+    "`agent-toolkit:draft-wi/references/draft-uwi.md`「自律モードの質問を保存する前に」に従い、"
     "判定と理由をこの問いのfrontmatterへ記す。担当が判定できなかった場合はその理由を記す"
 )
 

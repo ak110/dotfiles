@@ -29,7 +29,7 @@ SessionStartのコンテキストだけで起動を促す案は、観測した�
 その後も指摘に当たるかの判定を誤って省く事例が残ったため、2026年11月23日に対象をすべての実ユーザー発話へ広げ、名前を「発話の理解」へ改めた（定義は入口`agent-toolkit:atk-mode`の本文、経緯は`concepts-confirmation-format.md`「確認の提示形式」）。
 叱責回数の計数や分類器は、記号がない場面でも必要となる認識合わせの判断を代替できず、
 状態と判定の保守を増やすため採らない。
-認識の不一致と繰り返しの咎めへの対応は`agent-toolkit:resolve-user-input/SKILL.md`「ユーザー指摘の受領」と`agent-toolkit:confirm-with-user/SKILL.md`「認識合わせ」が定める。
+認識の不一致と繰り返しの咎めへの対応は`agent-toolkit:interpret-user-input/references/resolve-user-input.md`「ユーザー指摘の受領」と`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」が定める。
 両資料は、入口`agent-toolkit:atk-mode`のスキルの地図から、モデルの判断で該当するスキルとして読む。
 
 ### 注記の対象と自由記述の回答
@@ -76,7 +76,7 @@ Codexでターンの途中の入力がUserPromptSubmitを通るかの記録が�
 範囲語か開放列挙と例示を併せた調査・見直し・点検の依頼について、例示を除いた独立した調査を委ねてから結論を確定すると定める規定がある。
 規定は次の資料にある。
 
-- `agent-toolkit:resolve-user-input/SKILL.md`「原文の保持と取り込み」
+- `agent-toolkit:interpret-user-input/references/resolve-user-input.md`「原文の保持と取り込み」
 
 2026年10月5日のClaude Codeのセッションでは、メインが発話の受領直後に同資料を全文読んだが、その項がその発話に当たると判断せず、例示の対象から自ら直列に調べた。
 ユーザーの指摘の後に例示を除いた探索を委ねると、例示の外にある対象が見つかった（削除前の障害事例集`docs/development/incidents-judgment.md`「誤判定と検証不足」。読み方は[索引](index.md)）。

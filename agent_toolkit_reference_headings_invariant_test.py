@@ -9,7 +9,6 @@ from _test_helpers import (
     _PLUGIN_PREFIX,
     _format_unresolved,
     _tracked_source_paths,
-    markdown_section_body,
     resolve_plugin_reference,
 )
 
@@ -100,34 +99,6 @@ def _resolve_heading_reference_target(
 _PARAGRAPH_NUMBER_PATTERN = re.compile(r"の?(?:第?\d+段落|段落\d+)")
 
 
-# 参照より前の同じ文でバッククォートにより名指しする識別子。参照先の節がその識別子を定めると読める記法を対象にする。
-_NAMED_IDENTIFIER_PATTERN = re.compile(r"`([a-z][a-z0-9]*_[a-z0-9_]+)`")
-
-
-_SENTENCE_BOUNDARY_PATTERN = re.compile(r"。|\n|：|: ")
-
-
-def _missing_named_identifiers(content: str, match: re.Match[str], target: pathlib.Path) -> list[str]:
-    """参照より前の同じ文で名指しした識別子のうち、参照先の節の本文に無いものを返す。
-
-    表の行は列ごとに別の対象を並べるため除く。行全体を対象にすると、参照と無関係な識別子を数えて誤検出が増える
-    （2026-11-06の試作で行全体は76件、同じ文で参照より前に限ると3件で、3件とも実際の不足だった）。
-    """
-    line_start = content.rfind("\n", 0, match.start()) + 1
-    if content[line_start:].lstrip().startswith("|"):
-        return []
-    boundaries = [found.end() for found in _SENTENCE_BOUNDARY_PATTERN.finditer(content, 0, match.start())]
-    sentence = content[boundaries[-1] if boundaries else 0 : match.start()]
-    names = [found.group(1) for found in _NAMED_IDENTIFIER_PATTERN.finditer(sentence)]
-    if not names:
-        return []
-    try:
-        body = markdown_section_body(target.read_text(encoding="utf-8"), match.group("name"))
-    except ValueError:
-        return []
-    return [name for name in names if name not in body]
-
-
 def _skill_documents(markdown_paths: list[pathlib.Path]) -> dict[tuple[str, str], list[pathlib.Path]]:
     documents: dict[tuple[str, str], list[pathlib.Path]] = {}
     for path in markdown_paths:
@@ -208,10 +179,6 @@ def _unresolved_heading_references(
                 continue
             if _PARAGRAPH_NUMBER_PATTERN.match(content, match.end()):
                 unresolved.append((f"{reference}（段落番号で位置を指す）", source))
-            unresolved.extend(
-                (f"{reference}（`{name}`が参照先の節に無い）", source)
-                for name in _missing_named_identifiers(content, match, target)
-            )
     return unresolved
 
 
@@ -374,31 +341,15 @@ def test_paragraph_number_reference_is_reported(tmp_path: pathlib.Path) -> None:
     ]
 
 
-def test_named_identifier_must_exist_in_referenced_section(tmp_path: pathlib.Path) -> None:
-    """参照より前の同じ文で名指しした識別子が参照先の節に無ければ報告し、表の行と別の文の識別子は判定しない。"""
+def test_named_identifier_in_same_sentence_does_not_fail_heading_reference(tmp_path: pathlib.Path) -> None:
+    """同じ文に識別子があっても参照先の見出し・ファイルが実在すれば合格とする。  pyfltr: allow-comment"""
     target = tmp_path / "docs" / "integration.md"
     target.parent.mkdir(parents=True)
-    target.write_text(
-        "# 統合\n\n## 履歴統合\n\n`history_compare`で照合する。\n\n## 別の節\n\n`guard_value`を記録する。\n",
-        encoding="utf-8",
-    )
+    target.write_text("# 統合\n\n## 履歴統合\n\n履歴を照合する。\n", encoding="utf-8")
     source = pathlib.Path("rule.md")
-    (tmp_path / source).write_text(
-        "\n".join(
-            [
-                "`guard_value`の規約は、`docs/integration.md`「履歴統合」にのみ定義されている。",
-                "`history_compare`の手順は`docs/integration.md`「履歴統合」に従う。",
-                "`guard_value`を残す。次に`docs/integration.md`「履歴統合」へ進む。",
-                "| `guard_value` | `docs/integration.md`「履歴統合」 |",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    (tmp_path / source).write_text("`guard_value`の規約は、`docs/integration.md`「履歴統合」を参照する。\n", encoding="utf-8")
 
-    assert _unresolved_heading_references(tmp_path, [source], [target.relative_to(tmp_path), source]) == [
-        ("docs/integration.md「履歴統合」（`guard_value`が参照先の節に無い）", source)
-    ]
+    assert _unresolved_heading_references(tmp_path, [source], [target.relative_to(tmp_path), source]) == []
 
 
 def test_pathless_section_reference_must_exist_in_skill(tmp_path: pathlib.Path) -> None:

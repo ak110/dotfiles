@@ -184,8 +184,7 @@ class TestMachineInjectedTurn:
         assert result.returncode == 0
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
         assert context.count("<atk-auto ") == 1 and "発話の理解" in context
-        evidence = _read_state(tmp_path, sid)["termination_evidence"]
-        assert evidence["inputs"][evidence["last_input"]]["text"] == "通常の入力"
+        assert "notice_fingerprints" in _read_state(tmp_path, sid)
 
     @staticmethod
     def test_normal_prompt_after_machine_turn_keeps_context_notice(tmp_path: pathlib.Path) -> None:
@@ -304,10 +303,7 @@ class TestNonMatchingPrompts:
         assert result.returncode == 0
         self._assert_no_notice(result)
         state = _read_state(tmp_path, sid)
-        assert set(state) == {"termination_evidence", "work_contract_input_sequence", "notice_fingerprints"}
-        evidence = state["termination_evidence"]
-        assert not evidence["works"]
-        assert evidence["inputs"][evidence["last_input"]] == {"text": "通常のユーザー発話です。", "human": True, "offset": 0}
+        assert set(state) == {"notice_fingerprints"}
 
     @pytest.mark.parametrize(("preface", "human"), [("", False), ("この例を確認して:\n", True)])
     def test_hand_back_frame_does_not_consume_human_prompt_notifications(self, tmp_path, preface, human):
@@ -318,25 +314,21 @@ class TestNonMatchingPrompts:
         assert ("発話の理解" in result.stdout) is human
         assert ("発話にWIのファイル名がある" in result.stdout) is human
         state = _read_state(tmp_path, sid)
-        assert ("work_contract_input_sequence" in state) is human
-        assert ("termination_evidence" in state) is human
+        assert ("notice_fingerprints" in state) is human
 
     @pytest.mark.parametrize(
-        ("prompt", "expected_keys"),
+        "prompt",
         [
-            ("<cross-session-message>継続</cross-session-message>", set()),
-            (
-                "<automated-prompt>継続</automated-prompt>",
-                {"termination_evidence"},
-            ),
+            "<cross-session-message>継続</cross-session-message>",
+            "<automated-prompt>継続</automated-prompt>",
         ],
     )
-    def test_old_wrappers_are_not_machine_turns(self, tmp_path: pathlib.Path, prompt: str, expected_keys: set[str]):
+    def test_old_wrappers_are_not_machine_turns(self, tmp_path: pathlib.Path, prompt: str):
         sid = "old-wrapper"
         result = _run({"session_id": sid, "prompt": prompt}, state_dir=tmp_path)
 
         assert result.returncode == 0
-        assert set(_read_state(tmp_path, sid)) == expected_keys | {"work_contract_input_sequence", "notice_fingerprints"}
+        assert set(_read_state(tmp_path, sid)) == {"notice_fingerprints"}
 
     def test_unrelated_slash_is_treated_as_user_utterance(self, tmp_path: pathlib.Path):
         sid = "unrelated-slash"
@@ -346,11 +338,7 @@ class TestNonMatchingPrompts:
         )
         assert result.returncode == 0
         self._assert_no_notice(result)
-        assert set(_read_state(tmp_path, sid)) == {
-            "termination_evidence",
-            "work_contract_input_sequence",
-            "notice_fingerprints",
-        }
+        assert set(_read_state(tmp_path, sid)) == {"notice_fingerprints"}
 
     def test_automated_prompt_receives_no_notice(self, tmp_path: pathlib.Path):
         sid = "automated-prompt"
@@ -377,7 +365,7 @@ class TestNonMatchingPrompts:
         assert result.returncode == 0
         self._assert_no_notice(result)
         state = _read_state(tmp_path, sid)
-        assert set(state) == {"termination_evidence", "work_contract_input_sequence", "notice_fingerprints"}
+        assert set(state) == {"notice_fingerprints"}
 
     def test_codex_treats_claude_skill_command_as_normal_prompt(self, tmp_path: pathlib.Path):
         sid = "codex-slash-command"
@@ -393,7 +381,7 @@ class TestNonMatchingPrompts:
         assert result.returncode == 0
         self._assert_no_notice(result)
         state = _read_state(tmp_path, sid)
-        assert set(state) == {"termination_evidence", "work_contract_input_sequence", "notice_fingerprints"}
+        assert set(state) == {"notice_fingerprints"}
 
     def test_handles_empty_payload(self, tmp_path: pathlib.Path):
         result = _run("", state_dir=tmp_path)
@@ -495,7 +483,7 @@ class TestExampleScopeNotice:
         "例えばアプリ呼び出しの分がチャット画面の消費CRのバッジに表示されないとか？\n"
         "（報告者の勘違いの可能性もあるのでそれも含めて調査して。）"
     )
-    _UTTERANCE = "resolve-user-input/SKILL.md"
+    _UTTERANCE = "interpret-user-input/references/resolve-user-input.md"
 
     @classmethod
     def _example_bodies(cls, result: subprocess.CompletedProcess[str]) -> list[str]:
@@ -650,8 +638,6 @@ def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(t
             assert len(bodies) == 1 and "発話の理解" in bodies[0]
         state = _read_state(tmp_path, sid)
         assert state.get("last_user_prompt_at") == legacy_time
-        evidence = state["termination_evidence"]
-        assert evidence["inputs"][evidence["last_input"]]["text"] == prompt
 
 
 @pytest.mark.parametrize("source", ["compact", "clear", "startup"])

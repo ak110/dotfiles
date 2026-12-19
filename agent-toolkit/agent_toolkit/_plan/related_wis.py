@@ -11,6 +11,6 @@ def plan_related_wis(content: str, path: pathlib.Path) -> set[str]:
     if metadata is None or errors:
         raise ActionableError(
             f"計画の関連WIを確定できません: {path}",
-            next_action="`atk run-script wi-processing-list-check -- <一覧の絶対パス>`で構造を確かめ、直してから再実行する",
+            next_action="計画ファイルのfrontmatter（related_wis）または関連WIの記載を確認して直してから再実行する",
         )
     return {wi for wi, _summary in metadata.related_wi}

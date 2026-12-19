@@ -22,13 +22,12 @@ def test_pretooluse_matcher_covers_agents_server_tool_names() -> None:
             assert codex_matcher == "*" or re.fullmatch(codex_matcher, tool_name), tool_name
 
 
-def test_codex_posttooluse_matcher_covers_send_to_user() -> None:
+def test_codex_posttooluse_receives_every_tool_result_to_hide_secrets() -> None:
     hooks = json.loads((_PLUGIN_ROOT / "hooks/hooks.codex.json").read_text(encoding="utf-8"))["hooks"]
-    assert any(re.fullmatch(group["matcher"], "mcp__agents_server__send_to_user") for group in hooks["PostToolUse"])
+    assert [group["matcher"] for group in hooks["PostToolUse"]] == ["*"]
 
 
-def test_codex_does_not_hook_question_tools() -> None:
+def test_codex_does_not_check_question_tools_before_use() -> None:
     hooks = json.loads((_PLUGIN_ROOT / "hooks/hooks.codex.json").read_text(encoding="utf-8"))["hooks"]
     assert not any(re.search(group["matcher"], "request_user_input") for group in hooks["PreToolUse"])
     assert not any(re.search(group["matcher"], "request_user_input_async") for group in hooks["PreToolUse"])
-    assert not any(re.search(group["matcher"], "request_user_input") for group in hooks["PostToolUse"])

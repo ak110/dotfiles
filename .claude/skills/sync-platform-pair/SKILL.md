@@ -8,6 +8,8 @@ description: >
 
 # Linux/Windowsペアファイルの編集支援
 
+守る結果: Linux向けとWindows向けのペアファイルの振る舞いを一致させ、片方のOSだけが古い挙動のまま取り残される不具合を防ぐ。
+
 片方のOS向けのファイルを変更する担当は、frontmatterのファイル名規則で対応するもう一方を特定してから着手する。
 両方で同じ結果に届くよう実装し、実行できるOSと構文だけを確かめたOSの結果を分ける。
 
@@ -15,8 +17,8 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| PowerShell（`.ps1`・`.ps1.tmpl`）側を編集する前 | `agent-basics:shell-ci-coding-standards/references/powershell.md` |
-| Bash（`.sh`・`.sh.tmpl`）側を編集する前 | `agent-basics:shell-ci-coding-standards/references/bash.md` |
+| PowerShell（`.ps1`・`.ps1.tmpl`）側を編集する前 | `agent-basics:coding-standards/references/powershell.md` |
+| Bash（`.sh`・`.sh.tmpl`）側を編集する前 | `agent-basics:coding-standards/references/bash.md` |
 
 ## 両方へ反映する
 

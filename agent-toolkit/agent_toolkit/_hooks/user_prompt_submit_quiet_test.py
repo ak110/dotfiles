@@ -28,19 +28,6 @@ def test_initial_preparation_does_not_receive_missing_skill_warning(
     assert "未取得" not in output and 'kind="warn"' not in output
 
 
-@pytest.mark.parametrize("failure", ["observe_user", "observe_input"])
-def test_record_failure_delivers_recovery_through_public_hook(monkeypatch, capsys, failure):
-    def fail(*_args, **_kwargs):
-        raise OSError("記録先へ書けない")
-
-    module = user_prompt_submit.termination_evidence if failure == "observe_user" else user_prompt_submit.work_contract
-    monkeypatch.setattr(module, failure, fail)
-    assert user_prompt_submit.main(json.dumps({"session_id": "record-" + failure, "prompt": "要求を保持して進めて"})) == 0
-    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert "記録先へ書けない" in context
-    assert "原文" in context and "委譲元またはユーザー" in context
-
-
 def test_only_manual_claude_input_contributes_to_demand(monkeypatch, capsys):
     from agent_toolkit._common import usage_demand
 

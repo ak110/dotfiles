@@ -2,11 +2,5 @@
 
 ## Claude Codeで再開する条件
 
-Claude Codeのメインエージェントでは、agent-toolkitの`hooks/usage_limit_resume.ts`（Function hooks module）が、利用上限に当たったときに同じ会話への再開プロンプトを予約し、解除予定時刻の後に投入する。
-Remote Controlの接続によらず対象で、`agents_server`の委譲先と、`agentId`を持つサブエージェントのターンは対象外である。
-別のターンが始まると予約は取り消される。
-`atk run-skill`の会話では予約しない。
-
-サーバー側の一時的なAPIエラー（`server_error`）も1分、5分、15分の間隔で3回まで同じ会話へ再開し、それでも失敗すれば停止を画面に表示する。
-中止されたターン、認証エラー、課金エラー、原因不明は対象外である。
-予約はセッション内のタイマーであり、モジュールの再読み込みやCLIの終了で失われる。
+Claude Codeのメインでは`hooks/usage_limit_resume.ts`が利用上限到達時に解除予定時刻後の再開プロンプトを予約し、一時的な`server_error`も1分・5分・15分間隔で3回まで自動再開する。
+`agents_server`委譲先・サブエージェント・`atk run-skill`・認証/課金エラー・ユーザー中止は対象外であり、別ターンの開始やCLI終了で予約は解除される。

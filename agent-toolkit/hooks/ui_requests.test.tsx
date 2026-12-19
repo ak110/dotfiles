@@ -145,7 +145,7 @@ test("未展開の本文参照は表示しない", async ($, on) => {
   expect(response.reason).toContain("未送信");
 });
 
-test("MCP送信済みの詳しい案内は初回だけ返し、新しい警告は残す", async ($, on) => {
+test("MCP送信済みの詳しい案内は初回だけ返し、時刻の書式で警告しない", async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
   const clock = mock.clock(on);
   let id = "d".repeat(32);
@@ -165,11 +165,11 @@ test("MCP送信済みの詳しい案内は初回だけ返し、新しい警告�
   expect(responses[0]).toContain("最後は通常のテキストで回答");
   expect(responses[1]).not.toContain("通常のテキスト");
   assertOutputPolicy("send_repeat", responses[1]?.split("\n")[0] ?? "");
-  expect(responses[1]).toContain("時刻の一部が伏せ字");
+  expect(responses[1]).not.toContain("時刻の一部が伏せ字");
   expect(responses[0]).not.toContain("時刻の一部が伏せ字");
 });
 
-test("呼出しを識別できる報告の警告は送信結果の本文でなく応答の別欄で返す", async ($, on) => {
+test("呼出しを識別できる報告でも時刻や項目の書式警告を返さない", async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
   const clock = mock.clock(on);
   const id = "f".repeat(32);
@@ -186,9 +186,7 @@ test("呼出しを識別できる報告の警告は送信結果の本文でな�
   assertOutputPolicy("send_first", responses[0]?.reason ?? "");
   expect(responses[0]?.reason).not.toContain("時刻の一部が伏せ字");
   const warnings = (responses[0]?.warnings ?? []).join("\n");
-  expect(warnings).toContain("時刻の一部が伏せ字");
-  expect(warnings).toContain(`check="status-missing" delivery_id="${id}"`);
-  expect(warnings).toContain("未処置");
+  expect(warnings).toBe("");
   expect(responses[0]?.reason).not.toContain("未処置");
 });
 
@@ -530,7 +528,7 @@ for (const [label, stored, text] of [
   });
 }
 
-test("申告した判定だけを表示済みの警告から外す", async ($, on) => {
+test("過去の誤検出申告の有無によらず報告を表示し書式警告を出さない", async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
   const clock = mock.clock(on);
   let id = "1".repeat(32);
@@ -552,7 +550,7 @@ test("申告した判定だけを表示済みの警告から外す", async ($, o
   await clock.advance(100);
   expect(responses[0]?.ok).toBe(true);
   expect(placements).toBe(1);
-  expect(responses[0]?.warnings?.join("\n")).toContain('check="clock-claim"');
+  expect(responses[0]?.warnings ?? []).toEqual([]);
   id = "2".repeat(32);
   skipped = ["clock-claim"];
   await clock.advance(100);

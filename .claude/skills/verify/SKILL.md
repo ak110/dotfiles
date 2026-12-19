@@ -1,5 +1,6 @@
 ---
 name: verify
+user-invocable: false
 description: >
   dotfilesの`atk`のCLI（WIキュー、計画の保存と取得、設定）を、実ユーザーのデータから隔離した環境で実プロセスとして起動・操作し、
   証拠を取って後始末する手順と機能一覧。
@@ -11,12 +12,12 @@ description: >
 
 # dotfilesの`atk` CLIの検証
 
-変更した`atk`をユーザーと同じ操作で動かして結果を確かめ、ユーザーの実環境やキューを汚さずに検証できるようにする。
+守る結果: 変更した`atk`を実環境から完全に隔離された作業領域で実プロセス実行し、ユーザーデータやキューを汚さずに動作証拠を得る。
 検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
 本書の操作と証拠の保存はLinuxとWindowsのCLIを対象とする。
 CLIを確かめるときは「起動」から「後始末」までと、対象の「機能一覧」を使う。
 画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
-テストの選び方はdevelop-dotfiles「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
+テストの選び方は`.claude/skills/develop-dotfiles/SKILL.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
 以下の`<sandbox>`は検証対象のworktreeのルートで実行する`uv run --frozen python scripts/atk_sandbox.py`、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
 
@@ -36,7 +37,7 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
 
 隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）でagents_serverを起動する検証では、起動前に次の2点を守る。
 
-- 検証対象の配布物だけを動かすときは、`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`に領域の名前を指定しない。
+- 別配布物との管理サービス混在を防ぐため、検証対象の配布物だけを動かすときは`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`を指定せず既定の配布物別領域を使う。
   未指定時は配布物別の領域（`distribution:<配布元>`）となり、同じ保存先へ別の配布物（主作業ツリーのagy用など）がつないでも、別の配布物は自分の世代を予約せず検証対象の配布物の管理サービスだけが会話を扱う。
   任意の名前を指定すると、同じ名前を渡した他の配布物とも管理サービスを共有し、新しい版へ切り替わる。
 - 実認証のClaude Code委譲を起動して実環境と同じ週次ペース保護の判定にする場合は、隔離先の管理サービスを起動する前に観測DBを写す。
@@ -75,19 +76,19 @@ finally:
 Claude Codeを別途起動するときは、この隔離環境で`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」に従う。
 対象リポジトリは`--target-repo github.com/example/verify`のように実在しないURLで指定する（作業ツリーのHEADを使わない試行）。
 作業ツリーのHEADを`target_commit`へ入れる試行では、Gitの設定と履歴が`<S>`の中に閉じる使い捨てのリポジトリを作り、そのパスを`--target-repo`へ渡す。
-`git worktree add`や`atk trial-worktree create`で作る作業ツリーは試行元とGitの設定を共有し、下の`git config`が試行元を書き換えるため使わない。
+試行元リポジトリのGit設定汚染を防ぐため、設定を共有する`git worktree add`や`atk trial-worktree create`は使わず`git init <S>/target`で独立リポジトリを作る。
 
 1. `git init <S>/target`でリポジトリを作り、ファイルを1つ加えて初回のcommitを作る。
 2. originは対象の識別だけに使う実在しないURLで加える（`git -C <S>/target remote add origin https://github.com/example/verify`）。
 3. 外部のGit通信を`git -C <S>/target config protocol.allow never`と`git -C <S>/target config protocol.file.allow always`で止める。
 4. HEADを読む試行では`--target-branch`を渡さず、系統も登録しない。
    系統があると`atk wi add`はHEADではなく`refs/remotes/origin/<系統>`を読む。
-5. 対象のGitで通信が要る操作は、`git init --bare <S>/target.git`で作った対象専用の裸のリポジトリとだけ行い、識別用のoriginのURLは変えない。
+5. 外部通信とリポジトリ識別子のずれを防ぐため、対象のGit通信は`git init --bare <S>/target.git`で作った専用裸リポジトリとだけ行い、識別用のoriginのURLは変えない。
    送信は`git -C <S>/target config remote.origin.pushurl <S>/target.git`でその裸のリポジトリへ向ける。
    取得は`git -C <S>/target fetch <S>/target.git '+refs/heads/*:refs/remotes/origin/*'`のようにパスを直接指定する。
    `git fetch origin`や`ls-remote origin`のようにoriginを名指しする取得は、識別用のURLへ向かって失敗する。
-   `url.<base>.insteadOf`は`git remote get-url`の結果も書き換えて識別子を変えるため使わない。
-   系統の登録（`atk config repos add --branches`）は`ls-remote origin`を使うため隔離した試行には使えず、系統を使う投入は試行しない。
+   `url.<base>.insteadOf`は`git remote get-url`の結果も書き換えて識別子を変える害があるため使わない。
+   系統の登録（`atk config repos add --branches`）は`ls-remote origin`失敗を招くため隔離試行では行わず、系統なしの投入で検証する。
 6. `atk wi add`の成功は`<S>/private-notes`への保存を示す。
    裏の同期の完了を待たないため、直後の送り先に投入のcommitがなければ、照会時点の未到達として扱う。
    到達が完成条件なら、まだ届いていない場合は`<sandbox> run <S> notes-sync atk wi commit`で隔離先への同期を指示する。
@@ -99,7 +100,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    明示した同期が失敗したか、試行で設けた待機上限までに到達を確認できなければ、同期の終了コード・診断または待機上限と最後の照会結果を記録する。
    この場合も、`<S>/private-notes`で確かめた本文は投入の結果として別に残す。
 
-private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のままとし、外向きの取得や公開を前提にしない。
+実キューへの誤送信を防ぐためprivate-notesの同期先は「起動」で作った`<S>/notes-remote.git`のままとし、外向きの取得や公開を前提にせず隔離内で完結させる。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
 
 ## 証拠
@@ -108,7 +109,7 @@ private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のま
 `.cmd`に記録するのは実行ファイル名だけで、引数は保存しない。
 `.out`は標準出力、`.err`は標準エラー、`.rc`は終了コードである。
 
-- 公開のサブコマンドだけで操作し、内部の関数やテストの補助で得た結果は証拠から外す。
+- 公開CLI導線の欠陥見逃しを防ぐため検証操作は公開サブコマンドだけで行い、内部関数やテスト補助で得た出力は証拠に数えない。
 - 状態を変えた操作は、`成功:`で始まる行と終了コード0に加えて、送り先の裸のリポジトリの履歴で確かめる。
   WIの投入では「操作」の手順6に従い、ローカル保存、照会時点の未到達、到達を完成条件とする試行の最終結果（送り先の本文、同期の失敗または待機上限）を分けて記録する。
 - `--dry-run`では送り先の履歴が変わらないことを確かめる。
@@ -117,7 +118,7 @@ private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のま
 
 `<sandbox> cleanup <S>`を、成功した後と、失敗した反復の後に実行する。
 環境変数`HOME`か`USERPROFILE`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
-そのときは残ったプロセスを起動したときの識別子で止めてから再実行する（名前で止めない）。
+実環境プロセスの誤停止を防ぐため、残ったプロセスは名前一致ではなく起動時に控えたPIDで止めてから再実行する。
 残りがなければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
 
 隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）でagents_serverを起動した検証は、試行領域を消す前に次の順で管理サービスを止める（Linux）。
@@ -158,7 +159,7 @@ CLI以外を確かめる場合は、次の表のうち該当する入口で、�
 | --- | --- |
 | CLI | 以下のWI・計画・設定を操作し、結果と保存先を比べる |
 | `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、オーケストレーターが未確認の理由、既定のローカル読取と対象絞り込みを確かめる |
-| `atk serve` | develop-dotfiles「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
+| `atk serve` | `.claude/skills/develop-dotfiles/SKILL.md`「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
 | MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と転送・管理サービスの回収を確かめる |
 | 委譲先の起動本文とhookの案内の参照 | 下記「委譲先の起動本文とhookの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |
@@ -280,7 +281,7 @@ Linuxの端末から `claude -p` を直接起動すると、非対話でも通�
 印を外したうえで、`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」の隔離を、直接起動にもそのまま当てる。
 `HOME`、XDGの各保存先、CLIの保存先（Claude Codeは`CLAUDE_CONFIG_DIR`、Codexは`CODEX_HOME`）、agent-toolkitの保存先（`AGENT_TOOLKIT_STORAGE_ROOT`）を全て同じ試行領域へ置く。
 `AGENT_TOOLKIT_STORAGE_ROOT`だけではCLIのセッション記録や設定を付け替えない（`agent-toolkit/agent_toolkit/_common/storage_locations.py`）。
-`HOME`を替えるとmiseの信頼の記録も外れるため、試行領域の専用`MISE_STATE_DIR`で`mise trust`する（`develop-dotfiles`「作業ツリーの準備」）。
+`HOME`を替えるとmiseの信頼の記録も外れるため、試行領域の専用`MISE_STATE_DIR`で`mise trust`する（`.claude/skills/develop-dotfiles/SKILL.md`「作業ツリーの準備」）。
 
 ```bash
 env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND \
@@ -292,14 +293,14 @@ env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_T
 
 Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex`を置き、`codex exec --json`で起動する。
 個別の保存先を指す継承の変数（`AGENT_TOOLKIT_PRIVATE_NOTES`）と実ユーザーの保存先を許す`AGENT_TOOLKIT_ALLOW_USER_STORAGE`は外す。
-`show`は待ちの中身だけを返し、照会先のパスを示さないため、`show`の成功を隔離の確認に使わない。
-試行領域は新しく作った空のディレクトリとし、既存の領域を使い回さない。
+`show`は照会先パスを返さず実環境参照の見逃しを招くため`show`の成功は隔離確認に使わず、次段の`realpath`と`find`で確かめる。
+過去試行の残留状態混入を防ぐため試行領域は新しく作った空のディレクトリとし、既存の領域を使い回さない。
 起動の前に、同じ環境で上の各変数の値を`realpath`で解決し、`atk config get private_notes`の出力も含めて全て試行領域の内側にあることを確かめる。
 あわせて`find <試行領域> -type l`で試行領域の中にリンクが無いことを確かめ、配下の保存先（振り返りの待ちなど）が外を指していないと示す。
 確かめられない場合、試行領域では認証できない場合、起動のしかた（祖先のプロセス）を保ったまま隔離できない場合は起動しない。
 この時は合成の試験までの結果を返し、直接起動による登録は未確認として残す。
 
-起動したら次の順に判定し、待ちの件数の増減だけで判定しない。
+並行batch消化との取り違えによる誤判定を防ぐため、起動したら待ちの件数の増減だけで判定せず次の順に会話IDと記録で判定する。
 
 1. 子が終了0で終わり、出力から会話ID（Claude Codeは`--output-format json`の`session_id`、Codexは`--json`の`thread.started`の`thread_id`）を得たことを確かめる。
    得られなければ起動の失敗とする。
@@ -307,14 +308,14 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
 3. 項目が無い時は、外されたとは判定せず未確認に残す。
    `show`は照会した時点の待ちだけを示し、登録を記録したhookが続けて振り返りのbatchを起動しうるため、登録された後に処理済みになった項目と区別できない。
    付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
-4. 実際の待ちへ書き込んでいないことは、起動前に確かめた隔離で示し、`show`の不在を書き込まなかった証拠に使わない。
+4. 処理済み消化との混同を防ぐため実際の待ちへの非書込は起動前に確かめた隔離で示し、`show`の不在は非書込の証拠に使わない。
 
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」に従い、検証記録は残して状態だけを分ける。
 
 1. 各評価入力は`atk run-script claude-eval-launch`から起動し、`env -i`やシェルスクリプトから`claude`を直接起動しない。
    評価領域はログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと検証するプラグインの複製をその中に置く。
    `--area <評価領域> --cwd <評価領域>/work -- claude -p ...`の形で渡すと、起動口は起動ごとに評価領域へ新しい専用ホーム`home-*`を作り、Claude設定・XDGの各保存先をその配下へ置いて照合する。
-   起動元のホームや既存のホームは使わない。
+   実ユーザーの履歴混入を防ぐため、起動元のホームや既存領域の使い回しは行わず毎回専用ホームを作る。
    Claude Codeの設定の`env`で保存先の環境変数（`HOME`、`CLAUDE_CONFIG_DIR`、XDGの各変数）を上書きする起動は、照会先がずれるため拒否される。
    照合の対象は、子の環境から解決した`HOME`、`~/.claude.json`、`CLAUDE_CONFIG_DIR`と配下の`projects`、XDGの各保存先、`agent-toolkit/session-review/pending`、作業ディレクトリ、`--plugin-dir`の実体パスである。
    評価領域の外を指すか確かめられない保存先があれば起動せず終了コード3で終わり、照合の結果は`<評価領域>/launch-evidence.jsonl`に残る。
@@ -322,10 +323,10 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    合成のSessionStartを再生する場合も同じ状態ルートの境界で確認する。
 2. 同じ配布版のClaude Code・プラグイン・規範・hookと、資格情報を複製せずに使える同じ認証経路をそろえる。
    隔離したホームには通常の資格情報がないため、起動元の環境から渡せる認証経路がある場合だけ評価入力を送る。
-   起動口が拒否した時と認証できないときは、通常環境に切り替えない。
+   実環境の振り返り待ち汚染を防ぐため、起動口拒否や認証不可のときでも通常環境へは切り替えず未観測範囲として記録する。
    欠けた実認証の観測と合成で確認した範囲を分けて残す。
 3. 入力、応答、起動ログを評価の証拠として保存する。
-   通常側の対照は、評価ではない非対話の起動を別の評価領域から同じ起動口で起動し、通常の実ホームと実状態を使わない。
+   実環境の履歴汚染を防ぐため通常側の対照も別の評価領域から同じ起動口で非対話起動し、通常の実ホームと実状態は使わない。
    子が終了したら、評価側と通常側として扱う各領域の`launch-evidence.jsonl`の`decision: launched`の行から照会の環境を再構成する。
    その行の`checks`から、次の`name`の`resolved`を各環境変数へ渡す。
 
@@ -343,7 +344,7 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    依存の準備は各試行領域の環境で行う。
    `UV_PROJECT_ENVIRONMENT` に試行内の仮想環境の絶対パスを指定して `uv sync --frozen --project "<対象worktree>"` を実行し、対象worktreeのロックから依存を用意する。
    選定ではその環境のPythonを直接使う。
-   実際の仮想環境（Pythonの `sys.prefix`）が試行内にあると確認できなければ選定を実行しない。
+   実環境側パッケージ誤参照や状態汚染を防ぐため、実際の仮想環境（Pythonの `sys.prefix`）が試行内にあると確認できなければ選定を実行せず環境準備を直す。
 
    ```bash
    PYTHONPATH="<対象worktree>/agent-toolkit" "<試行内の仮想環境>/bin/python" -B -c \

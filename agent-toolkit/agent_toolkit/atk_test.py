@@ -462,11 +462,8 @@ def test_report_space_pressure_warns_with_free_and_total_when_still_low(
 
 
 @pytest.mark.usefixtures("_isolate_agent_and_managed_temp_environment")
-@pytest.mark.parametrize("operation", ["respond", "plan-progress"])
 @pytest.mark.timeout(20)
-def test_first_write_does_not_wait_for_pressure_sweep(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
-) -> None:
+def test_first_write_does_not_wait_for_pressure_sweep(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     managed = _sweep.paths.temp_root()
     state = _sweep.paths.state_root()
     now = datetime.datetime.now().astimezone()
@@ -480,23 +477,19 @@ def test_first_write_does_not_wait_for_pressure_sweep(
     os.utime(idle, (old, old))
     os.utime(active, (old, old))
 
-    if operation == "respond":
-        target = tmp_path / "review.exec-review.tsv"
-        target.write_text(
-            "\t".join(json.dumps(cell) for cell in ("1", "exec-review", "位置", "指摘", "", "", "")) + "\n",
-            encoding="utf-8",
-        )
-        response = tmp_path / "response.md"
-        response.write_text(
-            review_bodies.response_body("修正した"),
-            encoding="utf-8",
-        )
-        decision = tmp_path / "decision.md"
-        decision.write_text(review_table_support.repair_decision(), encoding="utf-8")
-        args = ["review-table", "respond", str(target), "--row-id=1", f"--decision-file={decision}"]
-    else:
-        target = tmp_path / "handoff.md"
-        args = ["run-script", "plan-progress", "--", str(target), "--handoff", "--completed-step=試験", "--result=修正した"]
+    target = tmp_path / "review.exec-review.tsv"
+    target.write_text(
+        "\t".join(json.dumps(cell) for cell in ("1", "exec-review", "位置", "指摘", "", "", "")) + "\n",
+        encoding="utf-8",
+    )
+    response = tmp_path / "response.md"
+    response.write_text(
+        review_bodies.response_body("修正した"),
+        encoding="utf-8",
+    )
+    decision = tmp_path / "decision.md"
+    decision.write_text(review_table_support.repair_decision(), encoding="utf-8")
+    args = ["review-table", "respond", str(target), "--row-id=1", f"--decision-file={decision}"]
 
     delay = tmp_path / "sitecustomize.py"
     delay.write_text(
@@ -527,13 +520,12 @@ sweep._reclaim_space = slow_reclaim
         [sys.executable, "-m", "agent_toolkit.atk", *args], capture_output=True, check=False, timeout=25
     )
     elapsed = time.monotonic() - started
-    print(f"{operation}: {elapsed:.3f}秒")
+    print(f"respond: {elapsed:.3f}秒")
     done = tmp_path / "sweep-done"
     log = state / ".sweep/last-auto-sweep.log"
     try:
         assert completed.returncode == 0, completed.stderr.decode()
-        expected = "元の要件・完成条件の未達" if operation == "respond" else "修正した"
-        assert expected in target.read_text(encoding="utf-8")
+        assert "元の要件・完成条件の未達" in target.read_text(encoding="utf-8")
         assert "空きが下限" in completed.stderr.decode()
         assert not done.exists(), "CLIが掃引完了後に戻った"
     finally:

@@ -139,7 +139,7 @@ async def test_forwarded_operation_with_lost_reply_is_not_resent(
     assert requests == [operation]
     if check_delivery:
         assert "同じIDでも別IDでも送り直さない" in action
-        assert "`agent-toolkit:delegate/SKILL.md`「追送の配送が未確定の場合」" in action
+        assert "`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」" in action
         assert "`atk agents wait`で正式な終了または失敗" in action and "根拠が不足する間は保留" in action
     else:
         assert "同じ操作を再送せず、`show`で成否を確かめる" in action

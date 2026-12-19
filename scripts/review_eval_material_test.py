@@ -188,6 +188,8 @@ def test_registered_history_returns_same_git_trees_as_review_prepare(tmp_path, c
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXのシェル本文の判定を使う")
 def test_cleanup_retains_trial_while_owned_concurrent_shell_is_undetermined(tmp_path, monkeypatch, capsys) -> None:
+    if sys.platform == "win32":
+        pytest.skip("POSIXのシェル本文の判定を使う")
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", "small-recheck-ledger"]) == 0
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
@@ -498,7 +500,7 @@ def test_material_case_definition_is_validated(tmp_path, monkeypatch, capsys, ch
 def test_every_case_has_selection_rule() -> None:
     document = (
         pathlib.Path(review_eval.__file__).resolve().parent.parent
-        / ".claude/skills/agent-toolkit-eval-sets/references/review-eval-set.md"
+        / ".claude/skills/agent-toolkit-edit/references/review-eval-set.md"
     )
     text = "\n" + document.read_text(encoding="utf-8")
     section = text.split("\n# レビュー評価の事例対応\n", 1)[1].split("\n## ", 1)[0]

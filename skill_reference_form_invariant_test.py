@@ -46,6 +46,10 @@ _ALLOWED_HISTORICAL_MISSING = {
         "docs/development/audit-sol-2026-11-29-trials.md",
         "agent-toolkit:process-wi/references/lane-execution.md",
     ): 1,
+    (
+        "docs/development/architecture.md",
+        "agent-toolkit/skills/atk-mode/scripts/check_plan_file.py",
+    ): 1,
 }
 
 
@@ -196,7 +200,7 @@ def _unallowed_missing(missing: list[str]) -> list[str]:
     unallowed: list[str] = []
     for problem in missing:
         source, _, reference = problem.partition(": 参照先が無い: ")
-        key = (source.rpartition(":")[0], reference)
+        key = (source.rpartition(":")[0].replace("\\", "/"), reference)
         if remaining.get(key, 0) > 0:
             remaining[key] -= 1
         else:

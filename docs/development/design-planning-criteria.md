@@ -52,7 +52,7 @@ process-wiのすべてのレーンで計画を作るのは、add-awi-by-userのA
 
 計画ファイル固有の要件の追加先は同書へ置く。
 要求の書き方の定義元は`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」とその条件別の節の1か所である。
-対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`agent-basics:test-scope-selection/references/testing-design.md`が所有する。
+対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`agent-basics:testing-standards/references/testing-design.md`が所有する。
 利用目的と後続行動を入口からの操作と期待結果の対応付けへ含め、要求の字面と内部構造だけで期待結果が決まることを防ぐ。
 別の管理表や専用評価工程を設ける案は、既存の計画・実装・レビューで判断を共有できるため採らない。
 凍結済み計画の書き換えを要件にしない。
@@ -61,7 +61,7 @@ process-wiのすべてのレーンで計画を作るのは、add-awi-by-userのA
 明示要件との差を管理する確認状態を新しい表で永続化する案は、既存の確認済み回答とレビュー完了時の判定で要件を満たし、状態の二重管理と別の失敗要因を増やすため採用しない。
 
 知識境界は次のとおり分ける。
-`agent-toolkit:write-plan/references/plan-format.md`と`agent-toolkit:write-plan/references/plan-storage.md`は、作成された計画が満たす成果物要件だけを持つ。
+`agent-toolkit:write-plan/references/plan-format.md`と`agent-toolkit:write-plan/SKILL.md`は、作成された計画が満たす成果物要件だけを持つ。
 要求の書き方は`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」とその条件別の節が持ち、計画ファイルの基準へ再掲しない。
 `agent-toolkit:write-plan/SKILL.md`は調査から起動形態ごとの終了までの工程制御だけを持ち、成果物契約は作成基準を参照する。
 起動主体は渡す資源の絶対パスを工程の開始時に1回解決し、同じ工程では同じ値を使う。

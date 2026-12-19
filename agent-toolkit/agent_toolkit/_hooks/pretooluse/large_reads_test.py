@@ -5,8 +5,8 @@ import shlex
 
 import pytest
 
+from agent_toolkit._common import write_targets
 from agent_toolkit._common.shell_file_reads import bash_read_paths, sed_read_range
-from agent_toolkit._hooks.pretooluse import operation_skills
 
 
 @pytest.mark.parametrize(
@@ -62,15 +62,21 @@ def test_read_and_write_consumers_share_cwd(tmp_path, prefix, moved):
     prefix = prefix.format(next=shlex.quote(str(target)))
     expected = target if moved else tmp_path
     assert list(bash_read_paths(prefix + " cat file", str(tmp_path))) == [(expected / "file",)]
-    assert operation_skills.written_paths("Bash", {"command": prefix + " echo x > file"}, str(tmp_path)) == [
-        str(expected / "file")
-    ]
+    assert [
+        str(pathlib.Path(p).resolve())
+        for p in write_targets.bash_write_paths(prefix + " echo x > file", str(tmp_path))
+        if p and not write_targets.is_discard_path(pathlib.Path(p))
+    ] == [str(expected / "file")]
 
 
 def test_python_heredoc_write_uses_invocation_cwd(tmp_path):
     target = tmp_path / "next"
     command = f"cd {shlex.quote(str(target))} && python3 - <<'PY'\nfrom pathlib import Path\nPath('file').write_text('x')\nPY\n"
-    assert operation_skills.written_paths("Bash", {"command": command}, str(tmp_path)) == [str(target / "file")]
+    assert [
+        str(pathlib.Path(p).resolve())
+        for p in write_targets.bash_write_paths(command, str(tmp_path))
+        if p and not write_targets.is_discard_path(pathlib.Path(p))
+    ] == [str(target / "file")]
 
 
 @pytest.mark.parametrize(

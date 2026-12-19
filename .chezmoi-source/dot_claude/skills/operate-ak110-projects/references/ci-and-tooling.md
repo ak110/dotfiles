@@ -4,9 +4,8 @@
 
 ## 専用worktreeの準備
 
-起動元も準備を任されたレーン担当も、共有Git設定（`core.hooksPath`、`commit.template`など）と既設フックを変えずに検査を始める。
-準備済みなら初期化を繰り返さない。
-pytilpack・pyfltr・smprでは開発用フックを導入する`make setup`を避け、`make sync`の成功と同期したPython環境での検査開始を確かめる。
+他作業ツリーへの干渉を防ぐため、起動元もレーン担当も共有Git設定（`core.hooksPath`、`commit.template`等）と既設フックを変えずに検査を始め、準備済みなら初期化を繰り返さない。
+pytilpack・pyfltr・smprではフック書き換えを防ぐため`make setup`は使わず、`make sync`で同期したPython環境から検査を始める。
 glatasksは同リポジトリの`AGENTS.md`のworktree手順、gv・lcは次節の専用worktreeの手順を使う。
 
 ## gv / lc（Windows用プロジェクト）の特殊事情
@@ -20,13 +19,13 @@ glatasksは同リポジトリの`AGENTS.md`のworktree手順、gv・lcは次節�
 - 両リポジトリとも、Linuxからは`LOCALAPPDATA`を与えずにmiseを起動できる。
   `~/gv`の`mise.toml`はこの値を参照せず、`~/lc`の`mise.toml`はWindows用タスクの内側でだけ参照するためである。
 - 専用worktree（process-wiのレーンなど）では、既存の開発用Gitフックを変えずに検査を始められるよう、依存の導入と実在の確認だけにとどめる。
-  レーンからは`mise run setup-linux`と`prek install`を呼ばず、初回の検査を始められることと既存のフックが変わっていないことを、準備の完了とは別に確かめる。
+  既設フックの上書きを防ぐためレーンからは`mise run setup-linux`と`prek install`を呼ばず、初回検査の起動可否と既存フック不変を確認する。
   両リポジトリとも専用worktreeで`mise trust`し、`mise exec -- pnpm install --frozen-lockfile`で追跡済みのlockfileから依存を入れる。
   - lc: OS側の.NET実行用ライブラリを前提とし、`mise install`をpnpmの導入より先に行う。
     `mise exec -- dotnet --list-sdks`と`mise exec -- pnpm exec markdownlint-cli2 --version`の成功で、対象SDKとworktreeのNode依存を使えることを確かめる。
   - gv: ホストにclang・lld・llvm、対象のRustツールチェーンとWindows用ターゲット、cargo-xwinがあることを確かめる。
     同じホストで検証済みの`.mise.local.toml`のクロスビルド設定をworktreeへ渡し、絶対パスのcargo runnerをworktree自身の`scripts/cargo_runner_linux.sh`へ付け替えてから`mise trust`する。
-    設定が指す共有のツール・SDKのディレクトリとpnpmの依存が実在することを確かめ、前提がなければ不足項目を返し、`sudo apt-get`などのホスト側の導入を起動しない。
+    設定が指す共有ツール・SDKとpnpm依存の実在を確かめ、ホスト環境の無断変更を防ぐため不足時は`sudo apt-get`等のホスト導入を起動せず不足項目を返す。
 cargo-denyの導入例は `taiki-e/install-action@v2` と `with: tool: cargo-deny`。
 ツール名をタグにする `taiki-e/install-action@cargo-deny` はSHA固定後に更新で参照できなくなる場合がある。
 
@@ -40,7 +39,7 @@ cargo-denyの導入例は `taiki-e/install-action@v2` と `with: tool: cargo-den
 
 dotfilesではprekから対象パスを受け取り、`fast` サブコマンドではなく `run --commands=fast` を使う。
 miseのprek導入例: `mise exec -- prek install -c .pre-commit-config.yaml`。
-Markdownの軽量検査は `markdownlint-fast` と `textlint-fast` が受け持つ。
+Markdownの軽量検査は `markdownlint-fast` と `textlint-fast` が担う。
 
 ## 依存差分チェックの対象
 

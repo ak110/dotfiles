@@ -42,7 +42,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `user_response_advisor.py` | 可視本文の欠落支援、notify | 人間入力ごとに本文の有無を調べる。回答の内容は判定せず、同じ不足の反復を共通noticeで抑止する |
 | `completion_report_gate.py` | 送達前の警告とStopのblock | [終了工程の証拠](design-hooks-termination-evidence.md)から確かめた残件を先に処置し、未送達の報告だけを届ける。通常応答の[判断依頼](design-hooks-stop-handler.md)は終了時に一度見直す |
 | `queued_notification_advisor.py` | warn | 未配送対象の受領を一度案内し、通常の終了は止めない |
-| 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:confirm-with-user/SKILL.md`、手段は`agent-toolkit:confirm-with-user/references/delivery.md`が定める |
+| 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:confirm-with-user/SKILL.md`、手段は`agent-toolkit:confirm-with-user/references/presentation.md`が定める |
 | `subagent_stop_advisor.py` | warn | 空の返却を知らせる。内部返却の言語は判定しない |
 | `repository_protection.py` | 実害保護、block | 別の環境へ渡すべき変更をその場で直接編集・commitする事故を防ぐ。`atk config repos`の明示登録の編集可否だけで判定し、解除の手段を同じ通知で示す |
 | `completion_exit_gate.py`・`run_skill_report_gate.py`・`delivered_repost_gate.py` | 終了工程、Stopの判定 | 完了報告の後の自動終了、`atk run-skill`の報告保存、途中の本文の送り方を確かめ、ユーザーが終了を尋ね直す手戻りを防ぐ。判断の経緯は[Stopの判定](design-hooks-stop-handler.md)と[終了工程の証拠](design-hooks-termination-evidence.md)にある |

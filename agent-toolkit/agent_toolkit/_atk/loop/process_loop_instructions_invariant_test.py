@@ -16,10 +16,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_inbox, supervisor_lines
 
-_SKILLS = [
-    pathlib.Path(__file__).resolve().parents[3] / "skills" / name / "SKILL.md"
-    for name in ("process-loop", "process-loop-upkeep")
-]
+_SKILLS = sorted((pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-loop").rglob("*.md"))
 
 
 def _commands(text: str) -> list[list[str]]:
@@ -65,7 +62,7 @@ def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
 def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> None:
     line = supervisor_lines.item_line({"id": "periodic-queue-1", "periodic": "queue", "body": None})
     assert "atk wi process-loop candidates --pullで" in line
-    assert "process-wi-selectionの「レーン分けと配分」に従い同じturnで割り当てを決める" in line
+    assert "process-wi/references/selection.md「レーン分けと配分」に従い同じturnで割り当てを決める" in line
     assert "割り当てる" not in line
     assert "periodic-done" not in line, "実施はスーパーバイザーが記録する"
 

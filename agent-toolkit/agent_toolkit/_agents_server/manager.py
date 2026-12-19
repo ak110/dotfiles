@@ -417,7 +417,10 @@ class AgentsServerManager(manager_send.ManagerSend):
             except TimeoutError as exc:
                 raise ActionableTimeoutError(
                     f"kill timed out: {session_id}; the interrupt request was delivered but the turn did not terminate",
-                    next_action="中断要求は配送済みのため`kill`を再発行しない。`atk agents wait`で終了を観測する",
+                    next_action=(
+                        "二重中断による状態不整合を防ぐため中断要求配送済みの`kill`は再発行せず、"
+                        "`atk agents wait`で終了を観測する"
+                    ),
                 ) from exc
         await session.drain_registration()
         return await self._kill_result_response_async(session, kill_requested=True, stop=stop)

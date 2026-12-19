@@ -4,9 +4,7 @@
 起動対象: exec.subagent.md
 ```
 
-委譲元は、複数のWIを並行に進めつつ各WIの要求と判断の文脈を1つの担当に保つため、役割`exec`を起動して返却を受領する。
-レーンの計画から統合までは同じレーン担当が持ち、メインは依存と競合の調停、ユーザー判断、受領と統合許可を持つ。
-起動するのは、通常は複数レーンのメイン、レビュー修正ではレーンかsingle-laneのメイン、CI修正ではレーン・single-laneのメイン・公開担当、`実装担当`ではレーン担当である。
+`process-wi`のレーン計画・実装・実行レビュー・統合準備、または個別実装・レビュー修正・CI修正を担う役割`exec`の起動契約を示す。
 
 ## 入力
 
@@ -14,11 +12,10 @@
 <!-- 生成元: skills/delegate/roles/exec.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動の前に`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。
-`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
+委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
+通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
 `mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。
+全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `担当種別`、`引き継ぎ記録先`、`書込担当一覧`
 - 条件付きの必須入力名（`担当種別`が`レーン担当`の時）: `所有登録`、`統合先worktree`、`統合先branch`
@@ -45,49 +42,24 @@
 
 <!-- input-contract:exec:end -->
 
-レーンの資源は`atk lane create`で作る（`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」）。
-`start`の`subagent_md_path`に`exec`、`cwd`に対象worktree（レーン担当は所有登録の`worktree`）を渡す。
-`model_type`はレーン担当には渡さない。
-レーンが`実装担当`を起動するときだけ、ユーザー由来の`担当モデル.実装担当`を`model_type`に、`user_instruction`を`model_override`に渡す（比較と記録はdelegateの「工程別モデル設定」）。
+`atk lane create`で用意した専用worktreeを`cwd`とし、`subagent_md_path: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、private-notesのWI/計画更新はレーン担当が行う）。
 
-- `担当種別`: 通常は`レーン担当`（統合だけを担う担当を新しく起こすときも同じ）、ユーザー指定のモデルで実装だけを担う下位担当は`実装担当`、公開工程のCI失敗の修正は`CI修正担当`、同じthreadを続けられないレビュー修正は`レビュー修正担当`。
-- `対象WI`: `実装担当`へ渡すWIファイル名1件。
-  `実装範囲`には確定済みの要求・書込範囲・検証・完了の条件を渡し、画面差分を生む実装ではプロジェクトの画面方針にある使う人の像の所在も含める。
-- `選定結果の出力先ファイル`: 選定結果のファイルの絶対パス（担当表を複製しない）。
-  選定YAMLのないレーン（`atk lane create --wi`で作ったレーン）では渡さず、担当は所有登録の`wis`を割当のWIとする。
-- `レーン識別子`: メインが割り当てた`lane-NN`か`lane-<先頭WIのID>`（担当名はagents_serverが`lane-NN-exec`と付ける）。
-  レーンの作業ツリーで自由本文の委譲に名前を付けると`lane-NN-<名前>`になり、省くと`lane-NN-exec`になる。
-  CI修正担当にも修正に使う登録済みレーンの番号を使い、既存レーンの修正は元の担当が書き込みを終えてから交代する。
-- `所有登録`: `atk lane create`の`record_path`。
-  `統合先worktree`、`統合先branch`には同じ結果の`integration_worktree`、`base_branch`を使い、3つとも`レーン担当`と作業`process-wi`のレーンの`レビュー修正担当`に渡す。
-- `上流投入結果`: `上流投入`が`混在`の項目を持つレーンだけに、要求ごとの内容、投入先、`ファイル名`、`結果`の組。
-- `先行調査記録`: 後段レーンの先行調査の記録の絶対パス。
-  未完了と失敗の部分を区別して渡し、なければ待たずに省く。
-- `再開位置`: 中断したレーンの再開と`レビュー修正担当`の起動で、作業先の処理対象WI一覧の絶対パス（全計画。計画なしで進行中のレーンは`計画なし`）。
-  保存元にあれば`atk wi-processing-lists checkout`の出力を使い、初回と選定の項目別の再開では省く。
-- `レビュー指摘管理表`: `レビュー修正担当`を新しく起こすときに、未解決の指摘を含む全計画の表。
-- `レビュー参考意見`: exec-review-fixの「レビュー修正」で確かめた疑問と理由（指摘の原文と区別する）。
-- `環境構築`: `atk lane create`の準備結果から`完了済み`か準備不要の旨、担当に任せる時（CI修正など）は`レーン担当が実行`。
-- `書込担当一覧`: 統合先のメインと合意済みの担当のsession ID。
-  起動結果の`session_id`は自分の記録へ加えるだけで追送せず、交代・再開・単一レーンへの追送のときに更新する。
-- `引き継ぎ記録先`: `再開位置`を渡す再開、`レビュー修正担当`の起動、統合するレーン担当の新規起動では`（継続）`とする。
-- `CI記録`: `CI修正担当`だけに、`agent-toolkit:process-wi/SKILL.md`「CI修正」の7項目をそろえて渡す。
-  `CI修正担当`には選定、レーン、所有登録、統合先、`固有指示`、`再開位置`の入力を渡さない。
+## 起動
 
-対象リポジトリへのpushは委譲元が、private-notesでの`atk wi-processing-lists commit`と`atk wi`による保存・公開はレーン担当が行う（一律にpushを禁じるとWIの採否が未公開で残る）。
-継続の指示は同じthreadへ`send_message`の`instruction`と、その指示に要る`extra_params`だけで送る。
+`agents_server`の`start`で`subagent_md_path`に`exec`を指定して起動する。
 
 ## 読込表
 
-- 返却を受領する時と統合を指示するときは、`agent-toolkit:process-wi/SKILL.md`「レーンの統合」と`agent-toolkit:process-wi/references/integration.md`を読む。
-- 再レビュー不要の局所修正を受けるときは、`agent-toolkit:exec-review-conditions/SKILL.md`「統合時の完成条件判定」の手順3・5・6で修正後の証拠を条件に対応付ける。
+- 相報告（`plan_ready`・`integration_ready`・`integrated`・`blocked`）の検収と統合指示の前は、`agent-toolkit:process-wi/SKILL.md`「レーンの統合」を読む。
+  統合契約の詳細は`agent-toolkit:process-wi/references/integration.md`を参照する。
+- レビュー修正や局所修正を検収する前は、`agent-toolkit:exec-review/references/fix.md`と`agent-toolkit:exec-review/references/conditions.md`を読む。
 
 <!-- return-contract:exec:start -->
 <!-- 生成元: skills/delegate/roles/exec.subagent.md「出力」。手動編集しない。 -->
 ## レーン担当の返却契約
 
 `実装担当`と`CI修正担当`は、すべてのcommitと変更範囲の検証を終えたら次の形式だけを返す。
-`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review-fix/SKILL.md`「修正の完了報告」の形式だけを返す。
+`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/references/fix.md`「修正の完了報告」の形式だけを返す。
 `レーン担当`は、相の区切りを`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
@@ -98,26 +70,5 @@
 同種の既存画面: <画面・部品、状態を出す操作、再利用・相違と理由 | なし（検索語と範囲）>
 ```
 
-`同種の既存画面:`は、画面差分があるか画面の仕様を変えたときに必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を、通知の変更では同種の既存の通知と文面を比べた結果を含める。
-それ以外は省略でき、行がなければ非該当とする。
-終了の結果では、担当モデル、起動候補、物理記録から観測した`engine`、`model`、`effort`を分け、観測できなかった値は未確認とする。
+`同種の既存画面:`は画面差分や画面仕様変更がある場面で必須とし（既存仕様変更は全呼び出し元への適用有無、通知変更は既存通知との比較を含め、非該当なら省略可）、終了結果では担当モデル・起動候補・物理記録から観測した`engine`・`model`・`effort`と未確認値を区別する。
 <!-- return-contract:exec:end -->
-
-## 条件と行動
-
-節だけの行は`agent-toolkit:process-wi/SKILL.md`の節である（「統合の起動」だけは`agent-toolkit:process-wi/references/integration.md`の節）。
-
-| 返却か場面 | 検収に使う資料 | 送る継続の指示 |
-| --- | --- | --- |
-| レーンの相の報告（最終応答の`報告:`の行が指す`atk lane report`の報告。見出しでなく報告の`phase`で分ける）の`plan_ready` | 「計画準備とエスカレーションの受領（オーケストレーター）」 | `merge`が`true`なら`実装開始`か`実装なし`、`false`なら統合の指示へ進む |
-| `CI修正担当`の`実装完了` | `agent-toolkit:process-wi/SKILL.md`「CI修正」。公開系列は必要なレビュー後に統合権限のある担当へ渡す | なし |
-| `レビュー修正担当`の`対応完了`・`対応完了（再レビュー不要）` | exec-review-fixの「レビュー修正」 | なし（再レビューかCIの確認へ戻る） |
-| `実装担当`の`実装完了` | 起動したレーン担当が`agent-toolkit:process-wi/SKILL.md`「3. 実装」で、実行記録のモデルと推論の深さ、変更と検証を確かめる | なし（レーンが実行レビューへ進む） |
-| WIへ直接書かれた質問への回答の下書き | UWIへの投稿で受けた質問は同じUWIへ返事か聞き直しで投稿し（draft-uwi「スレッドでの往復」）、AWIのコメントで受けた質問はconfirm-with-userの個別UWIで保存する | なし（投稿・保存したUWIのファイル名を返す） |
-| `続行できない理由`、確認事項、完成条件の変更の判断要請 | 「計画準備とエスカレーションの受領（オーケストレーター）」 | 必要な回答だけ |
-| レーンの相の報告の`integration_ready` | 「統合の許可（オーケストレーター）」。通知でも同じ候補として扱う | `統合許可` |
-| 統合を指示する時とレーンの相の報告の`integrated` | 「統合の起動」「統合の後（オーケストレーターの検収）」 | `統合開始` |
-| レーンの相の報告の`blocked` | 「受領（オーケストレーター）」 | 必要な回答だけ |
-
-書き込み所有者が採否を記録する前は自由文の`send_message`で結果・指摘原本と管理表の所在を連絡する。
-採否がそろって修正を依頼するときだけ、exec-review-fixの「レビュー修正」に従って`レビュー指摘の対応をせよ`を同じthreadへ送る。

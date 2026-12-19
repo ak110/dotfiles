@@ -1,0 +1,309 @@
+import json
+import os
+import pathlib
+import re
+import subprocess
+
+import pytest
+
+from agent_toolkit._atk import secret_values
+from agent_toolkit._common import storage_locations
+from agent_toolkit._testing.config_support import _config_file, _isolate_platformdirs, _main
+
+_ = _isolate_platformdirs
+
+# 検出の規則に合う文字列をソースに置かないよう、実行時に組み立てる。  # pyfltr: allow-comment
+_BODY = "k7Qz" * 10
+_FORMATS = {
+    "AnthropicのAPIキー": f"sk-ant-api03-{_BODY}",
+    "OpenAIのAPIキー": f"sk-proj-{_BODY}",
+    "GitHubのトークン": f"ghp_{_BODY[:36]}",
+    "GitLabのトークン": f"glpat-{_BODY[:20]}",
+    "GoogleのAPIキー": f"AIza{_BODY[:35]}",
+}
+
+
+def _private_key(kind: str, *lines: str, newline: str = "\n") -> str:
+    return newline.join((f"-----BEGIN {kind}-----", *lines, f"-----END {kind}-----"))
+
+
+def _home(name: str, text: str) -> pathlib.Path:
+    path = storage_locations.home() / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _redacted(text: str) -> str:
+    return secret_values.redact(text, secret_values.collect())
+
+
+@pytest.mark.parametrize("name", _FORMATS)
+def test_known_format_is_hidden_without_knowing_the_value(name):
+    value = _FORMATS[name]
+    assert _redacted(f"error: invalid key {value}\n") == f"error: invalid key {secret_values.marker(name)}\n"
+    assert _redacted(value.replace("k7Qz", "test", 1)) == value.replace("k7Qz", "test", 1)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\\n"])
+def test_private_key_block_is_hidden_as_one_marker(newline):
+    block = _private_key("OPENSSH PRIVATE KEY", "A1b2" * 16, "C3d4" * 16, "e5==", newline=newline)
+    assert _redacted(f"before {block} after") == f"before {secret_values.marker(secret_values.PRIVATE_KEY_NAME)} after"
+
+
+@pytest.mark.parametrize("name", ["MYCORP_API_KEY", "SERVICE_TOKEN", "CLIENT_SECRET", "db_password"])
+def test_secret_named_environment_value_is_hidden_in_every_written_form(monkeypatch, name):
+    monkeypatch.setenv(name, 'fx"&91-value')
+    marker = secret_values.marker(name)
+    assert _redacted('plain fx"&91-value') == f"plain {marker}"
+    assert _redacted(json.dumps({"key": 'fx"&91-value'})) == json.dumps({"key": marker}, ensure_ascii=False)
+    assert _redacted('<b>fx"&amp;91-value</b>') == f"<b>{marker}</b>"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "128000000",
+        "postgres",
+        "correct horse",
+        "~/secrets/key.pem",
+        "C:\\keys\\a.pem",
+        "./certs/server.key",
+        "../secrets/key.pem",
+        "certs/dev/server.pem",
+        "$HOME/.ssh/id_ed25519",
+        "%USERPROFILE%\\keys\\a.pem",
+        "\\\\server\\share\\a.key",
+        "user@example.com",
+        "${OTHER_VALUE}",
+        "fx-91",
+    ],
+)
+def test_ordinary_automatic_value_stays_readable(monkeypatch, value):
+    monkeypatch.setenv("SAMPLE_API_KEY", value)
+    assert _redacted(f"value: {value}") == f"value: {value}"
+
+
+@pytest.mark.parametrize("value", ["/k7QzA1b2+C3d4==", "k7QzA1b2/C3d4+e5f6=="])
+def test_existing_path_stays_readable_but_secret_with_slashes_is_hidden(monkeypatch, tmp_path, value):
+    monkeypatch.setenv("KEY_FILE", str(tmp_path / "key.pem"))
+    monkeypatch.setenv("SIGNING_KEY", value)
+    assert _redacted(f"{tmp_path / 'key.pem'} {value}") == f"{tmp_path / 'key.pem'} {secret_values.marker('SIGNING_KEY')}"
+
+
+@pytest.mark.parametrize(
+    "path, text, label",
+    [
+        (
+            ".claude/.credentials.json",
+            json.dumps({"claudeAiOauth": {"accessToken": "fx-access-91", "expiresAt": 1}}),
+            "accessToken",
+        ),
+        (".codex/auth.json", json.dumps({"tokens": {"id_token": "fx-access-91"}}), "id_token"),
+        (".npmrc", "//registry.example.invalid/:_authToken=fx-access-91\n", "_authToken"),
+        (".pypirc", "[pypi]\nusername = __token__\npassword = fx-access-91\n", "password"),
+        (".git-credentials", "https://user:fx-access-91@example.invalid\n", "password"),
+        (".docker/config.json", json.dumps({"auths": {"example.invalid": {"auth": "dXNlcjpmeC1hY2Nlc3MtOTE="}}}), "auth"),
+        (".env", "CREDIT_API_KEY=fx-access-91\n", None),
+    ],
+)
+def test_credential_file_value_is_hidden_under_its_place(path, text, label):
+    _home(path, text)
+    expected = "CREDIT_API_KEY" if label is None else f"~/{path} {label}"
+    assert _redacted("token fx-access-91 used") == f"token {secret_values.marker(expected)} used"
+
+
+@pytest.mark.parametrize(
+    "path, text, value, label",
+    [
+        (".env", "DB_PASSWORD=Abcdefgh12#tail9999\n", "Abcdefgh12#tail9999", "DB_PASSWORD"),
+        (".env", "DB_PASSWORD=Abcdefgh12 # memo\n", "Abcdefgh12", "DB_PASSWORD"),
+        (".env", 'export DB_PASSWORD="Ab\\"cd 12#34"\n', 'Ab"cd 12#34', "DB_PASSWORD"),
+        (".npmrc", "//localhost:4873/:_authToken=fx-access-91==\n", "fx-access-91==", "~/.npmrc _authToken"),
+        (".pypirc", "[pypi]\npassword: Abcd 1234 #5678\n", "Abcd 1234 #5678", "~/.pypirc password"),
+        (
+            ".config/glab-cli/config.yml",
+            "hosts:\n  h:\n    token: !!null fx-access-91\n",
+            "fx-access-91",
+            "~/.config/glab-cli/config.yml token",
+        ),
+    ],
+)
+def test_whole_value_is_read_from_each_file_format(monkeypatch, path, text, value, label):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(storage_locations.home() / ".config"))
+    _home(path, text)
+    assert _redacted(f"<{value}>") == f"<{secret_values.marker(label)}>"
+
+
+def test_windows_names_match_without_case(tmp_path, monkeypatch):
+    monkeypatch.setattr(secret_values, "_NAME_FLAGS", re.IGNORECASE)
+    monkeypatch.setenv("MYCORP_AUTH", "fx-corp-31")
+    monkeypatch.setenv("OTHERCORP_SITE", "fx-other-47")
+    assert _main(tmp_path, "config", "set", "protected_env_names", "MyCorp_Auth\nOtherCorp_.*") == 0
+    catalog = secret_values.collect()
+    assert secret_values.redact("fx-corp-31 fx-other-47", catalog) == (
+        f"{secret_values.marker('MYCORP_AUTH')} {secret_values.marker('OTHERCORP_SITE')}"
+    )
+    states = {item["name"]: item["state"] for item in secret_values.screen(catalog)["names"]}
+    assert states["MyCorp_Auth"] == states["OTHERCORP_SITE"] == "protected" and "OtherCorp_.*" not in states
+
+
+def test_ssh_private_key_line_is_hidden_but_public_key_is_not():
+    line = "A1b2" * 16
+    _home(".ssh/id_fixture", _private_key("OPENSSH PRIVATE KEY", line))
+    _home(".ssh/id_fixture.pub", "ssh-ed25519 C3d4C3d4C3d4C3d4C3d4 host\n")
+    assert _redacted(line) == secret_values.marker("~/.ssh/id_fixture")
+    assert _redacted("ssh-ed25519 C3d4C3d4C3d4C3d4C3d4 host") == "ssh-ed25519 C3d4C3d4C3d4C3d4C3d4 host"
+
+
+def test_saved_credentials_are_hidden(tmp_path):
+    assert _main(tmp_path, "config", "set", "claude_payg_env", "ANTHROPIC_AUTH_TOKEN=fx-payg-47\nAWS_REGION=fx-region-59") == 0
+    assert _main(tmp_path, "config", "set", "gemini_payg_api_key", "fx-gemini-83") == 0
+    assert _redacted("fx-payg-47 fx-region-59 fx-gemini-83") == (
+        f"{secret_values.marker('ANTHROPIC_AUTH_TOKEN')} fx-region-59 {secret_values.marker('gemini_payg_api_key')}"
+    )
+
+
+def test_registered_values_and_expressions_are_hidden_and_stored_without_plaintext(tmp_path, capsys):
+    registration = "社内キー=fx+lit.91\n社内の形=/corp_[A-Za-z0-9]{8}/"
+    assert _main(tmp_path, "config", "set", "protected_values", registration) == 0
+    stored = _config_file(tmp_path).read_text(encoding="utf-8")
+    assert "fx+lit.91" not in stored and "社内キー" not in stored
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "get", "protected_values") == 0
+    shown = capsys.readouterr().out
+    assert "fx+lit.91" not in shown and "/corp_[A-Za-z0-9]{8}/" in shown
+    assert _redacted("fx+lit.91 fxxlitx91 corp_k7QzA1b2 corp_k7") == (
+        f"{secret_values.marker('社内キー')} fxxlitx91 {secret_values.marker('社内の形')} corp_k7"
+    )
+
+
+@pytest.mark.parametrize(
+    "key, value, reason",
+    [
+        ("protected_values", "社内キー=short-1", "8文字"),
+        ("protected_values", "社内キー=/corp_(/", "正規表現"),
+        ("protected_values", "fx-corp-31", "1行目を名前=値形式"),
+        ("protected_env_names", "MYCORP_(", "1行目"),
+        ("protected_env_names", ".*", "空の文字列"),
+    ],
+)
+def test_unusable_registration_is_not_saved_and_explains_why(tmp_path, capsys, key, value, reason):
+    assert _main(tmp_path, "config", "set", key, value) != 0
+    captured = capsys.readouterr()
+    assert reason in captured.out + captured.err and "short-1" not in captured.out + captured.err
+    assert not _config_file(tmp_path).exists() or key not in json.loads(_config_file(tmp_path).read_text(encoding="utf-8"))
+
+
+def test_registered_names_are_hidden_and_every_name_shows_its_state(tmp_path, monkeypatch):
+    for name, value in {
+        "MYCORP_AUTH": "fx-corp-31",
+        "MYCORP_ENV": "production",
+        "MYCORP_STAGE": "staging-area",
+        "MYCORP_PIN": "1234",
+    }.items():
+        monkeypatch.setenv(name, value)
+    names = "MYCORP_.*\nMYCORP_STAGE\nMYCORP_PIN\nOTHERCORP_AUTH"
+    assert _main(tmp_path, "config", "set", "protected_env_names", names) == 0
+    catalog = secret_values.collect()
+    assert secret_values.redact("fx-corp-31 production staging-area 1234", catalog) == (
+        f"{secret_values.marker('MYCORP_AUTH')} production {secret_values.marker('MYCORP_STAGE')} 1234"
+    )
+    screen = secret_values.screen(catalog)
+    assert {item["name"]: item["state"] for item in screen["names"] if "CORP_" in item["name"]} == {
+        "MYCORP_AUTH": "protected",
+        "MYCORP_ENV": "ordinary",
+        "MYCORP_STAGE": "protected",
+        "MYCORP_PIN": "short",
+        "OTHERCORP_AUTH": "unset",
+    }
+    assert "fx-corp-31" not in json.dumps(screen) and "staging-area" not in json.dumps(screen)
+
+
+@pytest.mark.parametrize("names", ["MYCORP_ENV\nMYCORP_.*", "MYCORP_.*\nMYCORP_ENV"])
+def test_literal_name_stays_protected_in_either_order(tmp_path, monkeypatch, names):
+    monkeypatch.setenv("MYCORP_ENV", "production")
+    assert _main(tmp_path, "config", "set", "protected_env_names", names) == 0
+    catalog = secret_values.collect()
+    assert secret_values.redact("production", catalog) == secret_values.marker("MYCORP_ENV")
+    assert {"name": "MYCORP_ENV", "state": "protected"} in secret_values.screen(catalog)["names"]
+
+
+def test_unregistered_secret_name_shows_why_its_value_stays_readable(monkeypatch):
+    for name, value in {
+        "MYCORP_TOKEN": "Secret-Pass-Phrase",
+        "MYCORP_KEY": "abc12",
+        "MYCORP_SECRET": "",
+        "MYCORP_A_KEY": "fx-corp-31",
+        "MYCORP_B_KEY": "fx-corp-31",
+    }.items():
+        monkeypatch.setenv(name, value)
+    screen = secret_values.screen(secret_values.collect())
+    assert {item["name"]: item["state"] for item in screen["names"] if item["name"].startswith("MYCORP_")} == {
+        "MYCORP_TOKEN": "ordinary",
+        "MYCORP_KEY": "short",
+        "MYCORP_A_KEY": "protected",
+        "MYCORP_B_KEY": "protected",
+    }
+
+
+def test_unreadable_source_keeps_the_rest_and_is_named(monkeypatch):
+    monkeypatch.setenv("MYCORP_API_KEY", "fx-corp-31")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(storage_locations.home() / ".config"))
+    _home(".config/gh/hosts.yml", "github.com:\n    oauth_token: fx-gh-47\n").chmod(0)
+    catalog = secret_values.collect()
+    if os.name != "nt" and os.geteuid() != 0:  # 権限を外しても、Windowsと管理者では読める。  # pyfltr: allow-comment
+        assert catalog.problems == ("~/.config/gh/hosts.yml",)
+    assert secret_values.redact("fx-corp-31", catalog) == secret_values.marker("MYCORP_API_KEY")
+
+
+_EXPRESSIONS = "\n".join(
+    (
+        "社内キー=fx+lit.91",
+        r"社内の形=/(?<=id=)corp_\w{4,}/",
+        r"行末の形=/end_\d{8}$/",
+        r"空白までの形=/tok=\S{8,}/",
+        "任意の形=/any-.{8,}/",
+    )
+)
+
+
+def test_mod_replaces_the_same_text_as_python(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYCORP_API_KEY", 'fx"&91-value')
+    assert _main(tmp_path, "config", "set", "protected_values", _EXPRESSIONS) == 0
+    catalog = secret_values.collect()
+    block = _private_key("RSA PRIVATE KEY", "A1b2" * 16, "C3d4" * 16)
+    texts = [
+        *(f"x {value} y" for value in _FORMATS.values()),
+        *(f"x {value.replace('k7Qz', 'fake', 1)} y" for value in _FORMATS.values()),
+        block,
+        json.dumps(block),
+        'fx"&91-value ' + json.dumps('fx"&91-value') + ' fx"&amp;91-value',
+        "fx+lit.91 fxxlitx91 id=corp_k7QzA1 corp_k7QzA1 id=corp_",
+        "社内の記録 12345678",
+        *(
+            f"{head}{end}"
+            for head in ("end_12345678", "tok=k7QzA1b2")
+            for end in ("\n", "\r\n", "\u3000c3d4", "\u2028c3d4", "")
+        ),
+        "any-k7Qz\u2028A1b2\rc3d4 any-k7QzA1b2\nc3d4",
+    ]
+    module = pathlib.Path(__file__).resolve().parents[2] / "hooks" / "redact_secrets.ts"
+    script = (
+        f"import {{ compile, redactTree }} from {json.dumps(module.as_uri())};"
+        "let input = ''; for await (const chunk of process.stdin) input += chunk;"
+        "const { catalog, texts } = JSON.parse(input);"
+        "process.stdout.write(JSON.stringify(redactTree(texts, compile(catalog))));"
+    )
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        input=json.dumps({"catalog": secret_values.exported(catalog), "texts": texts}),
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    expected = [secret_values.redact(text, catalog) for text in texts]
+    assert json.loads(result.stdout) == expected
+    assert sum(before != after for before, after in zip(texts, expected, strict=True)) == 16

@@ -55,7 +55,7 @@ def test_directory_preserves_foreign_owner_and_symlink_target(tmp_path: pathlib.
         assert "現在のOSアカウント" in str(failure.value)
         assert str(root) in failure.value.next_action
         assert f"uid={metadata[4]}" in failure.value.next_action
-        assert "通常の掃引では可能な対象だけを回収する" in failure.value.next_action
+        assert "通常の掃引では安全を確認できた対象だけを回収する" in failure.value.next_action
         with pytest.raises(managed_temp.ManagedTempError), permissions.directory(link):
             pytest.fail("symlinkを追跡した")
         assert stat.S_IMODE(root.stat().st_mode) == 0

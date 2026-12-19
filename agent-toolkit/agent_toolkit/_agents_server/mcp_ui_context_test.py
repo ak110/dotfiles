@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import pathlib
 import re
-import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -79,16 +77,14 @@ async def test_send_to_user_carries_tool_use_id_from_request_meta(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("shared", [True, False], ids=["shared", "stdio"])
 @pytest.mark.parametrize(
-    ("message", "consulted"),
+    "message",
     [
-        ("気付いた改善点: 対象。AWI化ステータス: 不要 原因不明", True),
-        ("改善案:\n- 未処置", True),
-        ("作業中に自分の手順漏れを見つけて直した。", False),
-        ("確認が完了した。", False),
+        "気付いた改善点: 対象。自由記述のメモ",
+        "作業中に自分の手順漏れを見つけて直した。",
     ],
 )
-async def test_send_to_user_consults_report_guidance_for_improvement_lines(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, message: str, consulted: bool, shared: bool
+async def test_send_to_user_delivers_message_without_improvement_format_nag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, message: str, shared: bool
 ) -> None:
     request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed"})
     monkeypatch.setattr(function_hook_requests, "request", request)
@@ -98,51 +94,15 @@ async def test_send_to_user_consults_report_guidance_for_improvement_lines(
     monkeypatch.chdir(tmp_path)
     caller_cwd = tmp_path / "caller"
     caller_cwd.mkdir()
-    payloads: list[dict] = []
-    run_hook = subprocess.run
-
-    def run(argv: list[str], **kwargs: str) -> subprocess.CompletedProcess[str]:
-        payload = json.loads(kwargs["input"])
-        payloads.append(payload)
-        if not pathlib.Path(payload.get("cwd", "")).is_absolute():
-            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="cwdがありません")
-        root = pathlib.Path(argv[1]).parents[1]
-        return run_hook(
-            [argv[0], str(root / argv[2]), *argv[3:]],
-            cwd=payload["cwd"],
-            env={**os.environ, "PYTHONPATH": str(root)},
-            input=kwargs["input"],
-            capture_output=True,
-            encoding="utf-8",
-            check=False,
-            timeout=10,
-        )
-
-    monkeypatch.setattr(mcp_tools.subprocess, "run", run)
     caller = runtime_environment.bind(
         runtime_environment.CallerContext({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, caller_cwd)
     )
     with caller if shared else contextlib.nullcontext():
         response = await mcp_tools.mcp.call_tool("send_to_user", {"message": message})
-    expected = (
-        [{"session_id": "launcher-main", "last_assistant_message": message, "cwd": str(caller_cwd if shared else tmp_path)}]
-        if consulted
-        else []
-    )
-    assert payloads == expected
     assert isinstance(response, CallToolResult)
     assert response.structured_content is not None
     assert response.structured_content["status"] == "confirmed"
-    # 呼出しを識別できない要求では、案内を送信結果へ残す（識別できる場合はPostToolUseの添付で届ける）。 pyfltr: allow-comment
-    if consulted:
-        guidance = response.structured_content["guidance"]
-        if "未処置" in message:
-            assert "未処置" in guidance and "AWI化ステータス:" in guidance
-        else:
-            assert "改善点報告の区分名が、報告行の書式と一致しない。" in guidance
-        assert "報告の案内を取得できなかった" not in guidance
-    else:
-        assert "guidance" not in response.structured_content
+    assert "guidance" not in response.structured_content
     request.assert_awaited_once_with("launcher-main", "send_to_user", {"message": message})
 
 
@@ -440,7 +400,7 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
     [
         ({"check": "authorization", "reason": "例"}, "申告できる判定"),
         ({"check": "response-language", "reason": "引用"}, "未送達記録を確認できない"),
-        ({"check": "norm_excuse_gate", "reason": "引用", "delivery_id": "a" * 32}, "申告"),
+        ({"check": "unknown_check", "reason": "引用", "delivery_id": "a" * 32}, "申告"),
     ],
 )
 async def test_invalid_misdetection_is_ignored_without_blocking_message(monkeypatch, claim, diagnostic):

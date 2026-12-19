@@ -77,7 +77,7 @@ def test_reported_background_wait_is_not_language_blocked(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("codex", [False, True])
-def test_stop_requests_one_correction_for_action_offer(monkeypatch, codex):
+def test_stop_leaves_action_offer_to_agent_discretion(monkeypatch, codex):
     for name in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION"):
         monkeypatch.delenv(name, raising=False)
     payload = {
@@ -90,8 +90,7 @@ def test_stop_requests_one_correction_for_action_offer(monkeypatch, codex):
     if codex:
         payload["turn_id"] = "turn"
     result = stop.evaluate(json.dumps(payload))
-    assert result["decision"] == "block"
-    assert "回答不要" in str(result["reason"])
+    assert "decision" not in result
     for extra in ({"stop_hook_active": True}, {"agent_id": "child"}):
         assert "decision" not in stop.evaluate(json.dumps(payload | extra))
 

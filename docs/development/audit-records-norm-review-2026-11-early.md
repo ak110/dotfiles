@@ -122,15 +122,15 @@ Codexの対象変更はVertex AIへのツール更新の送信方式であり、
 | 観点 | 照合した本文と判定 |
 | --- | --- |
 | 権限とsandbox | 読み取り専用Git操作やsandbox内Bashの既定が変わっても、`concepts-auto-mode.md` が記録する許可・拒否の境界は変わらない。許可済みとみなす操作の追加は不要。 |
-| 複数のPreToolUse hook | `agent-basics:agent-hook-implementation/references/claude-hooks.md` は入力変更と拒否を分けている。提案: 2.1.326以降だけを対象に、あるhookが更新した入力を次のhookで検証するときの実機確認を追加する。出力を並行に置き換えるPostToolUseの規約とは混ぜない。 |
-| Hook失敗時の診断 | 2.1.326の表示改善はhookが完了した証拠ではない。`agent-basics:agent-hook-implementation/references/claude-hooks.md`「出力フィールドの使い分け」の拒否・警告の区分を変える必要はない。 |
+| 複数のPreToolUse hook | `agent-basics:agent-hook-design/references/claude-hooks.md` は入力変更と拒否を分けている。提案: 2.1.326以降だけを対象に、あるhookが更新した入力を次のhookで検証するときの実機確認を追加する。出力を並行に置き換えるPostToolUseの規約とは混ぜない。 |
+| Hook失敗時の診断 | 2.1.326の表示改善はhookが完了した証拠ではない。`agent-basics:agent-hook-design/references/claude-hooks.md`「出力フィールドの使い分け」の拒否・警告の区分を変える必要はない。 |
 | スキルとプラグインの読み込み | 未導入・未公開と、Code Modeのインラインコマンドが許可待ちになる場合を区別する。`host-claude-code.md`「資料の取得」の実在するrootからの解決は保つ。起動済み委譲先での新規スキルの有効化は未試行。 |
 | Code Mode・MCPの入出力 | 2.1.326で正確なツール名の探索や並行結果の対応に修正が入った。`host-claude-code.md`「Code Modeでのツールの探索と実行結果の回収」が求める公開スキーマ、元の呼び出しと結果の照合は引き続き必要。 |
 | 委譲先の出力と再開 | 2.1.325の出力量・上限到達後の応答の修正を、`agent-toolkit:host-claude-code/SKILL.md`「結果の受け取り方」と比較した。通知だけでは作業完了を示さない。圧縮後の復元は `work-contract.md` の既存手順を保つ。 |
 | WorktreeCreate | `agent-toolkit:process-wi/references/orchestration.md` はhookが返した作業ツリーのパスを所有登録へ保存する。2.1.325での起動契機・実パスの修正はこの契約を変えない。 |
-| HTTP hook | `agent-basics:agent-hook-implementation/SKILL.md`「hookスクリプトの基本プロトコル」は通信・実行失敗の `onFailure` と判定結果の拒否を区別する。履歴の設定修正から組織設定の実効値までは判断しない。 |
+| HTTP hook | `agent-basics:agent-hook-design/references/hook-implementation.md`「hookスクリプトの基本プロトコル」は通信・実行失敗の `onFailure` と判定結果の拒否を区別する。履歴の設定修正から組織設定の実効値までは判断しない。 |
 | Stop hookと目標 | 2.1.326でStop hook実行中の目標変更が失われる不具合が修正された。提案: 目標を変更したときは、ターンの終了通知でなく、再開後に保持された目標を確認する。 |
-| 管理設定のPreToolUse拒否 | 拒否をテレメトリーへ記録する修正は、`agent-basics:agent-hook-implementation/references/claude-hooks.md`「出力フィールドの使い分け」の拒否を送る条件を変えない。観測時は管理設定側の拒否も区別する。 |
+| 管理設定のPreToolUse拒否 | 拒否をテレメトリーへ記録する修正は、`agent-basics:agent-hook-design/references/claude-hooks.md`「出力フィールドの使い分け」の拒否を送る条件を変えない。観測時は管理設定側の拒否も区別する。 |
 | 2.1.325の相対パス・複合コマンドの許可 | `host-claude-code.md`「Code Modeでのツールの探索と実行結果の回収」は入力が拒否された後に迂回しない。複合コマンドの判定修正後も、構成要素を許可済みと扱う案は採らない。相対パス・MCPとの組み合わせの実機結果は未確認。 |
 | 2.1.326のLinuxでの終了処理 | sandbox内のコマンドを止めた後の空のlockファイルの修正は、`agent-toolkit:delegate/references/subagent.md`「作業ツリーと認証情報の扱い」の終了確認を不要にしない。呼び出し元で所有するプロセスと結果を確認する。 |
 

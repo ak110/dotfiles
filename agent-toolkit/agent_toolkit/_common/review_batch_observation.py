@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Literal, TypedDict
 
 ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
-BATCH_PLAYBOOK = "review-session-batch/SKILL.md"
+BATCH_PLAYBOOK = "review-session/references/batch.md"
 REPORT_PLAYBOOK = "report-to-user/SKILL.md"
 AGGREGATES = {"review-adoption": "採否集計", "review-second-round": "2回目の合格率"}
 AGGREGATE_ROWS = (*AGGREGATES.values(), "CI履歴", "MCP", "hookの所要")

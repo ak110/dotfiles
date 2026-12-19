@@ -92,6 +92,7 @@
 #settings-content .settings-row-body p { margin: 0; }
 #settings-content .settings-setting-details:empty { display: none; }
 #settings-content .settings-setting-details { display: grid; gap: var(--space-1); }
+#settings-content .settings-protected-names { margin: 0; }
 
 #settings-content .settings-host-rows {
   display: grid;

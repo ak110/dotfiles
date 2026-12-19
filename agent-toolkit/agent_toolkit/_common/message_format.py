@@ -24,6 +24,8 @@ AUTO_ELEMENTS = (AUTO_INSERTED_ELEMENT, LEGACY_AUTO_INSERTED_ELEMENT, LEGACY_HOO
 """自動挿入の本文として認識する要素名。生成は現行の`atk-auto`だけを使い、旧形式は過去の記録と会話の認識に残す。"""
 AUTO_ELEMENT_NAME_PATTERN = "|".join(re.escape(element) for element in AUTO_ELEMENTS)
 """`AUTO_ELEMENTS`のいずれかの要素名に一致する正規表現（グループを持たない選択）。"""
+# ツール結果の秘匿値を置き換える印の先頭。印の全体は_atk/secret_values.pyのmarkerが作る。  # pyfltr: allow-comment
+SECRET_MARKER_PREFIX = "[伏せた秘匿値: "
 FORWARDED_USER_INPUT_ELEMENT = "forwarded-user-input"
 """自動生成本文の内側で、ユーザー自身が入力した範囲を囲む要素。
 

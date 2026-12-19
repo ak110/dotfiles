@@ -229,7 +229,7 @@ Linuxで11シナリオ（52秒）が通った。
 反例の各行は、主体と、その主体が止まった手順の名前（`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`write`、`commit`）である。
 各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_instrument`の差し替え、`_restore`の作り直し、前提）の誤りとして直す。
 すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-性質の判定は`_violations`にあり、性質を変えるのは意図した契約の変更の根拠（試験、設計文書、commitの説明）がある場合だけにする。
+欠陥の見逃しを防ぐため、`_violations`の性質変更は意図した契約変更の根拠（試験・設計文書・commit説明）がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 
 ## 追従
 
@@ -238,7 +238,7 @@ Linuxで11シナリオ（52秒）が通った。
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
   commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
-  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/lane-allocation-interleavings/SKILL.md`で記録を進める。
+  未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/lane-allocation-interleavings/SKILL.md`で記録を進める。
 - 登録・排他・Gitの状態へ新しい読み書きの経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
 - 新しい回収・作成の経路（`atk lane recover`の再開、`--integration-worktree`の作成など）を性質の範囲へ入れるときは、シナリオを足し、上の変異で反例が出ることを確かめる。

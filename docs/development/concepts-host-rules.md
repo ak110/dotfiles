@@ -2,7 +2,8 @@
 
 ## Claude CodeとCodexの規範配置
 
-規範の入口と場面ごとのスキルの構成、hookで規範本文を配送しないことと資料の未取得で拒否しないことは、エージェントが`agent-toolkit:atk-mode`と`.claude/skills/agent-toolkit-edit/SKILL.md`「通知本文の整形」「遮断と警告の選択」で決める。
+規範の入口と場面ごとのスキルの構成は、エージェントが`agent-toolkit:atk-mode`で決める。
+hookで規範本文を配送しないことと資料の未取得で拒否しないことは、`.claude/skills/agent-toolkit-edit/references/hooks.md`「通知本文の整形」「遮断と警告の選択」で決める。
 本節はhookの通知についてユーザーが求めた条件を持つ。
 
 全hook通知は必要な対象・診断・操作へ簡潔にする（2026年11月15日のユーザーの発話）。

@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import next_action, plugin_environment
 from agent_toolkit._plan import locations
-from agent_toolkit._testing import git_repository, plan_fixture, subprocess_diagnostics, termination_evidence_support
+from agent_toolkit._testing import git_repository, plan_fixture, subprocess_diagnostics
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
 
@@ -199,48 +199,6 @@ def test_dispatch_consumes_session_review_evidence_arguments(
     assert sys.path == previous_path
 
 
-@pytest.mark.parametrize("matches", [True, False])
-def test_dispatch_consumes_termination_decision_file(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], matches: bool
-) -> None:
-    session_id = "evidence-test"
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    quote = '作業を開始する。\n"引用"と\t末尾空白  '
-    (tmp_path / "transcript.jsonl").touch()
-    termination_evidence_support.human_input(tmp_path, "request", quote)
-    document = {
-        "session_id": session_id,
-        "action": "start",
-        "input_id": "request",
-        "reason": "原入力に従って開始する。\n理由の末尾  ",
-        "quote": quote if matches else quote + "改変",
-    }
-    decision = tmp_path / "decision.json"
-    decision.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
-    original_bytes = decision.read_bytes()
-    previous_argv, previous_path = list(sys.argv), list(sys.path)
-
-    code = run_script.dispatch(
-        argparse.Namespace(script_name="termination-evidence", script_args=["--", "--decision-file", str(decision)])
-    )
-
-    assert code == (0 if matches else 2)
-    captured = capsys.readouterr()
-    works = termination_evidence_support.recorded_works()
-    if matches:
-        assert json.loads(captured.out) == {"work_id": works[0][0]}
-        assert works[0][1]["decisions"] == [{"action": "start", "input_id": "request", "reason": document["reason"]}]
-        assert not captured.err
-    else:
-        assert not works
-        assert not captured.out
-        assert "原入力の全文と一致" in captured.err
-    assert decision.read_bytes() == original_bytes
-    assert sys.argv == previous_argv
-    assert sys.path == previous_path
-
-
 @pytest.mark.parametrize(
     ("module_name", "script_source"),
     [
@@ -377,7 +335,7 @@ def test_unregistered_script_lists_registered_names() -> None:
     with pytest.raises(next_action.ActionableError) as raised:
         run_script.registered_script_path("unknown-script")
 
-    assert "plan-check" in raised.value.next_action
+    assert "plan-create" in raised.value.next_action
     assert "session-review-prepare" in raised.value.next_action
 
 
@@ -392,16 +350,16 @@ def test_string_system_exit_is_reported_as_failure_with_next_action(
 
     monkeypatch.setattr(run_script.runpy, "run_path", exit_with_message)
 
-    assert run_script.dispatch(argparse.Namespace(script_name="plan-check", script_args=[])) == 1
+    assert run_script.dispatch(argparse.Namespace(script_name="plan-create", script_args=[])) == 1
 
     lines = capsys.readouterr().err.splitlines()
     assert lines[0].startswith("失敗: ")
     assert "入力ファイルが無い" in lines[0]
     assert lines[1].startswith("次の操作: ")
-    assert "atk run-script plan-check -- --help" in lines[1]
+    assert "atk run-script plan-create -- --help" in lines[1]
 
 
-@pytest.mark.parametrize("operation", ["create", "check", "progress"])
+@pytest.mark.parametrize("operation", ["create"])
 def test_processing_list_run_script_name_uses_same_entry_as_legacy_name(operation: str) -> None:
     parser = argparse.ArgumentParser()
     run_script.build_parser(parser)
