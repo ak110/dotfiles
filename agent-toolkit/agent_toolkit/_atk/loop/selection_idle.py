@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from agent_toolkit._atk.wi import entries, filters, frontmatter, sections, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATES, WI_TYPE_AWI, WI_WHEN_IDLE_KEY, is_when_idle
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._git import command
 
 _USER_SOURCES = {None, "", "human", "add-awi-by-user", "glatasks", "process-user-comments"}
@@ -25,7 +26,7 @@ def _decline_reason(state: str, kind: str | None, data: Mapping[str, object], bo
     if data.get("kind") == "feature":
         return "機能追加は通常の順番で扱う"
     source = data.get("source")
-    if not isinstance(source, str) or source in _USER_SOURCES or "ユーザー指摘の逐語引用" in sections.h2_sections(body):
+    if not isinstance(source, str) or source in _USER_SOURCES or QUOTATION_HEADING in sections.h2_sections(body):
         return "ユーザーの依頼はユーザーが後回しを指定する"
     return None
 

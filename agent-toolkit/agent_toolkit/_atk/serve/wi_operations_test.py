@@ -264,7 +264,7 @@ def test_web_add_preserves_legacy_proposal_deduplication(tmp_path: pathlib.Path)
 
 _APPENDED_LAYOUT = (
     "# 題名\n\n## 反映内容と反映先\n\n変更\n\n## 完成条件\n\n- 条件\n\n"
-    "## 処理結果\n\n- 経過\n\n## 原因分析\n\n- 原因: 実装誤り\n\n### ユーザー指摘の逐語引用\n\n> {{原文}}\n"
+    "## 処理結果\n\n- 経過\n\n## 原因分析\n\n- 原因: 実装誤り\n\n### ユーザー発言の逐語引用\n\n> {{原文}}\n"
 )
 
 

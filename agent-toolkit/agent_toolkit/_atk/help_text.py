@@ -530,17 +530,17 @@ HELP["atk wi verify-merge"]["description"] += (
     "  同等検証記録SHA-256: <記録ファイルのSHA-256>\n"
 )
 HELP["atk wi glatasks"] = {
-    "summary": "GLATasksの対象リストの未着手タスク照会と状態更新を行う",
+    "summary": "GLATasksの対象リストの未完了タスク照会と状態更新を行う",
     "description": (
-        "目的: 設定されたGLATasksの対象リストから未着手タスク（active）を取得し、処理開始・完了時に状態を更新する。\n"
-        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksのタスクを方針確認付きAWIへ取り込むとき。"
+        "目的: 設定されたGLATasksの対象リストから未完了のタスク（activeとrunning）を取得し、取り込みの開始・完了時に状態を更新する。\n"
+        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksのタスクを取り込み、方針をUWIで確かめるとき。"
     ),
     "epilog": "実行例:\n\n  atk wi glatasks check --json\n  atk wi glatasks update --list-id 1 --task-id 10 --status running",
 }
 HELP["atk wi glatasks check"] = {
-    "summary": "設定されたGLATasksの対象リストから未着手タスク（active）を取得する",
+    "summary": "設定されたGLATasksの対象リストから未完了のタスク（activeとrunning）を取得する",
     "description": (
-        "目的: glatasks_urlとglatasks_list_nameで指定したリストからstatus=activeのタスクを取得する。\n"
+        "目的: glatasks_urlとglatasks_list_nameで指定したリストからstatusがactive（未着手）とrunning（処理中）のタスクを取得する。\n"
         "対象と出力: 未設定または取得成功は終了コード0、未連携・トークン失効は終了コード2、その他の接続・設定エラーは終了コード1。"
         "非0で終了する実行は標準エラーへ失敗の理由を書く。"
     ),
@@ -549,14 +549,14 @@ HELP["atk wi glatasks check"] = {
 HELP["atk wi glatasks update"] = {
     "summary": "GLATasksのタスクの状態（running・completed・active等）を更新する",
     "description": (
-        "目的: GLATasks上の指定タスクの状態を更新し、必要なら本文末尾へAWIファイル名などの1行を追記する。\n"
+        "目的: GLATasks上の指定タスクの状態を更新し、必要なら本文末尾へUWIファイル名などの1行を追記する。\n"
         "対象と出力: 状態変更が成立した実行は標準出力の1行目へ`成功: `で始まる行を書く。"
         "非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
     ),
     "epilog": (
         "実行例:\n\n"
         "  atk wi glatasks update --list-id 1 --task-id 10 --status running\n"
-        "  atk wi glatasks update --list-id 1 --task-id 10 --status completed --append-note 'AWI: <ファイル名>'"
+        "  atk wi glatasks update --list-id 1 --task-id 10 --status completed --append-note 'UWI: <ファイル名>'"
     ),
 }
 HELP["atk wi show"]["description"] += (

@@ -10,6 +10,7 @@ import sys
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_UWI, normalized_wi_type
 from agent_toolkit._atk.wi.formatters import body_summary, markdown_body_lines, uwi_body_summary, uwi_question_line
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
+from agent_toolkit._common.quotation_heading import current_heading
 
 
 def _lines(text: str) -> collections.abc.Iterator[tuple[str, bool]]:
@@ -25,7 +26,7 @@ def h2_section_items(text: str) -> list[tuple[str, str]]:
         if outside and line.startswith("## "):
             if current is not None:
                 sections.append((current, "\n".join(lines).strip("\n")))
-            current, lines = line[3:].strip(), []
+            current, lines = current_heading(line[3:].strip()), []
         elif current is not None:
             lines.append(line)
     if current is not None:

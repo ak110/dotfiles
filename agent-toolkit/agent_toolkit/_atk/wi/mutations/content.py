@@ -74,6 +74,7 @@ from agent_toolkit._atk.wi.repo import (
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.quotation_heading import current_heading
 lazy from agent_toolkit._atk.wi import history as _history
 lazy from agent_toolkit._atk.wi import observation_record
 
@@ -494,7 +495,7 @@ def _duplicate_leading_h2(body: str, message: str) -> str | None:
         f"## {_constants.PARTIAL_INTEGRATION_HEADING}",
     ):
         return None
-    name = first.removeprefix("## ").strip()
+    name = current_heading(first.removeprefix("## ").strip())
     text = (_frontmatter.parse_frontmatter(body) or ({}, body))[1]
     if _history.is_history(name):
         return None
