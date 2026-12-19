@@ -38,6 +38,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.layout import iter_entry_paths
+from agent_toolkit._atk.wi.layout import unique_dated_entry_path as unique_dated_entry_path
 from agent_toolkit._atk.wi.lease_owner import _DELEGATOR_DEPTH, _describe, _supervisor_id
 from agent_toolkit._atk.wi.lease_owner import KEY as KEY
 from agent_toolkit._atk.wi.lease_owner import LEGACY_KEY as LEGACY_KEY
