@@ -13,7 +13,6 @@ from agent_toolkit._atk.loop import merge_wait, periodic
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, State
 from agent_toolkit._common.atomic_file import atomic_write
 
-_MERGE_OBSERVATION_GAP = 2 * periodic.INTERVAL_SECONDS
 COMMAND_TIMEOUT_SECONDS = 1500.0
 """コマンドの仕事1回の上限。次の期日（最短30分）より前に打ち切って失敗を届ける。  pyfltr: allow-comment"""
 
@@ -46,10 +45,7 @@ class Commands:
             self._collect_command(key, now)
         waiting = {item["periodic"] for item in st.pending if "periodic" in item}
         done = self._periodic_done()
-        merge_due = (
-            merge_wait.overdue(st.merge_wait, now, max_gap=_MERGE_OBSERVATION_GAP) is not None
-            and not (self.directory / "stop.json").exists()
-        )
+        merge_due = merge_wait.overdue(st.merge_wait, now) is not None and not (self.directory / "stop.json").exists()
         due = [item.job.key for item in periodic.due_jobs(done, {}, st.periodic_origin, (), now) if item.job.command]
         if merge_due and "queue" not in due:
             due.append("queue")
@@ -112,9 +108,9 @@ class Commands:
                 if actual is None:
                     st.pending[-1]["last_throughput"] = st.last_throughput
             st.merge_wait = (
-                None
+                merge_wait.failed(st.merge_wait)
                 if result.merge_wait is None
-                else merge_wait.advance(st.merge_wait, result.merge_wait, max_gap=_MERGE_OBSERVATION_GAP)
+                else merge_wait.advance(st.merge_wait, result.merge_wait)
             )
             if st.merge_wait is not None and (notice := merge_wait.notice(st.merge_wait)) is not None:
                 ident = f"merge-wait-{run['id']}"

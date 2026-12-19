@@ -824,10 +824,9 @@ def merge_wait_line(
 ) -> str:
     entries = None if queue is None else queue.get("merge_wait_entries")
     previous = None if state is None else state.get("merge_wait")
-    max_gap = 2 * periodic.INTERVAL_SECONDS
     if observed and entries is not None:
-        previous = merge_wait.advance(previous, {"at": now, "entries": entries}, max_gap=max_gap)
-    return merge_wait.line(merge_wait.summarize(entries, previous, now, max_gap=max_gap))
+        previous = merge_wait.advance(previous, {"at": now, "entries": entries})
+    return merge_wait.line(merge_wait.summarize(entries, previous, now))
 
 
 def recovery_lines(directory: pathlib.Path) -> list[str]:
