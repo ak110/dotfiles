@@ -9,6 +9,7 @@ from typing import Any
 
 from agent_toolkit._agents_server.shared_layout import valid_session_id, wait_targets_directory
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 
 _VALIDATED: dict[pathlib.Path, dict[str, int]] = {}
 """登録簿のディレクトリごとに、内容を検証済みの登録のファイル名とinode。
@@ -73,7 +74,7 @@ def retain_wait_targets(
     directory = wait_targets_directory(root_session_id, owner_status_file, state_root)
     for session_id in session_ids:
         if not valid_session_id(session_id):
-            raise ValueError(f"invalid session_id: {session_id}")
+            raise ValueError(Check.MISTAKE.explain(f"invalid session_id: {session_id}"))
         atomic_write(
             directory / f"{session_id}.json",
             json.dumps({"version": 1, "session_id": session_id}, ensure_ascii=False) + "\n",
@@ -88,7 +89,7 @@ def release_wait_target(
 ) -> None:
     """回収または明示破棄したsessionを待機対象登録簿から除く。"""
     if not valid_session_id(session_id):
-        raise ValueError(f"invalid session_id: {session_id}")
+        raise ValueError(Check.MISTAKE.explain(f"invalid session_id: {session_id}"))
     directory = wait_targets_directory(root_session_id, owner_status_file, state_root)
     (directory / f"{session_id}.json").unlink(missing_ok=True)
     if directory.exists() and not any(directory.iterdir()):

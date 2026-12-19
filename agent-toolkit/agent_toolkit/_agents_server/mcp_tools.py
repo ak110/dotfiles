@@ -46,6 +46,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.send_to_user import (
     CLAUDE_TOOL_NAME,
     COMPLETION_KIND,
@@ -115,7 +116,7 @@ _UI_UNAVAILABLE_NEXT_ACTIONS: dict[str, dict[str, str]] = {
 async def _ui_request(operation: str, inputs: dict[str, Any], *, original_message: str | None = None) -> dict[str, Any]:
     caller = runtime_environment.current()
     if _UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment):
-        raise ValueError("メイン専用ツール。結果本文は委譲元へ最終応答で返せ。")
+        raise ValueError(Check.OWNER.explain("メイン専用ツール。結果本文は委譲元へ最終応答で返せ。"))
     manager = _manager()
     identifier = manager.launcher_session_id()
     if identifier is None:
@@ -276,7 +277,7 @@ async def _manager_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
         return
     if not isinstance(identifier, str) or not shared_roots.valid_session_id(identifier):
         raise ActionableError(
-            "MCPリクエストのthreadIdが不正",
+            Check.MISTAKE.explain("MCPリクエストのthreadIdが不正"),
             next_action="CodexのバージョンとMCPリクエストの会話IDを確認して再接続する",
         )
     if identifier == _default_manager().launcher_session_id():
@@ -380,7 +381,7 @@ async def send_to_user_preflight(
     del draft
     caller = runtime_environment.current()
     if (_UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment)) or not checked:
-        raise ValueError("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。")
+        raise ValueError(Check.MISTAKE.explain("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。"))
     return {"ready": ready}
 
 
@@ -406,11 +407,13 @@ async def send_to_user(
 ) -> dict[str, Any]:
     caller = runtime_environment.current()
     if _UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment):
-        raise ValueError("メイン専用ツール。結果本文は委譲元へ最終応答で返せ。")
+        raise ValueError(Check.OWNER.explain("メイン専用ツール。結果本文は委譲元へ最終応答で返せ。"))
     if (message is None) == (body_ref is None):
-        raise ValueError("messageとbody_refの一方だけを指定する。本文は表示していない。")
+        raise ValueError(Check.MISTAKE.explain("messageとbody_refの一方だけを指定する。本文は表示していない。"))
     if message is None:
-        raise ValueError("保存本文の事前検査を確認できない。送達のPreToolUseを有効にする。本文は表示していない。")
+        raise ValueError(
+            Check.MISTAKE.explain("保存本文の事前検査を確認できない。送達のPreToolUseを有効にする。本文は表示していない。")
+        )
     tool_use_id = _TOOL_USE_ID.get()
     claims, error = send_misdetection.parse(misdetection)
     session_id = _manager().launcher_session_id()
@@ -446,7 +449,7 @@ async def send_to_user(
             check=check,
         )
         raise ActionableError(
-            explanation + send_misdetection.retry_hint(check),
+            Check.MISTAKE.explain(explanation + send_misdetection.retry_hint(check)),
             next_action=action,
         )
     try:
@@ -549,14 +552,14 @@ async def permissions(
         raise ValueError("呼出元会話を解決できない")
     if action == "list":
         if any(value is not None for value in (request_id, source_session, scope)):
-            raise ValueError("listはaction以外の入力を受け取らない")
+            raise ValueError(Check.MISTAKE.explain("listはaction以外の入力を受け取らない"))
         return await run_file_operation(operation_permissions.permission_status, identifier)
     if not request_id:
-        raise ValueError("request_idが必要")
+        raise ValueError(Check.MISTAKE.explain("request_idが必要"))
     if action != "prepare" and scope is not None:
-        raise ValueError("scopeはprepareだけに指定する")
+        raise ValueError(Check.MISTAKE.explain("scopeはprepareだけに指定する"))
     if action != "adopt" and source_session is not None:
-        raise ValueError("source_sessionはadoptだけに指定する")
+        raise ValueError(Check.MISTAKE.explain("source_sessionはadoptだけに指定する"))
     if action == "get":
         return await run_file_operation(operation_permissions.permission_status, identifier, request_id=request_id)
     if action == "prepare":
@@ -569,14 +572,14 @@ async def permissions(
     elif action == "adopt":
         owned = await manager.list_sessions(include_terminated=True)
         if source_session is None or not any(child["session_id"] == source_session for child in owned["sessions"]):
-            raise ValueError("source_sessionが現在のManagerの所有する子ではない")
+            raise ValueError(Check.OWNER.explain("source_sessionが現在のManagerの所有する子ではない"))
         request = await run_file_operation(operation_permissions.adopt_request, identifier, source_session, request_id)
     elif action == "revoke":
         return await run_file_operation(operation_permissions.revoke_permission, identifier, request_id)
     else:
-        raise ValueError("actionはlist、get、prepare、adopt、revokeだけを指定する")
+        raise ValueError(Check.MISTAKE.explain("actionはlist、get、prepare、adopt、revokeだけを指定する"))
     if request is None:
-        raise ValueError("要求が存在しないか、指定した範囲で準備・引き継ぎできない")
+        raise ValueError(Check.OWNER.explain("要求が存在しないか、指定した範囲で準備・引き継ぎできない"))
     display = request_display(request)
     status = await run_file_operation(operation_permissions.permission_status, identifier, request_id=request["request_id"])
     if status["legacy_answers"]:
@@ -613,7 +616,7 @@ async def apply_runtime_changes(
     targets: Annotated[list[str], Field(min_length=1, description="pluginsとagents_serverから重複せず指定")],
 ) -> dict[str, Any]:
     if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server"}:
-        raise ValueError("targetsはpluginsとagents_serverから重複せず指定する")
+        raise ValueError(Check.MISTAKE.explain("targetsはpluginsとagents_serverから重複せず指定する"))
     return await _ui_request("apply_runtime_changes", {"targets": targets})
 
 

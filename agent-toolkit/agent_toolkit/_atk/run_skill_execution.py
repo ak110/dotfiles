@@ -47,6 +47,7 @@ from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import run_skill_batch
 lazy from agent_toolkit._atk import run_skill_batch_observation as _batch_observation
 lazy from agent_toolkit._atk import run_skill_state as _run_state
@@ -158,7 +159,7 @@ def run_locked(
     resume_cli = record is not None and (not record.launch_deferred or record.session_id is not None)
     notes: pathlib.Path | None = getattr(args, "isolated_private_notes", None)
     if record is not None and record.isolated_private_notes != notes:
-        raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
+        raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
     remaining = float(args.timeout)
     scope = skill_modes.invocation_scope(args.skill, args.args)
     requires_weekly_result = scope in weekly_work.REQUIRED_RESULT_SCOPES
@@ -360,14 +361,14 @@ def run_locked(
         if notes is not None:
             run_skill_isolation.validate_queue(notes)
             if record is not None and _run_state.load(run_id).isolated_private_notes != notes:
-                raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
+                raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
         try:
             if orchestrator == "claude" and connection is not None:
                 connection = _connection.apply_current_settings(connection, role="orchestrate", env=env, cli=True)
             elif orchestrator == "codex" and codex_connection.outside_order(
                 provider, "orchestrate", subscription_provider=codex_connection.subscription_provider_for(provider)
             ):
-                raise ValueError(config_resolution.ALLOCATION_DENIAL)
+                raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
         except ValueError as error:
             args.batch_failure = f"connection-{orchestrator}: {error}"
             log_line(log, f"終了状態: {orchestrator}の接続を使えないため起動しなかった（{error}）")
@@ -446,6 +447,7 @@ def run_locked(
                 _outcome.report_failure(
                     f"{orchestrator}を従量課金で起動しない: {error}",
                     next_action="利用枠の画面で週予算と今週の使用額を確認し、他の許可された接続で再実行する",
+                    check=Check.AUTHORITY,
                 )
                 return 1
             launched: list[bool] = []
@@ -550,7 +552,7 @@ def run_locked(
         if notes is not None:
             record = _run_state.load(run_id)
             if record.isolated_private_notes != notes:
-                raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
+                raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
         alternatives = (
             tuple(
                 item

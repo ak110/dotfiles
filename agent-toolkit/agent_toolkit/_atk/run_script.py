@@ -10,6 +10,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import background_priority
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATHS = {
@@ -113,7 +114,7 @@ def registered_script_path(script_name: str) -> pathlib.Path:
         relative = SCRIPT_PATHS[script_name]
     except KeyError as exc:
         raise _next_action.ActionableError(
-            f"未登録のscriptです: {script_name}",
+            Check.MISTAKE.explain(f"未登録のscriptです: {script_name}"),
             next_action=f"登録済みscriptから選び直す: {', '.join(sorted(SCRIPT_PATHS))}",
         ) from exc
     target = (PLUGIN_ROOT / relative).resolve()

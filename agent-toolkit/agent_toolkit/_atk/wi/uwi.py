@@ -38,6 +38,7 @@ from agent_toolkit._atk.wi.uwi_body import (
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import operation_approvals
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 
 __all__ = [
     "ANSWER_HEADING",
@@ -62,7 +63,10 @@ def _resolve_active_entry(
 ) -> pathlib.Path:
     closed = (WI_STATE_ADOPTED, WI_STATE_REJECTED) if include_closed else ()
     if state is not None and state not in (*WI_PROCESSABLE_STATES, WI_STATE_HOLD, *closed):
-        raise WebInputError(f"stateが不正です: {state}", next_action="stateはinbox、processingまたはholdで指定してください")
+        raise WebInputError(
+            Check.MISTAKE.explain(f"stateが不正です: {state}"),
+            next_action="stateはinbox、processingまたはholdで指定してください",
+        )
     normalized = _wi_filenames.validate_filename(filename, private_notes).name
     states = (state,) if state else (*_ANSWER_TARGET_STATES, *closed)
     dated = unique_dated_entry_path(private_notes, normalized)
@@ -77,7 +81,7 @@ def require_uwi_entry(path: pathlib.Path, text: str) -> None:
     entry_type = _wi_entries.entry_type_of(path, text)
     if entry_type != WI_TYPE_UWI:
         raise WebInputError(
-            f"回答はUWIのエントリにのみ適用できます（type={entry_type}）: {path.name}",
+            Check.MISTAKE.explain(f"回答はUWIのエントリにのみ適用できます（type={entry_type}）: {path.name}"),
             next_action="`atk wi list --type=uwi`で回答対象のUWIを確認し、そのファイル名を指定し直す",
         )
 
@@ -93,7 +97,9 @@ def _answer_noninteractive(private_notes: pathlib.Path, *, filename: str, answer
     """
     if ANSWER_MARKER in answer:
         _outcome.report_failure(
-            f"回答本文に回答欄マーカーを含められない: {filename}", next_action="マーカーを除いた本文だけを渡す"
+            f"回答本文に回答欄マーカーを含められない: {filename}",
+            next_action="マーカーを除いた本文だけを渡す",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     try:
@@ -102,6 +108,7 @@ def _answer_noninteractive(private_notes: pathlib.Path, *, filename: str, answer
         _outcome.report_failure(
             f"{'・'.join(_ANSWER_TARGET_STATES)}のいずれにも存在しない: {filename}",
             next_action="実在するファイル名を指定し直す",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     except WebInputError as error:
@@ -132,7 +139,7 @@ def answer_uwi(
     pyfltr: allow-comment
     """
     if not answer.strip() and not allow_clear:
-        raise WebInputError("回答本文が空です", next_action="回答を記入して再実行する")
+        raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
     with storage.mutation(private_notes) as mutation:
         try:
             path = _resolve_active_entry(private_notes, filename, state, include_closed=True)
@@ -152,10 +159,12 @@ def answer_uwi(
         if _wi_entries.entry_state_of(path, text) not in _ANSWER_TARGET_STATES:
             raise FileNotFoundError(filename)
         if not answer.strip() and not _wi_uwi_scan.is_uwi_answered(text):
-            raise WebInputError("削除できる回答がありません", next_action="現在の回答を確認してから再実行する")
+            raise WebInputError(
+                Check.MISTAKE.explain("削除できる回答がありません"), next_action="現在の回答を確認してから再実行する"
+            )
         if ANSWER_MARKER not in text:
             raise WebInputError(
-                f"回答欄マーカーがありません: {path.name}",
+                Check.MISTAKE.explain(f"回答欄マーカーがありません: {path.name}"),
                 next_action=recover_from_failure(
                     component="UWIの回答反映",
                     evidence="保存原本",
@@ -225,7 +234,7 @@ def _post_user_answer(
     if edit_latest and editable is not None:
         if not answer.strip():
             if not allow_clear:
-                raise WebInputError("回答本文が空です", next_action="回答を記入して再実行する")
+                raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
             posts.pop()
         elif answer.strip("\n") == editable.body:
             return False
@@ -233,7 +242,7 @@ def _post_user_answer(
             posts[-1] = _uwi_thread.user_post(answer)
     elif not answer.strip():
         raise WebInputError(
-            "取り消せる回答がありません",
+            Check.MISTAKE.explain("取り消せる回答がありません"),
             next_action="閉じたUWIとエージェントの投稿の後の訂正は、新しい返信として書く",
         )
     else:
@@ -312,6 +321,7 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _outcome.report_failure(
             "UWIの回答はユーザーだけが書き込む。エージェント環境から起動したatkでは回答できない",
             next_action="ユーザーへ回答を依頼する",
+            check=Check.AUTHORITY,
         )
         sys.exit(1)
     filename = getattr(args, "filename", None)
@@ -323,6 +333,7 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _outcome.report_failure(
             "ファイル名と回答本文の一方だけが指定された",
             next_action="非対話で回答する場合はファイル名と回答本文の両方を指定する",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     editor = os.environ.get("EDITOR")

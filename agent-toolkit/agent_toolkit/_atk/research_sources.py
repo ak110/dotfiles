@@ -33,6 +33,7 @@ from agent_toolkit._atk.wi import layout, sync
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common import display_time, env_values, network_failures, network_retry, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 
 X_API_BASE = "https://api.x.com/2"
@@ -199,14 +200,16 @@ def load_state() -> dict[str, Any]:
 def mark_read(slot: str, sources: tuple[str, ...]) -> list[str]:
     pending = _read(pending_path())
     if pending.get("slot") != slot:
-        raise ValueError(f"回 {slot} の取得結果が無い。先に `atk run-script research-sources` を実行する")
+        raise ValueError(
+            Check.MISTAKE.explain(f"回 {slot} の取得結果が無い。先に `atk run-script research-sources` を実行する")
+        )
     review_positions = {
         **dict.fromkeys(pending.get("model_sources", []), pending["collected_at"]),
         **pending.get("release_positions", {}),
     }
     unknown = [source for source in sources if source not in review_positions]
     if unknown:
-        raise ValueError(f"読取を記録できない情報源: {', '.join(unknown)}")
+        raise ValueError(Check.MISTAKE.explain(f"読取を記録できない情報源: {', '.join(unknown)}"))
     pending["positions"] = {**pending.get("positions", {}), **{source: review_positions[source] for source in sources}}
     session_review.write(pending_path(), pending)
     return list(sources)

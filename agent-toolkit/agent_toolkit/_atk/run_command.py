@@ -23,6 +23,7 @@ from agent_toolkit._atk.verification_inputs import verification_input_attributes
 from agent_toolkit._common import delegated_session, process_tree, short_pytest, slot_wait_notice
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.inherited_venv import strip_distribution_pythonpath, strip_inherited_venv
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 _EXIT_TIMEOUT = 124
@@ -824,9 +825,9 @@ def main() -> int:
     args = parser.parse_args()
     argv = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not argv or not 0 < args.timeout <= sys.float_info.max:
-        parser.error("時間上限は正の有限の秒数とし、-- の後に実行するargvを指定する")
+        parser.error(Check.MISTAKE.explain("時間上限は正の有限の秒数とし、-- の後に実行するargvを指定する"))
     if args.slot_wait_timeout is not None and not 0 <= args.slot_wait_timeout <= sys.float_info.max:
-        parser.error("実行枠の待ちの上限は0以上の有限の秒数で指定する")
+        parser.error(Check.MISTAKE.explain("実行枠の待ちの上限は0以上の有限の秒数で指定する"))
     cwd = pathlib.Path.cwd()
     needs_slot = not is_git_diff_check(argv)
     if needs_slot and args.reuse is not None:

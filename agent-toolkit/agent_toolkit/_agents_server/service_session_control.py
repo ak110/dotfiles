@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# 分割前と同じサービス内の所有状態を、このmixinと実体の間で共有する。
 import asyncio
 import contextlib
 import dataclasses
@@ -29,6 +28,9 @@ from agent_toolkit._agents_server.service_session_move import _caller_payload, _
 from agent_toolkit._agents_server.shared_layout import valid_session_id
 from agent_toolkit._common import connection_limit, registry_forwarding, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
+
+# 分割前と同じサービス内の所有状態を、このmixinと実体の間で共有する。
+from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -319,7 +321,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 previous = await self._read_owned_handoff(owners, predecessor)
                 if previous is None or previous["state"] != "started" or previous["result"]["session_id"] != identifier:
                     raise ActionableError(
-                        "引き継ぎ起動が確定していないため、追送は未配送です",
+                        Check.OWNER.explain("引き継ぎ起動が確定していないため、追送は未配送です"),
                         next_action="前任を起動した会話からstart_statusで同じ要求を照会する",
                     )
             if (current is None or current.status not in {"starting", "running"}) and (
@@ -327,7 +329,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             ) is not None:
                 request_id = self.start_requests.handoff_id(identifier, outgoing.get("attempt", 1))
                 raise ActionableError(
-                    f"前任 {identifier} への追送は未配送です。start_statusのrequest_id: {request_id}",
+                    Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。start_statusのrequest_id: {request_id}"),
                     next_action=f"request_id={request_id} をstart_statusで照会する",
                 )
         except ActionableError:
@@ -402,7 +404,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                         )
                         if not collected and (stopped is None or not stopped.result_delivered):
                             raise ActionableError(
-                                "実行中または終了結果が未回収のため、資源を破棄していません",
+                                Check.OWNER.explain("実行中または終了結果が未回収のため、資源を破棄していません"),
                                 next_action="showで状態を確認し、終了結果をatk agents waitで受け取る",
                             )
                 if transfer is None:
@@ -466,7 +468,9 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                     or identifier is not None
                     and not isinstance(identifier, str)
                 ):
-                    raise ActionableError("識別子は文字列で渡す必要があります", next_action="会話IDとsession_idを確認する")
+                    raise ActionableError(
+                        Check.MISTAKE.explain("識別子は文字列で渡す必要があります"), next_action="会話IDとsession_idを確認する"
+                    )
                 value = await self._handoff_sessions(
                     successor, manager, predecessor=predecessor, identifier=identifier, inspect=params.name == "list"
                 )
@@ -493,7 +497,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                     await stack.enter_async_context(lock)
                 except OSError as error:
                     raise ActionableError(
-                        f"先行の操作を待機中または所有の確認ができません: {error}",
+                        Check.OWNER.explain(f"先行の操作を待機中または所有の確認ができません: {error}"),
                         next_action="showでsessionと処理中の操作を確認し、先行処理の後に再実行する",
                     ) from error
                 transfer = await run_file_operation(ownership.lookup, identifier, root)
@@ -597,7 +601,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             raise ActionableError(f"{error} 要求は未配送です。", next_action=error.next_action)
         if os.name == "nt" and resolution.state is session_registry.Resolution.RUNNING:
             raise ActionableError(
-                f"session {identifier}の所有世代は現在の管理サービスの名前空間にありません",
+                Check.OWNER.explain(f"session {identifier}の所有世代は現在の管理サービスの名前空間にありません"),
                 next_action=(
                     "元のセッションと同じ昇格状態で動くホストから、MCPの`show`を実行してください。"
                     "所有状況を確認するまでは、同じ送信や停止を繰り返さないでください。"

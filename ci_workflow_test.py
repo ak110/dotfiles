@@ -68,9 +68,14 @@ def test_statusline_version_develop_push_reaches_version_check(
 ) -> None:
     checkout, current_sha = _create_statusline_repository(tmp_path, statusline_changed=statusline_changed)
 
-    scripts = checkout / "scripts"
-    scripts.mkdir()
-    (scripts / "check_statusline_version.py").write_bytes((REPO_ROOT / "scripts" / "check_statusline_version.py").read_bytes())
+    for source in (
+        "scripts/check_statusline_version.py",
+        "scripts/check_rejection.py",
+        "agent-toolkit/agent_toolkit/_common/rejection.py",
+    ):
+        target = checkout / source
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((REPO_ROOT / source).read_bytes())
     step = next(
         step
         for step in expanded_workflow_steps(_statusline_job(workflow_data))

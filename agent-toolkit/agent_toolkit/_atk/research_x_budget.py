@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._atk import weekly_schedule
 from agent_toolkit._common import private_directory
+from agent_toolkit._common.rejection import Check
 
 _RESUME = (
     "週次調査の設定担当がDeveloper Consoleの現行請求周期・上限・累計消費と"
@@ -42,7 +43,7 @@ def _transaction(path: Path, *, mode: str = "rw") -> Generator[sqlite3.Connectio
 def _time(value: str) -> float:
     result = datetime.datetime.fromisoformat(value)
     if result.tzinfo is None:
-        raise ValueError("時差を指定する")
+        raise ValueError(Check.MISTAKE.explain("時差を指定する"))
     return result.timestamp()
 
 
@@ -97,7 +98,7 @@ def preview(path: Path, values: dict[str, Any], token: str, *, now: datetime.dat
 
 def install(path: Path, values: dict[str, Any], token: str, *, now: datetime.datetime, expected: int | None = None) -> int:
     if expected is not None and preview(path, values, token, now=now).remaining != expected:
-        raise BudgetError(_BALANCE_CHANGED)
+        raise BudgetError(Check.AUTHORITY.explain(_BALANCE_CHANGED))
     return _configure(path, values, token, now=now, preview=False, expected=expected).remaining
 
 
@@ -130,13 +131,13 @@ def _configure(
         if prior_slot is not None and weekly_schedule.parse_slot_id(prior_slot)[0] != "research":
             raise ValueError
     except (KeyError, TypeError, ValueError) as error:
-        raise BudgetError(f"週次Xの登録値が不足または不正。{_RESUME}") from error
+        raise BudgetError(Check.AUTHORITY.explain(f"週次Xの登録値が不足または不正。{_RESUME}")) from error
     accounted_weekly = spent + unconfirmed
     accounted_billing = billing_spent + unconfirmed
     try:
         with _approval_db(path, preview=preview) as db:
             if db is not None and db.execute("SELECT 1 FROM used_approvals WHERE approval_id = ?", (approval_id,)).fetchone():
-                raise BudgetError("同じ承認の枠は上書きできない。残額が足りなければ次の承認を待つ")
+                raise BudgetError(Check.AUTHORITY.explain("同じ承認の枠は上書きできない。残額が足りなければ次の承認を待つ"))
             previous = None
             if db is not None:
                 previous = db.execute(
@@ -145,20 +146,28 @@ def _configure(
             if previous is not None:
                 old_start, old_end, old_expires, old_weekly, old_billing = previous
                 if now.timestamp() < old_expires:
-                    raise BudgetError("有効な週次Xの枠が残っている。既存枠の期限が過ぎてから新しい承認を登録する")
+                    raise BudgetError(
+                        Check.AUTHORITY.explain("有効な週次Xの枠が残っている。既存枠の期限が過ぎてから新しい承認を登録する")
+                    )
                 if (start, end) == (old_start, old_end):
                     accounted_weekly = max(accounted_weekly, old_weekly)
                     accounted_billing = max(accounted_billing, old_billing)
                 elif start < old_end:
-                    raise BudgetError("請求周期が以前の登録と重なる。Developer Consoleで開始・終了を確かめ直す")
+                    raise BudgetError(
+                        Check.AUTHORITY.explain("請求周期が以前の登録と重なる。Developer Consoleで開始・終了を確かめ直す")
+                    )
             remaining = min(cap - accounted_weekly, billing_cap - accounted_billing)
             if remaining <= 0:
-                raise BudgetError("週次Xに追加で使える残額がない。請求と承認の範囲を確かめ、残額がなければ次の承認を待つ")
+                raise BudgetError(
+                    Check.AUTHORITY.explain(
+                        "週次Xに追加で使える残額がない。請求と承認の範囲を確かめ、残額がなければ次の承認を待つ"
+                    )
+                )
             balance = Balance(remaining, previous is not None)
             if preview or db is None:
                 return balance
             if expected is not None and expected != remaining:
-                raise BudgetError(_BALANCE_CHANGED)
+                raise BudgetError(Check.AUTHORITY.explain(_BALANCE_CHANGED))
             db.execute(
                 "INSERT OR REPLACE INTO approval VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -200,7 +209,7 @@ def _request(url: str) -> tuple[str, bool, int]:
                 and int(limit) <= 100
             ):
                 return parsed.path + "?" + query.get("query", [""])[0], False, int(limit)
-    raise BudgetError("週次Xの送信先か最大費用を確認できない。有料送信は行わない")
+    raise BudgetError(Check.AUTHORITY.explain("週次Xの送信先か最大費用を確認できない。有料送信は行わない"))
 
 
 class Approval:
@@ -212,9 +221,9 @@ class Approval:
     def _current(self, db: sqlite3.Connection) -> tuple[int, int, int]:
         row = db.execute("SELECT host, key_hash, expires, remaining, post_price, user_price FROM approval").fetchone()
         if row is None or row[:2] != (self._host, self._key_hash) or self._clock().timestamp() >= row[2]:
-            raise BudgetError(f"週次Xの有効な承認・担当ホスト・認証の組を確認できない。{_RESUME}")
+            raise BudgetError(Check.AUTHORITY.explain(f"週次Xの有効な承認・担当ホスト・認証の組を確認できない。{_RESUME}"))
         if db.execute("SELECT 1 FROM uncertain WHERE slot = ? AND source = ?", (self._slot, _WHOLE_SLOT)).fetchone():
-            raise BudgetError("移行時に課金の有無が不明だった回のため、週次Xを自動再送しない")
+            raise BudgetError(Check.AUTHORITY.explain("移行時に課金の有無が不明だった回のため、週次Xを自動再送しない"))
         return row[3], row[4], row[5]
 
     def require_current(self) -> None:
@@ -222,7 +231,7 @@ class Approval:
             with _transaction(self._path) as db:
                 self._current(db)
         except sqlite3.Error as error:
-            raise BudgetError(f"週次Xの承認残額を確認できない。{_RESUME}") from error
+            raise BudgetError(Check.AUTHORITY.explain(f"週次Xの承認残額を確認できない。{_RESUME}")) from error
 
     def reserve(self, url: str) -> str:
         source, user_lookup, count = _request(url)
@@ -231,10 +240,14 @@ class Approval:
             with _transaction(self._path) as db:
                 remaining, post_price, user_price = self._current(db)
                 if db.execute("SELECT 1 FROM uncertain WHERE slot = ? AND source = ?", (self._slot, source)).fetchone():
-                    raise BudgetError("同じ回に課金の有無が不明な送信があるため、週次Xを自動再送しない")
+                    raise BudgetError(
+                        Check.AUTHORITY.explain("同じ回に課金の有無が不明な送信があるため、週次Xを自動再送しない")
+                    )
                 maximum = count * (user_price if user_lookup else post_price)
                 if maximum > remaining:
-                    raise BudgetError("週次Xの承認残額では今回の最大費用を確保できない。有料送信は行わない")
+                    raise BudgetError(
+                        Check.AUTHORITY.explain("週次Xの承認残額では今回の最大費用を確保できない。有料送信は行わない")
+                    )
                 db.execute(
                     "UPDATE approval SET remaining = remaining - ?, accounted_weekly = accounted_weekly + ?, "
                     "accounted_billing = accounted_billing + ? WHERE id = 1",
@@ -242,7 +255,7 @@ class Approval:
                 )
                 db.execute("INSERT INTO uncertain VALUES (?, ?)", (self._slot, source))
         except sqlite3.Error as error:
-            raise BudgetError(f"週次Xの承認残額を確保できない。{_RESUME}") from error
+            raise BudgetError(Check.AUTHORITY.explain(f"週次Xの承認残額を確保できない。{_RESUME}")) from error
         return source
 
     def received(self, source: str) -> None:

@@ -9,6 +9,7 @@ from typing import cast
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import config_shared_migration
 from agent_toolkit._atk.config_resolution import current_account, legacy_account_settings
+from agent_toolkit._common.rejection import Check
 
 
 def account_target(account: str, key: str) -> str:
@@ -16,18 +17,22 @@ def account_target(account: str, key: str) -> str:
     engine = _config_settings.ACCOUNT_SETTING_ENGINE.get(key)
     if engine is None:
         allowed = ", ".join(_config_settings.ACCOUNT_SETTING_ENGINE)
-        raise ValueError(f"アカウントごとに値を持てないキーである: {key}（{allowed}だけを指定できる）")
+        raise ValueError(Check.MISTAKE.explain(f"アカウントごとに値を持てないキーである: {key}（{allowed}だけを指定できる）"))
     if account == "current":
         identifier = current_account(engine)
         if identifier is None:
             raise ValueError(
-                f"このホストの{engine}のアカウントを観測していない。`atk config usage --refresh`で取得してから指定する"
+                Check.MISTAKE.explain(
+                    f"このホストの{engine}のアカウントを観測していない。`atk config usage --refresh`で取得してから指定する"
+                )
             )
         return identifier
     parsed = _config_settings.account_identifier(engine, account.partition(":")[2])
     if account.partition(":")[0] != engine or parsed != account:
         raise ValueError(
-            f"{key}は{engine}のアカウントの設定である。`--account {engine}:<識別子>`か`--account current`で指定する"
+            Check.MISTAKE.explain(
+                f"{key}は{engine}のアカウントの設定である。`--account {engine}:<識別子>`か`--account current`で指定する"
+            )
         )
     return account
 

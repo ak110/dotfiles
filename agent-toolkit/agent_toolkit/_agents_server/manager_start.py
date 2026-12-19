@@ -86,6 +86,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.plugin_roots import PluginRootError
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 lazy from agent_toolkit._agents_server.codex_start import CodexQuotaUnavailable
 
@@ -574,7 +575,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         engine, model, effort = candidate
                         backend_type = backends.backend_class(engine)
                         if backend_type is None:
-                            raise ActionableError(f"unsupported engine: {engine}", next_action=MODEL_TYPE_NEXT_ACTION)
+                            raise ActionableError(
+                                Check.MISTAKE.explain(f"unsupported engine: {engine}"), next_action=MODEL_TYPE_NEXT_ACTION
+                            )
                         validate_model_effort(model, effort)
 
                         try:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from agent_toolkit._common import response_language_check as _response_language_check
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks.pretooluse.content_checks import _warn_mojibake
 from agent_toolkit._hooks.pretooluse.decision import Decision
 from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
@@ -51,7 +52,7 @@ def _confirmation_block(questions: object) -> str | None:
     ]
     if not missing:
         return None
-    return _block_notice(confirmation_without_subject(indexes=missing))
+    return _block_notice(confirmation_without_subject(indexes=missing), check=Check.MISTAKE)
 
 
 def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict) -> Decision:

@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import forge_cli as _forge_cli
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk import wait_ci_gitlab_diagnostics as _gitlab_diagnostics
@@ -291,7 +292,7 @@ def _validate_baseline_context(
     actual = (baseline.forge, baseline.repository, baseline.ref, baseline.source_ref, baseline.sha)
     expected = (forge, repository, ref, source_ref, sha)
     if actual != expected:
-        raise RunListError(f"baselineの対象が不一致: baseline={actual!r}, requested={expected!r}")
+        raise RunListError(Check.MISTAKE.explain(f"baselineの対象が不一致: baseline={actual!r}, requested={expected!r}"))
 
 
 def _print(elapsed: float, msg: str) -> None:

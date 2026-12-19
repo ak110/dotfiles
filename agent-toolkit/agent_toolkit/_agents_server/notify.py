@@ -15,6 +15,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
 from agent_toolkit._common.next_action import report_failure
+from agent_toolkit._common.rejection import Check
 
 DELIVERY_ELEMENT = AUTO_INSERTED_ELEMENT
 
@@ -27,7 +28,7 @@ def send_notification(
 ) -> int:
     if not body.strip():
         report_failure(
-            "通知本文は空文字列または空白だけにできません",
+            Check.MISTAKE.explain("通知本文は空文字列または空白だけにできません"),
             next_action="空でない本文を`--body`か`--body-file`で渡して再実行してください",
         )
         return 5

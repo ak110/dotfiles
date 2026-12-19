@@ -56,6 +56,7 @@ from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import run_skill_state as _run_state
 
@@ -147,13 +148,13 @@ def dispatch(args: argparse.Namespace) -> int:
                 getattr(args, name, None) is not None
                 for name in ("target_repo", "work_dir", "timeout", "isolated_private_notes")
             ) or (explicit_arguments and (args.args or None) != (record.input.arguments or None)):
-                raise ValueError("--resumeでは元の対象・cwd・時間予算・スキル引数・隔離先を変更できない")
+                raise ValueError(Check.MISTAKE.explain("--resumeでは元の対象・cwd・時間予算・スキル引数・隔離先を変更できない"))
             if (
                 args.skill is not None
                 and args.skill != saved_skill
                 and (explicit_arguments or not _is_entry_of(args.skill, saved_skill))
             ):
-                raise ValueError("--resumeのスキルが元の実行と一致しない")
+                raise ValueError(Check.MISTAKE.explain("--resumeのスキルが元の実行と一致しない"))
         except (OSError, ValueError) as error:
             _outcome.report_failure(
                 str(error), next_action="ログの実行識別子と保存した入力を確認し、--resume <RUN_ID>で再実行する"
@@ -179,7 +180,7 @@ def dispatch(args: argparse.Namespace) -> int:
             return run_skill_batch.dispatch(args, _dispatch_once)
         return _dispatch_once(args)
     if args.skill is None:
-        _outcome.report_failure("スキル名が必要", next_action="スキル名または--resume <RUN_ID>を指定する")
+        _outcome.report_failure("スキル名が必要", next_action="スキル名または--resume <RUN_ID>を指定する", check=Check.MISTAKE)
         return 2
     if getattr(args, "timeout", None) is None:
         args.timeout = DEFAULT_TIMEOUT_SECONDS
@@ -188,6 +189,7 @@ def dispatch(args: argparse.Namespace) -> int:
             _outcome.report_failure(
                 "振り返りbatch・週次実行は明示隔離に対応していない",
                 next_action="観測にはbatch・週次モードを使わないスキルを指定する",
+                check=Check.MISTAKE,
             )
             return 2
         from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415
@@ -385,6 +387,7 @@ def _dispatch_with_log(
             _outcome.report_failure(
                 f"同じ対象リポジトリと同じスキルの実行が進行中のため起動しなかった（ログ: {log_path}）",
                 next_action=next_action,
+                check=Check.OWNER,
             )
             return CONCURRENT_EXIT_CODE
         with _console_title.console_title(_TITLE):
@@ -516,7 +519,7 @@ def _wait_session(
                         residual = _stop_executor(process, executor)
                         if residual:
                             raise ActionableError(
-                                f"接続切替前に旧CLIの終了を確認できない: {residual}",
+                                Check.OWNER.explain(f"接続切替前に旧CLIの終了を確認できない: {residual}"),
                                 next_action="記録したPID世代の旧CLIの終了を確認して同じ実行を再開する",
                             ) from None
                         returncode = process.returncode or 1
@@ -570,7 +573,7 @@ def _wait_session(
                 notes = _private_notes.default_private_notes()
                 if isolated_private_notes is not None:
                     if _run_state.load(run_id).isolated_private_notes != isolated_private_notes:
-                        raise ValueError("観測用run-skillの実行記録が起動時の指定と一致しない")
+                        raise ValueError(Check.DATA.explain("観測用run-skillの実行記録が起動時の指定と一致しない"))
                     run_skill_isolation.validate_queue(isolated_private_notes)
                     notes = isolated_private_notes
                 saved = _wi_add.has_committed_run_report(notes, run_id=run_id, scope=scope)
@@ -587,6 +590,7 @@ def _wait_session(
                         "`agent-toolkit:report-to-user/SKILL.md`に従って保存する。"
                         "保存済みの場合はWI保存先でcommitを確認して次回の実行を待つ"
                     ),
+                    check=Check.MISTAKE,
                 )
                 return 1
             _outcome.report_success(f"スキルを実行した（ログ: {log_path}）")

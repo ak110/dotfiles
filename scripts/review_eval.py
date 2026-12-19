@@ -20,6 +20,7 @@ from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.wi import add_reports, headings, sync
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import related_wis, review_contract
 
 _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュー担当の返却した指摘を期待と照合して採点する。
@@ -171,6 +172,10 @@ class _ScoreResult(TypedDict):
     unclassified: list[_UnclassifiedRow]
 
 
+def _invalid_input(reason: str) -> ValueError:
+    return ValueError(Check.MISTAKE.explain(reason))
+
+
 def _expectations(items: list[dict[str, Any]]) -> tuple[_Expectation, ...]:
     return tuple(
         _Expectation(item["id"], item["description"], tuple(re.compile(value) for value in item["patterns"]), item.get("field"))
@@ -185,20 +190,20 @@ def load_cases(path: pathlib.Path | None = None) -> list[_Case]:
         cases = _parse_cases(data)
         for name in data.get("includes", []):
             if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_]+\.json", name):
-                raise ValueError(f"includesは同じディレクトリにある評価事例JSONのファイル名を指定する: {name!r}")
+                raise _invalid_input(f"includesは同じディレクトリにある評価事例JSONのファイル名を指定する: {name!r}")
             cases.extend(_parse_cases(json.loads(path.with_name(name).read_text(encoding="utf-8"))))
         for case in cases:
             if not isinstance(case.wi_revisions, dict) or any(
                 not isinstance(name, str) or not isinstance(revision, str) for name, revision in case.wi_revisions.items()
             ):
-                raise ValueError(f"{case.id}: wi_revisionsにはWI名と保存revisionの辞書が必要")
+                raise _invalid_input(f"{case.id}: wi_revisionsにはWI名と保存revisionの辞書が必要")
             if (
                 not isinstance(case.fixtures, dict)
                 or not set(case.fixtures) <= {"revision", "plan", "contract"}
                 or any(not isinstance(value, str) or not value for value in case.fixtures.values())
                 or (case.fixtures and "revision" not in case.fixtures)
             ):
-                raise ValueError(f"{case.id}: fixturesにはrevisionと、planかcontractの保存パスの辞書が必要")
+                raise _invalid_input(f"{case.id}: fixturesにはrevisionと、planかcontractの保存パスの辞書が必要")
             if case.material is not None:
                 missing = [
                     name
@@ -206,7 +211,7 @@ def load_cases(path: pathlib.Path | None = None) -> list[_Case]:
                     if not (case.material.root / name).is_file()
                 ]
                 if missing:
-                    raise ValueError(f"{case.id}: 合成素材{case.material.root}に{', '.join(missing)}が無い")
+                    raise _invalid_input(f"{case.id}: 合成素材{case.material.root}に{', '.join(missing)}が無い")
         _check_origins(cases)
     except (OSError, ValueError, KeyError, TypeError, re.error) as error:
         raise ActionableError(
@@ -216,7 +221,7 @@ def load_cases(path: pathlib.Path | None = None) -> list[_Case]:
     ids = [case.id for case in cases]
     duplicated = sorted({value for value in ids if ids.count(value) > 1})
     if duplicated:
-        raise ValueError(f"事例IDが重複している: {', '.join(duplicated)}（{path}）。重複したIDの片方を別のIDへ変える")
+        raise _invalid_input(f"事例IDが重複している: {', '.join(duplicated)}（{path}）。重複したIDの片方を別のIDへ変える")
     return cases
 
 
@@ -225,16 +230,16 @@ def _check_origins(cases: list[_Case]) -> None:
     for case in cases:
         origin = case.origin
         if not isinstance(origin, dict) or not set(origin) <= {"cases", "source"}:
-            raise ValueError(f"{case.id}: originにはcases（元事例IDの配列）かsource（原本の所在）だけを書く")
+            raise _invalid_input(f"{case.id}: originにはcases（元事例IDの配列）かsource（原本の所在）だけを書く")
         cited = origin.get("cases", [])
         if not isinstance(cited, list) or not all(isinstance(value, str) for value in cited):
-            raise ValueError(f"{case.id}: origin.casesには事例IDの配列が必要")
+            raise _invalid_input(f"{case.id}: origin.casesには事例IDの配列が必要")
         if unknown := sorted(set(cited) - ids):
-            raise ValueError(f"{case.id}: originの元事例が評価セットに無い: {', '.join(unknown)}")
+            raise _invalid_input(f"{case.id}: originの元事例が評価セットに無い: {', '.join(unknown)}")
         if "source" in origin and (not isinstance(origin["source"], str) or not origin["source"]):
-            raise ValueError(f"{case.id}: origin.sourceには原本の所在を文字列で書く")
+            raise _invalid_input(f"{case.id}: origin.sourceには原本の所在を文字列で書く")
         if case.material is not None and not origin:
-            raise ValueError(f"{case.id}: 合成素材の事例には元事例との対応（origin）が必要")
+            raise _invalid_input(f"{case.id}: 合成素材の事例には元事例との対応（origin）が必要")
 
 
 def _parse_cases(data: dict[str, Any]) -> list[_Case]:
@@ -246,7 +251,7 @@ def _parse_case(item: dict[str, Any]) -> _Case:
     if material is not None:
         saved = sorted({"repo", "plan", "revision", "wi_revisions", "fixtures"} & item.keys())
         if saved:
-            raise ValueError(f"{item['id']}: materialの事例は{', '.join(saved)}を持たない（入力は合成素材から作る）")
+            raise _invalid_input(f"{item['id']}: materialの事例は{', '.join(saved)}を持たない（入力は合成素材から作る）")
         material = _Material(material["name"], material["change"], material["plan"])
     return _Case(
         id=item["id"],
@@ -286,7 +291,7 @@ def _commit_range(commits_path: pathlib.Path) -> tuple[str, str]:
         for old, new in record.get("rewrite", {}).items():
             order = [new if value == old else value for value in order]
     if not order:
-        raise ValueError(
+        raise _invalid_input(
             f"commitの記録が無い: {commits_path}。計画の実装commitが記録された事例か、評価セットの`plan`の値を確かめる"
         )
     return f"{order[0]}^", order[-1]
@@ -355,7 +360,7 @@ def _cell(value: str) -> str:
 
 def _saved_text(notes: pathlib.Path, revision: str, path: str) -> str:
     if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
-        raise ValueError(f"保存revisionが不正: {revision!r}。評価セットのrevisionを完全なcommit OIDへ直す")
+        raise _invalid_input(f"保存revisionが不正: {revision!r}。評価セットのrevisionを完全なcommit OIDへ直す")
     try:
         _git(notes, "rev-parse", "--verify", f"{revision}^{{commit}}")
 
@@ -376,7 +381,7 @@ def _saved_wis(case: _Case, notes: pathlib.Path, names: set[str]) -> dict[str, s
     for name in sorted(names):
         revision = case.wi_revisions.get(name, case.revision)
         if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
-            raise ValueError(f"{name}: 保存revisionが不正。評価セットのwi_revisionsを完全なcommit OIDへ直す")
+            raise _invalid_input(f"{name}: 保存revisionが不正。評価セットのwi_revisionsを完全なcommit OIDへ直す")
         if revision not in trees:
             try:
                 trees[revision] = _git(notes, "ls-tree", "-r", "--name-only", revision).splitlines()
@@ -391,7 +396,7 @@ def _saved_wis(case: _Case, notes: pathlib.Path, names: set[str]) -> dict[str, s
         paths = trees[revision]
         candidates = [path for path in paths if pathlib.PurePosixPath(path).name == name]
         if len(candidates) != 1:
-            raise ValueError(f"{revision}: {name}の保存版が一意でない（{len(candidates)}件）。評価セットのrevisionを直す")
+            raise _invalid_input(f"{revision}: {name}の保存版が一意でない（{len(candidates)}件）。評価セットのrevisionを直す")
         texts[name] = _saved_text(notes, revision, candidates[0])
     return texts
 
@@ -409,11 +414,11 @@ def store(
     AWIと計画の本文を含むため、公開リポジトリには置かない。保持期限のある一時領域にも置かない。
     """
     if case.material is not None:
-        raise ValueError(
+        raise _invalid_input(
             f"{case.id}は合成素材の事例で、保存版を使わない。計画は{case.material.root / case.material.plan}を直接直す"
         )
     if plan is None and contract is None:
-        raise ValueError("--planか--contractの少なくとも一方を指定する")
+        raise _invalid_input("--planか--contractの少なくとも一方を指定する")
     saved: dict[str, str] = {}
     with sync.repo_lock(private_notes):
         sync.ensure_mutation_allowed(private_notes)
@@ -443,13 +448,13 @@ class _Inputs:
 
 def _new_case_dir(case_dir: pathlib.Path) -> None:
     if case_dir.exists():
-        raise FileExistsError(f"出力先が既にある: {case_dir}。別の--outを指定するか、前回の準備を回収する")
+        raise FileExistsError(Check.DATA.explain(f"出力先が既にある: {case_dir}。別の--outを指定するか、前回の準備を回収する"))
     case_dir.mkdir(parents=True)
 
 
 def _saved_inputs(case: _Case, case_dir: pathlib.Path, repos: dict[str, pathlib.Path], private_notes: pathlib.Path) -> _Inputs:
     if case.repo not in repos:
-        raise ValueError(f"対象リポジトリの所在が無い: {case.repo}。--repo {case.repo}=<絶対パス>を指定して再実行する")
+        raise _invalid_input(f"対象リポジトリの所在が無い: {case.repo}。--repo {case.repo}=<絶対パス>を指定して再実行する")
     repo = repos[case.repo]
     plan_text = _saved_text(private_notes, case.revision, f"{case.plan}.md")
     if "plan" in case.fixtures:
@@ -481,7 +486,7 @@ def _material_inputs(case: _Case, material: _Material, case_dir: pathlib.Path) -
     plan_text = plan_path.read_bytes().decode("utf-8")
     names = related_wis.plan_related_wis(plan_text, plan_path) if case.extra_params is None else set()
     if missing := sorted(name for name in names if not (material.root / name).is_file()):
-        raise ValueError(f"合成素材{material.root}に計画の関連WIの原本が無い: {', '.join(missing)}。原本を素材へ置く")
+        raise _invalid_input(f"合成素材{material.root}に計画の関連WIの原本が無い: {', '.join(missing)}。原本を素材へ置く")
     texts = {name: (material.root / name).read_bytes().decode("utf-8") for name in sorted(names)}
     _new_case_dir(case_dir)
     repo = case_dir / "repository"
@@ -503,7 +508,7 @@ def _prepare_recheck(case: _Case, case_dir: pathlib.Path, params: dict[str, str]
     if case.recheck is None:
         return None
     if case.material is None or case.role != "wi-draft-review" or params.get("確認段階") != "方針":
-        raise ValueError(f"{case.id}: recheckは合成素材による方針の再判定に指定する")
+        raise _invalid_input(f"{case.id}: recheckは合成素材による方針の再判定に指定する")
     previous = case_dir / "previous.md"
     responses = case_dir / "responses.md"
     revised = case_dir / "revised.md"
@@ -535,7 +540,7 @@ def _prepare_draft_opening(case_dir: pathlib.Path, params: dict[str, str]) -> No
         path = pathlib.Path(params[name])
         try:
             if not path.is_absolute():
-                raise ValueError("絶対パスで指定する")
+                raise _invalid_input("絶対パスで指定する")
             content = path.read_bytes().decode("utf-8")
             if name == "原稿":
                 draft = path.resolve(strict=True)
@@ -589,7 +594,7 @@ def _prepare_case(
         missing = [name for name in _DRAFT_BODY_INPUTS if not declared.get(name)]
         if missing:
             raise ActionableError(
-                f"本文評価に必要な入力がない: {case.id}: {', '.join(missing)}",
+                Check.MISTAKE.explain(f"本文評価に必要な入力がない: {case.id}: {', '.join(missing)}"),
                 next_action="事例のextra_paramsへ不足した資料のパスを指定し、prepareをやり直す",
             )
     inputs = (
@@ -605,7 +610,7 @@ def _prepare_case(
         plan_text, replaced = _TARGET_REPOSITORY_LINE.subn(lambda match: f"{match[1]}`{worktree}`", plan_text)
         if replaced != 1:
             raise ActionableError(
-                f"評価用の計画に計画メタ情報の対象リポジトリの行が1件無い: {case.id}（{replaced}件）",
+                Check.MISTAKE.explain(f"評価用の計画に計画メタ情報の対象リポジトリの行が1件無い: {case.id}（{replaced}件）"),
                 next_action=inputs.retarget_repair,
             )
     plan.write_bytes(plan_text.encode("utf-8"))
@@ -657,7 +662,7 @@ def _prepare_case(
                 original_paths={name: pathlib.Path(path) for name, path in originals.items()},
             )
         except ValueError as error:
-            raise ActionableError(f"条件表が不完全: {case.id}: {error}", next_action=repair) from error
+            raise ActionableError(Check.MISTAKE.explain(f"条件表が不完全: {case.id}: {error}"), next_action=repair) from error
         if deliver:
             contract = case_dir / "review-contract.md"
             contract.write_text(contract_text, encoding="utf-8")
@@ -730,27 +735,27 @@ def _draft_findings(path: pathlib.Path) -> tuple[list[str], dict[str, str]]:
         elif line.strip():
             key, separator, value = line.partition(":")
             if not separator or key in fields:
-                raise ValueError(f"投入前レビューの返却形式が不正: {path}")
+                raise _invalid_input(f"投入前レビューの返却形式が不正: {path}")
             fields[key] = value.strip()
             active = key == "指摘"
     required = {"判定", "確認段階", "対象資料", "未解決指摘", "指摘", "確認した要求と根拠"}
     if fields.get("確認段階") == "本文":
         required |= {"ユーザー向け部分の確認", "読者別探索"}
     if not required <= fields.keys() or any(not fields[key] for key in required - {"指摘"}):
-        raise ValueError(f"投入前レビューの必要欄が不足: {path}")
+        raise _invalid_input(f"投入前レビューの必要欄が不足: {path}")
     if fields["確認段階"] not in launch_requests_materials.WI_DRAFT_REVIEW_STAGE_MATERIALS:
-        raise ValueError(f"投入前レビューの確認段階が不正: {path}")
+        raise _invalid_input(f"投入前レビューの確認段階が不正: {path}")
     if not findings or any(not item.strip() for item in findings):
-        raise ValueError(f"投入前レビューの指摘欄が空: {path}")
+        raise _invalid_input(f"投入前レビューの指摘欄が空: {path}")
     if len(findings) == 1 and re.fullmatch(r"なし(?:（[^\n]*）)?", findings[0]):
         findings = []
     elif any(item.startswith("なし") for item in findings):
-        raise ValueError(f"投入前レビューの指摘が不正: {path}")
+        raise _invalid_input(f"投入前レビューの指摘が不正: {path}")
     count = re.fullmatch(r"(\d+)(?:件)?", fields["未解決指摘"])
     if count is None or int(count[1]) != len(findings):
-        raise ValueError(f"投入前レビューの指摘件数が不一致: {path}")
+        raise _invalid_input(f"投入前レビューの指摘件数が不一致: {path}")
     if fields["判定"] != ("修正要" if findings else "合格"):
-        raise ValueError(f"投入前レビューの判定が不一致: {path}")
+        raise _invalid_input(f"投入前レビューの判定が不一致: {path}")
     return findings, fields
 
 
@@ -761,21 +766,21 @@ def score(case: _Case, table: pathlib.Path) -> _ScoreResult:
             findings, fields = _draft_findings(table)
             stage = (case.extra_params or {}).get("確認段階")
             if stage and stage != fields["確認段階"]:
-                raise ValueError(f"事例の確認段階は{stage}だが返却は{fields['確認段階']}")
+                raise _invalid_input(f"事例の確認段階は{stage}だが返却は{fields['確認段階']}")
             rows = [["", "", str(table), item] for item in findings]
         else:
             rows = review_table.read_rows(table)
     except ValueError as error:
         if case.role == "wi-draft-review":
             raise ActionableError(
-                f"投入前レビューの返却が不正: {table}: {error}",
+                Check.MISTAKE.explain(f"投入前レビューの返却が不正: {table}: {error}"),
                 next_action="wi-draft-reviewの返却契約に従う単一原稿の返却原文を--resultへ指定する",
             ) from error
         # 管理表の不存在（ActionableError）と形式不正（ValueError）のどちらも、atk側の案内ではなく
         # 本CLIの引数と管理表の検証手段を示す。
         reason = error.reason if isinstance(error, ActionableError) else f"レビュー指摘管理表の形式が不正: {table}: {error}"
         raise ActionableError(
-            reason,
+            Check.MISTAKE.explain(reason),
             next_action=(
                 f"--result {case.id}=<管理表の絶対パス>で当該事例のレビューが返した`.exec-review.tsv`を指定する。"
                 "形式不正は`atk review-table validate <管理表の絶対パス>`で該当行を確かめ、表を直すか取り直す"
@@ -784,7 +789,7 @@ def score(case: _Case, table: pathlib.Path) -> _ScoreResult:
     # 照合を指定した欄の欠落・空欄を誤指摘なしと数えず、欄を返さない後退を検出する。  pyfltr: allow-comment
     if missing := sorted({item.field for item in (*case.detect, *case.absent) if item.field and not fields.get(item.field)}):
         raise ActionableError(
-            f"投入前レビューの返却に照合する欄が無いか空: {table}: {'、'.join(missing)}",
+            Check.MISTAKE.explain(f"投入前レビューの返却に照合する欄が無いか空: {table}: {'、'.join(missing)}"),
             next_action="返却契約の欄を欠いた返却として事例を不合格に数え、役割文書の返却形式を確かめる",
         )
     texts = [
@@ -824,7 +829,7 @@ def _parse_repos(values: list[str]) -> dict[str, pathlib.Path]:
     for value in values:
         name, separator, path = value.partition("=")
         if not separator or not name or not path:
-            raise ValueError(
+            raise _invalid_input(
                 f"--repoの形式が違う: {value}。--repo <名前>=<絶対パス>（例: --repo glatasks=/home/u/glatasks）で指定する"
             )
         repos[name] = pathlib.Path(path)
@@ -884,7 +889,7 @@ def _select(cases: list[_Case], ids: list[str]) -> list[_Case]:
     known = {case.id: case for case in cases}
     unknown = [value for value in ids if value not in known]
     if unknown:
-        raise ValueError(
+        raise _invalid_input(
             f"評価セットに無い事例ID: {', '.join(unknown)}。有効なIDは{', '.join(known)}（{CASES_PATH}の`id`）から選ぶ"
         )
     return [known[value] for value in ids]
@@ -935,7 +940,7 @@ def main(argv: list[str] | None = None) -> int:
         for value in args.result:
             case_id, separator, path = value.partition("=")
             if not separator:
-                raise ValueError(f"--resultの形式が違う: {value}。--result <事例ID>=<管理表の絶対パス>で指定する")
+                raise _invalid_input(f"--resultの形式が違う: {value}。--result <事例ID>=<管理表の絶対パス>で指定する")
             case = _select(cases, [case_id])[0]
             result = score(case, pathlib.Path(path))
             pathlib.Path(path).with_suffix(".score.json").write_text(

@@ -23,6 +23,7 @@ import time
 
 import golden_paths
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import impact_boundary
 from testscope import selection
 
@@ -118,7 +119,7 @@ def _golden_nodes(
     for note in notes:
         print(f"重要経路: {note}", file=sys.stderr)
     if missing:
-        raise GoldenPathError("\n".join(missing))
+        raise GoldenPathError(Check.MISTAKE.explain("\n".join(missing)))
     return nodes
 
 

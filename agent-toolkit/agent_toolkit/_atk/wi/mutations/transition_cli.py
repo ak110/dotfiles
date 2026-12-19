@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
 from agent_toolkit._atk.wi.mutations.transitions import Cooldown, apply_bulk_transition, transition_entries
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 
 
 def _warn_skipped_processing(filenames: list[str]) -> None:
@@ -42,7 +43,7 @@ def _cooldown(args: argparse.Namespace) -> Cooldown:
     clear = raw == ""
     if clear and recheck:
         raise WebInputError(
-            "--recheckと空文字列の--cooldown-untilは同時に指定できません",
+            Check.MISTAKE.explain("--recheckと空文字列の--cooldown-untilは同時に指定できません"),
             next_action="待ちを外すなら--cooldown-until ''だけを、再確認で待ち直すなら--recheckだけを指定する",
         )
     return Cooldown(_add.normalize_cooldown_until(until) if until else None, reason, recheck, clear)
@@ -64,13 +65,15 @@ def _bulk_transition(
     lease: _lease.Owner | None = None,
 ) -> list[str]:
     if getattr(args, "force_lease", None) is not None:
-        raise ValueError("--force-leaseは--allと併用できない（個別指定のファイル名で実行する）")
+        raise ValueError(Check.MISTAKE.explain("--force-leaseは--allと併用できない（個別指定のファイル名で実行する）"))
     note = getattr(args, "note", None)
     commit = getattr(args, "commit", None)
     skip_push = getattr(args, "skip_push", False)
     cooldown = _cooldown(args)
     if getattr(args, "reply", None) is not None:
-        _outcome.report_failure("--replyは--allと併用できない", next_action="閉じる一言は対象のUWIを個別に指定して書く")
+        _outcome.report_failure(
+            "--replyは--allと併用できない", next_action="閉じる一言は対象のUWIを個別に指定して書く", check=Check.MISTAKE
+        )
         sys.exit(2)
     local_worktree = (
         candidate_local_worktree(_single_target_repo(args.target_repo)) if action == "adopt" or commit is not None else None

@@ -33,6 +33,7 @@ from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._common import delegated_session, effort_requests, session_registry
 from agent_toolkit._common.next_action import recover_from_failure, report, report_failure, with_next_action
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import delegation_ownership
 
 _WATCH_INTERVAL_SECONDS = 2.0
@@ -274,7 +275,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         selected = _show_session(args.session_id, root_session_id)
     if selected is None:
         report_failure(
-            f"unknown session: {args.session_id}",
+            Check.MISTAKE.explain(f"unknown session: {args.session_id}"),
             next_action=(
                 "`atk agents list --include-terminated`で保持中のsession_idを確かめる。"
                 "結果が必要なら`atk agents wait`を試し、無ければ検証済みの状態から新規に起動する"

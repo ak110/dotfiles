@@ -32,6 +32,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
 lazy from agent_toolkit._atk import usage_control
 
@@ -96,29 +97,31 @@ def update_temporary(
 ) -> tuple[str | None, tuple[str, ...]] | None:
     if key is not None:
         if key in config_settings.RETIRED_PERMISSIONS:
-            raise ValueError(config_settings.PERMISSION_GUIDANCE)
+            raise ValueError(Check.MISTAKE.explain(config_settings.PERMISSION_GUIDANCE))
         if key in config_settings.MODEL_DEFAULTS:
             raise ActionableError(
-                f"{key}は一時指定の対象外。代わりに{key}sを指定してください。{config_settings.STAGE_MODEL_GUIDANCE}",
+                Check.MISTAKE.explain(
+                    f"{key}は一時指定の対象外。代わりに{key}sを指定してください。{config_settings.STAGE_MODEL_GUIDANCE}"
+                ),
                 next_action="`atk config usage`で現在の候補を確認する",
             )
         if not allowed_temporary_key(key):
             raise ActionableError(
-                f"{key}は一時指定の対象外",
+                Check.MISTAKE.explain(f"{key}は一時指定の対象外"),
                 next_action="一時指定に使えるキーを `atk config temporary set --help` で確認する",
             )
         if value is not None:
             try:
                 if key in usage_settings.STAGE_MODEL_KEYS and not value:
-                    raise ValueError("候補を1つ以上指定してください")
+                    raise ValueError(Check.MISTAKE.explain("候補を1つ以上指定してください"))
                 if key == usage_settings.CLAUDE_RESERVE_KEY:
                     if value != "off" or not until:
-                        raise ValueError("off と --until <次回リセットの日時> を指定してください")
+                        raise ValueError(Check.MISTAKE.explain("off と --until <次回リセットの日時> を指定してください"))
                 else:
                     config_settings.validate_mutable_setting(key, value)
             except ValueError as error:
                 raise ActionableError(
-                    f"{key}の一時指定値が不正: {error}",
+                    Check.MISTAKE.explain(f"{key}の一時指定値が不正: {error}"),
                     next_action=f"値を直して `atk config temporary set {key} <VALUE>` を再実行する",
                 ) from error
     if until is not None:
@@ -126,7 +129,7 @@ def update_temporary(
             deadline(until)
         except ValueError as error:
             raise ActionableError(
-                "一時指定の期限は時差付きISO 8601の日時で指定する",
+                Check.MISTAKE.explain("一時指定の期限は時差付きISO 8601の日時で指定する"),
                 next_action="例: --until 2030-01-01T12:00:00+09:00 を付けて `atk config temporary set` を再実行する",
             ) from error
     if key is not None and value is not None:
@@ -732,22 +735,24 @@ def dispatch(
 ) -> None:
     if args.config_subcommand == "usage" and args.removed_allocation is not None:
         raise ActionableError(
-            "期間配分の操作はatk config allocationへ移りました",
+            Check.MISTAKE.explain("期間配分の操作はatk config allocationへ移りました"),
             next_action="読み取りにはatk config allocation snapshotを使い、変更する前にatk config allocation --helpを確認する",
         )
     if args.config_subcommand == "allocation":
         if args.work_revision is not None and (args.action != "claim" or not args.work_revision.strip()):
             raise ActionableError(
-                "--work-revisionには配分のclaimで仕事の版を指定してください",
+                Check.MISTAKE.explain("--work-revisionには配分のclaimで仕事の版を指定してください"),
                 next_action="atk config allocation --helpで引数を確認する",
             )
         if args.reset_check and args.action != "claim":
             raise ActionableError(
-                "--reset-checkは配分のclaimだけに指定してください", next_action="atk config allocation --helpで引数を確認する"
+                Check.MISTAKE.explain("--reset-checkは配分のclaimだけに指定してください"),
+                next_action="atk config allocation --helpで引数を確認する",
             )
         if (args.action == "commit") != (args.decision_file is not None):
             raise ActionableError(
-                "commitだけに--decision-fileを指定してください", next_action="atk config allocation --helpで引数を確認する"
+                Check.MISTAKE.explain("commitだけに--decision-fileを指定してください"),
+                next_action="atk config allocation --helpで引数を確認する",
             )
         try:
             result = usage_control.review(
@@ -798,7 +803,7 @@ def dispatch(
         return
     if args.refresh:
         if refresh is None:
-            raise ValueError("利用枠の更新機能が接続されていない")
+            raise ValueError(Check.MISTAKE.explain("利用枠の更新機能が接続されていない"))
         refresh(force=True)
     observed = usage_observation.snapshot(include_history=not args.json)
     visible_windows = profile_windows(observed)

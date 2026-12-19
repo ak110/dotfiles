@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import json_lines, process_tree
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.state_paths import state_dir
 from check_function_hooks_types import MATCH_LABEL, _bundled_types, worktree_definitions
 
@@ -57,7 +58,7 @@ def _output(repo: pathlib.Path, *args: str) -> str:
 
 def _tree(repo: pathlib.Path, head: str) -> str:
     if _output(repo, "git", "rev-parse", "HEAD").strip() != head or _output(repo, "git", "status", "--porcelain").strip():
-        raise ValueError("CI外の検査中に候補のHEADまたは作業ツリーが変わった")
+        raise ValueError(Check.MISTAKE.explain("CI外の検査中に候補のHEADまたは作業ツリーが変わった"))
     return _output(repo, "git", "rev-parse", f"{head}^{{tree}}").strip()
 
 
@@ -268,7 +269,7 @@ def verify(repo: pathlib.Path, head: str) -> None:
         run_id = reused or _execute(repo, command, version)
         _tree(repo, head)
         if _claude_version(repo) != version or (environment and _environment(repo, command, version) != environment):
-            raise ValueError(f"{command}: 検査中に環境が変わった (pyfltr run {run_id})")
+            raise ValueError(Check.MISTAKE.explain(f"{command}: 検査中に環境が変わった (pyfltr run {run_id})"))
         if environment and (reused or atomic_write_json(path, _record(tree, command, environment, run_id))):
             source = f"、照合記録 {path}"
         else:

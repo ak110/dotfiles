@@ -20,6 +20,7 @@ from agent_toolkit._common import (
     session_registry,
     state_paths,
 )
+from agent_toolkit._common.rejection import Check
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
@@ -110,9 +111,9 @@ def parse_budget(raw: str) -> float | None:
     try:
         value = float(text)
     except ValueError as error:
-        raise ValueError("0以上の数値（USD）、またはunlimitedで指定する") from error
+        raise ValueError(Check.MISTAKE.explain("0以上の数値（USD）、またはunlimitedで指定する")) from error
     if not math.isfinite(value) or value < 0:
-        raise ValueError("0以上の数値（USD）、またはunlimitedで指定する")
+        raise ValueError(Check.MISTAKE.explain("0以上の数値（USD）、またはunlimitedで指定する"))
     return value
 
 
@@ -151,7 +152,9 @@ def parse_account(raw: str) -> str:
     """従量課金のアカウント名を前後の空白を除いて返す。空文字列はこの端末だけの枠を表す。 pyfltr: allow-comment"""
     name = raw.strip()
     if len(name) > ACCOUNT_NAME_MAX_LENGTH or any(not char.isprintable() for char in name):
-        raise ValueError(f"{ACCOUNT_NAME_MAX_LENGTH}文字以内の表示できる文字で指定する（空文字列でこの端末だけの枠）")
+        raise ValueError(
+            Check.MISTAKE.explain(f"{ACCOUNT_NAME_MAX_LENGTH}文字以内の表示できる文字で指定する（空文字列でこの端末だけの枠）")
+        )
     return name
 
 

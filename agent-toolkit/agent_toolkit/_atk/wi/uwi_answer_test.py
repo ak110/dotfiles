@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._common import operation_approvals
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit._testing.wi_uwi_support import _AGENT_ENVIRONMENT_VARIABLES
@@ -238,7 +239,8 @@ def test_agent_environment_rejects_uwi_answer_before_writing(
 
     assert exc_info.value.code == 1
     assert path.read_bytes() == before
-    failure, next_action = capsys.readouterr().err.splitlines()
+    failure, guidance, next_action = capsys.readouterr().err.splitlines()
+    assert guidance == Check.AUTHORITY
     assert failure == "失敗: UWIの回答はユーザーだけが書き込む。エージェント環境から起動したatkでは回答できない"
 
     assert next_action == "次の操作: ユーザーへ回答を依頼する"

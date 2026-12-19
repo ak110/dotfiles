@@ -258,6 +258,7 @@ class TestConfigGet:
         captured = capsys.readouterr()
         assert not captured.out
         assert "execute_model" in captured.err
+        assert "うっかり防止" in captured.err and "自分で進めて" in captured.err
 
     def test_get_known_and_unknown_keys_is_atomic(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
         assert _main(tmp_path, "config", "get", "config_dir", "no-such-key", "data_dir") == 2
@@ -295,7 +296,32 @@ class TestConfigSet:
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str
     ) -> None:
         assert _main(tmp_path, "config", "set", key, "codex:gpt-5.6-sol/medium") == 2
-        assert f"失敗: 変更できない設定キーを指定した: {key}" in capsys.readouterr().err
+        diagnostic = capsys.readouterr().err
+        assert f"失敗: 変更できない設定キーを指定した: {key}" in diagnostic
+        assert diagnostic.count("うっかり防止") == 1
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ("get", "invalid_key", "--account", "foo"),
+            ("set", "serve_port", "invalid"),
+            ("set", "repositories", "invalid"),
+            ("set", "codex_payg_weekly_budget_usd", "invalid"),
+            ("set", "codex_payg_weekly_budget_usd", "-1"),
+            ("set", "claude_payg_env", "invalid"),
+            ("set", "claude_payg_env", 'FOO="open'),
+            ("set", "codex_payg_account", "1" * 200),
+            ("set", "ops_sources", "invalid"),
+            ("set", "progress_report_argv", "invalid"),
+            ("set", "agents_concurrency", "badx"),
+            ("set", "agents_concurrency", "9" * 400),
+        ],
+    )
+    def test_setting_error_explains_once(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+    ) -> None:
+        assert _main(tmp_path, "config", *args) == 2
+        assert capsys.readouterr().err.count("うっかり防止") == 1
 
 
 @pytest.mark.parametrize(

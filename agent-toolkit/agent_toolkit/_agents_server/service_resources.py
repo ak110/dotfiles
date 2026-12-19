@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# JSONの組み込み型と許可したSDK型だけを受理し、同名の派生型を混ぜない。
 import asyncio
 import dataclasses
 import inspect
@@ -8,6 +7,9 @@ import math
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
+
+# JSONの組み込み型と許可したSDK型だけを受理し、同名の派生型を混ぜない。
+from agent_toolkit._common.rejection import Check
 
 
 class ResourceCallNotStarted(PermissionError):
@@ -42,7 +44,7 @@ class ResourceBroker:
 
     def _owned(self, resource: dict[str, Any], owner: str) -> None:
         if resource["owner"] != owner:
-            raise PermissionError("資源の制御所有世代が一致しません")
+            raise PermissionError(Check.OWNER.explain("資源の制御所有世代が一致しません"))
 
     async def call(self, resource_id: str, owner_generation: str, operation: str, arguments: dict) -> Any:
         arguments = _json_value(arguments)
@@ -55,7 +57,7 @@ class ResourceBroker:
             try:
                 self._owned(resource, owner_generation)
                 if resource["released"]:
-                    raise PermissionError("資源は解放されています")
+                    raise PermissionError(Check.OWNER.explain("資源は解放されています"))
             except PermissionError as error:
                 if not is_turn_start:
                     raise
@@ -93,9 +95,9 @@ class ResourceBroker:
                 lambda: resource["released"] or resource["closing"] or len(resource["events"]) < self._event_limit
             )
             if resource["released"]:
-                raise PermissionError("資源は解放されています")
+                raise PermissionError(Check.OWNER.explain("資源は解放されています"))
             if len(resource["events"]) >= self._event_limit:
-                raise PermissionError("解放中の資源のイベントが上限に達しています")
+                raise PermissionError(Check.OWNER.explain("解放中の資源のイベントが上限に達しています"))
             resource["sequence"] += 1
             resource["events"].append({"sequence": resource["sequence"], "payload": payload})
             self.emitted_events += 1
@@ -142,7 +144,7 @@ class ResourceBroker:
         async with resource["condition"]:
             self._owned(resource, owner_generation)
             if not resource["released"]:
-                raise PermissionError("解放前の資源のイベントは捨てられません")
+                raise PermissionError(Check.OWNER.explain("解放前の資源のイベントは捨てられません"))
             resource["events"].clear()
             self._resources.pop(resource_id, None)
             resource["condition"].notify_all()
@@ -153,7 +155,7 @@ class ResourceBroker:
             async with resource["condition"]:
                 self._owned(resource, owner_generation)
                 if resource["released"]:
-                    raise PermissionError("資源は解放されています")
+                    raise PermissionError(Check.OWNER.explain("資源は解放されています"))
                 resource["moving"] = resource["closing"] = True
                 resource["condition"].notify_all()
                 try:

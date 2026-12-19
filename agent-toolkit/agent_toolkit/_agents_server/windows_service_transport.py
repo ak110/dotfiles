@@ -13,6 +13,7 @@ from multiprocessing import connection
 from typing import Any
 
 from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
+from agent_toolkit._common.rejection import Check
 
 # Windows専用属性はLinuxの型情報にないため、OS境界内で動的に解決する。
 _windows: Any = ctypes
@@ -192,7 +193,7 @@ def authenticate(peer: Any, *, server: bool, expected_process: str | None = None
     _check(function(peer.fileno(), ctypes.byref(pid)))
     with _process(pid.value) as remote, _process(os.getpid()) as local:
         if _sid(remote) != _sid(local):
-            raise PermissionError("管理サービスの接続相手のSIDが一致しません")
+            raise PermissionError(Check.OWNER.explain("管理サービスの接続相手のSIDが一致しません"))
         if expected_process is not None and _identity(remote, pid.value) != expected_process:
             raise ProcessIdentityMismatch("管理サービスの接続相手の起動世代が一致しません")
     return pid.value

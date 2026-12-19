@@ -24,6 +24,7 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common import wi_show_attachments as _show_attachments
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.quotation_heading import current_heading
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan.owner_records import resolve_conversation_session_id
 
@@ -180,11 +181,13 @@ def _report_missing(
             _outcome.report_failure(
                 f"対象リポジトリが一致しない: {filename}（指定値: {', '.join(repos)}、保存値: {canonical}）",
                 next_action="保存値で--target-repoを指定し直すか、別リポジトリの項目か確かめる",
+                check=Check.MISTAKE,
             )
         else:
             _outcome.report_failure(
                 f"年月配置に存在しない: {filename}",
                 next_action="実在するファイル名を指定し直す（`atk wi list`で候補を確認できる）",
+                check=Check.MISTAKE,
             )
 
 

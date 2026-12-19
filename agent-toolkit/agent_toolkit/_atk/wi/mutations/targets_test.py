@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as mutation_targets
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository, isolation
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.wi_mutations_support import (
@@ -654,7 +655,8 @@ def test_entry_target_repo_failure_guides_to_show_and_report(
         mutation_targets.entry_target_repo(path, text)
 
     assert exc_info.value.code == 2
-    failure, next_action = capsys.readouterr().err.splitlines()
+    failure, guidance, next_action = capsys.readouterr().err.splitlines()
+    assert guidance == Check.MISTAKE
     assert expected_reason in failure
     assert next_action.startswith("次の操作: ")
     assert "`atk wi show broken.md`" in next_action
@@ -679,7 +681,8 @@ def test_transition_with_multiple_target_repos_mismatch_names_recovery(
         )
 
     assert exc_info.value.code == 2
-    failure, next_action = capsys.readouterr().err.splitlines()
+    failure, guidance, next_action = capsys.readouterr().err.splitlines()
+    assert guidance == Check.DATA
     assert "target_repoが一致しない" in failure
     assert next_action.startswith("次の操作: ")
     assert "--target-repo" in next_action

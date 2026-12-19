@@ -12,6 +12,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import contains_secret
+from agent_toolkit._common.rejection import Check
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _RESERVED = re.compile(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", re.IGNORECASE)
@@ -31,7 +32,9 @@ def _valid_name(name: str) -> bool:
 def validate_name(name: str) -> None:
     if not _valid_name(name):
         raise ValueError(
-            f"添付名に使用できない名前: {name!r}。半角英数字で始め、半角英数字・ピリオド・下線・ハイフンで指定する"
+            Check.MISTAKE.explain(
+                f"添付名に使用できない名前: {name!r}。半角英数字で始め、半角英数字・ピリオド・下線・ハイフンで指定する"
+            )
         )
 
 
@@ -43,17 +46,17 @@ def _safe_stat(path: pathlib.Path, *, directory: bool = False) -> os.stat_result
     if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT or not (
         stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
     ):
-        raise ValueError(f"添付の保存先に通常のファイルまたはディレクトリ以外がある: {path}")
+        raise ValueError(Check.DATA.explain(f"添付の保存先に通常のファイルまたはディレクトリ以外がある: {path}"))
     return info
 
 
 def _directory(private_notes: pathlib.Path, filename: str) -> pathlib.Path:
     if not filename.endswith(".md"):
-        raise ValueError("WIのファイル名を指定する")
+        raise ValueError(Check.MISTAKE.explain("WIのファイル名を指定する"))
     stem = filename[:-3]
     validate_name(stem)
     if stem.casefold() == _COUNTER:
-        raise ValueError("添付の累計記録と同名のWIには添付できない")
+        raise ValueError(Check.DATA.explain("添付の累計記録と同名のWIには添付できない"))
     root = private_notes / "attachments"
     _safe_stat(root, directory=True)
     folder = root / stem
@@ -99,7 +102,9 @@ _LIMIT_LABELS = {"file": "1ファイル", "item": "1件のWIの合計", "total":
 
 
 def _limit_error(kind: str, current: int, limit: int) -> ValueError:
-    return ValueError(f"添付の上限超過（{_LIMIT_LABELS[kind]}、追加後: {current}バイト、上限: {limit}バイト）")
+    return ValueError(
+        Check.MISTAKE.explain(f"添付の上限超過（{_LIMIT_LABELS[kind]}、追加後: {current}バイト、上限: {limit}バイト）")
+    )
 
 
 def _is_png(data: bytes) -> bool:
@@ -164,13 +169,13 @@ def _check_secrets(data: bytes, name: str) -> None:
         except UnicodeError:
             continue
         if contains_secret(text):
-            raise ValueError(f"添付に秘匿値が含まれる: {name}")
+            raise ValueError(Check.SECRET.explain(f"添付に秘匿値が含まれる: {name}"))
 
 
 def _accumulated(counter: pathlib.Path) -> int:
     previous = _read(counter, 128).decode("ascii") if _safe_stat(counter) is not None else None
     if previous is not None and not re.fullmatch(r"[0-9]+ [0-9a-f]{32}\r?\n", previous):
-        raise ValueError("添付の累計記録が不正です")
+        raise ValueError(Check.MISTAKE.explain("添付の累計記録が不正です"))
     return int(previous.split()[0]) if previous else 0
 
 
@@ -189,17 +194,19 @@ def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]
         name = source.name
         validate_name(name)
         if name.casefold() == HISTORY_NAME:
-            raise ValueError("history.mdは経緯の記録に使うため、別の添付名を指定する")
+            raise ValueError(Check.DATA.explain("history.mdは経緯の記録に使うため、別の添付名を指定する"))
         if name.casefold() in names:
-            raise ValueError(f"同名の添付がある: {name}")
+            raise ValueError(Check.DATA.explain(f"同名の添付がある: {name}"))
         names.add(name.casefold())
         data = _read(source, file_limit)
         if len(data) > file_limit:
-            raise ValueError(f"現在の累計: {accumulated}バイト。{_limit_error('file', len(data), file_limit)}")
+            raise ValueError(
+                Check.MISTAKE.explain(f"現在の累計: {accumulated}バイト。{_limit_error('file', len(data), file_limit)}")
+            )
         added += len(data)
         for kind, size, limit in (("item", current + added, item_limit), ("total", accumulated + added, total_limit)):
             if size > limit:
-                raise ValueError(f"現在の累計: {accumulated}バイト。{_limit_error(kind, size, limit)}")
+                raise ValueError(Check.MISTAKE.explain(f"現在の累計: {accumulated}バイト。{_limit_error(kind, size, limit)}"))
         _check_secrets(data, name)
         pending[folder / name] = data
     folder.mkdir(parents=True, exist_ok=True)
@@ -225,7 +232,7 @@ def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> No
         sync.pull(private_notes)
         selected, _ = entries.read_named_entries(private_notes, names, target_repo=None)
         if not selected:
-            raise ValueError(f"WIが見つからない: {args.filename}")
+            raise ValueError(Check.MISTAKE.explain(f"WIが見つからない: {args.filename}"))
         filename = selected[0][0].name
         if args.wi_subcommand == "attachments":
             for path in paths(private_notes, filename):
@@ -237,11 +244,11 @@ def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> No
             validate_name(args.name)
             path = _directory(private_notes, filename) / args.name
             if _safe_stat(path) is None:
-                raise ValueError(f"添付が見つからない: {args.name}")
+                raise ValueError(Check.MISTAKE.explain(f"添付が見つからない: {args.name}"))
             if args.name.casefold() == HISTORY_NAME and HISTORY_MARKER.match(
                 _read(path, 128).decode("ascii", errors="replace")
             ):
-                raise ValueError("経緯は添付の削除では消せない。内容はatk wi show <WI> --historyで確認する")
+                raise ValueError(Check.DATA.explain("経緯は添付の削除では消せない。内容はatk wi show <WI> --historyで確認する"))
             path.unlink()
             changed = [path]
         sync.commit_and_push(
@@ -273,13 +280,13 @@ def write_histories(
         path = folder / HISTORY_NAME
         existing = paths(private_notes, filename)
         if any(item.name.casefold() == path.name and item.name != path.name for item in existing):
-            raise ValueError("経緯と同名の添付があるため既存の添付を確認する")
+            raise ValueError(Check.DATA.explain("経緯と同名の添付があるため既存の添付を確認する"))
         previous = _read(path, _limit("file")) if path in existing else b""
         if path in existing and not HISTORY_MARKER.match(previous.decode("utf-8")):
-            raise ValueError("既存のhistory.mdは経緯の形式でないため添付を確認する")
+            raise ValueError(Check.DATA.explain("既存のhistory.mdは経緯の形式でないため添付を確認する"))
         added = "".join(f"<!-- atk:history:{stamp} -->\n{section}\n" for section in sections).encode()
         if any(HISTORY_MARKER.search(section) for section in sections):
-            raise ValueError("経緯の区切り行が本文にあるため、行頭に空白を入れて再実行する")
+            raise ValueError(Check.MISTAKE.explain("経緯の区切り行が本文にあるため、行頭に空白を入れて再実行する"))
         growth += len(added)
         _check_secrets(added, path.name)
         pending[path] = previous + added

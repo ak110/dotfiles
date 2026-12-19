@@ -18,6 +18,7 @@ from agent_toolkit._atk.review_table import (
     validate,
 )
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import locations as _plan_locations
 from agent_toolkit._review.review_table_format import (
@@ -43,11 +44,13 @@ def _row_id(raw: str) -> int:
         value = int(raw)
     except ValueError as error:
         raise argparse.ArgumentTypeError(
-            _next_action.with_next_action(f"row-idが整数ではない: {raw}", "row-idは1以上の整数で指定する")
+            Check.MISTAKE.explain(
+                _next_action.with_next_action(f"row-idが整数ではない: {raw}", "row-idは1以上の整数で指定する")
+            )
         ) from error
     if value < 1:
         raise argparse.ArgumentTypeError(
-            _next_action.with_next_action(f"row-idが1未満である: {raw}", "row-idは1以上の整数で指定する")
+            Check.MISTAKE.explain(_next_action.with_next_action(f"row-idが1未満である: {raw}", "row-idは1以上の整数で指定する"))
         )
     return value
 
@@ -88,7 +91,8 @@ def _required_value(args: argparse.Namespace, option: str) -> str:
     value = _cell_value(args, option)
     if not isinstance(value, str) or not value:
         raise _ActionableError(
-            f"--{option}-fileが指定されていない", next_action=f"--{option}-fileへ本文を記載したファイルのパスを指定する"
+            Check.MISTAKE.explain(f"--{option}-fileが指定されていない"),
+            next_action=f"--{option}-fileへ本文を記載したファイルのパスを指定する",
         )
     return value
 
@@ -99,9 +103,11 @@ def _read_add_items(raw_path: str, round_value: str, track: str) -> list[list[st
     try:
         items = json.loads(_read_cell_file("--items-file", raw_path))
     except json.JSONDecodeError as error:
-        raise _ActionableError(f"--items-fileのJSONが不正である: {error}", next_action=guidance) from error
+        raise _ActionableError(
+            Check.MISTAKE.explain(f"--items-fileのJSONが不正である: {error}"), next_action=guidance
+        ) from error
     if not isinstance(items, list) or not items:
-        raise _ActionableError("--items-fileは非空のJSON配列が必要である", next_action=guidance)
+        raise _ActionableError(Check.MISTAKE.explain("--items-fileは非空のJSON配列が必要である"), next_action=guidance)
     rows = []
     for index, item in enumerate(items, start=1):
         if (
@@ -109,10 +115,12 @@ def _read_add_items(raw_path: str, round_value: str, track: str) -> list[list[st
             or not {"location", "issue"} <= item.keys() <= {"location", "issue", "level"}
             or any(not isinstance(value, str) for value in item.values())
         ):
-            raise _ActionableError(f"--items-fileの項目{index}のキーか値の型が不正である", next_action=guidance)
+            raise _ActionableError(
+                Check.MISTAKE.explain(f"--items-fileの項目{index}のキーか値の型が不正である"), next_action=guidance
+            )
         if "level" in item and item["level"] not in LEVEL_VALUES:
             raise _ActionableError(
-                f"--items-fileの項目{index}のlevelが正規値ではない",
+                Check.MISTAKE.explain(f"--items-fileの項目{index}のlevelが正規値ではない"),
                 next_action=f"levelを{', '.join(LEVEL_VALUES)}のいずれかにして再実行する",
             )
         _require_issue_labels(item["location"], item["issue"], round_value, f"--items-fileの項目{index}のissue", track=track)
@@ -290,7 +298,7 @@ def dispatch(args: argparse.Namespace) -> int:
         if items_file is not None:
             if any((args.level is not None, args.location_file is not None, args.issue_file is not None)):
                 raise _ActionableError(
-                    "--items-fileは単数形のlevel・location・issue指定と同時に使えない",
+                    Check.MISTAKE.explain("--items-fileは単数形のlevel・location・issue指定と同時に使えない"),
                     next_action="--items-fileか、--level・--location-file・--issue-fileのどちらか一方を指定する",
                 )
             return _add_rows(_path(args.path), _read_add_items(items_file, args.round, args.track))
@@ -309,19 +317,19 @@ def dispatch(args: argparse.Namespace) -> int:
         issue = _cell_value(args, "issue")
         if args.row_id is not None and any((round_value, track, location, issue)):
             raise _ActionableError(
-                "row-idはround・track・location・issueと同時に指定できない",
+                Check.MISTAKE.explain("row-idはround・track・location・issueと同時に指定できない"),
                 next_action="--row-idか、--round・--track・--location-file・--issue-fileのどちらか一方で行を指定する",
             )
         if args.row_id is None and not any((round_value, track, location, issue)):
             raise _ActionableError(
-                "応答する行が指定されていない",
+                Check.MISTAKE.explain("応答する行が指定されていない"),
                 next_action="--row-id・--round・--track・--location-file・--issue-fileのいずれかで行を指定する",
             )
         decision = None
         if args.decision_file is not None:
             if args.row_id is None:
                 raise _ActionableError(
-                    "採否の記録には--row-idが必要である",
+                    Check.MISTAKE.explain("採否の記録には--row-idが必要である"),
                     next_action="--row-idと--decision-fileを指定する",
                 )
             decision = _cell_value(args, "decision")
@@ -338,7 +346,7 @@ def dispatch(args: argparse.Namespace) -> int:
             args.row_id,
             corrected_decision=decision,
         )
-    raise ValueError(f"未知のreview-tableサブコマンド: {command}")
+    raise ValueError(Check.MISTAKE.explain(f"未知のreview-tableサブコマンド: {command}"))
 
 
 def _require_writable_exec_review(raw_path: str) -> None:
@@ -347,7 +355,8 @@ def _require_writable_exec_review(raw_path: str) -> None:
     name = target.name
     if _bundle_kinds.PLAN_REVIEW.matches(name) or (name.startswith("dlg-") and _bundle_kinds.EXEC_REVIEW.matches(name)):
         raise _ActionableError(
-            "保存済みの旧形式のレビュー指摘管理表は読み取り専用です", next_action="更新には.exec-review.tsvを指定する"
+            Check.DATA.explain("保存済みの旧形式のレビュー指摘管理表は読み取り専用です"),
+            next_action="更新には.exec-review.tsvを指定する",
         )
     if not target.exists():
         return
@@ -355,6 +364,6 @@ def _require_writable_exec_review(raw_path: str) -> None:
         raw_track = _decode_cell(raw_line.rstrip("\r\n").split("\t")[1], line=line_number, column=2)
         if raw_track != "exec-review":
             raise _ActionableError(
-                f"{_row_position(line_number)}の旧review typeは読み取り専用です: {raw_track}",
+                Check.MISTAKE.explain(f"{_row_position(line_number)}の旧review typeは読み取り専用です: {raw_track}"),
                 next_action="更新にはexec-reviewの行だけを持つ.exec-review.tsvを指定する",
             )

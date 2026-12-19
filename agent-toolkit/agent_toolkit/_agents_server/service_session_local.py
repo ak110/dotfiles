@@ -37,6 +37,7 @@ from agent_toolkit._agents_server.service_start_requests import (
 )
 from agent_toolkit._common import runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
+from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -313,8 +314,10 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         moved = await service_rpc.request(owner, "move", {"session_id": identifier})
                     except (RuntimeError, OSError, EOFError, TimeoutError) as error:
                         raise ActionableError(
-                            f"session {identifier}の所有世代からの移譲を確認できず、新しい入力は未配送: "
-                            f"owner_generation={owner['generation']}; error={type(error).__name__}: {error}",
+                            Check.OWNER.explain(
+                                f"session {identifier}の所有世代からの移譲を確認できず、新しい入力は未配送: "
+                                f"owner_generation={owner['generation']}; error={type(error).__name__}: {error}"
+                            ),
                             next_action=(
                                 "showで状態と所有世代を確認してから同じ入力を送り直す。"
                                 "同じ失敗が続く場合は、errorが示す所有世代での失敗の原因を解消してから送り直す"
@@ -322,7 +325,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         ) from error
                     if not moved.get("moved"):
                         raise ActionableError(
-                            "移譲可能な終了境界を待っています。新しい入力は未配送です",
+                            Check.OWNER.explain("移譲可能な終了境界を待っています。新しい入力は未配送です"),
                             next_action="showで状態を確認し、現在の処理の終了後に同じ入力を送る",
                         )
                     return await self._call_local(context, params, caller, transfer=transfer)
@@ -352,7 +355,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             if lock is not None and lock.locked() and params.name in {"kill", "stop"} and force_id is None:
                 # pyfltr: allow-comment 先行の追送を待つと、停止の上限が受付前の待機だけで尽きる。
                 raise ActionableError(
-                    "同じsessionへの先行要求が受付中のため停止要求は未配送です",
+                    Check.OWNER.explain("同じsessionへの先行要求が受付中のため停止要求は未配送です"),
                     next_action="showで状態を確認し、先行要求の受付が終わった後に停止を再試行する",
                 )
             if show_local and isinstance(identifier, str):
@@ -371,7 +374,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                 if isinstance(identifier, str):
                     if identifier in self._pending_restores or identifier in self._uncertain:
                         raise ActionableError(
-                            f"session {identifier}の所有を確認できず、要求は未配送です",
+                            Check.OWNER.explain(f"session {identifier}の所有を確認できず、要求は未配送です"),
                             next_action="管理サービスの登録簿で所有世代を確認し、通信の復旧後に再照会する",
                         )
                     await self._finish_adoption(identifier)
@@ -404,7 +407,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                             or self.managers.conversations.get(inherited_launcher) is not inherited_owner
                         ):
                             raise ActionableError(
-                                "引き継いだ子の所有会話を確認できず、操作は未実行です",
+                                Check.OWNER.explain("引き継いだ子の所有会話を確認できず、操作は未実行です"),
                                 next_action="未回収の子はcollect_handoffで回収する。応答欠落時は同じ collection_seq で取り直す",
                             )
                         send_owner = inherited_launcher
@@ -461,7 +464,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                                 raise handoff_completed_error(predecessor, existing)
                             if claim == "busy":
                                 raise ActionableError(
-                                    f"前任 {predecessor} の後任を別の要求が起動中です",
+                                    Check.OWNER.explain(f"前任 {predecessor} の後任を別の要求が起動中です"),
                                     next_action="同じ前任から重ねて起動しない。`show`で前任を照会し、後任の確定を待つ",
                                 )
                             handoff_claimed = claim == "claimed"
@@ -603,9 +606,11 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             allowed = recorded == launcher or await self.start_requests.succeeds(recorded, launcher)
         if not allowed:
             raise ActionableError(
-                "現在の所有者と一致せず、引き継ぎは未受付です"
-                if current is not None
-                else "前任を起動した会話と一致せず、引き継ぎは未受付です",
+                Check.OWNER.explain(
+                    "現在の所有者と一致せず、引き継ぎは未受付です"
+                    if current is not None
+                    else "前任を起動した会話と一致せず、引き継ぎは未受付です"
+                ),
                 next_action="所有会話から起動するか、移譲できる場合はtransfer_ownershipで引き取ってから試す",
             )
 

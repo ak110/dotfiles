@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter, write_entry_text
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_from_metadata, entry_state_of, iter_entry_paths
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 WI_STATE_INBOX = "inbox"
@@ -102,6 +103,7 @@ def _plan_legacy_migration(
         _outcome.report_failure(
             f"旧レイアウトの移行を中止した（{private_notes}）:\n" + "\n".join(f"- {error}" for error in errors),
             next_action="上記を解消してから再実行する",
+            check=Check.DATA,
         )
         sys.exit(2)
     return planned
@@ -294,7 +296,7 @@ def migrate_legacy_reservations(
     )
     if move_conflicts:
         raise ActionableError(
-            "旧予約の移行先に同名項目が存在します: " + ", ".join(move_conflicts),
+            Check.DATA.explain("旧予約の移行先に同名項目が存在します: " + ", ".join(move_conflicts)),
             next_action=(
                 f"{processing_dir}と{inbox_dir}の同名ファイルを比較し、不要な側を`git -C {private_notes} rm`で削除して"
                 "commitしてから再実行する"

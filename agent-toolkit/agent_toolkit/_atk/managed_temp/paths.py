@@ -10,6 +10,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_directory
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common import storage_locations as _storage_locations
+from agent_toolkit._common.rejection import Check
 
 MAX_AGE_DAYS = 7
 """一時root直下の対象を自動削除するまでの日数。配下を含む最終更新からの経過で判定する。"""
@@ -38,7 +39,7 @@ _PREFIX_RULES = (
 def require_valid_prefix(prefix: str) -> None:
     for description, satisfied in _PREFIX_RULES:
         if not satisfied(prefix):
-            raise ManagedTempError(f"prefixが条件を満たしていません（{description}）: {prefix}")
+            raise ManagedTempError(Check.MISTAKE.explain(f"prefixが条件を満たしていません（{description}）: {prefix}"))
 
 
 def _temp_root_path() -> pathlib.Path:
@@ -76,12 +77,13 @@ def _ensure_private_directory(path: pathlib.Path, label: str, *, create: bool = 
             return path
         if not stat.S_ISDIR(metadata.st_mode):
             raise ManagedTempError(
-                f"{label}が通常ディレクトリではない: {path}", next_action=ManagedTempError.PERMISSION_NEXT_ACTION
+                Check.OWNER.explain(f"{label}が通常ディレクトリではない: {path}"),
+                next_action=ManagedTempError.PERMISSION_NEXT_ACTION,
             )
         if os.name == "posix":
             if metadata.st_uid != os.geteuid():
                 raise ManagedTempError(
-                    f"{label}の所有者が実行中のOSアカウントではない: {path}",
+                    Check.OWNER.explain(f"{label}の所有者が実行中のOSアカウントではない: {path}"),
                     next_action=ManagedTempError.PERMISSION_NEXT_ACTION,
                 )
             if stat.S_IMODE(metadata.st_mode) != 0o700:
@@ -116,11 +118,11 @@ def is_link(metadata: os.stat_result) -> bool:
 def contained_target(path_arg: pathlib.Path | str) -> pathlib.Path:
     path = pathlib.Path(path_arg)
     if not path.is_absolute():
-        raise ManagedTempError(f"pathは絶対パスで指定する: {path}")
+        raise ManagedTempError(Check.MISTAKE.explain(f"pathは絶対パスで指定する: {path}"))
     path = pathlib.Path(os.path.abspath(path))
     root = temp_root_path()
     if path == root or not path.is_relative_to(root):
-        raise ManagedTempError(f"一時rootの配下ではない: {path}（一時root: {root}）")
+        raise ManagedTempError(Check.OWNER.explain(f"一時rootの配下ではない: {path}（一時root: {root}）"))
     current = root
     for part in path.relative_to(root).parts:
         current = current / part
@@ -129,5 +131,5 @@ def contained_target(path_arg: pathlib.Path | str) -> pathlib.Path:
         except FileNotFoundError:
             break
         if is_link(metadata):
-            raise ManagedTempError(f"リンクを経由するため回収しない: {current}")
+            raise ManagedTempError(Check.OWNER.explain(f"リンクを経由するため回収しない: {current}"))
     return path

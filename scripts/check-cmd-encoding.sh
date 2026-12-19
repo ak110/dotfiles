@@ -23,5 +23,6 @@ done < <(find "$dir" -name '*.cmd' -print0)
 
 if [ "$errors" -gt 0 ]; then
     echo "ERROR: ${errors} file(s) with invalid CP932 encoding。次の操作: 上記ファイルをCP932で保存し直し、scripts/check-cmd-encoding.shを再実行してください。"
+    cat "$(dirname "${BASH_SOURCE[0]}")/mistake_notice.txt" >&2
     exit 1
 fi

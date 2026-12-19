@@ -525,6 +525,7 @@ def test_start_input_checks_carry_recorded_kind() -> None:
     def kind(check: Any, *args: Any, **kwargs: Any) -> str:
         with pytest.raises(StartInputError) as caught:
             check(*args, **kwargs)
+        assert "うっかり防止" in caught.value.reason and "自分で進めて" in caught.value.reason
         return caught.value.kind
 
     assert kind(launch_requests.validate_start_inputs, "delegate", prompt="直す", whole_contract_path="/c") == (

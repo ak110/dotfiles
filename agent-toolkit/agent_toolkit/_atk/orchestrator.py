@@ -38,6 +38,7 @@ from agent_toolkit._common import mcp_environment as _mcp_environment
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import claude_usage_refresh
 
 RESTART_SPEC_ENV = "AGENT_TOOLKIT_RESTART_SPEC"
@@ -177,7 +178,7 @@ def resolve_specs(
         candidates = _config.parse_unresolved_model_candidates(model_type)
         if required_engine is not None and any(engine != required_engine for engine, _, _ in candidates):
             raise _next_action.ActionableError(
-                "観測用run-skillの候補に、隔離先を実子へ引き継げないホストが含まれている",
+                Check.MISTAKE.explain("観測用run-skillの候補に、隔離先を実子へ引き継げないホストが含まれている"),
                 next_action="試行用のモデル設定でClaude Codeの候補だけを指定する",
             )
     except _next_action.ActionableError as error:
@@ -441,11 +442,13 @@ def _probe_model(orchestrator: str) -> str:
                 return _config.resolve_catalog([(engine, model, _PROBE_EFFORT)])[0][1]
     if orchestrator == "agy":
         raise ValueError(
-            "どの工程の候補にもAntigravityのモデルがありません。`atk config usage`で工程別の候補を確認してください"
+            Check.MISTAKE.explain(
+                "どの工程の候補にもAntigravityのモデルがありません。`atk config usage`で工程別の候補を確認してください"
+            )
         )
     model = {"claude": "haiku", "codex": "luna"}.get(orchestrator)
     if model is None:
-        raise ValueError(f"軽量可用性プローブに対応しないengine: {orchestrator}")
+        raise ValueError(Check.MISTAKE.explain(f"軽量可用性プローブに対応しないengine: {orchestrator}"))
     return _config.resolve_catalog([(orchestrator, model, _PROBE_EFFORT)])[0][1]
 
 

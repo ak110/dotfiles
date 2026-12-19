@@ -45,6 +45,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, diagnostic_head
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.cli-turn")
 _STDERR_LIMIT_CHARS = 4000
@@ -576,7 +577,7 @@ class CliTurnManager:
         if self._log_directory is None:
             return
         if not shared_layout.valid_session_id(session_id):
-            raise ValueError(f"invalid {self.ENGINE} session_id: {session_id}")
+            raise ValueError(Check.MISTAKE.explain(f"invalid {self.ENGINE} session_id: {session_id}"))
         try:
             self._log_directory.mkdir(mode=private_directory.MODE, parents=True, exist_ok=True)
             path = self._log_directory / f"{session_id}.jsonl"

@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tokenize
 
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 _MARKER = "test-copy-contract:"
@@ -584,9 +585,9 @@ def _tokens(source: str, rust: bool) -> tuple[list[_Token], dict[int, str]]:
                 comments[line + offset] = part
         elif group != "space":
             if value == "/" and source[match.end() : match.end() + 1] == "*":
-                raise ValueError(f"{line}行: コメントが閉じていない")
+                raise ValueError(Check.MISTAKE.explain(f"{line}行: コメントが閉じていない"))
             if value in {'"', "`"} or (value == "'" and not rust):
-                raise ValueError(f"{line}行: 閉じていない文字列")
+                raise ValueError(Check.MISTAKE.explain(f"{line}行: 閉じていない文字列"))
             tokens.append(_Token(value, line, group in {"string", "raw", "regex"} or value.isdecimal()))
         line += value.count("\n")
     return tokens, comments
@@ -602,11 +603,11 @@ def _pairs(tokens: list[_Token]) -> dict[int, int]:
             stack.append(index)
         elif token.value in {")", "}", "]"}:
             if not stack or tokens[stack[-1]].value != {")": "(", "}": "{", "]": "["}[token.value]:
-                raise ValueError(f"{token.line}行: 括弧が対応していない")
+                raise ValueError(Check.MISTAKE.explain(f"{token.line}行: 括弧が対応していない"))
             opening = stack.pop()
             pairs[opening] = index
     if stack:
-        raise ValueError(f"{tokens[stack[-1]].line}行: 括弧が閉じていない")
+        raise ValueError(Check.MISTAKE.explain(f"{tokens[stack[-1]].line}行: 括弧が閉じていない"))
     return pairs
 
 
@@ -810,7 +811,7 @@ def _foreign(source: str, rust: bool) -> tuple[list[_Function], dict[int, str]]:
                 continue
             fn = next((position for position in range(index + 4, len(tokens)) if tokens[position].value == "fn"), None)
             if fn is None or fn + 1 >= len(tokens):
-                raise ValueError(f"{token.line}行: #[test]に関数がない")
+                raise ValueError(Check.MISTAKE.explain(f"{token.line}行: #[test]に関数がない"))
             opening = next((position for position in range(fn + 2, len(tokens)) if tokens[position].value == "{"), None)
             name = tokens[fn + 1].value
             line = tokens[fn].line
@@ -836,7 +837,7 @@ def _foreign(source: str, rust: bool) -> tuple[list[_Function], dict[int, str]]:
             name = tokens[call + 1].value.strip("\"'`")
             line = token.line
         if opening is None or opening not in pairs or tokens[opening].value != "{":
-            raise ValueError(f"{token.line}行: 試験本文を解析できない")
+            raise ValueError(Check.MISTAKE.explain(f"{token.line}行: 試験本文を解析できない"))
         end = pairs[opening]
         functions.append(
             _Function(
@@ -904,7 +905,7 @@ def main(argv: list[str] | None = None) -> int:
     loaded: dict[pathlib.Path, _PythonAnalysis] = {}
     try:
         if not root.is_dir():
-            raise ValueError(f"rootがディレクトリではない: {root}")
+            raise ValueError(Check.MISTAKE.explain(f"rootがディレクトリではない: {root}"))
         paths = args.paths
         if not paths:
             root = pathlib.Path(os.fsdecode(_git(root, "rev-parse", "--show-toplevel").rstrip(b"\n")))
@@ -983,6 +984,8 @@ def main(argv: list[str] | None = None) -> int:
             print(_NEXT_ACTION, file=sys.stderr)
     if any(item["kind"] in {"input-error", "invalid-exception"} for item in diagnostics):
         return 2
+    if diagnostics and not args.json:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if diagnostics else 0
 
 

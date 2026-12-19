@@ -228,7 +228,10 @@ def test_cli_table_positions_and_following_paragraph(tmp_path: pathlib.Path, sou
     )
     assert result.returncode == int(bool(locations))
     assert not result.stdout
-    assert result.stderr.splitlines() == [f"{path}{location} error: 全角丸括弧の入れ子を解消する" for location in locations]
+    expected = [f"{path}{location} error: 全角丸括弧の入れ子を解消する" for location in locations]
+    if locations:
+        expected.append(check_markdown_structure.Check.MISTAKE.value)
+    assert result.stderr.splitlines() == expected
     assert path.read_text(encoding="utf-8") == source
 
 

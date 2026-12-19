@@ -8,6 +8,7 @@ import json
 from agent_toolkit._atk import glatasks
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._common.rejection import Check
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
@@ -99,5 +100,6 @@ def dispatch(args: argparse.Namespace) -> int:
     _outcome.report_failure(
         f"未知のglatasksサブコマンド: {args.glatasks_subcommand}",
         next_action="atk wi glatasks --helpで利用できるサブコマンドを確認する",
+        check=Check.MISTAKE,
     )
     return 2

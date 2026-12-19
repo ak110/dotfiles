@@ -11,6 +11,7 @@ from typing import Any
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, local_now
 from agent_toolkit._common import effort, effort_requests, message_format, session_registry
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.effort")
 
@@ -49,16 +50,16 @@ async def _process_session(
         response: dict[str, Any] = {"session_id": session_id}
         try:
             if session is None:
-                raise ValueError("所有MCPに対象sessionが無い。親へ同じ会話の再開を依頼する")
+                raise ValueError(Check.OWNER.explain("所有MCPに対象sessionが無い。親へ同じ会話の再開を依頼する"))
             actor = payload.get("actor")
             if not isinstance(actor, str) or not actor:
-                raise ValueError("操作主体の会話IDが不正")
+                raise ValueError(Check.MISTAKE.explain("操作主体の会話IDが不正"))
             record_path = session_registry.registry_directory(state_root) / f"{session_id}.json"
             record = json.loads(await run_file_operation(record_path.read_text, encoding="utf-8"))
             if not isinstance(record, dict) or not effort_requests.authorized(actor, session.session_id, record):
-                raise ValueError("effortを変更できるのは自身と直接の親だけ")
+                raise ValueError(Check.OWNER.explain("effortを変更できるのは自身と直接の親だけ"))
             if session.launch_kind != "delegate" or session.model_type == "cli":
-                raise ValueError("effort操作はcliを除くtask/delegateだけが対象")
+                raise ValueError(Check.MISTAKE.explain("effort操作はcliを除くtask/delegateだけが対象"))
             levels = session.effort_levels
             if not levels:
                 async with asyncio.timeout(max(0.0, payload["deadline"] - time.monotonic())):
@@ -73,7 +74,7 @@ async def _process_session(
                 previous = session.effort
                 direction = payload.get("direction")
                 if not isinstance(direction, str):
-                    raise ValueError("effort操作はupかdownを指定する")
+                    raise ValueError(Check.MISTAKE.explain("effort操作はupかdownを指定する"))
                 updated = effort.relative(previous, direction, levels)
                 session.effort_levels = levels
                 if updated != previous:

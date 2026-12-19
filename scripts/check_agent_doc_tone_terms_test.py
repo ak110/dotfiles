@@ -307,6 +307,7 @@ def test_json_diagnostics_keep_value_start_lines_and_ignore_keys_and_paths(
 
     diagnostics = capsys.readouterr().err.splitlines()
     expected = [(6, "error", "正本"), (7, "error", "失効が効く"), (12, "error", "足すものがない"), (8, "warning", "受け口")]
+    assert diagnostics.pop() == check_agent_doc_tone.Check.MISTAKE
     assert len(diagnostics) == len(expected)
     for diagnostic, (line, severity, term) in zip(diagnostics, expected, strict=True):
         assert diagnostic.startswith(f"{path}:{line}: {severity}:")

@@ -9,6 +9,7 @@ from typing import Any
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import codex_models, effort, model_catalog, usage_settings
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 
 def _codex_names() -> model_catalog.Catalog:
@@ -167,7 +168,7 @@ def check_new_candidates(key: str, value: str, *, temporary: bool = False) -> No
         engines = {candidate.partition(":")[0] for candidate in candidates}
         if missing := sorted({"claude", "codex"} - engines):
             raise ActionableError(
-                f"{key} に{'と'.join(missing)}の候補がありません",
+                Check.MISTAKE.explain(f"{key} に{'と'.join(missing)}の候補がありません"),
                 next_action="claudeとcodexを各1つ以上含めるか、空欄で期間配分の判断に任せる",
             )
     for candidate in candidates:
@@ -192,6 +193,6 @@ def check_new_candidates(key: str, value: str, *, temporary: bool = False) -> No
             )
             continue
         raise ActionableError(
-            f"{key} の {candidate} はeffort {requested} に非対応です。使える値: {', '.join(levels)}。",
+            Check.MISTAKE.explain(f"{key} の {candidate} はeffort {requested} に非対応です。使える値: {', '.join(levels)}。"),
             next_action="候補を直して再保存する",
         )

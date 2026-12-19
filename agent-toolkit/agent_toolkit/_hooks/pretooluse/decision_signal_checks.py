@@ -16,6 +16,7 @@ import datetime
 import json
 
 from agent_toolkit._common import decision_signals
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks import tool_input as _hook_tool_input
 from agent_toolkit._hooks.pretooluse.notices import _block_notice
 lazy from agent_toolkit._atk import decision_signal as _decision_signal
@@ -39,7 +40,10 @@ def question_fact_block(session_id: str, tool_input: dict) -> str | None:
             if fact is None or category in decision_signals.USER_DECISIONS:
                 continue
             notices.append(
-                _block_notice(decision_fact_question(index=index, subject=fact.subject, value=fact.value, source=fact.source))
+                _block_notice(
+                    decision_fact_question(index=index, subject=fact.subject, value=fact.value, source=fact.source),
+                    check=Check.MISTAKE,
+                )
             )
             break
     return "\n\n".join(notices) if notices else None
@@ -76,7 +80,8 @@ def pending_edit_block(payload: dict, tool_name: str, tool_input: dict, cwd: str
                     path=operation.display_path or operation.path,
                     subject=entry.subject,
                     unverified_quote=entry.answer is not None,
-                )
+                ),
+                check=Check.MISTAKE,
             )
     return None
 

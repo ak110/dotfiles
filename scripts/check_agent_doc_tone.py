@@ -20,6 +20,7 @@ import tomllib
 from collections.abc import Iterator
 
 import markdown_it
+from check_rejection import Check
 
 _FRONTMATTER_DELIMITER = "---"
 _HTML_COMMENT_PATTERN = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -890,7 +891,7 @@ def main(argv: list[str] | None = None) -> int:
                 path,
                 getattr(error, "lineno", 1) or 1,
                 Severity.ERROR,
-                f"入力の構文を読み取れない: {error}。入力の構文を修正して再実行する。",
+                Check.MISTAKE.explain(f"入力の構文を読み取れない: {error}。入力の構文を修正して再実行する。"),
             )
             return 2
     for metric in metrics:
@@ -898,6 +899,8 @@ def main(argv: list[str] | None = None) -> int:
             diagnostics.emit(metric.path, 1, Severity.WARNING, density.summary())
             for line, message in density.element_messages():
                 diagnostics.emit(metric.path, line, Severity.WARNING, message)
+    if diagnostics.returncode:
+        print(Check.MISTAKE, file=sys.stderr)
     return diagnostics.returncode
 
 

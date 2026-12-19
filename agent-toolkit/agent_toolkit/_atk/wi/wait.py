@@ -11,6 +11,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import background_sync, entries, snapshot, uwi_scan
 from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, remote
 
 _POLL_SECONDS = 1.0
@@ -95,6 +96,7 @@ def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
         outcome.report_failure(
             f"{', '.join(reports)}は回答を求めない報告のため、回答を待てない",
             next_action="ユーザーの回答が要る時は、質問のUWIを作って--uwiに指定してください",
+            check=Check.MISTAKE,
         )
         return 2
 

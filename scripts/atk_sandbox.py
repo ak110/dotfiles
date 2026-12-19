@@ -25,6 +25,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 import psutil
 from agent_toolkit._common import host_homes, isolated_environment, process_tree, storage_locations
+from agent_toolkit._common.rejection import Check
 
 from pytools._internal.common import find_dotfiles_root
 
@@ -79,14 +80,14 @@ def _atk_scripts(repository: pathlib.Path) -> pathlib.Path:
 
 def _require_absolute_directory(path: pathlib.Path, label: str) -> pathlib.Path:
     if not path.is_absolute() or not path.is_dir():
-        raise SandboxError(f"{label}には既存のディレクトリの絶対パスを指定する: {path}")
+        raise SandboxError(Check.MISTAKE.explain(f"{label}には既存のディレクトリの絶対パスを指定する: {path}"))
     return pathlib.Path(os.path.realpath(path))
 
 
 def _load(scratch: pathlib.Path) -> dict[str, str]:
     state = scratch / _STATE_FILE
     if not scratch.is_absolute() or not state.is_file():
-        raise SandboxError(f"setupで作った作業領域の絶対パスを指定する: {scratch}")
+        raise SandboxError(Check.MISTAKE.explain(f"setupで作った作業領域の絶対パスを指定する: {scratch}"))
     return json.loads(state.read_text(encoding="utf-8"))
 
 
@@ -124,10 +125,10 @@ def _check_layout(scratch: pathlib.Path, variables: Mapping[str, str]) -> None:
     for relative in _HOME_PATHS:
         resolved = pathlib.Path(os.path.realpath(home / relative))
         if not resolved.is_relative_to(home):
-            raise SandboxError(f"検証領域の外を指す保存先: {home / relative} -> {resolved}")
+            raise SandboxError(Check.DATA.explain(f"検証領域の外を指す保存先: {home / relative} -> {resolved}"))
     for name in (*isolated_environment.HOME_ENVIRONMENT_NAMES, *isolated_environment.CONFIG_DIRECTORY_ENVIRONMENT_NAMES):
         if not pathlib.Path(variables[name]).is_relative_to(root):
-            raise SandboxError(f"検証領域と一致しない環境変数: {name}")
+            raise SandboxError(Check.DATA.explain(f"検証領域と一致しない環境変数: {name}"))
 
 
 def _host_directory(command: Sequence[str]) -> str:
@@ -148,7 +149,7 @@ def _resolve(command: Sequence[str], variables: Mapping[str, str]) -> list[str]:
 
 def _record(scratch: pathlib.Path, state: Mapping[str, str], label: str, command: Sequence[str]) -> tuple[int, pathlib.Path]:
     if not command or not _LABEL.fullmatch(label):
-        raise SandboxError("ラベルは英数字と`._-`で、続けてコマンドを指定する")
+        raise SandboxError(Check.MISTAKE.explain("ラベルは英数字と`._-`で、続けてコマンドを指定する"))
     variables = environment(scratch, state)
     _check_layout(scratch, variables)
     evidence = pathlib.Path(state["evidence"])
@@ -182,11 +183,11 @@ def remaining_processes(scratch: pathlib.Path) -> list[psutil.Process]:
 
 def setup(scratch: pathlib.Path, evidence: pathlib.Path) -> int:
     if not scratch.is_absolute() or not scratch.is_dir() or any(scratch.iterdir()):
-        raise SandboxError(f"作業領域には空のディレクトリの絶対パスを指定する: {scratch}")
+        raise SandboxError(Check.DATA.explain(f"作業領域には空のディレクトリの絶対パスを指定する: {scratch}"))
     scratch = pathlib.Path(os.path.realpath(scratch))
     evidence = _require_absolute_directory(evidence, "証拠の置き場所")
     if evidence.is_relative_to(scratch):
-        raise SandboxError("証拠の置き場所は、後始末が消す作業領域の外に置く")
+        raise SandboxError(Check.DATA.explain("証拠の置き場所は、後始末が消す作業領域の外に置く"))
     repository = _repository()
     scripts = _atk_scripts(repository)
     if not (scripts / ("atk.cmd" if sys.platform == "win32" else "atk")).is_file():

@@ -50,6 +50,8 @@ import tarfile
 import tempfile
 import tomllib
 
+from check_rejection import Check
+
 _STATUSLINE_DIR = "rust/claude-statusline"
 _MANIFEST = f"{_STATUSLINE_DIR}/Cargo.toml"
 _DEFAULT_METADATA_COMMAND = (
@@ -242,7 +244,7 @@ def main(argv: collections.abc.Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     release = args.release_prepare or args.release_tag_state
     if release and args.github_output is None:
-        parser.error("--release-prepareと--release-tag-stateには--github-outputが必要である")
+        parser.error(Check.MISTAKE.explain("--release-prepareと--release-tag-stateには--github-outputが必要である"))
 
     toplevel = _git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel")
     try:
@@ -250,7 +252,9 @@ def main(argv: collections.abc.Sequence[str] | None = None) -> int:
         if release:
             current = os.environ.get("CURRENT_SHA", "")
             if not current:
-                raise CheckError("release用の判定には環境変数CURRENT_SHAへ対象commitを指定する必要がある")
+                raise CheckError(
+                    Check.MISTAKE.explain("release用の判定には環境変数CURRENT_SHAへ対象commitを指定する必要がある")
+                )
             if args.release_prepare:
                 failure, outputs = release_prepare(repo_root, current)
             else:
@@ -262,6 +266,7 @@ def main(argv: collections.abc.Sequence[str] | None = None) -> int:
         return 2
     if failure is not None:
         print(failure, file=sys.stderr)
+        print(Check.MISTAKE, file=sys.stderr)
         return 1
     if release:
         with args.github_output.open("a", encoding="utf-8") as file:

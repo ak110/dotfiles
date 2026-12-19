@@ -20,6 +20,7 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATE_PROCESSING
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations as _plan_locations
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
@@ -50,7 +51,7 @@ def _update_target(
                 return {"expected": expected or "", "actual": current}
         if not args.no_merge:
             if _lane_records.git(worktree, "rev-parse", "HEAD") != state["new_head"]:
-                raise ValueError("検証済みHEADが変わっている")
+                raise ValueError(Check.MISTAKE.explain("検証済みHEADが変わっている"))
             _lane_integration_input.assert_target_untracked_clear(target, state["new_head"])
             _lane_records.git(target, "merge", "--ff-only", state["new_head"])
         state.update(phase="git-integrated", integrated_head=_lane_records.git(target, "rev-parse", "HEAD"))
@@ -78,9 +79,11 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, manif
     )
     if lost:
         raise ValueError(
-            f"再レビューしたHEADが、今回最終化するWIの成果を前回検証したHEAD（{previous}）から外している: {lost}。"
-            "外した成果を候補へ戻して再レビューするか、そのWIを今回の最終化から外して"
-            "（manifestの該当行のcommandsを空にし、processed_wisからも除く）同じ--restart-reviewを再実行する"
+            Check.MISTAKE.explain(
+                f"再レビューしたHEADが、今回最終化するWIの成果を前回検証したHEAD（{previous}）から外している: {lost}。"
+                "外した成果を候補へ戻して再レビューするか、そのWIを今回の最終化から外して"
+                "（manifestの該当行のcommandsを空にし、processed_wisからも除く）同じ--restart-reviewを再実行する"
+            )
         )
 
 
@@ -110,10 +113,12 @@ def _check_selection_before_merge(
     errors, model_errors = selection_validation.saved_structure_errors(selection, require_bound=False)
     if errors or model_errors:
         raise ValueError(
-            f"選定原本の構造が最終化の記録の検査を通らないため、Git統合を始めない: {selection_file}: "
-            + "; ".join([*model_errors, *errors])
-            + f"。選定原本を直し、`atk run-script pick-wi-check -- {selection_file} --work-dir {target}`が"
-            "終了0になってから同じlane integrateを再実行する"
+            Check.MISTAKE.explain(
+                f"選定原本の構造が最終化の記録の検査を通らないため、Git統合を始めない: {selection_file}: "
+                + "; ".join([*model_errors, *errors])
+                + f"。選定原本を直し、`atk run-script pick-wi-check -- {selection_file} --work-dir {target}`が"
+                "終了0になってから同じlane integrateを再実行する"
+            )
         )
 
 
@@ -140,9 +145,11 @@ def _missing_trailers(
     present = _wi_trailers(worktree, reviewed, target_head)
     if missing := sorted(required - present):
         raise ValueError(
-            f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
-            "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
-            "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
+            Check.MISTAKE.explain(
+                f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
+                "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
+                "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
+            )
         )
     processed = set(_lane_integration_input.processed_wis(manifest))
     continuing, problems = lane_deferred.integrating_deferred_problems(
@@ -150,14 +157,18 @@ def _missing_trailers(
     )
     if continuing:
         raise ValueError(
-            f"{lane_deferred.CONTINUING_PROBLEMS_REASON}: {'、'.join(continuing)}"
-            f"\n次の操作: {lane_deferred.CONTINUING_PROBLEMS_NEXT_ACTION}。"
+            Check.MISTAKE.explain(
+                f"{lane_deferred.CONTINUING_PROBLEMS_REASON}: {'、'.join(continuing)}"
+                f"\n次の操作: {lane_deferred.CONTINUING_PROBLEMS_NEXT_ACTION}。"
+            )
         )
     if problems:
         raise ValueError(
-            "\n".join((lane_deferred.DEFERRED_PROBLEMS_REASON, *(f"- {line}" for line in problems)))
-            + f"\n次の操作: {lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION}。"
-            "統合の前は、実装commitに承認HEADまでの未公開のcommitを書いて保存し、同じlane integrateを再実行する"
+            Check.MISTAKE.explain(
+                "\n".join((lane_deferred.DEFERRED_PROBLEMS_REASON, *(f"- {line}" for line in problems)))
+                + f"\n次の操作: {lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION}。"
+                "統合の前は、実装commitに承認HEADまでの未公開のcommitを書いて保存し、同じlane integrateを再実行する"
+            )
         )
     settled = {row["name"] for row in manifest["wis"] if _lane_integration_steps.settles_wi(row)}
     if idle := [
@@ -166,11 +177,13 @@ def _missing_trailers(
         if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None and wi.name not in settled
     ]:
         raise ValueError(
-            "処置を終えていないinbox・holdのWIのcommitが統合範囲にある:\n"
-            + "\n".join(f"- {wi.describe()}" for wi in idle)
-            + "\n次の操作: この統合で扱うWIは`atk wi start-processing`で着手し（holdのWIの着手にはユーザーの指示が要る）、"
-            "レーンの割当（`atk lane create --wi`）へ加えて、manifestの行で処置するか反映後の観測の再開記録を保存する。"
-            "扱わないWIのcommitは承認HEADの統合範囲から外して再レビューする。いずれも同じlane integrateを再実行する"
+            Check.MISTAKE.explain(
+                "処置を終えていないinbox・holdのWIのcommitが統合範囲にある:\n"
+                + "\n".join(f"- {wi.describe()}" for wi in idle)
+                + "\n次の操作: この統合で扱うWIは`atk wi start-processing`で着手し（holdのWIの着手にはユーザーの指示が要る）、"
+                "レーンの割当（`atk lane create --wi`）へ加えて、manifestの行で処置するか反映後の観測の再開記録を保存する。"
+                "扱わないWIのcommitは承認HEADの統合範囲から外して再レビューする。いずれも同じlane integrateを再実行する"
+            )
         )
 
 
@@ -266,7 +279,9 @@ def _check_input(
         if force:
             warnings.append(f"現在HEAD（{current_head}）がレビュー対象HEAD（{reviewed}）と一致しないが--forceにより続行した")
         else:
-            raise ValueError("現在HEADがレビュー対象HEADと一致しない。レビューした現在HEADを--reviewed-headへ渡す")
+            raise ValueError(
+                Check.MISTAKE.explain("現在HEADがレビュー対象HEADと一致しない。レビューした現在HEADを--reviewed-headへ渡す")
+            )
     target_head = _lane_records.git(target, "rev-parse", "HEAD")
     contained = True
     project: list[list[str]] = []
@@ -417,10 +432,10 @@ def _finalize_observations(
 def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
     for path in (args.record, args.manifest, args.target_worktree):
         if path is not None and not path.is_absolute():
-            raise ValueError("record・manifest・target-worktreeは絶対パスで指定する")
+            raise ValueError(Check.MISTAKE.explain("record・manifest・target-worktreeは絶対パスで指定する"))
     path = args.record.resolve()
     if path.parent.parent != _lane_records.lanes_root().resolve() or not _lane_records.LANE.fullmatch(path.stem):
-        raise ValueError("recordはatk lane createが返した登録（record_path）を指定する")
+        raise ValueError(Check.MISTAKE.explain("recordはatk lane createが返した登録（record_path）を指定する"))
     candidate_record = getattr(args, "candidate_record", None)
     candidate_path = path
     if candidate_record is not None:
@@ -432,18 +447,20 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             or not _lane_records.LANE.fullmatch(candidate_path.stem)
             or args.no_merge
         ):
-            raise ValueError("candidate-recordはatk lane createが返した登録を絶対パスで指定し、Git統合に使う")
+            raise ValueError(
+                Check.MISTAKE.explain("candidate-recordはatk lane createが返した登録を絶対パスで指定し、Git統合に使う")
+            )
     # レーンと候補を相互参照する場合にも循環待ちを生まない順で排他を取る。  pyfltr: allow-comment
     with contextlib.ExitStack() as locks:
         for source in sorted({path, candidate_path}):
             locks.enter_context(_lane_records.lane_locked(source))
         record = json.loads(path.read_text(encoding="utf-8"))
         if record["record_path"] != str(path):
-            raise ValueError("統合するレーンの登録の所在が記録と異なる")
+            raise ValueError(Check.DATA.explain("統合するレーンの登録の所在が記録と異なる"))
         _lane_records.require_integrable_leases(record, callers)
         args.target_branch = args.target_branch or record["base_branch"]
         if args.target_branch != record["base_branch"]:
-            raise ValueError("統合先branchが所有登録と異なる")
+            raise ValueError(Check.DATA.explain("統合先branchが所有登録と異なる"))
         target = (
             args.target_worktree.resolve()
             if args.target_worktree is not None
@@ -459,7 +476,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 or candidate["common_dir"] != record["common_dir"]
                 or candidate["base_branch"] != record["base_branch"]
             ):
-                raise ValueError("合成候補の登録の所在・リポジトリ・統合先branchが一致しない")
+                raise ValueError(Check.DATA.explain("合成候補の登録の所在・リポジトリ・統合先branchが一致しない"))
             _lane_records.require_integrable_leases(candidate, callers)
             worktree = _lane_integration_input.assert_integration_tree(
                 candidate, target, args.target_branch, target_state=False
@@ -467,8 +484,10 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             lane_head = _lane_records.git(change_tree, "rev-parse", "HEAD")
             if not _lane_records.is_ancestor(worktree, lane_head, "HEAD"):
                 raise ValueError(
-                    f"合成候補がレーンの現在HEAD（{lane_head}）を含まない。"
-                    "候補へレーンの現在HEADをmergeしてレビューし直すか、外したレーンは合成候補を使わずに統合する"
+                    Check.MISTAKE.explain(
+                        f"合成候補がレーンの現在HEAD（{lane_head}）を含まない。"
+                        "候補へレーンの現在HEADをmergeしてレビューし直すか、外したレーンは合成候補を使わずに統合する"
+                    )
                 )
         check_only = getattr(args, "check_only", False)
         run_verification = bool(getattr(args, "run_verification", False))
@@ -486,12 +505,14 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 bypass_warnings.append(f"{message}（--forceにより続行した）")
             else:
                 raise ValueError(
-                    message + "。各担当の担当範囲と統合への合意を確かめ、合意した担当は--writer-sessionへ反復指定し、"
-                    "合意しない担当は終了を待ってから同じlane integrateを再実行する。"
-                    "読み取りだけの補助の担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい"
+                    Check.MISTAKE.explain(
+                        message + "。各担当の担当範囲と統合への合意を確かめ、合意した担当は--writer-sessionへ反復指定し、"
+                        "合意しない担当は終了を待ってから同じlane integrateを再実行する。"
+                        "読み取りだけの補助の担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい"
+                    )
                 )
         if not re.fullmatch(r"[0-9a-fA-F]{7,64}", args.reviewed_head):
-            raise ValueError("reviewed-headは7文字以上の一意なcommit OIDで指定する")
+            raise ValueError(Check.MISTAKE.explain("reviewed-headは7文字以上の一意なcommit OIDで指定する"))
         reviewed = _lane_records.git(worktree, "rev-parse", "--verify", f"{args.reviewed_head}^{{commit}}")
 
         def identify(candidate_manifest: dict[str, typing.Any]) -> tuple[dict[str, typing.Any], str]:
@@ -561,7 +582,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
         if state is not None and args.restart_review:
             if state["phase"] in {"git-integrated", "finalized"}:
                 resume = _lane_integration_steps.RESUME_WITHOUT_RESTART_REVIEW
-                raise ValueError(f"Git統合後は同じ入力で未完了の最終化を再開する。{resume}")
+                raise ValueError(Check.MISTAKE.explain(f"Git統合後は同じ入力で未完了の最終化を再開する。{resume}"))
             current_head = _lane_records.git(worktree, "rev-parse", "HEAD")
             if current_head != reviewed and not (args.no_merge and _reviewed_in_target(worktree, target, reviewed)):
                 if force:
@@ -569,7 +590,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         f"再レビューしたHEAD（{reviewed}）が現在HEAD（{current_head}）と一致しないが--forceにより続行した"
                     )
                 else:
-                    raise ValueError("再レビューしたHEADが現在HEADと一致しない")
+                    raise ValueError(Check.MISTAKE.explain("再レビューしたHEADが現在HEADと一致しない"))
             try:
                 _accept_restart_from(worktree, state.get("new_head", state["old_head"]), reviewed, manifest)
             except ValueError as error:
@@ -591,9 +612,11 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 state = None
             else:
                 raise ValueError(
-                    "統合途中の入力が異なる。Git統合前の検証argv・最終化argvの是正は--restart-reviewで再開する。"
-                    "現在HEADを--reviewed-headへ渡し、merge結果を再検証する。"
-                    "未完了の最終化argvだけの補完は--amend-finalizationを指定する"
+                    Check.MISTAKE.explain(
+                        "統合途中の入力が異なる。Git統合前の検証argv・最終化argvの是正は--restart-reviewで再開する。"
+                        "現在HEADを--reviewed-headへ渡し、merge結果を再検証する。"
+                        "未完了の最終化argvだけの補完は--amend-finalizationを指定する"
+                    )
                 )
         if state is None:
             integrated_elsewhere = False
@@ -609,13 +632,15 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         effective_old_head = current_head
                     else:
                         raise ValueError(
-                            "現在HEADがレビュー対象HEADと一致しない"
-                            + (
-                                "。--no-mergeでは、現在HEADと異なるレビュー済みHEADは、レーンの履歴にあり統合先にも統合済みの場合"
-                                "（他レーンが統合した成果の最終化）だけ受け付ける。実際にレビューしたHEADを--reviewed-headへ渡し、"
-                                "統合先へ未統合ならその成果を統合してから再実行する"
-                                if args.no_merge
-                                else ""
+                            Check.MISTAKE.explain(
+                                "現在HEADがレビュー対象HEADと一致しない"
+                                + (
+                                    "。--no-mergeでは、現在HEADと異なるレビュー済みHEADは、レーンの履歴にあり統合先にも統合済みの場合"
+                                    "（他レーンが統合した成果の最終化）だけ受け付ける。実際にレビューしたHEADを--reviewed-headへ渡し、"
+                                    "統合先へ未統合ならその成果を統合してから再実行する"
+                                    if args.no_merge
+                                    else ""
+                                )
                             )
                         )
             target_head = _lane_records.git(target, "rev-parse", "HEAD")
@@ -654,7 +679,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             and not state.get("reviewed_in_target")
             and _lane_records.git(worktree, "rev-parse", "HEAD") != state.get("new_head", state["old_head"])
         ):
-            raise ValueError("前回最終化後に現在HEADが変わっている。今回のレビュー対象HEADとmanifestを渡す")
+            raise ValueError(
+                Check.MISTAKE.explain("前回最終化後に現在HEADが変わっている。今回のレビュー対象HEADとmanifestを渡す")
+            )
         if state["phase"] in {"prepared", "merging"}:
             try:
                 _check_selection_before_merge(record, manifest, target, no_merge=args.no_merge)
@@ -672,19 +699,23 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         f"合成候補の現在HEAD（{current}）がレビュー対象HEAD（{reviewed}）と一致しないが--forceにより続行した"
                     )
                 else:
-                    raise ValueError("合成候補の現在HEADがレビュー対象HEADと一致しない")
+                    raise ValueError(Check.MISTAKE.explain("合成候補の現在HEADがレビュー対象HEADと一致しない"))
             if state["phase"] == "merging" and current != state["old_head"]:
                 raise ValueError(
-                    "mergeの競合を解消した現在HEADを--reviewed-headへ渡し、--restart-reviewで再開する。"
-                    "解消が統合先の変更への追随だけなら再レビューしない。レーン自身の変更の意味を変えた時だけ、"
-                    "変えた箇所を再レビューしてから再開する"
+                    Check.MISTAKE.explain(
+                        "mergeの競合を解消した現在HEADを--reviewed-headへ渡し、--restart-reviewで再開する。"
+                        "解消が統合先の変更への追随だけなら再レビューしない。レーン自身の変更の意味を変えた時だけ、"
+                        "変えた箇所を再レビューしてから再開する"
+                    )
                 )
             merged_target = False
             if not _lane_records.is_ancestor(worktree, base, current):
                 if candidate_path != path:
-                    raise ValueError("合成候補が現在の統合先を含まない。候補を準備・レビューして同じ統合を再開する")
+                    raise ValueError(
+                        Check.DATA.explain("合成候補が現在の統合先を含まない。候補を準備・レビューして同じ統合を再開する")
+                    )
                 if run_verification and not manifest.get("verification") and not force:
-                    raise ValueError("merge後の検証argvがmanifestに無い")
+                    raise ValueError(Check.MISTAKE.explain("merge後の検証argvがmanifestに無い"))
                 state.update(phase="merging", new_base=base)
                 _lane_records.save(path, record)
                 _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
@@ -763,7 +794,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 used_plans,
                 used_wis,
             ):
-                raise ValueError("検証中に前回の計画保存または採否の前提が変わった。--check-onlyで入力を確認する")
+                raise ValueError(
+                    Check.DATA.explain("検証中に前回の計画保存または採否の前提が変わった。--check-onlyで入力を確認する")
+                )
             if "deferred_observations" not in state and not force:
                 _freeze_observations(record, state, worktree, reviewed, manifest)
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
@@ -779,7 +812,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 )
         if state["phase"] == "git-integrated":
             if not _lane_records.is_ancestor(target, state["integrated_head"], "HEAD"):
-                raise ValueError(f"統合先が統合したHEAD（{state['integrated_head']}）を含まない。統合先の履歴を確かめる")
+                raise ValueError(
+                    Check.DATA.explain(f"統合先が統合したHEAD（{state['integrated_head']}）を含まない。統合先の履歴を確かめる")
+                )
             _lane_integration_input.check_finalization_ownership(record, manifest)
             started = _lane_integration_input.integration_started_at(record, manifest)
             if started is not None and "finalization_values" not in state:

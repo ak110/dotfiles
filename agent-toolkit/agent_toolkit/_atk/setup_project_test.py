@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository
 
 
@@ -70,8 +71,9 @@ def test_clean_rejects_unexpected_skills_link(
     assert os.readlink(target / ".agents" / "skills") == "../other"
     lines = capsys.readouterr().err.splitlines()
     failure_index = next(index for index, line in enumerate(lines) if line.startswith("失敗: "))
-    assert lines[failure_index + 1].startswith("次の操作: ")
-    assert "atk setup-project" in lines[failure_index + 1]
+    assert lines[failure_index + 1] == Check.DATA
+    assert lines[failure_index + 2].startswith("次の操作: ")
+    assert "atk setup-project" in lines[failure_index + 2]
 
 
 @pytest.mark.windows

@@ -27,6 +27,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._review import similar_review as _similar_review
 from agent_toolkit._review.review_table_format import (
     _KEY_COLUMN_COUNT,
@@ -142,7 +143,7 @@ def validate(path: str | Path, *, require_responses: bool = True) -> int:
 def _require_repair_finding(row: list[str], row_id: int) -> None:
     if not _is_repair_finding(row):
         raise _ActionableError(
-            f"{_row_position(row_id)}は実行レビューの指摘ではない",
+            Check.MISTAKE.explain(f"{_row_position(row_id)}は実行レビューの指摘ではない"),
             next_action="showで実行レビューの指摘行を確認し、--row-idで指定する",
         )
 
@@ -204,7 +205,9 @@ def init(path: str | Path) -> int:
     target.parent.mkdir(parents=True, exist_ok=True)
     with _table_lock(target):
         if target.exists():
-            raise _ActionableError(f"レビュー指摘管理表が既に存在する: {target}", next_action="既存の表をそのまま使う")
+            raise _ActionableError(
+                Check.DATA.explain(f"レビュー指摘管理表が既に存在する: {target}"), next_action="既存の表をそのまま使う"
+            )
         _write_atomic(target, [])
     _outcome.report_success(f"レビュー指摘管理表を作成した: {target}", _outcome.ResultKind.VALUE_OUTPUT)
     print(target)
@@ -220,7 +223,7 @@ def _require_current_round(rows: list[list[str]], track: str, round_number: int)
     current = _current_round(rows, track)
     if round_number < current:
         raise _ActionableError(
-            f"同じtrackの現在のroundは{current}で、ラウンド{round_number}へは記録できない",
+            Check.MISTAKE.explain(f"同じtrackの現在のroundは{current}で、ラウンド{round_number}へは記録できない"),
             next_action=(
                 f"--roundへ現在のレビューのラウンド番号（{current}以上）を指定する。"
                 "現在のroundは指摘の行と有効な判定の最大のroundで、前のroundの記録は変えない"
@@ -237,7 +240,7 @@ def _add_rows(target: Path, additions: list[list[str]]) -> int:
             _require_current_round(rows, row[1], int(_normalized(row[0])))
         if {_key(row) for row in additions} & {_key(existing) for existing in rows}:
             raise _ActionableError(
-                "先頭4列の複合キーが重複している",
+                Check.MISTAKE.explain("先頭4列の複合キーが重複している"),
                 next_action="同じ指摘なら追加は不要。別の指摘ならlocationかissueを区別して追加し直す",
             )
         return [*rows, *additions]
@@ -250,7 +253,7 @@ def _add_rows(target: Path, additions: list[list[str]]) -> int:
             matches = by_key.get(_key(row), [])
             if len(matches) != 1:
                 raise _ActionableError(
-                    f"追加した行を保存済みの表から一意に解決できない: {len(matches)}件",
+                    Check.DATA.explain(f"追加した行を保存済みの表から一意に解決できない: {len(matches)}件"),
                     next_action=_SAVED_UNRESOLVED_NEXT_ACTION,
                 )
             for column in ("location", "issue"):
@@ -262,16 +265,18 @@ def _add_rows(target: Path, additions: list[list[str]]) -> int:
                     continue
                 position = _body_match.first_difference(expected, saved)
                 raise _ActionableError(
-                    f"保存本文が送信元本文と一致しない: {target}\n"
-                    f"不一致の列: {column}\n"
-                    f"最初の差異: {position}文字目\n"
-                    f"送信元本文:\n{expected}\n"
-                    f"保存本文:\n{saved}",
+                    Check.DATA.explain(
+                        f"保存本文が送信元本文と一致しない: {target}\n"
+                        f"不一致の列: {column}\n"
+                        f"最初の差異: {position}文字目\n"
+                        f"送信元本文:\n{expected}\n"
+                        f"保存本文:\n{saved}"
+                    ),
                     next_action=_SAVED_ADD_MISMATCH_NEXT_ACTION,
                 )
         if expected_rows != saved_rows:
             raise _ActionableError(
-                f"保存済みの表の全行が更新内容と一致しない: {target}",
+                Check.DATA.explain(f"保存済みの表の全行が更新内容と一致しない: {target}"),
                 next_action=_SAVED_ADD_MISMATCH_NEXT_ACTION,
             )
 
@@ -285,7 +290,7 @@ def _add_rows(target: Path, additions: list[list[str]]) -> int:
 def _row_index(row_id: int, row_count: int) -> int:
     if row_id < 1 or row_id > row_count:
         raise _ActionableError(
-            f"row-idが範囲外である: {row_id}（行数: {row_count}）",
+            Check.MISTAKE.explain(f"row-idが範囲外である: {row_id}（行数: {row_count}）"),
             next_action="`atk review-table show <PATH>`でrow-idを確認して指定し直す",
         )
     return row_id - 1
@@ -324,12 +329,12 @@ def respond(
     reason = no_response_reason.strip()
     if replacement and reason:
         raise _ActionableError(
-            "対応内容と対応不要理由は同時に指定できない",
+            Check.MISTAKE.explain("対応内容と対応不要理由は同時に指定できない"),
             next_action="--response-fileと--no-response-reason-fileのどちらか一方だけを指定する",
         )
     if not replacement and not reason:
         raise _ActionableError(
-            "対応内容と対応不要理由のどちらも指定されていない",
+            Check.MISTAKE.explain("対応内容と対応不要理由のどちらも指定されていない"),
             next_action="--response-fileか--no-response-reason-fileのどちらか一方を指定する",
         )
     needed = "yes" if replacement else "no"
@@ -339,13 +344,13 @@ def respond(
         makers = _label_values(reason, "判断主体:")
         if len(makers) != 1 or makers[0] not in DECISION_MAKER_VALUES:
             raise _ActionableError(
-                "--no-response-reason-fileの判断主体が正規値1件ではない",
+                Check.MISTAKE.explain("--no-response-reason-fileの判断主体が正規値1件ではない"),
                 next_action=f"判断主体: の行を1つ置き、値を{', '.join(DECISION_MAKER_VALUES)}から指定する",
             )
         targets = _label_values(reason, "移管先:")
         if targets and (len(targets) != 1 or not _TRANSFER_TARGET_RE.fullmatch(targets[0])):
             raise _ActionableError(
-                "--no-response-reason-fileの移管先がWIのファイル名1件ではない",
+                Check.MISTAKE.explain("--no-response-reason-fileの移管先がWIのファイル名1件ではない"),
                 next_action="移管先: の行を1つ置き、登録済みWIのファイル名（YYYYMMDD-HHMMSS-NNN.md）を書く",
             )
     track = _normalize_track(track)
@@ -353,10 +358,12 @@ def respond(
         (index, _normalized(value)) for index, value in enumerate((round_value, track, location, issue)) if _normalized(value)
     ]
     if row_id is not None and row_id < 1:
-        raise _ActionableError(f"row-idが1未満である: {row_id}", next_action="row-idは1以上の整数で指定する")
+        raise _ActionableError(
+            Check.MISTAKE.explain(f"row-idが1未満である: {row_id}"), next_action="row-idは1以上の整数で指定する"
+        )
     if row_id is not None and given:
         raise _ActionableError(
-            "row-idはround・track・location・issueと同時に指定できない",
+            Check.MISTAKE.explain("row-idはround・track・location・issueと同時に指定できない"),
             next_action="--row-idか、--round・--track・--location-file・--issue-fileのどちらか一方で行を指定する",
         )
 
@@ -376,7 +383,7 @@ def respond(
         if len(matches) != 1:
             diagnostic = _format_key_diagnostic(rows, given, matches)
             raise _ActionableError(
-                f"応答対象の複合キーが一意に解決できない: {len(matches)}件\n{diagnostic}",
+                Check.MISTAKE.explain(f"応答対象の複合キーが一意に解決できない: {len(matches)}件\n{diagnostic}"),
                 next_action="`atk review-table show <PATH>`でrow-idを確認し、--row-idで指定し直す",
             )
         row = rows[matches[0]]
@@ -392,7 +399,7 @@ def respond(
                 corrected_decision is not None and corrected_decision.strip() != decision
             ):
                 raise _ActionableError(
-                    f"{_row_position(matches[0] + 1)}はレビュー担当の有効な判定があり、応答を変更できない",
+                    Check.DATA.explain(f"{_row_position(matches[0] + 1)}はレビュー担当の有効な判定があり、応答を変更できない"),
                     next_action=(
                         "判定が対応不十分・未対応なら、判定の行の末尾の`行<row-id>`が指す行へ応答する。"
                         "判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが"
@@ -406,7 +413,7 @@ def respond(
         if corrected_decision is not None:
             if not _is_repair_finding(row) or not decision or not (row[5].strip() or row[6].strip()):
                 raise _ActionableError(
-                    f"{_row_position(position)}に訂正する採否と応答の組がない",
+                    Check.MISTAKE.explain(f"{_row_position(position)}に訂正する採否と応答の組がない"),
                     next_action=(
                         "未応答の指摘は、採否だけを先に記録してください。検収後、応答だけを記録してください。"
                         f"\n入力例: atk review-table respond <表の絶対パス> --row-id {position}"
@@ -417,7 +424,7 @@ def respond(
             final_issue = issue_with_decision(row[3], decision)
         if _is_repair_finding(row) and not decision:
             raise _ActionableError(
-                f"{_row_position(position)}は採否が未記録のため、応答を記録できない",
+                Check.MISTAKE.explain(f"{_row_position(position)}は採否が未記録のため、応答を記録できない"),
                 next_action=(
                     "先に採否だけを記録し、検収後に同じ応答を記録する。前のroundの指摘でも採否を記録できる。"
                     f"\n入力例: atk review-table respond <表の絶対パス> --row-id {position}"
@@ -434,7 +441,7 @@ def respond(
             actual = "採用" if replacement else "移管" if _label_values(reason, "移管先:") else "不採用"
             if actual != disposition:
                 raise _ActionableError(
-                    f"{_row_position(position)}の応答は記録した採否（{disposition}）と一致しない",
+                    Check.MISTAKE.explain(f"{_row_position(position)}の応答は記録した採否（{disposition}）と一致しない"),
                     next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision-fileと応答を同時に指定する",
                 )
         if replacement:
@@ -456,7 +463,8 @@ def respond(
     )
     if len(saved_rows) != 1:
         raise _ActionableError(
-            f"更新した行を保存済みの表から一意に解決できない: {len(saved_rows)}件", next_action=_SAVED_UNRESOLVED_NEXT_ACTION
+            Check.DATA.explain(f"更新した行を保存済みの表から一意に解決できない: {len(saved_rows)}件"),
+            next_action=_SAVED_UNRESOLVED_NEXT_ACTION,
         )
     saved_row = saved_rows[0]
     saved_body = saved_row[5] if needed == "yes" else saved_row[6]
@@ -465,11 +473,13 @@ def respond(
         position = _body_match.first_difference(expected_body, saved_body)
         column = "response" if needed == "yes" else "no_response_reason"
         raise _ActionableError(
-            f"保存本文が送信元本文と一致しない: {target}\n"
-            f"不一致の列: {column}\n"
-            f"最初の差異: {position}文字目\n"
-            f"送信元本文:\n{expected_body}\n"
-            f"保存本文:\n{saved_body}",
+            Check.DATA.explain(
+                f"保存本文が送信元本文と一致しない: {target}\n"
+                f"不一致の列: {column}\n"
+                f"最初の差異: {position}文字目\n"
+                f"送信元本文:\n{expected_body}\n"
+                f"保存本文:\n{saved_body}"
+            ),
             next_action=_SAVED_RESPONSE_MISMATCH_NEXT_ACTION,
         )
     if unchanged:
@@ -498,7 +508,7 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
         if decision_content(row):
             if answered is not None:
                 raise _ActionableError(
-                    f"{_row_position(row_id)}は採否と応答を記録済みのため、採否だけを変更できない",
+                    Check.MISTAKE.explain(f"{_row_position(row_id)}は採否と応答を記録済みのため、採否だけを変更できない"),
                     next_action=(
                         "判定前に訂正する場合は、--decision-fileと対応する応答（--response-fileか"
                         "--no-response-reason-file）を同時に指定する"
@@ -508,8 +518,10 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
             row_round = int(_normalized(row[0]))
             if row_round < current:
                 raise _ActionableError(
-                    f"{_row_position(row_id)}はラウンド{row_round}の採否を記録済みで、同じtrackの現在のroundは{current}のため、"
-                    "採否を変更できない",
+                    Check.MISTAKE.explain(
+                        f"{_row_position(row_id)}はラウンド{row_round}の採否を記録済みで、同じtrackの現在のroundは{current}のため、"
+                        "採否を変更できない"
+                    ),
                     next_action=(
                         "記録済みの採否のまま、`atk review-table respond <表の絶対パス> "
                         f"--row-id {row_id} --response-file <応答本文>`"
@@ -520,7 +532,9 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
         disposition = require_decision(rows, row_id, body)
         if answered is not None and answered != disposition:
             raise _ActionableError(
-                f"{_row_position(row_id)}の採否（{disposition}）は記録済みの応答（{answered}）と一致しない",
+                Check.MISTAKE.explain(
+                    f"{_row_position(row_id)}の採否（{disposition}）は記録済みの応答（{answered}）と一致しない"
+                ),
                 next_action="記録済みの応答に合う採否（対応内容なら採用、対応不要理由なら不採用か移管）を記録する",
             )
         updated = rows.copy()
@@ -554,17 +568,21 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
     normalized_round = _normalized(round_value)
     if _ROUND_RE.match(normalized_round) is None or int(normalized_round) < 2:
         raise _ActionableError(
-            "再確認のroundは2以上の整数が必要である", next_action="--roundへ現在の再レビューのラウンド番号を指定する"
+            Check.MISTAKE.explain("再確認のroundは2以上の整数が必要である"),
+            next_action="--roundへ現在の再レビューのラウンド番号を指定する",
         )
     if verdict not in RECHECK_VERDICTS:
         raise _ActionableError(
-            f"再確認の判定が正規値ではない: {verdict}", next_action=f"--verdictを{', '.join(RECHECK_VERDICTS)}から指定する"
+            Check.MISTAKE.explain(f"再確認の判定が正規値ではない: {verdict}"),
+            next_action=f"--verdictを{', '.join(RECHECK_VERDICTS)}から指定する",
         )
     if verdict == RECHECK_DONE and remaining_issue:
-        raise _ActionableError(f"判定{RECHECK_DONE}には残る問題を書かない", next_action="--issue-fileを外して再実行する")
+        raise _ActionableError(
+            Check.MISTAKE.explain(f"判定{RECHECK_DONE}には残る問題を書かない"), next_action="--issue-fileを外して再実行する"
+        )
     if verdict != RECHECK_DONE and not remaining_issue:
         raise _ActionableError(
-            f"判定{verdict}には残る問題の本文が必要である",
+            Check.MISTAKE.explain(f"判定{verdict}には残る問題の本文が必要である"),
             next_action=(
                 f"--issue-fileへ`{SIMILAR_REVIEW_LABEL}`の行と残る問題を書いて再実行する。"
                 f"今回のroundへ`{REREGISTERED_CLASSIFICATION}`の指摘行をこのコマンドが登録する"
@@ -578,18 +596,18 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
         row = rows[index]
         if int(_normalized(row[0])) >= round_number:
             raise _ActionableError(
-                f"{_row_position(row_id)}は前のラウンドの指摘ではない",
+                Check.MISTAKE.explain(f"{_row_position(row_id)}は前のラウンドの指摘ではない"),
                 next_action="再確認は現在のラウンドより前の指摘行へ記録する",
             )
         if row[2].strip().startswith(_OWN_RECORD_PREFIX):
             raise _ActionableError(
-                f"{_row_position(row_id)}は担当の記録でありレビュー担当の指摘ではない",
+                Check.MISTAKE.explain(f"{_row_position(row_id)}は担当の記録でありレビュー担当の指摘ではない"),
                 next_action="再確認はレビュー担当の指摘行だけへ記録する",
             )
         column = _response_column(row)
         if column is None:
             raise _ActionableError(
-                f"{_row_position(row_id)}は未応答である",
+                Check.MISTAKE.explain(f"{_row_position(row_id)}は未応答である"),
                 next_action="レビューイーの応答の記録を待ってから再確認する。未応答の指摘は未解決として扱う",
             )
         _require_current_round(rows, row[1], round_number)
@@ -600,7 +618,9 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
             carried = updated[carried_id - 1]
             if carried[5].strip() or (carried[6].strip() and carried[6] != withdrawn):
                 raise _ActionableError(
-                    f"{_row_position(carried_id)}は応答済みのため、ラウンド{round_number}の判定を記録し直せない",
+                    Check.MISTAKE.explain(
+                        f"{_row_position(carried_id)}は応答済みのため、ラウンド{round_number}の判定を記録し直せない"
+                    ),
                     next_action="次のroundの再確認で、応答済みの行の判定を記録する",
                 )
         block = f"{RECHECK_LABEL} ラウンド{round_number} {verdict}"
@@ -625,7 +645,9 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
     saved_rows = _read(target)
     saved = saved_rows[row_id - 1]
     if not recorded or not saved[recorded[0][0]].endswith(recorded[0][1]):
-        raise _ActionableError(f"再確認の保存を確認できない: {target}", next_action=_SAVED_UNRESOLVED_NEXT_ACTION)
+        raise _ActionableError(
+            Check.DATA.explain(f"再確認の保存を確認できない: {target}"), next_action=_SAVED_UNRESOLVED_NEXT_ACTION
+        )
     carried_digest = (
         f"、照合値: {issue_digest(issue_content(saved_rows[recorded[0][3] - 1]))}" if recorded[0][3] is not None else ""
     )
@@ -674,7 +696,9 @@ def _round_numbers(rows: list[list[str]], track: str) -> _RoundNumbers:
 
 def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -> _Summary:
     if round_value < 1:
-        raise _ActionableError("roundは1以上の整数で指定する", next_action="現在のレビューの--roundを指定して再実行する")
+        raise _ActionableError(
+            Check.MISTAKE.explain("roundは1以上の整数で指定する"), next_action="現在のレビューの--roundを指定して再実行する"
+        )
     rows = _summary_rows(path)
     track = _normalize_track(track)
     selected = [row for row in rows if _normalized(row[0]) == str(round_value) and row[1] == track]
@@ -728,7 +752,7 @@ def _require_similar_review_record(table: Path, response: str, row_id: int) -> N
     record = _similar_review.record_path(table)
     heading = _similar_review.section_heading(row_id)
     raise _ActionableError(
-        f"{SIMILAR_REVIEW_LABEL}が{count}件だが、類似見直しの記録に`{heading}`の節が無い: {record}",
+        Check.MISTAKE.explain(f"{SIMILAR_REVIEW_LABEL}が{count}件だが、類似見直しの記録に`{heading}`の節が無い: {record}"),
         next_action=(
             f"{record}へ`{heading}`の節を置き、検索した語と範囲、確かめた箇所ごとのパスか操作と判定"
             "（同じ原因あり・修正済み／該当なし）を書いてから、同じコマンドを再実行する"
@@ -747,17 +771,20 @@ def show(
 ) -> int:
     if field is not None and (row_id is None or output_format != "tsv"):
         raise _ActionableError(
-            "本文の取得には--row-idとtsv出力形式が必要である",
+            Check.MISTAKE.explain("本文の取得には--row-idとtsv出力形式が必要である"),
             next_action="`atk review-table show <PATH> --row-id <ROW_ID> --field response`で本文を取得する",
         )
     if field is not None and field not in ("decision", "response", "no-response-reason"):
         raise _ActionableError(
-            f"本文の指定が正規値ではない: {field}",
+            Check.MISTAKE.explain(f"本文の指定が正規値ではない: {field}"),
             next_action="--fieldにdecision、response、no-response-reasonのいずれかを指定する",
         )
     if output_format == "summary":
         if row_id is not None:
-            raise _ActionableError("summaryとrow-idは同時に指定できない", next_action="件数の取得は--row-idを外して再実行する")
+            raise _ActionableError(
+                Check.MISTAKE.explain("summaryとrow-idは同時に指定できない"),
+                next_action="件数の取得は--row-idを外して再実行する",
+            )
         summary_track = track or "exec-review"
         if round_value is None:
             print(json.dumps(_round_numbers(_summary_rows(path), _normalize_track(summary_track)), ensure_ascii=False))
@@ -771,7 +798,8 @@ def show(
         _row_index(row_id, len(rows))
     if track is not None and track not in _TRACK_READ_VALUES:
         raise _ActionableError(
-            f"trackが正規値ではない: {track}", next_action=f"trackを{', '.join(TRACK_VALUES)}のいずれかで指定し直す"
+            Check.MISTAKE.explain(f"trackが正規値ではない: {track}"),
+            next_action=f"trackを{', '.join(TRACK_VALUES)}のいずれかで指定し直す",
         )
     track = _normalize_track(track) if track is not None else None
     selected = [
@@ -784,7 +812,7 @@ def show(
     if field is not None:
         if not selected:
             raise _ActionableError(
-                "指定行はtrack・roundの表示条件に一致しない",
+                Check.MISTAKE.explain("指定行はtrack・roundの表示条件に一致しない"),
                 next_action="--trackと--roundを外して同じ--row-idで再実行する",
             )
         row = selected[0][2]

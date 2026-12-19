@@ -24,6 +24,7 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 
 NAME = "selection.json"
 PENDING_MARKS = "selection-when-idle-*.pending.json"
@@ -118,7 +119,7 @@ def _complete_mark(directory: pathlib.Path, names: set[str], updates: dict[str, 
     for name in names:
         raw = updates[name]
         if not isinstance(raw, dict):
-            raise ValueError("後回しの判断が不正です")
+            raise ValueError(Check.MISTAKE.explain("後回しの判断が不正です"))
         value = Judged(**raw)
         existing = judged.get(name)
         if existing is not None and existing.at > value.at:

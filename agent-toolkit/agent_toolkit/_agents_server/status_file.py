@@ -48,6 +48,7 @@ from agent_toolkit._common import display_time, interval_gate, quota_failure, se
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessPayload
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.status-file")
 
@@ -477,7 +478,7 @@ class StatusFileWriter:
 
     def _result_path(self, session_id: str) -> pathlib.Path:
         if not valid_session_id(session_id):
-            raise ValueError(f"invalid session_id: {session_id}")
+            raise ValueError(Check.MISTAKE.explain(f"invalid session_id: {session_id}"))
         return results_directory(self.root_session_id, self._state_root) / f"{session_id}.json"
 
     async def _discard_delivered_async(self, session: SessionState | SessionResumeState) -> None:

@@ -9,6 +9,8 @@ import sys
 from collections import Counter
 from collections.abc import Iterator
 
+from agent_toolkit._common.rejection import Check
+
 from pytools._internal.update_claude_settings import effective_managed_settings, preview_managed_settings_update
 
 _SETTINGS = pathlib.Path("share/claude_settings_json_managed.json")
@@ -44,9 +46,9 @@ def _read_object(source: str, location: str) -> dict:
     try:
         data = json.loads(source)
     except json.JSONDecodeError as error:
-        raise ValueError(f"{location}: {error}") from error
+        raise ValueError(Check.MISTAKE.explain(f"{location}: {error}")) from error
     if not isinstance(data, dict):
-        raise ValueError(f"{location}: JSONの最上位が辞書ではない")
+        raise ValueError(Check.MISTAKE.explain(f"{location}: JSONの最上位が辞書ではない"))
     return data
 
 
@@ -144,6 +146,8 @@ def main() -> int:
                     "update_claude_settings.pyの対応する除去指定を確認する。",
                     file=sys.stderr,
                 )
+        if found:
+            print(Check.MISTAKE, file=sys.stderr)
         return int(found)
     except subprocess.CalledProcessError as error:
         print(

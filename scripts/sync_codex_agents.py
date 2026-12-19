@@ -15,6 +15,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from check_rejection import Check
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if __name__ == "__main__":
     sys.path.insert(0, str(REPO_ROOT))
@@ -67,11 +69,11 @@ def _codex_limits(root: Path) -> tuple[int, float]:
     max_bytes: object = config["project_doc_max_bytes"]
     warn_ratio: object = config["project_doc_warn_ratio"]
     if not isinstance(max_bytes, int) or isinstance(max_bytes, bool):
-        raise TypeError("project_doc_max_bytesは整数で指定する")
+        raise TypeError(Check.MISTAKE.explain("project_doc_max_bytesは整数で指定する"))
     if not isinstance(warn_ratio, (int, float)) or isinstance(warn_ratio, bool):
-        raise TypeError("project_doc_warn_ratioは数値で指定する")
+        raise TypeError(Check.MISTAKE.explain("project_doc_warn_ratioは数値で指定する"))
     if warn_ratio <= 0 or warn_ratio > 1:
-        raise ValueError("project_doc_warn_ratioは0より大きく1以下で指定する")
+        raise ValueError(Check.MISTAKE.explain("project_doc_warn_ratioは0より大きく1以下で指定する"))
     return max_bytes, float(warn_ratio)
 
 
@@ -82,7 +84,7 @@ def sync(root: Path = REPO_ROOT) -> bool:
     max_bytes, warn_ratio = _codex_limits(root)
     total = len(content.encode()) + len(project_content)
     if total > max_bytes:
-        raise ValueError(f"Codex instruction chainが{max_bytes} bytesを超える")
+        raise ValueError(Check.MISTAKE.explain(f"Codex instruction chainが{max_bytes} bytesを超える"))
     if total >= max_bytes * warn_ratio:
         print(
             f"警告: Codex instruction chainが{total} bytesとなり、上限{max_bytes} bytesの警告比率{warn_ratio:g}へ達した。"

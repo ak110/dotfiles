@@ -12,6 +12,8 @@ import tempfile
 import time
 from typing import Any
 
+from check_rejection import Check
+
 _RECORDS_DIR = "dotfiles-verification-records"
 _IMPACT_FILE = "impact.json"
 _REVIEW_STATIC_FILE = "review-static.json"
@@ -221,6 +223,7 @@ def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -
         "次の操作: 候補HEADで `uv run --frozen python scripts/ci_candidate.py` を実行し、成功してから統合の検証を再実行する。",
         file=sys.stderr,
     )
+    print(Check.MISTAKE, file=sys.stderr)
     return 1
 
 

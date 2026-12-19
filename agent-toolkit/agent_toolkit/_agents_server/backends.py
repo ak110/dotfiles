@@ -24,6 +24,7 @@ from agent_toolkit._agents_server.launch_requests import MODEL_TYPE_NEXT_ACTION
 from agent_toolkit._agents_server.session_identity import IdentityValidator
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 CODEX_ENGINE = "codex"
 """Codexのengine名。モデルの一覧と`thread/read`はCodexのbackendだけが持つ。"""
@@ -180,7 +181,7 @@ def create_backend(
             root_session_id=root_session_id,
             validate_session_id=validate_session_id,
         )
-    raise ActionableError(f"unsupported engine: {engine}", next_action=MODEL_TYPE_NEXT_ACTION)
+    raise ActionableError(Check.MISTAKE.explain(f"unsupported engine: {engine}"), next_action=MODEL_TYPE_NEXT_ACTION)
 
 
 def start_dependency_failure(engine: str, error: ImportError) -> str | None:

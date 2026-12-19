@@ -26,6 +26,7 @@ from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_bod
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection
 
@@ -251,11 +252,13 @@ def validate_candidate_branch(args: argparse.Namespace) -> None:
     settings = _wi_branches.registry().get(repo)
     if settings is None:
         raise ActionableError(
-            f"{repo}は系統を登録していないため、明示された系統 {branch} の候補を取得できない",
+            Check.MISTAKE.explain(f"{repo}は系統を登録していないため、明示された系統 {branch} の候補を取得できない"),
             next_action="無系統として取得するには --target-branch=auto を使うか、系統の指定を外して再実行する",
         )
     if branch not in settings.branches:
         raise ActionableError(
-            f"{repo}に候補取得の系統 {branch} が登録されていない（登録済み: {', '.join(settings.branches)}）",
+            Check.MISTAKE.explain(
+                f"{repo}に候補取得の系統 {branch} が登録されていない（登録済み: {', '.join(settings.branches)}）"
+            ),
             next_action="登録済みの系統を指定するか、対象worktreeを指定して --target-branch=auto で再実行する",
         )

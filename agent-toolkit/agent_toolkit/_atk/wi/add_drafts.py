@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import WI_COOLDOWN_RECHECK_KEY, WI_OWNER_KEY, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 KEY = "key"
@@ -56,16 +57,16 @@ def _error(position: int, reason: str) -> WebInputError:
 def _draft(position: int, data: dict[str, object], body: str, namespace: str | None, entry_type: str) -> Draft:
     key = data.get(KEY)
     if KEY in data and (not isinstance(key, str) or _KEY.fullmatch(key) is None):
-        raise _error(position, "keyは英数字・ハイフン・アンダースコアで指定する")
+        raise _error(position, Check.MISTAKE.explain("keyは英数字・ハイフン・アンダースコアで指定する"))
     needs = data.get(NEEDS, [])
     if not isinstance(needs, list) or any(not isinstance(value, str) or not value for value in needs):
-        raise _error(position, "needsはキーまたは保存済みWIのファイル名の一覧で指定する")
+        raise _error(position, Check.MISTAKE.explain("needsはキーまたは保存済みWIのファイル名の一覧で指定する"))
     references = tuple(dict.fromkeys(_REFERENCE.findall(body)))
     if entry_type == WI_TYPE_UWI and (needs or references):
-        raise _error(position, "UWIはneedsまたは本文のキー参照で依存先を指定できない")
+        raise _error(position, Check.MISTAKE.explain("UWIはneedsまたは本文のキー参照で依存先を指定できない"))
     proposal = data.get(PROPOSAL_ID_KEY)
     if PROPOSAL_ID_KEY in data and (not isinstance(proposal, str) or not proposal.strip()):
-        raise _error(position, "proposal_idは空でない文字列で指定する")
+        raise _error(position, Check.MISTAKE.explain("proposal_idは空でない文字列で指定する"))
     if proposal is None and namespace and isinstance(key, str):
         proposal = f"{namespace}/{key}"
     metadata = {name: value for name, value in data.items() if name not in (KEY, NEEDS)}
@@ -85,7 +86,7 @@ def _registered(private_notes: pathlib.Path, proposals: set[str], *, reject_dupl
             if parsed is not None and isinstance(value := parsed[0].get(PROPOSAL_ID_KEY), str) and value in proposals:
                 if reject_duplicates and value in result:
                     raise WebInputError(
-                        f"提案ID {value} が複数の保存済みWIにある: {result[value][0]}、{path.name}",
+                        Check.MISTAKE.explain(f"提案ID {value} が複数の保存済みWIにある: {result[value][0]}、{path.name}"),
                         next_action="登録済みWIを確かめ、別のproposal_idを付ける",
                     )
                 result.setdefault(value, (path.name, parsed[0].get(FINGERPRINT)))
@@ -161,7 +162,7 @@ def prepare(
     for draft in drafts:
         if draft.key is not None:
             if draft.key in keys:
-                raise _error(draft.position, f"keyが{keys[draft.key].label}と重複する: {draft.key}")
+                raise _error(draft.position, Check.MISTAKE.explain(f"keyが{keys[draft.key].label}と重複する: {draft.key}"))
             keys[draft.key] = draft
     exists = filenames.existing_entry_filenames(private_notes) if any(draft.needs for draft in drafts) else set()
     graph: TopologicalSorter[int] = TopologicalSorter()
@@ -170,10 +171,10 @@ def prepare(
         graph.add(draft.position)
         for value in draft.needs:
             if value not in keys and value not in exists:
-                raise _error(draft.position, f"needsに指定したキーまたはWIが無い: {value}")
+                raise _error(draft.position, Check.MISTAKE.explain(f"needsに指定したキーまたはWIが無い: {value}"))
         for value in draft.references:
             if value not in keys:
-                raise _error(draft.position, f"本文に指定したキーが無い: {value}")
+                raise _error(draft.position, Check.MISTAKE.explain(f"本文に指定したキーが無い: {value}"))
         for key in (*draft.needs, *draft.references):
             if key in keys:
                 referenced.add(key)
@@ -182,7 +183,7 @@ def prepare(
         graph.prepare()
     except CycleError as error:
         cycle = " → ".join(drafts[position].label for position in error.args[1])
-        raise WebInputError(f"原稿の参照が循環している: {cycle}", next_action=_NEXT) from error
+        raise WebInputError(Check.MISTAKE.explain(f"原稿の参照が循環している: {cycle}"), next_action=_NEXT) from error
     proposals = {proposal for draft in drafts if isinstance(proposal := draft.metadata.get(PROPOSAL_ID_KEY), str)}
     registered = _registered(private_notes, proposals, reject_duplicates=True)
     names: dict[int, str] = {}
@@ -193,7 +194,9 @@ def prepare(
         if isinstance(proposal, str):
             if (earlier := seen.get(proposal)) is not None:
                 if earlier.fingerprint != draft.fingerprint:
-                    raise _error(draft.position, f"同じ投入の中で内容が異なるproposal_idが重複する: {proposal}")
+                    raise _error(
+                        draft.position, Check.MISTAKE.explain(f"同じ投入の中で内容が異なるproposal_idが重複する: {proposal}")
+                    )
                 continue
             seen[proposal] = draft
             if proposal in registered:
@@ -225,7 +228,7 @@ def _check_registered(draft: Draft, name: str, fingerprint: object, referenced: 
     if fingerprint is None:
         if draft.key in referenced:
             raise WebInputError(
-                f"{draft.label}の登録済みWIに原稿の指紋が無いため、同一と確認できない: {name}",
+                Check.MISTAKE.explain(f"{draft.label}の登録済みWIに原稿の指紋が無いため、同一と確認できない: {name}"),
                 next_action=f"依存先を{draft.key}ではなく{name}とする。本文の参照にも正式名を直接書いて再投入する",
             )
         outcome.report_warning(
@@ -235,7 +238,7 @@ def _check_registered(draft: Draft, name: str, fingerprint: object, referenced: 
         )
     elif fingerprint != draft.fingerprint:
         raise WebInputError(
-            f"{draft.label}の内容が同じ提案IDで登録済みの原稿と異なる: {name}",
+            Check.MISTAKE.explain(f"{draft.label}の内容が同じ提案IDで登録済みの原稿と異なる: {name}"),
             next_action=f"別のproposal_idを指定するか、`atk wi edit {name} --body-file <原稿>`で更新する",
         )
     else:
@@ -309,7 +312,7 @@ class DraftBasis:
         if git("check-ref-format", branch_ref).returncode != 0:
             raise self._invalid_branch()
         if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", self.oid) is None:
-            raise WebInputError("起草の基点には完全なOIDが必要", next_action=DRAFT_BASIS_NEXT)
+            raise WebInputError(Check.MISTAKE.explain("起草の基点には完全なOIDが必要"), next_action=DRAFT_BASIS_NEXT)
         branch = branch_ref.removeprefix("refs/heads/").removeprefix("refs/remotes/")
         if registered_branch is not None:
             destination = f"refs/heads/{registered_branch}"
@@ -323,22 +326,32 @@ class DraftBasis:
             destination = current_branch.stdout.strip()
             result = git("for-each-ref", "--format=%(refname)%09%(upstream)", destination)
             if result.returncode != 0:
-                raise WebInputError(f"起草のベースrefを照会できない（{self.label()}）", next_action=DRAFT_BASIS_NEXT)
+                raise WebInputError(
+                    Check.MISTAKE.explain(f"起草のベースrefを照会できない（{self.label()}）"), next_action=DRAFT_BASIS_NEXT
+                )
             selected = next(
                 (line.partition("\t")[2] for line in result.stdout.splitlines() if line.partition("\t")[0] == destination),
                 None,
             )
             if selected is None:
-                raise WebInputError(f"起草のベースrefが宛先のリポジトリに無い（{self.label()}）", next_action=DRAFT_BASIS_NEXT)
+                raise WebInputError(
+                    Check.MISTAKE.explain(f"起草のベースrefが宛先のリポジトリに無い（{self.label()}）"),
+                    next_action=DRAFT_BASIS_NEXT,
+                )
             if not selected:
                 destination_branch = destination.removeprefix("refs/heads/")
                 configured = (git("config", "--get", f"branch.{destination_branch}.{key}") for key in ("remote", "merge"))
                 if any(setting.returncode != 1 for setting in configured):
-                    raise WebInputError(f"設定済みの宛先上流を解決できない（{self.label()}）", next_action=DRAFT_BASIS_NEXT)
+                    raise WebInputError(
+                        Check.MISTAKE.explain(f"設定済みの宛先上流を解決できない（{self.label()}）"),
+                        next_action=DRAFT_BASIS_NEXT,
+                    )
             ref = selected or destination
         current = git("rev-parse", "--verify", f"{ref}^{{commit}}")
         if current.returncode != 0:
-            raise WebInputError(f"取得済みの宛先refを解決できない: {ref}（{self.label()}）", next_action=DRAFT_BASIS_NEXT)
+            raise WebInputError(
+                Check.MISTAKE.explain(f"取得済みの宛先refを解決できない: {ref}（{self.label()}）"), next_action=DRAFT_BASIS_NEXT
+            )
         tip = current.stdout.strip()
         separate = branch_ref != destination
         base = self.oid
@@ -375,7 +388,9 @@ class DraftBasis:
             advance = self._advance(git, base, tip)
             roots, root_files = self._roots(git, tip)
         except WebInputError as error:
-            raise WebInputError(f"{error.reason}（宛先: {ref}、{self.label()}）", next_action=error.next_action) from error
+            raise WebInputError(
+                Check.MISTAKE.explain(f"{error.reason}（宛先: {ref}、{self.label()}）"), next_action=error.next_action
+            ) from error
         missing: list[str] = []
         overlaps: list[str] = []
         resolved: dict[str, frozenset[str]] = {}
@@ -466,7 +481,7 @@ class DraftBasis:
             if candidate
             else f"--draft-baseのブランチを {forms} で指定する"
         )
-        return WebInputError(f"起草のベースには {forms} が必要", next_action=action)
+        return WebInputError(Check.MISTAKE.explain(f"起草のベースには {forms} が必要"), next_action=action)
 
 
 # 本文の中で、ASCIIのパス文字の連続をリポジトリ相対パスの候補とする。 pyfltr: allow-comment
@@ -523,4 +538,6 @@ def ensure_destinations(
     for (metadata, _), branch in zip(messages, branches, strict=True):
         raw = metadata.get("target_repo", basis.repo)
         if not isinstance(raw, str) or resolve_repo_id_or_raise(raw) != basis.repo or branch != commit_branch:
-            raise WebInputError("起草の基点を使う原稿の宛先が別repoまたは別系統", next_action=DRAFT_BASIS_NEXT)
+            raise WebInputError(
+                Check.MISTAKE.explain("起草の基点を使う原稿の宛先が別repoまたは別系統"), next_action=DRAFT_BASIS_NEXT
+            )

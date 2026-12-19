@@ -114,7 +114,9 @@ class TestBashUnquotedHeredocSubstitution:
             _plan_file_state_env(tmp_path),
         )
         if expands and substitution is not None and substitution.startswith("\x60"):
-            assert substitution in _denial_reason(result)
+            reason = _denial_reason(result)
+            assert substitution in reason
+            assert "うっかり防止" in reason and "自分で進めて" in reason
         elif expands and substitution is not None:
             assert "deny" not in result.stdout
             assert substitution in _additional_context(result)

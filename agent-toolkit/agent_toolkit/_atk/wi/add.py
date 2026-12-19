@@ -54,6 +54,7 @@ from agent_toolkit._common import body_match as _body_match
 from agent_toolkit._common import display_time, markdown_headings, session_review, skill_modes, weekly_work
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import uwi_watch as _uwi_watch
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
 
@@ -130,7 +131,7 @@ def _track_batch_report_save(
         if private_notes.resolve() != expected_notes.resolve():
             status = "wrong-destination"
             raise WebInputError(
-                "振り返りの報告は起動元と同じprivate-notesへ保存する",
+                Check.AUTHORITY.explain("振り返りの報告は起動元と同じprivate-notesへ保存する"),
                 next_action="保存先の上書きを外し、振り返りbatch内で保存し直す",
             )
         yield
@@ -157,7 +158,7 @@ def validate_report_destination(
         run_skill_isolation.report_destination(private_notes)
     except (OSError, ValueError) as error:
         raise WebInputError(
-            "観測用run-skillの報告先を確認できない",
+            Check.AUTHORITY.explain("観測用run-skillの報告先を確認できない"),
             next_action="起動元で実行記録と隔離環境を確認し、元の実行から保存し直す",
         ) from error
     for target in report_targets:
@@ -168,7 +169,7 @@ def validate_report_destination(
             private_notes, _private_notes.implicit_private_notes(home)
         ):
             raise WebInputError(
-                ".invalid宛てのrun-skill報告は通常のprivate-notesへ保存できない",
+                Check.AUTHORITY.explain(".invalid宛てのrun-skill報告は通常のprivate-notesへ保存できない"),
                 next_action="観測用run-skillを別のローカルGitキューで実行して報告を保存する",
             )
 
@@ -245,10 +246,12 @@ def read_saved_entry_details(path: pathlib.Path, *, expected_body: str) -> dict[
     if _body_match.verdict(expected_body, saved_body) != "一致":
         position = _body_match.first_difference(expected_body, saved_body)
         raise WebInputError(
-            f"保存本文が送信元本文と一致しない: {path.name}\n"
-            f"最初の差異: {position}文字目\n"
-            f"送信元本文:\n{expected_body}\n"
-            f"保存本文:\n{saved_body}",
+            Check.DATA.explain(
+                f"保存本文が送信元本文と一致しない: {path.name}\n"
+                f"最初の差異: {position}文字目\n"
+                f"送信元本文:\n{expected_body}\n"
+                f"保存本文:\n{saved_body}"
+            ),
             next_action=_saved_mismatch_next_action(path.name),
         )
     return {
@@ -531,10 +534,12 @@ def add_entries(
     `draft_sources`は`messages`と同じ順の原稿の所在で、複数の原稿のときに原稿の内容に由来する警告へ添える。
     """
     if confirm_plan and entry_type != WI_TYPE_AWI:
-        raise WebInputError("confirm_planはAWIでのみ指定できます", next_action="--confirm-planを外して再実行する")
+        raise WebInputError(
+            Check.MISTAKE.explain("confirm_planはAWIでのみ指定できます"), next_action="--confirm-planを外して再実行する"
+        )
     if confirm_plan and detailed:
         raise WebInputError(
-            "confirm_planはdetailedと併用できません",
+            Check.MISTAKE.explain("confirm_planはdetailedと併用できません"),
             next_action="--confirm-planと--detailedのどちらか一方だけを指定して再実行する",
         )
     auto_marked: set[str] = set()
@@ -568,7 +573,9 @@ def add_entries(
     item_branches, target_commit_branch = resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
     if draft_basis is not None:
         if target_commit != draft_basis.oid or normalized_target_repo != draft_basis.repo:
-            raise WebInputError("起草の基点が保存対象と一致しない", next_action=_add_drafts.DRAFT_BASIS_NEXT)
+            raise WebInputError(
+                Check.MISTAKE.explain("起草の基点が保存対象と一致しない"), next_action=_add_drafts.DRAFT_BASIS_NEXT
+            )
         _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, target_commit_branch)
     if prepare_storage is not None:
         private_notes = prepare_storage()
@@ -674,7 +681,7 @@ def resolve_item_branches(
         raw_branch = frontmatter.get(_wi_branches.KEY)
         if raw_branch is not None and (not isinstance(raw_branch, str) or not raw_branch):
             raise WebInputError(
-                "target_branchは空でない文字列で指定してください",
+                Check.MISTAKE.explain("target_branchは空でない文字列で指定してください"),
                 next_action="frontmatterのtarget_branchへ登録した系統の名前を指定する",
             )
         requested = raw_branch if isinstance(raw_branch, str) else target_branch if item_repo == target_repo else None
