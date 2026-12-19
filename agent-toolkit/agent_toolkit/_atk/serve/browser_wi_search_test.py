@@ -356,7 +356,8 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
         row = muted.filter(has_text=f"muted-{state}.md")
         await playwright.async_api.expect(row).to_be_visible()
         await playwright.async_api.expect(row).not_to_have_attribute("aria-label", re.compile("unanswered"))
-        card = page.get_by_role("row").filter(has=row)
+        card = page.get_by_role("row").filter(has=page.locator(f'.entry-select[data-key="muted-{state}.md"]'))
+        await playwright.async_api.expect(card).to_have_attribute("data-terminal", "true")
         await playwright.async_api.expect(card.locator(".state-badge")).to_have_text(state)
         resting = await card.evaluate(effective_background)
         assert resting != active_background
