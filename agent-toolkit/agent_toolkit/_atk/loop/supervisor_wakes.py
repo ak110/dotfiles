@@ -388,6 +388,18 @@ class Wakes(Inbox):
         delivered = set(attempt["items"])
         accepted = [item for item in st.pending if item["id"] in delivered]
         self._apply_kept(accepted, now)
+        for item in accepted:
+            if item.get("periodic") == "queue" or item.get("merge_wait"):
+                key = "merge_wait" if item.get("merge_wait") else "queue"
+                st.delivered_queue[key] = item.get("queue_counts") or {}
+        if (
+            attempt["cutoff"] is not None
+            or "publication" in attempt["periodic"]
+            or any(not item.get("quiet") and item.get("periodic") not in {"queue", "report"} for item in accepted)
+        ):
+            st.last_decision_at = max(st.last_decision_at or now, now)
+        elif attempt["periodic"] or any("periodic" in item for item in accepted):
+            st.last_periodic_at = max(st.last_periodic_at or now, now)
         if attempt["session"] == st.orchestrator:
             received = [{"id": item["id"], **({"body": item["body"]} if item.get("body") else {})} for item in accepted]
             st.turn_items = [*st.turn_items, *received] if in_turn else received

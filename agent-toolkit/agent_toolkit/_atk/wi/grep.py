@@ -5,6 +5,7 @@ import pathlib
 import re
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import output_file
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -13,11 +14,41 @@ from agent_toolkit._atk.wi.sections import summary_record
 from agent_toolkit._common import next_action as _next_action
 
 
+class _DefaultLines:
+    """状態を省略した検索では、既定の表示予算に収まる該当行だけを蓄える。 pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self.remaining = output_file.AUTO_SAVE_THRESHOLD_BYTES
+        self.lines: list[str] = []
+
+    def add(self, filename: str, number: int, line: str) -> None:
+        if self.remaining < 0:
+            return
+        if len(line) <= self.remaining:
+            row = f"{filename}:{number}:{line}"
+            self.remaining -= len(row.encode("utf-8")) + 1
+            if self.remaining >= 0:
+                self.lines.append(row)
+                return
+        self.remaining = -1
+        self.lines.clear()
+
+    def write(self, files: int, matches: int) -> None:
+        if self.remaining >= 0:
+            for row in self.lines:
+                print(row)
+            return
+        print(f"検索結果: {files}件のWIで{matches}行が一致。表示上限を超えたため件数を表示します。")
+        print("候補一覧: --summary-only。具体的な検索語や状態（例: --state=inbox）で対象を限定できます。")
+        print("同じ対象の該当行を全件取得するには --state=active を指定してください。")
+
+
 def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     """grepサブコマンド: 本文全体（frontmatterを含む）を検索し、該当行または一致した項目を列挙する。 pyfltr: allow-comment
 
     出力形式を指定しない場合は該当行の`<ファイル名>:<行番号>:<該当行>`形式（git grep準拠の出力形式）で、
-    行番号はファイル先頭から1始まり。`--count`は一致した項目ごとに`<ファイル名>:<一致行数>`、
+    行番号はファイル先頭から1始まり。状態を省略し該当行が表示予算を超えた場合はWI数・一致行数と次の操作を返す。
+    `--count`は一致した項目ごとに`<ファイル名>:<一致行数>`、
     `--files-with-matches`は一致した項目のファイル名、`--summary-only`は一致した項目ごとに
     `atk wi list --summary-only`の項目に一致行数`match_count`と状態`state`を加え、
     1件1行のJSON Linesを書く。
@@ -49,7 +80,9 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         args.subparser.error(_next_action.with_next_action(f"正規表現が不正です: {error}", next_action))
         raise AssertionError("unreachable") from error  # pragma: no cover - args.subparser.error()はSystemExitを送出する
     lines_only = not (args.count or args.files_with_matches or args.summary_only)
-    matched = False
+    default_lines = _DefaultLines() if lines_only and args.status is None else None
+    matched_files = 0
+    matched_lines = 0
     for path, entry_repo, text, state, entry_type in _wi_entries.select_entries(
         private_notes,
         status=args.status or "active",
@@ -76,11 +109,14 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         for line_no, line in enumerate(text.splitlines(), start=1):
             if any(pattern.search(line) for pattern in compiled):
                 match_count += 1
-                if lines_only:
+                if default_lines is not None:
+                    default_lines.add(path.name, line_no, line)
+                elif lines_only:
                     print(f"{path.name}:{line_no}:{line}")
         if match_count == 0:
             continue
-        matched = True
+        matched_files += 1
+        matched_lines += match_count
         if args.count:
             print(f"{path.name}:{match_count}")
         elif args.files_with_matches:
@@ -93,7 +129,9 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
                 record["target_branch"] = branch
             record["state"] = state
             print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
-    if not matched:
+    if matched_files == 0:
         _outcome.report_no_match("検索条件に一致する行は無い。検索は正常に完了した")
         return 1
+    if default_lines is not None:
+        default_lines.write(matched_files, matched_lines)
     return 0

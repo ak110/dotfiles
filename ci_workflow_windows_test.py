@@ -47,8 +47,7 @@ def test_windows_upgrade_check_places_verification_root_on_runner_disk(workflow_
     _, check_step = _windows_step(steps, "直前の公開コミットからの update-dotfiles 更新検証")
     lines = [line.strip() for line in str(check_step["run"]).splitlines()]
     check = next(index for index, line in enumerate(lines) if "scripts/check_update_dotfiles_upgrade.py" in line)
-    assert '$old = git rev-list --first-parent -1 "--before=@$currentTime" origin/master' in lines[:check]
-    assert "--old-ref $old" in lines[check]
+    assert '--windows-ci "$env:GITHUB_EVENT_NAME" "$env:GITHUB_REF_NAME"' in lines[check]
     for variable in ("TEMP", "TMP"):
         assert f"$env:{variable} = $env:RUNNER_TEMP" in lines[:check], variable
 

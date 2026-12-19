@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_records, lane_report
-from agent_toolkit._atk.loop import runner, supervisor_inbox, supervisor_lines
+from agent_toolkit._atk.loop import runner, supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._common import session_registry
@@ -391,3 +391,43 @@ def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
     short, long = text[text.index("worker-b") : text.index("worker-c")], text[text.index("worker-c") :]
     assert "通知の全文" in short and "通知のファイルも読み" not in short, "全文を添えた通知は開かせない"
     assert "通知の全文" not in long and "通知のファイルも読み" in long
+
+
+@pytest.mark.parametrize("key", ["queue", "merge_wait", "publication", "operations"])
+def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Path, key: str) -> None:
+    body = tmp_path / "body.md"
+    counts = {"処理量": 4, "未達": 1, "積み残し": 20, "要対応": 2, "観測期限": 1, "未割当通常": 5, "未割当マージ用": 2}
+    previous = dict.fromkeys(counts, 3)
+    item = {"id": "test", "body": str(body), "queue_counts": counts, "previous": previous}
+    item.update({"merge_wait": True} if key == "merge_wait" else {"periodic": key})
+    text = "x" * supervisor_lines.INLINE_LIMIT_BYTES
+    body.write_text(text, encoding="utf-8")
+    small = supervisor_lines.item_line(item)
+    assert text in small and "要約" not in small
+    body.write_text(text + "x", encoding="utf-8")
+    large = supervisor_lines.item_line(item)
+    assert text not in large and str(body) in large and "全文を読む" in large
+    if key in {"queue", "merge_wait"}:
+        for label, value in counts.items():
+            if label != "未達":
+                assert f"{label}{value}件（{value - 3:+d}）" in large
+        assert "未達、改善の処置を判断" in large
+    else:
+        assert "要約（冒頭）" in large
+
+
+def test_queue_baseline_changes_only_on_delivery(tmp_path: pathlib.Path) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    st = supervisor.state
+    st.delivered_queue["queue"] = {"未割当通常": 5}
+    st.periodic_runs["queue"] = {"id": "q", "at": NOW}
+    result = supervisor_records.CommandResult(True, "長い" * 2000, queue_counts={"未割当通常": 3})
+    supervisor._finish_command("queue", result)  # noqa: SLF001
+    item = st.pending[-1]
+    item["queued_at"] = NOW
+    assert st.delivered_queue["queue"] == {"未割当通常": 5}
+    assert "未割当通常3件（-2）" in supervisor_lines.item_line(item)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + sv.DELIVERY_DEADLINE_SECONDS + 1, "gen-1")
+    assert st.delivered_queue["queue"] == {"未割当通常": 3}

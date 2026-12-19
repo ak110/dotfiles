@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     context_usage,
     delivery_records,
     logs_export,
+    logs_since,
     record_paths,
     result_projection,
     session_listing,
@@ -88,6 +89,14 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     scope = logs.add_mutually_exclusive_group()
     scope.add_argument("--all", dest="all_sessions", action="store_true", help="全プロジェクトの記録を選ぶ。")
     scope.add_argument("--project-dir", type=pathlib.Path, help="指定した作業ディレクトリの記録を選ぶ。")
+    logs.add_argument(
+        "--since",
+        type=logs_since.parse_since,
+        metavar="TIME",
+        help="単一sessionのtext標準出力で、指定時刻より後の記録のみ表示する。"
+        "秒と時差を含めて指定（例: 2026-12-19T09:00:00+09:00）。"
+        "同時刻・時刻不明の記録は対象外。--followの追記にも適用する。",
+    )
     logs.add_argument("--latest", type=int, help="一括対象を開始日時の新しい順にN件へ限る。")
     logs.add_argument("--format", choices=("text", "markdown"), default="text", help="出力形式。省略時はtextで出力する。")
     logs.add_argument("--output-dir", type=pathlib.Path, help="記録を1件1ファイルで保存するディレクトリ。")
@@ -220,6 +229,10 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             args.error_parser.error(
                 with_next_action("--latestの指定が不正", "--latestには一括対象（--allか--project-dir）と1以上の件数を指定する")
             )
+        if args.since is not None and (args.session_id is None or args.format != "text" or args.output_dir is not None):
+            args.error_parser.error(
+                with_next_action("--sinceは単一sessionのtext標準出力用", "atk agents logs <ID> --since <時刻>を指定する")
+            )
         if args.follow and (args.session_id is None or args.format != "text" or args.output_dir is not None):
             args.error_parser.error(
                 with_next_action(
@@ -238,7 +251,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                 )
             )
         if args.session_id is not None and args.format == "text" and args.output_dir is None:
-            return _show_logs(args.session_id, follow=args.follow, verbose=args.verbose)
+            return _show_logs(args.session_id, follow=args.follow, verbose=args.verbose, since=args.since)
         return logs_export.export_logs(
             session_id=args.session_id,
             project_dir=args.project_dir,
@@ -430,7 +443,7 @@ def _truncate(text: str, budget: int) -> str:
     return "".join(kept) + _ELLIPSIS
 
 
-def _show_logs(session_id: str, *, follow: bool, verbose: bool) -> int:
+def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_since.Instant | None) -> int:
     selected = record_paths.find_session_record(session_id)
     if selected is None:
         report_failure(f"sessionの記録が見つかりません: {session_id}", next_action=logs_export.MISSING_RECORD_NEXT_ACTION)
@@ -447,7 +460,7 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool) -> int:
                     complete, separator, remainder = pending.rpartition("\n")
                     if separator:
                         records, broken = session_record_format.parse_records(complete)
-                        for item in logs_export.text_items(engine, records, verbose=verbose):
+                        for item in logs_export.text_items(engine, records, verbose=verbose, since=since):
                             print(f"{item}\n", flush=True)
                         if broken:
                             report(f"解析できない行: {broken}", next_action=logs_export.BROKEN_LINES_NEXT_ACTION)
