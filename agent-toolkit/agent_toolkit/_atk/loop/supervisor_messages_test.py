@@ -470,7 +470,8 @@ def test_delivered_improvement_is_saved_before_end_and_keeps_first_source(
     supervisor, _ = started()
     line = "気付いた改善点: 最初の通知"
     nested = message_format.auto_message("気付いた改善点: 内部", source="test", kind="notice")
-    notice = _delivery(f"{line}\n> 気付いた改善点: 引用\n```\n気付いた改善点: 例\n```\n{nested}")
+    examples = _delivery("気付いた改善点: 例1") + "\n\n" + _delivery("気付いた改善点: 例2")
+    notice = _delivery(f"{examples}\n> 気付いた改善点: 引用\n```\n{examples}\n```\n{line}\n{nested}")
     assert not runtime_inserted.reported_improvement_lines(_delivery(line))
     ops.notice("worker-a", text=notice)
     _deliver(supervisor, ops, NOW + 5)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import re
 import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
@@ -288,12 +287,22 @@ class Inbox(Audits):
 
 def _notice_improvements(session: object, text: str) -> list[str]:
     """同時に届いた通知を分け、待機記録の担当と一致する配送の外側だけを外す。  pyfltr: allow-comment"""
-    prefix = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">\n'
+    prefix = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">'
+    if not isinstance(session, str) or not session or not text.startswith('<atk-auto source="agents-notify" '):
+        return runtime_inserted.reported_improvement_lines(text)
+    body = text.splitlines()
     lines: list[str] = []
-    for notice in re.split(r'(?<=</atk-auto>)\n\n(?=<atk-auto source="agents-notify" )', text.rstrip()):
-        if isinstance(session, str) and session and notice.startswith(prefix) and notice.endswith("\n</atk-auto>"):
-            notice = notice.removeprefix(prefix).removesuffix("\n</atk-auto>")
-        lines.extend(runtime_inserted.reported_improvement_lines(notice))
+    depth = 0
+    start = 0
+    for index, line in enumerate(body):
+        if line.startswith("<atk-auto ") and line.endswith(">"):
+            if not depth:
+                start = index
+            depth += 1
+        elif line == "</atk-auto>" and depth:
+            depth -= 1
+            if not depth and body[start] == prefix:
+                lines.extend(runtime_inserted.reported_improvement_lines("\n".join(body[start + 1 : index])))
     return lines
 
 
