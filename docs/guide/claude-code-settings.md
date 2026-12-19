@@ -1,6 +1,7 @@
 # Claude CodeとVSCodeの設定
 
-Claude Code・VSCode側の推奨設定（`settings.json`・Code Mode・プラグイン・Mods）と、`atk config`による設定管理・端末間共有の仕組みをまとめる。
+設定画面の分類から説明を探すときは[対応表](index.md#設定画面から探す)を使う。
+端末・共有・一時指定の違いは[atk config](#atk-config)、Claude Code本体やVSCodeの設定は下記へ進む。
 
 ## Claude Codeの推奨設定
 

@@ -425,6 +425,12 @@ class AgentsOperations:
             _report_failure("伝言の送信結果を解釈できない")
             return None
         delivery = value.get("delivery") if isinstance(value, dict) else None
+        if (
+            delivery_id is not None
+            and delivery == "reply_failed"
+            and self.wake_status(session_id, delivery_id) == supervisor_records.WakeResult.RETRY
+        ):
+            return sv.SEND_FAILED
         return delivery if isinstance(delivery, str) and delivery else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:

@@ -440,6 +440,7 @@ class ClaudeStream(ClaudeTurns):
                             ):
                                 continue
                             if name == "SystemMessage" and getattr(message, "subtype", None) == "init":
+                                diagnostic.init_received = True
                                 data = getattr(message, "data", {})
                                 session_id = data.get("session_id") if isinstance(data, dict) else None
                                 if not isinstance(session_id, str) or not session_id:

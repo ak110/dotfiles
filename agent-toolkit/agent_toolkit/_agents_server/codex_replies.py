@@ -31,6 +31,7 @@ from agent_toolkit._agents_server.codex_protocol import (
     RequestNotSentError,
     _response_turn_id,
 )
+from agent_toolkit._agents_server.delivery_records import before_send_error
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.session_errors import KILL_NOT_DELIVERED_NEXT_ACTION
@@ -267,6 +268,7 @@ class CodexRepliesMixin:
             resume_waits.finalize_pending_result(session, touch=False)
         previous_status = session.status
         switched = False
+        stage = "acquire_client"
         try:
             if switch_needed:
                 # cold resumeも追送の排他区間に含まれるため、kill/stopへ終了時の結果として渡さない。
@@ -274,16 +276,20 @@ class CodexRepliesMixin:
                 session.touch()
             client = await self._acquire_owned_client(session.session_id, session.launch_kind)
             if switch_needed:
-                switched = await self._switch_provider(session, client)
+                stage = "switch_provider"
+                reason = await self._switch_provider(session, client)
+                switched = reason is None
                 if not switched or session.interrupt_requested:
                     if held is not None and not session.interrupt_requested:
                         resume_waits.finalize_pending_result(session)
                     elif not session.interrupt_requested:
                         session.status = previous_status
                     session.touch()
-                    return "reply_failed", session.public_status(), None
+                    failure = before_send_error(stage, reason or "切替中に中断を要求された")
+                    return "reply_failed", {**session.public_status(), "error": failure}, None
             writer_session_id = self._writer_session_ids.get(session.session_id)
             if not switched:
+                stage = "thread/resume"
                 client, writer_session_id = await self._resume_thread_reconnecting(session, client)
             if writer_session_id is not None:
                 self._writer_session_ids[session.session_id] = writer_session_id
@@ -313,7 +319,7 @@ class CodexRepliesMixin:
                 session.touch()
             # まだ新しいturnを所有していない。失敗はこの送信だけに返し、旧結果はwaitへ残す。
             await self._notify_waiters()
-            return "reply_failed", _pre_send_status(session, exc), exc
+            return "reply_failed", {**session.public_status(), "error": before_send_error(stage, exc)}, exc
         session.codex_start_requested = False
         reply = turn_state.CodexReplyStart(str(uuid.uuid4()))
         session.codex_reply_start = reply

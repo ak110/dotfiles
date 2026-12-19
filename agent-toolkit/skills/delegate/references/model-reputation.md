@@ -82,6 +82,10 @@ aienginerdはClaudeの会話の監視・要約と人向けの応答に使う一�
 [同投稿への返信（12月10日）](https://x.com/aienginerd/status/2130995716864495749)でjjpcodesらは全体の指揮時の思い込みと長期の一貫性の弱さを挙げた。
 対して返信中のUmeshの引用には、Claudeの監査とGPT-6.2 Astra群の全体の指揮に使う例がある（投稿ID不明）。
 
+2026年12月19日に依頼文の引用で確認した[erukitiの投稿](https://x.com/erukiti/status/2132886037571752117)では、会話にはGemini 4 Carbon、費用を抑えたい場合にはNeonを勧めている。
+投稿者はAntigravityの `search_web` の制限が厳しいと感じ、調査には別のツールを使うという。
+例えば検索が制限されたときは、許可された範囲でCodexやClaude Codeに調査を任せられるかを確かめる。
+
 ### APIの課題ごとの比較
 
 上記のAkki_AI7による公式ベンチマークの紹介（又聞き・未確認）。
