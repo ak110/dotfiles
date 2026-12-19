@@ -1,14 +1,15 @@
 import datetime
 import hashlib
 import json
+import re
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 from agent_toolkit._atk import config_settings, outcome
-from agent_toolkit._atk.wi import add, alerts, github_submission, model_price_alerts
-from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_TYPE_UWI
+from agent_toolkit._atk.wi import add, alerts, entries, github_submission, model_price_alerts
+from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_STATES, WI_TYPE_UWI
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.public_terms import Content, find_matches
@@ -69,10 +70,12 @@ def scan(
                 raise ValueError("修正後も照合対象の語が残っています")
             fixed = True
         status = "修正済み" if fixed else "未変更。投稿を確認してください"
+        receipt = hashlib.sha256(f"{location}:{current[key]}".encode()).hexdigest()
         notify(
             f"# 報告: 公開投稿に非公開の語があります（{status}）\n\n場所: {location}\n\n"
             "コメントの著者か書込権限者は、editedで対象版を選びOptions → Delete revision from history → OKで"
-            f"変更内容を削除できます。編集者と時刻は残ります。コメント以外は個別に確認してください。\n{_GUIDE}"
+            f"変更内容を削除できます。編集者と時刻は残ります。コメント以外は個別に確認してください。\n{_GUIDE}\n"
+            f"\n<!-- public-post:{receipt} -->"
         )
     return current
 
@@ -106,7 +109,19 @@ def check(private_notes: Path, now: datetime.datetime) -> bool:
     for name in _REPOS:
         repo = f"ak110/{name}"
 
+        # 状態保存前に止まっても、先に保存された報告を再登録しない。  pyfltr: allow-comment
+        receipts: set[str] | None = None
+
         def notify(text: str, repo_id: str = f"github.com/{repo}") -> None:
+            nonlocal receipts
+            if receipts is None:
+                receipts = {
+                    key
+                    for _, _, body, _, _ in entries.iter_entries(private_notes, WI_STATES, repo_id, WI_TYPE_UWI)
+                    for key in re.findall(r"<!-- public-post:[a-f0-9]{64} -->", body)
+                }
+            if text.splitlines()[-1] in receipts:
+                return
             add.add_entries(
                 private_notes,
                 messages=[text],
@@ -118,7 +133,11 @@ def check(private_notes: Path, now: datetime.datetime) -> bool:
             )
 
         try:
-            if github_submission._github_api(f"repos/{repo}").get("private") is True:
+            try:
+                private = github_submission._github_api(f"repos/{repo}").get("private") is True
+            except alerts.AlertCollectError, OSError, ValueError, subprocess.SubprocessError:
+                private = False
+            if private:
                 continue
             path = state_paths.state_dir() / "public-posts" / f"{name}.json"
             previous = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}

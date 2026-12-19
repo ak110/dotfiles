@@ -41,3 +41,25 @@ def test_missing_terms(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     decision = dispatch._decide_bash_tool({"cwd": str(tmp_path)}, {"command": "gh issue create -t abc"}, "", is_codex=True)
     assert not decision.block
     assert any("照合していません" in warning for warning in decision.notices)
+
+
+@pytest.mark.parametrize(
+    ("args", "refused"),
+    [
+        ("pr create -t Qz -b https://github.com/org/hidden/issues/1", True),
+        ("issue comment https://github.com/org/hidden/issues/1 -b Qz", False),
+        ("issue -R org/public create -t Qz -b https://github.com/org/hidden/issues/1", True),
+        ("issue close 1 --comment Qz", True),
+        ("pr reopen 1 -c Qz", True),
+        ("pr close 1 -R org/hidden -c Qz", False),
+        ("api --input payload.json repos/org/public/issues", True),
+        ("api --input payload.json repos/org/hidden/issues", False),
+        ("api -XGET --input payload.json repos/org/public/issues", False),
+    ],
+)
+def test_post_argument_roles(args: str, refused: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "payload.json").write_text(r'{"body":"Q\u007a"}', encoding="utf8")
+    monkeypatch.setattr(gh_content, "saved_private_terms", lambda: ("qz",))
+    monkeypatch.setattr(gh_content, "default_repo", lambda _cwd: "")
+    monkeypatch.setattr(gh_content, "private_repository", lambda repo, _cwd: repo == "org/hidden")
+    assert bool(gh_content.check_posts(f"gh {args}", str(tmp_path))[0]) == refused

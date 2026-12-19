@@ -146,17 +146,21 @@ atk config repos set github.com/example/project --path ~/project
 設定画面で `private_terms` を検索し、公開したくない語をJSONの文字列配列で保存する。
 CLIの例は `atk config set private_terms '["架空の語","Qz"]'`。
 実際の語をシェル履歴に残したくない場合は画面を使う。
-一覧はprivate-notesで共有する。
+一覧はprivate-notesで共有し、環境変数では上書きせず保存値だけを使う。
 空の配列に戻すと照合しない。
 
 dotfilesのpre-pushとエージェントのgh投稿前に、大文字と小文字を区別せず部分一致で調べる。
 検出したら、表示された場所を直して再実行する。
 非公開と確認できた宛先は除く。
 一覧が空か読めなければ未照合と表示し、送信を妨げない。
+既存のフックは自動で置き換わらない。
+dotfilesのpre-pushで `scripts/check_plugin_version.py --pre-push "$@"` のようにリモート名と送信先URLを渡しているか確認する。
+引数がなければ語を照合しない。
 手元のpre-pushは他のリポジトリへ自動では入らない。
 
-process-loopの定期照合は、dotfiles、pyfltr、pytilpack、GLATasks、lc、gv、.githubの公開投稿を対象にする。
-該当する投稿は場所を報告する。
+dotfilesを登録した環境でprocess-loopが定期照合するのは、dotfiles、pyfltr、pytilpack、GLATasks、lc、gv、.githubの公開投稿である。
+Issue・PR・Releaseの題名と本文、IssueとPRのコメント、PRのレビュー本文とレビューコメントを調べる。
+該当する投稿の場所は各リポジトリ宛ての報告UWIで知らせる。
 本文や編集履歴は自動で変更しない。
 変数や標準入力などから送った内容や、ブラウザーからの投稿は次の照合まで公開されることがある。
 巡回停止中は確認できない。
