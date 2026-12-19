@@ -7,6 +7,7 @@ import typing
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import place
 from agent_toolkit._atk.wi import lease, user_comment
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._common import session_activity, session_registry
@@ -36,7 +37,7 @@ def _legacy(**changes: object) -> lease.Lease:
 
 def _observer(
     *sessions: str,
-    registry: str = "missing",
+    registry: lease.RegistryState = "missing",
     supervisor: tuple[str | None, bool] = (None, False),
     alive: bool | None = None,
     process: ProcessIdentity | None = None,
@@ -146,7 +147,7 @@ _ALIVE, _OTHER, _UNKNOWN, _ENDED = lease.Status.ALIVE, lease.Status.OTHER_HOST, 
     ],
 )
 def test_judge(held: lease.Holder, observer: lease.Observer, action: lease.Action, status: lease.Status) -> None:
-    verdict = lease.judge(held, now=_NOW, observer=observer)
+    verdict = lease.judge(held, now=_NOW, observer=observer, updated=_NOW - datetime.timedelta(hours=23))
     assert (verdict.action, verdict.status) == (action, status)
 
 
@@ -176,7 +177,7 @@ def test_registry_state_separates_stopped_from_resumable_release(
 
 @pytest.mark.parametrize("held", [_owner(), _owner(kind=lease.Kind.DELEGATE, process=None)], ids=["conversation", "delegate"])
 def test_live_owner_is_kept_regardless_of_elapsed_time(held: lease.Owner) -> None:
-    """所有に期限は無く、生きている担当の項目は時間がたっても戻らない。  pyfltr: allow-comment"""
+    """生きている担当の項目は時間がたっても戻らない。  pyfltr: allow-comment"""
     verdict = lease.judge(held, now=_LATER, observer=_observer(registry="running", alive=True))
     assert verdict.action is _KEEP and verdict.status is _ALIVE
 
@@ -265,7 +266,7 @@ def test_ended_conversation_is_released_with_trace_and_pushed(tmp_path: pathlib.
     assert f"## {lease.RELEASE_HEADING}" not in body
     trace = _remote_history(remote)
     assert f"## {lease.RELEASE_HEADING}" in trace
-    assert f"ホスト{lease.host_name()}" in trace and "作業ブランチ: feature/x" in trace
+    assert f"場所{place.current().host}" in trace and "作業ブランチ: feature/x" in trace
     assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: release 1 processing owner(s)"
 
 
@@ -304,7 +305,7 @@ def test_retention_expired_delegate_returns_only_when_its_delegator_ended(
         return delegator
 
     observer = dataclasses.replace(_observer(registry="released"), delegator=continues)
-    verdict = lease.judge(held, now=_NOW, observer=observer)
+    verdict = lease.judge(held, now=_NOW, observer=observer, updated=_NOW - datetime.timedelta(hours=23))
     expected_status = _UNKNOWN if isinstance(held, lease.Lease) and action is _KEEP else status
     assert (verdict.action, verdict.status) == (action, expected_status)
     assert asked == ["session-a"]
@@ -510,12 +511,21 @@ def _atk(notes: pathlib.Path, session: str, monkeypatch: pytest.MonkeyPatch, tmp
 
 
 def _assert_guidance_order(err: str) -> None:
-    """拒否の案内が、操作の停止、照会と解放後の正規の着手、ユーザーの選択肢の順に並ぶことを確かめる。  pyfltr: allow-comment"""
+    """案内が照会、着手、所有者の状態ごとの操作、ユーザーの選択肢の順に並ぶことを確かめる。  pyfltr: allow-comment"""
     guidance = err.split("次の操作: ", 1)[1]
     steps = [
-        "この項目の操作を止める",
         "`atk wi list`で現在の状態と所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を照会する",
         "`atk wi start-processing`",
+        "other_hostなら所有者のホストで判定する",
+        "aliveは動かせない制約",
+        "強制せず、AWIは`atk wi edit --append`",
+        "終了・停止を確かめても処理中なら、うっかり防止",
+        "`--force-lease <理由>`",
+        "所有者のホストでもunknown",
+        "ユーザーがそのWIを閉じると決めている時だけ",
+        "理由に決定の所在",
+        "それ以外の判定不能時は稼働中",
+        "UWIの内部連絡は追記でユーザーに返信せず",
         "ユーザーが自分で引き取ると決めた時",
     ]
     positions = [guidance.index(step) for step in steps]
@@ -866,7 +876,7 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "lane-worker")
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "sup-live")
-    monkeypatch.setattr(lease, "_supervisor_id", lambda: "sup-live")
+    monkeypatch.setattr("agent_toolkit._atk.wi.lease_owner._supervisor_id", lambda: "sup-live")
 
     code, result, stderr = lane_support._invoke(capsys, *_integration_args(record, repo, manifest, head))  # noqa: SLF001
     assert code == 0 and result["phase"] == "finalized", stderr
@@ -880,3 +890,77 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
     observer = dataclasses.replace(_observer(registry="stopped", supervisor=("sup-live", True)), host=lease.host_name())
     verdict = lease.judge(after_holder, now=_LATER, observer=observer)
     assert (verdict.action, verdict.status) == (_KEEP, _ALIVE)
+
+
+@pytest.mark.parametrize("attachment", [True, False])
+def test_processless_conversation_timeout(tmp_path, monkeypatch, capsys, attachment):
+    monkeypatch.setenv("GIT_COMMITTER_DATE", _NOW.isoformat())
+    remote, host_a, _ = _clones(tmp_path, _owner(host=lease.host_name(), process=None))
+    lease.remember(host_a, [_NAME], "a" * 32, {"CLAUDE_CODE_SESSION_ID": "session-a"})
+    updated = _NOW + datetime.timedelta(hours=1)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", updated.isoformat())
+    if attachment:
+        path = host_a / "attachments" / pathlib.Path(_NAME).stem / "note.md"
+        path.parent.mkdir(parents=True)
+    else:
+        path = host_a / "2026" / "12" / _NAME
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("進捗\n")
+    git_repository.commit_all(host_a, "chore: update")
+    git_repository.run_git(host_a, "push", "--quiet")
+    cutoff = updated + datetime.timedelta(hours=24)
+    assert not lease.plan(host_a, now=cutoff - datetime.timedelta(seconds=1), observer=_local_observer())
+    assert not lease.plan(host_a, now=cutoff, observer=dataclasses.replace(_observer(), host="remote"))
+    result = lease.reconcile(host_a, now=cutoff, observer=_local_observer())
+    assert result and result.released and _remote_state(remote)[0]["state"] == "inbox"
+    assert "最後の更新から24時間" in _remote_history(remote)
+    capsys.readouterr()
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "reject", "--note", "古い担当の結果") != 0
+    _assert_guidance_order(capsys.readouterr().err)
+    body = tmp_path / "body.md"
+    body.write_text("# 表題\n\n新しい本文。\n", encoding="utf-8")
+    edit = ("edit", "--body-file", str(body))
+    entry = host_a / "2026" / "12" / _NAME
+    before = entry.read_bytes()
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, *edit) != 0
+    _assert_guidance_order(capsys.readouterr().err)
+    assert entry.read_bytes() == before
+    assert _atk(host_a, "session-b", monkeypatch, tmp_path, *edit) == 0
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "edit", "--append", "--body-file", str(body)) == 0
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, *edit) == 0
+
+
+@pytest.mark.parametrize("kind", [lease.Kind.DELEGATE, lease.Kind.PROCESS_LOOP, lease.Kind.CONVERSATION])
+@pytest.mark.parametrize(
+    ("owner_place", "released"),
+    [
+        ({"user": "eco", "system": "Linux"}, False),
+        ({"user": "aki", "system": "Windows"}, False),
+        ({"user": "aki", "system": "Linux"}, True),
+        ({}, True),
+    ],
+    ids=["other-user", "other-system", "same-place", "previous-version"],
+)
+def test_the_same_host_name_with_another_user_or_system_is_another_place(
+    kind: lease.Kind, owner_place: dict[str, str], released: bool
+) -> None:
+    """登録簿を共有しない別のOSユーザー・OSの所有は、手元の登録に無くても戻さない。  pyfltr: allow-comment"""
+    observer = dataclasses.replace(
+        _observer(registry="missing", supervisor=("sup-2", True), alive=False), user="aki", system="Linux"
+    )
+    verdict = lease.judge(_owner(kind=kind, session="gone", **owner_place), now=_NOW, observer=observer)
+    expected = (_RELEASE, _ENDED) if released else (_KEEP, _OTHER)
+    assert (verdict.action, verdict.status) == expected
+    if kind is lease.Kind.CONVERSATION:
+        expired = lease.judge(
+            _owner(process=None, **owner_place), now=_NOW + datetime.timedelta(hours=24), observer=observer, updated=_NOW
+        )
+        assert (expired.action, expired.status) == expected
+
+
+def test_the_acquired_place_survives_the_frontmatter() -> None:
+    owner = lease.acquire(_NOW, {})
+    here = place.current()
+    assert owner.place == here and here.user and here.system
+    assert lease.Owner.parse(owner.to_frontmatter()) == owner

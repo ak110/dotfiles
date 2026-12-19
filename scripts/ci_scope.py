@@ -47,7 +47,7 @@ def main() -> None:
     )
     # 全件は統合先・公開・統合候補のpushとPRが持ち、作業ブランチへのpushだけが影響選択を使う。  pyfltr: allow-comment
     pytest_impact = event == "push" and not integration
-    # developのpushの全件は依存の記録も取り、レーンの統合前の選定に使う（lane_pytest_impact.py）。  pyfltr: allow-comment
+    # developのpushの全件は依存の記録も取り、作業ブランチのCIの選定に使う（ci_pytest_fetch.py）。  pyfltr: allow-comment
     pytest_record = event == "push" and ref == "refs/heads/develop"
     if integration:
         reason = "master・develop・release・統合候補のbranchへのpushは全体を実行する。"

@@ -25,6 +25,7 @@ import tomllib
 
 import check_plugin_version
 import release_verification
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import release_content
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -63,7 +64,7 @@ def _wi_commits(repo: pathlib.Path, master: str, develop: str, names: tuple[str,
     for name in names:
         found = [fields[0] for fields in records if len(fields) == 2 and name in _WI_LINE.findall(fields[1])]
         if not found:
-            raise ValueError(f"WI {name} を記すcommitがmasterへ未反映のdevelopに無い")
+            raise ValueError(Check.MISTAKE.explain(f"WI {name} を記すcommitがmasterへ未反映のdevelopに無い"))
         commits += found
     return commits
 
@@ -117,15 +118,15 @@ def _run_candidate_script(repo: pathlib.Path, script: str, *args: str) -> None:
 
 def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -> dict[str, object]:
     if not branch.startswith("release/"):
-        raise ValueError("release branchの名前はrelease/で始める")
+        raise ValueError(Check.MISTAKE.explain("release branchの名前はrelease/で始める"))
     if _oid(repo, "HEAD") != candidate:
-        raise ValueError(f"作業ツリーのHEADが候補{candidate}と異なる")
+        raise ValueError(Check.AUTHORITY.explain(f"作業ツリーのHEADが候補{candidate}と異なる"))
     if _git(repo, "status", "--porcelain").stdout.strip():
-        raise ValueError("作業ツリーに未commitの変更がある")
+        raise ValueError(Check.DATA.explain("作業ツリーに未commitの変更がある"))
     ref = f"refs/heads/{branch}"
     listed = _git(repo, "ls-remote", "--exit-code", "origin", ref, check=False)
     if listed.returncode == 0:
-        raise ValueError(f"originに{branch}が既にある。release branchは新しく作る")
+        raise ValueError(Check.DATA.explain(f"originに{branch}が既にある。release branchは新しく作る"))
     if listed.returncode != 2:
         raise ValueError(f"originの{branch}の有無を確かめられない: {listed.stderr.strip()}")
     master = _oid(repo, "origin/master")
@@ -137,14 +138,14 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
     for bump in bumps:
         plugin, _, kind = bump.partition("=")
         if kind not in _BUMP_KINDS:
-            raise ValueError(f"--bumpは<プラグイン名>=<{'|'.join(_BUMP_KINDS)}>で指定する: {bump}")
+            raise ValueError(Check.MISTAKE.explain(f"--bumpは<プラグイン名>=<{'|'.join(_BUMP_KINDS)}>で指定する: {bump}"))
         _run_candidate_script(repo, "agent_toolkit_bump.py", "--plugin", plugin, kind)
     _run_candidate_script(repo, "sync_generated_files.py")
     _git(repo, "add", "-A")
     if _git(repo, "diff", "--cached", "--quiet", check=False).returncode:
         _git(repo, "commit", "--quiet", "-m", f"chore(release): {branch.removeprefix('release/')}の便を採番する")
     if failures := check_plugin_version.check(repo, base=master, current="HEAD"):
-        raise ValueError("採番が足りない: " + " ".join(failures))
+        raise ValueError(Check.MISTAKE.explain("採番が足りない: " + " ".join(failures)))
     head = _oid(repo, "HEAD")
     release_verification.verify(repo, head)
     # 確認からpushまでの間に作られたbranchへも積まないよう、宛先がないことをpushの条件にする。  pyfltr: allow-comment
@@ -239,12 +240,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         repo = args.worktree if args.command == "prepare" else pathlib.Path.cwd()
         if not repo.is_absolute():
-            raise ValueError("--worktreeは絶対パスで指定する")
+            raise ValueError(Check.MISTAKE.explain("--worktreeは絶対パスで指定する"))
         repo = pathlib.Path(_git(repo, "rev-parse", "--show-toplevel").stdout.strip())
         _git(repo, "fetch", "--quiet", "origin", "develop", "master")
         if args.command == "candidate":
             if args.cutoff.tzinfo is None:
-                raise ValueError("--cutoffは時差付きで指定する")
+                raise ValueError(Check.MISTAKE.explain("--cutoffは時差付きで指定する"))
             result = select_candidate(repo, args.cutoff, successful_develop_runs(), tuple(args.require_wi))
         elif args.command == "release-assets":
             if _git(repo, "cat-file", "-e", f"{args.head}^{{commit}}", check=False).returncode != 0:

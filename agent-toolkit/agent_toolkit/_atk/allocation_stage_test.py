@@ -62,7 +62,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
     for candidate in (
         _candidate("chores_fast", "codex", _ASTRA, "low"),
         _candidate("review_fast", "claude", "sonnet[1m]"),
-        _candidate("write", "codex", _ASTRA),
+        _candidate("write", "codex", "gpt-6-luna"),
         _candidate("review", "agy", "gemini-4-neon"),
         _candidate("orchestrate", "claude", "sonnet[1m]"),
         _candidate("orchestrate", "agy", "claude-sonnet-5-5"),
@@ -74,6 +74,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
         assert candidate["stage"] in error and candidate["model"] in error
         assert store.snapshot() == before
     candidates = [
+        _candidate("write", "codex", _ASTRA),
         _candidate("review", "agy", "gemini-4-hydrogen"),
         _candidate("review", "claude", "sonnet"),
         _candidate("review", "codex", _ASTRA, "low"),
@@ -89,7 +90,7 @@ def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, caps
 
 def test_decision_keeps_default_families_after_its_order(monkeypatch):
     """判断が工程の候補を1つに絞っても、既定の系列の残りを既定の順とeffortで末尾に補う。  pyfltr: allow-comment"""
-    monkeypatch.setattr(config_resolution, "_usable_user_candidates", lambda _stage, value, _kind: value)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
     decisions = {
         "orchestrate": "claude:opus[1m]/medium",
         "review": "agy:claude-sonnet-5-5/low,claude:sonnet[1m]/high,codex:gpt-6.3-astra/low,agy:gemini-4-hydrogen/medium",
@@ -105,7 +106,7 @@ def test_unpermitted_defaults_are_not_completed(monkeypatch):
     """許可された接続で使えない既定の系列は補わない。  pyfltr: allow-comment"""
     monkeypatch.setattr(
         config_resolution,
-        "_usable_user_candidates",
+        "usable_user_candidates",
         lambda _stage, value, _kind: ",".join(raw for raw in value.split(",") if not raw.startswith("codex:")),
     )
     monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: "claude:opus[1m]/medium")
@@ -113,7 +114,7 @@ def test_unpermitted_defaults_are_not_completed(monkeypatch):
 
 
 def test_user_candidates_are_not_completed(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(config_resolution, "_usable_user_candidates", lambda _stage, value, _kind: value)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
     monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: "claude:opus[1m]/medium")
     _write_config(tmp_path, {"orchestrate_models": "claude:opus[1m]/medium"})
     assert config_resolution.stage_model_candidates("orchestrate") == ("claude:opus[1m]/medium", "user")
@@ -121,7 +122,7 @@ def test_user_candidates_are_not_completed(tmp_path: Path, monkeypatch):
 
 def test_initial_candidates_keep_default_families(tmp_path: Path, monkeypatch):
     """移行の記録と移行前の保存値のどちらでも、欠けた既定の系列を末尾に補い、記録は書き換えない。  pyfltr: allow-comment"""
-    monkeypatch.setattr(config_resolution, "_usable_user_candidates", lambda _stage, value, _kind: value)
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda _stage, value, _kind: value)
     store = usage_control.local_store()
     previous = "codex:gpt-6.3-astra/low,claude:sonnet[1m]/medium"
     completed = previous + ",agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium"

@@ -8,7 +8,6 @@ import json
 import os
 import pathlib
 import subprocess
-from typing import Any
 
 import pytest
 
@@ -116,12 +115,13 @@ def test_unleased_worker_remains_visible_after_a_partial_integration(
     assert notification.handoff and "直近に統合したレーン: lane-reused" in notification.text
 
 
-def _goal(data: dict[str, Any]) -> str:
+def _goal(data: snapshot.Snapshot) -> str:
     return process_loop_status.target_text(data["windows"]["3h"]["adopted_non_merge"], data["backlog_non_merge_3h"])
 
 
-def _attached_timeline(data: dict[str, Any], key: str, lane_name: str) -> list[str]:
-    lane = next(lane for lane in data[key] if lane["lane"] == lane_name)
+def _attached_timeline(data: snapshot.Snapshot, lane_name: str) -> list[str]:
+    assert data["recent_integrated_lanes"] is not None
+    lane = next(lane for lane in data["recent_integrated_lanes"] if lane["lane"] == lane_name)
     expected = snapshot._timeline_lines(lane["timeline"])  # noqa: SLF001
     text = snapshot.format_text(data)
     assert all(line in text.splitlines() for line in expected), "同じ入力のsnapshotと同じ工程の行を示す"
@@ -162,8 +162,11 @@ def test_shortfall_includes_recent_partial_integration_and_its_verification(
         os.utime(path, (now - offset, now - offset))
 
     data = snapshot.collect(sup_dir, notes, now=now)
-    lines = snapshot.shortfall_lines(sup_dir, notes, now=now)
+    counts: dict[str, int | None] = {}
+    lines = snapshot.shortfall_lines(sup_dir, notes, now=now, counts=counts)
+    assert counts == {"処理量": data["windows"]["3h"]["adopted_non_merge"], "未達": 1}
 
+    assert data["lanes"] is not None and data["recent_integrated_lanes"] is not None
     assert [row["lane"] for row in data["recent_integrated_lanes"]] == ["lane-05"]
     active = next(row for row in data["lanes"] if row["lane"] == "lane-05")["timeline"]
     (latest,) = data["recent_integrated_lanes"]
@@ -174,7 +177,7 @@ def test_shortfall_includes_recent_partial_integration_and_its_verification(
     assert lines == [
         f"  - 処理量: 3時間の非マージ採用 {data['windows']['3h']['adopted_non_merge']}件 / {_goal(data)}"
         "。直近に統合したレーン: lane-05",
-        *_attached_timeline(data, "recent_integrated_lanes", "lane-05"),
+        *_attached_timeline(data, "lane-05"),
     ]
     assert "統合時検証 2回・失敗 1回（" in lines[-1]
     assert "統合準備から統合まで 45分" in lines[-1]
@@ -184,7 +187,9 @@ def test_shortfall_includes_recent_partial_integration_and_its_verification(
     event.write_text("".join(f"報告: {path}\n" for path in reports), encoding="utf-8")
     os.utime(event, (now, now))
     (lanes_dir / "lane-05.json").unlink()
-    (retired,) = snapshot.collect(sup_dir, notes, now=now)["recent_integrated_lanes"]
+    recent = snapshot.collect(sup_dir, notes, now=now)["recent_integrated_lanes"]
+    assert recent is not None
+    (retired,) = recent
     assert retired["registration"] == "retired" and retired["timeline"]["ready_to_integrated_seconds"] == 2700
     assert retired["timeline"]["stages"][-1]["phase"] == "integrated"
     assert "統合準備から統合まで 45分" in snapshot.shortfall_lines(sup_dir, notes, now=now)[-1]
@@ -223,6 +228,7 @@ def test_snapshot_and_queue_choose_the_same_latest_integration(
     os.utime(event, (now - 600, now - 600))
 
     data = snapshot.collect(directory, notes, now=now)
+    assert data["lanes"] is not None and data["recent_integrated_lanes"] is not None
     assert any(row["lane"] == "lane-01" for row in data["lanes"])
     recent = [row["lane"] for row in data["recent_integrated_lanes"]]
     assert recent[0] == expected and recent.count("lane-01") == int(any(0 <= age < 10800 for age in partial_offsets))
@@ -230,7 +236,7 @@ def test_snapshot_and_queue_choose_the_same_latest_integration(
     assert "通常1件（最古20261207-100550-001.md）" in body
     assert "20261207-100300-001.md" not in body
     assert f"直近に統合したレーン: {expected}" in body
-    assert all(line in body.splitlines() for line in _attached_timeline(data, "recent_integrated_lanes", expected))
+    assert all(line in body.splitlines() for line in _attached_timeline(data, expected))
     actual_count = data["windows"]["3h"]["adopted_non_merge"]
     assert f"非マージ採用 {actual_count}件 / {_goal(data)}" in body
 
@@ -244,7 +250,7 @@ def test_shortfall_prefers_the_latest_integrated_lane(tmp_path: pathlib.Path, mo
     lines = snapshot.shortfall_lines(sup_dir, notes, now=now)
 
     assert lines[0].endswith("（未達）。直近に統合したレーン: lane-02")
-    assert lines[1:] == _attached_timeline(data, "recent_integrated_lanes", "lane-02")
+    assert lines[1:] == _attached_timeline(data, "lane-02")
     assert "統合時検証 未記録" in lines[-1], "記録の無い統合時検証を0回にしない"
 
 

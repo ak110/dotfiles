@@ -11,7 +11,7 @@ master向けのPRとmasterへのpushで、配布物に差分があれば配布�
 
 CIでは比較基点を`BASE_SHA`、マージ候補またはpushしたcommitを`CURRENT_SHA`で指定する。
 手元で明示的に検査する場合は、既定でorigin/masterの最新の先端と作業ツリーを比較する。
-pre-pushは宛先がmasterの非削除行だけを、Gitが渡す新旧OIDで検査する。
+pre-pushは全refで非公開語を照合し、masterの非削除行でバージョンを検査する。
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ import sys
 from collections.abc import Iterable
 
 import verification_records
+from check_rejection import Check
 
 _MARKETPLACE = ".claude-plugin/marketplace.json"
 _MANIFEST = ".claude-plugin/plugin.json"
@@ -70,21 +71,27 @@ def _plugins(repo_root: pathlib.Path, current: str | None = None) -> list[tuple[
         isinstance(entry, dict) and isinstance(entry.get("name"), str) for entry in entries
     ):
         raise CheckError(
-            f"{_MARKETPLACE}の`plugins`が、`name`を持つエントリの配列ではない。"
-            "各エントリへ`name`と`source`を書いて同じ検証コマンドを再実行してください"
+            Check.MISTAKE.explain(
+                f"{_MARKETPLACE}の`plugins`が、`name`を持つエントリの配列ではない。"
+                "各エントリへ`name`と`source`を書いて同じ検証コマンドを再実行してください"
+            )
         )
     plugins = []
     for entry in entries:
         source = entry.get("source")
         if not isinstance(source, str) or not source.startswith("./"):
             raise CheckError(
-                f"{_MARKETPLACE}の`{entry.get('name')}`の`source`がリポジトリ内の相対パスではない: {source!r}。"
-                f"`source`を`./<プラグインのディレクトリ>`の形へ直して同じ検証コマンドを再実行してください"
+                Check.MISTAKE.explain(
+                    f"{_MARKETPLACE}の`{entry.get('name')}`の`source`がリポジトリ内の相対パスではない: {source!r}。"
+                    f"`source`を`./<プラグインのディレクトリ>`の形へ直して同じ検証コマンドを再実行してください"
+                )
             )
         plugins.append((str(entry["name"]), source.removeprefix("./").rstrip("/")))
     if not plugins:
         raise CheckError(
-            f"{_MARKETPLACE}に`plugins[]`が無い。配布プラグインのエントリを`plugins[]`へ戻して同じ検証コマンドを再実行してください"
+            Check.MISTAKE.explain(
+                f"{_MARKETPLACE}に`plugins[]`が無い。配布プラグインのエントリを`plugins[]`へ戻して同じ検証コマンドを再実行してください"
+            )
         )
     return plugins
 
@@ -98,8 +105,10 @@ def _base_revision(repo_root: pathlib.Path) -> str:
     if base_sha:
         if _ZERO_OID.fullmatch(base_sha):
             raise CheckError(
-                "BASE_SHAが全0のOIDで、比較する公開済みcommitが無い（新規ブランチのpushなど）。"
-                "BASE_SHAへ公開先の直前の公開済みcommitを指定して再実行してください"
+                Check.MISTAKE.explain(
+                    "BASE_SHAが全0のOIDで、比較する公開済みcommitが無い（新規ブランチのpushなど）。"
+                    "BASE_SHAへ公開先の直前の公開済みcommitを指定して再実行してください"
+                )
             )
         return _commit(repo_root, base_sha, f"BASE_SHA（{base_sha}）の解決")
     _require(_git(repo_root, "fetch", "--no-tags", "origin", "refs/heads/master"), "公開済みmasterの取得")
@@ -119,12 +128,14 @@ def _version(text: str, source: str) -> str:
     try:
         version = json.loads(text)["version"]
         if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-            raise ValueError("major.minor.patchの3つの数が必要")
+            raise ValueError(Check.MISTAKE.explain("major.minor.patchの3つの数が必要"))
         return version
     except (ValueError, KeyError, TypeError) as error:
         raise CheckError(
-            f"{source}の`version`を読めない: {error}。"
-            f"{source}がJSONとして読めて`version`の文字列を持つよう直してから同じ検証コマンドを再実行してください"
+            Check.MISTAKE.explain(
+                f"{source}の`version`を読めない: {error}。"
+                f"{source}がJSONとして読めて`version`の文字列を持つよう直してから同じ検証コマンドを再実行してください"
+            )
         ) from error
 
 
@@ -143,7 +154,9 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
     if base is None:
         base = _base_revision(repo_root)
     elif _ZERO_OID.fullmatch(base):
-        raise CheckError("新規refの公開済み基点が無い。既存の公開先へ送るか、公開先の初回作成を別に扱ってください")
+        raise CheckError(
+            Check.MISTAKE.explain("新規refの公開済み基点が無い。既存の公開先へ送るか、公開先の初回作成を別に扱ってください")
+        )
     else:
         base = _commit(repo_root, base, "push前のリモート先端の解決")
     failures = []
@@ -221,16 +234,32 @@ def check_push(repo_root: pathlib.Path, lines: Iterable[str]) -> list[str]:
     for line in lines:
         fields = line.split()
         if len(fields) != 4:
-            raise CheckError("Gitのpre-push入力に4フィールドが無い")
+            raise CheckError(Check.MISTAKE.explain("Gitのpre-push入力に4フィールドが無い"))
         _local_ref, local_oid, remote_ref, remote_oid = fields
         if any(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", oid) is None for oid in (local_oid, remote_oid)):
-            raise CheckError("Gitのpre-push入力に完全なOIDが必要")
+            raise CheckError(Check.MISTAKE.explain("Gitのpre-push入力に完全なOIDが必要"))
         if remote_ref == "refs/heads/master" and not _ZERO_OID.fullmatch(local_oid):
             failures.extend(f"{remote_ref}: {failure}" for failure in check(repo_root, base=remote_oid, current=local_oid))
             continue
         if failure := _check_review_static_push(repo_root, local_oid, remote_ref):
             failures.append(failure)
     return failures
+
+
+def _pre_push(repo: pathlib.Path, arguments: list[str]) -> list[str]:
+    lines = list(sys.stdin)
+    if len(arguments) < 3:
+        return check_push(repo, lines)
+    result = subprocess.run(
+        [sys.executable, "-X", "utf8", str(pathlib.Path(__file__).with_name("check_push_terms.py")), arguments[2]],
+        cwd=repo,
+        input="".join(lines),
+        encoding="utf-8",
+        check=False,
+    )
+    if result.returncode:
+        return ["公開前の照合を通過できませんでした。診断を確認してから再度送信してください。"]
+    return check_push(repo, lines)
 
 
 def main() -> int:
@@ -244,12 +273,14 @@ def main() -> int:
             _require(_git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel"), "git rev-parse --show-toplevel")
         )
         arguments = sys.argv[1:]
-        failures = check_push(repo_root, sys.stdin) if arguments[:1] == ["--pre-push"] else check(repo_root)
+        failures = _pre_push(repo_root, arguments) if arguments[:1] == ["--pre-push"] else check(repo_root)
     except CheckError as error:
         print(str(error), file=sys.stderr)
         return 2
     for failure in failures:
         print(failure, file=sys.stderr)
+    if failures:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if failures else 0
 
 

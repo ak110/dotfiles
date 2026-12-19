@@ -8,6 +8,7 @@ import urllib.parse
 import urllib.request
 
 import ci_scope
+from check_rejection import Check
 
 _BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/3)" for shard in range(1, 4))
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
@@ -55,7 +56,7 @@ def _paginated(path: str, key: str) -> typing.Iterator[dict[str, typing.Any]]:
     url = f"{api}/{path}"
     while url:
         if not url.startswith(f"{api}/"):
-            raise ValueError("CIの次ページのURLがGitHub APIの外を指している")
+            raise ValueError(Check.AUTHORITY.explain("CIの次ページのURLがGitHub APIの外を指している"))
         request = urllib.request.Request(
             url,
             headers={

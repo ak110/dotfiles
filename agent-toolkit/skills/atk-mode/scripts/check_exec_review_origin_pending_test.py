@@ -45,7 +45,7 @@ def test_origin_acceptance_defers_only_matching_units(
     observed = tmp_path / "observed.txt"
     name = original.name
     quote = "ガイドに操作を書く。Windowsで長押しを確認する。"
-    original.write_text(f"## 反映内容と反映先\n\n- {quote}\n\n## ユーザー指摘の逐語引用\n\n> {quote}\n", encoding="utf-8")
+    original.write_text(f"## 反映内容と反映先\n\n- {quote}\n\n## ユーザー発言の逐語引用\n\n> {quote}\n", encoding="utf-8")
     table.write_text(
         "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
         "| --- | --- | --- | --- | --- |\n"

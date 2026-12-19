@@ -38,6 +38,7 @@ class _InitializationDiagnostic:
 
     def __init__(self) -> None:
         self.stage = "created"
+        self.init_received = False
         self.received_message_types: dict[str, int] = {}
         self.received_messages: list[str] = []
         self.child_pid: int | None = None

@@ -13,16 +13,22 @@ import dataclasses
 import os
 import pathlib
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 from agent_toolkit._atk import config_env, config_resolution, config_settings
 from agent_toolkit._atk.config_resolution import connection_order, payg_budget_status
 from agent_toolkit._atk.config_settings import CONNECTION_KINDS
 from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import next_action
+from agent_toolkit._common.rejection import Check
+
+if TYPE_CHECKING:
+    from agent_toolkit._common.connection_limit import ConnectionKind as ManagedKind
 
 AUTH_ENV = settings.AUTH_ENV
 API_KINDS = settings.API_KINDS
 Connection = settings.Connection
+ConnectionKind = settings.ConnectionKind
 clean_environment = settings.clean_environment
 connection_environment = settings.connection_environment
 connection_overrides = settings.connection_overrides
@@ -95,6 +101,11 @@ def _api_env_file(kind: str) -> tuple[str | None, str | None]:
     )
 
 
+def payg_configured() -> bool:
+    """週予算とは別に、従量課金の接続が設定済みかを返す。  pyfltr: allow-comment"""
+    return managed() and _api_env_file("payg")[0] is not None
+
+
 def isolation_env_files() -> tuple[str, ...]:
     return tuple(
         config_env.reference(key)
@@ -110,25 +121,31 @@ def observation_connection() -> Connection:
     return Connection("subscription", isolation_env_files=isolation_env_files())
 
 
-def configured_connection(kind: str, *, env: Mapping[str, str] | None = None, interactive: bool = False) -> Connection:
+def configured_connection(kind: ManagedKind, *, env: Mapping[str, str] | None = None, interactive: bool = False) -> Connection:
     if kind in CONNECTION_KINDS and kind not in config_resolution.allocation_kinds("claude"):
-        raise ValueError(config_resolution.ALLOCATION_DENIAL)
+        raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
     isolation = isolation_env_files()
     if kind == "subscription":
         selected = Connection(kind, isolation_env_files=isolation)
         prepared = connection_environment(os.environ if env is None else env, selected)
         if subscription_available(prepared, isolation_keys=isolation_keys(selected)):
             return selected
-        raise ValueError("claude auth loginでサブスクリプションへログインしてください。")
+        raise ValueError(Check.AUTHORITY.explain("claude auth loginでサブスクリプションへログインしてください。"))
     if kind not in API_KINDS:
-        raise ValueError(f"Claudeで指定できない接続です: {kind}")
+        raise ValueError(Check.MISTAKE.explain(f"Claudeで指定できない接続です: {kind}"))
     if kind == "credits" and interactive:
-        raise ValueError("月次APIクレジットは対話起動に使えません。--printまたはClaude Agent SDKで利用してください。")
+        raise ValueError(
+            Check.AUTHORITY.explain(
+                "月次APIクレジットは対話起動に使えません。--printまたはClaude Agent SDKで利用してください。"
+            )
+        )
     if kind == "payg" and not payg_budget_status("claude").allowed:
-        raise ValueError("Claudeの週予算が無効または上限に達しているため、従量課金では起動できません。")
+        raise ValueError(
+            Check.AUTHORITY.explain("Claudeの週予算が無効または上限に達しているため、従量課金では起動できません。")
+        )
     file, warning = _api_env_file(kind)
     if file is None:
-        raise ValueError(warning or f"atk config set claude_{kind}_envで認証を設定してください。")
+        raise ValueError(Check.AUTHORITY.explain(warning or f"atk config set claude_{kind}_envで認証を設定してください。"))
     return Connection(kind, file, isolation)
 
 
@@ -137,7 +154,7 @@ def candidates(
     *,
     env: Mapping[str, str] | None = None,
     cli: bool = False,
-    payg_mode: str | None = None,
+    payg_mode: config_resolution.PaygMode | None = None,
     orchestrator_prefer_payg: bool | None = None,
 ) -> Candidates:
     effective_mode = config_resolution.PAYG_MODE.get() if payg_mode is None else payg_mode

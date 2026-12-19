@@ -20,6 +20,7 @@ from typing import Any
 from agent_toolkit._atk import config
 from agent_toolkit._atk.wi import add_reports, frontmatter, layout
 from agent_toolkit._common import private_notes, session_review, usage_observation, usage_settings, weekly_work
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 
 WORKS = tuple(weekly_work.DEFINITIONS)
@@ -97,7 +98,7 @@ def _encode_slot_id(work: str, day: datetime.date, *, utc: bool = False) -> str:
 
 def slot_id(work: str, slot: datetime.date) -> str:
     if work not in WORKS:
-        raise ValueError(f"週次の作業ではない: {work}")
+        raise ValueError(Check.MISTAKE.explain(f"週次の作業ではない: {work}"))
     if isinstance(slot, datetime.datetime):
         local = slot.astimezone()
         if local.weekday() == SLOT_WEEKDAY and local.time() == SLOT_TIME:
@@ -109,7 +110,7 @@ def slot_id(work: str, slot: datetime.date) -> str:
 def parse_slot_id(value: str) -> tuple[str, datetime.date]:
     match = _SLOT_PATTERN.fullmatch(value)
     if match is None:
-        raise ValueError(f"週枠の識別子が不正: {value}")
+        raise ValueError(Check.MISTAKE.explain(f"週枠の識別子が不正: {value}"))
     return match["work"], datetime.date.fromisoformat(match["date"])
 
 
@@ -128,7 +129,7 @@ def enabled(work: str) -> bool:
 
 def record_path(work: str) -> pathlib.Path:
     if work not in WORKS:
-        raise ValueError(f"週次の作業ではない: {work}")
+        raise ValueError(Check.MISTAKE.explain(f"週次の作業ではない: {work}"))
     return session_review.directory() / "weekly" / f"{work}.json"
 
 

@@ -13,6 +13,7 @@ lazy import typing
 from agent_toolkit._agents_server import (
     tool_names as _agents_server_tool_names,
 )
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import delegated_session
 lazy from agent_toolkit._common import transcript as _transcript
 lazy from agent_toolkit._common.session_state import (
@@ -84,7 +85,7 @@ def check_generic_agent_launch(payload: dict, tool_name: str, tool_input: dict) 
         removable_cause=False,
     )
     if _generic_agent_retry(payload, tool_name, tool_input) == "block":
-        return _block_notice(generic_agent_block(agent_type=agent_type, tool_name=tool_name)), None
+        return _block_notice(generic_agent_block(agent_type=agent_type, tool_name=tool_name), check=Check.MISTAKE), None
     return None, warning
 
 
@@ -194,7 +195,7 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
     targets = target_ids(tool_input)
     if not targets or targets & recorded_ids or has_recent_completion(session_id, targets, now=now):
         return None
-    return _block_notice(TASK_STOP_OWNER_UNCONFIRMED, details=task_stop_targets(targets=sorted(targets)))
+    return _block_notice(TASK_STOP_OWNER_UNCONFIRMED, details=task_stop_targets(targets=sorted(targets)), check=Check.OWNER)
 
 
 def _check_agents_server_continuation_target(session_id: str, tool_input: dict, *, actor: str | None = None) -> Decision:
@@ -204,5 +205,5 @@ def _check_agents_server_continuation_target(session_id: str, tool_input: dict, 
     state = read_state(session_id)
     record = _agents_server_observations.session_record(state, remote_session_id)
     if record is not None and record.get("recovered_start") is True and record.get("launcher_agent_id") != actor:
-        return Decision(block=_block_notice(TASK_STOP_OWNER_MISMATCH))
+        return Decision(block=_block_notice(TASK_STOP_OWNER_MISMATCH, check=Check.OWNER))
     return Decision(allow=True)

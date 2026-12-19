@@ -1,4 +1,3 @@
-import hashlib
 import json
 import pathlib
 import re
@@ -85,19 +84,15 @@ def test_delivery(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsy
     assert _read(capsys.readouterr().out)["解除"] == [_PATH]
 
 
-def test_two_installations(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    first = git_repository.init_repository(
-        tmp_path / "first", files={_PATH: _BODY.replace("対象: target_repo", "対象: agent-toolkit")}, commit_message="投入"
-    )
+def test_adoption_releases_policy_everywhere(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
+    first = git_repository.init_repository(tmp_path / "first", files={_PATH: body}, commit_message="投入")
     second = tmp_path / "second"
     git_repository.run_git(tmp_path, "clone", str(first), str(second))
 
-    def observe(notes: pathlib.Path, version: str) -> str:
-        plugin = tmp_path / version
-        manifest = plugin / ".claude-plugin" / "plugin.json"
-        manifest.parent.mkdir(parents=True, exist_ok=True)
-        manifest.write_text(json.dumps({"name": "agent-toolkit", "version": version}), encoding="utf-8")
-        monkeypatch.setattr(plugin_resources, "plugin_root", lambda: plugin)
+    def observe(notes: pathlib.Path) -> str:
         monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
         dispatch.main(
             json.dumps(
@@ -107,30 +102,23 @@ def test_two_installations(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
         return capsys.readouterr().out
 
     for root in (first, second):
-        assert _PATH in _read(observe(root, "2.9.0.42"))["先行適用"]
-    assert _read(observe(first, "3.0.0"))["解除"] == [_PATH]
-    assert "AWIの先行適用" not in observe(second, "2.9.0.42")
-    (first / _PATH).unlink()
-    git_repository.commit_all(first, "撤回")
+        assert _PATH in _read(observe(root))["先行適用"]
+    (first / _PATH).write_text(body.replace("state: inbox", "state: processing"), encoding="utf-8")
+    git_repository.commit_all(first, "着手")
+    assert "AWIの先行適用" not in observe(first)
+    (first / _PATH).write_text(body.replace("state: inbox", "state: adopted"), encoding="utf-8")
+    git_repository.commit_all(first, "採用")
+    assert _read(observe(first))["解除"] == [_PATH]
+    assert "AWIの先行適用" not in observe(second)
     git_repository.run_git(second, "pull", "--ff-only")
-    assert _read(observe(second, "2.9.0.42"))["解除"] == [_PATH]
-    assert "AWIの先行適用" not in observe(first, "2.9.0.42")
+    assert _read(observe(second))["解除"] == [_PATH]
 
 
-def test_selection(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    existing = "2026/12/20261211-212306-002.md"
-    legacy = _BODY.split("###")[0].replace("github.com/example/demo", "github.com/ak110/dotfiles")
-    digest = hashlib.sha256(legacy.split("---")[2].strip().encode()).hexdigest()
-    monkeypatch.setattr(provisional, "_INITIAL", {pathlib.Path(existing).stem: (digest, "表題も更新する")})
-    notes = git_repository.init_repository(tmp_path / "notes", files={existing: legacy, _PATH: _BODY}, commit_message="投入")
-    assert set(provisional.current(notes, str(tmp_path), "2.9.0")) == {existing}
-    for state in ("processing", "adopted", "hold", "rejected"):
-        (notes / existing).write_text(legacy.replace("inbox", state), encoding="utf-8")
-        git_repository.commit_all(notes, state)
-        assert bool(provisional.current(notes, str(tmp_path), "2.9.0")) == (state in {"processing", "adopted"})
-    (notes / existing).write_text(legacy + "取り消し", encoding="utf-8")
-    git_repository.commit_all(notes, "既存分の本文訂正")
-    assert not provisional.current(notes, str(tmp_path), "2.9.0")
+@pytest.mark.parametrize("state", ["inbox", "processing", "adopted", "hold", "rejected"])
+def test_selection_follows_state(tmp_path: pathlib.Path, state: str) -> None:
+    body = _BODY.replace("対象: target_repo", "対象: agent-toolkit").replace("state: inbox", f"state: {state}")
+    notes = git_repository.init_repository(tmp_path / "notes", files={_PATH: body}, commit_message="投入")
+    assert bool(provisional.current(notes, str(tmp_path))) == (state in {"inbox", "processing"})
 
 
 @pytest.mark.parametrize(
@@ -139,7 +127,7 @@ def test_selection(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> N
         _BODY.replace("type: awi", "type: uwi"),
         _BODY.replace("source: add-awi-by-user", ""),
         _BODY.replace("source: add-awi-by-user", "source: human"),
-        _BODY.replace("## 反映内容と反映先", "## ユーザー指摘の逐語引用"),
+        _BODY.replace("## 反映内容と反映先", "## ユーザー発言の逐語引用"),
         _BODY.replace("### 先行適用", "~~~\n### 先行適用") + "\n~~~",
         _BODY.replace("根拠: 誤報を防ぐ", "根拠: "),
         _BODY + "\n## ユーザーコメント\n\n撤回します。",
@@ -149,7 +137,7 @@ def test_unselected(tmp_path: pathlib.Path, body: str) -> None:
     notes = git_repository.init_repository(
         tmp_path / "notes", files={_PATH: body.replace("対象: target_repo", "対象: agent-toolkit")}, commit_message="原稿"
     )
-    assert not provisional.current(notes, "", "2.0.0")
+    assert not provisional.current(notes, "")
 
 
 def test_old_checkout_and_recovery(

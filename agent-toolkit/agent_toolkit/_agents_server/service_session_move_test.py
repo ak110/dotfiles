@@ -5,7 +5,15 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, service_io, service_move_pacing, service_rpc, state, turn_state
+from agent_toolkit._agents_server import (
+    codex,
+    service_io,
+    service_move_pacing,
+    service_move_source,
+    service_rpc,
+    state,
+    turn_state,
+)
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
@@ -16,7 +24,7 @@ from agent_toolkit._common.runtime_environment import CallerContext
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("order", ["close", "move", "abort", "uncertain", "restore", "recheck"])
+@pytest.mark.parametrize("order", ["close", "move", "abort", "uncertain", "restore", "recheck", "exited"])
 async def test_disconnected_collection_during_generation_change(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str
 ) -> None:
@@ -26,6 +34,12 @@ async def test_disconnected_collection_during_generation_change(
     managers = ServiceManagers(state_root=tmp_path)
     coordinator = ServiceCoordinator(target, tmp_path, managers, Mock(), Mock())
     monkeypatch.setattr(coordinator.registry, "current", lambda: {"generation": "G3", "epoch": 3, "process": "3:new"})
+    if order == "exited":
+        from agent_toolkit._common import agents_generation_index
+
+        reserved = {"generation": "G3", "epoch": 3, "process": "3:30", "server_instance": "G3"}
+        monkeypatch.setattr(coordinator.registry, "current", lambda: reserved)
+        monkeypatch.setattr(agents_generation_index, "observe_generation_process", lambda *_: False)
     broker = ResourceBroker("G1")
     runtime = coordinator.bind_runtime(service_io.Runtime("G1", target, broker))
     identifier = "session"
@@ -73,6 +87,8 @@ async def test_disconnected_collection_during_generation_change(
                 return {"owned": True}
             raise EOFError("受入応答なし")
         if operation == "move_status":
+            if order == "exited":
+                raise ConnectionRefusedError
             if order == "uncertain" and calls.count(operation) == 1:
                 raise EOFError("照合応答なし")
             return {"owned": order == "uncertain", "prepared": order != "uncertain"}
@@ -138,9 +154,18 @@ async def test_disconnected_collection_during_generation_change(
                     await task
                 await _check_restoration(coordinator, conversation, session, monkeypatch)
             else:
-                with pytest.raises(ActionableError if order == "uncertain" else EOFError):
+                with pytest.raises(ActionableError if order in {"uncertain", "exited"} else EOFError):
                     await task
-            if order in {"uncertain", "restore", "recheck"}:
+            if order == "exited":
+                assert broker.owners()[resource] == "G3"
+                monkeypatch.setattr(
+                    coordinator.registry, "current", lambda: {"generation": "G4", "epoch": 4, "process": "4:40"}
+                )
+                record = session_registry.SessionResolution(
+                    session_registry.Resolution.TERMINAL, server_instance="G1", recorded_turn_seq=session.turn_seq
+                )
+                monkeypatch.setattr(session_registry, "resolve", Mock(return_value=record))
+            if order in {"uncertain", "restore", "recheck", "exited"}:
                 session.retention_deadline = asyncio.get_running_loop().time()
                 manager._expire_retained_session(session)
                 assert identifier in manager._retention_timers
@@ -167,7 +192,9 @@ async def test_disconnected_collection_during_generation_change(
                     result = await coordinator.owned_call("parent", conversation.caller, params)
                     assert not result["result"].get("isError"), result
                     assert identifier not in manager.sessions
-                if order == "restore":
+                if order == "exited":
+                    assert broker.owners()[resource] == "G1"
+                if order in {"restore", "exited"}:
                     manager._expire_retained_session(session)
                     await manager._wait_for_resource_release(identifier)
                     assert identifier in manager.expired_sessions
@@ -527,3 +554,75 @@ async def test_failed_move_forgets_only_an_idle_session_with_confirmed_lost_owne
         assert before == {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
     finally:
         await manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "condition", ["dead", "restored", "updating", "live", "unknown", "locked", "resume", "foreign", "new-turn", "changed"]
+)
+async def test_reservation_after_lost_accept_response(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, condition: str
+) -> None:
+    from agent_toolkit._agents_server.service_coordinator_test import _coordinator
+    from agent_toolkit._common import agents_generation_index, service_alive
+
+    coordinator, session, backend = _coordinator(tmp_path, monkeypatch, current=False)
+    coordinator.target["server_instance"] = "G1"
+    current = {"generation": "G4", "epoch": 4, "process": "4:40", "server_instance": "G4"}
+    if condition == "restored":
+        current = {**coordinator.target, "epoch": 3}
+    if condition == "updating":
+        coordinator._updates["pending"] = Mock()
+    monkeypatch.setattr(coordinator.registry, "current", lambda: current)
+    manager = coordinator.managers.conversations["parent"].manager
+    manager._service_paused = set()
+    identifier = session.session_id
+    backend._clients.clear()
+    backend._writer_session_ids = {}
+    session.status = "completed"
+    session.record_turn_completed()
+    assert session.result_available
+    old = {"generation": "G3", "process": "3:30", "server_instance": "G3"}
+    source = service_move_source.MoveSource(None, backend, session, reservation=(old, "ticket"))
+    coordinator._pending_restores[identifier] = source
+    coordinator._uncertain[identifier] = "応答喪失"
+    await coordinator.gate.pause_session(identifier)
+    lookup = Mock(return_value={"live": True, "unknown": None}.get(condition, False))
+    monkeypatch.setattr(agents_generation_index, "_generation_process_liveness", lookup)
+    monkeypatch.setattr(service_alive, "held_in_namespace", lambda *_: condition == "locked")
+    reads = 0
+
+    def resolve(*_args: Any, **_kwargs: Any) -> session_registry.SessionResolution:
+        nonlocal reads
+        reads += 1
+        changed = condition == "changed" and reads > 1
+        return session_registry.SessionResolution(
+            session_registry.Resolution.TERMINAL,
+            server_instance="G3" if condition == "foreign" or changed else "G1",
+            recorded_turn_seq=session.turn_seq + int(condition == "new-turn"),
+            resume_pending=condition == "resume",
+        )
+
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+    request = AsyncMock(side_effect=ConnectionRefusedError())
+    monkeypatch.setattr(service_rpc, "request", request)
+    if condition not in {"dead", "restored"}:
+        with pytest.raises((ConnectionRefusedError, PermissionError)):
+            await coordinator._move(identifier, retry=True)
+        assert identifier in coordinator._uncertain and identifier in coordinator._pending_restores
+        assert identifier in coordinator.gate._paused
+        assert not coordinator.can_retire()
+    else:
+        assert await coordinator._move(identifier, retry=True) == {"moved": False}
+        assert not coordinator._pending_restores and not coordinator._uncertain
+        assert identifier not in coordinator.gate._paused
+        assert manager.sessions[identifier] is session and session.result_available
+        if condition == "restored":
+            async with coordinator.gate.admit(new_turn=False, session_id=identifier):
+                assert manager.sessions[identifier] is session
+            assert [call.args[1] for call in request.await_args_list] == ["move_status"]
+            return
+        request.side_effect = [{"prepared": True}, {"owned": True}]
+        assert await coordinator._move(identifier, retry=False) == {"moved": True}
+        assert [call.args[1] for call in request.await_args_list] == ["move_status", "prepare_move", "accept"]
+        assert request.await_args_list[-1].args[0] == current

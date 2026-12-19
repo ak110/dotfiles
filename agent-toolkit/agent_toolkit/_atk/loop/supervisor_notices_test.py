@@ -14,10 +14,10 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_records, lane_report
-from agent_toolkit._atk.loop import runner, supervisor_inbox, supervisor_lines
+from agent_toolkit._atk.loop import runner, supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import display_time, session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import hold_leases
 
@@ -391,3 +391,88 @@ def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
     short, long = text[text.index("worker-b") : text.index("worker-c")], text[text.index("worker-c") :]
     assert "通知の全文" in short and "通知のファイルも読み" not in short, "全文を添えた通知は開かせない"
     assert "通知の全文" not in long and "通知のファイルも読み" in long
+
+
+@pytest.mark.parametrize("key", ["queue", "merge_wait", "publication", "operations"])
+def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Path, key: str) -> None:
+    body = tmp_path / "body.md"
+    counts: dict[str, int] = {
+        "処理量": 4,
+        "未達": 1,
+        "積み残し": 20,
+        "要対応": 2,
+        "観測期限": 1,
+        "未割当通常": 5,
+        "未割当マージ用": 2,
+    }
+    previous: dict[str, int | None] = dict.fromkeys(counts, 3)
+    capacity = {"登録": 4, "上限": 6, "未割当": 40}
+    item: supervisor_records.PendingItem = {
+        "id": "test",
+        "body": str(body),
+        "queue_counts": {**counts, **capacity},
+        "previous": previous,
+    }
+    if key == "merge_wait":
+        item["merge_wait"] = True
+    else:
+        item["periodic"] = key
+    text = "x" * supervisor_lines.INLINE_LIMIT_BYTES
+    body.write_text(text, encoding="utf-8")
+    small = supervisor_lines.item_line(item)
+    assert text in small and "要約" not in small
+    body.write_text(text + "x", encoding="utf-8")
+    large = supervisor_lines.item_line(item)
+    if key == "queue":
+        assert "登録4、上限6、未割当40" in small and large.count("登録4、上限6、未割当40") == 2
+    assert text not in large and str(body) in large and "全文を読む" in large
+    if key in {"queue", "merge_wait"}:
+        for label, value in counts.items():
+            if label != "未達":
+                assert f"{label}{value}件（{value - 3:+d}）" in large
+        assert "未達、改善の処置を判断" in large
+    else:
+        assert "要約（冒頭）" in large
+
+
+@pytest.mark.parametrize("size", [1, 5000])
+def test_queue_retains_the_last_success_even_without_delivery(tmp_path: pathlib.Path, size: int) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, _ = _started(tmp_path, ops)
+
+    def finish(offset: int, actual: int | None, *, deliver: bool = True) -> str:
+        st = supervisor.state
+        st.periodic_runs["queue"] = {"id": f"q-{offset}", "at": NOW + offset}
+        counts = {"処理量": actual, "観測時刻": int(NOW + offset + 3)}
+        result = supervisor_records.CommandResult(deliver, "x" * size, queue_counts=counts)
+        supervisor._finish_command("queue", result)  # noqa: SLF001
+        return supervisor_lines.item_line(st.pending.pop()) if deliver else ""
+
+    first = finish(0, None)
+    assert "今回未確認" in first and "前回値なし" in first
+    finish(30, 0, deliver=False)
+    supervisor = sv.Supervisor(supervisor.directory, ops)
+    for offset in (60, 90):
+        failed = finish(offset, None)
+        assert "今回未確認" in failed and "前回成功0件" in failed
+        assert display_time.format_display_time(NOW + 33, seconds=True) in failed
+    recovered = finish(120, 7)
+    assert "今回7件" in recovered and "前回成功" not in recovered
+    assert "前回成功7件" in finish(150, None)
+
+
+def test_queue_baseline_changes_only_on_delivery(tmp_path: pathlib.Path) -> None:
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    st = supervisor.state
+    st.delivered_queue["queue"] = {"未割当通常": 5}
+    st.periodic_runs["queue"] = {"id": "q", "at": NOW}
+    result = supervisor_records.CommandResult(True, "長い" * 2000, queue_counts={"未割当通常": 3})
+    supervisor._finish_command("queue", result)  # noqa: SLF001
+    item = st.pending[-1]
+    item["queued_at"] = NOW
+    assert st.delivered_queue["queue"] == {"未割当通常": 5}
+    assert "未割当通常3件（-2）" in supervisor_lines.item_line(item)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + sv.DELIVERY_DEADLINE_SECONDS + 1, "gen-1")
+    assert st.delivered_queue["queue"] == {"未割当通常": 3}

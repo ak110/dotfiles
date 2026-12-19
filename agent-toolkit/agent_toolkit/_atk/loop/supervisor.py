@@ -18,11 +18,11 @@ import json
 import pathlib
 import subprocess
 import traceback
-from typing import Any
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import (
     state_file,
+    supervisor_budget,
     supervisor_limits,
     supervisor_payg,
     supervisor_records,
@@ -173,6 +173,8 @@ class Supervisor(Commands, Handoffs):
         try:
             outcome = self._step(now, distribution)
             self._failure_ended(STEP)
+            if outcome != "stop":
+                self._check_budget_wait(now)
             self._reconcile_failure_questions(now)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             traceback.print_exc()
@@ -187,6 +189,31 @@ class Supervisor(Commands, Handoffs):
             )
             return "stop" if self._take_stop() else "continue"
         return outcome
+
+    def _check_budget_wait(self, now: float) -> None:
+        st = self.state
+        seen = self._orchestrator_seen
+        info = seen[1] if seen and seen[0] == st.orchestrator else None
+        quota = info.quota if info is not None else None
+        if st.launch_wait_until is not None:
+            waiting = (
+                st.handoff_suspended is None and "claude" in st.rejected_engines and st.rejected_payg.get("claude", 0) <= now
+            )
+        elif st.usage_limit_until is not None:
+            waiting = st.usage_wait_claude
+        elif info is not None and info.status == UNREACHABLE:
+            return
+        else:
+            waiting = (
+                info is not None
+                and info.status == "running"
+                and st.pending_handoff is None
+                and quota is not None
+                and quota.engine == "claude"
+                and "payg" not in quota.connections
+                and quota.kind == quota_failure.USAGE_LIMIT
+            )
+        supervisor_budget.reconcile(st, self.ops, self._save, now, waiting=waiting, interval=supervisor_payg.CHECK_SECONDS)
 
     def retries_at_check_interval(self) -> bool:
         """照会か点検が失敗し続けている間は、起動の途中でも通常の点検の間隔で試し直す。  pyfltr: allow-comment"""
@@ -279,6 +306,8 @@ class Supervisor(Commands, Handoffs):
         if self._take_stop():
             return "stop"
         self._release_finished_periodic_wakes()
+        if self._wake_receipt_expired(now):
+            return self._begin_handoff(now, distribution, "起こしの受理を期限までに確認できない", failure=True, info=info)
         # 照会で不明（None）な会話は、turnを終えて保持期限で解放され、  # pyfltr: allow-comment
         # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
         # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。  # pyfltr: allow-comment
@@ -343,6 +372,7 @@ class Supervisor(Commands, Handoffs):
             return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
         if quota.waits or quota.engine is None:
             supervisor_records.record_exhaustion(st, now, [f"{quota.engine}: {label}"])
+            st.usage_wait_claude = quota.engine == "claude" and "payg" not in quota.connections
             st.usage_limit_until = until
             self._save()
             print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
@@ -415,7 +445,7 @@ class Supervisor(Commands, Handoffs):
         # 要求済みの起動（`record_request`が今の番号を残す）だけを放棄の対象にする。  # pyfltr: allow-comment
         # 要求していない番号を照会すると起動してしまう。  # pyfltr: allow-comment
         if st.launch_payg is not None and st.launch_payg["attempt"] == st.launch_attempt:
-            st.abandoned.append(f"orchestrator:{st.launch_attempt}")
+            st.abandoned[f"orchestrator:{st.launch_attempt}"] = now
             st.launch_attempt += 1
             st.launch_since = None
             st.launch_payg = None
@@ -469,9 +499,13 @@ class Supervisor(Commands, Handoffs):
         st = self.state
         assert st.usage_limit_until is not None
         if now < st.usage_limit_until:
-            return "continue"
+            if st.budget_wait is None or now < st.budget_check_at or not supervisor_payg.available("claude", "orchestrate"):
+                return "continue"
+            st.rejected_engines["claude"] = st.usage_limit_until
+        reason = "週予算の回復による再開" if now < st.usage_limit_until else "利用上限の解除を待った後の再開"
         st.usage_limit_until = None
-        return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開")
+        st.usage_wait_claude = False
+        return self._begin_handoff(now, distribution, reason)
 
     def _await_failure_pause(self, now: float) -> Outcome | None:
         """停止の上限による休止の間は起動しない。期限を過ぎたらNoneを返して続ける。  pyfltr: allow-comment"""
@@ -489,7 +523,9 @@ class Supervisor(Commands, Handoffs):
         self.state.service_scope = scope
         self._save()
 
-    def _query_launch(self, now: float, key: str, arguments: dict[str, Any]) -> supervisor_records.Launch | None:
+    def _query_launch(
+        self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments
+    ) -> supervisor_records.Launch | None:
         try:
             launch = self.ops.start(key, arguments)
         except (OSError, ValueError, subprocess.SubprocessError) as error:

@@ -16,6 +16,7 @@ import sys
 import tomllib
 import typing
 
+from agent_toolkit._common.rejection import Check
 lazy import pyfltr.verification_sync
 lazy import yaml
 lazy from agent_toolkit._atk import run_command
@@ -40,7 +41,12 @@ _PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 _INPUTS_LINE = "統合の検証: 入力の同定値 "
 # 変わると全試験の前提が変わるため、再実行を絞らずに全体を実行するファイル。  pyfltr: allow-comment
 _TEST_PREMISE_NAMES = frozenset({"pyproject.toml", "uv.lock", "conftest.py", ".python-version"})
-_TEST_PREMISE_PATHS = frozenset({"agent-toolkit/agent_toolkit/_testing/pytest_plugin.py"})
+_TEST_PREMISE_PATHS = frozenset(
+    {
+        "agent-toolkit/agent_toolkit/_testing/pytest_plugin.py",
+        "agent-toolkit/agent_toolkit/_testing/browser_evidence.py",
+    }
+)
 # serveの画面のスクリプトが変わったら、模擬DOMで動かすNodeの画面試験を変わった試験と同じく実行する。  pyfltr: allow-comment
 # 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。  pyfltr: allow-comment
 _SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
@@ -112,25 +118,25 @@ def main(argv: list[str] | None = None) -> int:
             or args.verification_records
             or args.verification_manages_slot
         ):
-            parser.error("--comment-checkには対象パスだけを指定する")
+            parser.error(Check.MISTAKE.explain("--comment-checkには対象パスだけを指定する"))
         config = load_config()
         files = [file for file in args.files if targets.excluded(pathlib.Path(file), config) is None]
         return comment_cli.main(["--", *files]) if files else 0
     if args.verification_records:
         if args.files or args.hook or args.static_record or args.review_static or args.integration:
-            parser.error("--verification-recordsは単独で指定する")
+            parser.error(Check.MISTAKE.explain("--verification-recordsは単独で指定する"))
         return _check_verification_records(_staged_changes())
     base = args.review_static or args.integration
     if sum(value is not None for value in (args.static_record, args.review_static, args.integration)) > 1:
-        parser.error("検証方法を同時に指定できない")
+        parser.error(Check.MISTAKE.explain("検証方法を同時に指定できない"))
     if args.verification_manages_slot and args.integration is None:
-        parser.error("--verification-manages-slotは--integrationと組で指定する")
+        parser.error(Check.MISTAKE.explain("--verification-manages-slotは--integrationと組で指定する"))
     if args.hook and (not args.files or args.static_record is not None or base is not None):
-        parser.error("--hookにはprekの対象パスを指定する")
+        parser.error(Check.MISTAKE.explain("--hookにはprekの対象パスを指定する"))
     if base is not None and args.files:
-        parser.error("--review-static・--integrationには基点のコミットだけを指定する")
+        parser.error(Check.MISTAKE.explain("--review-static・--integrationには基点のコミットだけを指定する"))
     if not args.files and base is None:
-        parser.error("検査する変更パスを指定する")
+        parser.error(Check.MISTAKE.explain("検査する変更パスを指定する"))
     pyfltr = shutil.which("pyfltr")
     if pyfltr is None:
         print("pyfltr-precommit: pyfltrが見つからない。`uv sync --frozen`で開発環境を準備する。", file=sys.stderr)
@@ -212,6 +218,8 @@ def _check_verification_records(files: list[str]) -> int:
     failed = [diagnostic for diagnostic in diagnostics if diagnostic.partition(": ")[0] in skills]
     for diagnostic in failed:
         print(f"verification-sync: {diagnostic}", file=sys.stderr)
+    if failed:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if failed else 0
 
 
@@ -291,6 +299,7 @@ def _static_environment() -> dict[str, str]:
 def _record_static(pyfltr: str, files: list[str], path: pathlib.Path) -> int:
     if not files:
         print("--static-recordには検証する変更パスを指定してください。", file=sys.stderr)
+        print(Check.MISTAKE, file=sys.stderr)
         return 2
     before = _static_inputs(pyfltr, files)
     code = _run_fast(files, env=_static_environment())
@@ -432,7 +441,9 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     for comparison in ([], ["--cached", "HEAD"]):
         result = git_command.run(["diff", "--quiet", *comparison, "--"], root, timeout=_QUERY_TIMEOUT_SECONDS)
         if result.returncode == 1:
-            raise ValueError("追跡ファイルに未commitの差分がある。検証する対象コミットを確定してから再実行する")
+            raise ValueError(
+                Check.MISTAKE.explain("追跡ファイルに未commitの差分がある。検証する対象コミットを確定してから再実行する")
+            )
         result.check_returncode()
     commit = (
         git_command.run(

@@ -25,6 +25,7 @@ from agent_toolkit._atk.wi.deferred_merge import observation_only as observation
 from agent_toolkit._atk.wi.formatters import parse_target_repo
 from agent_toolkit._atk.wi.layout import unique_dated_entry_path
 from agent_toolkit._atk.wi.readiness import applicable_cooldown_until
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
@@ -265,18 +266,18 @@ def _receipt_branches(
     if not matches:
         return None
     if len(matches) != 1 or not context.receipts:
-        raise ValueError("延期adoptの私用ノートの保存記録を一意に確かめられない")
+        raise ValueError(Check.MISTAKE.explain("延期adoptの私用ノートの保存記録を一意に確かめられない"))
     result = {}
     commit = matches[0]
     for relative, output_sha in context.receipts.items():
         name = pathlib.PurePosixPath(relative).name
         intent = context.intents.get(name)
         if intent is None:
-            raise ValueError(f"延期adoptの保存に統合入力に無いWIがある: {relative}")
+            raise ValueError(Check.MISTAKE.explain(f"延期adoptの保存に統合入力に無いWIがある: {relative}"))
         for ref, expected in ((commit + "^", intent.original_sha), (commit, output_sha)):
             stored = git_command.run(["show", f"{ref}:{relative}"], notes, capture_output=True, check=False)
             if stored.returncode != 0 or _note_hash(stored.stdout) != expected:
-                raise ValueError(f"延期adoptの保存済み原本を確かめられない: {relative}")
+                raise ValueError(Check.MISTAKE.explain(f"延期adoptの保存済み原本を確かめられない: {relative}"))
         result[name] = intent.branch
     return result
 
@@ -303,7 +304,11 @@ def finalize_observation_metadata(
         if (finished := _receipt_branches(notes, context, subject, "@{u}" if upstream else "HEAD")) is not None:
             return finished
         if upstream and _receipt_branches(notes, context, subject, "HEAD") is not None:
-            raise ValueError("延期adoptの保存が私用ノートの上流にない。未送信のcommitの状態を確かめてから同じ入力で再開する")
+            raise ValueError(
+                Check.MISTAKE.explain(
+                    "延期adoptの保存が私用ノートの上流にない。未送信のcommitの状態を確かめてから同じ入力で再開する"
+                )
+            )
         sync.ensure_guarded_update_clean(notes)
         updates = {}
         for name, intent in context.intents.items():
@@ -325,7 +330,7 @@ def finalize_observation_metadata(
             for relative, update in updates.items():
                 before = git_command.run(["show", f"@{{u}}:{relative}"], notes, capture_output=True, check=False)
                 if before.returncode != 0 or _note_hash(before.stdout) != _note_hash(update.original):
-                    raise ValueError(f"延期adoptの原本が変わった: {relative}。同じ入力で最終化をやり直す")
+                    raise ValueError(Check.DATA.explain(f"延期adoptの原本が変わった: {relative}。同じ入力で最終化をやり直す"))
 
         record_receipts({relative: _note_hash(update.content) for relative, update in updates.items()})
         for relative, update in updates.items():
@@ -357,16 +362,18 @@ def integrating_deferred_wis(
     }
     if idle := sorted(f"{name}（状態 {state}）" for name, (state, _) in candidates.items() if state != WI_STATE_PROCESSING):
         raise ValueError(
-            "反映後の観測の再開記録を持ち、実装commitが承認HEADに含まれ未公開の延期の候補がprocessingでない: "
-            + "、".join(idle)
-            + "。延期として統合するなら`atk wi start-processing <ファイル名>`でprocessingにしてから"
-            "同じlane integrateを再実行する。"
-            "延期しないなら統合入力のmanifestから行を外す"
+            Check.MISTAKE.explain(
+                "反映後の観測の再開記録を持ち、実装commitが承認HEADに含まれ未公開の延期の候補がprocessingでない: "
+                + "、".join(idle)
+                + "。延期として統合するなら`atk wi start-processing <ファイル名>`でprocessingにしてから"
+                "同じlane integrateを再実行する。"
+                "延期しないなら統合入力のmanifestから行を外す"
+            )
         )
     return {name for name, (_, commit) in candidates.items() if not lane_records.is_ancestor(tree, commit, target_head)}
 
 
-def reported_deferred_problems(record: dict[str, Any], report: lane_report.LaneReport) -> list[str]:
+def reported_deferred_problems(record: lane_report.ReportRecord, report: lane_report.LaneReport) -> list[str]:
     """`integrated`の報告の延期WIを統合前と同じ`deferred_commit`で照合し、WIごとの不一致を返す。
 
     公開担当の検査で初めて止まらないよう、報告の受理の時点でWIの現在の原本を照らす。

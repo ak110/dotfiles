@@ -11,8 +11,9 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 import pywebpush
@@ -21,6 +22,7 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from agent_toolkit._atk.serve import read_thread, wi_operations
 from agent_toolkit._common import network_failures, network_retry, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -29,6 +31,7 @@ _FIXED_HOSTS = frozenset({"fcm.googleapis.com", "updates.push.services.mozilla.c
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:notify\.windows\.com|push\.apple\.com)")
 _KEY = re.compile(r"[A-Za-z0-9_-]+")
 _SEND_TIMEOUT = 5.0
+_SCAN_INTERVAL_SECONDS = 5.0
 WORKER_SCRIPT = Path(__file__).with_name("static") / "wi_push_worker.js"
 
 
@@ -97,7 +100,7 @@ def _send(subscription: dict, payload: str, key_path: Path, timeout: float = _SE
         raise
 
 
-def _post_keys(entry: dict, field: str) -> list[str]:
+def _post_keys(entry: Mapping[str, Any], field: str) -> list[str]:
     posts = entry.get(field)
     return [f"{entry['filename']}#{post}" for post in posts if isinstance(post, str)] if isinstance(posts, list) else []
 
@@ -110,14 +113,14 @@ def _remaining_scopes(previous: set[str], current: set[str]) -> set[str]:
     return {a for a in previous for b in current if _under(a, b)} | {b for b in current for a in previous if _under(b, a)}
 
 
-def _targets(entry: dict) -> list[str]:
+def _targets(entry: Mapping[str, Any]) -> list[str]:
     """現在配信できる問いの鍵を返す。旧形式はファイル名を使う。  pyfltr: allow-comment"""
     if entry.get("kind") != "uwi" or entry.get("state") not in ("inbox", "processing") or entry.get("answered") is not False:
         return []
     return _post_keys(entry, "notify_posts") if isinstance(entry.get("notify_posts"), list) else [entry["filename"]]
 
 
-def _payload(entry: dict, key: str | None = None) -> str:
+def _payload(entry: Mapping[str, Any], key: str | None = None) -> str:
     # 通知はブラウザーの配信サービスを通りロック画面にも出るため、WIのタイトルと対象リポジトリを載せない。 pyfltr: allow-comment
     first = key is None or "#" not in key or key.partition("#")[2] == entry.get("first_post")
     return json.dumps(
@@ -231,11 +234,11 @@ class WebPush:
             delivered += bool(outcome)
         return Delivery(subscribed, delivered)
 
-    def scan(self, entries: list[dict], warnings: list[dict[str, str]] | None = None) -> None:
+    def scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]] | None = None) -> None:
         with self.scan_lock:
             self._scan(entries, warnings or [])
 
-    def _scan(self, entries: list[dict], warnings: list[dict[str, str]]) -> None:
+    def _scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]]) -> None:
         with self.lock:
             try:
                 stored = json.loads(self.known_path.read_text(encoding="utf-8"))
@@ -364,7 +367,7 @@ def send(title: str, path: str) -> Delivery:
 
 def register(
     app: quart.Quart,
-    load_entries: Callable[[], tuple[list[dict], list[dict[str, str]]]],
+    load_entries: Callable[[], tuple[list[wi_operations.ListEntry], list[dict[str, str]]]],
     *,
     directory: Path | None = None,
 ) -> None:
@@ -404,7 +407,7 @@ def register(
     async def push_worker():
         # Quartのファイル応答は別スレッドで開くため、開く途中で取り消されるとファイルが残る。  pyfltr: allow-comment
         # 読み込みをスレッドの中で閉じ終えてから応答する。  pyfltr: allow-comment
-        script = await asyncio.to_thread(WORKER_SCRIPT.read_bytes)
+        script = await read_thread.run(WORKER_SCRIPT.read_bytes)
         return await quart.send_file(
             io.BytesIO(script),
             mimetype="text/javascript",
@@ -425,7 +428,7 @@ def register(
             while not stop.is_set():
                 await asyncio.to_thread(scan)
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), timeout=5)
+                    await asyncio.wait_for(stop.wait(), timeout=_SCAN_INTERVAL_SECONDS)
 
         try:
             await asyncio.to_thread(push.public_key)

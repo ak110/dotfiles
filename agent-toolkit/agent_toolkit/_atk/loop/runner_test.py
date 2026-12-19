@@ -183,7 +183,9 @@ def test_wake_correlates_the_exact_request_and_does_not_interpret_unreliable_res
 
     monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(runner.children, "atk", send)
-    assert runner.AgentsOperations(tmp_path).send_wake("orch", "[end-1] 担当が終了", "delivery-1") == expected
+    ops = runner.AgentsOperations(tmp_path)
+    monkeypatch.setattr(ops, "_wake_mark", lambda *_: None)
+    assert ops.send_wake("orch", "[end-1] 担当が終了", "delivery-1") == expected
 
 
 @pytest.mark.parametrize(
@@ -219,6 +221,11 @@ def test_resendable_wake_only_retries_when_no_acceptance_or_unsettled_reservatio
         ops = runner.AgentsOperations(tmp_path)
         assert ops.send_wake("orch", "起こす", "d-1") == expected
         assert ops.send("orch", "追送") == "send_failed"
+        result = subprocess.CompletedProcess([], 0, '{"delivery":"reply_failed"}', "")
+        retry = supervisor_records.WakeResult.RETRY
+        assert ops.send_wake("orch", "起こす", "d-1") == (
+            retry if mark == "not_delivered" else supervisor_records.WakeResult.UNCONFIRMED
+        )
 
 
 def test_release_requires_formal_end_and_successful_stop_or_a_durable_stop(
@@ -264,6 +271,18 @@ def test_release_requires_formal_end_and_successful_stop_or_a_durable_stop(
     assert calls == [["agents", "stop", "--arguments", '{"session_id": "orch"}']] * 2
 
 
+def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.OrchestratorArguments:
+    return {
+        "cwd": str(root),
+        "whole_contract_path": str(root / "contract.md"),
+        "label": "orchestrator",
+        "claude_quota_override": "試験",
+        "mode": "delegate",
+        "model_type": "orchestrate",
+        "prompt": "動く",
+    }
+
+
 def test_start_and_send_bring_back_a_service_that_ended_while_idle(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -283,9 +302,18 @@ def test_start_and_send_bring_back_a_service_that_ended_while_idle(
     monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
     monkeypatch.setattr(runner.children, "atk", atk)
     operations = runner.AgentsOperations(tmp_path)
-    assert operations.start("orchestrator:0", {}).session_id == "s"
+    assert operations.start("orchestrator:0", _orchestrator_arguments(tmp_path)).session_id == "s"
     alive = False
-    assert operations.start("audit:0", {}).session_id == "s"
+    audit: supervisor_records.AuditArguments = {
+        "cwd": str(tmp_path),
+        "whole_contract_path": str(tmp_path / "contract.md"),
+        "label": "audit",
+        "claude_quota_override": "試験",
+        "mode": "task",
+        "subagent_md_path": "audit.subagent.md",
+        "extra_params": {},
+    }
+    assert operations.start("audit:0", audit).session_id == "s"
     alive = False
     assert operations.send("s", "起こす") == "reply_started"
 
@@ -388,7 +416,7 @@ def test_a_service_that_cannot_start_is_a_failed_query(tmp_path: pathlib.Path, m
     monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
     operations = runner.AgentsOperations(tmp_path)
     with pytest.raises(ValueError, match="管理サービスを起動できない"):
-        operations.start("orchestrator:0", {})
+        operations.start("orchestrator:0", _orchestrator_arguments(tmp_path))
     assert operations.send("s", "起こす") == "send_failed"
 
 

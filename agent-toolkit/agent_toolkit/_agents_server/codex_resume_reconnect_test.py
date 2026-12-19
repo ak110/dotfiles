@@ -208,3 +208,40 @@ async def test_delivery_diagnostic_is_for_followups_on_either_provider(
         await backend._mark_failed(session, RequestNotSentError("送出前の診断本文"), followup=followup)
     expected = {"exceptionType": "RequestNotSentError", "requestNotSent": True}
     assert delivery_diagnostic.from_error(session.error) == (expected if followup else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retained", [False, True], ids=["released", "retained"])
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("stage", ["thread/resume", "acquire_client"])
+async def test_resume_failure_before_turn_is_logged_and_not_delivered(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, retained: bool, caplog: pytest.LogCaptureFixture, stage: str
+) -> None:
+    client = FakeCodexClient()
+
+    request = client.request
+
+    async def reject_resume(method, params=None, **kwargs):
+        if method == "thread/resume":
+            raise RuntimeError("再開失敗")
+        return await request(method, params, **kwargs)
+
+    async def reject_acquisition(*args, **kwargs):
+        raise RuntimeError("再開失敗")
+
+    if stage == "acquire_client":
+        monkeypatch.setattr(subject.AppServerManager, "_acquire_owned_client", reject_acquisition)
+    else:
+        monkeypatch.setattr(client, "request", reject_resume)
+    manager, response = await _resume(monkeypatch, tmp_path, client, [], delivery_id="wake-1", retained=retained)
+    try:
+        assert response["delivery"] == "reply_failed"
+        receipt = manager._deliveries().receipt(_SESSION, "wake-1")
+        assert receipt is not None and (receipt["mark"], receipt["stage"]) == ("not_delivered", "before_send")
+        assert f"{stage}: RuntimeError: 再開失敗" in receipt["reason"]
+        assert any(
+            record.levelname == "WARNING" and all(item in record.message for item in (_SESSION, "wake-1", receipt["reason"]))
+            for record in caplog.records
+        )
+    finally:
+        await manager.close()

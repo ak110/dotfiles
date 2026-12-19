@@ -10,7 +10,7 @@ import pathlib
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import merge_wait, periodic
-from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, State
+from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, PendingItem, State
 from agent_toolkit._common.atomic_file import atomic_write
 
 _MERGE_OBSERVATION_GAP = 2 * periodic.INTERVAL_SECONDS
@@ -101,8 +101,19 @@ class Commands:
             body = self.directory / "events" / f"{ident}.md"
             body.parent.mkdir(exist_ok=True)
             atomic_write(body, result.text)
-            st.pending.append({"id": ident, "periodic": key, "body": str(body)} | ({"urgent": True} if result.urgent else {}))
+            item: PendingItem = {"id": ident, "periodic": key, "body": str(body)}
+            if result.urgent:
+                item["urgent"] = True
+            st.pending.append(item)
         if key == "queue":
+            counts = result.queue_counts or {}
+            actual, observed = counts.get("処理量"), counts.get("観測時刻")
+            if actual is not None and observed is not None:
+                st.last_throughput = {"count": actual, "at": observed}
+            if result.handoff and not merge_check_only:
+                st.pending[-1].update(queue_counts=counts, previous=st.delivered_queue.get("queue"))
+                if actual is None:
+                    st.pending[-1]["last_throughput"] = st.last_throughput
             st.merge_wait = (
                 None
                 if result.merge_wait is None
@@ -114,5 +125,7 @@ class Commands:
                 body.parent.mkdir(exist_ok=True)
                 atomic_write(body, notice)
                 st.pending.append({"id": ident, "body": str(body), "urgent": True, "merge_wait": True})
+                if result.queue_counts is not None:
+                    st.pending[-1].update(queue_counts=result.queue_counts, previous=st.delivered_queue.get("merge_wait"))
         del st.periodic_runs[key]
         self._save()

@@ -55,7 +55,7 @@ NUL区切りにより、空白を含むファイル名も分割しない。
 
 統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
 本節の短い検証だけでは実行レビューへ渡せず、次節「実行の記録と検証範囲」の手順4・6が要る。
-依頼文が全体検証をpush後のCIに任せていても、手順4の範囲試験と手順6の`--review-static`は省けない（全体検証は`make test`などの全件の検査を指す）。
+依頼文が全体検証をpush後のCIに任せていても、手順4の候補のCIと手順6の`--review-static`は省けない（全体検証は`make test`などの全件の検査を指す）。
 
 ### 実行の記録と検証範囲
 
@@ -81,14 +81,12 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    ソースの初回編集では除外設定に当たらない代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。
 4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行し、失敗を直したら同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
-   Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）を変えたレーンは、加えて`uv run --frozen python scripts/lane_pytest_impact.py`を実行する。
-   developのCIが残した実行時の依存の記録を分割をまとめて使い、CIの作業ブランチのpushと同じ選定コード（`scripts/ci_pytest_select.py`）で試験を選んで実行する。
-   試験補助を経て変更したモジュールを使う試験も選ばれる。
-   名前やimportで選んだ試験はこの選定の代わりにしない。
-   `pytest-root`と`pytest-toolkit`の片方だけに依存の記録が無い時は終了3にならず、そのジョブを全件にして実行するため所要が延びる。
-   終了3（全ジョブに記録が無い・形式が違う・範囲を限定できない変更）では範囲を狭めず、`scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか`make test`を実行する。
+   Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）を変えたレーンは、手順6のcommitと`--review-static`が成功した後に、その候補を`uv run --frozen python scripts/ci_candidate.py`でCI全体に通す。
+   広い範囲の試験を手元で実行しない（`make test`や、変更が壊しうると分かっている試験を超えるpytest）。
+   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになり、やり直しがさらに負荷を上げるためである。
+   CIの同時実行の枠も全レーンで分け合うため、実行レビューへ渡す候補と統合準備を報告する候補だけに実行し、直している途中のHEADには実行しない。
    成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する（変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
-   候補のCI全体を待つかは`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
+   Pythonファイルも役割文書も変えないレーンが候補のCIを待つかは、`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」の手順2で判定する。
    更新経路（`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`）の修正は、同じ手順2のとおり候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
@@ -124,7 +122,6 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する（`seconds`の既定は0.5秒で、`call_limit`は使わない）。
 - ハングはpytest-timeoutで10秒を既定に打ち切り、CIは環境変数`PYTEST_TIMEOUT`で90秒にする。
   統合時検証（`scripts/pyfltr_precommit.py --integration`）、`-m browser`、エージェントの会話の中の起動（委譲先を含む）では、`PYTEST_TIMEOUT`と`--timeout`がなければ共通プラグインが`LANE_PYTEST_TIMEOUT`（60秒）を使う。
-  レーンの統合前の範囲試験（`scripts/lane_pytest_impact.py`）も、`PYTEST_TIMEOUT`がなければ同じ60秒にする。
   このため担当は値を指定しない。
   正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
   共通プラグインは短い個別の値を`PYTEST_TIMEOUT`か`--timeout`の値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。

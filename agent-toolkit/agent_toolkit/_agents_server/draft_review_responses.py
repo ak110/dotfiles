@@ -9,6 +9,7 @@ pyfltr: allow-comment
 import pathlib
 import re
 
+from agent_toolkit._agents_server.session_errors import ReviewFormatError
 from agent_toolkit._common.next_action import ActionableError
 
 _FIELD_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?P<name>要求識別子|扱い|検収結果|根拠|前回指摘)\s*[:：]\s*(?P<value>.*?)\s*$")
@@ -50,7 +51,7 @@ def require_draft_responses(path: pathlib.Path) -> None:
         prefix = f"要求識別子 {request_id}: " if request_id is not None else ""
         problems.extend(prefix + issue for issue in _section_problems(fields))
     if problems:
-        raise ActionableError(
+        raise ReviewFormatError(
             f"指摘の扱いの欄に不足か矛盾があります: {path}（{'、'.join(problems)}）。再判定は未配送",
             next_action=_NEXT_ACTION,
         )

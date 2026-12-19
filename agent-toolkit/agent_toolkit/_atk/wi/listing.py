@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping
+from typing import Literal, TypedDict
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_settings as _config_settings
@@ -83,13 +84,24 @@ from agent_toolkit._atk.wi.sections import summary_record
 from agent_toolkit._common import display_time
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
 
 _DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
 
 
-def _state_readiness(state: str, filename: str, readiness: ReadinessResult) -> str:
+class OwnerDescription(TypedDict):
+    kind: Literal["delegate", "process_loop", "conversation", "user", "legacy", "lane"]
+    host: str
+    place: str
+    status: Literal["alive", "other_host", "unknown", "ended"]
+    session: str | None
+    acquired: str
+    elapsed_seconds: int
+
+
+def _state_readiness(state: str, filename: str, readiness: ReadinessResult) -> Literal["complete", "ready", "blocked"]:
     if state not in WI_PROCESSABLE_STATES:
         return "complete"
     return "ready" if filename in readiness.ready else "blocked"
@@ -113,21 +125,22 @@ class OwnerView:
             self._lane_wis = _lane_wis()
         return self._lane_wis
 
-    def describe(self, name: str, metadata: Mapping[str, object]) -> dict[str, object] | None:
+    def describe(self, name: str, metadata: Mapping[str, object]) -> OwnerDescription | None:
         holder = _lease.holder_of(metadata)
         if holder is None:
             return None
         observer = self.observer()
         status = _lease.judge(holder, now=self.now, observer=observer).status
-        kind = str(holder.kind) if isinstance(holder, _lease.Owner) else ("delegate" if holder.delegated else "legacy")
+        kind = holder.kind.value if isinstance(holder, _lease.Owner) else ("delegate" if holder.delegated else "legacy")
         # レーンの所有登録はホストごとにあり、手元の登録で見分けられるのは手元の委譲先だけである。  # pyfltr: allow-comment
         # 別のホストの所有者は記録された種類をそのまま出す。  # pyfltr: allow-comment
-        if kind == "delegate" and holder.host == observer.host and name in self.lane_wis():
+        if kind == "delegate" and holder.place.same(observer.place) and name in self.lane_wis():
             kind = "lane"
         return {
             "kind": kind,
             "host": holder.host,
-            "status": str(status),
+            "place": str(holder.place),
+            "status": status.value,
             "session": holder.session,
             "acquired": holder.acquired.astimezone().isoformat(timespec="seconds"),
             "elapsed_seconds": max(int((self.now - holder.acquired).total_seconds()), 0),
@@ -158,8 +171,8 @@ def _owner_suffix(view: OwnerView, name: str, metadata: Mapping[str, object]) ->
     described = view.describe(name, metadata)
     if described is None:
         return " owner=未記録"
-    elapsed = format_elapsed(int(str(described["elapsed_seconds"])))
-    return f" owner={described['kind']}@{described['host']} owner_status={described['status']} elapsed={elapsed}"
+    elapsed = format_elapsed(described["elapsed_seconds"])
+    return f" owner={described['kind']}@{described['place']} owner_status={described['status']} elapsed={elapsed}"
 
 
 def _cooldown_basis(metadata: Mapping[str, object]) -> str:
@@ -319,7 +332,7 @@ def _staleness_paths(private_notes: pathlib.Path, filenames: list[str]) -> list[
     for name in dict.fromkeys(filenames):
         if DATED_NAME.fullmatch(name) is None:
             raise ActionableError(
-                f"鮮度照会のWIファイル名が不正: {name}",
+                Check.MISTAKE.explain(f"鮮度照会のWIファイル名が不正: {name}"),
                 next_action="YYYYMMDD-HHMMSS-NNN.md形式のファイル名を指定して再実行する",
             )
         dated = _wi_entries.entry_path(private_notes, name)
@@ -327,12 +340,12 @@ def _staleness_paths(private_notes: pathlib.Path, filenames: list[str]) -> list[
         path = next((candidate for candidate in candidates if candidate.is_file()), None)
         if path is None:
             raise ActionableError(
-                f"指定されたWIが見つからない: {name}",
+                Check.MISTAKE.explain(f"指定されたWIが見つからない: {name}"),
                 next_action="ファイル名と同期状態を確かめ、対象のWI名を指定して再実行してください",
             )
         if not path.resolve().is_relative_to(private_notes.resolve()):
             raise ActionableError(
-                f"指定されたWIが管理領域の外を指す: {name}",
+                Check.DATA.explain(f"指定されたWIが管理領域の外を指す: {name}"),
                 next_action="対象のWIを正規の保存先へ戻して再実行してください",
             )
         paths.append(path)
@@ -385,7 +398,7 @@ def _print_named_staleness(args: argparse.Namespace, private_notes: pathlib.Path
         repo = parse_target_repo(text)
         if not matcher.matches(repo):
             raise ActionableError(
-                f"指定されたWIの対象リポジトリが一致しない: {path.name}",
+                Check.MISTAKE.explain(f"指定されたWIの対象リポジトリが一致しない: {path.name}"),
                 next_action="WI名と対象作業ツリーを確かめて再実行する",
             )
         state = "inbox" if parse_frontmatter(text) is None else _wi_entries.entry_state_of(path, text)

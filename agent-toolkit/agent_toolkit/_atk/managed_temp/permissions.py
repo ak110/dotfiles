@@ -10,6 +10,7 @@ import typing
 from collections.abc import Callable
 
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
+from agent_toolkit._common.rejection import Check
 
 
 @contextlib.contextmanager
@@ -41,7 +42,9 @@ def directory(
     before = os.stat(path, dir_fd=dir_fd, follow_symlinks=False) if expected is None else expected
     display = path if display_path is None else display_path
     if not stat.S_ISDIR(before.st_mode):
-        raise ManagedTempError(f"通常ディレクトリではない: {display}", next_action=ManagedTempError.PERMISSION_NEXT_ACTION)
+        raise ManagedTempError(
+            Check.OWNER.explain(f"通常ディレクトリではない: {display}"), next_action=ManagedTempError.PERMISSION_NEXT_ACTION
+        )
     mode = stat.S_IMODE(before.st_mode)
     changed = recover and mode & 0o700 != 0o700
     if not changed:
@@ -75,7 +78,9 @@ def _same_directory(opened: int, before: os.stat_result, path: pathlib.Path | st
         before.st_ino,
         before.st_uid,
     ):
-        raise ManagedTempError(f"権限回復の対象が置換された: {path}", next_action=ManagedTempError.REPLACED_NEXT_ACTION)
+        raise ManagedTempError(
+            Check.OWNER.explain(f"権限回復の対象が置換された: {path}"), next_action=ManagedTempError.REPLACED_NEXT_ACTION
+        )
 
 
 def _require_owner(metadata: os.stat_result, path: pathlib.Path | str) -> None:

@@ -61,7 +61,7 @@ def test_add_dry_run_accepts_placeholder_in_code(add: Callable[..., int], extra:
 
 
 def test_add_dry_run_accepts_placeholder_in_verbatim_quote_section(add: Callable[..., int]) -> None:
-    assert add(_awi("本文の補足。", sections=f"\n## ユーザー指摘の逐語引用\n\n> {_PROSE}\n")) == 0
+    assert add(_awi("本文の補足。", sections=f"\n## ユーザー発言の逐語引用\n\n> {_PROSE}\n")) == 0
 
 
 @pytest.mark.parametrize("extra", ["参照は{{key:missing}}とする。", "参照は`{{key:missing}}`とする。"])
@@ -149,7 +149,7 @@ def test_append_rejects_appendix_requirement_heading_outside_the_decided_names(
     assert rejected.value.code == 1
     error = capsys.readouterr().err
     assert "「## 追記: 足す」の下の「### 反映内容3への追加: 理由」" in error
-    assert "### 反映内容と反映先（追加）・### 完成条件（追加）・### ユーザー指摘の逐語引用（追加）" in error
+    assert "### 反映内容と反映先（追加）・### 完成条件（追加）・### ユーザー発言の逐語引用（追加）" in error
     assert path.read_bytes() == before
 
     appendix = "## 追記: 足す\n\n### 反映内容と反映先（追加）\n\n3. 足す。\n\n### 原因分析（追加）\n\n- 原因。"

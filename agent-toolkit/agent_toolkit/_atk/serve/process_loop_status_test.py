@@ -21,9 +21,9 @@ from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERV
 def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
     calls: list[tuple[float, int | None]] = []
 
-    def collect(at: float, previous: int | None) -> dict[str, Any]:
+    def collect(at: float, previous: int | None) -> status.Throughput:
         calls.append((at, previous))
-        return {"ready": len(calls)}
+        return {"windows": [], "ready_regular": None, "ready_regular_with_processing": None, "ready": len(calls)}
 
     cache = status.Samples(collect)
     assert cache.get(18000) is cache.get(19799)
@@ -36,9 +36,9 @@ def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
 def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
     previous_values = []
 
-    def collect(_at: float, previous: int | None) -> dict[str, Any]:
+    def collect(_at: float, previous: int | None) -> status.Throughput:
         previous_values.append(previous)
-        return {"ready": 3}
+        return {"windows": [], "ready_regular": None, "ready_regular_with_processing": None, "ready": 3}
 
     cache = status.Samples(collect)
     for now in (19740, 19800, 21600, 23400):
@@ -111,11 +111,11 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     git("commit", "-m", "chore: add wi item")
     item.write_text(f"# WI\n\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n", encoding="utf-8")
     git("commit", "-am", "chore: append wi item")
-    item.write_text("# 採用\n", encoding="utf-8")
+    item.write_text("---\ntype: awi\nstate: adopted\n---\n# 採用\n", encoding="utf-8")
     git("commit", "-am", f"chore: process {name} (adopted)")
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
-    assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at})  # noqa: SLF001
-    assert status._history(tmp_path, at, observations=True) == ({}, {name: at})  # noqa: SLF001
+    assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at}, frozenset())  # noqa: SLF001
+    assert status._history(tmp_path, at, observations=True) == ({}, {name: at}, frozenset())  # noqa: SLF001
 
 
 def test_collect_returns_only_the_items_the_remote_screen_reads(
@@ -181,13 +181,13 @@ def test_lanes_count_only_ready_unfinished_lanes(tmp_path: pathlib.Path, monkeyp
         return {"errors": [], "records": rows}
 
     monkeypatch.setattr(lane_records, "list_resources", resources)
-    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
+    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
     assert observations["lanes"] == 5
 
 
 def test_lanes_are_unknown_when_registrations_cannot_be_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
+    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
     monkeypatch.setattr(judgment, "lanes", lambda: None)
     assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["lanes"] is None
 
@@ -290,8 +290,7 @@ def test_status_counts_only_unstarted_ready_regular_wis(
         ]
     )
     monkeypatch.setattr(status, "_queue", lambda _ops: queue)
-    monkeypatch.setattr(status, "_history", lambda *_args, **_kwargs: ({}, {}))
-    monkeypatch.setattr(status, "_merge_names", lambda _notes: frozenset())
+    monkeypatch.setattr(status, "_history", lambda *_args, **_kwargs: ({}, {}, frozenset()))
     now = 1796562000
 
     loop_cli.print_throughput(tmp_path, now)
@@ -301,7 +300,7 @@ def test_status_counts_only_unstarted_ready_regular_wis(
         f"着手できる通常のAWI: 未着手（inbox） {unstarted}、処理中（processing）を含めると {started}" in capsys.readouterr().out
     )
 
-    loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None))
+    loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None, local=True))
     assert json.loads(capsys.readouterr().out)["windows"] == [{"adopted_regular": 0}]
 
 

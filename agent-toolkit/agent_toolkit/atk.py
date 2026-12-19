@@ -12,6 +12,7 @@ from typing import Any
 
 from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 from agent_toolkit._common import storage_locations
+from agent_toolkit._common.rejection import Check
 
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
@@ -54,6 +55,7 @@ lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
+lazy from agent_toolkit._atk.wi import grep as _wi_grep
 lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import plugin_root_leases as _plugin_root_leases
@@ -424,6 +426,8 @@ def _main(
             flags = {argument.split("=", 1)[0] for argument in args.script_args}
             if flags & {"--grep", "--tool-calls"} and not flags & {"--summary-only", "--fixed-string"}:
                 after_save = _user_events_summary.summarize_saved_matches
+        if args.command == "wi" and args.wi_subcommand == "grep" and args.summary_only:
+            after_save = _wi_grep.report_saved_active
         show_fields: list[str] | None = None
         if args.command == "wi" and args.wi_subcommand == "show" and not args.summary_only and args.section is None:
             show_fields = []
@@ -463,7 +467,7 @@ def _main(
         _wi_cli.validate_args(args)
     command = _COMMANDS.get(args.command)
     if command is None:
-        parser.error(f"未知のトップレベルコマンド: {args.command}")
+        parser.error(Check.MISTAKE.explain(f"未知のトップレベルコマンド: {args.command}"))
     if args.command in _SETTINGS_READERS:
         resident = args.command == "serve" or getattr(args, "wi_subcommand", None) == "process-loop"
         _config_local_migration.migrate(suppress_repeats=resident)

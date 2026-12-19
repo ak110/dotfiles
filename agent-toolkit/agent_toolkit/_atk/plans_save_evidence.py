@@ -6,10 +6,11 @@ import pathlib
 import re
 import subprocess
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import git_sync, plans_bundle, plans_checkout, plans_storage
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 from agent_toolkit._plan import bundle_kinds, locations, owner_records
 
@@ -64,6 +65,22 @@ def _fingerprints(contents: dict[str, bytes]) -> dict[str, str]:
     return {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()}
 
 
+class Cleanup(TypedDict):
+    working_main: str
+    checked_out: bool
+    metadata: dict[str, str]
+
+
+class SaveEvidence(TypedDict):
+    notes: str
+    directory: locations.PlanDirectory
+    relative: str
+    files: dict[str, str]
+    working_files: dict[str, str]
+    cleanup: NotRequired[Cleanup]
+    commit: NotRequired[str]
+
+
 def record(
     evidence: pathlib.Path,
     notes: pathlib.Path,
@@ -74,8 +91,8 @@ def record(
     *,
     working_main: pathlib.Path | None = None,
     checked_out: bool = False,
-) -> dict[str, object]:
-    entry: dict[str, object] = {
+) -> SaveEvidence:
+    entry: SaveEvidence = {
         "notes": str(notes.resolve()),
         "directory": directory,
         "relative": relative.as_posix(),
@@ -97,7 +114,7 @@ def record(
     return entry
 
 
-def record_commit(evidence: pathlib.Path, entry: dict[str, object], notes: pathlib.Path) -> None:
+def record_commit(evidence: pathlib.Path, entry: SaveEvidence, notes: pathlib.Path) -> None:
     entry["commit"] = git.output(["rev-parse", "--verify", "HEAD"], notes)
     atomic_write(evidence, json.dumps(entry, ensure_ascii=False) + "\n", fsync=True)
 
@@ -133,20 +150,20 @@ def _snapshots_match(
     paths: tuple[pathlib.Path, ...], expected: dict[str, str], *, editable: bool = False
 ) -> dict[pathlib.Path, tuple[tuple[int, int], bytes]]:
     if any(path.is_symlink() or not path.is_file() for path in paths):
-        raise ValueError("作業側に通常ファイルでない計画または付属記録がある")
+        raise ValueError(Check.DATA.explain("作業側に通常ファイルでない計画または付属記録がある"))
     snapshots = plans_storage.working_snapshots(paths)
     changed = {
         path.name for path, (_, content) in snapshots.items() if hashlib.sha256(content).hexdigest() != expected.get(path.name)
     }
     if changed:
         if editable:
-            raise _WorkingPlanChanged("残っている作業ファイルが保存時と異なる", changed)
-        raise ValueError(f"残っている作業ファイルが保存時と異なる: {', '.join(sorted(changed))}")
+            raise _WorkingPlanChanged(Check.DATA.explain("残っている作業ファイルが保存時と異なる"), changed)
+        raise ValueError(Check.DATA.explain(f"残っている作業ファイルが保存時と異なる: {', '.join(sorted(changed))}"))
     return snapshots
 
 
 def _finish_cleanup(
-    data: dict[str, Any],
+    data: SaveEvidence,
     source: pathlib.Path,
     notes: pathlib.Path,
     directory: locations.PlanDirectory,
@@ -159,33 +176,33 @@ def _finish_cleanup(
     if cleanup is None:
         _, _, saved_source = locations.locate_plan_input(source, private_notes=notes)
         if not saved_source and _working_paths(source):
-            raise ValueError("残っている作業ファイルの回収先を確定できない")
+            raise ValueError(Check.DATA.explain("残っている作業ファイルの回収先を確定できない"))
         return
     main = pathlib.Path(cleanup["working_main"])
     if check_only and source != main:
-        raise ValueError("保存証拠と指定した作業先が対応しない")
+        raise ValueError(Check.DATA.explain("保存証拠と指定した作業先が対応しない"))
     found_directory, requested, saved_source = locations.locate_plan_input(main, private_notes=notes)
     working_root = locations.working_lists_root(None, directory)
     if found_directory != directory or saved_source or requested not in (pathlib.Path(relative.name), relative):
-        raise ValueError("保存証拠と作業先が対応しない")
+        raise ValueError(Check.DATA.explain("保存証拠と作業先が対応しない"))
     with git_sync.repo_lock(notes):
         saved = pathlib.Path(directory) / relative
         paths = _working_paths(main)
         if check_only and main in paths and (changed := {path.name for path in paths} ^ data["working_files"].keys()):
-            raise _WorkingPlanChanged("作業側の計画と付属記録の構成が保存時と異なる", changed)
+            raise _WorkingPlanChanged(Check.DATA.explain("作業側の計画と付属記録の構成が保存時と異なる"), changed)
         snapshots = _snapshots_match(paths, data["working_files"], editable=True)
         metadata = tuple(path for path in _working_metadata(main) if path.exists() or path.is_symlink())
         metadata_snapshots = _snapshots_match(metadata, cleanup["metadata"])
         if cleanup["checked_out"]:
             checkout = plans_checkout.read_checkout_record(requested, directory=directory)
             if checkout is not None and checkout[0] != relative:
-                raise ValueError("保存証拠と取得元が対応しない")
+                raise ValueError(Check.DATA.explain("保存証拠と取得元が対応しない"))
         if check_only or before_cleanup is not None:
             if _bundle_at(notes, directory, relative, "HEAD") != data["files"]:
-                raise ValueError("参照更新の前に保存版が変わった")
+                raise ValueError(Check.DATA.explain("参照更新の前に保存版が変わった"))
             expected_saved = {saved.with_name(name): oid for name, oid in data["files"].items()}
             if problem := _saved_bundle_problem(notes, directory, relative, expected_saved):
-                raise ValueError(f"保存先の作業ツリーが確認済みの保存版と異なる: {problem}")
+                raise ValueError(Check.DATA.explain(f"保存先の作業ツリーが確認済みの保存版と異なる: {problem}"))
         if check_only:
             return
         if before_cleanup is not None:
@@ -237,7 +254,7 @@ def status(
             or source.name not in expected
             or (commit is not None and (not isinstance(commit, str) or not _OID.fullmatch(commit)))
         ):
-            raise ValueError("保存証拠と計画が対応しない")
+            raise ValueError(Check.DATA.explain("保存証拠と計画が対応しない"))
         location = str(notes / directory / relative)
         if commit and _bundle_at(notes, directory, relative, commit) != expected:
             return "different", location

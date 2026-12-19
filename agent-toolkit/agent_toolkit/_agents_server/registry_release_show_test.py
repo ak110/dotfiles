@@ -15,6 +15,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import session_listing, state
 from agent_toolkit._common import session_registry, session_registry_state
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _resume_test_manager,
@@ -82,7 +83,7 @@ def test_a_released_session_without_resume_information_stays_unknown(capsys: pyt
 
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", "show", RELEASED])
-    assert capsys.readouterr().err.startswith(f"unknown session: {RELEASED}\n{NEXT_ACTION_PREFIX}")
+    assert capsys.readouterr().err.startswith(f"unknown session: {RELEASED}\n{Check.MISTAKE}\n{NEXT_ACTION_PREFIX}")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "list", "--include-terminated"])
     assert RELEASED not in capsys.readouterr().out

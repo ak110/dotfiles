@@ -516,6 +516,7 @@ def test_manual_reserve_checks_claude_budget_after_holds_and_delay(tmp_path, mon
 
     monkeypatch.setattr(config_resolution, "payg_budget_status", status)
     result = usage_control.review("claim", None)
+    assert "concurrency" not in result
     forecast = result["demand"]["claude"]
     assert forecast["payg_covers_history"] is covered
     assert forecast["suggested_reserve_percent"] == (None if covered else 18)
@@ -704,6 +705,7 @@ def test_claim_exposes_only_connection_specific_available_models(tmp_path, monke
         "execute", "delegate", ("codex", "new", "high"), "modelRejected", scope=scope, now=datetime.datetime.now(datetime.UTC)
     )
     result = usage_control.review("claim", None)
+    assert "concurrency" not in result
     rows = {row["connection"]: row for row in result["model_observations"] if row["engine"] == "codex"}
     assert rows["payg"]["models"] == ["old"]
     assert rows["payg"]["rejected_models"] == ["new"]

@@ -8,6 +8,8 @@ import pathlib
 from typing import TYPE_CHECKING
 lazy from typing import Any
 
+from agent_toolkit._common.rejection import Check
+
 if TYPE_CHECKING:
     from agent_toolkit._hooks.termination_evidence_state import (
         DecisionAction,
@@ -37,22 +39,22 @@ def _waiting_uwi(document: dict[str, Any], session_id: str) -> pathlib.Path:
     path_text = document.get("uwi_file")
     root = uwi_scan.private_notes_root()
     if root is None or not isinstance(path_text, str):
-        raise ValueError("確認待ちには未回答UWIの絶対パスを渡す")
+        raise ValueError(Check.MISTAKE.explain("確認待ちには未回答UWIの絶対パスを渡す"))
     path = pathlib.Path(path_text)
     if not path.is_absolute() or path not in layout.iter_entry_paths(root):
-        raise ValueError("確認待ちのUWIはactive状態のキューから取得する")
+        raise ValueError(Check.MISTAKE.explain("確認待ちのUWIはactive状態のキューから取得する"))
     text = path.read_text(encoding="utf-8")
     if layout.entry_state_of(path, text) not in WI_PROCESSABLE_STATES:
-        raise ValueError("確認待ちのUWIはactive状態のキューから取得する")
+        raise ValueError(Check.MISTAKE.explain("確認待ちのUWIはactive状態のキューから取得する"))
     parsed = parse_frontmatter(text)
     if parsed is None or parsed[0].get("type") != "uwi" or parsed[0].get("submitter_session") != session_id:
-        raise ValueError("現在の会話が投入したUWIを指定する")
+        raise ValueError(Check.MISTAKE.explain("現在の会話が投入したUWIを指定する"))
     if uwi_scan.is_report(text):
-        raise ValueError("回答を求めない報告は確認待ちに使えない。回答が要る時は質問のUWIを指定する")
+        raise ValueError(Check.MISTAKE.explain("回答を求めない報告は確認待ちに使えない。回答が要る時は質問のUWIを指定する"))
     if uwi_scan.is_uwi_answered(text):
-        raise ValueError("未回答のUWIを指定する")
+        raise ValueError(Check.MISTAKE.explain("未回答のUWIを指定する"))
     if "quote" in document and document["quote"] != text:
-        raise ValueError("quoteは指定した未回答UWIの全文と一致させるか省略する")
+        raise ValueError(Check.MISTAKE.explain("quoteは指定した未回答UWIの全文と一致させるか省略する"))
     return path
 
 
@@ -64,21 +66,21 @@ def record_decision(document: dict[str, Any]) -> str:
         or not session_id
         or raw_action not in {"start", "cancel", "replace", "resume", "wait", "blocked", "publish-scope"}
     ):
-        raise ValueError("session_idと受理する判断のactionを指定する")
+        raise ValueError(Check.MISTAKE.explain("session_idと受理する判断のactionを指定する"))
     action: DecisionAction = raw_action  # type: ignore[assignment] -- 上の集合検査でDecisionActionに限定済み
     if not agent_id.is_main_agent_context({"agent_id": document.get("agent_id", "main")}):
-        raise ValueError("終了工程の判断はメインが記録する")
+        raise ValueError(Check.AUTHORITY.explain("終了工程の判断はメインが記録する"))
     owner = _delegated_session.owner_session_id(os.environ)
     if owner and owner != session_id:
-        raise ValueError("現在の会話のsession_idを指定する")
+        raise ValueError(Check.AUTHORITY.explain("現在の会話のsession_idを指定する"))
     if not isinstance(document.get("reason"), str) or not document["reason"].strip():
-        raise ValueError("判断の理由を指定する")
+        raise ValueError(Check.MISTAKE.explain("判断の理由を指定する"))
     entry = document.get("entry")
     if entry is not None:
         if action != "start" or not isinstance(entry, str) or entry not in (*skill_modes.DIALOGUE_WORKS, "answer"):
-            raise ValueError("目的から選んだ対話の作業かanswerをstartで指定する")
+            raise ValueError(Check.MISTAKE.explain("目的から選んだ対話の作業かanswerをstartで指定する"))
         if _delegated_session.current_conversation_session_id(os.environ) != session_id:
-            raise ValueError("作業の選択は現在の対話で記録する")
+            raise ValueError(Check.MISTAKE.explain("作業の選択は現在の対話で記録する"))
     selected = ""
 
     def update(state: dict[str, Any]) -> dict[str, Any]:
@@ -92,14 +94,20 @@ def record_decision(document: dict[str, Any]) -> str:
             work_for_wait = data["works"].get(document.get("work_id"), {})
             if target is not None:
                 if not isinstance(target, str) or target not in work_for_wait.get("async_targets", {}):
-                    raise ValueError(f"委譲先待機の対象が作業に対応しません: {target}。実際のwork_idと対象sessionを指定する")
+                    raise ValueError(
+                        Check.MISTAKE.explain(
+                            f"委譲先待機の対象が作業に対応しません: {target}。実際のwork_idと対象sessionを指定する"
+                        )
+                    )
                 if not isinstance(child, dict) or child.get("owner_agent_id") != "main":
                     raise ValueError(
-                        f"委譲先待機の対象を所有していません: {target}。この作業が起動した所有済みの対象を指定する"
+                        Check.OWNER.explain(
+                            f"委譲先待機の対象を所有していません: {target}。この作業が起動した所有済みの対象を指定する"
+                        )
                     )
                 active = agents_server_observations.actively_waited_session_ids([target])
                 if child.get("pending_observation") is not True and target not in active:
-                    raise _InactiveWaitError(f"対象sessionの有効なCLI待機がありません: {target}")
+                    raise _InactiveWaitError(Check.MISTAKE.explain(f"対象sessionの有効なCLI待機がありません: {target}"))
                 evidence["target_session_id"] = target
             else:
                 evidence["uwi_file"] = str(_waiting_uwi(document, session_id))
@@ -112,34 +120,34 @@ def record_decision(document: dict[str, Any]) -> str:
                 or records[0].get("kind") != "failure"
                 or records[0].get("work_id") != document.get("work_id")
             ):
-                raise _FailureEvidenceError("対象作業の実際の失敗call_idを指定する")
+                raise _FailureEvidenceError(Check.MISTAKE.explain("対象作業の実際の失敗call_idを指定する"))
             if (
                 "quote" in document
                 and json.dumps(records[0]["response"], ensure_ascii=False, sort_keys=True) != document["quote"]
             ):
-                raise ValueError("quoteは実際の失敗応答全体のJSONと一致させるか省略する")
+                raise ValueError(Check.MISTAKE.explain("quoteは実際の失敗応答全体のJSONと一致させるか省略する"))
             if not isinstance(call_id, str):
-                raise _FailureEvidenceError("対象作業の実際の失敗call_idを指定する")
+                raise _FailureEvidenceError(Check.MISTAKE.explain("対象作業の実際の失敗call_idを指定する"))
             evidence["call_id"] = call_id
         elif action == "publish-scope" and document.get("origin") == "standing-authorization":
             policy = document.get("policy_file")
             input_id = document.get("input_id")
             reference = data["inputs"].get(input_id) if isinstance(input_id, str) else None
             if not isinstance(input_id, str) or not isinstance(reference, dict) or reference.get("human") is not True:
-                raise ValueError("適用済み認可を使う作業の人間入力のinput_idを渡す")
+                raise ValueError(Check.AUTHORITY.explain("適用済み認可を使う作業の人間入力のinput_idを渡す"))
             if not isinstance(policy, str) or not pathlib.Path(policy).is_absolute():
-                raise ValueError("適用済み認可の実在するpolicy_fileを絶対パスで渡す")
+                raise ValueError(Check.AUTHORITY.explain("適用済み認可の実在するpolicy_fileを絶対パスで渡す"))
             text = pathlib.Path(policy).read_text(encoding="utf-8")
             if "quote" in document and text != document["quote"]:
-                raise ValueError("quoteは適用済み認可の全文と一致させるか省略する")
+                raise ValueError(Check.AUTHORITY.explain("quoteは適用済み認可の全文と一致させるか省略する"))
             evidence = {"policy_file": policy, "input_id": input_id, "policy_text": text}
         else:
             input_id = document.get("input_id")
             reference = data["inputs"].get(input_id) if isinstance(input_id, str) else None
             if not isinstance(input_id, str) or not isinstance(reference, dict) or reference.get("human") is not True:
-                raise ValueError("原入力のinput_idを渡す。生成入力は人間の判断の根拠にできない")
+                raise ValueError(Check.AUTHORITY.explain("原入力のinput_idを渡す。生成入力は人間の判断の根拠にできない"))
             if "quote" in document and reference.get("text") != document["quote"]:
-                raise ValueError("quoteは指定した原入力の全文と一致させるか省略する")
+                raise ValueError(Check.AUTHORITY.explain("quoteは指定した原入力の全文と一致させるか省略する"))
             evidence["input_id"] = input_id
         if action == "publish-scope":
             raw_scope = document.get("scope")
@@ -150,14 +158,14 @@ def record_decision(document: dict[str, Any]) -> str:
                 "commitまで",
                 "commitしない",
             } or raw_origin not in {"instruction", "answer", "standing-authorization"}:
-                raise ValueError("公開範囲のscopeと原入力のoriginを指定する")
+                raise ValueError(Check.AUTHORITY.explain("公開範囲のscopeと原入力のoriginを指定する"))
             scope: PublishScopeValue = raw_scope  # type: ignore[assignment] -- 上の集合検査で限定済み
             origin: PublishScopeOrigin = raw_origin  # type: ignore[assignment] -- 上の集合検査で限定済み
             selected = document.get("work_id", "")
             if selected:
                 work = data["works"].get(selected)
                 if not isinstance(work, dict):
-                    raise ValueError("実在するwork_idを指定する")
+                    raise ValueError(Check.MISTAKE.explain("実在するwork_idを指定する"))
             else:
                 selected, work = _new_work(data, document.get("input_id", data.get("last_input", "")))
             publish_record: PublishScopeRecord = {
@@ -175,18 +183,18 @@ def record_decision(document: dict[str, Any]) -> str:
             work["input_at_last_call"] = data.get("last_human_input", data.get("last_input"))
         elif action == "start":
             if entry is not None and document["input_id"] != data.get("last_human_input"):
-                raise ValueError("独立した依頼の選択には直近の人間入力を指定する")
+                raise ValueError(Check.MISTAKE.explain("独立した依頼の選択には直近の人間入力を指定する"))
             selected, work = _new_work(data, document["input_id"])
             if entry is not None:
                 if "entry" in work:
-                    raise ValueError("名指しされた作業の入力は目的による選択へ置き換えない")
+                    raise ValueError(Check.MISTAKE.explain("名指しされた作業の入力は目的による選択へ置き換えない"))
                 work["entry"] = entry
                 work["entry_source"] = "purpose"
         else:
             selected = document.get("work_id", "")
             work = data["works"].get(selected)
             if not isinstance(work, dict):
-                raise ValueError("実在するwork_idを指定する")
+                raise ValueError(Check.MISTAKE.explain("実在するwork_idを指定する"))
         if action != "publish-scope":
             decision: DecisionRecord = {"action": action, "reason": document["reason"]}
             if "input_id" in evidence:

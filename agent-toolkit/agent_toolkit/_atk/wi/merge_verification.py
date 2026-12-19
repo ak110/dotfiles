@@ -6,16 +6,17 @@ import json
 import pathlib
 import re
 import subprocess
-from collections.abc import Mapping, Sequence
-from typing import Any, NamedTuple
+from collections.abc import Sequence
+from typing import NamedTuple
 
 import yaml
 
 from agent_toolkit._atk import outcome, wait_ci_forge, wait_ci_polling
-from agent_toolkit._atk.wait_ci_records import RunRecord
+from agent_toolkit._atk.wait_ci_records import JobRecord, RunRecord
 from agent_toolkit._atk.wi import branches, frontmatter, merge_ci_failures, sync
 from agent_toolkit._atk.wi.mutations.targets import resolve_editable_targets
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 
@@ -56,7 +57,7 @@ def merge_input(text: str) -> MergeInput | None:
 def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
     if not isinstance(reference, str) or not pathlib.Path(reference).is_absolute():
         raise ActionableError(
-            "対象OIDで必要なCIを動かせない設定だが、同等の検証結果が無い",
+            Check.MISTAKE.explain("対象OIDで必要なCIを動かせない設定だが、同等の検証結果が無い"),
             next_action="同じOIDで同等の検証を実行し、merge_local_verificationへ検証記録の絶対パスを指定する",
         )
     try:
@@ -80,10 +81,12 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
             or not pathlib.Path(review).is_absolute()
             or not isinstance(record.get("output_sha256"), str)
         ):
-            raise ValueError("リポジトリ、OID、終了値、コマンド、出力、独立コンテキストレビューのいずれかが一致しない")
+            raise ValueError(
+                Check.MISTAKE.explain("リポジトリ、OID、終了値、コマンド、出力、独立コンテキストレビューのいずれかが一致しない")
+            )
         captured = pathlib.Path(output).read_bytes()
         if not captured.strip() or hashlib.sha256(captured).hexdigest() != record["output_sha256"]:
-            raise ValueError("出力が空か、検証記録のSHA-256と一致しない")
+            raise ValueError(Check.MISTAKE.explain("出力が空か、検証記録のSHA-256と一致しない"))
         reviewed = pathlib.Path(review).read_text(encoding="utf-8").splitlines()
         if not all(
             line in reviewed
@@ -94,13 +97,13 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
                 f"同等検証記録SHA-256: {hashlib.sha256(raw).hexdigest()}",
             )
         ):
-            raise ValueError("独立コンテキストレビューで対象OIDの同等検証記録を確認していない")
+            raise ValueError(Check.MISTAKE.explain("独立コンテキストレビューで対象OIDの同等検証記録を確認していない"))
     except (OSError, ValueError, TypeError) as error:
         raise ActionableError(f"同等の検証記録を受理できない: {error}", next_action=_RETRY) from error
     return f"CI非対象。対象OID {sha} の同等検証記録: {reference}"
 
 
-def _configured_checks_executed(jobs: Sequence[Mapping[str, Any]]) -> bool:
+def _configured_checks_executed(jobs: Sequence[JobRecord]) -> bool:
     if not jobs or any(not isinstance(name := job.get("name"), str) or "(non-owner)" in name for job in jobs):
         return False
     return all(
@@ -222,11 +225,11 @@ def validate_input(inputs: MergeInput) -> tuple[str, str, object, str]:
         or not isinstance(workflow, str)
         or not workflow.strip()
     ):
-        raise ActionableError("対象リポジトリとブランチが必要", next_action=_RETRY)
+        raise ActionableError(Check.MISTAKE.explain("対象リポジトリとブランチが必要"), next_action=_RETRY)
     try:
         git_remote.parse_remote_location(repository)
     except ValueError as error:
-        raise ActionableError("対象リポジトリの形式が不正", next_action=_RETRY) from error
+        raise ActionableError(Check.MISTAKE.explain("対象リポジトリの形式が不正"), next_action=_RETRY) from error
     return repository, branch, local, workflow
 
 
@@ -257,7 +260,7 @@ def _no_run_verification(
                     f"{target_branch}: {_PUBLISH_CI}",
                 )
         return None
-    raise ActionableError(f"対象OID {sha} のpush CIが未確認", next_action=_RETRY)
+    raise ActionableError(Check.MISTAKE.explain(f"対象OID {sha} のpush CIが未確認"), next_action=_RETRY)
 
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
@@ -356,12 +359,14 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
             states = ", ".join(f"{run['databaseId']}:{run.get('status')}/{run.get('conclusion')}" for run in members)
             jobs_of = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list
             detail = merge_ci_failures.describe(forge, location, members, jobs_of, _TIMEOUT)
-            raise ActionableError(f"対象OID {sha} のCIが成功していない: {states}{detail}", next_action=_RETRY)
+            raise ActionableError(
+                Check.MISTAKE.explain(f"対象OID {sha} のCIが成功していない: {states}{detail}"), next_action=_RETRY
+            )
         jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list
         if not all(
             _configured_checks_executed([job for run in group for job in jobs(location, run, _TIMEOUT)]) for group in groups
         ):
-            raise ActionableError(f"対象OID {sha} の実ジョブの成功を確認できない", next_action=_RETRY)
+            raise ActionableError(Check.MISTAKE.explain(f"対象OID {sha} の実ジョブの成功を確認できない"), next_action=_RETRY)
     except wait_ci_forge.RunListError as error:
         raise ActionableError(f"対象OIDのCIを取得できない: {error}", next_action=_RETRY) from error
     push_count = sum(run.get("event") == "push" for run in runs)
@@ -372,11 +377,13 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
 def check(text: str, *, head: str) -> Verification:
     inputs = merge_input(text)
     if inputs is None:
-        raise ActionableError("マージ用WIの情報が無い", next_action="対象リポジトリとmerge_branchを保存する")
+        raise ActionableError(
+            Check.MISTAKE.explain("マージ用WIの情報が無い"), next_action="対象リポジトリとmerge_branchを保存する"
+        )
     repository, branch, local, workflow = validate_input(inputs)
     sha = head
     if _SHA.fullmatch(sha) is None:
-        raise ActionableError("取得した先端の完全OIDが必要", next_action=_RETRY)
+        raise ActionableError(Check.MISTAKE.explain("取得した先端の完全OIDが必要"), next_action=_RETRY)
     return _check_ci(text, repository, branch, sha, workflow) or Verification(_check_local_evidence(local, repository, sha))
 
 

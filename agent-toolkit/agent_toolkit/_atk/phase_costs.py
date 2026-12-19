@@ -7,11 +7,88 @@ import statistics
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal, NotRequired, TypedDict
 
 type Purpose = Literal["work", "procedure", "external", "unknown"]
 type Event = Mapping[str, object]
-_PHASE_COMMANDS = (
+type Phase = Literal[
+    "selection",
+    "lane-start",
+    "planning",
+    "implementation",
+    "verification",
+    "review",
+    "integration",
+    "publication",
+    "publication-wait",
+]
+
+
+class CostGroup(TypedDict):
+    samples: int
+    work_samples: int
+    work_median_seconds: float | None
+    classified_seconds: float
+    procedure_seconds: float
+    procedure_ratio: float | None
+    procedure_samples: int
+    unclassified_seconds: float
+    external_seconds: float
+
+
+class PhaseCosts(CostGroup):
+    reference_samples: int
+    reference_median_seconds: float | None
+    exceeded_samples: int
+    review: bool
+
+
+class Observation(TypedDict):
+    source: str
+    phase: Phase
+    unit: str
+    seconds: float
+
+
+class OpenPhase(TypedDict):
+    handoff: str
+    phase: Phase
+    unit: str
+    elapsed_seconds: float | None
+    reference_median_seconds: float | None
+    needs_check: bool
+
+
+class Measurement(TypedDict):
+    samples: int
+    median_seconds: float
+    reference_samples: int
+    reference_median_seconds: float | None
+    review: bool
+
+
+class HandoffReport(TypedDict):
+    files: int
+    unit: Literal["recorded-phase"]
+    union_seconds: float
+    by_phase: dict[Phase, Measurement]
+    observations: list[Observation]
+    missing_phases: list[Phase]
+    unpaired: dict[Phase, int]
+    open: list[OpenPhase]
+
+
+class Report(TypedDict):
+    kind: Literal["stats-wi-phase-operations"]
+    unit: Literal["matched-call"]
+    costs: CostGroup
+    missing_phases: list[Phase]
+    unobserved_calls: dict[Phase, int]
+    by_phase: dict[Phase, PhaseCosts]
+    phase_intervals: NotRequired[HandoffReport]
+
+
+_PHASE_COMMANDS: tuple[tuple[Phase, str], ...] = (
     ("lane-start", r"\batk lane create\b"),
     ("planning", r"\batk run-script (?:wi-processing-list|plan)-(?:create|check)\b|\batk wi edit\b[^;\n]*--detail"),
     ("implementation", r"\bgit commit\b"),
@@ -20,7 +97,7 @@ _PHASE_COMMANDS = (
     ("integration", r"\batk lane integrate\b"),
     ("publication", r"\bgit push\b|\bgh pr merge\b|\bgh release create\b"),
 )
-_PHASES = ("selection", *(name for name, _ in _PHASE_COMMANDS))
+_PHASES: tuple[Phase, ...] = ("selection", *(name for name, _ in _PHASE_COMMANDS))
 _WAIT = re.compile(r"\b(?:gh (?:run watch|pr checks)|atk wait-ci)\b")
 _SELECTION = re.compile(r"\batk run-script pick-wi-check\b")
 _SUCCESS = re.compile(r'(?:"exit_code"\s*:\s*0\b|exited with code 0\b|成功:)')
@@ -28,7 +105,7 @@ _FORMAT_DIAGNOSTIC = re.compile(r"(?:YAML構文が不正|未知の欄|型が不�
 _HANDOFF_ROWS = re.compile(r"^(\d{4}-\d{2}-\d{2}T\S+) ([^:\n]+): ([^\n]*)", re.MULTILINE)
 _HANDOFF_START = re.compile(r"^開始: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))", re.MULTILINE)
 _REVIEW_SESSION = re.compile(r"\bsession ([0-9a-f-]{36})\b")
-_BOUNDARIES = {
+_BOUNDARIES: dict[str, tuple[Phase, bool]] = {
     "レーン起動開始": ("lane-start", True),
     "レーン起動完了": ("lane-start", False),
     "計画開始": ("planning", True),
@@ -53,7 +130,7 @@ _BOUNDARIES = {
 
 @dataclass(frozen=True)
 class Span:
-    phase: str
+    phase: Phase
     start: datetime.datetime
     end: datetime.datetime
     purpose: Purpose
@@ -85,7 +162,7 @@ def _command(event: Event) -> str:
     return str(data.get("cmd") or data.get("command") or "")
 
 
-def _purpose(phase: str, result: str) -> Purpose:
+def _purpose(phase: Phase, result: str) -> Purpose:
     if phase == "publication-wait":
         return "external"
     if phase == "selection" and _FORMAT_DIAGNOSTIC.search(result):
@@ -93,7 +170,7 @@ def _purpose(phase: str, result: str) -> Purpose:
     return "work" if _SUCCESS.search(result) else "unknown"
 
 
-def _phase(command: str) -> str | None:
+def _phase(command: str) -> Phase | None:
     if _WAIT.search(command):
         return "publication-wait"
     if _SELECTION.search(command):
@@ -101,10 +178,10 @@ def _phase(command: str) -> str | None:
     return next((phase for phase, pattern in _PHASE_COMMANDS if re.search(pattern, command)), None)
 
 
-def observed_operations(events: Iterable[Event]) -> tuple[list[Span], Counter[str]]:
-    pending: dict[tuple[object, int], tuple[datetime.datetime | None, str]] = {}
+def observed_operations(events: Iterable[Event]) -> tuple[list[Span], Counter[Phase]]:
+    pending: dict[tuple[object, int], tuple[datetime.datetime | None, Phase]] = {}
     spans: list[Span] = []
-    gaps: Counter[str] = Counter()
+    gaps: Counter[Phase] = Counter()
     for event in events:
         kind = event.get("kind")
         line = event.get("line") if kind == "tool-call" else event.get("input_line")
@@ -137,7 +214,7 @@ def _union_seconds(spans: Iterable[Span]) -> float:
     return seconds
 
 
-def _cost_group(spans: list[Span]) -> dict[str, object]:
+def _cost_group(spans: list[Span]) -> CostGroup:
     work = [item for item in spans if item.purpose == "work"]
     procedure = [item for item in spans if item.purpose == "procedure"]
     known = _union_seconds((*work, *procedure))
@@ -155,7 +232,7 @@ def _cost_group(spans: list[Span]) -> dict[str, object]:
     }
 
 
-def _phase_costs(group: list[Span], reference: list[Span]) -> dict[str, object]:
+def _phase_costs(group: list[Span], reference: list[Span]) -> PhaseCosts:
     baselines = [span.seconds for span in reference if span.purpose == "work" and span.seconds > 0]
     median = statistics.median(baselines) if len(baselines) >= 3 else None
     exceeded = sum(span.seconds >= median * 2 for span in group if span.purpose == "work") if median else 0
@@ -169,11 +246,11 @@ def _phase_costs(group: list[Span], reference: list[Span]) -> dict[str, object]:
     }
 
 
-def report(current: Iterable[Event], *, reference: Iterable[Event] = ()) -> dict[str, Any]:
+def report(current: Iterable[Event], *, reference: Iterable[Event] = ()) -> Report:
     spans, gaps = observed_operations(current)
     reference_spans, _ = observed_operations(reference)
-    current_by_phase: dict[str, list[Span]] = defaultdict(list)
-    reference_by_phase: dict[str, list[Span]] = defaultdict(list)
+    current_by_phase: dict[Phase, list[Span]] = defaultdict(list)
+    reference_by_phase: dict[Phase, list[Span]] = defaultdict(list)
     for span in spans:
         current_by_phase[span.phase].append(span)
     for span in reference_spans:
@@ -192,10 +269,10 @@ def report(current: Iterable[Event], *, reference: Iterable[Event] = ()) -> dict
 
 def _handoff_interval(
     text: str,
-) -> tuple[list[Span], dict[tuple[str, str], datetime.datetime], Counter[str]]:
-    started: dict[tuple[str, str], datetime.datetime] = {}
+) -> tuple[list[Span], dict[tuple[Phase, str], datetime.datetime], Counter[Phase]]:
+    started: dict[tuple[Phase, str], datetime.datetime] = {}
     complete: list[Span] = []
-    missing: Counter[str] = Counter()
+    missing: Counter[Phase] = Counter()
     if (initial := _HANDOFF_START.search(text)) and (stamp := _timestamp(initial[1])):
         started["planning", ""] = stamp
     for when, label, details in _HANDOFF_ROWS.findall(text):
@@ -206,7 +283,7 @@ def _handoff_interval(
         phase, is_start = marker
         if phase == "review" and not unit and (session := _REVIEW_SESSION.search(details)):
             unit = session[1]
-        key = phase, unit
+        key: tuple[Phase, str] = phase, unit
         stamp = _timestamp(when)
         if stamp is None:
             missing[phase] += 1
@@ -221,7 +298,7 @@ def _handoff_interval(
     return complete, started, missing
 
 
-def _review_span(run: dict[str, Any]) -> Span | None:
+def _review_span(run: Mapping[str, object]) -> Span | None:
     turn = run.get("turn_seq")
     session = run.get("session_id")
     if (
@@ -246,18 +323,18 @@ def handoff_report(
     reference: Iterable[str],
     *,
     observed_at: datetime.datetime,
-    recorded_runs: Mapping[str, dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    baselines: dict[str, list[float]] = defaultdict(list)
+    recorded_runs: Mapping[str, Mapping[str, object]] | None = None,
+) -> HandoffReport:
+    baselines: dict[Phase, list[float]] = defaultdict(list)
     for text in reference:
         closed, _, _ = _handoff_interval(text)
         for span in closed:
             if span.seconds > 0:
                 baselines[span.phase].append(span.seconds)
-    by_phase: dict[str, list[Span]] = defaultdict(list)
-    gaps: Counter[str] = Counter()
-    unfinished = []
-    observations = []
+    by_phase: dict[Phase, list[Span]] = defaultdict(list)
+    gaps: Counter[Phase] = Counter()
+    unfinished: list[OpenPhase] = []
+    observations: list[Observation] = []
     for name, text in handoffs.items():
         closed, started, missing = _handoff_interval(text)
         gaps.update(missing)
@@ -301,7 +378,7 @@ def handoff_report(
         span = Span("verification", start, end, "work" if run.get("wrapper_exit_code") == 0 else "unknown")
         by_phase[span.phase].append(span)
         observations.append({"source": source, "phase": span.phase, "unit": "実行記録", "seconds": span.seconds})
-    measured = {}
+    measured: dict[Phase, Measurement] = {}
     for phase, spans in by_phase.items():
         observed = [span.seconds for span in spans]
         values = baselines[phase]

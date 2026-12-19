@@ -27,6 +27,7 @@ from agent_toolkit._common import (
     quota_failure,
     runtime_environment,
 )
+from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
     from agent_toolkit._common.usage_allocation import ResetRight
@@ -183,7 +184,7 @@ async def select(
         limit.require_match("codex", limit.kind)
         provider = codex_connection.configured_provider(limit.kind)
         if primary is not None and provider != primary:
-            raise ValueError("保存済みのCodex接続先が起点の接続指定と一致しません。")
+            raise ValueError(Check.AUTHORITY.explain("保存済みのCodex接続先が起点の接続指定と一致しません。"))
         entries = ((limit.kind, provider),)
     diagnostics: list[str] = []
 
@@ -219,7 +220,7 @@ async def select(
         return False
 
     if limit is not None and usable(*entries[0]) is not True:
-        raise ValueError(f"指定されたCodex接続 {limit.kind} の認証を確認できません。")
+        raise ValueError(Check.AUTHORITY.explain(f"指定されたCodex接続 {limit.kind} の認証を確認できません。"))
 
     available: list[str] = []
     for kind, candidate in entries:

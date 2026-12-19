@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi.frontmatter import write_entry_text
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_of, iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
 
 __all__ = [
@@ -141,6 +142,7 @@ def entry_type_from_metadata(path: pathlib.Path, metadata: Mapping[str, object])
         _outcome.report_failure(
             f"frontmatterのtypeが不正または欠落している（{'・'.join(WI_TYPES)}のいずれかが必要）: {path}",
             next_action=unrepairable_entry_next_action(path.name),
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     return entry_type
@@ -236,6 +238,7 @@ def validate_named_filenames(private_notes: pathlib.Path, filenames: list[str]) 
             _outcome.report_failure(
                 f"状態名付きのファイル名は受理しない: {filename}",
                 next_action=f"状態名を除いたファイル名を指定する: {parts[1]}（showは年月配置を探索する）",
+                check=Check.MISTAKE,
             )
             sys.exit(2)
     names = _wi_filenames.dedup_positional_filenames(filenames, "show")

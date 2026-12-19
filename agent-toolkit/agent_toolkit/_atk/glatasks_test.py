@@ -103,23 +103,23 @@ def test_oauth_start_finish_and_list_update_tasks(tmp_path: pathlib.Path, monkey
         status = glatasks.auth_status(base)
         assert status["connected"] is True and status["url_matches"] is True
 
-        listed = glatasks.list_active_tasks(base, "AI依頼", client=client)
+        listed = glatasks.list_open_tasks(base, "AI依頼", client=client)
         assert listed["list_id"] == 10
-        assert listed["count"] == 1
-        assert listed["tasks"][0]["id"] == 101
+        assert listed["count"] == 2
+        assert [(task["id"], task["status"]) for task in listed["tasks"]] == [(101, "active"), (102, "running")]
         assert listed["tasks"][0]["text"] == "https://x.com/example/status/1\nメモ"
 
         glatasks.update_task_status(base, 10, 101, status="running", client=client)
-        glatasks.update_task_status(base, 10, 101, status="completed", append_note="AWI: 20261216-090000-001.md", client=client)
+        glatasks.update_task_status(base, 10, 101, status="completed", append_note="UWI: 20261216-090000-001.md", client=client)
 
         with pytest.raises(glatasks.GlatasksError):
             glatasks.update_task_status(
-                base, 10, 999, status="completed", append_note="AWI: 20261216-090000-001.md", client=client
+                base, 10, 999, status="completed", append_note="UWI: 20261216-090000-001.md", client=client
             )
 
     assert updated_calls[0] == {"listId": 10, "taskId": 101, "status": "running"}
     assert updated_calls[1]["status"] == "completed"
-    assert updated_calls[1]["text"] == "https://x.com/example/status/1\nメモ\nAWI: 20261216-090000-001.md"
+    assert updated_calls[1]["text"] == "https://x.com/example/status/1\nメモ\nUWI: 20261216-090000-001.md"
     assert deleted_sessions == ["sess-1"] * 6
 
 
@@ -162,7 +162,7 @@ def test_refresh_token_on_expiry_and_auth_error_on_failure(tmp_path: pathlib.Pat
         }
     )
     with httpx.Client(transport=transport) as client, pytest.raises(glatasks.GlatasksAuthError):
-        glatasks.list_active_tasks(base, "AI依頼", client=client)
+        glatasks.list_open_tasks(base, "AI依頼", client=client)
 
 
 def test_cli_check_returns_unconfigured_when_settings_empty(

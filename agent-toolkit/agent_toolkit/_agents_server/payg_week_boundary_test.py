@@ -14,14 +14,14 @@ from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolat
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 
-def _weekly_payg_entries(engine, monday):
+def _weekly_payg_entries(engine, sunday):
     rows = []
     if engine == "codex":
         rows.append({"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}})
     total = 0
     token_usage = ((-1, 750_000), (1, 250_000)) if engine == "claude" else ((-1, 150_000), (1, 50_000))
     for seconds, tokens in token_usage:
-        timestamp = (monday + datetime.timedelta(seconds=seconds)).isoformat()
+        timestamp = (sunday + datetime.timedelta(seconds=seconds)).isoformat()
         if engine == "claude":
             rows.append(
                 {
@@ -68,16 +68,16 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
 ) -> None:
     monkeypatch.setattr(config_usage.time, "time", lambda: 100.0)
     monkeypatch.setattr(usage_refresh, "ensure_fresh", lambda **_kwargs: None)
-    monday = datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)
+    sunday = datetime.datetime(2026, 11, 29, 0, 0, tzinfo=payg_budget.JST)
     session_id = "86def2a3-00e4-4c3c-ba2f-955054203b6f"
     provider = "payg-test-provider"
     record_path = (
         tmp_path / "claude" / "projects" / "work" / f"{session_id}.jsonl"
         if engine == "claude"
-        else tmp_path / "codex" / "archived_sessions" / f"rollout-2026-11-29T23-59-59-{session_id}.jsonl"
+        else tmp_path / "codex" / "archived_sessions" / f"rollout-2026-11-28T23-59-59-{session_id}.jsonl"
     )
     record_path.parent.mkdir(parents=True)
-    rows = _weekly_payg_entries(engine, monday)
+    rows = _weekly_payg_entries(engine, sunday)
     record_path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
     assert session_cost.estimate_record(session_cost.CostRecord(session_id, engine, rows)).to_json()["known_usd"] == total
     session_registry.publish(
@@ -90,15 +90,15 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
         state_root=state_paths.state_dir(),
     )
     published = session_registry.registry_directory(state_paths.state_dir()) / f"{session_id}.json"
-    current = monday.timestamp() + 1
-    registry_update = monday.timestamp() - 1 if already_running else current
+    current = sunday.timestamp() + 1
+    registry_update = sunday.timestamp() - 1 if already_running else current
     os.utime(published, (registry_update, registry_update))
     os.utime(record_path, (registry_update, registry_update))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{engine.upper()}_PAYG_WEEKLY_BUDGET_USD", budget)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", provider)
-    monkeypatch.setattr(payg_budget, "week_start_jst", lambda _now=None: monday)
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda _now=None: sunday)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(config_resolution, "_orchestrator_weekly_high_utilization", lambda _engine: False)
     assert _main(tmp_path, "config", "usage", "--json") == 0

@@ -3,6 +3,8 @@
 import argparse
 import sys
 
+from agent_toolkit._common.rejection import Check
+
 from pytools._internal import antigravity_plugin, common
 
 
@@ -25,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
         diagnostics = tuple(message for name in plugins for message in antigravity_plugin.check_diagnostics(root, name))
         for diagnostic in diagnostics:
             print(diagnostic, file=sys.stderr)
+        if diagnostics:
+            print(Check.MISTAKE, file=sys.stderr)
         return 1 if diagnostics else 0
     for name in plugins:
         antigravity_plugin.sync(root, name)

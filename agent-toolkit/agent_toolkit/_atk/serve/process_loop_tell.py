@@ -17,8 +17,7 @@ import typing
 
 import quart
 
-from agent_toolkit._atk.loop import cli as loop_cli
-from agent_toolkit._atk.loop import message_box
+from agent_toolkit._atk.loop import message_box, tell_cli
 from agent_toolkit._atk.serve import process_loop_intervene
 from agent_toolkit._atk.serve.shell_routes import json_no_store
 
@@ -29,7 +28,7 @@ class TellError(Exception):
     """伝言を受け付けなかった理由。画面へそのまま示す。  pyfltr: allow-comment"""
 
 
-def tell(private_notes: pathlib.Path, text: str, *, keep: bool) -> dict[str, typing.Any]:
+def tell(private_notes: pathlib.Path, text: str, *, keep: bool, to: str | None = None) -> dict[str, typing.Any]:
     """依頼文をユーザーの指示の欄に入れ、送信の時刻を発話の時刻とした伝言を保存してpushする。  pyfltr: allow-comment"""
     if not text.strip():
         raise TellError("依頼文が空です")
@@ -38,7 +37,7 @@ def tell(private_notes: pathlib.Path, text: str, *, keep: bool) -> dict[str, typ
     if not message_box.available(private_notes):
         raise TellError(f"private-notesのGitリポジトリがありません: {private_notes}")
     said_at = datetime.datetime.now().astimezone().isoformat()
-    record = loop_cli.tell_record(text, said_at=said_at, keep=keep)
+    record = tell_cli.tell_record(text, said_at=said_at, keep=keep, to=to)
     if isinstance(record, str):
         raise TellError(record)
     posted = message_box.post(private_notes, record)
@@ -56,7 +55,7 @@ def release(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any]:
         raise TellError("伝言のIDではありません")
     if not message_box.available(private_notes):
         raise TellError(f"private-notesのGitリポジトリがありません: {private_notes}")
-    record = loop_cli.tell_record(None, release=ident)
+    record = tell_cli.tell_record(None, release=ident)
     if isinstance(record, str):
         raise TellError(record)
     posted = message_box.post(private_notes, record)
@@ -71,17 +70,15 @@ def release(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any]:
 
 def status(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any] | None:
     """`tell --status`と同じく取得し直した受付で、伝言の配達の状態を返す。受付になければNone。  pyfltr: allow-comment"""
-    record, mark, followers = message_box.status(private_notes, ident)
-    if record is None:
+    seen = message_box.status(private_notes, ident)
+    if seen.record is None:
         return None
-    row: dict[str, typing.Any] = {"id": ident, "state": "undelivered", "host": None, "at": None, "followers": followers}
-    if mark is not None:
-        row.update(
-            state="delivered" if mark.kind == message_box.DELIVERED else "withdrawn",
-            host=mark.host or None,
-            at=mark.at,
-        )
-    return row
+    return {
+        "id": ident,
+        "state": "delivered" if seen.delivered else "withdrawn" if seen.marks else "undelivered",
+        "places": [{"place": mark.where, "host": mark.host or None, "at": mark.at} for mark in seen.marks],
+        "followers": seen.followers,
+    }
 
 
 def register(app: quart.Quart, private_notes: pathlib.Path) -> None:
@@ -95,13 +92,14 @@ def register(app: quart.Quart, private_notes: pathlib.Path) -> None:
         data = await quart.request.get_json(silent=True)
         if (
             not isinstance(data, dict)
-            or set(data) != {"text", "keep"}
+            or set(data) - {"to"} != {"text", "keep"}
             or not isinstance(data["text"], str)
             or not isinstance(data["keep"], bool)
+            or not isinstance(data.get("to"), str | None)
         ):
-            return {"error": "textを文字列、keepを真偽値で指定してください"}, 400
+            return {"error": "textを文字列、keepを真偽値、toを文字列で指定してください"}, 400
         try:
-            sent = await asyncio.to_thread(tell, private_notes, data["text"], keep=data["keep"])
+            sent = await asyncio.to_thread(tell, private_notes, data["text"], keep=data["keep"], to=data.get("to"))
         except TellError as error:
             return {"error": str(error)}, 409
         except Exception as error:  # noqa: BLE001  # HTTP境界。保存の失敗を画面の理由へ変換する

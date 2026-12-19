@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 lazy import argparse
 lazy from typing import Any
 
+from agent_toolkit._common.rejection import Check
+
 if TYPE_CHECKING:
     from agent_toolkit._hooks.termination_evidence_state import InvocationRecord, WorkResultRecord
 
@@ -269,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.context:
             session_id = delegated_session.current_conversation_session_id(os.environ)
             if not session_id or not agent_id.is_main_agent_context({}):
-                raise ValueError("--contextは現在のメインで実行する")
+                raise ValueError(Check.AUTHORITY.explain("--contextは現在のメインで実行する"))
 
             def synchronize(state: dict[str, Any]) -> dict[str, Any] | None:
 
@@ -287,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
                 or data.get("version") != 1
                 or not isinstance(data.get("works"), dict)
             ):
-                raise ValueError("現在の会話の終了工程の証拠をまだ観測していない")
+                raise ValueError(Check.MISTAKE.explain("現在の会話の終了工程の証拠をまだ観測していない"))
 
             input_id = data.get("last_human_input", data.get("last_input"))
             entry = data.get("inputs", {}).get(input_id) if isinstance(data.get("inputs"), dict) else None
@@ -295,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
             current = _current_work(data)
             work_id = current[0] if current is not None and _last_decision(current[1]) not in {"cancel", "replace"} else None
             if not human and work_id is None:
-                raise ValueError("現在の会話の作業と人間入力をまだ観測していない")
+                raise ValueError(Check.MISTAKE.explain("現在の会話の作業と人間入力をまだ観測していない"))
             selections = {
                 key: {field: work.get(field) for field in ("entry", "entry_source", "reference", "transcript_path", "offset")}
                 for key, work in data["works"].items()
@@ -316,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         document = json.loads(args.decision_file.read_text(encoding="utf-8"))
         if not isinstance(document, dict):
-            raise ValueError("判断記録はJSONオブジェクトで渡す")
+            raise ValueError(Check.MISTAKE.explain("判断記録はJSONオブジェクトで渡す"))
         work_id = record_decision(document)
     except (OSError, UnicodeError, ValueError) as error:
         recovery = "原入力と対象を確かめ、判断のJSONファイルを直して同じコマンドで再実行してください"

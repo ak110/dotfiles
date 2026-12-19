@@ -1,24 +1,7 @@
 # agent-toolkit導入ガイド（Agent Plugins・Claude Code・Codex）
 
-dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガイドへの案内・更新と移行をまとめる。
-概要・前提CLI・初回導入と動作確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)を参照。
-
-## 詳細設定と操作
-
-用途や品質基準との責務分担、対応ホスト別の機能範囲は[README](../../agent-toolkit/README.md#対応ホストと機能)を参照。
-日常の操作や個別設定は、目的に応じて次のガイドへ進む。
-
-| 目的 | ガイド |
-| --- | --- |
-| 日常の作業の進め方（対話・自律・まとめ・定期） | [推奨ワークフロー](claude-code-workflows.md) |
-| AWI・UWIの登録・回答と`process-loop`運用 | [WIの登録と回答](claude-code-wi.md) |
-| ローカルWeb UIでのWI確認・設定・利用枠 | [atk serveの画面と選定設定](claude-code-serve.md) |
-| 工程別モデル・エンジン順・利用枠・費用集計 | [設定確認と工程別モデル](claude-code-models.md) |
-| サブスク・クレジット・従量課金APIの切替と認証 | [接続の使い分け](claude-code-connections.md) / [接続の設定例](claude-code-connection-examples.md) |
-| Claude Code・VSCodeの推奨設定と`atk config` | [Claude Codeの推奨設定](claude-code-settings.md) |
-| Mods・常時フック・手動スキル・週次調査 | [Claude Codeの機能と週次調査](claude-code-features.md) |
-| クラウド環境・ZIPなど環境別の導入 | [環境別の導入](claude-code-installation.md) |
-| Codex固有の操作（更新・フック・API接続・本体） | [Codex利用ガイド](codex-guide.md) |
+このページでは端末への導入、ランチャー、更新を扱う。
+各機能の手順は[ガイドの目次](index.md)から探す。
 
 ## 前提条件と導入
 
@@ -63,12 +46,35 @@ dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガ�
 
 `atk agents list`などで委譲先を見分けるため、委譲を依頼するときに名前（例: `lane-01-exec`、`設計-review`）を伝えると起動時に付与される（形式はエージェントが整える。起動後の名前は変わらない）。
 
+## 詳細設定と操作
+
+[ガイドの目次](index.md)から作業や設定を探す。
+導入先によって手順が異なる場合は[環境別導入](claude-code-installation.md)、対応機能の一覧は[README](../../agent-toolkit/README.md#対応ホストと機能)を参照する。
+
 ## 更新と削除
 
 一般の更新・削除は[READMEの更新と削除](../../agent-toolkit/README.md#更新と削除)を参照（dotfiles環境では`update-dotfiles`か`chezmoi apply`で更新できる）。
 
 - 更新の自動反映: `agents_server`のClaude委譲先は、進行中turn終了後の次の入力からプラグインと設定の更新を自動反映する（ユーザーが直接起動した会話は対象外。失敗時は診断ログを確認。設計は[プラグイン再読込の設計](../development/design-agents-server-plugin-reload.md)）
 - Codexからの更新: Codex会話から実行する`update-dotfiles`は独立jobとして動く（結果確認とdaemon再起動は[プラグイン更新の反映](codex-guide.md#プラグイン更新の反映)）
+
+### 更新後に委譲先が残る場合
+
+旧管理サービスは、実行や再開待ち、結果の引き継ぎなどが済むと自動で終了する。
+委譲先が一覧に残る場合は、`atk agents show <session-id>`で状態を確認する。
+所有元だけが終了しても、委譲先CLIは動いていることがある。
+`atk agents kill`は生きている委譲先CLIを停止するため、状態の確認には使わない。
+両者の終了を調べるときは、[セッション登録簿](../development/internals-agents-server-state-sessions.md)の`processes`（先頭は所有元、以降は委譲先CLI）のPIDと起動時刻をOSのプロセス一覧と照合する。
+一致するプロセスが残る場合や記録が足りない場合は、両者が終了したとは判断しない。
+
+委譲先を起動したルートセッションで`atk agents wait`を実行し、対象の`session_id`の終了結果を受け取る。
+通知やほかの担当の結果だけなら、対象の終了結果を受け取るまで待つ。
+回収後に`atk agents stop --arguments='{"session_id":"<session-id>"}'`で破棄する。
+所有元が生きていれば所有元が登録を解放し、両者が終了していれば別の世代でも所有と書き手の不在を確認して解放できる。
+
+`turn_unobserved`で停止を断られたら、経過時間や`idle`の表示だけで所有元を止めない。
+Linuxでは、エラーに示された所有元のPID・起動時刻と実行コマンドを照合し、現行の受付先や自身の接続先でなく、ほかの会話を含めて作業や子プロセスがないと確認できた場合だけ、`kill -TERM <owner_pid>`で旧管理サービスに終了を求める。
+終了しなくても強制終了は避ける。
 
 ### 旧環境からの移行時の補足
 

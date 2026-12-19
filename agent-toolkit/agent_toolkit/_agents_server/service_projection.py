@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# StatusFileWriterの保存・回収状態を移譲する実装であり、同じpackageの内部契約を共有する。
 import asyncio
 import dataclasses
 import pathlib
@@ -23,6 +22,9 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_registry import restore_generation
 from agent_toolkit._common import status_reader
 from agent_toolkit._common.next_action import ActionableError
+
+# StatusFileWriterの保存・回収状態を移譲する実装であり、同じpackageの内部契約を共有する。
+from agent_toolkit._common.rejection import Check
 
 type SlotEnds = set[tuple[str, retained_results.ResultEnd]]
 
@@ -371,8 +373,10 @@ class ProjectionHub:
                     writer.path,
                 ):
                     raise ActionableError(
-                        "同じ会話の状態は別の生きた書込主体（旧MCP接続か、別の管理領域の管理サービス）が所有しています。"
-                        "所有する側の仕事と結果を保持しました",
+                        Check.OWNER.explain(
+                            "同じ会話の状態は別の生きた書込主体（旧MCP接続か、別の管理領域の管理サービス）が所有しています。"
+                            "所有する側の仕事と結果を保持しました"
+                        ),
                         next_action=(
                             "起動中の会話は所有する側（旧接続、または同じAGENT_TOOLKIT_AGENTS_SERVICE_SCOPEの管理領域）から操作する。"
                             "会話の終了後の通常起動で新しい接続・領域へ移る"

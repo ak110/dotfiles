@@ -37,7 +37,13 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 _ALL = os.environ.get("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS") == "all"
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
-    ("launch-query-uncaught", "stop-ignored", "stage-candidate-return-ignored", "command-result-dropped"),
+    (
+        "launch-query-uncaught",
+        "stop-ignored",
+        "stage-candidate-return-ignored",
+        "command-result-dropped",
+        "wake-timeout-ignored",
+    ),
 )
 """既知の誤りの版。内容は`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`「検査が働く証拠」にある。
 
@@ -438,7 +444,11 @@ class _Explorer:
         node.state = self.supervisor.state
         return outcome
 
-    def _branches(self, node: _Node, advance: float, event: str) -> Iterator[tuple[_Node, sv.Outcome, _Choices]]:
+    def _branches(
+        self, node: _Node, advance: float, event: str, *, limit: int | None = None
+    ) -> Iterator[tuple[_Node, sv.Outcome, _Choices]]:
+        if limit is not None and node.deviations + (event != "なし") > limit:
+            return
         prefixes: list[tuple[int, ...]] = [()]
         while prefixes:
             choices = _Choices(prefixes.pop())
@@ -448,13 +458,14 @@ class _Explorer:
             child.world.choices = choices
             outcome = self._step(child)
             child.world.choices = None
-            prefixes.extend(choices.alternatives())
             results = ", ".join(label for label, _, _ in choices.taken) or "外部の操作なし"
             child.trace = (*node.trace, f"{advance:.0f}秒後、{event}: {results}")
             for label, _, _ in choices.taken:
                 kind = label.split()[0].split(":")[0] + "=" + label.rpartition("=")[2]
                 self.outcomes[kind] = self.outcomes.get(kind, 0) + 1
             child.deviations += (event != "なし") + sum(index > 0 for _, index, _ in choices.taken)
+            if limit is None or child.deviations < limit:
+                prefixes.extend(choices.alternatives())
             yield child, outcome, choices
 
     def _violate(self, name: str, node: _Node) -> None:
@@ -541,19 +552,10 @@ class _Explorer:
             retired_wakes = any(
                 attempt["session"] != child.state.orchestrator for attempt in child.state.wake_attempts.values()
             )
-            current_held = {
-                ident
-                for attempt in child.state.wake_attempts.values()
-                if attempt["session"] == child.state.orchestrator
-                for ident in attempt["items"]
-            }
-            worker_held_by_current = any(
-                item.get("session") == "worker" and item["id"] in current_held for item in child.state.pending
-            )
-            owed = child.world.owed_items() - child.world.received_items - current_held
+            owed = child.world.owed_items() - child.world.received_items
             if (
                 "probe" in child.world.delivered
-                and (not has_worker or "worker" in child.world.delivered or worker_held_by_current)
+                and (not has_worker or "worker" in child.world.delivered)
                 and not owed
                 and not retired_wakes
                 and current is not None
@@ -610,10 +612,10 @@ class _Explorer:
             for node in frontier:
                 for advance in _ADVANCES if level else (0.0,):
                     for event in _events(node.world):
-                        for child, _outcome, _choices in self._branches(node, advance, event):
+                        for child, _outcome, _choices in self._branches(node, advance, event, limit=deviations):
                             mark = _fingerprint(child)
                             known = seen.get(mark)
-                            if child.deviations > deviations or (known is not None and known <= child.deviations):
+                            if known is not None and known <= child.deviations:
                                 continue
                             seen[mark] = child.deviations
                             following.append(child)
@@ -634,6 +636,10 @@ def _fingerprint(node: _Node) -> str:
         "orchestrators",
         "generation",
         "wake_sequence",
+        "last_periodic_at",
+        "last_decision_at",
+        "delivered_queue",
+        "last_throughput",
         "audit_succeeded_at",
         "audit_failure_count",
         "audit_last_failure_at",
@@ -705,13 +711,17 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
 
         def uncaught(_real: Any) -> Any:
             def query_launch(
-                supervisor: sv.Supervisor, _now: float, key: str, arguments: dict[str, Any]
+                supervisor: sv.Supervisor, _now: float, key: str, arguments: supervisor_records.LaunchArguments
             ) -> supervisor_records.Launch | None:
                 return supervisor.ops.start(key, arguments)
 
             return query_launch
 
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, uncaught)
+    elif _MUTANT == "wake-timeout-ignored":
+        interleaving_mutants.replace(
+            monkeypatch, sv.Supervisor, "_wake_receipt_expired", _MUTANT, lambda _real: lambda *_args: False
+        )
     elif _MUTANT == "stop-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
     elif _MUTANT == "stage-candidate-return-ignored":
@@ -739,6 +749,8 @@ def _mock_stage_candidates(explorer: _Explorer, monkeypatch: pytest.MonkeyPatch)
         return _stage_candidates_for_test(explorer, filtered)
 
     monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
+    monkeypatch.setattr(supervisor_audit, "_execution_exhausted", lambda _now: False)
+    monkeypatch.setattr(sv.supervisor_budget, "proposal", lambda: None)
 
 
 def test_sequences_from_caller_only_wait_check_candidate_recovery(
@@ -823,3 +835,55 @@ def test_every_sequence_keeps_the_supervisor_alive_and_stoppable(
 ) -> None:
     explorer = _explore(tmp_path / "supervisor", monkeypatch, bounds, payg)
     assert explorer.outcomes and not explorer.violations, _report(explorer)
+
+
+@pytest.mark.parametrize("failure", [sv.SEND_FAILED, "timed_out"])
+@pytest.mark.parametrize("duration", [899, 900])
+@pytest.mark.parametrize("payg", [False, True])
+@pytest.mark.parametrize("intermediate", [False, True])
+def test_wake_deadline(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str, duration: int, payg: bool, intermediate: bool
+) -> None:
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
+    explorer = _Explorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    if _MUTANT == "wake-timeout-ignored":
+        _mutate(monkeypatch)
+    world = _World()
+    node = _Node(explorer.supervisor.state, world, ())
+    explorer._step(node)
+    original = node.state.orchestrator
+    assert original
+    world.sessions[original].status = "completed"
+    world.end("worker", "failed")
+    pick = world._pick
+    attempted = []
+
+    def fail_wake(name, *opts):
+        if name == "wake":
+            attempted.append(world.now)
+            return failure
+        return pick(name, *opts)
+
+    monkeypatch.setattr(world, "_pick", fail_wake)
+    start = world.now
+    explorer._step(node)
+    if intermediate:
+        world.now = start + 30
+        explorer._step(node)
+        assert attempted == ([start, start + 30] if failure == sv.SEND_FAILED else [start])
+    world.now = start + duration
+    explorer._step(node)
+    changed = node.state.orchestrator != original or node.state.pending_handoff is not None
+    assert changed == (duration == 900), "性質14: 起こしの失敗が期限で交代に至らない"
+    monkeypatch.setattr(world, "_pick", pick)
+    for _ in range(4):
+        if "worker" in world.delivered:
+            break
+        world.now += 30
+        explorer._step(node)
+    assert "worker" in world.delivered
+    assert all(count == 1 for count in world.wake_deliveries.values())
+    assert not world.missing_predecessor_note
+    explorer._probe_recovery(node)
+    assert not explorer.violations, _report(explorer)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextvars
+import datetime
 import json
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import pytest
 
 from agent_toolkit._atk import config_resolution, payg_peers
 from agent_toolkit._atk.serve import settings_routes
-from agent_toolkit._common import payg_budget, payg_spending, state_paths
+from agent_toolkit._common import payg_budget, payg_spending, state_paths, usage_observation
 
 
 class _Network:
@@ -76,16 +77,23 @@ class _Network:
             raise OSError
         return subprocess.CompletedProcess([], 0, json.dumps(result).encode(), b"")
 
-    def launch(self, host, launch):
+    def launch(self, host, launch, role="orchestrate"):
         self.current.set(host)
-        return config_resolution.open_payg_turn(
-            "claude", launch=launch, turn="1", model="sonnet", role="delegate", session_id=launch
-        )
+        return config_resolution.open_payg_turn("claude", launch=launch, turn="1", model="sonnet", role=role, session_id=launch)
 
 
 @pytest.fixture
 def network(tmp_path, monkeypatch):
     return _Network(tmp_path, monkeypatch)
+
+
+def test_shared_wallet_keeps_the_last_turn_for_the_orchestrator(network):
+    with pytest.raises(payg_spending.Refused):
+        network.launch("b", "worker", role="delegate")
+    assert ("b", "a", "reserve") in network.calls
+    network.launch("a", "orchestrator")
+    with pytest.raises(payg_spending.Refused):
+        network.launch("b", "over")
 
 
 def test_last_five_across_registered_hosts(network):
@@ -456,3 +464,79 @@ def test_shared_review_reuses_limit_not_candidates(network, tmp_path, review_sto
     retry = start("a")
     assert retry["claim"]
     save(retry, 5, "sonnet")
+
+
+@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize("phase", ["finished", "running", "reserved"])
+@pytest.mark.parametrize("day", [0, 1])
+def test_switch_from_monday_preserves_reservations_and_recounts_once(network, tmp_path, monkeypatch, shared, phase, day):
+    sunday = datetime.datetime(2026, 12, 13, tzinfo=payg_budget.JST)
+    previous = sunday - datetime.timedelta(days=7)
+    monday = previous + datetime.timedelta(days=1)
+    start = sunday - datetime.timedelta(minutes=1)
+    now = sunday + datetime.timedelta(days=day, hours=1)
+    real = payg_budget.week_start_jst
+    monkeypatch.setattr(payg_budget, "week_start_jst", lambda _now=None: real(now))
+    network.spending["b"] = payg_spending.Spending(tmp_path / "b", "b", clock=lambda: now)
+    if not shared:
+        network.hosts["b"] = []
+    network.used = {"a": 0, "b": 0}
+    turn = network.launch("b", "old")
+    for host in ("a", "b") if shared else ("b",):
+        with usage_observation.allocation_database(tmp_path / host, write=True) as db:
+            assert db is not None
+            state = json.loads(db.execute("SELECT state FROM wallet_entry WHERE request=?", (turn.request,)).fetchone()[0])
+            state["receipt"]["week"] = monday.date().isoformat()
+            if phase != "reserved":
+                state["report"] = {"phase": phase, "charges": [{"week": monday.date().isoformat(), "amount": 5_000_000}]}
+            db.execute(
+                "UPDATE wallet_entry SET state=?, active=?, last_charge_week=? WHERE request=?",
+                (
+                    json.dumps(state),
+                    phase != "finished",
+                    monday.date().isoformat() if phase != "reserved" else "",
+                    turn.request,
+                ),
+            )
+            if host == "b":
+                db.execute("UPDATE payg_turn SET started_at=?", (start.timestamp(),))
+                if phase == "finished":
+                    db.execute("UPDATE payg_turn SET ended_at=?, outcome='finished', actual=5000000", (now.timestamp(),))
+    issuer = "a" if shared else "b"
+    network.budget = {"a": 7, "b": 7}
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: None)
+    with pytest.raises(payg_spending.Refused):
+        network.launch(issuer, "missing")
+    if phase != "finished":
+        network.spending["b"].end(turn, "finished")
+
+    def split(engine, session, begin, end, **_kwargs):
+        if session == "fits":
+            return None
+        assert (engine, session, begin, end) == ("claude", "old", start, now)
+        return {previous.date(): 3, sunday.date(): 2}
+
+    monkeypatch.setattr(payg_budget, "session_charges_usd", split)
+    network.budget = {"a": 6, "b": 6}
+    with pytest.raises(payg_spending.Refused):
+        network.launch(issuer, "over")
+    network.budget = {"a": 7, "b": 7}
+    network.launch(issuer, "fits")
+    assert network.spending["b"].reserved_usd("claude", "team") == (0 if shared else 5)
+    with pytest.raises(payg_spending.Refused):
+        network.launch(issuer, "extra")
+
+
+def test_monday_peer_cannot_join_until_weeks_match(network, monkeypatch):
+    snapshot = network.snapshot
+
+    def mismatched(host, **kwargs):
+        data, runner = snapshot(host, **kwargs)
+        data["payg_budget"]["claude"]["week_start"] = (payg_budget.week_start_jst() + datetime.timedelta(days=1)).isoformat()
+        return data, runner
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", mismatched)
+    with pytest.raises(payg_spending.Refused):
+        network.launch("b", "old-week")
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    network.launch("b", "current-week")

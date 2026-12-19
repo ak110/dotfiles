@@ -19,6 +19,7 @@ import sys
 from collections.abc import Iterable
 from typing import NamedTuple
 
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 from pytools._internal.common import format_cli_error
@@ -57,7 +58,7 @@ def _selected_paths(root: pathlib.Path, directory: pathlib.Path, files: list[pat
 
 def _integration_changes(root: pathlib.Path, base: str) -> set[str] | None:
     if not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", base):
-        raise ValueError("統合先の基点に完全なcommit OIDを指定する")
+        raise ValueError(Check.MISTAKE.explain("統合先の基点に完全なcommit OIDを指定する"))
     diff = _git(root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", f"{base}^{{commit}}", "--")
     changed = set(map(os.fsdecode, diff.split(b"\0")[:-1]))
     return None if any(_affects_all_paths(path) for path in changed) else changed
@@ -272,6 +273,8 @@ def check_repository(
         return 2
     for diagnostic in diagnostics:
         print(diagnostic)
+    if diagnostics:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if diagnostics else 0
 
 

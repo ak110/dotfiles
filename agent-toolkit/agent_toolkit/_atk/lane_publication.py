@@ -15,18 +15,22 @@ import re
 import subprocess
 import sys
 from collections.abc import Sequence
-from typing import Any
+from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_deferred, lane_records
 from agent_toolkit._atk.outcome import report_failure
 from agent_toolkit._atk.wi import entries, partial_record
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
 
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+type Settlement = Literal["adopted", "rejected", "observation", "partial"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -39,15 +43,17 @@ class TrailerWi:
     name: str
     commits: frozenset[str]
     state: str | None
-    settlement: str | None
+    settlement: Settlement | None
 
     def describe(self) -> str:
         return f"{self.name}（状態 {self.state or '原本なし'}）: {', '.join(sorted(self.commits))}"
 
 
-def _settlement(work: pathlib.Path, commits: frozenset[str], state: str, text: str) -> str | None:
-    if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
-        return state
+def _settlement(work: pathlib.Path, commits: frozenset[str], state: str, text: str) -> Settlement | None:
+    if state == WI_STATE_ADOPTED:
+        return WI_STATE_ADOPTED
+    if state == WI_STATE_REJECTED:
+        return WI_STATE_REJECTED
     if lane_deferred.observation_only(text):
         return "observation"
     if heads := partial_record.heads(text):
@@ -76,7 +82,7 @@ def _check_origin(work: pathlib.Path, repository: str, branch: str) -> str:
     fetch = lane_records.git(work, "remote", "get-url", "--all", "origin").splitlines()
     push = lane_records.git(work, "remote", "get-url", "--push", "--all", "origin").splitlines()
     if not fetch or not push or {git_remote.normalize_remote_url(url) for url in (*fetch, *push)} != {repository}:
-        raise ValueError("originの取得先と送信先が同じ公開先ではないため、取得済み追跡refを使えない")
+        raise ValueError(Check.AUTHORITY.explain("originの取得先と送信先が同じ公開先ではないため、取得済み追跡refを使えない"))
     ref = f"refs/heads/{branch}"
     tracking = f"refs/remotes/origin/{branch}"
     source_refs: set[str] = set()
@@ -94,7 +100,7 @@ def _check_origin(work: pathlib.Path, repository: str, branch: str) -> str:
                 match = tracking[len(prefix) : len(tracking) - len(suffix)]
                 source_refs.add(source.replace("*", match))
     if excluded or source_refs != {ref}:
-        raise ValueError("originの同名branchを取得する追跡refとして確認できない")
+        raise ValueError(Check.AUTHORITY.explain("originの同名branchを取得する追跡refとして確認できない"))
     return tracking
 
 
@@ -110,27 +116,31 @@ def _destination(work: pathlib.Path, args: argparse.Namespace, ref: str, trackin
     """
     destination = f"refs/heads/{args.destination}"
     if destination == ref:
-        raise ValueError("--destinationは統合先と異なるbranchを指定する。同じbranchへ送る時は--destinationを省く")
+        raise ValueError(
+            Check.MISTAKE.explain("--destinationは統合先と異なるbranchを指定する。同じbranchへ送る時は--destinationを省く")
+        )
     expected = None if args.destination_absent else args.destination_head
     if expected is not None and not _OID.fullmatch(expected):
-        raise ValueError("--destination-headは送信先の先端の完全OIDを指定する")
+        raise ValueError(Check.MISTAKE.explain("--destination-headは送信先の先端の完全OIDを指定する"))
     observed = _observe(work, destination)
     if observed != expected:
         raise ValueError(
-            f"送信先{destination}の照会結果が指定した観測と一致しない"
-            f"（照会: {observed or '不存在'}、指定: {expected or '不存在'}）"
+            Check.AUTHORITY.explain(
+                f"送信先{destination}の照会結果が指定した観測と一致しない"
+                f"（照会: {observed or '不存在'}、指定: {expected or '不存在'}）"
+            )
         )
     if not _OID.fullmatch(args.base):
-        raise ValueError("基点は完全OIDで指定する")
+        raise ValueError(Check.MISTAKE.explain("基点は完全OIDで指定する"))
     if observed is not None:
         if args.base != observed:
-            raise ValueError("既存の送信先では、照会した先端を基点に指定する")
+            raise ValueError(Check.AUTHORITY.explain("既存の送信先では、照会した先端を基点に指定する"))
         return destination, observed
     if lane_records.git(work, "rev-parse", "--verify", tracking) != args.base:
-        raise ValueError("新規の送信先では、統合先の取得済み追跡refの先端を基点に指定する")
+        raise ValueError(Check.AUTHORITY.explain("新規の送信先では、統合先の取得済み追跡refの先端を基点に指定する"))
     published = _observe(work, ref)
     if published is None or not lane_records.is_ancestor(work, args.base, published):
-        raise ValueError(f"新規の送信先の基点が実リポジトリの{ref}に含まれることを確認できない")
+        raise ValueError(Check.AUTHORITY.explain(f"新規の送信先の基点が実リポジトリの{ref}に含まれることを確認できない"))
     return destination, None
 
 
@@ -142,7 +152,23 @@ def published_head(work: pathlib.Path, branch: str) -> str | None:
     return (result.stdout.decode("utf-8").strip() or None) if result.returncode == 0 else None
 
 
-def check(args: argparse.Namespace) -> dict[str, Any]:
+class PublicationWi(TypedDict):
+    name: str
+    settlement: Settlement | None
+
+
+class Publication(TypedDict):
+    repository: str
+    ref: str
+    integration_ref: NotRequired[str]
+    destination_observed: NotRequired[str | None]
+    base: str
+    candidate: str
+    wis: list[PublicationWi]
+    commits_without_wi: int
+
+
+def check(args: argparse.Namespace) -> Publication:
     work = args.work_dir.resolve(strict=True)
     tracking = _check_origin(work, args.repository, args.branch)
     ref = f"refs/heads/{args.branch}"
@@ -156,21 +182,27 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
 
     observed_tips = tips()
     if observed_tips[0] != ref:
-        raise ValueError(f"公開先branchの作業ツリーを指定する: {ref}")
+        raise ValueError(Check.AUTHORITY.explain(f"公開先branchの作業ツリーを指定する: {ref}"))
     if observed_tips[1] != args.candidate:
-        raise ValueError(f"公開先branchの先端（{observed_tips[1]}）が検収候補（{args.candidate}）と一致しない")
+        raise ValueError(
+            Check.AUTHORITY.explain(f"公開先branchの先端（{observed_tips[1]}）が検収候補（{args.candidate}）と一致しない")
+        )
     sent_ref, observed = ref, None
     if args.destination is not None:
         sent_ref, observed = _destination(work, args, ref, tracking)
     elif observed_tips[2] != args.base:
-        raise ValueError(f"公開先の基点（{args.base}）が取得済み追跡ref（{observed_tips[2]}）と一致しない")
+        raise ValueError(
+            Check.AUTHORITY.explain(f"公開先の基点（{args.base}）が取得済み追跡ref（{observed_tips[2]}）と一致しない")
+        )
     if args.base == args.candidate or not lane_records.is_ancestor(work, args.base, args.candidate):
-        raise ValueError("候補は公開先の基点から進んだ統合結果ではない")
+        raise ValueError(Check.AUTHORITY.explain("候補は公開先の基点から進んだ統合結果ではない"))
 
     wis = trailer_wis(work, args.base, args.candidate)
     if unsettled := [wi for wi in wis if wi.settlement is None]:
         raise ActionableError(
-            "処置を終えていないWIのcommitが公開範囲にある:\n" + "\n".join(f"- {wi.describe()}" for wi in unsettled),
+            Check.MISTAKE.explain(
+                "処置を終えていないWIのcommitが公開範囲にある:\n" + "\n".join(f"- {wi.describe()}" for wi in unsettled)
+            ),
             next_action=(
                 "終えるWIは、そのレーンを`atk lane integrate`で最終化するか、`atk wi adopt`などで処置する。"
                 "途中成果として送って処理を続けるWIは、次の本文を`atk wi edit <WI> --append --body-file <原稿>`で保存する。"
@@ -181,7 +213,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         )
     outgoing = lane_records.git(work, "rev-list", "--no-merges", f"{args.base}..{args.candidate}").splitlines()
     if tips() != observed_tips or (args.destination is not None and _observe(work, sent_ref) != observed):
-        raise ValueError("照合中に公開先・候補・追跡refの先端が変わった")
+        raise ValueError(Check.AUTHORITY.explain("照合中に公開先・候補・追跡refの先端が変わった"))
     return {
         "repository": args.repository,
         "ref": sent_ref,
@@ -191,6 +223,13 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         "wis": [{"name": wi.name, "settlement": wi.settlement} for wi in wis],
         "commits_without_wi": len(set(outgoing).difference(*(wi.commits for wi in wis))),
     }
+
+
+def _branch_name(value: str) -> str:
+    name = value.removeprefix("refs/heads/")
+    if not name:
+        raise argparse.ArgumentTypeError(Check.MISTAKE.explain("ブランチ名を指定してください"))
+    return name
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -203,10 +242,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="公開先branchの作業ツリー。サブモジュールでは作業ツリーとGitディレクトリのどちらも指定できる。",
     )
     parser.add_argument("--repository", required=True, help="認可を確認した公開先リポジトリの正規化済み識別子")
-    parser.add_argument("--branch", required=True, help="今回の公開先branch")
+    parser.add_argument("--branch", required=True, type=_branch_name, help="統合先の短縮名またはrefs/heads/から始まる完全名")
     parser.add_argument(
         "--destination",
-        help="統合先（--branch）と異なる同じリポジトリのbranchへ送る時の送信先branch。"
+        type=_branch_name,
+        help="同じリポジトリで統合先と異なる送信先の短縮名またはrefs/heads/から始まる完全名。"
         "省くと--branchへ送る。指定時は--destination-headか--destination-absentで送信直前に観測した状態を渡す",
     )
     observed = parser.add_mutually_exclusive_group()
@@ -229,9 +269,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def parse_arguments(parser: argparse.ArgumentParser, argv: Sequence[str] | None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.destination is not None and args.destination_head is None and not args.destination_absent:
-        parser.error("--destinationには--destination-headか--destination-absentを指定する")
+        parser.error(Check.MISTAKE.explain("--destinationには--destination-headか--destination-absentを指定する"))
     if args.destination is None and (args.destination_head is not None or args.destination_absent):
-        parser.error("--destination-head・--destination-absentは--destinationと指定する")
+        parser.error(Check.MISTAKE.explain("--destination-head・--destination-absentは--destinationと指定する"))
     return args
 
 

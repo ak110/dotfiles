@@ -10,6 +10,7 @@ import typing
 import quart
 
 from agent_toolkit._atk import glatasks
+from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, safe_base_path
 
 CALLBACK_PATH = "/api/glatasks/oauth/callback"
@@ -41,8 +42,8 @@ def register(app: quart.Quart) -> None:
 
     @app.get("/api/glatasks/status")
     async def glatasks_status() -> quart.Response:
-        url, list_name = await asyncio.to_thread(glatasks.configured_settings)
-        status = await asyncio.to_thread(glatasks.auth_status, url)
+        url, list_name = await read_thread.run(glatasks.configured_settings)
+        status = await read_thread.run(glatasks.auth_status, url)
         return json_no_store({"url": url, "list_name": list_name, **status})
 
     @app.post("/api/glatasks/oauth/start")
@@ -51,7 +52,7 @@ def register(app: quart.Quart) -> None:
             return {"error": "別のサイトから開始できません"}, 403
         data = await quart.request.get_json(silent=True)
         requested_url = data.get("url") if isinstance(data, dict) and isinstance(data.get("url"), str) else None
-        raw_url = requested_url if requested_url else (await asyncio.to_thread(glatasks.configured_settings))[0]
+        raw_url = requested_url if requested_url else (await read_thread.run(glatasks.configured_settings))[0]
         try:
             url = glatasks.validate_http_url(raw_url, label="GLATasksのURL")
         except glatasks.GlatasksConfigError as error:

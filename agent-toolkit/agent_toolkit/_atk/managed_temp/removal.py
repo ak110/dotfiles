@@ -10,6 +10,7 @@ import typing
 from agent_toolkit._atk.managed_temp import paths, permissions
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import plugin_root_leases
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger(__name__)
 PLUGIN_ROOT_PREFIX = "agents-server-plugin-root"
@@ -24,7 +25,8 @@ def validate_managed_temp(path_arg: pathlib.Path | str) -> pathlib.Path:
         raise ManagedTempError(f"管理対象を検証できない: {path}: {error}") from error
     if not stat.S_ISDIR(metadata.st_mode):
         raise ManagedTempError(
-            f"管理対象が通常ディレクトリではない: {path}", next_action=ManagedTempError.PERMISSION_NEXT_ACTION
+            Check.OWNER.explain(f"管理対象が通常ディレクトリではない: {path}"),
+            next_action=ManagedTempError.PERMISSION_NEXT_ACTION,
         )
     return path
 
@@ -87,7 +89,7 @@ def remove_tree(path: pathlib.Path) -> None:
     if area.name.startswith(PLUGIN_ROOT_PREFIX):
         with plugin_root_leases.plugin_root_lock(area, blocking=False):
             if plugin_root_leases.plugin_root_in_use(area):
-                raise ManagedTempError(f"使用中または使用状態を確認できない配布物のため回収しない: {area}")
+                raise ManagedTempError(Check.OWNER.explain(f"使用中または使用状態を確認できない配布物のため回収しない: {area}"))
             _remove_tree(path)
         return
     _remove_tree(path)
@@ -119,7 +121,9 @@ def cleanup_managed_temp(path_arg: pathlib.Path | str) -> None:
     area = top_level_area(path)
     if plugin_root_in_use(area):
         raise ManagedTempError(
-            f"使用中または使用状態を確認できない配布物のため回収しない: {area}。{plugin_root_leases.usage_details()}",
+            Check.OWNER.explain(
+                f"使用中または使用状態を確認できない配布物のため回収しない: {area}。{plugin_root_leases.usage_details()}"
+            ),
             next_action="利用プロセスの終了後に再実行する。期限後の自動掃引でも再判定する",
         )
     try:

@@ -19,9 +19,10 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 from agent_toolkit._common import model_pricing, payg_budget, payg_wallet, session_registry, state_paths, usage_observation
+from agent_toolkit._common.rejection import Check
 
 MICRO_USD = 1_000_000
 HISTORY_SAMPLES = 10
@@ -113,6 +114,11 @@ def topology(engine: str, account: str, host: str) -> payg_wallet.Topology:
     )
 
 
+class _Homes(TypedDict):
+    claude_home: Path | None
+    codex_home: Path | None
+
+
 class Spending:
     def __init__(
         self,
@@ -127,7 +133,7 @@ class Spending:
         self._fixed_root = root
         self._host = socket.gethostname() if host is None else host
         self._clock = clock or (lambda: datetime.datetime.now(datetime.UTC))
-        self._homes = {"claude_home": claude_home, "codex_home": codex_home}
+        self._homes: _Homes = {"claude_home": claude_home, "codex_home": codex_home}
         self._state_root = state_root
 
     @property
@@ -150,18 +156,19 @@ class Spending:
     def estimate_usd(self, engine: str, model: str | None, role: str) -> float | None:
         """直近の同じ製品・モデル・工程の実績の最大値か、単価と想定量から見込み額を返す。
 
-        出せなければNoneを返す。
+        オーケストレーターの取り置き（モデル指定なし）は委譲先のモデルによらずオーケストレーターの履歴を使う。出せなければNoneを返す。
         pyfltr: allow-comment
         """
+        all_models = model is None and role == "orchestrate" and engine == "claude"
         samples: list[int] = []
         with usage_observation.allocation_database(self._root, write=False) as db:
             if db is not None and db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
                 samples = [
                     row[0]
                     for row in db.execute(
-                        "SELECT actual FROM payg_turn WHERE engine=? AND model=? AND role=? AND actual>=0"
+                        "SELECT actual FROM payg_turn WHERE engine=? AND (model=? OR ?) AND role=? AND actual>=0"
                         " AND (outcome IS NULL OR outcome<>'failed') ORDER BY ended_at DESC LIMIT ?",
-                        (engine, model or "", role, HISTORY_SAMPLES),
+                        (engine, model or "", all_models, role, HISTORY_SAMPLES),
                     )
                 ]
         if len(samples) >= MIN_HISTORY_SAMPLES:
@@ -221,18 +228,27 @@ class Spending:
         engine = status.engine
         self.settle()
         if status.requires_shared_authority and (not status.wallet_protocol or reserve_shared is None):
-            raise Refused(f"{engine}の共有財布の代表・構成世代を相互確認できない")
+            raise Refused(Check.AUTHORITY.explain(f"{engine}の共有財布の代表・構成世代を相互確認できない"))
         if not status.allowed:
-            raise Refused(f"{engine}の週予算が無効か上限に達している")
+            raise Refused(Check.AUTHORITY.explain(f"{engine}の週予算が無効か上限に達している"))
         estimate = self.estimate_usd(engine, model, role)
         if estimate is None and status.unlimited:
             estimate = _assumed_price(engine, None)
         if estimate is None:
-            raise Refused(f"{engine}の{model or '既定のモデル'}（{role}）の見込み額を実績からも単価からも出せない")
+            raise Refused(
+                Check.AUTHORITY.explain(
+                    f"{engine}の{model or '既定のモデル'}（{role}）の見込み額を実績からも単価からも出せない"
+                )
+            )
+        reserve = 0.0
+        if engine == "claude" and role == "delegate" and not status.unlimited and status.budget_usd is not None:
+            reserve = self.estimate_usd("claude", None, "orchestrate")
+            if reserve is None:
+                raise Refused(Check.AUTHORITY.explain("Claudeのオーケストレーターの取り置き額を見積もれない"))
         wallet_topology = topology(engine, status.account, self._host)
         ledger = self._ledger()
         if not ledger.register(wallet_topology, approved=True):
-            raise Refused(f"{engine}の財布をこの端末で管理できない")
+            raise Refused(Check.AUTHORITY.explain(f"{engine}の財布をこの端末で管理できない"))
         now = self._clock()
         week = payg_budget.week_start_jst(now)
         with self._write() as db:
@@ -243,7 +259,7 @@ class Spending:
                 "SELECT request, attempt FROM payg_turn WHERE engine=? AND launch=? AND turn=? ORDER BY attempt DESC LIMIT 1",
                 (engine, launch, turn),
             ).fetchone()
-        self._refresh_running(wallet_topology, now)
+        self._refresh_charges(wallet_topology, now)
         attempt = 1
         if latest is not None:
             active = {receipt.request.key for receipt in ledger.unsettled(wallet_topology) or ()}
@@ -253,7 +269,7 @@ class Spending:
             session=launch,
             turn=f"{turn}#{attempt}",
             estimate=_micro(estimate),
-            margin=_micro(status.margin_usd),
+            margin=_micro(status.margin_usd) + _micro(reserve),
         )
         if status.requires_shared_authority:
             assert reserve_shared is not None
@@ -285,7 +301,7 @@ class Spending:
             )
             policy = ledger.current_policy(wallet_topology, week.date())
             if policy is None or now.timestamp() >= policy.valid_until:
-                raise Refused(f"{engine}の今週の確定額を記録できない")
+                raise Refused(Check.AUTHORITY.explain(f"{engine}の今週の確定額を記録できない"))
             receipt = ledger.reserve(
                 wallet_topology,
                 request,
@@ -295,7 +311,7 @@ class Spending:
                 observed=_micro(status.used_usd),
             )
         if receipt is None:
-            raise Refused(self._refusal(status, wallet_topology, week, estimate))
+            raise Refused(Check.AUTHORITY.explain(self._refusal(status, wallet_topology, week, estimate, reserve)))
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
@@ -323,6 +339,7 @@ class Spending:
         wallet_topology: payg_wallet.Topology,
         week: datetime.datetime,
         estimate: float,
+        reserve: float,
     ) -> str:
         """週予算で拒否した理由を、判定に使った内訳とともに返す。 pyfltr: allow-comment"""
         ledger = self._ledger()
@@ -330,10 +347,11 @@ class Spending:
         policy = ledger.current_policy(wallet_topology, week.date())
         confirmed = (policy.other_confirmed or 0) if policy is not None else 0
         budget = "無制限" if status.unlimited or status.budget_usd is None else f"${status.budget_usd:.2f}"
+        reserved = f"オーケストレーターの取り置き${reserve:.2f}、" if reserve else ""
         return (
-            f"{status.engine}の実績・未計上の見込み・今回の見込みと反映遅れの余裕の合計が週予算を超える"
+            f"{status.engine}の実績・未計上の見込み・今回の見込みと余裕の合計が週予算を超える"
             f"（確定額${(confirmed + posted) / MICRO_USD:.2f}、仮計上${unposted / MICRO_USD:.2f}、"
-            f"今回の見込み${estimate:.2f}、余裕${status.margin_usd:.2f}、週予算{budget}）"
+            f"今回の見込み${estimate:.2f}、反映遅れの余裕${status.margin_usd:.2f}、{reserved}週予算{budget}）"
         )
 
     def bind(self, turn: Turn, session_id: str) -> None:
@@ -353,28 +371,39 @@ class Spending:
                 (self._clock().timestamp(), outcome, session_id, turn.request),
             )
 
-    def _refresh_running(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> None:
+    def _refresh_charges(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> None:
         ledger = self._ledger()
-        active = {r.request.key: r for r in ledger.unsettled(wallet_topology) or ()}
-        if not active:
+        receipts = ledger.legacy_finished(wallet_topology, payg_budget.week_start_jst(now).date())
+        active = ledger.unsettled(wallet_topology) or frozenset()
+        if not (receipts or active):
             return
         wallet = wallet_topology.wallet
         with usage_observation.allocation_database(self._root, write=False) as db:
             assert db is not None
-            running = db.execute(
-                "SELECT request, session_id, started_at FROM payg_turn WHERE engine=? AND account=?"
-                " AND ended_at IS NULL AND session_id IS NOT NULL",
-                (wallet.engine, wallet.account),
-            ).fetchall()
-        for request, session_id, started_at in running:
-            if request not in active or started_at >= now.timestamp():
-                continue
-            charges = payg_budget.session_charges_usd(
-                wallet.engine, session_id, datetime.datetime.fromtimestamp(started_at, datetime.UTC), now, **self._homes
+            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
+                return
+            query = (
+                "SELECT session_id, started_at, COALESCE(settled_until, ended_at), actual FROM payg_turn WHERE request=?"
+                if _has_settled_until(db)
+                else "SELECT session_id, started_at, ended_at, actual FROM payg_turn WHERE request=?"
             )
+            turns = [
+                (receipt, row) for receipt in receipts | active if (row := db.execute(query, (receipt.request.key,)).fetchone())
+            ]
+        for receipt, (session_id, started_at, ended_at, actual) in turns:
+            if receipt in active:
+                if ended_at is not None or started_at >= now.timestamp():
+                    continue
+                ended_at = now.timestamp()
+            elif ended_at is None or actual is None:
+                continue
+            started = datetime.datetime.fromtimestamp(started_at, datetime.UTC)
+            charges = self._charges(wallet.engine, session_id, started, ended_at)
             if charges:
                 items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
-                ledger.report(wallet_topology, active[request], payg_wallet.Report(phase="running", charges=items))
+                if actual is None or sum(item.amount for item in items) >= actual:
+                    phase = "running" if receipt in active else "finished"
+                    ledger.report(wallet_topology, receipt, payg_wallet.Report(phase=phase, charges=items))
 
     def _completion(self, session_id: str, engine: str, turn: str, started_at: float) -> float | None:
         try:
@@ -482,7 +511,7 @@ class Spending:
         self.settle()
         local = topology(status.engine, status.account, self._host)
         now = self._clock()
-        self._refresh_running(local, now)
+        self._refresh_charges(local, now)
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
@@ -514,7 +543,7 @@ class Spending:
         if not status.allowed or status.unlimited or status.budget_usd is None:
             return status
         wallet = topology(status.engine, status.account, self._host)
-        self._refresh_running(wallet, self._clock())
+        self._refresh_charges(wallet, self._clock())
         ledger = self._ledger()
         week = status.week_start.date()
         posted, unposted = ledger.totals(wallet, week)

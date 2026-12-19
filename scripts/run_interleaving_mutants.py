@@ -22,6 +22,7 @@ import sys
 import time
 
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing.interleaving_mutants import APPLIED, MissingTarget
 from pyfltr.command import execution_slot
 
@@ -112,11 +113,35 @@ MUTANTS = (
         (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
     ),
     Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "unlocked-periodic-tracking",
+        "共有cloneの操作はロックの内側",
+        ("test_every_interleaving_keeps_sync_contract[periodic-external]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
         f"{_ATK}/loop/message_box_interleaving_test.py",
         "AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT",
         "last-mark-wins",
         "回届いた（1回だけ届くべき）",
-        ("test_every_interleaving_delivers_each_message_once[tell-two-supervisors]",),
+        ("test_every_interleaving_delivers_each_message_to_its_places[tell-two-supervisors]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/loop/message_box_interleaving_test.py",
+        "AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT",
+        "kept-to-one-place",
+        "の契約に残る指示が[]",
+        ("test_every_interleaving_delivers_each_message_to_its_places[keep-two-supervisors]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/loop/message_box_interleaving_test.py",
+        "AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT",
+        "follower-by-own-mark",
+        "取り消しの知らせが、伝言を受け取った場所だけへ1回届いていない",
+        ("test_every_interleaving_delivers_each_message_to_its_places[release-two-supervisors]",),
         (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
     ),
     Mutant(
@@ -153,6 +178,13 @@ MUTANTS = (
         "stage-candidate-return-ignored",
         "性質12: 他エンジンの候補が復帰しても起動を試さなかった",
         ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "wake-timeout-ignored",
+        "性質14: 起こしの失敗が期限で交代に至らない",
+        ("test_wake_deadline",),
     ),
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
@@ -215,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     names = parser.parse_args(argv).names
     unknown = sorted(set(names) - {mutant.name for mutant in MUTANTS})
     if unknown:
-        parser.error(f"定義されていない変異: {', '.join(unknown)}")
+        parser.error(Check.MISTAKE.explain(f"定義されていない変異: {', '.join(unknown)}"))
     selected = [mutant for mutant in MUTANTS if not names or mutant.name in names]
     with execution_slot.hold(label="interleaving-mutants", on_wait=_notify_slot_wait):
         return _check_mutants(selected)
@@ -257,6 +289,8 @@ def _check_mutants(selected: list[Mutant]) -> int:
         print("次の操作: 未検出の検査と変異を、対応するスキルの「検査が働く証拠」と「追従」に従って直す。", flush=True)
     if inconclusive:
         print("次の操作: 判定不能の理由と検査の出力を確認し、実行を妨げた原因を直して該当の変異を再検査する。", flush=True)
+    if missed or inconclusive:
+        print(Check.MISTAKE, file=sys.stderr)
     return int(bool(missed or inconclusive))
 
 

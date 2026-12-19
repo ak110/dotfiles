@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi import layout as _wi_entry_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import atomic_file, delegated_session, wi_layout
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import structure as _plan_structure
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 
@@ -250,9 +251,10 @@ def integration_command(
         descendant_slot=is_verification and not require_slot and not run_command.is_git_diff_check(argv),
         extra_env=environment,
     )
+    result = dict(observed)
     if narrow_from is not None:
-        observed["narrowed_from"] = narrow_from
-    observed = _lane_records.persist_observed(record, key, observed)
+        result["narrowed_from"] = narrow_from
+    observed = _lane_records.persist_observed(record, key, result)
     if code == 0 and (transition := _finalization_transition(key, argv)) is not None:
         observed["wi_transition"] = transition
     state.setdefault("results", {})[key] = observed
@@ -335,8 +337,10 @@ def prior_finalization(
                 or transition not in _prior_wi_transitions(prior, name)
             ):
                 raise ValueError(
-                    f"統合の{key}: 現在の状態（{current}）が前回の採否と異なるか、同じレーンが済ませた操作と確認できない。"
-                    "採否を確認し、今回処置しないWIはcommands: []とする"
+                    Check.DATA.explain(
+                        f"統合の{key}: 現在の状態（{current}）が前回の採否と異なるか、同じレーンが済ませた操作と確認できない。"
+                        "採否を確認し、今回処置しないWIはcommands: []とする"
+                    )
                 )
             wis[key] = transition
     return plans, wis
@@ -432,7 +436,7 @@ def _same_conditions(previous: str, environment: dict[str, str] | None) -> bool:
     if not isinstance(observed, dict) or not isinstance(observed.get("environment"), dict):
         return False
 
-    def without_handoff(conditions: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    def without_handoff(conditions: typing.Mapping[str, typing.Any]) -> dict[str, typing.Any]:
         variables = {name: value for name, value in conditions["environment"].items() if name != PREVIOUS_RECORD_ENV}
         return {**conditions, "environment": variables}
 
@@ -447,12 +451,12 @@ def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[t
         project = tomllib.loads(_lane_records.git(cwd, "show", f"{commit}:pyproject.toml"))
         policy = project.get("tool", {}).get("agent-toolkit", {}).get("lane-integration", {})
         if not isinstance(policy, dict) or set(policy) - {"verification"}:
-            raise ValueError("[tool.agent-toolkit.lane-integration]にはverificationのargvを指定する")
+            raise ValueError(Check.MISTAKE.explain("[tool.agent-toolkit.lane-integration]にはverificationのargvを指定する"))
         if "verification" not in policy:
             continue
         argv = policy["verification"]
         if not isinstance(argv, list) or not argv or not all(isinstance(value, str) and value for value in argv):
-            raise ValueError("lane-integration.verificationは空でない文字列のargv配列で指定する")
+            raise ValueError(Check.MISTAKE.explain("lane-integration.verificationは空でない文字列のargv配列で指定する"))
         slot_option = "--verification-manages-slot"
         key = tuple(value for value in argv if value != slot_option)
         commands[key] = ([*argv, base], slot_option not in argv)

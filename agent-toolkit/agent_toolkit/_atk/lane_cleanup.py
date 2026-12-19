@@ -23,6 +23,7 @@ from agent_toolkit._atk.lane_worktree_cleanup import _projection_fingerprints as
 from agent_toolkit._atk.lane_worktree_cleanup import projection_manifest as projection_manifest
 from agent_toolkit._atk.loop import retired_lane_metrics
 from agent_toolkit._common import worktree_hooks
+from agent_toolkit._common.rejection import Check
 
 
 def retained_resource(path: pathlib.Path, error: BaseException) -> dict[str, str]:
@@ -34,7 +35,7 @@ def retained_resource(path: pathlib.Path, error: BaseException) -> dict[str, str
 
 def _cleanup_state(record: dict[str, typing.Any], repo: pathlib.Path) -> _lane_records.ResourceState:
     if _lane_records.cleanup_repository(record) != repo:
-        raise ValueError("回収直前にGitの照会先が変わった。同じ回収操作を再実行する")
+        raise ValueError(Check.DATA.explain("回収直前にGitの照会先が変わった。同じ回収操作を再実行する"))
     return _lane_records.resource_state(record, lookup=repo)
 
 
@@ -49,8 +50,10 @@ def _record_discarded_head(
         _lane_records.save(path, record)
     elif saved != head:
         raise ValueError(
-            f"不要と確定した後にbranchの先端が変わった（{saved}→{head}）。"
-            "別の用途の成果か確かめ、不要ならそのbranchを消してから同じlane deleteを再実行する"
+            Check.DATA.explain(
+                f"不要と確定した後にbranchの先端が変わった（{saved}→{head}）。"
+                "別の用途の成果か確かめ、不要ならそのbranchを消してから同じlane deleteを再実行する"
+            )
         )
 
 
@@ -127,7 +130,7 @@ def cleanup(
                 try:
                     record = json.loads(path.read_text(encoding="utf-8"))
                     if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
-                        raise ValueError("所有登録に有効なlaneが無い")
+                        raise ValueError(Check.OWNER.explain("所有登録に有効なlaneが無い"))
                 except (OSError, ValueError) as parse_error:
                     if force and target is not None:
                         _lane_records.retire_record(path, lock)
@@ -145,7 +148,7 @@ def cleanup(
                             f"ファイル名と割当識別子が不一致の所有登録（{path}）をworktree・branchに触れず解放した"
                         )
                         continue
-                    raise ValueError("登録のファイル名と割当識別子が異なる")
+                    raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
                 repo = _lane_records.cleanup_repository(record)
                 state = _lane_records.resource_state(record, lookup=repo)
                 data = judge(record, repo, state, record_path=path)
@@ -228,17 +231,17 @@ def _remove(
         and repo != pathlib.Path(record["repo"])
         and any(entry["lane"] == record["lane"] for entry in result["missing"])
     ):
-        raise ValueError("回収直前にレーンの実体が見つかった。同じ回収操作を再実行する")
+        raise ValueError(Check.DATA.explain("回収直前にレーンの実体が見つかった。同じ回収操作を再実行する"))
 
     def judged() -> lane_worktree_cleanup.WorktreeData:
         data = judge(record, repo, state, record_path=path)
         if reason := data.reason:
-            raise ValueError(reason)
+            raise ValueError(Check.DATA.explain(reason))
         return data
 
     data = judged()
     if _cleanup_state(record, repo) != state:
-        raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
+        raise ValueError(Check.DATA.explain("回収直前にレーン資源が変わった。同じ回収操作を再実行する"))
     if data.detached:
         _detach(path, record, lock, result, repo, metrics=metrics, discard=discard, force=force)
         return
@@ -252,7 +255,7 @@ def _remove(
             state = _cleanup_state(record, repo)
             data = judged()
     if _cleanup_state(record, repo) != state:
-        raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
+        raise ValueError(Check.DATA.explain("回収直前にレーン資源が変わった。同じ回収操作を再実行する"))
     if (
         state.worktree_registered
         and record.get("project_hook")
@@ -281,10 +284,10 @@ def _remove(
         result.setdefault("kept_branches", []).append({"lane": record["lane"], **kept})
     remaining = _cleanup_state(record, repo)
     if "early_removed_head" in record and (remaining.worktree_registered or remaining.worktree_path):
-        raise ValueError("早期回収の途中で作業ツリーが再出現した")
+        raise ValueError(Check.DATA.explain("早期回収の途中で作業ツリーが再出現した"))
     if remaining.branch:
         if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
-            raise ValueError("登録の統合先branchを確認できない")
+            raise ValueError(Check.DATA.explain("登録の統合先branchを確認できない"))
         if discard:
             # 不要と確定したときの先端のままのときだけ消し、別用途へ進んだbranchは保持する。  # pyfltr: allow-comment
             _record_discarded_head(path, record, repo, force=force)
@@ -294,9 +297,9 @@ def _remove(
             result.setdefault("proofs", {})[record["lane"]] = proof
             head = proof["head"]
             if "early_removed_head" in record and record["early_removed_head"] != head:
-                raise ValueError("早期回収の途中でbranchの先端が変わった")
+                raise ValueError(Check.DATA.explain("早期回収の途中でbranchの先端が変わった"))
         if record["branch"] in _lane_records.worktrees(repo).values():
-            raise ValueError(lane_worktree_cleanup.CHECKED_OUT_REASON)
+            raise ValueError(Check.DATA.explain(lane_worktree_cleanup.CHECKED_OUT_REASON))
         _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", head)
         if "early_removed_head" in record:
             record["early_removed_head"] = None
@@ -410,34 +413,34 @@ def _orphan_cleanup_input(
     if worktree is not None:
         trees = _lane_records.worktrees(repo)
         if trees.get(str(worktree)) != (branch or ""):
-            raise ValueError("worktreeの登録が回収候補と異なる")
+            raise ValueError(Check.DATA.explain("worktreeの登録が回収候補と異なる"))
         if _lane_records.common(worktree) != _lane_records.common(repo):
-            raise ValueError("worktreeのGit共通ディレクトリが異なる")
+            raise ValueError(Check.DATA.explain("worktreeのGit共通ディレクトリが異なる"))
         if activity := _lane_activity.worktree_activity(worktree, wait_release=False, read_only=read_only):
-            raise ValueError(activity)
+            raise ValueError(Check.OWNER.explain(activity))
         if reason := lane_worktree_cleanup.inspect_worktree(worktree, trees, read_only=read_only).reason:
-            raise ValueError(reason)
+            raise ValueError(Check.DATA.explain(reason))
     ref = f"refs/heads/{branch}" if branch else "HEAD"
     if branch and (_has_branch_config(repo, branch) or (worktree is not None and _has_branch_config(worktree, branch))):
-        raise ValueError(_BRANCH_CONFIG_REASON)
+        raise ValueError(Check.DATA.explain(_BRANCH_CONFIG_REASON))
     head = _lane_records.git(worktree or repo, "rev-parse", "--verify", ref)
     if worktree is not None and head != _lane_records.git(worktree, "rev-parse", "--verify", "HEAD"):
-        raise ValueError("worktreeのHEADがbranchの先端と異なる")
+        raise ValueError(Check.DATA.explain("worktreeのHEADがbranchの先端と異なる"))
     if ref == base:
-        raise ValueError("統合先branchは回収しない")
+        raise ValueError(Check.DATA.explain("統合先branchは回収しない"))
     base_head = _lane_records.git(repo, "rev-parse", "--verify", base)
     return worktree, ref, head, lane_retirement.prove_heads(repo, head, base_head)
 
 
 def _require_orphan_branch_idle(repo: pathlib.Path, branch: str, ref: str) -> None:
     if branch in lane_retirement.upstream_branches(repo):
-        raise ValueError("upstreamを設定したbranchを回収しない")
+        raise ValueError(Check.DATA.explain("upstreamを設定したbranchを回収しない"))
     if branch in _lane_records.worktrees(repo).values():
-        raise ValueError("branchがworktreeで使用中")
+        raise ValueError(Check.DATA.explain("branchがworktreeで使用中"))
     if ref in lane_retirement.operation_branches(repo):
-        raise ValueError("branchが中断中のGit操作で使用中")
+        raise ValueError(Check.DATA.explain("branchが中断中のGit操作で使用中"))
     if ref in lane_retirement.symbolic_branches(repo):
-        raise ValueError("シンボリックrefを回収しない")
+        raise ValueError(Check.DATA.explain("シンボリックrefを回収しない"))
 
 
 def _worktree_age(path: str | None, now: float) -> int | None:
@@ -470,7 +473,7 @@ def classify_orphans(
             age = _worktree_age(candidate["worktree"], observed_at)
             if not reason:
                 if base_branch == "HEAD":
-                    raise ValueError("統合先のbranchを確認できない")
+                    raise ValueError(Check.DATA.explain("統合先のbranchを確認できない"))
                 worktree, ref, _head, _proof = _orphan_cleanup_input(repo, base, candidate, read_only=True)
                 if worktree is None and (branch := candidate["branch"]):
                     _require_orphan_branch_idle(repo, branch, ref)
@@ -520,10 +523,10 @@ def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str
     repo = repository_at(pathlib.Path.cwd() if explicit is None else explicit.resolve(strict=True))
     if repo is None:
         if explicit is not None:
-            raise ValueError("--repoには確認済みの統合先worktreeのルートを指定する")
+            raise ValueError(Check.MISTAKE.explain("--repoには確認済みの統合先worktreeのルートを指定する"))
         return None
     if explicit is not None and repo != explicit.resolve():
-        raise ValueError("--repoには確認済みの統合先worktreeのルートを指定する")
+        raise ValueError(Check.MISTAKE.explain("--repoには確認済みの統合先worktreeのルートを指定する"))
     try:
         base = _lane_records.git(repo, "symbolic-ref", "HEAD")
     except ValueError:
@@ -532,7 +535,7 @@ def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str
             return None
         raise
     if not base.startswith("refs/heads/"):
-        raise ValueError("--repoの統合先ブランチを確認できない")
+        raise ValueError(Check.MISTAKE.explain("--repoの統合先ブランチを確認できない"))
     if explicit is None and not any(
         entry["record"].get("common_dir") == _lane_records.common(repo)
         and entry["record"].get("base_branch") == base.removeprefix("refs/heads/")
@@ -549,41 +552,41 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         current = _lane_records.allocation(record)
         finalized = record.get("integration", {}).get("phase") == "finalized"
         if not finalized or not current["processed_wis"] or current["integrated"]:
-            raise ValueError("一部の統合と計画保存を終え、未処置WIが残るレーンだけを中断できる")
+            raise ValueError(Check.MISTAKE.explain("一部の統合と計画保存を終え、未処置WIが残るレーンだけを中断できる"))
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if _lane_records.common(repo) != record["common_dir"]:
-        raise ValueError("repoのGit共通ディレクトリが所有記録と異なる")
+        raise ValueError(Check.DATA.explain("repoのGit共通ディレクトリが所有記録と異なる"))
     trees = _lane_records.worktrees(repo)
     registered = str(worktree) in trees
     use_remove_hook = False
     data = lane_worktree_cleanup.WorktreeData()
     if registered:
         if lane_worktree_cleanup.protected_worktree(repo, worktree):
-            raise ValueError("主・呼出元・統合先のworktreeを中断で撤去しない")
+            raise ValueError(Check.DATA.explain("主・呼出元・統合先のworktreeを中断で撤去しない"))
         if trees[str(worktree)] != record["branch"]:
-            raise ValueError("worktreeの登録が所有記録と異なる")
+            raise ValueError(Check.DATA.explain("worktreeの登録が所有記録と異なる"))
         if os.path.lexists(worktree):
             if worktree.is_symlink() or worktree.is_junction() or _lane_records.common(worktree) != record["common_dir"]:
-                raise ValueError("worktreeのGit共通ディレクトリが所有記録と異なる")
+                raise ValueError(Check.DATA.explain("worktreeのGit共通ディレクトリが所有記録と異なる"))
             activity = _lane_activity.worktree_activity(worktree)
             if activity:
-                raise ValueError(activity)
+                raise ValueError(Check.OWNER.explain(activity))
             use_remove_hook = bool(record.get("project_hook") and worktree_hooks.configured(repo, "WorktreeRemove"))
             data = lane_worktree_cleanup.inspect_registered_worktree(
                 record, worktree, trees, inspect_ignored=not use_remove_hook
             )
             if reason := data.reason:
-                raise ValueError(reason)
+                raise ValueError(Check.DATA.explain(reason))
     elif os.path.lexists(worktree):
-        raise ValueError("登録の無いworktreeが残っている。内容とGit登録を確認する")
+        raise ValueError(Check.DATA.explain("登録の無いworktreeが残っている。内容とGit登録を確認する"))
     if record["branch"] not in _lane_records.branches(repo):
-        raise ValueError(f"元のbranchが無い: {record['branch']}。成果の所在を確認する")
+        raise ValueError(Check.DATA.explain(f"元のbranchが無い: {record['branch']}。成果の所在を確認する"))
     head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}")
     recovery = record.setdefault("recovery", {"phase": "started", "branch": record["branch"], "head": head})
     recovery["suspended"] = True
     if recovery["head"] != head:
-        raise ValueError("中断の開始後に元branchのHEADが変わった。成果を確認して同じ操作を再実行する")
+        raise ValueError(Check.DATA.explain("中断の開始後に元branchのHEADが変わった。成果を確認して同じ操作を再実行する"))
     _lane_records.save(path, record)
     if registered:
         if not record["teardown_done"] and os.path.lexists(worktree) and record["commands"].get("delete"):
@@ -596,7 +599,7 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
                     record, worktree, trees, inspect_ignored=not use_remove_hook
                 )
                 if reason := data.reason:
-                    raise ValueError(reason)
+                    raise ValueError(Check.DATA.explain(reason))
         if use_remove_hook:
             worktree_hooks.remove(
                 repo,
@@ -659,6 +662,7 @@ def summarize_resources(
             "display_lane": _lane_records.display_lane(raw) if isinstance(raw.get("lane"), str) else None,
             "repo": rec_repo,
             "base_branch": raw.get("base_branch"),
+            "delegate_sessions": _lane_records.delegate_sessions(alloc["lane_wis"]) if alloc else [],
             "wis_count": len(alloc["lane_wis"]) if alloc is not None else None,
             "processed_count": len(alloc["processed_wis"]) if alloc is not None else None,
             "integration_phase": phase,
@@ -669,9 +673,9 @@ def summarize_resources(
             with _lane_records.lane_locked(path, blocking=False):
                 record = json.loads(path.read_text(encoding="utf-8"))
                 if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
-                    raise ValueError("所有登録に有効なlaneが無い")
+                    raise ValueError(Check.OWNER.explain("所有登録に有効なlaneが無い"))
                 if path.stem != record["lane"]:
-                    raise ValueError("登録のファイル名と割当識別子が異なる")
+                    raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
                 lookup = _lane_records.cleanup_repository(record)
                 state = _lane_records.resource_state(record, lookup=lookup)
                 data = lane_worktree_cleanup.eligibility(
@@ -737,7 +741,7 @@ def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None
         with _lane_records.lane_locked(path, blocking=False):
             value = json.loads(path.read_text(encoding="utf-8"))
             if path.stem != value["lane"]:
-                raise ValueError("登録のファイル名と割当識別子が異なる")
+                raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
             _lane_records.require_writable(value, callers)
             if not _lane_records.recovered(value):
                 suspend_record(value, path)

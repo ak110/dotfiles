@@ -2,6 +2,8 @@ import shlex
 from collections.abc import Iterable
 from typing import NamedTuple
 
+from agent_toolkit._common.rejection import Check
+
 _REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
 
 NON_NARROWING_FLAGS = frozenset(
@@ -51,7 +53,7 @@ def pytest_options(args: Iterable[str]) -> PytestOptions:
         if name == "--basetemp" and value and basetemp is None:
             basetemp = value
         elif name not in _NEUTRAL_PYTEST_OPTIONS:
-            raise ValueError("試験範囲を変えない引数と確認できない")
+            raise ValueError(Check.MISTAKE.explain("試験範囲を変えない引数と確認できない"))
         elif name != "--maxfail" and value == "auto":
             workers = value
         elif value.isdecimal() and len(value) <= 10:
@@ -60,7 +62,7 @@ def pytest_options(args: Iterable[str]) -> PytestOptions:
             else:
                 workers = int(value)
         else:
-            raise ValueError("pytestのワーカー数か最大失敗数を確認できない")
+            raise ValueError(Check.MISTAKE.explain("pytestのワーカー数か最大失敗数を確認できない"))
     return PytestOptions(basetemp, workers, maxfail)
 
 
@@ -76,9 +78,9 @@ class RunOptions(NamedTuple):
 
 def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
     if not isinstance(argv, list) or any(not isinstance(token, str) for token in argv):
-        raise ValueError("argvが文字列配列でない")
+        raise ValueError(Check.MISTAKE.explain("argvが文字列配列でない"))
     if not argv or argv[0] not in _REUSABLE_SUBCOMMANDS:
-        raise ValueError("argvの先頭はrun、ci、fastのいずれかにする")
+        raise ValueError(Check.MISTAKE.explain("argvの先頭はrun、ci、fastのいずれかにする"))
     pytest_args = None
     commands = []
     targets = []
@@ -98,7 +100,7 @@ def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
             if token == "--output-format":
                 jsonl = option_value == "jsonl"
             if option_value is None:
-                raise ValueError(f"argv不適合: {token}の値が無い")
+                raise ValueError(Check.MISTAKE.explain(f"argv不適合: {token}の値が無い"))
             if token == "--commands":
                 commands.extend(option_value.split(","))
             if token == "--short-static":
@@ -117,16 +119,16 @@ def run_options(argv: object, *, disable_pytest: bool = False) -> RunOptions:
         name, separator, value = token.partition("=")
         if name == "--pytest-args":
             if pytest_args is not None:
-                raise ValueError("argv不適合: --pytest-argsは1回だけ指定する")
+                raise ValueError(Check.MISTAKE.explain("argv不適合: --pytest-argsは1回だけ指定する"))
             pytest_args = value if separator else next(tokens, None)
             if pytest_args is None:
-                raise ValueError("argv不適合: --pytest-argsの値が無い")
+                raise ValueError(Check.MISTAKE.explain("argv不適合: --pytest-argsの値が無い"))
             continue
         if token.startswith("-"):
-            raise ValueError(f"argv不適合: {token}は試験範囲を変えない引数と確認できない")
+            raise ValueError(Check.MISTAKE.explain(f"argv不適合: {token}は試験範囲を変えない引数と確認できない"))
         targets.append(token)
     try:
         value = pytest_basetemp(shlex.split(pytest_args or ""))
     except ValueError as error:
-        raise ValueError(f"argv不適合: --pytest-args={pytest_args}: {error}") from error
+        raise ValueError(Check.MISTAKE.explain(f"argv不適合: --pytest-args={pytest_args}: {error}")) from error
     return RunOptions(value, no_fix, jsonl, tuple(short_static), tuple(commands), tuple(targets), excludes_always_targets)

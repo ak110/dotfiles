@@ -179,6 +179,7 @@ class RecordLocator:
         self._claude_home = claude_home
         self._state_root = state_root
         self._claude: dict[str, list[pathlib.Path]] | None = None
+        self._bulk_codex = False
         self._codex: dict[str, list[pathlib.Path]] | None = None
 
     def find(self, session_id: str) -> SessionRecord | None:
@@ -210,9 +211,21 @@ class RecordLocator:
                     found.setdefault(entry.name[: -len(RECORD_SUFFIX)], []).append(project / entry.name)
         return found
 
+    def index_codex(self) -> set[str]:
+        """配置の変化を呼出側が検査する一括集計では、UUIDv7も含めて一覧を共有する。  pyfltr: allow-comment"""
+        home = self._codex_home if self._codex_home is not None else host_homes.codex_home()
+        self._codex = self._codex_records(home)
+        self._bulk_codex = True
+        return set(self._codex)
+
     def _codex_paths(self, session_id: str) -> tuple[pathlib.Path, ...]:
         home = self._codex_home if self._codex_home is not None else host_homes.codex_home()
         sessions, archive = codex_record_roots(home)
+        if self._bulk_codex and self._codex is not None:
+            paths = self._codex.get(session_id, [])
+            if len(paths) > 1:
+                return find_codex_records(session_id, codex_home=home)
+            return tuple(paths)
         if (directories := codex_thread_directories(sessions, session_id)) is not None:
             name = _codex_rollout_name(session_id)
             return _codex_matches(session_id, directories, name) or _codex_matches(session_id, (archive,), name)

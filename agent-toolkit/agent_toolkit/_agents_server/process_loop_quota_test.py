@@ -187,7 +187,7 @@ class _ServedOps(FakeOps):
         self.served: dict[str, str] = {}
         """起動の鍵から、実際のagents_serverが起動した会話ID。  pyfltr: allow-comment"""
 
-    def _serve(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch | None:
+    def _serve(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch | None:
         self.real.supervisor_id = self._supervisor_id()
         launch = self.real.start(key, arguments)
         if launch.state == "started" and launch.session_id:
@@ -847,7 +847,7 @@ async def test_supervisor_uses_claimed_stage_then_follows_recovery(tmp_path, mon
         monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL")
         monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6-astra": ["high"]} if engine == "codex" else None)
         # この環境ではCodexだけが使えるため、判断に載らない既定の系列は補われない。  pyfltr: allow-comment
-        monkeypatch.setattr(config_resolution, "_usable_user_candidates", lambda *_: "")
+        monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda *_: "")
         codex = StartedBackend(server.manager.sessions, "codex")
         install_backend(server.manager, "codex", codex)
         _record_codex_weekly(95)

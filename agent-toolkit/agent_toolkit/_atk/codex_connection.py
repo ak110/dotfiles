@@ -5,10 +5,14 @@ import re
 import subprocess
 import tomllib
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import config, config_resolution
 from agent_toolkit._common import host_homes, process_tree
+from agent_toolkit._common.rejection import Check
+
+if TYPE_CHECKING:
+    from agent_toolkit._common.connection_limit import ConnectionKind
 
 SUBSCRIPTION_PROVIDER = "openai"
 """サブスクリプション（ChatGPTログイン）で使うprovider ID。"""
@@ -20,7 +24,7 @@ API_KEY_SUBSCRIPTION_DIAGNOSTIC = (
 )
 """ChatGPTログイン以外のアカウントでsubscriptionを除いたことを示す診断。"""
 
-_PROVIDER_KEYS = {"credits": "codex_credits_provider", "payg": "codex_payg_provider"}
+_PROVIDER_KEYS: dict[ConnectionKind, str] = {"credits": "codex_credits_provider", "payg": "codex_payg_provider"}
 _CHATGPT_LOGIN_STATUS = "Logged in using ChatGPT"
 """`codex login status`がChatGPTログインを示す出力（Codex CLI 0.165.0の本体文字列で確認）。"""
 
@@ -31,7 +35,7 @@ def managed() -> bool:
     return config.connections_managed("codex")
 
 
-def role_of(model_type: str | None) -> str:
+def role_of(model_type: str | None) -> config_resolution.ConnectionRole:
     if model_type == "cli":
         return "cli"
     if model_type == "orchestrate":
@@ -39,19 +43,23 @@ def role_of(model_type: str | None) -> str:
     return "delegate"
 
 
-def _api_providers() -> dict[str, str]:
+def _api_providers() -> dict[ConnectionKind, str]:
     providers = {kind: config.resolve_mutable_setting(key) for kind, key in _PROVIDER_KEYS.items()}
     if providers["credits"] and providers["credits"] == providers["payg"]:
         raise ValueError(
-            f"codex_credits_providerとcodex_payg_providerに同じprovider ID（{providers['credits']}）を設定している。"
-            "接続先とキーが別のproviderを`config.toml`へ定義し、それぞれへ設定する"
+            Check.AUTHORITY.explain(
+                f"codex_credits_providerとcodex_payg_providerに同じprovider ID（{providers['credits']}）を設定している。"
+                "接続先とキーが別のproviderを`config.toml`へ定義し、それぞれへ設定する"
+            )
         )
     return {kind: provider for kind, provider in providers.items() if provider}
 
 
-def provider_entries(role: str, *, payg_mode: str | None = None) -> tuple[tuple[str, str], ...]:
+def provider_entries(
+    role: str, *, payg_mode: config_resolution.PaygMode | None = None
+) -> tuple[tuple[ConnectionKind, str], ...]:
     api = _api_providers()
-    entries: list[tuple[str, str]] = []
+    entries: list[tuple[ConnectionKind, str]] = []
     for kind in config.connection_order("codex", role, payg_mode=payg_mode):
         provider = SUBSCRIPTION_PROVIDER if kind == "subscription" else api.get(kind)
         if provider:
@@ -60,26 +68,32 @@ def provider_entries(role: str, *, payg_mode: str | None = None) -> tuple[tuple[
 
 
 def configured_provider(kind: str) -> str:
-    if kind in {"subscription", "credits", "payg"} and kind not in config_resolution.allocation_kinds("codex"):
-        raise ValueError(config_resolution.ALLOCATION_DENIAL)
+    if kind not in {"subscription", "credits", "payg"}:
+        raise ValueError(Check.MISTAKE.explain(f"Codexで指定できない接続です: {kind}"))
+    return _configured_provider(kind)
+
+
+def _configured_provider(kind: ConnectionKind) -> str:
+    if kind not in config_resolution.allocation_kinds("codex"):
+        raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
     if kind == "subscription":
         return SUBSCRIPTION_PROVIDER
     if kind == "payg":
         if not config.payg_budget_status("codex").allowed:
-            raise ValueError("Codexの週予算が無効または上限に達しているため、従量課金では起動できません。")
+            raise ValueError(
+                Check.AUTHORITY.explain("Codexの週予算が無効または上限に達しているため、従量課金では起動できません。")
+            )
         key = "codex_payg_provider"
-    elif kind == "credits":
-        key = "codex_credits_provider"
     else:
-        raise ValueError(f"Codexで指定できない接続です: {kind}")
+        key = "codex_credits_provider"
     if not (provider := config.resolve_mutable_setting(key)):
-        raise ValueError(f"atk config set {key}で専用providerを指定してください。")
+        raise ValueError(Check.AUTHORITY.explain(f"atk config set {key}で専用providerを指定してください。"))
     if kind == "credits" and provider in {SUBSCRIPTION_PROVIDER, config.resolve_mutable_setting("codex_payg_provider")}:
-        raise ValueError("--creditsにはサブスクリプション・従量課金とは別の専用providerが必要です。")
+        raise ValueError(Check.AUTHORITY.explain("--creditsにはサブスクリプション・従量課金とは別の専用providerが必要です。"))
     return provider
 
 
-def recorded_explicit_kind(provider: str | None, subscription_provider: str | None) -> str | None:
+def recorded_explicit_kind(provider: str | None, subscription_provider: str | None) -> ConnectionKind | None:
     if (
         provider
         and provider not in {SUBSCRIPTION_PROVIDER, config.resolve_mutable_setting("codex_payg_provider")}
@@ -89,7 +103,7 @@ def recorded_explicit_kind(provider: str | None, subscription_provider: str | No
     return provider_kind(provider, subscription_provider=subscription_provider)
 
 
-def provider_kind(provider: str | None, *, subscription_provider: str | None) -> str | None:
+def provider_kind(provider: str | None, *, subscription_provider: str | None) -> ConnectionKind | None:
     if provider is None:
         return None
     if subscription_provider is not None and provider == subscription_provider:
@@ -150,8 +164,8 @@ def api_key_login(env: Mapping[str, str], *, executable: str = "codex") -> bool:
 
 
 def orchestrator_providers(
-    env: Mapping[str, str], *, role: str = "cli", payg_mode: str | None = None
-) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
+    env: Mapping[str, str], *, role: str = "cli", payg_mode: config_resolution.PaygMode | None = None
+) -> tuple[tuple[tuple[ConnectionKind, str], ...], tuple[str, ...]]:
     entries = provider_entries(role, payg_mode=payg_mode)
     if not any(kind == "subscription" for kind, _ in entries) or chatgpt_login(env):
         return entries, ()
@@ -212,4 +226,4 @@ def _toml_value(value: Any) -> str:
         return "[" + ", ".join(_toml_value(item) for item in value) + "]"
     if isinstance(value, dict):
         return "{" + ", ".join(f"{_toml_key(str(key))} = {_toml_value(item)}" for key, item in value.items()) + "}"
-    raise ValueError(f"config.tomlのprovider定義に-cで渡せない値がある: {type(value).__name__}")
+    raise ValueError(Check.MISTAKE.explain(f"config.tomlのprovider定義に-cで渡せない値がある: {type(value).__name__}"))

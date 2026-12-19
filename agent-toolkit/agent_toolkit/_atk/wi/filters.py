@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
 
 STATE_FILTER_CHOICES = ("all", "active", "processable", *WI_STATES)
@@ -25,10 +26,14 @@ STATE_FILTER_CHOICES = ("all", "active", "processable", *WI_STATES)
 def parse_state_filter(value: str) -> str:
     parts = [part.strip() for part in value.split(",")]
     if not parts or any(not part for part in parts):
-        raise argparse.ArgumentTypeError(f"状態の指定が空です: {value!r}（選択肢: {', '.join(STATE_FILTER_CHOICES)}）")
+        raise argparse.ArgumentTypeError(
+            Check.MISTAKE.explain(f"状態の指定が空です: {value!r}（選択肢: {', '.join(STATE_FILTER_CHOICES)}）")
+        )
     invalid = [part for part in parts if part not in STATE_FILTER_CHOICES]
     if invalid:
-        raise argparse.ArgumentTypeError(f"不正な状態です: {', '.join(invalid)}（選択肢: {', '.join(STATE_FILTER_CHOICES)}）")
+        raise argparse.ArgumentTypeError(
+            Check.MISTAKE.explain(f"不正な状態です: {', '.join(invalid)}（選択肢: {', '.join(STATE_FILTER_CHOICES)}）")
+        )
     return ",".join(parts)
 
 
@@ -72,7 +77,9 @@ def parse_closed_timestamp(value: str) -> datetime.datetime:
     parsed = _closed_timestamp(value)
     if parsed is None:
         raise argparse.ArgumentTypeError(
-            "日付と時刻をTで区切り、時差付きのISO 8601拡張形式で指定してください（例: 2026-12-14T00:00:00+09:00）。"
+            Check.MISTAKE.explain(
+                "日付と時刻をTで区切り、時差付きのISO 8601拡張形式で指定してください（例: 2026-12-14T00:00:00+09:00）。"
+            )
         )
     return parsed
 

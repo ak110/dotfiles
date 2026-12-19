@@ -315,7 +315,7 @@ def test_codex_async_answers_keep_identity_context_and_candidate_kind(
     source = tmp_path / "async-user-events.jsonl"
     source.write_text(extracted, encoding="utf-8")
     body = tmp_path / "draft.md"
-    body.write_text("# 題\n\n## ユーザー指摘の逐語引用\n\n旧引用\n", encoding="utf-8")
+    body.write_text("# 題\n\n## ユーザー発言の逐語引用\n\n旧引用\n", encoding="utf-8")
     selection = tmp_path / "answer-selection.json"
     selection.write_text(
         json.dumps(

@@ -6,6 +6,7 @@ import datetime
 import os
 import pathlib
 import subprocess
+from typing import TypedDict
 
 from agent_toolkit._atk import cli_support as _cli_support
 from agent_toolkit._atk import git_sync as _atk_git_sync
@@ -136,14 +137,20 @@ def plan_progress(
     )
 
 
-def list_working_plans(home: pathlib.Path | str | None = None) -> tuple[dict[str, object], ...]:
+class WorkingPlan(TypedDict):
+    path: str
+    owner_session: str | None
+    updated_at: str
+
+
+def list_working_plans(home: pathlib.Path | str | None = None) -> tuple[WorkingPlan, ...]:
     """`~/.claude/plans`の計画ファイル（メイン）を所有セッションと最終更新時刻とともに返す。
 
     所有の有無で対象を絞らないため、他のセッションが取得した計画と所有記録を持たない計画も返す。
     最終更新時刻はその計画バンドルの構成ファイルの更新時刻の最大値とする。
     一覧の作成前に、`~/.claude/plans`へ残る孤立したsidecarロックを回収する。
     """
-    entries: list[dict[str, object]] = []
+    entries: list[WorkingPlan] = []
     for directory in _plan_file.PLAN_DIRECTORIES:
         root = _plan_file.working_lists_root(home, directory).resolve(strict=False)
         if not root.is_dir():

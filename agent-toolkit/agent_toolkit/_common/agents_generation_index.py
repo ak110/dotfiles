@@ -11,7 +11,7 @@ from collections import OrderedDict
 from collections.abc import Generator
 from threading import Lock
 from time import time_ns
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 lazy import psutil
 
@@ -49,13 +49,20 @@ def _index_lock(directory: pathlib.Path) -> Generator[pathlib.Path]:
             file_lock.release_lock(handle)
 
 
+class _InitialIndex(TypedDict):
+    schema: Literal[1]
+    next_epoch: int
+    current: None
+    generations: dict[str, object]
+
+
 def _read_index(path: pathlib.Path, *, allow_missing: bool = True) -> dict[str, Any]:
     try:
         data = json.loads(path.read_bytes())
     except FileNotFoundError:
         if not allow_missing:
             raise
-        data = {"schema": 1, "next_epoch": 1, "current": None, "generations": {}}
+        data = dict(_InitialIndex(schema=1, next_epoch=1, current=None, generations={}))
     if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("generations"), dict):
         raise ValueError(f"管理サービスの世代索引が不正: {path}")
     return data
@@ -169,18 +176,22 @@ def observe_non_accepting(directory: pathlib.Path) -> tuple[int, int] | None:
         if name == current:
             continue
         process = entry.get("process") if isinstance(entry, dict) else None
-        if not isinstance(process, str) or not re.fullmatch(r"[1-9][0-9]{0,9}:[0-9]{1,20}", process):
-            unknown += 1
-            continue
-        try:
-            visible = _generation_process_liveness(process, unknown_start=None)
-            if visible is not True and service_alive.held_in_namespace(directory, process):
-                visible = True
-        except OSError, OverflowError:
-            visible = None
+        visible = observe_generation_process(directory, process)
         live += visible is True
         unknown += visible is None
     return live, unknown
+
+
+def observe_generation_process(directory: pathlib.Path, process: object) -> bool | None:
+    if not isinstance(process, str) or not re.fullmatch(r"[1-9][0-9]{0,9}:[0-9]{1,20}", process):
+        return None
+    try:
+        visible = _generation_process_liveness(process, unknown_start=None)
+        if visible is not True and service_alive.held_in_namespace(directory, process):
+            return True
+        return visible
+    except OSError, OverflowError:
+        return None
 
 
 def generation_process_alive(value: object) -> bool:

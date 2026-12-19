@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._atk import lane_activity, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, trial_registry
 from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity, session_activity
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401
@@ -321,7 +322,8 @@ def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes,
                     pid=reader.pid, info=process.as_dict(attrs=["username"]), cwd=process.cwd, cmdline=process.cmdline
                 )
                 patch.setattr(psutil, "process_iter", lambda _attrs: iter((observed,)))
-                reason = _retry()[0].reason
+                reason, guidance = _retry()[0].reason.splitlines()
+                assert guidance == Check.DATA
                 assert reason in {
                     f"外部プロセスが使用中: pid={reader.pid}",
                     f"外部プロセスが資源を参照中: pid={reader.pid}",

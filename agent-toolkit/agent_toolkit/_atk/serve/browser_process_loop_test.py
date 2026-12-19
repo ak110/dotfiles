@@ -201,7 +201,7 @@ async def test_new_utterances_appear_while_screen_is_open(
     hold_status = functools.partial(_hold_route, started=asyncio.Event(), release=status_release)
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         # pyfltr: allow-comment 状況欄の表示を発話の初回表示より後にし、状況欄が伸びて発話の欄が縮む順序に固定する。
-        await page.route("**/api/process-loop/status", hold_status, times=1)
+        await page.route("**/api/process-loop/status*", hold_status, times=1)
         await page.clock.install()
         # pyfltr: allow-comment 状況欄の取得時に欄を広げ、発話の欄を末尾とみなす距離より大きく縮める。
         await page.set_viewport_size({"width": 360, "height": 800})
@@ -392,7 +392,7 @@ async def test_continuing_failures_do_not_create_another_request(
     }
     state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
-    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}, frozenset()))
     monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
     monkeypatch.setattr(process_loop_status, "orchestrator_display", lambda *_args: "停止")
     (state_path.parent / "judgment.json").write_text("{}", encoding="utf-8")
@@ -404,7 +404,7 @@ async def test_continuing_failures_do_not_create_another_request(
                 response = await route.fetch()
                 await route.fulfill(response=response, json={**await response.json(), "host": failure_host})
 
-            await page.route("**/api/process-loop/status", add_host)
+            await page.route("**/api/process-loop/status*", add_host)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-log-button").click()
         status = page.locator("#process-loop-status")

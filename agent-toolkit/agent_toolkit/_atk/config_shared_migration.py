@@ -11,6 +11,7 @@ from agent_toolkit._atk import config_settings as _settings
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_repository_readers, git_sync
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._atk.wi import sync as wi_sync
@@ -100,7 +101,7 @@ def update_shared_settings(
                 reachable = False
             if git_command.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
                 raise _next_action.ActionableError(
-                    f"{path}に未保存の変更がある", next_action="共有設定のGit作業ツリーを確認する"
+                    Check.DATA.explain(f"{path}に未保存の変更がある"), next_action="共有設定のGit作業ツリーを確認する"
                 )
             current = read_values(path)
             changed = update(dict(current))
@@ -121,6 +122,8 @@ def update_shared_settings(
                     f"{path}はローカルにcommitしたが、共有先への送信を保留した",
                     next_action="private-notesへ接続できる状態で`atk wi commit`を実行し、残ったcommitを送る。",
                 )
+    except git_sync.RebaseInProgressError as error:
+        raise _next_action.ActionableError(str(error), next_action=error.next_action) from error
     except subprocess.SubprocessError as error:
         raise _next_action.ActionableError(f"{path}の保存・同期に失敗した: {error}", next_action=next_action) from error
     except filelock.Timeout as error:

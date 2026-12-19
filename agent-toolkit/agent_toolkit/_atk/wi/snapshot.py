@@ -20,6 +20,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git.remote import normalize_remote_url
 
 type Identifier = tuple[str, str]
@@ -57,22 +58,22 @@ def read(path: pathlib.Path, *, expected_digest: str | None = None) -> frozenset
     try:
         encoded = path.read_bytes()
         if expected_digest is not None and hashlib.sha256(encoded).hexdigest() != expected_digest:
-            raise ValueError("開始時の保存後に内容が変化した")
+            raise ValueError(Check.DATA.explain("開始時の保存後に内容が変化した"))
         payload = json.loads(encoded.decode("utf-8-sig"))
         if not isinstance(payload, list):
-            raise ValueError("JSON配列が必要")
+            raise ValueError(Check.MISTAKE.explain("JSON配列が必要"))
         result: set[Identifier] = set()
         for item in payload:
             if not isinstance(item, dict) or set(item) != {"target_repo", "filename"}:
-                raise ValueError("target_repoとfilenameだけを持つオブジェクトが必要")
+                raise ValueError(Check.MISTAKE.explain("target_repoとfilenameだけを持つオブジェクトが必要"))
             repo, name = item["target_repo"], item["filename"]
             if not isinstance(repo, str) or not isinstance(name, str):
-                raise ValueError("target_repoとfilenameには文字列が必要")
+                raise ValueError(Check.MISTAKE.explain("target_repoとfilenameには文字列が必要"))
             if not name.endswith(".md") or "/" in name or "\\" in name or name == ".md":
-                raise ValueError("filenameにはWIのファイル名が必要")
+                raise ValueError(Check.MISTAKE.explain("filenameにはWIのファイル名が必要"))
 
             if repo and normalize_remote_url(repo) != repo:
-                raise ValueError("target_repoには正規化済みの識別子が必要")
+                raise ValueError(Check.MISTAKE.explain("target_repoには正規化済みの識別子が必要"))
             result.add((repo, name))
         return frozenset(result)
     except (OSError, UnicodeError, ValueError) as error:
@@ -271,7 +272,7 @@ def progress_sources(session_id: str) -> dict:
     if source is None:
         return {}
     if not isinstance(source, dict):
-        raise ValueError("開始時集合の登録にJSONオブジェクトが必要")
+        raise ValueError(Check.MISTAKE.explain("開始時集合の登録にJSONオブジェクトが必要"))
     ready = source.get("ready")
     return {
         json.dumps([repo, branch]): {

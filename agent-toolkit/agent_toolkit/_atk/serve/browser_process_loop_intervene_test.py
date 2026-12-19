@@ -34,9 +34,8 @@ def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
     """要打ち手が1件だけの、要因を全て確認できた状況にそろえる。  pyfltr: allow-comment"""
     _record_lanes({"lane-1": frozenset({"20261207-010000-000.md", "20261207-010000-001.md"}), "lane-2": frozenset()})
     monkeypatch.setattr(process_loop_status, "clock", lambda: 1_796_562_000)
-    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}, frozenset()))
     monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
-    monkeypatch.setattr(process_loop_status, "_merge_names", lambda _ops: frozenset())
 
 
 @pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、介入の欄を開いて起動する")
@@ -196,7 +195,7 @@ class _HeldTargets:
 
     async def release(self, page: playwright.async_api.Page) -> None:
         held, self.held = self.held, []
-        async with page.expect_response(lambda response: response.url.endswith("/api/process-loop/intervene")):
+        async with page.expect_response(lambda response: "/api/process-loop/intervene" in response.url):
             for route in held:
                 await route.continue_()
 
@@ -215,9 +214,9 @@ async def test_prepared_targets_stay_while_the_intervene_reopens(
     expect = playwright.async_api.expect
     held = _HeldTargets()
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        async with page.expect_response(lambda response: response.url.endswith("/api/process-loop/intervene")):
+        async with page.expect_response(lambda response: "/api/process-loop/intervene" in response.url):
             await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.route("**/api/process-loop/intervene", held.handle)
+        await page.route("**/api/process-loop/intervene*", held.handle)
         intervene = page.locator("#process-loop-intervene")
         repository = page.locator("#process-loop-intervene-repo")
         reason = page.locator("#process-loop-intervene-reason")
@@ -258,7 +257,7 @@ async def test_message_is_sent_before_the_targets_are_prepared(
     expect = playwright.async_api.expect
     held = _HeldTargets()
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.route("**/api/process-loop/intervene", held.handle)
+        await page.route("**/api/process-loop/intervene*", held.handle)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-intervene > summary").click()
         await expect(page.locator("#process-loop-intervene-repo")).to_be_hidden()
@@ -286,7 +285,7 @@ async def test_failed_target_prefetch_shows_only_inside_the_intervene(
     box.install(monkeypatch)
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        async with page.expect_response(lambda response: response.url.endswith("/api/process-loop/intervene")):
+        async with page.expect_response(lambda response: "/api/process-loop/intervene" in response.url):
             await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")

@@ -7,7 +7,7 @@ import pathlib
 import sqlite3
 import time
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._common import display_time, file_lock, state_paths, usage_forecast, usage_observation, usage_settings
 from agent_toolkit._common.atomic_file import atomic_write
@@ -21,7 +21,7 @@ RECENT_SECONDS = 3 * 3600.0
 
 週の開始からの平均は、週の前半の多い消費を長く引きずり、消費が止まった後も停止を続けるため、停止の判定はこの区間の速度で行う。
 """
-type Reading = tuple[dict[str, Any] | None, usage_forecast.ForecastResult]
+type Reading = tuple[usage_forecast.MatchedWindow | None, usage_forecast.ForecastResult]
 type Point = tuple[float, float]
 
 
@@ -239,14 +239,31 @@ def stale(window: Mapping[str, Any] | None, *, now: float | None = None) -> bool
     return resets_at is not None and resets_at <= current
 
 
-def status(*, enabled: bool, now: float | None = None, include_release_estimate: bool = False) -> dict[str, Any]:
+class GuardStatus(TypedDict):
+    enabled: bool
+    forecast_kind: Literal["reached", "exhausted", "sufficient", "early", "expired", "missing", "zero"]
+    forecast: str
+    projected_percent: int | None
+    used_percent: float | None
+    resets_at: float | None
+    blocked: bool
+    release_estimate: NotRequired[str]
+
+
+class QuotaBlock(TypedDict):
+    start: float
+    end: float
+    cause: str
+
+
+def status(*, enabled: bool, now: float | None = None, include_release_estimate: bool = False) -> GuardStatus:
     if include_release_estimate and now is None:
         now = time.time()
     window, prediction = observed(now=now)
     decision = evaluate(prediction, window=window)
     used_percent = _number(window.get("used_percent")) if window is not None else None
     resets_at = _number(window.get("resets_at")) if window is not None else None
-    result: dict[str, Any] = {
+    result: GuardStatus = {
         "enabled": enabled,
         "forecast_kind": prediction.kind,
         "forecast": format_forecast(prediction, decision, enabled=enabled),
@@ -277,7 +294,7 @@ def quota_blocks_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
     return (state_root or state_paths.state_dir()) / _BLOCK_RECORD_FILENAME
 
 
-def _read_quota_blocks_raw(path: pathlib.Path) -> list[dict[str, Any]]:
+def _read_quota_blocks_raw(path: pathlib.Path) -> list[QuotaBlock]:
     if not path.exists():
         return []
     try:
@@ -286,7 +303,7 @@ def _read_quota_blocks_raw(path: pathlib.Path) -> list[dict[str, Any]]:
         return []
     if not isinstance(data, list):
         return []
-    result: list[dict[str, Any]] = []
+    result: list[QuotaBlock] = []
     for item in data:
         if (
             isinstance(item, dict)
@@ -333,10 +350,10 @@ def load_quota_blocks(
     until: float,
     *,
     state_root: pathlib.Path | None = None,
-) -> list[dict[str, Any]]:
+) -> list[QuotaBlock]:
     """指定期間と重なるClaude週次枠の保護による起動拒否区間を返す。  pyfltr: allow-comment"""
     path = quota_blocks_path(state_root)
-    result: list[dict[str, Any]] = []
+    result: list[QuotaBlock] = []
     for item in _read_quota_blocks_raw(path):
         start = max(item["start"], since)
         end = min(item["end"], until)

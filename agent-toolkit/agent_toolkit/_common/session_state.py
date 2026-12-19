@@ -33,6 +33,7 @@ from agent_toolkit._common.atomic_file import atomic_write as _atomic_write
 from agent_toolkit._common.file_lock import acquire_lock as _acquire_lock
 from agent_toolkit._common.file_lock import release_lock as _release_lock
 from agent_toolkit._common.json_lines import split_joined_line, split_lines
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import session_activity
 
 _FILENAME_PREFIX = "claude-agent-toolkit-"
@@ -314,9 +315,10 @@ def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, sta
 
 
 PROCESS_WI_STATE_KEY = "process_wi_skill_invoked"
-"""作業`process-wi`の実行中（自律モード）を表す状態の鍵。
+"""作業`process-wi`か、会話の中で回す`process-loop`の実行中（自律モード）を表す状態の鍵。  pyfltr: allow-comment
 
-ユーザーの入力（入口`atk-mode`への作業の名指し）と、`atk run-skill`・`atk wi process-loop`の起動入力からだけ立てる。
+ユーザーの入力（入口`atk-mode`への作業の名指しと、スキルの直接の名指し）と、
+`atk run-skill`・`atk wi process-loop`の起動入力からだけ立てる。
 エージェントによる入口の起動からは立てない（エージェントが自分の判断で自律モードへ入れなくする）。
 `atk agents-exit-session`の起動で偽へ戻す。
 """
@@ -405,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.session_id or any(
         char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for char in args.session_id
     ):
-        parser.error("session-idは英数字・アンダースコア・ハイフンで指定する")
+        parser.error(Check.MISTAKE.explain("session-idは英数字・アンダースコア・ハイフンで指定する"))
     if args.kind is not None or args.title is not None:
         key = "session_title_kind" if args.kind is not None else "last_hook_session_title"
         value = args.kind if args.kind is not None else args.title

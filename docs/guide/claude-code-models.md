@@ -1,7 +1,7 @@
 # 設定確認と工程別モデル
 
-委譲先や費用の確認方法、工程ごとのモデルの決まり方と確認方法、利用枠とアカウント別設定の操作をまとめる。
-各設定キーの既定値と書式は`atk serve`の「設定」画面で、現在の実効値は`atk config show`で確認できる。
+[工程別の候補を調べる](#工程別モデル)、[残りの利用枠とリセットを確かめる](#利用枠とリセット設定)、[期間の費用を集計する](#費用とレビュー指標の集計)ためのガイド。
+通常は設定を変えず、現在値だけを `atk config show`、既定値と書式を設定画面で確認する。
 
 ## 設定確認
 
@@ -29,8 +29,14 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 
 普段はエージェントが期間配分を見直す。
 特定のモデルに限りたいときは、`atk serve`の「設定」→「工程別モデル」で工程を開き、「候補を追加」から試す順に選んで保存する。
-執筆（`write_models`）は同じ共有設定を使うホストの「共通」欄で、ほかの工程はホストごとの欄で設定する。
+執筆以外は同じprivate-notesを使うホストの「共通」欄で、`claude`と`codex`の候補を各1つ以上入れる。
+執筆の共通設定と各工程のホスト別の一時指定には、1つの候補だけでもよい。
 一覧にない候補も半角カンマ区切りで直接入力できる。
+
+自分で設定画面から保存するときに承認は要らない。
+手元のエージェントに共通設定や一時指定の変更を頼むときは、変更する工程を指定する。
+対話中のClaude Codeでは確認に答え、Codexや委譲した担当ではエージェントが出す承認のUWIに答える。
+
 Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<provider>/<model>[@<effort>]` と書く。
 推論強度（effort）を省くと `medium` を使う。
 通常の設定と一時指定のどちらも、保存先で非対応と分かった候補があれば、候補列全体を保存せずに使える値を示す。
@@ -38,10 +44,12 @@ Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<p
 「設定を削除」を押して保存すると、その工程を再び期間配分の判断に任せる。
 待機・取り置き・速度は引き続きエージェントが決める。
 
-実装の候補をこのホストだけ変更し、元に戻す例:
+同じprivate-notesを使う全ホストで実装の候補を変更し、共有設定を解除する例:
+`--clear`は変更前の値を復元しない。
+以前の候補に戻すには、変更前に`atk config get execute_models`で控えた値を設定し直す。
 
 ```sh
-atk config set execute_models agy:gemini-4-hydrogen/medium,claude:sonnet/low
+atk config set execute_models agy:gemini-4-hydrogen/medium,claude:sonnet/low,codex:astra/medium
 atk config get execute_models
 atk config usage
 atk config set execute_models --clear
@@ -49,14 +57,15 @@ atk config set execute_models --clear
 
 設定キーは`orchestrate_models`、`execute_models`、`review_models`、`review_fast_models`、`chores_models`、`chores_fast_models`、`write_models`。
 使えない候補は別のモデルに置き換えずに飛ばし、系列名はその系列の最新版に解決する。
-すべて使えなければ期間配分の判断に戻り、設定画面のその欄に理由が出る。
+すべて使えなければ、執筆を依頼したエージェントが自分で執筆を仕上げる。
+ほかの工程は期間配分の判断に戻り、設定画面のその欄に理由が出る。
 
 ### 候補の決まり方と確認
 
 期間配分では、工程ごとの既定のモデル系列から、利用許可と製品別の週予算の範囲で候補を選ぶ。
 判断が決めるのは候補の並び順とeffortで、判断に載らなかった既定の系列は末尾に補われる。
 枠を一時的に使い切った候補は後ろに回し、回復すると再び使う。
-許可した支払い区分・接続・予算の内側でモデルを変えるときに、ユーザーの承認は求めない。
+期間配分の判断が許可された支払い区分・接続・予算の内側でモデルを変えるときに、ユーザーの承認は求めない。
 期間配分の判断は許可や予算を編集せず、許可していない接続・課金を有効にしない。
 process-loopがオーケストレーターを自動で選ぶときは、Codexの候補を最後に試す。
 
@@ -67,7 +76,8 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
 1. 起動ごとの明示: 環境変数`AGENT_TOOLKIT_CONFIG_<工程のキーの大文字>`（例: `AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL`）を指定した起動では、その候補を使う。
    明示しても利用許可と予算は広がらない
 2. 一時指定: `atk config temporary set execute_models agy:gemini-4-hydrogen/medium`などで設定し、`atk config temporary clear execute_models`で解除する
-3. ユーザー設定: 上書きした工程はそのホストで使える候補を指定順に試す
+3. ユーザー設定: 上書きした工程はそのホストで使える候補を指定順に試す。
+   執筆の指定候補がすべて使えないときは、期間配分や初回候補に移らず、元のエージェントが下書きを仕上げる
 4. 期間配分の判断: 利用許可を変えた後の判断がある工程では、その判断の候補のうち許可内のものを使う。
    判断に載らなかった既定の系列（下の表の初回候補の既定値）は、既定の順とeffortで末尾に補う
 5. 初回候補: 判断がまだない工程、利用許可を変えて判断が古くなった工程、判断の候補がすべて許可外の工程では、初回候補を使う。
@@ -87,13 +97,15 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 | `execute_model` | `codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium` |
 | `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium` |
 | `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low` |
-| `chores_model` | `codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low,agy:claude-sonnet-5-5/low` |
+| `chores_model` | `claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:claude-sonnet-5-5/low` |
 | `chores_fast_model` | `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low` |
-| `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium` |
+| `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium` |
 
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)を参照）
-- 執筆モデル（`write_model`）: PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドで日本語の節を追加・改稿するときに下書きの書き直しに使う（タイトルのみ・誤字訂正・表やコード例のみ・コメントは自動利用の対象外）。
-  執筆モデルが使えないときは下書きのまま文章チェックとレビューへ進む
+- 執筆モデル（`write_model`）: 規範・開発文書・作業依頼（AWI）・質問や報告（UWI）・PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドの日本語の節の起草・改稿に使う（タイトルのみ・誤字や数語の訂正・表やコード例のみ・コメントは自動利用の対象外）。
+  メールなど対象外の文章では、執筆モデルを使うようユーザーが指定したときだけ使う。
+  執筆候補がすべて使えないときは依頼元が仕上げる。
+  依頼元が意図や根拠と照合してから必要な文章チェックとレビューへ進む
 - `agy`（Antigravity CLI）を使う前提: `agy`を導入して認証（GoogleアカウントまたはGemini APIキー）を済ませ、PATHから呼べるようにする。
   見つからなければ次の候補へ進む（改変しない`agy`のsubagent・headless利用は[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めていることを2026年12月1日に確認）
 - OpenCodeを使う前提: 導入とprovider定義は[OpenCodeの委譲先](dotfiles-settings.md#opencodeの委譲先)を参照
@@ -116,6 +128,12 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 従量課金は別のキーを`gemini_payg_api_key`に登録し、`gemini_payg_weekly_budget_usd`で週予算を指定する（既定は0、無制限は`unlimited`）。
 同じ請求先の複数端末では`gemini_payg_account`に同じ名前を設定して使用額を合算する。
 特典と前払い分は週予算に含めない。
+旧 `gemini_api_key` は次にatkが設定を読むときに特典用の `gemini_credits_api_key` へ移る。
+すでに特典用の値があればそれを保ち、旧キーだけを削除する。
+画面を使わない場合は `atk config set gemini_credits_api_key <値>` で登録し、`atk config set gemini_credits_api_key --clear` で解除する。
+コマンド履歴に値を残さない場合は設定画面を使う。
+設定画面と `atk config get` は値を `[REDACTED]` と表示する。
+保存値は設定ファイルに平文では書かず、他のホストとは共有しない。
 特典用も従量課金用も、利用をやめるには該当するキーの欄を空にして保存する。
 モデルの単価や`agy`の使用量を確認できないときは、従量課金を使わず、利用枠画面の週予算欄に理由を表示する。
 今週の`agy`の記録に該当する応答がないだけのときは、使用額0と同じため理由を表示しない。
@@ -144,22 +162,18 @@ atk agents effort down <子のsession_id>
 対象IDを省くと自身、指定すると自身または直接の子が対象になる。
 自身を変更した後は現在turn終了後に1回再開し、モデルと保存設定は変えない。
 
-モデルとeffortの費用は1回のトークン量ではなく、再試行・修正を含めて作業が完成するまでの総量で比べる。
-推論量の不足を示す根拠があるときは、次の順に試す（出典: [Which Claude model should you build with?](https://claude.dev/blog/which-claude-model-should-you-build-with)）。
-早期返却・停滞・入力不足の場合はeffortを上げず原因を直して続ける。
-
-1. 委譲先が自分で成果を確かめられる手段（テスト・ビルドなど）が用意されているか確認する
-2. `atk agents effort up <子のsession_id>`で同じ会話のeffortを1段上げる
-3. `high`を超える前に1つ上のモデルへ移り、下のモデルより低いeffortから試す
-
-なお、Claude Codeの[advisor](https://code.claude.com/docs/en/advisor)（全会話を読む別モデル相談）や[Ultracode](https://code.claude.com/docs/en/model-config#adjust-effort-level)（動的ワークフロー設定）とは別に、agent-toolkitには委譲先が会話の抜粋だけで委譲元へ助言を求める仕組みがある（設定不要で対象組み合わせで自動有効。詳細は[助言の経路の設計](../development/design-delegation.md)を参照）。
+費用は1回のトークン量ではなく、再試行・修正も含む総量で比べる。
+成果を確かめる手段を先に用意し、推論不足なら同じ会話で1段上げる。
+`high` を超える前にモデルを上げ、低いeffortから試す（[判断の背景](https://claude.dev/blog/which-claude-model-should-you-build-with)）。
+入力不足・早期返却・停滞では先に原因を直す。
+別モデルへの[助言の経路](../development/design-delegation.md)はClaude CodeのadvisorやUltracodeとは別である。
 
 ### 利用枠とリセット設定
 
 `atk config usage`で、Claude・Codex・agyの残量・回復時刻・最終観測、Codexのreset在庫、製品ごとの上限の方針（上限での待機と手動利用の取り置き）を確認できる。
 agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、残量0%の系統のモデルは解除まで起動の候補から外す。
 `--refresh`で最新を取り直し、`--json`で詳細を表示する（取得できない枠は不明とし、取得済みの観測は時刻とともに表示する。追加課金使用額、サブスクリプション使用率、トークン推定API料金は別の値である）。
-`atk serve`の利用枠画面では裏で自動再取得され、前回取得できた値は表示に残り、取得できない状態が続いたら「再取得」で取り直せる。
+ブラウザーで確認する手順は[利用枠の画面](claude-code-serve.md#利用枠と従量課金)を参照する。
 
 上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠（取り置き）は、通常はエージェントが期間配分の見直しで製品ごとに決める。
 通常の方針と出所（期間配分の判断か初回方針か）は、`atk config usage --json`の`allocation.limits`で確認できる。
@@ -206,11 +220,8 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   温存はホストごとに保存され、同じアカウントを使う別のホストでは、そのホストの見直しが判断する。
   別のホストは、そのホストの見直しが温存を保存するまでは、上限に届くと権利を使う。
   週の期間ごとの最初の判断と、温存するかどうかを変えた判断は、判断とは別の会話の確認担当が確かめる
-- 廃止した設定: 保護・余裕幅・待機を決めていた以前のアカウント別設定は廃止した。
-  Claudeは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`が対象である。
-  Codexは`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`が対象である。
-  保存済みの値・一時指定・環境変数は読まず、`atk config set`・`atk config temporary set`は終了コード2で拒否する。
-  ユーザーがこれらを調整する必要はない
+- 旧設定: `claude_worker_quota_guard`、`claude_worker_quota_margin_percent`、`claude_usage_limit_wait` と、対応する `codex_` の各キーは廃止した。
+  保存値・一時指定・環境変数を読み込まず、`atk config set` と `atk config temporary set` は終了コード2を返す
 
 ### アカウント別の設定と主な設定キー
 
@@ -240,20 +251,7 @@ atk config set --account current codex_auto_reset --clear
 
 ### Codexの起動速度
 
-Codexのfast mode（高速の処理）を使うかは設定で決めず、エージェントが期間配分の見直しで工程・モデルごとに決める。
-ふだんは上乗せの費用ほど速くならないため通常の速度を使い、費用に見合う納期の短縮がある場合だけ有料のfast modeを選ぶ。
-配分がその工程・モデルの速度を決めていない間は、次の初回判断を使う。
-
-- ChatGPT Business・Teamのサブスクリプション接続で、fast modeが通常と同じ料金になる提供期間（日本時間の2027年1月1日0時まで）の間はfast modeを使う。
-- 提供期間の終了後、対象外の契約・接続（API接続、他のプラン）、契約を確認できない場合は通常の速度を使う。
-
-`atk config show`では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
-期間配分が選んだfast modeは「高速（期間配分の判断）」と表示し、同額とは示さない。
-
-旧設定キー`codex_fast_mode`は廃止した。
-保存済みの値（`auto`・`true`・`false`のどれでも）と環境変数`AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE`は読み込み時に無視し、速度にも編集欄にも反映しない。
-`atk config set`・`get`・`temporary set`で指定すると、変更できないキーとして拒否する。
-共有設定やアカウント行に残った値は消さなくても動作に影響しない。
+[Codex利用ガイドの起動速度](codex-guide.md#委譲の起動速度)を参照する。
 
 ### 補足・設定共有と旧設定の移行
 

@@ -27,7 +27,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
@@ -79,10 +79,6 @@ def _report_failure(detail: str) -> None:
 
 def root() -> pathlib.Path:
     return orchestrator_identity.supervisor_directory()
-
-
-def orchestrator_cwd() -> pathlib.Path:
-    return root() / sv.WORK_DIRECTORY
 
 
 def generation(plugin_root: pathlib.Path) -> str:
@@ -202,6 +198,10 @@ def release_inherited_locks(fd_directory: pathlib.Path = pathlib.Path("/proc/sel
             continue
 
 
+def _is_orchestrator(arguments: supervisor_records.LaunchArguments) -> TypeGuard[supervisor_records.OrchestratorArguments]:
+    return arguments.get("model_type") == "orchestrate"
+
+
 class AgentsOperations:
     """スーパーバイザーの操作をatkの子で行う。  pyfltr: allow-comment
 
@@ -214,18 +214,18 @@ class AgentsOperations:
         self._reported_usage_wait: tuple[str, str, str] | None = None
         self._commands: dict[str, subprocess.Popen[bytes]] = {}
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
         self._ensure_service()
         launch = launches.ensure(self.supervisor_id, key, lambda: self._submission(arguments), self.directory / "launch")
         return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
 
-    def _submission(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    def _submission(self, arguments: supervisor_records.LaunchArguments) -> supervisor_records.LaunchArguments:
         """受け付けさせる引数。オーケストレーターの依頼には、この時点の状態を足す。  pyfltr: allow-comment
 
         照会のたびに集めないよう、受付に記録がない時だけ呼ばれる。
         """
-        submission = dict(arguments)
-        if submission.get("model_type") == "orchestrate":
+        submission = arguments.copy()
+        if _is_orchestrator(submission):
             # boot_stateはsnapshotを通じてrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
             from agent_toolkit._atk.loop import boot_state  # noqa: PLC0415
 
@@ -425,6 +425,12 @@ class AgentsOperations:
             _report_failure("伝言の送信結果を解釈できない")
             return None
         delivery = value.get("delivery") if isinstance(value, dict) else None
+        if (
+            delivery_id is not None
+            and delivery == "reply_failed"
+            and self.wake_status(session_id, delivery_id) == supervisor_records.WakeResult.RETRY
+        ):
+            return sv.SEND_FAILED
         return delivery if isinstance(delivery, str) and delivery else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
@@ -455,10 +461,10 @@ class AgentsOperations:
 
             delivered: dict[pathlib.Path, set[str]] | None = None
 
-            def owned(record: dict[str, Any], report: pathlib.Path) -> bool:
+            def owned(record: lane_report.ReportRecord, report: pathlib.Path) -> bool:
                 nonlocal delivered
                 try:
-                    ownership, _ = lane_records.lane_wi_ownership(record, callers)
+                    ownership, _ = lane_records.lane_wi_ownership(dict(record), callers)
                 except Exception as error:  # noqa: BLE001  # 割当の読み取りの失敗で伝言を止めない
                     _report_failure(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}")
                     return False

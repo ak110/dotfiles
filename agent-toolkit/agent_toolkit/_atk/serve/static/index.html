@@ -431,6 +431,7 @@
     </nav>
     </header>
     <section id="process-loop-status" class="reading-column" aria-label="process-loopの状況" tabindex="0">
+      <div id="process-loop-places" role="group" aria-label="表示する場所" hidden></div>
       <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
       <div class="process-loop-status-tools">
       <div role="tablist" aria-label="表示の切り替え">
@@ -449,6 +450,7 @@
             <label for="process-loop-intervene-text">依頼文</label>
             <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea>
             <div class="process-loop-intervene-option"><input id="process-loop-tell-keep" name="keep" type="checkbox"><label for="process-loop-tell-keep">解除まで続けて守る指示にする（伝言だけ）</label></div>
+            <p id="process-loop-tell-destination" class="secondary-text" hidden></p>
             <p id="process-loop-intervene-modes" class="secondary-text" hidden>「起動」は介入の会話が記録を調べてから伝えます。「伝言を送る」は会話を起動せず、依頼文をそのまま届けます。</p>
             <p id="process-loop-intervene-result" class="notice" role="status" hidden></p>
             <div class="form-actions"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>

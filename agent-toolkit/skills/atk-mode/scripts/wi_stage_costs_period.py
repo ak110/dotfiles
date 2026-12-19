@@ -12,7 +12,17 @@ from typing import Any
 
 from agent_toolkit._common import display_time, model_pricing
 from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
-from wi_stage_costs_records import _LANE_ROLE, _LANE_RUN_ROLE, _cached, _children, _parse_time, _Session, _Usage
+from wi_stage_costs_records import (
+    _LANE_ROLE,
+    _LANE_RUN_ROLE,
+    _cached,
+    _children,
+    _parse_time,
+    _RecordSources,
+    _Session,
+    _Usage,
+    load_table_records,
+)
 from wi_stage_costs_use import USES
 
 WEEKLY_TARGET = 900
@@ -52,7 +62,7 @@ def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def period_price(
     sessions: dict[str, _Session],
-    homes: dict[str, pathlib.Path | None],
+    homes: _RecordSources,
     cache: dict[str, _Usage],
     period: tuple[datetime.datetime, datetime.datetime],
     orchestrators: set[str],
@@ -85,17 +95,22 @@ def period_price(
     wakes: dict[str, dict[str, Any]] = collections.defaultdict(
         lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
     )
+    targets: dict[str, datetime.datetime | None] = {}
     while pending:
         sid = pending.pop()
         if sid in visited:
             continue
         visited.add(sid)
         item = sessions.get(sid)
-        in_run = sid in runs
-        started = runs.started_at(sid) if in_run else item.created_at if item else None
+        started = runs.started_at(sid) if sid in runs else item.created_at if item else None
         if started and started >= until:
             continue
         pending.extend(child.session_id for child in children.get(sid, []))
+        targets[sid] = started
+    load_table_records(homes, cache, set(targets))
+    for sid, started in targets.items():
+        item = sessions.get(sid)
+        in_run = sid in runs
         usage = _cached(cache, sid, homes)
         role = "オーケストレーター" if sid in roots else (item.role if item else None) or "不明"
         shares = method_shares(sid, sessions, merge_shares, runs)
@@ -323,6 +338,7 @@ def weekly_quota_percent_used(
     state_dir: pathlib.Path | None,
     since: datetime.datetime,
     until: datetime.datetime,
+    warnings: list[str],
 ) -> dict[str, float]:
     """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット別に集計する。
 
@@ -338,6 +354,14 @@ def weekly_quota_percent_used(
     series: dict[tuple[str, str, str], list[tuple[float | None, float]]] = collections.defaultdict(list)
     try:
         with contextlib.closing(sqlite3.connect(db_path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
+            oldest = db.execute("SELECT MIN(stamp) FROM history").fetchone()[0]
+            if oldest is None or oldest > since.timestamp():
+                warnings.append(
+                    "週枠の観測履歴が集計期間の開始まで残っていないため、期間の消費量と週枠に基づく効率は不明です。"
+                    "観測履歴が残っている期間に絞って再集計してください。"
+                )
+                return {}
             rows = db.execute(
                 "SELECT identity, payload FROM history WHERE stamp >= ? AND stamp <= ? ORDER BY stamp ASC, seq ASC",
                 (since.timestamp(), until.timestamp()),
@@ -388,6 +412,7 @@ def quota_efficiency(
     until: datetime.datetime,
     api_cost: dict[str, Any],
     integration_ready_count: int,
+    warnings: list[str],
 ) -> dict[str, Any]:
     """モデル別の週枠1%あたり採用件数、3時間あたり採用件数、統合準備1回あたりWI数を集計する。  pyfltr: allow-comment"""
     adopted = api_cost.get("adopted")
@@ -396,7 +421,7 @@ def quota_efficiency(
     wis_per_integration_ready = (
         round(adopted / integration_ready_count, 3) if isinstance(adopted, int) and integration_ready_count > 0 else None
     )
-    weekly_used = weekly_quota_percent_used(state_dir, since, until)
+    weekly_used = weekly_quota_percent_used(state_dir, since, until, warnings)
     by_model_raw = api_cost.get("by_model") or {}
     total_responses = sum(int(stats.get("responses", 0)) for stats in by_model_raw.values())
     bucket_responses: dict[str, int] = collections.defaultdict(int)

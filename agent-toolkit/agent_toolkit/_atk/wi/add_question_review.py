@@ -8,6 +8,7 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_POST_APPROVAL, QUESTION_TYPE_REPORT, WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import delegated_session, session_state
+from agent_toolkit._common.rejection import Check
 
 _AUTONOMOUS_SOURCES = ("process-loop", "process-loop-audit", "process-wi", "run-skill")
 _AUTONOMOUS_SCOPES = ("agent-toolkit:process-loop", "agent-toolkit:process-wi")
@@ -55,6 +56,6 @@ def validate_question_review(
         if status in ("ask_user", "unavailable") and isinstance(reason, str) and reason.strip():
             return
     raise WebInputError(
-        "自律モードの質問に、保存できる判定の記録（question_review）がありません",
+        Check.MISTAKE.explain("自律モードの質問に、保存できる判定の記録（question_review）がありません"),
         next_action=_REVIEW_NEXT_ACTION,
     )

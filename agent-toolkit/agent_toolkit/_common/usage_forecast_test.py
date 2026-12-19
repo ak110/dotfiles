@@ -103,7 +103,7 @@ _EURYALE_WINDOWS = [
 ]
 
 
-def _guard_status(monkeypatch: pytest.MonkeyPatch, windows: list[dict[str, object]]) -> dict[str, object]:
+def _guard_status(monkeypatch: pytest.MonkeyPatch, windows: list[dict[str, object]]) -> claude_quota_guard.GuardStatus:
     monkeypatch.setattr(claude_quota_guard.usage_settings, "read_metadata", lambda _engine: {"account": "acct"})
     monkeypatch.setattr(claude_quota_guard.usage_observation, "latest_windows", lambda _engine, _account: windows)
     return claude_quota_guard.status(enabled=True, now=_EURYALE_NOW)

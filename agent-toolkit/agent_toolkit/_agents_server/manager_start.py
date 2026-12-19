@@ -7,7 +7,7 @@ import json
 import logging
 import pathlib
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._agents_server import (
     admission,
@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     configured_model,
     engine_availability,
     gemini,
+    handoff_next_action,
     launch_models,
     launch_prompts,
     launch_requests,
@@ -57,6 +58,7 @@ from agent_toolkit._agents_server.session_errors import (
     CALLER_EXCLUDED_REASON,
     ActionableRuntimeError,
     CandidatesQuotaExhausted,
+    SessionInitializationTimeoutError,
     attach_start_failure,
     confirm_before_creation,
     mark_start_not_created,
@@ -85,6 +87,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.plugin_roots import PluginRootError
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 lazy from agent_toolkit._agents_server.codex_start import CodexQuotaUnavailable
 
@@ -506,9 +509,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
             parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
-        if connection_limit.current() is not None:
-            passes: list[tuple[str, list[ModelCandidate]]] = [("all", candidates)]
-        elif model_type == "cli":
+        type Passes = list[tuple[_config_resolution.PaygMode | Literal["recorded"], list[ModelCandidate]]]
+        passes: Passes
+        if connection_limit.current() is not None or model_type == "cli":
             passes = [("all", candidates)]
         else:
             payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
@@ -517,20 +520,27 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             for candidate in payg_only:
                 excluded[candidate] = CALLER_EXCLUDED_REASON
             regular = [candidate for candidate in candidates if candidate not in payg_only]
-            passes = await run_file_operation(
-                _config_resolution.payment_passes,
-                model_type,
-                [candidate for candidate in regular if candidate not in excluded],
-                payg_candidates,
-                not explicit_model_spec,
+            passes = []
+            passes.extend(
+                await run_file_operation(
+                    _config_resolution.payment_passes,
+                    model_type,
+                    [candidate for candidate in regular if candidate not in excluded],
+                    payg_candidates,
+                    not explicit_model_spec,
+                )
             )
             retry = [candidate for candidate in regular if candidate in recorded]
             if retry:
                 index = len(passes) - int(bool(passes and passes[-1][0] == "only"))
                 passes.insert(index, ("recorded", retry))
         if last_candidate in candidates:
-            others = [(mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes]
-            fallback = [(mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes]
+            others: Passes = [
+                (mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes
+            ]
+            fallback: Passes = [
+                (mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes
+            ]
             passes = others + fallback
         passes = [(mode, batch) for mode, batch in passes if batch]
         # 接続の拒否で同じ候補の別の支払いを除外しない。記録だけで外した候補は再試行の巡に残す。  pyfltr: allow-comment
@@ -573,7 +583,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         engine, model, effort = candidate
                         backend_type = backends.backend_class(engine)
                         if backend_type is None:
-                            raise ActionableError(f"unsupported engine: {engine}", next_action=MODEL_TYPE_NEXT_ACTION)
+                            raise ActionableError(
+                                Check.MISTAKE.explain(f"unsupported engine: {engine}"), next_action=MODEL_TYPE_NEXT_ACTION
+                            )
                         validate_model_effort(model, effort)
 
                         try:
@@ -690,6 +702,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     except session_identity.DuplicateSessionIdentityError:
                         raise
                     except Exception as exc:
+                        if (
+                            isinstance(exc, SessionInitializationTimeoutError)
+                            and exc.uncreated
+                            and not earlier_creation_possible
+                        ):
+                            mark_start_not_created(exc, "backend_initialization")
                         if not backend_type.START_FAILURE_EXCLUDES_CANDIDATE:
                             raise
                         reason = str(exc) or type(exc).__name__
@@ -875,7 +893,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         payload = excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets)
         failure = (CandidatesQuotaExhausted if quota_only else ActionableRuntimeError)(
             f"no available model candidates: {model_type}; excluded={payload}",
-            next_action="\n".join(
+            next_action=handoff_next_action.FINISH_DRAFT
+            if models.configured_writing and not uncertain_start
+            else "\n".join(
                 f"{engine}:{model}/{effort}: "
                 + candidate_actions.get(
                     (engine, model, effort),

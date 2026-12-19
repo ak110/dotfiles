@@ -15,19 +15,33 @@ const submit = document.getElementById("process-loop-intervene-submit");
 const tellSubmit = document.getElementById("process-loop-tell-submit");
 const keep = document.getElementById("process-loop-tell-keep");
 const modes = document.getElementById("process-loop-intervene-modes");
+const destination = document.getElementById("process-loop-tell-destination");
 const API = `${BASE_PATH}/api/process-loop/intervene`;
 const TELL_API = `${BASE_PATH}/api/process-loop/tell`;
 const RELEASE_COMMAND = "atk wi process-loop tell --release";
 let loading = 0;
 let sending = false;
 let launchable = false;
+// pyfltr: allow-comment 対象リポジトリの候補を読んだ場所。起動は、候補と同じ場所に限る。
+let launchHost = null;
 // pyfltr: allow-comment 一度でも応答を得たか。得た後の読み直しは、候補を隠さず応答が届いた時に置き換える。
 let prepared = false;
 // pyfltr: allow-comment 結果の欄が示している伝言（ID、送信時に分かった届く範囲、確かめるボタン）。
 // pyfltr: allow-comment 照会の応答はこれと一致する時だけ反映し、後から送った伝言や起動の結果を古い応答で上書きしない。
 let shown = null;
+// pyfltr: allow-comment 画面が表示している場所（`host`は接続の値、`address`は伝言の宛先、`name`は場所の一覧での名前）。
+// pyfltr: allow-comment 一覧が無い時（1か所だけ）は`name`がnull、動いている場所が無ければ全体がnull。どちらも送り先を選ぶ余地が無いため、宛先を付けず示さない。
+let place = null;
+
+function showDestination() {
+  destination.hidden = !details.open || !place?.name;
+  destination.replaceChildren(...(destination.hidden ? [] : textWithIdentifiers(
+    `伝言の送り先: ${keep.checked ? "動いている全部の場所と、後から動かし始めた場所" : place.name}`
+  )));
+}
 
 function hostLabel(host) {
+  if (place?.name && place.host === (host ?? "")) return place.name;
   return host ? `ホスト${host}` : "serveのホスト";
 }
 
@@ -76,7 +90,8 @@ async function loadTargets() {
   if (!prepared) setReason("起動するホストと対象リポジトリを確認しています…");
   let data;
   try {
-    const response = await fetch(API, {cache: "no-store"});
+    const query = place ? `?${new URLSearchParams({place: place.host})}` : "";
+    const response = await fetch(`${API}${query}`, {cache: "no-store"});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     data = await response.json();
   } catch (error) {
@@ -88,6 +103,7 @@ async function loadTargets() {
   }
   if (current !== loading) return;
   prepared = true;
+  launchHost = data.running ? data.host ?? "" : null;
   const selected = repository.value;
   repository.replaceChildren(...orderedRepositories(data.targets, item => item.repo).map(target => new Option(repositoryShortName(target.repo, target.short_name), target.path)));
   if (data.targets.some(target => target.path === selected)) repository.value = selected;
@@ -111,7 +127,7 @@ async function launch() {
     const response = await fetch(API, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({path: repository.value, text}),
+      body: JSON.stringify({path: repository.value, text, ...(launchHost === null ? {} : {place: launchHost})}),
     });
     const body = await response.json().catch(() => ({}));
     if (response.status === 202) {
@@ -131,13 +147,18 @@ async function launch() {
 
 // pyfltr: allow-comment `atk wi process-loop tell --status`と同じ区分で配達の状態を言い表す。
 // pyfltr: allow-comment 配達の印は届ける役のスーパーバイザーが決まった印であり、オーケストレーターが受け取って処置したことは示さない。
-function deliveryText(status) {
-  const who = `${status.host ?? "ホスト不明"}のスーパーバイザー、${formatDisplayTime(status.at == null ? null : status.at * 1000)}`;
+// pyfltr: allow-comment 場所の一覧が無い時に送り、届いた場所も1つなら、場所を見分ける必要が無いためホスト名だけで示す。
+function deliveryText(entry, status) {
+  const places = status.places ?? [];
+  const brief = !entry.listed && places.length < 2;
+  const who = places
+    .map(({place: where, host, at}) => `${brief ? host ?? "ホスト不明" : where}のスーパーバイザー、${formatDisplayTime(at == null ? null : at * 1000)}`)
+    .join("。");
   if (status.state === "delivered") {
     return `配達の印あり（${who}）。処置は発話で確かめます。`;
   }
   if (status.state === "withdrawn") return `取り下げ（${who}）。配達されません。`;
-  return "未配達。";
+  return entry.destination ? `未配達（宛先: ${entry.destination}）。` : "未配達。";
 }
 
 // pyfltr: allow-comment 送信時に分かった届く範囲の注意。remoteが無いことは照会で変わらないため残し、
@@ -156,7 +177,7 @@ function showDelivery(entry, status) {
   const level = notes.length ? "warning" : "success";
   shown = entry;
   // pyfltr: allow-comment 同じ伝言の照会では既存のボタンを使い続け、押した後のフォーカスの位置を保つ。
-  showResult(`伝言${entry.id}を送りました。状態: ${deliveryText(status)}${notes.join("")}${release}`, level, entry.check);
+  showResult(`伝言${entry.id}を送りました。状態: ${deliveryText(entry, status)}${notes.join("")}${release}`, level, entry.check);
 }
 
 function showCheckError(entry, message) {
@@ -202,18 +223,21 @@ async function tell() {
   let message;
   const text = request.value;
   const keepValue = keep.checked;
+  const target = !keepValue && place?.name ? place : null;
+  const listed = Boolean(place?.name);
   try {
     const response = await fetch(TELL_API, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({text, keep: keepValue}),
+      body: JSON.stringify({text, keep: keepValue, ...(target ? {to: target.address} : {})}),
     });
     const body = await response.json().catch(() => ({}));
     if (response.status === 202) {
-      const entry = {id: body.id, hasRemote: body.has_remote, pushed: body.pushed, keep: keepValue, checking: false};
+      const entry = {id: body.id, hasRemote: body.has_remote, pushed: body.pushed, keep: keepValue, listed, destination: target?.name, checking: false};
       entry.check = checkButton(entry);
       if (request.value === text) request.value = "";
       if (keep.checked === keepValue) keep.checked = false;
+      showDestination();
       showDelivery(entry, body);
       return entry.check;
     }
@@ -254,6 +278,7 @@ async function send(event) {
 
 details.addEventListener("toggle", () => {
   showReason();
+  showDestination();
   if (details.open) void loadTargets();
 });
 document.addEventListener("atk-screen-change", event => {
@@ -263,3 +288,12 @@ document.addEventListener("focusin", event => {
   if (details.open && !details.contains(event.target)) details.open = false;
 });
 form.addEventListener("submit", send);
+keep.addEventListener("change", showDestination);
+document.addEventListener("atk-loop-place", ({detail}) => {
+  place = detail;
+  showDestination();
+  if (prepared && launchHost === (place?.host ?? null)) return;
+  // pyfltr: allow-comment 前の場所の候補で起動させないよう、読み直すまで起動の欄を閉じる。
+  prepared = false;
+  void loadTargets();
+});

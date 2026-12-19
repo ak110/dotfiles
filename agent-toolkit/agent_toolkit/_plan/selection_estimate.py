@@ -6,8 +6,26 @@ import math
 import typing
 from collections.abc import Mapping, Sequence
 
-_RESOURCES = ("モデル", "検証", "直列")
-_PHASES = {"選定", "準備", "実装", "レビュー", "検証", "統合", "公開", "後始末", "報告"}
+type _Resource = typing.Literal["モデル", "検証", "直列"]
+type _Phase = typing.Literal["選定", "準備", "実装", "レビュー", "検証", "統合", "公開", "後始末", "報告"]
+type _Basis = typing.Literal["実測", "残量/速度", "条件付き試算", "未確認"]
+_RESOURCES = typing.get_args(_Resource.__value__)
+_PHASES = set(typing.get_args(_Phase.__value__))
+_BASES = typing.get_args(_Basis.__value__)
+
+
+class _Step(typing.TypedDict):
+    ID: str
+    工程: _Phase
+    WI: Sequence[str]
+    先行工程: Sequence[str]
+    資源: _Resource
+    秒数: float | None
+    算定: _Basis
+    根拠: str
+    未確認前提: Sequence[str]
+    残量: typing.NotRequired[float]
+    速度: typing.NotRequired[float]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -24,12 +42,12 @@ class Forecast:
 @dataclasses.dataclass(frozen=True)
 class _Node:
     id: str
-    phase: str
+    phase: _Phase
     wis: tuple[str, ...]
     predecessors: tuple[str, ...]
-    resource: str
+    resource: _Resource
     seconds: float | None
-    basis: str
+    basis: _Basis
     assumptions: tuple[str, ...]
 
 
@@ -115,7 +133,7 @@ def structure_errors(plan: object) -> list[str]:
         if seconds is not None and not _number(seconds):
             errors.append(f"{label}: 秒数は非負有限数かnullが必要")
         basis = row["算定"]
-        if basis not in ("実測", "残量/速度", "条件付き試算", "未確認"):
+        if basis not in _BASES:
             errors.append(f"{label}: 未知の算定")
         if basis == "実測" and seconds is None:
             errors.append(f"{label}: 実測には秒数が必要")
@@ -126,7 +144,7 @@ def structure_errors(plan: object) -> list[str]:
                 errors.append(f"{label}: 秒数と残量/速度の誤差が1秒を超えている")
     if errors:
         return errors
-    nodes = _nodes(data)
+    nodes = _nodes(data["工程"])
     ids = [node.id for node in nodes]
     if len(ids) != len(set(ids)):
         errors.append("工程: IDが重複している")
@@ -164,7 +182,7 @@ def structure_errors(plan: object) -> list[str]:
     return errors
 
 
-def _nodes(plan: dict[str, typing.Any]) -> list[_Node]:
+def _nodes(steps: Sequence[_Step]) -> list[_Node]:
     return [
         _Node(
             row["ID"],
@@ -176,7 +194,7 @@ def _nodes(plan: dict[str, typing.Any]) -> list[_Node]:
             row["算定"],
             tuple(row["未確認前提"]),
         )
-        for row in plan["工程"]
+        for row in steps
     ]
 
 
@@ -195,7 +213,7 @@ def forecast(
     if errors:
         raise ValueError("; ".join(errors))
     data = typing.cast(dict[str, typing.Any], plan)
-    nodes = _nodes(data)
+    nodes = _nodes(data["工程"])
     order = tuple(graphlib.TopologicalSorter({node.id: node.predecessors for node in nodes}).static_order())
     by_id = {node.id: node for node in nodes}
     ancestors: dict[str, set[str]] = {}

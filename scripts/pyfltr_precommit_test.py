@@ -27,7 +27,7 @@ def _no_network_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _assume_impact_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """範囲試験の記録照合はverification_records_test.pyで確かめるため、本ファイルの既定では通す。  pyfltr: allow-comment"""
+    """候補のCIの記録照合はverification_records_test.pyで確かめるため、本ファイルの既定では通す。  pyfltr: allow-comment"""
     monkeypatch.setattr(verification_records, "has_impact_success", lambda _root, _head: True)
 
 

@@ -202,9 +202,8 @@ def test_missing_effort_is_not_model_rejection(field):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first", ["agy:gemini-4-neon/medium", "claude:missing/medium"])
 async def test_exhausted_host_override_uses_decision_on_same_start(tmp_path, monkeypatch, first):
-    from agent_toolkit._atk import config
-
-    config.save_mutable_settings({"execute_models": first})
+    # 旧版で保存した単一候補が使えなくなった場合を再現する。  pyfltr: allow-comment
+    config_settings.save_config({**config_settings.load_config(), "execute_models": first})
     decision = "agy:gemini-4-hydrogen/medium"
     monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: decision)
     monkeypatch.setattr(config_stage_models.effort, "fetch_agy_models", lambda: {"gemini-4-hydrogen": ["medium"]})

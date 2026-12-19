@@ -105,6 +105,9 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ("atk config temporary set claude_code_mode false", True),
         ("atk config temporary clear", True),
         ("atk config set review_model codex:sol", False),
+        ("atk config set write_models agy:gemini-4-neon/medium", True),
+        ("atk config set execute_models --clear", True),
+        ("atk config allocation", False),
         ("atk config set claude_payg_weekly_budget_usd 10", True),
         ("atk config set claude_subscription_permitted false", False),
         ("atk config set claude_credits_permitted true", False),
@@ -144,6 +147,17 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
     assert actual == (("deny" if is_codex else "ask") if protected else None)
     if actual == "ask":
         assert "モデル・接続設定" in specific["permissionDecisionReason"]
+    if protected:
+        assert "atk config approval-request" in specific["permissionDecisionReason"]
+
+
+def test_delegated_writer_setting_requires_approval():
+    command = "atk config set write_models agy:gemini-4-neon/medium"
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+    result = _run(payload, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
+    specific = json.loads(result.stdout)["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "deny"
+    assert "atk config approval-request" in specific["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(("is_codex", "approve", "writes"), [(False, True, True), (False, False, False), (True, True, False)])
@@ -296,13 +310,20 @@ def test_non_recommended_policy_alignment_and_async_pass(tmp_path: pathlib.Path)
     )
 
 
-def test_question_without_subject_guides_plain_text_for_policy_precheck(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("prefix", ["", "確認区分: 技術判断: 方式\n", "確認区分: 方針の認識合わせ:  \n"])
+def test_policy_precheck_requires_category_and_subject(tmp_path: pathlib.Path, prefix: str) -> None:
     reason = _question_decision(
         tmp_path,
-        {"question": "このようにするつもりだが進めてよいか。ほかに要望はあるか。", "options": [{"label": "進める"}]},
+        {"question": prefix + "このようにするつもりだが進めてよいか。ほかに要望はあるか。", "options": [{"label": "進める"}]},
     )
     assert "有効な確認区分と対象がないため送信を止めました" in reason
-    assert "方針の事前確認は、取り下げずに通常の本文で聞く" in reason
+    assert "確認区分: 方針の認識合わせ: 方針の要旨" in reason
+    assert "`AskUserQuestion`で聞く" in reason
+
+
+def test_policy_precheck_with_subject_passes(tmp_path: pathlib.Path) -> None:
+    question = {"question": "確認区分: 方針の認識合わせ: 日付順で表示する方針\n進めてよいですか？"}
+    assert not _question_decision(tmp_path, question)
 
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "request_user_input", "request_user_input_async"])

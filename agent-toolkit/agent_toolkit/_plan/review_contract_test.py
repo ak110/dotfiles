@@ -47,7 +47,7 @@ def test_origin_fence_is_one_document_without_hiding_real_requirements(container
         if prefix:
             accepted += f"{_FIRST} 引用照合1: 除外 — 根拠: 出所\n{_FIRST} 引用除外1.1: 背景 — 根拠: 出所\n"
         quoted = (["出所: claude:fixture:1（ユーザーの発話）"] if prefix else []) + [requirements]
-    original = f"## ユーザー指摘の逐語引用\n\n{body}\n"
+    original = f"## ユーザー発言の逐語引用\n\n{body}\n"
     for index, text in enumerate(("表示を保つ。", "保存を確かめる。"), 1):
         accepted += f"{_FIRST} 原文要求{index}「{text}」: 達成 — 根拠: 受入試験\n"
     assert review_contract.quoted_passages(original) == quoted
@@ -125,7 +125,7 @@ def test_legacy_quote_list_keeps_only_the_quoted_speech(label: str) -> None:
         "- 統括の提案に「OK」。\n"
         "\n- 「別のリストは含めない。」\n"
         "\n## 反映内容と反映先\n\n- 「実装担当の提案。」\n"
-        "\n## ユーザー指摘の逐語引用\n\n> 正規の引用。\n"
+        "\n## ユーザー発言の逐語引用\n\n> 正規の引用。\n"
     )
     assert review_contract.quoted_passages(original) == [
         "キャッシュは指定の場所へ置いて。",
@@ -282,7 +282,7 @@ def test_preserve_the_start_number_of_a_markdown_ordered_list(second_marker: str
 def test_original_request_cannot_be_replaced_by_the_completion_conditions() -> None:
     originals = {
         **_ORIGINALS,
-        _FIRST: _ORIGINALS[_FIRST] + f"\n## ユーザー指摘の逐語引用\n\n> {_DESIGN_QUOTE}\n",
+        _FIRST: _ORIGINALS[_FIRST] + f"\n## ユーザー発言の逐語引用\n\n> {_DESIGN_QUOTE}\n",
     }
     with pytest.raises(ValueError, match="引用1"):
         review_contract.validate(_TABLE, _REQUIRED, originals=originals)
@@ -299,7 +299,7 @@ def test_original_request_cannot_be_replaced_by_the_completion_conditions() -> N
     ],
 )
 def test_quote_receipt_requires_live_original_requirement(evidence: str, valid: bool) -> None:
-    originals = {_FIRST: f"## ユーザー指摘の逐語引用\n\n> {_DESIGN_QUOTE}\n"}
+    originals = {_FIRST: f"## ユーザー発言の逐語引用\n\n> {_DESIGN_QUOTE}\n"}
     result = (
         f"{_FIRST} 完成条件1: 達成 — 根拠: 画面はすべて共通部品を使っている\n"
         f"{_FIRST} 原文要求1「もろもろ全体的にちゃんとやれるように改善して。」: 達成 — 根拠: 実機で全画面が読めた\n"
@@ -312,7 +312,7 @@ def test_quote_receipt_requires_live_original_requirement(evidence: str, valid: 
             review_contract.validate_origin_verdicts(result, originals)
 
 
-@pytest.mark.parametrize("heading", ["ユーザー指摘の逐語引用", "ユーザーコメント", "回答"])
+@pytest.mark.parametrize("heading", ["ユーザー発言の逐語引用", "ユーザーコメント", "回答"])
 @pytest.mark.parametrize("second", ["達成", "未達", "根拠不足", "欠落", "割当外"])
 def test_two_requests_in_one_passage_are_checked_against_original(heading: str, second: str) -> None:
     original = f"## {heading}\n\n> 受入時に保存を実行する。受入時に再読込を実行する。\n"
@@ -334,7 +334,7 @@ def test_two_requests_in_one_passage_are_checked_against_original(heading: str, 
 
 
 @pytest.mark.parametrize("unit", ["`続けますか? はい` を表示する。", "``例: `x`。 次。`` を表示する。"])
-@pytest.mark.parametrize("heading", ["ユーザー指摘の逐語引用", "ユーザーコメント", "回答"])
+@pytest.mark.parametrize("heading", ["ユーザー発言の逐語引用", "ユーザーコメント", "回答"])
 def test_inline_code_punctuation_is_not_a_requirement_boundary(unit: str, heading: str) -> None:
     original = f"## {heading}\n\n> {unit}受入時に保存する。\n"
     result = (
@@ -369,7 +369,7 @@ def test_sentence_closers_stay_in_the_verbatim_requirement(
     passage_template: str, first: str, second: str, unit_with_closer: int
 ) -> None:
     passage = passage_template.format(first=first, second=second)
-    originals = {_FIRST: f"## ユーザー指摘の逐語引用\n\n{passage}\n"}
+    originals = {_FIRST: f"## ユーザー発言の逐語引用\n\n{passage}\n"}
     first_row = f"{_FIRST} 原文要求1「{first}」: 達成 — 根拠: 第1の要求を確認した\n"
     second_row = f"{_FIRST} 原文要求2「{second}」: 達成 — 根拠: 第2の要求を確認した\n"
     result = first_row + second_row + f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1・原文要求2\n"
@@ -387,7 +387,7 @@ def test_sentence_closers_stay_in_the_verbatim_requirement(
 def test_duplicate_exclusion_applies_only_to_its_occurrence(*, same_block: bool) -> None:
     unit = "受入時に保存を実行する。"
     separator = "" if same_block else "\n\n> "
-    original = f"## ユーザー指摘の逐語引用\n\n> {unit}{separator}{unit}\n"
+    original = f"## ユーザー発言の逐語引用\n\n> {unit}{separator}{unit}\n"
     result = f"{_FIRST} 原文要求1「{unit}」: 達成 — 根拠: 保存は成功\n{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1\n"
     if not same_block:
         result += f"{_FIRST} 引用照合2: 除外 — 根拠: 原文要求1と同一\n"
@@ -404,7 +404,7 @@ def test_duplicate_exclusion_applies_only_to_its_occurrence(*, same_block: bool)
 
 
 def test_consecutive_background_quotes_are_excluded_once_by_range() -> None:
-    original = "## ユーザー指摘の逐語引用\n\n> 経緯の一文。別の経緯。\n\n> 背景の二。\n\n> 保存を確かめる。\n"
+    original = "## ユーザー発言の逐語引用\n\n> 経緯の一文。別の経緯。\n\n> 背景の二。\n\n> 保存を確かめる。\n"
     accepted = (
         f"{_FIRST} 引用照合1-2: 除外 — 根拠: 経緯だけの引用\n"
         f"{_FIRST} 引用除外1-2: 背景 — 根拠: 経緯だけの引用\n"
@@ -428,7 +428,7 @@ def test_consecutive_background_quotes_are_excluded_once_by_range() -> None:
 def test_condition_table_accepts_one_range_row_only_for_excluded_quotes() -> None:
     originals = {
         **_ORIGINALS,
-        _FIRST: _ORIGINALS[_FIRST] + "\n## ユーザー指摘の逐語引用\n\n> 経緯。\n\n> 背景。\n\n> 保存する。\n",
+        _FIRST: _ORIGINALS[_FIRST] + "\n## ユーザー発言の逐語引用\n\n> 経緯。\n\n> 背景。\n\n> 保存する。\n",
     }
     rows = (
         f"| {_FIRST} | Q1 | 原文照合 | 経緯だけの引用は背景として除外 | 引用1-2 |\n"
@@ -446,13 +446,13 @@ def test_condition_table_accepts_one_range_row_only_for_excluded_quotes() -> Non
 _APPENDIX_HEADER = "---\ntype: awi\nsource: fix\n---\n\n# 要求\n\n"
 _APPENDIX_BODY = (
     "## 反映内容と反映先\n\n1. 入力を検査する。\n- 試験: 検査の試験を足す。\n\n"
-    "## 完成条件\n\n1. 有効な入力を受理する。\n\n## ユーザー指摘の逐語引用\n\n> 入力を検査して。\n\n"
+    "## 完成条件\n\n1. 有効な入力を受理する。\n\n## ユーザー発言の逐語引用\n\n> 入力を検査して。\n\n"
     "## 処理結果\n\n採否は未記録。\n\n"
 )
 _ITEMIZED_APPENDIX = (
     "## 追記: 記録を足す\n\n### 反映内容と反映先（追加）\n\n2. 出力を記録する。\n3. 記録を表示する。\n\n"
     "### 原因分析（追加）\n\n- 原因: 記録が無い。\n\n### 完成条件（追加）\n\n2. 記録が残る。\n\n"
-    "### ユーザー指摘の逐語引用（追加）\n\n> 記録も残して。\n"
+    "### ユーザー発言の逐語引用（追加）\n\n> 記録も残して。\n"
 )
 
 
@@ -583,7 +583,7 @@ def test_pending_separator_hint_only_for_misseparated_deferrals(verdict: str, ev
 @pytest.mark.parametrize("pending_observation", [True, False])
 def test_origin_rejection_hints_separator_only_when_deferral_is_accepted(pending_observation: bool) -> None:
     """延期を受理する検査でだけ、区切りを誤った原文要求の行の拒否に直し方を添える。  pyfltr: allow-comment"""
-    original = "## ユーザー指摘の逐語引用\n\n> 表示を保つ。\n"
+    original = "## ユーザー発言の逐語引用\n\n> 表示を保つ。\n"
     result = (
         f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1\n{_FIRST} 原文要求1「表示を保つ。」: 根拠不足 — 根拠: 延期、統合後のCI\n"
     )

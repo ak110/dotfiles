@@ -200,3 +200,15 @@ pyfltr 3.33.2にそろえた [別runのPylint](https://github.com/ak110/dotfiles
   - `case`の分岐や`echo`の表示も同じ形にする
 - 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/shell-ci-coding-standards/references/github-actions.md`
 - 適用済みの見分け方: 式が参照する値の出所を確かめ、信頼できない値は`run:`に直接展開されず、`env:`に渡してシェルで引用する
+
+## pyfltrとpytilpackを新しい配布名で取得する
+
+- 項目ID: pyfltr2-pytilpack2-distributions
+- 実施日: 2026年12月
+- 内容: パッケージの取得には`pyfltr2`・`pytilpack2`を使い、コマンド名とimport名は変えない
+- 理由: コマンド名をそのまま配布名にすると更新の止まった版を取得する
+- 当てはまる条件: 依存定義、CI、フック、開発用のタスクや文書でいずれかのパッケージを取得する
+- 適用方法: 依存定義と導入例の配布名を直し、`uvx`では`--from pyfltr2 pyfltr`のように配布名とコマンド名を分ける。
+  公開待機の除外指定があれば配布名を合わせる
+- 参照先: `github.com/ak110/pyfltr`の`docs/guide/getting-started.md`
+- 適用済みの見分け方: 取得先と除外指定が新しい配布名で、従来のコマンド名とimport名で利用できる

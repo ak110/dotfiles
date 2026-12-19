@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import json
+import logging
 import pathlib
 from collections.abc import Generator
 from typing import Any, Literal, cast
@@ -23,6 +24,7 @@ from agent_toolkit._agents_server import service_forward_delivery, shared_layout
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import delivery_class
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 Mark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
 _MARKS = frozenset({"reserved", "accepted", "unconfirmed", "not_delivered"})
@@ -39,6 +41,12 @@ _RECEIPT_ACTION = {
 
 ISSUED: contextvars.ContextVar[list[bool] | None] = contextvars.ContextVar("delivery_issued", default=None)
 """追送を会話か再開へ渡す処理へ進んだかの印。取り消しと失敗を未配送と確定できるかの判定に使う。  pyfltr: allow-comment"""
+
+
+def before_send_error(stage: str, error: BaseException | str) -> dict[str, Any]:
+    reason = error if isinstance(error, str) else f"{type(error).__name__}: {error}"
+    detail = redact_secrets(f"{stage}: {reason}")
+    return {"requestNotSent": True, "beforeSendReason": " ".join(detail.splitlines())[:500]}
 
 
 def mark_issued() -> None:
@@ -182,7 +190,11 @@ class DeliveryRecords:
         stage = reason = None
         if delivery == "reply_failed" and isinstance(error, dict) and error.get("requestNotSent") is True:
             delivery, stage = "not_delivered", "before_send"
-            reason = "今回の要求を書き込む前に接続の検査で失敗した"
+            reason = error.get("beforeSendReason") or "今回の要求を書き込む前に接続の検査で失敗した"
+            if codex:
+                logging.getLogger("agent-toolkit.agents-server.codex").warning(
+                    "before_send session_id=%s delivery_id=%s reason=%s", session_id, delivery_id, reason
+                )
         elif codex and delivery in {"reply_started", "steered"}:
             stage, reason = "accepted", "応答で追送の受理を確認した"
         elif codex and delivery == "reply_ambiguous":

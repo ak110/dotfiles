@@ -14,6 +14,7 @@ import yaml
 from _pyfltr_precommit_test_support import _repository
 from agent_toolkit._common import commit_hook_environment, process_tree
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
+from agent_toolkit._testing.prek_tool import require_project_prek
 from pyfltr.command import execution_slot
 
 
@@ -120,7 +121,7 @@ def test_comment_check_runs_before_other_checks(tmp_path: pathlib.Path, failure:
     if failure != "excluded":
         targets.extend(["input.py", "generated"])
     result = subprocess.run(
-        ["prek", "run", "--config", str(config), "--files", *targets],
+        [str(require_project_prek()), "run", "--config", str(config), "--files", *targets],
         cwd=repo,
         env={**os.environ, "PYFLTR_CACHE_DIR": str(tmp_path / "pyfltr")},
         capture_output=True,
@@ -261,7 +262,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
     env.update(
         PYTHONPATH=os.pathsep.join((str(project), str(project / "agent-toolkit"), str(project / "scripts"))), UV_NO_SYNC="true"
     )
-    subprocess.run(["prek", "install"], cwd=repo, env=env, check=True, timeout=15)
+    subprocess.run([str(require_project_prek()), "install"], cwd=repo, env=env, check=True, timeout=15)
     return repo, marker
 
 
@@ -455,7 +456,12 @@ def test_commit_checks_verification_records_for_deleted_files(tmp_path: pathlib.
     commit_all(repo, "記録")
     run_git(repo, "rm", "-q", deleted)
     result = subprocess.run(
-        ["prek", "run", "--config", "prek-test.json"], cwd=repo, capture_output=True, text=True, timeout=30, check=False
+        [str(require_project_prek()), "run", "--config", "prek-test.json"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
 
     assert (result.returncode == 1) is blocked, result.stdout + result.stderr

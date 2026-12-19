@@ -7,8 +7,10 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from typing import Literal
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
 _AGENTS_MD = "AGENTS.md"
@@ -18,7 +20,10 @@ _CLAUDE_ADAPTER = "# CLAUDE.md\n\n@AGENTS.md\n"
 _SKILLS_LINK_TARGET = "../.claude/skills"
 
 
-def _classify_instruction_path(path: Path, *, expected_target: str) -> str:
+type _PathKind = Literal["expected_symlink", "other_symlink", "missing", "directory", "adapter", "regular_file", "unknown"]
+
+
+def _classify_instruction_path(path: Path, *, expected_target: str) -> _PathKind:
     if path.is_symlink():
         return "expected_symlink" if os.readlink(path) == expected_target else "other_symlink"
     if not path.exists():
@@ -81,7 +86,9 @@ def migrate_project_instructions(target: Path) -> None:
         claude_md.unlink()
         claude_kind = "missing"
     elif not (agents_kind == "regular_file" and claude_kind in {"missing", "adapter"}):
-        raise ValueError(f"自動移行対象外の指示ファイル状態: {agents_md}={agents_kind}, {claude_md}={claude_kind}")
+        raise ValueError(
+            Check.DATA.explain(f"自動移行対象外の指示ファイル状態: {agents_md}={agents_kind}, {claude_md}={claude_kind}")
+        )
 
     if has_local:
         if claude_kind == "missing":
@@ -111,13 +118,15 @@ def _ensure_skills_link(target: Path) -> None:
     link.parent.mkdir(exist_ok=True)
     if _is_link(link):
         if not _is_managed_skills_link(link, source):
-            raise ValueError(f"期待しないリンク先: {link} -> {os.readlink(link)} （期待: {_SKILLS_LINK_TARGET}）")
+            raise ValueError(
+                Check.DATA.explain(f"期待しないリンク先: {link} -> {os.readlink(link)} （期待: {_SKILLS_LINK_TARGET}）")
+            )
         if link.exists():
             return
         # 以前の設定処理がWindowsで作ったリンクは、相対パスの区切り`/`を解決できず壊れているため作り直す。
         link.unlink()
     elif link.exists():
-        raise ValueError(f"シンボリックリンクではない項目を検出: {link}")
+        raise ValueError(Check.DATA.explain(f"シンボリックリンクではない項目を検出: {link}"))
     if sys.platform == "win32":
         # シンボリックリンクは開発者モードか管理者権限が要る（WinError 1314）。ジャンクションは要らない。
         import _winapi  # noqa: PLC0415 -- Windows専用
@@ -133,10 +142,10 @@ def _remove_skills_link(target: Path) -> None:
     link = target / ".agents" / "skills"
     if _is_link(link):
         if not _is_managed_skills_link(link, target / ".claude" / "skills"):
-            raise ValueError(f"期待しないリンク先のため削除しません: {link} -> {os.readlink(link)}")
+            raise ValueError(Check.DATA.explain(f"期待しないリンク先のため削除しません: {link} -> {os.readlink(link)}"))
         link.unlink()
     elif link.exists():
-        raise ValueError(f"シンボリックリンクではない項目を削除しません: {link}")
+        raise ValueError(Check.DATA.explain(f"シンボリックリンクではない項目を削除しません: {link}"))
     agents_dir = target / ".agents"
     if agents_dir.is_dir() and not any(agents_dir.iterdir()):
         agents_dir.rmdir()
@@ -146,7 +155,7 @@ def _remove_rules_dir(path: Path) -> None:
     if not path.exists():
         return
     if not path.is_dir() or path.is_symlink():
-        raise ValueError(f"規範ディレクトリではない項目を削除しません: {path}")
+        raise ValueError(Check.DATA.explain(f"規範ディレクトリではない項目を削除しません: {path}"))
     shutil.rmtree(path)
     for parent in (path.parent, path.parent.parent):
         if parent.name not in {"rules", ".claude"} or not parent.exists() or any(parent.iterdir()):

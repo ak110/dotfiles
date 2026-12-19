@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from agent_toolkit._atk.selection_validation import LANE_NONE
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import locations
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan.structure import parse_plan_metadata
@@ -59,7 +60,10 @@ def resume_plan_errors(items: Sequence[dict[str, object]], *, check_plan_body: b
         try:
             reference = _resume_plan_reference(item.get("再開位置"))
         except (OSError, ValueError) as error:
-            errors.append(ActionableError(f"再開位置が不正です: {awi}: {error}", next_action=_NEXT_RESUME_PATH))
+            detail = f"再開位置が不正です: {awi}: {error}"
+            if isinstance(error, ValueError):
+                detail = Check.MISTAKE.explain(detail)
+            errors.append(ActionableError(detail, next_action=_NEXT_RESUME_PATH))
             continue
         if reference is None:
             continue
@@ -74,13 +78,18 @@ def resume_plan_errors(items: Sequence[dict[str, object]], *, check_plan_body: b
                     metadata, _errors = parse_plan_metadata(text)
                     if metadata is None or awi not in {name for name, _summary in metadata.related_wi}:
                         errors.append(
-                            ActionableError(f"再開位置の記録の関連WIにない: {path}: {awi}", next_action=_NEXT_RESUME_PATH)
+                            ActionableError(
+                                Check.MISTAKE.explain(f"再開位置の記録の関連WIにない: {path}: {awi}"),
+                                next_action=_NEXT_RESUME_PATH,
+                            )
                         )
         previous = assigned.setdefault(plan, (awi, lane))
         if previous[1] != lane:
             errors.append(
                 ActionableError(
-                    f"同じ再開計画を別レーンへ割り当てている: {plan}: {previous[0]}（{previous[1]}）と{awi}（{lane}）",
+                    Check.MISTAKE.explain(
+                        f"同じ再開計画を別レーンへ割り当てている: {plan}: {previous[0]}（{previous[1]}）と{awi}（{lane}）"
+                    ),
                     next_action=NEXT_RESUME_PLAN,
                 )
             )

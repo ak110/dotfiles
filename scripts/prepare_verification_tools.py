@@ -12,6 +12,7 @@ import sys
 
 from agent_toolkit._common import inherited_venv
 from agent_toolkit._common.process_tree import run_with_timeout
+from agent_toolkit._common.rejection import Check
 
 from pytools._internal.common import format_cli_error
 
@@ -70,7 +71,9 @@ def _resolve(mise: str, tool: str, binary: str, cwd: pathlib.Path, environment: 
         or not executable.is_file()
         or not executable.resolve().is_relative_to(pathlib.Path(install_path).resolve())
     ):
-        raise ValueError(f"{tool}の導入先とmise which {binary}が一致しない: {format_cli_error(resolved)}")
+        raise ValueError(
+            Check.MISTAKE.explain(f"{tool}の導入先とmise which {binary}が一致しない: {format_cli_error(resolved)}")
+        )
     return executable
 
 
@@ -100,7 +103,7 @@ def _prepare(specs: list[tuple[str, str]], cwd: pathlib.Path, environment: dict[
     for binary, expected in executable_paths:
         chosen = shutil.which(binary, path=environment["PATH"])
         if chosen is None or pathlib.Path(chosen).resolve() != expected.resolve():
-            raise ValueError(f"検証時のPATHが選ぶ{binary}がmiseの選択と異なる: {chosen} / {expected}")
+            raise ValueError(Check.MISTAKE.explain(f"検証時のPATHが選ぶ{binary}がmiseの選択と異なる: {chosen} / {expected}"))
         probe = _run([chosen, "--version"], cwd, environment)
         if probe.returncode != 0:
             raise ValueError(f"{binary}の起動を確認できない ({chosen}): {format_cli_error(probe)}")
@@ -116,11 +119,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     verification = args.verification
     if len(verification) < 2 or verification[0] != "--":
-        parser.error("-- の後に検証コマンドを指定する")
+        parser.error(Check.MISTAKE.explain("-- の後に検証コマンドを指定する"))
     specs: list[tuple[str, str]] = []
     for tool, binary in args.tool:
         if not _TOOL_NAME.fullmatch(tool) or not _BINARY.fullmatch(binary):
-            parser.error("--toolはmiseの設定名とPATHで探す実行名を指定する")
+            parser.error(Check.MISTAKE.explain("--toolはmiseの設定名とPATHで探す実行名を指定する"))
         specs.append((tool, binary))
     cwd = pathlib.Path.cwd()
     environment = dict(os.environ)

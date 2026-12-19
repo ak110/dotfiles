@@ -10,7 +10,7 @@ warn種別のcheckはstdoutの`hookSpecificOutput.additionalContext`へ警告を
 
 AskUserQuestion / ExitPlanMode:
 
-- 確定した事実として登録済みの判断対象を、認可以外の確認区分で尋ねる`AskUserQuestion`の問いを表示の前に遮断 (block)
+- 登録済みの事実を、認可と方針の認識合わせ以外の確認区分で尋ねる`AskUserQuestion`の問いを表示の前に遮断 (block)
 - ユーザーが直接読む質問本文・計画本文の文字化けの警告 (warn)
 - ユーザーが直接読む英語主体の質問本文・計画本文の案内 (warn)
 
@@ -80,6 +80,7 @@ import json
 import os
 lazy import dataclasses
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
@@ -138,7 +139,7 @@ lazy from agent_toolkit._hooks.notice_text import (
     USER_OUTPUT_MAIN_ONLY,
 )
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
-lazy from agent_toolkit._hooks.pretooluse import decision_signal_checks, intake_edit, user_facing_checks
+lazy from agent_toolkit._hooks.pretooluse import decision_signal_checks, gh_content, intake_edit, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse import operation_skills as _operation_skills
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
@@ -346,7 +347,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _MAIN_ONLY_MCP_TOOLS and (
         payload.get("agent_id") is not None or delegated_session.is_delegated(os.environ)
     ):
-        return Decision(block=_block_notice(USER_OUTPUT_MAIN_ONLY))
+        return Decision(block=_block_notice(USER_OUTPUT_MAIN_ONLY, check=Check.AUTHORITY))
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
         draft = tool_input.get("draft")
         prerequisite = completion_prerequisite(payload, session_id, draft)
@@ -357,11 +358,11 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:
         if tool_input.get("message") is not None:
-            return Decision(block=_block_notice(USER_OUTPUT_CONFLICTING_BODY))
+            return Decision(block=_block_notice(USER_OUTPUT_CONFLICTING_BODY, check=Check.MISTAKE))
         try:
             text = load_body_reference(session_id, reference)
         except ValueError as error:
-            return Decision(block=_block_notice(user_output_invalid_reference(diagnostic=str(error))))
+            return Decision(block=_block_notice(user_output_invalid_reference(diagnostic=str(error)), check=Check.MISTAKE))
         hydrated = {key: value for key, value in tool_input.items() if key != "body_ref"} | {"message": text}
         tool_input = hydrated
     if (
@@ -383,7 +384,10 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             and claim_unresolved_correction_hold(session_id, payload.get("transcript_path"))
         ):
             return Decision(
-                block=_block_notice(NoticeText(HOLD_REASON, HOLD_NEXT_ACTION + "処置を確認してから完了報告を送ってください。"))
+                block=_block_notice(
+                    NoticeText(HOLD_REASON, HOLD_NEXT_ACTION + "処置を確認してから完了報告を送ってください。"),
+                    check=Check.MISTAKE,
+                )
             )
         warnings = []
         if (
@@ -557,9 +561,9 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
     guidance = config_approvals.pace_release_guidance(writes)
     if is_codex or delegated_session.is_delegated(os.environ):
         return Decision(
-            block="モデル・接続設定または一時指定の変更には、ユーザーの承認が要ります。"
-            + guidance
-            + config_approvals.NEXT_ACTION
+            block=Check.AUTHORITY.explain(
+                "モデル・接続設定または一時指定の変更には、ユーザーの承認が要ります。" + guidance + config_approvals.NEXT_ACTION
+            )
         )
     return dataclasses.replace(
         shell,
@@ -638,6 +642,22 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
                 BACKGROUND_OUTPUT_INCOMPLETE, tag=_WARN_TAG, removable_cause=True, subject=command, escalate_on_repeat=False
             )
         )
+    if "gh" in command:
+        refusal, notice = gh_content.check_posts(command, cwd)
+        if refusal:
+            return Decision(
+                block=_block_notice(refusal, fix="指摘された箇所を一般的な表現に直してください。", check=Check.SECRET)
+            )
+        if notice:
+            warnings.append(
+                _llm_notice(
+                    notice,
+                    tag=_WARN_TAG,
+                    fix="設定画面で非公開の語の一覧を確認してください。",
+                    removable_cause=True,
+                    escalate_on_repeat=False,
+                )
+            )
     return Decision(notices=tuple(warnings))
 
 

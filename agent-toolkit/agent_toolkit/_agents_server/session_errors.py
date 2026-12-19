@@ -20,7 +20,7 @@ class ProcessIdentityMismatch(PermissionError):
 
 
 class SessionInitializationTimeoutError(RuntimeError):
-    pass
+    uncreated: bool = False
 
 
 class DelegateBackendError(RuntimeError):
@@ -105,6 +105,10 @@ def start_failure(error: BaseException | None) -> dict[str, typing.Any] | None:
 
 
 class LaunchInputError(ActionableError):
+    pass
+
+
+class ReviewFormatError(LaunchInputError):
     pass
 
 

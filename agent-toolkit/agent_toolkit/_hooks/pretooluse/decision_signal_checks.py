@@ -3,7 +3,8 @@
 どちらも担当が登録した明示の結び付きだけを判定し、登録のない質問・編集は通す。
 遮断は表示・反映の前に働く必要がある（`PreToolUse`の警告はツールの結果と一緒に届き、質問の表示や編集の後になる）。
 
-- 質問: `AskUserQuestion`の問いの`確認区分`の対象が確定した事実として登録済みで、区分が認可でない問いだけを示して拒否する。
+- 質問: `AskUserQuestion`の問いの`確認区分`の対象が確定した事実として登録済みで、
+  区分が認可でも方針の認識合わせでもない問いだけを示して拒否する。
 - 編集: Claude Codeのファイル編集ツールの対象が、未回答の回答待ちの適用先に当たるときに拒否する。
   項目の文字列を登録した回答待ちは、その文字列を含む行が編集の前後で変わるときだけ当たるとみなす。
   回答の逐語はセッション記録の人間の入力で確かめる。セッション記録を持たないCodexとAntigravityでは判定しない。
@@ -15,6 +16,7 @@ import datetime
 import json
 
 from agent_toolkit._common import decision_signals
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks import tool_input as _hook_tool_input
 from agent_toolkit._hooks.pretooluse.notices import _block_notice
 lazy from agent_toolkit._atk import decision_signal as _decision_signal
@@ -35,10 +37,13 @@ def question_fact_block(session_id: str, tool_input: dict) -> str | None:
         text = question.get("question") if isinstance(question, dict) else None
         for category, subject in decision_signals.confirmation_lines(text) if isinstance(text, str) else ():
             fact = registered.get(decision_signals.normalize_subject(subject))
-            if fact is None or category == decision_signals.AUTHORIZATION_CATEGORY:
+            if fact is None or category in decision_signals.USER_DECISIONS:
                 continue
             notices.append(
-                _block_notice(decision_fact_question(index=index, subject=fact.subject, value=fact.value, source=fact.source))
+                _block_notice(
+                    decision_fact_question(index=index, subject=fact.subject, value=fact.value, source=fact.source),
+                    check=Check.MISTAKE,
+                )
             )
             break
     return "\n\n".join(notices) if notices else None
@@ -75,7 +80,8 @@ def pending_edit_block(payload: dict, tool_name: str, tool_input: dict, cwd: str
                     path=operation.display_path or operation.path,
                     subject=entry.subject,
                     unverified_quote=entry.answer is not None,
-                )
+                ),
+                check=Check.MISTAKE,
             )
     return None
 

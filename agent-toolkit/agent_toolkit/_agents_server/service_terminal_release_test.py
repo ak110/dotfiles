@@ -52,6 +52,7 @@ async def _launch_old_generation(
     script.write_text(
         "import asyncio, pathlib, sys\n"
         "from agent_toolkit._agents_server import service\n"
+        "service.ServiceCoordinator.can_retire = lambda self: False\n"
         "pathlib.Path(__file__).with_suffix('.ready').touch()\n"
         "asyncio.run(service.run(pathlib.Path(sys.argv[1]), 'old'))\n",
         encoding="utf-8",
@@ -112,6 +113,8 @@ async def test_stop_releases_terminal_session_recorded_by_live_previous_generati
             exited = session_registry.ProcessIdentity(os.getpid() + 1_000_000, 0.0)
             _publish_owned_by(old, old_owner, _TERMINAL, "failed", exited, state_root)
             _publish_owned_by(old, old_owner, _RUNNING, "running", executor, state_root)
+            _publish_owned_by(old, old_owner, _SESSION, "running", exited, state_root)
+            await asyncio.sleep(1.05)
             registry.reserve("new", tmp_path / "new", "1.0.1")
             serving, new = await _start_generation(directory, "new", stop)
             assert (await service_rpc.request(new, "publish", {}))["generation"] == "new"
@@ -121,6 +124,12 @@ async def test_stop_releases_terminal_session_recorded_by_live_previous_generati
             running = await call(new, _RUNNING)
             assert running.get("isError") and f"error.recovery=owner_lost: {_RUNNING}" in str(running), running
             assert running_record.read_bytes() == original
+
+            idle = await call(new, _SESSION)
+            assert not idle.get("isError"), idle
+            released = session_registry.resolve(_SESSION, state_root=state_root)
+            assert released.state is session_registry.Resolution.RELEASED
+            assert released.resume_info is not None and released.resume_info.status == "interrupted"
 
             stopped = await call(new, _TERMINAL)
             assert not stopped.get("isError"), stopped

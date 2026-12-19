@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable, Iterator
 
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 WI_TYPE_AWI = "awi"
 WI_TYPE_UWI = "uwi"
@@ -35,14 +36,14 @@ def entry_path(private_notes: pathlib.Path, filename: str, *, fallback_date: dat
             if not existing and fallback_date is not None and filename.endswith(".md") and filename not in {".", ".."}:
                 return private_notes / f"{fallback_date.year:04d}" / f"{fallback_date.month:02d}" / filename
         raise ActionableError(
-            f"WIのファイル名を年月へ解決できない: {filename}",
+            Check.MISTAKE.explain(f"WIのファイル名を年月へ解決できない: {filename}"),
             next_action="YYYYMMDD-HHMMSS-NNN.md形式のファイル名を指定する",
         )
     try:
         datetime.date.fromisoformat(filename[:8])
     except ValueError as error:
         raise ActionableError(
-            f"WIのファイル名の日付が不正: {filename}", next_action="ファイル名の日付を修正して再実行する"
+            Check.MISTAKE.explain(f"WIのファイル名の日付が不正: {filename}"), next_action="ファイル名の日付を修正して再実行する"
         ) from error
     return private_notes / filename[:4] / filename[4:6] / filename
 
@@ -92,7 +93,7 @@ def iter_entry_paths(
             DATED_NAME.fullmatch(name) is not None and (month != name[4:6] or os.path.basename(year_dir) != name[:4])
         ):
             raise ActionableError(
-                f"WIの固定配置が重複しているか、ファイル名の年月と一致しない: {path}",
+                Check.DATA.explain(f"WIの固定配置が重複しているか、ファイル名の年月と一致しない: {path}"),
                 next_action="同名の項目を比較し、各ファイルを一意な名前とその年月の保存先へ修正する",
             )
         names.add(name)

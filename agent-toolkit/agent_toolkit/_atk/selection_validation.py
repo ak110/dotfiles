@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from agent_toolkit._atk import config as _model_config
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan import selection_estimate as _estimate
 from agent_toolkit._plan.selection import lane_bound
@@ -367,19 +368,23 @@ def lane_stage_errors(
     for expected, stage in enumerate(ordered_stages, start=1):
         if stage != expected:
             errors.append(
-                _next_action.ActionableError(f"段階が1から連続しない: 段階{expected}がない", next_action=_NEXT_STAGE_SEQUENCE)
+                _next_action.ActionableError(
+                    Check.MISTAKE.explain(f"段階が1から連続しない: 段階{expected}がない"), next_action=_NEXT_STAGE_SEQUENCE
+                )
             )
             break
     for lane, (stage, prior) in rows.items():
         if work.get(lane) and stage > 1 and not prior:
             errors.append(
-                _next_action.ActionableError(f"{lane}: 段階{stage}の後段に先行レーンがない", next_action=_NEXT_PRIOR_MISSING)
+                _next_action.ActionableError(
+                    Check.MISTAKE.explain(f"{lane}: 段階{stage}の後段に先行レーンがない"), next_action=_NEXT_PRIOR_MISSING
+                )
             )
         for predecessor in prior:
             if (predecessor not in lanes or predecessor not in rows) and predecessor not in sources:
                 errors.append(
                     _next_action.ActionableError(
-                        f"{lane}: 先行レーン{predecessor}が選定に無いか、前の段階のレーンではない",
+                        Check.MISTAKE.explain(f"{lane}: 先行レーン{predecessor}が選定に無いか、前の段階のレーンではない"),
                         next_action=_NEXT_PRIOR_INVALID,
                     )
                 )
@@ -387,13 +392,14 @@ def lane_stage_errors(
             try:
                 dependencies = _selection.start_dependency_lanes(selection, lane, work[lane], prior)
             except ValueError as error:
-                errors.append(_next_action.ActionableError(str(error), next_action=_NEXT_PRIOR_INVALID))
+                errors.append(_next_action.ActionableError(Check.MISTAKE.explain(str(error)), next_action=_NEXT_PRIOR_INVALID))
             else:
                 for predecessor in dependencies:
                     if work.get(predecessor) and rows.get(predecessor, (0, []))[0] >= stage:
                         errors.append(
                             _next_action.ActionableError(
-                                f"{lane}: 先行レーン{predecessor}が前の段階のレーンではない", next_action=_NEXT_PRIOR_INVALID
+                                Check.MISTAKE.explain(f"{lane}: 先行レーン{predecessor}が前の段階のレーンではない"),
+                                next_action=_NEXT_PRIOR_INVALID,
                             )
                         )
     return errors

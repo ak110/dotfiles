@@ -32,6 +32,7 @@ from agent_toolkit._atk.wi.mutations.targets import (
     commit_values_by_path,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 
 
 @dataclasses.dataclass(frozen=True)
@@ -214,7 +215,7 @@ def _reject_report_with_pending_reply(paths: typing.Iterable[pathlib.Path]) -> N
         if thread is None or not _uwi_scan.is_report(text) or not thread.pending_user_posts():
             continue
         raise WebInputError(
-            f"返信への返事を待っている報告は確認できない: {path.name}",
+            Check.MISTAKE.explain(f"返信への返事を待っている報告は確認できない: {path.name}"),
             next_action=(
                 "エージェントの返事を待ってから確認する。返信を取り消して確認するときは、"
                 "`atk serve`の詳細で返信を空にして保存してから確認する"
@@ -253,12 +254,15 @@ def transition_entries(
     """
     cooldown = cooldown or Cooldown()
     if closing_reply is not None and (action not in {"adopt", "reject"} or not closing_reply.strip()):
-        raise WebInputError("閉じる一言はadopt・rejectで空でない本文を指定する", next_action="--replyへユーザーへの一言を書く")
+        raise WebInputError(
+            Check.MISTAKE.explain("閉じる一言はadopt・rejectで空でない本文を指定する"),
+            next_action="--replyへユーザーへの一言を書く",
+        )
     normalized_force_lease: str | None = None
     if force_lease_reason is not None:
         normalized_force_lease = force_lease_reason.strip()
         if not normalized_force_lease:
-            raise ValueError("--force-leaseには空でない理由を指定する")
+            raise ValueError(Check.MISTAKE.explain("--force-leaseには空でない理由を指定する"))
     _preflight.validate_transition_options(
         action,
         filenames,
@@ -301,7 +305,7 @@ def transition_entries(
             )
             lease_check = None
         else:
-            lease_check = _lease.guard(private_notes, paths) if actor_is_agent else None
+            lease_check = _lease.guard(private_notes, paths, claiming=action == "start-processing") if actor_is_agent else None
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
@@ -383,7 +387,7 @@ def apply_bulk_transition(
         paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
     )
     inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
-    lease_check = _lease.guard(notes, paths) if actor_is_agent else None
+    lease_check = _lease.guard(notes, paths, claiming=action == "start-processing") if actor_is_agent else None
     originals = _wi_sync.claim_snapshot(notes, paths) if action == "start-processing" else None
     _apply_transition(
         paths,

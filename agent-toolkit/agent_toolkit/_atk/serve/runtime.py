@@ -12,11 +12,12 @@ import quart
 
 from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk.serve import plans as serve_plans
-from agent_toolkit._atk.serve import remote_reads, ssh_transport
+from agent_toolkit._atk.serve import read_thread, remote_reads, ssh_transport
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
+from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._common.async_operations import finish_task
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,8 @@ def _invoke_worker[R](function: typing.Callable[[], R]) -> R:
 class BoundedWorkers:
     """要求がキャンセルされた後も、同期処理が完了するまで同時実行枠を保持する。"""
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int, *, read_only: bool = False) -> None:
+        self._read_only = read_only
         self._semaphore = asyncio.Semaphore(limit)
         self._detached: set[asyncio.Task[typing.Any]] = set()
 
@@ -78,7 +80,12 @@ class BoundedWorkers:
         def invoke() -> R:
             return _invoke_worker(lambda: function(*args, **kwargs))
 
-        task = asyncio.create_task(self._run_in_slot(lambda: asyncio.to_thread(invoke), time.perf_counter()))
+        async def run_worker() -> R:
+            if self._read_only:
+                return await read_thread.run(invoke)
+            return await asyncio.to_thread(invoke)
+
+        task = asyncio.create_task(self._run_in_slot(run_worker, time.perf_counter()))
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -105,7 +112,9 @@ class BoundedWorkers:
                     started = True
                     return True
 
-            task = asyncio.create_task(asyncio.to_thread(_invoke_worker, lambda: function(begin)))
+            ref_stop = threading.Event()
+            with background_sync.REF_STOP.set(ref_stop):
+                task = asyncio.create_task(asyncio.to_thread(_invoke_worker, lambda: function(begin)))
             try:
                 return await asyncio.shield(task)
             except asyncio.CancelledError:
@@ -113,10 +122,14 @@ class BoundedWorkers:
                     abandoned = True
                     if not started:
                         task.cancel()
+                # 短いref更新は完了を待ち、フックが戻らなければGit自身にロックを解放させる。  # pyfltr: allow-comment
+                timer = asyncio.get_running_loop().call_later(1.0, ref_stop.set)
                 try:
                     await finish_task(task)
                 except Exception as error:  # noqa: BLE001  # 停止時の失敗は記録し、元の中断を伝える
                     _log_worker_failure("停止時の定期Git同期", error)
+                finally:
+                    timer.cancel()
                 raise
 
         return await self._run_in_slot(run_worker, time.perf_counter())
@@ -296,7 +309,7 @@ class ServeRuntime:
 
         started = time.perf_counter()
         try:
-            await asyncio.to_thread(self.operations.preload_entry_texts, self.state.stop_requested)
+            await read_thread.run(self.operations.preload_entry_texts, self.state.stop_requested)
         except Exception as error:
             logger.warning(
                 "WIの本文の先読みに失敗しました。最初の検索で本文を読み込みます: %s",
@@ -342,7 +355,7 @@ class ServeRuntime:
             token = _timings.CURRENT.set(timing)
             lock_token = _git_sync.LOCK_OBSERVER.set(timing)
             try:
-                with _git_sync.LOCK_OPERATION.set("serve-periodic-sync"):
+                with _git_sync.LOCK_OPERATION.set("serve-periodic-sync"), background_sync.PERIODIC_STOP.set(stop):
                     pulled = await self.workers.run_periodic(self.operations.background_sync, stop)
                 _timings.record_event(
                     self.timing_log,
@@ -426,7 +439,7 @@ def register_lifecycle(
             runtime.warmup_task.cancel()
             background.append(runtime.warmup_task)
             runtime.warmup_task = None
-        previous = await asyncio.gather(*background, return_exceptions=True)
+        previous = asyncio.gather(*background, return_exceptions=True)
         try:
             outcomes = await asyncio.gather(
                 serve_sessions.stop_remote_clients(sessions),
@@ -438,6 +451,6 @@ def register_lifecycle(
             )
         finally:
             await asyncio.to_thread(ssh_transport.close, app)
-        for outcome in (*previous, *outcomes):
+        for outcome in (*await previous, *outcomes):
             if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
                 raise outcome

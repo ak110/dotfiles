@@ -27,20 +27,21 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "汎用定義の起動を主体の初回に遮断する。同じ依頼をagents_serverのstartへ出すか、同一入力の再発行で解消する"
     ),
     ("decision_signal_checks", "question_fact_block"): (
-        "担当が確定した事実として登録した対象を、認可以外の区分でユーザーへ尋ねる問いを表示の前に遮断する。"
+        "担当が確定した事実として登録した対象を、認可と方針の認識合わせ以外の区分でユーザーへ尋ねる問いを表示の前に遮断する。"
         "問いを外すか、事実の登録を直すか外して解消する"
     ),
     ("decision_signal_checks", "pending_edit_block"): (
         "回答待ちとして登録した適用先の編集を回答の前に遮断する。他の箇所は編集でき、回答の記録か登録の取り下げで解消する"
     ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
+    ("dispatch", "_decide_bash_tool"): "公開投稿の転記を防ぐ。読めない本文は通し、検出した語を直して解消する",
     (
         "shell_checks",
         "_check_bash_unquoted_heredoc_substitution",
     ): "文書のバッククォートが本文の文字列ではなくコマンドとして実行される時だけ止める",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
     ("user_facing_checks", "_confirmation_block"): (
-        "確認区分か確認の対象を欠く質問を表示前に遮断する。区分と対象を書き足すか、調査で決まる問いを取り下げて解消する"
+        "確認区分か確認の対象を欠く質問を表示前に遮断する。方針の事前確認には方針の認識合わせと要旨を、ほかの質問には区分と対象を書き足すか、調査で決まる問いを取り下げて解消する"
     ),
     ("shell_checks_git", "duplicate_autosquash_subject"): (
         "統合先を一意に決められないfixupを止め、未公開の履歴の誤った統合を防ぐ。`fixup! <完全OID>`の件名で作り直して解消する"

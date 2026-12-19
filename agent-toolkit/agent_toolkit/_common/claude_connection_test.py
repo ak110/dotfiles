@@ -9,7 +9,7 @@ from agent_toolkit._common import claude_connection
 
 
 @pytest.mark.parametrize("kind", ["payg", "subscription", "inherit"])
-def test_selected_connection_owns_every_injected_key(tmp_path: pathlib.Path, kind: str) -> None:
+def test_selected_connection_owns_every_injected_key(tmp_path: pathlib.Path, kind: claude_connection.ConnectionKind) -> None:
     api = tmp_path / "api.env"
     api.write_text(
         "ANTHROPIC_API_KEY=selected-key\nAWS_PROFILE=selected-profile\n"
@@ -107,7 +107,9 @@ def test_merge_settings_closes_fd_and_unlinks_temp_on_fdopen_error(
 
 
 @pytest.mark.parametrize("kind", ["subscription", "credits", "payg", "inherit"])
-def test_provider_routing_and_auth_skip_vars_are_isolated(tmp_path: pathlib.Path, kind: str) -> None:
+def test_provider_routing_and_auth_skip_vars_are_isolated(
+    tmp_path: pathlib.Path, kind: claude_connection.ConnectionKind
+) -> None:
     api = tmp_path / "api.env"
     api.write_text("ANTHROPIC_API_KEY=selected-key\n", encoding="utf-8")
     provider_vars = {

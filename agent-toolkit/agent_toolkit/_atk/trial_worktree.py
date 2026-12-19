@@ -21,6 +21,7 @@ from agent_toolkit._atk.managed_temp import paths, sweep_lock
 from agent_toolkit._atk.managed_temp import trial_registry as registry
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import atomic_file, process_identity, session_activity
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, worktrees
 lazy from agent_toolkit._atk import help_text, lane_activity, lane_records
 
@@ -85,7 +86,7 @@ def _git(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> sub
             or any(os.environ.get(f"GIT_CONFIG_KEY_{index}", "").lower() != "safe.directory" for index in range(int(count)))
         )
     ):
-        raise ValueError("Gitのリポジトリ選択を上書きする環境変数を解除してから再実行する")
+        raise ValueError(Check.DATA.explain("Gitのリポジトリ選択を上書きする環境変数を解除してから再実行する"))
     result = command.run(
         ["--no-optional-locks", *args],
         repo,
@@ -112,7 +113,7 @@ def _ref_oid(repo: pathlib.Path, ref: str) -> str | None:
         name, symref, value = line.split(b"\0")
         if name == ref.encode("ascii"):
             if symref:
-                raise ValueError("専用refがシンボリックrefになっている")
+                raise ValueError(Check.DATA.explain("専用refがシンボリックrefになっている"))
             return registry.oid(value.decode("ascii"))
     return None
 
@@ -121,7 +122,7 @@ def _admin(record: registry.Record) -> pathlib.Path:
     path = paths.contained_target(record.trial.path)
     marker = path / ".git"
     if not registry.regular(marker):
-        raise ValueError("試行のGit参照が通常ファイルではない")
+        raise ValueError(Check.DATA.explain("試行のGit参照が通常ファイルではない"))
     locations = _line(path, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir").split("\n")
     if len(locations) == 2:
         admin, common = (pathlib.Path(location).resolve(strict=True) for location in locations)
@@ -130,15 +131,15 @@ def _admin(record: registry.Record) -> pathlib.Path:
         admin = pathlib.Path(_line(path, "rev-parse", "--absolute-git-dir")).resolve(strict=True)
         common = _common(path)
     if common != record.common or admin.parent != record.common / "worktrees":
-        raise ValueError("試行のGit共通ディレクトリまたは登録が一致しない")
+        raise ValueError(Check.DATA.explain("試行のGit共通ディレクトリまたは登録が一致しない"))
     reference = admin / "gitdir"
     if not registry.regular(reference):
-        raise ValueError("試行の逆参照が通常ファイルではない")
+        raise ValueError(Check.DATA.explain("試行の逆参照が通常ファイルではない"))
     backlink = pathlib.Path(reference.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n"))
     if not backlink.is_absolute():
         backlink = admin / backlink
     if backlink.resolve(strict=True) != marker.resolve(strict=True):
-        raise ValueError("Git登録から試行への逆参照が一致しない")
+        raise ValueError(Check.DATA.explain("Git登録から試行への逆参照が一致しない"))
     return admin
 
 
@@ -155,38 +156,38 @@ def _verify_entry(record: registry.Record, repo: pathlib.Path) -> worktrees.Work
         path = entry.path.resolve()
         if path == target:
             if index == 0 or entry.bare or entry.prunable:
-                raise ValueError("主・bare・所在不明のworktreeは回収しない")
+                raise ValueError(Check.DATA.explain("主・bare・所在不明のworktreeは回収しない"))
             matching.append(entry)
         elif path.is_relative_to(target) or (ref is not None and entry.head_ref == ref):
-            raise ValueError("別のworktreeを内包しているか専用refが別のworktreeで使用されている")
+            raise ValueError(Check.DATA.explain("別のworktreeを内包しているか専用refが別のworktreeで使用されている"))
     if len(matching) > 1:
-        raise ValueError("試行のGit登録が複数ある")
+        raise ValueError(Check.DATA.explain("試行のGit登録が複数ある"))
     if not matching:
         return None
     entry = matching[0]
     if (ref is None and not entry.detached) or (ref is not None and entry.head_ref != ref):
-        raise ValueError("試行のHEADが登録時の形式と異なる")
+        raise ValueError(Check.DATA.explain("試行のHEADが登録時の形式と異なる"))
     return entry
 
 
 def _repo(record: registry.Record) -> pathlib.Path:
     # 元のcheckoutが先に回収されても、共通ディレクトリを起点にGit操作を続ける。  # pyfltr: allow-comment
     if _common(record.common) != record.common:
-        raise ValueError("保存したGit共通ディレクトリが別のリポジトリを指す")
+        raise ValueError(Check.DATA.explain("保存したGit共通ディレクトリが別のリポジトリを指す"))
     return record.common
 
 
 def _ensure_owners_gone(record: registry.Record) -> None:
     if record.owner is not None and record.owner.exists():
-        raise _Retained("試行の所有プロセスが生存している")
+        raise _Retained(Check.OWNER.explain("試行の所有プロセスが生存している"))
     if any(consumer.exists() for consumer in record.consumers):
-        raise _Retained("試行の消費プロセスが生存している")
+        raise _Retained(Check.OWNER.explain("試行の消費プロセスが生存している"))
 
 
 def _ensure_available(record: registry.Record) -> None:
     _ensure_owners_gone(record)
     if record.hold and record.phase != "creating":
-        raise _Retained("試行の消費完了が明示されていない")
+        raise _Retained(Check.MISTAKE.explain("試行の消費完了が明示されていない"))
 
 
 def _integrated_branch_refs(repo: pathlib.Path) -> list[str]:
@@ -335,16 +336,16 @@ def _external_references(path: pathlib.Path, owner: process_identity.ProcessIden
 def _ensure_unused(record: registry.Record, owner: process_identity.ProcessIdentity | None) -> None:
     path = record.trial.path
     if pathlib.Path.cwd().resolve().is_relative_to(path.resolve()):
-        raise ValueError("呼出元が試行worktree内にいる")
+        raise ValueError(Check.DATA.explain("呼出元が試行worktree内にいる"))
     resources = lane_records.list_resources()
     if resources["errors"]:
-        raise ValueError("レーンの所有登録を確認できない")
+        raise ValueError(Check.DATA.explain("レーンの所有登録を確認できない"))
     listed = worktrees.list_worktrees(path)
     # 統合先は各リポジトリのメインworktreeであり、レーンの登録と合わせて回収しない。  # pyfltr: allow-comment
     protected = {str(listed[0].path)} if listed and not listed[0].bare else set()
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
-        raise ValueError("レーン・統合先のworktreeは回収しない")
+        raise ValueError(Check.DATA.explain("レーン・統合先のworktreeは回収しない"))
     unresolved: list[tuple[int, lane_activity.Uncertainty]] = []
     inspection = lane_activity.observe_read_only_activity(listed, unresolved=unresolved)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
@@ -356,19 +357,19 @@ def _ensure_unused(record: registry.Record, owner: process_identity.ProcessIdent
         if reason := _external_references(path, owner):
             inspection.processes[target] = reason
     if reason := lane_activity.worktree_activity(path, wait_release=False, read_only=True, inspection=inspection):
-        raise ValueError(reason)
+        raise ValueError(Check.DATA.explain(reason))
     if reason := _uncertain_reference(unresolved, own, owner):
-        raise ValueError(reason)
+        raise ValueError(Check.DATA.explain(reason))
 
 
 def _complete_creation(file: pathlib.Path, record: registry.Record, repo: pathlib.Path, admin: pathlib.Path) -> registry.Record:
     lock = admin / "locked"
     if not registry.regular(lock) or lock.read_text(encoding="utf-8").rstrip("\n") != _creation_lock(record.trial):
-        raise ValueError("中断した試行の作成ロックが一致しない")
+        raise ValueError(Check.DATA.explain("中断した試行の作成ロックが一致しない"))
     if registry.oid(_line(record.trial.path, "rev-parse", "--verify", "HEAD")) != record.initial:
-        raise ValueError("作成中の試行のHEADが初期OIDと異なる")
+        raise ValueError(Check.DATA.explain("作成中の試行のHEADが初期OIDと異なる"))
     if record.trial.ref is not None and _ref_oid(repo, record.trial.ref) != record.initial:
-        raise ValueError("作成中の専用refが初期OIDと異なる")
+        raise ValueError(Check.DATA.explain("作成中の専用refが初期OIDと異なる"))
     atomic_file.atomic_write(admin / _PROOF, record.trial.id, fsync=True)
     # unlock前に証拠を残し、直後の中断でも取り違えない。  # pyfltr: allow-comment
     _git(repo, "worktree", "unlock", "--", str(record.trial.path))
@@ -391,31 +392,31 @@ def create(
     root, state = paths.temp_root(), paths.state_root()
     path = paths.contained_target(path)
     if path.relative_to(root).parts[0] in {".sweep", ".sessions", ".sweep-schedule"}:
-        raise ValueError("試行パスがmanaged-tempの状態領域と重なる")
+        raise ValueError(Check.DATA.explain("試行パスがmanaged-tempの状態領域と重なる"))
     owner = owner if owner is not None else process_identity.ProcessIdentity.of(os.getpid())
     if owner is None or not owner.exists():
-        raise ValueError("作成時の所有プロセスを確認できない")
+        raise ValueError(Check.OWNER.explain("作成時の所有プロセスを確認できない"))
     repo = pathlib.Path(repo).resolve(strict=True)
     with sweep_lock.sweep_access(root, state) as locked:
         if not locked:
-            raise ValueError("managed-tempの掃引中。終了後に再実行する")
+            raise ValueError(Check.OWNER.explain("managed-tempの掃引中。終了後に再実行する"))
         targets = (registry.load(file).trial.path for file in registry.files(state))
         if any(existing.is_relative_to(path) or path.is_relative_to(existing) for existing in targets):
-            raise ValueError("試行パスが既存の試行と重なる")
+            raise ValueError(Check.DATA.explain("試行パスが既存の試行と重なる"))
         if registry.exists(path) or not path.parent.is_dir():
-            raise ValueError("既存の親ディレクトリ配下に未存在の試行パスを指定する")
+            raise ValueError(Check.MISTAKE.explain("既存の親ディレクトリ配下に未存在の試行パスを指定する"))
         common = _common(repo)
         initial = registry.oid(_line(repo, "rev-parse", "--verify", "--end-of-options", base + "^{commit}"))
         trial_id = uuid.uuid4().hex
         trial = registry.Trial(trial_id, path, registry.REF_PREFIX + trial_id if branch else None)
         record = registry.Record(trial, common, initial, owner, consumers, hold, discard=discard)
         if worktrees.owning_worktree(path, worktrees.list_worktrees(repo)) is not None:
-            raise ValueError("別のworktree内に試行worktreeを作らない")
+            raise ValueError(Check.MISTAKE.explain("別のworktree内に試行worktreeを作らない"))
         if trial.ref is not None and _ref_oid(repo, trial.ref) is not None:
-            raise ValueError("専用refが既に存在する")
+            raise ValueError(Check.DATA.explain("専用refが既に存在する"))
         file = registry.record_file(state, trial.id)
         if registry.exists(file):
-            raise ValueError("試行IDが既に存在する")
+            raise ValueError(Check.DATA.explain("試行IDが既に存在する"))
         registry.save(file, record)
         if trial.ref is not None:
             _git(repo, "update-ref", "--no-deref", trial.ref, initial, "0" * len(initial))
@@ -436,7 +437,7 @@ def _content_digest(target: pathlib.Path, metadata: os.stat_result) -> bytes:
     if stat.S_ISREG(metadata.st_mode) and not paths.is_link(metadata):
         with target.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").digest()
-    raise ValueError(f"ファイルの実体が不明: {target}")
+    raise ValueError(Check.DATA.explain(f"ファイルの実体が不明: {target}"))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -449,19 +450,19 @@ class _Snapshot:
 def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty: bool) -> tuple[bytes, bool]:
     if not registry.exists(sub_path):
         if not allow_dirty:
-            raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+            raise _Retained(Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない"))
         return b"missing\0", True
     metadata = sub_path.lstat()
     if paths.is_link(metadata) or sub_path.is_junction():
-        raise ValueError("追跡ディレクトリがリンクに変化している")
+        raise ValueError(Check.DATA.explain("追跡ディレクトリがリンクに変化している"))
     if not stat.S_ISDIR(metadata.st_mode):
-        raise ValueError(f"サブモジュールの実体がディレクトリではない: {sub_path}")
+        raise ValueError(Check.DATA.explain(f"サブモジュールの実体がディレクトリではない: {sub_path}"))
     if not registry.exists(sub_path / ".git"):
         entries = sorted(entry.name for entry in sub_path.iterdir())
         if not entries:
             return b"uninit\0", False
         if not allow_dirty:
-            raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+            raise _Retained(Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない"))
         digest = hashlib.sha256()
         for name in entries:
             digest.update(os.fsencode(name) + b"\0")
@@ -480,7 +481,7 @@ def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty
     ).stdout
     sub_dirty = sub_head != expected_oid or bool(sub_status)
     if sub_dirty and not allow_dirty:
-        raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+        raise _Retained(Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない"))
     digest = hashlib.sha256()
     digest.update(sub_head.encode("ascii") + b"\0")
     digest.update(sub_status + b"\0")
@@ -515,7 +516,7 @@ def _snapshot(
     """
     path = record.trial.path
     if any(registry.exists(admin / item) for item in _GIT_OPERATIONS):
-        raise _Retained("試行でGit操作が進行中")
+        raise _Retained(Check.DATA.explain("試行でGit操作が進行中"))
     index = _git(path, "ls-files", "-v", "--stage", "-z").stdout
     tracked: list[pathlib.Path] = []
     submodules: list[tuple[pathlib.Path, str]] = []
@@ -523,7 +524,7 @@ def _snapshot(
         header, name = entry.split(b"\t", 1)
         tag, mode, obj, stage = header.split(b" ")
         if tag != b"H" or stage != b"0" or mode not in {b"100644", b"100755", b"120000", b"160000"}:
-            raise ValueError("競合または追跡状態が不明なファイルを含む")
+            raise ValueError(Check.DATA.explain("競合または追跡状態が不明なファイルを含む"))
         entry_path = path / name.decode("utf-8", errors="surrogateescape")
         if mode == b"160000":
             submodules.append((entry_path, obj.decode("ascii")))
@@ -554,7 +555,7 @@ def _snapshot(
             changed = True
     head = registry.oid(_line(path, "rev-parse", "--verify", "HEAD"))
     if not allow_dirty and (changed or untracked or (head != record.initial and not allow_integrated_head)):
-        raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+        raise _Retained(Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない"))
     submodule_digests: list[bytes] = []
     submodule_dirty = False
     for sub_path, expected_oid in submodules:
@@ -571,26 +572,26 @@ def _snapshot(
         parent = pathlib.Path(directory)
         names = {entry.casefold() for entry in (*subdirs, *files)}
         if parent != path and (".git" in names or {"head", "objects", "refs"} <= names):
-            raise ValueError("試行に入れ子のGitリポジトリがある")
+            raise ValueError(Check.DATA.explain("試行に入れ子のGitリポジトリがある"))
         subdir_set = set(subdirs)
         kept_subdirs: list[str] = []
         for name in (*subdirs, *files):
             child = parent / name
             is_dir = name in subdir_set
             if is_dir and child.is_junction():
-                raise ValueError("試行の中にjunctionがある")
+                raise ValueError(Check.DATA.explain("試行の中にjunctionがある"))
             if child in submodule_paths:
                 continue
             if child in tracked_dirs:
                 if paths.is_link(child.lstat()):
-                    raise ValueError("追跡ディレクトリがリンクに変化している")
+                    raise ValueError(Check.DATA.explain("追跡ディレクトリがリンクに変化している"))
                 if is_dir:
                     kept_subdirs.append(name)
             elif child in covered_paths:
                 continue
             elif child not in tracked_paths and child != path / ".git" and child not in covered_dirs:
                 if not allow_dirty:
-                    raise _Retained("Gitが示さない未追跡の内容（空のディレクトリなど）を含む")
+                    raise _Retained(Check.DATA.explain("Gitが示さない未追跡の内容（空のディレクトリなど）を含む"))
                 extra.append(os.fsencode(child.relative_to(path)))
                 if is_dir:
                     kept_subdirs.append(name)
@@ -644,25 +645,25 @@ def _require_private_ref(
         for name in ("HEAD", "gitdir"):
             entry = admin / name
             if not registry.regular(entry) or not entry.read_bytes().strip():
-                raise ValueError("別のworktreeのGit登録が不明なため専用refを回収しない")
+                raise ValueError(Check.DATA.explain("別のworktreeのGit登録が不明なため専用refを回収しない"))
     if any(_operates_on(admin, ref) for admin in admins if admin != own_admin):
-        raise ValueError("別のworktreeで専用refを対象とするGit操作中のため専用refを回収しない")
+        raise ValueError(Check.DATA.explain("別のworktreeで専用refを対象とするGit操作中のため専用refを回収しない"))
     references = _git(repo, "for-each-ref", "--format=%(refname)%00%(symref)%00%(upstream)%00%(objectname)").stdout
     target = ref.encode("ascii")
     actual = None
     for line in references.splitlines():
         name, symref, upstream, oid = line.split(b"\0")
         if target in (symref, upstream):
-            raise _Retained("別のrefまたはupstreamが専用refを参照している")
+            raise _Retained(Check.DATA.explain("別のrefまたはupstreamが専用refを参照している"))
         if expected_oid is not None and name == target:
             if symref:
-                raise ValueError("専用refがシンボリックrefになっている")
+                raise ValueError(Check.DATA.explain("専用refがシンボリックrefになっている"))
             actual = registry.oid(oid.decode("ascii"))
     if expected_oid is not None and actual != expected_oid:
-        raise ValueError("専用refが試行のHEADと一致しない")
+        raise ValueError(Check.DATA.explain("専用refが試行のHEADと一致しない"))
     branch = ref.removeprefix("refs/heads/")
     if _git(repo, "config", "--get-regexp", rf"^branch\.{re.escape(branch)}\.", allowed=(0, 1)).returncode == 0:
-        raise ValueError("専用refにbranch設定があるため回収しない")
+        raise ValueError(Check.DATA.explain("専用refにbranch設定があるため回収しない"))
 
 
 def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
@@ -670,11 +671,11 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
     if actual is None:
         return
     if actual != expected:
-        raise _Retained("専用refが記録したOIDから変化した")
+        raise _Retained(Check.DATA.explain("専用refが記録したOIDから変化した"))
     _require_private_ref(repo, ref)
     uses = _line(repo, "for-each-ref", "--format=%(refname) %(worktreepath)", ref)
     if any(line.startswith(ref + " ") and line != ref + " " for line in uses.splitlines()):
-        raise ValueError("専用refが別のworktreeで使用中")
+        raise ValueError(Check.DATA.explain("専用refが別のworktreeで使用中"))
     _git(repo, "update-ref", "--no-deref", "-d", ref, expected)
 
 
@@ -699,53 +700,53 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             elif _proof_matches(admin, trial):
                 record = dataclasses.replace(record, phase="ready")
         if entry is None or not _proof_matches(admin, trial):
-            raise _Retained("試行所有の証拠が一致しない")
+            raise _Retained(Check.OWNER.explain("試行所有の証拠が一致しない"))
         if record.phase == "creating":
-            raise ValueError("試行の作成完了を確認できない")
+            raise ValueError(Check.OWNER.explain("試行の作成完了を確認できない"))
         head_oid = registry.oid(_line(trial.path, "rev-parse", "--verify", "HEAD"))
         integrated = _is_integrated_into_tracked_branch(repo, head_oid)
         if record.hold and record.phase != "creating":
             if not integrated:
-                raise _Retained("試行の消費完了が明示されていない")
+                raise _Retained(Check.MISTAKE.explain("試行の消費完了が明示されていない"))
             try:
                 snap = _snapshot(record, admin, allow_dirty=False, allow_integrated_head=True)
             except _Retained as error:
-                raise _Retained("試行の消費完了が明示されていない") from error
+                raise _Retained(Check.MISTAKE.explain("試行の消費完了が明示されていない")) from error
             record = dataclasses.replace(record, hold=False)
         else:
             allow_dirty = discard or record.discard or record.snapshot is not None
             snap = _snapshot(record, admin, allow_dirty=allow_dirty, allow_integrated_head=integrated)
         snapshot, dirty = snap.state, snap.dirty
         if record.snapshot is not None and record.snapshot != snapshot:
-            raise _Retained("試行が記録した処分状態から変化した")
+            raise _Retained(Check.DATA.explain("試行が記録した処分状態から変化した"))
         if trial.ref is not None:
             _require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=snapshot[0])
         if entry.locked:
             if record.snapshot is None and (discard or record.discard):
                 registry.save(file, dataclasses.replace(record, snapshot=snapshot))
-            raise _Retained("Gitでロック中")
+            raise _Retained(Check.DATA.explain("Gitでロック中"))
         if record.phase != "removing":
             record = dataclasses.replace(record, phase="removing", owner=None, hold=False, snapshot=snapshot)
             registry.save(file, record)
         _ensure_available(record)
         current = _verify_entry(record, repo)
         if current != entry or _admin(record) != admin or not _proof_matches(admin, trial):
-            raise ValueError("処分前に試行のGit登録が変化した")
+            raise ValueError(Check.DATA.explain("処分前に試行のGit登録が変化した"))
         _ensure_unused(record, owner)
         if _snapshot(record, admin, allow_dirty=True).state != record.snapshot:
-            raise ValueError("処分直前に試行の状態が変化した")
+            raise ValueError(Check.DATA.explain("処分直前に試行の状態が変化した"))
         if trial.ref is not None and _ref_oid(repo, trial.ref) != snapshot[0]:
-            raise ValueError("処分直前に専用refが変化した")
+            raise ValueError(Check.DATA.explain("処分直前に専用refが変化した"))
         force = ("--force", "--force") if snap.has_submodules else (("--force",) if dirty else ())
         _git(repo, "worktree", "remove", *force, "--", str(trial.path))
     elif reason := _external_references(trial.path, owner):
         # 所有者が終了しても、Gitが登録を書き出す前の子プロセスは残り得る。  # pyfltr: allow-comment
-        raise ValueError(reason)
+        raise ValueError(Check.DATA.explain(reason))
     if registry.exists(trial.path) or _verify_entry(record, repo) is not None:
-        raise _Retained("試行のパスまたはGit登録が残っている")
+        raise _Retained(Check.DATA.explain("試行のパスまたはGit登録が残っている"))
     if record.phase == "ready":
         if trial.ref is not None and _ref_oid(repo, trial.ref) is not None:
-            raise _Retained("Git登録がなく専用refの帰属を確認できない")
+            raise _Retained(Check.DATA.explain("Git登録がなく専用refの帰属を確認できない"))
     elif trial.ref is not None:
         _delete_ref(repo, trial.ref, record.snapshot[0] if record.snapshot is not None else record.initial)
     file.unlink()
@@ -803,9 +804,11 @@ def _resolve_finish_record(state: pathlib.Path, identifier: str) -> pathlib.Path
         if found is not None:
             return found
     raise ValueError(
-        f"試行IDが不正、または登録済みの試行パスではない: {identifier}。"
-        "createが返した32桁の16進IDか登録済みの試行パスを指定する"
-        f"（確認: `git worktree list` または {registry.directory(state)}）"
+        Check.MISTAKE.explain(
+            f"試行IDが不正、または登録済みの試行パスではない: {identifier}。"
+            "createが返した32桁の16進IDか登録済みの試行パスを指定する"
+            f"（確認: `git worktree list` または {registry.directory(state)}）"
+        )
     )
 
 
@@ -823,11 +826,11 @@ def finish(
             record = registry.load(file)
             path = record.trial.path
             if expected_path is not None and paths.contained_target(expected_path) != path:
-                raise ValueError("試行IDの登録パスが期待した試行パスと異なる")
+                raise ValueError(Check.DATA.explain("試行IDの登録パスが期待した試行パスと異なる"))
             if record.owner is not None and record.owner.exists() and not _caller_is(record.owner):
-                raise ValueError("別の所有プロセスが試行を使用している")
+                raise ValueError(Check.OWNER.explain("別の所有プロセスが試行を使用している"))
             if record.hold and not consumed:
-                raise ValueError("試行の消費完了を明示する")
+                raise ValueError(Check.MISTAKE.explain("試行の消費完了を明示する"))
             if record.phase != "creating":
                 record = dataclasses.replace(
                     record, owner=None, hold=False, recovering_owner=record.owner or record.recovering_owner
@@ -865,7 +868,7 @@ def _default_owner(owner_pid: int | None) -> process_identity.ProcessIdentity:
         host = session_activity.host_process()
         owner = host.identity if host is not None else None
     if owner is None:
-        raise ValueError("所有プロセスを確認できない。試行を使い続けるプロセスを--owner-pidで指定する")
+        raise ValueError(Check.OWNER.explain("所有プロセスを確認できない。試行を使い続けるプロセスを--owner-pidで指定する"))
     return owner
 
 

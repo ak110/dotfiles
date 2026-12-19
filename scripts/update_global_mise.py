@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.rejection import Check
 
 
 def update(root: Path) -> None:
@@ -47,7 +48,7 @@ def update(root: Path) -> None:
         original = template.read_text(encoding="utf-8")
         replacement, count = re.subn(r'^dotnet = "[^"]+"$', f'dotnet = "{version}"', original, flags=re.MULTILINE)
         if count != 1:
-            raise ValueError("配布テンプレート内のdotnet指定を一意に更新できません")
+            raise ValueError(Check.MISTAKE.explain("配布テンプレート内のdotnet指定を一意に更新できません"))
 
         staged_locks = temporary / ".mise/locks"
         if staged_locks.is_dir():

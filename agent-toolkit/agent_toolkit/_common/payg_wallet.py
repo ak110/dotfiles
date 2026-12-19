@@ -95,8 +95,9 @@ class Report(_Record):
     def _charges(cls, charges: tuple[Charge, ...]) -> tuple[Charge, ...]:
         if len({charge.week for charge in charges}) != len(charges):
             raise ValueError("同じ週の従量実績を重複して指定できない")
-        if any(charge.week.weekday() != 0 for charge in charges):
-            raise ValueError("従量実績の週はJSTの月曜日を指定する")
+        weekdays = {charge.week.weekday() for charge in charges}
+        if not (weekdays <= {6} or weekdays <= {0}):
+            raise ValueError("従量実績の週はJSTの日曜日を指定する（旧台帳は月曜日）")
         return tuple(sorted(charges, key=lambda charge: charge.week))
 
 
@@ -220,19 +221,30 @@ def _successor(source: Topology, target: Topology) -> bool:
     )
 
 
+def _overlapping_mondays(week: datetime.date) -> tuple[datetime.date, datetime.date]:
+    return week - datetime.timedelta(days=6), week + datetime.timedelta(days=1)
+
+
 def _totals(db: sqlite3.Connection, key: str, week: datetime.date, *, standalone: bool = False) -> tuple[int, int]:
     posted = unposted = 0
+    earlier, later = _overlapping_mondays(week)
     for row in db.execute(
         """SELECT state FROM wallet_entry WHERE wallet=? AND active=1
         UNION ALL
         SELECT state FROM wallet_entry WHERE wallet=? AND active=0 AND last_charge_week>=?""",
-        (key, key, week.isoformat()),
+        (key, key, earlier.isoformat()),
     ):
         entry = _Entry.model_validate_json(row[0])
         if standalone and entry.mirrored:
             continue
         unposted += entry.unposted
         posted += sum(charge.amount for charge in entry.charges if charge.week == week)
+        # pyfltr: allow-comment 明細不足の旧週は全額見込むが、共有先の確定額の下限には残さない。
+        legacy = sum(charge.amount for charge in entry.charges if charge.week in (earlier, later))
+        if standalone:
+            unposted += legacy
+        else:
+            posted += legacy
     return posted, unposted
 
 
@@ -315,7 +327,7 @@ class Ledger:
     def record_policy(self, topology: Topology, policy: Policy) -> bool:
         """供給側から、予約が追跡する費用を除いた確定額と上限を受け取る。pyfltr: allow-comment"""
         policy = Policy.model_validate(policy)
-        if policy.week.weekday() != 0:
+        if policy.week.weekday() != 6:
             return False
         with self._write() as db:
             current = self._owner(db, topology)
@@ -364,6 +376,18 @@ class Ledger:
             if self._owner(db, topology) is None:
                 return 0, 0
             return _totals(db, _key(topology.wallet), week, standalone=standalone)
+
+    def legacy_finished(self, topology: Topology, week: datetime.date) -> frozenset[Receipt]:
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_entry'").fetchone():
+                return frozenset()
+            return frozenset(
+                _Entry.model_validate_json(row[0]).receipt
+                for row in db.execute(
+                    "SELECT state FROM wallet_entry WHERE wallet=? AND active=0 AND last_charge_week IN (?,?)",
+                    (_key(topology.wallet), *(day.isoformat() for day in _overlapping_mondays(week))),
+                )
+            )
 
     def unsettled(self, topology: Topology) -> frozenset[Receipt] | None:
         with usage_observation.allocation_database(self._root, write=False) as db:
@@ -476,15 +500,28 @@ class Ledger:
                 return False
             if prior.report == report:
                 return True
-            if not prior.active:
+            legacy = bool(prior.charges and prior.charges[0].week.weekday() == 0)
+            if not prior.active and not (legacy and report.phase == "finished"):
                 return False
             if report.phase == "launch_failed" and (prior.report is not None or report.charges):
                 return False
             current_week = payg_budget.week_start_jst(self._clock()).date()
             amounts = {item.week: item.amount for item in report.charges}
-            if any(not receipt.week <= week <= current_week for week in amounts) or any(
-                amounts.get(item.week, 0) < item.amount for item in prior.charges
-            ):
+            old_report = bool(report.charges and report.charges[0].week.weekday() == 0)
+            if old_report:
+                # pyfltr: allow-comment 代表が未受領の旧実績は明細が戻るまで旧週のまま数える。
+                if receipt.week.weekday() != 0 or (prior.charges and not legacy):
+                    return False
+                if any(not receipt.week <= week <= self._clock().astimezone(payg_budget.JST).date() for week in amounts):
+                    return False
+            else:
+                first = receipt.week - datetime.timedelta(days=receipt.week.isoweekday() % 7)
+                if any(not first <= week <= current_week for week in amounts):
+                    return False
+            if legacy and not old_report:
+                if sum(amounts.values()) < sum(item.amount for item in prior.charges):
+                    return False
+            elif any(amounts.get(item.week, 0) < item.amount for item in prior.charges):
                 return False
             _save_entry(db, _key(topology.wallet), _Entry(receipt=receipt, report=report, mirrored=prior.mirrored))
             return True

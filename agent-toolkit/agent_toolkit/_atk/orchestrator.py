@@ -38,6 +38,7 @@ from agent_toolkit._common import mcp_environment as _mcp_environment
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import claude_usage_refresh
 
 RESTART_SPEC_ENV = "AGENT_TOOLKIT_RESTART_SPEC"
@@ -92,7 +93,7 @@ class ProbeContext:
 
     validate_environment: Callable[[Mapping[str, str], Mapping[str, str]], None] | None = None
 
-    role: str = "orchestrate"
+    role: typing.Literal["cli", "orchestrate"] = "orchestrate"
     subscription_only: bool = False
     cancelled: threading.Event | None = None
 
@@ -177,7 +178,7 @@ def resolve_specs(
         candidates = _config.parse_unresolved_model_candidates(model_type)
         if required_engine is not None and any(engine != required_engine for engine, _, _ in candidates):
             raise _next_action.ActionableError(
-                "観測用run-skillの候補に、隔離先を実子へ引き継げないホストが含まれている",
+                Check.MISTAKE.explain("観測用run-skillの候補に、隔離先を実子へ引き継げないホストが含まれている"),
                 next_action="試行用のモデル設定でClaude Codeの候補だけを指定する",
             )
     except _next_action.ActionableError as error:
@@ -237,7 +238,7 @@ def select_available_with_provider(
         if context.record_connection is not None:
             context.record_connection(event, reason, kinds)
 
-    def _claude_conns(payg_mode: str) -> tuple[_connection.Connection, ...]:
+    def _claude_conns(payg_mode: config_resolution.PaygMode) -> tuple[_connection.Connection, ...]:
         nonlocal missing_claude
         if not any(engine == "claude" for engine, _, _ in candidates):
             return ()
@@ -281,7 +282,7 @@ def select_available_with_provider(
                 missing_claude = error
         return conns
 
-    def _codex_provs(payg_mode: str) -> tuple[str | None, ...]:
+    def _codex_provs(payg_mode: config_resolution.PaygMode) -> tuple[str | None, ...]:
         if not any(engine == "codex" for engine, _, _ in candidates):
             return ()
         if context.subscription_only:
@@ -308,7 +309,12 @@ def select_available_with_provider(
 
     if not two_pass:
         pass_configs: list[
-            tuple[str, list[tuple[str, str, str]], tuple[_connection.Connection, ...], tuple[str | None, ...]]
+            tuple[
+                config_resolution.PaygMode,
+                list[tuple[str, str, str]],
+                tuple[_connection.Connection, ...],
+                tuple[str | None, ...],
+            ]
         ] = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
     else:
         regular_claude = _claude_conns("exclude")
@@ -441,11 +447,13 @@ def _probe_model(orchestrator: str) -> str:
                 return _config.resolve_catalog([(engine, model, _PROBE_EFFORT)])[0][1]
     if orchestrator == "agy":
         raise ValueError(
-            "どの工程の候補にもAntigravityのモデルがありません。`atk config usage`で工程別の候補を確認してください"
+            Check.MISTAKE.explain(
+                "どの工程の候補にもAntigravityのモデルがありません。`atk config usage`で工程別の候補を確認してください"
+            )
         )
     model = {"claude": "haiku", "codex": "luna"}.get(orchestrator)
     if model is None:
-        raise ValueError(f"軽量可用性プローブに対応しないengine: {orchestrator}")
+        raise ValueError(Check.MISTAKE.explain(f"軽量可用性プローブに対応しないengine: {orchestrator}"))
     return _config.resolve_catalog([(orchestrator, model, _PROBE_EFFORT)])[0][1]
 
 

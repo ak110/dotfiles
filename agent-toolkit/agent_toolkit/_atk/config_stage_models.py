@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import codex_models, effort, model_catalog, usage_settings
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
+
+if TYPE_CHECKING:
+    from agent_toolkit._common.connection_limit import ConnectionKind
 
 
 def _codex_names() -> model_catalog.Catalog:
@@ -109,7 +113,7 @@ def parse_stage_model(value: str) -> tuple[str, str, str | None]:
     return engine, model, effort if effort_sep else None
 
 
-def _can_fetch(engine: str, kind: str) -> bool:
+def _can_fetch(engine: str, kind: ConnectionKind) -> bool:
     if engine != "agy" or kind == "subscription":
         return True
     from agent_toolkit._atk import config_resolution, usage_control
@@ -122,7 +126,7 @@ def _can_fetch(engine: str, kind: str) -> bool:
 
 def _catalogs(engine: str) -> Iterator[model_catalog.Catalog | None]:
     """全接続のキャッシュを先に使い、判定に足りないときだけ未取得の一覧を補う。  pyfltr: allow-comment"""
-    missing = []
+    missing: list[ConnectionKind] = []
     for kind in ("subscription", "credits", "payg"):
         try:
             if kind != "subscription" and not reference(engine, kind):
@@ -158,11 +162,19 @@ def _connection_levels(engine: str, model: str, requested: str) -> tuple[list[st
     return list(dict.fromkeys(levels)), unknown
 
 
-def check_new_candidates(key: str, value: str) -> None:
+def check_new_candidates(key: str, value: str, *, temporary: bool = False) -> None:
     """書式検査済みの新しい入力だけを、保存するホストで照合する。  pyfltr: allow-comment"""
     if key not in usage_settings.STAGE_MODEL_KEYS or not value:
         return
-    for candidate in value.split(","):
+    candidates = value.split(",")
+    if not temporary and key != "write_models":
+        engines = {candidate.partition(":")[0] for candidate in candidates}
+        if missing := sorted({"claude", "codex"} - engines):
+            raise ActionableError(
+                Check.MISTAKE.explain(f"{key} に{'と'.join(missing)}の候補がありません"),
+                next_action="claudeとcodexを各1つ以上含めるか、空欄で期間配分の判断に任せる",
+            )
+    for candidate in candidates:
         engine, model, explicit = parse_stage_model(candidate)
         requested = explicit or "medium"
         unknown = ""
@@ -184,6 +196,6 @@ def check_new_candidates(key: str, value: str) -> None:
             )
             continue
         raise ActionableError(
-            f"{key} の {candidate} はeffort {requested} に非対応です。使える値: {', '.join(levels)}。",
+            Check.MISTAKE.explain(f"{key} の {candidate} はeffort {requested} に非対応です。使える値: {', '.join(levels)}。"),
             next_action="候補を直して再保存する",
         )

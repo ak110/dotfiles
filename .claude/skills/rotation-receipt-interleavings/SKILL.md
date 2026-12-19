@@ -1,5 +1,5 @@
 ---
-verified-digest: 005e1e6c1e65e9c5f91ce4010d17ba475e2f189aba8f83ceeb2fd8791c7fa49b
+verified-digest: cfb5566afb8a8b224533387ae6816dcd264fdf79da5242e1135cd29f4920de5d
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -76,6 +76,17 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 後任予約の失敗時解放と`start_status`の所有者確認はモデルの外で、`_agents_server/service_handoff_successor_test.py`と`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
 2026年12月18日、登録簿の起動情報の統合で出力の観測を引き継ぐ変更（WI 20261217-234844-004）の後に上の3コマンドと変異2件を実行した。
 到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
+
+2026年12月19日、通常の非同期起動に失敗したときの案内を加え、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、後任の試験17件、待機の試験24件と変異の検出も成功した。
+通常の起動の成否はモデルの外で、`manager_start_test.py`で先行候補と各試行の未作成の証拠を組み合わせて確かめた。
+
+2026年12月19日、旧世代の登録の解放条件を変更した。
+Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal`と`no-owner-check`を検出した。
+
+2026年12月19日、起動前の拒否で出す診断を固定項目に絞る変更の後に再検証した。
+到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。
+起動判定と所有の順序を保ち、診断の内容は`agent-toolkit/agent_toolkit/_agents_server/service_start_dispatch_test.py::test_sync_caller_scope_logs_only_fixed_metadata`で検証した。
 
 ## 検査が働く証拠
 

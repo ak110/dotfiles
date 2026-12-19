@@ -2,6 +2,7 @@ import pathlib
 
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.rejection import Check
 
 
 class WebInputError(_next_action.ActionableError):
@@ -28,5 +29,6 @@ def validate_filename(filename: str, base_dir: pathlib.Path) -> pathlib.Path:
         return _wi_filenames.validate_filename(filename, base_dir)
     except SystemExit as error:
         raise WebInputError(
-            f"不正なファイル名です: {filename}", next_action="パス区切りを含まないMarkdownのファイル名を指定する"
+            Check.MISTAKE.explain(f"不正なファイル名です: {filename}"),
+            next_action="パス区切りを含まないMarkdownのファイル名を指定する",
         ) from error

@@ -6,6 +6,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import markdown_headings as _markdown_headings
+from agent_toolkit._common.rejection import Check
 
 ANSWER_MARKER = "<!-- ユーザーはこの行以降に回答を追記する -->"
 """UWIエントリの回答欄開始位置を示すHTMLコメント。  pyfltr: allow-comment
@@ -70,7 +71,9 @@ def append_progress(previous: str, message: str) -> tuple[str, str]:
         or any(line.strip() == "---" for line in message.splitlines())
         or any(token.level == 0 for depth in (1, 2) for token, _ in _markdown_headings.parse_headings(message, depth))
     ):
-        raise WebInputError("UWIの経過に質問・回答・別の節は指定できません", next_action="追記する経過本文だけを指定する")
+        raise WebInputError(
+            Check.MISTAKE.explain("UWIの経過に質問・回答・別の節は指定できません"), next_action="追記する経過本文だけを指定する"
+        )
 
     sections = headings(previous)
     names = [name for _, name in sections]
@@ -97,7 +100,10 @@ def append_progress(previous: str, message: str) -> tuple[str, str]:
     updated = before + insertion + after
     expected = names if existing else [*names[:end], progress, *names[end:]]
     if [name for _, name in headings(updated)] != expected:
-        raise WebInputError("UWIの経過を追記すると既存の節が変わります", next_action="経過のコードブロックなどを閉じて指定する")
+        raise WebInputError(
+            Check.MISTAKE.explain("UWIの経過を追記すると既存の節が変わります"),
+            next_action="経過のコードブロックなどを閉じて指定する",
+        )
     return updated, insertion
 
 
@@ -108,7 +114,7 @@ _TRAILING_QUESTION = re.compile(r"か[。．]?(?:[（(][^（）()]*[）)])?[」�
 def _looks_like_question(message: str) -> bool:
     """UWIの質問本文の冒頭に問い（疑問文）があるかを簡易判定する。  pyfltr: allow-comment
 
-    判定条件の定義元は`agent-toolkit:draft-uwi/SKILL.md`「構成」であり、同節は問い（`question`）を疑問文の1文にすると定める。
+    判定条件の定義元は`agent-toolkit:draft-uwi/SKILL.md`「構成」であり、同節は問い（`question`）を疑問文にすると定める。
     スレッド形式では呼び出し側が問いだけを渡す。旧形式（末尾に`## 判断材料`を置いた本文）を渡した時に背景を問いと
     取り違えないよう、最初の行頭`## `より前（見出しがなければ全体）だけを判定範囲とし、範囲内に`？`・`?`を含む文、
     または「か」で終わる文（後ろに句点、閉じ括弧、括弧書きの補足が続く場合を含む）が1つ以上あれば問いとみなす。
@@ -213,7 +219,7 @@ def require_question_grounds(
             missing.append(prefix)
     if missing:
         raise WebInputError(
-            "判断材料に値がある行が必要です: " + "、".join(missing),
+            Check.MISTAKE.explain("判断材料に値がある行が必要です: " + "、".join(missing)),
             next_action=(
                 "agent-toolkit:confirm-with-userの「確認要否の判定」で根拠を確かめて3行を書く。書けなければUWIにせず判断と結果を報告する。"
                 "`確かめ方:`は、ユーザーが環境の状態を確かめて答える問いなら環境ごとにそのまま貼り付けて実行できるコマンドと各選択肢に当たる出力を、"
@@ -224,7 +230,7 @@ def require_question_grounds(
     reasons = [line.partition(":")[2].strip() for line in fields if line.startswith("エージェントが代われない理由:")]
     if len(reasons) != 1 or not re.fullmatch(r"\[出所: (?:なし|ユーザー要件: [^\s\]][^\]]*)\]\s*\S.*", reasons[0]):
         raise WebInputError(
-            "エージェントが代われない理由の出所と説明が必要です。",
+            Check.MISTAKE.explain("エージェントが代われない理由の出所と説明が必要です。"),
             next_action=(
                 "確定した事実と採用済みWIを調べ、既決なら適用し、技術案の了承や担当が補った完成条件は自分で見直してください。"
                 "ユーザーの目的・外部仕様・選好・認可を変えるなら「[出所: ユーザー要件: 出典と変更点]」、"
@@ -258,7 +264,7 @@ def reject_reserved_uwi_markup(body: str) -> None:
             violations.append(f"見出し（{line.strip()}）")
     if violations:
         raise WebInputError(
-            f"UWI本文にツールが自動付与する要素が含まれています: {', '.join(violations)}",
+            Check.MISTAKE.explain(f"UWI本文にツールが自動付与する要素が含まれています: {', '.join(violations)}"),
             next_action="本文には質問内容のみを書いてください",
         )
 

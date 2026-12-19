@@ -29,6 +29,8 @@ from agent_toolkit._common import markdown_headings as _markdown_headings
 from agent_toolkit._common import skill_modes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import refs as _git_refs
 
@@ -345,13 +347,13 @@ def print_draft_openings(
         if output_paths is not None:
             if len(targets) != len(openings) or len(set(targets)) != len(targets):
                 raise WebInputError(
-                    "冒頭抜粋の保存先が原稿と一対一で対応しない",
+                    Check.MISTAKE.explain("冒頭抜粋の保存先が原稿と一対一で対応しない"),
                     next_action="原稿と同じ件数・順序で異なる--opening-outputを指定する",
                 )
             inputs = {pathlib.Path(path).expanduser().resolve() for path in sources}
             if inputs.intersection(targets):
                 raise WebInputError(
-                    "冒頭抜粋の出力先と原稿が同じ",
+                    Check.MISTAKE.explain("冒頭抜粋の出力先と原稿が同じ"),
                     next_action="作業用の--opening-outputを原稿と異なるパスに指定する",
                 )
         for index, (source, opening) in enumerate(openings):
@@ -478,7 +480,7 @@ def _deferral_rows(message: str) -> list[tuple[int, str, tuple[str, ...]]]:
     markdown = _markdown_headings.without_literal_blocks(body)
     headings = _markdown_headings.top_level_atx_headings(markdown, 2)
     for index, (token, name) in enumerate(headings):
-        if name.strip() == "ユーザー指摘の逐語引用" and token.map is not None and lines[token.map[0]].strip():
+        if name.strip() == QUOTATION_HEADING and token.map is not None and lines[token.map[0]].strip():
             following = headings[index + 1][0].map if index + 1 < len(headings) else None
             start, end = token.map[0], following[0] if following is not None else len(lines)
             lines[start:end] = [""] * (end - start)
@@ -523,7 +525,7 @@ def print_body_length(body: str, source: str | None) -> None:
     lengths: list[tuple[str, int]] = []
     for index, (start, name) in enumerate(sections):
         end = sections[index + 1][0] if index + 1 < len(sections) else len(line_sizes)
-        if name != "ユーザー指摘の逐語引用" and start < end:
+        if name != QUOTATION_HEADING and start < end:
             lengths.append((name, sum(line_sizes[start:end])))
     total = sum(size for _, size in lengths)
     if total > _BODY_LIMIT:

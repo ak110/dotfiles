@@ -14,7 +14,7 @@ import pathlib
 import time
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, load_breakdown, result_projection, retained_results
+from agent_toolkit._agents_server import context_usage, load_breakdown, result_projection, retained_results, turn_state
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.notice_inbox import PendingNotice, consume_notices, read_notices
 from agent_toolkit._agents_server.retained_results import read_retained_result, take_result
@@ -47,6 +47,8 @@ from agent_toolkit._agents_server.wait_targets import release_wait_target
 from agent_toolkit._common import display_time, interval_gate, quota_failure, session_launchers, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.process_identity import ProcessPayload
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.status-file")
 
@@ -476,7 +478,7 @@ class StatusFileWriter:
 
     def _result_path(self, session_id: str) -> pathlib.Path:
         if not valid_session_id(session_id):
-            raise ValueError(f"invalid session_id: {session_id}")
+            raise ValueError(Check.MISTAKE.explain(f"invalid session_id: {session_id}"))
         return results_directory(self.root_session_id, self._state_root) / f"{session_id}.json"
 
     async def _discard_delivered_async(self, session: SessionState | SessionResumeState) -> None:
@@ -787,7 +789,7 @@ class StatusFileWriter:
             self._retention_handle = asyncio.get_running_loop().call_at(min(deadlines), self._flush_scheduled)
 
 
-def _writer_process_payload() -> dict[str, Any] | None:
+def _writer_process_payload() -> ProcessPayload | None:
     process = session_registry.owner_process()
     return None if process is None else session_registry.process_payload(process)
 
@@ -955,6 +957,9 @@ def _serialize_session(session: SessionState | SessionResumeState) -> dict[str, 
         serialized["api_error"] = session.api_error
         if session.engine == "claude" and session.usage_limit_resume_at is not None:
             serialized["claude_usage_limit_waiting"] = True
+    if session.status == "running" and isinstance(session.hold, turn_state.BackgroundWait):
+        # 利用上限と過負荷の保留は、追送すると解除待ちを打ち切るため示さない。  # pyfltr: allow-comment
+        serialized["result_held"] = True
     return serialized
 
 

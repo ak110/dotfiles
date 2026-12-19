@@ -40,6 +40,7 @@ from agent_toolkit._agents_server.claude_plugins import ClaudePluginReloader
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     ThreadReadBackend,
@@ -847,7 +848,9 @@ async def test_resume_reports_removed_cwd_instead_of_missing_executable(
         with pytest.raises(ValueError) as raised:
             await manager.send_message("saved-session", "続行")
 
-        assert str(raised.value) == f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={worktree}"
+        assert str(raised.value) == Check.MISTAKE.explain(
+            f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={worktree}"
+        )
         assert not backend.resume_calls
 
 

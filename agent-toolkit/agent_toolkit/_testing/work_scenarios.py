@@ -342,7 +342,138 @@ def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
     }
 
 
+def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path, set[str]]:
+    """`atk serve`が見るWI・計画・登録簿・各実行系の会話の記録を`size`件ずつ置く。  pyfltr: allow-comment
+
+    WIのrepositoryと、置いたファイルを返す。
+    """
+    from agent_toolkit._common import session_registry  # noqa: PLC0415
+
+    home, notes = workdir / "home", workdir / "notes"
+    stamp = time.time() - 3600
+    placed: set[str] = set()
+
+    def put(path: pathlib.Path, text: str) -> None:
+        _write(path, text, mtime=stamp)
+        placed.add(os.path.realpath(path))
+
+    for index in range(size):
+        session = f"00000000-0000-4000-9000-{index:012d}"
+        kind = "uwi" if index % 2 else "awi"
+        put(
+            notes / "2026" / "10" / f"20261001-{index:06d}-001.md",
+            f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: inbox\n---\n\n## 質問\n\n{index}\n\n## 回答\n\n",
+        )
+        put(session_registry.registry_directory() / f"{session}.json", "{}\n")
+        put(home / ".claude" / "plans" / f"plan-{index:04d}.md", f"# 計画 {index}\n")
+        user = {"type": "user", "cwd": str(workdir), "sessionId": session, "message": {"role": "user", "content": "依頼"}}
+        put(home / ".claude" / "projects" / "project" / f"{session}.jsonl", json.dumps(user) + "\n")
+        answer = {"step_type": "PLANNER_RESPONSE", "timestamp": "2026-10-01T00:00:00+00:00"}
+        put(
+            home / ".codex" / "sessions" / "2026" / "10" / "01" / f"rollout-2026-10-01T00-00-00-{session}.jsonl",
+            json.dumps({"type": "session_meta", "payload": {"id": session, "cwd": str(workdir)}}) + "\n",
+        )
+        logs = home / ".gemini" / "antigravity-cli" / "brain" / session / ".system_generated" / "logs"
+        put(logs / "transcript_full.jsonl", json.dumps(answer) + "\n")
+    return notes, placed
+
+
+def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    """常駐する`atk serve`。何も変わらない間は、画面を開いたままでも、保存済みの内容を読み直さないこと。
+
+    実際に起動したアプリの定期処理（Git同期・索引の走査・Web Pushの走査）と、開いた画面が繰り返す取得を動かし、
+    置いたファイルを開いた回数を数える。どの処理が読み直しても数えるため、入口ごとの試験を足さずに済む。
+    周期の数は時間で揺れるので、それに左右される項目（列挙や子の生成の総数）は数えない。  pyfltr: allow-comment
+    """
+    import logging  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    notes, placed = _place_serve_records(workdir, size)
+    os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"] = str(notes)
+    for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME"):
+        os.environ.pop(name, None)
+    remote = workdir / "remote.git"
+    for command in (
+        ["init", "-q", "--bare", "-b", "main", str(remote)],
+        ["init", "-q", "-b", "main", str(notes)],
+        ["-C", str(notes), "remote", "add", "origin", str(remote)],
+        ["-C", str(notes), "add", "-A"],
+        ["-C", str(notes), "commit", "-qm", "fixture"],
+        ["-C", str(notes), "push", "-qu", "origin", "main"],
+    ):
+        subprocess.run(["git", *command], check=True)  # noqa: S603, S607
+
+    from agent_toolkit._atk.serve import app as serve_app  # noqa: PLC0415
+    from agent_toolkit._atk.serve import config, entry_index, runtime, state, web_push  # noqa: PLC0415
+    from agent_toolkit._atk.wi import sync  # noqa: PLC0415
+
+    vars(runtime)["_BACKGROUND_SYNC_INTERVAL_SECONDS"] = 0.2
+    vars(entry_index)["_RESCAN_SECONDS"] = 0.2
+    vars(web_push)["_SCAN_INTERVAL_SECONDS"] = 0.2
+    vars(sync)["PULL_MIN_INTERVAL_SECONDS"] = 0.0
+    logging.disable(logging.CRITICAL)
+    timing = workdir / "timing.jsonl"
+    opened: list[str] = []
+
+    def observe(event: str, args: tuple[object, ...]) -> None:
+        if event == "open" and isinstance(args[0], (str, os.PathLike)) and os.path.realpath(args[0]) in placed:
+            opened.append(os.fspath(args[0]))
+
+    sys.addaudithook(observe)
+
+    def recorded(text: str) -> int:
+        return timing.read_text(encoding="utf-8").count(text) if timing.exists() else 0
+
+    async def until(text: str, count: int) -> None:
+        async with asyncio.timeout(60):
+            while recorded(text) < count:
+                await asyncio.sleep(0.02)
+
+    screens = (
+        "/api/settings",
+        "/api/usage",
+        "/api/usage/payg-budget",
+        "/api/agents/list",
+        "/api/process-loop/status",
+        "/api/entries",
+        "/api/sessions/list",
+        "/api/plans/files",
+    )
+
+    async def scenario() -> tuple[dict[str, float], dict[str, int], int, int]:
+        current = state.ServeState(notes)
+        app = serve_app.create_app(notes, config.ServeConfig("127.0.0.1", 28766), current, timing_log_path=timing)
+        async with current:
+            await app.startup()
+            try:
+                client = app.test_client()
+                statuses = {path: (await client.get(path)).status_code for path in screens}
+                await until("index-text-preload", 1)
+                await until('"pulled"', 1)
+                before, started, cpu = recorded('"pulled"'), len(opened), time.process_time()
+                for _ in range(2):
+                    for path in screens:
+                        statuses[path] = max(statuses[path], (await client.get(path)).status_code)
+                await until('"pulled"', before + 3)
+                counts = {"open": float(len(opened) - started), "cpu_seconds": time.process_time() - cpu}
+                return counts, statuses, recorded('"pulled"') - before, started
+            finally:
+                current.request_shutdown()
+                await app.shutdown()
+
+    counts, statuses, cycles, started = asyncio.run(scenario())
+    return {
+        "counts": counts,
+        "checks": {
+            "起動の時は置いたファイルを読んだ": started >= size,
+            "定期のGit同期が取り込みを3回終えた": cycles >= 3,
+            **{f"{path}が応答した（{status}）": status == 200 for path, status in statuses.items()},
+        },
+    }
+
+
 SCENARIOS = {
+    "serve_idle": serve_idle,
     "status_writer": status_writer,
     "status_event": status_event,
     "server_tick": server_tick,

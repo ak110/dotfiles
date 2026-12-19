@@ -356,7 +356,7 @@ class ServiceCoordinator(ServiceSessionControl):
     def holdings(self, *, working_only: bool = False) -> list[str]:
         """終了を妨げる保持の理由を返す。空なら終了できる。  pyfltr: allow-comment
 
-        `working_only`は終了要求（SIGTERM）の判定に使い、作業を持たない会話を保持に数えない。
+        `working_only`は世代交代後の退役と終了要求（SIGTERM）の判定に使い、作業を持たない会話を保持に数えない。
         """
         held = self._handover_holdings(working_only=working_only)
         if self._updates:
@@ -413,7 +413,18 @@ class ServiceCoordinator(ServiceSessionControl):
         )
 
     def can_retire(self) -> bool:
-        return self._superseded() and self.can_shutdown()
+        current = self._current()
+        if current["epoch"] <= self.target["epoch"]:
+            return False
+        if self._pending_restores or self._uncertain:
+            return False
+        if not self.managers.conversations:
+            return self.can_shutdown()
+        if self._runtime is None or self._runtime.broker._resources or not service_transport.process_alive(current["process"]):
+            return False
+        return not self.holdings(working_only=True) and not any(
+            item.manager.needs_retention() for item in self.managers.conversations.values()
+        )
 
     def _conversation(self, identifier: str) -> tuple[str, Conversation] | None:
         return next(
@@ -706,6 +717,20 @@ class ServiceCoordinator(ServiceSessionControl):
             for session in tuple(conversation.manager.sessions.values()):
                 if self._move_waiting(session.session_id):
                     continue
+                if (
+                    session.engine == "claude"
+                    and not conversation.active
+                    and not conversation.closing
+                    and not conversation.moving
+                    and not self._updates
+                    and session.session_id not in self._pending_restores
+                    and session.session_id not in self._uncertain
+                    and (conversation.manager.stopped_sessions or conversation.manager.expired_sessions)
+                    and current["epoch"] > self.target["epoch"]
+                    and service_transport.process_alive(current["process"])
+                ):
+                    with self.managers._bound(conversation):
+                        conversation.manager.interrupt_abandoned_turn(session)
                 if self._ended_turn(session) and session.session_id not in self._uncertain:
                     backend: Any = conversation.manager._backends.get(session.engine)
                     self.boundary(session, self._client(backend, session.session_id))

@@ -34,6 +34,8 @@ CODEX_APPLY_PATCH_TOOL = "apply_patch"
 # Claude Codeの編集ツール名。
 CLAUDE_EDIT_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "MultiEdit"})
 
+EDIT_TOOLS: frozenset[str] = CLAUDE_EDIT_TOOLS | {CODEX_APPLY_PATCH_TOOL}
+
 # 操作種別。`write`はClaudeの`Write`（全文書き込み）、残りはCodex patchの4形式に対応する。
 KIND_WRITE = "write"
 KIND_ADD = "add"

@@ -23,16 +23,18 @@ from agent_toolkit._atk.git_sync_lock import repo_lock
 from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, periodic, periodic_commands, report_history, snapshot
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
 from agent_toolkit._common import state_paths, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.atk_support import _write_awi_file
-from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+from agent_toolkit._testing.process_loop_snapshot_support import git, init_notes, write_wi
 
 NOW = 1_797_552_000.0
 SINCE = NOW - periodic.INTERVAL_SECONDS
 _REAL_ATK = children.atk
+_REAL_SHORTFALL = snapshot.shortfall_lines
 REPO = "github.com/example/app"
 
 
@@ -177,7 +179,7 @@ def test_the_agents_child_output_shows_the_running_publisher(
     monkeypatch.setattr(children, "atk", run)
     result = periodic_commands.execute("publication", context)
     assert not result.handoff, result.text
-    assert any("publisher-1" in line for line in boot_state._agents("sup"))  # noqa: SLF001
+    assert any("publisher-1" in line for line in boot_state._agents("sup", set()))  # noqa: SLF001
 
 
 def test_publication_hands_over_an_unfinished_reflection(
@@ -285,7 +287,22 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
 def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
     """空きレーンがあっても、`lane_capacity_idle`の指摘が無ければオーケストレーターを起こさない。  pyfltr: allow-comment"""
     queue.status["repositories"].append({"target": REPO, "waiting": 3, "live_lanes": 2, "lane_limit": 3})
-    assert not queue.run(context).handoff
+    result = queue.run(context)
+    assert not result.handoff
+    assert result.queue_counts is not None
+    assert {key: result.queue_counts[key] for key in ("登録", "上限", "未割当")} == {"登録": 2, "上限": 3, "未割当": 3}
+
+
+def test_queue_keeps_capacity_and_waiting_together_per_branch(context: periodic_commands.Context, queue: _Queue) -> None:
+    from agent_toolkit._atk.loop import supervisor_lines
+
+    queue.status["repositories"] = [
+        {"target": "repo@develop", "waiting": 8, "live_lanes": 1, "lane_limit": 1},
+        {"target": "repo@master", "waiting": 0, "live_lanes": 0, "lane_limit": 1},
+    ]
+    counts = queue.run(context).queue_counts
+    text = supervisor_lines.item_line({"id": "test", "periodic": "queue", "queue_counts": counts})
+    assert "repo@develop 登録1、上限1、未割当8。repo@master 登録0、上限1、未割当0。" in text
 
 
 @pytest.mark.parametrize("label", _QUEUE_CASES)
@@ -469,12 +486,28 @@ def test_operations(context: periodic_commands.Context, atk: _Atk, candidates: l
 
 
 @pytest.mark.parametrize(
-    ("status", "count", "code", "handoff"),
-    [("ok", 0, 0, False), ("unconfigured", 0, 0, False), ("ok", 2, 0, True), ("auth_required", 0, 1, True)],
+    ("status", "tasks", "code", "reason"),
+    [
+        ("ok", [], 0, None),
+        ("unconfigured", [], 0, None),
+        ("ok", ["active", "active", "running"], 0, "未着手2件、処理中1件"),
+        ("ok", ["running"], 0, "未着手0件、処理中1件"),
+        ("auth_required", [], 2, "再連携が必要"),
+    ],
 )
-def test_glatasks(context: periodic_commands.Context, atk: _Atk, status: str, count: int, code: int, handoff: bool) -> None:
-    atk.reply("wi glatasks check --json", {"status": status, "count": count}, code)
-    assert periodic_commands.execute("glatasks", context).handoff is handoff
+def test_glatasks(
+    context: periodic_commands.Context, atk: _Atk, status: str, tasks: list[str], code: int, reason: str | None
+) -> None:
+    payload = {
+        "status": status,
+        "count": len(tasks),
+        "tasks": [{"id": index, "status": task} for index, task in enumerate(tasks)],
+    }
+    atk.reply("wi glatasks check --json", payload, code)
+    result = periodic_commands.execute("glatasks", context)
+    assert result.handoff is (reason is not None)
+    if reason:
+        assert reason in result.text
 
 
 @pytest.fixture(name="ledger")
@@ -512,6 +545,8 @@ def test_followup_files_the_unchecked_items_once_without_a_handoff(
     _followup_record(ledger, {"one": {"result": "適用済み"}})
     assert not periodic_commands.execute("followup", context).handoff
     (text,) = _filed(context.notes)
+    shared = context.notes / periodic_commands.FOLLOWUP_RECORDS / "github.com_example_app.json"
+    assert json.loads(shared.read_text(encoding="utf-8"))["items"] == {"one": {"result": "適用済み"}}
     assert f"target_repo: {REPO}" in text and "- two\n" in text and "- one\n" not in text
     assert not periodic_commands.execute("followup", context).handoff
     assert _filed(context.notes) == [text], "同じ表題のAWIが終わるまで重ねて起票しない"
@@ -539,6 +574,28 @@ def test_followup_reopens_a_held_item_when_its_condition_is_met(
     _followup_record(ledger, {"one": {"result": "適用済み"}, "two": {"result": "保留", **held}})
     assert not periodic_commands.execute("followup", context).handoff
     assert bool(_filed(context.notes)) is filed
+
+
+def test_followup_uses_the_records_shared_by_another_place(
+    context: periodic_commands.Context, ledger: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """別の場所が確かめた項目は起票せず、手元の旧い記録は新しい確認だけを共有へ移して残す。  pyfltr: allow-comment"""
+    shared = context.notes / periodic_commands.FOLLOWUP_RECORDS / "github.com_example_app.json"
+    shared.parent.mkdir(parents=True)
+    newer, older = {"result": "適用済み", "checked_on": "2026-12-02"}, {"result": "保留", "checked_on": "2026-12-01"}
+    shared.write_text(json.dumps({"project": REPO, "items": {"one": older, "two": newer}}), encoding="utf-8")
+    committed: list[str] = []
+    monkeypatch.setattr(wi_sync.Mutation, "commit", lambda _self, _message, paths: committed.extend(paths))
+    _followup_record(ledger, {"one": newer, "two": older, "three": older})
+    legacy = ledger / ".local/state/dotfiles/followup-records/github.com_example_app.json"
+    before = legacy.read_bytes()
+    assert not periodic_commands.execute("followup", context).handoff
+    record = json.loads(shared.read_text(encoding="utf-8"))
+    assert record == {"project": REPO, "items": {"one": newer, "two": newer, "three": older}}
+    assert legacy.read_bytes() == before and not _filed(context.notes)
+    assert committed == [f"{periodic_commands.FOLLOWUP_RECORDS}/github.com_example_app.json"]
+    periodic_commands.execute("followup", context)
+    assert len(committed) == 1, "移し終えた記録は再び書かない"
 
 
 def test_followup_hands_over_only_unreadable_sources(context: periodic_commands.Context, ledger: pathlib.Path) -> None:
@@ -642,5 +699,45 @@ def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
     assert result.merge_wait is None and not result.urgent
     assert "committed.md" in result.text
     assert ("reconcile-remote" in result.text) is other_failure
-    for speculative in ("stale.md", "回答済みUWI", "due.md", "処理量"):
+    for speculative in ("stale.md", "回答済みUWI", "due.md", "3時間で10件"):
         assert speculative not in result.text
+    assert result.queue_counts["処理量"] is None and "未確認" in result.text
+
+
+def test_contended_queue_counts_adoptions_at_the_reported_revision(
+    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = init_notes(context.notes.parent, int(context.now))
+    monkeypatch.setattr(snapshot, "shortfall_lines", _REAL_SHORTFALL)
+    queue.queue["backlog_regular"] = 0
+    revision = git_repository.git_output(notes, "rev-parse", "HEAD")
+    normal = queue.run(context).queue_counts
+    assert normal["処理量"] == 2 and normal["観測時刻"] == int(context.now)
+
+    name = "20261207-111500-001.md"
+    write_wi(notes / "2026" / "12" / name, frontmatter=f"target_repo: {REPO}\ntype: awi\nstate: adopted", body="# 通常")
+    git(notes, "add", ".")
+    git(notes, "commit", "-m", f"chore: process {name} (adopted)", env={"GIT_COMMITTER_DATE": f"@{int(NOW) - 90}"})
+    assert queue.run(context).queue_counts["処理量"] == 3
+    (notes / "2026/12/20261207-100100-001.md").unlink()
+    queue.status["freshness"] = {"wi_queue": "local_lock_deferred", "wi_queue_revision": revision}
+    with repo_lock(notes):
+        locked = queue.run(context)
+    assert not locked.handoff and locked.merge_wait is None
+    assert locked.queue_counts["処理量"] == normal["処理量"]
+    assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
+    assert locked.queue_counts.get("未達") is None
+    assert "非マージ採用 2件" in locked.text and "達否保留" in locked.text
+    monkeypatch.setattr(snapshot.process_loop_status, "_history_blobs", lambda *_: None)
+    unreadable = queue.run(context)
+    assert unreadable.queue_counts["処理量"] is None and "未確認" in unreadable.text
+    queue.status["freshness"]["wi_queue_revision"] = git_repository.git_output(notes, "rev-list", "--max-parents=0", "HEAD")
+    empty = queue.run(context)
+    assert empty.queue_counts["処理量"] == 0 and "非マージ採用 0件" in empty.text
+
+
+def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:
+    queue.status["attention"] = [{"kind": "observation_deadline"}, {"kind": "processing_long"}]
+    queue.queue["unassigned"].update({"通常": {"count": 7}, "マージ用": {"count": 4}})
+    queue.queue["backlog_regular"] = 6
+    assert queue.run(context).queue_counts == {"要対応": 2, "観測期限": 1, "未割当通常": 7, "未割当マージ用": 4, "積み残し": 6}

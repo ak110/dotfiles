@@ -15,6 +15,7 @@ _MODEL_CONSUMER = "config.resolve_model_candidatesとorchestratorの候補解決
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
 
 _SETTING_USES = {
+    "private_terms": ("config_settings.saved_private_terms", "公開前と投稿後に照合する語を非公開で共有する"),
     "gemini_credits_api_key": ("agyの特典接続", "前払いの請求先を指定して利用を許可する"),
     "gemini_payg_api_key": ("agyの従量接続", "特典とは別の請求先で従量課金する"),
     "gemini_payg_account": ("config_resolution.payg_budget_status", "複数端末の使用額を合算する"),
@@ -67,7 +68,7 @@ _SETTING_USES = {
     "weekly_research_auto_start": ("weekly_scheduleのresearch起動判定", "週次の外部調査に資源を使うか決める"),
     "weekly_research_x_api": ("research_sourcesのX取得判定", "料金の掛かるX APIの利用を明示する"),
     "glatasks_url": ("glatasksとserve.glatasks_routesの接続先", "タスクを取り込むGLATasksサーバーのURLを指定する"),
-    "glatasks_list_name": ("glatasksの対象リスト取得", "方針確認付きAWIとして取り込むリスト名を指定する"),
+    "glatasks_list_name": ("glatasksの対象リスト取得", "取り込んで方針をUWIで確かめるリスト名を指定する"),
     "agents_concurrency": ("_agents_server.admission.configured_limit", "ホストの利用可能な資源に同時稼働数を合わせる"),
     "dotfiles_mode": ("_common.dotfiles_modeとpost_apply", "端末の用途に応じて導入範囲を変える"),
     "process_loop_service": (

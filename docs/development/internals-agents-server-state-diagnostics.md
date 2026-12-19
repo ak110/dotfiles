@@ -22,6 +22,17 @@ stdio転送のEOFと、会話を制御するserviceの終了は別々の停止�
 | --- | --- |
 | 開始・終了時の稼働数やホストリソースの診断記録 | `resource_snapshot.py` |
 
+### 同期起動前の失敗
+
+引き継ぎではない同期の `start` で呼び出し元を確定できなかったときは、状態ディレクトリの `agents-server.log` で `stage=caller_scope tool=start` を探す。
+`reason` は `ActionableError` なら `actionable_error`、それ以外は `unexpected_error` になる。
+`connection_present` は接続IDの有無、`identity_keys` は呼び出し元の識別に関わる環境変数のうち渡された名前（なければ `-`）を示す。
+`identifier_present` は会話識別子を解決できたか、`native_codex` は要求の情報を優先した後でCodexと判定したかを示す。
+識別処理自体が失敗したときは両方とも `unconfirmed` になる。
+この記録から個別の会話や所有元は特定できない。
+このログには識別値や例外の本文を残さない。
+接続IDや変数があっても、最上位の呼び出し元であることは未確認（`trusted_top_level=unconfirmed`）である。
+
 ### 稼働中の管理サービスの区間負荷
 
 サービスの既存監視周期で、同じ起動のCPU・I/Oの累積値から約5分ごとの差分を求める。

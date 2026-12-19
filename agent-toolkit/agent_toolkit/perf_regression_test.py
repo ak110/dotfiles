@@ -19,6 +19,7 @@ _TREE = pathlib.Path(__file__).resolve().parents[1]
 _SPAWN_BUDGETS = {
     "hook_pretooluse": (0, 1),
     "hook_posttooluse": (0, 1),
+    "hook_posttooluse_delegated": (0, 1),
     "hook_sessionend": (0, 1),
     "atk_agents_list": (0, 1),
     "atk_wi_list": (5, 1),

@@ -5,6 +5,7 @@ from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common import wi_layout as _wi_layout
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import entry_path
 
 __all__ = ["entry_path", "entry_state_from_metadata", "entry_state_of", "iter_entry_paths", "unique_dated_entry_path"]
@@ -42,7 +43,7 @@ def entry_state_from_metadata(path: pathlib.Path, metadata: Mapping[str, object]
         return path.parent.name
     if state not in WI_STATES:
         raise ActionableError(
-            f"frontmatterのstateが不正または欠落している: {path} ({state!r})",
+            Check.MISTAKE.explain(f"frontmatterのstateが不正または欠落している: {path} ({state!r})"),
             next_action=f"{path}のstateを{'・'.join(WI_STATES)}のいずれかへ修正する",
         )
     return str(state)

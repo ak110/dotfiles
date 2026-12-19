@@ -5,16 +5,35 @@ from __future__ import annotations
 import json
 import pathlib
 import time
-from typing import Any
+from typing import Any, TypedDict, TypeGuard
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 
-TEXT_LIMIT = 500
-DIRECTIVE_LIMIT = 20
+TEXT_LIMIT = 300
+DIRECTIVE_LIMIT = 10
 
 
-def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
+class Directive(TypedDict):
+    id: str
+    text: str
+    at: float
+
+
+class LaneReason(TypedDict):
+    text: str
+    at: float
+    lanes: list[str]
+
+
+class Judgment(TypedDict, total=False):
+    lane_reason: LaneReason
+    directives: list[Directive]
+    directive_seq: Any
+
+
+def read_judgment(path: pathlib.Path) -> Judgment | None:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -24,25 +43,27 @@ def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
     value.pop("action", None)
+    return value if _valid(value) else None
+
+
+def _valid(value: dict[str, Any]) -> TypeGuard[Judgment]:
     if "lane_reason" in value:
         item = value["lane_reason"]
         if not isinstance(item, dict) or not isinstance(item.get("text"), str):
-            return None
+            return False
         timestamp = item.get("at")
         if type(timestamp) not in (int, float) or not 0 <= timestamp <= 8.64e12:
-            return None
+            return False
         if not isinstance(item.get("lanes"), list) or any(not isinstance(lane, str) for lane in item["lanes"]):
-            return None
+            return False
     directives = value.get("directives", [])
-    if not isinstance(directives, list) or any(
+    return isinstance(directives, list) and not any(
         not isinstance(row, dict)
         or not isinstance(row.get("id"), str)
         or not isinstance(row.get("text"), str)
         or type(row.get("at")) not in (int, float)
         for row in directives
-    ):
-        return None
-    return value
+    )
 
 
 def lane_wis() -> dict[str, frozenset[str]] | None:
@@ -70,10 +91,10 @@ def lanes() -> frozenset[str] | None:
 
 def require_current(directory: pathlib.Path, session_id: str | None) -> None:
     if state_file.current(directory, session_id) is None:
-        raise ValueError("判断の記録は現在のオーケストレーターの会話から行う")
+        raise ValueError(Check.OWNER.explain("判断の記録は現在のオーケストレーターの会話から行う"))
 
 
-def _current_record(directory: pathlib.Path, session_id: str | None) -> dict[str, Any]:
+def _current_record(directory: pathlib.Path, session_id: str | None) -> Judgment:
     require_current(directory, session_id)
     record = read_judgment(directory / "judgment.json")
     if record is None:
@@ -83,10 +104,10 @@ def _current_record(directory: pathlib.Path, session_id: str | None) -> dict[str
 
 def _check_length(text: str) -> None:
     if len(text) > TEXT_LIMIT:
-        raise ValueError(f"判断の本文は{TEXT_LIMIT}文字以内で指定する")
+        raise ValueError(Check.MISTAKE.explain(f"判断の本文は{TEXT_LIMIT}文字以内で指定する"))
 
 
-def directives(directory: pathlib.Path) -> list[dict[str, Any]] | None:
+def directives(directory: pathlib.Path) -> list[Directive] | None:
     """後任へ渡す、交代の後も有効なオーケストレーターの判断を記録順に返す。読めなければNone。  pyfltr: allow-comment"""
     record = read_judgment(directory / "judgment.json")
     return None if record is None else list(record.get("directives", []))
@@ -103,8 +124,10 @@ def add_directive(directory: pathlib.Path, session_id: str | None, text: str) ->
     rows = list(record.get("directives", []))
     if len(rows) >= DIRECTIVE_LIMIT:
         raise ValueError(
-            f"判断は{DIRECTIVE_LIMIT}件までで、同じ事項の判断を改めるなら--replace <ID>で置き換え、"
-            "当てはまらない判断は--clear --idで外してから記録する"
+            Check.MISTAKE.explain(
+                f"判断は{DIRECTIVE_LIMIT}件までで、同じ事項の判断を改めるなら--replace <ID>で置き換え、"
+                "当てはまらない判断は--clear --idで外してから記録する"
+            )
         )
     sequence = int(record.get("directive_seq", 0)) + 1
     ident = f"dir-{sequence}"
@@ -126,7 +149,7 @@ def replace_directive(directory: pathlib.Path, session_id: str | None, ident: st
     rows = list(record.get("directives", []))
     replaced = next((row for row in rows if row["id"] == ident), None)
     if replaced is None:
-        raise ValueError(f"記録中の判断に{ident}が無い")
+        raise ValueError(Check.MISTAKE.explain(f"記録中の判断に{ident}が無い"))
     sequence = int(record.get("directive_seq", 0)) + 1
     new_ident = f"dir-{sequence}"
     kept = [row for row in rows if row["id"] != ident]
@@ -142,7 +165,7 @@ def release_directive(directory: pathlib.Path, session_id: str | None, ident: st
     rows = list(record.get("directives", []))
     kept = [row for row in rows if row["id"] != ident]
     if len(kept) == len(rows):
-        raise ValueError(f"記録中の判断に{ident}が無い")
+        raise ValueError(Check.MISTAKE.explain(f"記録中の判断に{ident}が無い"))
     record["directives"] = kept
     atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
     return next(str(row.get("text", "")) for row in rows if row["id"] == ident)

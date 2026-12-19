@@ -26,6 +26,7 @@ from agent_toolkit._common import (
     session_state,
 )
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks import notice
 
 EVENTS = frozenset({"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"})
@@ -156,6 +157,10 @@ class _Response:
         specific = self.body.get("hookSpecificOutput")
         context = specific.get("additionalContext") if isinstance(specific, dict) else None
         return [context] if isinstance(context, str) and context else []
+
+    def block_reason(self) -> list[str]:
+        reason = self.body.get("reason")
+        return [reason] if self.body.get("decision") == "block" and isinstance(reason, str) else []
 
 
 def _invoke(module_name: str, payload: Mapping[str, Any]) -> _Response:
@@ -339,7 +344,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
     normalized = normalize_payload(payload, event)
     session_id = normalized["session_id"]
     if not isinstance(session_id, str) or re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
-        raise ValueError("conversationIdは英数字・ハイフン・アンダースコアで指定する")
+        raise ValueError(Check.MISTAKE.explain("conversationIdは英数字・ハイフン・アンダースコアで指定する"))
     session_state.update_state(
         session_id,
         lambda state: {
@@ -399,7 +404,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
             normalized["hook_event_name"] = "PostToolUseFailure"
         response = _invoke("posttooluse", normalized)
         _native_children(payload, normalized)
-        _enqueue(session_id, response.contexts())
+        _enqueue(session_id, [*response.block_reason(), *response.contexts()])
         session_activity.record_activity(normalized)
         return {}
     if payload.get("terminationReason") in {"USER_CANCELED", "ERROR", "MAX_TOKEN_BUDGET_EXCEEDED"}:
@@ -417,10 +422,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
         else:
             normalized["background_tasks"] = [{"id": child, "type": "subagent", "status": "running"} for child in children]
     response = _invoke("stop", normalized)
-    contexts = [*_consume(session_id), *response.contexts()]
-    reason = response.body.get("reason")
-    if response.body.get("decision") == "block" and isinstance(reason, str):
-        contexts.insert(0, reason)
+    contexts = [*response.block_reason(), *_consume(session_id), *response.contexts()]
     continuing = bool(contexts)
     session_state.update_state(session_id, lambda state: {**state, STOP_CONTINUING: continuing})
     activity_response = {"decision": "block"} if continuing else {}
@@ -430,10 +432,10 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
 
 def main(payload_text: str, *, event: str) -> int:
     if event not in EVENTS:
-        raise ValueError(f"未対応のAntigravityイベント: {event}")
+        raise ValueError(Check.MISTAKE.explain(f"未対応のAntigravityイベント: {event}"))
     payload = json.loads(payload_text)
     if not isinstance(payload, dict):
-        raise ValueError("Antigravityのhook入力はJSON objectで指定する")
+        raise ValueError(Check.MISTAKE.explain("Antigravityのhook入力はJSON objectで指定する"))
     notice.begin_delivery()
     response = _dispatch(payload, event)
     notice.emit_response(response)

@@ -7,18 +7,21 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
-from agent_toolkit._agents_server.session_errors import LaunchInputError
+from agent_toolkit._agents_server.session_errors import LaunchInputError, ReviewFormatError
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._common import private_notes, storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import related_wis, review_contract
 lazy from agent_toolkit._atk import managed_temp
 
 
-def _material_error(name: str, reason: str, *, invalid_input: bool = True) -> ActionableError:
+def _material_error(name: str, reason: str, *, invalid_input: bool = True, malformed: bool = False) -> ActionableError:
     error_type = LaunchInputError if invalid_input else ActionableError
+    if name == "未解決事項" and malformed:
+        error_type = ReviewFormatError
     if name == "根拠の所在":
         return error_type(
             f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
@@ -58,9 +61,11 @@ def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -
         try:
             items = json.loads(value)
         except json.JSONDecodeError as error:
-            raise _material_error(name, "パス配列のJSONを読めない") from error
+            raise _material_error(name, Check.MISTAKE.explain("パス配列のJSONを読めない"), malformed=True) from error
         if not isinstance(items, list) or not items or any(not isinstance(item, str) or not item.strip() for item in items):
-            raise _material_error(name, "空でない文字列を要素とする空でないJSON配列が必要")
+            raise _material_error(
+                name, Check.MISTAKE.explain("空でない文字列を要素とする空でないJSON配列が必要"), malformed=True
+            )
         if allow_identifiers:
             items = [item for item in items if item.startswith("/") or pathlib.PureWindowsPath(item).is_absolute()]
             if not items:
@@ -72,7 +77,7 @@ def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -
             tokens = re.findall(r"`(/[^`]+)`|(/[^\s`（）()「」、。，,；;]+)", value)
             items = [quoted or bare for quoted, bare in tokens]
     if not items:
-        raise _material_error(name, "保存ファイルの絶対パスが無い")
+        raise _material_error(name, Check.MISTAKE.explain("保存ファイルの絶対パスが無い"))
     paths = [pathlib.Path(item) for item in items]
     errors: list[str] = []
     for path in paths:
@@ -86,7 +91,7 @@ def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -
         except (OSError, UnicodeError) as error:
             errors.append(f"UTF-8で読めない: {path}: {error}")
     if errors:
-        raise _material_error(name, "\n".join(errors))
+        raise _material_error(name, Check.MISTAKE.explain("\n".join(errors)))
     return paths
 
 
@@ -96,7 +101,9 @@ def _check_reader_unresolved(params: Mapping[str, str], review_kind: str) -> Non
         return
     if not unresolved.startswith("[") and not (pathlib.Path(unresolved).is_absolute() and pathlib.Path(unresolved).is_file()):
         raise _material_error(
-            "未解決事項", "値は保存ファイルの絶対パス、その絶対パスのJSON配列か`なし`だけにし、説明は保存物へ書く"
+            "未解決事項",
+            Check.MISTAKE.explain("値は保存ファイルの絶対パス、その絶対パスのJSON配列か`なし`だけにし、説明は保存物へ書く"),
+            malformed=not pathlib.Path(unresolved).is_absolute(),
         )
     _material_paths("未解決事項", unresolved)
 
@@ -179,38 +186,42 @@ def _patch_target_error(patch: str, current: pathlib.Path) -> str | None:
 def _check_patch_consistency(name: str, before: str, patch_path: pathlib.Path, current: pathlib.Path) -> None:
     patch = patch_path.read_text(encoding="utf-8")
     if error := _patch_target_error(patch, current):
-        raise _material_error(name, error)
+        raise _material_error(name, Check.MISTAKE.explain(error))
     expected = current.read_text(encoding="utf-8")
     applied = _apply_unified_diff(before, patch) if patch else before
     if applied != expected:
         raise _material_error(
             name,
-            "比較元本文へ今回差分を適用した結果が現行本文と一致しない。今回差分は比較元と現行本文の本文間の完全な差分にし、"
-            "計画別の差分は`判定範囲差分`へ分ける。現行本文はレビューHEADの本文を渡す",
+            Check.MISTAKE.explain(
+                "比較元本文へ今回差分を適用した結果が現行本文と一致しない。今回差分は比較元と現行本文の本文間の完全な差分にし、"
+                "計画別の差分は`判定範囲差分`へ分ける。現行本文はレビューHEADの本文を渡す"
+            ),
         )
 
 
 def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = False) -> None:
     current = _material_paths("成果物", params["成果物"])
     if len(set(current)) != len(current):
-        raise _material_error("成果物", "現行本文のパスが重複している")
+        raise _material_error("成果物", Check.MISTAKE.explain("現行本文のパスが重複している"))
     review_kind = params.get("レビュー種別", "初回レビュー")
     if review_kind not in {"初回レビュー", "再レビュー", "引き継ぎ再レビュー"}:
-        raise _material_error("レビュー種別", "初回レビュー・再レビュー・引き継ぎ再レビューのいずれかが必要")
+        raise _material_error(
+            "レビュー種別", Check.MISTAKE.explain("初回レビュー・再レビュー・引き継ぎ再レビューのいずれかが必要")
+        )
     if not continuation or "未解決事項" in params:
         _check_reader_unresolved(params, review_kind)
     if "比較資料" in params:
         try:
             materials = json.loads(params["比較資料"])
         except json.JSONDecodeError as error:
-            raise _material_error("比較資料", "JSONオブジェクトまたはその配列を読めない") from error
+            raise _material_error("比較資料", Check.MISTAKE.explain("JSONオブジェクトまたはその配列を読めない")) from error
         if isinstance(materials, dict) and set(materials) - {"判定範囲差分"} == {"repository", "base", "head", "paths"}:
             _check_git_reader_materials(materials, current)
             return
         if isinstance(materials, dict) and len(current) == 1:
             materials = [materials]
         if not isinstance(materials, list) or not materials:
-            raise _material_error("比較資料", "成果物ごとの比較資料の空でない配列が必要")
+            raise _material_error("比較資料", Check.MISTAKE.explain("成果物ごとの比較資料の空でない配列が必要"))
         keys = {"比較元本文", "今回差分", "現行本文"}
         covered: set[pathlib.Path] = set()
         for material in materials:
@@ -219,35 +230,37 @@ def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = F
                 or set(material) - {"判定範囲差分"} != keys
                 or any(not isinstance(value, str) for value in material.values())
             ):
-                raise _material_error("比較資料", "比較元本文・今回差分・現行本文の3項目（任意で判定範囲差分）が必要")
+                raise _material_error(
+                    "比較資料", Check.MISTAKE.explain("比較元本文・今回差分・現行本文の3項目（任意で判定範囲差分）が必要")
+                )
             actual = _material_paths("現行本文", material["現行本文"])
             if len(actual) != 1 or actual[0] not in current:
-                raise _material_error("現行本文", "成果物のいずれか1件と同じパスが必要")
+                raise _material_error("現行本文", Check.MISTAKE.explain("成果物のいずれか1件と同じパスが必要"))
             if actual[0] in covered:
-                raise _material_error("比較資料", f"現行本文の対応が重複している: {actual[0]}")
+                raise _material_error("比較資料", Check.MISTAKE.explain(f"現行本文の対応が重複している: {actual[0]}"))
             covered.add(actual[0])
             is_new = material["比較元本文"] == "新規"
             if review_kind != "初回レビュー" and is_new:
-                raise _material_error("比較元本文", "再レビューでは前回確認した本文が必要")
+                raise _material_error("比較元本文", Check.MISTAKE.explain("再レビューでは前回確認した本文が必要"))
             before = ""
             if not is_new:
                 before = _material_paths("比較元本文", material["比較元本文"])[0].read_text(encoding="utf-8")
             if not (is_new and material["今回差分"] == "全文"):
                 patch_paths = _material_paths("今回差分", material["今回差分"])
                 if len(patch_paths) != 1:
-                    raise _material_error("今回差分", "成果物ごとに1件の差分ファイルが必要")
+                    raise _material_error("今回差分", Check.MISTAKE.explain("成果物ごとに1件の差分ファイルが必要"))
                 _check_patch_consistency("今回差分", before, patch_paths[0], actual[0])
             if "判定範囲差分" in material:
                 scope_paths = _material_paths("判定範囲差分", material["判定範囲差分"])
                 if len(scope_paths) != 1:
-                    raise _material_error("判定範囲差分", "成果物ごとに1件の差分ファイルが必要")
+                    raise _material_error("判定範囲差分", Check.MISTAKE.explain("成果物ごとに1件の差分ファイルが必要"))
                 if error := _patch_target_error(scope_paths[0].read_text(encoding="utf-8"), actual[0]):
-                    raise _material_error("判定範囲差分", error)
+                    raise _material_error("判定範囲差分", Check.MISTAKE.explain(error))
         if covered != set(current):
-            raise _material_error("比較資料", "全成果物に比較資料を1件ずつ対応付ける必要がある")
+            raise _material_error("比較資料", Check.MISTAKE.explain("全成果物に比較資料を1件ずつ対応付ける必要がある"))
     else:
         if len(current) != 1:
-            raise _material_error("比較資料", "複数成果物には比較資料の配列が必要")
+            raise _material_error("比較資料", Check.MISTAKE.explain("複数成果物には比較資料の配列が必要"))
 
         scope = params["修正範囲"]
         is_new = scope.startswith("新規") and "全文" in scope
@@ -255,7 +268,7 @@ def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = F
             paths = _material_paths("修正範囲（比較元本文・今回差分）", scope)
             saved = list(dict.fromkeys(path for path in paths if path != current[0]))
             if len(saved) < 2:
-                raise _material_error("比較資料", "比較元本文と今回差分の保存物が必要")
+                raise _material_error("比較資料", Check.MISTAKE.explain("比較元本文と今回差分の保存物が必要"))
 
             patches = [path for path in saved if path.read_text(encoding="utf-8").startswith(("diff --git ", "--- "))]
             if len(patches) == 1 and len(saved) == 2:
@@ -264,7 +277,7 @@ def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = F
                     "修正範囲（比較元本文・今回差分）", before_path.read_text(encoding="utf-8"), patches[0], current[0]
                 )
         if review_kind != "初回レビュー" and is_new:
-            raise _material_error("比較元本文", "再レビューでは前回確認した本文が必要")
+            raise _material_error("比較元本文", Check.MISTAKE.explain("再レビューでは前回確認した本文が必要"))
 
 
 def _scope_text(params: Mapping[str, str], *, continuation: bool) -> str:
@@ -353,9 +366,9 @@ def changed_screens(value: str) -> list[str]:
     try:
         screens = json.loads(value)
     except json.JSONDecodeError as error:
-        raise ValueError(f"JSONの配列として読めない: {error}") from error
+        raise ValueError(Check.MISTAKE.explain(f"JSONの配列として読めない: {error}")) from error
     if not isinstance(screens, list) or not screens or any(not isinstance(item, str) or not item.strip() for item in screens):
-        raise ValueError("空でない文字列を要素とする空でないJSON配列ではない")
+        raise ValueError(Check.MISTAKE.explain("空でない文字列を要素とする空でないJSON配列ではない"))
     return screens
 
 
@@ -364,7 +377,7 @@ def _check_changed_screens(params: Mapping[str, str]) -> None:
         changed_screens(params.get("変更画面", ""))
     except ValueError as error:
         raise LaunchInputError(
-            f"ui-ux-reviewの起動入力が不成立です: `変更画面`: {error}。委譲先は起動していない。",
+            f"ui-ux-reviewの起動入力が不成立です。委譲先は起動していない。`変更画面`: {error}",
             next_action=(
                 '`変更画面`は1画面か1種類の通知を1要素とするJSON配列で渡す（1画面でも`["/settings（設定を開く）"]`）。'
                 "各要素は画面のパスかURLとその表示状態を出す操作手順、または通知の種類と文面の所在と発火させる条件の文字列とし、"
@@ -383,16 +396,19 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
     if role == "wi-draft-review":
         stage = params.get("確認段階", "本文")
         if stage not in WI_DRAFT_REVIEW_STAGE_MATERIALS:
-            raise _material_error("確認段階", f"{'・'.join(WI_DRAFT_REVIEW_STAGE_MATERIALS)}のどれかを指定する。省略時は本文")
+            raise _material_error(
+                "確認段階",
+                Check.MISTAKE.explain(f"{'・'.join(WI_DRAFT_REVIEW_STAGE_MATERIALS)}のどれかを指定する。省略時は本文"),
+            )
         name = WI_DRAFT_REVIEW_STAGE_MATERIALS[stage]
         if not params.get(name):
-            raise _material_error(name, f"{stage}段階で必要")
+            raise _material_error(name, Check.MISTAKE.explain(f"{stage}段階で必要"))
         for material in (name, "要求原本", "調査原本", "ユーザー向け部分", "dry-run出力"):
             if material not in params:
                 continue
             path = pathlib.Path(params[material])
             if not path.is_absolute() or not path.is_file():
-                raise _material_error(material, "実在するファイルの絶対パスが必要")
+                raise _material_error(material, Check.MISTAKE.explain("実在するファイルの絶対パスが必要"))
             _material_paths(material, params[material])
         return
     if role == "exec-review":
@@ -404,7 +420,6 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
     required_files = {
         "external-write-review": ("文面ファイル",),
         "bulk-replace-review": ("差分ファイル",),
-        "recurrence-review": ("是正の記録",),
         "ui-ux-review": ("ユーザー像",),
     }
     for name in required_files.get(role, ()):
@@ -433,17 +448,17 @@ def _check_lane_launch_worktree(launch_cwd: str, record: Mapping[str, object]) -
         or not cwd.is_absolute()
         or cwd.resolve() != pathlib.Path(registered_worktree).resolve()
     ):
-        raise _lane_input_error("cwd", "起動先が所有登録のレーンworktreeと一致しない")
+        raise _lane_input_error("cwd", Check.OWNER.explain("起動先が所有登録のレーンworktreeと一致しない"))
     if "common_dir" in record:
         if record.get("ready") is not True:
-            raise _lane_input_error("cwd", "起動先の所有登録が準備済みではない")
+            raise _lane_input_error("cwd", Check.OWNER.explain("起動先の所有登録が準備済みではない"))
         try:
             actual = lane_records.worktrees(cwd).get(str(cwd.resolve()))
             matches = bool(actual) and actual == record.get("branch") and lane_records.common(cwd) == record["common_dir"]
         except (OSError, ValueError) as error:
             raise _lane_input_error("cwd", str(error)) from error
         if not matches:
-            raise _lane_input_error("cwd", "起動先のGit共通ディレクトリ・専用branchが所有登録と一致しない")
+            raise _lane_input_error("cwd", Check.OWNER.explain("起動先のGit共通ディレクトリ・専用branchが所有登録と一致しない"))
 
 
 def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None = None) -> Mapping[str, str]:
@@ -455,16 +470,22 @@ def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None
         except OSError, UnicodeError, json.JSONDecodeError:
             record = None
         if not isinstance(record, dict):
-            raise _lane_input_error("所有登録", f"`atk lane create`の所有登録ファイルを絶対パスで読めない: {path}")
+            raise _lane_input_error(
+                "所有登録", Check.OWNER.explain(f"`atk lane create`の所有登録ファイルを絶対パスで読めない: {path}")
+            )
         if launch_cwd is not None:
             _check_lane_launch_worktree(launch_cwd, record)
         for name, key in (("レーン識別子", "lane"), ("統合先branch", "base_branch")):
             if name in params and params[name] != record.get(key):
-                raise _lane_input_error(name, f"所有登録の`{key}`（{record.get(key)}）と一致しない: {params[name]}")
+                raise _lane_input_error(
+                    name, Check.OWNER.explain(f"所有登録の`{key}`（{record.get(key)}）と一致しない: {params[name]}")
+                )
     if "統合先worktree" in params:
         target = pathlib.Path(params["統合先worktree"])
         if not target.is_absolute() or not target.is_dir():
-            raise _lane_input_error("統合先worktree", f"実在するディレクトリの絶対パスではない: {target}")
+            raise _lane_input_error(
+                "統合先worktree", Check.MISTAKE.explain(f"実在するディレクトリの絶対パスではない: {target}")
+            )
         if record is not None and "common_dir" in record:
             try:
                 registered = lane_records.worktrees(target).get(str(target.resolve()))
@@ -472,7 +493,9 @@ def check_lane_owner_inputs(params: Mapping[str, str], *, launch_cwd: str | None
             except (OSError, ValueError) as error:
                 raise _lane_input_error("統合先worktree", str(error)) from error
             if not matches:
-                raise _lane_input_error("統合先worktree", "所有登録のGit共通ディレクトリ・統合先branchと一致しない")
+                raise _lane_input_error(
+                    "統合先worktree", Check.OWNER.explain("所有登録のGit共通ディレクトリ・統合先branchと一致しない")
+                )
     return params
 
 
@@ -585,14 +608,14 @@ def _review_wi_record_names(record: str, *, allow_notes: bool) -> set[str]:
         line.removeprefix(_REVIEW_WI_TARGET).strip() for line in record.splitlines() if line.startswith(_REVIEW_WI_TARGET)
     ]
     if len(targets) > 1:
-        raise _review_wi_record_error("`対象WI:` の行が重複している")
+        raise _review_wi_record_error(Check.MISTAKE.explain("`対象WI:` の行が重複している"))
     if targets and not targets[0]:
-        raise _review_wi_record_error("`対象WI:` の行が空")
+        raise _review_wi_record_error(Check.MISTAKE.explain("`対象WI:` の行が空"))
     names = _REVIEW_WI_SEPARATOR.split(targets[0] if targets else record.strip())
     if any(_REVIEW_WI_NAME.fullmatch(name) is None for name in names):
         if allow_notes and not targets:
             return set()
-        raise _review_wi_record_error("`対象WI:` の行または記録全体がWIファイル名だけの列挙ではない")
+        raise _review_wi_record_error(Check.MISTAKE.explain("`対象WI:` の行または記録全体がWIファイル名だけの列挙ではない"))
     return set(names)
 
 
@@ -623,11 +646,11 @@ def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.
     if original := params.get("評価用WI原本"):
         try:
             if not pathlib.Path(original).is_absolute() or "\n" in original:
-                raise ValueError("一覧ファイル1件の絶対パスが必要")
+                raise ValueError(Check.MISTAKE.explain("一覧ファイル1件の絶対パスが必要"))
             originals = _material_paths("評価用WI原本", original)
             return review_contract.read_wi_originals(originals[0], names)
         except ValueError as error:
-            raise _material_error("評価用WI原本", str(error)) from error
+            raise _material_error("評価用WI原本", Check.MISTAKE.explain(str(error))) from error
     else:
         if not names:
             return {}
@@ -648,7 +671,7 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     try:
         required = review_contract.condition_requirements(texts)
     except ValueError as error:
-        raise _material_error("WI記録", f"AWI本文の項目番号を数えられない: {error}") from error
+        raise _material_error("WI記録", Check.MISTAKE.explain(f"AWI本文の項目番号を数えられない: {error}")) from error
     value = params.get("review_contract", "")
     needs_table = bool(required) and (
         pathlib.Path(value).is_absolute() or any(reflections is not None for _, reflections in required.values())
@@ -658,7 +681,9 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     if needs_table and (not value or "\n" in value or not pathlib.Path(value).is_absolute()):
         raise _material_error(
             "review_contract",
-            f"{', '.join(required)}: 条件表の実在するファイルの絶対パスが必要。条件表の書式: {reference}",
+            Check.MISTAKE.explain(
+                f"{', '.join(required)}: 条件表の実在するファイルの絶対パスが必要。条件表の書式: {reference}"
+            ),
         )
     if value:
         try:
@@ -672,18 +697,17 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
                     original_paths={name: path for name, (path, _text) in inputs.items()},
                 )
         except (OSError, ValueError) as error:
-            if needs_table:
-                raise _material_error(
-                    "review_contract", f"{', '.join(required)}: {error}。条件表の書式: {reference}"
-                ) from error
-            raise _material_error("review_contract", str(error)) from error
+            detail = f"{', '.join(required)}: {error}。条件表の書式: {reference}" if needs_table else str(error)
+            if isinstance(error, ValueError):
+                detail = Check.MISTAKE.explain(detail)
+            raise _material_error("review_contract", detail) from error
 
 
 def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib.Path]) -> None:
     repository = materials["repository"]
     paths = materials["paths"]
     if not isinstance(repository, str) or not pathlib.Path(repository).is_absolute():
-        raise _material_error("比較資料", "repositoryにGit作業ツリーの絶対パスが必要")
+        raise _material_error("比較資料", Check.MISTAKE.explain("repositoryにGit作業ツリーの絶対パスが必要"))
     if (
         not isinstance(paths, list)
         or not paths
@@ -691,26 +715,27 @@ def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib
             not isinstance(path, str) or pathlib.Path(path).is_absolute() or ".." in pathlib.Path(path).parts for path in paths
         )
     ):
-        raise _material_error("比較資料", "pathsに空でないリポジトリ相対パス配列が必要")
+        raise _material_error("比較資料", Check.MISTAKE.explain("pathsに空でないリポジトリ相対パス配列が必要"))
     if len(paths) != len(current) or {pathlib.Path(repository) / path for path in paths} != set(current):
-        raise _material_error("比較資料", "pathsが成果物の集合と一致しない")
+        raise _material_error("比較資料", Check.MISTAKE.explain("pathsが成果物の集合と一致しない"))
     # 計画別の判定範囲は、委譲元が`git diff`などで保存した差分ファイルをパスごとに任意で受け取る。
     # 探索担当は読み取り専用のため、契約から帰属を計算させず、保存済みの差分で走査範囲を1通りに決める。
     scopes = materials.get("判定範囲差分", {})
     if not isinstance(scopes, dict) or set(scopes) - set(paths) or any(not isinstance(value, str) for value in scopes.values()):
         raise _material_error(
-            "比較資料", "判定範囲差分にはpathsのリポジトリ相対パスから保存ファイルの絶対パスへのオブジェクトが必要"
+            "比較資料",
+            Check.MISTAKE.explain("判定範囲差分にはpathsのリポジトリ相対パスから保存ファイルの絶対パスへのオブジェクトが必要"),
         )
     for path, scope in scopes.items():
         scope_paths = _material_paths("判定範囲差分", scope)
         if len(scope_paths) != 1:
-            raise _material_error("判定範囲差分", "成果物ごとに1件の差分ファイルが必要")
+            raise _material_error("判定範囲差分", Check.MISTAKE.explain("成果物ごとに1件の差分ファイルが必要"))
         if error := _patch_target_error(scope_paths[0].read_text(encoding="utf-8"), pathlib.Path(repository) / path):
-            raise _material_error("判定範囲差分", error)
+            raise _material_error("判定範囲差分", Check.MISTAKE.explain(error))
     for key in ("base", "head"):
         revision = materials[key]
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{7,40}", revision):
-            raise _material_error("比較資料", f"{key}にcommitの一意なOIDが必要")
+            raise _material_error("比較資料", Check.MISTAKE.explain(f"{key}にcommitの一意なOIDが必要"))
         checked = git_command.run(
             ["rev-parse", "--verify", f"{revision}^{{commit}}"],
             cwd=repository,
@@ -720,7 +745,7 @@ def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib
             check=False,
         )
         if checked.returncode != 0:
-            raise _material_error("比較資料", f"{key}のcommitを参照できない: {revision}")
+            raise _material_error("比較資料", Check.MISTAKE.explain(f"{key}のcommitを参照できない: {revision}"))
     for path in paths:
         shown = git_command.run(
             ["show", f"{materials['head']}:{path}"],
@@ -730,7 +755,7 @@ def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib
             check=False,
         )
         if shown.returncode != 0 or shown.stdout != (pathlib.Path(repository) / path).read_bytes():
-            raise _material_error("比較資料", f"現行本文が指定のheadの内容と一致しない: {path}")
+            raise _material_error("比較資料", Check.MISTAKE.explain(f"現行本文が指定のheadの内容と一致しない: {path}"))
 
 
 READER_FIT_TARGETS_FORM = "reader-fitの`成果物`は、実在するファイルの絶対パス1件か、重複の無いその空でないJSON配列で渡す"
@@ -742,9 +767,9 @@ def reader_fit_targets(value: str) -> list[str]:
     try:
         targets = json.loads(text) if text.startswith("[") else [text]
     except json.JSONDecodeError as error:
-        raise ValueError(f"reader-fitの入力成果物のJSONを読めません: {error}") from error
+        raise ValueError(Check.MISTAKE.explain(f"reader-fitの入力成果物のJSONを読めません: {error}")) from error
     if not isinstance(targets, list) or not targets or any(not isinstance(path, str) or not path for path in targets):
-        raise ValueError("reader-fitの入力成果物が空でないパス配列ではありません")
+        raise ValueError(Check.MISTAKE.explain("reader-fitの入力成果物が空でないパス配列ではありません"))
     if len(set(targets)) != len(targets):
-        raise ValueError("reader-fitの入力成果物に重複があります")
+        raise ValueError(Check.MISTAKE.explain("reader-fitの入力成果物に重複があります"))
     return targets

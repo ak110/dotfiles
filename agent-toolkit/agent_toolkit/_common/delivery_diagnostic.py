@@ -9,17 +9,26 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import NotRequired, TypedDict
 
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 
 JOURNAL_KEY = "delivery_diagnostic"
-_FIELDS = ("exceptionType", "requestNotSent", "codexErrorInfo")
 
 
-def from_error(error: object) -> dict[str, Any] | None:
+class DeliveryDiagnostic(TypedDict):
+    exceptionType: str
+    requestNotSent: NotRequired[object]
+    codexErrorInfo: NotRequired[object]
+
+
+def from_error(error: object) -> DeliveryDiagnostic | None:
     """`error`から配送の判断に要る項目だけを、マスキングを通して返す。項目がなければNoneを返す。  pyfltr: allow-comment"""
     if not isinstance(error, Mapping) or not isinstance(error.get("exceptionType"), str):
         return None
-    picked = {key: error[key] for key in _FIELDS if key in error}
-    return redact_diagnostic_values(picked) if picked else None
+    picked: DeliveryDiagnostic = {"exceptionType": error["exceptionType"]}
+    if "requestNotSent" in error:
+        picked["requestNotSent"] = error["requestNotSent"]
+    if "codexErrorInfo" in error:
+        picked["codexErrorInfo"] = error["codexErrorInfo"]
+    return redact_diagnostic_values(picked)

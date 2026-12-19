@@ -152,8 +152,11 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         reason = "見直し中に管理サービスが停止"
         try:
             before = await asyncio.to_thread(_revision)
-            reason = await _run(dispatch)
+            result = await _run(dispatch)
+            reason = result.reason
             reviewed = await asyncio.to_thread(_revision)
+            if reviewed > before:
+                await result.discard(dispatch)
             choice = await asyncio.to_thread(_reset_choice)
             if reviewed > before and choice is not None and not _same_choice(choice, await asyncio.to_thread(_checked)):
                 await _check(dispatch, choice, reviewed)
@@ -173,7 +176,8 @@ async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: 
     確かめ終えた選択を記録し、確認担当の訂正で選択が変わっても重ねて起動しない。
     確かめられなければ記録せず、元の判断のまま進めて次の見直しで確かめ直す。
     """
-    reason = await _run(dispatch, _CHECK_ROLE)
+    result = await _run(dispatch, _CHECK_ROLE)
+    reason = result.reason
     if reason != _COMPLETED:
         _LOG.warning("リセット権の判断を確かめられませんでした: %s", reason)
         return
@@ -182,9 +186,28 @@ async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: 
         _LOG.warning("リセット権の判断の確認が保存されなかったか、確認中に週窓かアカウントが変わりました")
         return
     await asyncio.to_thread(_record_checked, confirmed)
+    await result.discard(dispatch)
 
 
-async def _run(dispatch: Dispatch, role: str = _ROLE) -> str:
+@dataclasses.dataclass(frozen=True)
+class _Result:
+    reason: str
+    owner: runtime_environment.CallerContext | None = None
+    session_id: str | None = None
+
+    async def discard(self, dispatch: Dispatch) -> None:
+        if self.reason != _COMPLETED or self.owner is None or not self.session_id:
+            return
+        try:
+            with runtime_environment.bind(self.owner):
+                result = await dispatch(None, CallToolRequestParams(name="stop", arguments={"session_id": self.session_id}))
+            if not isinstance(result, CallToolResult) or result.is_error:
+                _LOG.warning("判断を保存した担当の破棄が拒否されました: %s", self.session_id)
+        except Exception as error:  # noqa: BLE001 -- 破棄に失敗しても判断は有効で、保持期限に回収される
+            _LOG.warning("担当を破棄できません: %s (%s)", self.session_id, type(error).__name__)
+
+
+async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
     caller = runtime_environment.current()
     assert caller is not None
     # pyfltr: allow-comment 元の会話の完了通知・自動再開・停止対象に見直しを混ぜない。
@@ -209,14 +232,15 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> str:
             "whole_contract_path": str(document),
         },
     )
-    with runtime_environment.bind(dataclasses.replace(caller, environment=environment, connection_id=None, host_process=None)):
+    owner = dataclasses.replace(caller, environment=environment, connection_id=None, host_process=None)
+    with runtime_environment.bind(owner):
         while True:
             result = await dispatch(None, request)
             if not isinstance(result, CallToolResult) or result.is_error:
-                return f"見直しの{request.name}要求が拒否された{_rejection(result)}"
+                return _Result(f"見直しの{request.name}要求が拒否された{_rejection(result)}")
             details = result.structured_content or {}
             if details.get("status") in turn_state.TERMINAL_STATUSES:
-                return f"判断を保存せずに終了（{details['status']}）"
+                return _Result(f"判断を保存せずに終了（{details['status']}）", owner, details.get("session_id"))
             request = CallToolRequestParams(name="show", arguments={"session_id": details["session_id"]})
             await asyncio.sleep(5)
 

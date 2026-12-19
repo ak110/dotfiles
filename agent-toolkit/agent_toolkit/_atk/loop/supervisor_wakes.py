@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Container, Mapping
-from typing import TYPE_CHECKING, Any
+from collections.abc import Container
+from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import intake_status, periodic
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
@@ -26,6 +26,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     SEND_FAILED,
     SEND_FAILURE_LIMIT_SECONDS,
     Outcome,
+    PendingItem,
     SessionInfo,
     WakeAttempt,
     WakeResult,
@@ -38,7 +39,7 @@ WAKE_RECEIPT = "wake_receipt"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
 
 
-def _urgent(item: Mapping[str, Any], reported: Container[str]) -> bool:
+def _urgent(item: PendingItem, reported: Container[str]) -> bool:
     """届いたらすぐに起こす項目か。  pyfltr: allow-comment
 
     急がないのは、正常に終わった担当、重要の印のない監査の結果、CI失敗の登録を除く定期の仕事の結果だけである。
@@ -63,7 +64,7 @@ def _urgent(item: Mapping[str, Any], reported: Container[str]) -> bool:
     )
 
 
-def _can_wait(item: Mapping[str, Any], now: float, reported: Container[str]) -> bool:
+def _can_wait(item: PendingItem, now: float, reported: Container[str]) -> bool:
     """急がない項目で、まだ単独で起こす期限に達していないか。  pyfltr: allow-comment"""
     return now - float(item.get("queued_at", now)) < DELIVERY_DEADLINE_SECONDS and not _urgent(item, reported)
 
@@ -113,6 +114,12 @@ class Wakes(Inbox):
                 changed = True
         if changed:
             self._save()
+
+    def _wake_receipt_expired(self, now: float) -> bool:
+        return any(
+            attempt["session"] == self.state.orchestrator and now - attempt["at"] >= SEND_FAILURE_LIMIT_SECONDS
+            for attempt in self.state.wake_attempts.values()
+        )
 
     def _reconcile_wakes(self, now: float) -> None:
         st = self.state
@@ -388,8 +395,20 @@ class Wakes(Inbox):
         delivered = set(attempt["items"])
         accepted = [item for item in st.pending if item["id"] in delivered]
         self._apply_kept(accepted, now)
+        for item in accepted:
+            if item.get("periodic") == "queue" or item.get("merge_wait"):
+                key = "merge_wait" if item.get("merge_wait") else "queue"
+                st.delivered_queue[key] = item.get("queue_counts") or {}
+        if (
+            attempt["cutoff"] is not None
+            or "publication" in attempt["periodic"]
+            or any(not item.get("quiet") and item.get("periodic") not in {"queue", "report"} for item in accepted)
+        ):
+            st.last_decision_at = max(st.last_decision_at or now, now)
+        elif attempt["periodic"] or any("periodic" in item for item in accepted):
+            st.last_periodic_at = max(st.last_periodic_at or now, now)
         if attempt["session"] == st.orchestrator:
-            received = [{"id": item["id"], **({"body": item["body"]} if item.get("body") else {})} for item in accepted]
+            received = [{"id": item["id"], **({"body": body} if (body := item.get("body")) else {})} for item in accepted]
             st.turn_items = [*st.turn_items, *received] if in_turn else received
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         for key in attempt["periodic"]:

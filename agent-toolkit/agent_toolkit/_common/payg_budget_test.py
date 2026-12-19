@@ -27,10 +27,13 @@ def test_parse_and_normalize_budget() -> None:
             payg_budget.parse_budget(invalid)
 
 
-def test_week_start_jst_is_monday_midnight() -> None:
+def test_week_start_jst_is_sunday_midnight() -> None:
     sunday = datetime.datetime(2026, 12, 6, 23, 30, tzinfo=payg_budget.JST)
     start = payg_budget.week_start_jst(sunday)
-    assert start == datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)
+    assert start == datetime.datetime(2026, 12, 6, 0, 0, tzinfo=payg_budget.JST)
+    assert payg_budget.week_start_jst(start - datetime.timedelta(microseconds=1)) == start - datetime.timedelta(days=7)
+    assert payg_budget.week_start_jst(start.astimezone(datetime.UTC)) == start
+    assert payg_budget.week_start_jst(start + datetime.timedelta(days=1)) == start
 
 
 def test_spend_sample_uses_only_observed_values() -> None:
@@ -45,7 +48,7 @@ def test_spend_sample_uses_only_observed_values() -> None:
 
 
 def test_weekly_spend_cache_refreshes_at_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
-    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     readings = iter([100.0, 102.0, 159.0, 160.0, 163.0, 220.0, 221.0])
     amounts = iter([10.0, 40.0, 20.0])
     monkeypatch.setattr(payg_budget, "monotonic", lambda: next(readings))
@@ -91,7 +94,7 @@ def test_unseparated_claude_keeps_only_its_former_contribution(
     include_separable: bool,
     expected: float,
 ) -> None:
-    start = datetime.datetime(2026, 11, 29, 15, tzinfo=datetime.UTC)
+    start = datetime.datetime(2026, 11, 28, 15, tzinfo=datetime.UTC)
     previous = start - datetime.timedelta(seconds=1)
     current = start + datetime.timedelta(seconds=1)
     state = tmp_path / "state"
@@ -154,10 +157,10 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
 ) -> None:
     state = tmp_path / "state"
     codex = tmp_path / "codex"
-    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     before, now = (start + datetime.timedelta(seconds=offset) for offset in (-1, 1))
     session_id = "01a227d1-ed98-7000-8000-000000000000"
-    logfile = f"rollout-2026-11-29T23-59-59-{session_id}.jsonl"
+    logfile = f"rollout-2026-11-28T23-59-59-{session_id}.jsonl"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CODEX_HOME", str(codex))
     session_registry.publish(
@@ -180,7 +183,7 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
 
     prefix = [{"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}}, sample(before, 150_000)]
     entries = [*prefix, sample(now, 50_000)]
-    active = codex / "sessions" / "2026" / "11" / "29" / logfile
+    active = codex / "sessions" / "2026" / "11" / "28" / logfile
     archived = codex / "archived_sessions" / logfile
     if copies == "prefix":
         left, right = prefix, entries
@@ -205,7 +208,7 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
 def test_claude_legacy_eligibility_unions_aliases_before_charging(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reverse_registry: bool
 ) -> None:
-    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     before, now = (start + datetime.timedelta(seconds=offset) for offset in (-1, 1))
     state = tmp_path / "state"
     project = tmp_path / "claude" / "projects" / "work"
@@ -256,12 +259,12 @@ def test_codex_legacy_and_weekly_union_counts_only_recorded_charges(
 ) -> None:
     state = tmp_path / "state"
     codex = tmp_path / "codex"
-    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     before = start - datetime.timedelta(seconds=1)
     now = start + datetime.timedelta(seconds=1)
     session_id = "01a227d1-ed98-7000-8000-000000000000"
-    filename = f"rollout-2026-11-29T23-59-59-{session_id}.jsonl"
-    active = codex / "sessions" / "2026" / "11" / "29" / filename
+    filename = f"rollout-2026-11-28T23-59-59-{session_id}.jsonl"
+    active = codex / "sessions" / "2026" / "11" / "28" / filename
     archive = codex / "archived_sessions" / filename
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CODEX_HOME", str(codex))
@@ -322,7 +325,7 @@ def test_claude_weekly_snapshot_and_legacy_estimate_count_an_overlap_once(
 ) -> None:
     state = tmp_path / "state"
     home = tmp_path / "claude"
-    now = datetime.datetime(2026, 11, 30, 0, 0, 1, tzinfo=payg_budget.JST)
+    now = datetime.datetime(2026, 11, 29, 0, 0, 1, tzinfo=payg_budget.JST)
     after = now + datetime.timedelta(seconds=1)
     session_id = "same-claude-session"
     active = home / "projects" / "legacy" / f"{session_id}.jsonl"
@@ -376,7 +379,7 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     """変わらない記録は週次の明細を再利用して読み直さず、追記した記録だけを読み直す。  pyfltr: allow-comment"""
     state = tmp_path / "state"
     home = tmp_path / "claude"
-    now = datetime.datetime(2026, 11, 30, 0, 0, 1, tzinfo=payg_budget.JST)
+    now = datetime.datetime(2026, 11, 29, 0, 0, 1, tzinfo=payg_budget.JST)
     stamp = (now + datetime.timedelta(seconds=1)).timestamp()
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
@@ -407,13 +410,13 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     for number, path in paths.items():
         write(path, response(f"first-{number}"), stamp)
     read: list[pathlib.Path] = []
-    original = payg_budget._session_record_entries
+    original = payg_budget._read_record
 
-    def counting(path: pathlib.Path) -> list[dict]:
+    def counting(path: pathlib.Path) -> tuple[list[dict], bool]:
         read.append(path)
         return original(path)
 
-    monkeypatch.setattr(payg_budget, "_session_record_entries", counting)
+    monkeypatch.setattr(payg_budget, "_read_record", counting)
 
     def total() -> float:
         return payg_budget.weekly_payg_spend_usd("claude", now=now, state_root=state)
@@ -462,6 +465,67 @@ def test_gemini_models_tells_no_record_from_unreadable_record(
     assert payg_budget.gemini_models()[1] == reason
 
 
+def test_gemini_models_rereads_only_changed_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, agents_server_isolation: object
+) -> None:
+    del agents_server_isolation
+    record = tmp_path / "priced.jsonl"
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    entry = registry / "unrecorded.json"
+    entry.write_text("{}", encoding="utf-8")
+    record.write_text(json.dumps(_RESPONSE) + "\n", encoding="utf-8")
+    monkeypatch.setattr(payg_budget.session_record_paths, "payg_record_paths", lambda _engine: [("priced", record)])
+    monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda _root=None: registry)
+    monkeypatch.setattr(payg_budget, "_gemini_files", {})
+    read: list[str] = []
+    entries, resolve = payg_budget._session_record_entries, payg_budget.session_registry.resolve
+
+    def counting_entries(path: pathlib.Path, *, strict: bool) -> list[dict]:
+        read.append(path.stem)
+        return entries(path, strict=strict)
+
+    def counting_resolve(session_id: str) -> object:
+        read.append(session_id)
+        return resolve(session_id)
+
+    monkeypatch.setattr(payg_budget, "_session_record_entries", counting_entries)
+    monkeypatch.setattr(payg_budget.session_registry, "resolve", counting_resolve)
+
+    assert payg_budget.gemini_models() == payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
+    assert read == ["priced", "unrecorded"]
+
+    with record.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({**_RESPONSE, "usage": {}}) + "\n")
+    entry.write_text('{"changed": true}', encoding="utf-8")
+    assert payg_budget.gemini_models()[1] == "agyの記録に、使用量か単価を読めない応答があります。"
+    assert read == ["priced", "unrecorded"] * 2
+
+
+def test_a_payg_session_that_ended_without_usage_is_noticed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, agents_server_isolation: object
+) -> None:
+    del agents_server_isolation
+    record = tmp_path / "priced.jsonl"
+    record.write_text(json.dumps(_RESPONSE) + "\n", encoding="utf-8")
+    entry = tmp_path / "registry" / "running.json"
+    entry.parent.mkdir()
+    entry.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(payg_budget.session_record_paths, "payg_record_paths", lambda _engine: [("priced", record)])
+    monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda _root=None: entry.parent)
+    monkeypatch.setattr(payg_budget, "_gemini_files", {})
+    info = types.SimpleNamespace(engine="agy", gemini_connection="payg")
+    state = session_registry.Resolution.RUNNING
+    monkeypatch.setattr(
+        payg_budget.session_registry, "resolve", lambda _session: types.SimpleNamespace(resume_info=info, state=state)
+    )
+    assert payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
+
+    # 終了の推定はプロセスの生死だけで変わり、登録簿のファイルは変わらない。  pyfltr: allow-comment
+    state = session_registry.Resolution.TERMINAL
+    assert payg_budget.gemini_models() == (frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。")
+
+
 def _gemini_status(**changes: object) -> payg_budget.PaygBudgetStatus:
     base = payg_budget.PaygBudgetStatus(
         engine="gemini",
@@ -479,31 +543,75 @@ def _gemini_status(**changes: object) -> payg_budget.PaygBudgetStatus:
 @pytest.mark.parametrize(
     ("changes", "key_configured", "expected"),
     [
-        # pyfltr: allow-comment 鍵なし・予算0のどちらかで実績が無ければ省き、記録が無いだけの理由は示さない。
-        ({}, True, {"omittable": True}),
-        ({"budget_usd": 10.0, "raw": "10"}, False, {"omittable": True}),
-        # pyfltr: allow-comment 鍵ありで有限の正額か無制限なら、未使用でも残す。
-        ({"budget_usd": 10.0, "raw": "10"}, True, {"omittable": False}),
-        ({"budget_usd": None, "unlimited": True, "raw": "unlimited"}, True, {"omittable": False}),
-        # pyfltr: allow-comment 表示が0になる小さな実績でも残す。
-        ({"used_usd": 0.0001}, False, {"omittable": False}),
-        # pyfltr: allow-comment 未使用を確定できない理由は示し、省かない。
-        ({"reason": "agyの使用量を取得できません。"}, False, {"reason": "agyの使用量を取得できません。", "omittable": False}),
+        ({}, True, {"usage_state": "unknown"}),
+        ({"reason": ""}, True, {"usage_state": "unknown"}),
+        ({"usage_measured": True, "reason": ""}, True, {"usage_state": "zero"}),
+        ({"usage_measured": True, "reason": ""}, False, {"usage_state": "unknown"}),
+        ({"reason": payg_budget.UNREADABLE_GEMINI_RESPONSE}, True, {"usage_state": "unknown"}),
+        ({"used_usd": 0.00001}, False, {"usage_state": "positive"}),
         (
-            {"reason": "Geminiのモデル単価がないため従量課金を使えません。"},
+            {"reason": "agyの使用量を取得できません。"},
             False,
-            {
-                "reason": "Geminiのモデル単価がないため従量課金を使えません。",
-                "omittable": False,
-            },
+            {"reason": "agyの使用量を取得できません。", "usage_state": "unknown"},
+        ),
+        (
+            {"reason": "agyの従量課金の使用量またはモデル単価を確認できません。"},
+            True,
+            {"reason": "agyの従量課金の使用量またはモデル単価を確認できません。", "usage_state": "unknown"},
         ),
     ],
 )
 def test_gemini_display_fields(changes: dict, key_configured: bool, expected: dict) -> None:
-    assert payg_budget.display_fields(_gemini_status(**changes), key_configured=key_configured) == expected
+    status = _gemini_status(**changes)
+    original = status.to_json()
+    assert payg_budget.display_fields(status, key_configured=key_configured) == expected
+    assert status.to_json() == original
 
 
-def test_display_fields_keep_other_engines_unchanged() -> None:
-    status = _gemini_status(engine="claude", reason="")
-    assert payg_budget.display_fields(status, key_configured=False) == {}
-    assert payg_budget.display_fields(_gemini_status(engine="codex", reason="失敗"), key_configured=False) == {"reason": "失敗"}
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_omission_needs_measurement(engine: str) -> None:
+    skipped = payg_budget.check_payg_budget(engine, "0")
+    assert payg_budget.display_fields(skipped, key_configured=False) == {"usage_state": "unknown"}
+    measured = dataclasses.replace(skipped, usage_measured=True)
+    assert payg_budget.display_fields(measured, key_configured=False) == {"usage_state": "zero"}
+    assert payg_budget.display_fields(dataclasses.replace(measured, reason="失敗"), key_configured=False) == {
+        "reason": "失敗",
+        "usage_state": "unknown",
+    }
+
+
+@pytest.mark.parametrize("case", ["zero", "unknown", "empty", "broken", "invalid", "missing", "past", "absent"])
+def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    state = tmp_path / "state"
+    home = tmp_path / "claude"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    for name in ("measured", "peer") if case in ("past", "absent") else ("measured",):
+        session_registry.publish(
+            name,
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            cwd=str(tmp_path),
+            state_root=state,
+            claude_connection="payg",
+        )
+    path = home / "projects" / "work" / "measured.jsonl"
+    path.parent.mkdir(parents=True)
+    now = datetime.datetime.now(datetime.UTC)
+    message = {"model": "unknown" if case == "unknown" else "claude-opus-5-5", "usage": {"output_tokens": 0}}
+    entry = {"type": "assistant", "timestamp": now.isoformat(), "message": message}
+    text = json.dumps(entry if case != "empty" else {}) + "\n"
+    if case == "broken":
+        text += "{bad}\n"
+    if case in ("invalid", "missing"):
+        message["usage"] = {"output_tokens": "invalid"} if case == "invalid" else {}
+        text += json.dumps(entry) + "\n"
+    path.write_text(text, encoding="utf-8")
+    if case == "past":
+        entry["timestamp"] = (now - datetime.timedelta(days=10)).isoformat()
+        path.with_name("peer.jsonl").write_text(json.dumps(entry), encoding="utf-8")
+    for _ in range(2):
+        status = payg_budget.check_payg_budget("claude", "0", include_usage_when_disabled=True)
+        assert status.used_usd == 0 and not status.allowed
+        assert status.usage_measured == (case in ("zero", "past"))

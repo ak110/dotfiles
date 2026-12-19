@@ -4,6 +4,7 @@ import datetime
 import json
 import pathlib
 import sys
+from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_repositories
@@ -26,8 +27,48 @@ from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_bod
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection
+
+
+class _Indeterminate(TypedDict):
+    status: Literal["indeterminate"]
+    reason: Literal["target-commit-missing", "local-worktree-unavailable", "history-unavailable"]
+
+
+class _Notice(TypedDict):
+    status: Literal["notice"]
+    old_commit_count: int
+    later_commit_count: int
+
+
+class _Current(TypedDict):
+    status: Literal["current"]
+    later_commit_count: int
+
+
+type Staleness = _Indeterminate | _Notice | _Current
+
+
+class CandidateRecord(TypedDict):
+    filename: str
+    state: str
+    type: str | None
+    target_repo: str
+    target_branch: NotRequired[str]
+    ready: bool
+    blocked_reason: str | None
+    prerequisites: tuple[str, ...]
+    source: str | None
+    detailed: bool
+    confirm_plan: bool
+    depends_on: object
+    has_merge_branch: bool
+    merge_branch: str | None
+    summary: str
+    body: str
+    staleness: Staleness
 
 
 @dataclasses.dataclass(frozen=True)
@@ -57,7 +98,7 @@ class RepositorySnapshot:
     def lane_limit(self) -> int:
         return _plan_selection.lane_bound(len(self.candidates))
 
-    def candidate_records(self) -> list[dict[str, object]]:
+    def candidate_records(self) -> list[CandidateRecord]:
         now = datetime.datetime.now(datetime.UTC)
         branch = self.repository.branch
         prerequisites = dict(self.readiness.internal_prerequisites)
@@ -187,9 +228,7 @@ def configured_entries(
     )
 
 
-def staleness(
-    text: str, local_worktree: pathlib.Path | None, now: datetime.datetime, *, base: str = "HEAD"
-) -> dict[str, object]:
+def staleness(text: str, local_worktree: pathlib.Path | None, now: datetime.datetime, *, base: str = "HEAD") -> Staleness:
     """target_commit以後に12時間以上経過したcommitがあるかを返す。  pyfltr: allow-comment
 
     `base`は比較先のrevisionで、系統を持つ項目ではその系統のリモートブランチを渡す。
@@ -231,9 +270,9 @@ def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
             else "選定の対象リポジトリがない"
         )
         print(f"{_outcome.INFO_PREFIX}{reason}", file=sys.stderr)
-    for record in sorted(records, key=lambda row: str(row["filename"])):
-        record.pop("body")
-        print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+    for record in sorted(records, key=lambda row: row["filename"]):
+        public = {key: value for key, value in record.items() if key != "body"}
+        print(json.dumps(public, ensure_ascii=False, separators=(",", ":")))
 
 
 def validate_candidate_branch(args: argparse.Namespace) -> None:
@@ -251,11 +290,13 @@ def validate_candidate_branch(args: argparse.Namespace) -> None:
     settings = _wi_branches.registry().get(repo)
     if settings is None:
         raise ActionableError(
-            f"{repo}は系統を登録していないため、明示された系統 {branch} の候補を取得できない",
+            Check.MISTAKE.explain(f"{repo}は系統を登録していないため、明示された系統 {branch} の候補を取得できない"),
             next_action="無系統として取得するには --target-branch=auto を使うか、系統の指定を外して再実行する",
         )
     if branch not in settings.branches:
         raise ActionableError(
-            f"{repo}に候補取得の系統 {branch} が登録されていない（登録済み: {', '.join(settings.branches)}）",
+            Check.MISTAKE.explain(
+                f"{repo}に候補取得の系統 {branch} が登録されていない（登録済み: {', '.join(settings.branches)}）"
+            ),
             next_action="登録済みの系統を指定するか、対象worktreeを指定して --target-branch=auto で再実行する",
         )

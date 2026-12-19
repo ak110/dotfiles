@@ -54,6 +54,7 @@ def test_integration_reuses_only_identified_unchanged_ignored_tree(
     assert (saved["verification_inputs"] is None) == (change in {"uncaptured", "failed"})
     assert counter.read_text() == "x"
 
+    assert saved["record_path"] is not None
     source = pathlib.Path(saved["record_path"])
     sources = [str(source)]
     if change == "content":

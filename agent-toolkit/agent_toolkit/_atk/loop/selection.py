@@ -16,6 +16,7 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import judgment, selection_idle, state_file
 from agent_toolkit._atk.wi import filters, lease, sections, sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
@@ -23,6 +24,7 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 
 NAME = "selection.json"
 PENDING_MARKS = "selection-when-idle-*.pending.json"
@@ -117,7 +119,7 @@ def _complete_mark(directory: pathlib.Path, names: set[str], updates: dict[str, 
     for name in names:
         raw = updates[name]
         if not isinstance(raw, dict):
-            raise ValueError("後回しの判断が不正です")
+            raise ValueError(Check.MISTAKE.explain("後回しの判断が不正です"))
         value = Judged(**raw)
         existing = judged.get(name)
         if existing is not None and existing.at > value.at:
@@ -329,7 +331,7 @@ def table(
             holder = lease.holder_of(parsed[0]) if state == "processing" and parsed is not None else None
             if path.name in assigned:
                 in_lanes += 1
-            elif holder is not None and (holder.host != lease.host_name() or holder.session != supervisor_id):
+            elif holder is not None and (not holder.place.same(place.current()) or holder.session != supervisor_id):
                 others.append(path.name)
             else:
                 waits = None if path.name in ready else prerequisites.get(path.name, ())

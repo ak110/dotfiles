@@ -38,8 +38,8 @@
   CI修正担当がさらに起動する担当へは渡さない（`child_environment`が環境から除く）。
   `atk lane integrate`は、CI修正担当を起動したレーンの印（所有登録と同じ場所の`<レーン>.ci-fix`）があれば、統合時検証の子へ同じ値を渡す。
   この印はファイルで、レーンの回収で消える。
-- `AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT`: Codex backendが開始・再開時に選んだagent-toolkitの資料rootの絶対パス。
-  App Serverの子環境と内側MCPへ渡し、hookの通知が示す資料のパス、終了工程の手順書の解決、CLI案内が同じ実体を使う。
+- `AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT`: CodexとClaudeの起動側が開始・再開時に選んだagent-toolkitの配布ルートの絶対パス。
+  CodexではApp Serverの子環境と内側MCPへ渡し、hookの通知が示す資料のパス、終了工程の手順書の解決、CLI案内が同じ実体を使う。
   hookは実体とplugin識別を検証し、不正な明示指定を診断する。
   無指定時はhook自身の配布物を使う。
   新しい会話への一般的な環境継承では除去し、起動側が選んだ値を設定する。
@@ -92,6 +92,7 @@
   会話の再開や圧縮でSessionStartが繰り返された場合も、環境ファイルの名前の順序にかかわらず、最後のSessionStartが書いた値を使う。
   共用のGit hookラッパーはこれらを読み、会話に対応する配布物を起動する。
   既存Git hookへの転送時はこれらを除去する。
+  設定済みの配布先から起動スクリプトかGit hook本体が消えた場合だけ、その担当の`AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT`に両方があればそちらを使う。
 - `AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON`・`AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON`: WindowsのClaudeが使うPythonのパス。
   SessionStartは、ベースPythonと準備済みの依存環境のPythonをBash環境へ渡す。
   共用のGit hookラッパーは、実行可能なネイティブランチャー、準備済みの依存環境のPython、ベースPython、従来のuv起動の順に選ぶ。

@@ -14,6 +14,7 @@ from agent_toolkit._atk import lane_integration_steps, lane_plan_save, plans_sav
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common import display_time
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import lane_deferred
 
 
@@ -126,8 +127,10 @@ def check_initial_plan_paths(manifest: dict[str, typing.Any], *, reused: typing.
                 continue
             if problem := lane_plan_save.path_problem(value):
                 raise ValueError(
-                    f"統合の{key}: 計画保存引数 {value!r}: {problem.reason}。"
-                    f"manifestのplans[].commandsの引数を指定し直す: {problem.next_action}"
+                    Check.MISTAKE.explain(
+                        f"統合の{key}: 計画保存引数 {value!r}: {problem.reason}。"
+                        f"manifestのplans[].commandsの引数を指定し直す: {problem.next_action}"
+                    )
                 )
 
 
@@ -148,7 +151,7 @@ def integration_input(
     """
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
-        raise ValueError("manifestはplansとwisを持つobjectで指定する")
+        raise ValueError(Check.MISTAKE.explain("manifestはplansとwisを持つobjectで指定する"))
     issues: list[str] = []
     # wi_revisionsは撤去したWIの版の照合の欄で、旧い手順のmanifestを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     unknown = set(manifest) - {
@@ -238,7 +241,11 @@ def integration_input(
     if requires_verification is not None and verification == [] and requires_verification(manifest):
         issues.append("merge後の検証argvがmanifestに無い: verificationへ指定する")
     if issues:
-        raise ValueError("manifestの入力が不正:\n- " + "\n- ".join(issues) + "\n全て直して同じatk lane integrateを再実行する")
+        raise ValueError(
+            Check.MISTAKE.explain(
+                "manifestの入力が不正:\n- " + "\n- ".join(issues) + "\n全て直して同じatk lane integrateを再実行する"
+            )
+        )
     return manifest
 
 
@@ -339,7 +346,7 @@ def _continues_frozen_wis(
 ) -> bool:
     integration = record.get("integration") or {}
     phase = integration.get("phase")
-    if phase not in _SAVED_INPUT_PHASES:
+    if not _saved_input_phase(phase):
         return False
     # Git統合前の--restart-reviewは新しい統合を始めるため、受理済みの入力を使わない。  pyfltr: allow-comment
     if phase in {"prepared", "merging", "verified"} and args.restart_review:
@@ -357,7 +364,12 @@ def _continues_frozen_wis(
     return {row["name"] for row in frozen} == names and affected <= expected
 
 
-_SAVED_INPUT_PHASES = frozenset({"prepared", "merging", "verified", "git-integrated", "finalized"})
+_SavedInputPhase = typing.Literal["prepared", "merging", "verified", "git-integrated", "finalized"]
+_SAVED_INPUT_PHASES = frozenset(typing.get_args(_SavedInputPhase))
+
+
+def _saved_input_phase(phase: object) -> typing.TypeGuard[_SavedInputPhase]:
+    return phase in _SAVED_INPUT_PHASES
 
 
 def finalization_wis(manifest: dict[str, typing.Any]) -> set[str]:
@@ -381,7 +393,7 @@ def implementation_adoptions(manifest: dict[str, typing.Any], *, reused: typing.
 def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
     expected = set(_lane_records.allocation(record)["lane_wis"])
     if missing := finalization_wis(manifest) - expected:
-        raise ValueError(f"今回最終化するWIが選定のレーンに属さない: {sorted(missing)}")
+        raise ValueError(Check.OWNER.explain(f"今回最終化するWIが選定のレーンに属さない: {sorted(missing)}"))
 
 
 def integration_started_at(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> datetime.datetime | None:
@@ -397,7 +409,7 @@ def lane_started_at(value: object) -> datetime.datetime:
     except ValueError:
         started = None
     if started is None or started.tzinfo is None:
-        raise ValueError(f"lane_started_atは時差付きISO 8601で指定する: {value}")
+        raise ValueError(Check.MISTAKE.explain(f"lane_started_atは時差付きISO 8601で指定する: {value}"))
     return started
 
 
@@ -405,9 +417,12 @@ def check_lane_started_before_now(started: datetime.datetime) -> datetime.dateti
     now = datetime.datetime.now().astimezone()
     if started > now:
         raise ValueError(
-            f"lane_started_atが現在時刻より後にある: 受け取った値={display_time.format_display_time(started, seconds=True)}, "
-            f"現在時刻={display_time.format_display_time(now, seconds=True)}。"
-            "最初のレーン担当の起動時刻を時差付きISO 8601（例: 2026-10-19T09:00:00+09:00）で指定し直して再実行する"
+            Check.MISTAKE.explain(
+                f"lane_started_atが現在時刻より後にある: "
+                f"受け取った値={display_time.format_display_time(started, seconds=True)}, "
+                f"現在時刻={display_time.format_display_time(now, seconds=True)}。"
+                "最初のレーン担当の起動時刻を時差付きISO 8601（例: 2026-10-19T09:00:00+09:00）で指定し直して再実行する"
+            )
         )
     return now
 
@@ -429,8 +444,10 @@ def amend_finalization(
     previous = state["input"]
     if state["phase"] not in {"verified", "git-integrated"}:
         raise ValueError(
-            "最終化入力の補完はmerge後の検証済み状態かGit統合済みの工程で行う。"
-            f"現在の工程は{state['phase']}のため、--amend-finalizationを外して同じ入力で再実行する"
+            Check.MISTAKE.explain(
+                "最終化入力の補完はmerge後の検証済み状態かGit統合済みの工程で行う。"
+                f"現在の工程は{state['phase']}のため、--amend-finalizationを外して同じ入力で再実行する"
+            )
         )
     if (
         any(
@@ -440,36 +457,52 @@ def amend_finalization(
         and not force
     ):
         raise ValueError(
-            "最終化入力の補完ではレビューHEADと統合先を変更しない。変更する場合はGit統合前に--restart-reviewで再開し、"
-            "Git統合後は前回と同じレビューHEADと統合先を指定する"
+            Check.MISTAKE.explain(
+                "最終化入力の補完ではレビューHEADと統合先を変更しない。変更する場合はGit統合前に--restart-reviewで再開し、"
+                "Git統合後は前回と同じレビューHEADと統合先を指定する"
+            )
         )
     old, new = manifest_snapshot(previous["manifest"]), identity["manifest"]
     if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
-        raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
+        raise ValueError(
+            Check.MISTAKE.explain("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
+        )
     if not force:
         if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
-            raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
+            raise ValueError(
+                Check.MISTAKE.explain("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
+            )
         verification_keys = ("verification", "verification_input_files", "lane_started_at")
         if any(old.get(key) != new.get(key) for key in verification_keys):
             raise ValueError(
-                "最終化入力の補完では検証・レーン開始時刻を変更しない。"
-                "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"
-                "Git統合後は前回と同じ値のまま未完了の最終化argvだけを補完する"
+                Check.MISTAKE.explain(
+                    "最終化入力の補完では検証・レーン開始時刻を変更しない。"
+                    "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"
+                    "Git統合後は前回と同じ値のまま未完了の最終化argvだけを補完する"
+                )
             )
         for group in ("plans", "wis"):
             if [row["name"] for row in old[group]] != [row["name"] for row in new[group]]:
                 raise ValueError(
-                    "最終化入力の補完では全計画・WIの集合と順序を変更しない。前回と同じ名前と順序のmanifestへ直して再実行する"
+                    Check.MISTAKE.explain(
+                        "最終化入力の補完では全計画・WIの集合と順序を変更しない。前回と同じ名前と順序のmanifestへ直して再実行する"
+                    )
                 )
             for before, after in zip(old[group], new[group], strict=True):
                 if before.get("no_merge", False) != after.get("no_merge", False):
-                    raise ValueError("最終化入力の補完では実装有無の区分を変更しない。前回と同じno_mergeの値で再実行する")
+                    raise ValueError(
+                        Check.MISTAKE.explain(
+                            "最終化入力の補完では実装有無の区分を変更しない。前回と同じno_mergeの値で再実行する"
+                        )
+                    )
                 for index, argv in enumerate(before["commands"]):
                     key = f"{group}:{before['name']}:{index}"
                     if key in state["completed"] and (index >= len(after["commands"]) or after["commands"][index] != argv):
                         raise ValueError(
-                            f"成功済みの最終化操作を変更できない: {key}。"
-                            "このargvは前回と同じ値へ戻し、未完了の操作だけを補完する"
+                            Check.MISTAKE.explain(
+                                f"成功済みの最終化操作を変更できない: {key}。"
+                                "このargvは前回と同じ値へ戻し、未完了の操作だけを補完する"
+                            )
                         )
     state.update(previous_manifest=old, input=identity, input_digest=digest)
 
@@ -508,11 +541,15 @@ def default_target_worktree(repo: pathlib.Path, branch: str) -> pathlib.Path:
         return pathlib.Path(targets[0])
     if targets:
         raise ValueError(
-            f"統合先branch {branch} をcheckoutするworktreeが複数ある: {targets}。--target-worktree <絶対パス>で指定する"
+            Check.DATA.explain(
+                f"統合先branch {branch} をcheckoutするworktreeが複数ある: {targets}。--target-worktree <絶対パス>で指定する"
+            )
         )
     raise ValueError(
-        f"統合先branch {branch} をcheckoutするworktreeがない。"
-        f"git worktree listで確認し、{branch}をcheckoutした後に--target-worktree <絶対パス>で指定する"
+        Check.DATA.explain(
+            f"統合先branch {branch} をcheckoutするworktreeがない。"
+            f"git worktree listで確認し、{branch}をcheckoutした後に--target-worktree <絶対パス>で指定する"
+        )
     )
 
 
@@ -532,8 +569,10 @@ def _wait_for_packed_refs(lock: pathlib.Path) -> None:
         if remaining <= 0:
             age = max(0.0, time.time() - updated)
             raise ValueError(
-                f"共有Gitロックが残っている: {lock}（待機 {elapsed:.2f}秒、更新から {age:.2f}秒）。"
-                "gitプロセスの稼働を確かめ、動いていないと確認できた場合だけロックを手動で除いて再実行する"
+                Check.DATA.explain(
+                    f"共有Gitロックが残っている: {lock}（待機 {elapsed:.2f}秒、更新から {age:.2f}秒）。"
+                    "gitプロセスの稼働を確かめ、動いていないと確認できた場合だけロックを手動で除いて再実行する"
+                )
             )
         time.sleep(min(_PACKED_REFS_POLL_SECONDS, remaining))
 
@@ -552,7 +591,7 @@ def assert_integration_tree(
     """
     worktree = pathlib.Path(record["worktree"])
     if not record.get("ready") or _lane_records.common(target) != record["common_dir"]:
-        raise ValueError("準備状態または統合先のGit共通ディレクトリが所有記録と異なる")
+        raise ValueError(Check.DATA.explain("準備状態または統合先のGit共通ディレクトリが所有記録と異なる"))
     for tree, expected in ((worktree, record["branch"]), (target, branch)):
         registered = _lane_records.worktrees(tree)
         actual = registered.get(str(tree))
@@ -560,11 +599,13 @@ def assert_integration_tree(
             candidates = sorted(path for path, checked_out in registered.items() if checked_out == expected)
             suggestion = f"--target-worktree {candidates[0]}" if len(candidates) == 1 else "--target-worktree <絶対パス>"
             raise ValueError(
-                f"worktreeとbranchの登録が所有記録と異なる: {tree}（期待: {expected}、現在: {actual or 'なし'}、"
-                f"候補: {candidates}）。{suggestion}を指定する"
+                Check.DATA.explain(
+                    f"worktreeとbranchの登録が所有記録と異なる: {tree}（期待: {expected}、現在: {actual or 'なし'}、"
+                    f"候補: {candidates}）。{suggestion}を指定する"
+                )
             )
         if actual != expected or _lane_records.common(tree) != record["common_dir"]:
-            raise ValueError(f"worktreeとbranchの登録が所有記録と異なる: {tree}")
+            raise ValueError(Check.DATA.explain(f"worktreeとbranchの登録が所有記録と異なる: {tree}"))
         if tree == target and not target_state:
             continue
         assert_quiescent_tree(tree, expected, untracked=tree != target)
@@ -575,10 +616,10 @@ def assert_integration_tree(
 def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = True) -> None:
     tracked, untracked_paths = _worktree_status(tree)
     if tracked or (untracked and untracked_paths):
-        raise ValueError(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}")
+        raise ValueError(Check.DATA.explain(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}"))
     for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock", f"refs/heads/{branch}.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
-            raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
+            raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {name}"))
 
 
 def _paths_conflict(untracked: str, changed: str) -> bool:
@@ -603,8 +644,10 @@ def assert_target_untracked_clear(target: pathlib.Path, new_head: str) -> None:
     conflicts = sorted({path for path in untracked if any(_paths_conflict(path, other) for other in changed)})
     if conflicts:
         raise ValueError(
-            f"統合先の作業ツリーに、統合の差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
-            "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じlane integrateを再実行する"
+            Check.DATA.explain(
+                f"統合先の作業ツリーに、統合の差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
+                "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じlane integrateを再実行する"
+            )
         )
 
 

@@ -106,6 +106,7 @@ class LaunchModels:
     configured: bool = False
     replace: bool = False
     user_selected: bool = False
+    configured_writing: bool = False
 
     def inspect_candidates(self, candidates: list[ModelCandidate], launch_kind: str) -> None:
         if self.stage not in config_settings.MODEL_TYPES:
@@ -113,6 +114,7 @@ class LaunchModels:
         value, origin = config_resolution.stage_model_candidates(self.stage, launch_kind=launch_kind)
         self.configured = set(config.parse_stage_model_candidates(value)) == set(candidates)
         self.user_selected = self.configured and not self.explicit and origin == "user"
+        self.configured_writing = self.stage == "write" and self.configured and origin in {"user", "temporary"}
         self.replace = (
             self.configured
             and not self.explicit
@@ -143,7 +145,7 @@ class LaunchModels:
     async def attempts(
         self,
         batch: list[ModelCandidate],
-        mode: str,
+        mode: config_resolution.PaygMode,
         excluded: dict[ModelCandidate, str],
         skipped: set[ModelCandidate],
         backend: Callable[[str], backends.Backend],

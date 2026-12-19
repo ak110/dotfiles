@@ -5,10 +5,11 @@ import enum
 import json
 import os
 import pathlib
-from typing import Any
+from typing import Any, TypedDict
 
 from agent_toolkit._common import agents_generation_index, plugin_root_leases, state_paths
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 
 class _ReaderReadiness(enum.Enum):
@@ -111,13 +112,22 @@ def _fenced(data: dict[str, Any]) -> bool:
     )
 
 
+class _RecoveryGeneration(TypedDict):
+    generation: str
+    version: str
+    root: str
+    epoch: int
+    ready: bool
+    process: str
+
+
 def _fence(data: dict[str, Any], anchor: dict[str, Any] | None) -> None:
     legacy = _legacy_entries(data)
     current = _compatible_current(data)
     if current is None and anchor is not None:
         # 切替前の受付でも参照する復旧候補だけを確保し、別の名前空間の生存・接続先は流用しない。pyfltr: allow-comment
         generation = anchor["generation"]
-        current = {
+        recovery: _RecoveryGeneration = {
             "generation": generation,
             "version": anchor["version"],
             "root": anchor["root"],
@@ -125,7 +135,7 @@ def _fence(data: dict[str, Any], anchor: dict[str, Any] | None) -> None:
             "ready": False,
             "process": "",
         }
-        data["generations"][generation] = current
+        data["generations"][generation] = recovery
         data["current"] = generation
         data["next_epoch"] += 1
     elif current is not None:
@@ -151,7 +161,7 @@ def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool | Non
     except FileNotFoundError:
         discovery = {}
     if not isinstance(discovery, dict):
-        raise ValueError("登録の読者を確認する記録の形式が不正です")
+        raise ValueError(Check.MISTAKE.explain("登録の読者を確認する記録の形式が不正です"))
     observed = agents_generation_index.generation_process_liveness(discovery.get("process"))
     if observed is True:
         return True

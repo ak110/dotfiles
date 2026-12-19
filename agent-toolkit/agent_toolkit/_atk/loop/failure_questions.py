@@ -59,6 +59,23 @@ def open_question(
     context: Mapping[str, Any] | None = None,
 ) -> str:
     host = socket.gethostname()
+    if context and (budget := context.get("weekly_budget")):
+        from agent_toolkit._atk import config_approvals
+
+        if saved := add_drafts.registered_filename(notes, proposal):
+            return saved
+        arguments = ["temporary", "set", "claude_payg_weekly_budget_usd", str(budget["amount"]), "--until", budget["until"]]
+        operation = config_approvals.normalize(arguments)
+        if operation is None:
+            raise ValueError("週予算の一時指定を解析できません")
+        message = config_approvals.render_message(
+            config_approvals.build_request(operation),
+            command=config_approvals.command_text(arguments),
+            reason=f"{host}で{title}。オーケストレーターが配分を見直す1回分の見込みを含む今週の上限です。"
+            "すぐに再開したい場合は、このホストで管理者が上のコマンドを実行してください。",
+            proposal=proposal,
+        )
+        return _store(notes, proposal, message)
     action = _action_lines(context)
     question = uwi_thread.QuestionInput(
         question="この障害について、復旧後の担当に伝えたいことはありますか？",
@@ -74,9 +91,13 @@ def open_question(
         ),
         title=f"{host}で{title}",
     )
+    return _store(notes, proposal, uwi_thread.question_message(question, frontmatter={"proposal_id": proposal}))
+
+
+def _store(notes: pathlib.Path, proposal: str, message: str) -> str:
     names = add.add_entries(
         notes,
-        messages=[uwi_thread.question_message(question, frontmatter={"proposal_id": proposal})],
+        messages=[message],
         source="process-loop",
         target_repo=_repository(),
         now=datetime.datetime.now(datetime.UTC),

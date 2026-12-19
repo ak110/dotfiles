@@ -4,11 +4,13 @@ import os
 import pathlib
 import re
 import threading
+import time
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import (
+    billing_connection,
     config,
     config_screen,
     config_settings,
@@ -103,32 +105,122 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     review = page.locator('[data-setting="review_models"]')
     await _open_setting(review)
     await expect(review.locator(".settings-row-note")).to_contain_text("環境変数で上書き: claude:sonnet/low")
+    execute = page.locator('[data-setting="execute_models"]')
+    await _open_setting(execute)
+    for candidate, missing in (("claude:haiku", "codex"), ("codex:luna", "claude")):
+        await execute.locator("textarea").fill(candidate)
+        await execute.get_by_role("button", name="保存", exact=True).click()
+        await expect(execute.locator(".settings-row-result")).to_contain_text(missing)
     row = page.locator('[data-setting="write_models"]')
     await _open_setting(row)
     note = row.locator(".settings-row-note")
     await expect(note).to_contain_text("現在の候補: agy:gemini-4-neon/medium")
     await expect(row).to_contain_text("同じprivate-notesを使う全ホストで共有")
-    await expect(review).not_to_contain_text("全ホストで共有")
+    await expect(review).to_contain_text("全ホストで共有")
     await expect(row).to_contain_text("空欄で期間配分の判断に任せる")
     await row.get_by_label("候補を追加").select_option("agy:fixture/high")
     save = row.get_by_role("button", name="保存", exact=True)
+    await row.locator("textarea").fill("agy:fixture/high")
+    await save.click()
+    await expect(row.get_by_role("button", name="設定を削除")).to_be_visible()
+    assert config_screen.saved_setting_value("write_models") == "agy:fixture/high"
+    value = "agy:fixture/high,claude:haiku,codex:luna"
+    await row.locator("textarea").fill(value)
     await save.click()
     clear = row.get_by_role("button", name="設定を削除")
-    await expect(clear).to_be_visible()
-    assert config_screen.saved_setting_value("write_models") == "agy:fixture/high"
-    await row.locator("textarea").fill("claude:haiku/ultra")
+    await expect(row.locator("textarea")).to_have_attribute("data-initial-value", value)
+    assert config_screen.saved_setting_value("write_models") == value
+    await row.locator("textarea").fill("claude:haiku/ultra,codex:luna")
     await save.click()
     await expect(row.locator(".settings-row-result")).to_contain_text("low, medium, high")
-    assert config_screen.saved_setting_value("write_models") == "agy:fixture/high"
-    await row.locator("textarea").fill("agy:missing")
+    assert config_screen.saved_setting_value("write_models") == value
+    await row.locator("textarea").fill("agy:missing,claude:missing,codex:missing")
     await save.click()
     await expect(row.locator(".settings-row-result")).to_contain_text("未確認")
-    await expect(note).to_contain_text("設定したモデルはこの環境で使えないため、判断の候補で起動")
+    await expect(note).not_to_contain_text("初回の自動選定候補: ")
+    assert config_screen.saved_setting_value("write_models") == "agy:missing,claude:missing,codex:missing"
     await clear.click()
     await save.click()
     await expect(clear).to_be_hidden()
     assert config_screen.saved_setting_value("write_models") == ""
     assert "write_models" not in config_settings.load_config()
+
+
+@pytest.mark.cpu_limit(1.0, reason="隔離した実ブラウザーで設定保存と再読込後の表示を確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("claude_available", [True, False])
+async def test_stage_summary_keeps_saved_candidates_when_the_effective_list_differs(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int, claude_available: bool
+) -> None:
+    catalog = {"gpt-6.2-astra": ["medium", "high"]}
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: catalog if engine == "codex" else None)
+    observed_at = time.time()
+    profile = {"billing_observed_at": observed_at}
+    profiles = {
+        "claude": dict(
+            profile,
+            account="browser-claude",
+            account_key="browser-claude",
+            billing_account="browser-claude",
+            extra_usage_enabled=False,
+        )
+        if claude_available
+        else {},
+        "codex": dict(
+            profile,
+            account="browser-codex",
+            billing_account="browser-codex",
+            individual_limit={"unit": "credit", "limit": "0", "resetsAt": int(observed_at) + 1200},
+        ),
+    }
+    monkeypatch.setattr(billing_connection, "profile_for_launch", lambda engine: profiles.get(engine, {}))
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": width, "height": 844})
+    await page.goto(screen_harness.base_url + "/settings")
+    if width == 390:
+        await page.locator("#settings-group-picker").select_option(label="工程別モデル")
+    else:
+        await page.get_by_role("button", name="工程別モデル", exact=True).click()
+    row = page.locator('[data-setting="orchestrate_models"]')
+    summary = row.locator(":scope > summary")
+    value = summary.locator(".settings-current-values")
+    note = row.locator(".settings-row-note")
+    claude = "claude:opus[1m]/medium"
+    saved = f"{claude},codex:gpt-6.3-astra/medium"
+    candidates = claude if claude_available else f"{claude},codex:astra/high"
+    label = "このホストの候補" if claude_available else "初回の自動選定候補"
+    expected_note = f"{label}: {candidates}"
+    await _open_setting(row)
+    field = row.locator("textarea")
+    await field.fill(saved)
+    await row.get_by_role("button", name="保存", exact=True).click()
+    await expect(row.locator(".settings-row-result")).to_contain_text("保存しました。警告:")
+    await expect(row.locator(".settings-row-result")).to_contain_text("effort medium が未確認")
+    assert config_settings.load_config()["orchestrate_models"] == saved
+    response = await page.request.get(screen_harness.base_url + "/api/settings")
+    assert response.ok
+    setting = (await response.json())["settings"]["orchestrate_models"]
+    assert setting["stage"] == {
+        "stage": "orchestrate",
+        "candidates": candidates,
+        "origin": "user" if claude_available else "initial",
+    }
+    await expect(note).to_have_text(expected_note)
+    await summary.press("Enter")
+    await expect(value).to_be_visible()
+    await expect(value).to_have_text(saved)
+    assert await value.evaluate("span => span.scrollWidth === span.clientWidth")
+    await page.reload()
+    if width == 390:
+        await page.locator("#settings-group-picker").select_option(label="工程別モデル")
+    else:
+        await page.get_by_role("button", name="工程別モデル", exact=True).click()
+    await expect(value).to_have_text(saved)
+    await _open_setting(row)
+    await expect(field).to_have_value(saved)
+    await expect(note).to_have_text(expected_note)
 
 
 @pytest.mark.cpu_limit(1.0, reason="実サーバーでの入力検証、保存後の実効値、再読み込み後の設定値を確認する。")
@@ -307,7 +399,7 @@ async def test_settings_provenance_keeps_unknown_values_and_sources_distinct(
     original = config_screen.settings_snapshot
     unrecognized = "/synthetic/private/origin"
 
-    def snapshot(home: pathlib.Path) -> dict:
+    def snapshot(home: pathlib.Path) -> config_screen.SettingsSnapshot:
         settings = original(home)
         item = settings["settings"]["agents_concurrency"]
         item["effective"] = None
@@ -336,7 +428,7 @@ async def test_settings_provenance_keeps_unknown_values_and_sources_distinct(
 async def test_serve_port_distinguishes_the_running_value_from_the_effective_setting(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, running: int | None
 ) -> None:
-    settings = config_screen.settings_snapshot(tmp_path)
+    settings: settings_routes.LocalSettings = {**config_screen.settings_snapshot(tmp_path), "listen": {}}
     settings["settings"]["serve_port"].update(saved="54001", effective="54001", source="保存値")
     raw_source = "/synthetic/private/start-origin"
     settings["listen"] = {"serve_port": [running, raw_source]} if running is not None else {}
@@ -488,7 +580,7 @@ async def test_settings_screen_has_no_account_rows_without_observed_accounts(
 
 
 class _FakeRemotes:
-    def __init__(self, local: dict, hosts: dict[str, dict[str, str]]) -> None:
+    def __init__(self, local: config_screen.SettingsSnapshot, hosts: dict[str, dict[str, str]]) -> None:
         self.local = local
         self.values = hosts
         self.failures: dict[str, Exception] = {}
@@ -496,7 +588,7 @@ class _FakeRemotes:
         self.updates: list[tuple[str, dict]] = []
         self.repositories: dict[str, dict] = {}
 
-    def snapshot(self, host: str, **_kwargs: object) -> tuple[dict, None]:
+    def snapshot(self, host: str, **_kwargs: object) -> tuple[config_screen.SettingsSnapshot, None]:
         if host in self.failures:
             raise self.failures[host]
         data = copy.deepcopy(self.local)
@@ -574,3 +666,22 @@ async def test_closed_items_show_values_and_hide_descriptions(
     await expect(item.locator("summary .settings-current-values")).to_be_hidden()
     await expect(item.locator("summary .settings-row-label")).to_be_visible()
     await _screenshot(page, f"settings-item-open-{width}")
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.cpu_limit(3.0, reason="通常幅と狭幅で一覧を追加、変更、削除して毎回ページを読み直す。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_private_terms_edit(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 844})
+    await page.goto(screen_harness.base_url + "/settings")
+    for value in ('["架空","Qz"]', '["Qz"]', "[]"):
+        await page.locator("#settings-search").fill("private_terms")
+        row = page.locator('[data-setting="private_terms"]')
+        await _open_setting(row)
+        field = row.locator('input:not([type="hidden"]), textarea').first
+        await field.fill(value)
+        await row.get_by_role("button", name="保存", exact=True).click()
+        await playwright.async_api.expect(row.get_by_text("保存しました。", exact=True)).to_contain_text("保存")
+        assert config_settings.saved_private_terms() == tuple(json.loads(value))
+        await page.reload()

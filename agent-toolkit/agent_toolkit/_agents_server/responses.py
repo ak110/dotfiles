@@ -32,7 +32,8 @@ from agent_toolkit._agents_server.state import (
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import delivery_class, display_time, session_registry
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.runtime_identity import distinct_identities
+from agent_toolkit._common.rejection import Check
+from agent_toolkit._common.runtime_identity import PublicIdentity, distinct_identities
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = contextvars.ContextVar(
@@ -41,7 +42,7 @@ ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = con
 """呼び出し元が待たずに去った再開と、その要求の番号。配送管理表を再開の終了時に確定するために渡す。  pyfltr: allow-comment"""
 
 
-def observed_session_identity(session_id: str) -> dict[str, str] | None:
+def observed_session_identity(session_id: str) -> PublicIdentity | None:
     found = record_paths.find_session_record(session_id)
     if found is None or len(found.paths) != 1:
         return None
@@ -266,7 +267,15 @@ class ManagerResponses(manager_base.ManagerBase):
         if resume_state.error is not None and resume_state.error != "" and resume_state.error != {}:
             response["error"] = resume_state.error
         next_action = handoff_next_action.result_next_action(
-            {"session_id": resume_state.session_id, "engine": resume_state.engine, **response}
+            {
+                "session_id": resume_state.session_id,
+                "engine": resume_state.engine,
+                "model": resume_state.model,
+                "effort": resume_state.effort,
+                "model_type": resume_state.model_type,
+                "excluded_candidates": excluded_candidate_payload(dict.fromkeys(resume_state.excluded_candidates, "")),
+                **response,
+            }
         )
         if next_action is not None:
             response = result_projection.append_result_next_action(response, next_action)
@@ -326,7 +335,8 @@ class ManagerResponses(manager_base.ManagerBase):
         if parsed is None or str(parsed) != session_id.lower():
             return delivery_class.mark(
                 ActionableError(
-                    f"{label} identifier scheme mismatch: {session_id}; expected UUID", next_action=SESSION_ID_NEXT_ACTION
+                    Check.MISTAKE.explain(f"{label} identifier scheme mismatch: {session_id}; expected UUID"),
+                    next_action=SESSION_ID_NEXT_ACTION,
                 ),
                 delivery_class.REJECTED,
             )
@@ -343,11 +353,14 @@ class ManagerResponses(manager_base.ManagerBase):
                 turns = result_projection.interrupted_turns_projection(resolution.interrupted_turns)
                 message += "; interrupted_turns=" + json.dumps(turns, ensure_ascii=False)
             return delivery_class.mark(
-                ActionableError(message, next_action=UNKNOWN_SESSION_NEXT_ACTION), delivery_class.REJECTED
+                ActionableError(Check.MISTAKE.explain(message), next_action=UNKNOWN_SESSION_NEXT_ACTION),
+                delivery_class.REJECTED,
             )
         return delivery_class.mark(
             ActionableError(
-                f"unknown {label}: {session_id}; no agents_server on this host has a record of this session",
+                Check.MISTAKE.explain(
+                    f"unknown {label}: {session_id}; no agents_server on this host has a record of this session"
+                ),
                 next_action=UNKNOWN_SESSION_NEXT_ACTION,
             ),
             delivery_class.REJECTED,
@@ -386,7 +399,7 @@ class ManagerResponses(manager_base.ManagerBase):
         *,
         include_progress: bool = True,
         include_result: bool = True,
-        observed_identity: dict[str, str] | None = None,
+        observed_identity: PublicIdentity | None = None,
         identity_read: bool = False,
     ) -> dict[str, Any]:
         response: dict[str, Any] = session.public_status(include_result=include_result and session.result_available)
@@ -462,10 +475,16 @@ class ManagerResponses(manager_base.ManagerBase):
             pending.prompt.cancel(ticket)
             ABANDONED_RESUME.set((pending, ticket))
             raise
+        except Exception:
+            if not pending.prompt.before_send_error:
+                raise
+            return {"delivery": "reply_failed", "label": pending.state.label, "error": pending.prompt.before_send_error}
         delivery = pending.delivery
         response: dict[str, Any] = {"delivery": delivery, "label": session.label}
         if delivery == "reply_failed" and isinstance(session.error, dict) and session.error.get("requestNotSent") is True:
             response["error"] = {"requestNotSent": True}
+        if delivery == "reply_failed" and pending.prompt.before_send_error:
+            response["error"] = pending.prompt.before_send_error
         if (
             delivery == "reply_failed"
             and isinstance(session.error, dict)

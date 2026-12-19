@@ -10,6 +10,7 @@ import subprocess
 from agent_toolkit._atk.managed_temp.creation import create_output_temp
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import next_action
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 _REPOSITORY_ENV = (
@@ -34,7 +35,7 @@ class MaterialHistory:
 
 def _patch_path(path: pathlib.Path) -> pathlib.Path:
     if not path.is_absolute() or not path.is_file():
-        raise ValueError(f"レビュー素材の差分を読めるファイルの絶対パスで指定する: {path}")
+        raise ValueError(Check.MISTAKE.explain(f"レビュー素材の差分を読めるファイルの絶対パスで指定する: {path}"))
     return path.resolve(strict=True)
 
 
@@ -43,7 +44,7 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
     change_patch = _patch_path(change_diff)
     environment = dict(os.environ)
     if overrides := [name for name in _REPOSITORY_ENV if name in environment]:
-        raise ValueError(f"Gitの実体を指定する環境変数が設定されている: {', '.join(overrides)}")
+        raise ValueError(Check.DATA.explain(f"Gitの実体を指定する環境変数が設定されている: {', '.join(overrides)}"))
 
     try:
         root = create_output_temp(_REPOSITORY_NAME).resolve(strict=True)
@@ -81,7 +82,7 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
     ).splitlines()
     expected = [repo, git_dir, git_dir, git_dir / "objects"]
     if list(map(pathlib.Path, locations)) != expected or any(path.resolve(strict=True) != path for path in expected):
-        raise ValueError(f"Gitの実体がレビュー素材の専用リポジトリではない: {repo}")
+        raise ValueError(Check.DATA.explain(f"Gitの実体がレビュー素材の専用リポジトリではない: {repo}"))
 
     base = commit_patch(base_patch, "変更前")
     head = commit_patch(change_patch, "変更後")

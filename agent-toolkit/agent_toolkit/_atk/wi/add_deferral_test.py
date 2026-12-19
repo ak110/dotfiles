@@ -105,7 +105,7 @@ def _draft() -> str:
             "コードブロックでは計画で決める。",
             "```",
             "",
-            "## ユーザー指摘の逐語引用",
+            "## ユーザー発言の逐語引用",
             "",
             "> 計画で決めずに今比較して結論を出して",
             "",
@@ -274,7 +274,7 @@ def test_candidate_line_shows_every_matched_phrase(capsys: pytest.CaptureFixture
     ]
 
 
-@pytest.mark.parametrize("example", ["## ユーザー指摘の逐語引用", "```python"])
+@pytest.mark.parametrize("example", ["## ユーザー発言の逐語引用", "```python"])
 def test_markdown_syntax_in_hidden_html_comment_does_not_hide_later_prose(example: str) -> None:
     prose = "本文は実装時に方針を決める。"
     text = f"# AWI\n\n<!--\n{example}\n-->\n\n{prose}\n"
@@ -328,7 +328,7 @@ def test_excludes_inline_comments_before_candidate_and_section_detection() -> No
         "本文。<!-- 内部の判断を処理時に決める。 -->\n"
         "差があるかを実装時に確かめる。<!-- 処理時に決める。 -->\n"
         "本文。<!--\n"
-        "## ユーザー指摘の逐語引用\n"
+        "## ユーザー発言の逐語引用\n"
         "\n"
         "```python\n"
         "-->\n"
@@ -503,7 +503,7 @@ def test_body_length_excludes_quotes(
     notes = _setup_notes(tmp_path)
     opening = "# 件名\n"
     first = "## 根拠\n事実\n"
-    quote = "## ユーザー指摘の逐語引用\n```text\n## 引用内\n```\n"
+    quote = "## ユーザー発言の逐語引用\n```text\n## 引用内\n```\n"
     last = "## 結論\n".ljust(size - len(opening + first), "決")
     text = opening + first + quote + last
     if operation == "add":

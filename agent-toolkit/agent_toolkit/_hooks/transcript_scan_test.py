@@ -66,9 +66,9 @@ class _ClockAndReads:
         self.reads = 0
         self.polls = 0
         self._steps = steps
-        original = _transcript.read_transcript_lines
+        original = _transcript.read_transcript_snapshot
 
-        def counting_read(path: str) -> list[str] | None:
+        def counting_read(path: str) -> _transcript.TranscriptSnapshot | None:
             self.reads += 1
             return original(path)
 
@@ -77,7 +77,7 @@ class _ClockAndReads:
                 self._steps[self.polls]()
             self.polls += 1
 
-        monkeypatch.setattr(_transcript, "read_transcript_lines", counting_read)
+        monkeypatch.setattr(_transcript, "read_transcript_snapshot", counting_read)
         monkeypatch.setattr(_transcript_scan, "time", types.SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
 
 
@@ -145,3 +145,189 @@ def test_wait_for_end_turn_late_arrival_and_timeout(tmp_path: pathlib.Path, monk
     started = time.monotonic()
     _transcript_scan.wait_for_end_turn(str(pending), timeout=0.1)
     assert time.monotonic() - started >= 0.1
+
+
+@pytest.mark.parametrize("record_kind", ["claude", "agy", "joined"])
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_delivery_reuses_full_flush_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, record_kind: str) -> None:
+    from agent_toolkit._hooks.delivered_repost_gate import current_turn_delivery
+
+    final = _assistant("end_turn")
+    if record_kind == "agy":
+        final = {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": "synthetic",
+                "step_index": 1,
+                "step_type": "agent_response",
+                "state": "DONE",
+                "text": "完了",
+            },
+        }
+    encoded = json.dumps(final).encode()
+    if record_kind == "joined":
+        encoded = b'{"message":"\xe3\x81' + encoded
+    path = tmp_path / "delivery.jsonl"
+    path.write_bytes(_jsonl([_user_entry("fixture request")]).encode() + encoded + b"\n")
+    original = _transcript.read_transcript_snapshot
+    total = 0
+
+    def count(path: str) -> _transcript.TranscriptSnapshot | None:
+        nonlocal total
+        total += 1
+        return original(path)
+
+    monkeypatch.setattr(_transcript, "read_transcript_snapshot", count)
+    with _transcript_scan.stop_transcript_scope(str(path)):
+        entries, delivered = current_turn_delivery(str(path))
+        assert entries[-1]["message"]["stop_reason"] == "end_turn"
+        assert delivered is None
+        assert _transcript_scan.read_stop_entries(str(path)) == entries
+    assert total == 1
+
+
+@pytest.mark.parametrize("initial_reason", ["end_turn", "tool_use"])
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_stop_reads_updated_tail_before_using_the_wait_result(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, initial_reason: str
+) -> None:
+    path = tmp_path / "updated.jsonl"
+    path.write_text(_jsonl([_assistant(initial_reason)]), encoding="utf-8")
+    final = _assistant("end_turn")
+    final["message"]["content"] = [{"type": "text", "text": "new response"}]
+    original = _transcript.read_transcript_snapshot
+    count = 0
+
+    def after_first_read(path: str) -> _transcript.TranscriptSnapshot | None:
+        nonlocal count
+        snapshot = original(path)
+        count += 1
+        if count == 1:
+            with open(path, "a", encoding="utf-8") as stream:
+                stream.write(_jsonl([final]))
+        return snapshot
+
+    monotonic = iter([0.0, 0.3]).__next__
+    monkeypatch.setattr(_transcript_scan, "time", types.SimpleNamespace(monotonic=monotonic))
+    monkeypatch.setattr(_transcript, "read_transcript_snapshot", after_first_read)
+    with _transcript_scan.stop_transcript_scope(str(path)):
+        entries = _transcript_scan.read_stop_entries(str(path))
+    assert entries[-1] == final
+    assert count == 2
+
+
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_wait_for_end_turn_detects_changed_tail_with_equal_metadata(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "rewritten.jsonl"
+    before = _jsonl([_assistant("tool_use")])
+    after = _jsonl([_assistant("end_turn")])
+    path.write_text(before, encoding="utf-8")
+    metadata = path.stat()
+    assert len(after) == metadata.st_size
+
+    def rewrite() -> None:
+        path.write_text(after, encoding="utf-8")
+        os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+
+    monkeypatch.setattr(
+        _transcript, "os", types.SimpleNamespace(stat=lambda _path: metadata, fstat=lambda _fd: metadata, SEEK_END=os.SEEK_END)
+    )
+    counter = _ClockAndReads(monkeypatch, [rewrite])
+    found = _transcript_scan.wait_for_end_turn(str(path), timeout=5)
+    assert found is not None
+    assert list(found.entries_by_line.values()) == [_assistant("end_turn")]
+    assert (counter.reads, counter.polls) == (2, 1)
+
+
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_stop_observes_replacement_during_the_final_tail_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "replacement.jsonl"
+    alternative = tmp_path / "new-record.jsonl"
+    tail = _jsonl([_user_entry("x" * (64 * 1024)), _assistant("end_turn")])
+    path.write_text(_jsonl([_user_entry("old")]) + tail, encoding="utf-8")
+    alternative.write_text(_jsonl([_user_entry("new")]) + tail, encoding="utf-8")
+    assert path.stat().st_size == alternative.stat().st_size
+    file_open = pathlib.Path.open
+    opens = 0
+
+    def opening(target: pathlib.Path, *args, **kwargs):
+        nonlocal opens
+        if target == path:
+            opens += 1
+            if opens == 3:
+                os.replace(alternative, path)
+        return file_open(target, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "open", opening)
+    with _transcript_scan.stop_transcript_scope(str(path)):
+        entries = _transcript_scan.read_stop_entries(str(path))
+    assert entries[0] == _user_entry("new")
+    assert opens == 4
+
+
+@pytest.mark.parametrize("final_read", ["readable", "unreadable"])
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_stop_uses_a_fresh_read_when_tail_observation_fails(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, final_read: str
+) -> None:
+    path = tmp_path / "read-error.jsonl"
+    final = _assistant("end_turn")
+    path.write_text(_jsonl([_user_entry("fixture"), final]), encoding="utf-8")
+    file_open = pathlib.Path.open
+    opens = 0
+
+    def opening(target: pathlib.Path, *args, **kwargs):
+        nonlocal opens
+        if target == path:
+            opens += 1
+            if opens in {1, 3} or (opens == 4 and final_read == "unreadable"):
+                raise OSError("synthetic read failure")
+        return file_open(target, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "open", opening)
+    with _transcript_scan.stop_transcript_scope(str(path)):
+        entries = _transcript_scan.read_stop_entries(str(path))
+    assert entries == ([] if final_read == "unreadable" else [_user_entry("fixture"), final])
+    assert opens == 4
+
+
+@pytest.mark.usefixtures("real_end_turn_wait")
+def test_initial_missing_path_uses_the_single_immediate_fallback(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "initially-absent.jsonl"
+    first = _assistant("tool_use")
+
+    file_open = pathlib.Path.open
+    missing = True
+
+    def report_missing() -> None:
+        nonlocal missing
+        missing = False
+        with file_open(path, "w", encoding="utf-8") as stream:
+            stream.write(_jsonl([first]))
+        raise FileNotFoundError(path)
+
+    def stat(target: str) -> os.stat_result:
+        if missing:
+            report_missing()
+        return os.stat(target)
+
+    def opening(target: pathlib.Path, *args, **kwargs):
+        if target == path and missing:
+            report_missing()
+        return file_open(target, *args, **kwargs)
+
+    monkeypatch.setattr(_transcript, "os", types.SimpleNamespace(stat=stat, fstat=os.fstat, SEEK_END=os.SEEK_END))
+    monkeypatch.setattr(pathlib.Path, "open", opening)
+
+    def deliver() -> None:
+        path.write_text(_jsonl([_assistant("end_turn")]), encoding="utf-8")
+
+    counter = _ClockAndReads(monkeypatch, [deliver])
+    with _transcript_scan.stop_transcript_scope(str(path)):
+        entries = _transcript_scan.read_stop_entries(str(path))
+    assert entries == [first]
+    assert (counter.reads, counter.polls) == (1, 0)

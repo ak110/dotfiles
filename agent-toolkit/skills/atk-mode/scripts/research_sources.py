@@ -87,7 +87,7 @@ def _run(
     remove: research_subscriptions.Subscriptions,
     *,
     audit: bool,
-) -> dict[str, object]:
+) -> dict[str, object] | research_sources.Collection:
     if args.preview_x_approval is not None:
         balance = research_sources.preview_x_approval(args.preview_x_approval)
         return {

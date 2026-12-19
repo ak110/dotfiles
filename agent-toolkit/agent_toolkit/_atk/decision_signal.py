@@ -9,8 +9,10 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from typing import Literal
 
 from agent_toolkit._common import decision_signals, delegated_session, wi_layout
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 lazy from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATE_ADOPTED
 lazy from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
@@ -64,16 +66,22 @@ def _session_id() -> str:
 def _pending(args: argparse.Namespace, session_id: str) -> str:
     if args.uwi is not None:
         if wi_layout.DATED_NAME.fullmatch(args.uwi) is None:
-            raise ValueError(f"UWIはファイル名（例: 20261207-015558-001.md）で指定してください: {args.uwi}")
+            raise ValueError(
+                Check.MISTAKE.explain(f"UWIはファイル名（例: 20261207-015558-001.md）で指定してください: {args.uwi}")
+            )
         if _uwi_report(args.uwi):
             raise ValueError(
-                f"{args.uwi}は回答を求めない報告のため、回答待ちに結び付けられない。"
-                "ユーザーの回答が要る時は、質問のUWIを作って結び付けてください"
+                Check.MISTAKE.explain(
+                    f"{args.uwi}は回答を求めない報告のため、回答待ちに結び付けられない。"
+                    "ユーザーの回答が要る時は、質問のUWIを作って結び付けてください"
+                )
             )
         if uwi_answered(args.uwi):
             raise ValueError(
-                f"{args.uwi}は既に回答済みか承認済みのため、この登録の回答に数えられない。"
-                "訂正や対象の変更で尋ね直す時は、新しい質問かUWIを結び付けてください"
+                Check.MISTAKE.explain(
+                    f"{args.uwi}は既に回答済みか承認済みのため、この登録の回答に数えられない。"
+                    "訂正や対象の変更で尋ね直す時は、新しい質問かUWIを結び付けてください"
+                )
             )
     cwd = os.getcwd()
     targets = [decision_signals.resolve_target(raw, cwd) for raw in args.target]
@@ -108,9 +116,15 @@ def _answer(args: argparse.Namespace, session_id: str) -> str:
         None,
     )
     if entry is None:
-        raise ValueError(f"回答待ちに登録の無い対象: {args.subject}。`show`で登録済みの対象を確かめてください")
+        raise ValueError(
+            Check.MISTAKE.explain(f"回答待ちに登録の無い対象: {args.subject}。`show`で登録済みの対象を確かめてください")
+        )
     if entry.answer is not None:
-        raise ValueError(f"既に回答を記録済み: {args.subject}。訂正を受けた時は`pending`で登録し直してから記録してください")
+        raise ValueError(
+            Check.MISTAKE.explain(
+                f"既に回答を記録済み: {args.subject}。訂正を受けた時は`pending`で登録し直してから記録してください"
+            )
+        )
     if not decision_signals.record_answer(session_id, args.subject, {"kind": "quote", "quote": args.quote}):
         raise ValueError("セッション状態へ書き込めない")
     return (
@@ -123,14 +137,15 @@ def _fact(args: argparse.Namespace, session_id: str) -> str:
     if not decision_signals.register_fact(session_id, subject=args.subject, value=args.value, source=args.source):
         raise ValueError("セッション状態へ書き込めない")
     return (
-        f"確定した事実を登録した: {args.subject}。認可以外の区分でこの対象を尋ねる`AskUserQuestion`の問いは送信の前に止まる。"
+        f"確定した事実を登録した: {args.subject}。"
+        "認可と方針の認識合わせ以外の区分でこの対象を尋ねる`AskUserQuestion`の問いは送信の前に止まる。"
     )
 
 
 def _remove(args: argparse.Namespace, session_id: str) -> str:
-    section = "pending" if args.kind == "pending" else "facts"
+    section: Literal["pending", "facts"] = "pending" if args.kind == "pending" else "facts"
     if not decision_signals.remove(session_id, section, args.subject):
-        raise ValueError(f"登録の無い対象: {args.subject}")
+        raise ValueError(Check.MISTAKE.explain(f"登録の無い対象: {args.subject}"))
     return f"登録を外した: {args.subject}"
 
 

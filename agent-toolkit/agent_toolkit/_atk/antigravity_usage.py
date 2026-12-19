@@ -126,15 +126,15 @@ def antigravity_exhausted_until(model: str | None, *, now: float) -> float | Non
     if not model:
         return None
 
-    def exhausted() -> list[dict[str, Any]]:
+    def exhausted() -> list[usage_observation.StoredWindow]:
         return [
             window
             for window in usage_observation.latest_windows("agy", antigravity_cli.USAGE_ACCOUNT)
             if model in str(window.get("group") or "").split(",")
-            and isinstance(window.get("used_percent"), (int, float))
-            and window["used_percent"] >= 100
-            and isinstance(window.get("resets_at"), (int, float))
-            and window["resets_at"] > now
+            and isinstance(used := window.get("used_percent"), (int, float))
+            and used >= 100
+            and isinstance(reset := window.get("resets_at"), (int, float))
+            and reset > now
         ]
 
     windows = exhausted()
@@ -144,4 +144,4 @@ def antigravity_exhausted_until(model: str | None, *, now: float) -> float | Non
         and launch_refresh.refresh_for_launch("agy", refresh_antigravity)
     ):
         windows = exhausted()
-    return max((float(window["resets_at"]) for window in windows), default=None)
+    return max((float(window["resets_at"]) for window in windows if window["resets_at"] is not None), default=None)

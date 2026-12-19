@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import context_policy
 from agent_toolkit._hooks.context_boundary import boundary_notice
 
@@ -64,17 +64,21 @@ def test_notifies_after_compaction_leaves_tail_without_rechecking_history(tmp_pa
         if engine == "claude"
         else {"type": "compacted"}
     )
+    env: dict[str, str] = {}
+    if engine == "codex":
+        payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())
+        env["AGENT_TOOLKIT_OWNER_SESSION"] = "supervisor"
     sample(boundary + 1)
-    assert boundary_notice(_SESSION, payload)
+    assert boundary_notice(_SESSION, payload, env)
     _append(trace, marker, {"type": "user", "content": "x" * 270_000})
     for tokens in (boundary - 1, boundary):
         sample(tokens)
-        assert boundary_notice(_SESSION, payload) is None
+        assert boundary_notice(_SESSION, payload, env) is None
     sample(boundary + 1)
-    assert boundary_notice(_SESSION, payload)
+    assert boundary_notice(_SESSION, payload, env)
     _append(trace, {"type": "user", "content": "x" * 270_000})
     sample(boundary + 1)
-    assert boundary_notice(_SESSION, payload) is None
+    assert boundary_notice(_SESSION, payload, env) is None
 
 
 def _trace(directory: Path, engine: str, session: str, tokens: int) -> tuple[Path, dict]:
@@ -93,26 +97,24 @@ def _trace(directory: Path, engine: str, session: str, tokens: int) -> tuple[Pat
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
-def test_codex_delegate_is_told_before_the_long_context_price(tmp_path: Path, engine: str) -> None:
+def test_only_codex_orchestrator_is_notified_at_codex_boundary(tmp_path: Path, engine: str) -> None:
     tokens = context_policy.CODEX_BOUNDARY_TOKENS + 1
     _trace_path, payload = _trace(tmp_path, engine, _SESSION, tokens)
     notice = boundary_notice(_SESSION, payload, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
-    if engine == "claude":
-        assert notice is None
-    else:
-        assert notice is not None and "context_handoff" in notice and "単価が2倍" in notice
-        assert "終えられなければ" not in notice
+    assert notice is None
 
     main = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
     _trace_path, payload = _trace(tmp_path, engine, main, tokens)
     notice = boundary_notice(main, payload, {})
-    assert (notice is not None and "単価が2倍" in notice) is (engine == "codex"), "対話のメインも同じ境界"
+    assert notice is None
 
     other = "5b0c7d0e-3f4a-4b7c-9d2e-1a2b3c4d5e6f"
     _trace_path, payload = _trace(tmp_path, engine, other, tokens)
-    payload["cwd"] = str(runner.orchestrator_cwd())
+    payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())
     orchestrator = boundary_notice(other, payload, {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"})
-    assert (orchestrator is not None and "process-loop handoff" in orchestrator) is (engine == "codex")
+    assert (orchestrator is not None and "process-loop handoff" in orchestrator and "単価が2倍" in orchestrator) is (
+        engine == "codex"
+    )
 
 
 @pytest.mark.parametrize(
@@ -130,7 +132,7 @@ def test_delegated_session_is_told_to_hand_off_unfinished_work(tmp_path: Path, e
 @pytest.mark.parametrize("orchestrator", [True, False])
 def test_orchestrator_is_told_only_to_request_rotation(tmp_path: Path, orchestrator: bool) -> None:
     trace = tmp_path / f"{_SESSION}.jsonl"
-    cwd = runner.orchestrator_cwd() if orchestrator else tmp_path
+    cwd = orchestrator_identity.orchestrator_cwd() if orchestrator else tmp_path
     payload = {"transcript_path": str(trace), "cwd": str(cwd)}
     environ = {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"}
     boundary = context_policy.ORCHESTRATOR_BOUNDARY_TOKENS if orchestrator else context_policy.BOUNDARY_TOKENS
@@ -165,7 +167,7 @@ def test_claude_child_is_told_once_to_hand_off_from_its_own_usage(tmp_path: Path
     assert boundary_notice(_SESSION, {"transcript_path": str(parent)}, environ)
 
 
-def test_codex_child_is_told_to_hand_off_from_its_own_rollout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_codex_child_is_not_told_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     day = tmp_path / "sessions" / "2026" / "12" / "05"
     day.mkdir(parents=True)
@@ -178,7 +180,4 @@ def test_codex_child_is_told_to_hand_off_from_its_own_rollout(tmp_path: Path, mo
     )
     payload = {"source": "codex", "hook_event_name": "PostToolUse", "agent_id": _CHILD, "transcript_path": str(record)}
     assert boundary_notice(_SESSION, payload | {"turn_id": "root-turn"}) is None
-    notice = boundary_notice(_SESSION, payload | {"turn_id": "child-turn"})
-    assert notice is not None and "context_handoff" in notice and "単価が2倍" in notice
-    assert "終えられなければ" not in notice
     assert boundary_notice(_SESSION, payload | {"turn_id": "child-turn"}) is None

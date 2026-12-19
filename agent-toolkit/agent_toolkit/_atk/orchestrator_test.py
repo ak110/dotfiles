@@ -5,6 +5,7 @@ import stat
 import subprocess
 import sys
 import types
+from typing import Literal
 
 import pytest
 
@@ -236,7 +237,7 @@ def test_probe_uses_low_tier_model_and_lightweight_startup(
 def test_select_available_with_provider_prefers_subscription_then_payg_for_orchestrate_and_claude_first_for_cli(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    role: str,
+    role: Literal["cli", "orchestrate"],
     limited: set[tuple[str, str]],
     expected: tuple[str, str],
 ) -> None:

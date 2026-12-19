@@ -11,7 +11,6 @@ import subprocess
 import time
 import uuid
 from collections.abc import Mapping
-from types import SimpleNamespace
 
 import pytest
 
@@ -281,98 +280,11 @@ def _due_notice(sid: str, *, agent: str | None = None) -> str:
     return generated
 
 
-@pytest.mark.parametrize(
-    ("delegated", "agent", "content", "warns"),
-    [
-        (False, None, ("長" * 4001).encode(), True),
-        (False, None, ("長" * 4000 + "\n").encode(), False),
-        (True, None, ("長" * 4001).encode(), True),
-        (True, None, b"short", False),
-        (True, None, None, False),
-        (True, None, b"\xff", False),
-        (False, "built-in", ("長" * 4001).encode(), False),
-    ],
-    ids=["main-long", "main-limit", "own-long", "own-short", "missing", "unreadable", "shared-main-contract"],
-)
-def test_progress_notice_checks_records_and_warns_only_about_owned_long_contract(
-    tmp_path, monkeypatch, delegated, agent, content, warns
-):
-    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
-    if delegated:
-        monkeypatch.setenv(OWNER_SESSION_ENV, "test-owner")
-    contract = progress_self_check.work_contract
-    whole = tmp_path / "work-contract.md"
-    own = tmp_path / "work-contract-own" / "work-contract.md" if delegated else whole
-    if delegated:
-        own.parent.mkdir()
-        whole.write_text("親" * 4100, encoding="utf-8")
-        prompt = f'起動本文\n\n<atk-auto source="agents-server" kind="own-work-contract">\n自身の作業契約: {own}\n</atk-auto>'
-        info = SimpleNamespace(launch_info=SimpleNamespace(prompt=prompt))
-        monkeypatch.setattr(
-            contract.session_registry, "resolve", lambda _sid: SimpleNamespace(resume_info=info, handoff_info=None)
-        )
-        monkeypatch.setattr(managed_temp, "temp_root_path", lambda: tmp_path)
-    if content is not None:
-        own.write_bytes(content)
-    monkeypatch.setattr(managed_temp, "find_session_temp", lambda _sid: tmp_path)
-    reads = []
-    read_text = pathlib.Path.read_text
-
-    def record_read(path, *args, **kwargs):
-        if path in (own, whole):
-            reads.append(path)
-        return read_text(path, *args, **kwargs)
-
-    monkeypatch.setattr(pathlib.Path, "read_text", record_read)
-    notice = _due_notice(_session_id(), agent=agent)
+def test_progress_notice_asks_to_check_repeated_records_once() -> None:
+    notice = _due_notice(_session_id())
     assert "繰り返し読む作業記録の重複" in notice
     # 同じ資料と節を1つの通知で2回案内しない（ユーザー指摘「同じ文章の繰り返し」）。  pyfltr: allow-comment
     assert notice.count("report-to-user/SKILL.md`「進捗点検」") == 1
-    assert ("作業契約が4000文字を超えています" in notice) == warns
-    assert (str(own) in notice) == warns
-    assert "長" * 50 not in notice
-    if delegated:
-        assert str(whole) not in notice
-    assert reads == ([] if agent else [own])
-    if content is not None:
-        assert own.read_bytes() == content
-
-
-@pytest.mark.parametrize(
-    ("states", "own_long", "warns_whole"),
-    [
-        (["terminal", "terminal"], False, False),
-        (["terminal", "running"], False, True),
-        (["terminal", "terminal"], True, False),
-    ],
-    ids=["all-finished", "one-running", "own-long"],
-)
-def test_contract_length_warning_skips_contracts_used_only_by_finished_children(
-    tmp_path, monkeypatch, states, own_long, warns_whole
-):
-    contract = progress_self_check.work_contract
-    own = tmp_path / "own.md"
-    own.write_text("長" * 4100 if own_long else "short", encoding="utf-8")
-    whole = tmp_path / "whole.md"
-    whole.write_text("親" * 4100, encoding="utf-8")
-    prompt = f'<atk-auto source="agents-server" kind="work-contract-reference">\n全体作業契約: {whole}\n</atk-auto>'
-    info = SimpleNamespace(launch_info=SimpleNamespace(prompt=prompt))
-    children = {f"child-{index}": state for index, state in enumerate(states)}
-    monkeypatch.setattr(contract, "record_path", lambda _sid: own)
-    monkeypatch.setattr(contract, "owned_delegations", lambda _sid: set(children))
-    monkeypatch.setattr(
-        contract.session_registry,
-        "resolve",
-        lambda sid: SimpleNamespace(
-            state=contract.session_registry.Resolution(children[sid]), resume_info=info, handoff_info=None
-        ),
-    )
-
-    notice = progress_self_check._contract_notice("owner")  # noqa: SLF001
-
-    assert (str(whole) in notice) is warns_whole
-    assert (str(own) in notice) is own_long
 
 
 def test_parallel_claim_of_the_same_subject_is_suppressed() -> None:

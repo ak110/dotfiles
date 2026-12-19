@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from agent_toolkit._common import context_policy, task_documents
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 from pytools._internal.common import atomic_write_text
@@ -40,7 +41,6 @@ GENERATORS = (
 )
 RETURN_TARGETS = (
     ("similar-review", "skills/delegate/roles/similar-review.parent.md", "類似見直し担当の返却契約", 2),
-    ("recurrence-review", "skills/delegate/roles/recurrence-review.parent.md", "再発防止の検収担当の返却契約", 2),
     ("exec", "skills/delegate/roles/exec.parent.md", "レーン担当の返却契約", 2),
     ("exec-review", "skills/delegate/roles/exec-review.parent.md", "実行レビューの返却契約", 2),
     ("reader-fit-review", "skills/delegate/roles/reader-fit-review.parent.md", "読者別探索の返却契約", 2),
@@ -84,7 +84,7 @@ def _return_body(source: str, role: str) -> str:
         if selected:
             lines.append(line)
     if found != 1:
-        raise ValueError(f"{role}: 出力節がない")
+        raise ValueError(Check.MISTAKE.explain(f"{role}: 出力節がない"))
     return "\n".join(lines).strip()
 
 
@@ -133,7 +133,7 @@ def sync_return_contracts(root: Path = REPO_ROOT) -> None:
         end = f"<!-- return-contract:{role}:end -->"
         text = updated.get(path, path.read_text(encoding="utf-8"))
         if text.count(start) != 1 or text.count(end) != 1:
-            raise ValueError(f"{relative}: {role}の生成境界が一意でない")
+            raise ValueError(Check.MISTAKE.explain(f"{relative}: {role}の生成境界が一意でない"))
         before, rest = text.split(start)
         _, after = rest.split(end)
         updated[path] = (
@@ -154,7 +154,7 @@ def sync_input_contracts(root: Path = REPO_ROOT) -> None:
         start = f"<!-- input-contract:{role}:start -->"
         end = f"<!-- input-contract:{role}:end -->"
         if text.count(start) != 1 or text.count(end) != 1 or text.index(start) >= text.index(end):
-            raise ValueError(f"{path}: {role}の入力生成境界が一意でない")
+            raise ValueError(Check.MISTAKE.explain(f"{path}: {role}の入力生成境界が一意でない"))
         source = task_documents.require_role_document(plugin, role)
         body = task_documents.input_contract_body(source)
         before, rest = text.split(start)
@@ -218,7 +218,7 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
         start = f"<!-- {quality_marker(key)}:{key}:start -->"
         end = f"<!-- {quality_marker(key)}:{key}:end -->"
         if text.count(start) != 1 or text.count(end) != 1:
-            raise ValueError(f"{relative}: {key}の生成境界が一意でない")
+            raise ValueError(Check.MISTAKE.explain(f"{relative}: {key}の生成境界が一意でない"))
         before, rest = text.split(start)
         _, after = rest.split(end)
         updated[path] = f"{before}{start}\n<!-- 生成元: {source_path}「{title}」。手動編集しない。 -->\n{body}\n{end}{after}"
@@ -230,7 +230,7 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
 def sync_context_settings(root: Path = REPO_ROOT) -> None:
     tokens = context_policy.HOST_FALLBACK_TOKENS
     if tokens % 1000:
-        raise ValueError("Antigravityの設定で表せる千トークン単位を指定してください。")
+        raise ValueError(Check.MISTAKE.explain("Antigravityの設定で表せる千トークン単位を指定してください。"))
     codex = context_policy.CODEX_FALLBACK_TOKENS
     replacements = (
         ("share/claude_settings_json_managed.json", r'("autoCompactWindow": )\d+', str(tokens)),
@@ -243,7 +243,7 @@ def sync_context_settings(root: Path = REPO_ROOT) -> None:
         source = path.read_text(encoding="utf-8")
         target, count = re.subn(pattern, r"\g<1>" + value, source, flags=re.MULTILINE)
         if count != 1:
-            raise ValueError(f"{relative}: 安全網の設定箇所が一意でない")
+            raise ValueError(Check.MISTAKE.explain(f"{relative}: 安全網の設定箇所が一意でない"))
         if target != source:
             updates[path] = target
     for path, target in updates.items():
@@ -297,6 +297,7 @@ def _changes_after_sync(before: dict[str, bytes | str | None]) -> int:
             "同期で生成物を更新。次の操作: uv run --frozen python scripts/sync_generated_files.pyで同期し、"
             "更新された生成物をcommitしてください。",
         )
+    print(Check.MISTAKE, file=sys.stderr)
     return 1
 
 

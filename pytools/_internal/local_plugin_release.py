@@ -30,10 +30,9 @@ MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
 LOCAL_MARKETPLACE = ".local-plugin-marketplace"
 LOCAL_RELEASES = Path("releases")
-# 置き換えた配布物を使い続ける会話のため、切り替えから回収まで少なくともこの期間を空ける。  pyfltr: allow-comment
-LOCAL_RELEASE_RETENTION = datetime.timedelta(days=7)
 _LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN_ROOT_TARGET)
-_RETIREMENTS = Path("retired-releases.json")
+# 以前の版が置き換えた時刻を記録していたファイル。残っていれば消す。  pyfltr: allow-comment
+_LEGACY_RETIREMENTS = Path("retired-releases.json")
 _PUBLISHED_SOURCE = Path("published-source.json")
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
 # 公開OIDのスナップショットへ書き出す範囲。配布物の生成が読むファイルはこの中にある。  pyfltr: allow-comment
@@ -75,8 +74,7 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
     Claude Codeはdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
     公開済みのディレクトリを書き換えると、更新の途中で起動したhookが新旧の混ざったモジュールを読む。
     そのため完成した配布物を別名で用意してから、1ファイルのmarketplace記述を原子的に置き換えて切り替える。
-    起動中の会話は開始時の参照先を使い続けるため、旧版は切り替えの完了を記録し、
-    `LOCAL_RELEASE_RETENTION`を過ぎて参照するプロセスがなくなるまで残す。
+    起動中の会話は開始時の参照先を使い続けるため、旧版は使うプロセスがなくなるまで残し、なければ切り替えのたびに消す。
     切り替えた後に配布物の元commit（`source_commit`）を記録し、`newer_release_reason`が古い版へ戻すかの判定に使う。
     pyfltr: allow-comment
     """
@@ -89,7 +87,8 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
     if not _release_is_complete(release, files):
         _stage_release(release, files, previous=previous)
         changed = True
-    _reinstate(local, release)
+    # 再び公開する旧版に残る保持者の記録は、参照先を切り替える前に消す。  pyfltr: allow-comment
+    claude_plugin_references.mark_current(release)
     # local_marketplace()はClaude Code向けの存在を完成とみなすため、Claude Code向けを後に置く。  pyfltr: allow-comment
     for path in _LOCAL_CATALOGS:
         content, mode = outputs[path]
@@ -106,10 +105,7 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
         content = (json.dumps({"commit": source_commit}, ensure_ascii=False, indent=2) + "\n").encode()
         if not common.atomic_write_bytes(local / _PUBLISHED_SOURCE, content, mode=0o644, tag="local plugin source"):
             raise OSError(f"配布物の元commitの記録の書き込みに失敗: {local / _PUBLISHED_SOURCE}")
-    if previous != release:
-        retired = [previous] if previous is not None else [local / path for path in _LEGACY_LOCAL_ROOTS]
-        _record_retirement(local, [path for path in retired if path.exists()])
-    _remove_expired_releases(local, release)
+    _remove_unused_releases(local, release)
     return changed
 
 
@@ -192,72 +188,24 @@ def _point_catalog(path: Path, content: bytes, release_id: str) -> bytes:
     return (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode()
 
 
-def _retirements(local: Path) -> dict[str, float]:
-    try:
-        record = json.loads((local / _RETIREMENTS).read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return {}
-    if not isinstance(record, dict):
-        return {}
-    return {
-        name: retired_at
-        for name, retired_at in record.items()
-        if isinstance(retired_at, (int, float))
-        and not isinstance(retired_at, bool)
-        and (Path(name) in _LEGACY_LOCAL_ROOTS or (len(Path(name).parts) == 2 and Path(name).parent == LOCAL_RELEASES))
-    }
-
-
-def _save_retirements(local: Path, record: dict[str, float]) -> None:
-    content = (json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
-    if not common.atomic_write_bytes(local / _RETIREMENTS, content, mode=0o644, tag="local plugin retirements"):
-        raise OSError(f"旧版の退役記録の書き込みに失敗: {local / _RETIREMENTS}")
-
-
-def _reinstate(local: Path, release: Path) -> None:
-    """再び公開する旧版の退役を、参照先を切り替える前に取り消す。pyfltr: allow-comment"""
-    record = _retirements(local)
-    if record.pop(release.relative_to(local).as_posix(), None) is not None:
-        claude_plugin_references.mark_current(release)
-        _save_retirements(local, record)
-
-
-def _record_retirement(local: Path, retired: list[Path]) -> None:
-    record = _retirements(local)
-    now = time.time()
-    for path in retired:
-        record[path.relative_to(local).as_posix()] = now
-    _save_retirements(local, record)
-
-
-def _remove_expired_releases(local: Path, current: Path) -> None:
-    """退役の記録から保持期間を過ぎ、参照するプロセスもない旧版だけを回収する。pyfltr: allow-comment"""
-    now = time.time()
+def _remove_unused_releases(local: Path, current: Path) -> None:
+    """今の版を除き、使うプロセスがない版をすべて消す。pyfltr: allow-comment"""
     releases = local / LOCAL_RELEASES
+    replaced = [path for name in _LEGACY_LOCAL_ROOTS if (path := local / name).exists()]
     for path in releases.iterdir():
-        try:
-            modified = path.stat().st_mtime
-        except OSError:
-            continue
-        if path.name.startswith((".staging-", ".trash-")) and now - modified >= datetime.timedelta(days=1).total_seconds():
-            _discard(path, releases)
-    record = _retirements(local)
-    expired = [
-        name
-        for name, retired_at in record.items()
-        if local / name != current and now - retired_at >= LOCAL_RELEASE_RETENTION.total_seconds()
-    ]
-    if not expired:
+        if path.name.startswith((".staging-", ".trash-")):
+            with contextlib.suppress(OSError):
+                if time.time() - path.stat().st_mtime >= datetime.timedelta(days=1).total_seconds():
+                    _discard(path, releases)
+        elif path != current and path.is_dir():
+            replaced.append(path)
+    (local / _LEGACY_RETIREMENTS).unlink(missing_ok=True)
+    if not replaced:
         return
     processes = claude_plugin_references.scan()
-    for name in expired:
-        path = local / name
-        if path.exists() and (
-            claude_plugin_references.holding_reasons(processes, path, retired=True) or not _discard(path, releases)
-        ):
-            continue
-        del record[name]
-    _save_retirements(local, record)
+    for path in replaced:
+        if not claude_plugin_references.holding_reasons(processes, path, retired=True):
+            _discard(path, releases)
 
 
 def _discard(path: Path, releases: Path) -> bool:
@@ -364,7 +312,7 @@ def published_snapshot(root: Path, commit: str) -> Generator[Path]:
     作業ツリーとHEADに触れずに公開OIDの内容を読むためにある。
     `git archive`は公開OIDの`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく適用する。
     modeは実行ビットの有無から0755か0644に決め、同じcommitの作業ツリーから作る配布物と同じ`release_id`になるようにする。
-    途中で止まって残った一時ディレクトリは、`.staging-`の接頭辞により`_remove_expired_releases`が回収する。pyfltr: allow-comment
+    途中で止まって残った一時ディレクトリは、`.staging-`の接頭辞により`_remove_unused_releases`が回収する。pyfltr: allow-comment
     """
     archive = subprocess.run(  # noqa: S603
         ["git", "archive", "--format=tar", commit, "--", *(path.as_posix() for path in _SNAPSHOT_PATHS)],

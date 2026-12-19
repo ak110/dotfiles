@@ -7,6 +7,7 @@ import re
 lazy import subprocess
 lazy from collections.abc import Iterable, Sequence
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import git_invocation, shell_cwd
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
@@ -267,7 +268,7 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> tuple[str, bool] | N
             notice = git_autosquash_ambiguous(flag=flag, oid=subject, revise=bool(revise))
             if revise:
                 return _llm_notice(notice, tag="warn", removable_cause=True), False
-            return _block_notice(notice), True
+            return _block_notice(notice, check=Check.MISTAKE), True
     return None
 
 

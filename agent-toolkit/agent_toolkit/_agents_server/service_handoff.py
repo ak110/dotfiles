@@ -9,6 +9,7 @@ from agent_toolkit._agents_server import shared_layout
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import registry_index, session_activity, session_launchers, session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -26,12 +27,12 @@ class ServiceHandoff:
         status = await run_file_operation(session_activity.root_activity, previous, state_root=self.directory.parent.parent)
         if any(host.exists() for host in local_hosts) or status["status"] == "稼働中":
             raise ActionableError(
-                f"前任の会話 {previous} が稼働中です",
+                Check.OWNER.explain(f"前任の会話 {previous} が稼働中です"),
                 next_action="前任の会話を終了し、同じ前任を指定して再実行する",
             )
         if not local_hosts and status["status"] != "終了":
             raise ActionableError(
-                f"前任の会話 {previous} の終了を確認できません",
+                Check.OWNER.explain(f"前任の会話 {previous} の終了を確認できません"),
                 next_action="前任の会話の終了を確かめ、同じ前任を指定して再実行する",
             )
 
@@ -68,7 +69,7 @@ class ServiceHandoff:
         parent = logical.owner if logical is not None else await run_file_operation(self._physical_parent, previous)
         if parent != successor:
             raise ActionableError(
-                f"{previous} は呼出元の子ではありません",
+                Check.OWNER.explain(f"{previous} は呼出元の子ではありません"),
                 next_action="前任の会話からの引き取りなら predecessor_session_id を指定して再実行する",
             )
         middle = manager.sessions.get(previous)
@@ -81,7 +82,7 @@ class ServiceHandoff:
             active = False
         if active:
             raise ActionableError(
-                f"中間の子 {previous} がturnを実行中です",
+                Check.OWNER.explain(f"中間の子 {previous} がturnを実行中です"),
                 next_action="中間の子のturn終了を待つか、認可済みならkillしてから再実行する",
             )
 
@@ -101,7 +102,7 @@ class ServiceHandoff:
             or any(not shared_layout.valid_session_id(value) for value in (predecessor, identifier) if value is not None)
         ):
             raise ActionableError(
-                "引き取り元の会話IDまたは対象session_idが不正です",
+                Check.MISTAKE.explain("引き取り元の会話IDまたは対象session_idが不正です"),
                 next_action="前任の会話ID、孫のsession_id、または前任と対象の両方を渡す",
             )
         root = self.directory.parent.parent
@@ -158,7 +159,7 @@ class ServiceHandoff:
                     )
                     if result is None:
                         raise ActionableError(
-                            f"session {target}の所有者が並行更新されました",
+                            Check.OWNER.explain(f"session {target}の所有者が並行更新されました"),
                             next_action="listで現在の委譲元を確かめ、必要な引き取りだけ再実行する",
                         )
                     received.append({"session_id": target, "owner": successor})

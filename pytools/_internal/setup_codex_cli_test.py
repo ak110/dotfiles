@@ -740,3 +740,30 @@ def test_runtime_uses_path_native_and_excludes_wrapper(monkeypatch: pytest.Monke
     assert codex_runtime.find_runtime_launcher(windows=windows) == (None if windows else native)
     native.unlink()
     assert codex_runtime.find_runtime_launcher(windows=windows) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="process-loopのサービスはsystemdのあるLinuxだけで動く")
+@pytest.mark.parametrize(("service", "directory", "shown"), [(True, False, True), (True, True, False), (False, False, False)])
+def test_process_loop_host_without_admin_skills_is_told_how_to_create_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    service: bool,
+    directory: bool,
+    shown: bool,
+) -> None:
+    _isolate(monkeypatch, tmp_path, "linux")
+    unit = tmp_path / "atk-process-loop.service"
+    if service:
+        unit.touch()
+    monkeypatch.setattr(setup_codex_cli.loop_service, "unit_path", lambda: unit)
+    skills = tmp_path / "etc/codex/skills"
+    if directory:
+        skills.mkdir(parents=True)
+    monkeypatch.setattr(setup_codex_cli, "_ADMIN_SKILLS", skills)
+    monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run([]))
+
+    with caplog.at_level(logging.INFO), _make_client() as client:
+        setup_codex_cli.run(client)
+
+    assert (f"sudo mkdir -p {skills}" in caplog.text) is shown

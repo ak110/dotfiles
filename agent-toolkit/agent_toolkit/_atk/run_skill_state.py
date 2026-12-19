@@ -14,6 +14,7 @@ import pydantic
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import claude_connection, private_directory, reclaim_records, session_registry, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 
 RUN_ID_ENV = "AGENT_TOOLKIT_RUN_SKILL_ID"
 ISOLATED_ID_PREFIX = "isolated-"
@@ -63,7 +64,7 @@ class RunRecord(pydantic.BaseModel):
 
 def _path(run_id: str) -> pathlib.Path:
     if re.fullmatch(_RUN_ID_PATTERN, run_id) is None:
-        raise ValueError("実行識別子はrun-skillが出力した値を指定する")
+        raise ValueError(Check.MISTAKE.explain("実行識別子はrun-skillが出力した値を指定する"))
     return state_paths.state_dir() / "run-skill" / "runs" / f"{run_id}.json"
 
 
@@ -79,7 +80,7 @@ def load(run_id: str) -> RunRecord:
     if record.input.run_id != run_id or not record.work_dir.is_absolute() or not record.log_path.is_absolute():
         raise ValueError("保存された実行識別子または絶対パスが不正")
     if record.log_path.parent != state_paths.state_dir() / "run-skill" or record.log_path.suffix != ".log":
-        raise ValueError("保存されたログのパスがrun-skillの領域外")
+        raise ValueError(Check.DATA.explain("保存されたログのパスがrun-skillの領域外"))
     notes = record.isolated_private_notes
     if is_isolated_id(run_id) != (notes is not None) or (notes is not None and not notes.is_absolute()):
         raise ValueError("観測用run-skillの保存先の記録が不正")
@@ -210,4 +211,4 @@ class RecordWriter:
     def _check_isolated_record(self) -> None:
         notes = self.record.isolated_private_notes
         if notes is not None and load(self.record.input.run_id).isolated_private_notes != notes:
-            raise ValueError("観測用run-skillの実行記録が起動時の指定と一致しない")
+            raise ValueError(Check.DATA.explain("観測用run-skillの実行記録が起動時の指定と一致しない"))

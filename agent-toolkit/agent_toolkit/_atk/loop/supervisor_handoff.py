@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from agent_toolkit._atk import candidate_exclusions, config_resolution, config_stage_models
 from agent_toolkit._atk.loop import (
@@ -16,6 +16,7 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
     supervisor_streaks,
 )
+from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -25,6 +26,8 @@ from agent_toolkit._atk.loop.supervisor_records import (
     HANDOFF_REQUEST,
     HANDOFF_RETRY_SECONDS,
     KEPT_HEADING,
+    LATE_LAUNCH_INTERVAL_SECONDS,
+    LATE_LAUNCH_SECONDS,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
     SessionInfo,
@@ -32,11 +35,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
 from agent_toolkit._common.atomic_file import atomic_write
 
-WORK_DIRECTORY = "work"
-"""オーケストレーターの作業ディレクトリの、スーパーバイザーの記録の中の名前。  pyfltr: allow-comment
-
-hookはオーケストレーターの判別に使う。
-"""
 FAILURE_LIMIT = 3
 """`FAILURE_WINDOW_SECONDS`内にこの回数止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
 DISTRIBUTION_QUIET_SECONDS = 600
@@ -78,7 +76,9 @@ class Handoffs(Wakes):
 
         def _excluded_engines(self, now: float) -> list[str]: ...
 
-        def _query_launch(self, now: float, key: str, arguments: dict[str, Any]) -> supervisor_records.Launch | None: ...
+        def _query_launch(
+            self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments
+        ) -> supervisor_records.Launch | None: ...
 
         def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool: ...
 
@@ -129,7 +129,13 @@ class Handoffs(Wakes):
         text = CONTRACT
         if self.state.kept:
             rows = [kept_line(item) for item in self.state.kept]
-            text += f"\n{KEPT_HEADING}\n\n解除の知らせが届くまで、交代の後も従うユーザーの指示。\n\n" + "\n".join(rows) + "\n"
+            text += (
+                f"\n{KEPT_HEADING}\n\n交代の後も従うユーザーの指示。"
+                "同じ内容の規範が配布されたか、外す条件が成立したら、"
+                "理由を付けて`atk wi process-loop tell --release`で外し、外した指示と理由を次の点検報告に書く。\n\n"
+                + "\n".join(rows)
+                + "\n"
+            )
         if decisions := judgment.directives(self.directory):
             rows = [f"- [{row['id']}] {clock(row['at'])}記録: {row['text']}" for row in decisions]
             text += (
@@ -168,9 +174,11 @@ class Handoffs(Wakes):
         origin = f"前任 {pending['predecessor']} から交代した（理由: {pending['reason']}）。"
         return f"{BOOT_PROMPT}\n\n{HANDOFF_HEADING}\n\n{origin}{body}\n"
 
-    def _arguments(self, excluded: list[str] | None = None, payg: list[str] | None = None) -> dict[str, Any]:
+    def _arguments(
+        self, excluded: list[str] | None = None, payg: list[str] | None = None
+    ) -> supervisor_records.OrchestratorArguments:
         contract = self._write_contract()
-        arguments: dict[str, Any] = {
+        arguments: supervisor_records.OrchestratorArguments = {
             "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
             "model_type": "orchestrate",
@@ -280,7 +288,7 @@ class Handoffs(Wakes):
                 self._save()
             if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS:
                 return None, None
-            st.abandoned.append(key)
+            st.abandoned[key] = now
         st.launch_attempt += 1
         st.launch_since = None
         self._failure_continues(
@@ -301,20 +309,27 @@ class Handoffs(Wakes):
         """失敗とみなした起動のオーケストレーターが後から現れたら止める。  pyfltr: allow-comment
 
         オーケストレーターは常に1つにする。
+        見限ってから`LATE_LAUNCH_SECONDS`を過ぎた鍵は、点検のたびではなく、`LATE_LAUNCH_INTERVAL_SECONDS`ごとに1件ずつ順に照会する。
+        確定しない起動が増えるたびに、`atk`の起動が増え続けるためである。
+        照会をやめると、確定しないまま動く会話を見失い、オーケストレーターが2つになる。
         """
         st = self.state
-        kept = []
-        for key in st.abandoned:
+        late = [key for key, since in st.abandoned.items() if now - since >= LATE_LAUNCH_SECONDS]
+        turn = late[0] if late and now - st.abandoned_checked >= LATE_LAUNCH_INTERVAL_SECONDS else None
+        kept = dict(st.abandoned)
+        for key, since in st.abandoned.items():
+            if key in late and key != turn:
+                continue
             launch = self._query_launch(now, key, self._arguments())
-            if launch is None:
-                kept.append(key)
-            elif launch.state == "started" and launch.session_id:
+            del kept[key]
+            if launch is not None and launch.state == "started" and launch.session_id:
                 if launch.session_id != st.orchestrator:
                     self._discard(launch.session_id)
-            elif launch.state != "failed":
-                kept.append(key)
-        if kept != st.abandoned:
+            elif launch is None or launch.state != "failed":
+                kept[key] = since
+        if turn is not None or kept != st.abandoned:
             st.abandoned = kept
+            st.abandoned_checked = now if turn is not None else st.abandoned_checked
             self._save()
 
     def _start(self, now: float, distribution: str) -> Outcome:
@@ -441,6 +456,7 @@ class Handoffs(Wakes):
         st.send_failed_since = None
         st.wake_release_required = False
         st.last_wake_at = now
+        st.last_decision_at = now
         st.quota_seen = {}
         if st.periodic_origin is None:
             st.periodic_origin = now

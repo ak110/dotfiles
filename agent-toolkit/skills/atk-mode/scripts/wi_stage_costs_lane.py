@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import collections
 import datetime
-import pathlib
 import re
 from typing import Any
 
@@ -24,6 +23,7 @@ from wi_stage_costs_records import (
     _children,
     _iso,
     _non_cache,
+    _RecordSources,
     _Session,
     _total,
     _Turn,
@@ -188,7 +188,7 @@ def _split_lane(
 def lane_costs(
     sessions: dict[str, _Session],
     chain: list[str],
-    homes: dict[str, pathlib.Path | None],
+    homes: _RecordSources,
     usage_cache: dict[str, _Usage],
 ) -> dict[str, Any]:
     def usage(session_id: str) -> _Usage:

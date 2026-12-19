@@ -22,6 +22,7 @@ import yaml
 
 from agent_toolkit._common.markdown_headings import h2_section_bodies, top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 REQUIRED_INPUT_PREFIX = "必須入力名: "
 OPTIONAL_INPUT_PREFIX = "任意入力名: "
@@ -600,7 +601,7 @@ def parse_named_inputs(lines: list[str]) -> dict[str, str]:
         name, separator, value = line.partition(":")
         if not separator or (value and not value.startswith(" ")) or not INPUT_NAME_PATTERN.fullmatch(name) or name in params:
             raise ActionableError(
-                f"入力本文の{number}行目を受理できません: {line}",
+                Check.MISTAKE.explain(f"入力本文の{number}行目を受理できません: {line}"),
                 next_action="指示と宣言済みの名前付き入力だけで再実行する。本文生成にはdelegation-promptを使う",
             )
         current = name

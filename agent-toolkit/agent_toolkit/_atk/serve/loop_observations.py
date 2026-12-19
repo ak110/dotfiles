@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
-import asyncio
 import pathlib
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypedDict
 
 import quart
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._atk.serve import process_loop_remote as remote
-from agent_toolkit._atk.serve import retained
+from agent_toolkit._atk.serve import read_thread, retained
 from agent_toolkit._atk.serve.process_loop_transcript import MAX_PAGE_LIMIT, Cursor
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
+
+
+class _Places(TypedDict):
+    places: tuple[remote.RunningPlace, ...]
+
+
+class _Transcript(TypedDict, total=False):
+    host: str
+    events: list[dict[str, Any]]
 
 
 def register(app: quart.Quart, context: SessionsContext, directory: Callable[[], pathlib.Path]) -> retained.Observations:
@@ -21,40 +29,38 @@ def register(app: quart.Quart, context: SessionsContext, directory: Callable[[],
     if "loop-host" in store.sources:
         return store
 
-    async def locate(_host: str) -> dict[str, Any]:
-        local = await asyncio.to_thread(state_file.is_running, directory())
-        previous = (store.get("loop-host").value or {}).get("host")
-        host = await remote.supervisor_host(context, local, previous)
-        if previous != host:
-            await store.reset_supervisor()
-        return {"host": host, "running": local or host is not None}
+    async def locate(_host: str) -> _Places:
+        local = await read_thread.run(state_file.is_running, directory())
+        found = await remote.running_places(context, local, places(store))
+        hosts = tuple(item.host for item in found) or ("",)
+        if hosts != store.loop_hosts:
+            store.loop_hosts = hosts
+            await store.configure()
+        return {"places": found}
 
     store.register("loop-host", locate, 10)
     return store
 
 
-def active(store: retained.Observations) -> str | None:
-    return (store.get("loop-host").value or {}).get("host")
+def places(store: retained.Observations) -> tuple[remote.RunningPlace, ...]:
+    return (store.get("loop-host").value or {}).get("places", ())
+
+
+def active(store: retained.Observations, requested: str | None = None) -> str | None:
+    return remote.select(places(store), requested)
 
 
 def register_history(store: retained.Observations, context: SessionsContext) -> None:
-    async def reports(_host: str) -> dict[str, Any]:
-        host = active(store)
-        if not host:
-            return {}
-        return await remote.read(context, host, remote.REPORTS, {})
+    async def reports(host: str) -> dict[str, Any]:
+        return await remote.read(context, host, remote.REPORTS, {}) if host else {}
 
-    async def directives(_host: str) -> dict[str, Any]:
-        host = active(store)
-        if not host:
-            return {}
-        return await remote.read(context, host, remote.DIRECTIVES, {})
+    async def directives(host: str) -> dict[str, Any]:
+        return await remote.read(context, host, remote.DIRECTIVES, {}) if host else {}
 
-    async def transcript(_host: str) -> dict[str, Any]:
-        host = active(store)
+    async def transcript(host: str) -> _Transcript:
         if not host:
             return {}
-        previous = store.get("loop-log").value or {}
+        previous = store.get("loop-log", host).value or {}
         rows = previous.get("events", [])
         last = rows[-1]["position"] if rows else None
         before = None
@@ -73,17 +79,18 @@ def register_history(store: retained.Observations, context: SessionsContext) -> 
         return {"host": host, "events": [event for group in reversed(pages) for event in group]}
 
     def record_changed(host: str) -> None:
-        if host == active(store):
-            store.request("loop-log")
+        store.request("loop-log", host)
 
     context.state.record_changed = record_changed
-    store.register("loop-reports", reports, 10)
-    store.register("loop-directives", directives, 10)
-    store.register("loop-log", transcript, None)
+    store.register("loop-reports", reports, 10, lambda: store.loop_hosts)
+    store.register("loop-directives", directives, 10, lambda: store.loop_hosts)
+    store.register("loop-log", transcript, None, lambda: store.loop_hosts)
 
 
-def page_for(store: retained.Observations, before: Cursor | None, limit: int) -> tuple[list[dict[str, Any]], str | None]:
-    rows = (store.get("loop-log").value or {}).get("events", [])
+def page_for(
+    store: retained.Observations, host: str, before: Cursor | None, limit: int
+) -> tuple[list[dict[str, Any]], str | None]:
+    rows = (store.get("loop-log", host).value or {}).get("events", [])
     end = len(rows)
     if before:
         while end and tuple(rows[end - 1]["position"][:2]) >= (before.generation, before.offset):

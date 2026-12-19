@@ -7,6 +7,8 @@ import json
 import pathlib
 import shutil
 
+from check_rejection import Check
+
 
 @dataclasses.dataclass(frozen=True)
 class Shard:
@@ -25,7 +27,7 @@ class Shard:
         return f"{self.index}/{self.count}"
 
 
-# `ci.yaml`の`pytest-root`・`pytest-toolkit`の分割と対象。違いは`lane_pytest_impact_test.py`が検出する。  pyfltr: allow-comment
+# `ci.yaml`の`pytest-root`・`pytest-toolkit`の分割と対象。違いは`ci_pytest_fetch_test.py`が検出する。  pyfltr: allow-comment
 SHARDS = (
     Shard("pytest-root", 1, 2),
     Shard("pytest-root", 2, 2),
@@ -45,7 +47,7 @@ def job_shards(job: str) -> tuple[Shard, ...]:
     """指定ジョブの全分割を返す。未知のジョブ名ではValueErrorを送出する。  pyfltr: allow-comment"""
     found = tuple(shard for shard in SHARDS if shard.job == job)
     if not found:
-        raise ValueError(f"未知のpytestジョブ: {job}")
+        raise ValueError(Check.MISTAKE.explain(f"未知のpytestジョブ: {job}"))
     return found
 
 
@@ -56,12 +58,12 @@ def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) ->
     分割ごとの記録との照合では移った試験がすべて未記録として選ばれる。まとめた記録で照合して避ける。
     """
     if not directories:
-        raise ValueError("まとめる分割の記録が無い")
+        raise ValueError(Check.MISTAKE.explain("まとめる分割の記録が無い"))
     maps = [json.loads((directory / "map.json").read_text(encoding="utf-8")) for directory in directories]
     first = maps[0]
     keys = ("version", "commit", "python", "snap")
     if any(any(mapping.get(key) != first.get(key) for key in keys) for mapping in maps[1:]):
-        raise ValueError("分割の記録の版・commit・Python・内容の記録が一致しない")
+        raise ValueError(Check.MISTAKE.explain("分割の記録の版・commit・Python・内容の記録が一致しない"))
     index: dict[str, int] = {}
     tests: dict[str, list[int]] = {}
     pkgs: dict[str, str] = {}
@@ -74,7 +76,7 @@ def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) ->
     deps = sorted(index, key=index.__getitem__)
     boundaries = [json.loads((directory / "boundary.json").read_text(encoding="utf-8")) for directory in directories]
     if any(boundary.get("version") != boundaries[0].get("version") for boundary in boundaries):
-        raise ValueError("分割の記録の届かない子プロセスの記録の版が一致しない")
+        raise ValueError(Check.MISTAKE.explain("分割の記録の届かない子プロセスの記録の版が一致しない"))
     nodes = sorted({node for boundary in boundaries for node in boundary["nodes"]})
     destination.mkdir(parents=True, exist_ok=True)
     merged = {**first, "deps": deps, "tests": tests, "pkgs": pkgs, "dur": durations}

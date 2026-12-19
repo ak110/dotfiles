@@ -14,7 +14,7 @@ import pathlib
 import shutil
 import sqlite3
 import typing
-from typing import Any
+from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     api_credits,
@@ -165,7 +165,7 @@ class ClaudeServerManager(ClaudeStream):
             connections = api_credits.order(connections, _connection_kind, engine="claude")
             if connections != choices.connections:
                 _LOG.info("claude_connection_reordered reason=api_credits order=%s", ",".join(c.kind for c in connections))
-        for connection in connections:
+        for index, connection in enumerate(connections):
             _LOG.info("claude_connection_attempt connection=%s role=%s resumed=false", connection.kind, role)
             try:
                 session = await self._start_owned_task(
@@ -190,6 +190,8 @@ class ClaudeServerManager(ClaudeStream):
             except claude_plugins.PluginPreparationError:
                 raise
             except (SessionInitializationTimeoutError, session_identity.DuplicateSessionIdentityError) as error:
+                if index and isinstance(error, SessionInitializationTimeoutError):
+                    error.uncreated = False
                 _LOG.info(
                     "claude_connection_failed connection=%s phase=initialization error_type=%s",
                     connection.kind,
@@ -223,7 +225,7 @@ class ClaudeServerManager(ClaudeStream):
         turn_seq: int = 0,
         fast_mode: bool | None = None,
         api_env_file: str | None = None,
-        connection_kind: str = "inherit",
+        connection_kind: connection_settings.ConnectionKind = "inherit",
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
@@ -248,7 +250,7 @@ class ClaudeServerManager(ClaudeStream):
         else:
             selected_connection = claude_connection.apply_current_settings(
                 connection_settings.Connection(
-                    existing_session.claude_connection or "inherit" if existing_session else connection_kind,
+                    cast(connection_settings.ConnectionKind, prior_kind),
                     api_env_file or (existing_session.claude_api_env_file if existing_session else None),
                     isolation_env_files,
                 ),
@@ -320,7 +322,7 @@ class ClaudeServerManager(ClaudeStream):
         excluded_candidates: frozenset[ModelCandidate],
         turn_seq: int,
         api_env_file: str | None = None,
-        connection_kind: str = "inherit",
+        connection_kind: connection_settings.ConnectionKind = "inherit",
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
@@ -407,7 +409,7 @@ class ClaudeServerManager(ClaudeStream):
         excluded_candidates: frozenset[ModelCandidate],
         turn_seq: int,
         api_env_file: str | None,
-        connection_kind: str,
+        connection_kind: connection_settings.ConnectionKind,
         request_prompt: str | None,
         result_contract_recovery_consumed: bool,
         existing_session: SessionState | None,
@@ -534,10 +536,12 @@ class ClaudeServerManager(ClaudeStream):
             diagnostic.record_exception(exc)
             details = await diagnostic.public_async()
             _LOG.error("Claude session初期化timeout: diagnostic=%s", details)
-            raise SessionInitializationTimeoutError(
+            timeout = SessionInitializationTimeoutError(
                 f"Claude session did not reach init within {shared_state.SESSION_INITIALIZATION_TIMEOUT:.0f}s: "
                 f"cwd={cwd}, launch_kind={launch_kind}, model={model}; diagnostic={details}"
-            ) from exc
+            )
+            timeout.uncreated = session_id is None and initialized.cancelled() and task.done() and not diagnostic.init_received
+            raise timeout from exc
         except BaseException as exc:
             await finish_failed_initialization(exc)
             diagnostic.record_exception(exc)
@@ -567,7 +571,7 @@ class ClaudeServerManager(ClaudeStream):
             excluded_candidates=session.excluded_candidates,
             turn_seq=session.turn_seq,
             api_env_file=session.claude_api_env_file,
-            connection_kind=session.claude_connection or "inherit",
+            connection_kind=cast(connection_settings.ConnectionKind, session.claude_connection or "inherit"),
             existing_session=session,
             request_prompt=session.prompt,
             adopted_client=client,
@@ -626,7 +630,7 @@ class ClaudeServerManager(ClaudeStream):
                         launch=session.session_id,
                         turn=str(session.turn_seq + 1),
                         model=session.model,
-                        role=role,
+                        role="orchestrate" if session.model_type == "orchestrate" else role,
                         session_id=session.session_id,
                     )
                 )

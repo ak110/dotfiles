@@ -6,10 +6,12 @@
 
 import collections.abc
 import sys
+from typing import NotRequired, TypedDict
 
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_UWI, normalized_wi_type
 from agent_toolkit._atk.wi.formatters import body_summary, markdown_body_lines, uwi_body_summary, uwi_question_line
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
+from agent_toolkit._common.quotation_heading import current_heading
 
 
 def _lines(text: str) -> collections.abc.Iterator[tuple[str, bool]]:
@@ -25,7 +27,7 @@ def h2_section_items(text: str) -> list[tuple[str, str]]:
         if outside and line.startswith("## "):
             if current is not None:
                 sections.append((current, "\n".join(lines).strip("\n")))
-            current, lines = line[3:].strip(), []
+            current, lines = current_heading(line[3:].strip()), []
         elif current is not None:
             lines.append(line)
     if current is not None:
@@ -48,9 +50,15 @@ def title(text: str) -> str:
     return next((line.strip() for line in question.splitlines() if line.strip()), "")
 
 
-def summary_record(filename: str, text: str, state: str, entry_type: str | None) -> dict[str, object]:
+class SummaryRecord(TypedDict):
+    filename: str
+    summary: str
+    outcome: NotRequired[str]
+
+
+def summary_record(filename: str, text: str, state: str, entry_type: str | None) -> SummaryRecord:
     summary = uwi_body_summary(text, sys.maxsize) if entry_type == WI_TYPE_UWI else body_summary(text, sys.maxsize)
-    record: dict[str, object] = {"filename": filename, "summary": summary}
+    record: SummaryRecord = {"filename": filename, "summary": summary}
     if state in (WI_STATE_ADOPTED, WI_STATE_REJECTED):
         result = h2_sections(text).get("処理結果", "")
         note = ""

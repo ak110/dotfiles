@@ -3,10 +3,11 @@
 会話の容量の区切りで作業の文脈を失わずに続けるため、PostToolUseの通知を受けたときの処置を会話の種類ごとに定める。
 読む契機は`agent-toolkit:atk-mode/SKILL.md`「会話の容量と作業の区切り」にある。
 
-- 対話メインは、通知を受けて操作を終えた区切りで、host-claude-codeの「長時間待機前の会話圧縮」かhost-codexの「容量の区切りでの処置」で明示圧縮する。
-  予約の前（Codexでは操作者へ`/compact`を案内する前）の応答に、report-to-userの「振り返り候補」に従って未記入の候補を残す。
+- Codexの対話メイン・委譲先（process-loopのオーケストレーターを除く）・組み込みの子は通知を受け取らず、ホストの自動圧縮後も同じ会話で続ける。
+- Claude Codeの対話メインは、通知を受けて操作を終えた区切りで、host-claude-codeの「長時間待機前の会話圧縮」で明示圧縮する。
+  予約の前の応答に、report-to-userの「振り返り候補」に従って未記入の候補を残す。
   自動圧縮で応答する機会がなければ、batchが既存記録を読む。
   どちらもできなければ処置済みとせず、通常どおり待機するか安全な区切りから作業を続ける。
   Claude Codeのメイン会話の圧縮は要約モデルを呼ばず、費用は復元で読み直す分だけが残る。
-- 委譲先は自分で圧縮を予約できない（予約は対話メイン専用で、ホストの自動圧縮は作業の区切りを選ばない）ため、`agent-toolkit:delegate/references/subagent.md`「返却と終了」に従って後任へ渡す。
-- process-loopのオーケストレーターは起動依頼のとおり`atk wi process-loop handoff`で交代を求める。
+- Claude Codeの委譲先と組み込みの子は自分で圧縮を予約できない（予約は対話メイン専用で、ホストの自動圧縮は作業の区切りを選ばない）ため、`agent-toolkit:delegate/references/subagent.md`「返却と終了」に従って後任へ渡す。
+- process-loopのオーケストレーターは容量の通知かスーパーバイザーの伝言を受けて`atk wi process-loop handoff`で交代を求める。

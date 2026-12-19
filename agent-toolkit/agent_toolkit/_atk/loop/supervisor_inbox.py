@@ -12,6 +12,7 @@ import filelock
 
 from agent_toolkit._atk.loop import intake_status, message_box, retention, supervisor_lines
 from agent_toolkit._atk.loop.supervisor_audit import Audits
+from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingItem
 from agent_toolkit._atk.wi import uwi_answers
 from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
@@ -54,6 +55,7 @@ class Inbox(Audits):
         )
         if entries and entries[0]["seq"] > st.ingested + 1 and st.ingested:
             st.pending.append({"id": f"lost-{entries[0]['seq']}", "lost": entries[0]["seq"] - 1 - st.ingested})
+        item: PendingItem
         for entry in entries:
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
@@ -152,10 +154,9 @@ class Inbox(Audits):
         self.ops.stop(session_id)
 
     def _claim_messages(self, now: float) -> bool:
-        """共有の受付を`MESSAGE_POLL_SECONDS`ごとに取得し、最初の配達の印を自分が取った伝言を項目にする。
+        """共有の受付を`MESSAGE_POLL_SECONDS`ごとに取得し、自分が届ける伝言を項目にする。
 
-        印の判定が済んだ伝言は`messages_done`に残し、配達し直さない。
-        印が保持期間より古い伝言は判定済みの記録から刈り込み、項目にしない（刈り込んだ後に配達し直さないため）。
+        どの伝言を届けるかは`message_box.View.judge`が決め、判定が済んだ伝言は`messages_done`に残して配達し直さない。
         取得・pushに失敗したら表示して次の点検で確かめ直す。  pyfltr: allow-comment
         """
         st = self.state
@@ -164,34 +165,25 @@ class Inbox(Audits):
         if self._box_polled_at is not None and now - self._box_polled_at < MESSAGE_POLL_SECONDS:
             return False
         self._box_polled_at = now
+        held = frozenset(str(row["id"]) for row in st.kept)
         try:
-            view = message_box.claim(self.box, st.supervisor_id, now=now)
+            view = message_box.claim(self.box, st.supervisor_id, now=now, held=held)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
             print(f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {error}", flush=True)
             return False
         if view is None:
             return False
-        cutoff = now - retention.RETENTION_SECONDS
-        done = set(st.messages_done)
-        changed = False
-        for stem in sorted(view.messages):
-            mark = view.first.get(stem)
-            if stem in done or mark is None:
-                continue
-            if mark.kind == message_box.DELIVERED and mark.owner == st.supervisor_id and _recent(mark, cutoff):
-                self._ingest_message(stem, view)
-            st.messages_done.append(stem)
-            changed = True
-        kept = [stem for stem in st.messages_done if stem in view.first and _recent(view.first[stem], cutoff)]
-        if kept != st.messages_done:
-            st.messages_done = kept
-            changed = True
+        judgment = view.judge(st.messages_done, now - retention.RETENTION_SECONDS)
+        for stem in judgment.deliver:
+            self._ingest_message(stem, view)
+        changed = bool(judgment.deliver) or judgment.done != st.messages_done
+        st.messages_done = judgment.done
         return changed
 
     def _ingest_message(self, stem: str, view: message_box.View) -> None:
-        """配達の印を取った1件を項目にする。取り消しと置き換えは、未配達の対象を配達せずに取り下げる。  pyfltr: allow-comment
+        """届ける1件を項目にする。取り消しと置き換えは、未配達の対象を配達せずに取り下げる。  pyfltr: allow-comment
 
-        対象が取り下げの印で取り下げ済みなら、対象が置き換えていた配達済みの指示を引き継ぐ。
+        対象がこのスーパーバイザーへ届いていなければ、対象が置き換えていた配達済みの指示を引き継ぐ。
         配達済みの対象の取り消しは定型の知らせの項目にし、続けて守る指示の契約の節は知らせが届いたときに直す。
         """
         raw = view.messages.get(stem) or {}
@@ -199,16 +191,16 @@ class Inbox(Audits):
         if not any(isinstance(raw.get(key), str) for key in ("text", "release", "note")):
             self.state.pending.append({"id": ident, "text": f"（読めない伝言 {stem}.json）"})
             return
-        target = raw.get("release") or raw.get("replaces")
-        inherited = None
-        if isinstance(target, str) and view.withdrawn(target):
+        target = message_box.target_of(raw)
+        inherited: PendingItem | None = None
+        if target is not None and not view.received(target):
             replaced, keep = view.inherited(target)
             inherited = {"id": target, "replaces": replaced, "keep": keep, "until": (view.record(target) or {}).get("until")}
         self._queue_message(ident, raw, inherited)
 
-    def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: dict[str, Any] | None) -> None:
+    def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: PendingItem | None) -> None:
         st = self.state
-        target = raw.get("release") or raw.get("replaces")
+        target = message_box.target_of(raw)
         withdrawn = next((item for item in st.pending if isinstance(target, str) and item["id"] == target), None)
         if withdrawn is not None:
             st.pending.remove(withdrawn)
@@ -218,9 +210,12 @@ class Inbox(Audits):
             # 取り下げた置き換えが指していた配達済みの指示も、ユーザーは取り消している。  # pyfltr: allow-comment
             released = target if withdrawn is None else withdrawn.get("replaces")
             if released is not None:
-                st.pending.append({"id": ident, "release": released} | ({"note": raw["note"]} if raw.get("note") else {}))
+                cancellation: PendingItem = {"id": ident, "release": released}
+                if raw.get("note"):
+                    cancellation["note"] = raw["note"]
+                st.pending.append(cancellation)
             return
-        item: dict[str, Any] = {"id": ident}
+        item: PendingItem = {"id": ident}
         for key in ("text", "note", "said_at", "until"):
             if raw.get(key) is not None:
                 item[key] = raw[key]
@@ -238,7 +233,7 @@ class Inbox(Audits):
             item["keep"] = True
         st.pending.append(item)
 
-    def _apply_kept(self, items: list[dict[str, Any]], now: float) -> None:
+    def _apply_kept(self, items: list[PendingItem], now: float) -> None:
         """届いた伝言・知らせを、続けて守る指示の一覧へ反映する。  pyfltr: allow-comment"""
         st = self.state
         before = list(st.kept)
@@ -247,7 +242,7 @@ class Inbox(Audits):
             index = next((i for i, row in enumerate(st.kept) if row["id"] == target), None)
             replaced = st.kept.pop(index) if index is not None else {}
             if item.get("keep") and "text" in item and all(row["id"] != item["id"] for row in st.kept):
-                row = {"id": item["id"], "text": item["text"], "at": now}
+                row: KeptInstruction = {"id": item["id"], "text": item["text"], "at": now}
                 if item.get("said_at") is not None:
                     row["said_at"] = item["said_at"]
                 if until := item.get("until") or replaced.get("until"):
@@ -330,10 +325,6 @@ REPORTED_LIMIT = 50
 """取り込み済みの報告ファイルのパスを覚える件数。溢れた報告を指す終了は、全文を添えてすぐに起こす。  pyfltr: allow-comment"""
 MESSAGE_POLL_SECONDS = 60.0
 """共有の受付を取得する間隔。点検（30秒ごと）のたびにremoteと通信しないため。  pyfltr: allow-comment"""
-
-
-def _recent(mark: message_box.Mark, cutoff: float) -> bool:
-    return mark.at is None or mark.at >= cutoff
 
 
 def _turn_end(entry: Mapping[str, Any]) -> bool:

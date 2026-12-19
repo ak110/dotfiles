@@ -127,7 +127,7 @@ async def test_shared_account_shows_each_known_origin_without_another_editor(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, peer_value: str
 ) -> None:
     _serve_local_only(monkeypatch)
-    snapshot = config_screen.settings_snapshot(tmp_path)
+    snapshot: dict = dict(config_screen.settings_snapshot(tmp_path))
     snapshot.update(shared_identity="fixture-shared", hosts=["fixture-peer"])
     snapshot["settings"]["account_settings"]["shared"] = True
     snapshot["codex_account"] = "codex:fixture"

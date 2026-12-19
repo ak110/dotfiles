@@ -11,6 +11,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import lane_activity, managed_temp, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_registry
 from agent_toolkit._common import commit_hook_environment, process_identity
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401
@@ -81,7 +82,7 @@ def test_recovery_uses_process_paths_without_resolving_them_again(repo, scan_pro
         patch.setattr(lane_activity.psutil, "process_iter", lambda *_args, **_kwargs: processes)
         patch.setattr(lane_activity, "_external_process_paths", scan_processes)
         held = trial_worktree.finish(trial.id)
-        assert not held.removed and held.reason.endswith("pid=-1")
+        assert not held.removed and held.reason.endswith(f"pid=-1\n{Check.DATA}")
         assert trial.path.is_dir()
     assert _one_retry() == trial_worktree.Result(trial.path, True)
 
@@ -462,7 +463,7 @@ def test_sweep_retention_diagnostics_replace_previous_results(repo, monkeypatch)
     result = sweep.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep)
     assert finished.path in result.deleted
     first = json.loads(report.read_text(encoding="utf-8"))
-    assert first["retained"] == {held.id: "試行の消費完了が明示されていない"}
+    assert first["retained"] == {held.id: Check.MISTAKE.explain("試行の消費完了が明示されていない")}
     assert datetime.datetime.fromisoformat(first["at"]).tzinfo
     assert trial_worktree.finish(held.id, consumed=True, discard=True).removed
     sweep.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep)

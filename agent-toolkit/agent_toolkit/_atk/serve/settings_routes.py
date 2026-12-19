@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 import typing
+from collections.abc import Mapping
 
 import quart
 
@@ -20,7 +21,7 @@ from agent_toolkit._atk import (
     git_sync,
     outcome,
 )
-from agent_toolkit._atk.serve import remote_reads, retained, ssh_mux, ssh_transport
+from agent_toolkit._atk.serve import read_thread, remote_reads, retained, ssh_mux, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
@@ -419,19 +420,23 @@ def _request_host() -> str:
     return host
 
 
+class LocalSettings(config_screen.SettingsSnapshot):
+    listen: dict[str, list[str | int]]
+
+
 def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     locks: dict[str, asyncio.Lock] = {}
     observations = retained.for_app(app)
 
-    async def read_local(host: str) -> dict[str, typing.Any]:
+    async def read_local(host: str) -> LocalSettings:
         async with locks.setdefault(host, asyncio.Lock()):
             snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
-            snapshot["listen"] = {
+            listen: dict[str, list[str | int]] = {
                 "serve_host": [serve.host, serve.host_source],
                 "serve_port": [serve.port, serve.port_source],
                 "serve_encrypted_transport": [str(serve.encrypted_transport).lower(), "atk config"],
             }
-            return snapshot
+            return {**snapshot, "listen": listen}
 
     observations.register("local-settings", read_local, 30)
 
@@ -443,7 +448,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     observations.register("settings", read_remote, 60, lambda: _remote_hosts())
 
-    def with_host_status(snapshot: dict[str, typing.Any], hosts: tuple[str, ...], **status: str) -> quart.Response:
+    def with_host_status(snapshot: Mapping[str, typing.Any], hosts: tuple[str, ...], **status: str) -> quart.Response:
         errors = {
             name: _read_failure_reason(error)
             for name in hosts
@@ -482,15 +487,15 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     @app.post("/api/settings/refresh")
     async def settings_refresh() -> quart.Response:
-        host = await asyncio.to_thread(_request_host)
+        host = await read_thread.run(_request_host)
         observations.request("settings", host or None)
         return json_no_store({"requested": True})
 
     @app.get("/api/settings")
     async def settings_get() -> quart.Response:
         try:
-            host = await asyncio.to_thread(_request_host)
-            hosts = await asyncio.to_thread(_remote_hosts)
+            host = await read_thread.run(_request_host)
+            hosts = await read_thread.run(_remote_hosts)
             if host:
                 return select_remote(host, hosts)
             snapshot = await observations.local("local-settings")
@@ -515,7 +520,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         expected = payload.pop("expected", None)
         warnings: list[str] = []
         try:
-            host = await asyncio.to_thread(_request_host)
+            host = await read_thread.run(_request_host)
             async with locks.setdefault(host, asyncio.Lock()):
                 if host:
                     # 失敗時も遠隔で変更が行われたか分からないため、保存前の値を再利用しない。 pyfltr: allow-comment
@@ -525,7 +530,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                         observations.request("settings", host, invalidate=True)
                         observations.request("usage", host, invalidate=True)
                 else:
-                    await asyncio.to_thread(_check_expected, payload, expected, _local_saved_value)
+                    await read_thread.run(_check_expected, payload, expected, _local_saved_value)
                     # 保存は済んでいて優先元は行の注記が示すため、保存の失敗と同じ警告にしない。 pyfltr: allow-comment
                     with (
                         outcome.recording_stderr_warnings(warnings.append),
@@ -545,7 +550,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             observations.request("budget")
             observations.request("local-usage", invalidate=True)
         if not host and payload.get("key") == "remote_hosts":
-            await observations.replace_hosts(await asyncio.to_thread(_remote_hosts))
+            await observations.replace_hosts(await read_thread.run(_remote_hosts))
         key = payload.get("key")
         if key in usage_settings.STAGE_MODEL_KEYS:
             prefix = f"{outcome.WARNING_PREFIX}{key} の "

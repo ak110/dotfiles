@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import pathlib
 import re
+from typing import Literal
 
 from agent_toolkit._atk.wi import add, alerts, entries, frontmatter
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_AWI
@@ -11,7 +12,10 @@ from agent_toolkit._atk.wi.github_submission import ACCEPT_CHOICE, DECLINE_CHOIC
 _SUBMISSION_PATH = re.compile(r"https://(github\.com/[^/]+/[^/]+)/(issues|pull)/([1-9][0-9]{0,18})")
 
 
-def resolution(metadata: dict[str, object], answer: str) -> str | None:
+type _Resolution = Literal["adopted", "rejected"]
+
+
+def resolution(metadata: dict[str, object], answer: str) -> _Resolution | None:
     if metadata.get("source") != SOURCE or not isinstance(url := metadata.get("github_source"), str):
         return None
     match = _SUBMISSION_PATH.fullmatch(url)
@@ -20,7 +24,8 @@ def resolution(metadata: dict[str, object], answer: str) -> str | None:
         return None
     if canonical_source(repo, match[2], int(match[3])) != url:
         return None
-    return {ACCEPT_CHOICE: WI_STATE_ADOPTED, DECLINE_CHOICE: WI_STATE_REJECTED}.get(answer.strip())
+    choices: dict[str, _Resolution] = {ACCEPT_CHOICE: WI_STATE_ADOPTED, DECLINE_CHOICE: WI_STATE_REJECTED}
+    return choices.get(answer.strip())
 
 
 def apply(
@@ -29,7 +34,7 @@ def apply(
     metadata: dict[str, object],
     body: str,
     question: str,
-    state: str,
+    state: _Resolution,
 ) -> list[str]:
     url = metadata["github_source"]
     repo = metadata["target_repo"]

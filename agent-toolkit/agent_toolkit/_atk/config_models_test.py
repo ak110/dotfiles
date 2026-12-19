@@ -46,7 +46,12 @@ def test_cold_start_puts_codex_first_except_orchestration(stage):
         assert first.startswith("codex:luna/" if stage.endswith("_fast") else "codex:astra/"), candidates
 
 
-def test_unset_stage_uses_initial_candidates_without_writing(tmp_path, capsys):
+def test_unset_stage_uses_initial_candidates_without_writing(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(
+        codex_models,
+        "list_models",
+        lambda: [{"model": "gpt-6.3-astra", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}],
+    )
     assert _main(tmp_path, "config", "get", "write_model") == 0
     shown = capsys.readouterr()
     assert shown.out == _DEFAULTS["write_model"] + "\n"
@@ -55,6 +60,7 @@ def test_unset_stage_uses_initial_candidates_without_writing(tmp_path, capsys):
         ("agy", "gemini-4-neon", "medium"),
         ("agy", "gemini-4-hydrogen", "medium"),
         ("claude", "opus[1m]", "medium"),
+        ("codex", "gpt-6.3-astra", "medium"),
     ]
     assert config_resolution.stage_model_candidates("write") == (_DEFAULTS["write_model"], "initial")
     assert not _config_file(tmp_path).exists()
@@ -189,7 +195,7 @@ def test_execute_uses_medium_by_default_but_keeps_explicit_candidates(monkeypatc
 def test_family_candidates_track_the_latest_catalog_entry(monkeypatch):
     monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: _cutover(execute="codex:astra/high"))
     # 系列名の解決だけを見るため、既定の系列を補わない。  pyfltr: allow-comment
-    monkeypatch.setattr(config_resolution, "_usable_user_candidates", lambda *_: "")
+    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda *_: "")
     monkeypatch.setattr(
         codex_models,
         "list_models",
@@ -210,23 +216,39 @@ def test_unknown_or_retired_model_types_are_rejected(name):
 
 
 @pytest.mark.parametrize("stage", _STAGES)
-def test_host_stage_override_and_precedence(tmp_path, monkeypatch, capsys, stage):
+def test_shared_stage_override_and_precedence(tmp_path, monkeypatch, capsys, stage):
     key = f"{stage}_models"
     monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"one": ["high"], "two": ["low"]})
     previous = config_resolution.stage_model_candidates(stage)
-    assert _main(tmp_path, "config", "set", key, "agy:one/high,agy:two/low") == 0
-    assert config_module.resolve_model_candidates(stage) == [("agy", "one", "high"), ("agy", "two", "low")]
-    assert _main(tmp_path, "config", "set", key, "agy:two/low") == 0
+    if stage == "write":
+        assert _main(tmp_path, "config", "set", key, "agy:one/high") == 0
+        with monkeypatch.context() as exhausted:
+            exhausted.setattr(config_resolution, "usable_user_candidates", lambda *_: "")
+            assert config_resolution.stage_model_candidates(stage) == ("agy:one/high", "user")
+    for single, missing in (("claude:haiku", "codex"), ("codex:luna", "claude")):
+        if stage == "write":
+            assert _main(tmp_path, "config", "set", key, single) == 0
+            assert config_screen.saved_setting_value(key) == single
+            continue
+        assert _main(tmp_path, "config", "set", key, single) == 2
+        assert missing in capsys.readouterr().err
+        with pytest.raises(ValueError, match=missing):
+            config_screen.update_settings({"action": "set", "key": key, "value": single})
+    both = "claude:haiku/low,codex:luna/medium"
+    assert _main(tmp_path, "config", "set", key, f"agy:one/high,agy:two/low,{both}") == 0
+    assert config_module.resolve_model_candidates(stage)[:2] == [("agy", "one", "high"), ("agy", "two", "low")]
+    both = f"agy:two/low,{both}"
+    assert _main(tmp_path, "config", "set", key, both) == 0
     assert config_resolution.stage_model_candidates(stage) == ("agy:two/low", "user")
-    assert _main(tmp_path, "config", "temporary", "set", key, "agy:three") == 0
-    assert config_resolution.stage_model_candidates(stage) == ("agy:three", "temporary")
+    assert _main(tmp_path, "config", "temporary", "set", key, "claude:haiku") == 0
+    assert config_resolution.stage_model_candidates(stage) == ("claude:haiku", "temporary")
     with monkeypatch.context() as env:
         env.setenv(f"AGENT_TOOLKIT_CONFIG_{stage.upper()}_MODEL", "agy:four")
         assert config_resolution.stage_model_candidates(stage) == ("agy:four", "explicit")
     assert _main(tmp_path, "config", "temporary", "clear", key) == 0
     capsys.readouterr()
     assert _main(tmp_path, "config", "get", key) == 0
-    assert capsys.readouterr().out == "agy:two/low\n"
+    assert capsys.readouterr().out == both + "\n"
     assert _main(tmp_path, "config", "set", key, "--clear") == 0
     assert config_resolution.stage_model_candidates(stage) == previous
 
@@ -234,12 +256,12 @@ def test_host_stage_override_and_precedence(tmp_path, monkeypatch, capsys, stage
 @pytest.mark.parametrize("stage", _STAGES)
 def test_rejected_effort_keeps_stage_and_temporary_deadline(tmp_path, capsys, stage):
     key = f"{stage}_models"
-    valid = "claude:haiku/low"
-    bad = "claude:haiku[1m]/ultra"
+    valid = "claude:haiku/low,codex:luna/medium"
+    bad = "claude:haiku[1m]/ultra,codex:luna/medium"
     assert _main(tmp_path, "config", "set", key, valid) == 0
     assert _main(tmp_path, "config", "set", key, f"{valid},{bad}") == 2
     error = capsys.readouterr().err
-    assert key in error and bad in error and "low, medium, high" in error
+    assert key in error and bad.split(",")[0] in error and "low, medium, high" in error
     assert config_screen.saved_setting_value(key) == valid
     assert _main(tmp_path, "config", "temporary", "set", key, valid, "--until", "2099-01-01T00:00:00Z") == 0
     before = usage_settings.read_settings()
@@ -257,12 +279,13 @@ def test_levels_across_connections(tmp_path, monkeypatch, capsys, engine):
     catalogs = {"subscription": {"chosen": ["low"]}, "credits": {"chosen": ["ultra"]}, "payg": {"other": None}}
     monkeypatch.setattr(config_stage_models, "reference", lambda *_: "configured")
     monkeypatch.setattr(config_stage_models, "connection_catalog", lambda _, kind, *, fetch: catalogs[kind])
-    value = f"{engine}:chosen/ultra"
+    prefix = "claude:haiku/low," + ("codex:luna/medium," if engine == "agy" else "")
+    value = f"{prefix}{engine}:chosen/ultra"
     assert _main(tmp_path, "config", "set", key, value) == 0
-    assert _main(tmp_path, "config", "set", key, f"{engine}:chosen") == 2
+    assert _main(tmp_path, "config", "set", key, f"{prefix}{engine}:chosen") == 2
     assert "low, ultra" in capsys.readouterr().err
     catalogs["payg"]["chosen"] = None
-    assert _main(tmp_path, "config", "set", key, f"{engine}:chosen") == 0
+    assert _main(tmp_path, "config", "set", key, f"{prefix}{engine}:chosen") == 0
     assert "未確認" in capsys.readouterr().err
 
 
@@ -278,7 +301,7 @@ def test_unknown_effort_is_not_a_rejection_and_cache_precedes_fetch(tmp_path, mo
     monkeypatch.setattr(config_stage_models, "reference", lambda *_: "configured")
     monkeypatch.setattr(config_stage_models, "connection_catalog", catalog)
     key = "execute_models"
-    assert _main(tmp_path, "config", "set", key, "codex:chosen/low") == 0
+    assert _main(tmp_path, "config", "set", key, "codex:chosen/low,claude:haiku/low") == 0
     assert not any(fetch for _, fetch in calls)
     assert _main(tmp_path, "config", "set", key, "codex:chosen/high,claude:future/high") == 0
     error = capsys.readouterr().err
@@ -288,10 +311,10 @@ def test_unknown_effort_is_not_a_rejection_and_cache_precedes_fetch(tmp_path, mo
 
 def test_family_and_custom_variant_use_advertised_values(tmp_path, monkeypatch, capsys):
     key = "execute_models"
-    assert _main(tmp_path, "config", "set", key, "codex:luna/ultra") == 2
+    assert _main(tmp_path, "config", "set", key, "codex:luna/ultra,claude:haiku") == 2
     assert "xhigh" in capsys.readouterr().err
     monkeypatch.setattr(config_stage_models.effort, "opencode_variants", lambda _model: ("custom",))
-    assert _main(tmp_path, "config", "set", key, "opencode:p/m@custom") == 0
-    assert _main(tmp_path, "config", "set", key, "opencode:p/m") == 2
+    assert _main(tmp_path, "config", "set", key, "claude:haiku,codex:luna,opencode:p/m@custom") == 0
+    assert _main(tmp_path, "config", "set", key, "claude:haiku,codex:luna,opencode:p/m") == 2
     assert "custom" in capsys.readouterr().err
-    assert config_screen.saved_setting_value(key) == "opencode:p/m@custom"
+    assert config_screen.saved_setting_value(key) == "claude:haiku,codex:luna,opencode:p/m@custom"

@@ -45,6 +45,7 @@ def test_wrapper_record_and_progress_do_not_copy_child_arguments(
     monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: tmp_path)
     metadata, code, failure = run_command.execute([sys.executable, "-c", "import sys; sys.exit(7)", marker], tmp_path, 10)
     output = capsys.readouterr()
+    assert metadata["record_path"] is not None
     raw = pathlib.Path(metadata["record_path"]).read_text(encoding="utf-8")
     if any(marker in text for text in (raw, output.out, output.err)):
         pytest.fail("検証引数が診断に含まれる", pytrace=False)
@@ -260,6 +261,7 @@ def test_reuse_requires_unchanged_execution_state(monkeypatch, tmp_path, changed
     observed, code, failure = run_command.execute(argv, repo, 30)
     assert code == 0 and failure is None
     git_repository.run_git(repo, "reset", "--hard", original)
+    assert observed["record_path"] is not None
     reused = run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo)
     assert (reused is not None) == (changed is None)
 
@@ -270,6 +272,7 @@ def test_reuse_uses_supplied_evidence_head_without_accepting_dirty_worktree(tmp_
     argv = [sys.executable, "-c", "pass"]
     observed, code, failure = run_command.execute(argv, repo, 30)
     assert code == 0 and failure is None
+    assert observed["record_path"] is not None
     record = pathlib.Path(observed["record_path"])
     git_repository.run_git(repo, "commit", "--quiet", "--allow-empty", "-m", "記録後の版変更")
     assert run_command.reusable_success(record, argv, repo) is None
@@ -300,6 +303,7 @@ def test_reuse_requires_the_local_tool_runtime(
     observed, code, failure = run_command.execute(argv, repo, 30)
     assert code == 0 and failure is None
     assert observed["verification_inputs"] is not None
+    assert observed["record_path"] is not None
     saved = pathlib.Path(observed["record_path"])
     assert run_command.reusable_success(saved, argv, repo) is not None
 
@@ -329,11 +333,13 @@ def test_reuse_rejects_dirty_submodule_and_legacy_clean_record(tmp_path: pathlib
     observed, code, failure = run_command.execute(argv, repo, 30)
     assert code == 0 and failure is None
     child_file.write_text("基準\n", encoding="utf-8")
+    assert observed["record_path"] is not None
     assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is None
     assert observed["git_status"] and observed["execution_conditions"] is None
 
     clean, code, failure = run_command.execute(argv, repo, 30)
     assert code == 0 and failure is None
+    assert clean["record_path"] is not None
     record_path = pathlib.Path(clean["record_path"])
     assert run_command.reusable_success(record_path, argv, repo) is not None
     child_file.write_text("再利用前の未保存\n", encoding="utf-8")
@@ -378,8 +384,11 @@ def test_execute_reports_running_state_to_human_terminal(monkeypatch, tmp_path, 
         assert not observed[0].err
     else:
         assert "実行中" in observed[0].err and str(tmp_path) in observed[0].err and str(release) not in observed[0].err
+    assert metadata["stdout_path"] is not None
     assert pathlib.Path(metadata["stdout_path"]).read_bytes() == b"child-out\n"
+    assert metadata["stderr_path"] is not None
     assert pathlib.Path(metadata["stderr_path"]).read_bytes() == b"child-err\n"
+    assert metadata["record_path"] is not None
     assert json.loads(pathlib.Path(metadata["record_path"]).read_text(encoding="utf-8")) == metadata
 
 
@@ -418,6 +427,7 @@ def test_execute_timeout_stops_grandchildren_before_recording(monkeypatch, tmp_p
         assert code == 124 and failure is None
         assert started
         assert not [p for p in started if _holds_resources(p)]
+        assert metadata["stdout_path"] is not None
         output = pathlib.Path(metadata["stdout_path"])
         before = output.read_bytes()
         release.touch()
@@ -454,8 +464,9 @@ def test_execute_reports_residual_descendants_in_failure(monkeypatch, tmp_path):
     assert metadata["failure"] == failure
 
 
-def _saved(metadata: dict, name: str) -> bytes:
-    return pathlib.Path(metadata[name]).read_bytes()
+def _saved(path: str | None) -> bytes:
+    assert path is not None
+    return pathlib.Path(path).read_bytes()
 
 
 def test_execute_strips_inherited_venv(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
@@ -468,7 +479,7 @@ def test_execute_strips_inherited_venv(monkeypatch: pytest.MonkeyPatch, tmp_path
         [sys.executable, "-c", "import json, os; print(json.dumps(dict(os.environ)))"], tmp_path, 60
     )
     assert code == 0 and failure is None
-    child = json.loads(_saved(metadata, "stdout_path"))
+    child = json.loads(_saved(metadata["stdout_path"]))
     assert "VIRTUAL_ENV" not in child
     assert child["PATH"] == os.pathsep.join([str(tmp_path / "before"), "", os.defpath])
     assert child["PRESERVE_VALUE"] == "保持する"
@@ -495,7 +506,7 @@ def test_execute_drops_a_distribution_pythonpath_outside_the_worktree(
         verification=verification,
     )
     assert code == 0 and failure is None
-    assert _saved(metadata, "stdout_path").decode().strip() == os.pathsep.join([str(other), str(inside)])
+    assert _saved(metadata["stdout_path"]).decode().strip() == os.pathsep.join([str(other), str(inside)])
 
 
 @pytest.mark.parametrize("verification", [False, True])
@@ -540,8 +551,9 @@ def test_execute_records_exit_modes_and_streams(tmp_path: pathlib.Path, exit_cod
     assert "argv" not in metadata and metadata["argv_digest"] == run_command.argv_digest(argv)
     assert metadata["cwd"] == str(tmp_path)
     assert metadata["child_exit_code"] == metadata["wrapper_exit_code"] == exit_code
-    assert _saved(metadata, "stdout_path") == b"out\n"
-    assert _saved(metadata, "stderr_path") == b"err\n"
+    assert _saved(metadata["stdout_path"]) == b"out\n"
+    assert _saved(metadata["stderr_path"]) == b"err\n"
+    assert metadata["record_path"] is not None
     assert json.loads(pathlib.Path(metadata["record_path"]).read_text(encoding="utf-8")) == metadata
 
 
@@ -559,11 +571,12 @@ def test_start_failure_returns_125_with_empty_saved_streams(tmp_path: pathlib.Pa
     metadata, code, failure = run_command.execute([str(tmp_path / "missing-command")], tmp_path, 60)
     assert code == metadata["wrapper_exit_code"] == 125 and failure
     assert metadata["child_exit_code"] is None
-    assert _saved(metadata, "stdout_path") == b""
-    assert _saved(metadata, "stderr_path") == b""
+    assert _saved(metadata["stdout_path"]) == b""
+    assert _saved(metadata["stderr_path"]) == b""
 
 
 def test_execute_records_owner_process_in_saved_area(tmp_path: pathlib.Path) -> None:
     metadata, _code, _failure = run_command.execute([sys.executable, "-c", "pass"], tmp_path, 60)
+    assert metadata["stdout_path"] is not None
     area = pathlib.Path(metadata["stdout_path"]).parent
     assert sweep.owner_alive((area / managed_temp.OWNER_FILE).read_text(encoding="ascii"))

@@ -9,6 +9,7 @@ import os
 import re
 
 from agent_toolkit._common.markdown_headings import without_literal_blocks
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING, is_completion, requests_decision
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -22,7 +23,6 @@ lazy from agent_toolkit._hooks import (
     context_boundary,
     notice_text,
     run_skill_report_gate,
-    skill_launch_advisor,
     work_contract,
 )
 lazy from agent_toolkit._hooks import completion_progress as progress
@@ -137,13 +137,6 @@ def completion_prerequisite(payload: dict, session_id: str, text: object = None)
         issue = None
     if issue:
         parts.append(_notice(issue, tag="warn", removable_cause=True, repeat_identity=repeat_id))
-    try:
-        recurrence_issue = skill_launch_advisor.recurrence_preflight_warning(payload, text)
-    except Exception as error:  # noqa: BLE001 -- 送達前の照会失敗では送信を遮断しない
-        _log_check_error(session_id, "recurrence_preflight", error)
-        recurrence_issue = None
-    if recurrence_issue:
-        parts.append(_notice(recurrence_issue, tag="warn", removable_cause=True, repeat_identity=repeat_id))
     return "\n\n".join(parts) if parts else None
 
 
@@ -161,7 +154,7 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
     if issue:
         return progress.continuation(payload, result, issue, subject=str(result.get("checks", "")), entries=entries)
     if payload.get("stop_hook_active") is not True and isinstance(text, str) and requests_decision(text):
-        return "block", block_formatter("completion_report_gate")(notice_text.DECISION_REQUEST)
+        return "block", block_formatter("completion_report_gate")(notice_text.DECISION_REQUEST, check=Check.MISTAKE)
     if is_codex_payload(payload) or not isinstance(text, str) or not is_completion(text, None):
         return "approve", ""
 

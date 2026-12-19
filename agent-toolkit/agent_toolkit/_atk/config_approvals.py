@@ -25,6 +25,7 @@ from agent_toolkit._atk import git_sync_diagnostics as _git_sync_diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import env_values, operation_approvals
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_settings as _config_settings
 lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 lazy from agent_toolkit._common import claude_quota_guard, usage_forecast, usage_settings
@@ -37,6 +38,7 @@ SUBCOMMAND = "approval-request"
 
 PROTECTED_POLICY_KEYS = frozenset(
     {
+        *usage_settings.STAGE_MODEL_KEYS,
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
         "claude_payg_account",
@@ -192,7 +194,7 @@ def normalize(arguments: Sequence[str], operation: object = None) -> dict[str, A
     return values
 
 
-def build_request(tool_input: dict[str, Any], *, scope: str = "once") -> dict[str, Any]:
+def build_request(tool_input: dict[str, Any], *, scope: str = "once") -> operation_approvals.OperationRequest:
     return {
         "request_id": secrets.token_hex(8),
         "tool_name": TOOL_NAME,
@@ -251,7 +253,9 @@ def _cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ") or "-"
 
 
-def render_message(request: dict[str, Any], *, command: str, reason: str) -> str:
+def render_message(
+    request: operation_approvals.OperationRequest, *, command: str, reason: str, proposal: str | None = None
+) -> str:
     """承認のUWIの原稿を固定の雛形から組み立てる。エージェントが渡すのはコマンドと理由だけにする。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 
@@ -265,8 +269,13 @@ def render_message(request: dict[str, Any], *, command: str, reason: str) -> str
     else:
         deadline = "なし（保存値として残る）"
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in _changes(tool_input))
+    allow = f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"
+    deny = "エージェントは設定を変えずに作業を続けます。"
+    if proposal is not None:
+        allow = f"エージェントに同じコマンドの実行を{limit}回まで許可します。回答だけでは設定は変わりません。"
+        deny = "設定を変えず、利用枠の回復を待ちます。"
     background = f"""このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいかを尋ねます。
-「許可する」と答えると、エージェントが同じコマンドを{limit}回まで確認なしで実行します。
+「許可する」と答えると、{allow}
 値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直します。
 
 実行するコマンド:
@@ -293,14 +302,17 @@ def render_message(request: dict[str, Any], *, command: str, reason: str) -> str
     question = _uwi_thread.QuestionInput(
         question=f"モデル・接続設定の変更 `{_cell(command.splitlines()[0])}` を許可しますか？",
         choices=(
-            _uwi_thread.Choice(ALLOW_CHOICE, f"エージェントが同じコマンドを{limit}回まで確認なしで実行します。"),
-            _uwi_thread.Choice(DENY_CHOICE, "エージェントは設定を変えずに作業を続けます。"),
+            _uwi_thread.Choice(ALLOW_CHOICE, allow),
+            _uwi_thread.Choice(DENY_CHOICE, deny),
         ),
         reason="[出所: なし] 変更を実行するエージェントは、自分の変更を承認できません。",
         verification="不要（変更の可否を決める判断で、環境の状態を確かめずに答えられる）",
         body=background,
     )
-    return _uwi_thread.question_message(question, frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)})
+    metadata = {"permission_request": json.dumps(request, ensure_ascii=False)}
+    if proposal is not None:
+        metadata["proposal_id"] = proposal
+    return _uwi_thread.question_message(question, frontmatter=metadata)
 
 
 def build_parser(sub: argparse._SubParsersAction) -> None:
@@ -333,18 +345,20 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     if arguments[:2] == ["atk", "config"]:
         arguments = arguments[2:]
     if not args.reason.strip():
-        raise ValueError("--reasonに変更する理由を書いてください")
+        raise ValueError(Check.MISTAKE.explain("--reasonに変更する理由を書いてください"))
     if operation_approvals.operation_limit({"scope": args.scope}) is None:
-        raise ValueError(f"--scopeは`once`か`count:N`で指定してください: {args.scope}")
+        raise ValueError(Check.MISTAKE.explain(f"--scopeは`once`か`count:N`で指定してください: {args.scope}"))
     operation = json.load(sys.stdin) if arguments == ["update"] else None
     target = operation.get("key") if isinstance(operation, dict) else _config_set_key(arguments)
     if target in (*env_values.GEMINI_KEYS, "gemini_api_key"):
-        raise ValueError("APIキーを承認依頼に書かず、設定画面の「接続・資格情報」で登録してください")
+        raise ValueError(Check.SECRET.explain("APIキーを承認依頼に書かず、設定画面の「接続・資格情報」で登録してください"))
     if not (protects_update(operation) if arguments == ["update"] else protects_arguments(arguments)):
-        raise ValueError(f"承認の要らない操作です: {command_text(arguments)}。承認のUWIを出さずに実行してください")
+        raise ValueError(
+            Check.MISTAKE.explain(f"承認の要らない操作です: {command_text(arguments)}。承認のUWIを出さずに実行してください")
+        )
     tool_input = normalize(arguments, operation)
     if tool_input is None:
-        raise ValueError(f"`atk config`の引数として解析できません: {command_text(arguments)}")
+        raise ValueError(Check.MISTAKE.explain(f"`atk config`の引数として解析できません: {command_text(arguments)}"))
     request = build_request(tool_input, scope=args.scope)
     command = command_text(arguments, operation)
     message = render_message(request, command=command, reason=args.reason)

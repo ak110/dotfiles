@@ -28,7 +28,7 @@ from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths, windows_job
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
+from agent_toolkit._testing.browser_evidence import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
 _READ_RETRY_TIMEOUT_SEC = 10.0
@@ -325,7 +325,7 @@ class _BrowserOperations(wi_operations.Operations):
             confirm_plan=confirm_plan,
         )
 
-    def add_batch(self, text: str) -> dict[str, object]:
+    def add_batch(self, text: str) -> wi_operations.BatchResult:
         self.batch_calls.append(text)
         return super().add_batch(text)
 
@@ -505,7 +505,7 @@ def _fix_payg_week(monkeypatch: pytest.MonkeyPatch) -> None:
     """従量課金の週の境界を、現在時刻が週の始まりから`SCREEN_WEEK_ELAPSED`の位置になるようずらす。  pyfltr: allow-comment
 
     週の長さは変えず境界だけを動かすため、引数の時刻から週を求める呼び出しも同じ境界を使う。
-    実際の月曜0時（日本時間）の境界が要る試験は`real_payg_week`のmarkerで選ぶ。
+    実際の日曜0時（日本時間）の境界が要る試験は`real_payg_week`のmarkerで選ぶ。
     """
     real = payg_budget.week_start_jst
     now = datetime.datetime.now(tz=payg_budget.JST)

@@ -21,6 +21,7 @@ from agent_toolkit._common import (
     session_release,
     state_paths,
 )
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
@@ -46,7 +47,7 @@ class RunningSession:
     label: str
     cwd: str
     worktree: pathlib.Path
-    launch_kind: str
+    launch_kind: task_documents.LaunchKind
 
     task_document: pathlib.Path | None
 
@@ -133,9 +134,9 @@ def running_sessions(worktree: pathlib.Path, *, inspection: ReadOnlyActivityInsp
         try:
             resolution = session_registry.resolve(path.stem, state_root=state_root)
         except ValueError as exc:
-            raise ValueError(unreadable_registration_message(path)) from exc
+            raise ValueError(Check.OWNER.explain(unreadable_registration_message(path))) from exc
         if resolution.state is session_registry.Resolution.UNREADABLE:
-            raise ValueError(unreadable_registration_message(path))
+            raise ValueError(Check.OWNER.explain(unreadable_registration_message(path)))
         info = resolution.resume_info
         if resolution.state is not session_registry.Resolution.RUNNING or info is None or not info.cwd:
             continue

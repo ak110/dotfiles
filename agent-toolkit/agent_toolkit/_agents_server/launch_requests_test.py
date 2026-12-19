@@ -525,6 +525,7 @@ def test_start_input_checks_carry_recorded_kind() -> None:
     def kind(check: Any, *args: Any, **kwargs: Any) -> str:
         with pytest.raises(StartInputError) as caught:
             check(*args, **kwargs)
+        assert "うっかり防止" in caught.value.reason and "自分で進めて" in caught.value.reason
         return caught.value.kind
 
     assert kind(launch_requests.validate_start_inputs, "delegate", prompt="直す", whole_contract_path="/c") == (
@@ -540,7 +541,7 @@ def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_pat
     """`orchestrate`は上限の数と待ちから外れるため、自由本文ではスーパーバイザーの起動だけに許す。pyfltr: allow-comment"""
     from agent_toolkit._atk.loop import supervisor
 
-    arguments = supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments()
+    arguments: dict[str, Any] = dict(supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments())
     mode = arguments.pop("mode")
     arguments.pop("cwd")
     # 週次枠の保護の理由はmodeの入力ではなく、どのmodeでも受け付ける。  pyfltr: allow-comment

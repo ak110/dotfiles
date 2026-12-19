@@ -23,6 +23,7 @@ import pydantic
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 REPORTS = "reports"
@@ -74,7 +75,7 @@ class VerificationEvidence(_Strict):
 
 
 class Blocker(_Strict):
-    kind: Literal["conflict", "environment", "question", "other", "context_handoff"]
+    kind: Literal["conflict", "environment", "question", "other", "context_handoff", "external_wait"]
     detail: Text
 
 
@@ -268,8 +269,18 @@ def parse_report_name(path: pathlib.Path) -> tuple[str, int, str] | None:
     return parts[0], int(parts[1]), parts[2]
 
 
+class ReportRecord(typing.TypedDict):
+    lane: str
+    repo: str
+    branch: str
+    base_branch: str
+    integration: typing.NotRequired[object]
+    worktree: typing.NotRequired[object]
+    wis: typing.NotRequired[list[str]]
+
+
 def integration_groups(
-    *directories: pathlib.Path, include: Callable[[dict[str, Any], pathlib.Path], bool] | None = None
+    *directories: pathlib.Path, include: Callable[[ReportRecord, pathlib.Path], bool] | None = None
 ) -> list[tuple[str, str, list[str]]]:
     """最新の有効な報告がマージありの統合準備であるレーンを、取り込み先と準備順でまとめる。pyfltr: allow-comment"""
     latest: dict[str, tuple[int, str, pathlib.Path]] = {}
@@ -301,7 +312,7 @@ def integration_groups(
     ]
 
 
-def _waiting_after_integration(record: dict[str, Any], report: LaneReport) -> bool:
+def _waiting_after_integration(record: ReportRecord, report: LaneReport) -> bool:
     state = record.get("integration")
     if not isinstance(state, dict) or state.get("phase") != "finalized":
         return True
@@ -318,13 +329,13 @@ def _waiting_after_integration(record: dict[str, Any], report: LaneReport) -> bo
     )
 
 
-def read_record(record_path: pathlib.Path) -> dict[str, Any]:
-    record = json.loads(record_path.read_text(encoding="utf-8"))
+def read_record(record_path: pathlib.Path) -> ReportRecord:
+    record: ReportRecord = json.loads(record_path.read_text(encoding="utf-8"))
     if not isinstance(record, dict):
-        raise ValueError(f"所有登録がJSONオブジェクトではない: {record_path}")
+        raise ValueError(Check.MISTAKE.explain(f"所有登録がJSONオブジェクトではない: {record_path}"))
     missing = [key for key in ("lane", "repo", "branch", "base_branch") if not isinstance(record.get(key), str)]
     if missing:
-        raise ValueError(f"所有登録に{'、'.join(missing)}が無い: {record_path}")
+        raise ValueError(Check.MISTAKE.explain(f"所有登録に{'、'.join(missing)}が無い: {record_path}"))
     return record
 
 
@@ -332,7 +343,7 @@ def _git(repo: str, *argv: str) -> subprocess.CompletedProcess[str]:
     return git_command.run(list(argv), repo, capture_output=True, text=True)
 
 
-def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
+def facts(record: ReportRecord, report: LaneReport) -> ReportFacts:
     tip = _git(record["repo"], "rev-parse", "--verify", "--quiet", f"refs/heads/{record['branch']}^{{commit}}")
     contained = report.integrated_head is not None and (
         _git(
@@ -352,7 +363,7 @@ def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
 
 
 def problems(
-    record: dict[str, Any], report: LaneReport, observed: ReportFacts, *, force: bool = False
+    record: ReportRecord, report: LaneReport, observed: ReportFacts, *, force: bool = False
 ) -> tuple[list[str], list[str]]:
     found: list[str] = []
     warnings: list[str] = []
@@ -635,6 +646,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "報告のJSONを書いたUTF-8ファイル。標準入力は `-`。"
             "会話の容量の区切りで後任へ引き継ぐ場合は、blockedのblocker.kindにcontext_handoffを指定する。"
+            "外部の状態や時間経過を待つ場合は、blockedのblocker.kindにexternal_waitを指定する。"
         ),
     )
     source.add_argument("--schema", action="store_true", help="報告のJSON Schemaを表示する。")
@@ -665,6 +677,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         outcome.report_failure(
             "--reasonは--forceと併せて指定する",
             next_action="バイパスする場合は--forceを付け、通常報告なら--reasonを外して再実行する",
+            check=Check.MISTAKE,
         )
         return 2
     resubmit = "誤りを直した報告を同じコマンドで出し直す。形は`atk lane report --record <所有登録> --schema`で確かめる"
@@ -687,14 +700,18 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             raw = None
         if isinstance(raw, dict) and raw.get("phase") in _PHASE_REQUIRED:
             lines.extend(required_problems(raw["phase"], raw))
-        outcome.report_failure("\n".join(("報告の形が誤り", *(f"- {line}" for line in lines))), next_action=resubmit)
+        outcome.report_failure(
+            "\n".join(("報告の形が誤り", *(f"- {line}" for line in lines))), next_action=resubmit, check=Check.MISTAKE
+        )
         return 1
     report = fill_agent_docs_total(args.record, report)
     found_problems, bypass_warnings = problems(record, report, facts(record, report), force=force)
     found = field_problems(report) + found_problems
     if found:
         outcome.report_failure(
-            "\n".join(("報告をGitの事実と照合できない", *(f"- {line}" for line in found))), next_action=resubmit
+            "\n".join(("報告をGitの事実と照合できない", *(f"- {line}" for line in found))),
+            next_action=resubmit,
+            check=Check.MISTAKE,
         )
         return 1
     # 延期WIの照合は手動統合と関係なく担当が直せるため、`--force`でも降格しない。  pyfltr: allow-comment
@@ -704,6 +721,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         outcome.report_failure(
             "\n".join((_lane_deferred.DEFERRED_PROBLEMS_REASON, *(f"- {line}" for line in deferred))),
             next_action=_lane_deferred.DEFERRED_PROBLEMS_NEXT_ACTION,
+            check=Check.MISTAKE,
         )
         return 1
     if force and report.phase == "integrated":

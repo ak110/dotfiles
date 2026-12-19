@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Set
 from functools import partial
+from typing import Literal, cast
 
 from markdown_it import MarkdownIt
 
@@ -20,17 +21,17 @@ from agent_toolkit._common.markdown_headings import (
     top_level_atx_headings,
 )
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, WARNING_PREFIX
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING, current_heading
 from agent_toolkit._common.wi_layout import normalized_wi_type
 
 _REFLECTION_HEADING = "反映内容と反映先"
 _CONDITION_HEADING = "完成条件"
-_QUOTED_HEADING = "ユーザー指摘の逐語引用"
 APPENDIX_SUBSECTIONS = {
     f"{_REFLECTION_HEADING}（追加）": _REFLECTION_HEADING,
     f"{_CONDITION_HEADING}（追加）": _CONDITION_HEADING,
-    f"{_QUOTED_HEADING}（追加）": _QUOTED_HEADING,
+    f"{QUOTATION_HEADING}（追加）": QUOTATION_HEADING,
 }
-_APPENDIX_PREFIXES = ("反映内容", "完成条件", _QUOTED_HEADING)
+_APPENDIX_PREFIXES = ("反映内容", "完成条件", QUOTATION_HEADING)
 
 
 def _appendix_bodies(text: str) -> list[tuple[str, list[str]]]:
@@ -274,6 +275,10 @@ def read_wi_originals(path: pathlib.Path, names: Set[str]) -> dict[str, tuple[pa
 
 
 _CLAUSE_HEADING = re.compile(r"条項([1-9][0-9]*)")
+type _Verdict = Literal["達成", "未達", "根拠不足"]
+type _QuoteVerdict = _Verdict | Literal["除外"]
+type _Requirement = tuple[str, _Verdict, str]
+
 _CLAUSE_VERDICT = re.compile(r"条項([1-9][0-9]*): (達成|未達|根拠不足) — 根拠: \S.*")
 
 
@@ -320,7 +325,7 @@ def validate_clause_verdicts(
     expected = clause_numbers(contract)
     if not expected:
         return
-    verdicts = [match.groups() for line in lines if (match := _CLAUSE_VERDICT.fullmatch(line))]
+    verdicts = [cast(tuple[str, _Verdict], match.groups()) for line in lines if (match := _CLAUSE_VERDICT.fullmatch(line))]
     numbers = [number for number, _ in verdicts]
     if sorted(numbers) != sorted(expected):
         raise ValueError(
@@ -601,7 +606,7 @@ def validate(
 
 def _section_passages(lines: list[str], heading: str) -> list[tuple[str, bool]]:
     return [
-        (token.content.rstrip("\n"), heading == _QUOTED_HEADING and token.info.strip() == "text")
+        (token.content.rstrip("\n"), heading == QUOTATION_HEADING and token.info.strip() == "text")
         if token.type == "fence"
         else ("\n".join(lines[token.map[0] : token.map[1]]), True)
         for token in MarkdownIt().parse("\n".join(lines))
@@ -613,14 +618,14 @@ def _appendix_quote_passages(original: str) -> list[tuple[str, bool, str]]:
     return [
         (text, parse_markdown, label)
         for _index, label, sections, _itemized in _appendix_sections(original)
-        for body in sections.get(_QUOTED_HEADING, [])
-        for text, parse_markdown in _section_passages(body, _QUOTED_HEADING)
+        for body in sections.get(QUOTATION_HEADING, [])
+        for text, parse_markdown in _section_passages(body, QUOTATION_HEADING)
     ]
 
 
 def _origin_passages(original: str, heading: str) -> list[tuple[str, bool]]:
     passages = _section_passages(last_h2_section_lines(original, heading) or [], heading)
-    if heading == _QUOTED_HEADING:
+    if heading == QUOTATION_HEADING:
         passages += [(text, parse_markdown) for text, parse_markdown, _label in _appendix_quote_passages(original)]
     return passages
 
@@ -669,7 +674,7 @@ def _legacy_quotes(original: str) -> list[str]:
 
 
 def quoted_passages(original: str) -> list[str]:
-    return _legacy_quotes(original) + [text for text, _ in _origin_passages(original, _QUOTED_HEADING)]
+    return _legacy_quotes(original) + [text for text, _ in _origin_passages(original, QUOTATION_HEADING)]
 
 
 _SENTENCE_CLOSERS = r"[」』）】”’)\]}］｝]*"
@@ -718,7 +723,7 @@ def _markdown_requirement_units(passage: str) -> list[str]:
 def origin_units(original: str) -> list[list[str]]:
     passages = [
         (text, parse_markdown)
-        for heading in (_QUOTED_HEADING, "ユーザーコメント", "回答")
+        for heading in (QUOTATION_HEADING, "ユーザーコメント", "回答")
         for text, parse_markdown in _origin_passages(original, heading)
     ]
     return [_requirement_units(text) for text in _legacy_quotes(original)] + [
@@ -735,16 +740,16 @@ def _raw_origin_units(original: str) -> list[str]:
         return []
     if parsed is not None and normalized_wi_type(metadata.get("type")) != "awi":
         return []
-    if parsed is None and sections & {"反映内容と反映先", "適用範囲", "実現性", "ユーザー指摘の逐語引用"}:
+    if parsed is None and sections & {"反映内容と反映先", "適用範囲", "実現性", QUOTATION_HEADING}:
         return []
     lines = body.split("\n")
     tokens = MarkdownIt().parse(body)
-    excluded_sections = {"処理結果", "ユーザー指摘の逐語引用", "ユーザーコメント", "回答"}
+    excluded_sections = {"処理結果", QUOTATION_HEADING, "ユーザーコメント", "回答"}
     excluded = False
     units: list[str] = []
     for index, token in enumerate(tokens):
         if token.type == "heading_open" and token.level == 0 and token.tag == "h2":
-            excluded = tokens[index + 1].content in excluded_sections
+            excluded = current_heading(tokens[index + 1].content) in excluded_sections
         if not excluded and token.type == "paragraph_open" and token.map is not None:
             start, end = token.map
             units.extend(_requirement_units("\n".join(lines[start:end])))
@@ -784,7 +789,7 @@ def rejected_wis(result: str) -> set[str]:
     verdicts: dict[str, list[bool]] = {}
     for line in result.splitlines():
         if match := re.fullmatch(r"(\S+) 完成条件[^\s:]+: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
-            name, verdict, evidence = match.groups()
+            name, verdict, evidence = cast(tuple[str, _Verdict, str], match.groups())
             verdicts.setdefault(name, []).append(verdict == "未達" and bool(_REJECT_EVIDENCE.match(evidence)))
     return {name for name, flags in verdicts.items() if all(flags)}
 
@@ -803,9 +808,9 @@ def pending_separator_hint(verdict: str, evidence: str) -> str:
 def _validate_passage(
     label: str,
     units: list[str],
-    matching: list[tuple[str, str]],
+    matching: list[tuple[_QuoteVerdict, str]],
     exclusions: dict[int, list[str]],
-    requirements: Mapping[str, tuple[str, str, str]],
+    requirements: Mapping[str, _Requirement],
     *,
     matched_deferred: set[str] | None,
 ) -> list[str]:
@@ -861,8 +866,8 @@ def validate_origin_verdicts(
     pending_observation: bool = False,
     corrected_raw: Mapping[str, Set[str]] | None = None,
 ) -> None:
-    quotes: dict[str, dict[int, list[tuple[str, str]]]] = {}
-    requirements: dict[str, dict[str, tuple[str, str, str]]] = {}
+    quotes: dict[str, dict[int, list[tuple[_QuoteVerdict, str]]]] = {}
+    requirements: dict[str, dict[str, _Requirement]] = {}
     exclusions: dict[str, dict[int, dict[int, list[str]]]] = {}
     whole_blocks: dict[str, dict[int, list[str]]] = {}
     rejected = rejected_wis(result)
@@ -872,7 +877,7 @@ def validate_origin_verdicts(
         if match := re.fullmatch(
             r"(\S+) 引用照合([1-9][0-9]*)(?:-([1-9][0-9]*))?: (達成|未達|根拠不足|除外) — 根拠: (\S.*)", line
         ):
-            name, first, last, verdict, evidence = match.groups()
+            name, first, last, verdict, evidence = cast(tuple[str, str, str | None, _QuoteVerdict, str], match.groups())
             if last is not None and (verdict != "除外" or int(last) <= int(first)):
                 errors.append(f"{name} 引用照合{first}-{last}: 範囲は同じ理由で除外する連続した引用にだけ使う")
                 continue
@@ -902,7 +907,7 @@ def validate_origin_verdicts(
                 for number in range(int(unit), int(unit_last or unit) + 1):
                     exclusions.setdefault(name, {}).setdefault(index, {}).setdefault(number, []).append(evidence)
         if match := re.fullmatch(r"(\S+) 原文要求([1-9][0-9]*)「(.+)」: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
-            name, index, quote, verdict, evidence = match.groups()
+            name, index, quote, verdict, evidence = cast(tuple[str, str, str, _Verdict, str], match.groups())
             rows = requirements.setdefault(name, {})
             accepted = verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence))
             if name in originals and (index in rows or (not accepted and index not in corrected_raw.get(name, ()))):

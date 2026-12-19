@@ -30,6 +30,7 @@ from agent_toolkit._agents_server.codex_protocol import (
     _client_pid,
 )
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
+from agent_toolkit._agents_server.delivery_records import before_send_error
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd, validate_model_effort, validate_prompt
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
@@ -433,7 +434,11 @@ class CodexStartMixin:
         if limit := connection_limit.current():
             kind = codex_connection.recorded_explicit_kind(model_provider, subscription_provider)
             limit.require_match("codex", kind)
-        client = await self._acquire_owned_client(session_id, launch_kind, handoff_prompt)
+        try:
+            client = await self._acquire_owned_client(session_id, launch_kind, handoff_prompt)
+        except Exception as exc:
+            prompt.before_send_error = before_send_error("acquire_client", exc)
+            raise
         session = SessionState(
             session_id=session_id,
             cwd=cwd,
@@ -480,6 +485,8 @@ class CodexStartMixin:
                 await self._mark_turn_start_ambiguous(session, exc, client)
             else:
                 prompt.record_delivery("reply_failed")
+                if not session.codex_start_requested:
+                    prompt.before_send_error = before_send_error("thread/resume", exc)
                 await self._mark_failed(session, exc, followup=True)
         await session.drain_registration()
         return session

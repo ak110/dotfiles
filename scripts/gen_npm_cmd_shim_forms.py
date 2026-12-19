@@ -24,6 +24,7 @@ import tempfile
 from pathlib import Path
 
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.rejection import Check
 
 _OUTPUT = Path(__file__).resolve().parent.parent / "pytools" / "_internal" / "npm_cmd_shim_forms.json"
 _FIRST_VERSION = (2, 0, 2)
@@ -109,7 +110,7 @@ def _generate(node: str, runner: Path, module: Path, work: Path, program: str, t
 def _split(content: str, target: str) -> tuple[str, list[str]]:
     found = [separator for separator in ("/", "\\") if target.replace("/", separator) in content]
     if len(found) != 1:
-        raise ValueError(f"実体のパスの表記を1つに決められない: {found}")
+        raise ValueError(Check.MISTAKE.explain(f"実体のパスの表記を1つに決められない: {found}"))
     separator = found[0]
     parts = content.split(target.replace("/", separator))
     return separator, parts
@@ -125,11 +126,17 @@ def _forms(node: str, runner: Path, modules: Path, work: Path, versions: list[st
                 for index, target in enumerate(_TARGETS)
             ]
             if outputs[0].keys() != outputs[1].keys():
-                raise ValueError(f"cmd-shim {version}（{program}）: 生成した拡張子が実体のパスで変わった")
+                raise ValueError(
+                    Check.MISTAKE.explain(f"cmd-shim {version}（{program}）: 生成した拡張子が実体のパスで変わった")
+                )
             for suffix, content in outputs[0].items():
                 separator, parts = _split(content, _TARGETS[0])
                 if _TARGETS[1].replace("/", separator).join(parts) != outputs[1][suffix]:
-                    raise ValueError(f"cmd-shim {version}（{program}）の`cli{suffix}`: 別の実体のパスで生成物を再現できない")
+                    raise ValueError(
+                        Check.MISTAKE.explain(
+                            f"cmd-shim {version}（{program}）の`cli{suffix}`: 別の実体のパスで生成物を再現できない"
+                        )
+                    )
                 members = forms.setdefault((suffix, separator, tuple(parts)), {"versions": [], "programs": []})
                 members["versions"].append(version)
                 if program not in members["programs"]:

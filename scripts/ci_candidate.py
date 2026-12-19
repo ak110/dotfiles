@@ -6,6 +6,7 @@ import sys
 
 import verification_records
 from agent_toolkit import wait_ci
+from agent_toolkit._atk import wait_ci_records
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
@@ -147,7 +148,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     if not remote:
         if (url := _succeeded(repository, branch, candidate)) is not None:
             print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
-            verification_records.record_impact_success(pathlib.Path.cwd(), candidate, source="ci-candidate")
+            verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
             return 0
         baseline.parent.mkdir(parents=True, exist_ok=True)
         baseline.unlink(missing_ok=True)
@@ -158,14 +159,18 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
         print(f"ci-candidate: 候補 {candidate} を {branch} へpushした。CI全体を待つ。", flush=True)
     wait = ["--baseline", str(baseline)] if baseline.is_file() else ["--wait-sha", candidate, *target]
     common = ["--timeout", str(timeout), "--poll-interval", "30", "--registration-grace", "180"]
-    code = wait_ci.main([*wait, *common])
+    with wait_ci_records.EARLY_FAILURE_GUIDANCE.set(
+        f"残りのjobは同じ候補を再pushせず、`gh run list --commit {candidate}`で既存のrunを特定し、"
+        "`gh run view <run-id>`で確認する"
+    ):
+        code = wait_ci.main([*wait, *common])
     if code == wait_ci.EXIT_TIMEOUT:
         print(f"ci-candidate: CIは実行中。{branch} を残したので、同じ引数で再実行すると同じrunの待機を再開する。")
         return code
     _delete(branch, baseline, candidate)
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
-        verification_records.record_impact_success(pathlib.Path.cwd(), candidate, source="ci-candidate")
+        verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
     else:
         print(f"ci-candidate: 候補 {candidate} はCIに成功しなかった（終了{code}）。失敗を直したcommitで再実行する。")
     return code

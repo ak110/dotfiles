@@ -9,13 +9,16 @@ import pathlib
 import re
 import uuid
 from collections.abc import Iterable, Mapping
-from typing import Any, Literal, NotRequired, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
 from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._common import claude_quota_guard, quota_failure, service_load
+
+if TYPE_CHECKING:
+    from agent_toolkit._atk.loop import launches
 
 KEPT_HEADING = "## 有効なユーザーの指示"
 """続けて守る指示（`tell --keep`）をスーパーバイザーが書く契約の節。オーケストレーターは書き換えない。  pyfltr: allow-comment"""
@@ -29,7 +32,7 @@ _RELEASE_RETRY_SECONDS = 60.0
 
 @dataclasses.dataclass(frozen=True)
 class Launch:
-    state: str
+    state: launches.State
     session_id: str | None = None
     detail: str = ""
     failure: Mapping[str, Any] | None = None
@@ -229,6 +232,7 @@ class CommandResult:
     text: str = ""
     urgent: bool = False
     merge_wait: MergeWaitObservation | None = None
+    queue_counts: dict[str, int | None] | None = None
 
 
 class CommandState(enum.Enum):
@@ -261,10 +265,34 @@ def wake_result(delivery: str | None) -> WakeResult:
     return WakeResult.UNCONFIRMED
 
 
+class _StartArguments(TypedDict):
+    cwd: str
+    whole_contract_path: str
+    label: str
+    claude_quota_override: str
+    payg_only_engines: NotRequired[list[str]]
+
+
+class OrchestratorArguments(_StartArguments):
+    mode: Literal["delegate"]
+    model_type: Literal["orchestrate"]
+    prompt: str
+    excluded_engines: NotRequired[list[str]]
+
+
+class AuditArguments(_StartArguments):
+    mode: Literal["task"]
+    subagent_md_path: str
+    extra_params: dict[str, str]
+
+
+type LaunchArguments = OrchestratorArguments | AuditArguments
+
+
 class Operations(Protocol):
     """スーパーバイザーが外部（agents_server）へ行う操作。試験では偽物に差し替える。  pyfltr: allow-comment"""
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> Launch: ...
+    def start(self, key: str, arguments: LaunchArguments) -> Launch: ...
     def stop(self, session_id: str) -> None: ...
     def info(self, session_id: str) -> SessionInfo: ...
     def send(self, session_id: str, text: str) -> str | None: ...
@@ -322,6 +350,13 @@ FAILURE_NOTICE_SECONDS = 1800
 """監査役の起動照会かオーケストレーターへの送信が同じ理由でこの時間失敗し続けたら、1回通知する。  pyfltr: allow-comment
 
 送信の交代（`SEND_FAILURE_LIMIT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
+"""
+LATE_LAUNCH_SECONDS = 3600
+"""見限った起動を点検のたびに照会する時間。  pyfltr: allow-comment"""
+LATE_LAUNCH_INTERVAL_SECONDS = 600
+"""`LATE_LAUNCH_SECONDS`を過ぎた起動を、古く照会した順に1件ずつ照会する間隔。  pyfltr: allow-comment
+
+1件ずつにするのは、見限った起動が増え続けても、時間あたりの照会の数を一定に保つためである。
 """
 LAUNCH_TIMEOUT_SECONDS = 600
 """起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
@@ -385,6 +420,71 @@ AUDIT_NOTHING = "オーケストレーターへの伝言: なし"
 """監査役の返却がこの行を持てば、それだけではオーケストレーターを起こさず、次の起こしに添える。  pyfltr: allow-comment"""
 
 
+class PendingItem(TypedDict, total=False):
+    id: Required[str]
+    queued_at: float
+    unconfirmed_predecessor: str
+    lost: int
+    session: str | None
+    status: str | None
+    notice: bool
+    body: str | None
+    next_action: str
+    diagnostic: dict[str, Any]
+    notices: str
+    repeat: bool
+    unsaved_improvements: int
+    uwi_answered: str
+    target_repo: str
+    text: str
+    note: str
+    said_at: float
+    until: str | None
+    replaces: str | None
+    release: str
+    keep: bool
+    audit: str
+    quiet: bool
+    periodic: str
+    urgent: bool
+    merge_wait: bool
+    queue_counts: dict[str, int | None]
+    previous: dict[str, int | None] | None
+    last_throughput: dict[str, int] | None
+
+
+class KeptInstruction(TypedDict):
+    id: str
+    text: str
+    at: float
+    said_at: NotRequired[float]
+    until: NotRequired[str]
+
+
+class FailureDisplay(TypedDict):
+    stale_after: float
+    label: str
+    show_reason: bool
+    hint: str
+    auth: NotRequired[dict[str, Any]]
+
+
+class _FailureUpdate(TypedDict, total=False):
+    update: dict[str, str]
+
+
+class FailureStreak(FailureDisplay, _FailureUpdate):
+    reason: str
+    since: float
+    notified: bool
+    last: NotRequired[float]
+    logged: NotRequired[bool]
+    distribution_checked: NotRequired[bool]
+    proposal: NotRequired[str]
+    title: NotRequired[str]
+    uwi: NotRequired[str]
+
+
 @dataclasses.dataclass
 class State:
     """スーパーバイザーの永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
@@ -398,11 +498,17 @@ class State:
     generation: int = 0
     launch_attempt: int = 0
     launch_since: float | None = None
-    abandoned: list[str] = dataclasses.field(default_factory=list)
+    abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
+    """成否が確定しないまま見限ったオーケストレーターの起動の鍵と、見限った時刻。  pyfltr: allow-comment"""
+    abandoned_checked: float = 0.0
     distribution: str = ""
     ingested: int = 0
-    pending: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    pending: list[PendingItem] = dataclasses.field(default_factory=list)
     last_wake_at: float = 0.0
+    last_decision_at: float | None = None
+    last_periodic_at: float | None = None
+    delivered_queue: dict[str, dict[str, int | None]] = dataclasses.field(default_factory=dict)
+    last_throughput: dict[str, int] | None = None
     token_notice: bool = False
     orchestrators: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     pending_handoff: dict[str, str] | None = None
@@ -431,6 +537,10 @@ class State:
     """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""
     distribution_first_at: float | None = None
     distribution_changed_at: float | None = None
+    budget_wait: dict[str, Any] | None = None
+    """Claudeの週予算で待つ区間の提案ID・期限・金額・保存済みの承認依頼。  pyfltr: allow-comment"""
+    budget_check_at: float = 0
+    usage_wait_claude: bool = False
     usage_limit_until: float | None = None
     """オーケストレーターが解除を待つ上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
     rejected_engines: dict[str, float] = dataclasses.field(default_factory=dict)
@@ -498,18 +608,18 @@ class State:
     orchestrators_pruned_until: float | None = None
     """`orchestrators`を刈り込んだ境界。残る最古の世代の起動時刻で、これより前の世代は記録に無い。  pyfltr: allow-comment"""
     messages_done: list[str] = dataclasses.field(default_factory=list)
-    """共有の受付で印の判定が済んだ伝言のファイル名（拡張子なし）。自分が取った伝言は項目にコピー済みである。
+    """共有の受付で判定が済んだ伝言の鍵（`message_box.View.judge`が作る）。自分が届ける伝言は項目にコピー済みである。
 
     印が保持期間より古くなったら刈り込む。  pyfltr: allow-comment
     """
-    kept: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    kept: list[KeptInstruction] = dataclasses.field(default_factory=list)
     """届けた続けて守る指示（`tell --keep`）。  pyfltr: allow-comment
 
     取り消しか置き換えが届くまで契約の節に書き、全ての後任へ渡す。
     """
     recovered_failures: dict[str, str | None] = dataclasses.field(default_factory=dict)
     """復旧した操作のUWI。保存の応答を失った場合は提案IDから名前を復元する。  pyfltr: allow-comment"""
-    failure_streaks: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    failure_streaks: dict[str, FailureStreak] = dataclasses.field(default_factory=dict)
     """操作（`launch`、`launch_query`、`info`、`stops`、`audit_query`、`send`、`step`）ごとに、同じ理由で失敗し続けている理由・最初と最後の時刻・知らせたか。
 
     成功したら消し、最後の失敗から時間が過ぎた記録は止んだとみなす（`supervisor_streaks.alive`）。
@@ -559,6 +669,9 @@ def load(directory: pathlib.Path) -> State:
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}
     state = State(**{key: value for key, value in raw.items() if key in fields})
+    if isinstance(raw.get("abandoned"), list):
+        # 時刻を持たない以前の形式。見限ってから長く過ぎた鍵として扱う。  # pyfltr: allow-comment
+        state.abandoned = dict.fromkeys(raw["abandoned"], 0.0)
     legacy_unconfirmed = raw.get("wake_unconfirmed") or state.send_failed_since is not None
     if "wake_attempts" not in raw and legacy_unconfirmed and state.orchestrator:
         state.wake_release_required = True

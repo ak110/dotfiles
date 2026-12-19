@@ -12,6 +12,8 @@ from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
+from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
@@ -517,7 +519,8 @@ def test_agent_environment_rejects_malformed_user_comment_structure(
         "本文\n",
         "本文\n\n## ユーザーコメント\n\n1\n\n## ユーザーコメント\n\n2\n",
     )
-    failure, next_action = capsys.readouterr().err.splitlines()
+    failure, guidance, next_action = capsys.readouterr().err.splitlines()
+    assert guidance == Check.AUTHORITY
     assert failure == _USER_COMMENT_ERROR
 
     assert next_action.startswith("次の操作: ")
@@ -559,3 +562,21 @@ def test_append_rejects_leading_heading_of_existing_section(
         err = capsys.readouterr().err
         assert "「## 完成条件」は本文の既存の節と同じ" in err
         assert "## 追記:" in err and "--body-file" in err
+
+
+@pytest.mark.parametrize("saved", [QUOTATION_HEADING, FORMER_QUOTATION_HEADING])
+@pytest.mark.parametrize("appended", [QUOTATION_HEADING, FORMER_QUOTATION_HEADING])
+def test_append_treats_both_quotation_headings_as_the_same_section(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], saved: str, appended: str
+) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "fb.md", body=f"# 題名\n\n## {saved}\n\n> 元の発言")
+    original = path.read_bytes()
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(_edit_body_args(tmp_path, "fb.md", f"## {appended}\n\n> 追記した発言", append=True), home=tmp_path)
+
+    assert exc_info.value.code == 1
+    assert path.read_bytes() == original
+    assert "本文の既存の節と同じ" in capsys.readouterr().err

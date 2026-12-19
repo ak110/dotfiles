@@ -4,6 +4,7 @@ import re
 import stat
 
 from agent_toolkit._common import send_misdetection
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.send_to_user import from_repl
 lazy from agent_toolkit._atk import managed_temp
 
@@ -12,11 +13,11 @@ _BODY_REFERENCE = re.compile(r"rejected-send-to-user-[0-9a-z_-]{8}", re.ASCII)
 
 def load_body_reference(session_id: str, reference: object) -> str:
     if not session_id or not isinstance(reference, str) or not _BODY_REFERENCE.fullmatch(reference):
-        raise ValueError("body_refにはこの会話に保存された本文の参照を指定する")
+        raise ValueError(Check.OWNER.explain("body_refにはこの会話に保存された本文の参照を指定する"))
     try:
         root = managed_temp.find_session_temp(session_id)
         if root is None:
-            raise ValueError("この会話の保存領域を確認できない")
+            raise ValueError(Check.OWNER.explain("この会話の保存領域を確認できない"))
         path = managed_temp.contained_target(root / reference / "message.md")
         expected = path.lstat()
         if (
@@ -24,11 +25,11 @@ def load_body_reference(session_id: str, reference: object) -> str:
             or expected.st_nlink != 1
             or (os.name == "posix" and expected.st_uid != os.geteuid())
         ):
-            raise ValueError("本文の所有者か通常ファイルであることを確認できない")
+            raise ValueError(Check.OWNER.explain("本文の所有者か通常ファイルであることを確認できない"))
         with path.open("rb") as stream:
             opened = os.fstat(stream.fileno())
             if (opened.st_dev, opened.st_ino) != (expected.st_dev, expected.st_ino):
-                raise ValueError("保存本文が解決中に変わった")
+                raise ValueError(Check.OWNER.explain("保存本文が解決中に変わった"))
             return stream.read().decode("utf-8")
     except (OSError, UnicodeError, managed_temp.ManagedTempError) as error:
         raise ValueError("この会話に属する保存本文を読めない") from error

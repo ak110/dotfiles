@@ -190,7 +190,9 @@ async def test_stopped_supervisor_and_rejected_requests_do_not_launch(
     empty = await running.post("/api/process-loop/intervene", json={"path": str(first), "text": "  "})
 
     assert listing == {"running": False, "host": None, "targets": [], "error": None}
+    moved = await running.post("/api/process-loop/intervene", json={"path": str(first), "text": "止めて", "place": "gone"})
     assert [r.status_code for r in (not_running, cross_site, form, extra, empty)] == [409, 403, 400, 400, 409]
+    assert moved.status_code == 409, "表示していた場所が止まったら、別の場所で起動しない"
     assert launches.started == []
 
 

@@ -5,10 +5,10 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import cli, intake_status, runner, service, state_file
 from agent_toolkit._atk.serve import process_loop_status, wi_operations
 from agent_toolkit._atk.wi import cli as wi_cli
-from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
 
 _PREFIX = "改善点の受付: "
@@ -23,7 +23,6 @@ def intake_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(state_file, "is_running", lambda _path: True)
     monkeypatch.setattr(state_file, "read_heartbeat", lambda _path: {"pid": 1})
     monkeypatch.setattr(state_file, "read", lambda _path: {})
-    monkeypatch.setattr(lease, "host_name", lambda: "合成ホスト")
     monkeypatch.setattr(service, "status_line", lambda: None)
     monkeypatch.setattr(cli, "claude_guard_line", lambda _now: "合成の保護表示")
     monkeypatch.setattr(cli, "print_throughput", lambda _notes, _now: None)
@@ -41,7 +40,7 @@ def _status_intake_line(capsys: pytest.CaptureFixture[str], directory: pathlib.P
         directory.mkdir()
         path.write_text(text, encoding="utf-8")
         mtime = path.stat().st_mtime_ns
-    result = wi_cli._process_loop_status(argparse.Namespace(json=False), directory.parent)
+    result = wi_cli._process_loop_status(argparse.Namespace(json=False, local=True), directory.parent)
     assert result == 0
     out = capsys.readouterr().out
     if text is None:
@@ -211,13 +210,16 @@ def test_process_loop_status_json_does_not_read_the_intake(
     def unexpected_state_path() -> pathlib.Path:
         pytest.fail("従来の--jsonで受付の保存場所を参照した")
 
-    projected = {"ready": 7}
+    monkeypatch.setattr(place, "current", lambda: place.Place("circe", "eco", "Linux"))
     monkeypatch.setattr(state_paths, "state_dir", unexpected_state_path)
     monkeypatch.setattr(wi_operations, "Operations", lambda _notes: object())
-    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: projected)
-    args = argparse.Namespace(json=True, at=1796562000, previous=None)
+    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: {"ready": 7})
+    args = argparse.Namespace(json=True, at=1796562000, previous=None, local=True)
     assert wi_cli._process_loop_status(args, intake_directory.parent) == 0
-    assert json.loads(capsys.readouterr().out) == projected
+    assert json.loads(capsys.readouterr().out) == {
+        "ready": 7,
+        "places": [{"place": "eco@circe", "local": True, "state": "running"}],
+    }
     assert not intake_directory.exists()
 
 

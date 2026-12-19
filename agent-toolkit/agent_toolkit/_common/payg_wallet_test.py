@@ -11,8 +11,8 @@ from agent_toolkit._common import payg_wallet as wallet
 from agent_toolkit._common import usage_allocation, usage_permissions
 
 _USD = 1_000_000
-_WEEK = datetime.date(2026, 12, 7)
-_START = datetime.datetime(2026, 12, 13, 14, 59, tzinfo=datetime.UTC)
+_WEEK = datetime.date(2026, 12, 6)
+_START = datetime.datetime(2026, 12, 12, 14, 59, tzinfo=datetime.UTC)
 _WALLET = wallet.Wallet(environment="personal", engine="codex", account="shared")
 _TOPOLOGY = wallet.Topology(wallet=_WALLET, generation=1, members=("b", "a"))
 
@@ -314,3 +314,33 @@ def test_review_expiry_replay_and_unrelated_wallet(tmp_path: Path) -> None:
     assert isinstance(reused, wallet.SharedDecision) and reused.basis == "facts"
     demo.now += datetime.timedelta(seconds=60)
     assert leader.review(_TOPOLOGY, first, basis="facts") is True
+
+
+@pytest.mark.parametrize("day", range(7))
+@pytest.mark.parametrize("phase", ["finished", "running", "reserved"])
+def test_legacy_receipt_reconciliation_bounds(tmp_path: Path, day: int, phase: str) -> None:
+    demo = _TwoHosts(tmp_path)
+    demo.now = datetime.datetime(2026, 12, 5, 15, tzinfo=datetime.UTC) + datetime.timedelta(days=day)
+    ledger = _start(demo)
+    monday = _WEEK - datetime.timedelta(days=6)
+    receipt = wallet.Receipt(topology=demo.topology, request=_request("b", "legacy", 10), week=monday)
+    with ledger._write() as db:
+        wallet._save_entry(db, wallet._key(_WALLET), wallet._Entry(receipt=receipt))
+    if phase != "reserved":
+        old = wallet.Report.model_validate({"phase": phase, "charges": _done(8, week=monday).charges})
+        assert ledger.report(demo.topology, receipt, old)
+        assert ledger.totals(demo.topology, _WEEK) == (8 * _USD, 0 if phase == "finished" else 2 * _USD)
+        assert ledger.totals(demo.topology, _WEEK + datetime.timedelta(days=7))[0] == 0
+        assert not ledger.report(demo.topology, receipt, _done(7))
+    else:
+        assert ledger.totals(demo.topology, _WEEK) == (0, 10 * _USD)
+    split = wallet.Report(
+        phase="finished",
+        charges=(*_done(5, week=_WEEK - datetime.timedelta(days=7)).charges, *_done(3).charges),
+    )
+    assert ledger.report(demo.topology, receipt, split)
+    assert ledger.report(demo.topology, receipt, split)
+    assert not ledger.report(demo.topology, receipt, _done(8, week=monday))
+    assert ledger.totals(demo.topology, _WEEK) == (3 * _USD, 0)
+    assert demo.reserve(_request("a", "over", 18)) is None
+    assert demo.reserve(_request("a", "fits", 17)) is not None

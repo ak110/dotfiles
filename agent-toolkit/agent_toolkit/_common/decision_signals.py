@@ -10,7 +10,7 @@ NFKC正規化・空白の除去・`casefold`の後の一致で同じ対象とみ
   登録後のユーザーの発話にある逐語のいずれかで、どれも登録より後のものだけを数える。
   同じ対象を登録し直すと（訂正・対象変更）、それまでの回答は数えない。
 - 確定した事実（`fact`）: 判断対象と、調査で得た値と出所の対応。
-  同じ対象を認可以外の区分で尋ねる問いを、送信の前に止める根拠になる。ユーザーの認可は事実で代用しない。
+  同じ対象を認可と方針の認識合わせ以外の区分で尋ねる問いを、送信の前に止める根拠になる。ユーザーの認可と意向は事実で代用しない。
 
 登録のない編集・質問と、Bashなどファイル編集ツール以外による書き込みは判定しない（未判定）。
 回答の内容が問いに答えているかの意味は判定しない。
@@ -31,8 +31,8 @@ from agent_toolkit._common.session_state import read_state, update_state
 
 STATE_KEY = "decision_signals"
 CONFIRMATION_PREFIX = "確認区分:"
-CONFIRMATION_CATEGORIES = frozenset({"目的", "要件", "選好", "認可", "ユーザー固有の値"})
-AUTHORIZATION_CATEGORY = "認可"
+USER_DECISIONS = frozenset({"認可", "方針の認識合わせ"})
+CONFIRMATION_CATEGORIES = USER_DECISIONS | {"目的", "要件", "選好", "ユーザー固有の値"}
 
 _SPACES = re.compile(r"\s+")
 

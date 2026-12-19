@@ -78,7 +78,7 @@ def test_web_and_cli_agree_on_readiness_from_one_index(
     mark_changed = operations.track_index_changes()
     filters = {"type": "awi", "status": "inbox", "target_repo": repo, "target_branch": "develop"}
 
-    def web_rows() -> dict[str, dict[str, object]]:
+    def web_rows() -> dict[str, wi_operations.ListEntry]:
         with monkeypatch.context() as context:
             context.setattr(subprocess, "run", _unexpected_subprocess)
             context.setattr(listing.background_sync, "prepare_read", _unexpected_subprocess)
@@ -86,7 +86,7 @@ def test_web_and_cli_agree_on_readiness_from_one_index(
         assert not warnings
         return {str(row["filename"]): row for row in rows}
 
-    def compare(rows: dict[str, dict[str, object]]) -> None:
+    def compare(rows: dict[str, wi_operations.ListEntry]) -> None:
         with pytest.raises(SystemExit) as result:
             atk.main(
                 [
@@ -264,7 +264,7 @@ def test_web_add_preserves_legacy_proposal_deduplication(tmp_path: pathlib.Path)
 
 _APPENDED_LAYOUT = (
     "# 題名\n\n## 反映内容と反映先\n\n変更\n\n## 完成条件\n\n- 条件\n\n"
-    "## 処理結果\n\n- 経過\n\n## 原因分析\n\n- 原因: 実装誤り\n\n### ユーザー指摘の逐語引用\n\n> {{原文}}\n"
+    "## 処理結果\n\n- 経過\n\n## 原因分析\n\n- 原因: 実装誤り\n\n### ユーザー発言の逐語引用\n\n> {{原文}}\n"
 )
 
 

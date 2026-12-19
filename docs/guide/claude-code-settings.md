@@ -1,6 +1,7 @@
 # Claude CodeとVSCodeの設定
 
-Claude Code・VSCode側の推奨設定（`settings.json`・Code Mode・プラグイン・Mods）と、`atk config`による設定管理・端末間共有の仕組みをまとめる。
+設定画面の分類から説明を探すときは[対応表](index.md#設定画面から探す)を使う。
+端末・共有・一時指定の違いは[atk config](#atk-config)、Claude Code本体やVSCodeの設定は下記へ進む。
 
 ## Claude Codeの推奨設定
 
@@ -124,8 +125,8 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
 
 | 保存先 | 対象の設定 |
 | --- | --- |
-| 共有（private-notesの`atk-config.json`） | 執筆モデル（`write_models`）、アカウント別設定、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
-| 端末ごと（`config.json`） | 執筆以外の工程別モデルの上書き、待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`）、`codex_payg_provider`、従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
+| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程。エージェントによる変更には該当工程の指示が必要）、アカウント別設定、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
+| 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`）、`codex_payg_provider`、従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
 
 - 従量課金の週予算変更: ブラウザーでは`atk serve`の「設定」→「利用枠」から端末行へ米ドルで入力して保存する（一時指定が有効な間は一時指定が優先。資格情報と課金設定は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
 - 別端末でのリポジトリ関連付け: 共有済みのリポジトリはcloneを1コマンドで関連付けられる（`origin`が異なる場合は関連付けない。新規端末で巡回するときは`--process-loop`を追加）
@@ -139,6 +140,31 @@ atk config repos set github.com/example/project --path ~/project
 - ローカル専用登録と自動移行: `path`のない登録は「この端末には未登録」、`origin`のない登録は「この端末だけ」と表示される。
   旧形式の端末`config.json`に残る共通値は、次の`atk`実行時に自動で共有設定へ移行する（共有側と競合時は共有側を優先し、不採用の端末値は警告と設定画面に表示。共有側で削除済みの登録は端末からも削除）
 - 優先順位: 環境変数と一時指定は保存値より優先する
+
+### 公開前に非公開の語を確かめる
+
+設定画面で `private_terms` を検索し、公開したくない語をJSONの文字列配列で保存する。
+CLIの例は `atk config set private_terms '["架空の語","Qz"]'`。
+実際の語をシェル履歴に残したくない場合は画面を使う。
+一覧はprivate-notesで共有し、環境変数では上書きせず保存値だけを使う。
+空の配列に戻すと照合しない。
+
+dotfilesのpre-pushとエージェントのgh投稿前に、大文字と小文字を区別せず部分一致で調べる。
+検出したら、表示された場所を直して再実行する。
+非公開と確認できた宛先は除く。
+一覧が空か読めなければ未照合と表示し、送信を妨げない。
+既存のフックは自動で置き換わらない。
+dotfilesのpre-pushで `scripts/check_plugin_version.py --pre-push "$@"` のようにリモート名と送信先URLを渡しているか確認する。
+引数がなければ語を照合しない。
+手元のpre-pushは他のリポジトリへ自動では入らない。
+
+dotfilesを登録した環境でprocess-loopが定期照合するのは、dotfiles、pyfltr、pytilpack、GLATasks、lc、gv、.githubの公開投稿である。
+Issue・PR・Releaseの題名と本文、IssueとPRのコメント、PRのレビュー本文とレビューコメントを調べる。
+該当する投稿の場所は各リポジトリ宛ての報告UWIで知らせる。
+本文や編集履歴は自動で変更しない。
+変数や標準入力などから送った内容や、ブラウザーからの投稿は次の照合まで公開されることがある。
+巡回停止中は確認できない。
+他者のリポジトリは投稿前だけが対象で、画像や添付の中は調べない。
 
 ### 未知の設定キーと重複保存の扱い
 

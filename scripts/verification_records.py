@@ -1,8 +1,7 @@
-"""範囲試験と実行レビュー前静的検査の成功記録を、同じリポジトリの全作業ツリーで共有して読み書きする。  pyfltr: allow-comment"""
+"""候補のCIと実行レビュー前静的検査の成功記録を、同じリポジトリの全作業ツリーで共有して読み書きする。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import json
 import os
@@ -12,6 +11,8 @@ import sys
 import tempfile
 import time
 from typing import Any
+
+from check_rejection import Check
 
 _RECORDS_DIR = "dotfiles-verification-records"
 _IMPACT_FILE = "impact.json"
@@ -73,21 +74,21 @@ def _write_records(path: pathlib.Path, records: list[dict[str, Any]], *, now: fl
         raise
 
 
-def record_impact_success(repo_root: pathlib.Path, head: str, *, source: str, now: float | None = None) -> pathlib.Path | None:
-    """候補HEADに対する範囲試験（または終了3時の全件・候補CI）の成功を記録する。  pyfltr: allow-comment"""
+def record_impact_success(repo_root: pathlib.Path, head: str, *, now: float | None = None) -> pathlib.Path | None:
+    """候補HEADのCI全体の成功を記録する。  pyfltr: allow-comment"""
     directory = records_dir(repo_root)
     if directory is None:
         return None
     path = directory / _IMPACT_FILE
     timestamp = time.time() if now is None else now
-    records = [item for item in _read_records(path) if not (item.get("head") == head and item.get("source") == source)]
-    records.append({"head": head, "source": source, "recorded_at": timestamp})
+    records = [item for item in _read_records(path) if item.get("head") != head]
+    records.append({"head": head, "recorded_at": timestamp})
     _write_records(path, records, now=timestamp)
     return path
 
 
 def has_impact_success(repo_root: pathlib.Path, head: str) -> bool:
-    """候補HEADに対する範囲試験（または終了3時の全件・候補CI）の成功記録があるか返す。  pyfltr: allow-comment"""
+    """候補HEADのCI全体の成功記録があるか返す。  pyfltr: allow-comment"""
     directory = records_dir(repo_root)
     if directory is None:
         return False
@@ -119,28 +120,6 @@ def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str
         if item.get("head") == head and isinstance(base := item.get("base"), str) and base and base not in seen:
             seen.append(base)
     return seen
-
-
-def has_tracked_diff(repo_root: pathlib.Path) -> bool:
-    """追跡ファイルに未commitの差分（作業ツリーまたはステージ済み）があるか返す。  pyfltr: allow-comment"""
-    for args in (("diff", "--quiet", "--"), ("diff", "--quiet", "--cached", "HEAD", "--")):
-        if _git(repo_root, *args).returncode == 1:
-            return True
-    return False
-
-
-def worktree_snapshot(repo_root: pathlib.Path) -> tuple[str, str] | None:
-    """Git作業ツリーであれば`(HEAD完全OID, git status --porcelain出力)`を返す。リポジトリ外ならNone。  pyfltr: allow-comment"""
-    head_proc = _git(repo_root, "rev-parse", "--verify", "HEAD")
-    if head_proc.returncode != 0:
-        return None
-    head = head_proc.stdout.strip()
-    if not head:
-        return None
-    status_proc = _git(repo_root, "status", "--porcelain=v1")
-    if status_proc.returncode != 0:
-        return None
-    return head, status_proc.stdout
 
 
 def requires_impact_record(relative_paths: list[str]) -> bool:
@@ -215,7 +194,7 @@ def _has_inherited_impact_success(repo_root: pathlib.Path, head: str, base_commi
 
 
 def head_without_impact_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
-    """範囲試験が要る変更なのに成功記録の無い候補HEADを返す。記録が要らないか、あればNone。  pyfltr: allow-comment"""
+    """候補のCIが要る変更なのに成功記録の無い候補HEADを返す。記録が要らないか、あればNone。  pyfltr: allow-comment"""
     diff_proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_commit, "HEAD", "--")
     if diff_proc.returncode != 0:
         return None
@@ -234,18 +213,17 @@ def head_without_impact_record(repo_root: pathlib.Path, base_commit: str) -> str
 
 
 def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -> int:
-    """統合時検証でPythonファイル・役割文書変更に対する範囲試験の成功記録を照合する。  pyfltr: allow-comment"""
+    """統合時検証でPythonファイル・役割文書変更に対する候補のCIの成功記録を照合する。  pyfltr: allow-comment"""
     if (head := head_without_impact_record(repo_root, base_commit)) is None:
         return 0
     print(
         f"統合の検証: 候補HEAD {head} にPythonファイルまたは役割文書"
         "（agent-toolkit/skills/delegate/roles/*.subagent.md）の変更が含まれるが、"
-        "範囲試験の成功記録が無い。\n"
-        "次の操作: 候補HEADで `uv run --frozen python scripts/lane_pytest_impact.py` を実行する。"
-        "終了3（全件が必要）になった場合は `uv run --frozen python scripts/ci_candidate.py <統合先の完全OID>` "
-        "または `make test` を実行してから統合の検証を再実行する。",
+        "候補のCIの成功記録が無い。\n"
+        "次の操作: 候補HEADで `uv run --frozen python scripts/ci_candidate.py` を実行し、成功してから統合の検証を再実行する。",
         file=sys.stderr,
     )
+    print(Check.MISTAKE, file=sys.stderr)
     return 1
 
 
@@ -254,24 +232,3 @@ def record_review_static_for_head(repo_root: pathlib.Path, base_commit: str) -> 
     head_proc = _git(repo_root, "rev-parse", "--verify", "HEAD")
     if head_proc.returncode == 0 and (head := head_proc.stdout.strip()):
         record_review_static_success(repo_root, head, base_commit)
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    sub = parser.add_subparsers(dest="command", required=True)
-    impact = sub.add_parser("record-impact", help="未commitの追跡差分が無ければ現在のHEADの成功記録を保存する")
-    impact.add_argument("--source", required=True, choices=("lane-pytest-impact", "ci-candidate", "make-test"))
-    args = parser.parse_args(argv)
-    root = pathlib.Path.cwd()
-    if args.command == "record-impact":
-        if has_tracked_diff(root):
-            return 0
-        head_proc = _git(root, "rev-parse", "HEAD")
-        if head_proc.returncode != 0 or not head_proc.stdout.strip():
-            return 0
-        record_impact_success(root, head_proc.stdout.strip(), source=args.source)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

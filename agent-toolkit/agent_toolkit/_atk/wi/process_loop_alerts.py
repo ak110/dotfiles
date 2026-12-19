@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import alerts as _alerts
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import github_submission as _github_submission
 from agent_toolkit._atk.wi import model_price_alerts as _model_price_alerts
+from agent_toolkit._atk.wi import public_post_alerts
 from agent_toolkit._atk.wi import repo as _wi_repo
 
 _CI_SUBMITTED = re.compile(r"CI失敗監視: .* AWI投入=(\d+)件")
@@ -60,6 +61,8 @@ def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now:
                 failed = True
         if not checked:
             _outcome.report_success("巡回対象はありません")
+        if not public_post_alerts.check(private_notes, now):
+            failed = True
         prices = _model_price_alerts.check_and_submit(private_notes, now=now)
         if prices.skipped is None:
             _outcome.report_success(f"単価表に無いモデルの監視: AWI投入={prices.submitted}件")

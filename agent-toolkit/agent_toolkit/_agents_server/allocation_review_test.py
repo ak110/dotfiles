@@ -194,9 +194,9 @@ async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
         )
 
     with runtime_environment.bind(caller):
-        reason = await allocation_review._run(dispatch)  # noqa: SLF001
+        result = await allocation_review._run(dispatch)  # noqa: SLF001
     assert [request.name for request in requests] == ["start"]
-    assert reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
+    assert result.reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
 
 
 _W = 2_000_000_000.0
@@ -241,7 +241,7 @@ async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp
     async def run(_dispatch, role="allocation-review"):
         roles.append(role)
         _review_saves(tmp_path)
-        return "判断を保存せずに終了（completed）"
+        return allocation_review._Result("判断を保存せずに終了（completed）")  # noqa: SLF001
 
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
@@ -265,7 +265,7 @@ async def test_failed_reset_check_is_retried_by_the_next_review(tmp_path, monkey
     async def run(_dispatch, role="allocation-review"):
         roles.append(role)
         _review_saves(tmp_path)
-        return f"判断を保存せずに終了（{status if role != 'allocation-review' else 'completed'}）"
+        return allocation_review._Result(f"判断を保存せずに終了（{status if role != 'allocation-review' else 'completed'}）")  # noqa: SLF001
 
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
@@ -303,7 +303,7 @@ async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_windo
             if saves:
                 _save_again(tmp_path)
             choice["value"] = ("a", window_after, False)
-        return "判断を保存せずに終了（completed）"
+        return allocation_review._Result("判断を保存せずに終了（completed）")  # noqa: SLF001
 
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
@@ -334,7 +334,9 @@ async def test_review_that_saved_nothing_keeps_its_failure_and_starts_no_check(t
 
     async def run(_dispatch, role="allocation-review"):
         roles.append(role)
-        return "見直しのstart要求が拒否された" if outcome == "拒否" else "判断を保存せずに終了（completed）"
+        return allocation_review._Result(
+            "見直しのstart要求が拒否された" if outcome == "拒否" else "判断を保存せずに終了（completed）"
+        )  # noqa: SLF001
 
     async def dispatch(_context, _request):
         raise AssertionError("_runを置き換えたので起動要求は送らない")
@@ -355,3 +357,55 @@ def test_reset_check_claims_while_the_saved_decision_is_fresh(tmp_path):
     _save(tmp_path)
     assert usage_control.review("claim", None)["claim"] is None
     assert usage_control.review("claim", None, reset_check=True)["claim"] is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", ["success", "refused", "exception"])
+@pytest.mark.parametrize(
+    ("status", "saved", "confirmed", "expected"),
+    [
+        ("completed", True, True, ["allocation-review", "allocation-reset-check"]),
+        ("completed", True, False, ["allocation-review"]),
+        ("completed", False, False, []),
+        ("failed", True, True, []),
+        ("interrupted", True, True, []),
+    ],
+)
+async def test_discard_saved_review_by_its_owner(tmp_path, monkeypatch, status, saved, confirmed, expected, stop):
+    from mcp.types import CallToolResult
+
+    choice = ("a", _W, False)
+    revisions = iter([0, int(saved)])
+    finished = []
+    owners = {}
+    stops = []
+    checked = []
+    monkeypatch.setattr(allocation_review, "_begin", lambda _process: True)
+    monkeypatch.setattr(allocation_review, "_revision", lambda: next(revisions))
+    monkeypatch.setattr(allocation_review, "_reset_choice", lambda: choice)
+    monkeypatch.setattr(allocation_review, "_checked", lambda: None)
+    monkeypatch.setattr(allocation_review, "_confirmed", lambda *_: choice if confirmed else None)
+    monkeypatch.setattr(allocation_review, "_record_checked", checked.append)
+    monkeypatch.setattr(allocation_review, "_finish", lambda _, reason: finished.append(reason))
+
+    async def dispatch(_context, request):
+        caller = runtime_environment.current()
+        assert caller is not None
+        owner = caller.environment["CODEX_THREAD_ID"]
+        if request.name == "start":
+            role = request.arguments["subagent_md_path"]
+            owners[role] = owner
+            return CallToolResult(content=[], structured_content={"status": status, "session_id": role})
+        stops.append((request.name, request.arguments["session_id"], owner))
+        if stop == "exception":
+            raise ConnectionRefusedError
+        return CallToolResult(content=[], is_error=stop == "refused")
+
+    with runtime_environment.bind(runtime_environment.CallerContext({"CODEX_THREAD_ID": "original"}, tmp_path)):
+        await allocation_review._review("process", dispatch)  # noqa: SLF001
+    assert list(owners) == (["allocation-review", "allocation-reset-check"] if saved else ["allocation-review"])
+    assert "original" not in owners.values()
+    assert len(set(owners.values())) == len(owners)
+    assert stops == [("stop", role, owners[role]) for role in expected]
+    assert checked == ([choice] if confirmed and status == "completed" else [])
+    assert finished == [f"判断を保存せずに終了（{status}）"]

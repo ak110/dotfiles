@@ -5,9 +5,13 @@ import ntpath
 import os
 import pathlib
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from typing import Literal
 
-type Fingerprint = tuple[str, str]
+from agent_toolkit._common.rejection import Check
+
+type FileKind = Literal["link", "junction", "directory", "file", "special"]
+type Fingerprint = tuple[FileKind, str]
 type Inventory = dict[pathlib.Path, Fingerprint]
 
 _DIRECTORY = ("directory", "")
@@ -24,11 +28,11 @@ def relative_path(raw: str) -> pathlib.Path:
         or any(character in raw for character in ("\\", ":", "\0"))
         or any(p.rstrip(" .") != p or ntpath.isreserved(p) for p in posix.parts)
     ):
-        raise ValueError(f"prepare_outputsはworktree内の相対パスで指定する: {raw!r}")
+        raise ValueError(Check.DATA.explain(f"prepare_outputsはworktree内の相対パスで指定する: {raw!r}"))
     return pathlib.Path(*posix.parts)
 
 
-def _kind(path: pathlib.Path) -> str:
+def _kind(path: pathlib.Path) -> FileKind:
     mode = path.lstat().st_mode
     if stat.S_ISLNK(mode):
         return "link"
@@ -65,7 +69,7 @@ def absent_roots(worktree: pathlib.Path, raw_roots: Iterable[str]) -> list[pathl
     return roots
 
 
-def _fingerprint(path: pathlib.Path, kind: str) -> Fingerprint:
+def _fingerprint(path: pathlib.Path, kind: FileKind) -> Fingerprint:
     if kind in {"link", "junction"}:
         return kind, os.readlink(path)
     if kind == "file":
@@ -84,7 +88,7 @@ def _nested_git_marker(children: list[pathlib.Path]) -> pathlib.Path | None:
 
 
 def _observe(
-    worktree: pathlib.Path, roots: Iterable[pathlib.Path], *, expected: Inventory | None = None
+    worktree: pathlib.Path, roots: Iterable[pathlib.Path], *, expected: Mapping[pathlib.Path, tuple[str, str]] | None = None
 ) -> tuple[Inventory, set[pathlib.Path]]:
     entries: Inventory = {}
     blocked: set[pathlib.Path] = set()
@@ -182,7 +186,7 @@ def compare(
         not isinstance(value, (list, tuple)) or len(value) != 2 or not all(isinstance(part, str) for part in value)
         for value in recorded.values()
     ):
-        raise ValueError("準備出力の照合記録を確認できない")
+        raise ValueError(Check.DATA.explain("準備出力の照合記録を確認できない"))
     expected = {pathlib.Path(raw): (value[0], value[1]) for raw, value in recorded.items()}
     inventory, blocked = _observe(worktree, roots, expected=expected)
     known = {path: value for path, value in inventory.items() if value == expected[path]}
@@ -226,7 +230,11 @@ def remove_untracked(worktree: pathlib.Path, paths: list[pathlib.Path], known: I
         if observed is None or observed == _DIRECTORY or observed != known.get(path):
             blocked.add(path)
     if blocked:
-        raise ValueError("準備出力と照合できない未追跡ファイルがある: " + ", ".join(p.as_posix() for p in sorted(blocked)))
+        raise ValueError(
+            Check.DATA.explain(
+                "準備出力と照合できない未追跡ファイルがある: " + ", ".join(p.as_posix() for p in sorted(blocked))
+            )
+        )
     for relative in paths:
         path = worktree / relative
         if known[relative][0] == "junction":

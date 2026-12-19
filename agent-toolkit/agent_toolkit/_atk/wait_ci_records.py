@@ -9,10 +9,11 @@ import pathlib
 import re
 import sys
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import forge_cli as _forge_cli
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk import wait_ci_gitlab_diagnostics as _gitlab_diagnostics
@@ -69,7 +70,18 @@ _BASELINE_VERSION = 2
 RunRecord = dict[str, Any]
 
 
-JobRecord = dict[str, Any]
+class JobRecord(TypedDict):
+    name: str
+    status: str
+    conclusion: str | None
+    url: object
+    databaseId: int
+    allowFailure: bool
+    checkRunUrl: NotRequired[object]
+    runId: NotRequired[int]
+
+
+type Failure = tuple[RunRecord | JobRecord, _failed_tests.FailureKind]
 
 
 RunListFn = Callable[[str], list[RunRecord]]
@@ -155,6 +167,7 @@ def _finish(code: int, next_action: str) -> int:
 
 
 _INFERRED_GITLAB_HOST = contextvars.ContextVar("wait_ci_inferred_gitlab_host", default=False)
+EARLY_FAILURE_GUIDANCE = contextvars.ContextVar("wait_ci_early_failure_guidance", default="")
 _FIXED_CI_RECORD = contextvars.ContextVar("wait_ci_fixed_record", default=False)
 
 
@@ -169,7 +182,9 @@ def _forge_error_next_action(repository: str, error: RunListError | None = None,
     return _NEXT_ACTION_FORGE_ERROR
 
 
-def _failure_next_action(record: RunRecord | JobRecord, record_type: str, repository: str, forge: str) -> str:
+def _failure_next_action(
+    record: RunRecord | JobRecord, record_type: _failed_tests.FailureKind, repository: str, forge: str
+) -> str:
     """検出済みの対象と状態から、待機を追加せず成立するログ取得を案内する。"""
     identifier = str(record.get("databaseId", "?"))
     return _forge_cli.failure_next_action(
@@ -290,7 +305,7 @@ def _validate_baseline_context(
     actual = (baseline.forge, baseline.repository, baseline.ref, baseline.source_ref, baseline.sha)
     expected = (forge, repository, ref, source_ref, sha)
     if actual != expected:
-        raise RunListError(f"baselineの対象が不一致: baseline={actual!r}, requested={expected!r}")
+        raise RunListError(Check.MISTAKE.explain(f"baselineの対象が不一致: baseline={actual!r}, requested={expected!r}"))
 
 
 def _print(elapsed: float, msg: str) -> None:
@@ -302,12 +317,12 @@ def _emit_summary(runs: list[RunRecord]) -> None:
         print(f"{r.get('name', '?')}: {r.get('status', '?')}/{r.get('conclusion', '?')} {r.get('url', '')}")
 
 
-def _emit_failure_summary(record: RunRecord | JobRecord, record_type: str) -> None:
+def _emit_failure_summary(record: RunRecord | JobRecord, record_type: _failed_tests.FailureKind) -> None:
     state = record.get("conclusion") or record.get("status") or "?"
     print(f"{record_type} {record.get('name', '?')}: {state} {record.get('url', '')}")
 
 
-def _emit_failures(failures: list[tuple[RunRecord | JobRecord, str]], forge: str) -> frozenset[int]:
+def _emit_failures(failures: list[Failure], forge: str) -> frozenset[int]:
     details = _failed_tests.describe_failures(failures, forge)
     for record, kind in failures:
         _emit_failure_summary(record, kind)
@@ -324,12 +339,12 @@ _NEXT_ACTION_SAVED_LOGS = (
 
 
 def _logs_next_action(
-    failures: list[tuple[RunRecord | JobRecord, str]],
+    failures: list[Failure],
     saved: frozenset[int],
     repository: str,
     forge: str,
     *,
-    known_jobs: list[tuple[RunRecord | JobRecord, str]],
+    known_jobs: list[Failure],
 ) -> list[str]:
     # 保存済みのログは所在だけを示し、未取得のjobはjob単位、失敗jobの不明なrunだけrun単位で取得させる。 pyfltr: allow-comment
     runs_with_jobs = {record.get("runId") for record, kind in known_jobs if kind == "job"}
@@ -352,9 +367,9 @@ _GITHUB_EARLY_FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "action_r
 _GITHUB_EARLY_FAILURE_RUN_CONCLUSIONS = _GITHUB_EARLY_FAILURE_CONCLUSIONS | frozenset({"startup_failure", "stale"})
 
 
-def _failures(runs: list[RunRecord], jobs: list[JobRecord], forge: str) -> list[tuple[RunRecord | JobRecord, str]]:
+def _failures(runs: list[RunRecord], jobs: list[JobRecord], forge: str) -> list[Failure]:
     """確定したrunとjobの失敗を全件返す。GitLabの許容されたjob失敗は含めない。"""
-    failures = [
+    failures: list[Failure] = [
         (run, "run")
         for run in runs
         if run.get("status") == "completed" and run.get("conclusion") in _GITHUB_EARLY_FAILURE_RUN_CONCLUSIONS
@@ -386,7 +401,7 @@ def _report_new_failures(
     """未終了スナップショットの新規失敗を保存して返す。保存失敗を早期報告成功にしない。"""
     if _snapshot_completed(runs, jobs):
         return None
-    new = []
+    new: list[Failure] = []
     for record, kind in _failures(runs, jobs, forge):
         identifier = record.get("databaseId")
         if not isinstance(identifier, int) or isinstance(identifier, bool) or identifier < 0:
@@ -405,7 +420,7 @@ def _report_new_failures(
             print(f"[wait_ci] 報告済み失敗の保存に失敗: {exc}", file=sys.stderr)
             return _finish(EXIT_GH_ERROR, "待機記録の保存先が書き込めることを確かめ、同じ引数で再実行する")
     saved_logs = _emit_failures(new, forge)
-    resume = (
+    resume = EARLY_FAILURE_GUIDANCE.get() or (
         "同じ引数で呼び直すと残りのjobの終了まで待てる"
         if save is not None
         else "`--failure-record <記録ファイル>`を付けて呼び直し、以降は同じ引数で残りのjobの終了まで待つ"

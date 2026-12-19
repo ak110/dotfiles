@@ -10,6 +10,7 @@ import time
 
 from agent_toolkit._atk.config_settings import parse_progress_report_argv
 from agent_toolkit._common import delegated_session, session_state
+from agent_toolkit._common.rejection import Check
 
 _SUCCESS_KEY = "progress_report_success"
 _OPERATION = "atk run-script progress-report-send --"
@@ -38,18 +39,18 @@ def _run_start(state: dict) -> float | None:
 
 def send_report(session_id: str, body: str) -> int:
     if delegated_session.is_delegated(os.environ):
-        raise ValueError("委譲先は進捗報告の送信操作を実行しない")
+        raise ValueError(Check.OWNER.explain("委譲先は進捗報告の送信操作を実行しない"))
     active = delegated_session.current_conversation_session_id(os.environ)
     if active and active != session_id:
-        raise ValueError("この会話で実行したprocess-wiではない。自分のセッションIDを指定する")
+        raise ValueError(Check.OWNER.explain("この会話で実行したprocess-wiではない。自分のセッションIDを指定する"))
     state = session_state.read_state(session_id)
     if (started := _run_start(state)) is None:
         raise ValueError("進行中のprocess-wiの実行を特定できない")
     minutes, argv = _settings()
     if not minutes or not argv:
-        raise ValueError("進捗報告の間隔と送信操作を両方設定する")
+        raise ValueError(Check.MISTAKE.explain("進捗報告の間隔と送信操作を両方設定する"))
     if not body.strip() or "\0" in body:
-        raise ValueError("送信する本文に有効な文章を入れる")
+        raise ValueError(Check.MISTAKE.explain("送信する本文に有効な文章を入れる"))
     result = subprocess.run([*argv, body], check=False)  # noqa: S603 -- メインが明示実行した端末設定のargv。フックでは起動しない
     if result.returncode != 0:
         return result.returncode

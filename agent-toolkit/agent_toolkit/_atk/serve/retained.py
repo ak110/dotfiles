@@ -6,20 +6,20 @@ import asyncio
 import contextlib
 import dataclasses
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 import quart
 
 from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC
 
-Reader = Callable[[str], Awaitable[dict[str, Any]]]
+Reader = Callable[[str], Awaitable[Mapping[str, Any]]]
 _WATCH_CHECK_SECONDS = 1.0
 
 
 @dataclasses.dataclass
 class Sample:
-    value: dict[str, Any] | None = None
+    value: Mapping[str, Any] | None = None
     error: Exception | None = None
     wake: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     task: asyncio.Task[None] | None = None
@@ -38,6 +38,8 @@ class Observations:
         self.samples: dict[tuple[str, str], Sample] = {}
         self.watched_only: set[str] = set()
         self.started = False
+        self.loop_hosts: tuple[str, ...] = ("",)
+        """process-loopの観測を読む場所。`loop-host`の観測が、スーパーバイザーの動く場所に合わせる。  pyfltr: allow-comment"""
         app.before_serving(self.start)
         app.after_serving(self.stop)
 
@@ -124,7 +126,7 @@ class Observations:
     def get(self, kind: str, host: str = "") -> Sample:
         return self.samples.get((kind, host)) or Sample()
 
-    async def local(self, kind: str) -> dict[str, Any]:
+    async def local(self, kind: str) -> Mapping[str, Any]:
         sample = self.samples.get((kind, ""))
         if sample is None or quart.request.headers.get("X-Atk-Preload") != "1":
             return await self.sources[kind][0]("")
@@ -145,12 +147,6 @@ class Observations:
                     sample.value = None
                     sample.ready.clear()
                 sample.wake.set()
-
-    async def reset_supervisor(self) -> None:
-        await self._remove(
-            {key for key in self.samples if key[0] in {"loop-status", "loop-reports", "loop-directives", "loop-log"}}
-        )
-        await self.configure()
 
     async def _observe(self, kind: str, host: str, sample: Sample) -> None:
         backoff = BACKOFF_INITIAL_SEC

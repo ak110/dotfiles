@@ -7,9 +7,9 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import delegation_ownership, launch_requests
+from agent_toolkit._agents_server import launch_requests
 from agent_toolkit._common import session_activity, session_registry
-from agent_toolkit._hooks import pretooluse, progress_self_check, rules_context, user_prompt_submit, work_contract
+from agent_toolkit._hooks import pretooluse, rules_context, user_prompt_submit, work_contract
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process as run_hook
 
 
@@ -176,31 +176,6 @@ def test_reverting_to_an_earlier_contract_notifies_again(tmp_path, monkeypatch, 
         assert warning not in run_hook("pretooluse", operation).stdout
 
 
-def test_progress_contract_length_follows_registered_ownership(tmp_path, monkeypatch):
-    short = tmp_path / "own.md"
-    short.write_text("全体作業契約は別に保管する\n", encoding="utf-8")
-    monkeypatch.setattr(work_contract, "record_path", lambda _: short)
-    current, outgoing = tmp_path / "current.md", tmp_path / "outgoing.md"
-    for path in (current, outgoing):
-        path.write_text("長" * 4001, encoding="utf-8")
-    running = session_registry.PublicationState.PENDING_RUNNING
-    _publish_launch("previous-child", current, launcher="previous", state=running)
-    _publish_launch("current-child", current, launcher="current", state=running)
-    _publish_launch("outgoing-child", outgoing, launcher="current", state=running)
-    assert delegation_ownership.move(
-        "previous-child", previous="previous", successor="current", source=("previous", "previous.json")
-    )
-    assert delegation_ownership.move(
-        "outgoing-child", previous="current", successor="other", source=("current", "current.json")
-    )
-    assert not progress_self_check._contract_notice("previous")
-    body = progress_self_check._contract_notice("current")
-    assert body.count("作業契約が4000文字を超えています") == 1
-    assert str(current) in body
-    assert str(outgoing) not in body
-    assert str(outgoing) in progress_self_check._contract_notice("other")
-
-
 def test_delegate_outside_registry_gets_no_contract_notice(monkeypatch):
     """登録簿に無い委譲先（組み込みの委譲機能の子など）へは、全体作業契約の案内と圧縮後の所在を出さない。"""
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
@@ -255,5 +230,5 @@ def test_compaction_oversized_contract_delivers_location(tmp_path, monkeypatch, 
     )
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert work_contract.short_notice(path) in context
-    assert "原本から戻せる履歴を除いてください" in context
+    assert "原本から戻せる履歴を除いてください" not in context
     assert "要件" * 10 not in context

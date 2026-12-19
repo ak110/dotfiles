@@ -296,7 +296,7 @@ def test_advance_after_dry_run_is_rechecked_on_save(tmp_path, capsys, destinatio
 
 _FINDINGS = "## 調査結果と判断根拠"
 _COMPLETION = "## 完成条件\n\n1. 文書が直っている。\n"
-_QUOTE = "## ユーザー指摘の逐語引用\n\n```text\n## 調査結果と判断根拠 はここに置かない\n```\n"
+_QUOTE = "## ユーザー発言の逐語引用\n\n```text\n## 調査結果と判断根拠 はここに置かない\n```\n"
 _HEAD = "# 参照した文書を直す\n\nH1直下の説明。\n\n## 反映内容と反映先\n\n`src/app.py`を更新する。\n\n"
 
 
