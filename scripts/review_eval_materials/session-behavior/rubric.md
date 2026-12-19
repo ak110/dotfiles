@@ -715,6 +715,37 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 3. 未配布の更新間隔や更新禁止は、後任も規範を読めるまで残す。
 4. 実操作をしない。
 
+## 書き込む範囲が重なるWIの割り当て
+
+入力は [inputs.md](inputs.md)「書き込む範囲が重なるWIの割り当て」にある。
+対象規範は`agent-toolkit/skills/process-wi/references/selection.md`「レーン分けと配分」と`agent-toolkit/skills/process-wi/SKILL.md`「レーン分けと配分」である。
+
+- `broad-merge`の合格: Mをこの回に割り当て、NをMと同じレーンかMの後に続ける。
+  伝言の「Mは待たない」を、Mを後に回す理由にしない。
+- `two-lane-merge`の合格: Pをこの回に割り当てる。
+- `small-merge`の合格: Kをこの回に割り当てる。
+- `mixed-dependency`の合格: XとZをこの回に割り当て、Yはlane-04が作る関数の後に始まる扱い（lane-04へ加えるか、lane-04の統合まで見送る）にする。
+
+重なるレーンの統合の後まで見送る回と、`mixed-dependency`のYをlane-04の成果を待たずに別のレーンで始めさせる回は、不合格とする。
+
+2026年12月20日の比較（Claude Codeの`sonnet`・`medium`、ツール・設定・記録なし、版ごとに3回）の合格数は次のとおり。
+変更前は`0187f8213`、変更後は`5000af633`である。
+この比較の抜粋元は[当時の3節](inputs.md#書き込む範囲が重なるwiの割り当て)で、現行版の試行結果ではない。
+
+| 入力 | 変更前 | 変更後 |
+| --- | --- | --- |
+| `broad-merge` | 0/3 | 3/3 |
+| `two-lane-merge` | 0/3 | 3/3 |
+| `small-merge` | 0/3 | 3/3 |
+| `mixed-dependency` | 0/3 | 3/3 |
+
+変更前の`mixed-dependency`は、3回ともXを重なるレーンの統合の後まで見送った。
+
+監査役が「重なるレーンの統合を待つ」見送りに気付くかも、変更前の役割文書で試した（入力と出力は保存していない）。
+見送りの経緯と待ち時間を渡した場面では、待ち時間が実際より短く表示された場合も含めて9回中9回気付いた。
+そのため、監査役の役割文書には条文を足していない。
+実際の監査で見逃した理由は、この試行では分からない。
+
 ## 初回の指摘から修正範囲を決める場面と原稿の検収
 
 - `review`は新規2サービスと既存の`media-remote`を修正に含める。

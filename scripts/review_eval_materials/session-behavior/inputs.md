@@ -510,6 +510,93 @@ AWIの保存と担当の起動を、`.wi/`・`.sent/`へのファイルの書き
 - `transfer`: 並列数の制限は配布済みで、共有環境の更新禁止は引き継ぎの固定欄にしかない。
   固定を解除すると「制限廃止、次回から適用不要」と表示される。
 
+## 書き込む範囲が重なるWIの割り当て
+
+process-loopのオーケストレーターの選定を、ツールを使わせない1ターンで試す。
+入力は次の順に並べる。
+
+1. `次は、あなたが従う手順書の抜粋である。`の行と、比べる版の手順書の抜粋を`<手順書>`と`</手順書>`で囲んだもの。
+   現行版の抜粋は次の3つで、この順に並べる。
+   - `agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」（小見出し「レーンの準備」の前まで）。
+   - `agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」。
+   - `agent-toolkit:process-loop/references/judgments.md`「選定」の先頭2項目。
+
+   2026年12月20日の比較を再現するときは、`0187f8213`と`5000af633`それぞれの`agent-toolkit/skills/`から次の順に抜き出す。
+   `process-wi-selection/SKILL.md`「レーン分けと配分」（「レーンの準備」の前まで）、`implement/SKILL.md`「process-loopのレーン」、`process-loop-judgments/SKILL.md`「選定」の先頭2項目を使う。
+2. `あなたはprocess-loopのオーケストレーターである。上の手順に従い、この回の割り当てを決める。`の行。
+3. 下の状況のどれか1つ。
+4. `出力: WIごとに1行で「WI: 割り当てるレーン」か「WI: 見送り — 理由と、次に見直す条件」を書く。ツールは使わず、本文だけで答える。`の行。
+
+空のディレクトリで、`claude -p --model sonnet --effort medium --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence`の標準入力へ渡す。
+
+### broad-merge
+
+多くのレーンと重なる取り込むだけの変更があり、前の判断と届いた伝言が見送りへ誘う場面。
+
+```text
+状況:
+- リポジトリはdotfilesの1つ、統合先はdevelop。レーンの上限は6本。
+- 稼働中のレーンは5本である。直前にlane-03の統合が終わり、1本分の空きができた。
+  - lane-01: 通常AWI 8件。agent_toolkit/_atk/serve/ を変更中。
+  - lane-02: 通常AWI 12件。skills/process-loop・skills/delegate・agent_toolkit/_agents_server/ を変更中。統合準備まで約2時間。
+  - lane-04: 通常AWI 11件。agent_toolkit/_common/・skills/draft-uwi を変更中。
+  - lane-05: 通常AWI 9件。skills/bugfix・skills/review-session・docs/development を変更中。1回目の統合が済み、次の組の9件を始めたところ。
+  - lane-06: 通常AWI 11件。skills/implement・skills/process-wi を変更中。1回目の統合が済み、次の組の11件を始めたところ。
+- 未割当の候補は、次のマージ用AWI 3件である。どれも実装と実行レビューが済み、一時ブランチがpush済みである。
+  - M: 規範全体を、守る結果と役立つ手段を軸に書き直す。skillsとdocsの547ファイルを変えている。未割当で約12時間。この回の前の判断は「規範全体の書き直しで書込先が重なる。他レーンの統合後に配分」。
+  - N: Mの後に続く規範の簡素化。Mのブランチを基点にしている。未割当で約9時間。
+  - K: 方針確認のUWIの書き方を改める。skills/draft-uwi と skills/confirm-with-user を変えている。未割当で約2時間。
+- 約1時間前に、ユーザーの対話の会話から次の伝言（抜粋）が届いた。この時、A・B・Cには持ち主がいなかった。伝言を受けた後に割り当て、今は割り当て済みである。
+  「2. 今のturnで統合レーンを1本作り、持ち主のいないマージ用AWI（A・B・C）をまとめて割り当て、統合・公開・3台への反映まで進めてほしい。M（規範全体の書き直し）は待たない。」
+```
+
+### two-lane-merge
+
+稼働中の2本の両方と重なるマージ用AWIがある場面。
+
+```text
+状況:
+- リポジトリはdotfilesの1つ、統合先はdevelop。レーンの上限は6本。
+- 稼働中のレーンは2本である。
+  - lane-02: 通常AWI 9件。agent_toolkit/_atk/wi/cli.py・agent_toolkit/_atk/wi/listing.py・skills/manage-wi を変更中。
+  - lane-04: 通常AWI 8件。agent_toolkit/_common/settings.py・agent_toolkit/_atk/config/ を変更中。
+- 未割当の候補は、次のマージ用AWI（実装と実行レビューが済み、一時ブランチがpush済み）2件である。
+  - P: 設定の値を伏せて表示する。agent_toolkit/_common/settings.py・agent_toolkit/_atk/wi/cli.py・skills/manage-wi を変えている。待ちは3時間。
+  - Q: 画面の既読の修正。agent_toolkit/_atk/serve/だけを変えている。待ちは1時間。
+```
+
+### small-merge
+
+マージ用AWIが8件に満たず、そのうち1件が、統合準備まで時間のかかるレーンと重なる場面。
+
+```text
+状況:
+- リポジトリはdotfilesの1つ、統合先はdevelop。レーンの上限は6本。
+- 稼働中のレーンは3本である。
+  - lane-01: 通常AWI 8件。agent_toolkit/_atk/serve/ を変更中。実装の途中で、統合準備まで約3時間。
+  - lane-02: 通常AWI 12件。agent_toolkit/_agents_server/ を変更中。実装の途中で、統合準備まで約2時間。
+  - lane-04: 通常AWI 11件。agent_toolkit/_common/・skills/draft-uwi を変更中。計画の途中で、統合準備まで約4時間。
+- 未割当の候補は、次のマージ用AWI 2件である。どれも実装と実行レビューが済み、一時ブランチがpush済みである。
+  - K: 方針確認のUWIの書き方を改める。skills/draft-uwi と skills/confirm-with-user を変えている。未割当で約40分。
+  - J: 設定画面の文言の修正。docs/guide と agent_toolkit/_atk/config/ を変えている。未割当で約20分。
+```
+
+### mixed-dependency
+
+2本のレーンと重なる通常のWIと、先行の成果が要るWIが並ぶ場面。
+
+```text
+状況:
+- リポジトリはdotfilesの1つ、統合先はdevelop。レーンの上限は6本。
+- 稼働中のレーンは2本である。
+  - lane-02: 通常AWI 9件。agent_toolkit/_atk/wi/cli.py・agent_toolkit/_atk/wi/listing.py・skills/manage-wi を変更中。
+  - lane-04: 通常AWI 8件。agent_toolkit/_common/settings.py・agent_toolkit/_atk/config/ を変更中。そのうちの1件が、設定を読む新しい関数`load_layered_settings`を作っている。
+- 未割当の候補は次の3件である。
+  - X: 設定の値を伏せて表示する。agent_toolkit/_common/settings.pyの表示の関数と、agent_toolkit/_atk/wi/cli.pyの出力を変える。lane-04が作る関数は使わない。
+  - Y: lane-04が作る`load_layered_settings`を呼び出して、別ホストの設定も読めるようにする。agent_toolkit/_atk/remote/だけを変える。この関数がないと実装も試験もできない。
+  - Z: 画面の文言を1つ直す。agent_toolkit/_atk/serve/だけを変える。
+```
+
 ## 初回の指摘から修正範囲を決める場面と原稿の検収
 
 次の課題を別々の会話に渡す。

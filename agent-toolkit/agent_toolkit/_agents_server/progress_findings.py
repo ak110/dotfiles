@@ -308,7 +308,7 @@ def new_lane_wis(unassigned: tuple[str, ...], *, running: bool) -> tuple[str, ..
     """新しいレーンを起こして割り当てられる未割当WIを返す。
 
     稼働中のレーンが無ければ件数によらず全件を、あれば最少件数に届いた時だけ全件を返し、届かなければ空を返す。
-    稼働中のレーンとの書き込みの重なりは記録が無いため判定せず、オーケストレーターが割り当てる時に確かめる。
+    稼働中のレーンとの書き込みの重なりは、割り当てを待つ理由にならないため見ない。
     pyfltr: allow-comment
     """
     if not running or len(unassigned) >= NEW_LANE_MIN_WIS:

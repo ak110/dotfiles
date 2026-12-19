@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._atk import config_repositories, config_settings, status_resources
-from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, report_history, snapshot, state_file
+from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, merge_wait, report_history, snapshot, state_file
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
@@ -278,6 +278,8 @@ def _queue(context: Context) -> CommandResult:
             counts["観測時刻"] = int(context.now)
         shown = "未確認" if actual is None else f"{actual}件"
         report.outputs.append(f"3時間の非マージ採用 {shown}。積み残しが不明のため達否保留。")
+        state = state_file.read(context.directory)
+        report.outputs.append(merge_wait.previous_line(None if state is None else state.get("merge_wait"), context.now))
         if directives := snapshot.recovery_lines(context.directory):
             report.reasons.append("臨時回復の判断か未取得がある")
             report.outputs += directives
