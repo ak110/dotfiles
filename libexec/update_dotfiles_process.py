@@ -437,9 +437,14 @@ def _run_git_pull_once(
 
 
 def _git_capture(
-    *arguments: str, plugin: pathlib.Path | None = None, timeout: float | None = None
+    *arguments: str, plugin: pathlib.Path | None = None, timeout: float | None = None, local_only: bool = False
 ) -> subprocess.CompletedProcess[str]:
     argv = ["git", "-C", str(plugin or update_dotfiles_runtime.DOTFILES_ROOT), *arguments]
+    env = update_dotfiles_runtime.git_env() if plugin is None else update_dotfiles_runtime.child_env()
+    if local_only:
+        env["GIT_NO_LAZY_FETCH"] = "1"
+        # 最低対応のGitではGIT_NO_LAZY_FETCHがない配布版もあるため、照会の子だけ転送を止める。  pyfltr: allow-comment
+        env["GIT_ALLOW_PROTOCOL"] = ""
     known: list[psutil.Process] = []
     with (
         process_tree.ProcessIdentityPins() as pins,
@@ -452,7 +457,7 @@ def _git_capture(
             stderr=subprocess.PIPE,
             encoding="utf-8",
             errors="replace",
-            env=update_dotfiles_runtime.git_env() if plugin is None else update_dotfiles_runtime.child_env(),
+            env=env,
         ) as process,
     ):
         try:
@@ -466,14 +471,19 @@ def _git_capture(
 
 
 def git_value(
-    *arguments: str, strip: bool = True, plugin: pathlib.Path | None = None, timeout: float | None = None
+    *arguments: str,
+    strip: bool = True,
+    plugin: pathlib.Path | None = None,
+    timeout: float | None = None,
+    local_only: bool = False,
 ) -> str | None:
     """Gitの成功した単一値を返し、失敗時は診断を転送する。"""
-    result = (
-        _git_capture(*arguments, plugin=plugin, timeout=timeout)
-        if plugin is not None or timeout is not None
-        else _git_capture(*arguments)
-    )
+    if local_only:
+        result = _git_capture(*arguments, plugin=plugin, timeout=timeout, local_only=True)
+    elif plugin is not None or timeout is not None:
+        result = _git_capture(*arguments, plugin=plugin, timeout=timeout)
+    else:
+        result = _git_capture(*arguments)
     if result.returncode != 0:
         if result.stderr:
             sys.stderr.write(result.stderr)
