@@ -1,9 +1,10 @@
-from typing import Any
+from typing import Any, cast
 
+from agent_toolkit._agents_server import codex_types
 from agent_toolkit._agents_server.turn_state import TERMINAL_STATUSES
 
 
-def matching_turn(response: dict[str, Any], thread_id: str, correlation: str, prompt: str) -> dict[str, Any] | None:
+def matching_turn(response: dict[str, Any], thread_id: str, correlation: str, prompt: str) -> codex_types.ObservedTurn | None:
     thread = response.get("thread")
     if not isinstance(thread, dict) or thread.get("id") != thread_id or not isinstance(thread.get("turns"), list):
         return None
@@ -21,19 +22,19 @@ def matching_turn(response: dict[str, Any], thread_id: str, correlation: str, pr
         return None
     if not isinstance(content, list) or len(content) != 1 or not isinstance(text := content[0], dict):
         return None
-    return turn if text.get("type") == "text" and text.get("text") == prompt else None
+    return cast(codex_types.ObservedTurn, turn) if text.get("type") == "text" and text.get("text") == prompt else None
 
 
-def is_terminal(turn: dict[str, Any]) -> bool:
+def is_terminal(turn: codex_types.ObservedTurn) -> bool:
     status = turn["status"]
     return status in TERMINAL_STATUSES
 
 
-def completed_turn(response: dict[str, Any], thread_id: str, turn_id: str) -> dict[str, Any] | None:
+def completed_turn(response: dict[str, Any], thread_id: str, turn_id: str) -> codex_types.ObservedTurn | None:
     thread = response.get("thread")
     if not isinstance(thread, dict) or thread.get("id") != thread_id or not isinstance(thread.get("turns"), list):
         return None
     matches = [turn for turn in thread["turns"] if isinstance(turn, dict) and turn.get("id") == turn_id]
     if len(matches) != 1 or matches[0].get("status") not in TERMINAL_STATUSES or not isinstance(matches[0].get("items"), list):
         return None
-    return matches[0]
+    return cast(codex_types.ObservedTurn, matches[0])

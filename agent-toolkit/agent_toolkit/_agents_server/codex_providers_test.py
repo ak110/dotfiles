@@ -10,7 +10,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_rpc, codex_start, codex_weekly_reserve
+from agent_toolkit._agents_server import (
+    codex,
+    codex_providers,
+    codex_quota,
+    codex_rpc,
+    codex_start,
+    codex_types,
+    codex_weekly_reserve,
+)
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import candidate_exclusions, codex_connection, config
 from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
@@ -266,7 +274,7 @@ async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
             return read
 
     client = RecoveryClient(scenario)
-    origin = {
+    origin: codex_types.QuotaOrigin = {
         "provider": "openai",
         "account": "current-account",
         "contract": "pro",
@@ -279,7 +287,7 @@ async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
         ),
     }
     if scenario.endswith("short-window") and scenario not in {"wrong-short-window", "expired-short-window"}:
-        origin["limit_type"] = "five_hour"
+        origin = {**origin, "limit_type": "five_hour"}
     async with backend_with_client(monkeypatch, client) as backend:
         assert await backend.recovered_quota(origin, str(tmp_path), "delegate", "execute") is recovered
     assert client.consume_count == 0
@@ -289,7 +297,7 @@ async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
 
 @pytest.mark.parametrize(("stamp", "clear"), [(995, True), (900, False), (1001, False)])
 def test_weekly_recovery_cache_uses_paired_fresh_windows(monkeypatch, stamp, clear):
-    origin = {
+    origin: codex_types.QuotaOrigin = {
         "provider": "openai",
         "account": "current-account",
         "contract": "pro",

@@ -7,7 +7,7 @@ import json
 import pathlib
 import shlex
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -31,6 +31,22 @@ from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import session_registry, usage_observation, usage_settings
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, ServerRequestClient, install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _item_started
+
+if TYPE_CHECKING:
+    from agent_toolkit._agents_server.codex_types import ReplyStart, SendResult
+
+    async def _check_resume(manager: CodexManager) -> None:
+        await manager._request_thread_resume(None, {"threadId": "thread-1"})
+        await manager._request_thread_resume(None, {})  # ty: ignore[invalid-argument-type, missing-typed-dict-key]
+
+    started: ReplyStart = ("reply_started", {"status": "running"}, None)
+    unknown: ReplyStart = ("unknown", {"status": "running"}, None)  # ty: ignore[invalid-assignment]
+    invalid_status: ReplyStart = ("reply_failed", {"status": "unknown"}, None)  # ty: ignore[invalid-assignment]
+    failed: ReplyStart = ("reply_failed", {"status": "failed"}, RuntimeError())
+    incompatible: ReplyStart = ("reply_started", {"status": "running"}, RuntimeError())  # ty: ignore[invalid-assignment]
+    steered: SendResult = {"delivery": "steered", "status": "running"}
+    incomplete: SendResult = {"delivery": "reply_ambiguous", "status": "running"}  # ty: ignore[invalid-assignment]
+
 
 # backendの内部境界を直接検証する。
 
@@ -679,6 +695,7 @@ async def test_archive_finishes_before_immediate_reply(
             assert not any(method == "thread/resume" for method, _ in client.requests)
             release.set()
             result = await asyncio.wait_for(reply, 2)
+            assert result["delivery"] == "reply_started"
             assert result["previous_result"]["status"] == "completed"
             assert result["status"] == "running"
         finally:
