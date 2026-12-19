@@ -259,7 +259,8 @@ function acceptRemote(entry, data, products) {
     const weekStart = Date.parse(budget?.week_start);
     if (Number.isFinite(at) && Number.isFinite(weekStart) && Number.isFinite(budget.used_usd) &&
         (budget.unlimited === true || Number.isFinite(budget.budget_usd))) {
-      entry.values[engine] = {budget, at, end: weekStart + 7 * 86400_000};
+      const sameWeek = !data.week_start || data.week_start === budget.week_start;
+      entry.values[engine] = {budget, at, end: sameWeek ? weekStart + 7 * 86400_000 : 0};
       entry.failed.delete(engine);
     } else {
       entry.failed.add(engine);

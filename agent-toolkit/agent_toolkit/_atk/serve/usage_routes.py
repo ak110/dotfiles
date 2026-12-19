@@ -236,10 +236,12 @@ def register_usage_routes(app: quart.Quart) -> None:
         display["remote_usage"] = {host: cached_remote(host) for host in hosts or ()}
         display["antigravity"] = cached_antigravity()
         remote_budgets = {}
+        week = payg_budget.week_start_jst()
         for host in hosts or ():
             entry = store.get("settings", host)
             settings = entry.value or {}
             remote_budgets[host] = {
+                "week_start": week.isoformat(),
                 "payg_budget": settings.get("payg_budget", {}),
                 "fetched_at": settings.get("fetched_at"),
                 "pending": entry.value is None
@@ -250,7 +252,7 @@ def register_usage_routes(app: quart.Quart) -> None:
             }
         display["remote_budgets"] = remote_budgets
         snapshot = dict(store.get("budget").value or {})
-        week_start = payg_budget.week_start_jst().timestamp()
+        week_start = week.timestamp()
         if snapshot.get("budget_observed_at") and all(at < week_start for at in snapshot["budget_observed_at"].values()):
             snapshot.pop("budgets", None)
         rate = store.get("rate").value or {}

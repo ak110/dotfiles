@@ -138,10 +138,11 @@ async def test_weekly_payg_remote_observation_states(
         release_ready.set()
 
 
+@pytest.mark.parametrize("expired", [True, False])
 @pytest.mark.real_host
 @pytest.mark.asyncio(loop_scope="session")
 async def test_remote_payg_explains_expired_week_while_idle_and_loading(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, expired: bool
 ) -> None:
     host = "remote-expired"
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: [host])
@@ -151,7 +152,12 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
     expect = playwright.async_api.expect
     release = asyncio.Event()
     fetches = 0
-    old_budget = {"week_start": "2020-01-06T00:00:00+09:00", "budget_usd": 10, "used_usd": 0}
+    different_week = payg_budget.week_start_jst() + datetime.timedelta(days=1)
+    old_budget = {
+        "week_start": "2020-01-06T00:00:00+09:00" if expired else different_week.isoformat(),
+        "budget_usd": 10,
+        "used_usd": 0,
+    }
 
     async def expired_settings(_host: str):
         nonlocal fetches
