@@ -314,6 +314,41 @@ def test_missing_classification_does_not_borrow_prior_turn_or_prevent_repair(tmp
     assert _count(warning, _CORRECTION) == 1
 
 
+@pytest.mark.parametrize(
+    ("command", "count"),
+    [
+        (
+            {
+                "message": {
+                    "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n"
+                    "            <command-args></command-args>"
+                }
+            },
+            0,
+        ),
+        (
+            {
+                "message": {
+                    "content": "<command-message>agent-toolkit:atk-mode</command-message>\n"
+                    "<command-name>/agent-toolkit:atk-mode</command-name>"
+                },
+                "origin": {"kind": "human"},
+            },
+            1,
+        ),
+    ],
+    ids=["built-in", "typed-skill"],
+)
+def test_argumentless_builtin_command_is_not_an_utterance_unlike_a_typed_skill(tmp_path, monkeypatch, command, count):
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1")
+    _reply(case, "r1", "発話の理解: 質問です。\n分類: 質問")
+    case.append({"type": "user", "uuid": "command", **command})
+    case.compact()
+    result = case.stop("会話を圧縮して続けます。")
+    assert _count(result.get("hookSpecificOutput", {}).get("additionalContext", ""), _CLASSIFICATION) == count
+
+
 def test_missing_classification_does_not_warn_before_a_reply_is_delivered(tmp_path, monkeypatch):
     case = Case(tmp_path, monkeypatch)
     case.turn("h1", "調べています。")

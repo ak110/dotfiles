@@ -65,5 +65,6 @@ def human_prompt(entry: dict, text: str) -> str | None:
     if entry.get("type") == "user" and (human or "origin" not in entry):
         command = _COMMAND_INPUT.fullmatch(text)
         if command is not None:
-            return command[1].strip()
+            # pyfltr: allow-comment -- 引数の無い組み込みコマンドには返す内容が無い（圧縮の予約が送る`/compact`など）。
+            return command[1].strip() or None
     return text if human else None
