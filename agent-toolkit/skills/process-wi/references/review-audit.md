@@ -1,28 +1,34 @@
-# 自動コードレビュー監査の契約
+# Copilotレビュー指摘の事後監査
 
-## 監査担当の起動
+マージ済みまたは公開対象のPRに付いたGitHub Copilot等の自動レビュー指摘とDependabot警告を回収し、対応要否を判定する手順を定める。
+
+## 監査担当の起動契約
 
 ```text
 起動対象: copilot-review-audit.subagent.md
 ```
 
+### 入力
+
 <!-- input-contract:copilot-review-audit:start -->
 <!-- 生成元: skills/delegate/roles/copilot-review-audit.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動の前に`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。
-`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
+委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
+通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
 `mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。
+全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `pending取得結果`、`引き継ぎ記録先`
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
-  - 再依頼は`prompt`で送り、初回の入力を再掲しない。
+  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
 
 <!-- input-contract:copilot-review-audit:end -->
+
+- `pending取得結果`: 事前取得した未判定指摘JSONの絶対パス、または`なし`。
+- `引き継ぎ記録先`: managed-temp配下の記録ファイル絶対パス。
 
 <!-- return-contract:copilot-review-audit:start -->
 <!-- 生成元: skills/delegate/roles/copilot-review-audit.subagent.md「出力」。手動編集しない。 -->
@@ -47,8 +53,3 @@ Dependabotアラートの取得状態: <取得できた場合は「取得済み�
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 取得不能の理由には、失敗したコマンド、終了コードと取得できなかった範囲を記す。
 <!-- return-contract:copilot-review-audit:end -->
-
-## アラートの却下を認可した発話
-
-- 「要らないのは閉じちゃって」
-- 「今後も＆他プロジェクトも同様の対応をするようにしといてね」

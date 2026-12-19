@@ -280,7 +280,7 @@ def main() -> int:
         else:
             recovery = (
                 "Git設定のincludeIfとcore.hooksPath、既存hookの配置先を確認してください。"
-                "原因を確認するまでは同じGit操作を再実行しないでください。"
+                "同じ失敗の反復を防ぐため、原因を確認するまでは同じGit操作を再実行しないでください。"
             )
         next_action.report(str(error), next_action=recovery)
         return 1

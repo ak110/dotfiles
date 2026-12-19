@@ -278,7 +278,7 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
 反例の各行は、主体と、その主体が実行したGitのコマンドである。
 各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_git_op`の分類、`_atk_update`の流れ、前提）の誤りとして直す。
 すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-性質の判定は`_judge`と`_follow_up`にあり、性質を変えるのは意図した契約の変更の根拠（テストまたはcommitの説明）がある場合だけにする。
+欠陥の見逃しを防ぐため、`_judge`と`_follow_up`の性質変更は意図した契約変更の根拠（テストまたはcommit説明）がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 
 ## 追従
 
@@ -287,7 +287,7 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
   commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
-  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
+  未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
 - 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避の前後の競合と再開は一般の同期順序の列挙とは別に、実Gitで`wi/archive_writer_test.py`と`wi/restore_test.py`を実行して確かめる。

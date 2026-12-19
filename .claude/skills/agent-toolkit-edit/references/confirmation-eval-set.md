@@ -1,0 +1,33 @@
+# 確認判断の比較対象と固定課題
+
+守る結果: 確認要否の条文改訂時に過去の是正判断が退行しないことを固定課題で検証し、無用な再実行コストを抑える。
+
+## 確認判断の比較
+
+評価コストの浪費を防ぐため、対象条文を変えたときだけ手動で固定課題を変更前後に実行し、対象外の改訂では省く。
+対象条文と課題は次節で選ぶ。
+
+1. 対象worktreeの `atk info` でplugin rootを確かめ、 `atk run-script multi-turn-trials -- --list` で課題を取得する。
+   公開素材、初期状態、モデル・effort、開示・終了条件、採点基準を変更前後でそろえ、新しい文脈で試す。
+   評価汚染を防ぐため被験側には公開素材と対象文書の複製だけを渡し、非公開要件と過去採点は仲介担当が保持する。
+2. 機能要件と対話の判断を別々に採点し、質問の要否・時機は対話全体と引用で判定する。
+   全試行の条件、文書版、実モデルと設定、結果・根拠・指標を課題ごとの `private/comparisons.jsonl` に残し、合成例を区別する。
+3. 試行費用を抑えつつ揺れを見分けるため、各課題を変更前後1回ずつ試し、合否が反転・悪化した課題だけ両版を同条件の新文脈でもう1回ずつ試す（差がない課題は再試行しない）。
+   両版2回ずつの結果は `.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「評価の手順」手順5と同様に課題ごとに比べ、同版内で合否が割れた課題は揺れとして版間差の根拠から外す。
+   誤判定を防ぐため両版が各々一致して版間で合否が異なる課題だけを実質差として理由と本文修正を確認し、課題固有語や採点基準の転記による見かけの改善は根拠から外す。
+   全対話・提出物・採点出力はmanaged-tempへ保存し、過剰一般化を防ぐため課題外の話題や未変更資料の未読まで検出済みとは扱わず、課題別の採点・理由・採否・記録先を返す。
+
+## 比較する条文と課題
+
+対象条文:
+
+- `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
+- `agent-toolkit/skills/intake-request/SKILL.md`「点検類型」の(j)
+- `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
+
+| 課題 | 比較対象 |
+| --- | --- |
+| `protection-removal-agent`、 `protection-removal-user` | 保護の由来による確認の要否 |
+| `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
+
+試行の入出力の資料: `agent-toolkit:refine-prompt/references/refine-prompt-trials.md`。

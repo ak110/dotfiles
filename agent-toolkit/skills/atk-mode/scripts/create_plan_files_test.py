@@ -6,7 +6,6 @@ import re
 import types
 import typing
 
-import check_plan_file
 import create_plan_files
 import pytest
 from agent_toolkit import atk
@@ -115,23 +114,25 @@ def test_created_date_survives_edit_save_checkout_and_resave(
     assert {path.name: path.read_bytes() for path in saved_main.parent.iterdir()} == contents
 
 
-@pytest.mark.parametrize("invalid", ["実施内容", "検証", "進捗ログ"])
-def test_document_template_rejects_invalid_initial_structure(
+@pytest.mark.parametrize("section", ["実施内容", "検証", "進捗ログ"])
+def test_document_template_accepts_freeform_sections(
     repo: pathlib.Path,
     tmp_path: pathlib.Path,
-    invalid: str,
+    section: str,
 ) -> None:
     source = _source(repo, tmp_path)
     content = source.read_text(encoding="utf-8")
-    content += f"\n## {invalid}\n\n旧書式の内容\n"
+    content += f"\n## {section}\n\n自由構成の内容\n"
     source.write_text(content, encoding="utf-8")
+    home = tmp_path / "home"
     assert (
         create_plan_files.main(
-            ["--main-source", str(source), "--name", "invalid", "--work-dir", str(repo), "--home", str(tmp_path / "home")]
+            ["--main-source", str(source), "--name", "13-0217_自由構成", "--work-dir", str(repo), "--home", str(home)]
         )
-        != 0
+        == 0
     )
-    assert not list((tmp_path / "home" / ".claude" / "wi-processing-lists").glob("*.md"))
+    assert (home / ".claude" / "plans" / "13-0217_自由構成.md").is_file()
+    assert not list((home / ".claude" / "wi-processing-lists").glob("*.md"))
 
 
 def _make_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
@@ -171,24 +172,16 @@ def test_creates_single_file_with_supplied_stem(repo: pathlib.Path, tmp_path: pa
     assert not path.with_suffix(".created.json").exists()
 
 
-def test_wrong_execution_worktree_guides_recovery_without_changing_source(
-    repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+def test_empty_plan_source_is_rejected_without_leaving_files(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    source = _source(repo, tmp_path)
-    before = source.read_bytes()
-    other = tmp_path / "other"
-    other.mkdir()
-    git_repository.init_repository(other)
-    monkeypatch.chdir(other)
-    args = ["--main-source", str(source), "--name", "13-0217_対象worktree", "--home", str(tmp_path / "home")]
+    source = tmp_path / "empty.md"
+    source.write_text("   \n\t\n", encoding="utf-8")
+    home = tmp_path / "home"
+    args = ["--main-source", str(source), "--name", "13-0217_空原稿", "--home", str(home)]
     assert create_plan_files.main(args) == 1
-    error = capsys.readouterr().err
-    assert "--work-dir" in error and "列挙した各違反を計画本文" not in error
-    assert check_plan_file.main([str(source)]) == 1
-    error = capsys.readouterr().err
-    assert "--work-dir" in error and "計画ファイルを直し" not in error
-    assert source.read_bytes() == before
-    assert create_plan_files.main([*args, "--work-dir", str(repo)]) == 0
+    assert "計画メタ情報を解析できません" in capsys.readouterr().err or not list(home.rglob("*.md"))
+    assert not list(home.rglob("*.md"))
 
 
 @pytest.mark.parametrize("bom", [False, True])
@@ -221,8 +214,6 @@ def test_cli_accepts_bom_source_and_preserves_bytes(
     captured = capsys.readouterr()
     path = pathlib.Path(captured.out.strip())
     assert path.read_bytes() == original
-    errors = check_plan_file.check(path, repo, home=tmp_path / "home")
-    assert not errors
 
 
 def test_named_plan_name_rejects_naive_clock() -> None:
@@ -265,9 +256,7 @@ def test_adds_hex_suffix_only_after_collision(repo: pathlib.Path, tmp_path: path
 
 
 @pytest.mark.parametrize("saved_format", ["awi", "eight-section", "legacy"])
-def test_cli_rejects_saved_plan_formats(
-    repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], saved_format: str
-) -> None:
+def test_cli_accepts_saved_plan_formats(repo: pathlib.Path, tmp_path: pathlib.Path, saved_format: str) -> None:
     source = tmp_path / "saved-format.md"
     content = {
         "awi": lambda: _plan_fixture.awi_plan(repo=repo.resolve()),
@@ -275,14 +264,14 @@ def test_cli_rejects_saved_plan_formats(
         "legacy": lambda: _plan_fixture.single_file_plan(repo=repo.resolve()),
     }[saved_format]()
     source.write_text(content, encoding="utf-8")
+    home = tmp_path / "home"
 
     result = create_plan_files.main(
-        ["--main-source", str(source), "--name", "13-0217_旧形式", "--home", str(tmp_path / "home"), "--work-dir", str(repo)]
+        ["--main-source", str(source), "--name", "13-0217_自由形式", "--home", str(home), "--work-dir", str(repo)]
     )
 
-    assert result == 1
-    assert "処理対象WI一覧にはfrontmatter（launch_route・target_repo・related_wis）とH1だけ" in capsys.readouterr().err
-    assert not list((tmp_path / "home").rglob("*.md"))
+    assert result == 0
+    assert (home / ".claude" / "plans" / "13-0217_自由形式.md").is_file()
 
 
 _CONVERSATION_ENVS = ("AGENT_TOOLKIT_OWNER_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")

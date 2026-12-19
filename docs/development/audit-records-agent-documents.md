@@ -135,8 +135,8 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `explain` | 読者と問われた仕組みを確かめる | 不具合の診断は `bugfix` に渡す | 本文は同一 |
 | `fetch-sources` | 外部資料の原本を取得する | 資料種別と取得失敗で次の方法を選ぶ | 切り詰めを未取得と明記、資料種別の選択と既存の参照を維持 |
 | `formal-verification` | 害と通常テストで届く範囲を比べる | 並行・認可など対象の性質から検証器を選ぶ | 判定先を運用規範で選ぶよう変更、害・検証範囲・費用による比較は維持 |
-| `harden-from-history` | 履歴から繰り返した失敗を探す | 1件の修正は `bugfix` に渡す | 選択の優先順を効果・費用の比較へ変更、`agent-basics:bugfix-prevention-and-ci/references/prevention.md` は維持 |
-| `review-standards` | 原要求と役割から初動を分ける | 実行レビューは `agent-basics:execution-review-standards/references/reviewer-execution.md`、指摘の採否は `agent-basics:reviewee-standards/references/reviewee.md` | `agent-basics:review-standards/references/reviewer.md`、`agent-basics:execution-review-standards/references/reviewer-execution.md`、`agent-basics:reviewee-standards/references/reviewee.md` を索引から役割別の初動へ移設 |
+| `harden-from-history` | 履歴から繰り返した失敗を探す | 1件の修正は `bugfix` に渡す | 選択の優先順を効果・費用の比較へ変更、`agent-basics:bugfix/references/prevention.md` は維持 |
+| `review-standards` | 原要求と役割から初動を分ける | 実行レビューは `agent-basics:review-standards/references/reviewer-execution.md`、指摘の採否は `agent-basics:reviewee-standards/references/reviewee.md` | `agent-basics:review-standards/references/reviewer.md`、`agent-basics:review-standards/references/reviewer-execution.md`、`agent-basics:reviewee-standards/references/reviewee.md` を索引から役割別の初動へ移設 |
 | `search` | 母集団と検索手段を決める | 不在・件数は完全性の基準を使う | 目的を追加、検索手段と完全性の条件は同じ |
 | `secret-files` | 作業ツリー内外と秘匿対象を区別する | 作業ツリー外の読取は値を出力しない | 本文は同一 |
 | `verify-skill` | 既存の検証手順を確かめる | 実行できる手順がないか、既存手順に不備がある時に生成・保守する | WebとネイティブGUIの証拠を区別、既存手段を先に探す条件は同じ |
@@ -180,7 +180,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `fetch-sources` | Web、X、添付資料に応じて取得経路を選び、委譲の取得失敗も扱う。 |
 | `formal-verification` | 害と検証によるリスク低減の効果を比べる。作ると決めた後に`agent-basics:formal-verification/references/build-check.md`、運用・統合は`agent-basics:formal-verification/references/maintain-check.md`を読む。 |
 | `harden-from-history` | 反復する失敗と対策の費用を比べ、個別の診断と原因是正は`bugfix`へ渡す。 |
-| `review-standards` | 初回の観点は`agent-basics:review-standards/references/reviewer.md`、実行レビューは`agent-basics:execution-review-standards/references/reviewer-execution.md`、採否は`agent-basics:reviewee-standards/references/reviewee.md`を読む。 |
+| `review-standards` | 初回の観点は`agent-basics:review-standards/references/reviewer.md`、実行レビューは`agent-basics:review-standards/references/reviewer-execution.md`、採否は`agent-basics:reviewee-standards/references/reviewee.md`を読む。 |
 | `search` | 先に母集団と手段を定め、不在・件数の判定では結果の完全性を確かめる。 |
 | `secret-files` | 作業ツリー外の秘匿値は値を出さず、読取と検索で操作を分ける。 |
 | `verify-skill` | 既存の検証手順を先に探し、生成・保守と実際の起動経路による観測を分ける。 |

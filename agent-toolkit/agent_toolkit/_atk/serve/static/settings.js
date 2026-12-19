@@ -1,6 +1,6 @@
 import {INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {rowDirty, rowSavable} from "./settings_parts.js";
+import {isProtectionSetting, rowDirty, rowSavable} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -38,7 +38,8 @@ async function request(host, {payload, selection, preload = false, wait = false,
   } : {headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000)});
   const data = await response.json();
   if (!response.ok) {
-    const error = new Error([data.error, data.next_action].filter(Boolean).join(" "));
+    const invalid = response.status === 400 && isProtectionSetting(payload?.key) && data.error;
+    const error = new Error(invalid ? data.error : [data.error, data.next_action].filter(Boolean).join(" "));
     error.status = response.status;
     throw error;
   }
@@ -144,6 +145,12 @@ function showResult(row, message, failed, warning, single) {
   if (failed) {
     row.result.setAttribute("role", "alert");
     row.result.textContent = message;
+    if (isProtectionSetting(row.item.key) && document.activeElement === row.item.submit && row.inputs.length) {
+      const [input] = row.inputs;
+      input.focus({preventScroll: true});
+      input.scrollIntoView({block: "center"});
+      return;
+    }
     revealResult(row.result, row.item);
     const [input] = row.inputs;
     const active = document.activeElement;

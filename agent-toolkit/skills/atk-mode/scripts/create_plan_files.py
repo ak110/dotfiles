@@ -23,7 +23,6 @@ from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan import (  # noqa: E402
     structure as _plan_format,
 )
-from agent_toolkit._plan.structure.parsing import is_wi_list_plan
 
 PLAN_STEM_PLACEHOLDER = "__PLAN_STEM__"
 """本文中で最終計画stemが未確定であることを示す固定プレースホルダー。"""
@@ -162,26 +161,9 @@ def _check_structure(
     private_notes: pathlib.Path | str | None,
     home: pathlib.Path | str | None,
 ) -> None:
-    import check_plan_file  # noqa: PLC0415
-
-    if not is_wi_list_plan(main_path.read_text(encoding="utf-8")):
-        raise PlanCreationError(
-            "処理対象WI一覧にはfrontmatter（launch_route・target_repo・related_wis）とH1だけを書きます",
-            next_action=(
-                "agent-toolkit/skills/write-plan/references/plan-format.md「初回起草の雛形」の構成へ"
-                "本文を書き直し、同じ引数で再実行する"
-            ),
-        )
-    errors = check_plan_file.check(main_path, work_dir, private_notes=private_notes, home=home)
-    if errors:
-        raise PlanCreationError(
-            "計画の構造が基準を満たしていません: "
-            + " / ".join(errors)
-            + " / 判定条件を定める文書: agent-toolkit/skills/write-plan/references/plan-format.md",
-            next_action=check_plan_file.TARGET_REPO_NEXT_ACTION
-            if all("対象リポジトリが作業ディレクトリのGitルートと一致しない" in error for error in errors)
-            else "列挙した構造の違反を計画本文で直し、対象worktreeの不一致は--work-dirを指定して再実行する",
-        )
+    del work_dir, private_notes, home
+    if not main_path.read_text(encoding="utf-8").strip():
+        raise PlanCreationError("計画本文が空です", next_action="本文を記入して再実行する")
 
 
 def _finalize_candidate(

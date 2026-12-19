@@ -21,7 +21,7 @@ Modsは、Claude Codeの画面やツール呼び出しを拡張するプラグ�
 
 - 途中報告と完了の見分け方: 作業途中の報告は会話内Modが表示し、最後の回答はClaude Codeの通常テキストで表示される。
   完了は末尾の`以上で、このセッションの作業は全て終わった。`で見分けられる。
-  会話内の表示を担う`send_to_user`の本文検査が誤検出したときの扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/SKILL.md#claude-codeの本文送信と再送)を参照
+  会話内の表示を担う`send_to_user`の本文検査が誤検出したときの扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/references/presentation.md#claude-codeの本文送信と再送)を参照
 - フック仕様とCodex対応: 各フックの判定条件は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)、Codexでの信頼操作は[フックの信頼確認](codex-guide.md#フックの信頼確認)を参照
 
 ### 手動で起動する主なスキル

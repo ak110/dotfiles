@@ -408,7 +408,7 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
 
 反例の各手順が実際のagents_serverで起こりうるかを確かめる。
 起こらない手順があれば`_World`か`_events`の誤りとして直し、すべて起こりうれば`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-性質を変えるのは、設計資料か試験に意図した契約の変更の根拠がある場合だけにする。
+欠陥の見逃しを防ぐため、性質変更は設計資料か試験に意図した契約変更の根拠がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 作成時には、性質8が解除を待つ上限にも当たって失敗し、仕様に合わせて性質の側を直した。
 
 ## 追従
@@ -418,6 +418,6 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
   期日計算、状態遷移、網羅検査を移すときは移動先も`verifies`に含める。
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
-  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/process-loop-supervisor-interleavings/SKILL.md`で記録を進める。
+  未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/process-loop-supervisor-interleavings/SKILL.md`で記録を進める。
 - 新しい外部の操作か待ちを足したときは、`_World`の結果の選択肢か`_events`へ加える。
   点検の間隔を空ける値を`State`の外に持たせたときは、枝の間で混ざらないよう`_Explorer._step`で初期値へ戻す。

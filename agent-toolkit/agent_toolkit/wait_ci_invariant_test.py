@@ -50,7 +50,7 @@ def _parse_documented_example(example: str, tmp_path: pathlib.Path) -> argparse.
     for token in shlex.split(example.removeprefix("atk run-script wait-ci --")):
         for placeholder, value in replacements.items():
             token = token.replace(placeholder, value)
-        tokens.append(re.sub(r"<[^>]+>", str(tmp_path / "placeholder.json"), token))
+        tokens.append(re.sub(r"<[^>]+>", lambda _: str(tmp_path / "placeholder.json"), token))
     captured: list[argparse.Namespace] = []
 
     def stop_after_checks(*_args: Any, **_kwargs: Any) -> NoReturn:

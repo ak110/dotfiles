@@ -1,14 +1,13 @@
 from __future__ import annotations
 
+import re
+
 from agent_toolkit._common import response_language_check as _response_language_check
-from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks.pretooluse.content_checks import _warn_mojibake
 from agent_toolkit._hooks.pretooluse.decision import Decision
-from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
+from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
-lazy from agent_toolkit._common.decision_signals import confirmation_lines
-lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
-lazy from agent_toolkit._hooks.notice_render import confirmation_without_subject, user_facing_language
+lazy from agent_toolkit._hooks.notice_render import user_facing_language
 
 USER_FACING_TEXT_TOOL_NAMES: frozenset[str] = frozenset({"AskUserQuestion", "ExitPlanMode"})
 
@@ -41,30 +40,19 @@ def _user_facing_text_fields(tool_name: str, tool_input: dict) -> list[tuple[str
     return fields
 
 
-def _confirmation_block(questions: object) -> str | None:
-    if not isinstance(questions, list):
-        return None
-    missing = [
-        index
-        for index, question in enumerate(questions, 1)
-        if isinstance(question, dict)
-        and (not isinstance(text := question.get("question"), str) or not confirmation_lines(text))
-    ]
-    if not missing:
-        return None
-    return _block_notice(confirmation_without_subject(indexes=missing), check=Check.MISTAKE)
+_SUBJECT_LINE_RE = re.compile(r"^\s*確認区分\s*[:：][^\n]*\n?")
 
 
 def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict) -> Decision:
+    del payload
     fields = _user_facing_text_fields(tool_name, tool_input)
     warnings = [warning for warning in (_warn_mojibake(tool_name, fields),) if warning is not None]
     for name, text in fields:
-        # `agent-toolkit:host-claude-code/SKILL.md`「ユーザー確認（AskUserQuestion）」の固定表記。  # pyfltr: allow-comment
-        # 本文・説明の英語判定と文字化け判定には、この除外を適用しない。  # pyfltr: allow-comment
-        if tool_name == "AskUserQuestion" and name.endswith(".label"):
-            text = text.removesuffix("(Recommended)").rstrip()
-        if tool_name == "AskUserQuestion" and name.endswith(".question"):
-            text = "\n".join(line for line in text.splitlines() if not confirmation_lines(line))
+        if tool_name == "AskUserQuestion":
+            if name.endswith(".label"):
+                text = text.removesuffix("(Recommended)").rstrip()
+            elif name.endswith(".question"):
+                text = _SUBJECT_LINE_RE.sub("", text, count=1)
         outcome, _ = _response_language_check.check_text(text)
         if outcome is _response_language_check.CheckOutcome.WARN:
             warnings.append(
@@ -75,13 +63,4 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
                 )
             )
             break
-    if fields:
-        session_id = payload.get("session_id")
-        if warning := warning_for_texts(
-            (text for _, text in fields),
-            session_id if isinstance(session_id, str) else "",
-            event_id=payload.get("tool_use_id"),
-        ):
-            warnings.append(warning)
-    confirmation = _confirmation_block(tool_input.get("questions")) if tool_name == "AskUserQuestion" else None
-    return Decision(block=confirmation, context=format_warning_context(warnings) if warnings else None)
+    return Decision(context=format_warning_context(warnings) if warnings else None)

@@ -9,7 +9,7 @@
   現行規定は`agent-toolkit:run-commands/SKILL.md`「プロセス終了の安全規定」と`agent-toolkit:report-to-user/SKILL.md`の工程2にある
 
 - ユーザーが確定した基準（発話、作業契約、保存済みの方針）を当てはめれば決まる事項は、選好や見え方に関わっても尋ねず、決めた内容と当てはめた基準を報告する。
-  現行規定は`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」と`agent-toolkit:confirm-with-user/references/delivery.md`の事後承認の条件にある
+  現行規定は`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」と`agent-toolkit:confirm-with-user/references/presentation.md`の事後承認の条件にある
 
 - UWIはユーザーの判断・資料・操作が次の作業に必要な場面など、ユーザーに対応を求める未完了事項に使う。
   依頼されたバグ修正は、修正と検証を完了し、通常の完了報告で届ける。
@@ -20,7 +20,7 @@
   環境制約などで確認しきれない場合も、実施可能な検証を終え、その結果と残る限界を完了報告へ記載する。
   未確認という理由だけで実機確認の個別UWIや必須の人手完成条件を追加しない。
   実行レビューに合格した変更の動作確認は、ユーザー専用のスキルの手動起動などエージェントが実行できない操作でも、事後確認のUWIで依頼しない（2026年12月7日のユーザー指摘）。
-  現行規定は`agent-toolkit:draft-uwi/SKILL.md`「ユーザーへ操作を依頼する場合」と`agent-toolkit:awi-specification/SKILL.md`「完成条件」にある。
+  現行規定は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」と`agent-toolkit:draft-wi/references/awi-specification.md`「完成条件」にある。
   既知の不良と明示要件の未充足は未達として区別する。
   2026年10月16日のユーザーの発話と補足によるもので、全ホスト・全リポジトリ・両モードへ適用する。
   必要な認可とユーザーだけが持つ値の確認は保つ。
@@ -112,7 +112,7 @@
 - 確認を減らす方向の決定（本書「確認要否の判定」）は、確認すべき事項まで聞かなくなる方向へ働かせない。
 - 成り立たない指摘では方針を変えず、成り立つ指摘でも、以後の振る舞いは指摘の字面ではなく確かめた原因に作用する再発防止として決める。
   2026年12月7日、ユーザーは初版の「1回の指摘を『今後は〜しない』という方針へ広げない」を、成立した指摘への再発防止まで止めると読めるとして是正した。
-- 現行規定は`agent-basics:quality-principles/SKILL.md`の原則1と`agent-basics:quality-principles-details/references/roles.md`「迎合しない」にある。
+- 現行規定は`agent-basics:quality-principles/SKILL.md`の原則1と`agent-basics:quality-principles/references/roles.md`「迎合しない」にある。
 
 ### 事後承認の手段
 
@@ -220,6 +220,6 @@ Claude Codeの対話では材料を`send_to_user`で届け、方針の事前確�
 
 指定された変更が既存の仕組みの前提を変えるときは、撤去・縮小・統合を引く案としてエージェントが方針に含める。
 
-現行の確認条件は`agent-toolkit/skills/intake-request/SKILL.md`「依頼の種類と確認」と手順4・7にある。
-追加の発話の処置は`agent-toolkit/skills/add-awi-by-user/SKILL.md`「指摘の分類と処置」の手順5で扱う。
-実装中の方針変更は`agent-toolkit/skills/implement/SKILL.md`「手順」で扱う。
+新規目的の確認条件は`agent-toolkit/skills/intake-request/SKILL.md`「依頼の種類と確認」にある。
+追加の発話の処置は`agent-toolkit/skills/add-awi-by-user/SKILL.md`「指摘の分類と処置」で扱う。
+実装中の方針変更は`agent-toolkit/skills/confirm-with-user/SKILL.md`「要件と技術判断を分ける」で区別し、未決の要件と認可を確認する。

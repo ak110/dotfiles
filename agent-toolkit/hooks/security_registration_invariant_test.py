@@ -9,6 +9,10 @@ _ALLOWED = {
         "Claude Code 2.1.325の背景Bash完了通知はsession.receiveへ配送されず、appendのqueue/deliveryで観測した。"
         "doorがdelivery/queueだけでも組織ガードの省略通知が出る。"
     ),
+    ("redact_secrets.ts", "session.append"): (
+        "doorをtool-resultに限る。組織ガードが省くdoorはattachment・hook-context・compactionだけで、tool-resultの登録は働く"
+        "（公式のMod管理、2026年12月20日に確認）。"
+    ),
 }
 
 

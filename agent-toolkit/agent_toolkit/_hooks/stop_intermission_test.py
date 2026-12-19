@@ -12,10 +12,7 @@ import pytest
 from agent_toolkit._common import session_state
 from agent_toolkit._common.completion_exit import delivered_messages
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
-from agent_toolkit._hooks import (
-    stop,
-    termination_evidence,
-)
+from agent_toolkit._hooks import stop
 from agent_toolkit._testing.helpers import repl_send_to_user_entries
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
@@ -71,17 +68,6 @@ def _understood() -> list[dict]:
 
 def _automatic(text: str) -> dict:
     return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text}}
-
-
-@pytest.mark.parametrize("main", [True, False])
-def test_stop_warns_on_main_final_response_without_blocking(tmp_path, main):
-    extra = {} if main else {"agent_id": "worker"}
-    body = "既存の条文で足りるため、再発防止のWIは作らない。"
-    payload = _payload([_human("不具合の原因を確かめてください。")], tmp_path, last_assistant_message=body, **extra)
-    result = stop.evaluate(json.dumps(payload))
-    assert result.get("decision") != "block"
-    message = result.get("systemMessage")
-    assert (isinstance(message, str) and '<atk-auto source="norm_excuse_gate" kind="warn">' in message) is main
 
 
 def _bash_wait() -> list[dict]:
@@ -228,18 +214,6 @@ def runtime_review_stop(tmp_path: pathlib.Path, receipt: dict, machine: str, *, 
     payload = _payload(
         entries, tmp_path, last_assistant_message=f"## 作業完了報告\n作業を完了した。\n\n{COMPLETION_ENDING}" if final else "…"
     )
-    termination_evidence.observe_tool(
-        json.dumps(
-            {
-                **payload,
-                "tool_use_id": "toolu_work",
-                "tool_name": "Skill",
-                "tool_input": {"skill": "agent-toolkit:atk-mode", "args": "process-wi"},
-                "tool_response": "起動",
-            }
-        ),
-        after=True,
-    )
     return stop.evaluate(json.dumps(payload))
 
 
@@ -251,7 +225,7 @@ def test_runtime_receipt_allows_pause_but_not_completion(tmp_path: pathlib.Path,
         tmp_path, {"id": "c" * 32, "ok": ok, "applyBy": time.time() * 1000 + 30_000}, machine, final=final
     )
     assert "decision" not in result
-    assert "completion_report_gate" not in str(result)
+    assert "run_skill_report_gate" not in str(result)
 
 
 @pytest.mark.cpu_limit(1.0, reason="実Stopに続けてClaude CodeのFunction hooks試験用コピーを構成する")
@@ -446,15 +420,4 @@ def test_wait_reuses_notification_before_starting_another_wait(
         assert "queued_notification_advisor" in str(result)
     else:
         body = str(result)
-        assert result["decision"] == "block" and "completion_report_gate" in body
-        recovered_or_unrelated = notification in {
-            "recovered",
-            "bash_full",
-            "saved_read",
-            "repeated",
-            "failed",
-            "unrelated",
-            "missing",
-        }
-        assert ("バックグラウンド起動" in body) is recovered_or_unrelated
-        assert ("保存出力と終了状態を回収" in body) is not recovered_or_unrelated
+        assert "agents_server_session_advisor" in body

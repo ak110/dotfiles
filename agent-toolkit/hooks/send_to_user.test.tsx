@@ -150,46 +150,6 @@ test("送達ツールの利用可否が変わった時だけ案内を更新す�
   expect(contexts[2]?.[0]).toContain('source="send-to-user-contract"');
 });
 
-for (const [message, warns] of [
-  ["気付いた改善点: 対象。AWI化ステータス: 不要 被覆 既存の処置がある", false],
-  ["気付いた改善点: 対象。AWI化ステータス: 不要 原因不明", true],
-  ["気付いた改善点: 対象。AWI化ステータス: 予定 入力待ち 対象を確認する", false],
-  ["```\n気付いた改善点: 対象。AWI化ステータス: 不要\n```", false],
-  ["気付いた改善点: 対象。AWI化ステータス: 不要 見送り", true],
-  ["気付いた改善点: 対象。AWI化ステータス: 不要 見送り 作り込み側の候補: 統合; 見逃し側の候補: 試行; 比較結論: 継続費用が損失を上回る", false],
-  ["気付いた改善点: 対象。AWI化ステータス: 不要 見送り 作り込み側の候補: 統合; 見逃し側の候補: ; 比較結論: 継続費用が損失を上回る", true],
-  ["> 気付いた改善点: 対象。AWI化ステータス: 不要 見送り", false],
-  ["気付いた改善点: A。AWI化ステータス: 不要 見送り 作り込み側の候補: 統合; 見逃し側の候補: 試行; 比較結論: 継続費用が損失を上回る。AWI化ステータス: 不要 見送り", true],
-  ["気付いた改善点: A。AWI化ステータス: 不要 見送り 作り込み側の候補: 統合; 見逃し側の候補: 試行\n気付いた改善点: B。AWI化ステータス: 不要 見送り 比較結論: 継続費用が損失を上回る", true],
-] as const) {
-  test(`新しい報告経路でも改善点の書式警告を保つ: ${message}`, () => {
-    expect(reportWarnings(message).length > 0).toBe(warns);
-  });
-}
-
-for (const [message, missing] of [
-  ["気付いた改善点:\n- 誤検出\n- 未処置", ["誤検出", "未処置"]],
-  ["気付いた改善点:\n- A AWI化ステータス: 修正\n* B AWI化ステータス: 済 20261213-115617-003.md", []],
-  ["- 気付いた改善点: A AWI化ステータス: 修正\n+ 気付いた改善点: B AWI化ステータス: 予定 判断待ち", []],
-  ["```\n気付いた改善点:\n- 誤検出\n```\n> 気付いた改善点:\n> - 未処置", []],
-  ["気付いた改善点: 誤検出", ["誤検出"]],
-  ["気付いた改善点:\n1. A AWI化ステータス: 修正\n2) 未処置\n\n- 範囲外", ["未処置"]],
-  ["改善案:\n+ 未処置\n結果\n- 範囲外", ["未処置"]],
-  ["気付いた改善点:\n- A AWI化ステータス: 修正\n```\n```\n- 範囲外", []],
-] as const) {
-  test(`改善点ごとのステータス欠落を警告する: ${message}`, () => {
-    const notices = reportWarnings(message);
-    expect(notices).toHaveLength(missing.length ? 1 : 0);
-    if (!missing.length) return;
-    expect(notices[0]).not.toContain("範囲外");
-    for (const part of [...missing, 'kind="warn"', "気付いた改善点:", "AWI化ステータス:", "済 <WI名>", "予定 <区分>", "修正", "不要 <区分>"]) {
-      expect(notices[0]).toContain(part);
-    }
-  });
-}
-
-test("ステータスの欠落と区分の欠落を独立に警告する", () => {
-  const message = "気付いた改善点:\n- 未処置\n- B AWI化ステータス: 予定";
-  expect(reportWarnings(message)).toHaveLength(2);
-  expect(reportWarnings(message, "delivery", ["status-missing"]).join("")).toContain("判断待ち");
+test("改善点の書式を機械検査せず自由記述の報告をそのまま通す", () => {
+  expect(reportWarnings("気付いた改善点:\n- 自由記述のメモ")).toEqual([]);
 });

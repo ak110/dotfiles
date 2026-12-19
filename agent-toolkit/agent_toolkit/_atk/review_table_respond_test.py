@@ -265,59 +265,27 @@ def test_concurrent_add_and_reordered_response_preserve_rows(tmp_path: pathlib.P
 
 
 @pytest.mark.parametrize("acceptance", [None, ""])
-def test_response_without_acceptance_is_allowed_only_for_old_issue(
+def test_response_without_acceptance_is_accepted_for_marked_and_unmarked_issues(
     tmp_path: pathlib.Path, acceptance: str | None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "review.tsv"
     issue = review_bodies.issue_body("指摘")
     table.add(path, "1", _TRACK, "旧行", issue)
     table.add(path, "1", _TRACK, "新行", review_table_format.mark_issue(issue, _TRACK, "新行"))
-    table.record_decision(path, 1, repair_decision())
     response = tmp_path / "response.txt"
     response.write_text(review_bodies.response_body("修正した", acceptance=acceptance), encoding="utf-8")
-    assert (
-        review_table_cli.dispatch(
-            _parser().parse_args(["review-table", "respond", str(path), "--row-id=1", f"--response-file={response}"])
+    for row_id in (1, 2):
+        assert (
+            review_table_cli.dispatch(
+                _parser().parse_args(
+                    ["review-table", "respond", str(path), f"--row-id={row_id}", f"--response-file={response}"]
+                )
+            )
+            == 0
         )
-        == 0
-    )
-    before = path.read_bytes()
-    with pytest.raises(next_action.ActionableError, match="検収結果:"):
-        review_table_cli.dispatch(
-            _parser().parse_args(["review-table", "respond", str(path), "--row-id=2", f"--response-file={response}"])
-        )
-    assert path.read_bytes() == before
-
-    reason = tmp_path / "reason.txt"
-    reason.write_text(review_bodies.reason_body("対象外"), encoding="utf-8")
-    decision = repair_decision("不採用").replace("元の要件・完成条件の未達", "追加改善")
-    decision = decision.replace("要求を満たせない", "任意の表示改善に限る")
-    table.record_decision(path, 2, decision)
-    assert (
-        review_table_cli.dispatch(
-            _parser().parse_args(["review-table", "respond", str(path), "--row-id=2", f"--no-response-reason-file={reason}"])
-        )
-        == 0
-    )
     capsys.readouterr()
     assert table.show(path, output_format="jsonl") == 0
     assert [json.loads(line)["issue"] for line in capsys.readouterr().out.splitlines()] == [issue, issue]
 
     with pytest.raises(next_action.ActionableError, match="重複"):
         table.add(path, "1", _TRACK, "新行", issue)
-
-
-def test_similar_review_record_must_have_the_section_of_the_responded_row(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "review.tsv"
-    table.add(path, "1", _TRACK, "位置1", "指摘1")
-    table.add(path, "1", _TRACK, "位置2", "指摘2")
-    for row_id in (1, 2):
-        table.record_decision(path, row_id, repair_decision())
-    review_bodies.similar_review_record(path, 2)
-    before = path.read_text(encoding="utf-8")
-
-    with pytest.raises(next_action.ActionableError, match="`## 行1`の節が無い"):
-        table.respond(path, "", "", "", "", review_bodies.response_body("修正した", similar=1), "", row_id=1)
-    assert path.read_text(encoding="utf-8") == before
-
-    assert table.respond(path, "", "", "", "", review_bodies.response_body("修正した", similar=1), "", row_id=2) == 0

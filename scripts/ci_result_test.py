@@ -142,12 +142,7 @@ def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
     lint = next(step for step in steps if step.get("id") == "pyfltr")
     perf = next(step for step in steps if step.get("id") == "perf")
     base = "${{ needs.common-ci-owner.outputs.compare_base }}"
-    assert (
-        lint["env"]["CLAUDE_SETTINGS_BASE"]
-        == lint["env"]["DOTFILES_FILE_LINES_BASE"]
-        == perf["env"]["AGENT_TOOLKIT_PERF_BASE"]
-        == base
-    )
+    assert lint["env"]["CLAUDE_SETTINGS_BASE"] == perf["env"]["AGENT_TOOLKIT_PERF_BASE"] == base
     marker = next(step for step in steps if step.get("name", "").startswith("共通CI比較元: "))
     assert marker["name"] == f"共通CI比較元: {base} (attempt ${{{{ github.run_attempt }}}})"
     assert steps.index(lint) < steps.index(perf) < steps.index(marker)

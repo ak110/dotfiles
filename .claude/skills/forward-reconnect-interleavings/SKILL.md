@@ -193,14 +193,15 @@ Linuxで53件が成功し、再接続・拒否・転送先切替の変異3件を
 反例は、手順の名前の列である。
 各手順を実際のコードで起こりうるかを確かめ、起こらない手順があれば検査の枠組み（シナリオの順序、代用、前提）の誤りとして直す。
 すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`に従う。
-性質を変えるのは、意図した契約の変更の根拠（docstring、設計資料、試験、commitの説明）がある場合だけにする。
+欠陥の見逃しを防ぐため、性質を変えるのは意図した契約変更の根拠（docstring・設計資料・試験・commit説明）がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 
 ## 追従
 
 検証対象の操作で共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
-  検証成功後だけ、`cd "<同じworktreeの絶対パス>" && uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`で記録を進める。
+  未検証差分の通過を防ぐため、検証成功後に限って次で記録を進める。
+  コマンドは`cd "<同じworktreeの絶対パス>" && uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`とする。
 - `forward`か`ensure_service`へ新しい待ち・接続・ロックを足したときは、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。
 - 受付世代の切替に新しい出来事（例えば`restore`による受付先の戻し）を足したときは、シナリオへ加える。

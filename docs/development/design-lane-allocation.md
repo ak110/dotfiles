@@ -8,7 +8,7 @@
 算出は`agent-toolkit/agent_toolkit/_plan/selection.py`の`lane_bound`が1か所で持つ。
 論理CPU数による上限は2026年12月7日に加えた。
 理由は`docs/development/design-agents-server-start.md`「同時に動かす委譲先の上限」にある。
-式は1レーンにWIを8〜12件まとめる前提であり、process-loopのオーケストレーターも同じ前提で配分する（`agent-toolkit:process-wi-selection/SKILL.md`「レーン分けと配分」）。
+式は1レーンにWIを8〜12件まとめる前提であり、process-loopのオーケストレーターも同じ前提で配分する（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 2026年12月18日に、まとめる条件を「関連するWI」から「書き込むファイルが重ならないWI」へ広げた。
 euryaleの12月13〜18日の102レーンは、WIの記録がない16レーンを除く86レーンのうち55レーンが1〜3件だった。
 1件あたりの使用量の中央値は、1〜2件のレーンで2,970万トークン、9件以上のレーンで550万トークンだった。

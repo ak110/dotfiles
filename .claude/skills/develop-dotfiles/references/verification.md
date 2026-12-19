@@ -1,6 +1,6 @@
 # dotfilesの検証方式と計測例
 
-実装・レビュー担当は、変更の影響を受ける操作から試験を選び、実環境のデータと検証を分ける。
+守る結果: 変更の影響を受ける操作から過不足なく試験を選び、実環境データを汚染せずに検証する。
 
 ## テスト配置
 
@@ -10,7 +10,7 @@
   Pythonモジュールの単体テストは同じディレクトリの`<name>_test.py`、実物を読むテストは対象と同じか最も近い上位のディレクトリに置き、離れた配置の理由はcommit本文に残す。
 - 複数の領域にまたがる不変条件のテスト（横断テスト）は`*_invariant_test.py`として動作テストと分ける。
 - 共通ヘルパーは`pytools/_internal/_test_helpers.py`、直下の`_test_helpers.py`、`scripts/_scripts_test_helpers.py`に置き、モジュール名を重ねない。
-  `agent-toolkit/`のテストは`pytools/_internal/`を参照せず、共通処理はagent-toolkit-edit「agent_toolkitパッケージの配置と層」のテスト専用パッケージに置く。
+  `agent-toolkit/`のテストは`pytools/_internal/`を参照せず、配布境界の依存混入を防ぐため共通処理は`.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」の`_testing`パッケージに置く。
 - 隔離は`agent-toolkit/agent_toolkit/_testing/isolation.py`の共通の仕組みだけを使う。
   ホーム・設定・保存先はテストごとの一時ディレクトリを指すため、保存先の解決関数（`state_dir`など）の差し替えや`HOME`・XDG・`AGENT_TOOLKIT_PRIVATE_NOTES`の再設定は行わない（試験が用意した場所を入力として渡すときを除く）。
   裏の処理（private-notesの同期、掃引、利用枠の取り直し）は既定で止まっており、観測する試験だけが同モジュールの`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で許可する。
@@ -38,7 +38,7 @@
 - 横断テスト: 通常の`pyfltr`実行に`pytest-always-targets`で加わり、横断テストだけなら`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
   レーンとimplementでは`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」の手順6の`--review-static`が全件実行するため選び直さない。
   同じパッケージ内の複数のモジュールから呼び出し元などを列挙する試験は名前で選ばれないため、列挙範囲が変われば含める。
-- コミットフックはステージ済みファイルの整形・軽量なlint・構文チェック・秘密鍵検出に加え、変更ファイルのtextlint・文書量の上限（file-lines）と、変更に当たる形式検証の記録を照合する。
+- コミットフックはステージ済みファイルの整形・軽量なlint・構文チェック・秘密鍵検出に加え、変更ファイルのtextlint・行数上限（file-lines）と、変更に当たる形式検証の記録を照合する。
   pytestとリポジトリ全体の検査は変更範囲の`pyfltr run`とCIが担う。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確かめる。
 - 重要経路の一覧（`scripts/golden_paths.json`）の`tests`はルートからの相対のnode IDのため、ルートをcwdにして実行する。
@@ -49,8 +49,8 @@
   会話・委譲の環境変数入力の追加では`agent-toolkit/session_environment_invariant_test.py`を含める。
 - WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、
   `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`を実行する。
-  画面試験（`-m browser`）はこの実行に入らない（統合時検証では`_atk/serve/static/`変更時に対応する`browser_*_test.py`を自動実行する。選定は`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合時の検証の実装と観測」）。
-  `_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/dotfiles-browser-verification/references/browser.md`「レーンのブラウザー受入」を行う。
+  画面試験（`-m browser`）はこの実行に入らない（統合時検証では`_atk/serve/static/`変更時に対応する`browser_*_test.py`を自動実行する。選定は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証の実装と観測」）。
+  `_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」を行う。
 - 期待値を持つテスト: `agent-toolkit/agent_toolkit/_hooks/`のエンドユーザー向け通知を変えたら各hookの`<hook名>_test.py`を実行し、通知や復旧案内の撤去では生成関数名と旧文言の両方で別ファイルのmockと期待値も探す。
   serveのAPIの辞書へ項目を足す変更では辞書全体を完全一致で比べるテスト（`agent-toolkit/agent_toolkit/_atk/serve/assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など）を含める。
   hooks設定を新たに読む処理ではその処理を実行するテストのfixture、目的文や説明文の変更では旧文言を期待値に持つテスト（`agent-toolkit/agent_toolkit/_atk/agy_launch_test.py`など）を含める。
@@ -72,13 +72,13 @@
   CIは生成型を用意しない。
   検査はPATH上の`claude`と同じバージョンの`plugin-authoring`の型を一時領域から自動で探し、見つからないときは出力が実行中のセッションのバージョンに応じた次の操作と、使える別バージョンの型のパスを示す（一時設定と型はcommitしない）。
   使用したすべての型が同じバージョンだと確かめられない成功は暫定とする。
-  `.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」の手順2のとおり確かめ直す。
+  `.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」の手順2のとおり確かめ直す。
   モジュールのテストは`claude plugin test <worktree>/agent-toolkit`（引数はプラグインのルート）で実行する。
 - CIのコンテナージョブで`uv sync`が読む入力を変えたら、`make ci-deps-check`を実行する。
   入力は`.python-version`、`ci.yaml`のmatrixのPythonのバージョンと「ネイティブ依存インストール」ステップ、直下の`uv.lock`と`pyproject.toml`の依存の宣言・`[tool.uv]`で、lockだけの更新を含む。
   Dockerが必要で、1バージョンあたり約1分かかる。
 - Windowsの実装・fixtureを変え、Linuxで同じ境界を観測できない場合は手順4へ進む。
-  参照先は`.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」にある。
+  参照先は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」にある。
 
 ### pytest分割の所要記録更新
 

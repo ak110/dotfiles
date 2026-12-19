@@ -1,15 +1,15 @@
 # AGENTS.md: dotfiles
 
-dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなCLIと、Claude Code・Codexで共有するプラグインを提供する。
-本書は、このリポジトリで作業する担当が使う規範とスキルを選び、配布先のユーザー環境を壊さずに変更を届けるための入口である。
-使い方だけを尋ねられたら案内して終える。
-作業を求められたら、品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
+守る結果: このリポジトリで作業する担当が適切な規範とスキルを選び、配布先のユーザー環境を壊さずに検証済みの変更を届ける。
+
+dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなCLIと、Claude Code・Codex・Antigravityで共有するプラグインを提供する。
+使い方だけを尋ねられたら意図しない変更による環境汚染を防ぐため案内して終え、作業を求められたら品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
 
 このリポジトリのコマンド（`update-dotfiles`など）はユーザーが使うツールである。
 `atk`の入口（サブコマンド・オプション・画面）を変える・残す・撤去するときや、その要否を判断するときは、`docs/development/concepts-user-entrypoints.md`を読む。
-設計・実装・レビューでは、同じユーザーの悪意あるプロセスやUACを越える攻撃を脅威モデルに含めない。
+過剰な防御による実装肥大化を防ぐため、設計・実装・レビューでは同じユーザーの悪意あるプロセスやUACを越える攻撃を脅威モデルに含めず、通常の操作ミス・競合・境界エラーを対象にする。
 Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-project python`、プロジェクトのモジュールや依存を使うなら `uv run --frozen python` で起動する。
-規範中の `python -c` は呼び方の例であり、実行ファイル `python` の存在を前提にしない。
+規範中の `python -c` は呼び方の例であり、環境差による起動失敗を防ぐため実行ファイル `python` の存在を前提にせず上記の `uv run` を使う。
 
 ## 変更する対象から選ぶ
 
@@ -18,22 +18,22 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 
 | 対象 | スキル |
 | --- | --- |
-| `agent-toolkit/`・`agent-basics/`と`.claude-plugin/marketplace.json`の編集、バージョンの更新、権限設定の配置 | `agent-toolkit-edit`（配布・hook・役割文書は`agent-toolkit-conventions`、評価セット比較は`agent-toolkit-eval-sets`） |
+| `agent-toolkit/`・`agent-basics/`と`.claude-plugin/marketplace.json`の編集、配布採番・hook・役割文書・権限設定、評価セット比較 | `agent-toolkit-edit` |
 | エージェント向け文書の改訂と追従、自セッションへの適用 | `edit-dotfiles-norms` |
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装 | `pytools-edit` |
 | LinuxとWindowsのペアファイルの同期 | `sync-platform-pair` |
-| private-notesのGit同期、WIの操作承認、agents_serverの世代交代の更新準備、レーンの割当・統合・回収の競合、process-loopのスーパーバイザーの起動・待ち・停止を検証する | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / 更新準備: `service-update-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` |
+| 並行更新・世代交代・レーン・スーパーバイザー・転送再接続・引き取りの網羅検査 | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / 更新準備: `service-update-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` / 転送再接続: `forward-reconnect-interleavings` / 引き取り・待機: `rotation-receipt-interleavings` |
 
 `agent-basics` は分野やプロジェクトを問わず配る汎用の品質基準である。
-dotfilesや姉妹プロジェクトで扱うかどうかで内容の採否を決めず、特定のツールや運用に依存する内容はプロジェクト側へ置く。
+単体で使うエンドユーザーの汎用性を損なわないため、dotfilesや姉妹プロジェクトで扱うかどうかで内容の採否を決めず、特定のツールや運用に依存する内容はプロジェクト側へ置く。
 詳しくは `agent-toolkit-edit` の「配布物としての記述方針」に従う。
 
 ## 実行する操作から選ぶ
 
 | 操作 | スキル |
 | --- | --- |
-| 環境・worktreeの準備、依存更新、整形、検証の選定と実行、commit方針、ホスト本体のバイナリの検索 | `develop-dotfiles`（統合・公開前検証は`dotfiles-integration-verification`、画面・実ブラウザー検証は`dotfiles-browser-verification`） |
+| 環境・worktreeの準備、依存更新、整形、検証の選定・実行・統合・公開前チェック、commit方針、画面・実ブラウザー検証、ホスト本体のバイナリ検索 | `develop-dotfiles` |
 | dotfilesを含む `process-wi` の所要目標と完了条件の適用 | `develop-dotfiles` |
 | `atk` のCLIを変更し、実際の操作で確かめる | `verify` |
 | 稼働中のホストの負荷（load average、CPUの使用）を下げる調査・WIの起草・実装。`atk serve`など1つの部品だけが重いという報告も含む | 先に`docs/development/design-performance-regression.md`「稼働中のホストの負荷を直すとき」を読む |

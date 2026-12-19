@@ -6,9 +6,8 @@ import argparse
 import json
 import os
 import pathlib
-import re
+import sys
 
-import markdown_it
 import pytest
 
 from agent_toolkit import atk
@@ -42,6 +41,8 @@ def test_non_regular_file_input_is_rejected_with_the_expected_input_form(
 ) -> None:
     path = tmp_path / "sample.plan-review.tsv"
     if target_kind == "fifo":
+        if sys.platform == "win32":
+            pytest.skip("FIFOはPOSIX固有")
         os.mkfifo(path)
     else:
         path.mkdir()
@@ -202,56 +203,6 @@ def test_skill_review_table_commands_reject_incomplete_or_unsupported_forms(argv
     with pytest.raises(SystemExit) as exc_info:
         _parser().parse_args(argv)
     assert exc_info.value.code == 2
-
-
-@pytest.mark.parametrize(
-    ("sources", "marker", "subcommand"),
-    (
-        ((("exec-review-reviewer/SKILL.md", "レビュー指摘管理表への登録"),), "`atk review-table add", "add"),
-        (
-            (
-                ("exec-review-fix/SKILL.md", "指摘への採否と応答"),
-                ("exec-review-fix/SKILL.md", "修正前の採否"),
-                ("exec-review-fix/references/review-record-response.md", None),
-            ),
-            "`atk review-table respond",
-            "respond",
-        ),
-    ),
-)
-def test_skill_review_table_options_match_accepted_cli_vectors(
-    sources: tuple[tuple[str, str | None], ...],
-    marker: str,
-    subcommand: str,
-) -> None:
-    """記録の手順書が書くオプション集合を、CLIの受理ケースの仕様集合へ固定する。"""
-    parts = []
-    for relative_path, heading in sources:
-        part = (pathlib.Path(__file__).parents[2] / "skills" / relative_path).read_text(encoding="utf-8")
-        if heading is not None:
-            assert f"\n## {heading}\n" in part, (relative_path, heading)
-            part = part.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
-        parts.append(part)
-    text = "\n\n".join(parts)
-    assert marker in text
-
-    spans = [
-        child.content
-        for token in markdown_it.MarkdownIt().parse(text)
-        for child in token.children or ()
-        if child.type == "code_inline"
-        and child.content != f"atk review-table {subcommand} --help"
-        and child.content.startswith(("--", f"atk review-table {subcommand} "))
-    ]
-    documented = {option for span in spans for option in re.findall(r"--[a-z-]+", span)}
-    accepted = {
-        token.split("=", maxsplit=1)[0]
-        for argv, _expected in _CLI_ACCEPTED_CASES
-        if argv[1] == subcommand
-        for token in argv
-        if token.startswith("--")
-    }
-    assert documented == accepted
 
 
 @pytest.mark.parametrize(

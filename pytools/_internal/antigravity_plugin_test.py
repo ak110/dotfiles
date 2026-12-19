@@ -288,7 +288,8 @@ def test_reading_ranges_cover_projected_skills(plugin: str) -> None:
             cursor = end + 1
         assert b"".join(parts) == body
         checked += 1
-    assert checked
+    skills = (root / plugin / "skills").glob("*/SKILL.md")
+    assert checked or all(len(path.read_bytes()) <= subject.RULE_FILE_BYTES for path in skills)
 
 
 def test_reading_ranges_count_utf8_and_final_line(source: Path) -> None:

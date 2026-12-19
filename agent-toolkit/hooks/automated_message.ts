@@ -30,8 +30,8 @@ export function automatedMessage(source: string, kind: string, body: string): st
 export const languageNotices = {
   unavailable: ({ diagnostic }: { diagnostic: string }) =>
     automatedMessage("response-language", "warn",
-      "記述言語を判定できず、元の操作を続けた。\n次の操作: 元の操作を再発行しないでください。診断を保全し、検査スクリプトの配置と終了状態を調べてください。" +
-      "不具合なら agent-basics:bugfix で認可内の配布物・設定を修復し、言語検査だけを確かめてください。" +
+      "記述言語を判定できず、元の操作を続けた。\n次の操作: 二重実行を防ぐため元の操作は再発行せず、診断を保全して検査スクリプトの配置と終了状態を調べてください。" +
+      "不具合なら agent-basics:bugfix で認可内の配布物・設定を修復し、不要な再操作を避けるため言語検査だけを確かめてください（正常なら修復は不要）。" +
       "回復結果か、回復できない分の影響・試した手段・再開の条件を伝えてください。" +
       `\n診断: ${diagnostic}。`),
   englishInput: () => automatedMessage("response-language", "block",
@@ -53,6 +53,18 @@ export function uiRequestCleanupNotice({ error }: { error: string }): string {
     `\n診断: ${diagnostic}`;
 }
 
+const secretRetry = "\n次の操作: 1分後に自動で作り直す。続く時は`atk config get protected_env_names`の診断を確かめ、会話を開始し直してください。";
+
+export const secretNotices = {
+  unavailable: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
+    `APIキーなどを伏せる仕組みが、この会話で働いていない。ツールの結果は元のまま会話に入る。原因: ${cause}${secretRetry}`),
+  stale: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
+    `APIキーなどを伏せる一覧を更新できなかった。前に作れた一覧で伏せ続けるが、その後に足した値は伏せられない。原因: ${cause}${secretRetry}`),
+  partial: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
+    `APIキーなどを伏せる一覧の一部を作れなかった。読めた分だけを伏せる。読めない設定: ${cause}` +
+    "\n次の操作: 設定のキーは`atk serve`の「設定」→「接続・資格情報」で書き直し、ファイルは読み取りの権限を確かめてください。"),
+};
+
 export const compactionNotices = {
   noTerminal: () => automatedMessage("compact-conversation", "warn",
     "対話画面が無いため圧縮と自動再開を取り消した。圧縮だけが必要ならcompact_conversationを引数なしで再予約してください。"),
@@ -69,7 +81,7 @@ export const compactionNotices = {
     "同じ通知が示すスキルと手順書も、作業を再開する前に読み直してください。"),
 };
 
-const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/SKILL.md「後任の起動と子の回収」に従ってください。";
+const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/references/continuation.md「後任の起動と子の回収」に従ってください。";
 type RuntimeResults = { results: RuntimeChange["results"]; unanswered: string[] };
 
 function runtimeChangeBody(results: RuntimeResults): string {
@@ -80,7 +92,7 @@ function runtimeChangeBody(results: RuntimeResults): string {
     failed: results.results.filter(({ error }) => error !== undefined).map(({ target }) => target),
     unverified: [...results.unanswered, ...results.results.filter(({ error }) => error === undefined).map(({ target }) => target)],
   };
-  return guidance + "\n長い診断を省略した。診断を表示していない対象を成功とみなさないでください。\n" +
+  return guidance + "\n長い診断を省略した。未反映のまま進む害を防ぐため、診断を表示していない対象は成功とみなさず状態を確認してください。\n" +
     JSON.stringify(summary).replaceAll("<", "\\u003c");
 }
 
@@ -113,11 +125,11 @@ export function sendRouteNotice({ tool, listed }: { tool: string; listed: boolea
 
 export function permissionRequestNotice({ requestId, display }: { requestId: string; display: string }): string {
   const instructions = "要求JSON全体を質問本文に逐語で含め、AskUserQuestionでユーザーへ確認してください。" +
-    "allow_choiceの選択肢と拒否の選択肢を提示し、回答を代筆せず実回答を待ってください。" +
+    "無認可実行と情報欠落を防ぐため、allow_choiceの選択肢と拒否の選択肢を提示して回答を代筆せず実回答を待ち、" +
     "コード全体・実入力・出所・scopeを省略しないでください。";
   const inline = instructions + "\n" + display;
   const readRequest = JSON.stringify({ action: "get", request_id: requestId });
-  const reference = `要求全文は通知の上限を超えた。agents_serverのpermissionsで ${readRequest} を取得し、保留中の要求と既存UWIの回答原文・出所を確認してください。全文を取得できない場合は確認を進めないでください。\n` + instructions;
+  const reference = `要求全文は通知の上限を超えた。agents_serverのpermissionsで ${readRequest} を取得し、保留中の要求と既存UWIの回答原文・出所を確認してください。未確認の承認を防ぐため、全文を取得できない場合は確認を進めないでください。\n` + instructions;
   return automatedMessage("permissions-panel", "notice", fitsNotice(inline) ? inline : reference);
 }
 

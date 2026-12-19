@@ -33,22 +33,6 @@ Stopの応答だけやホストのtask_notificationだけを、モデルによ�
 上流の修正やIssue投稿は行わない。
 上流改善後に同条件で警告による継続が通知配送を妨げなくなったことを確認して、回避の撤去を判断する。
 
-## agent-toolkit/agent_toolkit/_hooks/termination_evidence.py：終了工程の証拠のStop判定：2026年10月3日
-
-Stopで報告の不足を判定する変更（2026年10月4日「fix: 残る報告工程と未発話の報告で停止しないようStopで検出する」、`4862700e1`）の要求を起草した時点で、両ホストの公式Hooks仕様のStopとPostToolUseを確認した。
-資料はCodexが<https://learn.chatgpt.com/docs/hooks>、Claude Codeが<https://code.claude.com/docs/en/hooks>である。
-両ホストのStopは`last_assistant_message`を供給し、`decision: "block"`と`reason`で同じターンを継続する。
-CodexのStopは`hookSpecificOutput`を受理しない。
-CodexのPostToolUseのBashの`tool_response`は、終了コードを含まない出力文字列である。
-どちらも`agent-basics:agent-hook-implementation/references/claude-hooks.md`の既存記録と同じである。
-実装時の作業ホストはcodex-cli 0.160.0とClaude Code 2.1.288である。
-確認した範囲は判定器の契約テストまでである。
-対象は`termination_evidence_test.py`と、受理した報告本文の送達比較の判定である（送達比較は試験ごと2026年10月4日の`fbdcadb56`で撤去した）。
-加えて`output_contract_test.py`がCodex Stopの出力を、`sync_codex_plugin_manifests_test.py`が生成を確かめた。
-ホスト本体のStopの発火と継続、Codexの未信頼設定や無効化されたhookでの挙動は実機で試験していない。
-再検証は両ホストの公式Hooks仕様のStop・PostToolUseの入力と出力を取得し、`last_assistant_message`、Codexの`tool_response`の形とStopの出力契約を比べる。
-変わった場合は`termination_evidence.py`の可視本文と応答の読み取り、`output_contract.py`のCodex Stopの契約を改める。
-
 ## agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py：UserPromptSubmitの出所欄：2026年9月17日
 
 2026年9月17日に確認した。

@@ -118,7 +118,7 @@ def test_irremovable_warning_does_not_advance_removable_repeat_count(
 ) -> None:
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
 
-    def emit_controlled_warning(_tool_name: str, tool_input: dict, _cwd: str, _payload: dict) -> Decision:
+    def emit_controlled_warning(_tool_name: str, tool_input: dict, _cwd: str) -> Decision:
         notice = pretooluse._llm_notice(  # noqa: SLF001
             "controlled warning",
             tag=pretooluse._WARN_TAG,  # noqa: SLF001
@@ -162,134 +162,9 @@ def test_masked_clock_warning_is_left_to_successful_display():
     assert not decision.notices
 
 
-@pytest.mark.parametrize("input_kind", ["message", "body_ref"])
-@pytest.mark.parametrize(
-    "body, warns",
-    [
-        ("既存の条文で足りるため、再発防止のWIは作らない。", True),
-        ("今後の受け取りでは、終了行を切らずに全文読みます。", True),
-        ("表示例を修正しました。別件の待機結果を読み違えた件は今後気を付けます。", True),
-        ("表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", True),
-        ("案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", False),
-        ("待機結果とは別に、READMEの表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", True),
-        ("- 案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", False),
-        ("- 今後の受け取りでは、終了行を切らずに全文読みます。", True),
-        ("待機結果の表示順を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", False),
-        ("待機結果の表示を、交代案内が先に出るよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", False),
-    ],
-)
-def test_send_advises_against_skipping_prevention_without_changing_input(monkeypatch, input_kind, body, warns):
+def test_send_rejection_with_body_and_reference_blocks_cleanly() -> None:
     tool = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
-    args = {input_kind: body if input_kind == "message" else "fixture-body-ref"}
-    monkeypatch.setattr(pretooluse, "load_body_reference", lambda *_args: body)
-    payload = {"session_id": "send-prevention"}
-    result = pretooluse._decide(payload, tool, args, "send-prevention", is_codex=False)
-    assert result.allow and result.block is None
-    assert any('<atk-auto source="norm_excuse_gate" kind="warn">' in item for item in result.notices) == warns
-    assert result.updated_input == ({"message": body} if input_kind == "body_ref" else None)
-
-
-def test_send_rejection_with_body_and_reference_does_not_emit_prevention_warning():
-    tool = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
-    payload = {"session_id": "send-prevention"}
-    args = {"message": "既存の条文で足りる。", "body_ref": "fixture-body-ref"}
-    result = pretooluse._decide(payload, tool, args, "send-prevention", is_codex=False)
+    payload = {"session_id": "send-conflict"}
+    args = {"message": "本文", "body_ref": "fixture-body-ref"}
+    result = pretooluse._decide(payload, tool, args, "send-conflict", is_codex=False)
     assert result.block and not result.context
-
-
-@pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode"])
-@pytest.mark.parametrize("quoted", [False, True])
-def test_user_facing_tools_warn_without_denying_or_changing_input(
-    tool: str, quoted: bool, capsys: pytest.CaptureFixture[str]
-) -> None:
-    phrase = "既存の条文で足りる"
-    text = f"「{phrase}」では再発防止にならない。" if quoted else f"{phrase}ため、再発防止のWIは作らない。"
-    args = {"questions": [{"question": f"確認区分: 選好: 対象範囲\n{text}"}]} if tool == "AskUserQuestion" else {"plan": text}
-    payload = {"session_id": "quoted-warning", "tool_name": tool, "tool_input": args}
-    assert pretooluse.main(json.dumps(payload)) == 0
-    out = capsys.readouterr().out
-    specific = json.loads(out)["hookSpecificOutput"] if out else {}
-    assert specific.get("permissionDecision") != "deny" and not specific.get("updatedInput")
-    assert ('<atk-auto source="norm_excuse_gate" kind="warn">' in specific.get("additionalContext", "")) is not quoted
-
-
-@pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode", "mcp__plugin_agent-toolkit_agents_server__send_to_user"])
-def test_user_facing_warning_does_not_repeat_same_content(tmp_path, tool: str) -> None:
-    def deliver(text: str, call: str) -> bool:
-        match tool:
-            case "AskUserQuestion":
-                inputs = {"questions": [{"question": f"確認区分: 選好: 対象範囲\n{text}"}]}
-            case "ExitPlanMode":
-                inputs = {"plan": text}
-            case _:
-                inputs = {"message": text}
-        payload = {
-            "session_id": "independent-prevention-requests",
-            "tool_name": tool,
-            "tool_input": inputs,
-            "tool_use_id": call,
-        }
-        result = _run(payload, env_overrides=_plan_file_state_env(tmp_path))
-        assert result.returncode == 0 and not result.stderr
-        output = json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
-        assert output.get("permissionDecision") != "deny" and not output.get("updatedInput")
-        return '<atk-auto source="norm_excuse_gate" kind="warn">' in _additional_context(result)
-
-    text = "既存の条文で足りるため対策しない。"
-    assert deliver(text, "call-a")
-    assert not deliver(text, "call-a")
-    assert not deliver(text, "call-b")
-    assert not deliver("今回は実際に通る試行を記録しました。", "call-c")
-    assert not deliver(text, "call-d")
-
-
-@pytest.mark.parametrize(
-    ("command", "warns"),
-    [
-        ("uv run --frozen pyfltr run --short-static app/main.py docs/SKILL.md", True),
-        ("pyfltr run --short-static 'a b.py'", True),
-        ("pyfltr run --short-static Makefile", True),
-        ("pyfltr run --short-static local.check sample.py", False),
-        ("pyfltr run --short-static custom.py sample.py", False),
-        ("pyfltr run --short-static checks-mine.py sample.py", False),
-        ("pyfltr run --short-static local/check sample.py", False),
-        ("pyfltr run --work-dir sub --short-static other.py sample.py", False),
-        ("pyfltr run --work-dir=sub --short-static Localfile", False),
-        ("pyfltr run --work-dir sub --short-static Makefile", True),
-        ("cd sub && uv run --directory deeper pyfltr run --short-static Deepfile", True),
-        ("pyfltr run --short-static missing.py", True),
-        ("uv run --directory sub pyfltr run --short-static Localfile", True),
-        ("uv --directory sub run pyfltr run --short-static Makefile", False),
-        ("pyfltr run --commands='ruff-check, local.check' --short-static 'local.check, ruff-check' sample.py", False),
-        ("cd sub && pyfltr run --short-static Localfile", True),
-        ("pyfltr run --short-static=ruff-check sample.py", False),
-        ("pyfltr run --commands local.check --short-static local.check sample.py", False),
-        ("pyfltr run --short-static local.check --commands=local.check sample.py", False),
-        ("pyfltr run --short-static ruff-check sample.py", False),
-        ("pyfltr run --short-static ruff-check,ty sample.py", False),
-        ("pyfltr run -- --short-static sample.py", False),
-        ("echo 'pyfltr run --short-static sample.py'", False),
-        ("other run --short-static sample.py", False),
-        ('pyfltr run --short-static "$unknown" sample.py', False),
-    ],
-)
-def test_short_static_file_is_identified_before_running_pyfltr(tmp_path: pathlib.Path, command: str, warns: bool) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[tool.pyfltr.custom-commands."local.check"]\n[tool.pyfltr.custom-commands."custom.py"]\n'
-        '[tool.pyfltr.custom-commands."local/check"]\n[tool.pyfltr.custom-commands."checks_mine.py"]\n',
-        encoding="utf-8",
-    )
-    (tmp_path / "local.check").touch()
-    (tmp_path / "custom.py").touch()
-    (tmp_path / "ruff-check").touch()
-    (tmp_path / "Makefile").touch()
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "Localfile").touch()
-    (tmp_path / "sub" / "pyproject.toml").write_text('[tool.pyfltr.custom_commands."other.py"]\n', encoding="utf-8")
-    (tmp_path / "sub" / "deeper").mkdir()
-    (tmp_path / "sub" / "deeper" / "Deepfile").touch()
-    payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path), "session_id": "short-static"}
-    result = _run(payload, env_overrides=_plan_file_state_env(tmp_path))
-    assert result.returncode == 0 and not result.stderr
-    context = _additional_context(result)
-    assert ("--short-static=<検査名> <ファイル>" in context) == warns

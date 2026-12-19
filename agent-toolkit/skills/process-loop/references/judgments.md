@@ -1,0 +1,28 @@
+# 巡回の選定とレーン運用
+
+常駐ループにおける候補選定、モデル配分、レーン進行管理の基準を定める。
+
+## 選定
+
+- 候補一覧は`atk wi process-loop candidates --pull`で取得し、通信失敗を候補0件と誤認しない。
+  個別確認は`atk wi list --jsonl --state=processable --selection-candidates --target-repo=<絶対パス> --target-branch=auto --pull`を使う。
+  語句検索は`atk wi grep --state=processable <語>`を使う。
+- 選定結果は`atk wi process-loop judgment selection --file <JSON>`でまとめて記録し、外部条件待ちの再確認設定には`atk wi edit <WI> --recheck`を使う。
+- 改善受付の未処置分は`atk run-script improvement-intake -- list --undecided`で確認する。
+  処置は`atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
+
+## レーンの進め方
+
+- 各turnでは`atk wi process-loop status --local`と`atk wi process-loop snapshot`で実績・滞留工程を確認し、律速になっている工程（レビュー待ち・統合待ち・公開待ち）を優先して解消する。
+- レーン起動は`atk run-script lane-run -- --record <所有登録>`（または`atk agents start --arguments-file <JSON>`）で行い、結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
+- 孤立した作業リースを回収する必要がある時だけ、実プロセスの不在を確認した上で`atk wi return-to-inbox <WI> --force-lease <理由>`で解放する。
+
+- キューの再判定が届くたびに、`atk config usage`で利用枠の残りと工程別の候補を前回の割り当て時と比べる。
+  交代直後などで前回値が分からなければ、現在の枠と候補で見直す。
+  前回値がない、枠が戻った、候補のエンジンが変わった、のいずれかなら同じturnで`lane_reason`の枠の都合を消すか書き直す。
+  枠のために見送ったWIと「順番待ち」の全件を、〔済〕も含めて割り当ての対象に戻し、空いたレーンへ割り当てる。
+  利用枠の残りや回復だけを待つWIも「順番待ち」とし、枠の都合はWIごとに書かず`lane_reason`に一度だけ書く。
+- `agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の登録の区分3に当たる不具合だけは、判断を「後回し」で始める。
+  記録と同時に印が付く。
+  付かなかった理由が返ったら確認し、ユーザー由来や機能追加を自動で後回しにしない。
+  後から操作の負担や損失が分かったら、`atk wi edit`で`when_idle: false`に戻す。

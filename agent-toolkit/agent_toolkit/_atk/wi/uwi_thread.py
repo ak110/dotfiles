@@ -540,7 +540,7 @@ def require_grounds_fields(reason: str | None, verification: str | None) -> None
             next_action=(
                 "ユーザーが環境の状態を確かめて答える問いなら、環境ごとにそのまま貼り付けて実行できるコマンドと各選択肢に当たる出力を、"
                 "状態を確かめずに答えられる問い（選好・判断・認可）なら`不要（<理由>）`と書く"
-                "（基準はagent-toolkit:draft-uwiの「ユーザーへ操作を依頼する場合」）"
+                "（基準は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）"
             ),
         )
 
