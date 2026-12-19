@@ -14,7 +14,7 @@ import pathlib
 import time
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, load_breakdown, result_projection, retained_results
+from agent_toolkit._agents_server import context_usage, load_breakdown, result_projection, retained_results, turn_state
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.notice_inbox import PendingNotice, consume_notices, read_notices
 from agent_toolkit._agents_server.retained_results import read_retained_result, take_result
@@ -955,6 +955,9 @@ def _serialize_session(session: SessionState | SessionResumeState) -> dict[str, 
         serialized["api_error"] = session.api_error
         if session.engine == "claude" and session.usage_limit_resume_at is not None:
             serialized["claude_usage_limit_waiting"] = True
+    if session.status == "running" and isinstance(session.hold, turn_state.BackgroundWait):
+        # 利用上限と過負荷の保留は、追送すると解除待ちを打ち切るため示さない。  # pyfltr: allow-comment
+        serialized["result_held"] = True
     return serialized
 
 

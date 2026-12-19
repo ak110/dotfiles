@@ -1,10 +1,9 @@
-"""統合の前の検証が、成功記録・全件が要る時・CIだけの検査の条件で選ぶ操作を確かめる。  pyfltr: allow-comment"""
+"""統合の前の検証が、変更の種類と成功記録で、候補のCIの通し方を選ぶことを確かめる。  pyfltr: allow-comment"""
 
 import pathlib
 
 import ci_candidate
 import lane_candidate
-import lane_pytest_impact
 import pyfltr_precommit
 import pytest
 import verification_records
@@ -13,13 +12,11 @@ from agent_toolkit._testing.git_repository import commit_all, init_bare_reposito
 
 
 @pytest.mark.parametrize(
-    ("name", "recorded", "impact", "expected", "calls"),
+    ("name", "recorded", "expected"),
     [
-        ("mod.py", False, 0, 0, ["impact", "--required-only"]),
-        ("mod.py", False, 1, 1, ["impact"]),
-        ("mod.py", False, lane_pytest_impact.FULL_RUN_EXIT, 0, ["impact", "ci"]),
-        ("mod.py", True, 1, 0, ["--required-only"]),
-        ("README.md", False, 1, 0, ["--required-only"]),
+        ("mod.py", False, "ci"),
+        ("mod.py", True, "--required-only"),
+        ("README.md", False, "--required-only"),
     ],
 )
 def test_candidate_runs_only_what_is_missing(
@@ -27,9 +24,7 @@ def test_candidate_runs_only_what_is_missing(
     monkeypatch: pytest.MonkeyPatch,
     name: str,
     recorded: bool,
-    impact: int,
-    expected: int,
-    calls: list[str],
+    expected: str,
 ) -> None:
     repo = init_repository(tmp_path / "repo")
     (repo / "base.txt").write_text("1\n", encoding="utf-8")
@@ -37,13 +32,9 @@ def test_candidate_runs_only_what_is_missing(
     (repo / name).write_text("2\n", encoding="utf-8")
     head = commit_all(repo, "change")
     if recorded:
-        verification_records.record_impact_success(repo, head, source="lane-pytest-impact")
+        verification_records.record_impact_success(repo, head)
     monkeypatch.chdir(repo)
     seen: list[str] = []
-
-    def run_impact(_argv: list[str]) -> int:
-        seen.append("impact")
-        return impact
 
     def run_ci(argv: list[str]) -> int:
         assert argv[-1] == base
@@ -56,10 +47,9 @@ def test_candidate_runs_only_what_is_missing(
         return 0
 
     monkeypatch.setattr(pyfltr_precommit, "main", quick)
-    monkeypatch.setattr(lane_pytest_impact, "main", run_impact)
     monkeypatch.setattr(ci_candidate, "main", run_ci)
-    assert lane_candidate.main([base]) == expected
-    assert seen == ["quick", *calls]
+    assert lane_candidate.main([base]) == 0
+    assert seen == ["quick", expected]
 
 
 @pytest.mark.parametrize("failure", ["format", "quick", "pass"])
@@ -81,16 +71,11 @@ def test_candidate_stops_at_first_failed_gate(
         calls.append("quick")
         return 7 if failure == "quick" else 0
 
-    def impact(_argv: list[str]) -> int:
-        calls.append("impact")
-        return lane_pytest_impact.FULL_RUN_EXIT
-
     def ci(_argv: list[str]) -> int:
         calls.append("ci")
         return 0
 
     monkeypatch.setattr(pyfltr_precommit, "main", quick)
-    monkeypatch.setattr(lane_pytest_impact, "main", impact)
     monkeypatch.setattr(ci_candidate, "main", ci)
     code = lane_candidate.main(["--target-branch", "release-test", base])
     if failure == "format":
@@ -103,7 +88,7 @@ def test_candidate_stops_at_first_failed_gate(
         assert code == 7 and calls == ["quick"]
     else:
         assert verify_publication_candidate(repo, head, "release-test")["status"] == "passed"
-        assert code == 0 and calls == ["quick", "impact", "ci"]
+        assert code == 0 and calls == ["quick", "ci"]
 
 
 @pytest.mark.parametrize(

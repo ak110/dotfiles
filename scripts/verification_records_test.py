@@ -1,13 +1,10 @@
-"""範囲試験と--review-staticの成功記録の保存・照合を実Gitリポジトリで確かめる。  pyfltr: allow-comment"""
+"""候補のCIと--review-staticの成功記録の保存・照合を実Gitリポジトリで確かめる。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
 import pathlib
-import subprocess
-import sys
 
 import check_plugin_version
-import lane_pytest_impact
 import pyfltr_precommit
 import pytest
 import verification_records
@@ -69,56 +66,11 @@ def test_integration_requires_impact_record_for_python_and_role_docs(
         return
 
     assert first == 1
-    assert "uv run --frozen python scripts/lane_pytest_impact.py" in stderr
-    assert "scripts/ci_candidate.py" in stderr
-    assert "make test" in stderr
+    assert "uv run --frozen python scripts/ci_candidate.py" in stderr
 
-    verification_records.record_impact_success(repo, head, source="lane-pytest-impact")
+    verification_records.record_impact_success(repo, head)
     second = pyfltr_precommit.main(["--integration", base])
     assert second == 0, capsys.readouterr().err
-
-
-def test_lane_pytest_impact_rejects_uncommitted_and_head_change_during_run(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo, _base = _init_repo(tmp_path)
-    monkeypatch.chdir(repo)
-
-    (repo / "src" / "mod.py").write_text("VALUE = 2\n", encoding="utf-8")
-    assert lane_pytest_impact.main(["--records", str(tmp_path / "records")]) == 1
-    assert "未commitの差分" in capsys.readouterr().err
-    assert not verification_records.has_impact_success(repo, _head(repo))
-
-    commit_all(repo, "commit change")
-    head_before = _head(repo)
-
-    def fake_select(_root, _records, _site):
-        return ["src/mod_test.py::test_ok"]
-
-    def run_and_move_head(argv, **_kwargs):
-        if "pytest" in argv:
-            (repo / "README.md").write_text("# moved during run\n", encoding="utf-8")
-            commit_all(repo, "move head")
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    monkeypatch.setattr(lane_pytest_impact, "select", fake_select)
-    monkeypatch.setattr(lane_pytest_impact.process_tree, "run_with_timeout", run_and_move_head)
-    assert lane_pytest_impact.main(["--records", str(tmp_path / "records")]) == 1
-    err = capsys.readouterr().err
-    assert "HEADが変わった" in err
-    assert not verification_records.has_impact_success(repo, head_before)
-    assert not verification_records.has_impact_success(repo, _head(repo))
-
-    head_stable = _head(repo)
-    monkeypatch.setattr(
-        lane_pytest_impact.process_tree,
-        "run_with_timeout",
-        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, "", ""),
-    )
-    assert lane_pytest_impact.main(["--records", str(tmp_path / "records")]) == 0
-    assert verification_records.has_impact_success(repo, head_stable)
 
 
 def test_review_static_record_and_pre_push_enforcement(
@@ -176,22 +128,6 @@ def test_review_static_record_and_pre_push_enforcement(
     ):
         assert run_push(repo, exempt_ref, oid) == [], (exempt_ref, oid)
 
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(pathlib.Path(__file__).with_name("verification_records.py")),
-            "record-impact",
-            "--source",
-            "make-test",
-        ],
-        cwd=repo,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert completed.returncode == 0
-    assert verification_records.has_impact_success(repo, newer_head)
-
 
 def _stub_precommit_checks(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path) -> None:
     monkeypatch.chdir(repo)
@@ -211,7 +147,7 @@ def test_integration_inherits_impact_record_across_clean_non_overlapping_target_
     run_git(repo, "checkout", "-b", "lane")
     (repo / "src" / "mod.py").write_text("VALUE = 2\n", encoding="utf-8")
     lane_tip = commit_all(repo, "lane python change")
-    verification_records.record_impact_success(repo, lane_tip, source="ci-candidate")
+    verification_records.record_impact_success(repo, lane_tip)
 
     run_git(repo, "checkout", "develop")
     (repo / "README.md").write_text("# develop advance 1\n", encoding="utf-8")
@@ -246,7 +182,7 @@ def test_integration_rejects_merge_inheritance_when_conditions_fail(
     (repo / "src" / "mod.py").write_text("VALUE = 2\n", encoding="utf-8")
     lane_tip = commit_all(repo, "lane change")
     if case != "no-first-parent-record":
-        verification_records.record_impact_success(repo, lane_tip, source="ci-candidate")
+        verification_records.record_impact_success(repo, lane_tip)
 
     run_git(repo, "checkout", "develop")
     if case == "overlapping-files":
@@ -273,4 +209,4 @@ def test_integration_rejects_merge_inheritance_when_conditions_fail(
     _stub_precommit_checks(monkeypatch, repo)
     base_arg = initial if case == "base-mismatch" else develop_tip
     assert pyfltr_precommit.main(["--integration", base_arg]) == 1
-    assert "範囲試験の成功記録が無い" in capsys.readouterr().err
+    assert "候補のCIの成功記録が無い" in capsys.readouterr().err
