@@ -505,7 +505,7 @@ def _fix_payg_week(monkeypatch: pytest.MonkeyPatch) -> None:
     """従量課金の週の境界を、現在時刻が週の始まりから`SCREEN_WEEK_ELAPSED`の位置になるようずらす。  pyfltr: allow-comment
 
     週の長さは変えず境界だけを動かすため、引数の時刻から週を求める呼び出しも同じ境界を使う。
-    実際の月曜0時（日本時間）の境界が要る試験は`real_payg_week`のmarkerで選ぶ。
+    実際の日曜0時（日本時間）の境界が要る試験は`real_payg_week`のmarkerで選ぶ。
     """
     real = payg_budget.week_start_jst
     now = datetime.datetime.now(tz=payg_budget.JST)

@@ -243,7 +243,7 @@ class Spending:
                 "SELECT request, attempt FROM payg_turn WHERE engine=? AND launch=? AND turn=? ORDER BY attempt DESC LIMIT 1",
                 (engine, launch, turn),
             ).fetchone()
-        self._refresh_running(wallet_topology, now)
+        self._refresh_charges(wallet_topology, now)
         attempt = 1
         if latest is not None:
             active = {receipt.request.key for receipt in ledger.unsettled(wallet_topology) or ()}
@@ -353,28 +353,39 @@ class Spending:
                 (self._clock().timestamp(), outcome, session_id, turn.request),
             )
 
-    def _refresh_running(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> None:
+    def _refresh_charges(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> None:
         ledger = self._ledger()
-        active = {r.request.key: r for r in ledger.unsettled(wallet_topology) or ()}
-        if not active:
+        receipts = ledger.legacy_finished(wallet_topology, payg_budget.week_start_jst(now).date())
+        active = ledger.unsettled(wallet_topology) or frozenset()
+        if not (receipts or active):
             return
         wallet = wallet_topology.wallet
         with usage_observation.allocation_database(self._root, write=False) as db:
             assert db is not None
-            running = db.execute(
-                "SELECT request, session_id, started_at FROM payg_turn WHERE engine=? AND account=?"
-                " AND ended_at IS NULL AND session_id IS NOT NULL",
-                (wallet.engine, wallet.account),
-            ).fetchall()
-        for request, session_id, started_at in running:
-            if request not in active or started_at >= now.timestamp():
-                continue
-            charges = payg_budget.session_charges_usd(
-                wallet.engine, session_id, datetime.datetime.fromtimestamp(started_at, datetime.UTC), now, **self._homes
+            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
+                return
+            query = (
+                "SELECT session_id, started_at, COALESCE(settled_until, ended_at), actual FROM payg_turn WHERE request=?"
+                if _has_settled_until(db)
+                else "SELECT session_id, started_at, ended_at, actual FROM payg_turn WHERE request=?"
             )
+            turns = [
+                (receipt, row) for receipt in receipts | active if (row := db.execute(query, (receipt.request.key,)).fetchone())
+            ]
+        for receipt, (session_id, started_at, ended_at, actual) in turns:
+            if receipt in active:
+                if ended_at is not None or started_at >= now.timestamp():
+                    continue
+                ended_at = now.timestamp()
+            elif ended_at is None or actual is None:
+                continue
+            started = datetime.datetime.fromtimestamp(started_at, datetime.UTC)
+            charges = self._charges(wallet.engine, session_id, started, ended_at)
             if charges:
                 items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
-                ledger.report(wallet_topology, active[request], payg_wallet.Report(phase="running", charges=items))
+                if actual is None or sum(item.amount for item in items) >= actual:
+                    phase = "running" if receipt in active else "finished"
+                    ledger.report(wallet_topology, receipt, payg_wallet.Report(phase=phase, charges=items))
 
     def _completion(self, session_id: str, engine: str, turn: str, started_at: float) -> float | None:
         try:
@@ -482,7 +493,7 @@ class Spending:
         self.settle()
         local = topology(status.engine, status.account, self._host)
         now = self._clock()
-        self._refresh_running(local, now)
+        self._refresh_charges(local, now)
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
@@ -514,7 +525,7 @@ class Spending:
         if not status.allowed or status.unlimited or status.budget_usd is None:
             return status
         wallet = topology(status.engine, status.account, self._host)
-        self._refresh_running(wallet, self._clock())
+        self._refresh_charges(wallet, self._clock())
         ledger = self._ledger()
         week = status.week_start.date()
         posted, unposted = ledger.totals(wallet, week)

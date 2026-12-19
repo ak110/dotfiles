@@ -70,7 +70,7 @@ async def test_codex_payg_turn_reserves_before_start_and_settles_on_completion(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending
 ) -> None:
     _budget(monkeypatch, 100.0)
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 7): 3.0})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 3.0})
     client = _TierClient()
     async with subject.AppServerManager({}, asyncio.Condition()) as manager:
         session = _codex_session(tmp_path)
@@ -301,7 +301,7 @@ async def test_running_turn_survives_state_sharing_and_generation_change(
     pyfltr: allow-comment
     """
     _budget(monkeypatch, 100.0)
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 7): 3.0})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 3.0})
     session = await _running_session(engine, payg, tmp_path, monkeypatch)
     reserved = 10.0 if payg else 0.0
     directory = tmp_path / "services" / "agents-server"
@@ -369,7 +369,7 @@ async def test_failed_payg_turn_delivers_the_failure_reason(
 def _charged_fixture(monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending) -> payg_spending.Spending:
     """終了を記録した仮計上だけが、精算で実績3ドルへ置き換わる財布。  pyfltr: allow-comment"""
     _budget(monkeypatch, 100.0)
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 7): 3.0})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 3.0})
     monkeypatch.setattr(claude.claude_connection, "outside_order", lambda *_args: False)
     monkeypatch.setattr(claude, "_returns_to_subscription", lambda *_args: False)
     return spending
