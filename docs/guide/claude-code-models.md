@@ -29,7 +29,8 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 
 普段はエージェントが期間配分を見直す。
 特定のモデルに限りたいときは、`atk serve`の「設定」→「工程別モデル」で工程を開き、「候補を追加」から試す順に選んで保存する。
-執筆（`write_models`）は同じ共有設定を使うホストの「共通」欄で、ほかの工程はホストごとの欄で設定する。
+全工程とも同じprivate-notesを使うホストの「共通」欄で、`claude`と`codex`の候補を各1つ以上入れる。
+ホスト別の一時指定には、1つの候補だけでもよい。
 一覧にない候補も半角カンマ区切りで直接入力できる。
 Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<provider>/<model>[@<effort>]` と書く。
 推論強度（effort）を省くと `medium` を使う。
@@ -38,10 +39,10 @@ Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<p
 「設定を削除」を押して保存すると、その工程を再び期間配分の判断に任せる。
 待機・取り置き・速度は引き続きエージェントが決める。
 
-実装の候補をこのホストだけ変更し、元に戻す例:
+全ホストで実装の候補を変更し、元に戻す例:
 
 ```sh
-atk config set execute_models agy:gemini-4-hydrogen/medium,claude:sonnet/low
+atk config set execute_models agy:gemini-4-hydrogen/medium,claude:sonnet/low,codex:astra/medium
 atk config get execute_models
 atk config usage
 atk config set execute_models --clear
@@ -89,7 +90,7 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 | `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low` |
 | `chores_model` | `codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low,agy:claude-sonnet-5-5/low` |
 | `chores_fast_model` | `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low` |
-| `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium` |
+| `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium` |
 
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)を参照）
 - 執筆モデル（`write_model`）: PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドで日本語の節を追加・改稿するときに下書きの書き直しに使う（タイトルのみ・誤字訂正・表やコード例のみ・コメントは自動利用の対象外）。

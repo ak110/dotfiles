@@ -37,7 +37,7 @@ MODEL_DEFAULTS = {
     "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low",
     "chores_model": "claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:claude-sonnet-5-5/low",
     "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low",
-    "write_model": "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium",
+    "write_model": "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium",
 }
 
 """工程別モデルの初回候補。期間配分の移行で保存値を一度だけ読み、保存値がない工程はこの値を使う。  pyfltr: allow-comment
@@ -144,11 +144,6 @@ MUTABLE_KEY_DEFAULTS = {
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
-    **{
-        key: "端末とアカウントによって利用できるモデルが異なるため"
-        for key in usage_settings.STAGE_MODEL_KEYS
-        if key != "write_models"
-    },
     "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
     "gemini_payg_weekly_budget_usd": "端末の請求先ごとに従量課金の上限を決めるため",
     "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
@@ -490,8 +485,10 @@ _SETTING_DESCRIPTIONS = {
 
 def setting_format(key: str) -> str:
     if key in usage_settings.STAGE_MODEL_KEYS:
-        scope = "同じprivate-notesを使う全ホストで共有。" if key == "write_models" else ""
-        return scope + "<engine>:<model>[/<effort>]を試す順にカンマで区切る。空欄で期間配分の判断に任せる"
+        return (
+            "同じprivate-notesを使う全ホストで共有。claudeとcodexを含め、<engine>:<model>[/<effort>]を"
+            "試す順にカンマで区切る。空欄で期間配分の判断に任せる。一時指定はこのホストだけで、1候補でもよい"
+        )
     if key in env_values.GEMINI_KEYS:
         return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:

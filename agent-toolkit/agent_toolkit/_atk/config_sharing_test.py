@@ -28,7 +28,7 @@ __all__ = ["_isolate_platformdirs"]
 
 
 class _Hosts:
-    def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, names=("a", "b")) -> None:
         self.tmp_path = tmp_path
         self.monkeypatch = monkeypatch
         monkeypatch.setattr(agents_generation_index, "generation_process_liveness", lambda process: process == "test-service")
@@ -37,7 +37,7 @@ class _Hosts:
         git.commit_all(seed, "initialize")
         git.run_git(seed, "push", "-u", "origin", "main")
         self.notes = {}
-        for name in ("a", "b"):
+        for name in names:
             clone = tmp_path / f"notes-{name}"
             git.run_git(tmp_path, "clone", str(remote), str(clone))
             git.run_git(clone, "config", "user.name", name)
@@ -498,7 +498,7 @@ def test_retired_gemini_key_stays_out_of_shared_history(hosts: _Hosts, capsys: p
 
 
 def test_writing_preference_reaches_other_clone(hosts, capsys):
-    candidates = "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium"
+    candidates = "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium"
     assert config_settings.MODEL_DEFAULTS["write_model"] == candidates
     hosts.use("a")
     assert _main(hosts.tmp_path, "config", "set", "write_models", candidates) == 0
@@ -507,4 +507,22 @@ def test_writing_preference_reaches_other_clone(hosts, capsys):
     capsys.readouterr()
     assert _main(hosts.tmp_path, "config", "get", "write_models") == 0
     assert capsys.readouterr().out.strip() == candidates
-    assert {key for key in config_settings.SHARED_SETTING_KEYS if key.endswith("_models")} == {"write_models"}
+    assert {key for key in config_settings.SHARED_SETTING_KEYS if key.endswith("_models")} == set(
+        config_settings.usage_settings.STAGE_MODEL_KEYS
+    )
+
+
+def test_shared_candidates_and_local_temporary_override(tmp_path, monkeypatch, capsys):
+    hosts = _Hosts(tmp_path, monkeypatch, ("a", "b", "c"))
+    key = "execute_models"
+    value = "claude:haiku/low,codex:luna/medium"
+    hosts.use("a")
+    assert _main(tmp_path, "config", "set", key, value) == 0
+    assert _main(tmp_path, "config", "temporary", "set", key, "claude:haiku") == 0
+    assert config_resolution.stage_model_candidates("execute") == ("claude:haiku", "temporary")
+    for name in ("b", "c"):
+        hosts.use(name)
+        capsys.readouterr()
+        assert _main(tmp_path, "config", "get", key) == 0
+        assert capsys.readouterr().out.strip() == value
+        assert key not in hosts.local(name)

@@ -130,7 +130,7 @@ def update_temporary(
                 next_action="例: --until 2030-01-01T12:00:00+09:00 を付けて `atk config temporary set` を再実行する",
             ) from error
     if key is not None and value is not None:
-        config_stage_models.check_new_candidates(key, value)
+        config_stage_models.check_new_candidates(key, value, temporary=True)
     changed_deadline = None
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
