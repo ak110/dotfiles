@@ -410,13 +410,13 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     for number, path in paths.items():
         write(path, response(f"first-{number}"), stamp)
     read: list[pathlib.Path] = []
-    original = payg_budget._session_record_entries
+    original = payg_budget._read_record
 
-    def counting(path: pathlib.Path) -> list[dict]:
+    def counting(path: pathlib.Path) -> tuple[list[dict], bool]:
         read.append(path)
         return original(path)
 
-    monkeypatch.setattr(payg_budget, "_session_record_entries", counting)
+    monkeypatch.setattr(payg_budget, "_read_record", counting)
 
     def total() -> float:
         return payg_budget.weekly_payg_spend_usd("claude", now=now, state_root=state)
@@ -482,31 +482,75 @@ def _gemini_status(**changes: object) -> payg_budget.PaygBudgetStatus:
 @pytest.mark.parametrize(
     ("changes", "key_configured", "expected"),
     [
-        # pyfltr: allow-comment 鍵なし・予算0のどちらかで実績が無ければ省き、記録が無いだけの理由は示さない。
-        ({}, True, {"omittable": True}),
-        ({"budget_usd": 10.0, "raw": "10"}, False, {"omittable": True}),
-        # pyfltr: allow-comment 鍵ありで有限の正額か無制限なら、未使用でも残す。
-        ({"budget_usd": 10.0, "raw": "10"}, True, {"omittable": False}),
-        ({"budget_usd": None, "unlimited": True, "raw": "unlimited"}, True, {"omittable": False}),
-        # pyfltr: allow-comment 表示が0になる小さな実績でも残す。
-        ({"used_usd": 0.0001}, False, {"omittable": False}),
-        # pyfltr: allow-comment 未使用を確定できない理由は示し、省かない。
-        ({"reason": "agyの使用量を取得できません。"}, False, {"reason": "agyの使用量を取得できません。", "omittable": False}),
+        ({}, True, {"usage_state": "unknown"}),
+        ({"reason": ""}, True, {"usage_state": "unknown"}),
+        ({"usage_measured": True, "reason": ""}, True, {"usage_state": "zero"}),
+        ({"usage_measured": True, "reason": ""}, False, {"usage_state": "unknown"}),
+        ({"reason": payg_budget.UNREADABLE_GEMINI_RESPONSE}, True, {"usage_state": "unknown"}),
+        ({"used_usd": 0.00001}, False, {"usage_state": "positive"}),
         (
-            {"reason": "Geminiのモデル単価がないため従量課金を使えません。"},
+            {"reason": "agyの使用量を取得できません。"},
             False,
-            {
-                "reason": "Geminiのモデル単価がないため従量課金を使えません。",
-                "omittable": False,
-            },
+            {"reason": "agyの使用量を取得できません。", "usage_state": "unknown"},
+        ),
+        (
+            {"reason": "agyの従量課金の使用量またはモデル単価を確認できません。"},
+            True,
+            {"reason": "agyの従量課金の使用量またはモデル単価を確認できません。", "usage_state": "unknown"},
         ),
     ],
 )
 def test_gemini_display_fields(changes: dict, key_configured: bool, expected: dict) -> None:
-    assert payg_budget.display_fields(_gemini_status(**changes), key_configured=key_configured) == expected
+    status = _gemini_status(**changes)
+    original = status.to_json()
+    assert payg_budget.display_fields(status, key_configured=key_configured) == expected
+    assert status.to_json() == original
 
 
-def test_display_fields_keep_other_engines_unchanged() -> None:
-    status = _gemini_status(engine="claude", reason="")
-    assert payg_budget.display_fields(status, key_configured=False) == {}
-    assert payg_budget.display_fields(_gemini_status(engine="codex", reason="失敗"), key_configured=False) == {"reason": "失敗"}
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_omission_needs_measurement(engine: str) -> None:
+    skipped = payg_budget.check_payg_budget(engine, "0")
+    assert payg_budget.display_fields(skipped, key_configured=False) == {"usage_state": "unknown"}
+    measured = dataclasses.replace(skipped, usage_measured=True)
+    assert payg_budget.display_fields(measured, key_configured=False) == {"usage_state": "zero"}
+    assert payg_budget.display_fields(dataclasses.replace(measured, reason="失敗"), key_configured=False) == {
+        "reason": "失敗",
+        "usage_state": "unknown",
+    }
+
+
+@pytest.mark.parametrize("case", ["zero", "unknown", "empty", "broken", "invalid", "missing", "past", "absent"])
+def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    state = tmp_path / "state"
+    home = tmp_path / "claude"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    for name in ("measured", "peer") if case in ("past", "absent") else ("measured",):
+        session_registry.publish(
+            name,
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            cwd=str(tmp_path),
+            state_root=state,
+            claude_connection="payg",
+        )
+    path = home / "projects" / "work" / "measured.jsonl"
+    path.parent.mkdir(parents=True)
+    now = datetime.datetime.now(datetime.UTC)
+    message = {"model": "unknown" if case == "unknown" else "claude-opus-5-5", "usage": {"output_tokens": 0}}
+    entry = {"type": "assistant", "timestamp": now.isoformat(), "message": message}
+    text = json.dumps(entry if case != "empty" else {}) + "\n"
+    if case == "broken":
+        text += "{bad}\n"
+    if case in ("invalid", "missing"):
+        message["usage"] = {"output_tokens": "invalid"} if case == "invalid" else {}
+        text += json.dumps(entry) + "\n"
+    path.write_text(text, encoding="utf-8")
+    if case == "past":
+        entry["timestamp"] = (now - datetime.timedelta(days=10)).isoformat()
+        path.with_name("peer.jsonl").write_text(json.dumps(entry), encoding="utf-8")
+    for _ in range(2):
+        status = payg_budget.check_payg_budget("claude", "0", include_usage_when_disabled=True)
+        assert status.used_usd == 0 and not status.allowed
+        assert status.usage_measured == (case in ("zero", "past"))
