@@ -502,6 +502,30 @@ def test_gemini_models_rereads_only_changed_files(
     assert read == ["priced", "unrecorded"] * 2
 
 
+def test_a_payg_session_that_ended_without_usage_is_noticed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, agents_server_isolation: object
+) -> None:
+    del agents_server_isolation
+    record = tmp_path / "priced.jsonl"
+    record.write_text(json.dumps(_RESPONSE) + "\n", encoding="utf-8")
+    entry = tmp_path / "registry" / "running.json"
+    entry.parent.mkdir()
+    entry.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(payg_budget.session_record_paths, "payg_record_paths", lambda _engine: [("priced", record)])
+    monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda _root=None: entry.parent)
+    monkeypatch.setattr(payg_budget, "_gemini_files", {})
+    info = types.SimpleNamespace(engine="agy", gemini_connection="payg")
+    state = session_registry.Resolution.RUNNING
+    monkeypatch.setattr(
+        payg_budget.session_registry, "resolve", lambda _session: types.SimpleNamespace(resume_info=info, state=state)
+    )
+    assert payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
+
+    # 終了の推定はプロセスの生死だけで変わり、登録簿のファイルは変わらない。  pyfltr: allow-comment
+    state = session_registry.Resolution.TERMINAL
+    assert payg_budget.gemini_models() == (frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。")
+
+
 def _gemini_status(**changes: object) -> payg_budget.PaygBudgetStatus:
     base = payg_budget.PaygBudgetStatus(
         engine="gemini",

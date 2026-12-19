@@ -207,5 +207,13 @@ Codexは管理者用のスキルの置き場所`/etc/codex/skills`を見張る�
 プログラムが1つ起動するたびに`/etc/ld.so.cache`などが開かれるため、動いている全部のCodexが毎回起こされる。
 Codexの設定と環境変数で見張りを止める手段はない（2026年12月19日にrust-v0.179.0のソースで確認した）。
 euryaleでは、作成の前後で`/etc`を見張るCodexが9本から0本へ、ホスト全体のスレッドの切り替えが毎秒約50,000回から約27,000回へ減った。
+稼働中のCodexの再起動は要らない。
+euryaleでは作成の2分後に、動いていた21本のCodexのどれも`/etc`を見張っていなかった。
+次のコマンドで、`/etc`を見張っているCodexの数を確かめられる（見張りがなければ`0`）。
+
+```bash
+grep -ls "^inotify .*ino:$(printf '%x' "$(stat -c %i /etc)") " $(pgrep -f 'codex.*app-server' | sed 's|.*|/proc/&/fdinfo/*|') | cut -d/ -f3 | sort -u | wc -l
+```
+
 root権限が要るため、`update-dotfiles`では作らない。
 process-loopのサービスがあるホストでこのディレクトリがなければ、`update-dotfiles`が上のコマンドを表示する。

@@ -26,6 +26,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     HANDOFF_REQUEST,
     HANDOFF_RETRY_SECONDS,
     KEPT_HEADING,
+    LATE_LAUNCH_INTERVAL_SECONDS,
     LATE_LAUNCH_SECONDS,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
@@ -304,26 +305,27 @@ class Handoffs(Wakes):
         """失敗とみなした起動のオーケストレーターが後から現れたら止める。  pyfltr: allow-comment
 
         オーケストレーターは常に1つにする。
-        見限ってから`LATE_LAUNCH_SECONDS`を過ぎた鍵は、点検のたびではなく、この時間ごとに1回だけ照会する。
-        確定しない起動が増えるたびに、点検ごとの`atk`の起動が増え続けるためである。
+        見限ってから`LATE_LAUNCH_SECONDS`を過ぎた鍵は、点検のたびではなく、`LATE_LAUNCH_INTERVAL_SECONDS`ごとに1件ずつ順に照会する。
+        確定しない起動が増えるたびに、`atk`の起動が増え続けるためである。
         照会をやめると、確定しないまま動く会話を見失い、オーケストレーターが2つになる。
         """
         st = self.state
-        recheck = now - st.abandoned_checked >= LATE_LAUNCH_SECONDS
-        kept: dict[str, float] = {}
+        late = [key for key, since in st.abandoned.items() if now - since >= LATE_LAUNCH_SECONDS]
+        turn = late[0] if late and now - st.abandoned_checked >= LATE_LAUNCH_INTERVAL_SECONDS else None
+        kept = dict(st.abandoned)
         for key, since in st.abandoned.items():
-            if not recheck and now - since >= LATE_LAUNCH_SECONDS:
-                kept[key] = since
+            if key in late and key != turn:
                 continue
             launch = self._query_launch(now, key, self._arguments())
+            del kept[key]
             if launch is not None and launch.state == "started" and launch.session_id:
                 if launch.session_id != st.orchestrator:
                     self._discard(launch.session_id)
             elif launch is None or launch.state != "failed":
                 kept[key] = since
-        if st.abandoned and (recheck or kept != st.abandoned):
+        if turn is not None or kept != st.abandoned:
             st.abandoned = kept
-            st.abandoned_checked = now if recheck else st.abandoned_checked
+            st.abandoned_checked = now if turn is not None else st.abandoned_checked
             self._save()
 
     def _start(self, now: float, distribution: str) -> Outcome:

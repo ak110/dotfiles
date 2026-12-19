@@ -155,7 +155,6 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
         watchdog.events.FileModifiedEvent,
         watchdog.events.FileDeletedEvent,
         watchdog.events.FileMovedEvent,
-        watchdog.events.FileClosedEvent,
     )
 
     specs = _root_specs()

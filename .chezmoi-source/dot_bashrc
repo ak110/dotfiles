@@ -122,14 +122,19 @@ esac
 case $- in
 *i*) ;;
 *)
+    # nvm で入れた node 以外のコマンドも使えるようにする。mise より前に置き、mise の node を優先する。
+    for _dotfiles_nvm_bin in "$NVM_DIR"/versions/node/*/bin; do
+        path_prepend "$_dotfiles_nvm_bin"
+    done
+    unset _dotfiles_nvm_bin
     if command -v mise >/dev/null 2>&1; then
         eval "$(mise activate bash)"
     fi
-    # nvm.sh の読み込みは1回約0.6秒のCPUを使い、エージェントはコマンドごとにこのファイルを読む。
-    # mise が node を出すホストでは結果が使われないため、読まない。
+    # nvm.sh が使う node を選ぶ処理は1回約0.3秒のCPUを使い、エージェントはコマンドごとにこのファイルを読む。
+    # mise が node を出すホストでは結果が使われないため、選ばずに nvm コマンドだけを定義する（約0.01秒）。
     if [ -s "$NVM_DIR/nvm.sh" ]; then
         case "$(command -v node)" in
-        */mise/installs/*) ;;
+        */mise/installs/*) \. "$NVM_DIR/nvm.sh" --no-use ;;
         *) \. "$NVM_DIR/nvm.sh" ;;
         esac
     fi

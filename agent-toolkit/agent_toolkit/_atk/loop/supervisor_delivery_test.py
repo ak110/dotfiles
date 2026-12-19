@@ -309,7 +309,7 @@ def test_an_unknown_launch_times_out_and_a_late_orchestrator_is_stopped(tmp_path
     assert not again.state.abandoned
 
 
-def test_an_unsettled_launch_is_queried_hourly_after_the_late_launch_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_an_unsettled_launch_is_queried_at_intervals_after_the_late_launch_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     ops.launch_results["orchestrator:0"] = "unknown"
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.step(NOW, "gen-1")
@@ -324,8 +324,8 @@ def test_an_unsettled_launch_is_queried_hourly_after_the_late_launch_limit(tmp_p
 
     limit = supervisor_records.LATE_LAUNCH_SECONDS
     assert queried(20) and queried(limit - 1), "期限までは点検のたびに照会する"
-    hours = [queried(limit + minute * 60) for minute in range(180)]
-    assert sum(hours) == 3, "期限の後は1時間に1回だけ照会する"
+    queries = [queried(limit + minute * 60) for minute in range(60)]
+    assert sum(queries) == 3600 / supervisor_records.LATE_LAUNCH_INTERVAL_SECONDS, "期限の後は間隔ごとに1回だけ照会する"
 
     ops.launch_results["orchestrator:0"] = "late-orchestrator"
     ops.status["late-orchestrator"] = "running"
@@ -342,7 +342,7 @@ _LAUNCHING = ("start", "stop", "send", "send_wake", "release_predecessor", "star
 def test_an_operation_that_never_settles_does_not_add_work_every_hour(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, stuck: str
 ) -> None:
-    """結果が分からないままの操作が1日続いても、点検が起動するプログラムの数は増え続けない。
+    """結果が分からないままの操作が2日続いても、点検が起動するプログラムの数は増え続けない。
 
     見限った起動を点検のたびに照会すると、1件は軽くても、見限るたびに常時の負荷が積み上がる。  pyfltr: allow-comment
     """
@@ -366,9 +366,9 @@ def test_an_operation_that_never_settles_does_not_add_work_every_hour(
 
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     hourly = []
-    for hour in range(24):
+    for hour in range(48):
         calls.clear()
-        for second in range(0, 3600, 20):
+        for second in range(0, 3600, 60):
             orchestrator = supervisor.state.orchestrator
             if orchestrator is not None and second % 600 == 0:
                 ops.status[orchestrator] = "completed"
@@ -379,20 +379,23 @@ def test_an_operation_that_never_settles_does_not_add_work_every_hour(
                     ops.writers.add(orchestrator)
             supervisor.step(NOW + hour * 3600 + second, "gen-1")
         hourly.append(calls.total())
-    assert hourly[-1] <= hourly[2] * 1.2 + 5, f"1時間ごとの起動の数が増え続ける: {hourly}"
+    # 定期の仕事の時刻のずれによる揺れは1%未満。1時間に3件ずつ増えると、後半は3割以上多い。  # pyfltr: allow-comment
+    assert sum(hourly[25:48]) <= sum(hourly[2:25]) * 1.01, f"1時間ごとの起動の数が増え続ける: {hourly}"
 
 
-def test_launches_recorded_without_a_time_are_queried_hourly(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_launches_recorded_without_a_time_are_queried_one_by_one(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, _orchestrator = _started(tmp_path, ops)
     path = tmp_path / "supervisor" / "state.json"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(json.dumps({**saved, "abandoned": ["orchestrator:487"]}), encoding="utf-8")
-    ops.launch_results["orchestrator:487"] = "unknown"
+    path.write_text(json.dumps({**saved, "abandoned": ["orchestrator:487", "orchestrator:488"]}), encoding="utf-8")
+    ops.launch_results.update({"orchestrator:487": "unknown", "orchestrator:488": "unknown"})
 
     again = sv.Supervisor(tmp_path / "supervisor", ops)
-    again.step(NOW + 10, "gen-1")
-    again.step(NOW + 40, "gen-1")
-    assert ops.launches.count("orchestrator:487") == 1 and list(again.state.abandoned) == ["orchestrator:487"]
+    interval = supervisor_records.LATE_LAUNCH_INTERVAL_SECONDS
+    for elapsed in (10, 40, 10 + interval, 40 + interval, 10 + interval * 2):
+        again.step(NOW + elapsed, "gen-1")
+    late = [key for key in ops.launches if key in ("orchestrator:487", "orchestrator:488")]
+    assert late == ["orchestrator:487", "orchestrator:488", "orchestrator:487"]
 
 
 def test_a_failed_launch_is_retried_with_a_new_request(tmp_path: pathlib.Path, ops: FakeOps) -> None:

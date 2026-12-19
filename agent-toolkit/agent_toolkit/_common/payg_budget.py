@@ -764,14 +764,14 @@ def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], T]) -> T:
     return kept[1]
 
 
-def _is_finished_gemini_payg(session_id: str) -> bool:
-    resolution = session_registry.resolve(session_id)
-    info = resolution.resume_info
-    return (
-        info is not None
-        and _is_payg_record(info, engine="gemini", codex_payg_provider="")
-        and resolution.state == session_registry.Resolution.TERMINAL
-    )
+def _is_gemini_payg(session_id: str) -> bool:
+    info = session_registry.resolve(session_id).resume_info
+    return info is not None and _is_payg_record(info, engine="gemini", codex_payg_provider="")
+
+
+def _is_terminal(session_id: str) -> bool:
+    """終了の推定はプロセスの生死で変わり、登録簿のファイルは変わらないため、毎回調べる。  pyfltr: allow-comment"""
+    return session_registry.resolve(session_id).state == session_registry.Resolution.TERMINAL
 
 
 def gemini_models() -> tuple[frozenset[str], str]:
@@ -795,7 +795,7 @@ def gemini_models() -> tuple[frozenset[str], str]:
         for path in session_registry.registry_directory().glob("*.json"):
             if path.stem in recorded or path.stat().st_mtime < start:
                 continue
-            if _read_unless_unchanged(path, lambda path=path: _is_finished_gemini_payg(path.stem)):
+            if _read_unless_unchanged(path, lambda path=path: _is_gemini_payg(path.stem)) and _is_terminal(path.stem):
                 return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
     except OSError, ValueError:
         return frozenset(), "agyの使用量を取得できません。"

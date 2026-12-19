@@ -565,6 +565,7 @@ select = ["E", "F", "UP", "B", "SIM", "ICN", "I", "S102", "S110", "S112", "S301"
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # 読み取りの通知を除かない監視は、ファイルを読む処理がそのプロセスを起こし続け、CPUを使い続ける。
 "watchdog.observers.Observer".msg = "ファイルの監視は`agent_toolkit._common.watch_observer`の`start_observer`か`new_observer`で作る（読み取りの通知を受けず、ホストの負荷を上げない）"
+"watchdog.observers.inotify".msg = "読み取りの通知も受け取る監視のため、`agent_toolkit._common.watch_observer`の`start_observer`か`new_observer`で作る"
 
 [tool.ruff.lint.flake8-import-conventions]
 # 標準ライブラリはモジュール名で参照するため、datetimeも省略名へ置き換えない。

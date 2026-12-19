@@ -325,7 +325,12 @@ FAILURE_NOTICE_SECONDS = 1800
 送信の交代（`SEND_FAILURE_LIMIT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
 """
 LATE_LAUNCH_SECONDS = 3600
-"""見限った起動を点検のたびに照会する時間。過ぎた後は、この時間ごとに1回だけ照会する。  pyfltr: allow-comment"""
+"""見限った起動を点検のたびに照会する時間。  pyfltr: allow-comment"""
+LATE_LAUNCH_INTERVAL_SECONDS = 600
+"""`LATE_LAUNCH_SECONDS`を過ぎた起動を、古く照会した順に1件ずつ照会する間隔。  pyfltr: allow-comment
+
+1件ずつにするのは、見限った起動が増え続けても、時間あたりの照会の数を一定に保つためである。
+"""
 LAUNCH_TIMEOUT_SECONDS = 600
 """起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
 

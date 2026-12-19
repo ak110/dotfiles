@@ -33,7 +33,7 @@
 | 画面統合とセッション・計画一覧 | atk serveは作業状況や計画をブラウザーで確認する画面を提供するコマンド。画面統合、計画ファイル画面、SSEと接続維持、サーバーの停止、WI画面、セッション画面を扱う | [画面統合](design-serve-shell.md)、[計画ファイル画面](design-serve-plans.md)、[SSEとサーバー停止](design-serve-connections.md)、[WI画面](design-serve-wi.md)、[WI画面の応答性と回答](design-serve-wi-response.md)、[セッション一覧と識別](design-serve-session-list.md)、[セッションの親子判定と見出し](design-serve-session-identity.md)、[セッションの推定費用](design-serve-session-cost.md)、[セッションの自動更新と表示分類](design-serve-session-updates.md) |
 | 独自用語の処置 | agent-toolkitとagent-basicsが独自に定義・使用する用語の定義元、置換・統合・維持の処置と理由 | [design-terminology.md](design-terminology.md) |
 | パッケージと検証環境の配置 | agent-toolkitのPythonパッケージとテスト環境の配置。pyfltrは整形・静的解析・テストをまとめて実行するツール | [パッケージ構成と起動層](design-packages-layout.md)、[pyfltrのチェック設定](design-packages-check-settings.md)、[テストの実行環境の隔離](design-packages-test-isolation.md)、[確かめる対象の近くへのテスト配置](design-packages-test-placement.md)、[効率化の仕組みの棚卸し（2026年11月）](design-packages-inventory-202611.md)、[重要経路の一覧とCIでの固定](design-golden-paths.md) |
-| 公開前の性能回帰検査 | フック・管理サービス・atkコマンドの仕事量を規模を変えて数え、件数に見合わない増加・子孫の生成・単価の悪化を公開前のCIで止める。旧版5対照と、稼働中のホストの負荷を直す手順を含む | [design-performance-regression.md](design-performance-regression.md) |
+| 公開前の性能回帰検査 | フック・管理サービス・atkコマンドの仕事量を規模を変えて数え、件数に見合わない増加・子孫の生成・単価の悪化を公開前のCIで止める。旧版5対照を含む。稼働中のホストの負荷を下げる作業で従う手順も持つ | [design-performance-regression.md](design-performance-regression.md) |
 
 ## 効率化の仕組みの棚卸し
 
