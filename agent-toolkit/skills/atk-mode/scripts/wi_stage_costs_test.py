@@ -708,3 +708,24 @@ def test_quota_efficiency_reports_model_quota_and_integration_ready(
     assert qe["wis_per_integration_ready"] == pytest.approx(2.0)
     assert qe["weekly_quota_percent_used"] == {"codex": 2.0}
     assert qe["by_model"]["gpt-6.3-astra"]["adopted_per_weekly_percent"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("hour", [1, 5, 7])
+def test_period_table_matches_full_history(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], hour: int
+) -> None:
+    from wi_stage_costs_period import cost_table
+
+    start = f"2026-12-06T{hour:02}:00:00Z"
+    end = "2026-12-06T08:00:00Z"
+    flags = ["--since", start, "--until", end]
+    full = _run(homes, capsys, "period", *flags)
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    assert main(["period", *paths, *flags, "--table"]) == 0
+    expected = cost_table(
+        full["api_cost"],
+        full["quota_efficiency"]["weekly_quota_percent_used"],
+        datetime.datetime.fromisoformat(start),
+        datetime.datetime.fromisoformat(end),
+    )
+    assert capsys.readouterr().out == expected + "\n"

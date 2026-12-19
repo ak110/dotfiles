@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -19,12 +21,13 @@ import filelock
 from agent_toolkit._atk import git_sync, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
 from agent_toolkit._atk.wi import sync
-from agent_toolkit._common import display_time, inherited_venv, network_failures, state_paths
+from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
 from agent_toolkit._git import command as git
 
+PERIODIC_STOP: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("periodic_stop", default=None)
 _INITIAL_RETRY_SECONDS = 5.0
 _MAX_RETRY_SECONDS = 300.0
 _RETRY_WARNING_AFTER_SECONDS = 1800.0
@@ -61,7 +64,7 @@ def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bo
             with filelock.FileLock(lock.with_suffix(".worker"), timeout=-1 if wait_for_lock else 0):
                 generation = _generation(request)
                 _run_worker(notes, lock, path, retry_transient=retry_transient)
-        except filelock.Timeout:
+        except filelock.Timeout, process_tree.ProcessCancelled:
             return None
         if _generation(request) == generation:
             break
@@ -105,29 +108,133 @@ def _generation(request: pathlib.Path) -> str | None:
         return None
 
 
+@contextlib.contextmanager
+def _worker_lock(notes: pathlib.Path, stop: threading.Event | None) -> Generator[None]:
+    try:
+        acquired = sync.repo_lock(notes).acquire(cancel_check=stop.is_set if stop is not None else None)
+    except filelock.Timeout:
+        if stop is not None and stop.is_set():
+            raise process_tree.ProcessCancelled from None
+        raise
+    with acquired:
+        if stop is not None and stop.is_set():
+            raise process_tree.ProcessCancelled
+        yield
+
+
+def _ordinary_objects(notes: pathlib.Path) -> pathlib.Path | None:
+    shallow, objects = git.output(
+        ["rev-parse", "--is-shallow-repository", "--path-format=absolute", "--git-path", "objects"], notes
+    ).splitlines()
+    if shallow != "false":
+        return None
+    partial = git.run(
+        ["config", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"],
+        notes,
+        capture_output=True,
+        text=True,
+    )
+    if partial.returncode != 1:
+        partial.check_returncode()
+        if any(
+            not line.lower().endswith((".promisor false", ".promisor no", ".promisor 0", ".promisor off"))
+            for line in partial.stdout.splitlines()
+        ):
+            return None
+    return pathlib.Path(objects)
+
+
+def _receive_environment(objects: pathlib.Path, quarantine: pathlib.Path) -> dict[str, str]:
+    # 元のGitディレクトリとHEADで条件付きincludeを解決し、受信物だけを分離する。  # pyfltr: allow-comment
+    (quarantine / "info").mkdir()
+    (quarantine / "info" / "alternates").write_bytes(os.fsencode(objects.as_posix()) + b"\n")
+    return {**os.environ, "GIT_OBJECT_DIRECTORY": str(quarantine)}
+
+
+def _receive(notes: pathlib.Path, remote: str, ref: str, before: str, env: dict[str, str]) -> str:
+    def tip() -> str:
+        output = git.output(["ls-remote", "--exit-code", "--refs", "--", remote, ref], notes)
+        for line in output.splitlines():
+            oid, _, name = line.partition("\t")
+            if name == ref:
+                return oid
+        raise RuntimeError("private-notesの上流ブランチを確認できない")
+
+    if tip() == before:
+        return before
+    git.run(
+        [
+            "fetch",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--refmap=",
+            "--no-auto-maintenance",
+            "--no-write-commit-graph",
+            "--no-prune",
+            "--no-recurse-submodules",
+            "--",
+            remote,
+            ref,
+        ],
+        cwd=notes,
+        env=env,
+        check=True,
+        capture_output=True,
+        recover_stale_lock=False,
+    )
+    return tip()
+
+
 def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
     if not sync.has_remote(notes):
         return False
     last_fetch = read_status(notes).get("last_fetch")
     try:
-        with sync.repo_lock(notes):
+        stop = PERIODIC_STOP.get()
+        with _worker_lock(notes, stop):
             sync.ensure_mutation_allowed(notes)
             remote, ref, tracking = _upstream_refs(notes)
             before = git.output(["rev-parse", tracking], notes)
-        # 通信中に通常の追跡refを更新すると、別の操作が同じロック下で読んだ同期根拠を書き換えてしまう。  # pyfltr: allow-comment
+            objects = _ordinary_objects(notes) if stop is not None else None
         fetched_ref = "refs/agent-toolkit/wi-sync/fetched"
-        git.run(
-            ["fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "--", remote, f"+{ref}:{fetched_ref}"],
-            cwd=notes,
-            check=True,
-            capture_output=True,
-        )
-        with sync.repo_lock(notes):
+        with contextlib.ExitStack() as stack:
+            if stop is not None and objects is not None:
+                quarantine = pathlib.Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                env = _receive_environment(objects, quarantine)
+                with process_tree.cancel_scope(stop):
+                    received = _receive(notes, remote, ref, before, env), env, objects
+            else:
+                # CLIと履歴制限のあるcloneでは、同期専用refへの受信も途中で止めない。  # pyfltr: allow-comment
+                received = None
+                git.run(
+                    ["fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "--", remote, f"+{ref}:{fetched_ref}"],
+                    cwd=notes,
+                    check=True,
+                    capture_output=True,
+                )
+            stack.enter_context(_worker_lock(notes, stop))
             sync.ensure_mutation_allowed(notes)
             if _upstream_refs(notes) != (remote, ref, tracking) or git.output(["rev-parse", tracking], notes) != before:
                 _report(status, "pending", last_fetch=last_fetch)
                 return True
-            upstream = git.output(["rev-parse", fetched_ref], notes)
+            if received is None:
+                upstream = git.output(["rev-parse", fetched_ref], notes)
+            else:
+                upstream, env, objects = received
+                if upstream != before:
+                    # 受信中に先端が進み、再照会したcommitが手元になければ再取得する。  # pyfltr: allow-comment
+                    if git.run(["cat-file", "-e", f"{upstream}^{{commit}}"], notes, env=env, capture_output=True).returncode:
+                        _report(status, "pending", last_fetch=last_fetch)
+                        return True
+                    git.run(
+                        ["pack-objects", "--revs", "--non-empty", "--quiet", str(objects / "pack" / "pack")],
+                        notes,
+                        input=f"{upstream}\n^{before}\n",
+                        text=True,
+                        env=env,
+                        capture_output=True,
+                        check=True,
+                    )
             git.run(["update-ref", tracking, upstream, before], cwd=notes, check=True, capture_output=True)
             ahead = git.run(["merge-base", "--is-ancestor", upstream, "HEAD"], cwd=notes, check=False)
             if ahead.returncode == 1:
@@ -151,7 +258,7 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
                 git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True)
             except subprocess.CalledProcessError as error:
                 return _record_git_failure(status, error, last_fetch)
-        with sync.repo_lock(notes):
+        with _worker_lock(notes, stop):
             current = git.output(["rev-parse", "HEAD"], notes)
         pending = current != head
         _report(status, "pending" if pending else "synced", last_fetch=last_fetch)

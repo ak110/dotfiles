@@ -100,3 +100,37 @@ def test_resolve_old_commit_requires_origin_master_tracking_ref(tmp_path: pathli
     current = _dated_commit(tmp_path, "candidate", start + 900 + 72 * 60 * 60)
     with pytest.raises(upgrade.UpgradeCheckError, match="git fetch origin"):
         upgrade.resolve_old_commit(tmp_path, current)
+
+
+@pytest.mark.parametrize(
+    ("event", "branch", "work"),
+    [
+        ("push", "fix/a", True),
+        ("push", "awi/a", True),
+        ("push", "impl/a", True),
+        ("push", "master", False),
+        ("push", "develop", False),
+        ("push", "release/a", False),
+        ("push", "ci-candidate/a", False),
+        ("pull_request", "fix/a", False),
+    ],
+)
+def test_windows_release_selection(tmp_path: pathlib.Path, event: str, branch: str, work: bool) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", tmp_path, *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "master")
+    previous = _dated_commit(tmp_path, "previous", 1_770_000_000)
+    latest = _dated_commit(tmp_path, "latest", 1_770_000_100)
+    git("update-ref", "refs/remotes/origin/master", latest)
+    assert upgrade.windows_old_commit(tmp_path, event, branch) == previous
+    git("checkout", "-qb", "work", previous)
+    current = _dated_commit(tmp_path, "candidate", 1_770_000_200)
+    old = upgrade.windows_old_commit(tmp_path, event, branch)
+    if work:
+        assert old == previous
+        upgrade.require_ancestor(tmp_path, old, current)
+    else:
+        assert old == latest
+        with pytest.raises(upgrade.UpgradeCheckError, match="祖先ではない"):
+            upgrade.require_ancestor(tmp_path, old, current)

@@ -634,6 +634,9 @@ def _fingerprint(node: _Node) -> str:
         "orchestrators",
         "generation",
         "wake_sequence",
+        "last_periodic_at",
+        "last_decision_at",
+        "delivered_queue",
         "audit_succeeded_at",
         "audit_failure_count",
         "audit_last_failure_at",
@@ -739,6 +742,7 @@ def _mock_stage_candidates(explorer: _Explorer, monkeypatch: pytest.MonkeyPatch)
         return _stage_candidates_for_test(explorer, filtered)
 
     monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
+    monkeypatch.setattr(supervisor_audit, "_execution_exhausted", lambda _now: False)
     monkeypatch.setattr(sv.supervisor_budget, "proposal", lambda: None)
 
 

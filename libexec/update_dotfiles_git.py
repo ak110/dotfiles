@@ -295,12 +295,31 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
 
 def _update_to_published_head(published_head: str) -> int:
     git_value = update_dotfiles_process.git_value
-    upstream_head = git_value("rev-parse", "--verify", "@{upstream}^{commit}")
-    # 追跡先が公開OIDより先へ進んでいても、fast-forwardは公開OIDまでなので未検証のcommitは入らない。  pyfltr: allow-comment
-    if upstream_head is None or git_value("merge-base", upstream_head, published_head) != published_head:
+    upstream_head = git_value("rev-parse", "--verify", "--quiet", "@{upstream}", local_only=True)
+    local_commits = (
+        git_value(
+            "rev-list", "--no-walk", "--ignore-missing", "--missing=allow-any", upstream_head, published_head, local_only=True
+        )
+        if upstream_head is not None
+        else None
+    )
+    commit_ids = set(local_commits.splitlines()) if local_commits else set()
+    if upstream_head is None or upstream_head not in commit_ids:
         return _skip_git_update(
-            f"追跡先の取得済みOID（{upstream_head or '不明'}）が公開OID（{published_head}）を含まない",
-            action="追跡先と検収済みの公開OIDを照合してください。追跡先が公開OIDから分岐していれば次の検収済み公開へ引き継いでください。",
+            "追跡先の取得済みOIDが未解決",
+            action="対象checkoutでgit branch -vvを実行して追跡先を確認し、設定済みならgit fetchで追跡refを更新してください。",
+        )
+    if published_head not in commit_ids:
+        return _skip_git_update(
+            f"対象checkoutで公開OID（{published_head}）が未解決",
+            action="対象checkoutでgit fetchを実行し、追跡refが公開OIDを含むことを確かめてから再実行してください。",
+        )
+    # 追跡先が公開OIDより先へ進んでいても、fast-forwardは公開OIDまでなので未検証のcommitは入らない。  pyfltr: allow-comment
+    if git_value("merge-base", upstream_head, published_head, local_only=True) != published_head:
+        return _skip_git_update(
+            f"追跡先の取得済みOID（{upstream_head}）が公開OID（{published_head}）を含まない",
+            action="対象checkoutでgit fetchを実行し、更新後の追跡refと検収済みの公開OIDを照合してください。"
+            "追跡先が分岐していれば次の検収済み公開へ引き継いでください。",
         )
     if not _discard_mise_lock_changes():
         return _skip_git_update("mise.lockの差分を破棄できない", action=_LOG_GUIDANCE)
@@ -312,7 +331,7 @@ def _update_to_published_head(published_head: str) -> int:
     head = git_value("rev-parse", "--verify", "HEAD")
     if head is None:
         return _skip_git_update("HEADを解決できない", action=_LOG_GUIDANCE)
-    merge_base = git_value("merge-base", head, published_head)
+    merge_base = git_value("merge-base", head, published_head, local_only=True)
     if merge_base == published_head and head != published_head:
         # push前の統合を残すためHEADを戻さず、配布物はpost-applyが公開OIDから作る。  pyfltr: allow-comment
         update_dotfiles_runtime.logger.info("HEAD（%s）が公開OID（%s）より先行しているためHEADを保つ", head, published_head)

@@ -130,7 +130,7 @@ def update_temporary(
                 next_action="例: --until 2030-01-01T12:00:00+09:00 を付けて `atk config temporary set` を再実行する",
             ) from error
     if key is not None and value is not None:
-        config_stage_models.check_new_candidates(key, value)
+        config_stage_models.check_new_candidates(key, value, temporary=True)
     changed_deadline = None
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -848,7 +848,7 @@ def dispatch(
                 remaining = budget.remaining_usd or 0.0
                 print(
                     f"{label}: 上限=${budget.budget_usd:.2f}、今週の推定使用額=${budget.used_usd:.2f}、"
-                    f"残額=${remaining:.2f}（月曜0:00 JST起点）{_payg_reservation_text(budget)}"
+                    f"残額=${remaining:.2f}（日曜0:00 JST起点）{_payg_reservation_text(budget)}"
                 )
             else:
                 print(f"{label}: 禁止（0）")

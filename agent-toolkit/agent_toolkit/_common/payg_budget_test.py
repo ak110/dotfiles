@@ -27,10 +27,13 @@ def test_parse_and_normalize_budget() -> None:
             payg_budget.parse_budget(invalid)
 
 
-def test_week_start_jst_is_monday_midnight() -> None:
+def test_week_start_jst_is_sunday_midnight() -> None:
     sunday = datetime.datetime(2026, 12, 6, 23, 30, tzinfo=payg_budget.JST)
     start = payg_budget.week_start_jst(sunday)
-    assert start == datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)
+    assert start == datetime.datetime(2026, 12, 6, 0, 0, tzinfo=payg_budget.JST)
+    assert payg_budget.week_start_jst(start - datetime.timedelta(microseconds=1)) == start - datetime.timedelta(days=7)
+    assert payg_budget.week_start_jst(start.astimezone(datetime.UTC)) == start
+    assert payg_budget.week_start_jst(start + datetime.timedelta(days=1)) == start
 
 
 def test_spend_sample_uses_only_observed_values() -> None:
@@ -45,7 +48,7 @@ def test_spend_sample_uses_only_observed_values() -> None:
 
 
 def test_weekly_spend_cache_refreshes_at_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
-    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     readings = iter([100.0, 102.0, 159.0, 160.0, 163.0, 220.0, 221.0])
     amounts = iter([10.0, 40.0, 20.0])
     monkeypatch.setattr(payg_budget, "monotonic", lambda: next(readings))
@@ -91,7 +94,7 @@ def test_unseparated_claude_keeps_only_its_former_contribution(
     include_separable: bool,
     expected: float,
 ) -> None:
-    start = datetime.datetime(2026, 11, 29, 15, tzinfo=datetime.UTC)
+    start = datetime.datetime(2026, 11, 28, 15, tzinfo=datetime.UTC)
     previous = start - datetime.timedelta(seconds=1)
     current = start + datetime.timedelta(seconds=1)
     state = tmp_path / "state"
@@ -154,10 +157,10 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
 ) -> None:
     state = tmp_path / "state"
     codex = tmp_path / "codex"
-    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     before, now = (start + datetime.timedelta(seconds=offset) for offset in (-1, 1))
     session_id = "01a227d1-ed98-7000-8000-000000000000"
-    logfile = f"rollout-2026-11-29T23-59-59-{session_id}.jsonl"
+    logfile = f"rollout-2026-11-28T23-59-59-{session_id}.jsonl"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CODEX_HOME", str(codex))
     session_registry.publish(
@@ -180,7 +183,7 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
 
     prefix = [{"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}}, sample(before, 150_000)]
     entries = [*prefix, sample(now, 50_000)]
-    active = codex / "sessions" / "2026" / "11" / "29" / logfile
+    active = codex / "sessions" / "2026" / "11" / "28" / logfile
     archived = codex / "archived_sessions" / logfile
     if copies == "prefix":
         left, right = prefix, entries
@@ -205,7 +208,7 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
 def test_claude_legacy_eligibility_unions_aliases_before_charging(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reverse_registry: bool
 ) -> None:
-    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     before, now = (start + datetime.timedelta(seconds=offset) for offset in (-1, 1))
     state = tmp_path / "state"
     project = tmp_path / "claude" / "projects" / "work"
@@ -256,12 +259,12 @@ def test_codex_legacy_and_weekly_union_counts_only_recorded_charges(
 ) -> None:
     state = tmp_path / "state"
     codex = tmp_path / "codex"
-    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     before = start - datetime.timedelta(seconds=1)
     now = start + datetime.timedelta(seconds=1)
     session_id = "01a227d1-ed98-7000-8000-000000000000"
-    filename = f"rollout-2026-11-29T23-59-59-{session_id}.jsonl"
-    active = codex / "sessions" / "2026" / "11" / "29" / filename
+    filename = f"rollout-2026-11-28T23-59-59-{session_id}.jsonl"
+    active = codex / "sessions" / "2026" / "11" / "28" / filename
     archive = codex / "archived_sessions" / filename
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CODEX_HOME", str(codex))
@@ -322,7 +325,7 @@ def test_claude_weekly_snapshot_and_legacy_estimate_count_an_overlap_once(
 ) -> None:
     state = tmp_path / "state"
     home = tmp_path / "claude"
-    now = datetime.datetime(2026, 11, 30, 0, 0, 1, tzinfo=payg_budget.JST)
+    now = datetime.datetime(2026, 11, 29, 0, 0, 1, tzinfo=payg_budget.JST)
     after = now + datetime.timedelta(seconds=1)
     session_id = "same-claude-session"
     active = home / "projects" / "legacy" / f"{session_id}.jsonl"
@@ -376,7 +379,7 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     """変わらない記録は週次の明細を再利用して読み直さず、追記した記録だけを読み直す。  pyfltr: allow-comment"""
     state = tmp_path / "state"
     home = tmp_path / "claude"
-    now = datetime.datetime(2026, 11, 30, 0, 0, 1, tzinfo=payg_budget.JST)
+    now = datetime.datetime(2026, 11, 29, 0, 0, 1, tzinfo=payg_budget.JST)
     stamp = (now + datetime.timedelta(seconds=1)).timestamp()
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))

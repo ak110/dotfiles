@@ -17,6 +17,7 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
+from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._common.async_operations import finish_task
 
 logger = logging.getLogger(__name__)
@@ -342,7 +343,7 @@ class ServeRuntime:
             token = _timings.CURRENT.set(timing)
             lock_token = _git_sync.LOCK_OBSERVER.set(timing)
             try:
-                with _git_sync.LOCK_OPERATION.set("serve-periodic-sync"):
+                with _git_sync.LOCK_OPERATION.set("serve-periodic-sync"), background_sync.PERIODIC_STOP.set(stop):
                     pulled = await self.workers.run_periodic(self.operations.background_sync, stop)
                 _timings.record_event(
                     self.timing_log,

@@ -156,7 +156,7 @@ def _repository(
 LONG_PROCESSING_SECONDS = 24 * 3600
 """着手から長くたった処理中としてユーザーへ示す経過。
 
-所有は時刻で戻さないため、続けるか戻すかをユーザーが決める。  pyfltr: allow-comment
+プロセスを記録できない会話の所有は自動で照合するため除く。  pyfltr: allow-comment
 """
 
 REPEATED_RECHECK = 7
@@ -176,6 +176,8 @@ def _waiting_long(
         parsed = frontmatter.parse_frontmatter(text)
         metadata = parsed[0] if parsed is not None else {}
         if state == constants.WI_STATE_PROCESSING:
+            if lease.processless_conversation(lease.holder_of(metadata)):
+                continue
             owner = owners.describe(path.name, metadata)
             if owner is None:
                 continue

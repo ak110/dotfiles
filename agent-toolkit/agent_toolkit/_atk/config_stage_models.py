@@ -158,11 +158,19 @@ def _connection_levels(engine: str, model: str, requested: str) -> tuple[list[st
     return list(dict.fromkeys(levels)), unknown
 
 
-def check_new_candidates(key: str, value: str) -> None:
+def check_new_candidates(key: str, value: str, *, temporary: bool = False) -> None:
     """書式検査済みの新しい入力だけを、保存するホストで照合する。  pyfltr: allow-comment"""
     if key not in usage_settings.STAGE_MODEL_KEYS or not value:
         return
-    for candidate in value.split(","):
+    candidates = value.split(",")
+    if not temporary:
+        engines = {candidate.partition(":")[0] for candidate in candidates}
+        if missing := sorted({"claude", "codex"} - engines):
+            raise ActionableError(
+                f"{key} に{'と'.join(missing)}の候補がありません",
+                next_action="claudeとcodexを各1つ以上含めるか、空欄で期間配分の判断に任せる",
+            )
+    for candidate in candidates:
         engine, model, explicit = parse_stage_model(candidate)
         requested = explicit or "medium"
         unknown = ""
