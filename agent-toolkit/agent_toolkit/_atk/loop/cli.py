@@ -299,7 +299,7 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--until",
         metavar="TEXT",
-        help="--keepの指示を外す条件（反映を待つAWI、期限など）。24時間ごとの棚卸しが読む。エージェントは--keepに必ず付ける",
+        help="--keepの指示を外す条件（反映を待つAWI、期限など）。契約の指示に並ぶ。エージェントは--keepに必ず付ける",
     )
     target = parser.add_mutually_exclusive_group()
     target.add_argument(

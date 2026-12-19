@@ -129,7 +129,13 @@ class Handoffs(Wakes):
         text = CONTRACT
         if self.state.kept:
             rows = [kept_line(item) for item in self.state.kept]
-            text += f"\n{KEPT_HEADING}\n\n解除の知らせが届くまで、交代の後も従うユーザーの指示。\n\n" + "\n".join(rows) + "\n"
+            text += (
+                f"\n{KEPT_HEADING}\n\n交代の後も従うユーザーの指示。"
+                "同じ内容の規範が配布されたか、外す条件が成立したら、"
+                "理由を付けて`atk wi process-loop tell --release`で外し、外した指示と理由を次の点検報告に書く。\n\n"
+                + "\n".join(rows)
+                + "\n"
+            )
         if decisions := judgment.directives(self.directory):
             rows = [f"- [{row['id']}] {clock(row['at'])}記録: {row['text']}" for row in decisions]
             text += (

@@ -1,5 +1,5 @@
 ---
-verified-digest: 145b5de282233d04dcbd16f381cc3dec56a8130031b9e0c6ff1b1b0662460fd0
+verified-digest: 0f53add292db89342ec88f1ac0faa055ade331f914c5174907fa5e1b5b5d7933
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -193,6 +193,8 @@ engineごとの値は`context_policy_test.py`が直接確かめる。
 2026年12月16日、`supervisor_inbox.py`の伝言の取り消しへ理由を、続けて守る指示へ外す条件を載せた。
 網羅モデルは伝言の受付を起こさない前提（本書の「対応と前提」）のため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 取り消しの知らせは`supervisor_messages_test.py`が直接確かめる。
+2026年12月19日、`supervisor_handoff.py`が契約の「有効なユーザーの指示」の節へ書く説明文だけを変えた（WI 20261219-151209-001.md）。
+状態遷移は変わらないため、`short`の点検回数の一致（7246回・7092回）と、「検査が働く証拠」の変異4件の検出を確かめ、`wide`と`deep`は2026年12月18日の全範囲の結果（WI 20261217-234844-003）を使った。
 2026年12月16日、`periodic.py`の`record`へ任意の`wi`（`efficiency`でつないだWI名）の保存と`efficiency_wi`の読み取りを加えた。
 `due_jobs`の期日計算・順序・再通知と網羅モデルの列挙は変わらないため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 保存とキュー再判定への掲載は`snapshot_shortfall_test.py`が直接確かめる。
