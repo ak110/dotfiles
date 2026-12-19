@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Set
 from functools import partial
+from typing import Literal, cast
 
 from markdown_it import MarkdownIt
 
@@ -274,6 +275,10 @@ def read_wi_originals(path: pathlib.Path, names: Set[str]) -> dict[str, tuple[pa
 
 
 _CLAUSE_HEADING = re.compile(r"条項([1-9][0-9]*)")
+type _Verdict = Literal["達成", "未達", "根拠不足"]
+type _QuoteVerdict = _Verdict | Literal["除外"]
+type _Requirement = tuple[str, _Verdict, str]
+
 _CLAUSE_VERDICT = re.compile(r"条項([1-9][0-9]*): (達成|未達|根拠不足) — 根拠: \S.*")
 
 
@@ -320,7 +325,7 @@ def validate_clause_verdicts(
     expected = clause_numbers(contract)
     if not expected:
         return
-    verdicts = [match.groups() for line in lines if (match := _CLAUSE_VERDICT.fullmatch(line))]
+    verdicts = [cast(tuple[str, _Verdict], match.groups()) for line in lines if (match := _CLAUSE_VERDICT.fullmatch(line))]
     numbers = [number for number, _ in verdicts]
     if sorted(numbers) != sorted(expected):
         raise ValueError(
@@ -784,7 +789,7 @@ def rejected_wis(result: str) -> set[str]:
     verdicts: dict[str, list[bool]] = {}
     for line in result.splitlines():
         if match := re.fullmatch(r"(\S+) 完成条件[^\s:]+: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
-            name, verdict, evidence = match.groups()
+            name, verdict, evidence = cast(tuple[str, _Verdict, str], match.groups())
             verdicts.setdefault(name, []).append(verdict == "未達" and bool(_REJECT_EVIDENCE.match(evidence)))
     return {name for name, flags in verdicts.items() if all(flags)}
 
@@ -803,9 +808,9 @@ def pending_separator_hint(verdict: str, evidence: str) -> str:
 def _validate_passage(
     label: str,
     units: list[str],
-    matching: list[tuple[str, str]],
+    matching: list[tuple[_QuoteVerdict, str]],
     exclusions: dict[int, list[str]],
-    requirements: Mapping[str, tuple[str, str, str]],
+    requirements: Mapping[str, _Requirement],
     *,
     matched_deferred: set[str] | None,
 ) -> list[str]:
@@ -861,8 +866,8 @@ def validate_origin_verdicts(
     pending_observation: bool = False,
     corrected_raw: Mapping[str, Set[str]] | None = None,
 ) -> None:
-    quotes: dict[str, dict[int, list[tuple[str, str]]]] = {}
-    requirements: dict[str, dict[str, tuple[str, str, str]]] = {}
+    quotes: dict[str, dict[int, list[tuple[_QuoteVerdict, str]]]] = {}
+    requirements: dict[str, dict[str, _Requirement]] = {}
     exclusions: dict[str, dict[int, dict[int, list[str]]]] = {}
     whole_blocks: dict[str, dict[int, list[str]]] = {}
     rejected = rejected_wis(result)
@@ -872,7 +877,7 @@ def validate_origin_verdicts(
         if match := re.fullmatch(
             r"(\S+) 引用照合([1-9][0-9]*)(?:-([1-9][0-9]*))?: (達成|未達|根拠不足|除外) — 根拠: (\S.*)", line
         ):
-            name, first, last, verdict, evidence = match.groups()
+            name, first, last, verdict, evidence = cast(tuple[str, str, str | None, _QuoteVerdict, str], match.groups())
             if last is not None and (verdict != "除外" or int(last) <= int(first)):
                 errors.append(f"{name} 引用照合{first}-{last}: 範囲は同じ理由で除外する連続した引用にだけ使う")
                 continue
@@ -902,7 +907,7 @@ def validate_origin_verdicts(
                 for number in range(int(unit), int(unit_last or unit) + 1):
                     exclusions.setdefault(name, {}).setdefault(index, {}).setdefault(number, []).append(evidence)
         if match := re.fullmatch(r"(\S+) 原文要求([1-9][0-9]*)「(.+)」: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
-            name, index, quote, verdict, evidence = match.groups()
+            name, index, quote, verdict, evidence = cast(tuple[str, str, str, _Verdict, str], match.groups())
             rows = requirements.setdefault(name, {})
             accepted = verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence))
             if name in originals and (index in rows or (not accepted and index not in corrected_raw.get(name, ()))):

@@ -10,6 +10,7 @@ import os
 import pathlib
 import re
 import typing
+from collections.abc import Iterable, Mapping
 
 DECISIONS_KEY = "選定"
 """選定した項目の列を持つ最上位の欄名。"""
@@ -134,14 +135,47 @@ def active_lane_bound(document: object) -> int | None:
     return lane_bound(len(latest)) if isinstance(latest, dict) else None
 
 
-def correction_coefficients(correction: dict[str, object]) -> tuple[float, float]:
+class _SharedCorrection(typing.TypedDict):
+    係数: float
+
+
+class _PhaseCorrection(typing.TypedDict):
+    係数: typing.NotRequired[typing.Never]
+    実装係数: float
+    統合係数: float
+
+
+type Correction = _SharedCorrection | _PhaseCorrection
+
+
+class _Decision(typing.TypedDict):
+    WI: str
+    レーン: str
+    統合状態: typing.NotRequired[typing.Literal["未統合", "統合済み"]]
+    移管元レーン: typing.NotRequired[list[str]]
+    公開後の観測担当: typing.NotRequired[str]
+
+
+class _Lane(typing.TypedDict):
+    レーン: str
+    段階: typing.NotRequired[int]
+    先行レーン: typing.NotRequired[list[str]]
+    着手前に必要なレーン: typing.NotRequired[list[str]]
+
+
+class PendingLane(typing.TypedDict):
+    レーン: str
+    段階: int
+    WI: list[str]
+    先行レーン: list[str]
+    着手前に必要なレーン: list[str]
+
+
+def correction_coefficients(correction: Correction) -> tuple[float, float]:
     if "係数" in correction:
-        coefficient = typing.cast(float, correction["係数"])
+        coefficient = correction["係数"]
         return coefficient, coefficient
-    return (
-        typing.cast(float, correction[IMPLEMENTATION_COEFFICIENT_KEY]),
-        typing.cast(float, correction[INTEGRATION_COEFFICIENT_KEY]),
-    )
+    return correction[IMPLEMENTATION_COEFFICIENT_KEY], correction[INTEGRATION_COEFFICIENT_KEY]
 
 
 def integrated_lanes(selection: object) -> set[str]:
@@ -152,11 +186,11 @@ def integrated_lanes(selection: object) -> set[str]:
     }
 
 
-def lane_owns(item: dict[str, object], lane: object) -> bool:
+def lane_owns(item: Mapping[str, object], lane: object) -> bool:
     return item.get(LANE_KEY, item.get("lane")) == lane and item.get(OBSERVATION_OWNER_KEY) != OBSERVATION_OWNER_MAIN
 
 
-def wi_is_integrated(item: dict[str, object], integrated: set[str]) -> bool:
+def wi_is_integrated(item: Mapping[str, object], integrated: set[str]) -> bool:
     state = item.get(INTEGRATION_STATE_KEY)
     if state is not None:
         return state == INTEGRATED
@@ -164,11 +198,11 @@ def wi_is_integrated(item: dict[str, object], integrated: set[str]) -> bool:
     return isinstance(lane, str) and lane in integrated and lane_owns(item, lane)
 
 
-def lane_remaining_wis(items: list[dict[str, object]], lane: object, integrated: set[str]) -> list[dict[str, object]]:
+def lane_remaining_wis[T: Mapping[str, object]](items: list[T], lane: object, integrated: set[str]) -> list[T]:
     return [item for item in items if lane_owns(item, lane) and not wi_is_integrated(item, integrated)]
 
 
-def transfer_source_lanes(items: list[dict[str, object]]) -> set[str]:
+def transfer_source_lanes(items: Iterable[Mapping[str, object]]) -> set[str]:
     return {lane for item in items for lane in typing.cast(list[str], item.get(TRANSFERRED_FROM_KEY, []))}
 
 
@@ -180,12 +214,10 @@ def lane_has_self_dependency(row: dict[str, object]) -> bool:
     )
 
 
-def lane_requirements(selection: dict[str, object], predecessor: str, followers: set[str]) -> list[dict[str, object]]:
-    items = typing.cast(list[dict[str, object]], decisions(selection) or [])
+def lane_requirements(selection: dict[str, object], predecessor: str, followers: set[str]) -> list[_Decision]:
+    items = typing.cast(list[_Decision], decisions(selection) or [])
     candidates = [
-        item
-        for item in items
-        if item.get(LANE_KEY) == predecessor or predecessor in typing.cast(list[str], item.get(TRANSFERRED_FROM_KEY, []))
+        item for item in items if item.get(LANE_KEY) == predecessor or predecessor in item.get(TRANSFERRED_FROM_KEY, [])
     ]
     initial = selection.get(INITIAL_ALLOCATION_KEY)
     exact: set[str] = set()
@@ -200,15 +232,13 @@ def lane_requirements(selection: dict[str, object], predecessor: str, followers:
     return [item for item in candidates if not related or str(item[WI_KEY]) in related]
 
 
-def unfinished_lane_requirements(
-    selection: dict[str, object], predecessor: str, followers: set[str]
-) -> list[dict[str, object]]:
+def unfinished_lane_requirements(selection: dict[str, object], predecessor: str, followers: set[str]) -> list[_Decision]:
     integrated = integrated_lanes(selection)
     return [item for item in lane_requirements(selection, predecessor, followers) if not wi_is_integrated(item, integrated)]
 
 
 def start_dependency_lanes(selection: dict[str, object], lane: str, followers: set[str], predecessors: list[str]) -> list[str]:
-    items = typing.cast(list[dict[str, object]], decisions(selection) or [])
+    items = typing.cast(list[_Decision], decisions(selection) or [])
     order = {str(item[WI_KEY]): index for index, item in enumerate(items)}
     blockers: list[str] = []
     for predecessor in predecessors:
@@ -229,9 +259,9 @@ def start_dependency_lanes(selection: dict[str, object], lane: str, followers: s
     return list(dict.fromkeys(blockers))
 
 
-def pending_lanes(selection: dict[str, object]) -> list[dict[str, object]]:
-    items = typing.cast(list[dict[str, object]], decisions(selection))
-    costs = typing.cast(list[dict[str, object]], lane_costs(selection))
+def pending_lanes(selection: dict[str, object]) -> list[PendingLane]:
+    items = typing.cast(list[_Decision], decisions(selection))
+    costs = typing.cast(list[_Lane], lane_costs(selection))
     names = [str(item[WI_KEY]) for item in items]
     lanes = [str(row[LANE_KEY]) for row in costs]
     assigned = {str(item[LANE_KEY]) for item in items} - {"なし"}
@@ -239,10 +269,10 @@ def pending_lanes(selection: dict[str, object]) -> list[dict[str, object]]:
     if len(names) != len(set(names)) or len(lanes) != len(set(lanes)) or assigned != set(lanes):
         raise ValueError("選定のWI・レーンが重複しているか、レーンの所要時間との対応が一致しない")
     integrated = integrated_lanes(selection)
-    pending = []
+    pending: list[PendingLane] = []
     for row in costs:
         members = lane_remaining_wis(items, row[LANE_KEY], integrated)
-        if any(prior not in known or prior == row[LANE_KEY] for prior in typing.cast(list[str], row.get(PRIOR_LANES_KEY, []))):
+        if any(prior not in known or prior == row[LANE_KEY] for prior in row.get(PRIOR_LANES_KEY, [])):
             raise ValueError(f"{row[LANE_KEY]}: 先行レーンが存在しないか自身を指している")
         if members:
             pending.append(

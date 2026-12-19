@@ -7,7 +7,7 @@ import re
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_records, lane_report, status_resources
 from agent_toolkit._atk.loop import (
@@ -33,6 +33,103 @@ from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common import private_notes as wi_private_notes
 
 
+class LaneRow(TypedDict):
+    lane: str
+    display_lane: object
+    repo: str
+    base_branch: object
+    registration: NotRequired[Literal["retired"]]
+    wi_count: int | None
+    age_seconds: int | None
+    latest_report_phase: str | None
+    latest_report_age_seconds: int | None
+    integration_ready: bool
+    integration_ready_count: int | None
+    timeline: lane_timeline.Timeline
+
+
+class OverdueJob(TypedDict):
+    job: str
+    overdue_seconds: int
+    delivered_unperformed: bool
+
+
+class HeldWake(TypedDict):
+    delivery_id: object
+    session: object
+    items: list[object]
+    reason: str
+
+
+class SupervisorSummary(TypedDict):
+    running: bool
+    host: str
+    orchestrator: object
+    generation: object
+    supervisor_id: object
+    last_wake_at: float | None
+    last_wake_age_seconds: int | None
+    pending_count: int
+    held_wakes: list[HeldWake]
+    oldest_pending_age_seconds: int | None
+    overdue_periodic: list[OverdueJob] | None
+    periodic_in_flight: list[str] | None
+
+
+class Window(TypedDict):
+    adopted_total: int | None
+    adopted_non_merge: int | None
+    added: int | None
+    rotations: int | None
+
+
+class Unassigned(TypedDict):
+    count: int
+    oldest: str | None
+
+
+class QueueSummary(TypedDict):
+    ready: int
+    ready_inbox: int
+    backlog_regular: int | None
+    unassigned: dict[str, Unassigned] | None
+    merge_wait_entries: dict[str, str] | None
+    merge: dict[str, int]
+    hold: int
+    cooldown: int
+    unanswered_uwi: int
+
+
+class VerificationQueue(TypedDict):
+    capacity: int
+    waiting: int
+    oldest_wait_seconds: int
+
+
+class CpuLoad(TypedDict):
+    load1: float
+    cpus: int
+
+
+class Resources(TypedDict):
+    verification_queue: VerificationQueue | None
+    cpu_load: CpuLoad | None
+
+
+class Snapshot(TypedDict):
+    at: float
+    target_non_merge_3h: int
+    backlog_non_merge_3h: int | None
+    verdict_non_merge_3h: process_loop_status.Verdict | None
+    supervisor: SupervisorSummary
+    windows: dict[str, Window]
+    queue: QueueSummary | None
+    next_release: dict[str, list[release_items.ReleaseItem]] | None
+    lanes: list[LaneRow] | None
+    recent_integrated_lanes: list[LaneRow] | None
+    resources: Resources
+
+
 def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> process_loop_status.History | None:
     """新規・採用の時刻を、process-loop画面の状況欄と同じ`process_loop_status._history`で読む。
 
@@ -44,7 +141,9 @@ def history(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> proce
     return process_loop_status._history(notes, now, revision=revision)  # noqa: SLF001
 
 
-def _adoptions(now: float, history: process_loop_status.History | None) -> dict[str, dict[str, int | None]] | None:
+def _adoptions(
+    now: float, history: process_loop_status.History | None
+) -> dict[str, process_loop_status.ThroughputWindow] | None:
     """画面と同じ採用数を求める。配分用に読んだキューを着手可能件数のためだけに再走査しない。  pyfltr: allow-comment"""
     if history is None:
         return None
@@ -107,7 +206,7 @@ def scan_queue(
     entries: list[entry_index.IndexedEntry] | None,
     *,
     include_backlog: bool = True,
-) -> dict[str, Any] | None:
+) -> QueueSummary | None:
     if entries is None:
         return None
     now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
@@ -246,7 +345,7 @@ def _lane_row(
     now: float,
     permits: dict[str, int] | None,
     reviews: dict[str, list[tuple[str, dict[str, Any]]]],
-) -> dict[str, Any]:
+) -> LaneRow:
     lane_name = str(record.get("lane") or "")
     repo_raw = str(record.get("repo") or "")
     entries = [entry for entry in lane_timeline.report_entries(record_path, lane_name) if entry[0] <= now]
@@ -308,7 +407,7 @@ def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list
 
 def _retired_row(
     lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float, permits: dict[str, int] | None
-) -> dict[str, Any]:
+) -> LaneRow:
     """所有登録が回収されたレーンの行。  pyfltr: allow-comment
 
     同じ統合報告の回収時点の集計を読み、記録がない時は従来の表示を保つ。
@@ -352,7 +451,7 @@ def _retired_row(
 
 def _collect_lanes(
     supervisor_id: object, now: float, directory: pathlib.Path | None = None
-) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
+) -> tuple[list[LaneRow] | None, list[LaneRow] | None]:
     # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録をすべて数える。  # pyfltr: allow-comment
     try:
         registrations = lane_records.list_resources()
@@ -410,7 +509,7 @@ def _collect_lanes(
         recent.append(row)
     recent.extend(_retired_row(lane, entries, now, permits) for lane, entries in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
-    completed = [{**row, "timeline": lane_timeline.completed_projection(row["timeline"])} for row in recent]
+    completed: list[LaneRow] = [{**row, "timeline": lane_timeline.completed_projection(row["timeline"])} for row in recent]
     return lanes, completed
 
 
@@ -452,7 +551,7 @@ def _periodic_flights(state: Mapping[str, Any]) -> list[dict[str, float | None]]
     ]
 
 
-def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: float) -> list[dict[str, Any]]:
+def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: float) -> list[OverdueJob]:
     """単独で起こす期限を過ぎた定期の仕事と、その期限からの経過秒。
 
     スーパーバイザーの配送と同じ`periodic.due_jobs`で判定し、未達の伝言が0件でも定期の起こしの遅れを監査が区別できるようにする。
@@ -494,10 +593,10 @@ def _periodic_in_flight(done: Mapping[str, float], state: Mapping[str, Any]) -> 
     return sorted({key for flight in _periodic_flights(state) for key, value in flight.items() if value == done.get(key)})
 
 
-def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None, now: float) -> dict[str, Any]:
+def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None, now: float) -> SupervisorSummary:
     pending = (state or {}).get("pending")
     attempts = (state or {}).get("wake_attempts")
-    held = [
+    held: list[HeldWake] = [
         {"delivery_id": ident, "session": entry.get("session"), "items": entry["items"], "reason": "受理・未配送の確証待ち"}
         for ident, entry in (attempts.items() if isinstance(attempts, Mapping) else ())
         if isinstance(entry, Mapping) and isinstance(entry.get("items"), list)
@@ -537,7 +636,7 @@ def collect(
     private_notes: pathlib.Path | None = None,
     *,
     now: float | None = None,
-) -> dict[str, Any]:
+) -> Snapshot:
     resolved_now = time.time() if now is None else float(now)
     resolved_dir = runner.root() if directory is None else directory
     resolved_notes = wi_private_notes.default_private_notes() if private_notes is None else private_notes
@@ -550,7 +649,7 @@ def collect(
     added_times = None if changes is None else [float(stamp) for stamp in changes[0].values()]
     adoptions = _adoptions(resolved_now, changes)
 
-    windows = {
+    windows: dict[str, Window] = {
         label: {
             "adopted_total": None if adoptions is None else adoptions[label]["adopted"],
             "adopted_non_merge": None if adoptions is None else adoptions[label]["adopted_regular"],
@@ -619,7 +718,7 @@ def _fmt_or_unrecorded(seconds: int | None) -> str:
     return UNRECORDED if seconds is None else _fmt_duration(seconds)
 
 
-def _timeline_lines(timeline: Mapping[str, Any]) -> list[str]:
+def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
     steps = []
     for index, stage in enumerate(timeline["stages"]):
         label = _PHASE_LABELS.get(stage["phase"], stage["phase"])
@@ -655,7 +754,7 @@ def _timeline_lines(timeline: Mapping[str, Any]) -> list[str]:
     return [f"  段階: {' → '.join(steps)}", f"  {wait_text} / {counts}"]
 
 
-def _throughput_lines(data: Mapping[str, Any]) -> list[str]:
+def _throughput_lines(data: Snapshot) -> list[str]:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
     goal = process_loop_status.target_text(win3h["adopted_non_merge"], data.get("backlog_non_merge_3h"))
@@ -673,7 +772,7 @@ def _throughput_lines(data: Mapping[str, Any]) -> list[str]:
     ]
 
 
-def _capacity_lines(data: Mapping[str, Any]) -> list[str]:
+def _capacity_lines(data: Snapshot) -> list[str]:
     lines = []
     queue = data["queue"]
     if queue is None:
@@ -698,12 +797,12 @@ def _capacity_lines(data: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def summary_lines(data: Mapping[str, Any]) -> list[str]:
+def summary_lines(data: Snapshot) -> list[str]:
     """処理量・キュー・資源の行。レーンの工程ごとの所要は含めない。  pyfltr: allow-comment"""
     return [*_throughput_lines(data), *_capacity_lines(data)]
 
 
-def format_text(data: Mapping[str, Any]) -> str:
+def format_text(data: Snapshot) -> str:
     sup = data["supervisor"]
     host = sup.get("host") or "?"
     status_label = f"このホスト（{host}）で{'稼働中' if sup['running'] else '停止'}"
@@ -819,9 +918,7 @@ def queue_lines(
     return lines if efficiency is None else [*lines, efficiency]
 
 
-def merge_wait_line(
-    queue: Mapping[str, Any] | None, state: Mapping[str, Any] | None, now: float, *, observed: bool = False
-) -> str:
+def merge_wait_line(queue: QueueSummary | None, state: Mapping[str, Any] | None, now: float, *, observed: bool = False) -> str:
     entries = None if queue is None else queue.get("merge_wait_entries")
     previous = None if state is None else state.get("merge_wait")
     max_gap = 2 * periodic.INTERVAL_SECONDS
@@ -848,7 +945,7 @@ def shortfall_lines(
     private_notes: pathlib.Path,
     *,
     now: float,
-    queue: Mapping[str, Any] | None = None,
+    queue: QueueSummary | None = None,
     counts: dict[str, int | None] | None = None,
 ) -> list[str]:
     """3時間の非マージ採用が目標に届かないときに、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
@@ -894,5 +991,5 @@ def shortfall_lines(
     return [f"{head}{kind}: {lane['lane']}", *(f"  {line}" for line in _timeline_lines(lane["timeline"]))]
 
 
-def dumps_json(data: Mapping[str, Any]) -> str:
+def dumps_json(data: Snapshot) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2)

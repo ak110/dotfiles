@@ -34,7 +34,7 @@ class Record:
     owner: process_identity.ProcessIdentity | None
     consumers: tuple[process_identity.ProcessIdentity, ...]
     hold: bool
-    phase: str = "creating"
+    phase: typing.Literal["creating", "ready", "removing"] = "creating"
     snapshot: tuple[str, str] | None = None
     # 作成時に宣言した処分条件。finishを経ずに残った試行も、変更を捨てて回収してよいことを示す。  # pyfltr: allow-comment
     discard: bool = False

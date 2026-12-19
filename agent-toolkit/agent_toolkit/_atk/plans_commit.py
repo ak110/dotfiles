@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import plans_bundle as _plans_bundle
@@ -58,6 +59,22 @@ def source_for_relative_commit(private_notes: pathlib.Path, filename: str) -> pa
     return root / relative
 
 
+class PlanCommit(TypedDict):
+    plan_file: str
+    paths: tuple[str, ...]
+    message: str
+    sync_code: NotRequired[int]
+    cleanup_deferred: NotRequired[bool]
+
+
+class CiReviewCommit(TypedDict):
+    plan_file: str
+    paths: tuple[str, ...]
+    message: str
+    kind: Literal["ci-review"]
+    sync_code: NotRequired[int]
+
+
 def commit_plan(
     private_notes: pathlib.Path,
     plan_file: str,
@@ -65,7 +82,7 @@ def commit_plan(
     home: pathlib.Path | str | None = None,
     lock_timeout: float | None = None,
     skip_push: bool = False,
-) -> dict[str, object]:
+) -> PlanCommit | CiReviewCommit | plans_wi_review.ArchivedReview:
     if _bundle_kinds.EXEC_REVIEW.matches(plan_file):
         if wi_review := plans_wi_review.working_review(private_notes, plan_file, home):
             return plans_wi_review.archive_review(private_notes, *wi_review, skip_push=skip_push, lock_timeout=lock_timeout)
@@ -306,7 +323,7 @@ def commit_ci_review(
     home: pathlib.Path | str | None = None,
     lock_timeout: float | None = None,
     skip_push: bool = False,
-) -> dict[str, object]:
+) -> CiReviewCommit:
     directory, requested_relative, working_relative, explicit_saved = _ci_review_commit_input(private_notes, review_table, home)
     directory = _commit_directory(private_notes, home, requested_relative, directory)
     checkout_record = _plans_checkout.read_checkout_record(requested_relative, directory=directory, home=home)

@@ -6,8 +6,6 @@
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Mapping
-from typing import Any
 
 import pytest
 
@@ -30,7 +28,7 @@ class _FailingAudits(FakeOps):
         super().__init__(tmp_path)
         self.error: Exception | None = None
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
         if key.startswith("audit:") and self.error is not None:
             raise self.error
         return super().start(key, arguments)

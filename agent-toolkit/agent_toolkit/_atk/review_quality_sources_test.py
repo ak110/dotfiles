@@ -32,7 +32,9 @@ def test_first_candidates_skip_commits_before_since(tmp_path: pathlib.Path) -> N
     git.commit_all(notes, "answered", env={**os.environ, "GIT_AUTHOR_DATE": boundary, "GIT_COMMITTER_DATE": boundary})
     output = sources.candidates(notes, [], [], "2026-12-01T00:00:00.500000+00:00")
     assert output["gaps"] == []
-    assert [(row["kind"], row["text"]) for row in output["candidates"]] == [("uwi-answer", "新しい回答。")]
+    (row,) = output["candidates"]
+    assert row["kind"] == "uwi-answer"
+    assert row["text"] == "新しい回答。"
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

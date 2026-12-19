@@ -18,7 +18,6 @@ import json
 import pathlib
 import subprocess
 import traceback
-from typing import Any
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import (
@@ -524,7 +523,9 @@ class Supervisor(Commands, Handoffs):
         self.state.service_scope = scope
         self._save()
 
-    def _query_launch(self, now: float, key: str, arguments: dict[str, Any]) -> supervisor_records.Launch | None:
+    def _query_launch(
+        self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments
+    ) -> supervisor_records.Launch | None:
         try:
             launch = self.ops.start(key, arguments)
         except (OSError, ValueError, subprocess.SubprocessError) as error:

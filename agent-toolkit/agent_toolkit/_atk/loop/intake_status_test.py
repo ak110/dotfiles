@@ -5,6 +5,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import cli, intake_status, runner, service, state_file
 from agent_toolkit._atk.serve import process_loop_status, wi_operations
 from agent_toolkit._atk.wi import cli as wi_cli
@@ -209,13 +210,16 @@ def test_process_loop_status_json_does_not_read_the_intake(
     def unexpected_state_path() -> pathlib.Path:
         pytest.fail("従来の--jsonで受付の保存場所を参照した")
 
-    projected = {"ready": 7}
+    monkeypatch.setattr(place, "current", lambda: place.Place("circe", "eco", "Linux"))
     monkeypatch.setattr(state_paths, "state_dir", unexpected_state_path)
     monkeypatch.setattr(wi_operations, "Operations", lambda _notes: object())
-    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: projected)
+    monkeypatch.setattr(process_loop_status, "collect", lambda *_args: {"ready": 7})
     args = argparse.Namespace(json=True, at=1796562000, previous=None, local=True)
     assert wi_cli._process_loop_status(args, intake_directory.parent) == 0
-    assert json.loads(capsys.readouterr().out) == projected
+    assert json.loads(capsys.readouterr().out) == {
+        "ready": 7,
+        "places": [{"place": "eco@circe", "local": True, "state": "running"}],
+    }
     assert not intake_directory.exists()
 
 

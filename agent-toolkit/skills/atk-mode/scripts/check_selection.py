@@ -58,9 +58,14 @@ from selection_merge import (
 _NEXT_RERUN = "直した後に同じコマンドで確かめる"
 
 
+class _BlockedWI(typing.TypedDict):
+    WI: str
+    レーン: str
+
+
 def _publication_pending(
-    selection: dict[str, object], pending: list[dict[str, object]], lanes: set[str], wis: set[str]
-) -> list[dict[str, object]]:
+    selection: dict[str, object], pending: list[_selection.PendingLane], lanes: set[str], wis: set[str]
+) -> list[_selection.PendingLane | _BlockedWI]:
     rows = typing.cast(list[dict[str, typing.Any]], _selection.lane_costs(selection))
     costs = {str(row[_selection.LANE_KEY]): row for row in rows}
     if unknown := lanes - costs.keys():
@@ -76,8 +81,9 @@ def _publication_pending(
     integrated = _selection.integrated_lanes(selection)
     if not lanes and not wis:
         lanes = set(costs)
-    blocked = [row for row in pending if row[_selection.LANE_KEY] in lanes]
-    reported = {str(name) for row in blocked for name in typing.cast(list[str], row[_selection.WI_KEY])}
+    by_lane = [row for row in pending if row[_selection.LANE_KEY] in lanes]
+    reported = {str(name) for row in by_lane for name in row[_selection.WI_KEY]}
+    blocked: list[_selection.PendingLane | _BlockedWI] = [*by_lane]
     visited: set[tuple[str, frozenset[str]]] = set()
     selected_by_lane: dict[str, set[str]] = {}
     for name, item in members.items():
@@ -368,8 +374,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--require-integratedは更新操作・--body-wiと併用しない")
         try:
             selection = load_selection(args.selection_file)
-            pending = _selection.pending_lanes(selection)
-            pending = _publication_pending(selection, pending, set(args.publication_lane or []), set(args.publication_wi or []))
+            pending = _publication_pending(
+                selection, _selection.pending_lanes(selection), set(args.publication_lane or []), set(args.publication_wi or [])
+            )
         except (InputError, ValueError) as error:
             _next_action.report_failure(str(error), next_action=_FIX_CONTENT)
             return 2

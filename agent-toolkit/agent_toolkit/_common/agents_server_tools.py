@@ -38,13 +38,15 @@ def is_send_to_user_tool(name: object) -> bool:
 START_OPERATIONS: frozenset[str] = frozenset(("start",))
 """子sessionを生成するagents_serverの公開起動ツールの操作名（修飾接頭辞を除いた名前）。"""
 
-START_MODES: tuple[str, ...] = ("task", "delegate", "explore", "write", "shell")
+type StartMode = Literal["task", "delegate", "explore", "write", "shell"]
+
+START_MODES: tuple[StartMode, ...] = ("task", "delegate", "explore", "write", "shell")
 
 START_MODE_MODEL_TYPES: Mapping[str, str] = {"explore": "chores_fast", "write": "write", "shell": "chores_fast"}
 """省略時に使う工程。taskは役割文書から、delegateは必須の指定から決める。"""
 
 
-LEGACY_START_MODES: Mapping[str, str] = {
+LEGACY_START_MODES: Mapping[str, StartMode] = {
     "start_custom": "delegate",
     "start_explore": "explore",
     "start_write": "write",
@@ -79,7 +81,7 @@ def default_start_mode(
     return "task"
 
 
-def start_mode(operation: str, arguments: Mapping[str, Any] | None) -> str | None:
+def start_mode(operation: str, arguments: Mapping[str, Any] | None) -> StartMode | None:
     if operation in START_OPERATIONS:
         mode = arguments.get("mode") if isinstance(arguments, Mapping) else None
         if mode is None:

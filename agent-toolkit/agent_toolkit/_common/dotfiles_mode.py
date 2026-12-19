@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from typing import Literal
 
 if not __package__:
     # `install.sh`・`install.ps1`はファイルのパスで起動するため、配布物のルートを加える。  # pyfltr: allow-comment
@@ -18,6 +19,7 @@ if not __package__:
 
 from agent_toolkit._common import storage_locations  # noqa: E402
 
+Mode = Literal["full", "minimal"]
 MODES = ("full", "minimal")
 DEFAULT_MODE = MODES[0]
 MODE_ENV = "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE"
@@ -27,7 +29,7 @@ def configuration_path() -> Path:
     return storage_locations.config_dir() / "config.json"
 
 
-def validate(value: str) -> str:
+def validate(value: str) -> Mode:
     if value not in MODES:
         raise ValueError(f"dotfiles_modeはfullまたはminimalで指定してください: {value!r}")
     return value
@@ -43,16 +45,16 @@ def _settings() -> dict[str, object]:
     return value
 
 
-def resolve() -> str:
+def resolve() -> Mode:
     value = os.environ.get(MODE_ENV) or _settings().get("dotfiles_mode", DEFAULT_MODE)
     if not isinstance(value, str):
         raise ValueError("dotfiles_modeは文字列で保存してください")
     return validate(value)
 
 
-def select(value: str | None = None) -> str:
+def select(value: str | None = None) -> Mode:
     if value is not None:
-        validate(value)
+        value = validate(value)
         settings = _settings()
         # 既定値は保存せず、既定値を変えたときに追随させる（atk configの保存と同じ扱い）。  pyfltr: allow-comment
         if value == DEFAULT_MODE:

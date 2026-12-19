@@ -4,6 +4,9 @@ import pathlib
 import re
 import shlex
 from collections.abc import Sequence
+from typing import Literal
+
+type Redirection = Literal["attached", "separate"]
 
 _REDIRECTION_OPERATOR_PATTERN = re.compile(r"^(?:\d+|&)?(?:>>|>\||>&|>|<<<|<<-|<<|<>|<&|<)")
 """リダイレクト演算子で始まるトークンの先頭部分。
@@ -17,7 +20,7 @@ _DOUBLE_QUOTE_ESCAPABLE = frozenset('$`"\\\n')
 class ShellWord(str):
     quoted: bool
     expansion: bool
-    redirection: str | None
+    redirection: Redirection | None
     unquoted: str
     raw: str
     start: int
@@ -29,7 +32,7 @@ class ShellWord(str):
         *,
         quoted: bool = False,
         expansion: bool = False,
-        redirection: str | None = None,
+        redirection: Redirection | None = None,
         unquoted: str | None = None,
         raw: str | None = None,
         start: int = -1,
@@ -102,7 +105,7 @@ def split_words(text: str) -> list[ShellWord]:
             index += 1
         literal = "".join(unquoted)
         raw = text[start:index]
-        redirection = None
+        redirection: Redirection | None = None
         match = _REDIRECTION_OPERATOR_PATTERN.match(raw)
         if match is not None and raw[: match.end()] == literal[: match.end()]:
             redirection = "separate" if match.end() == len(raw) else "attached"
@@ -136,7 +139,7 @@ def join_words(tokens: Sequence[str]) -> str:
     return " ".join(token.raw if isinstance(token, ShellWord) else shlex.quote(token) for token in tokens)
 
 
-def redirection_kind(token: str) -> str | None:
+def redirection_kind(token: str) -> Redirection | None:
     if isinstance(token, ShellWord):
         return token.redirection
     match = _REDIRECTION_OPERATOR_PATTERN.match(token)

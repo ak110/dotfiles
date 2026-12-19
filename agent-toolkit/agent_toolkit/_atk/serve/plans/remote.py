@@ -463,7 +463,7 @@ class RemoteWatcher:
             if not fut.done():
                 fut.set_exception(exc)
 
-    async def _set_status(self, status: str) -> None:
+    async def _set_status(self, status: typing.Literal["connecting", "connected", "disconnected"]) -> None:
         async with self.state.lock:
             previous = self.state.host_status.get(self.host)
             self.state.host_status[self.host] = status

@@ -375,7 +375,7 @@ def claude_conversation_arguments(
             {
                 **overrides,
                 **claude_code_mode.settings_env(connection_kind=connection.kind),
-                connection_limit.ENV: connection_limit.ConnectionLimit("claude", connection.kind).to_environment(),
+                connection_limit.ENV: f"claude:{connection.kind}",
             },
             None,
             force_file=user_settings or bool(connection.api_env_file),

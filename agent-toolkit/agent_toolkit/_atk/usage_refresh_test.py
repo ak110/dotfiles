@@ -707,7 +707,7 @@ def test_fable_limited_right_is_reobserved_inside_the_shared_weekly_window(monke
         ]
         usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account="team-premium", contract="team")
 
-    def readings(now: float) -> tuple[dict[str, typing.Any], dict[str, typing.Any]]:
+    def readings(now: float) -> tuple[usage_forecast.MatchedWindow, usage_forecast.MatchedWindow]:
         observed = {"windows": usage_observation.latest_windows("claude", "team-premium")}
         profile = usage_settings.read_metadata("claude")
         weekly = usage_forecast.claude_weekly_window(observed, profile)

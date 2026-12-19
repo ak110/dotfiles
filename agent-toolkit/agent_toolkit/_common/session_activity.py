@@ -9,7 +9,7 @@ import os
 import pathlib
 import time
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 lazy import psutil
 
@@ -404,8 +404,22 @@ def _linux_start_tick(pid: int) -> str | None:
     return stat[19]
 
 
-def _native_sessions(process: HostProcess) -> tuple[dict[str, dict[str, Any]], str | None]:
-    found: dict[str, dict[str, Any]] = {}
+class _ClaudeSession(TypedDict):
+    engine: Literal["claude"]
+    native_status: object
+    native_updated_at: float
+
+
+class _TranscriptSession(TypedDict):
+    engine: Literal["agy", "codex"]
+    transcript_path: str
+
+
+type _NativeSession = _ClaudeSession | _TranscriptSession
+
+
+def _native_sessions(process: HostProcess) -> tuple[dict[str, _NativeSession], str | None]:
+    found: dict[str, _NativeSession] = {}
     try:
         if process.engine == "claude":
             path = host_homes.claude_config_dir() / "sessions" / f"{process.identity.pid}.json"
@@ -447,10 +461,13 @@ def _native_sessions(process: HostProcess) -> tuple[dict[str, dict[str, Any]], s
     return found, None
 
 
-def _turn_state(record: Mapping[str, Any], *, since: float | None = None) -> str | None:
+type _TurnState = Literal["active", "waiting"]
+
+
+def _turn_state(record: Mapping[str, Any], *, since: float | None = None) -> _TurnState | None:
     if record.get("engine") == "agy":
         state = record.get("agy_turn_state")
-        return state if isinstance(state, str) and state in {"active", "waiting"} else None
+        return state if isinstance(state, str) and state in ("active", "waiting") else None
     raw = record.get("transcript_path")
     if not isinstance(raw, str):
         return None
@@ -552,13 +569,12 @@ def _scan(
         if host.identity.pid in excluded_processes or not host.identity.exists():
             continue
         native, _warning = _native_sessions(host)
-        for session_id, record in native.items():
+        for session_id, session in native.items():
             if session_id not in records:
-                records[session_id] = record
-                records[session_id]["process"] = dataclasses.asdict(host.identity)
-            elif "native_status" in record:
-                records[session_id]["native_status"] = record["native_status"]
-                records[session_id]["native_updated_at"] = record["native_updated_at"]
+                records[session_id] = {**session, "process": dataclasses.asdict(host.identity)}
+            elif session["engine"] == "claude":
+                records[session_id]["native_status"] = session["native_status"]
+                records[session_id]["native_updated_at"] = session["native_updated_at"]
     registry_launcher = session_launchers.launcher_reader(root)
     links = session_parents.resolve_parent_paths(
         _sources(records),
@@ -635,8 +651,14 @@ def recorded_root_process(session_id: str, *, state_root: pathlib.Path | None = 
     return None
 
 
-def root_activity(session_id: str, *, state_root: pathlib.Path | None = None) -> dict[str, Any]:
-    result: dict[str, Any] = {"status": "不明"}
+class RootActivity(TypedDict):
+    status: Literal["不明", "稼働中", "終了"]
+    engine: NotRequired[str]
+    started_at: NotRequired[str]
+
+
+def root_activity(session_id: str, *, state_root: pathlib.Path | None = None) -> RootActivity:
+    result: RootActivity = {"status": "不明"}
     try:
         name = _valid_session(session_id)
         record = _read(activity_directory(state_root) / f"{name}.json")

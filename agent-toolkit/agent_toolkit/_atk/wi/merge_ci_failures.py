@@ -3,11 +3,10 @@ from __future__ import annotations
 import re
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Sequence
 
 from agent_toolkit._atk import wait_ci_forge
-from agent_toolkit._atk.wait_ci_records import RunListError
+from agent_toolkit._atk.wait_ci_records import JobRecord, RunListError, RunRecord
 from agent_toolkit._common import network_retry, process_tree
 
 _MAX_JOBS = 3
@@ -26,7 +25,7 @@ def failed_names(log: str) -> list[str]:
     return list(names)
 
 
-def _github_log(location: str, job: Mapping[str, Any], timeout: float) -> str:
+def _github_log(location: str, job: JobRecord, timeout: float) -> str:
     target = wait_ci_forge._parse_repository(location)
     repo = target.project_path if target.hostname in (None, "github.com") else f"{target.hostname}/{target.project_path}"
     result = network_retry.retry_result(
@@ -44,11 +43,11 @@ def _github_log(location: str, job: Mapping[str, Any], timeout: float) -> str:
 def describe(
     forge: str,
     location: str,
-    runs: Sequence[Mapping[str, Any]],
-    jobs_of: Callable[[str, Any, float], Sequence[Mapping[str, Any]]],
+    runs: Sequence[RunRecord],
+    jobs_of: Callable[[str, RunRecord, float], Sequence[JobRecord]],
     timeout: float,
 ) -> str:
-    failed_jobs: list[Mapping[str, Any]] = []
+    failed_jobs: list[JobRecord] = []
     for run in runs:
         if run.get("status") != "completed" or run.get("conclusion") in _NOT_FAILED:
             continue

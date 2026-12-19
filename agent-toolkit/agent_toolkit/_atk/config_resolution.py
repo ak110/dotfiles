@@ -8,6 +8,7 @@ import math
 import sqlite3
 import time
 from collections.abc import Generator, Mapping
+from typing import TYPE_CHECKING, Literal
 
 from agent_toolkit._atk import candidate_exclusions, config_settings, config_stage_models, payg_peers, payg_remote
 from agent_toolkit._common import (
@@ -29,10 +30,16 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.usage_settings import temporary_settings
 
+if TYPE_CHECKING:
+    from agent_toolkit._common.connection_limit import ConnectionKind
+
+type PaygMode = Literal["all", "exclude", "only"]
+type ConnectionRole = Literal["cli", "orchestrator", "orchestrate", "delegate"]
+
 ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD = 90.0
 _CLAUDE_USAGE_MAX_AGE = 15 * 60
 _CLAUDE_CLI_NEXT_BOUNDARY = 31 * 60
-PAYG_MODE: contextvars.ContextVar[str] = contextvars.ContextVar("PAYG_MODE", default="all")
+PAYG_MODE: contextvars.ContextVar[PaygMode] = contextvars.ContextVar("PAYG_MODE", default="all")
 
 
 type ModelCandidate = tuple[str, str, str]
@@ -42,7 +49,7 @@ _LAUNCH_CHOICE: contextvars.ContextVar[tuple[str, ModelCandidate] | None] = cont
 
 
 @contextlib.contextmanager
-def payg_mode_scope(mode: str, choice: tuple[str, ModelCandidate] | None = None) -> Generator[None]:
+def payg_mode_scope(mode: PaygMode, choice: tuple[str, ModelCandidate] | None = None) -> Generator[None]:
     launch = _LAUNCH_CHOICE.set(choice)
     token = PAYG_MODE.set(mode)
     try:
@@ -326,10 +333,10 @@ def prefer_metered(stage: str, candidate: ModelCandidate) -> bool:
 
 def payment_passes(
     stage: str, regular: list[ModelCandidate], metered: list[ModelCandidate], allow_preference: bool
-) -> list[tuple[str, list[ModelCandidate]]]:
+) -> list[tuple[PaygMode, list[ModelCandidate]]]:
     """各候補の従量優先をその候補の位置で試し、指定のない従量接続は最後に回す。  pyfltr: allow-comment"""
     remaining = dict.fromkeys(metered)
-    passes: list[tuple[str, list[ModelCandidate]]] = []
+    passes: list[tuple[PaygMode, list[ModelCandidate]]] = []
     for candidate in dict.fromkeys(regular):
         if allow_preference and candidate in remaining and prefer_metered(stage, candidate):
             passes.append(("only", [candidate]))
@@ -523,16 +530,19 @@ def connection_order(
     role: str,
     *,
     orchestrator_prefer_payg: bool | None = None,
-    payg_mode: str | None = None,
-) -> tuple[str, ...]:
+    payg_mode: PaygMode | None = None,
+) -> tuple[ConnectionKind, ...]:
     if engine not in {"claude", "codex"}:
         raise KeyError(engine)
-    order = _configured_connection_order(engine, role, orchestrator_prefer_payg=orchestrator_prefer_payg, payg_mode=payg_mode)
+    selected_role: ConnectionRole = role if role in ("cli", "orchestrator", "orchestrate") else "delegate"
+    order = _configured_connection_order(
+        engine, selected_role, orchestrator_prefer_payg=orchestrator_prefer_payg, payg_mode=payg_mode
+    )
     kinds = allocation_kinds(engine)
     return _apply_decided_payments(engine, tuple(kind for kind in order if kind in kinds))
 
 
-def _decided_payments(engine: str) -> tuple[str, ...]:
+def _decided_payments(engine: str) -> tuple[ConnectionKind, ...]:
     launch = _LAUNCH_CHOICE.get()
     if launch is None or launch[1][0] != engine:
         return ()
@@ -597,7 +607,7 @@ def agy_credits_replace_exhausted(engine: str, model: str, reason: str) -> bool:
     return engine == "agy" and candidate_exclusions.quota_exclusion(engine, reason) and agy_credits_ready(model)
 
 
-def _apply_decided_payments(engine: str, order: tuple[str, ...]) -> tuple[str, ...]:
+def _apply_decided_payments(engine: str, order: tuple[ConnectionKind, ...]) -> tuple[ConnectionKind, ...]:
     """サブスクリプションとクレジットの順を判断に合わせる。  pyfltr: allow-comment
 
     従量課金の位置は週予算と役割の規則のまま保ち、判断が触れない区分は元の順で後ろに置く。
@@ -616,11 +626,11 @@ def _apply_decided_payments(engine: str, order: tuple[str, ...]) -> tuple[str, .
 
 def _configured_connection_order(
     engine: str,
-    role: str,
+    role: ConnectionRole,
     *,
     orchestrator_prefer_payg: bool | None,
-    payg_mode: str | None,
-) -> tuple[str, ...]:
+    payg_mode: PaygMode | None,
+) -> tuple[ConnectionKind, ...]:
     effective_mode = PAYG_MODE.get() if payg_mode is None else payg_mode
     budget = payg_budget_status(engine)
     if effective_mode == "only":
@@ -641,7 +651,7 @@ def _configured_connection_order(
         if effective_mode == "exclude":
             return ("subscription",)
         return ("subscription", "payg") if budget.allowed else ("subscription",)
-    base = ("credits", "subscription")
+    base: tuple[ConnectionKind, ...] = ("credits", "subscription")
     if effective_mode == "exclude":
         return base
     return (*base, "payg") if budget.allowed else base

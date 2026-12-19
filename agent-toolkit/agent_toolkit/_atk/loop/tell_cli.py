@@ -10,7 +10,6 @@ import pathlib
 import re
 import subprocess
 import time
-from collections.abc import Mapping
 
 import filelock
 
@@ -107,9 +106,11 @@ def tell_record(
     release: str | None = None,
     replace: str | None = None,
     to: str | None = None,
-) -> dict[str, object] | str:
+) -> message_box.Message | str:
     """`tell`の伝言の記録。指定の誤りは理由の文字列を返す。CLIとatk serveの画面が同じ形で作る。  pyfltr: allow-comment"""
-    record: dict[str, object] = {"at": time.time()} | ({"to": to} if to is not None else {})
+    record: message_box.Message = {"at": time.time()}
+    if to is not None:
+        record["to"] = to
     text = (text or "").strip()
     note = (note or "").strip()
     until = (until or "").strip()
@@ -277,7 +278,7 @@ def _report_destination(target: str, ident: str) -> None:
     )
 
 
-def _receivers(record: Mapping[str, object]) -> str:
+def _receivers(record: message_box.Message) -> str:
     """伝言を届けるスーパーバイザーの説明。  pyfltr: allow-comment"""
     if message_box.target_of(record) is not None:
         undelivered = "対象を届けない" if "release" in record else "対象の代わりに届ける"

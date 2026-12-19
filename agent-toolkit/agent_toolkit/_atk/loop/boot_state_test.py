@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import status_resources
-from agent_toolkit._atk.loop import boot_state, children, runner
+from agent_toolkit._atk.loop import boot_state, children, runner, supervisor_records
 from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._testing.lane_support import hold_leases
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
@@ -144,7 +144,34 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
     monkeypatch.setattr(private_notes, "default_private_notes", lambda: notes)
     monkeypatch.setattr(boot_state, "text", text)
     operations = runner.AgentsOperations(directory)
-    arguments = {"model_type": model_type, "prompt": "動く"}
+
+    class ReviewArguments(supervisor_records.AuditArguments):
+        model_type: str
+        prompt: str
+
+    arguments: supervisor_records.OrchestratorArguments | ReviewArguments
+    if model_type == "orchestrate":
+        arguments = {
+            "model_type": model_type,
+            "prompt": "動く",
+            "mode": "delegate",
+            "cwd": str(directory),
+            "whole_contract_path": str(directory / "contract.md"),
+            "label": "orchestrator",
+            "claude_quota_override": "試験",
+        }
+    else:
+        arguments = {
+            "model_type": model_type,
+            "prompt": "動く",
+            "mode": "task",
+            "cwd": str(directory),
+            "whole_contract_path": str(directory / "contract.md"),
+            "label": "audit",
+            "claude_quota_override": "試験",
+            "subagent_md_path": "audit.subagent.md",
+            "extra_params": {},
+        }
     for _ in range(2):
         operations.start("key", arguments)
     assert [boot_state.HEADING in call["prompt"] for call in submitted] == [attached]

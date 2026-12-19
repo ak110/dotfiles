@@ -214,7 +214,9 @@ async def test_host_summary_groups_nondefault_values(
         serve_installed="false", serve_encrypted_transport="true", weekly_research_x_env="X_BEARER_TOKEN=[REDACTED]"
     )
     candidates = ", ".join(f"agy:fixture-{index}/medium" for index in range(10))
-    remotes.local["settings"]["review_models"]["stage"]["candidates"] = candidates
+    stage = remotes.local["settings"]["review_models"]["stage"]
+    assert "error" not in stage
+    stage["candidates"] = candidates
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 900})
     await screen_harness.prepare_values()

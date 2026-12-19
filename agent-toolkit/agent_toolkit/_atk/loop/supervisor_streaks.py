@@ -15,7 +15,10 @@ from agent_toolkit._atk.loop.supervisor_records import (
     FAILURE_PAUSE_SECONDS,
     FAILURE_WINDOW_SECONDS,
     LAUNCH_TIMEOUT_SECONDS,
+    FailureDisplay,
+    FailureStreak,
     Operations,
+    PendingItem,
     State,
 )
 
@@ -33,7 +36,7 @@ SAVE_INTERVAL_SECONDS = 60
 """同じ失敗が続く間に最後の失敗の時刻を保存する間隔。止んだとみなす時間より十分短くする。  pyfltr: allow-comment"""
 
 
-def alive(streak: dict[str, Any], now: float) -> bool:
+def alive(streak: FailureStreak, now: float) -> bool:
     """失敗の記録が今も続いている失敗を表すか。最後の失敗（旧版の記録は最初の失敗）の時刻で判定する。  pyfltr: allow-comment"""
     last = streak.get("last", streak.get("since"))
     limit = streak.get("stale_after", FAILURE_STALE_SECONDS)
@@ -50,7 +53,7 @@ class FailureStreaks:
 
         def _save(self) -> None: ...
         def _without_turn(self) -> bool: ...
-        def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: dict[str, Any] | None) -> None: ...
+        def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: PendingItem | None) -> None: ...
 
     def _failure_continues(
         self,
@@ -73,8 +76,8 @@ class FailureStreaks:
         `stale_after`は失敗の呼び出しの間隔の上限で、これを過ぎた記録は止んだとみなす（`alive`）。
         """
         streaks = self.state.failure_streaks
-        streak: dict[str, Any] | None = streaks.get(key)
-        shown: dict[str, Any] = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
+        streak: FailureStreak | None = streaks.get(key)
+        shown: FailureDisplay = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
         if auth is not None:
             shown["auth"] = dict(auth)
         if streak is None or streak.get("reason") != reason or not alive(streak, now):

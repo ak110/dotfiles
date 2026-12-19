@@ -396,11 +396,27 @@ def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
 @pytest.mark.parametrize("key", ["queue", "merge_wait", "publication", "operations"])
 def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Path, key: str) -> None:
     body = tmp_path / "body.md"
-    counts = {"処理量": 4, "未達": 1, "積み残し": 20, "要対応": 2, "観測期限": 1, "未割当通常": 5, "未割当マージ用": 2}
-    previous = dict.fromkeys(counts, 3)
+    counts: dict[str, int] = {
+        "処理量": 4,
+        "未達": 1,
+        "積み残し": 20,
+        "要対応": 2,
+        "観測期限": 1,
+        "未割当通常": 5,
+        "未割当マージ用": 2,
+    }
+    previous: dict[str, int | None] = dict.fromkeys(counts, 3)
     capacity = {"登録": 4, "上限": 6, "未割当": 40}
-    item = {"id": "test", "body": str(body), "queue_counts": counts | capacity, "previous": previous}
-    item.update({"merge_wait": True} if key == "merge_wait" else {"periodic": key})
+    item: supervisor_records.PendingItem = {
+        "id": "test",
+        "body": str(body),
+        "queue_counts": {**counts, **capacity},
+        "previous": previous,
+    }
+    if key == "merge_wait":
+        item["merge_wait"] = True
+    else:
+        item["periodic"] = key
     text = "x" * supervisor_lines.INLINE_LIMIT_BYTES
     body.write_text(text, encoding="utf-8")
     small = supervisor_lines.item_line(item)

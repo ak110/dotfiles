@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pathlib
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypedDict
 
 import quart
 
@@ -15,12 +15,21 @@ from agent_toolkit._atk.serve.process_loop_transcript import MAX_PAGE_LIMIT, Cur
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 
 
+class _Places(TypedDict):
+    places: tuple[remote.RunningPlace, ...]
+
+
+class _Transcript(TypedDict, total=False):
+    host: str
+    events: list[dict[str, Any]]
+
+
 def register(app: quart.Quart, context: SessionsContext, directory: Callable[[], pathlib.Path]) -> retained.Observations:
     store = retained.for_app(app)
     if "loop-host" in store.sources:
         return store
 
-    async def locate(_host: str) -> dict[str, Any]:
+    async def locate(_host: str) -> _Places:
         local = await read_thread.run(state_file.is_running, directory())
         found = await remote.running_places(context, local, places(store))
         hosts = tuple(item.host for item in found) or ("",)
@@ -48,7 +57,7 @@ def register_history(store: retained.Observations, context: SessionsContext) -> 
     async def directives(host: str) -> dict[str, Any]:
         return await remote.read(context, host, remote.DIRECTIVES, {}) if host else {}
 
-    async def transcript(host: str) -> dict[str, Any]:
+    async def transcript(host: str) -> _Transcript:
         if not host:
             return {}
         previous = store.get("loop-log", host).value or {}

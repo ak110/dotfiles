@@ -6,19 +6,30 @@ import json
 import pathlib
 import time
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
+if TYPE_CHECKING:
+    from agent_toolkit._atk.loop.release_items import ReleaseItem
+
 NAME = "report-history.json"
 LIMIT = 20
 TEXT_LIMIT = 8000
 
 
-def read(directory: pathlib.Path) -> list[dict[str, Any]]:
+class Report(TypedDict):
+    session: str
+    at: int
+    text: str
+    checked_at: NotRequired[Any]
+    next_release: NotRequired[object]
+
+
+def read(directory: pathlib.Path) -> list[Report]:
     try:
         rows = json.loads((directory / NAME).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -58,7 +69,7 @@ def record(
     at: int,
     text: str,
     *,
-    next_release: dict[str, list[dict[str, str]]] | None = None,
+    next_release: dict[str, list[ReleaseItem]] | None = None,
 ) -> None:
     if not 0 < len(text) <= TEXT_LIMIT:
         raise ValueError(Check.MISTAKE.explain(f"点検報告は1～{TEXT_LIMIT}文字で指定する"))
@@ -66,7 +77,7 @@ def record(
     with (directory / "report-history.lock").open("a+", encoding="utf-8") as lock:
         file_lock.acquire_until(lock, time.monotonic() + 5)
         try:
-            if state_file.current(directory, session) is None:
+            if state_file.current(directory, session) is None or session is None:
                 raise ValueError(Check.OWNER.explain("点検報告は現在のオーケストレーターの会話から行う"))
             try:
                 previous = read(directory)

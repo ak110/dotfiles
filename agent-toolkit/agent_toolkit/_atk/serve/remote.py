@@ -71,7 +71,16 @@ _SSH_CONFIGURATION_MARKERS = (b"bad configuration option", b"terminating, 1 bad 
 _HELPER_CRASH_MARKER = b"traceback (most recent call last)"
 
 
-def _ssh_read_failure_kind(returncode: int, stderr: bytes) -> str:
+type ReadFailureKind = typing.Literal["unknown", "permission", "timeout", "transport", "temporary", "missing"]
+
+
+class ReadFailure(typing.TypedDict):
+    error: typing.NotRequired[str]
+    read_failure: int
+    read_failure_kind: ReadFailureKind
+
+
+def _ssh_read_failure_kind(returncode: int, stderr: bytes) -> ReadFailureKind:
     """SSHの終了コード255を、認証拒否・設定不良・ヘルパーの異常終了と確認できたときだけ再試行の対象外とする。
 
     pyfltr: allow-comment
@@ -96,7 +105,7 @@ class RemoteHelperError(Exception):
     def __init__(self, returncode: int, stderr: bytes, *, operation_exited: bool = False) -> None:
         super().__init__(f"リモートヘルパーの実行が終了コード{returncode}で失敗しました: {stderr_excerpt(stderr)}")
         self.returncode = returncode
-        self.failure_kind = "unknown" if operation_exited else _ssh_read_failure_kind(returncode, stderr)
+        self.failure_kind: ReadFailureKind = "unknown" if operation_exited else _ssh_read_failure_kind(returncode, stderr)
         self.status = _REMOTE_HELPER_STATUS[self.failure_kind]
 
     @property
@@ -126,7 +135,8 @@ def read_failure_status(error: Exception) -> int:
     return 500
 
 
-def read_failure_payload(error: Exception) -> dict[str, int | str]:
+def read_failure_payload(error: Exception) -> ReadFailure:
+    kind: ReadFailureKind
     status = read_failure_status(error)
     if status == 503:
         if isinstance(error, RemoteHelperError):
@@ -136,7 +146,8 @@ def read_failure_payload(error: Exception) -> dict[str, int | str]:
         else:
             kind = "timeout" if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) else "transport"
     else:
-        kind = {403: "permission", 404: "missing", 500: "unknown"}[status]
+        kinds: dict[int, ReadFailureKind] = {403: "permission", 404: "missing", 500: "unknown"}
+        kind = kinds[status]
     return {"read_failure": status, "read_failure_kind": kind}
 
 

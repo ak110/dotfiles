@@ -115,7 +115,7 @@ class _FakeStorage:
 @dataclasses.dataclass(frozen=True)
 class _Fixture:
     payload: dict[str, Any]
-    request: dict[str, Any]
+    request: operation_approvals.OperationRequest
     state_text: str
     uwi_path: pathlib.Path | None
     uwi_text: str | None
@@ -146,6 +146,7 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
     }
     operation_permissions.observe_denial(payload)
     request = operation_permissions.pending_requests(_SESSION)[0]["request"]
+    assert operation_approvals.validate_request(request)
     if scenario.scope != "once":
         request = operation_permissions.prepare_request(_SESSION, request["request_id"], scope=scenario.scope)
         assert request is not None

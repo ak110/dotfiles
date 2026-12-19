@@ -465,7 +465,7 @@ def _session_metrics(
             del records, family, item
             continue
         week = weeks[_week(session.start)]
-        amounts = session_cost.estimate_family(
+        family_cost = session_cost.estimate_family(
             [
                 session_cost.CostRecord(
                     item.record_id,
@@ -478,6 +478,7 @@ def _session_metrics(
             ],
             incomplete=bool(missing),
         )
+        amounts = dict(family_cost)
         amounts.pop("pricing")
         cwd = _session_cwd(records)
         session_rows.append(

@@ -4,8 +4,8 @@ import collections
 import dataclasses
 import datetime
 import math
-from collections.abc import Iterator, Sequence
-from typing import Any
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import model_pricing
 from agent_toolkit._common.agy_records import usage_tokens
@@ -30,8 +30,30 @@ class CostRecord:
     record_id: str
     engine: str
     entries: list[dict[str, Any]]
-    role: str = "session"
+    role: Literal["main", "subagent", "session"] = "session"
     parent_id: str | None = None
+
+
+class CostAmounts(TypedDict):
+    estimated_usd: float | None
+    known_usd: float
+    reported_usd: float
+    usage_estimate_usd: float
+    unknown_responses: int
+    unknown_models: dict[str, int]
+    unknown_tokens: dict[str, int]
+    incomplete: bool
+
+
+class _Breakdown(TypedDict):
+    self: CostAmounts
+    claude_subagents: CostAmounts
+    delegates: CostAmounts
+
+
+class FamilyCost(CostAmounts):
+    breakdown: _Breakdown
+    pricing: model_pricing.PricingMetadata
 
 
 @dataclasses.dataclass
@@ -50,7 +72,7 @@ class CostEstimate:
         for key, value in other.unknown_tokens.items():
             self.unknown_tokens[key] += value
 
-    def to_json(self) -> dict[str, Any]:
+    def to_json(self) -> CostAmounts:
         known = math.fsum((self.reported_usd, self.usage_estimate_usd))
         return {
             "estimated_usd": known if not self.unknown_models and not self.incomplete else None,
@@ -112,7 +134,14 @@ def _claude_usages(
     ]
 
 
-_UsageSample = tuple[int, dict[str, Any], str | None, dict[str, Any] | None]
+class _NormalizedUsage(TypedDict):
+    input_tokens: int
+    cache_creation_input_tokens: int
+    cache_read_input_tokens: int
+    output_tokens: int
+
+
+_UsageSample = tuple[int, dict[str, Any], str | None, Mapping[str, Any] | None]
 
 
 def _cumulative_token_delta(total: dict[str, Any], previous: dict[str, Any] | None) -> dict[str, int] | None:
@@ -128,7 +157,7 @@ def _cumulative_token_delta(total: dict[str, Any], previous: dict[str, Any] | No
 
 
 def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = False) -> list[_UsageSample]:
-    samples = []
+    samples: list[_UsageSample] = []
     model = None
     previous_total = None
     for line, entry in enumerate(entries):
@@ -159,24 +188,18 @@ def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = F
             continue
         if not any(_number(value) for value in usage.values()):
             continue
-        samples.append(
-            (
-                line,
-                entry,
-                model,
-                {
-                    "input_tokens": max(_number(usage.get("input_tokens")) - _number(usage.get("cached_input_tokens")), 0),
-                    "cache_creation_input_tokens": _number(usage.get("cache_write_input_tokens")),
-                    "cache_read_input_tokens": _number(usage.get("cached_input_tokens")),
-                    "output_tokens": _number(usage.get("output_tokens")),
-                },
-            )
-        )
+        normalized: _NormalizedUsage = {
+            "input_tokens": max(_number(usage.get("input_tokens")) - _number(usage.get("cached_input_tokens")), 0),
+            "cache_creation_input_tokens": _number(usage.get("cache_write_input_tokens")),
+            "cache_read_input_tokens": _number(usage.get("cached_input_tokens")),
+            "output_tokens": _number(usage.get("output_tokens")),
+        }
+        samples.append((line, entry, model, normalized))
     return samples
 
 
-def _other_usages(entries: list[dict[str, Any]], engine: str) -> list[tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
-    samples: list[tuple[int, dict[str, Any], str | None, dict[str, Any]]] = []
+def _other_usages(entries: list[dict[str, Any]], engine: str) -> list[_UsageSample]:
+    samples: list[_UsageSample] = []
     for line, entry in enumerate(entries):
         if engine in ("agy", "gemini"):
             usage = usage_tokens(entry)
@@ -193,23 +216,17 @@ def _other_usages(entries: list[dict[str, Any]], engine: str) -> list[tuple[int,
             usage = body["tokens"]
             cache = usage.get("cache")
             cache = cache if isinstance(cache, dict) else {}
-            samples.append(
-                (
-                    line,
-                    entry,
-                    None,
-                    {
-                        "input_tokens": _number(usage.get("input")),
-                        "output_tokens": _number(usage.get("output")),
-                        "cache_creation_input_tokens": _number(cache.get("write")),
-                        "cache_read_input_tokens": _number(cache.get("read")),
-                    },
-                )
-            )
+            normalized: _NormalizedUsage = {
+                "input_tokens": _number(usage.get("input")),
+                "output_tokens": _number(usage.get("output")),
+                "cache_creation_input_tokens": _number(cache.get("write")),
+                "cache_read_input_tokens": _number(cache.get("read")),
+            }
+            samples.append((line, entry, None, normalized))
     return samples
 
 
-def _price_usage(model: str | None, usage: dict[str, Any]) -> tuple[dict[str, int], float | None]:
+def _price_usage(model: str | None, usage: Mapping[str, Any]) -> tuple[dict[str, int], float | None]:
     tokens = {key: _number(usage.get(key)) for key in model_pricing.TOKEN_COMPONENTS}
     creation = usage.get("cache_creation")
     short_write = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
@@ -232,7 +249,7 @@ def _weekly_charge_identity(
     entry: dict[str, Any],
     moment: datetime.datetime | None,
     model: str | None,
-    usage: dict[str, Any] | None,
+    usage: Mapping[str, Any] | None,
     occurrences: collections.Counter[_ChargeIdentity],
 ) -> _ChargeIdentity:
     message = entry.get("message")
@@ -249,7 +266,7 @@ def _weekly_charge_identity(
 
 def _identified_samples(
     engine: str, samples: Sequence[_UsageSample]
-) -> Iterator[tuple[int, datetime.datetime | None, str | None, dict[str, Any] | None, _ChargeIdentity]]:
+) -> Iterator[tuple[int, datetime.datetime | None, str | None, Mapping[str, Any] | None, _ChargeIdentity]]:
     occurrences: collections.Counter[_ChargeIdentity] = collections.Counter()
     for line, entry, model, usage in samples:
         moment = _timestamp(entry.get("timestamp"))
@@ -383,7 +400,7 @@ def estimate_record(
     return result
 
 
-def estimate_family(records: list[CostRecord], *, incomplete: bool = False) -> dict[str, Any]:
+def estimate_family(records: list[CostRecord], *, incomplete: bool = False) -> FamilyCost:
     """先頭をルートとして、各物理記録を1回だけ数え、親のClaude算出額との重複を除く。"""
     if not records:
         raise ValueError("費用集計にはルート記録が必要である")
@@ -410,7 +427,11 @@ def estimate_family(records: list[CostRecord], *, incomplete: bool = False) -> d
         total.add(amount)
     return {
         **total.to_json(),
-        "breakdown": {key: amount.to_json() for key, amount in groups.items()},
+        "breakdown": {
+            "self": groups["self"].to_json(),
+            "claude_subagents": groups["claude_subagents"].to_json(),
+            "delegates": groups["delegates"].to_json(),
+        },
         "pricing": model_pricing.pricing_metadata(),
     }
 

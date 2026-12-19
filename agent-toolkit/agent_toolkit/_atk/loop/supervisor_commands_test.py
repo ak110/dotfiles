@@ -8,7 +8,13 @@ import pytest
 
 from agent_toolkit._atk.loop import periodic, supervisor_commands
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_records import IN_TURN_RETRY_SECONDS, CommandResult, CommandState, WakeResult
+from agent_toolkit._atk.loop.supervisor_records import (
+    IN_TURN_RETRY_SECONDS,
+    CommandResult,
+    CommandState,
+    PendingItem,
+    WakeResult,
+)
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
 
 _COMMANDS = [job for job in periodic.JOBS if job.command]
@@ -89,6 +95,7 @@ def test_a_running_command_does_not_hold_the_other_items(tmp_path: pathlib.Path,
     supervisor.step(_DUE + _TIMEOUT, "gen-1")
     assert len(ops.stopped_commands) == 1 and "queue" not in supervisor.state.periodic_runs
     (item,) = supervisor.state.pending
+    assert item["body"] is not None
     assert item["periodic"] == "queue" and "打ち切った" in pathlib.Path(item["body"]).read_text(encoding="utf-8")
 
 
@@ -180,6 +187,7 @@ def test_threshold_triggers_one_fresh_recheck_even_with_routine_queue_waiting(
     waiting = [item for item in reconnected.state.pending if item.get("periodic") == "queue"]
     (routine,) = waiting
     assert not routine.get("urgent")
+    assert routine["body"] is not None
     assert "通常のキュー再判定" in pathlib.Path(routine["body"]).read_text(encoding="utf-8")
     assert not [item for item in reconnected.state.pending if item.get("merge_wait")]
     assert reconnected.state.last_wake_at == previous_wake
@@ -229,6 +237,7 @@ def test_a_lost_merge_recheck_uses_the_normal_bounded_retry(tmp_path: pathlib.Pa
     assert supervisor.state.merge_wait is None
     assert _done(tmp_path)["queue"] == boundary
     (item,) = [item for item in supervisor.state.pending if item.get("periodic") == "queue"]
+    assert item["body"] is not None
     assert "未配送の定期" in pathlib.Path(item["body"]).read_text(encoding="utf-8")
     assert not any(item.get("merge_wait") for item in supervisor.state.pending)
 
@@ -358,12 +367,11 @@ def test_merge_notice_batched_at_normal_deadline_still_requires_a_delivery_id(
     merge_body.write_text("最新の未割当マージ対象", encoding="utf-8")
     ordinary_body = directory / "regular-notice.md"
     ordinary_body.write_text("従来の定期通知", encoding="utf-8")
-    supervisor.state.pending.extend(
-        (
-            {"id": "merge-wait-mixed", "merge_wait": True, "body": str(merge_body)},
-            {"id": "periodic-old", "periodic": "queue", "body": str(ordinary_body), "queued_at": NOW},
-        )
-    )
+    notices: list[PendingItem] = [
+        {"id": "merge-wait-mixed", "merge_wait": True, "body": str(merge_body)},
+        {"id": "periodic-old", "periodic": "queue", "body": str(ordinary_body), "queued_at": NOW},
+    ]
+    supervisor.state.pending.extend(notices)
     ops.status[orchestrator] = "running" if running else "completed"
     send = ops.send_wake
     submissions: list[tuple[str, str, str]] = []

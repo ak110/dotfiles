@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import session_evidence_execution
-from agent_toolkit._common import session_review
+from agent_toolkit._common import session_review, session_review_storage
 from session_conversation import compact_assistant_reports
 from session_evidence_delivery import post_delivery_events
 from session_evidence_extract import (
@@ -230,7 +230,7 @@ def _bundle_events(
     return events, 0
 
 
-def _in_scope(event: dict[str, Any], scope: dict[str, Any]) -> bool:
+def _in_scope(event: dict[str, Any], scope: session_review_storage.CollectedScope) -> bool:
     record = event.get("record")
     entry = scope["records"].get(record) if isinstance(record, str) else None
     if entry is not None:

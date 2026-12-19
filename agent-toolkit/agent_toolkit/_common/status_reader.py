@@ -5,7 +5,7 @@ import datetime
 import json
 import pathlib
 import re
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._common import session_layout
 from agent_toolkit._common.process_identity import recorded_processes
@@ -20,7 +20,7 @@ lazy from agent_toolkit._common import (
 
 HEARTBEAT_EXPIRY_SECONDS = 120
 _ACTIVE_STATUSES = frozenset({"starting", "running"})
-_END_STATUSES = frozenset({"completed", "failed", "interrupted"})
+type EndStatus = Literal["completed", "failed", "interrupted"]
 
 
 @dataclasses.dataclass
@@ -131,7 +131,7 @@ def no_live_writer(
     return True
 
 
-def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.Path | None = None) -> str | None:
+def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.Path | None = None) -> EndStatus | None:
     """登録簿が同じか後のturnの確定済み終端か解放を示すとき、その終了状態を返す。 pyfltr: allow-comment
 
     投影の稼働行は書込主体が消えると更新されずに残るため、行ごとに登録簿の記録と突き合わせる。
@@ -160,7 +160,7 @@ def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.P
             return None
     elif recorded is not None and recorded < row_turn:
         return None
-    if info is not None and info.status in _END_STATUSES:
+    if info is not None and info.status in ("completed", "failed", "interrupted"):
         return info.status
     return "interrupted"
 
