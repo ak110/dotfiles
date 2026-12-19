@@ -9,6 +9,7 @@ from typing import Any
 
 from agent_toolkit._common import agents_generation_index, plugin_root_leases, state_paths
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 
 class _ReaderReadiness(enum.Enum):
@@ -151,7 +152,7 @@ def _legacy_in_use(directory: pathlib.Path, entry: dict[str, Any]) -> bool | Non
     except FileNotFoundError:
         discovery = {}
     if not isinstance(discovery, dict):
-        raise ValueError("登録の読者を確認する記録の形式が不正です")
+        raise ValueError(Check.MISTAKE.explain("登録の読者を確認する記録の形式が不正です"))
     observed = agents_generation_index.generation_process_liveness(discovery.get("process"))
     if observed is True:
         return True

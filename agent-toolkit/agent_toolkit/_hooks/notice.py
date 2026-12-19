@@ -10,6 +10,7 @@ lazy import json
 lazy from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 
 lazy from agent_toolkit._common import message_format as _common_message_format
+lazy from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import message_format as _message_format
 
@@ -498,13 +499,15 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
 
 def block_formatter(hook_id: str) -> Callable[..., str]:
 
-    def format_block(body: str | NoticeText, *, fix: str | None = None, details: str = "") -> str:
+    def format_block(body: str | NoticeText, *, fix: str | None = None, details: str = "", check: Check | None = None) -> str:
         if isinstance(body, NoticeText):
             body, fix, _ = body
         elif fix is None:
             raise TypeError("block通知にはfixが必要です")
         if fix is None or not fix.strip():
             raise ValueError("block通知のfixは空文字列以外で指定する必要がある")
+        if check is not None:
+            body = check.explain(body)
         reason = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag="block")
         return f"{reason}\n\n{_message_format.llm_notice(details, hook_id)}" if details else reason
 

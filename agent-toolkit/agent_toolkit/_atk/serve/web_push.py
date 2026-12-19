@@ -30,6 +30,7 @@ _FIXED_HOSTS = frozenset({"fcm.googleapis.com", "updates.push.services.mozilla.c
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:notify\.windows\.com|push\.apple\.com)")
 _KEY = re.compile(r"[A-Za-z0-9_-]+")
 _SEND_TIMEOUT = 5.0
+_SCAN_INTERVAL_SECONDS = 5.0
 WORKER_SCRIPT = Path(__file__).with_name("static") / "wi_push_worker.js"
 
 
@@ -426,7 +427,7 @@ def register(
             while not stop.is_set():
                 await asyncio.to_thread(scan)
                 with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), timeout=5)
+                    await asyncio.wait_for(stop.wait(), timeout=_SCAN_INTERVAL_SECONDS)
 
         try:
             await asyncio.to_thread(push.public_key)

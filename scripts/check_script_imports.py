@@ -66,6 +66,8 @@ import re
 import sys
 import tomllib
 
+from check_rejection import Check
+
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 _PYPROJECT_PATH = _REPO_ROOT / "pyproject.toml"
 
@@ -828,6 +830,8 @@ def main() -> int:
     )
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
+    if problems:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if problems else 0
 
 

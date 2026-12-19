@@ -6,6 +6,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._common import display_time
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
@@ -231,8 +232,9 @@ class TestCooldownEdit:
         failure_index = next(index for index, line in enumerate(lines) if line.startswith("失敗: "))
         assert "AWI" in lines[failure_index]
         # 受信側が次に選べる操作（AWIでの設定と、保存済み期限の空文字列による解除）を受け取れること。
-        assert lines[failure_index + 1].startswith("次の操作: ")
-        assert "atk wi edit question.md --cooldown-until ''" in lines[failure_index + 1]
+        assert lines[failure_index + 1] == Check.MISTAKE
+        assert lines[failure_index + 2].startswith("次の操作: ")
+        assert "atk wi edit question.md --cooldown-until ''" in lines[failure_index + 2]
 
     @pytest.mark.parametrize("state", ["inbox", "hold"])
     @pytest.mark.parametrize("stored", ["2999-01-01T00:00:00+00:00", "bad"])

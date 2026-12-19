@@ -17,6 +17,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.loop import place_status as _place_status
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._common.rejection import Check
 
 REMOTE_OPERATION = "atk wi list --count"
 """所有者のホストで照合を起こす操作。`atk wi list`は一覧の前に所有の照合を行い、件数だけを返す。  pyfltr: allow-comment"""
@@ -108,6 +109,7 @@ def cmd_reconcile_remote(
         _outcome.report_failure(
             "所有者の場所で照合できたと確かめられない（このホストからは戻していない）: " + "；".join(failed),
             next_action="接続先とremote_hostsの設定を確かめて再実行する。届かない間は戻さずに待つ",
+            check=Check.OWNER,
         )
         return 1
     return 0

@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
@@ -518,7 +519,8 @@ def test_agent_environment_rejects_malformed_user_comment_structure(
         "本文\n",
         "本文\n\n## ユーザーコメント\n\n1\n\n## ユーザーコメント\n\n2\n",
     )
-    failure, next_action = capsys.readouterr().err.splitlines()
+    failure, guidance, next_action = capsys.readouterr().err.splitlines()
+    assert guidance == Check.AUTHORITY
     assert failure == _USER_COMMENT_ERROR
 
     assert next_action.startswith("次の操作: ")

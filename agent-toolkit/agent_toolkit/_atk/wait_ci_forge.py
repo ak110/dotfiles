@@ -26,6 +26,7 @@ from agent_toolkit._atk.wait_ci_records import (
     WaitRunListFn,
 )
 from agent_toolkit._common import json_command as _json_command
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import forge_cli as _forge_cli
 from agent_toolkit._git import remote as _git_remote
@@ -35,7 +36,7 @@ def _parse_repository(repository: str) -> RepositoryTarget:
     try:
         return _git_remote.parse_remote_location(repository)
     except ValueError as error:
-        raise RunListError(f"repository指定が不正: {repository!r}") from error
+        raise RunListError(Check.MISTAKE.explain(f"repository指定が不正: {repository!r}")) from error
 
 
 def _glab_environment(repository: str) -> dict[str, str]:
@@ -300,7 +301,7 @@ def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_
     target = _parse_repository(repository)
     deadline = time.monotonic() + timeout
     if target.project_path.count("/") != 1:
-        raise RunListError(f"GitHubのrepository指定が不正: {repository!r}")
+        raise RunListError(Check.MISTAKE.explain(f"GitHubのrepository指定が不正: {repository!r}"))
     issues: list[str] = []
     try:
         ordinary = _gh_run_list(repository, ref, sha, timeout)
@@ -361,7 +362,7 @@ def _gh_job_list(repository: str, run: RunRecord, subprocess_timeout: float) -> 
         raise RunListError(f"GitHub run databaseId is invalid: {run_id!r}")
     target = _parse_repository(repository)
     if target.project_path.count("/") != 1:
-        raise RunListError(f"GitHub repository指定が不正: {repository!r}")
+        raise RunListError(Check.MISTAKE.explain(f"GitHub repository指定が不正: {repository!r}"))
     command = [
         "gh",
         "api",
@@ -768,7 +769,7 @@ def _resolve_forge(explicit: str, repository: str, cwd: pathlib.Path | None = No
             hostnames.append(registered_target.hostname)
     hosts = {host.lower() for host in hostnames}
     if len(hosts) > 1:
-        raise RunListError(f"同じプロジェクトパスに複数のホストが一致: {', '.join(sorted(hosts))}")
+        raise RunListError(Check.MISTAKE.explain(f"同じプロジェクトパスに複数のホストが一致: {', '.join(sorted(hosts))}"))
     if hosts:
         host = hosts.pop()
         if forge := _forge_from_hostname(host):
@@ -901,7 +902,7 @@ def _glab_api(repository: str, endpoint: str, subprocess_timeout: float, descrip
 
 def _glab_follow_target(repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
     if not ref.startswith("refs/heads/"):
-        raise RunListError(f"GitLabの後続commitの照会はブランチだけに対応する: {ref}")
+        raise RunListError(Check.MISTAKE.explain(f"GitLabの後続commitの照会はブランチだけに対応する: {ref}"))
     branch = ref.removeprefix("refs/heads/")
     branches = _glab_api(
         repository,

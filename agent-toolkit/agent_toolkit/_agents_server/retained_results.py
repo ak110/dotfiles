@@ -34,6 +34,7 @@ from agent_toolkit._common import session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 type ResultEnd = tuple[int, str]
 
@@ -413,7 +414,7 @@ async def take_for_response(
     expected_finalized_at: str | None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     if not valid_session_id(session_id):
-        raise ValueError(f"invalid session_id: {session_id}")
+        raise ValueError(Check.MISTAKE.explain(f"invalid session_id: {session_id}"))
     path = results_directory(root_session_id, state_root) / f"{session_id}.json"
     with contextlib.ExitStack() as locks:
 
@@ -567,7 +568,7 @@ def retire_result(queued: Queued, *, collector: str, deadline: float | None = No
 
 def _queue_path(root_session_id: str, session_id: str, state_root: pathlib.Path | None) -> pathlib.Path:
     if not valid_session_id(session_id):
-        raise ValueError(f"invalid session_id: {session_id}")
+        raise ValueError(Check.MISTAKE.explain(f"invalid session_id: {session_id}"))
     directory = results_directory(root_session_id, state_root)
     directory.mkdir(parents=True, exist_ok=True)
     return directory / f"{session_id}.json"

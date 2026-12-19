@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping
 
 from agent_toolkit._common import runtime_environment
+from agent_toolkit._common.rejection import Check
 
 REFERENCE_PREFIX = "atk-env:"
 MASK = "[REDACTED]"
@@ -54,10 +55,10 @@ def parse(text: str) -> dict[str, str]:
         key, separator, value = line.removeprefix("export ").partition("=")
         key, value = key.strip(), value.strip()
         if not separator or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) is None or "\0" in value:
-            raise ValueError(f"{number}行目をKEY=VALUE形式にする")
+            raise ValueError(Check.MISTAKE.explain(f"{number}行目をKEY=VALUE形式にする"))
         if value.startswith(("'", '"')):
             if len(value) < 2 or value[-1] != value[0]:
-                raise ValueError(f"{number}行目の値を囲む引用符を閉じる")
+                raise ValueError(Check.MISTAKE.explain(f"{number}行目の値を囲む引用符を閉じる"))
             value = value[1:-1]
         values[key] = value
     return values

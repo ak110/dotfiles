@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._common.rejection import Check
 
 
 def is_existing_dir(path: pathlib.Path) -> bool:
@@ -59,7 +60,9 @@ def collect_message_via_editor(*, strip: bool = True) -> str | None:
             return None
         saved = tmp_path.read_text(encoding="utf-8")
         if not saved.strip():
-            _outcome.report_failure("本文が空のため投入を中止した", next_action="本文を書いてから再実行する")
+            _outcome.report_failure(
+                "本文が空のため投入を中止した", next_action="本文を書いてから再実行する", check=Check.MISTAKE
+            )
             return None
         return saved.strip() if strip else saved
     finally:

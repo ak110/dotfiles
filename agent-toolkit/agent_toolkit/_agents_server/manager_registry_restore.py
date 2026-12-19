@@ -25,6 +25,7 @@ from agent_toolkit._agents_server.responses import EXPIRED_KILL_NEXT_ACTION, EXP
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, RegistryResumeState, SessionResumeState, SessionState
 from agent_toolkit._common import delivery_class, recorded_process, session_registry, session_registry_state, status_reader
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
@@ -65,7 +66,7 @@ def ownership_detail(resolution: session_registry.SessionResolution) -> str:
 class ManagerRegistryRestore(responses.ManagerResponses):
     async def resolve_handoff_predecessor(self, session_id: str) -> SessionState | SessionResumeState:
         if not shared_layout.valid_session_id(session_id):
-            raise ActionableError("前任session_idの形式が不正です", next_action=SESSION_ID_NEXT_ACTION)
+            raise ActionableError(Check.MISTAKE.explain("前任session_idの形式が不正です"), next_action=SESSION_ID_NEXT_ACTION)
         await self.take_over_orphaned_session(session_id)
         session = (
             self.sessions.get(session_id) or self.expired_sessions.get(session_id) or self.stopped_sessions.get(session_id)
@@ -79,14 +80,14 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             session is not None
             and (session.status not in TERMINAL_STATUSES or isinstance(session, SessionState) and not session.result_available)
         ):
-            raise ActionableError(f"前任は実行中です: {session_id}", next_action=running_action)
+            raise ActionableError(Check.OWNER.explain(f"前任は実行中です: {session_id}"), next_action=running_action)
         if session is not None:
             if isinstance(session, SessionState):
                 await session.drain_registration()
             return session
         resolution = await run_file_operation(session_registry.resolve, session_id)
         if resolution.state is session_registry.Resolution.RUNNING:
-            raise ActionableError(f"前任は実行中です: {session_id}", next_action=running_action)
+            raise ActionableError(Check.OWNER.explain(f"前任は実行中です: {session_id}"), next_action=running_action)
         info = resolution.handoff_info or resolution.resume_info
         if info is None or info.status not in TERMINAL_STATUSES:
             raise ActionableError(
@@ -112,7 +113,9 @@ class ManagerRegistryRestore(responses.ManagerResponses):
     async def _get_session(self, session_id: str) -> SessionState:
         if not isinstance(session_id, str) or not session_id:
             raise delivery_class.mark(
-                ActionableError("session_id must be a non-empty string", next_action=SESSION_ID_NEXT_ACTION),
+                ActionableError(
+                    Check.MISTAKE.explain("session_id must be a non-empty string"), next_action=SESSION_ID_NEXT_ACTION
+                ),
                 delivery_class.REJECTED,
             )
         try:
@@ -497,7 +500,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         result_owner = persisted_result.get("owner_status_file") if persisted_result is not None else None
         if result_owner is not None and not isinstance(result_owner, str):
             raise ActionableError(
-                f"保存結果の書込主体が不正です: {session_id}",
+                Check.OWNER.explain(f"保存結果の書込主体が不正です: {session_id}"),
                 next_action="結果の原本を保全し、owner_status_fileが文字列であるか確認して同じwaitを再実行する",
             )
 

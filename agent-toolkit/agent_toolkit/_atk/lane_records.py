@@ -21,6 +21,7 @@ from agent_toolkit._atk import config_repositories, config_settings, lane_prepar
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
 from agent_toolkit._git import worktrees as git_worktrees
@@ -108,7 +109,7 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
     repoは統合先worktreeで、そのGit共通ディレクトリとcheckout中のbranchで限定する。 pyfltr: allow-comment
     """
     if not LANE.fullmatch(lane):
-        raise ValueError("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
+        raise ValueError(Check.MISTAKE.explain("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する"))
     if repo is None:
         found = find_records(lane)
     else:
@@ -116,7 +117,9 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
     if len(found) == 1:
         return found[0]
     if not found:
-        raise ValueError(f"割当{lane}の登録が無い。`atk lane delete --list`で割当識別子と統合先を確認する")
+        raise ValueError(
+            Check.MISTAKE.explain(f"割当{lane}の登録が無い。`atk lane delete --list`で割当識別子と統合先を確認する")
+        )
     candidates = []
     for path in found:
         try:
@@ -125,8 +128,11 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
         except OSError, UnicodeError, ValueError, AttributeError:
             candidates.append(f"{path}（読めない）")
     raise ValueError(
-        f"割当{lane}の登録が{len(found)}件あり、対象を1つに決められないため何もしない: {'、'.join(candidates)}。"
-        "統合先worktreeの絶対パスを`--repo`に加えて1件に限定する（同じ統合先に複数ある時は`--record <登録の絶対パス>`で指す）"
+        Check.DATA.explain(
+            f"割当{lane}の登録が{len(found)}件あり、対象を1つに決められないため何もしない: {'、'.join(candidates)}。"
+            "統合先worktreeの絶対パスを`--repo`に加えて1件に限定する"
+            "（同じ統合先に複数ある時は`--record <登録の絶対パス>`で指す）"
+        )
     )
 
 
@@ -134,9 +140,9 @@ def registered_path(path: pathlib.Path) -> pathlib.Path:
     """呼び出し元が絶対パスで指した登録を、登録の置き場所にある割当の登録に限って返す。  pyfltr: allow-comment"""
     resolved = path.resolve()
     if not (resolved.parent.parent == lanes_root().resolve() and LANE.fullmatch(resolved.stem) and resolved.suffix == ".json"):
-        raise ValueError(f"--recordには`atk lane delete --list`のrecord_pathを指定する: {path}")
+        raise ValueError(Check.MISTAKE.explain(f"--recordには`atk lane delete --list`のrecord_pathを指定する: {path}"))
     if not resolved.is_file():
-        raise ValueError(f"指定した登録が無い: {path}")
+        raise ValueError(Check.MISTAKE.explain(f"指定した登録が無い: {path}"))
     return resolved
 
 
@@ -144,8 +150,10 @@ def record_path(common_dir: str, base_branch: str, lane: str) -> pathlib.Path:
     found = find_records(lane, common_dir, base_branch)
     if len(found) > 1:
         raise ValueError(
-            f"同じ割当{lane}の登録が複数ある: {', '.join(map(str, found))}。"
-            f"`atk lane delete --lane {lane}`で使い終えた登録を回収してから再実行する"
+            Check.DATA.explain(
+                f"同じ割当{lane}の登録が複数ある: {', '.join(map(str, found))}。"
+                f"`atk lane delete --lane {lane}`で使い終えた登録を回収してから再実行する"
+            )
         )
     return found[0] if found else record_directory(common_dir, base_branch) / f"{lane}.json"
 
@@ -187,7 +195,9 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
             except OSError as error:
                 if blocking:
                     raise
-                raise ValueError(f"{record_path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する") from error
+                raise ValueError(
+                    Check.OWNER.explain(f"{record_path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する")
+                ) from error
             try:
                 if not _same_file(stream, lock_path):
                     continue
@@ -337,7 +347,7 @@ class ResourceState:
 
 def validate_repository(record: dict[str, typing.Any], repo: pathlib.Path) -> None:
     if common(repo) != record["common_dir"]:
-        raise ValueError("repoのGit共通ディレクトリが所有記録と異なる")
+        raise ValueError(Check.DATA.explain("repoのGit共通ディレクトリが所有記録と異なる"))
 
 
 def path_absent(path: pathlib.Path) -> bool:
@@ -414,7 +424,7 @@ def is_ancestor(tree: pathlib.Path, ancestor: str, descendant: str) -> bool:
 def main_worktree(repo: pathlib.Path) -> pathlib.Path:
     main = git_worktrees.list_worktrees(repo, timeout=TIMEOUT)[0]
     if main.bare:
-        raise ValueError("repoが主作業ツリーを持たない。--worktreeで作成先を指定する")
+        raise ValueError(Check.MISTAKE.explain("repoが主作業ツリーを持たない。--worktreeで作成先を指定する"))
     return main.path.resolve()
 
 
@@ -655,13 +665,16 @@ def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str
         lane = record.get("lane")
         if record.get("selection_file") is not None:
             raise ValueError(
-                f"{lane}は選定原本を持つ。`pick-wi-check --handoff-observation <WI> --output <選定原本>`で観測担当を記録する"
+                Check.MISTAKE.explain(
+                    f"{lane}は選定原本を持つ。"
+                    "`pick-wi-check --handoff-observation <WI> --output <選定原本>`で観測担当を記録する"
+                )
             )
         if (record.get("integration") or {}).get("phase") != "finalized":
-            raise ValueError(f"{lane}は統合を終えていない。公開後の観測は統合と最終化の後に引き取る")
+            raise ValueError(Check.MISTAKE.explain(f"{lane}は統合を終えていない。公開後の観測は統合と最終化の後に引き取る"))
         wis = set(record.get("wis", []))
         if missing := sorted(names - wis):
-            raise ValueError(f"{lane}の割当に無いWI: {', '.join(missing)}")
+            raise ValueError(Check.MISTAKE.explain(f"{lane}の割当に無いWI: {', '.join(missing)}"))
         record["wis"] = sorted(wis - names)
         record[OBSERVATION_HANDOFF_KEY] = sorted({*record.get(OBSERVATION_HANDOFF_KEY, []), *names})
         save(record_path, record)
@@ -732,9 +745,11 @@ def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> 
     """ローカルレーン資源の書込保護。同一ホストの他会話リースがあれば拒否する。  pyfltr: allow-comment"""
     if foreign := foreign_leases(record, callers, local_only=True):
         raise ValueError(
-            f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
-            "そのWIのリースを持つ会話から操作するか、"
-            "リースの解放（期限切れか所有者の終了）を`atk wi list`で確かめてから再実行する"
+            Check.OWNER.explain(
+                f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
+                "そのWIのリースを持つ会話から操作するか、"
+                "リースの解放（期限切れか所有者の終了）を`atk wi list`で確かめてから再実行する"
+            )
         )
 
 
@@ -745,10 +760,12 @@ def require_integrable_leases(record: dict[str, typing.Any], callers: frozenset[
     """
     if foreign := foreign_leases(record, callers, local_only=False):
         raise ValueError(
-            f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
-            f"統合対象から外すには、`atk lane create --repo {record['repo']} --base-branch {record['base_branch']} "
-            f"--lane {record['lane']} --wi <残るWI>`で割当を縮小してから再実行する"
-            "（同一ホストの他会話リースを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
+            Check.OWNER.explain(
+                f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
+                f"統合対象から外すには、`atk lane create --repo {record['repo']} --base-branch {record['base_branch']} "
+                f"--lane {record['lane']} --wi <残るWI>`で割当を縮小してから再実行する"
+                "（同一ホストの他会話リースを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
+            )
         )
 
 
@@ -818,16 +835,20 @@ def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
         return {}
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict) or set(value) - {"create", "prepare", "delete", "prepare_outputs"}:
-        raise ValueError("手順ファイルはcreate・prepare・deleteのargvと任意のprepare_outputsを持つJSON objectで指定する")
+        raise ValueError(
+            Check.MISTAKE.explain(
+                "手順ファイルはcreate・prepare・deleteのargvと任意のprepare_outputsを持つJSON objectで指定する"
+            )
+        )
     for key, argv in value.items():
         if key == "prepare_outputs":
             if not isinstance(argv, list) or not all(isinstance(path, str) for path in argv):
-                raise ValueError("prepare_outputsはworktree相対パスの文字列配列で指定する")
+                raise ValueError(Check.MISTAKE.explain("prepare_outputsはworktree相対パスの文字列配列で指定する"))
             for raw in argv:
                 lane_prepare_outputs.relative_path(raw)
             continue
         if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
-            raise ValueError("各手順は空でない文字列のargv配列で指定する")
+            raise ValueError(Check.MISTAKE.explain("各手順は空でない文字列のargv配列で指定する"))
     return value
 
 
@@ -861,7 +882,7 @@ def hook_diagnostics(record: dict[str, typing.Any], event: str) -> pathlib.Path:
 def positive_timeout(value: str) -> float:
     seconds = float(value)
     if not math.isfinite(seconds) or seconds <= 0:
-        raise argparse.ArgumentTypeError("上限秒数は有限の正の値で指定する")
+        raise argparse.ArgumentTypeError(Check.MISTAKE.explain("上限秒数は有限の正の値で指定する"))
     return seconds
 
 
@@ -885,7 +906,7 @@ def list_resources() -> dict[str, typing.Any]:
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
                 if not isinstance(value, dict):
-                    raise ValueError("登録はJSON objectである必要がある")
+                    raise ValueError(Check.MISTAKE.explain("登録はJSON objectである必要がある"))
                 records.append({"record_path": str(path), "record": record_summary(value)})
             except (OSError, UnicodeError, ValueError) as error:
                 errors.append({"record_path": str(path), "reason": str(error)})

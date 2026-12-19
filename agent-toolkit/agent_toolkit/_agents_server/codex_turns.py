@@ -26,6 +26,7 @@ from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import codex_connection, config_resolution
 from agent_toolkit._common import connection_limit
+from agent_toolkit._common.rejection import Check
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -167,7 +168,7 @@ class CodexTurnsMixin:
             kind = codex_connection.recorded_explicit_kind(provider, session.codex_subscription_provider)
             limit.require_match("codex", kind)
             if codex_connection.configured_provider(limit.kind) != provider:
-                raise ValueError("起動時のCodex接続先と現在の接続設定が一致しません。")
+                raise ValueError(Check.AUTHORITY.explain("起動時のCodex接続先と現在の接続設定が一致しません。"))
         subscription: bool | None = await run_file_operation(codex_connection.subscription_provider_for, provider) is not None
         if limit is not None:
             subscription = limit.kind == "subscription"
@@ -178,7 +179,7 @@ class CodexTurnsMixin:
             and (subscription or provider is None or provider == session.codex_subscription_provider)
             and "subscription" not in allocation
         ):
-            raise ValueError(config_resolution.ALLOCATION_DENIAL)
+            raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
         params: dict[str, Any] = {
             "threadId": session.session_id,
             "input": [{"type": "text", "text": prompt}],

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from agent_toolkit._atk import lane_cleanup
+from agent_toolkit._common.rejection import Check
 
 from pytools._internal import antigravity_plugin, codex_plugin_manifests, common
 
@@ -106,13 +107,13 @@ def main(argv: list[str] | None = None) -> int:
 def parse_version(s: str) -> tuple[int, int, int]:
     parts = s.split(".")
     if len(parts) != 3:
-        raise ValueError(f"バージョン文字列は'major.minor.patch'形式である必要がある: {s!r}")
+        raise ValueError(Check.MISTAKE.explain(f"バージョン文字列は'major.minor.patch'形式である必要がある: {s!r}"))
     try:
         major, minor, patch = (int(p) for p in parts)
     except ValueError as e:
-        raise ValueError(f"バージョン文字列の各要素は整数である必要がある: {s!r}") from e
+        raise ValueError(Check.MISTAKE.explain(f"バージョン文字列の各要素は整数である必要がある: {s!r}")) from e
     if any(v < 0 for v in (major, minor, patch)):
-        raise ValueError(f"バージョン要素は非負整数である必要がある: {s!r}")
+        raise ValueError(Check.MISTAKE.explain(f"バージョン要素は非負整数である必要がある: {s!r}"))
     return major, minor, patch
 
 
@@ -143,9 +144,11 @@ def infer_bump_kind(base: str, current: str) -> BumpKind | None:
     if cm == bm and cn == bn and cp > bp:
         return "patch"
     raise ValueError(
-        f"想定外のバージョン差分: base={base} current={current}。"
-        "patchは同じmajor/minorでpatchを増やし、minorは同じmajorでminorを増やしてpatch=0、"
-        "majorはmajorを増やしてminor=patch=0としてください。"
+        Check.MISTAKE.explain(
+            f"想定外のバージョン差分: base={base} current={current}。"
+            "patchは同じmajor/minorでpatchを増やし、minorは同じmajorでminorを増やしてpatch=0、"
+            "majorはmajorを増やしてminor=patch=0としてください。"
+        )
     )
 
 
@@ -205,8 +208,10 @@ def _write_version(rollback: ExitStack, target: PluginTarget, new_version: str) 
     matched = [entry for entry in marketplace_data["plugins"] if entry.get("name") == target.name]
     if len(matched) != 1:
         raise RuntimeError(
-            f"marketplace.jsonに{target.name}のエントリが1件ではない（{len(matched)}件）。"
-            f"`.claude-plugin/marketplace.json`の`plugins[]`で`name`が{target.name}のエントリを1件にそろえて再実行する。"
+            Check.MISTAKE.explain(
+                f"marketplace.jsonに{target.name}のエントリが1件ではない（{len(matched)}件）。"
+                f"`.claude-plugin/marketplace.json`の`plugins[]`で`name`が{target.name}のエントリを1件にそろえて再実行する。"
+            )
         )
 
     plugin_data["version"] = new_version
@@ -230,7 +235,7 @@ def _replace_output(path: Path, content: bytes, mode: int | None) -> None:
 
 def _write_output(rollback: ExitStack, path: Path, content: bytes, mode: int | None = None) -> None:
     if not path.is_relative_to(_REPO_ROOT) or path.parent.resolve() != path.parent:
-        raise OSError(f"作業ツリー内の通常のパスではない: {path}")
+        raise OSError(Check.DATA.explain(f"作業ツリー内の通常のパスではない: {path}"))
     try:
         metadata = path.lstat()
     except FileNotFoundError:
@@ -243,7 +248,7 @@ def _write_output(rollback: ExitStack, path: Path, content: bytes, mode: int | N
         return
 
     if not stat.S_ISREG(metadata.st_mode):
-        raise OSError(f"通常ファイルではない: {path.relative_to(_REPO_ROOT)}")
+        raise OSError(Check.DATA.explain(f"通常ファイルではない: {path.relative_to(_REPO_ROOT)}"))
     original = path.read_bytes()
     original_mode = stat.S_IMODE(metadata.st_mode)
     _replace_output(path, content, original_mode if mode is None else mode)
@@ -328,6 +333,7 @@ def _check_projection_modes(
     if not codex_conflicts and not agy_conflicts:
         return True
 
+    print(Check.DATA, file=sys.stderr)
     print("投影のmode差が原本の変更か投影への直編集かを判別できないため、採番を中止しました。", file=sys.stderr)
     for path in (*codex_conflicts, *agy_conflicts):
         print(f"mode差: {path.as_posix()}", file=sys.stderr)

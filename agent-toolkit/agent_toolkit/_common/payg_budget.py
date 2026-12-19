@@ -7,7 +7,7 @@ import math
 import pathlib
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from time import monotonic
 from typing import Any, NamedTuple
 
@@ -20,6 +20,7 @@ from agent_toolkit._common import (
     session_registry,
     state_paths,
 )
+from agent_toolkit._common.rejection import Check
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
@@ -110,9 +111,9 @@ def parse_budget(raw: str) -> float | None:
     try:
         value = float(text)
     except ValueError as error:
-        raise ValueError("0以上の数値（USD）、またはunlimitedで指定する") from error
+        raise ValueError(Check.MISTAKE.explain("0以上の数値（USD）、またはunlimitedで指定する")) from error
     if not math.isfinite(value) or value < 0:
-        raise ValueError("0以上の数値（USD）、またはunlimitedで指定する")
+        raise ValueError(Check.MISTAKE.explain("0以上の数値（USD）、またはunlimitedで指定する"))
     return value
 
 
@@ -151,7 +152,9 @@ def parse_account(raw: str) -> str:
     """従量課金のアカウント名を前後の空白を除いて返す。空文字列はこの端末だけの枠を表す。 pyfltr: allow-comment"""
     name = raw.strip()
     if len(name) > ACCOUNT_NAME_MAX_LENGTH or any(not char.isprintable() for char in name):
-        raise ValueError(f"{ACCOUNT_NAME_MAX_LENGTH}文字以内の表示できる文字で指定する（空文字列でこの端末だけの枠）")
+        raise ValueError(
+            Check.MISTAKE.explain(f"{ACCOUNT_NAME_MAX_LENGTH}文字以内の表示できる文字で指定する（空文字列でこの端末だけの枠）")
+        )
     return name
 
 
@@ -745,6 +748,35 @@ def _gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
     return models
 
 
+_gemini_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
+
+
+def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], T]) -> T:
+    """前回と同じファイルなら、読み取った結果を使い直す。
+
+    `atk serve`の設定画面は30秒ごとに`gemini_models`を照会するため、変わらない全件の読み直しが常時の負荷になる。
+    pyfltr: allow-comment
+    """
+    try:
+        stamp = derived_index.identity(path.stat())
+    except OSError:
+        return read()
+    kept = _gemini_files.get(path)
+    if kept is None or kept[0] != stamp:
+        kept = _gemini_files[path] = (stamp, read())
+    return kept[1]
+
+
+def _is_gemini_payg(session_id: str) -> bool:
+    info = session_registry.resolve(session_id).resume_info
+    return info is not None and _is_payg_record(info, engine="gemini", codex_payg_provider="")
+
+
+def _is_terminal(session_id: str) -> bool:
+    """終了の推定はプロセスの生死で変わり、登録簿のファイルは変わらないため、毎回調べる。  pyfltr: allow-comment"""
+    return session_registry.resolve(session_id).state == session_registry.Resolution.TERMINAL
+
+
 def gemini_models() -> tuple[frozenset[str], str]:
     """単価があり、応答の時刻と使用量を読めたモデルだけを返す。未計測の今週の従量分を0とみなさない。 pyfltr: allow-comment"""
     if not any(name.startswith("gemini-") for name in model_pricing.MODEL_PRICES):
@@ -755,7 +787,9 @@ def gemini_models() -> tuple[frozenset[str], str]:
     start = week_start_jst().timestamp()
     try:
         for session_id, path in session_record_paths.payg_record_paths("gemini"):
-            models = _gemini_usage_models(_session_record_entries(path, strict=True))
+            models = _read_unless_unchanged(
+                path, lambda path=path: _gemini_usage_models(_session_record_entries(path, strict=True))
+            )
             if models is None:
                 unreadable = True
             elif models:
@@ -764,13 +798,7 @@ def gemini_models() -> tuple[frozenset[str], str]:
         for path in session_registry.registry_directory().glob("*.json"):
             if path.stem in recorded or path.stat().st_mtime < start:
                 continue
-            resolution = session_registry.resolve(path.stem)
-            info = resolution.resume_info
-            if (
-                info
-                and _is_payg_record(info, engine="gemini", codex_payg_provider="")
-                and resolution.state == session_registry.Resolution.TERMINAL
-            ):
+            if _read_unless_unchanged(path, lambda path=path: _is_gemini_payg(path.stem)) and _is_terminal(path.stem):
                 return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
     except OSError, ValueError:
         return frozenset(), "agyの使用量を取得できません。"

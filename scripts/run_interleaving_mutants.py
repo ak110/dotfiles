@@ -22,6 +22,7 @@ import sys
 import time
 
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing.interleaving_mutants import APPLIED, MissingTarget
 from pyfltr.command import execution_slot
 
@@ -246,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     names = parser.parse_args(argv).names
     unknown = sorted(set(names) - {mutant.name for mutant in MUTANTS})
     if unknown:
-        parser.error(f"定義されていない変異: {', '.join(unknown)}")
+        parser.error(Check.MISTAKE.explain(f"定義されていない変異: {', '.join(unknown)}"))
     selected = [mutant for mutant in MUTANTS if not names or mutant.name in names]
     with execution_slot.hold(label="interleaving-mutants", on_wait=_notify_slot_wait):
         return _check_mutants(selected)
@@ -288,6 +289,8 @@ def _check_mutants(selected: list[Mutant]) -> int:
         print("次の操作: 未検出の検査と変異を、対応するスキルの「検査が働く証拠」と「追従」に従って直す。", flush=True)
     if inconclusive:
         print("次の操作: 判定不能の理由と検査の出力を確認し、実行を妨げた原因を直して該当の変異を再検査する。", flush=True)
+    if missed or inconclusive:
+        print(Check.MISTAKE, file=sys.stderr)
     return int(bool(missed or inconclusive))
 
 

@@ -16,6 +16,7 @@ from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
 from agent_toolkit._common import markdown_headings, prevention_kinds, requirement_units, skill_modes
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import review_contract as _review_contract
 from agent_toolkit._plan import structure as _plan_structure
 
@@ -33,10 +34,13 @@ def validate_report_body(body: str, choices: object) -> None:
     新規保存と本文編集が共有する。  pyfltr: allow-comment
     """
     if not body.lstrip().startswith(REPORT_TITLE_PREFIX):
-        raise WebInputError("報告の1行目は`# 報告: `で始める", next_action="本文の1行目を`# 報告: <要点>`にして保存し直す")
+        raise WebInputError(
+            Check.MISTAKE.explain("報告の1行目は`# 報告: `で始める"),
+            next_action="本文の1行目を`# 報告: <要点>`にして保存し直す",
+        )
     if choices or any(line.strip() == "## 選択肢と帰結" for line in body.splitlines()):
         raise WebInputError(
-            "報告は選択肢を持たない",
+            Check.MISTAKE.explain("報告は選択肢を持たない"),
             next_action="choicesと`## 選択肢と帰結`を除き、ユーザーの判断が必要な事項は別の質問のUWIとして投入する",
         )
 
@@ -90,7 +94,7 @@ def parse_entry_message(message: str, *, entry_type: str, check_thread: bool = T
             thread = _uwi_thread.parse(body)
         except _uwi_thread.ThreadFormatError as error:
             raise WebInputError(
-                f"UWIのスレッド形式を読めません: {error}",
+                Check.MISTAKE.explain(f"UWIのスレッド形式を読めません: {error}"),
                 next_action="質問は`--question-file`のJSONで、報告は`--body-file`の本文で指定し直す。スレッドの標識は手で書かない",
             ) from error
         del thread
@@ -100,7 +104,7 @@ def parse_entry_message(message: str, *, entry_type: str, check_thread: bool = T
         _uwi_thread.reject_reserved_markup(body, what="UWIの本文")
         if not _uwi.question_opening(body).strip():
             raise WebInputError(
-                "UWIの質問の冒頭が空です",
+                Check.MISTAKE.explain("UWIの質問の冒頭が空です"),
                 next_action=("本文の1行目（最初のH2見出しより前）に質問の文を書く。投稿の区切りと回答の場所は`atk`が付ける"),
             )
     return frontmatter, body
@@ -153,8 +157,10 @@ def reject_unfilled_placeholders(
         return
     locations = "、".join(f"{number}行目の{placeholder}" for number, placeholder in found)
     raise WebInputError(
-        (f"{intake_name}: " if intake_name is not None else "")
-        + f"{target}に未置換のプレースホルダーが残っています: {locations}",
+        Check.MISTAKE.explain(
+            (f"{intake_name}: " if intake_name is not None else "")
+            + f"{target}に未置換のプレースホルダーが残っています: {locations}"
+        ),
         next_action="プレースホルダーの箇所へ本文を書き足す。引用として残すならインラインコードかコードブロックで囲む",
     )
 
@@ -172,7 +178,9 @@ def reject_appendix_headings(message: str) -> None:
         return
     names = "・".join(f"### {name}" for name in _review_contract.APPENDIX_SUBSECTIONS)
     raise WebInputError(
-        f"追記を拒否した: 追記の反映内容・完成条件・逐語引用の見出しが決めた名前と一致しない: {'、'.join(problems)}",
+        Check.MISTAKE.explain(
+            f"追記を拒否した: 追記の反映内容・完成条件・逐語引用の見出しが決めた名前と一致しない: {'、'.join(problems)}"
+        ),
         next_action=(
             f"見出しを{names}のどれかに直す。反映内容と完成条件の項目には本文と前の追記から続く番号を付ける"
             "（`agent-toolkit:draft-wi/SKILL.md`「追記」）"
@@ -187,7 +195,7 @@ def reject_observation_resume_heading(message: str) -> None:
     for section in _observation_record.sections(message):
         if section.heading != heading and section.heading.startswith(heading):
             raise WebInputError(
-                f"見出し「## {section.heading}」が観測の再開記録の所定の見出しと一致しない",
+                Check.MISTAKE.explain(f"見出し「## {section.heading}」が観測の再開記録の所定の見出しと一致しない"),
                 next_action=f"補足を外して見出しを`## {heading}`に直し、同じ操作で保存し直す",
             )
 
@@ -198,7 +206,7 @@ def reject_appended_reflection(message: str) -> None:
         return
     field = _observation_record.REFLECTION_FIELD
     raise WebInputError(
-        f"追記を拒否した: 再開記録の`{field}`の書式が誤っている: {'、'.join(problems)}",
+        Check.MISTAKE.explain(f"追記を拒否した: 再開記録の`{field}`の書式が誤っている: {'、'.join(problems)}"),
         next_action=(
             f"`- {field}: {_observation_record.REFLECTION_FORMAT}`の形に直して追記し直す"
             "（`agent-toolkit:delegate/roles/publication.subagent.md`「延期adoptの終了」）"
@@ -234,12 +242,12 @@ def check_agent_awi_sections(
     required = "、".join(_plan_structure.REQUEST_H2_REQUIRED)
     if not check_layout and intake_name is not None:
         raise WebInputError(
-            f"{intake_name}: " + "。".join(problems),
+            Check.MISTAKE.explain(f"{intake_name}: " + "。".join(problems)),
             next_action=f"元の本文と比べて欠けた部分を補い、保存し直す。新形式はH1を1つ置き、{required}へ本文を書く",
         )
     if intake_name is not None:
         raise WebInputError(
-            f"{intake_name}: " + "。".join(problems),
+            Check.MISTAKE.explain(f"{intake_name}: " + "。".join(problems)),
             next_action=f"原稿の見出しと本文を直して再投入する。新形式はH1を1つ置き、H2は{order}の順に置く",
         )
     outcome.report_warning(
@@ -334,7 +342,9 @@ def _reject_retired_prevention_kinds(content: str) -> None:
     )
     if retired:
         raise WebInputError(
-            "原因分析の`再発防止:`の行が、区分から外した語" + "・".join(f"`{kind}`" for kind in retired) + "で始まっている",
+            Check.MISTAKE.explain(
+                "原因分析の`再発防止:`の行が、区分から外した語" + "・".join(f"`{kind}`" for kind in retired) + "で始まっている"
+            ),
             next_action=f"採る策は変える成果物を名指してその種類の語で、採らない場合は残る区分で書き直す（{prevention_kinds.KINDS_GUIDANCE}）",
         )
 
@@ -345,7 +355,7 @@ def _cause_format_heading(draft: str | None) -> str:
 
 def _report_cause_problem(reason: str, *, strict: bool, next_action: str) -> None:
     if strict:
-        raise WebInputError(reason, next_action=next_action)
+        raise WebInputError(Check.MISTAKE.explain(reason), next_action=next_action)
     outcome.report_warning(reason, next_action=next_action)
 
 
@@ -368,12 +378,12 @@ def _verify_frontmatter_target_repos(parsed_messages: list[tuple[dict[str, objec
         raw_target_repo = frontmatter.get("target_repo")
         if raw_target_repo is None:
             raise MissingTargetRepoError(
-                "target_repoが指定されていない",
+                Check.MISTAKE.explain("target_repoが指定されていない"),
                 next_action="`--target-repo`を指定するか、各メッセージのfrontmatterへtarget_repoを記載して再投入する",
             )
         if not isinstance(raw_target_repo, str) or not raw_target_repo.strip():
             raise WebInputError(
-                "メッセージfrontmatterのtarget_repoは空でない文字列で指定してください",
+                Check.MISTAKE.explain("メッセージfrontmatterのtarget_repoは空でない文字列で指定してください"),
                 next_action="frontmatterのtarget_repoへローカルworktreeのパスかremote URLを書いて再投入する",
             )
         try:
@@ -468,7 +478,7 @@ def _remove_matching_fields(
             continue
         if value is None or value != expected:
             raise WebInputError(
-                f"{entry_type.upper()}の{key}が本文frontmatterとCLIで一致しません",
+                Check.MISTAKE.explain(f"{entry_type.upper()}の{key}が本文frontmatterとCLIで一致しません"),
                 next_action=_RESERVED_ADD_KEY_NEXT_ACTIONS["choices"]
                 if key == "choices"
                 else f"本文frontmatterの{key}を除くか、--{key.replace('_', '-')}と同じ値を指定する",
@@ -487,10 +497,12 @@ def normalize_cooldown_until(value: str) -> str:
         deadline = datetime.datetime.fromisoformat(value)
     except (TypeError, ValueError) as error:
         raise WebInputError(
-            "cooldown_untilはタイムゾーン付きISO 8601日時で指定してください", next_action=next_action
+            Check.MISTAKE.explain("cooldown_untilはタイムゾーン付きISO 8601日時で指定してください"), next_action=next_action
         ) from error
     if deadline.tzinfo is None or deadline.utcoffset() is None:
-        raise WebInputError("cooldown_untilはタイムゾーン付きISO 8601日時で指定してください", next_action=next_action)
+        raise WebInputError(
+            Check.MISTAKE.explain("cooldown_untilはタイムゾーン付きISO 8601日時で指定してください"), next_action=next_action
+        )
     return deadline.isoformat()
 
 
@@ -500,7 +512,7 @@ def validate_when_idle(data: dict[str, object], entry_type: str | None) -> None:
         return
     if entry_type != WI_TYPE_AWI or type(data[key]) is not bool:
         raise WebInputError(
-            "when_idleはAWIの真偽値です",
+            Check.MISTAKE.explain("when_idleはAWIの真偽値です"),
             next_action="AWIではfrontmatterにwhen_idle: trueまたはwhen_idle: falseを書く。UWIではこの項目を省く",
         )
 
@@ -523,18 +535,21 @@ def _validate_add_entries(
     now: datetime.datetime | None = None,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
     if not messages:
-        raise WebInputError("messagesには1件以上を指定してください", next_action="本文を1件以上指定して再投入する")
+        raise WebInputError(
+            Check.MISTAKE.explain("messagesには1件以上を指定してください"), next_action="本文を1件以上指定して再投入する"
+        )
     normalized_cooldown = None
     if (cooldown_until is not None or recheck) and entry_type != WI_TYPE_AWI:
         raise WebInputError(
-            "冷却期限はAWIでのみ指定できる", next_action="--cooldown-until・--recheckを外すか--type=awiで投入する"
+            Check.MISTAKE.explain("冷却期限はAWIでのみ指定できる"),
+            next_action="--cooldown-until・--recheckを外すか--type=awiで投入する",
         )
     _waits.validate_cooldown_options(cooldown_until, cooldown_reason, recheck, deadline_option="--cooldown-until")
     if cooldown_until is not None:
         normalized_cooldown = normalize_cooldown_until(cooldown_until)
     if target_commit is not None and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", target_commit) is None:
         raise WebInputError(
-            "target_commitは解決済みの40桁または64桁OIDで指定してください",
+            Check.MISTAKE.explain("target_commitは解決済みの40桁または64桁OIDで指定してください"),
             next_action="対象worktreeで`git rev-parse HEAD`を実行して得た完全なOIDを指定して再投入する",
         )
     normalized_target_repo: str | None = None
@@ -545,7 +560,7 @@ def _validate_add_entries(
             raise _target_repo_error(target_repo, error) from error
     if entry_type != WI_TYPE_AWI and question_type not in _constants.NEW_QUESTION_TYPES:
         raise WebInputError(
-            f"UWIの回答形式が不正か未指定です: {question_type}",
+            Check.MISTAKE.explain(f"UWIの回答形式が不正か未指定です: {question_type}"),
             next_action=(
                 "問いごとに個別のUWIとし、`--question-file`のJSONで問いと選択肢を渡す（回答形式は既定でchoice）。"
                 "報告は`--question-type=report`か`--question-type=post-approval`と`--body-file`で投入する。選択肢に無い回答は自由記入で受ける"
@@ -560,7 +575,9 @@ def _validate_add_entries(
             if entry_type == WI_TYPE_AWI:
                 reject_observation_resume_heading(body)
         except WebInputError as error:
-            raise WebInputError(f"{input_name}: {error.reason}", next_action=error.next_action) from error
+            raise WebInputError(
+                Check.MISTAKE.explain(f"{input_name}: {error.reason}"), next_action=error.next_action
+            ) from error
         for key in _RETIRED_ADD_KEYS:
             frontmatter.pop(key, None)
         body_scope = _remove_matching_fields(
@@ -569,7 +586,7 @@ def _validate_add_entries(
         rejected_keys = [key for key in _RESERVED_ADD_KEY_NEXT_ACTIONS if key in frontmatter]
         if rejected_keys:
             raise WebInputError(
-                "本文frontmatterでは指定できない予約キーです: " + "、".join(rejected_keys),
+                Check.MISTAKE.explain("本文frontmatterでは指定できない予約キーです: " + "、".join(rejected_keys)),
                 next_action="。".join(
                     f"frontmatterから{key}を除き、{_RESERVED_ADD_KEY_NEXT_ACTIONS[key]}" for key in rejected_keys
                 ),
@@ -602,9 +619,11 @@ def _validate_add_entries(
         and choices is not None
     ):
         raise WebInputError(
-            "report形式は選択肢を持たない"
-            if question_type == _constants.QUESTION_TYPE_REPORT
-            else "post-approval形式の選択肢は固定です",
+            Check.MISTAKE.explain(
+                "report形式は選択肢を持たない"
+                if question_type == _constants.QUESTION_TYPE_REPORT
+                else "post-approval形式の選択肢は固定です"
+            ),
             next_action="選択肢を外して再投入する",
         )
     if entry_type == WI_TYPE_UWI:
@@ -645,14 +664,21 @@ def thread_body(
     if _uwi_thread.is_thread(body):
         thread = _uwi_thread.parse(body)
         if len(thread.posts) != 1:
-            raise WebInputError("新しいUWIは投稿を1件だけ持つ", next_action="続きの投稿は保存後に`atk wi reply`で足す")
+            raise WebInputError(
+                Check.MISTAKE.explain("新しいUWIは投稿を1件だけ持つ"), next_action="続きの投稿は保存後に`atk wi reply`で足す"
+            )
         first = thread.posts[0]
         if first.kind == _uwi_thread.KIND_REPORT:
             if question_type != _constants.QUESTION_TYPE_REPORT:
-                raise WebInputError("報告の投稿は回答形式reportで保存する", next_action="--question-type=reportを指定する")
+                raise WebInputError(
+                    Check.MISTAKE.explain("報告の投稿は回答形式reportで保存する"),
+                    next_action="--question-type=reportを指定する",
+                )
             return body
         if question_type == _constants.QUESTION_TYPE_REPORT:
-            raise WebInputError("報告は問いを持たない", next_action="--body-fileへ`# 報告: <要点>`で始まる本文を書く")
+            raise WebInputError(
+                Check.MISTAKE.explain("報告は問いを持たない"), next_action="--body-fileへ`# 報告: <要点>`で始まる本文を書く"
+            )
         question = _uwi_thread.QuestionInput(
             question=first.question or "",
             choices=first.choices,
@@ -673,7 +699,9 @@ def thread_body(
         )
         return _uwi_thread.new_report_thread(body, question=fixed_question, now=now).render()
     if agent:
-        raise WebInputError("エージェントの質問は質問の入力（JSON）で投入する", next_action=_QUESTION_FILE_NEXT_ACTION)
+        raise WebInputError(
+            Check.MISTAKE.explain("エージェントの質問は質問の入力（JSON）で投入する"), next_action=_QUESTION_FILE_NEXT_ACTION
+        )
     title, rest = _split_title(body)
     labels = (
         list(_constants.POST_APPROVAL_CHOICES)

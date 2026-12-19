@@ -324,6 +324,13 @@ FAILURE_NOTICE_SECONDS = 1800
 
 送信の交代（`SEND_FAILURE_LIMIT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
 """
+LATE_LAUNCH_SECONDS = 3600
+"""見限った起動を点検のたびに照会する時間。  pyfltr: allow-comment"""
+LATE_LAUNCH_INTERVAL_SECONDS = 600
+"""`LATE_LAUNCH_SECONDS`を過ぎた起動を、古く照会した順に1件ずつ照会する間隔。  pyfltr: allow-comment
+
+1件ずつにするのは、見限った起動が増え続けても、時間あたりの照会の数を一定に保つためである。
+"""
 LAUNCH_TIMEOUT_SECONDS = 600
 """起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
 
@@ -399,7 +406,9 @@ class State:
     generation: int = 0
     launch_attempt: int = 0
     launch_since: float | None = None
-    abandoned: list[str] = dataclasses.field(default_factory=list)
+    abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
+    """成否が確定しないまま見限ったオーケストレーターの起動の鍵と、見限った時刻。  pyfltr: allow-comment"""
+    abandoned_checked: float = 0.0
     distribution: str = ""
     ingested: int = 0
     pending: list[dict[str, Any]] = dataclasses.field(default_factory=list)
@@ -568,6 +577,9 @@ def load(directory: pathlib.Path) -> State:
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}
     state = State(**{key: value for key, value in raw.items() if key in fields})
+    if isinstance(raw.get("abandoned"), list):
+        # 時刻を持たない以前の形式。見限ってから長く過ぎた鍵として扱う。  # pyfltr: allow-comment
+        state.abandoned = dict.fromkeys(raw["abandoned"], 0.0)
     legacy_unconfirmed = raw.get("wake_unconfirmed") or state.send_failed_since is not None
     if "wake_attempts" not in raw and legacy_unconfirmed and state.orchestrator:
         state.wake_release_required = True

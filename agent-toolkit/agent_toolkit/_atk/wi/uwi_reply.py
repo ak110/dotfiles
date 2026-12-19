@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 
 
 def reply_uwi(
@@ -42,7 +43,7 @@ def reply_uwi(
         if not _uwi_thread.is_thread(stored_body):
             if question is not None:
                 raise WebInputError(
-                    f"旧形式のUWIは聞き直せません: {path.name}",
+                    Check.MISTAKE.explain(f"旧形式のUWIは聞き直せません: {path.name}"),
                     next_action=(
                         "答えを`atk wi adopt --note`か`atk wi reject --note`の処理結果のメモに書いて閉じ、"
                         "問いが残るなら新しいUWIを`atk wi add --question-file`で出す"
@@ -69,7 +70,7 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     try:
         if (args.body_file is None) == (args.question_file is None):
             raise WebInputError(
-                "--body-fileか--question-fileのどちらか一方を指定する",
+                Check.MISTAKE.explain("--body-fileか--question-fileのどちらか一方を指定する"),
                 next_action="返事は--body-file、選択肢を添えた聞き直しは--question-fileで指定する",
             )
         question = None
@@ -78,7 +79,7 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             question, extra, question_type = _uwi_thread.question_input_from_json(text, source_name=args.question_file)
             if extra or question_type is not None or question.title is not None:
                 raise WebInputError(
-                    "聞き直しの入力にtitle・frontmatter・question_typeは書けない",
+                    Check.MISTAKE.explain("聞き直しの入力にtitle・frontmatter・question_typeは書けない"),
                     next_action="question・choices・reason・verification・bodyだけで書く",
                 )
             body = question.body
@@ -89,6 +90,7 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _outcome.report_failure(
             f"inbox・processing・holdのいずれにも存在しない: {args.filename}",
             next_action="`atk wi list --type=uwi`で対象を確かめる。閉じたUWIには投稿しない",
+            check=Check.MISTAKE,
         )
         sys.exit(1)
     except WebInputError as error:

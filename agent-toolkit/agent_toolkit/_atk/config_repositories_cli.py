@@ -17,6 +17,7 @@ from agent_toolkit._atk import (
     outcome,
 )
 from agent_toolkit._atk.environment import is_human_terminal
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 
 
@@ -73,16 +74,16 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
     stored = config_settings.load_config_strict()
     raw = stored.get("repositories", "{}")
     if not isinstance(raw, str):
-        raise ValueError("repositoriesの保存値はJSON文字列で指定する")
+        raise ValueError(Check.MISTAKE.explain("repositoriesの保存値はJSON文字列で指定する"))
     local = config_repositories.parse_local(raw)
     shared = _shared_repositories()
     repositories = config_repositories.merge(shared, local)
     repo_id, located = config_repositories.identifier(args.repo)
     exists = repo_id in repositories
     if args.repos_subcommand == "add" and exists:
-        raise ValueError(f"登録済み: {repo_id}。`atk config repos set`で属性を変更する")
+        raise ValueError(Check.MISTAKE.explain(f"登録済み: {repo_id}。`atk config repos set`で属性を変更する"))
     if args.repos_subcommand != "add" and not exists:
-        raise ValueError(f"未登録: {repo_id}。現在の登録: {', '.join(repositories) or 'なし'}")
+        raise ValueError(Check.MISTAKE.explain(f"未登録: {repo_id}。現在の登録: {', '.join(repositories) or 'なし'}"))
     item: dict[str, Any] | None = None
     if args.repos_subcommand != "remove":
         item = dict(repositories.get(repo_id, {"process_loop": False, "platforms": ["linux", "windows"]}))
@@ -111,7 +112,7 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
         normalized = json.loads(config_settings.normalize_setting("repositories", json.dumps({repo_id: item})))
         validated: dict[str, Any] = normalized[next(iter(normalized))]
         if args.process_loop is True and not validated.get("path"):
-            raise ValueError(f"{repo_id}をこの端末で巡回するには--pathでcloneを関連付ける")
+            raise ValueError(Check.MISTAKE.explain(f"{repo_id}をこの端末で巡回するには--pathでcloneを関連付ける"))
         item = validated
     shareable = config_repositories.is_shared_id(repo_id)
     shared_path = config_shared_migration.shared_write_path() if shareable else None
@@ -182,7 +183,7 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
         entries = config_repositories.local_entries(latest.get("repositories", "{}"))
         matches = config_repositories.local_entries_by_id(entries).get(repo_id, [])
         if len(matches) > 1:
-            raise ValueError(f"同じリポジトリの端末登録が重複している: {repo_id}")
+            raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの端末登録が重複している: {repo_id}"))
         old_key, current = matches[0] if matches else (repo_id, None)
         if corrected_path is not None and isinstance(current, dict):
             # 旧形式を読む受付を妨げないよう、パス以外は正規化しない。  # pyfltr: allow-comment
@@ -228,7 +229,7 @@ def _save_short_name(shared_path: pathlib.Path, alias: pathlib.Path, repo_id: st
         if short_name:
             current = config_settings.load_shared_settings(shared_path).get("repositories", "{}")
             if repo_id not in config_repositories.parse_shared(current):
-                raise ValueError(f"共有側に登録がない: {repo_id}")
+                raise ValueError(Check.MISTAKE.explain(f"共有側に登録がない: {repo_id}"))
             return {"name": short_name}
         return {}
 
@@ -248,11 +249,11 @@ def _with_shared_entry(
         repositories.pop(repo_id, None)
     elif fields is None:
         if repo_id in repositories:
-            raise ValueError(f"別の端末が先に登録した: {repo_id}")
+            raise ValueError(Check.MISTAKE.explain(f"別の端末が先に登録した: {repo_id}"))
         repositories[repo_id] = attributes
     elif fields:
         if repo_id not in repositories:
-            raise ValueError(f"共有設定から登録が消えた: {repo_id}。`atk config repos add`で登録し直す")
+            raise ValueError(Check.MISTAKE.explain(f"共有設定から登録が消えた: {repo_id}。`atk config repos add`で登録し直す"))
         repositories[repo_id] = {key: value for key, value in repositories[repo_id].items() if key not in fields} | {
             key: value for key, value in attributes.items() if key in fields
         }
@@ -266,7 +267,7 @@ def _require_matching_origin(repo_id: str, path: str | None) -> None:
     location = config_repositories.locate(pathlib.Path(path))
     if location is None or location.repo_id != repo_id:
         found = "Git作業ツリーではない" if location is None else f"originは{location.repo_id}"
-        raise ValueError(f"{path}は{repo_id}のcloneではない（{found}）。同じoriginのcloneを指定する")
+        raise ValueError(Check.MISTAKE.explain(f"{path}は{repo_id}のcloneではない（{found}）。同じoriginのcloneを指定する"))
 
 
 def dispatch(args: argparse.Namespace) -> None:
@@ -327,7 +328,7 @@ def _apply_branch_arguments(args: argparse.Namespace, item: dict[str, Any]) -> N
         for pair in pairs:
             target, separator, source = pair.partition("=")
             if not separator or not target.strip() or not source.strip():
-                raise ValueError(f"--merge-fromは<取り込む側>=<取り込み元>の形で指定する: {pair}")
+                raise ValueError(Check.MISTAKE.explain(f"--merge-fromは<取り込む側>=<取り込み元>の形で指定する: {pair}"))
             mapping[target.strip()] = source.strip()
         if mapping:
             item["merge_from"] = mapping
@@ -341,7 +342,7 @@ def _require_remote_branches(repo_id: str, item: dict[str, Any]) -> None:
         return
     path = item.get("path")
     if not path:
-        raise ValueError(f"{repo_id}の系統を登録するにはpathが必要。--path <ローカルworktree>を指定する")
+        raise ValueError(Check.MISTAKE.explain(f"{repo_id}の系統を登録するにはpathが必要。--path <ローカルworktree>を指定する"))
     result = git.run(
         ["-C", path, "ls-remote", "--heads", "origin", *(f"refs/heads/{name}" for name in settings.branches)],
         capture_output=True,
@@ -350,13 +351,17 @@ def _require_remote_branches(repo_id: str, item: dict[str, Any]) -> None:
     )
     if result.returncode:
         raise ValueError(
-            f"originのブランチを照会できない: {result.stderr.strip()}。"
-            f"`git -C {path} ls-remote --heads origin`が成功する状態にして再実行する"
+            Check.MISTAKE.explain(
+                f"originのブランチを照会できない: {result.stderr.strip()}。"
+                f"`git -C {path} ls-remote --heads origin`が成功する状態にして再実行する"
+            )
         )
     present = {line.split("\t", 1)[1].removeprefix("refs/heads/") for line in result.stdout.splitlines() if "\t" in line}
     missing = [name for name in settings.branches if name not in present]
     if missing:
         raise ValueError(
-            f"originに無いブランチは系統に登録できない: {', '.join(missing)}。"
-            f"originへブランチをpushするか、`git -C {path} branch -r`で名前を確かめて--branchesを直す"
+            Check.MISTAKE.explain(
+                f"originに無いブランチは系統に登録できない: {', '.join(missing)}。"
+                f"originへブランチをpushするか、`git -C {path} branch -r`で名前を確かめて--branchesを直す"
+            )
         )

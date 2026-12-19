@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_COOLDOWN_RECHECK_KEY,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
 
 COOLDOWN_REASON_NEXT_ACTION = (
     "--cooldown-reasonに、期限の時刻の根拠を1行で渡す"
@@ -40,9 +41,11 @@ def normalize_reason(value: str | None, *, option: str) -> str | None:
         return None
     stripped = value.strip()
     if not stripped:
-        raise WebInputError(f"{option}が空です", next_action=f"{option}へ空でない1行の文を渡す")
+        raise WebInputError(Check.MISTAKE.explain(f"{option}が空です"), next_action=f"{option}へ空でない1行の文を渡す")
     if "\n" in stripped or "\r" in stripped:
-        raise WebInputError(f"{option}に改行が含まれています", next_action=f"{option}へ改行を含まない1行の文を渡す")
+        raise WebInputError(
+            Check.MISTAKE.explain(f"{option}に改行が含まれています"), next_action=f"{option}へ改行を含まない1行の文を渡す"
+        )
     return stripped
 
 
@@ -50,7 +53,7 @@ def require_cooldown_reason(reason: str | None, *, deadline_option: str) -> str:
     """既知の時刻の期限で根拠を必須にし、正規化した根拠を返す。  pyfltr: allow-comment"""
     if reason is None or not reason.strip():
         raise WebInputError(
-            f"{deadline_option}には期限の時刻の根拠（--cooldown-reason）が必要です",
+            Check.MISTAKE.explain(f"{deadline_option}には期限の時刻の根拠（--cooldown-reason）が必要です"),
             next_action=COOLDOWN_REASON_NEXT_ACTION,
         )
     normalized = normalize_reason(reason, option="--cooldown-reason")
@@ -61,7 +64,7 @@ def require_cooldown_reason(reason: str | None, *, deadline_option: str) -> str:
 def reject_reason_without_deadline(reason: str | None, *, deadline_option: str) -> None:
     if reason is not None:
         raise WebInputError(
-            f"--cooldown-reasonは{deadline_option}で期限を付ける時だけ指定できます",
+            Check.MISTAKE.explain(f"--cooldown-reasonは{deadline_option}で期限を付ける時だけ指定できます"),
             next_action=f"期限を付けるなら{deadline_option}を一緒に指定し、付けないなら--cooldown-reasonを外して再実行する",
         )
 
@@ -70,7 +73,7 @@ def validate_cooldown_options(until: str | None, reason: str | None, recheck: bo
     """期限の指定の組み合わせを検査し、既知の時刻の根拠を正規化して返す。  pyfltr: allow-comment"""
     if recheck and until:
         raise WebInputError(
-            f"--recheckと{deadline_option}は同時に指定できません",
+            Check.MISTAKE.explain(f"--recheckと{deadline_option}は同時に指定できません"),
             next_action=f"時刻が分かっていれば{deadline_option}と--cooldown-reasonを、分からなければ--recheckだけを指定する",
         )
     if recheck:
@@ -85,7 +88,7 @@ def validate_cooldown_options(until: str | None, reason: str | None, recheck: bo
 def require_recheck_procedure(body: str, name: str) -> None:
     if _RECHECK_HEADING.search(body) is None:
         raise WebInputError(
-            f"--recheckを付ける項目は本文に`## {RECHECK_PROCEDURE_HEADING}`の見出しが必要です: {name}",
+            Check.MISTAKE.explain(f"--recheckを付ける項目は本文に`## {RECHECK_PROCEDURE_HEADING}`の見出しが必要です: {name}"),
             next_action=(
                 f"待つ条件を確かめるコマンドか手順を書いた`## {RECHECK_PROCEDURE_HEADING}`の節を"
                 "`atk wi edit <ファイル名> --append --body-file <原稿>`で追記してから再実行する"
@@ -142,7 +145,7 @@ def count_deferral(data: MutableMapping[str, object], name: str) -> None:
     count = deferral_count(data)
     if count >= DEFERRAL_LIMIT:
         raise WebInputError(
-            f"{name}は既に{count}回見送られており、{count + 1}回目の見送りは受け付けない",
+            Check.MISTAKE.explain(f"{name}は既に{count}回見送られており、{count + 1}回目の見送りは受け付けない"),
             next_action=(
                 "次のどれかで決着させる。"
                 "(1) できた分を`atk wi adopt`で採用し、残りは具体的な修正案を持つ小さなAWIへ切り出す。"

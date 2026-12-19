@@ -64,6 +64,7 @@ from agent_toolkit._common import (
     session_release,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 _REPLY_AT_TIMEOUT: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("reply_at_timeout", default=None)
@@ -155,7 +156,10 @@ class AgentsServerManager(manager_start.ManagerStart):
     ) -> dict[str, Any]:
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise delivery_class.mark(
-                ActionableError("timeout must be positive", next_action="`timeout`を省略して270秒で待つか、正の秒数を指定する"),
+                ActionableError(
+                    Check.MISTAKE.explain("timeout must be positive"),
+                    next_action="`timeout`を省略して270秒で待つか、正の秒数を指定する",
+                ),
                 delivery_class.REJECTED,
             )
         wake = delivery_class.wake_attempt(delivery_id) if delivery_id else None
@@ -165,7 +169,10 @@ class AgentsServerManager(manager_start.ManagerStart):
             if delivery_id and wake:
                 self._deliveries().not_delivered(session_id, delivery_id, wake)
             raise delivery_class.mark(
-                ActionableError("強制停止の処理中です。追送は未配送です", next_action="停止の結果を確認してから追送する"),
+                ActionableError(
+                    Check.OWNER.explain("強制停止の処理中です。追送は未配送です"),
+                    next_action="停止の結果を確認してから追送する",
+                ),
                 delivery_class.RESENDABLE,
             )
         task = asyncio.current_task()
@@ -635,7 +642,7 @@ class AgentsServerManager(manager_start.ManagerStart):
 
     async def _force_kill(self, session_id: str, timeout: float, stop: bool) -> dict[str, Any]:
         if session_id in self._force_stopping:
-            raise ActionableError("強制停止の処理中です", next_action="先行した停止の結果を確認する")
+            raise ActionableError(Check.OWNER.explain("強制停止の処理中です"), next_action="先行した停止の結果を確認する")
         session = self.sessions.get(session_id)
         pending = self._pending_resumes.get(session_id)
         recovery = self._recovery_attempts.get(session_id)
@@ -738,7 +745,8 @@ class AgentsServerManager(manager_start.ManagerStart):
     ) -> dict[str, Any]:
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout < 0:
             raise ActionableError(
-                "timeout must be non-negative", next_action="`timeout`を省略して270秒で待つか、0以上の秒数を指定する"
+                Check.MISTAKE.explain("timeout must be non-negative"),
+                next_action="`timeout`を省略して270秒で待つか、0以上の秒数を指定する",
             )
         if force:
             with process_tree.FORCE_STOP.set(True):

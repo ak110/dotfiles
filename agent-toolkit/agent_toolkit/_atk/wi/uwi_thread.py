@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import display_time
+from agent_toolkit._common.rejection import Check
 
 POST_MARKER_PREFIX = "<!-- atk-uwi-post "
 """投稿の始まりを示す標識の行の接頭辞。続くJSONと` -->`で1行を成す。  pyfltr: allow-comment"""
@@ -363,7 +364,7 @@ def reject_reserved_markup(text: str, *, what: str) -> None:
     """投稿の本文に、投稿の境界と回答欄の標識を置かせない。  pyfltr: allow-comment"""
     if _RESERVED_LINE.search(text) is not None:
         raise WebInputError(
-            f"{what}に`atk`が使う標識（<!-- atk-uwi- で始まる行か回答欄の標識）が含まれています",
+            Check.MISTAKE.explain(f"{what}に`atk`が使う標識（<!-- atk-uwi- で始まる行か回答欄の標識）が含まれています"),
             next_action="標識の行を除いて指定し直す",
         )
 
@@ -371,14 +372,16 @@ def reject_reserved_markup(text: str, *, what: str) -> None:
 def _required_text(data: Mapping[str, object], key: str, label: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip():
-        raise WebInputError(f"質問の入力に{label}（{key}）がありません", next_action=f"{key}へ{label}を書いて指定し直す")
+        raise WebInputError(
+            Check.MISTAKE.explain(f"質問の入力に{label}（{key}）がありません"), next_action=f"{key}へ{label}を書いて指定し直す"
+        )
     return value.strip()
 
 
 def parse_choices(raw: object) -> tuple[Choice, ...]:
     if not isinstance(raw, list):
         raise WebInputError(
-            "質問の入力のchoicesは配列で指定してください",
+            Check.MISTAKE.explain("質問の入力のchoicesは配列で指定してください"),
             next_action='choicesへ[{"label": "短い名前", "description": "選んだ結果"}, ...]を2件以上指定する',
         )
     choices = []
@@ -388,21 +391,27 @@ def parse_choices(raw: object) -> tuple[Choice, ...]:
             continue
         if not isinstance(item, dict) or not isinstance(item.get("label"), str) or not item["label"].strip():
             raise WebInputError(
-                "選択肢には空でないlabelが必要です",
+                Check.MISTAKE.explain("選択肢には空でないlabelが必要です"),
                 next_action='各選択肢を{"label": "短い名前", "description": "選んだ結果"}で書く',
             )
         description = item.get("description", "")
         if not isinstance(description, str):
-            raise WebInputError("選択肢のdescriptionは文字列で指定してください", next_action="descriptionを文字列にする")
+            raise WebInputError(
+                Check.MISTAKE.explain("選択肢のdescriptionは文字列で指定してください"), next_action="descriptionを文字列にする"
+            )
         if set(item) - {"label", "description"}:
             raise WebInputError(
-                "選択肢に使えないキーがあります: " + "、".join(sorted(set(item) - {"label", "description"})),
+                Check.MISTAKE.explain(
+                    "選択肢に使えないキーがあります: " + "、".join(sorted(set(item) - {"label", "description"}))
+                ),
                 next_action="選択肢はlabelとdescriptionだけで書く",
             )
         choices.append(Choice(item["label"].strip(), description.strip()))
     labels = [choice.label for choice in choices]
     if len(set(labels)) != len(labels):
-        raise WebInputError("選択肢のlabelが重複しています", next_action="選択肢ごとに異なるlabelを付ける")
+        raise WebInputError(
+            Check.MISTAKE.explain("選択肢のlabelが重複しています"), next_action="選択肢ごとに異なるlabelを付ける"
+        )
     return tuple(choices)
 
 
@@ -433,33 +442,39 @@ def question_input_from_json(
         fields = json.loads(text)
     except ValueError as error:
         raise WebInputError(
-            f"{source_name}をJSONとして読めません: {error}", next_action="JSONの構文を直して指定し直す"
+            Check.MISTAKE.explain(f"{source_name}をJSONとして読めません: {error}"), next_action="JSONの構文を直して指定し直す"
         ) from error
     if not isinstance(fields, dict):
-        raise WebInputError(f"{source_name}はJSONオブジェクトで指定してください", next_action="{...}の形で書く")
+        raise WebInputError(
+            Check.MISTAKE.explain(f"{source_name}はJSONオブジェクトで指定してください"), next_action="{...}の形で書く"
+        )
     unknown = sorted(set(fields) - QUESTION_KEYS)
     if unknown:
         raise WebInputError(
-            f"{source_name}に使えないキーがあります: " + "、".join(unknown),
+            Check.MISTAKE.explain(f"{source_name}に使えないキーがあります: " + "、".join(unknown)),
             next_action="question・choices・reason・verification・body・title・frontmatter・question_typeだけを使う",
         )
     raw_frontmatter = fields.get("frontmatter", {})
     if not isinstance(raw_frontmatter, dict):
-        raise WebInputError("frontmatterはJSONオブジェクトで指定してください", next_action="frontmatterを{...}の形にする")
+        raise WebInputError(
+            Check.MISTAKE.explain("frontmatterはJSONオブジェクトで指定してください"), next_action="frontmatterを{...}の形にする"
+        )
     question_type = fields.get("question_type")
     if question_type is not None and not isinstance(question_type, str):
-        raise WebInputError("question_typeは文字列で指定してください", next_action="question_typeを文字列にする")
+        raise WebInputError(
+            Check.MISTAKE.explain("question_typeは文字列で指定してください"), next_action="question_typeを文字列にする"
+        )
     body = fields.get("body", "")
     if not isinstance(body, str):
-        raise WebInputError("bodyは文字列で指定してください", next_action="bodyへ問いの背景を文章で書く")
+        raise WebInputError(Check.MISTAKE.explain("bodyは文字列で指定してください"), next_action="bodyへ問いの背景を文章で書く")
     title = fields.get("title")
     if title is not None and (not isinstance(title, str) or not title.strip() or "\n" in title.strip()):
-        raise WebInputError("titleは1行の文字列で指定してください", next_action="titleを1行にするか省く")
+        raise WebInputError(Check.MISTAKE.explain("titleは1行の文字列で指定してください"), next_action="titleを1行にするか省く")
     reason = fields.get("reason")
     verification = fields.get("verification")
     for key, value in (("reason", reason), ("verification", verification)):
         if value is not None and not isinstance(value, str):
-            raise WebInputError(f"{key}は文字列で指定してください", next_action=f"{key}を文字列にする")
+            raise WebInputError(Check.MISTAKE.explain(f"{key}は文字列で指定してください"), next_action=f"{key}を文字列にする")
     question = _required_text(fields, "question", "問い")
     choices = parse_choices(fields.get("choices", []))
     return (
@@ -481,16 +496,18 @@ def validate_question(
 ) -> QuestionInput:
     """問いの投稿を検査する。固定の選択肢があれば置き換える。  pyfltr: allow-comment"""
     if "\n" in question.question:
-        raise WebInputError("問いは1文（1行）で書いてください", next_action="背景はbodyへ移し、questionを1文にする")
+        raise WebInputError(
+            Check.MISTAKE.explain("問いは1文（1行）で書いてください"), next_action="背景はbodyへ移し、questionを1文にする"
+        )
     reject_reserved_markup(question.body, what="質問の本文")
     if fixed_choices is not None:
         labels = [choice.label for choice in question.choices]
         if labels and labels != list(fixed_choices):
-            raise WebInputError("この回答形式の選択肢は固定です", next_action="choicesを省く")
+            raise WebInputError(Check.MISTAKE.explain("この回答形式の選択肢は固定です"), next_action="choicesを省く")
         question = dataclasses.replace(question, choices=tuple(Choice(label) for label in fixed_choices))
     if len(question.choices) < 2:
         raise WebInputError(
-            "質問には選択肢が2つ以上必要です",
+            Check.MISTAKE.explain("質問には選択肢が2つ以上必要です"),
             next_action=(
                 'choicesへ{"label": "短い名前", "description": "選んだ結果"}を2件以上書く。選択肢に無い回答は自由記入で受ける'
             ),
@@ -509,7 +526,7 @@ def require_grounds_fields(reason: str | None, verification: str | None) -> None
     """
     if not reason or _SOURCE_MARK.fullmatch(reason.strip()) is None:
         raise WebInputError(
-            "尋ねる理由（reason）に出所の印と説明が必要です",
+            Check.MISTAKE.explain("尋ねる理由（reason）に出所の印と説明が必要です"),
             next_action=(
                 "agent-toolkit:confirm-with-userの「確認要否の判定」で根拠を確かめる。確定した事実と採用済みWIを調べ、"
                 "既決なら適用し、技術案の了承や担当が補った完成条件は自分で見直す。"
@@ -519,7 +536,7 @@ def require_grounds_fields(reason: str | None, verification: str | None) -> None
         )
     if not verification or not verification.strip():
         raise WebInputError(
-            "確かめ方（verification）が必要です",
+            Check.MISTAKE.explain("確かめ方（verification）が必要です"),
             next_action=(
                 "ユーザーが環境の状態を確かめて答える問いなら、環境ごとにそのまま貼り付けて実行できるコマンドと各選択肢に当たる出力を、"
                 "状態を確かめずに答えられる問い（選好・判断・認可）なら`不要（<理由>）`と書く"
@@ -559,7 +576,10 @@ def new_report_thread(body: str, *, now: datetime.datetime | None = None, questi
     lines = body.strip("\n").split("\n")
     title_line = lines[0].strip() if lines and lines[0].startswith("# ") else None
     if title_line is None:
-        raise WebInputError("報告の1行目は表題（# ）で始める", next_action="本文の1行目を`# 報告: <要点>`にして保存し直す")
+        raise WebInputError(
+            Check.MISTAKE.explain("報告の1行目は表題（# ）で始める"),
+            next_action="本文の1行目を`# 報告: <要点>`にして保存し直す",
+        )
     rest = "\n".join(lines[1:]).strip("\n")
     reject_reserved_markup(rest, what="報告の本文")
     post = (
@@ -580,7 +600,7 @@ def agent_post(body: str, *, kind: str, now: datetime.datetime | None = None, qu
     if question is not None:
         return dataclasses.replace(question_post(question, now=now), body=question.body.strip("\n"))
     if not body.strip():
-        raise WebInputError("投稿の本文が空です", next_action="ユーザーへ伝える文章を書いて指定し直す")
+        raise WebInputError(Check.MISTAKE.explain("投稿の本文が空です"), next_action="ユーザーへ伝える文章を書いて指定し直す")
     return Post(id=new_id(), author=AUTHOR_AGENT, kind=kind, at=now_iso(now), body=body.strip("\n"))
 
 
@@ -647,6 +667,7 @@ def add_closing_post(text: str, message: str, *, now: datetime.datetime | None =
     parsed = _frontmatter.parse_frontmatter(text)
     if parsed is None or parsed[0].get("type") != "uwi" or not is_thread(parsed[1]):
         raise WebInputError(
-            "閉じる一言はスレッド形式のUWIにだけ書ける", next_action="--replyを外すか、対象をスレッド形式のUWIだけにする"
+            Check.MISTAKE.explain("閉じる一言はスレッド形式のUWIにだけ書ける"),
+            next_action="--replyを外すか、対象をスレッド形式のUWIだけにする",
         )
     return add_agent_post(text, agent_post(message, kind=KIND_CLOSING, now=now))[0]

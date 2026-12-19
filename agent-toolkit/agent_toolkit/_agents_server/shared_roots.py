@@ -34,6 +34,7 @@ from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import registry_forwarding
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server.retained_results import read_retained_result
 lazy from agent_toolkit._common import status_reader
 
@@ -207,7 +208,7 @@ def write_root_alias(
     if forwarded:
         return
     if not valid_session_id(current_session_id) or not valid_session_id(root_session_id):
-        raise ValueError("invalid session_id")
+        raise ValueError(Check.MISTAKE.explain("invalid session_id"))
     payload = {"version": 1, "root_session_id": root_session_id}
     atomic_write(aliases_directory(state_root) / f"{current_session_id}.json", json.dumps(payload, ensure_ascii=False) + "\n")
 
@@ -275,8 +276,10 @@ def _confirmed_host_writer(root: str, host: str, state_root: pathlib.Path | None
         return None
     if len(writers) != 1:
         raise ActionableError(
-            "委譲元sessionに対応する書込主体を一意に解決できません: "
-            f"host_session_id={host}, writers={','.join(sorted(writers))}",
+            Check.OWNER.explain(
+                "委譲元sessionに対応する書込主体を一意に解決できません: "
+                f"host_session_id={host}, writers={','.join(sorted(writers))}"
+            ),
             next_action=(
                 recover_from_failure(
                     component="索引の書込主体",
@@ -339,11 +342,12 @@ def resolve_wait_identity(
         return StatusFileIdentity(inferred.root_session_id, identity.file_name, identity.host_session_id)
     if not valid_session_id(explicit_root_session_id):
         raise ActionableError(
-            f"root_session_idの形式が不正です: {explicit_root_session_id}", next_action=_EXPLICIT_ROOT_NEXT_ACTION
+            Check.MISTAKE.explain(f"root_session_idの形式が不正です: {explicit_root_session_id}"),
+            next_action=_EXPLICIT_ROOT_NEXT_ACTION,
         )
     if not status_directory(explicit_root_session_id, state_root).is_dir():
         raise ActionableError(
-            f"指定したroot_session_idの状態ディレクトリが存在しません: {explicit_root_session_id}",
+            Check.MISTAKE.explain(f"指定したroot_session_idの状態ディレクトリが存在しません: {explicit_root_session_id}"),
             next_action=_EXPLICIT_ROOT_NEXT_ACTION,
         )
 
@@ -354,8 +358,10 @@ def resolve_wait_identity(
         confirmed_root = inferred.root_session_id
     if confirmed_root is not None and confirmed_root != explicit_root_session_id:
         raise ActionableError(
-            "確認済みのルートsessionと指定したroot_session_idが一致しません: "
-            f"conversation={confirmed_root}, explicit={explicit_root_session_id}",
+            Check.OWNER.explain(
+                "確認済みのルートsessionと指定したroot_session_idが一致しません: "
+                f"conversation={confirmed_root}, explicit={explicit_root_session_id}"
+            ),
             next_action="`--root-session-id`を外して再実行する",
         )
     if identity is not None:
@@ -383,7 +389,7 @@ def write_host_alias(
     if forwarded:
         return
     if not all(valid_session_id(value) for value in (root_session_id, writer_session_id, host_session_id)):
-        raise ValueError("invalid session_id")
+        raise ValueError(Check.MISTAKE.explain("invalid session_id"))
     payload = {"version": 1, "host_session_id": host_session_id}
     atomic_write(
         hosts_directory(root_session_id, state_root) / f"{writer_session_id}.json",

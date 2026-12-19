@@ -44,6 +44,9 @@ def test_required_check_result(
     )
     expected = owns == "false" or (owns == "true" and result == "success")
     assert process.returncode == (0 if expected else 1), process.stderr
+    shell_notice = Path(__file__).with_name("mistake_notice.txt").read_text(encoding="utf-8").strip()
+    assert process.stdout.splitlines().count(shell_notice) == (0 if expected else 1)
+    assert ("うっかり防止" in process.stdout and "自分で進めて" in process.stdout) == (not expected)
     if owns == "false":
         assert environment["OWNER_REASON"] in process.stdout
 

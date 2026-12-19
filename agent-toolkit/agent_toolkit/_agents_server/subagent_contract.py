@@ -12,6 +12,7 @@ from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.message_format import auto_message
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger(__name__)
 _UPDATE_LOCK = threading.Lock()
@@ -140,12 +141,12 @@ def _edit_request(active: str, changes: Mapping[str, str], *, structured: bool =
         if old:
             start = active.find(old)
             if start < 0 or active.find(old, start + 1) >= 0:
-                raise ValueError("置換・取消の元の文が現在の依頼に一意に存在しない")
+                raise ValueError(Check.MISTAKE.explain("置換・取消の元の文が現在の依頼に一意に存在しない"))
             edits.append((start, start + len(old), new))
     right = len(active)
     for start, end, new in sorted(edits, reverse=True):
         if end > right:
-            raise ValueError("置換・取消の対象が同じ箇所に重なっている")
+            raise ValueError(Check.MISTAKE.explain("置換・取消の対象が同じ箇所に重なっている"))
         active = f"{active[:start]}{new}{active[end:]}"
         right = start
     addition = changes.get("")
@@ -154,7 +155,7 @@ def _edit_request(active: str, changes: Mapping[str, str], *, structured: bool =
     if structured:
         tasks, heading, constraints = active.partition("\n" + _CONSTRAINTS)
         if not heading:
-            raise ValueError("守る制約の見出しが無い")
+            raise ValueError(Check.MISTAKE.explain("守る制約の見出しが無い"))
         return f"{tasks.rstrip()}\n\n{addition}\n\n{heading.lstrip()}{constraints}"
     return f"{active.rstrip()}\n\n{addition}"
 
@@ -167,10 +168,10 @@ def _split_preamble_and_active(body: str) -> tuple[str, list[str], str]:
         if line in positions:
             positions[line].append(index)
     if any(len(indices) != 1 for indices in positions.values()):
-        raise ValueError("現行の依頼を持つ作業契約ではない（3つの見出しが1つずつそろっていない）")
+        raise ValueError(Check.MISTAKE.explain("現行の依頼を持つ作業契約ではない（3つの見出しが1つずつそろっていない）"))
     purpose_idx, completion_idx, constraints_idx = (positions[h][0] for h in required)
     if not (purpose_idx < completion_idx < constraints_idx):
-        raise ValueError("現行の依頼を持つ作業契約ではない（3つの見出しの順が不正）")
+        raise ValueError(Check.MISTAKE.explain("現行の依頼を持つ作業契約ではない（3つの見出しの順が不正）"))
     before_lines = lines[:purpose_idx]
     active = "\n".join(lines[purpose_idx + 1 :])
     pending: list[str] = []

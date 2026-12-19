@@ -39,6 +39,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import read_diagnostic_tail
 from agent_toolkit._common.next_action import report, with_next_action
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.service_code_identity import code_digest
 
 
@@ -532,7 +533,7 @@ def publish_service(
         or caller.environment.get(service_distribution.SCOPE_ENV)
         or service_distribution.identity(root) != approved
     ):
-        raise ValueError("起動確認した通常の配布物と公開対象が一致しないため公開しません")
+        raise ValueError(Check.AUTHORITY.explain("起動確認した通常の配布物と公開対象が一致しないため公開しません"))
     directory = service_transport.namespace(service_transport.plugin_caller(caller, root))
     generation, version = code_identity(root, directory)
     registry = GenerationRegistry(directory)

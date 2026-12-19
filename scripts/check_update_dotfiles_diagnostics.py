@@ -6,6 +6,7 @@ import re
 import sys
 
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.rejection import Check
 
 
 class UpgradeCheckError(RuntimeError):
@@ -191,7 +192,7 @@ def verify_update_logs(
     diagnostics: list[str] = []
     logs = {path: path.read_text(encoding="utf-8").splitlines() for path in update_log_files(home)}
     if not logs:
-        raise UpgradeCheckError("更新処理の永続ログが作成されず、警告以上の有無を確認できない")
+        raise UpgradeCheckError(Check.MISTAKE.explain("更新処理の永続ログが作成されず、警告以上の有無を確認できない"))
     published: dict[str, set[str]] = {}
     isolated: dict[str, set[str]] = {}
     if platform_name == "windows":
@@ -234,4 +235,4 @@ def verify_update_logs(
             if re.match(r"\s*(?:warning|error|critical):\s|\s*\[(?:WARNING|ERROR|CRITICAL)\]\s", line, re.IGNORECASE):
                 diagnostics.append(f"{stream}: {line}")
     if diagnostics:
-        raise UpgradeCheckError("更新処理が警告以上を記録した:\n" + "\n".join(diagnostics))
+        raise UpgradeCheckError(Check.MISTAKE.explain("更新処理が警告以上を記録した:\n" + "\n".join(diagnostics)))

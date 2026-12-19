@@ -26,6 +26,7 @@ from agent_toolkit._common import (
     session_state,
 )
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks import notice
 
 EVENTS = frozenset({"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"})
@@ -343,7 +344,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
     normalized = normalize_payload(payload, event)
     session_id = normalized["session_id"]
     if not isinstance(session_id, str) or re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:
-        raise ValueError("conversationIdは英数字・ハイフン・アンダースコアで指定する")
+        raise ValueError(Check.MISTAKE.explain("conversationIdは英数字・ハイフン・アンダースコアで指定する"))
     session_state.update_state(
         session_id,
         lambda state: {
@@ -431,10 +432,10 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
 
 def main(payload_text: str, *, event: str) -> int:
     if event not in EVENTS:
-        raise ValueError(f"未対応のAntigravityイベント: {event}")
+        raise ValueError(Check.MISTAKE.explain(f"未対応のAntigravityイベント: {event}"))
     payload = json.loads(payload_text)
     if not isinstance(payload, dict):
-        raise ValueError("Antigravityのhook入力はJSON objectで指定する")
+        raise ValueError(Check.MISTAKE.explain("Antigravityのhook入力はJSON objectで指定する"))
     notice.begin_delivery()
     response = _dispatch(payload, event)
     notice.emit_response(response)

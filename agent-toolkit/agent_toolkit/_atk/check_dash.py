@@ -18,6 +18,7 @@ import sys
 import markdown_it
 
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.rejection import Check
 
 _EXCERPT_LIMIT = 80
 
@@ -86,7 +87,7 @@ def main() -> int:
 
     if all_violations:
         _next_action.report_failure(
-            "\n".join(all_violations),
+            Check.MISTAKE.explain("\n".join(all_violations)),
             preview_reason=f"ダッシュの規定違反が{len(all_violations)}件ある",
             next_action=(
                 "各位置のダッシュを文の構造に合わせて読点（、）、括弧（（）、コロン（：）のいずれかへ置き換え、"

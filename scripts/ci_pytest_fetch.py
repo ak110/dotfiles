@@ -22,6 +22,7 @@ import zipfile
 from typing import Any
 
 import testscope_merge
+from check_rejection import Check
 
 _API_BASE = "https://api.github.com"
 _RUN_SEARCH_LIMIT = 30
@@ -116,7 +117,7 @@ def fetch_and_merge(
                         target = shard_dir / pathlib.PurePosixPath(member).name
                         target.write_bytes(archive.read(member))
             if not all((shard_dir / name).is_file() for name in _REQUIRED_FILES):
-                raise ValueError(f"{shard.artifact}に必要な記録ファイルが欠けている")
+                raise ValueError(Check.MISTAKE.explain(f"{shard.artifact}に必要な記録ファイルが欠けている"))
             directories.append(shard_dir)
         staged = work_path / "merged"
         testscope_merge.merge_records(directories, staged)

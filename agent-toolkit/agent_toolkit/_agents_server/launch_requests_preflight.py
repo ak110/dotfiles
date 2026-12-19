@@ -6,6 +6,7 @@ import subprocess
 
 from agent_toolkit._agents_server import child_environment
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 # 委譲先のClaude Code・Codexがプラグインを起動するコマンド。MCP設定（`.mcp.json`・`.mcp.codex.json`・`mcp.json`）の
 # `command`と`hooks/hooks.json`のhookの先頭語、およびCodexのhook起動器が内部で呼ぶ`uv run`を覆う。
@@ -64,7 +65,7 @@ def require_working_directory(cwd: str, session_id: str | None = None) -> None:
             "（前任の会話そのものは新しい場所では再開しない）"
         )
     raise ActionableError(
-        f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={cwd}",
+        Check.MISTAKE.explain(f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={cwd}"),
         next_action=next_action,
     )
 

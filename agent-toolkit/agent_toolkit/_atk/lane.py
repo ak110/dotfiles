@@ -27,6 +27,7 @@ from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, lis
 from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import lane_release as _lane_release
@@ -368,7 +369,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             if getattr(args, "repo", None):
                 if listed["errors"]:
                     paths = "、".join(str(item["record_path"]) for item in listed["errors"])
-                    raise ValueError(f"所有登録を確認できないため登録外候補を分類しない: {paths}")
+                    raise ValueError(Check.OWNER.explain(f"所有登録を確認できないため登録外候補を分類しない: {paths}"))
                 listed["orphan_candidates"] = _lane_cleanup.classify_orphans(
                     args.repo.resolve(), listed["records"], caller=pathlib.Path.cwd()
                 )
@@ -387,22 +388,22 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             result = _lane_create.create(args, callers)
         elif args.lane_subcommand == "integrate":
             if not getattr(args, "force", False) and getattr(args, "reason", None) is not None:
-                raise ValueError("--reasonは--forceと併せて指定する")
+                raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
             result = _lane_integration.integrate(args, callers)
         elif args.lane_subcommand in {"recover", "suspend"}:
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
             if getattr(args, "summary", False):
-                raise ValueError("--summaryは--listと併せて指定する")
+                raise ValueError(Check.MISTAKE.explain("--summaryは--listと併せて指定する"))
             if args.lane is not None and args.record is not None:
-                raise ValueError("--laneと--recordはどちらか一方を指定する")
+                raise ValueError(Check.MISTAKE.explain("--laneと--recordはどちらか一方を指定する"))
             force = bool(getattr(args, "force", False))
             reason = (getattr(args, "reason", None) or "").strip() or None
             if not force and getattr(args, "reason", None) is not None:
-                raise ValueError("--reasonは--forceと併せて指定する")
+                raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
             if (args.discard or force) and args.lane is None and args.record is None:
                 flag = "--force" if force else "--discard"
-                raise ValueError(f"{flag}には対象となる割当の--laneか--recordが必要")
+                raise ValueError(Check.MISTAKE.explain(f"{flag}には対象となる割当の--laneか--recordが必要"))
             target = None
             if args.lane is not None:
                 target = _lane_records.find_lane(args.lane, args.repo.resolve() if args.repo else None)
@@ -410,10 +411,16 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
                 target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
             if args.early and (target is None or args.discard or force or args.handoff_observation):
-                raise ValueError("--earlyは--laneか--recordで指定し、--discard・--force・--handoff-observationと併用しない")
+                raise ValueError(
+                    Check.MISTAKE.explain(
+                        "--earlyは--laneか--recordで指定し、--discard・--force・--handoff-observationと併用しない"
+                    )
+                )
             if args.handoff_observation:
                 if target is None:
-                    raise ValueError("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
+                    raise ValueError(
+                        Check.MISTAKE.explain("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
+                    )
                 _lane_records.handoff_observations(target, set(args.handoff_observation))
             result = _lane_cleanup.cleanup(
                 callers, target=target, discard=args.discard, force=force, reason=reason, early=args.early

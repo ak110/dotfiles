@@ -16,15 +16,6 @@ from agent_toolkit._common import watch_observer
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.wait")
 _CHANGES = frozenset({"created", "deleted", "modified", "moved"})
-_EVENTS: list[type[events.FileSystemEvent]] = [
-    events.FileCreatedEvent,
-    events.FileDeletedEvent,
-    events.FileModifiedEvent,
-    events.FileMovedEvent,
-    events.DirCreatedEvent,
-    events.DirDeletedEvent,
-    events.DirMovedEvent,
-]
 
 
 class _WakeOnChange(events.FileSystemEventHandler):
@@ -77,7 +68,7 @@ class Changes:
                 del self._watches[path]
             if identity is not None:
                 try:
-                    watch = observer.schedule(self._handler, str(path), event_filter=_EVENTS)
+                    watch = observer.schedule(self._handler, str(path))
                 except OSError as error:
                     if starting:
                         raise

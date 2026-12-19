@@ -19,6 +19,7 @@ import json
 import os
 lazy from typing import Any
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import completion_exit, session_state
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -60,7 +61,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
     if not _requires_exit_call(state, session_id, source):
         return "approve", ""
-    return "block", block_formatter("completion_exit_gate")(COMPLETION_EXIT_REQUIRED)
+    return "block", block_formatter("completion_exit_gate")(COMPLETION_EXIT_REQUIRED, check=Check.MISTAKE)
 
 
 def _requires_exit_call(state: dict[str, Any], session_id: str, source: str) -> bool:

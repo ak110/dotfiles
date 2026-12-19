@@ -13,6 +13,7 @@ from pathlib import Path
 
 from agent_toolkit._common import dotfiles_mode
 lazy import httpx
+lazy from agent_toolkit._atk.loop import service as loop_service
 
 from pytools._internal import (
     codex_runtime,
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 _PACKAGE = "@openai/codex"
 _HTTP_TIMEOUT = 30.0
 _COMMAND_TIMEOUT = 300.0
+_ADMIN_SKILLS = Path("/etc/codex/skills")
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
@@ -40,6 +42,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
     """
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
+    _report_missing_admin_skills()
     # 公式インストーラーは、導入先の配置が不完全な場合に導入先のパッケージを削除して入れ直すため、
     # 公式パッケージ全体を置き換える。移行元の削除先は移行の中で照会して判定する。
     if running := setup_cli_common.find_windows_cli_processes("codex", native=(codex_runtime.standalone_root(),)):
@@ -122,6 +125,24 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
             next_action="問題を解消した後に`update-dotfiles`を再実行する。",
         )
     return post_apply_outcome.PostApplyOutcome(changed=True)
+
+
+def _report_missing_admin_skills() -> None:
+    """Codexを多く動かすホストに、`/etc`全体の見張りを防ぐディレクトリが無ければ、作るコマンドを示す。
+
+    Codexは`/etc/codex/skills`が無いと`/etc`を見張り、ほかのプログラムが1つ起動するたびに全部のCodexが起きる。
+    root権限が要るため、ここでは作らない。
+    pyfltr: allow-comment
+    """
+    if sys.platform == "linux" and loop_service.unit_path().exists() and not _ADMIN_SKILLS.is_dir():
+        logger.info(
+            log_format.format_status(
+                "codex",
+                f"{_ADMIN_SKILLS} がない: 動いている全部のCodexが`/etc`全体を見張り、ホストの負荷が上がる。"
+                f"`sudo mkdir -p {_ADMIN_SKILLS}` を手動実行する",
+            ),
+            extra=log_format.SHOW,
+        )
 
 
 def _run_installer(client: httpx.Client | None) -> subprocess.CompletedProcess[str] | None:

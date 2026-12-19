@@ -12,6 +12,7 @@ from agent_toolkit._agents_server.session_errors import ActionableRuntimeError
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, RegistryResumeState, SessionResumeState, SessionState
 from agent_toolkit._common import recorded_process, registry_forwarding, session_registry
 from agent_toolkit._common.next_action import ActionableError, next_action_line
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
@@ -44,9 +45,13 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
         """
         await self._drain_diagnostics()
         if not isinstance(session_id, str) or not session_id:
-            raise ActionableError("session_id must be a non-empty string", next_action=SESSION_ID_NEXT_ACTION)
+            raise ActionableError(
+                Check.MISTAKE.explain("session_id must be a non-empty string"), next_action=SESSION_ID_NEXT_ACTION
+            )
         if session_id in self._pending_resumes:
-            raise ActionableError(f"session is running: {session_id}", next_action=RUNNING_STOP_NEXT_ACTION)
+            raise ActionableError(
+                Check.OWNER.explain(f"session is running: {session_id}"), next_action=RUNNING_STOP_NEXT_ACTION
+            )
         current = self.sessions.get(session_id)
         if current is not None:
             await current.drain_registration()
@@ -76,7 +81,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
                     or released_record.recorded_turn_seq != resolution.recorded_turn_seq
                 ):
                     raise ActionableError(
-                        f"旧世代での解放後に登録が変わったため、結果を保持した: {session_id}",
+                        Check.OWNER.explain(f"旧世代での解放後に登録が変わったため、結果を保持した: {session_id}"),
                         next_action="showで現在の所有者とturnを確かめ、未回収の結果をatk agents waitで受け取る",
                     )
                 resolution = released_record
@@ -106,8 +111,10 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
                     )
                 )
                 raise ActionableError(
-                    f"session {session_id} is recorded by processes still alive outside this agents_server: "
-                    + ",".join(str(process.pid) for process in live),
+                    Check.OWNER.explain(
+                        f"session {session_id} is recorded by processes still alive outside this agents_server: "
+                        + ",".join(str(process.pid) for process in live)
+                    ),
                     next_action=next_action,
                 )
             if stopped_state.status in TERMINAL_STATUSES:
@@ -127,7 +134,9 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
         if session is not None:
             self.interrupt_abandoned_turn(session)
             if session.reply_start_pending or not session.terminal:
-                raise ActionableError(f"session is running: {session_id}", next_action=RUNNING_STOP_NEXT_ACTION)
+                raise ActionableError(
+                    Check.OWNER.explain(f"session is running: {session_id}"), next_action=RUNNING_STOP_NEXT_ACTION
+                )
             resume_state = SessionResumeState.from_session(session)
         else:
             resume_state = stopped_state or self.expired_sessions.get(session_id)
@@ -178,7 +187,9 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             if session is not None:
                 async with session.turn_control_lock:
                     if session.reply_start_pending or not session.terminal or session.turn_seq != resume_state.turn_seq:
-                        raise ActionableError(f"session is running: {session_id}", next_action=RUNNING_STOP_NEXT_ACTION)
+                        raise ActionableError(
+                            Check.OWNER.explain(f"session is running: {session_id}"), next_action=RUNNING_STOP_NEXT_ACTION
+                        )
                     await self._backend(resume_state.engine).release_session(session)
         if session is not None:
             session.result_delivered = not keep_result
@@ -226,7 +237,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             refusal = await run_file_operation(_stop_refusal, session_id, expected_owner, orphaned=orphaned)
             cause = f"原因={refusal or 'unknown'}: {_STOP_REFUSALS[refusal]}"
             raise ActionableError(
-                f"停止を拒否し、現在の記録と結果を保持した: {session_id}: {cause}",
+                Check.OWNER.explain(f"停止を拒否し、現在の記録と結果を保持した: {session_id}: {cause}"),
                 next_action=(
                     "同じ`session_id`を`show(verbose=true)`で再確認する。実行中か結果が未回収なら`atk agents wait`で観測する。"
                     "終了している場合は、`atk agents wait`の案内の記録（`wait-journal/journal.jsonl`）で"

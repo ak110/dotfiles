@@ -8,6 +8,7 @@ from typing import Any
 
 from agent_toolkit._atk import lane_integration_input, lane_records, outcome
 from agent_toolkit._atk.managed_temp import trial_registry
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
 
@@ -16,17 +17,17 @@ def merge_release(
 ) -> dict[str, Any]:
     release = trial_registry.oid(release_head)
     if not target.is_absolute():
-        raise ValueError("統合先worktreeは絶対パスで指定する")
+        raise ValueError(Check.MISTAKE.explain("統合先worktreeは絶対パスで指定する"))
     target = target.resolve()
     branch = lane_records.worktrees(target).get(str(target))
     if not branch:
-        raise ValueError(f"branchをcheckoutした統合先worktreeを指定する: {target}")
+        raise ValueError(Check.MISTAKE.explain(f"branchをcheckoutした統合先worktreeを指定する: {target}"))
     if git_command.run(["cat-file", "-e", f"{release}^{{commit}}"], target, check=False).returncode:
         raise ValueError(f"リリースのcommitが手元に無い: {release}（git fetchで取得してから再実行する）")
     upstream = trial_registry.oid(upstream_head) if upstream_head is not None else None
     accepted = trial_registry.oid(accepted_head) if accepted_head is not None else None
     if accepted is not None and upstream is None:
-        raise ValueError("--accepted-headは--upstream-headと一緒に指定する")
+        raise ValueError(Check.MISTAKE.explain("--accepted-headは--upstream-headと一緒に指定する"))
     with lane_records.target_locked({"common_dir": lane_records.common(target)}, branch):
         if upstream is not None:
             lane_integration_input.assert_quiescent_tree(target, branch)
@@ -35,8 +36,10 @@ def merge_release(
             if not accepted_ahead:
                 if not lane_records.is_ancestor(target, "HEAD", upstream):
                     raise ValueError(
-                        f"統合先を公開済みの上流 {upstream} へ fast-forward できない。上流OIDと未公開の変更を確認する"
-                        "（含めてよい統合を載せたHEADなら--accepted-headにその完全OIDを渡す）"
+                        Check.DATA.explain(
+                            f"統合先を公開済みの上流 {upstream} へ fast-forward できない。上流OIDと未公開の変更を確認する"
+                            "（含めてよい統合を載せたHEADなら--accepted-headにその完全OIDを渡す）"
+                        )
                     )
                 lane_records.git(target, "merge", "--ff-only", upstream)
         if lane_records.is_ancestor(target, release, "HEAD"):

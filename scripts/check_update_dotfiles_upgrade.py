@@ -21,6 +21,8 @@ import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
 
+from check_rejection import Check
+
 if __name__ == "__main__":
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent-toolkit"))
 
@@ -135,7 +137,9 @@ def windows_old_commit(repo: pathlib.Path, event: str, branch: str) -> str:
         releases = _git_value(repo, "rev-list", "--first-parent", published).splitlines()
         old = next((oid for oid in releases if oid in ancestors), None)
         if not old:
-            raise UpgradeCheckError("取り込み済みの公開版がない。origin/masterの履歴を取得し、取り込んで再実行する。")
+            raise UpgradeCheckError(
+                Check.MISTAKE.explain("取り込み済みの公開版がない。origin/masterの履歴を取得し、取り込んで再実行する。")
+            )
     else:
         timestamp = _git_value(repo, "show", "-s", "--format=%ct", current)
         old = _git_value(repo, "rev-list", "--first-parent", "-1", f"--before=@{timestamp}", published)
@@ -160,11 +164,13 @@ def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runn
         return
     if result.returncode == 1:
         raise UpgradeCheckError(
-            f"更新元{old_oid}が更新先{current_oid}の祖先ではない。"
-            "masterのリリースが更新先のbranchへ取り込まれていないと、配布物のバージョンが更新元より下がる。"
-            "リリースの取り込み漏れなら統合先のworktreeで"
-            f"atk lane merge-release --target-worktree <統合先> --release-head {old_oid}を実行し、"
-            "取り込んだcommitで検証を再実行する。意図した更新元なら更新先の祖先を--old-refへ指定する"
+            Check.MISTAKE.explain(
+                f"更新元{old_oid}が更新先{current_oid}の祖先ではない。"
+                "masterのリリースが更新先のbranchへ取り込まれていないと、配布物のバージョンが更新元より下がる。"
+                "リリースの取り込み漏れなら統合先のworktreeで"
+                f"atk lane merge-release --target-worktree <統合先> --release-head {old_oid}を実行し、"
+                "取り込んだcommitで検証を再実行する。意図した更新元なら更新先の祖先を--old-refへ指定する"
+            )
         )
     raise UpgradeCheckError(
         f"更新元と更新先の関係を判定できなかった（終了コード{result.returncode}）: {command!r}: {result.stderr.strip()}。"
@@ -190,8 +196,10 @@ def platform_entrypoint(repo: pathlib.Path, platform_name: str) -> list[str]:
 def verify_updated_oid(actual_oid: str, expected_oid: str) -> None:
     if actual_oid != expected_oid:
         raise UpgradeCheckError(
-            f"更新後HEADが現行HEADと一致しない: expected={expected_oid} actual={actual_oid}。"
-            "成功として扱わず、git pull工程のログと両commit IDを添えてdotfilesの作者へ報告する。"
+            Check.MISTAKE.explain(
+                f"更新後HEADが現行HEADと一致しない: expected={expected_oid} actual={actual_oid}。"
+                "成功として扱わず、git pull工程のログと両commit IDを添えてdotfilesの作者へ報告する。"
+            )
         )
 
 
@@ -230,8 +238,10 @@ def run_upgrade_check(
         and os.environ.get("RUNNER_OS") == "Windows"
     ):
         raise UnsafeWindowsUpgradeEnvironment(
-            "Windowsの更新経路の検証は、HOMEを分けてもWinGetなどのユーザー単位の登録を共有し、実環境を変更し得るため開始しない。"
-            "使い捨てのGitHub-hosted Windows CIの update-dotfiles-upgrade (windows) ジョブで実行してください。"
+            Check.DATA.explain(
+                "Windowsの更新経路の検証は、HOMEを分けてもWinGetなどのユーザー単位の登録を共有し、実環境を変更し得るため開始しない。"
+                "使い捨てのGitHub-hosted Windows CIの update-dotfiles-upgrade (windows) ジョブで実行してください。"
+            )
         )
     # 名前解決は親のmiseのshimを返し得るため、このスクリプトを起動したuv本体を環境変数`UV`から取る。
     # uvは0.6.0以降、起動したすべての子プロセスへ`UV`を渡す（https://docs.astral.sh/uv/reference/environment/ ）。
@@ -248,7 +258,9 @@ def run_upgrade_check(
     )
     if old_oid == current_oid:
         raise UpgradeCheckError(
-            "更新元と更新先が同じcommitのため更新を検証できない。更新先より前のコミットを指定してください。"
+            Check.MISTAKE.explain(
+                "更新元と更新先が同じcommitのため更新を検証できない。更新先より前のコミットを指定してください。"
+            )
         )
     require_ancestor(source_repo, old_oid, current_oid, runner=runner)
     print(f"更新検証を開始する: old={old_oid} current={current_oid}")
@@ -278,7 +290,7 @@ def run_upgrade_check(
         raise
     leaks = restore_and_compare(registry, saved_registry, watch_dirs, profile_before)
     if leaks:
-        raise UpgradeCheckError(leak_message(leaks))
+        raise UpgradeCheckError(Check.DATA.explain(leak_message(leaks)))
 
 
 def script_python_requirement(script: pathlib.Path) -> str:
@@ -289,7 +301,7 @@ def script_python_requirement(script: pathlib.Path) -> str:
     except (OSError, ValueError) as error:
         raise UpgradeCheckError(f"更新スクリプトのPython要件を読めない: {script}。更新を起動しない。") from error
     if not isinstance(requirement, str) or not requirement.strip():
-        raise UpgradeCheckError(f"更新スクリプトのPython要件が無い: {script}。更新を起動しない。")
+        raise UpgradeCheckError(Check.MISTAKE.explain(f"更新スクリプトのPython要件が無い: {script}。更新を起動しない。"))
     return requirement
 
 
@@ -309,12 +321,14 @@ def verify_upgrade_inputs(
         settings = json.loads(config.read_text(encoding="utf-8"))
         registered = json.loads(settings["repositories"])["github.com/ak110/dotfiles"]["path"]
     except (KeyError, OSError, ValueError, TypeError) as error:
-        raise UpgradeCheckError(f"検証用のcheckout登録を確認できない: {config}。更新を起動しない。") from error
+        raise UpgradeCheckError(
+            Check.DATA.explain(f"検証用のcheckout登録を確認できない: {config}。更新を起動しない。")
+        ) from error
     if require_inside(root, "checkout登録", registered) != checkout:
-        raise UpgradeCheckError(f"検証用のcheckoutと登録が一致しない: {config}。更新を起動しない。")
+        raise UpgradeCheckError(Check.DATA.explain(f"検証用のcheckoutと登録が一致しない: {config}。更新を起動しない。"))
     branch = run_command(("git", "symbolic-ref", "HEAD"), cwd=checkout, env=env, runner=runner).stdout.strip()
     if branch != f"refs/heads/{_BRANCH}":
-        raise UpgradeCheckError(f"検証用でないGitのブランチ: {branch}。更新を起動しない。")
+        raise UpgradeCheckError(Check.DATA.explain(f"検証用でないGitのブランチ: {branch}。更新を起動しない。"))
     upstream = run_command(
         ("git", "for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", branch),
         cwd=checkout,
@@ -322,11 +336,13 @@ def verify_upgrade_inputs(
         runner=runner,
     ).stdout.strip()
     if upstream != f"origin refs/heads/{_BRANCH}":
-        raise UpgradeCheckError(f"検証用でないGitの上流ブランチ: {branch} -> {upstream}。更新を起動しない。")
+        raise UpgradeCheckError(
+            Check.DATA.explain(f"検証用でないGitの上流ブランチ: {branch} -> {upstream}。更新を起動しない。")
+        )
     for command in (("remote", "get-url", "--all", "origin"), ("remote", "get-url", "--push", "--all", "origin")):
         urls = run_command(("git", *command), cwd=checkout, env=env, runner=runner).stdout.splitlines()
         if len(urls) != 1 or require_inside(root, "Gitの上流", urls[0]) != bare_repo:
-            raise UpgradeCheckError("Gitの上流が検証用の上流と一致しない。更新を起動しない。")
+            raise UpgradeCheckError(Check.DATA.explain("Gitの上流が検証用の上流と一致しない。更新を起動しない。"))
     uv_name = "uv.exe" if platform_name == "windows" else "uv"
     uv = require_inside(root, "uv", pathlib.Path(env["UV_TOOL_BIN_DIR"]) / uv_name)
     env["UV_MANAGED_PYTHON"] = "1"

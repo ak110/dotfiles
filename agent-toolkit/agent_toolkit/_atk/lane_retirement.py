@@ -3,6 +3,7 @@ import typing
 
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
 lazy from agent_toolkit._atk.managed_temp import trial_registry
 
@@ -13,11 +14,11 @@ def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
     最終化で記録した先端、祖先、内容の完全一致のどれかで認める。  pyfltr: allow-comment
     """
     if _lane_records.common(repo) != record["common_dir"]:
-        raise ValueError("repoのGit共通ディレクトリが所有記録と異なる")
+        raise ValueError(Check.DATA.explain("repoのGit共通ディレクトリが所有記録と異なる"))
     branch = f"refs/heads/{record['branch']}"
     base = f"refs/heads/{record['base_branch']}"
     if branch == base:
-        raise ValueError("統合先branchは回収しない")
+        raise ValueError(Check.DATA.explain("統合先branchは回収しない"))
     head = _lane_records.git(repo, "rev-parse", "--verify", branch)
     base_head = _lane_records.git(repo, "rev-parse", "--verify", base)
     integration = record.get("integration")
@@ -33,7 +34,7 @@ def prove_heads(repo: pathlib.Path, head: str, base_head: str) -> dict[str, str]
     lane_tree = _lane_records.git(repo, "rev-parse", f"{head}^{{tree}}")
     base_tree = _lane_records.git(repo, "rev-parse", f"{base_head}^{{tree}}")
     if lane_tree != base_tree:
-        raise ValueError("統合先へ含まれない変更があるか、完全な内容一致を確認できないため回収しない")
+        raise ValueError(Check.DATA.explain("統合先へ含まれない変更があるか、完全な内容一致を確認できないため回収しない"))
     return {"head": head, "base_head": base_head, "basis": "identical-tree"}
 
 

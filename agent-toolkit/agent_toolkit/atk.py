@@ -12,6 +12,7 @@ from typing import Any
 
 from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 from agent_toolkit._common import storage_locations
+from agent_toolkit._common.rejection import Check
 
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
@@ -466,7 +467,7 @@ def _main(
         _wi_cli.validate_args(args)
     command = _COMMANDS.get(args.command)
     if command is None:
-        parser.error(f"未知のトップレベルコマンド: {args.command}")
+        parser.error(Check.MISTAKE.explain(f"未知のトップレベルコマンド: {args.command}"))
     if args.command in _SETTINGS_READERS:
         resident = args.command == "serve" or getattr(args, "wi_subcommand", None) == "process-loop"
         _config_local_migration.migrate(suppress_repeats=resident)

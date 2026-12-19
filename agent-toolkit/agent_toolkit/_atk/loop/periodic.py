@@ -18,6 +18,7 @@ from agent_toolkit._atk.loop import state_file
 from agent_toolkit._atk.loop.supervisor_records import DELIVERY_DEADLINE_SECONDS
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.rejection import Check
 
 FILE = "periodic.json"
 INTERVAL_SECONDS = 1800.0
@@ -193,15 +194,15 @@ def record(
     他の会話からは記録を変えずに失敗する。
     """
     if state_file.current(directory, session_id) is None:
-        raise ValueError("定期の仕事の記録は現在のオーケストレーターの会話から行う")
+        raise ValueError(Check.OWNER.explain("定期の仕事の記録は現在のオーケストレーターの会話から行う"))
     unknown = [key for key in keys if key not in KEYS]
     if unknown or not keys:
-        raise ValueError(f"定期の仕事の名前は{'・'.join(KEYS)}のどれかを指定する")
+        raise ValueError(Check.MISTAKE.explain(f"定期の仕事の名前は{'・'.join(KEYS)}のどれかを指定する"))
     if wi is not None:
         if "efficiency" not in keys:
-            raise ValueError("--wiはefficiencyの記録と一緒に指定する")
+            raise ValueError(Check.MISTAKE.explain("--wiはefficiencyの記録と一緒に指定する"))
         if not wi or "/" in wi or "\\" in wi:
-            raise ValueError("--wiにはWIのファイル名を指定する")
+            raise ValueError(Check.MISTAKE.explain("--wiにはWIのファイル名を指定する"))
     stamp = time.time() if at is None else at
     entries: dict[str, dict[str, Any]] = {key: {"at": stamp, "session_id": session_id} for key in keys}
     if wi is not None:

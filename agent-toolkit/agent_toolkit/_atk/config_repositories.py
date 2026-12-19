@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 import pydantic
 
 from agent_toolkit._common import runtime_environment, storage_locations
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
 from agent_toolkit._git import remote
 
@@ -52,26 +53,30 @@ def branch_slug(branch: str) -> str:
 def _validate_branches(key: str, attributes: RepositoryAttributes) -> dict[str, Any]:
     if not attributes.branches:
         if attributes.default_branch or attributes.merge_from:
-            raise ValueError(f"{key}のdefault_branchとmerge_fromはbranchesを登録した場合だけ指定できる")
+            raise ValueError(Check.MISTAKE.explain(f"{key}のdefault_branchとmerge_fromはbranchesを登録した場合だけ指定できる"))
         return {}
     names = attributes.branches
     if len(set(names)) != len(names):
-        raise ValueError(f"{key}のbranchesに重複がある")
+        raise ValueError(Check.MISTAKE.explain(f"{key}のbranchesに重複がある"))
     invalid = [name for name in names if not name or name.startswith("-") or any(c.isspace() or c in ",=" for c in name)]
     if invalid:
-        raise ValueError(f"{key}のbranchesに使えない名前がある: {', '.join(map(repr, invalid))}")
+        raise ValueError(Check.MISTAKE.explain(f"{key}のbranchesに使えない名前がある: {', '.join(map(repr, invalid))}"))
     if not attributes.default_branch:
         raise ValueError(
-            f"{key}はbranchesを登録する場合にdefault_branchが必要。--default-branchで系統を省略したWIの宛先にする系統を指定する"
+            Check.MISTAKE.explain(
+                f"{key}はbranchesを登録する場合にdefault_branchが必要。--default-branchで系統を省略したWIの宛先にする系統を指定する"
+            )
         )
     unknown = sorted({attributes.default_branch, *attributes.merge_from, *attributes.merge_from.values()} - set(names))
     if unknown:
         raise ValueError(
-            f"{key}のdefault_branchとmerge_fromはbranchesの名前だけを指定できる: {', '.join(unknown)}"
-            f"（登録した系統: {', '.join(names)}）"
+            Check.MISTAKE.explain(
+                f"{key}のdefault_branchとmerge_fromはbranchesの名前だけを指定できる: {', '.join(unknown)}"
+                f"（登録した系統: {', '.join(names)}）"
+            )
         )
     if any(target == source for target, source in attributes.merge_from.items()):
-        raise ValueError(f"{key}のmerge_fromに同じ系統どうしの対応がある")
+        raise ValueError(Check.MISTAKE.explain(f"{key}のmerge_fromに同じ系統どうしの対応がある"))
     result: dict[str, Any] = {"branches": list(names), "default_branch": attributes.default_branch}
     if attributes.merge_from:
         result["merge_from"] = dict(attributes.merge_from)
@@ -81,7 +86,7 @@ def _validate_branches(key: str, attributes: RepositoryAttributes) -> dict[str, 
 def normalize_path(value: str) -> str:
     """未指定の空文字を保ち、パスをcwd起点の絶対パスへ揃える。"""
     if any(char in value for char in ("\n", "\r", "\0")):
-        raise ValueError("パスには改行とNULを含められない")
+        raise ValueError(Check.MISTAKE.explain("パスには改行とNULを含められない"))
     if not value:
         return ""
     caller = runtime_environment.current()
@@ -117,7 +122,7 @@ def git_storage(path: pathlib.Path, *, git_options: Sequence[str] = ()) -> GitSt
         return None
     lines = result.stdout.splitlines()
     if len(lines) != 2:
-        raise ValueError(f"Git実体を解決できない: {path}")
+        raise ValueError(Check.MISTAKE.explain(f"Git実体を解決できない: {path}"))
     worktree, common_dir = (pathlib.Path(line).resolve() for line in lines)
     origin_result = git.run(["--git-dir", str(common_dir), "remote", "get-url", "origin"], capture_output=True, text=True)
     origin = origin_result.stdout.strip() if origin_result.returncode == 0 else None
@@ -153,7 +158,7 @@ def local_bare_repository(origin: str) -> pathlib.Path | None:
 
 def identifier(value: str) -> tuple[str, str | None]:
     if not value.strip():
-        raise ValueError("repository識別子または実在するGit作業ツリーを指定する")
+        raise ValueError(Check.MISTAKE.explain("repository識別子または実在するGit作業ツリーを指定する"))
     path = pathlib.Path(value).expanduser()
     if path.exists() or path.is_absolute() or value.startswith((".", "~")):
         normalized = normalize_path(value)
@@ -161,10 +166,10 @@ def identifier(value: str) -> tuple[str, str | None]:
             return normalized, None
         location = locate(pathlib.Path(normalized))
         if location is None:
-            raise ValueError(f"Git作業ツリーを解決できない: {value}")
+            raise ValueError(Check.MISTAKE.explain(f"Git作業ツリーを解決できない: {value}"))
         return location.repo_id, str(location.worktree)
     if any(char.isspace() for char in value):
-        raise ValueError("repository識別子には空白を含められない")
+        raise ValueError(Check.MISTAKE.explain("repository識別子には空白を含められない"))
     return remote.normalize_remote_url(value), None
 
 
@@ -204,7 +209,7 @@ def is_shared_id(repo_id: str) -> bool:
 
 def shared_short_name_path(settings_path: pathlib.Path, repo_id: str) -> pathlib.Path:
     if not is_shared_id(repo_id):
-        raise ValueError(f"共有するリポジトリの識別子ではない: {repo_id}")
+        raise ValueError(Check.MISTAKE.explain(f"共有するリポジトリの識別子ではない: {repo_id}"))
     name = hashlib.sha256(repo_id.encode("utf-8")).hexdigest()
     return settings_path.with_name("atk-repository-short-names") / f"{name}.json"
 
@@ -212,12 +217,12 @@ def shared_short_name_path(settings_path: pathlib.Path, repo_id: str) -> pathlib
 def read_short_name(path: pathlib.Path) -> dict[str, str]:
     try:
         if path.parent.is_symlink() or path.is_symlink():
-            raise ValueError("シンボリックリンクは使えません")
+            raise ValueError(Check.DATA.explain("シンボリックリンクは使えません"))
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or (
             data and (set(data) != {"name"} or not isinstance(data["name"], str) or not data["name"].strip())
         ):
-            raise ValueError("空でない短縮名をnameに指定する")
+            raise ValueError(Check.MISTAKE.explain("空でない短縮名をnameに指定する"))
         return data
     except FileNotFoundError:
         return {}
@@ -228,10 +233,10 @@ def read_short_name(path: pathlib.Path) -> dict[str, str]:
 def _load_object(value: str) -> dict[str, Any]:
     try:
         data = json.loads(value)
-    except json.JSONDecodeError as error:
-        raise ValueError("repositoriesはrepository識別子をキーとするJSON objectで指定する") from error
+    except ValueError as error:
+        raise ValueError(Check.MISTAKE.explain("repositoriesはrepository識別子をキーとするJSON objectで指定する")) from error
     if not isinstance(data, dict):
-        raise ValueError("repositoriesはJSON objectで指定する")
+        raise ValueError(Check.MISTAKE.explain("repositoriesはJSON objectで指定する"))
     return data
 
 
@@ -240,9 +245,9 @@ def parse_shared(value: str) -> dict[str, dict[str, Any]]:
     repositories: dict[str, dict[str, Any]] = {}
     for key, raw in _load_object(value).items():
         if not is_shared_id(key):
-            raise ValueError(f"共有する登録は正規化したリモートURLで指定する: {key}")
+            raise ValueError(Check.MISTAKE.explain(f"共有する登録は正規化したリモートURLで指定する: {key}"))
         if not isinstance(raw, dict) or "path" in raw:
-            raise ValueError(f"共有する登録{key}にはpathを含めない")
+            raise ValueError(Check.MISTAKE.explain(f"共有する登録{key}にはpathを含めない"))
         item = _parse_item(key, raw, None, check_paths=False, require_path=False)
         if "process_loop" not in raw:
             item.pop("process_loop")
@@ -274,14 +279,14 @@ def parse_local_entry(key: str, raw: Any) -> tuple[str, dict[str, Any]]:
         item = dict(raw)
         if "path" in item:
             if not isinstance(item["path"], str) or not item["path"]:
-                raise ValueError(f"{key}のpathは空でない文字列で指定する")
+                raise ValueError(Check.MISTAKE.explain(f"{key}のpathは空でない文字列で指定する"))
             item["path"] = normalize_path(item["path"])
         if "process_loop" in item and not isinstance(item["process_loop"], bool):
-            raise ValueError(f"{key}のprocess_loopは真偽値で指定する")
+            raise ValueError(Check.MISTAKE.explain(f"{key}のprocess_loopは真偽値で指定する"))
         if "overrides" in item:
             overrides = item["overrides"]
             if not isinstance(overrides, dict) or not overrides.keys() <= set(SHARED_ATTRIBUTES):
-                raise ValueError(f"{key}の端末側の上書き属性が不正")
+                raise ValueError(Check.MISTAKE.explain(f"{key}の端末側の上書き属性が不正"))
             item["overrides"] = shared_attributes(
                 _parse_item(key, {"edit": "deny", **overrides}, None, check_paths=False, require_path=False)
             )
@@ -303,7 +308,7 @@ def parse_local(value: str) -> dict[str, dict[str, Any]]:
     for key, raw in local_entries(value).items():
         repo_id, item = parse_local_entry(key, raw)
         if repo_id in repositories:
-            raise ValueError(f"同じrepositoryの登録が重複している: {repo_id}")
+            raise ValueError(Check.MISTAKE.explain(f"同じrepositoryの登録が重複している: {repo_id}"))
         repositories[repo_id] = item
     return repositories
 
@@ -350,7 +355,7 @@ def parse(value: str, *, check_paths: bool = True) -> dict[str, dict[str, Any]]:
     for key, raw in _load_object(value).items():
         repo_id, local = identifier(key)
         if repo_id in repositories:
-            raise ValueError(f"同じrepositoryの登録が重複している: {repo_id}")
+            raise ValueError(Check.MISTAKE.explain(f"同じrepositoryの登録が重複している: {repo_id}"))
         repositories[repo_id] = _parse_item(
             key, raw, local, check_paths=check_paths, require_path=not is_shared_id(repo_id), repo_id=repo_id
         )
@@ -370,11 +375,11 @@ def _parse_item(
     try:
         attributes = RepositoryAttributes.model_validate(raw)
     except pydantic.ValidationError as error:
-        raise ValueError(f"{key}のrepository属性が不正: {error}") from error
+        raise ValueError(Check.MISTAKE.explain(f"{key}のrepository属性が不正: {error}")) from error
     enabled = attributes.process_loop
     platforms = attributes.platforms
     if len(set(platforms)) != len(platforms):
-        raise ValueError(f"{key}のplatformsに重複がある")
+        raise ValueError(Check.MISTAKE.explain(f"{key}のplatformsに重複がある"))
     path = attributes.path if "path" in attributes.model_fields_set else local
     item: dict[str, Any] = {
         "edit": attributes.edit,
@@ -389,14 +394,14 @@ def _parse_item(
     authors = attributes.github_issue_trusted_authors
     if authors is not None:
         if any(re.fullmatch(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", author) is None for author in authors):
-            raise ValueError(f"{key}のgithub_issue_trusted_authorsにはGitHubのアカウント名を指定する")
+            raise ValueError(Check.MISTAKE.explain(f"{key}のgithub_issue_trusted_authorsにはGitHubのアカウント名を指定する"))
         item["github_issue_trusted_authors"] = list(dict.fromkeys(author.lower() for author in authors))
     if path is not None:
         item["path"] = normalize_path(path)
     if enabled and require_path and not item.get("path"):
-        raise ValueError(f"{key}のprocess-loop対象にはpathが必要")
+        raise ValueError(Check.MISTAKE.explain(f"{key}のprocess-loop対象にはpathが必要"))
     if enabled and check_paths:
         location = locate(pathlib.Path(item["path"])) if "path" in item else None
         if location is None or location.repo_id != repo_id:
-            raise ValueError(f"{key}のprocess-loop対象には同じrepositoryの実在するworktreeのpathが必要")
+            raise ValueError(Check.MISTAKE.explain(f"{key}のprocess-loop対象には同じrepositoryの実在するworktreeのpathが必要"))
     return item

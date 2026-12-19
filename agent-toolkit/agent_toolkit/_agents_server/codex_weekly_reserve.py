@@ -7,6 +7,7 @@ from agent_toolkit._atk import codex_connection, config_resolution, launch_refre
 from agent_toolkit._atk.usage_limit_policy import should_wait
 from agent_toolkit._common import codex_models, codex_reserve, connection_limit, usage_settings
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import usage_control
 
 NEXT_ACTION = (
@@ -133,6 +134,6 @@ async def check_reply(*, subscription: bool) -> None:
     reserve = await current()
     if reserve is not None and reserve.reached:
         raise ActionableError(
-            reserve.describe() + "。新しいturnを開始していない（実行中のturnは止めない）",
+            Check.AUTHORITY.explain(reserve.describe() + "。新しいturnを開始していない（実行中のturnは止めない）"),
             next_action=NEXT_ACTION,
         )

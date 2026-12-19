@@ -15,6 +15,7 @@ import stat
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import delegated_session, private_directory
+from agent_toolkit._common.rejection import Check
 
 SESSION_TEMP_PREFIX = "session"
 """会話ごとに再利用するセッションのmanaged-tempの接頭辞。
@@ -88,7 +89,7 @@ def resolve_session_temp(session_id: str) -> pathlib.Path:
         raise ManagedTempError(f"セッションのmanaged-tempを作成できない: {path}: {error}") from error
     if not _usable_directory(path):
         raise ManagedTempError(
-            f"セッションのmanaged-tempが自分所有の通常ディレクトリではない: {path}",
+            Check.OWNER.explain(f"セッションのmanaged-tempが自分所有の通常ディレクトリではない: {path}"),
             next_action=ManagedTempError.PERMISSION_NEXT_ACTION,
         )
     return path

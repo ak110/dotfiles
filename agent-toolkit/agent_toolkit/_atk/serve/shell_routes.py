@@ -21,6 +21,7 @@ from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.serve.remote import read_failure_payload, read_failure_status
 from agent_toolkit._atk.wi import web_input as wi_web_input
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.session_record_paths import codex_record_roots
 
 # base_pathが安全な形式に一致するかを確認するパターン。先頭スラッシュ必須、英数字と`._~/-`のみ許可し、
@@ -47,12 +48,17 @@ def safe_base_path(raw: str) -> str:
     return candidate
 
 
+def _reason_without_cli_guidance(error: wi_web_input.WebInputError) -> str:
+    reason, separator, guidance = error.reason.rpartition("\n")
+    return reason if separator and guidance in Check else error.reason
+
+
 def register_error_handlers(app: quart.Quart) -> None:
 
     @app.errorhandler(wi_web_input.MissingTargetRepoError)
     async def missing_target_repo(error: wi_web_input.MissingTargetRepoError) -> tuple[quart.Response, int]:
         return quart.jsonify(
-            error=str(error),
+            error=_reason_without_cli_guidance(error),
             next_action="対象リポジトリを選ぶか、本文先頭のfrontmatterにtarget_repoを指定する",
             code="missing_target_repo",
         ), 400
@@ -60,7 +66,7 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(wi_web_input.WebInputError)
     async def input_error(error: wi_web_input.WebInputError) -> tuple[quart.Response, int]:
 
-        return quart.jsonify(error=str(error), next_action=error.next_action), 400
+        return quart.jsonify(error=_reason_without_cli_guidance(error), next_action=error.next_action), 400
 
     @app.errorhandler(_wi_operations.WebApiInputError)
     async def web_api_input_error(error: _wi_operations.WebApiInputError) -> tuple[quart.Response, int]:

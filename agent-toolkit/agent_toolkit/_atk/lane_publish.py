@@ -19,6 +19,7 @@ from agent_toolkit import wait_ci
 from agent_toolkit._atk import lane_cleanup, lane_publication, lane_records
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.outcome import report_failure, report_warning
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 
@@ -56,7 +57,9 @@ class _Publication:
                 # 照合を通る前は何も送っていないため、直した基点と候補へ差し替える。  pyfltr: allow-comment
                 self.state.update(target)
             elif {key: self.state.get(key) for key in target} != target:
-                raise ValueError(f"記録{self.path}は別の公開を示す。別の候補の公開には新しい記録先を指定する")
+                raise ValueError(
+                    Check.AUTHORITY.explain(f"記録{self.path}は別の公開を示す。別の候補の公開には新しい記録先を指定する")
+                )
         else:
             self.state = {**target, "wis": None, "pushed": False, "lanes": {}, "ci_exit": None}
         for record in args.lane_record:

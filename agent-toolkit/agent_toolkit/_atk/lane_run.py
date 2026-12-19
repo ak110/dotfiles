@@ -28,6 +28,7 @@ from agent_toolkit._atk import lane_integration_input, lane_integration_steps, l
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._common import atomic_file, delegated_session, file_lock, host_homes, mcp_environment, state_paths
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
+from agent_toolkit._common.rejection import Check
 
 _MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi" / "references" / "lane-run"
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
@@ -120,7 +121,7 @@ def _exclusive(directory: pathlib.Path) -> Generator[int]:
         try:
             file_lock.acquire_lock(stream, blocking=False)
         except OSError as error:
-            raise _Refused("同じ登録で実行中") from error
+            raise _Refused(Check.OWNER.explain("同じ登録で実行中")) from error
         try:
             yield stream.fileno()
         finally:
@@ -240,7 +241,7 @@ class _Run:
         integrating = self.steps and self.steps[-1]["step"] == "integrate"
         # 外した項目が残るレーンも、報告まで終えた後は担当が続ける。  pyfltr: allow-comment
         if reported or (allocated["integrated"] and not integrating):
-            raise _Refused("統合済み" + (f"。報告は{outcome['report']}" if outcome else ""))
+            raise _Refused(Check.MISTAKE.explain("統合済み" + (f"。報告は{outcome['report']}" if outcome else "")))
         self.wis = allocated["lane_wis"]
         merging = []
         for wi in self.wis:
@@ -250,27 +251,27 @@ class _Run:
             if frontmatter.has_merge_branch(parsed[0]):
                 merging.append(wi)
         if merging and len(merging) < len(self.wis):
-            raise _Refused(f"merge_branchを持つ項目と持たない項目が混ざる: {', '.join(merging)}")
+            raise _Refused(Check.MISTAKE.explain(f"merge_branchを持つ項目と持たない項目が混ざる: {', '.join(merging)}"))
         if merging:
             self.check_merge_startable()
         elif len(self.wis) != 1:
-            raise _Refused(f"割当の作業項目が1件でない（{len(self.wis)}件）")
+            raise _Refused(Check.MISTAKE.explain(f"割当の作業項目が1件でない（{len(self.wis)}件）"))
         elif self.data["model"] is None:
-            raise _Refused("通常AWIには--modelが要る")
+            raise _Refused(Check.MISTAKE.explain("通常AWIには--modelが要る"))
         else:
             self.data["wi"] = self.wis[0]
         if not self.resumed and self.git("status", "--porcelain"):
-            raise _Refused("このコマンドの記録がないのに、作業ツリーに未commitの変更がある")
+            raise _Refused(Check.DATA.explain("このコマンドの記録がないのに、作業ツリーに未commitの変更がある"))
 
     def check_merge_startable(self) -> None:
         if self.data["model"] is not None:
-            raise _Refused("マージ用AWIはモデルを起動しないため、--modelを受け付けない")
+            raise _Refused(Check.MISTAKE.explain("マージ用AWIはモデルを起動しないため、--modelを受け付けない"))
         if self.completed("select") is None:
             self.data["merge"] = {"included": [], "excluded": []}
             return
         included, excluded = ({item["wi"] for item in self.data["merge"][key]} for key in ("included", "excluded"))
         if not included <= set(self.wis) <= included | excluded:
-            raise _Refused("取り込む項目を選んだ後に、割当が変わった")
+            raise _Refused(Check.OWNER.explain("取り込む項目を選んだ後に、割当が変わった"))
 
     def wi_text(self) -> str:
         return lane_integration_steps.local_wi_text(self.wi)
@@ -326,8 +327,8 @@ class _Run:
         if (reason := self.blocked_reason(self.launched or self.override is not None)) is None:
             return
         if not self.launched:
-            raise _Refused(f"Claudeの利用枠の保護が起動を止めている: {reason}")
-        raise _Blocked(name, "environment", f"Claudeの利用枠の保護が起動を止めた: {reason}")
+            raise _Refused(Check.AUTHORITY.explain(f"Claudeの利用枠の保護が起動を止めている: {reason}"))
+        raise _Blocked(name, "environment", Check.AUTHORITY.explain(f"Claudeの利用枠の保護が起動を止めた: {reason}"))
 
     def claude(
         self,
@@ -443,9 +444,11 @@ class _Run:
         argv = settings.get("verification", [])
         retry_code = settings.get("verification-retry-exit-code")
         if retry_code is not None and (type(retry_code) is not int or not 1 <= retry_code <= 125):
-            raise ValueError("verification-retry-exit-codeは1〜125の整数で指定する")
+            raise ValueError(Check.MISTAKE.explain("verification-retry-exit-codeは1〜125の整数で指定する"))
         if not isinstance(argv, list) or not all(isinstance(value, str) and value for value in argv):
-            raise ValueError("[tool.agent-toolkit.lane-run]のverificationは空でない文字列のargv配列で指定する")
+            raise ValueError(
+                Check.MISTAKE.explain("[tool.agent-toolkit.lane-run]のverificationは空でない文字列のargv配列で指定する")
+            )
         command = [self.target.removeprefix("refs/heads/") if value == "{target_branch}" else value for value in argv]
         return _Verification([*command, self.git("merge-base", self.target, "HEAD")] if command else [], retry_code)
 
@@ -537,7 +540,7 @@ class _Run:
             written = self.verified(self.completed("fix", index) or self.write("fix", fixer, written["session_id"], request))
             verdict = self.completed("check", index) or self.judge("check", written, before, review["session_id"])
         if not _passed(verdict):
-            raise _Blocked(verdict["step"], "other", f"直した後も修正要が残った:\n{_text(verdict)}")
+            raise _Blocked(verdict["step"], "other", Check.MISTAKE.explain(f"直した後も修正要が残った:\n{_text(verdict)}"))
         return written, verdict
 
     def implementation_note(self, verdict: dict[str, typing.Any]) -> str:
@@ -623,7 +626,11 @@ class _Run:
         selection: lane_run_merge.Selection = self.data["merge"]
         if self.completed("select") is None:
             if not self.verification().argv:
-                raise _Blocked("select", "other", "pyproject.tomlの[tool.agent-toolkit.lane-run]にverificationの定めがない")
+                raise _Blocked(
+                    "select",
+                    "other",
+                    Check.MISTAKE.explain("pyproject.tomlの[tool.agent-toolkit.lane-run]にverificationの定めがない"),
+                )
             with self.command_step("select"):
                 repo = pathlib.Path(self.registration["repo"])
                 selection = self.data["merge"] = lane_run_merge.select(
@@ -633,11 +640,15 @@ class _Run:
                     lambda wi, head: self.atk(repo, "wi", "verify-merge", wi, "--head", head),
                 )
                 if not selection["included"]:
-                    raise _Blocked("select", "other", "取り込める項目がない。" + lane_run_merge.excluded_text(selection))
+                    raise _Blocked(
+                        "select",
+                        "other",
+                        Check.MISTAKE.explain("取り込める項目がない。" + lane_run_merge.excluded_text(selection)),
+                    )
         if self.completed("merge") is None or not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
             with self.command_step("merge"):
                 if changes := self.git("status", "--porcelain"):
-                    raise _Blocked("merge", "other", f"未commitの変更が残っている:\n{changes}")
+                    raise _Blocked("merge", "other", Check.DATA.explain(f"未commitの変更が残っている:\n{changes}"))
                 self.merge("merge", self.target, "統合先")
                 for item in selection["included"]:
                     self.merge("merge", item["head"], f"{item['wi']}（{item['branch']}）")
@@ -661,11 +672,11 @@ class _Run:
                 self.atk(target, *command, "--reviewed-head", state["input"]["reviewed_head"], "--run-verification")
                 continue
             if changes := self.git("status", "--porcelain"):
-                raise _Blocked("integrate", "other", f"未commitの変更が残っている:\n{changes}")
+                raise _Blocked("integrate", "other", Check.DATA.explain(f"未commitの変更が残っている:\n{changes}"))
             if self.git("rev-list", "--first-parent", "--no-merges", f"{approved}..HEAD") or not lane_records.is_ancestor(
                 self.worktree, approved, "HEAD"
             ):
-                raise _Blocked("integrate", "other", f"合格したHEAD（{approved}）の後に変更がある")
+                raise _Blocked("integrate", "other", Check.MISTAKE.explain(f"合格したHEAD（{approved}）の後に変更がある"))
             if not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
                 self.merge("integrate", self.target, "統合先")
             head = self.git("rev-parse", "HEAD")

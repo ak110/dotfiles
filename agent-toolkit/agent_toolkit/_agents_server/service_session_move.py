@@ -14,6 +14,7 @@ from agent_toolkit._agents_server.service_move_pacing import UnsentMoveFailure, 
 from agent_toolkit._agents_server.service_move_source import MoveSource
 from agent_toolkit._common import agents_generation_index, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
@@ -76,8 +77,10 @@ class ServiceSessionMove:
     @staticmethod
     def _unresolved_move() -> ActionableError:
         return ActionableError(
-            "移譲先の所有を確定できないため、旧decoderとqueryを再開しません。"
-            "移譲結果、登録簿の所有世代とturn、生I/Oの所有を照合中です",
+            Check.OWNER.explain(
+                "移譲先の所有を確定できないため、旧decoderとqueryを再開しません。"
+                "移譲結果、登録簿の所有世代とturn、生I/Oの所有を照合中です"
+            ),
             next_action="showと既存登録簿・物理記録で現在の所有を確認して再開する",
         )
 
@@ -186,7 +189,9 @@ class ServiceSessionMove:
                         expected_owner=client.resource.runtime.owner,
                         new_owner=current.get("server_instance", current["generation"]),
                     ):
-                        raise ActionableError("生I/Oの所有が既に変更された", next_action="showで現在の所有を確認する")
+                        raise ActionableError(
+                            Check.OWNER.explain("生I/Oの所有が既に変更された"), next_action="showで現在の所有を確認する"
+                        )
                     accepted = await service_rpc.request(current, "accept", packet)
                     if not accepted.get("owned"):
                         raise RuntimeError("移譲先が制御所有を確定しませんでした")
@@ -372,7 +377,7 @@ class ServiceSessionMove:
             or not source.session.terminal
             or not self._ended_turn(source.session)
         ):
-            raise PermissionError("登録簿の所有世代と終了したturnを確認できません")
+            raise PermissionError(Check.OWNER.explain("登録簿の所有世代と終了したturnを確認できません"))
 
     async def _restore_source(self, manager: Any, source: MoveSource) -> None:
         identifier = source.session.session_id
@@ -406,11 +411,11 @@ class ServiceSessionMove:
             raise ValueError("移譲の識別子が不正です")
         received = self._received.get(session.session_id)
         if self._conversation(session.session_id) is not None and (received is None or received[0] != transfer):
-            raise ValueError("移譲先が既に同じsessionを所有しています")
+            raise ValueError(Check.OWNER.explain("移譲先が既に同じsessionを所有しています"))
         incoming = self._incoming.get(session.session_id)
         lock = self._locks.get(session.session_id)
         if incoming is not None and incoming["transfer_id"] != transfer and lock is not None and lock.locked():
-            raise ValueError("先行する所有移譲が処理中です")
+            raise ValueError(Check.OWNER.explain("先行する所有移譲が処理中です"))
         self._incoming[session.session_id] = packet
         return {"prepared": True, "session_id": session.session_id}
 
@@ -440,7 +445,7 @@ class ServiceSessionMove:
         if received is not None and received[0] == transfer:
             return {"owned": True}
         if self._incoming.get(identifier) != packet:
-            raise ValueError("移譲の受入予約がありません")
+            raise ValueError(Check.OWNER.explain("移譲の受入予約がありません"))
         async with self.gate.admit(new_turn=True, session_id=identifier):
             return await self._accept(packet)
 
@@ -453,7 +458,7 @@ class ServiceSessionMove:
                 identifier = session.session_id
                 async with self._locks.setdefault(identifier, asyncio.Lock()):
                     if self._incoming.get(identifier) != packet:
-                        raise ValueError("移譲の受入予約は解除されています")
+                        raise ValueError(Check.OWNER.explain("移譲の受入予約は解除されています"))
                     if identifier in manager.sessions:
                         return {"owned": True}
                     owner = session_registry.owner_process()

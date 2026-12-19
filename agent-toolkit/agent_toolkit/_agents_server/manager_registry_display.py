@@ -22,6 +22,7 @@ from agent_toolkit._agents_server.state import (
 )
 from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 
 class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
@@ -192,8 +193,10 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
                 if diagnosis is not None:
                     return await self._owner_lost_show_response(diagnosis, verbose=verbose)
                 raise ActionableError(
-                    f"session {session_id} belongs to another writer's agents_server process and is still running; "
-                    + manager_registry_restore.ownership_detail(resolution),
+                    Check.OWNER.explain(
+                        f"session {session_id} belongs to another writer's agents_server process and is still running; "
+                        + manager_registry_restore.ownership_detail(resolution)
+                    ),
                     next_action="そのsessionを起動したroot sessionで`atk agents wait`を実行して結果を受領する。"
                     + manager_registry_restore.OWNER_ELSEWHERE_NEXT_ACTION,
                 )

@@ -40,6 +40,7 @@ import sys
 import tomllib
 
 import check_script_imports
+from check_rejection import Check
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -568,6 +569,8 @@ def main() -> int:
     problems = _check_stdlib_entry_points() + _check_eager_load() + _check_lazy_files_have_entry()
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
+    if problems:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if problems else 0
 
 

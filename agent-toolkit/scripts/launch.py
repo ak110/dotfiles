@@ -67,6 +67,7 @@ lazy from agent_toolkit._common import (  # noqa: E402
     next_action,
     plugin_environment,
 )
+lazy from agent_toolkit._common.rejection import Check  # noqa: E402
 
 _AGENTS_SERVER_TARGET = Path("agent_toolkit") / "agents_server_mcp.py"
 _AGENTS_SERVICE_TARGET = Path("agent_toolkit") / "_agents_server" / "service.py"
@@ -98,7 +99,7 @@ def main() -> int:
     if not target.is_relative_to(root) or not target.is_file():
         parser.error(
             next_action.with_next_action(
-                "targetは指定された配布root内の実在するスクリプトである必要がある",
+                Check.DATA.explain("targetは指定された配布root内の実在するスクリプトである必要がある"),
                 "配布root内のスクリプトのパスをtargetへ指定して再実行してください。",
             )
         )
@@ -187,7 +188,7 @@ def main() -> int:
                 return _run_hook(arguments, environment, pass_fds=pass_fds, selected=selected)
             if options.agents_service:
                 if target != root / _AGENTS_SERVICE_TARGET:
-                    parser.error("--agents-serviceは管理サービスの内部起動だけに使用する")
+                    parser.error(Check.AUTHORITY.explain("--agents-serviceは管理サービスの内部起動だけに使用する"))
                 from agent_toolkit._agents_server import plugin_root
 
                 stable = plugin_root.SERVER_PLUGIN_ROOT

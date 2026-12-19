@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# 同期転送側は軽量に保ち、asyncio・worker・Win32は使う分岐だけで読み込む。
 import contextlib
 import dataclasses
 import hashlib
@@ -17,6 +16,9 @@ from multiprocessing import connection
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._common import delegated_session, runtime_environment, service_alive, service_distribution
+
+# 同期転送側は軽量に保ち、asyncio・worker・Win32は使う分岐だけで読み込む。
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
 
 if TYPE_CHECKING:
@@ -231,7 +233,7 @@ def authenticate(peer: connection.Connection, *, server: bool, expected_process:
     with socket.socket(fileno=os.dup(peer.fileno())) as stream:
         pid, uid, _gid = struct.unpack("3i", stream.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
     if uid != os.geteuid():
-        raise PermissionError("管理サービスの接続先が同じOSアカウントではありません")
+        raise PermissionError(Check.OWNER.explain("管理サービスの接続先が同じOSアカウントではありません"))
     if expected_process is not None and process_identity(pid) != expected_process:
         raise ProcessIdentityMismatch("管理サービスの接続先プロセスが発見記録と一致しません")
     return pid

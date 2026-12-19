@@ -18,6 +18,7 @@ import subprocess
 import sys
 
 import pytest
+from agent_toolkit._common.rejection import Check
 
 from pytools._internal.common import format_cli_error
 
@@ -58,7 +59,7 @@ def main(argv: collections.abc.Sequence[str] | None = None) -> int:
     try:
         shims_value = json.loads(doctor.stdout)["dirs"]["shims"]
         if not isinstance(shims_value, str) or not shims_value or not pathlib.Path(shims_value).is_absolute():
-            raise ValueError("dirs.shimsには空でない絶対パスが必要である")
+            raise ValueError(Check.MISTAKE.explain("dirs.shimsには空でない絶対パスが必要である"))
     except (KeyError, TypeError, ValueError) as error:
         print(f"mise doctorのdirs.shimsを取得できない: {error}。mise doctor --jsonの応答を確認する。", file=sys.stderr)
         return 2

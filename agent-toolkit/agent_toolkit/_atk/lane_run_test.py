@@ -19,6 +19,7 @@ import pytest
 from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run
 from agent_toolkit._atk.loop import supervisor_lines, supervisor_wakes
 from agent_toolkit._common import host_homes, state_paths
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
@@ -573,7 +574,7 @@ def test_killed_step_continues_without_repeating(lane: _Lane, killed: str, conve
 
     # 本体だけが止まり工程の子が残る間は、同じ作業ツリーへ2つ目を起動しない。  pyfltr: allow-comment
     code, out = lane.run()
-    assert code != 0 and _last(out) == "続行できない区分: 未起動（同じ登録で実行中）"
+    assert code != 0 and _last(out) == f"続行できない区分: 未起動（同じ登録で実行中 {Check.OWNER}）"
     (lane.root / "release").touch()
     deadline = time.monotonic() + 30
     while "実行中" in (result := lane.run())[1]:

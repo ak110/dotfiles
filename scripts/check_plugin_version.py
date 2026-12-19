@@ -26,6 +26,7 @@ import sys
 from collections.abc import Iterable
 
 import verification_records
+from check_rejection import Check
 
 _MARKETPLACE = ".claude-plugin/marketplace.json"
 _MANIFEST = ".claude-plugin/plugin.json"
@@ -70,21 +71,27 @@ def _plugins(repo_root: pathlib.Path, current: str | None = None) -> list[tuple[
         isinstance(entry, dict) and isinstance(entry.get("name"), str) for entry in entries
     ):
         raise CheckError(
-            f"{_MARKETPLACE}の`plugins`が、`name`を持つエントリの配列ではない。"
-            "各エントリへ`name`と`source`を書いて同じ検証コマンドを再実行してください"
+            Check.MISTAKE.explain(
+                f"{_MARKETPLACE}の`plugins`が、`name`を持つエントリの配列ではない。"
+                "各エントリへ`name`と`source`を書いて同じ検証コマンドを再実行してください"
+            )
         )
     plugins = []
     for entry in entries:
         source = entry.get("source")
         if not isinstance(source, str) or not source.startswith("./"):
             raise CheckError(
-                f"{_MARKETPLACE}の`{entry.get('name')}`の`source`がリポジトリ内の相対パスではない: {source!r}。"
-                f"`source`を`./<プラグインのディレクトリ>`の形へ直して同じ検証コマンドを再実行してください"
+                Check.MISTAKE.explain(
+                    f"{_MARKETPLACE}の`{entry.get('name')}`の`source`がリポジトリ内の相対パスではない: {source!r}。"
+                    f"`source`を`./<プラグインのディレクトリ>`の形へ直して同じ検証コマンドを再実行してください"
+                )
             )
         plugins.append((str(entry["name"]), source.removeprefix("./").rstrip("/")))
     if not plugins:
         raise CheckError(
-            f"{_MARKETPLACE}に`plugins[]`が無い。配布プラグインのエントリを`plugins[]`へ戻して同じ検証コマンドを再実行してください"
+            Check.MISTAKE.explain(
+                f"{_MARKETPLACE}に`plugins[]`が無い。配布プラグインのエントリを`plugins[]`へ戻して同じ検証コマンドを再実行してください"
+            )
         )
     return plugins
 
@@ -98,8 +105,10 @@ def _base_revision(repo_root: pathlib.Path) -> str:
     if base_sha:
         if _ZERO_OID.fullmatch(base_sha):
             raise CheckError(
-                "BASE_SHAが全0のOIDで、比較する公開済みcommitが無い（新規ブランチのpushなど）。"
-                "BASE_SHAへ公開先の直前の公開済みcommitを指定して再実行してください"
+                Check.MISTAKE.explain(
+                    "BASE_SHAが全0のOIDで、比較する公開済みcommitが無い（新規ブランチのpushなど）。"
+                    "BASE_SHAへ公開先の直前の公開済みcommitを指定して再実行してください"
+                )
             )
         return _commit(repo_root, base_sha, f"BASE_SHA（{base_sha}）の解決")
     _require(_git(repo_root, "fetch", "--no-tags", "origin", "refs/heads/master"), "公開済みmasterの取得")
@@ -119,12 +128,14 @@ def _version(text: str, source: str) -> str:
     try:
         version = json.loads(text)["version"]
         if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-            raise ValueError("major.minor.patchの3つの数が必要")
+            raise ValueError(Check.MISTAKE.explain("major.minor.patchの3つの数が必要"))
         return version
     except (ValueError, KeyError, TypeError) as error:
         raise CheckError(
-            f"{source}の`version`を読めない: {error}。"
-            f"{source}がJSONとして読めて`version`の文字列を持つよう直してから同じ検証コマンドを再実行してください"
+            Check.MISTAKE.explain(
+                f"{source}の`version`を読めない: {error}。"
+                f"{source}がJSONとして読めて`version`の文字列を持つよう直してから同じ検証コマンドを再実行してください"
+            )
         ) from error
 
 
@@ -143,7 +154,9 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
     if base is None:
         base = _base_revision(repo_root)
     elif _ZERO_OID.fullmatch(base):
-        raise CheckError("新規refの公開済み基点が無い。既存の公開先へ送るか、公開先の初回作成を別に扱ってください")
+        raise CheckError(
+            Check.MISTAKE.explain("新規refの公開済み基点が無い。既存の公開先へ送るか、公開先の初回作成を別に扱ってください")
+        )
     else:
         base = _commit(repo_root, base, "push前のリモート先端の解決")
     failures = []
@@ -221,10 +234,10 @@ def check_push(repo_root: pathlib.Path, lines: Iterable[str]) -> list[str]:
     for line in lines:
         fields = line.split()
         if len(fields) != 4:
-            raise CheckError("Gitのpre-push入力に4フィールドが無い")
+            raise CheckError(Check.MISTAKE.explain("Gitのpre-push入力に4フィールドが無い"))
         _local_ref, local_oid, remote_ref, remote_oid = fields
         if any(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", oid) is None for oid in (local_oid, remote_oid)):
-            raise CheckError("Gitのpre-push入力に完全なOIDが必要")
+            raise CheckError(Check.MISTAKE.explain("Gitのpre-push入力に完全なOIDが必要"))
         if remote_ref == "refs/heads/master" and not _ZERO_OID.fullmatch(local_oid):
             failures.extend(f"{remote_ref}: {failure}" for failure in check(repo_root, base=remote_oid, current=local_oid))
             continue
@@ -250,6 +263,8 @@ def main() -> int:
         return 2
     for failure in failures:
         print(failure, file=sys.stderr)
+    if failures:
+        print(Check.MISTAKE, file=sys.stderr)
     return 1 if failures else 0
 
 

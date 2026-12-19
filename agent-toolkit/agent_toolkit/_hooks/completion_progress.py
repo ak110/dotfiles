@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.completion_correction import outstanding_items
 lazy from agent_toolkit._common import completion_exit, session_state
 lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
@@ -120,7 +121,7 @@ def continuation(
     if reserves_compaction(payload, entries):
         return _APPROVE
     session = payload["session_id"]
-    reason = notice.block_formatter("completion_report_gate")(issue)
+    reason = notice.block_formatter("completion_report_gate")(issue, check=Check.MISTAKE)
     identity = hashlib.sha256(
         str((result.get("work"), result.get("input"), subject, issue.fix if subject else reason)).encode()
     ).hexdigest()

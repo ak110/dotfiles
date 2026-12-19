@@ -20,6 +20,7 @@ import pydantic
 from agent_toolkit._atk import config_settings, payg_peers
 from agent_toolkit._common import payg_budget, payg_spending, state_paths, usage_observation
 from agent_toolkit._common import payg_wallet as wallet
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_resolution
 
 
@@ -56,7 +57,7 @@ def _id(host: str) -> str:
 def _routes(hosts: tuple[str, ...]) -> dict[str, str]:
     result = {_id(host): host for host in hosts}
     if len(result) != len(hosts):
-        raise ValueError("共有財布の登録IDが重複している")
+        raise ValueError(Check.AUTHORITY.explain("共有財布の登録IDが重複している"))
     return result
 
 
@@ -68,7 +69,7 @@ def _group(status: payg_budget.PaygBudgetStatus) -> wallet.Topology:
         or status.missing_hosts
         or status.stale_hosts
     ):
-        raise ValueError("共有する端末を確認できない")
+        raise ValueError(Check.AUTHORITY.explain("共有する端末を確認できない"))
     here = _id(payg_spending.default().host)
     members = (here, *_routes(status.shared_hosts))
     group = wallet.Topology.model_validate(
@@ -90,7 +91,7 @@ def _pin(group: wallet.Topology, *, install: bool = False) -> wallet.Topology | 
         pinned = wallet.Topology.model_validate_json(row[0]) if row else None
         if install and pinned != group:
             if pinned and not _expansion(pinned, group):
-                raise ValueError("確定済みの構成を変更できない")
+                raise ValueError(Check.AUTHORITY.explain("確定済みの構成を変更できない"))
             db.execute("INSERT OR REPLACE INTO payg_group VALUES(?,?)", (key, group.model_dump_json()))
             return group
         return pinned
@@ -108,7 +109,7 @@ def _expansion(old: wallet.Topology, new: wallet.Topology) -> bool:
 def _read_pin(host: str, group: wallet.Topology) -> wallet.Topology | None:
     data = _call(host, _Message(op="pin", topology=group, nonce=""))
     if data.get("host") != host or "pin" not in data:
-        raise ValueError("登録先が違う")
+        raise ValueError(Check.AUTHORITY.explain("登録先が違う"))
     return wallet.Topology.model_validate_json(json.dumps(data["pin"])) if data["pin"] is not None else None
 
 
@@ -116,19 +117,19 @@ def _plan(base: wallet.Topology) -> tuple[wallet.Topology, wallet.Topology | Non
     pins = {host: _read_pin(host, base) for host in base.members}
     old = {p for p in pins.values() if p and p.members != base.members}
     if len(old) > 1:
-        raise ValueError("旧世代を特定できない")
+        raise ValueError(Check.AUTHORITY.explain("旧世代を特定できない"))
     source = next(iter(old), None)
     target = pins[base.representative] or base
     if source:
         target = wallet.Topology(wallet=base.wallet, members=base.members, generation=source.generation + 1)
         if not _expansion(source, target) or any(pins[h] not in (source, target) for h in source.members):
-            raise ValueError("旧世代の参加端末と一致しない")
+            raise ValueError(Check.AUTHORITY.explain("旧世代の参加端末と一致しない"))
     if (
         target.wallet != base.wallet
         or target.members != base.members
         or any(p not in (None, source, target) for p in pins.values())
     ):
-        raise ValueError("登録された世代が異なる")
+        raise ValueError(Check.AUTHORITY.explain("登録された世代が異なる"))
     return target, source
 
 
@@ -138,7 +139,7 @@ def _call(target: str, message: _Message) -> dict[str, Any]:
         return dispatch(data)
     host = _routes(_hosts()).get(target)
     if not host:
-        raise ValueError("共有先を照合できない")
+        raise ValueError(Check.AUTHORITY.explain("共有先を照合できない"))
     from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415
 
     return settings_routes.wallet_rpc(host, data)
@@ -179,13 +180,13 @@ def review(group: wallet.Topology, request: wallet.Review) -> bool | wallet.Shar
     try:
         response = _exchange(group, request)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise ValueError("共有財布の見直しを確認できない") from exc
+        raise ValueError(Check.AUTHORITY.explain("共有財布の見直しを確認できない")) from exc
     if response.get("topology") != group.model_dump(mode="json") or response.get("review") != request.model_dump(mode="json"):
-        raise ValueError("共有財布の見直しが要求と一致しない")
+        raise ValueError(Check.AUTHORITY.explain("共有財布の見直しが要求と一致しない"))
     if response.get("reused") is not None:
         saved = wallet.SharedDecision.model_validate_json(json.dumps(response["reused"]))
         if request.action not in ("claim", "confirm") or (saved.limit and saved.limit.engine != group.wallet.engine):
-            raise ValueError("共有財布の決定が要求と一致しない")
+            raise ValueError(Check.AUTHORITY.explain("共有財布の決定が要求と一致しない"))
         return saved
     return response.get("accepted") is True
 
@@ -200,10 +201,10 @@ def reserve(status: payg_budget.PaygBudgetStatus, request: wallet.Request) -> wa
             or not _same_turn(receipt.request, request)
             or receipt.week != payg_budget.week_start_jst().date()
         ):
-            raise ValueError("共有財布の領収書が要求と一致しない")
+            raise ValueError(Check.AUTHORITY.explain("共有財布の領収書が要求と一致しない"))
         return receipt
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise payg_spending.Refused("登録済み代表で共有財布の仮計上を確認できない") from exc
+        raise payg_spending.Refused(Check.AUTHORITY.explain("登録済み代表で共有財布の仮計上を確認できない")) from exc
 
 
 _PENDING = pydantic.TypeAdapter(wallet.Request | wallet.Review)
@@ -247,13 +248,13 @@ def _collect(
         query = _Message(op="inspect", topology=group, nonce=msg.nonce, requests=tuple(r.request for r in local))
         item = _Observation.model_validate_json(json.dumps(_call(host, query)))
         if item.host != host or item.topology != group or item.week != week or (item.claim and item.claim.host != host):
-            raise ValueError("登録先と共有財布の構成が一致しない")
+            raise ValueError(Check.AUTHORITY.explain("登録先と共有財布の構成が一致しない"))
         observations.append(item)
         for receipt in local:
             report = item.reports.get(receipt.request.key)
             if report is not None:
                 if not ledger.report(owner, receipt, report):
-                    raise ValueError("共有財布の実績を照合できない")
+                    raise ValueError(Check.AUTHORITY.explain("共有財布の実績を照合できない"))
                 if report.phase != "running":
                     remaining.discard(receipt)
     return observations, frozenset(remaining)
@@ -262,15 +263,15 @@ def _collect(
 def _handoff(msg: _Message, week: datetime.date, source: wallet.Topology | None) -> wallet.Transfer:
     here = _id(payg_spending.default().host)
     if source is None or here != source.representative:
-        raise ValueError("旧代表が違う")
+        raise ValueError(Check.AUTHORITY.explain("旧代表が違う"))
     ledger = wallet.Ledger(state_paths.state_dir(), here)
     active = ledger.unsettled(source)
     if active is not None:
         _, remaining = _collect(msg, week, ledger, active, source)
         if remaining:
-            raise ValueError("旧世代の実績を確定できない")
+            raise ValueError(Check.AUTHORITY.explain("旧世代の実績を確定できない"))
     if not ledger.freeze(source, msg.topology, approved=True, idle_only=True) or (transfer := ledger.transfer(source)) is None:
-        raise ValueError("旧世代の発行を終了できない")
+        raise ValueError(Check.AUTHORITY.explain("旧世代の発行を終了できない"))
     return transfer
 
 
@@ -279,23 +280,23 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
     here = _id(payg_spending.default().host)
     ledger = wallet.Ledger(state_paths.state_dir(), here)
     if here != group.representative or (group.generation == 1 and not ledger.register(group, approved=True)):
-        raise ValueError("共有財布の代表ではない")
+        raise ValueError(Check.AUTHORITY.explain("共有財布の代表ではない"))
     if source and _pin(group) != group:
         data = _call(source.representative, _Message(op="handoff", topology=group, nonce=""))
         transfer = wallet.Transfer.model_validate_json(json.dumps(data))
         if transfer.source != source or not ledger.accept_transfer(
             transfer, expected=group, from_host=source.representative, approved=True
         ):
-            raise ValueError("旧代表から財布を引き継げない")
+            raise ValueError(Check.AUTHORITY.explain("旧代表から財布を引き継げない"))
     active = ledger.unsettled(group)
     if active is None:
-        raise ValueError("共有財布の発行は終了した")
+        raise ValueError(Check.AUTHORITY.explain("共有財布の発行は終了した"))
     _pin(group, install=True)
     observations, remaining = _collect(msg, week, ledger, active, group)
     if msg.op == "review":
         reviews = [(item.host, item.review) for item in observations if item.review]
         if len(reviews) != 1:
-            raise ValueError("登録先で見直し要求を確認できない")
+            raise ValueError(Check.AUTHORITY.explain("登録先で見直し要求を確認できない"))
         host, request = reviews[0]
         bound = request.model_copy(update={"owner": json.dumps([host, request.owner])})
         # 端末ごとの仕事や候補でなく、代表が照合した財布の状態で再利用を決める。 pyfltr: allow-comment
@@ -313,7 +314,7 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
         }
     claims = [item.claim for item in observations if item.claim is not None]
     if len(claims) != 1:
-        raise ValueError("登録先で発行要求を確認できない")
+        raise ValueError(Check.AUTHORITY.explain("登録先で発行要求を確認できない"))
     budget = min((item.budget for item in observations if item.budget is not None), default=None)
     prior = ledger.current_policy(group, week)
     floor = prior.other_confirmed if prior else None
@@ -337,7 +338,7 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
         outside_holds=sum(item.outside_holds for item in observations),
     )
     if issued is None:
-        raise ValueError("共有財布の週予算から発行できない")
+        raise ValueError(Check.AUTHORITY.explain("共有財布の週予算から発行できない"))
     return issued.model_dump(mode="json")
 
 
@@ -347,12 +348,12 @@ def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
     account = payg_budget.parse_account(config_resolution.resolve_mutable_setting(payg_budget.account_setting_key(engine)))
     budget = config_resolution.resolve_mutable_setting(payg_budget.budget_setting_key(engine))
     if not account or account != msg.topology.wallet.account or payg_budget.parse_budget(budget) == 0:
-        raise ValueError("共有財布を許可していない")
+        raise ValueError(Check.AUTHORITY.explain("共有財布を許可していない"))
     hosts = _hosts()
     if msg.op == "pin":
         here = _id(payg_spending.default().host)
         if here not in msg.topology.members or not set(msg.topology.members).issubset({here, *_routes(hosts)}):
-            raise ValueError("登録先を確認できない")
+            raise ValueError(Check.AUTHORITY.explain("登録先を確認できない"))
         pinned = _pin(msg.topology)
         return {"host": here, "pin": pinned.model_dump(mode="json") if pinned else None}
     provider = config_resolution.resolve_mutable_setting("codex_payg_provider")
@@ -367,19 +368,19 @@ def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
     base = _group(status)
     group = msg.topology
     if base.wallet != group.wallet or base.members != group.members:
-        raise ValueError("共有財布の登録先が違う")
+        raise ValueError(Check.AUTHORITY.explain("共有財布の登録先が違う"))
     if msg.op == "inspect":
         pinned = _pin(group)
         if pinned and pinned != group and not _expansion(pinned, group):
-            raise ValueError("共有財布の世代が違う")
+            raise ValueError(Check.AUTHORITY.explain("共有財布の世代が違う"))
         if group.generation == 1 or _read_pin(group.representative, group) == group:
             _pin(group, install=True)
         elif msg.nonce:
-            raise ValueError("代表交代を確認できない")
+            raise ValueError(Check.AUTHORITY.explain("代表交代を確認できない"))
         return _inspect(msg, own, provider).model_dump(mode="json")
     target, source = _plan(base)
     if target != group:
-        raise ValueError("共有財布の世代が違う")
+        raise ValueError(Check.AUTHORITY.explain("共有財布の世代が違う"))
     if msg.op == "handoff":
         return _handoff(msg, own.week_start.date(), source).model_dump(mode="json")
     return _issue(msg, own.week_start.date(), source)
