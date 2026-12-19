@@ -37,7 +37,7 @@ agents_serverの操作は結果を選べる代用（`_World`）にし、工程�
 ## 実行
 
 dotfilesの作業ツリーのルートで実行する。
-モデルに選択肢か状態を足した時は、全範囲の前に`short`を実行し、点検の回数が直前の記録の1.5倍を超えていたら、調べる組を減らせるかを比べてから全範囲を実行する。
+モデルに選択肢か状態を足した時は、全範囲の前に`short`を実行し、従量課金なし・ありのどちらか一方でも点検の回数が同じ設定の直前の記録の1.5倍を超えていたら、調べる組を減らせるかを比べてから全範囲を実行する。
 
 ```bash
 AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
@@ -233,7 +233,8 @@ engineごとの値は`context_policy_test.py`が直接確かめる。
 網羅モデルは伝言の受付を起こさない前提（本書の「対応と前提」）のため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 取り消しの知らせは`supervisor_messages_test.py`が直接確かめる。
 2026年12月19日、`supervisor_handoff.py`が契約の「有効なユーザーの指示」の節へ書く説明文だけを変えた（WI 20261219-151209-001.md）。
-状態遷移は変わらないため、`short`の点検回数の一致（7246回・7092回）と、「検査が働く証拠」の変異4件の検出を確かめ、`wide`と`deep`は2026年12月18日の全範囲の結果（WI 20261217-234844-003）を使った。
+状態遷移は変わらないため、`short`の点検回数の一致（7246回・7092回）を確かめ、`wide`と`deep`は2026年12月18日の全範囲の結果（WI 20261217-234844-003）を使った。
+当時の登録変異4件（3af4583の`launch-query-uncaught`・`stop-ignored`・`stage-candidate-return-ignored`・`command-result-dropped`）も検出した。
 2026年12月16日、`periodic.py`の`record`へ任意の`wi`（`efficiency`でつないだWI名）の保存と`efficiency_wi`の読み取りを加えた。
 `due_jobs`の期日計算・順序・再通知と網羅モデルの列挙は変わらないため、`short`の点検回数の一致（2,591回・2,567回）と変異`launch-query-uncaught`・`stop-ignored`の検出を確かめ、`wide`と`deep`は上の全範囲の結果を使った。
 保存とキュー再判定への掲載は`snapshot_shortfall_test.py`が直接確かめる。
@@ -372,6 +373,7 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
   期待する失敗は、通常の範囲（`short`）で本書「性質と害」の性質1・2・5・7が破れることである。
 - `stop-ignored`: `supervisor.Supervisor._take_stop`を、停止要求を読まず常に偽を返す版へ差し替える。
   期待する失敗は、`short`で本書「性質と害」の性質6が破れることである。
+- `stage-candidate-return-ignored`: 候補の復帰を無視し、性質12が破れる（試験は本節末尾）。
 - `wake-timeout-ignored`: 今の宛先への起こしの期限を無視する。
   `test_wake_deadline`で未確定のまま900秒たっても交代せず、性質14が破れる。
 - `command-result-dropped`: `supervisor.Supervisor._finish_command`を、渡すと決まった結果も渡すものなしとして扱う版へ差し替える。

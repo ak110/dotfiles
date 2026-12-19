@@ -447,7 +447,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
     if homes.table_since is not None:
         return {
             "api_cost": api_cost_result,
-            "quota_efficiency": {"weekly_quota_percent_used": weekly_quota_percent_used(args.state_dir, *period)},
+            "quota_efficiency": {"weekly_quota_percent_used": weekly_quota_percent_used(args.state_dir, *period, warnings)},
             "warnings": warnings,
         }
     unassigned = assign_wis(population, by_lane, sessions, cache)
@@ -518,7 +518,9 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
     return {
         "kind": "wi-stage-costs-period",
         "api_cost": api_cost_result,
-        "quota_efficiency": quota_efficiency(args.state_dir, period[0], period[1], api_cost_result, integration_ready_count),
+        "quota_efficiency": quota_efficiency(
+            args.state_dir, period[0], period[1], api_cost_result, integration_ready_count, warnings
+        ),
         "since": _iso(period[0]),
         "until": _iso(period[1]),
         "warnings": warnings,

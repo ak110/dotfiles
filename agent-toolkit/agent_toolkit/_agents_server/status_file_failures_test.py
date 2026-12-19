@@ -8,8 +8,8 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._agents_server import logging_config, mcp_tools, shared_layout, shared_roots, state
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools, shared_layout, shared_roots, state
 from agent_toolkit._agents_server import status_file as subject
 from agent_toolkit._testing.agents_server_status_file_support import (
     _replace_failure_logged,
@@ -144,6 +144,7 @@ async def test_flush_skips_terminal_result_without_end_and_keeps_others(
             assert not list(results.glob("session-missing-end*.json"))
             projected = {item["session_id"] for item in json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]}
             assert "session-healthy" in projected
+            logging_config.flush_logging()
             lines = [
                 line for line in diagnostic_log.read_text(encoding="utf-8").splitlines() if "result_skipped_missing_end" in line
             ]
