@@ -16,13 +16,13 @@ from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_bare_repository, init_repository, run_git
 
 
-def _repositories(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+def _repositories(root: pathlib.Path, *, fast_forward: bool = False) -> tuple[pathlib.Path, pathlib.Path]:
     remote = init_bare_repository(root / "remote.git")
     peer = init_repository(root / "peer", initial_branch="main", origin=str(remote), commit_message="起点")
     run_git(peer, "push", "-u", "origin", "main")
     notes = root / "notes"
     run_git(root, "clone", str(remote), str(notes))
-    for repo, name in ((notes, "local"), (peer, "other")):
+    for repo, name in ((peer if fast_forward else notes, "local"), (peer, "other")):
         (repo / name).write_text(name, encoding="utf-8")
         commit_all(repo, name)
     run_git(peer, "push")
@@ -60,7 +60,7 @@ while test ! -f {shlex.quote(release.as_posix())} && test "$i" -lt 300; do
     i=$((i+1))
 done
 """
-    if stage in {"write", "prepared", "push"}:
+    if stage in {"write", "write-ff", "prepared", "push"}:
         script = notes / ".git/hooks/reference-transaction"
         if stage == "push":
             script = script.with_name("pre-push")
@@ -87,14 +87,16 @@ done
 
 
 @pytest.mark.real_host
-@pytest.mark.parametrize("stage", ["lock", "query", "receive", "requery", "write", "prepared", "push", "shallow", "partial"])
+@pytest.mark.parametrize(
+    "stage", ["lock", "query", "receive", "requery", "write", "write-ff", "prepared", "push", "shallow", "partial"]
+)
 def test_stop_and_restart_periodic_sync(
     tmp_path: pathlib.Path, stage: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """別セッションで起動したGitとその子孫を停止し、同じcloneで送受信をやり直す。  pyfltr: allow-comment"""
     if os.name != "posix" and stage in {"prepared", "push", "shallow", "partial"}:
         pytest.skip("GitのSIGTERMによる中断はPOSIXだけが対象")
-    notes, remote = _repositories(tmp_path)
+    notes, remote = _repositories(tmp_path, fast_forward=stage == "write-ff")
     if stage == "shallow":
         (notes / ".git/shallow").write_text(git_output(notes, "rev-parse", "HEAD^") + "\n", encoding="ascii")
     if stage == "partial":
@@ -122,7 +124,7 @@ def test_stop_and_restart_periodic_sync(
             start = time.monotonic()
             current.request_shutdown()
             shutdown = asyncio.create_task(app.shutdown())
-            if stage == "write" and not restart:
+            if stage in {"write", "write-ff"} and not restart:
                 await asyncio.sleep(0.1)
                 assert not shutdown.done()
                 release.touch()
@@ -145,11 +147,13 @@ def test_stop_and_restart_periodic_sync(
         assert not any((notes / ".git" / path).exists() for path in ("rebase-merge", "rebase-apply", "MERGE_HEAD"))
         if stage in {"lock", "query", "receive", "requery"}:
             assert _snapshot(notes) == before
-        elif stage in {"write", "push"}:
+        elif stage == "push":
             assert (notes / "other").read_text(encoding="utf-8") == "other"
         else:
             assert git_output(notes, "status", "--porcelain") == ""
             assert not (notes / "other").exists()
+            if stage in {"write", "write-ff"}:
+                assert git_output(notes, "rev-parse", "@{u}") == git_output(remote, "rev-parse", "main")
     finally:
         release.touch()
         holder.release()

@@ -251,9 +251,13 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
             # 単一refの更新だけに猶予後の合図を渡す。作業ツリーを変えるmergeやrebaseは途中で止めない。  # pyfltr: allow-comment
             with _periodic_transfer(REF_STOP.get()):
                 git.run(["update-ref", tracking, upstream, before], cwd=notes, check=True, capture_output=True)
-            ahead = git.run(["merge-base", "--is-ancestor", upstream, "HEAD"], cwd=notes, check=False)
+            with _periodic_transfer(stop):
+                ahead = git.run(["merge-base", "--is-ancestor", upstream, "HEAD"], cwd=notes, check=False)
             if ahead.returncode == 1:
-                behind = git.run(["merge-base", "--is-ancestor", "HEAD", upstream], cwd=notes, check=False)
+                with _periodic_transfer(stop):
+                    behind = git.run(["merge-base", "--is-ancestor", "HEAD", upstream], cwd=notes, check=False)
+                if stop is not None and stop.is_set():
+                    raise process_tree.ProcessCancelled
                 if behind.returncode == 0:
                     git.run(["merge", "--ff-only", upstream], cwd=notes, check=True, capture_output=True)
                 elif behind.returncode == 1:
@@ -263,6 +267,8 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
                     raise RuntimeError("private-notesの先行commitを判定できない")
             elif ahead.returncode != 0:
                 raise RuntimeError("private-notesのupstreamを解決できない")
+            if stop is not None and stop.is_set():
+                raise process_tree.ProcessCancelled
             last_fetch = time.time()
             with sync.local_save(True):
                 sync.migrate_legacy_reservations(notes)
