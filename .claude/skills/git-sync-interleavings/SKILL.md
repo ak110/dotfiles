@@ -1,5 +1,5 @@
 ---
-verified-digest: 7121e6e8586a8faa847ba496227cea4b922494a0c7ef0492ef709d95578632e2
+verified-digest: c95e2ad294bd01530535cabd1fc46ac4cd9f22b64d87986f25885498b1e6ec9a
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -75,7 +75,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   記録はロックの取得・保持・解放の判断から独立している。
   定期キューへの伝達は、`periodic_commands_test.py`で実際のGitロックと`atk status --pull --json`を使って確かめる。
 - 1手順は、`agent_toolkit._git.command._launch`を通る1回のGitの起動、`git_sync_lock._RepoLock.acquire`の最初の取得、1つの項目の書き換えである。
-- 止める手順は、remoteへの操作（`fetch`、`push`）、複数の主体が使うcloneのロックの取得、そのcloneへのロックの外の操作である。
+- 止める手順は、remoteへの操作（`ls-remote`、`fetch`、`push`）、複数の主体が使うcloneのロックの取得、そのcloneへのロックの外の操作である。
   共有しないcloneへの操作と、ロックの保持者のそのcloneへの操作は止めずに続けて実行する。
   配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無や`core.sshCommand`の照会も停止の対象外とする。
   ロックの外の操作は性質「共有cloneの操作はロックの内側」の違反として記録する。
@@ -89,14 +89,17 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   主体Cは`atk`を使わない別ホストで、取得・commit・pushを1手順で行う。
   非同期のAは`wi_sync.local_save(True)`を使う。
   Wは同じcloneの`background_sync.run`を1回実行する。
-  `atk serve`は`Operations`が`Storage(local_only=True)`で変更を確定し、定期同期も同じ`background_sync.run`へ進む。
-  待ち時間の違いは範囲外なので、別の主体として重ねて数えない。
+  `atk serve`の`Operations`も`Storage(local_only=True)`で変更を確定する。
+  `periodic-external`と`periodic-conflict`では、下表の`worker-external`と`worker-conflict`のWだけを定期同期に替える。
+  通常cloneの定期同期では先端を照会し、変更があれば一時領域へ受信して再照会する。
+  作業側への取り込みと追跡refの更新には共有ロックが要る。
+  停止要求は列挙に含めず、`serve/periodic_sync_test.py`で共有ロック・照会・受信・再照会の待機と書き込みを分けて確かめる。
   明示同期も同じGit同期と排他の関数を使う。
 - 対象の関数は次のとおりである。
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`_recover_matching_tree_divergence`、`_recover_redundant_divergence`、`ensure_not_rebasing`。
   - `git_sync.py`のrebaseを担う`_rebase_onto_upstream`と`continue_shared_settings_rebase`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`_redundant_terminal_divergence`。
-  - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の統合、確定したOIDの送信。
+  - `wi/background_sync.py`の`run`、同期専用refまたは一時領域への受信、排他中の統合、確定したOIDの送信。
 - 項目はWIのファイルで、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
   その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、pushは参照を1回で更新する。
@@ -213,10 +216,13 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
 
 通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲で反例を早く出す`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で1シナリオだけを実行する（各約7秒、2026年12月13日、Linux）。
 
-`rebase-prefers-local`は変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ、`last-mark-wins`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
+`rebase-prefers-local`と`unlocked-periodic-tracking`は変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
+`last-mark-wins`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
 
 - `rebase-prefers-local`: `git_sync._rebase_onto_upstream`を、rebaseのコマンドへ`-Xtheirs`を加えるGitの実行関数を元の関数へ渡す版へ差し替える。
   期待する失敗は、`conflict`の10通り目で本書「性質と害」の性質2（内容の衝突で止まる）が破れることである。
+- `unlocked-periodic-tracking`: 定期同期の受信時に排他の外で追跡refを読み直す。
+  `periodic-external`で性質「共有cloneの操作はロックの内側」が破れる。
 - `last-mark-wins`: `message_box.git_command`を、印の`git log`から`--reverse`を除く版へ差し替え、`message_box.first_marks`が最後に現れた印を有効とするようにする。
   期待する失敗は、`tell-two-supervisors`の9通りのうち2通りで、本書「tellの共有の受付」の性質「取り下げの印が最初でない伝言は1つのスーパーバイザーからだけ届く」が破れる（同じ伝言が2回届く）ことである。
 
