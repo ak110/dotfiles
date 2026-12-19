@@ -290,17 +290,23 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 ### GLATasksからタスクを取り込む
 
 先に[GLATasksのOAuth連携](claude-code-serve.md#glatasksのoauth連携)を設定する。
-`process-loop`は12時間ごとに、設定したGLATasksリストの未着手タスク（`active`）を確認する。
-未設定か未着手タスクが0件なら担当を起動しない。
-1件以上なら一覧を1人の担当に渡し、タスクごとに次の順で取り込む。
+`process-loop`は、設定したGLATasksリストに未完了のタスクがあるかを12時間ごとに確認する。
+未完了のタスクとは、未着手の`active`と処理中の`running`の両方を指す。
+連携が未設定の場合や、未完了のタスクが0件の場合は、担当を起動しない。
+1件以上あれば、タスクの一覧を1人の担当に渡し、担当が次の順で取り込む。
 
 1. タスクの状態を`running`（処理中）にする。
-2. タスクの本文から対象リポジトリを判定し、方針確認付きのAWI（`confirm_plan: true`、`source: glatasks`）を登録する。
-   別の場所のprocess-loopが同じタスクのAWIを登録済みなら、そのAWIを使う。
-3. AWIを登録したらタスクを`completed`（完了）にし、備考の末尾に`AWI: <ファイル名>`を追記する。
-   この時点で完了するのは取り込みで、AWIの実装ではない。
+2. タスクに書かれた内容（自分で書き足したコメントを含む）と、URLがあればそのリンク先を読んで調べ、採るものと採らないものを決める。
+3. 同じテーマのタスクをまとめ、方針を確かめるUWI（`source: glatasks`）を対象リポジトリごとに登録する。
+   採らないと決めたタスクも、リポジトリごとに1件のUWIにまとめ、理由を添えて届ける。
+   別の場所のprocess-loopが同じタスクのUWIを登録済みなら、そのUWIを使う。
+4. UWIに調査の記録を添付してから、タスクの状態を`completed`（完了）にし、備考の末尾に`UWI: <ファイル名>`を追記する。
+   この時点で完了しているのは取り込みであり、実装ではない。
 
-未着手タスクを手動で確認するには`atk wi glatasks check`を使う。
+届いたUWIに「この方針で進めて」と答えると、合意した変更だけがAWIになり、実装に進む。
+直してほしい点を書くと、担当が方針を直し、同じUWIで改めて尋ねる。
+
+未完了のタスクを手動で確認するには、`atk wi glatasks check`を使う。
 `--json`を付けると、リストID・タスクIDなどをJSONで受け取れる。
 終了コードは、`0`が取得成功または未設定、`1`がURL・リスト名・接続などの取得エラー、`2`が認証エラーである。
 `2`の場合は設定画面で[再連携](claude-code-serve.md#glatasksのoauth連携)する。
@@ -308,11 +314,13 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 状態を手動で更新するときは、取得結果のリストIDとタスクIDを渡す。
 `--status`に指定できる状態は`active`、`archived`、`completed`、`running`。
 `--append-note`で渡した文字列がタスク本文にまだ含まれていなければ、末尾に1行追記する。
-たとえばリストIDが`10`、タスクIDが`101`のタスクを、備考を加えて処理中にする。
+処理中（`running`）にしたタスクも取り込みの対象になる。
+取り込ませたくないタスクは、`completed`か`archived`にする。
+たとえばリストIDが`10`、タスクIDが`101`のタスクを、備考を加えて完了にし、取り込みの対象から外す。
 
 ```sh
 atk wi glatasks check --json
-atk wi glatasks update --list-id 10 --task-id 101 --status running --append-note "手動で確認中"
+atk wi glatasks update --list-id 10 --task-id 101 --status completed --append-note "手動で対応"
 ```
 
 ### process-loopへの介入と停止

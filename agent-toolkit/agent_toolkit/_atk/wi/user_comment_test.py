@@ -68,15 +68,15 @@ def test_crlf_frontmatter_value_is_not_misidentified_as_reserved_heading() -> No
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
-        pytest.param("## ユーザー指摘の逐語引用\n\n> 指摘A\n>\n> 指摘B\n", True, id="blockquote"),
-        pytest.param("## ユーザー指摘の逐語引用\n\n> 指摘A  \n>\n> 指摘B\n", False, id="trailing-spaces-added"),
-        pytest.param("## ユーザー指摘の逐語引用\n\n指摘A\n\n指摘B\n\n## 次の節\n", True, id="plain"),
-        pytest.param("## ユーザー指摘の逐語引用\n\n> 前置き\n>\n> 指摘A\n>\n> 指摘B\n> 後書き\n", True, id="surrounded"),
-        pytest.param("## ユーザー指摘の逐語引用\n\n> 指摘A\n> 指摘B\n", False, id="paragraph-merged"),
-        pytest.param("## ユーザー指摘の逐語引用\n\n> 指摘A\n> 別の行\n> 指摘B\n", False, id="interrupted"),
+        pytest.param("## ユーザー発言の逐語引用\n\n> 指摘A\n>\n> 指摘B\n", True, id="blockquote"),
+        pytest.param("## ユーザー発言の逐語引用\n\n> 指摘A  \n>\n> 指摘B\n", False, id="trailing-spaces-added"),
+        pytest.param("## ユーザー発言の逐語引用\n\n指摘A\n\n指摘B\n\n## 次の節\n", True, id="plain"),
+        pytest.param("## ユーザー発言の逐語引用\n\n> 前置き\n>\n> 指摘A\n>\n> 指摘B\n> 後書き\n", True, id="surrounded"),
+        pytest.param("## ユーザー発言の逐語引用\n\n> 指摘A\n> 指摘B\n", False, id="paragraph-merged"),
+        pytest.param("## ユーザー発言の逐語引用\n\n> 指摘A\n> 別の行\n> 指摘B\n", False, id="interrupted"),
         pytest.param("## 反映内容と反映先\n\n指摘A\n\n指摘B\n", False, id="other-section"),
         pytest.param(
-            "## ユーザー指摘の逐語引用\n\n```text\n## 反映内容と反映先\n```\n\n指摘A\n\n指摘B\n", True, id="fenced-heading"
+            "## ユーザー発言の逐語引用\n\n```text\n## 反映内容と反映先\n```\n\n指摘A\n\n指摘B\n", True, id="fenced-heading"
         ),
     ],
 )

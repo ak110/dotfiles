@@ -9,6 +9,7 @@ import pathlib
 import re
 
 from agent_toolkit._common import prevention_kinds
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 
 
 def canonical_h2_name(text: str) -> str:
@@ -42,7 +43,7 @@ PLAN_H2_CURRENT_PROGRESS: str = "進捗ログ"
 
 REQUEST_H2_REQUEST: str = "反映内容と反映先"
 REQUEST_H2_CAUSE: str = "原因分析"
-REQUEST_H2_QUOTATION: str = "ユーザー指摘の逐語引用"
+REQUEST_H2_QUOTATION: str = QUOTATION_HEADING
 REQUEST_H2_ORDER: tuple[str, ...] = (
     REQUEST_H2_REQUEST,
     REQUEST_H2_CAUSE,
