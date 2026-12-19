@@ -81,10 +81,6 @@ def root() -> pathlib.Path:
     return orchestrator_identity.supervisor_directory()
 
 
-def orchestrator_cwd() -> pathlib.Path:
-    return root() / sv.WORK_DIRECTORY
-
-
 def generation(plugin_root: pathlib.Path) -> str:
     """配布物の世代。実行時に読むファイルの内容と依存の固定内容（launch.py.lock）から決める。
 

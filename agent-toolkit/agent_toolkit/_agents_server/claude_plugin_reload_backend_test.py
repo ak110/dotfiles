@@ -161,7 +161,7 @@ async def test_adopted_cli_reloads_at_its_original_launch_path(
 
     monkeypatch.setattr(claude, "_build_options", build_options)
     monkeypatch.setattr(claude_stream, "ClaudePluginReloader", Reloader)
-    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", ManualObserver)
+    monkeypatch.setattr("watchdog.observers.Observer", ManualObserver)
     monkeypatch.setattr(service_rpc, "request", request)
     async with (
         claude.ClaudeServerManager(client_factory=Client) as first,
@@ -223,7 +223,7 @@ async def test_held_plugin_keeps_explicit_input_without_unique_matching_install(
     if unmatched == "ambiguous":
         installed.append(claude_plugins._InstalledPlugin(id="agent-toolkit@other", installPath=str(checkout)))
     monkeypatch.setattr(claude_plugins.ClaudePluginReloader, "_inventory", lambda _self: installed)
-    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", ManualObserver)
+    monkeypatch.setattr("watchdog.observers.Observer", ManualObserver)
 
     options = {"cwd": str(tmp_path), "plugins": [{"type": "local", "path": str(explicit)}]}
     async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
@@ -370,7 +370,7 @@ async def test_reload_failure_keeps_connection_and_completes_followup(
         ]
     )
     monkeypatch.setattr(claude_stream, "ClaudePluginReloader", Reloader)
-    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", ManualObserver)
+    monkeypatch.setattr("watchdog.observers.Observer", ManualObserver)
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(tmp_path))
         async with backend._condition:
@@ -466,9 +466,7 @@ async def test_real_prepare_inventory_and_optional_monitor_preserve_backend_work
         ]
     )
     monkeypatch.setattr(claude_stream, "ClaudePluginReloader", Reloader)
-    monkeypatch.setattr(
-        claude_plugins.watchdog.observers, "Observer", UnavailableObserver if monitor_failure else ManualObserver
-    )
+    monkeypatch.setattr("watchdog.observers.Observer", UnavailableObserver if monitor_failure else ManualObserver)
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(tmp_path))
         async with backend._condition:
@@ -641,7 +639,7 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
             ]
         ]
     )
-    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", Observer)
+    monkeypatch.setattr("watchdog.observers.Observer", Observer)
     monkeypatch.setattr(claude_stream, "ClaudePluginReloader", Reloader)
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(tmp_path))

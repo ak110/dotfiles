@@ -31,7 +31,6 @@ _WATCHED_EVENT_TYPES: tuple[type[watchdog.events.FileSystemEvent], ...] = (
     watchdog.events.FileModifiedEvent,
     watchdog.events.FileDeletedEvent,
     watchdog.events.FileMovedEvent,
-    watchdog.events.FileClosedEvent,
 )
 
 

@@ -109,10 +109,12 @@ if [ -e ~/.local/bin/env ]; then
     . ~/.local/bin/env
 fi
 
-# nvm (PATH に node を載せるため非対話シェルでも source する)。
+# nvm。対話シェルでは、後で有効にする mise の node が優先されるよう、ここで source する。
 # bash_completion は補完用なので対話シェル側で別途 source する。
 export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+case $- in
+*i*) [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh" ;;
+esac
 
 # mise (https://mise.jdx.dev/)
 # 非対話シェル (IDE / スクリプト / ssh exec) でも通常のactivateを使い、
@@ -120,8 +122,21 @@ export NVM_DIR="$HOME/.nvm"
 case $- in
 *i*) ;;
 *)
+    # nvm で入れた node 以外のコマンドも使えるようにする。mise より前に置き、mise の node を優先する。
+    for _dotfiles_nvm_bin in "$NVM_DIR"/versions/node/*/bin; do
+        path_prepend "$_dotfiles_nvm_bin"
+    done
+    unset _dotfiles_nvm_bin
     if command -v mise >/dev/null 2>&1; then
         eval "$(mise activate bash)"
+    fi
+    # nvm.sh が使う node を選ぶ処理は1回約0.3秒のCPUを使い、エージェントはコマンドごとにこのファイルを読む。
+    # mise が node を出すホストでは結果が使われないため、選ばずに nvm コマンドだけを定義する（約0.01秒）。
+    if [ -s "$NVM_DIR/nvm.sh" ]; then
+        case "$(command -v node)" in
+        */mise/installs/*) \. "$NVM_DIR/nvm.sh" --no-use ;;
+        *) \. "$NVM_DIR/nvm.sh" ;;
+        esac
     fi
     ;;
 esac
@@ -439,7 +454,7 @@ if [ -x "$HOME/.local/bin/claude" ]; then
 fi
 
 # nvm の bash 補完 (対話シェル専用)。
-# nvm 本体は非対話セクションで source 済みのため NVM_DIR は既に export されている。
+# nvm 本体は前の節で source 済みのため NVM_DIR は既に export されている。
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
 
 # 対話シェルの初期化ではmiseの暗黙導入を止め、生成済みの補完を再利用する。

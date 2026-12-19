@@ -1,5 +1,5 @@
 ---
-verified-digest: d369910a19fa169f106d3de782f21170024a27658f9b2b67ccc7324df9e39bb3
+verified-digest: c1e7b5a0d3c66cc6a0c67e85476fd9b0f5b20d4f541bb2eda07d1f7e0861ccec
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -213,6 +213,9 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 | `keep-two-supervisors`（続けて守る指示） | 9 | 8秒 |
 | `release-kept-two-supervisors`（先に置いた続けて守る指示の取り消し） | 108 | 124秒 |
 | `replace-kept-two-supervisors`（同じく置き換え） | 108 | 124秒 |
+
+同日、古い予約の形式の移行（`_atk/wi/legacy.py`の`migrate_legacy_reservations`）を同期から撤去した（WI 20261219-225633-001）。
+Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シナリオを実行し、順序の数は変わらず、違反は無かった。
 
 同日、`--status`の表示に使う照会（`_read`）へ、全部の場所へ届く伝言かの区別と配達の結果（`Outcome`）を足した後と、取り消しの知らせの結果を対象の印から決めるように変えた後にも、それぞれ6シナリオを実行し、順序の数は同じで違反は無かった。
 

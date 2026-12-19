@@ -16,7 +16,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 
 from agent_toolkit._testing import wi_entry_files, work_probe
 
@@ -39,6 +39,7 @@ _AGENT_VARIABLES = (
 # 利用時にない開発用の診断。asyncioのdebugはタスクの生成ごとに呼び出し元のソースを読み、  pyfltr: allow-comment
 # ソースの大きさを仕事量へ混ぜる。  pyfltr: allow-comment
 _DEBUG_VARIABLES = ("PYTHONDEVMODE", "PYTHONASYNCIODEBUG")
+_DELEGATED = {"AGENT_TOOLKIT_DELEGATED_SESSION": "1", "AGENT_TOOLKIT_OWNER_SESSION": "00000000-0000-4000-8000-000000000002"}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -146,12 +147,14 @@ def _unrelated_processes(count: int) -> Generator[None]:
 
 
 def _hook(
-    event: str, payload: dict[str, object], *, repeat: int = 1
+    event: str, payload: Mapping[str, object], *, repeat: int = 1, delegated: bool = False
 ) -> Callable[[pathlib.Path, pathlib.Path, int], dict[str, float]]:
-    """フック本体を起動する。`repeat`回目だけを数える（SessionEndの間隔内の2回目など）。"""
+    """フック本体を起動する。`repeat`回目だけを数える（SessionEndの間隔内の2回目、委譲先の登録簿の照会の後など）。
+    pyfltr: allow-comment
+    """
 
     def measure(tree: pathlib.Path, workdir: pathlib.Path, size: int) -> dict[str, float]:
-        environment = isolated_environment(workdir)
+        environment = isolated_environment(workdir) | (_DELEGATED if delegated else {})
         _shared_state(workdir / "state" / "agent-toolkit", size)
         project = workdir / "project"
         project.mkdir(exist_ok=True)
@@ -246,21 +249,20 @@ STARTUP_JUDGE = functools.partial(work_probe.judge_constant, allow=("list_entrie
 期限を迎えた対象の処置に要るため件数に比例してよい。"""
 
 _BASE_PAYLOAD = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+_POST_PAYLOAD = {
+    "hook_event_name": "PostToolUse",
+    **_BASE_PAYLOAD,
+    "tool_response": {"stdout": "a", "stderr": "", "interrupted": False},
+}
 
 ENTRIES = (
     Entry(
         "hook_pretooluse", _hook("pretooluse", {"hook_event_name": "PreToolUse", **_BASE_PAYLOAD}), work_probe.judge_constant
     ),
+    Entry("hook_posttooluse", _hook("posttooluse", _POST_PAYLOAD), work_probe.judge_constant),
     Entry(
-        "hook_posttooluse",
-        _hook(
-            "posttooluse",
-            {
-                "hook_event_name": "PostToolUse",
-                **_BASE_PAYLOAD,
-                "tool_response": {"stdout": "a", "stderr": "", "interrupted": False},
-            },
-        ),
+        "hook_posttooluse_delegated",
+        _hook("posttooluse", _POST_PAYLOAD, repeat=2, delegated=True),
         work_probe.judge_constant,
     ),
     Entry(
@@ -271,6 +273,7 @@ ENTRIES = (
     Entry("server_start", _in_process("status_writer"), work_probe.judge_constant),
     Entry("server_event", _in_process("status_event"), work_probe.judge_linear),
     Entry("server_tick", _in_process("server_tick"), work_probe.judge_linear),
+    Entry("serve_idle", _in_process("serve_idle"), work_probe.judge_constant),
     Entry("sessionend_body", _in_process("session_end"), work_probe.judge_constant),
     Entry("atk_startup", _in_process("managed_temp_startup"), STARTUP_JUDGE),
     Entry("atk_agents_list", _atk("agents", "list", sessions=True), work_probe.judge_linear),
@@ -281,7 +284,7 @@ ENTRIES = (
 """代表入口。管理サービスの周期処理（`server_tick`）は区間を閉じる巡回を数える。
 ホスト全体のプロセス列挙を周期処理へ戻さないことは、`_agents_server/service_context_test.py`の既存の試験も保証する。"""
 
-IN_PROCESS = frozenset({"server_start", "server_event", "server_tick", "sessionend_body", "atk_startup"})
+IN_PROCESS = frozenset({"server_start", "server_event", "server_tick", "serve_idle", "sessionend_body", "atk_startup"})
 """同じプロセス内で数える入口。CPU時間を測れるため、基点とのCPU単価の比較に使う。"""
 
 

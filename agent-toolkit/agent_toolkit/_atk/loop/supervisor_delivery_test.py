@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+import collections
 import json
 import pathlib
 import re
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -305,6 +307,95 @@ def test_an_unknown_launch_times_out_and_a_late_orchestrator_is_stopped(tmp_path
     again.step(NOW + sv.LAUNCH_TIMEOUT_SECONDS + 10, "gen-1")
     assert ops.stopped == ["late-orchestrator"] and again.state.orchestrator == current
     assert not again.state.abandoned
+
+
+def test_an_unsettled_launch_is_queried_at_intervals_after_the_late_launch_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    ops.launch_results["orchestrator:0"] = "unknown"
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW, "gen-1")
+    given_up = NOW + sv.LAUNCH_TIMEOUT_SECONDS
+    supervisor.step(given_up, "gen-1")
+    supervisor.step(given_up + 10, "gen-1")
+
+    def queried(elapsed: float) -> bool:
+        before = ops.launches.count("orchestrator:0")
+        supervisor.step(given_up + elapsed, "gen-1")
+        return ops.launches.count("orchestrator:0") > before
+
+    limit = supervisor_records.LATE_LAUNCH_SECONDS
+    assert queried(20) and queried(limit - 1), "期限までは点検のたびに照会する"
+    queries = [queried(limit + minute * 60) for minute in range(60)]
+    assert sum(queries) == 3600 / supervisor_records.LATE_LAUNCH_INTERVAL_SECONDS, "期限の後は間隔ごとに1回だけ照会する"
+
+    ops.launch_results["orchestrator:0"] = "late-orchestrator"
+    ops.status["late-orchestrator"] = "running"
+    supervisor.step(given_up + limit * 5, "gen-1")
+    assert "late-orchestrator" in ops.stopped and not supervisor.state.abandoned
+
+
+_LAUNCHING = ("start", "stop", "send", "send_wake", "release_predecessor", "start_command", "open_failure", "close_failure")
+"""外の操作のうち、プログラムを起動するか管理サービスへ要求するもの。記録を読むだけの照会は含めない。  pyfltr: allow-comment"""
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("stuck", ["orchestrator", "audit", "wake", "command", "predecessor"])
+def test_an_operation_that_never_settles_does_not_add_work_every_hour(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, stuck: str
+) -> None:
+    """結果が分からないままの操作が2日続いても、点検が起動するプログラムの数は増え続けない。
+
+    見限った起動を点検のたびに照会すると、1件は軽くても、見限るたびに常時の負荷が積み上がる。  pyfltr: allow-comment
+    """
+    calls = collections.Counter[str]()
+
+    def counted(name: str, operation: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            calls[name] += 1
+            return operation(*args, **kwargs)
+
+        return call
+
+    for name in _LAUNCHING:
+        monkeypatch.setattr(ops, name, counted(name, getattr(ops, name)))
+    if stuck in ("orchestrator", "audit"):
+        unknown = supervisor_records.Launch("unknown")
+        ops.server_start = lambda key, _arguments: unknown if key.startswith(stuck) else None
+    ops.hidden_wake_receipts = stuck == "wake"
+    if stuck == "command":
+        monkeypatch.setattr(ops, "command_result", lambda _ident: supervisor_records.CommandState.RUNNING)
+
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    hourly = []
+    for hour in range(48):
+        calls.clear()
+        for second in range(0, 3600, 60):
+            orchestrator = supervisor.state.orchestrator
+            if orchestrator is not None and second % 600 == 0:
+                ops.status[orchestrator] = "completed"
+                ops.end(f"worker-{hour}-{second}")
+                if stuck == "wake":
+                    ops.replies = ["lost_response"]
+                if stuck == "predecessor":
+                    ops.writers.add(orchestrator)
+            supervisor.step(NOW + hour * 3600 + second, "gen-1")
+        hourly.append(calls.total())
+    # 定期の仕事の時刻のずれによる揺れは1%未満。1時間に3件ずつ増えると、後半は3割以上多い。  # pyfltr: allow-comment
+    assert sum(hourly[25:48]) <= sum(hourly[2:25]) * 1.01, f"1時間ごとの起動の数が増え続ける: {hourly}"
+
+
+def test_launches_recorded_without_a_time_are_queried_one_by_one(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    path = tmp_path / "supervisor" / "state.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**saved, "abandoned": ["orchestrator:487", "orchestrator:488"]}), encoding="utf-8")
+    ops.launch_results.update({"orchestrator:487": "unknown", "orchestrator:488": "unknown"})
+
+    again = sv.Supervisor(tmp_path / "supervisor", ops)
+    interval = supervisor_records.LATE_LAUNCH_INTERVAL_SECONDS
+    for elapsed in (10, 40, 10 + interval, 40 + interval, 10 + interval * 2):
+        again.step(NOW + elapsed, "gen-1")
+    late = [key for key in ops.launches if key in ("orchestrator:487", "orchestrator:488")]
+    assert late == ["orchestrator:487", "orchestrator:488", "orchestrator:487"]
 
 
 def test_a_failed_launch_is_retried_with_a_new_request(tmp_path: pathlib.Path, ops: FakeOps) -> None:

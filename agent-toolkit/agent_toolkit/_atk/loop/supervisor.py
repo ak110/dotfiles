@@ -446,7 +446,7 @@ class Supervisor(Commands, Handoffs):
         # 要求済みの起動（`record_request`が今の番号を残す）だけを放棄の対象にする。  # pyfltr: allow-comment
         # 要求していない番号を照会すると起動してしまう。  # pyfltr: allow-comment
         if st.launch_payg is not None and st.launch_payg["attempt"] == st.launch_attempt:
-            st.abandoned.append(f"orchestrator:{st.launch_attempt}")
+            st.abandoned[f"orchestrator:{st.launch_attempt}"] = now
             st.launch_attempt += 1
             st.launch_since = None
             st.launch_payg = None

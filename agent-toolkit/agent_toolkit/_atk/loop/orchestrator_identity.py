@@ -15,9 +15,16 @@ from collections.abc import Sequence
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import delegated_session, state_paths
 
+WORK_DIRECTORY = "work"
+"""オーケストレーターの作業ディレクトリの名前。スーパーバイザーが自分の記録の下に作る。  pyfltr: allow-comment"""
+
 
 def supervisor_directory() -> pathlib.Path:
     return state_paths.state_dir() / "process-loop" / "supervisor"
+
+
+def orchestrator_cwd() -> pathlib.Path:
+    return supervisor_directory() / WORK_DIRECTORY
 
 
 def own_session() -> str | None:

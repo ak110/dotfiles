@@ -2,8 +2,11 @@
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
+
+import pytest
 
 from _test_helpers import read_pty_output
 
@@ -256,6 +259,144 @@ def test_noninteractive_mise_uses_normal_activation(tmp_path: pathlib.Path) -> N
 
     assert call_log.read_text(encoding="utf-8").splitlines() == ["activate bash"]
     assert completed.stdout.splitlines() == ["activated:1"]
+
+
+@pytest.mark.parametrize(
+    ("interactive", "mise_node", "loaded"),
+    [(False, True, "--no-use"), (False, False, "use"), (True, True, "use")],
+)
+def test_nvm_selects_no_node_only_when_noninteractive_mise_provides_it(
+    tmp_path: pathlib.Path, interactive: bool, mise_node: bool, loaded: str
+) -> None:
+    home = tmp_path / "home"
+    system_bin, mise_bin = home / "system-bin", home / ".local/share/mise/installs/node/26.0.0/bin"
+    nvm_dir = home / ".nvm"
+    for directory in (system_bin, mise_bin, nvm_dir):
+        directory.mkdir(parents=True)
+    activation = f'export PATH="{mise_bin}:$PATH"' if mise_node else ":"
+    for path, body in (
+        (system_bin / "node", ""),
+        (mise_bin / "node", ""),
+        (system_bin / "mise", f"printf '%s\\n' '{activation}'\n"),
+    ):
+        path.write_text(f"#!/bin/sh\n{body}", encoding="utf-8")
+        path.chmod(0o755)
+    (nvm_dir / "nvm.sh").write_text('NVM_LOADED=use; [ "${1-}" != --no-use ] || NVM_LOADED=$1\n', encoding="utf-8")
+    nvm_bin = nvm_dir / "versions/node/v22.0.0/bin"
+    nvm_bin.mkdir(parents=True)
+    for name in ("node", "nvm-global"):
+        (nvm_bin / name).write_text("#!/bin/sh\n", encoding="utf-8")
+        (nvm_bin / name).chmod(0o755)
+
+    completed = subprocess.run(
+        [
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            *(["-i"] if interactive else []),
+            "-c",
+            '. "$1"\nprintf "nvm:%s:%s\\n" "${NVM_LOADED-unset}" "$NVM_DIR"\n'
+            'printf "command:%s\\n" "$(command -v node)" "$(command -v nvm-global)"',
+            "bash",
+            str(BASHRC),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=home,
+        env={"HOME": str(home), "PATH": f"{system_bin}:/usr/bin:/bin", "TERM": "dumb"},
+    )
+
+    lines = completed.stdout.splitlines()
+    assert f"nvm:{loaded}:{nvm_dir}" in lines
+    if not interactive:
+        node = mise_bin if mise_node else nvm_bin
+        assert [f"command:{node / 'node'}", f"command:{nvm_bin / 'nvm-global'}"] == lines[-2:]
+
+
+_NONINTERACTIVE_LOADS = {
+    ". ~/dotfiles/share/user.env": "代入だけのファイル",
+    ". ~/.local/bin/env": "uvのPATHを足すだけのファイル",
+    '*i*) [ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh" ;;': "対話シェルだけが読む",
+    'eval "$(mise activate bash)"': "nodeなどのPATH。1回のプロセス",
+    '*/mise/installs/*) \\. "$NVM_DIR/nvm.sh" --no-use ;;': "nvmコマンドの定義だけ。約0.01秒",
+    '*) \\. "$NVM_DIR/nvm.sh" ;;': "miseがnodeを出さないホストだけが読む",
+}
+"""非対話のシェルの起動が読み込む行と、毎回動いてよい理由。  pyfltr: allow-comment"""
+
+_NONINTERACTIVE_PROGRAMS = {"mkdir": "一時ディレクトリの作成", "mise": "nodeなどのPATH"}
+"""非対話のシェルの起動が動かすプログラムと、毎回動いてよい理由。
+
+エージェントはコマンドを1つ実行するたびに`.bashrc`のこの部分を通る。`nvm.sh`がnodeを選ぶ処理（1回約0.3秒のCPU）は、
+euryaleで約0.5コアを使い続けていた（2026年12月19日の実測）。  pyfltr: allow-comment
+"""
+
+_MEASURE = (
+    "エージェントのコマンドごとに動くため、`time bash -lc :`で増えるCPU時間を測り、対話シェルの節へ移せないかを先に確かめる。"
+    "要る場合だけ、理由とともに一覧へ足す"
+)
+
+
+def _noninteractive_part() -> str:
+    return BASHRC.read_text(encoding="utf-8").split("# ここまで非対話環境でも共通")[0]
+
+
+# test-copy-contract: 対象のファイルがない環境では動かない条件付きの読み込みは、実行しても現れないため、ソースから見つける。
+def test_noninteractive_startup_loads_only_what_was_measured() -> None:
+    lines = [line.strip() for line in _noninteractive_part().splitlines() if not line.strip().startswith("#")]
+    loads = {line for line in lines if re.search(r"(?:^|[\s;&(])(?:\\?\.|source|eval)\s", line)}
+    unmeasured = loads - set(_NONINTERACTIVE_LOADS)
+    assert not unmeasured, f"非対話のシェルの起動に、読み込みが増えた: {unmeasured}。{_MEASURE}"
+
+
+@pytest.mark.parametrize(
+    ("added", "program"),
+    [
+        ("", None),
+        ("git config --global --get user.name >/dev/null", "git"),
+        ("direnv export bash >/dev/null", "direnv"),
+        ("command -v node >/dev/null && node --version >/dev/null", "node"),
+        ("python3 -c pass", "python3"),
+        ('eval "$(direnv hook bash)"', "direnv"),
+        ("/usr/bin/git --version >/dev/null", "git"),
+        ("[ -x ~/.local/bin/direnv ] && ~/.local/bin/direnv export bash", "direnv"),
+    ],
+)
+def test_noninteractive_startup_runs_only_what_was_measured(tmp_path: pathlib.Path, added: str, program: str | None) -> None:
+    """起動が動かすプログラムを数える。入っていないプログラムと、パスで指したプログラムも数える。  pyfltr: allow-comment"""
+    home, stubs, started = tmp_path / "home", tmp_path / "stubs", tmp_path / "started"
+    node = home / ".local/share/mise/installs/node/26.0.0/bin"
+    for directory in (stubs, node):
+        directory.mkdir(parents=True)
+    for path, body in (
+        (stubs / "mkdir", '/bin/mkdir "$@"'),
+        (stubs / "mise", f"printf 'export PATH=\"%s:$PATH\"\\n' '{node}'"),
+        (node / "node", ""),
+    ):
+        path.write_text(f"#!/bin/sh\necho {path.name} >>'{started}'\n{body}\n", encoding="utf-8")
+        path.chmod(0o755)
+    part = tmp_path / "bashrc"
+    part.write_text(f"{_noninteractive_part()}\n{added}\n", encoding="utf-8")
+    script = f"""
+command_not_found_handle() {{ echo "$1" >>'{started}'; }}
+command() {{ if [ "$1" = -v ]; then builtin command -v "$2" || echo "$2"; else builtin command "$@"; fi; }}
+[ () {{ [[ "$1" == -x ]] || builtin [ "$@"; }}
+set -T
+trap 'word="${{BASH_COMMAND%% *}}"; [[ "$word" != */* || "$word" == *=* ]] || echo "${{word##*/}}" >>"{started}"' DEBUG
+. '{part}'
+"""
+    subprocess.run(
+        ["/bin/bash", "--noprofile", "--norc", "-c", script],
+        check=False,
+        capture_output=True,
+        cwd=home,
+        env={"HOME": str(home), "PATH": str(stubs), "TERM": "dumb"},
+    )
+
+    unmeasured = set(started.read_text(encoding="utf-8").split()) - set(_NONINTERACTIVE_PROGRAMS)
+    assert unmeasured == ({program} if program else set()), (
+        f"非対話のシェルの起動に、プログラムの起動が増えた: {unmeasured}。{_MEASURE}"
+    )
 
 
 def test_enable_pyenv_keeps_existing_path_position(tmp_path: pathlib.Path) -> None:

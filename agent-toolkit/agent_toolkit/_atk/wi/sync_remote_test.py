@@ -297,43 +297,15 @@ class TestPullWithRecentNotice:
         else:
             assert (local / "new.md").read_text(encoding="utf-8") == "新しい本文\n"
 
-    def test_recent_reuse_still_migrates_legacy_reservations(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """remote同期を再利用しても旧予約移行は実行する。"""
-        git_dir = tmp_path / ".git"
-        git_dir.mkdir()
-        fetch_head = git_dir / "FETCH_HEAD"
-        fetch_head.touch()
-        os.utime(fetch_head, (1000.0, 1000.0))
-        monkeypatch.setattr(_wi_sync.time, "time", lambda: 1010.0)
-        calls: list[list[str]] = []
-        migrations: list[pathlib.Path] = []
-        monkeypatch.setattr(_wi_sync, "run_git", lambda args, cwd, **_kwargs: calls.append(args))  # noqa: ARG005
-
-        def migrate(private_notes: pathlib.Path) -> int:
-            migrations.append(private_notes)
-            return 0
-
-        monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", migrate)
-        with _wi_sync.repo_lock(tmp_path):  # noqa: SLF001
-            _wi_sync.pull_with_recent_reuse(tmp_path)  # noqa: SLF001
-
-        assert [call for call in calls if call[0] in ("fetch", "merge")] == []
-        assert migrations == [tmp_path]
-
     @pytest.mark.parametrize("failing", _FETCH_MERGE, ids=["fetch", "merge"])
-    def test_git_failure_stops_before_later_steps_and_migration(
+    def test_git_failure_stops_before_later_steps(
         self,
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
         failing: list[str],
     ) -> None:
-        """fetch・merge失敗時は後続のgit操作と旧予約移行へ進まず例外を送出する。 pyfltr: allow-comment"""
+        """fetch・merge失敗時は後続のgit操作へ進まず例外を送出する。 pyfltr: allow-comment"""
         calls: list[list[str]] = []
-        migrations: list[pathlib.Path] = []
 
         def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
             del forward_error_output, cwd
@@ -342,7 +314,6 @@ class TestPullWithRecentNotice:
                 raise subprocess.CalledProcessError(1, ["git", *args])
 
         monkeypatch.setattr(_wi_sync, "run_git", run_git)
-        monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", lambda notes: migrations.append(notes) or 0)
         with (
             pytest.raises(subprocess.CalledProcessError),
             _wi_sync.repo_lock(tmp_path),  # noqa: SLF001
@@ -350,7 +321,6 @@ class TestPullWithRecentNotice:
             _wi_sync.pull_with_recent_reuse(tmp_path, force_pull=True)  # noqa: SLF001
 
         assert _remote_calls(calls)[-1] == failing
-        assert not migrations
 
     def test_failed_merge_after_recent_fetch_is_retried_and_rebased(
         self,
@@ -372,13 +342,6 @@ class TestPullWithRecentNotice:
         fetch_mtime = fetch_head.stat().st_mtime
         monkeypatch.setattr(_wi_sync.time, "time", lambda: fetch_mtime + 1.0)
 
-        migrations: list[pathlib.Path] = []
-
-        def migrate(private_notes: pathlib.Path) -> int:
-            migrations.append(private_notes)
-            return 0
-
-        monkeypatch.setattr(_wi_sync, "migrate_legacy_reservations", migrate)
         with _wi_sync.repo_lock(local):  # noqa: SLF001
             _wi_sync.pull_with_recent_reuse(local)  # noqa: SLF001
 
@@ -386,4 +349,3 @@ class TestPullWithRecentNotice:
         assert (local / "local.md").read_text(encoding="utf-8") == "local\n"
         assert (local / "queue.md").read_text(encoding="utf-8") == "updated\n"
         assert git_repository.git_output(local, "status", "--porcelain") == ""
-        assert migrations == [local]
