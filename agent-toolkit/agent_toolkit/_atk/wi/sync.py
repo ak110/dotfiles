@@ -193,15 +193,6 @@ def migrate_legacy_layout(private_notes: pathlib.Path) -> None:
     )
 
 
-def migrate_legacy_reservations(private_notes: pathlib.Path) -> int:
-    """旧予約形式を専用移行モジュールで通常inboxへ移行する。"""
-    return _atk_wi_legacy.migrate_legacy_reservations(
-        private_notes,
-        assert_lock_fn=assert_repo_lock_held,
-        commit_fn=commit_and_push,
-    )
-
-
 PULL_MIN_INTERVAL_SECONDS = 30.0
 """直近のremote同期とみなす時間幅。
 
@@ -350,11 +341,11 @@ def _redundant_terminal_divergence(private_notes: pathlib.Path) -> bool:
 
 
 def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
-    """WI保存リポジトリを明示したupstreamへfast-forward同期する。
+    """WI保存リポジトリを明示したupstreamへfast-forward同期する。  pyfltr: allow-comment
 
     不変条件表明: `repo_lock`保持下でのみ呼び出す。
     remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリなど）の場合は
-    remote同期を省略し、旧予約形式の移行だけを実行する。
+    remote同期を省略する。
     fetchは共有状態の`FETCH_HEAD`を更新しうるが、統合対象は`@{u}`へ固定して
     他プロセスのfetchおよび`pull.rebase`設定から独立させる。
     """
@@ -363,7 +354,6 @@ def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | Non
         ensure_mutation_allowed(private_notes)
         return
     pull_remote(private_notes, before_update=before_update)
-    migrate_legacy_reservations(private_notes)
     _atk_wi_legacy.migrate_legacy_layout(
         private_notes,
         repo_lock_fn=lambda _notes: contextlib.nullcontext(),
@@ -384,10 +374,10 @@ def pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None
 
 
 def pull_with_recent_reuse(private_notes: pathlib.Path, *, force_pull: bool = False) -> None:
-    """読み取り専用サブコマンドの同期を直近の成功済み同期結果だけ再利用する。
+    """読み取り専用サブコマンドの同期を直近の成功済み同期結果だけ再利用する。  pyfltr: allow-comment
 
     直近30秒の同期形跡とupstreamのHEAD祖先判定が成立した場合だけremoteのfetch・mergeを
-    省略し、旧予約形式の移行は実行する。状態遷移系サブコマンドは最新状態を要するため
+    省略する。状態遷移系サブコマンドは最新状態を要するため
     この処理を使わず、毎回`pull`を実行する。
 
     `force_pull`が真の場合は再利用判定を行わず、必ず`pull`を実行する。
@@ -397,9 +387,6 @@ def pull_with_recent_reuse(private_notes: pathlib.Path, *, force_pull: bool = Fa
     _atk_git_sync.ensure_not_rebasing(private_notes)
     if force_pull or not pulled_recently(private_notes):
         pull(private_notes)
-        return
-
-    migrate_legacy_reservations(private_notes)
 
 
 def ensure_mutation_allowed(private_notes: pathlib.Path) -> None:

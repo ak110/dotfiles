@@ -1,5 +1,5 @@
 ---
-verified-digest: 56769b7c27f31c2e93e4225e5bd5a6e1f77ebe03b783ea27bfc474a80e3e29a6
+verified-digest: b6031eef8197fae85f625b8a928c14f5700208e2d02b7033f7f02e467a271332
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -141,6 +141,12 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月19日、成否の分からないまま見限った起動の照会を、見限ってから1時間を過ぎた後は1時間に1回へ減らした（`supervisor_handoff.py`・`supervisor_records.py`、WI 20261219-225633-001）。
+照会を1時間でやめる案は、`wide`で性質2が破れたため採らない。
+成否の分からないまま動く会話を見失い、オーケストレーターが2つになる。
+Linuxで全範囲の23件が832.96秒で成功し、登録済みの変異5件を全て検出した。
+点検の回数は従量課金なし・ありの順に、`short`が5513回・5383回、`wide`が392415回・382360回、`deep`が433542回・429672回だった。
 
 2026年12月19日、キューの集計成功値を伝言に加え、上限外の組を点検前に除いた（WI 20261219-223342-001・20261219-193311-001）。
 Linuxで全範囲の23件が786.38秒で成功した（共有枠の待ちを除く。他レーンの試験と一部同時に実行）。

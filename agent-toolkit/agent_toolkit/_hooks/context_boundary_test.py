@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import context_policy
 from agent_toolkit._hooks.context_boundary import boundary_notice
 
@@ -66,7 +66,7 @@ def test_notifies_after_compaction_leaves_tail_without_rechecking_history(tmp_pa
     )
     env: dict[str, str] = {}
     if engine == "codex":
-        payload["cwd"] = str(runner.orchestrator_cwd())
+        payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())
         env["AGENT_TOOLKIT_OWNER_SESSION"] = "supervisor"
     sample(boundary + 1)
     assert boundary_notice(_SESSION, payload, env)
@@ -110,7 +110,7 @@ def test_only_codex_orchestrator_is_notified_at_codex_boundary(tmp_path: Path, e
 
     other = "5b0c7d0e-3f4a-4b7c-9d2e-1a2b3c4d5e6f"
     _trace_path, payload = _trace(tmp_path, engine, other, tokens)
-    payload["cwd"] = str(runner.orchestrator_cwd())
+    payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())
     orchestrator = boundary_notice(other, payload, {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"})
     assert (orchestrator is not None and "process-loop handoff" in orchestrator and "単価が2倍" in orchestrator) is (
         engine == "codex"
@@ -132,7 +132,7 @@ def test_delegated_session_is_told_to_hand_off_unfinished_work(tmp_path: Path, e
 @pytest.mark.parametrize("orchestrator", [True, False])
 def test_orchestrator_is_told_only_to_request_rotation(tmp_path: Path, orchestrator: bool) -> None:
     trace = tmp_path / f"{_SESSION}.jsonl"
-    cwd = runner.orchestrator_cwd() if orchestrator else tmp_path
+    cwd = orchestrator_identity.orchestrator_cwd() if orchestrator else tmp_path
     payload = {"transcript_path": str(trace), "cwd": str(cwd)}
     environ = {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"}
     boundary = context_policy.ORCHESTRATOR_BOUNDARY_TOKENS if orchestrator else context_policy.BOUNDARY_TOKENS

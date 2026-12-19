@@ -560,7 +560,11 @@ baseline = "arid-baseline.json"
 line-length = 128
 
 [tool.ruff.lint]
-select = ["E", "F", "UP", "B", "SIM", "ICN", "I", "S102", "S110", "S112", "S301", "S306", "S307", "S602", "S604", "S605", "S608", "BLE001"]
+select = ["E", "F", "UP", "B", "SIM", "ICN", "I", "S102", "S110", "S112", "S301", "S306", "S307", "S602", "S604", "S605", "S608", "BLE001", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# 読み取りの通知を除かない監視は、ファイルを読む処理がそのプロセスを起こし続け、CPUを使い続ける。
+"watchdog.observers.Observer".msg = "ファイルの監視は`agent_toolkit._common.watch_observer`の`start_observer`か`new_observer`で作る（読み取りの通知を受けず、ホストの負荷を上げない）"
 
 [tool.ruff.lint.flake8-import-conventions]
 # 標準ライブラリはモジュール名で参照するため、datetimeも省略名へ置き換えない。
@@ -568,7 +572,8 @@ select = ["E", "F", "UP", "B", "SIM", "ICN", "I", "S102", "S110", "S112", "S301"
 extend-aliases = { datetime = "datetime" }
 
 [tool.ruff.lint.per-file-ignores]
-"**_test.py" = ["S102", "S301", "S306", "S307", "S602", "S604", "S605", "S608", "BLE001"]
+"**_test.py" = ["S102", "S301", "S306", "S307", "S602", "S604", "S605", "S608", "BLE001", "TID251"]
+"agent-toolkit/agent_toolkit/_common/watch_observer.py" = ["TID251"]
 
 [tool.ty.analysis]
 # testscopeはCIのpytest（直下・toolkit）が作業ブランチへのpushで導入する依存グループ（pytest-impact）にあり、lintと手元の環境には無い。

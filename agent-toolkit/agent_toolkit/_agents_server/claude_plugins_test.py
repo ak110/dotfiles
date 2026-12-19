@@ -52,7 +52,7 @@ def _inventory(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 @pytest.fixture(name="manual_observer")
 def _manual_observer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", ManualObserver)
+    monkeypatch.setattr("watchdog.observers.Observer", ManualObserver)
 
 
 @pytest.fixture(autouse=True)
@@ -762,7 +762,7 @@ async def test_monitor_start_failure_preserves_prepared_input_and_reclaims_monit
         def stop(self) -> None:
             stopped.append(True)
 
-    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", Observer)
+    monkeypatch.setattr("watchdog.observers.Observer", Observer)
     options = _options(tmp_path, root)
     client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock()))
     async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
@@ -837,7 +837,7 @@ async def test_monitor_cleanup_and_programming_failures_are_not_hidden(
             if failure == "cleanup" and len(stops) == 1:
                 raise OSError("監視を停止できない")
 
-    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", Observer)
+    monkeypatch.setattr("watchdog.observers.Observer", Observer)
     expected = claude_plugins._PluginCleanupError if failure == "cleanup" else ValueError
     with pytest.raises(expected, match="停止を確認できない|実装不良"):
         async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()):

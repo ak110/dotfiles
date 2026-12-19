@@ -2,17 +2,15 @@
 
 import datetime
 import pathlib
-import re
 import shutil
 import sys
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
-from typing import Any
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter, write_entry_text
-from agent_toolkit._atk.wi.layout import entry_path, entry_state_from_metadata, entry_state_of, iter_entry_paths
+from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as _git_command
 
@@ -25,13 +23,6 @@ WI_STATES = (WI_STATE_INBOX, WI_STATE_PROCESSING, "hold", WI_STATE_PLANNING, WI_
 """旧ディレクトリ構成を読み取るための状態名。現行の保存状態が廃止した`planning`も走査対象に残す。"""
 _LEGACY_TYPE_DIRECTORIES = {"feedback": WI_TYPE_AWI, "tbd": WI_TYPE_UWI}
 """旧2階層レイアウトの種別ディレクトリ名と、平坦レイアウトへ書き込む現行の`type`値の対応。"""
-
-_LEGACY_RESERVATION_TYPES = ("feedback", WI_TYPE_AWI)
-"""2.34.0形式の予約が保持し得る`type`値。
-
-当時の保存値と現行値の双方を読み取り互換として受理する。
-片方だけで判定すると、いずれかの形式で予約の移行が働かない。
-"""
 
 
 def legacy_entry_layout(path: pathlib.Path) -> tuple[str, str | None] | None:
@@ -164,182 +155,3 @@ def migrate_legacy_layout(
                 [*(str(destination.relative_to(private_notes)) for _, destination, _ in planned), *tracked_legacy_names],
             )
         print(f"旧レイアウトの{count}件を平坦レイアウトへ移行した: {private_notes}", file=sys.stderr)
-
-
-_LEGACY_RESERVATION_INTERNAL_REPO = "internal/agent-toolkit/reservations"
-
-_LEGACY_RESERVATION_KEY = re.compile(r"""^["']?reservation(?:_companion)?["']?[ \t]*:""", re.MULTILINE)
-"""2.34.0形式の予約と付随項目を示すfrontmatterの最上位キー（`reservation`・`reservation_companion`）の行。
-
-2.34.0は`yaml.safe_dump`のブロック形式で保存し、最上位キーは行頭に置かれる。値に同じ語を含む項目は該当させない。
-"""
-
-
-def _frontmatter_source(text: str) -> str:
-    text = text.removeprefix("\ufeff")
-    if not text.startswith("---\n"):
-        return ""
-    end = text.find("\n---\n", 3)
-    return text[4:end] if end >= 0 else ""
-
-
-def _is_legacy_token_hash(value: object) -> bool:
-    return isinstance(value, str) and len(value) == 64 and all(character in "0123456789abcdef" for character in value)
-
-
-def _legacy_reservation_companion(data: dict[str, object]) -> dict[str, str] | None:
-    raw = data.get("reservation_companion")
-    if (
-        data.get("target_repo") != _LEGACY_RESERVATION_INTERNAL_REPO
-        or data.get("type") not in _LEGACY_RESERVATION_TYPES
-        or not isinstance(raw, dict)
-    ):
-        return None
-    metadata: dict[Any, Any] = raw
-    target_repo = metadata.get("target_repo")
-    target_filename = metadata.get("target_filename")
-    token_hash = metadata.get("token_hash")
-    if (
-        not isinstance(target_repo, str)
-        or not target_repo
-        or not isinstance(target_filename, str)
-        or pathlib.Path(target_filename).name != target_filename
-        or not target_filename.endswith(".md")
-        or not _is_legacy_token_hash(token_hash)
-    ):
-        return None
-    assert isinstance(token_hash, str)
-    return {"target_repo": target_repo, "target_filename": target_filename, "token_hash": token_hash}
-
-
-def _is_legacy_reservation(
-    data: dict[str, object],
-    *,
-    filename: str,
-    state: str,
-    companions: tuple[tuple[str, dict[str, str]], ...],
-) -> bool:
-    raw = data.get("reservation")
-    target_repo = data.get("target_repo")
-    if state != WI_STATE_PROCESSING or data.get("type") not in _LEGACY_RESERVATION_TYPES or raw is None:
-        return False
-    if not isinstance(target_repo, str) or not target_repo:
-        return False
-    reservation: dict[Any, Any] = raw if isinstance(raw, dict) else {}
-    companion = reservation.get("companion")
-    token_hash = reservation.get("token_hash")
-    matching = tuple(
-        (companion_filename, metadata)
-        for companion_filename, metadata in companions
-        if metadata["target_repo"] == target_repo and metadata["target_filename"] == filename
-    )
-    if not matching:
-        return False
-    if isinstance(companion, str) and _is_legacy_token_hash(token_hash):
-        return any(
-            companion_filename == companion and metadata["token_hash"] == token_hash
-            for companion_filename, metadata in matching
-        )
-    return True
-
-
-def migrate_legacy_reservations(
-    private_notes: pathlib.Path,
-    *,
-    assert_lock_fn: Callable[[pathlib.Path], None],
-    commit_fn: Callable[[pathlib.Path, str, Iterable[str]], object],
-) -> int:
-    assert_lock_fn(private_notes)
-    inbox_dir = private_notes / WI_STATE_INBOX
-    processing_dir = private_notes / WI_STATE_PROCESSING
-    parsed_entries: list[tuple[pathlib.Path, dict[str, object], str]] = []
-    companion_paths: set[pathlib.Path] = set()
-    companion_metadata: list[tuple[str, dict[str, str]]] = []
-    companion_names: set[str] = set()
-    reservation_paths: set[pathlib.Path] = set()
-
-    texts = [(path, path.read_text(encoding="utf-8")) for path in iter_entry_paths(private_notes) if path.is_file()]
-    # 移行済みの保存先では該当がなく、`pull`ごとに全件のYAMLを解析するとロック保持中の処理が件数に比例して伸びるため、
-    # 予約・付随項目のキーを持つ項目がなければ解析せずに終える。該当がある場合は依存の付け替えも含め全件を従来どおり解析する。
-    if not any(_LEGACY_RESERVATION_KEY.search(_frontmatter_source(text)) for _, text in texts):
-        return 0
-
-    for path, text in texts:
-        if path.is_file():
-            parsed = parse_frontmatter(text)
-            if parsed is None:
-                continue
-            data, body = parsed
-            if entry_state_from_metadata(path, data) not in (WI_STATE_INBOX, WI_STATE_PROCESSING):
-                continue
-            parsed_entries.append((path, data, body))
-            metadata = _legacy_reservation_companion(data)
-            if metadata is not None:
-                companion_paths.add(path)
-                companion_metadata.append((path.name, metadata))
-                companion_names.add(path.name)
-            if _is_legacy_reservation(
-                data,
-                filename=path.name,
-                state=entry_state_of(path),
-                companions=tuple(companion_metadata),
-            ):
-                reservation_paths.add(path)
-
-    if not companion_paths and not reservation_paths:
-        return 0
-
-    move_conflicts = sorted(
-        path.name for path in reservation_paths if path.parent == processing_dir and (inbox_dir / path.name).exists()
-    )
-    if move_conflicts:
-        raise ActionableError(
-            "旧予約の移行先に同名項目が存在します: " + ", ".join(move_conflicts),
-            next_action=(
-                f"{processing_dir}と{inbox_dir}の同名ファイルを比較し、不要な側を`git -C {private_notes} rm`で削除して"
-                "commitしてから再実行する"
-            ),
-        )
-
-    for path, data, body in parsed_entries:
-        if path in companion_paths:
-            path.unlink()
-            continue
-
-        changed = False
-        if path in reservation_paths:
-            data.pop("reservation", None)
-            data.pop("target_commit_history", None)
-            data["type"] = WI_TYPE_AWI
-            if path.parent not in (inbox_dir, processing_dir):
-                data["state"] = WI_STATE_INBOX
-            changed = True
-        dependencies = data.get("depends_on")
-        if isinstance(dependencies, list):
-            retained = [value for value in dependencies if value not in companion_names]
-            if retained != dependencies:
-                data["depends_on"] = retained
-                changed = True
-        if changed:
-            write_entry_text(path, serialize_frontmatter(data, body))
-
-    for path in sorted(reservation_paths):
-        if path.parent != processing_dir:
-            continue
-        destination = inbox_dir / path.name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(path), str(destination))
-
-    migrated_count = len(reservation_paths) + len(companion_paths)
-    commit_fn(
-        private_notes,
-        f"chore: migrate {migrated_count} legacy queue reservations",
-        [str(path.relative_to(private_notes)) for path, _, _ in parsed_entries]
-        + [
-            str((inbox_dir / path.name).relative_to(private_notes))
-            for path in reservation_paths
-            if path.parent == processing_dir
-        ],
-    )
-    print(f"旧予約形式の{migrated_count}件を通常inboxへ移行した。", file=sys.stderr)
-    return migrated_count

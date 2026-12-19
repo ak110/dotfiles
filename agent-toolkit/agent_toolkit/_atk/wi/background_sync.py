@@ -270,8 +270,6 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
             if stop is not None and stop.is_set():
                 raise process_tree.ProcessCancelled
             last_fetch = time.time()
-            with sync.local_save(True):
-                sync.migrate_legacy_reservations(notes)
             head = git.output(["rev-parse", "HEAD"], notes)
         if head != upstream:
             # 送信中にHEADが進んでも、排他区間で取得したcommitだけを送る。  # pyfltr: allow-comment

@@ -2,8 +2,11 @@
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
+
+import pytest
 
 from _test_helpers import read_pty_output
 
@@ -256,6 +259,82 @@ def test_noninteractive_mise_uses_normal_activation(tmp_path: pathlib.Path) -> N
 
     assert call_log.read_text(encoding="utf-8").splitlines() == ["activate bash"]
     assert completed.stdout.splitlines() == ["activated:1"]
+
+
+@pytest.mark.parametrize(
+    ("interactive", "mise_node", "loaded"),
+    [(False, True, False), (False, False, True), (True, True, True)],
+)
+def test_nvm_is_skipped_only_when_noninteractive_mise_provides_node(
+    tmp_path: pathlib.Path, interactive: bool, mise_node: bool, loaded: bool
+) -> None:
+    home = tmp_path / "home"
+    system_bin, mise_bin = home / "system-bin", home / ".local/share/mise/installs/node/26.0.0/bin"
+    nvm_dir = home / ".nvm"
+    for directory in (system_bin, mise_bin, nvm_dir):
+        directory.mkdir(parents=True)
+    activation = f'export PATH="{mise_bin}:$PATH"' if mise_node else ":"
+    for path, body in (
+        (system_bin / "node", ""),
+        (mise_bin / "node", ""),
+        (system_bin / "mise", f"printf '%s\\n' '{activation}'\n"),
+    ):
+        path.write_text(f"#!/bin/sh\n{body}", encoding="utf-8")
+        path.chmod(0o755)
+    (nvm_dir / "nvm.sh").write_text("NVM_LOADED=1\n", encoding="utf-8")
+
+    completed = subprocess.run(
+        [
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            *(["-i"] if interactive else []),
+            "-c",
+            '. "$1"\nprintf "nvm:%s:%s\\n" "${NVM_LOADED-unset}" "$NVM_DIR"',
+            "bash",
+            str(BASHRC),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=home,
+        env={"HOME": str(home), "PATH": f"{system_bin}:/usr/bin:/bin", "TERM": "dumb"},
+    )
+
+    assert f"nvm:{'1' if loaded else 'unset'}:{nvm_dir}" in completed.stdout.splitlines()
+
+
+_NONINTERACTIVE_LOADS = {
+    "umask 077 && mkdir -p": "一時ディレクトリの作成。1回のプロセス",
+    ". ~/dotfiles/share/user.env": "代入だけのファイル",
+    ". ~/.local/bin/env": "uvのPATHを足すだけのファイル",
+    '*i*) [ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh" ;;': "対話シェルだけが読む",
+    'eval "$(mise activate bash)"': "nodeなどのPATH。1回のプロセス",
+    '*) \\. "$NVM_DIR/nvm.sh" ;;': "miseがnodeを出さないホストだけが読む",
+}
+"""非対話のシェルの起動が読み込むものと、毎回動いてよい理由。
+
+エージェントはコマンドを1つ実行するたびにこの部分を通る。`nvm.sh`の読み込み（1回約0.6秒のCPU）は、
+euryaleで約0.5コアを使い続けていた（2026年12月19日の実測）。  pyfltr: allow-comment
+"""
+
+
+# test-copy-contract: 存在しない間だけ動かない条件付きの読み込みは実行しても現れないため、読み込みの増加をソースから見つける。
+def test_noninteractive_startup_loads_only_what_was_measured() -> None:
+    common = BASHRC.read_text(encoding="utf-8").split("# ここまで非対話環境でも共通")[0]
+    commands = [line.strip() for line in common.splitlines() if not line.strip().startswith("#")]
+    loads = [
+        command
+        for command in commands
+        if re.search(r"(?:^|[\s;&(])(?:\\?\.|source|eval)\s", command) or re.search(r"\$\((?!command -v )|`|\(umask", command)
+    ]
+    unmeasured = [command for command in loads if not any(known in command for known in _NONINTERACTIVE_LOADS)]
+    assert not unmeasured, (
+        f"非対話のシェルの起動に、読み込みかプログラムの起動が増えた: {unmeasured}。"
+        "エージェントのコマンドごとに動くため、`time bash -lc :`で増えるCPU時間を測り、"
+        "対話シェルの節へ移せないかを先に確かめる。"
+        "要る場合だけ、理由とともに_NONINTERACTIVE_LOADSへ足す"
+    )
 
 
 def test_enable_pyenv_keeps_existing_path_position(tmp_path: pathlib.Path) -> None:

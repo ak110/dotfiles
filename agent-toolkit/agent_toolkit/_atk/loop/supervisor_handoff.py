@@ -16,6 +16,7 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
     supervisor_streaks,
 )
+from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -25,6 +26,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     HANDOFF_REQUEST,
     HANDOFF_RETRY_SECONDS,
     KEPT_HEADING,
+    LATE_LAUNCH_SECONDS,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
     SessionInfo,
@@ -32,11 +34,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
 from agent_toolkit._common.atomic_file import atomic_write
 
-WORK_DIRECTORY = "work"
-"""オーケストレーターの作業ディレクトリの、スーパーバイザーの記録の中の名前。  pyfltr: allow-comment
-
-hookはオーケストレーターの判別に使う。
-"""
 FAILURE_LIMIT = 3
 """`FAILURE_WINDOW_SECONDS`内にこの回数止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
 DISTRIBUTION_QUIET_SECONDS = 600
@@ -286,7 +283,7 @@ class Handoffs(Wakes):
                 self._save()
             if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS:
                 return None, None
-            st.abandoned.append(key)
+            st.abandoned[key] = now
         st.launch_attempt += 1
         st.launch_since = None
         self._failure_continues(
@@ -307,20 +304,26 @@ class Handoffs(Wakes):
         """失敗とみなした起動のオーケストレーターが後から現れたら止める。  pyfltr: allow-comment
 
         オーケストレーターは常に1つにする。
+        見限ってから`LATE_LAUNCH_SECONDS`を過ぎた鍵は、点検のたびではなく、この時間ごとに1回だけ照会する。
+        確定しない起動が増えるたびに、点検ごとの`atk`の起動が増え続けるためである。
+        照会をやめると、確定しないまま動く会話を見失い、オーケストレーターが2つになる。
         """
         st = self.state
-        kept = []
-        for key in st.abandoned:
+        recheck = now - st.abandoned_checked >= LATE_LAUNCH_SECONDS
+        kept: dict[str, float] = {}
+        for key, since in st.abandoned.items():
+            if not recheck and now - since >= LATE_LAUNCH_SECONDS:
+                kept[key] = since
+                continue
             launch = self._query_launch(now, key, self._arguments())
-            if launch is None:
-                kept.append(key)
-            elif launch.state == "started" and launch.session_id:
+            if launch is not None and launch.state == "started" and launch.session_id:
                 if launch.session_id != st.orchestrator:
                     self._discard(launch.session_id)
-            elif launch.state != "failed":
-                kept.append(key)
-        if kept != st.abandoned:
+            elif launch is None or launch.state != "failed":
+                kept[key] = since
+        if st.abandoned and (recheck or kept != st.abandoned):
             st.abandoned = kept
+            st.abandoned_checked = now if recheck else st.abandoned_checked
             self._save()
 
     def _start(self, now: float, distribution: str) -> Outcome:

@@ -7,7 +7,7 @@ import math
 import pathlib
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from time import monotonic
 from typing import Any, NamedTuple
 
@@ -745,6 +745,35 @@ def _gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
     return models
 
 
+_gemini_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
+
+
+def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], T]) -> T:
+    """前回と同じファイルなら、読み取った結果を使い直す。
+
+    `atk serve`の設定画面は30秒ごとに`gemini_models`を照会するため、変わらない全件の読み直しが常時の負荷になる。
+    pyfltr: allow-comment
+    """
+    try:
+        stamp = derived_index.identity(path.stat())
+    except OSError:
+        return read()
+    kept = _gemini_files.get(path)
+    if kept is None or kept[0] != stamp:
+        kept = _gemini_files[path] = (stamp, read())
+    return kept[1]
+
+
+def _is_finished_gemini_payg(session_id: str) -> bool:
+    resolution = session_registry.resolve(session_id)
+    info = resolution.resume_info
+    return (
+        info is not None
+        and _is_payg_record(info, engine="gemini", codex_payg_provider="")
+        and resolution.state == session_registry.Resolution.TERMINAL
+    )
+
+
 def gemini_models() -> tuple[frozenset[str], str]:
     """単価があり、応答の時刻と使用量を読めたモデルだけを返す。未計測の今週の従量分を0とみなさない。 pyfltr: allow-comment"""
     if not any(name.startswith("gemini-") for name in model_pricing.MODEL_PRICES):
@@ -755,7 +784,9 @@ def gemini_models() -> tuple[frozenset[str], str]:
     start = week_start_jst().timestamp()
     try:
         for session_id, path in session_record_paths.payg_record_paths("gemini"):
-            models = _gemini_usage_models(_session_record_entries(path, strict=True))
+            models = _read_unless_unchanged(
+                path, lambda path=path: _gemini_usage_models(_session_record_entries(path, strict=True))
+            )
             if models is None:
                 unreadable = True
             elif models:
@@ -764,13 +795,7 @@ def gemini_models() -> tuple[frozenset[str], str]:
         for path in session_registry.registry_directory().glob("*.json"):
             if path.stem in recorded or path.stat().st_mtime < start:
                 continue
-            resolution = session_registry.resolve(path.stem)
-            info = resolution.resume_info
-            if (
-                info
-                and _is_payg_record(info, engine="gemini", codex_payg_provider="")
-                and resolution.state == session_registry.Resolution.TERMINAL
-            ):
+            if _read_unless_unchanged(path, lambda path=path: _is_finished_gemini_payg(path.stem)):
                 return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
     except OSError, ValueError:
         return frozenset(), "agyの使用量を取得できません。"

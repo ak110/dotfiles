@@ -193,3 +193,19 @@ Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`f
 - 再起動の後は、前のオーケストレーターの会話がagents_serverで中断（`interrupted`）か不明になり、スーパーバイザーが止まったと見なして後任を起動する。
   レーン・WIの所有・Gitはスーパーバイザーの会話IDが所有するので、後任がそのまま引き継ぐ。
 - 既にサービスで稼働中に`true`を保存し直すと、lingerとunitの有効化が外れていれば戻し、稼働中のスーパーバイザーは止めない。
+
+## Codexを多く動かすLinuxホストの`/etc/codex/skills`
+
+process-loopなどでCodexを多く動かすLinuxホストには、空のディレクトリ`/etc/codex/skills`を1回だけ作る。
+
+```bash
+sudo mkdir -p /etc/codex/skills
+```
+
+Codexは管理者用のスキルの置き場所`/etc/codex/skills`を見張る。
+存在しないと、存在する最も近い親の`/etc`全体を、ファイルを開いた通知も含めて見張る。
+プログラムが1つ起動するたびに`/etc/ld.so.cache`などが開かれるため、動いている全部のCodexが毎回起こされる。
+Codexの設定と環境変数で見張りを止める手段はない（2026年12月19日にrust-v0.179.0のソースで確認した）。
+euryaleでは、作成の前後で`/etc`を見張るCodexが9本から0本へ、ホスト全体のスレッドの切り替えが毎秒約50,000回から約27,000回へ減った。
+root権限が要るため、`update-dotfiles`では作らない。
+process-loopのサービスがあるホストでこのディレクトリがなければ、`update-dotfiles`が上のコマンドを表示する。
