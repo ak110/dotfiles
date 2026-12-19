@@ -8,7 +8,7 @@ import re
 import sys
 import typing
 
-from agent_toolkit._agents_server import logs_markdown, record_paths
+from agent_toolkit._agents_server import logs_markdown, logs_since, record_paths
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._common import display_time, host_homes
 from agent_toolkit._common.next_action import recover_from_failure, report, report_failure
@@ -207,7 +207,9 @@ def _render_text(target: RecordTarget, records: list[dict[str, typing.Any]], *, 
     return "".join(f"{item}\n\n" for item in items)
 
 
-def text_items(engine: str, records: typing.Iterable[dict[str, typing.Any]], *, verbose: bool) -> list[str]:
+def text_items(
+    engine: str, records: typing.Iterable[dict[str, typing.Any]], *, verbose: bool, since: logs_since.Instant | None = None
+) -> list[str]:
     """text表示の項目を1件1文字列で返す。項目の間には呼び出し側が空行を1行置く。
 
     `verbose`が偽の場合は会話の流れを要約し、振り返りの通常表示と同じ基準でツール呼び出し、成功したツール結果と思考を除き、
@@ -215,6 +217,8 @@ def text_items(engine: str, records: typing.Iterable[dict[str, typing.Any]], *, 
     """
     items: list[str] = []
     for event in session_record_format.record_events(engine, records):
+        if since is not None and not logs_since.is_later(event.timestamp, since):
+            continue
         detail = event.text or event.name or ""
         if not verbose:
             if event.kind in {"tool_call", "thinking"} or (
