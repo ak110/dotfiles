@@ -1,7 +1,7 @@
 r"""Claude Code plugin agent-toolkit: PreToolUse統合フック。  pyfltr: allow-comment
 
 任意ツールの実行前に実害保護（無差別プロセス終了、未引用heredocのバッククォート実行、編集不可リポジトリ保護、
-文字化けと改行破損、他者所有タスク停止遮断）と最小限の状態通知を直列実行する。
+伏せた秘匿値の印の書き戻し、文字化けと改行破損、他者所有タスク停止遮断）と最小限の状態通知を直列実行する。
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_delivery_ids
+lazy from agent_toolkit._common import commit_hook_environment, delegated_session, message_format, send_delivery_ids
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
 lazy from agent_toolkit._common.session_state import read_state
@@ -29,6 +29,7 @@ lazy from agent_toolkit._hooks import (
     delivered_repost_gate,
     permission_denial_notice,
     provisional,
+    redacted_value_writes,
     repository_protection,
     work_contract,
 )
@@ -146,9 +147,12 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
             pending_notices.append(denial_notice)
         decision = _decide(payload, tool_name, tool_input, session_id, is_codex=is_codex)
-        protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")))
-        if protection is not None:
-            decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
+        checks = [repository_protection.check]
+        if message_format.SECRET_MARKER_PREFIX in str(tool_input):
+            checks.append(redacted_value_writes.check)
+        for check in checks:
+            if protection := check(tool_name, tool_input, str(payload.get("cwd", ""))):
+                decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
         if decision.block is None and not decision.allow and not is_codex:
             authorization = operation_permissions.pretooluse(payload)
             if authorization is not None:

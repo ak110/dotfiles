@@ -127,6 +127,8 @@ MUTABLE_KEY_DEFAULTS = {
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
+    env_values.PROTECTED_ENV_NAMES: "",
+    env_values.PROTECTED_VALUES: "",
     "repositories": "{}",
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
@@ -167,6 +169,7 @@ HOST_SETTING_REASONS = {
     "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
+    env_values.PROTECTED_VALUES: "秘匿値を共有のリポジトリへ複製しないため",
     "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
     "codex_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
     "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
@@ -259,7 +262,7 @@ def load_config_strict() -> dict[str, Any]:
         ) from error
 
 
-_SECRET_SETTINGS = frozenset(env_values.SETTING_FILES) | frozenset(env_values.GEMINI_KEYS)
+_SECRET_SETTINGS = frozenset(env_values.SECRET_LINE_KEYS) | frozenset(env_values.GEMINI_KEYS)
 
 
 def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
@@ -473,6 +476,14 @@ _SETTING_DESCRIPTIONS = {
         for work in weekly_work.DEFINITIONS.values()
     },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
+    env_values.PROTECTED_ENV_NAMES: (
+        "会話に入る前に値を伏せる環境変数。名前にKEY・TOKEN・SECRET・PASSWORDを含む環境変数は、登録しなくても伏せる。"
+        "値が普通の語・数値・パスの時は、変数名をそのまま書いた場合だけ伏せる"
+    ),
+    env_values.PROTECTED_VALUES: (
+        "会話に入る前に伏せる値。この端末だけに保存し、会話では[伏せた秘匿値: 名前]と表示する。"
+        "保存済みの値は[REDACTED]と表示し、[REDACTED]のまま保存すると元の値を保つ"
+    ),
     "glatasks_url": "タスクを取り込むGLATasksのベースURL（空欄で無効）",
     "glatasks_list_name": "GLATasksから取り込み、方針をUWIで確かめる対象のリスト名",
     "agents_concurrency": "委譲先の同時実行数の上限",
@@ -504,6 +515,13 @@ def setting_format(key: str) -> str:
         return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:
         return "1行1つのKEY=VALUE。行を削除すると変数を削除"
+    if key == env_values.PROTECTED_ENV_NAMES:
+        return "1行1つの環境変数名。MYCORP_.*のように、名前の全体に合う正規表現も書ける"
+    if key == env_values.PROTECTED_VALUES:
+        return (
+            f"1行1つの名前=値（{env_values.PROTECTED_MINIMUM_LENGTH}文字以上）。"
+            "社内キー=/corp_[A-Za-z0-9]{32}/のように/で囲むと正規表現になる。行を削除すると登録を削除"
+        )
     if key == "glatasks_url":
         return "http://またはhttps://で始まるURL。空欄で無効"
     if key == "glatasks_list_name":
@@ -629,6 +647,10 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
             raise ValueError(Check.MISTAKE.explain("Gemini APIキーは新しいキー1つ、または削除する場合は空欄を指定してください"))
     elif key in env_values.SETTING_FILES:
         env_values.parse(value)
+    elif key == env_values.PROTECTED_ENV_NAMES:
+        env_values.parse_names(value)
+    elif key == env_values.PROTECTED_VALUES:
+        env_values.parse_protected(value)
     elif key in SETTING_CHOICES:
         if value not in SETTING_CHOICES[key]:
             raise ValueError(Check.MISTAKE.explain(f"受理可能値: {setting_format(key)}"))

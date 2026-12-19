@@ -1,0 +1,363 @@
+"""ツール結果から伏せる秘匿値の一覧を集め、名前付きの印へ置き換える。  pyfltr: allow-comment
+
+Claude Codeはmod（`hooks/redact_secrets.ts`）が`exported`の結果をメモリに持って使い、
+Codexは`_hooks/posttooluse.py`が`redact`を直接使う。印の形と正規表現はここだけで決める。
+正規表現はmodのJavaScriptでも同じ意味になるよう、両方で同じ構文（`\\w`・`\\s`・フラグを使わない）に限る。
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import dataclasses
+import html
+import json
+import os
+import pathlib
+import re
+import urllib.parse
+from collections.abc import Iterator, Mapping
+from typing import Any
+
+from agent_toolkit._atk import config_settings
+from agent_toolkit._common import (
+    diagnostic_redaction,
+    env_values,
+    json_lines,
+    message_format,
+    runtime_environment,
+    storage_locations,
+)
+
+MINIMUM_LENGTH = env_values.PROTECTED_MINIMUM_LENGTH
+_MAX_FILE_BYTES = 1024 * 1024
+
+PRIVATE_KEY_NAME = "秘密鍵"
+_BREAK = r"(?:\\[nr]|[ \t\r\n]|[0-9]+[\t→])+"
+_PRIVATE_KEY = (
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
+    rf"(?:{_BREAK}[A-Za-z-]+: [A-Za-z0-9,-]+)*(?:{_BREAK}[A-Za-z0-9+/=]{{30,}})+"
+    rf"(?:(?:{_BREAK}[A-Za-z0-9+/=]{{1,29}})?{_BREAK}-----END [A-Z0-9 ]*PRIVATE KEY-----)?"
+)
+# 試験コードのダミーのキーまで伏せると、表示と編集が止まるため除く。  # pyfltr: allow-comment
+_NOT_SAMPLE = (
+    "(?![A-Za-z0-9_.-]*(?:"
+    + "|".join("".join(f"[{char.upper()}{char}]" for char in word) for word in ("test", "example", "dummy", "sample", "fake"))
+    + "))"
+)
+_START = r"(?<![A-Za-z0-9_-])"
+_MIXED = r"(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[a-z])"
+PATTERNS = (
+    ("AnthropicのAPIキー", _START + _NOT_SAMPLE + r"sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}"),
+    ("OpenAIのAPIキー", _START + _NOT_SAMPLE + r"sk-(?!ant-)" + _MIXED + r"[A-Za-z0-9_-]{32,}"),
+    ("GitHubのトークン", _NOT_SAMPLE + diagnostic_redaction.GITHUB_TOKEN.pattern),
+    (
+        "GitLabのトークン",
+        _START
+        + _NOT_SAMPLE
+        + r"gl(?:pat|dt|rt|cbt|ptt|soat|ft|agent|oas)-(?=[A-Za-z0-9_-]*[0-9A-Z])[A-Za-z0-9_-]{20,}"
+        + r"(?:\.[0-9a-z]{2}\.[0-9a-z]{7,})?",
+    ),
+    ("GoogleのAPIキー", _START + _NOT_SAMPLE + r"AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
+)
+
+_NUMBER = re.compile(r"[+-]?[0-9][0-9.,:_-]*")
+_WORDS = re.compile(r"[A-Za-z]{1,19}(?:[ ._-][A-Za-z]{1,19})*")
+_EMAIL = re.compile(r"[^@\s:/]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_REFERENCE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?")
+_PATH = re.compile(r"(?:~|\.{1,2}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_][A-Za-z0-9_]*%|[A-Za-z]:)[\\/]|\\\\")
+_FILE = re.compile(r"[A-Za-z0-9_.-]+(?:[\\/][A-Za-z0-9_.-]+)+\.[a-z]{2,5}")
+_KEY_END = re.compile(r"([A-Za-z0-9_.-]+)[\"']?[ \t]*$")
+_DOUBLE_QUOTED = re.compile(r'"((?:\\.|[^"\\])*)"')
+# Windowsの環境変数名は大文字と小文字を区別しない。  # pyfltr: allow-comment
+_NAME_FLAGS = re.IGNORECASE if os.name == "nt" else re.NOFLAG
+# OpenSSH形式の秘密鍵の1行目は、どの鍵でも同じ書式の情報なので伏せない。  # pyfltr: allow-comment
+_OPENSSH_HEADER = "b3BlbnNzaC1rZXktdjE"
+
+
+def marker(name: str) -> str:
+    return f"{message_format.SECRET_MARKER_PREFIX}{name}]"
+
+
+@dataclasses.dataclass(frozen=True)
+class Catalog:
+    """伏せる値の一覧。  pyfltr: allow-comment
+
+    `values`は（名前、値）で長い値を先に置き、`expressions`は登録された（名前、正規表現）である。
+    `states`は、登録した名前と自動の対象の名前の環境変数ごとに、守れているか（protected）、守れない理由
+    （short・ordinary・unset）を持つ。
+    """
+
+    values: tuple[tuple[str, str], ...] = dataclasses.field(repr=False)
+    expressions: tuple[tuple[str, str], ...] = ()
+    states: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    problems: tuple[str, ...] = ()
+
+    def patterns(self) -> tuple[tuple[str, str], ...]:
+        return (*self.expressions, *PATTERNS)
+
+    def markers(self) -> frozenset[str]:
+        names = (PRIVATE_KEY_NAME, *(name for name, _ in self.values), *(name for name, _ in self.patterns()))
+        return frozenset(marker(name) for name in names)
+
+
+def _ordinary(value: str) -> bool:
+    """自動で集めた値のうち、伏せると普通の出力まで読めなくなる値かを返す。  pyfltr: allow-comment"""
+    if len(value) < MINIMUM_LENGTH or any(pattern.fullmatch(value) for pattern in (_NUMBER, _WORDS, _EMAIL, _REFERENCE)):
+        return True
+    if _PATH.match(value) or _FILE.fullmatch(value):
+        return True
+    # 「/」で始まるbase64の値と区別するため、先頭の階層が実在するものだけをパスとみなす。  # pyfltr: allow-comment
+    return value.startswith("/") and os.path.exists("/" + value.split("/")[1])
+
+
+def _read(path: pathlib.Path) -> str | None:
+    try:
+        if not path.is_file() or path.stat().st_size > _MAX_FILE_BYTES:
+            return None
+        return path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return None
+
+
+def _unquoted(value: str) -> tuple[str, ...]:
+    if match := _DOUBLE_QUOTED.match(value):
+        try:
+            return (json.loads(match[0]),)
+        except ValueError:
+            return (match[1],)
+    if value.startswith("'") and (end := value.find("'", 1)) > 0:
+        return (value[1:end],)
+    # 空白に続く「#」は、.pypircでは値の一部、ほかの形式ではコメントなので、両方の読み方を守る。  # pyfltr: allow-comment
+    return (value, re.split(r"[ \t]+[#;]", value, maxsplit=1)[0])
+
+
+def assignments(text: str) -> Iterator[tuple[str, str]]:
+    """`名前=値`か`名前: 値`の行から、名前と行末までの値を返す。  pyfltr: allow-comment"""
+    for line in json_lines.split_lines(text):
+        line = line.strip()
+        if line.startswith(("#", ";")):
+            continue
+        # npmの`//host:4873/:_authToken=値`の「:」で区切らないよう、空白の続く「:」か「=」を先に探す。  # pyfltr: allow-comment
+        separator = re.search(r":[ \t]|=", line) or re.search(":", line)
+        key = _KEY_END.search(line[: separator.start()]) if separator else None
+        if separator is None or key is None:
+            continue
+        for value in _unquoted(re.sub(r"^!!\w+[ \t]+", "", line[separator.end() :].strip())):
+            yield key[1], value
+
+
+def _json_strings(value: Any, name: str = "") -> Iterator[tuple[str, str]]:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _json_strings(item, key)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _json_strings(item, name)
+    elif isinstance(value, str):
+        yield name, value
+
+
+def _credential_values(text: str) -> Iterator[tuple[str, str]]:
+    try:
+        pairs = list(_json_strings(json.loads(text)))
+    except ValueError:
+        pairs = list(assignments(text))
+    for name, value in pairs:
+        if env_values.secret(name):
+            yield name, value
+        elif name in {"auth", "_auth"}:
+            yield name, value
+            try:
+                yield name, base64.b64decode(value, validate=True).decode("utf-8").partition(":")[2]
+            except binascii.Error, UnicodeError:
+                continue
+
+
+def _git_credentials(text: str) -> Iterator[tuple[str, str]]:
+    for line in text.splitlines():
+        if password := urllib.parse.urlsplit(line.strip()).password:
+            yield "password", password
+            yield "password", urllib.parse.unquote(password)
+
+
+def _ssh_key_lines(text: str) -> Iterator[tuple[str, str]]:
+    if "PRIVATE KEY-----" not in text.partition("\n")[0]:
+        return
+    for line in text.splitlines():
+        if len(line) >= 16 and not line.startswith(("-----", _OPENSSH_HEADER)) and ":" not in line:
+            yield "", line
+
+
+def _credential_files(environ: Mapping[str, str]) -> Iterator[tuple[pathlib.Path, Any]]:
+    home = storage_locations.home()
+    config = storage_locations.user_directory("XDG_CONFIG_HOME", ".config")
+    roaming = storage_locations.user_directory("APPDATA", "AppData/Roaming")
+    for path in (
+        pathlib.Path(environ.get("CLAUDE_CONFIG_DIR") or home / ".claude") / ".credentials.json",
+        pathlib.Path(environ.get("CODEX_HOME") or home / ".codex") / "auth.json",
+        home / ".gemini" / "antigravity-cli" / "antigravity-oauth-token",
+        config / "gh" / "hosts.yml",
+        roaming / "GitHub CLI" / "hosts.yml",
+        config / "glab-cli" / "config.yml",
+        storage_locations.local_app_data() / "glab-cli" / "config.yml",
+        home / ".npmrc",
+        home / ".pypirc",
+        home / ".docker" / "config.json",
+    ):
+        yield path, _credential_values
+    yield home / ".git-credentials", _git_credentials
+    try:
+        keys = sorted((home / ".ssh").iterdir())
+    except OSError:
+        keys = []
+    for path in keys:
+        yield path, _ssh_key_lines
+
+
+def _file_label(path: pathlib.Path) -> str:
+    home = storage_locations.home()
+    return f"~/{path.relative_to(home).as_posix()}" if path.is_relative_to(home) else str(path)
+
+
+def collect() -> Catalog:
+    """守る値を集める。  pyfltr: allow-comment
+
+    同じ値が複数の場所にあれば、登録、環境変数、`atk config`、認証ファイルの順に先の名前を使う。
+    読めない出所は`problems`へ名前だけを残し、残りの出所で一覧を作る。
+    """
+    environ = runtime_environment.environment()
+    names: dict[str, str] = {}
+    expressions: list[tuple[str, str]] = []
+    problems: list[str] = []
+    states: dict[str, str] = {}
+
+    def add(name: str, value: str, *, automatic: bool = True) -> str:
+        value = value.strip()
+        if len(value) < MINIMUM_LENGTH:
+            return "short" if value else "unset"
+        if automatic and _ordinary(value):
+            return "ordinary"
+        names.setdefault(value, name)
+        return "protected"
+
+    def show(name: str, state: str) -> None:
+        # 同じ名前を複数の行や出所で調べるため、守れている名前を後の判定で下げない。  # pyfltr: allow-comment
+        if states.get(name) != "protected":
+            states[name] = state
+
+    local: dict[str, str] = {}
+    shared: dict[str, str] = {}
+    try:
+        local = config_settings.load_config()
+        if (shared_path := config_settings.shared_settings_path()) is not None:
+            shared = config_settings.load_shared_settings(shared_path)
+    except ValueError, OSError:
+        problems.append("atk config")
+
+    def setting(key: str) -> str:
+        return config_settings.raw_mutable_setting(key, local=local, shared=shared)
+
+    try:
+        for name, value in env_values.parse_protected(setting(env_values.PROTECTED_VALUES)).items():
+            if (source := env_values.expression(value)) is not None:
+                expressions.append((name, env_values.portable_pattern(source).pattern))
+            else:
+                add(name, value, automatic=False)
+    except ValueError:
+        problems.append(env_values.PROTECTED_VALUES)
+    home_env: list[tuple[str, str]] = []
+    try:
+        home_env = list(assignments(_read(storage_locations.home() / ".env") or ""))
+    except OSError:
+        problems.append("~/.env")
+    try:
+        registered = env_values.parse_names(setting(env_values.PROTECTED_ENV_NAMES))
+    except ValueError:
+        registered = ()
+        problems.append(env_values.PROTECTED_ENV_NAMES)
+    available = {**dict(home_env), **environ}
+    for source in registered:
+        exact = source in available or re.fullmatch(r"[A-Za-z0-9_]+", source) is not None
+        pattern = re.escape(source) if exact else env_values.portable_pattern(source).pattern
+        matched = [name for name in available if re.fullmatch(pattern, name, re.ASCII | _NAME_FLAGS)]
+        for name in matched or [source]:
+            show(source if exact else name, add(name, available.get(name, ""), automatic=not exact))
+    for variables in (environ.items(), home_env):
+        for name, value in variables:
+            if env_values.secret(name) and (state := add(name, value)) != "unset":
+                show(name, state)
+    for key in env_values.GEMINI_KEYS:
+        add(key, setting(key))
+    for key in env_values.SETTING_FILES:
+        try:
+            values = env_values.parse(setting(key))
+        except ValueError:
+            problems.append(key)
+            continue
+        for name, value in values.items():
+            if env_values.secret(name):
+                add(name, value)
+    for path, extract in _credential_files(environ):
+        label = _file_label(path)
+        try:
+            text = _read(path)
+            for name, value in extract(text) if text else ():
+                add(f"{label} {name}".rstrip(), value)
+        except OSError, ValueError:
+            problems.append(label)
+    return Catalog(
+        values=tuple(sorted(((name, value) for value, name in names.items()), key=lambda item: -len(item[1]))),
+        expressions=tuple(expressions),
+        states=states,
+        problems=tuple(problems),
+    )
+
+
+def _written_forms(value: str) -> tuple[str, ...]:
+    """値そのものと、JSONとHTMLの出力で表記が変わった形を返す。  pyfltr: allow-comment"""
+    return tuple(dict.fromkeys((value, json.dumps(value, ensure_ascii=False)[1:-1], html.escape(value, quote=False))))
+
+
+def redact(text: str, catalog: Catalog) -> str:
+    """秘密鍵の全体、集めた値、登録と既知の形式の正規表現の順に置き換える。  pyfltr: allow-comment"""
+    text = re.sub(_PRIVATE_KEY, marker(PRIVATE_KEY_NAME), text)
+    for name, value in catalog.values:
+        for form in _written_forms(value):
+            text = text.replace(form, marker(name))
+    for name, source in catalog.patterns():
+        replacement = marker(name)
+        text = re.sub(
+            source, lambda match, new=replacement: new if len(match[0]) >= MINIMUM_LENGTH else match[0], text, flags=re.ASCII
+        )
+    return text
+
+
+def redact_tree(value: Any, catalog: Catalog) -> Any:
+    if isinstance(value, str):
+        return redact(value, catalog)
+    if isinstance(value, dict):
+        return {key: redact_tree(item, catalog) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact_tree(item, catalog) for item in value]
+    return value
+
+
+def exported(catalog: Catalog) -> dict[str, Any]:
+    """modが同じ順序で置き換えるための一覧を返す。値を含むため、ファイルへ保存しない。  pyfltr: allow-comment"""
+    return {
+        "minimumLength": MINIMUM_LENGTH,
+        "blocks": [{"marker": marker(PRIVATE_KEY_NAME), "source": _PRIVATE_KEY}],
+        "values": [{"marker": marker(name), "value": form} for name, value in catalog.values for form in _written_forms(value)],
+        "patterns": [{"marker": marker(name), "source": source} for name, source in catalog.patterns()],
+        "problems": list(catalog.problems),
+    }
+
+
+def screen(catalog: Catalog) -> dict[str, Any]:
+    """設定画面の一覧に出す名前と状態を返す。値は含めない。  pyfltr: allow-comment"""
+    states = dict(catalog.states) | {name: "protected" for name, _ in (*catalog.values, *catalog.expressions)}
+    return {
+        "names": [{"name": name, "state": states[name]} for name in sorted(states, key=str.casefold)],
+        "problems": list(catalog.problems),
+    }

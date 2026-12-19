@@ -53,6 +53,18 @@ export function uiRequestCleanupNotice({ error }: { error: string }): string {
     `\n診断: ${diagnostic}`;
 }
 
+const secretRetry = "\n次の操作: 1分後に自動で作り直す。続く時は`atk config get protected_env_names`の診断を確かめ、会話を開始し直してください。";
+
+export const secretNotices = {
+  unavailable: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
+    `APIキーなどを伏せる仕組みが、この会話で働いていない。ツールの結果は元のまま会話に入る。原因: ${cause}${secretRetry}`),
+  stale: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
+    `APIキーなどを伏せる一覧を更新できなかった。前に作れた一覧で伏せ続けるが、その後に足した値は伏せられない。原因: ${cause}${secretRetry}`),
+  partial: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
+    `APIキーなどを伏せる一覧の一部を作れなかった。読めた分だけを伏せる。読めない設定: ${cause}` +
+    "\n次の操作: 設定のキーは`atk serve`の「設定」→「接続・資格情報」で書き直し、ファイルは読み取りの権限を確かめてください。"),
+};
+
 export const compactionNotices = {
   noTerminal: () => automatedMessage("compact-conversation", "warn",
     "対話画面が無いため圧縮と自動再開を取り消した。圧縮だけが必要ならcompact_conversationを引数なしで再予約してください。"),

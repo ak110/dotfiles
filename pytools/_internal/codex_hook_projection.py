@@ -154,13 +154,8 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
     "PostToolUse": CodexHookProjection(
         (CODEX_POST_TOOL_USE_COMMAND,),
         output_command=_codex_hook_command("posttooluse"),
-        matcher=(
-            r"Bash|Edit|Write|exec_command|functions\.exec_command|functions\.exec|"
-            "mcp__agents_server__start|mcp__agents_server__start_submit|mcp__agents_server__start_status|"
-            "mcp__agents_server__send_message|mcp__agents_server__kill|"
-            "mcp__agents_server__send_to_user|"
-            "mcp__agents_server__stop|mcp__agents_server__list|mcp__agents_server__show"
-        ),
+        # どのツールの結果に含まれる秘匿値も伏せるため、全ツールの結果を受け取る。  # pyfltr: allow-comment
+        matcher="*",
     ),
     "Stop": CodexHookProjection((CODEX_STOP_COMMAND,), output_command=_codex_hook_command("stop")),
     "UserPromptSubmit": CodexHookProjection(

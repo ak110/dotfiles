@@ -113,10 +113,6 @@ def test_codex_projection_limits_matchers_and_timeout(manifest_root: Path) -> No
             ]
         }
     ]
-    assert "Bash" in generated["PostToolUse"][0]["matcher"].split("|")
-    assert {"exec_command", r"functions\.exec_command", r"functions\.exec"} <= set(
-        generated["PostToolUse"][0]["matcher"].split("|")
-    )
     assert all("additionalContextLimit" not in handler for handler in generated["PostToolUse"][0]["hooks"])
     assert all("timeout" not in handler for handler in generated["PreToolUse"][0]["hooks"])
 

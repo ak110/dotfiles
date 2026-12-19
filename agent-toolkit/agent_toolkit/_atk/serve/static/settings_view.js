@@ -61,7 +61,7 @@ function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" || key.startsWith("glatasks_") ? "automation" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|_payg_account$|_payg_weekly_budget_usd$/.test(key) ? "usage" :
-    /provider|_env(?:_file)?$|^gemini_(credits|payg)_api_key$/.test(key) ? "connections" : "other";
+    /provider|_env(?:_file)?$|^protected_|^gemini_(credits|payg)_api_key$/.test(key) ? "connections" : "other";
 }
 
 export function createSettingsView({content, navigation, actions}) {
@@ -312,7 +312,7 @@ export function createSettingsView({content, navigation, actions}) {
       value.append(element("span", valueLabel(key, item, item.effective)));
       if (!item.stage) notes.push(...valueNotes(row, key, item));
     } else {
-      const multiline = item.stage || item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
+      const multiline = item.stage || item.environment || item.multiline || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
       const input = control(item.choices, multiline);
       input.addEventListener("focus", () => input.scrollIntoView({block: "nearest"}));
       if (item.secret) {
@@ -537,6 +537,26 @@ export function createSettingsView({content, navigation, actions}) {
     baseline.textContent = baseline.hidden ? "" : `既定値: ${item.default == null ? "不明" : valueLabel(key, item, item.default)}`;
   }
 
+  // 登録を足す必要があるかを見て分かるよう、自動で集めた名前も値を出さずに並べる。  pyfltr: allow-comment
+  function protectedNames() {
+    const states = {
+      short: "短いため伏せられない", ordinary: "普通の語やパスのため伏せていない", unset: "この端末では未設定",
+    };
+    const nodes = [];
+    for (const host of state.names) {
+      const found = data(host)?.protected;
+      if (!found) continue;
+      const list = element("ul", "", "settings-protected-names");
+      list.dataset.protectedHost = host;
+      list.append(...found.names.map(({name, state: kind}) =>
+        element("li", states[kind] ? `${name}（${states[kind]}）` : name)));
+      nodes.push(element("p", `守る対象の名前: ${hostLabel(host)}`), list);
+      if (found.problems.length) nodes.push(element("p", `読めない設定: ${found.problems.join("、")}`, "settings-host-error"));
+    }
+    if (nodes.length) nodes.push(element("p", "atk serveを動かしている環境で見つけた名前。会話だけにある環境変数は、ここに出なくても同じ条件で伏せる。"));
+    return nodes;
+  }
+
   function updateDetails(record, key, item) {
     const lines = [];
     if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
@@ -545,6 +565,7 @@ export function createSettingsView({content, navigation, actions}) {
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);
     const nodes = lines.map(line => element("p", line));
+    if (key === "protected_env_names") nodes.push(...protectedNames());
     record.details.replaceChildren(...nodes);
   }
 

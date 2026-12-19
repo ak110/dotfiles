@@ -357,7 +357,11 @@ def _is_block(response: dict, owner: dict, key: str) -> bool:
 
 
 def bound_response(response: dict, session_id: str, generated: Sequence[GeneratedMessage] = ()) -> bool:
-    fields = list(notice.model_context_fields(response))
+    specific = response.get("hookSpecificOutput")
+    event = specific.get("hookEventName") if isinstance(specific, dict) else None
+    # この時の`reason`は通知でなく、秘匿値を伏せたツール結果の全文なので、通知の上限で切らない。  # pyfltr: allow-comment
+    replaced_result = event == "PostToolUse" and response.get("decision") == "block"
+    fields = [item for item in notice.model_context_fields(response) if not (replaced_result and item[1] == "reason")]
     originals = [owner[key] for owner, key in fields]
     blocks = [_is_block(response, owner, key) for owner, key in fields]
     plans = [_bound_field(text, session_id, generated, block=block) for text, block in zip(originals, blocks, strict=True)]
