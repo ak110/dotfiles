@@ -16,7 +16,10 @@ import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 
-from check_rejection import Check
+if __package__:
+    from .check_rejection import Check
+else:
+    from check_rejection import Check
 
 LEDGER_PATH = "scripts/golden_paths.json"
 _FIX = (
