@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import io
 import logging
 import os
@@ -426,15 +427,14 @@ class Samples:
 
 
 def register(app: quart.Quart, operations: wi_operations.Operations, context: SessionsContext) -> None:
-    """スーパーバイザーが動くホストの集計を返す。
+    """スーパーバイザーが動く場所ごとに集計し、選ばれた場所の値と、動く場所の一覧を返す。
 
-    serveのホストで動いていなければremote_hostsの動くホストで集計し、`host`にそのホストを添える。  pyfltr: allow-comment
+    別のホストの値には、`host`にそのホストを添える。  pyfltr: allow-comment
     """
     store = loop_observations.register(app, context, runner.root)
     local = Samples(lambda now, _previous: throughput(operations, now))
 
-    async def sample(_host: str) -> dict[str, Any]:
-        host = loop_observations.active(store)
+    async def sample(host: str) -> dict[str, Any]:
         now = clock()
         if host:
             at = int(now) // INTERVAL * INTERVAL
@@ -463,13 +463,22 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             "actions": {"スーパーバイザーの停止": not running},
         }
 
-    store.register("loop-status", sample, 10)
+    store.register("loop-status", sample, 10, lambda: store.loop_hosts)
 
     @app.get("/api/process-loop/status")
     async def process_loop_status() -> quart.Response:
-        entry = store.get("loop-status")
+        places = loop_observations.places(store)
+        host = process_loop_remote.select(places, quart.request.args.get("place")) or ""
+        entry = store.get("loop-status", host)
         if entry.value is None:
             response = json_no_store({"error": "稼働状況を取得中です"})
             response.status_code = 503
             return response
-        return json_no_store({**entry.value, "stale": entry.error is not None or store.get("loop-host").error is not None})
+        lost = any(item.host == host and not item.answered for item in places)
+        return json_no_store(
+            {
+                **entry.value,
+                "stale": lost or entry.error is not None or store.get("loop-host").error is not None,
+                "places": [dataclasses.asdict(item) for item in places],
+            }
+        )

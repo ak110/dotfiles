@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import socket
+import stat
 import subprocess
 import sys
 import textwrap
@@ -15,18 +16,51 @@ import psutil
 import pytest
 
 from agent_toolkit._agents_server import antigravity, backends
-from agent_toolkit._testing import late_descendant, pytest_plugin
+from agent_toolkit._common import storage_locations
+from agent_toolkit._testing import browser_evidence, late_descendant, pytest_plugin
 from agent_toolkit._testing.pytest_plugin_support import _config
 
 
-def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: pathlib.Path) -> None:
+@pytest.mark.windows
+def test_browser_evidence_refuses_a_redirected_root(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config
+) -> None:
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(browser_evidence.tempfile, "gettempdir", lambda: str(tmp_path))
+    uid = os.geteuid() if os.name == "posix" else None
+    target = tmp_path / (f"atk-browser-evidence-{uid}" if uid is not None else "atk-browser-evidence")
+    original = pathlib.Path.lstat
+
+    def lstat(path: pathlib.Path) -> os.stat_result:
+        actual = original(path)
+        if path != target:
+            return actual
+        return cast(
+            "os.stat_result",
+            SimpleNamespace(
+                st_mode=actual.st_mode,
+                st_uid=actual.st_uid,
+                st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            ),
+        )
+
+    monkeypatch.setattr(pathlib.Path, "lstat", lstat)
+    with pytest.raises(pytest.UsageError, match="自分だけが使う通常のディレクトリ"):
+        browser_evidence.root_for_session(pytestconfig)
+    assert list(target.iterdir()) == []
+
+
+@pytest.mark.parametrize("location", ["local-default", "local-explicit", "ci"])
+def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: pathlib.Path, location: str) -> None:
     (tmp_path / "conftest.py").write_text(
         textwrap.dedent("""\
+            import os
             from pathlib import Path
 
             import pytest
             import pytest_asyncio
 
+            from agent_toolkit._common import storage_locations
             from agent_toolkit._testing.serve_browser_support import _browser_fixture as browser
             from agent_toolkit._testing import pytest_plugin
 
@@ -73,10 +107,6 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                     raise RuntimeError("shared browser startup")
                 return FakeBrowser(mode)
 
-            @pytest.fixture
-            def browser_evidence_root():
-                return Path(__file__).parent
-
             @pytest_asyncio.fixture(loop_scope="session")
             async def prepared(browser, mode):
                 await browser.new_context()
@@ -85,6 +115,9 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                     raise RuntimeError("create context")
 
             def pytest_configure():
+                account_home = Path(os.environ["HOME"])
+                storage_locations.account_home = lambda: account_home
+                storage_locations.real_user_locations.cache_clear()
                 original = Path.write_text
                 checks = iter(range(16))
 
@@ -115,13 +148,42 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
         encoding="utf-8",
     )
     summary = tmp_path / "job-summary.md"
+    account = tmp_path / "account"
+    basetemp = tmp_path / "pytest"
+    runner_temp = tmp_path / "runner-temp"
+    os_temp = tmp_path / "os-temp"
+    os_temp.mkdir()
+    retained = None
+    if location == "local-default" and os.name == "posix":
+        retained = os_temp / f"atk-browser-evidence-{os.geteuid()}"
+        retained.mkdir(mode=0o700)
+        for number in range(5):
+            (retained / f"run-{number}").mkdir()
+        (retained / "run-0" / ".lock").write_text(str(os.getpid()), encoding="ascii")
     environment = {
         **os.environ,
+        "HOME": str(account),
+        "XDG_CACHE_HOME": str(account / ".cache"),
+        "TMPDIR": str(os_temp),
+        "TEMP": str(os_temp),
+        "TMP": str(os_temp),
         "GITHUB_STEP_SUMMARY": str(summary),
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "PYFLTR_CACHE_DIR": str(tmp_path / "pyfltr"),
     }
-    environment.pop("PYTEST_ADDOPTS", None)
+    for name in (
+        "CI",
+        "RUNNER_TEMP",
+        "PYTEST_ADDOPTS",
+        "PYTEST_CURRENT_TEST",
+        storage_locations.TEST_ISOLATION_ENV,
+        storage_locations.STORAGE_ROOT_ENV,
+        storage_locations.ALLOW_USER_STORAGE_ENV,
+    ):
+        environment.pop(name, None)
+    if location == "ci":
+        environment.update(CI="1", RUNNER_TEMP=str(runner_temp))
+    basetemp_args = [] if location == "local-default" else ["--basetemp", str(basetemp)]
     result = subprocess.run(
         [
             sys.executable,
@@ -135,6 +197,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             pytest_plugin.__name__,
             "-p",
             "pytest_asyncio.plugin",
+            *basetemp_args,
             str(probe),
         ],
         cwd=tmp_path,
@@ -166,6 +229,11 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             assert len(row.split(" / ")) == 2
             continue
         detail_path = pathlib.Path(row.split(" / ")[2]) / "failure.txt"
+        if location == "ci":
+            assert detail_path.parent.parent == runner_temp
+        else:
+            assert detail_path.is_relative_to(os_temp)
+            assert not detail_path.is_relative_to(basetemp)
         details = detail_path.read_text(encoding="utf-8")
         if mode == "call-save-error":
             assert all(
@@ -178,7 +246,59 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             assert [line.removeprefix("## ") for line in details.splitlines() if line.startswith("## ")] == phases.split("・")
             if mode == "tracker":
                 assert "resource_tracker生存検査" in details
-    assert len(list(tmp_path.glob("browser-failure-*"))) == 6
+    evidence_root = runner_temp if location == "ci" else os_temp
+    assert len(list(evidence_root.rglob("browser-failure-*"))) == 6
+    assert not list((account / ".cache" / "agent-toolkit" / "managed-temp").rglob("browser-failure-*"))
+    if retained is not None:
+        assert {entry.name for entry in retained.glob("run-[0-9]*")} == {"run-0", "run-3", "run-4", "run-5"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="ブラウザーの試験はPOSIXだけで実行する")
+def test_browser_evidence_does_not_require_access_to_the_users_managed_temp(tmp_path: pathlib.Path) -> None:
+    """試験中は実ユーザーの保存先を解決できなくても、証拠の保存先はCIの指定なしで用意できる。  pyfltr: allow-comment
+
+    実ユーザーのホームは、入れ子のpytestの中でだけ一時領域へ置き換えて模す。
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    (tmp_path / "conftest.py").write_text(
+        textwrap.dedent(f"""\
+            import pathlib
+            from agent_toolkit._common import storage_locations
+
+            storage_locations.account_home = lambda: pathlib.Path({str(home)!r})
+            """),
+        encoding="utf-8",
+    )
+    probe = tmp_path / "probe_test.py"
+    probe.write_text(
+        textwrap.dedent("""\
+            import pytest
+            from agent_toolkit._common import storage_locations
+
+            def test_probe(browser_evidence_root):
+                assert browser_evidence_root.is_dir()
+                print("evidence:", browser_evidence_root)
+                with pytest.raises(storage_locations.UserStorageRefused):
+                    storage_locations.managed_temp_dir()
+            """),
+        encoding="utf-8",
+    )
+    # 外側の試験の隔離と標識、CIの指定を渡さない。  # pyfltr: allow-comment
+    environment = {"PATH": os.environ["PATH"], "HOME": str(home)}
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rP", "-o", "addopts=", "-p", pytest_plugin.__name__, str(probe)],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    evidence = pathlib.Path(result.stdout.split("evidence: ", 1)[1].splitlines()[0])
+    assert not evidence.is_relative_to(home)
 
 
 @pytest.mark.parametrize("engine", sorted(backends.SUPPORTED_ENGINES))

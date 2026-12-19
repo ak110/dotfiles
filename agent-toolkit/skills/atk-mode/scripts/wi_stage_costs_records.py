@@ -9,9 +9,11 @@ import collections
 import dataclasses
 import datetime
 import json
+import os
 import pathlib
 import re
 import shlex
+import stat
 from typing import Any
 
 from agent_toolkit._atk.loop import supervisor_lines
@@ -64,6 +66,96 @@ _REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子",
 _WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
 _TABLE_SUFFIX = ".exec-review.tsv"
 _NAME_BOUNDARY = frozenset(" \t\r\n/\\\"'`<>|:*?")
+
+
+type _Layout = dict[pathlib.Path, tuple[int, ...]]
+
+
+def _record_tree(path: pathlib.Path, depth: int, entries: _Layout) -> None:
+    stamp = path.stat()
+    if (
+        not stat.S_ISDIR(stamp.st_mode)
+        or not stamp.st_ino
+        or stamp.st_mtime_ns % 1_000_000_000 == stamp.st_ctime_ns % 1_000_000_000 == 0
+    ):
+        raise ValueError("記録の配置を照合できない")
+    entries[path] = (stamp.st_dev, stamp.st_ino, stamp.st_mtime_ns, stamp.st_ctime_ns)
+    with os.scandir(path) as children:
+        for child in children:
+            if depth:
+                if child.is_dir():
+                    _record_tree(path / child.name, depth - 1, entries)
+            elif child.name.lower().endswith(session_record_paths.RECORD_SUFFIX):
+                entry = path / child.name
+                current = entry.stat()
+                if not current.st_ino:
+                    raise ValueError("記録の実体を照合できない")
+                entries[entry] = (current.st_dev, current.st_ino, current.st_mode)
+
+
+class _RecordSources:
+    """同じ集計の中だけ記録の所在を共有する。  pyfltr: allow-comment"""
+
+    def __init__(self, codex: pathlib.Path, claude: pathlib.Path, state: pathlib.Path, *, indexed: bool) -> None:
+        self.codex = codex
+        self.claude = claude
+        self._state = state
+        self._index = (
+            session_record_paths.RecordLocator(codex_home=codex, claude_home=claude, state_root=state) if indexed else None
+        )
+        self._codex_ids: set[str] | None = None
+
+    def record_layout(self) -> _Layout | None:
+        """記録の名前と実体を照合する。本文の追記は通常どおり各記録を開いて読む。  pyfltr: allow-comment"""
+        entries: _Layout = {}
+        sessions, archive = session_record_paths.codex_record_roots(self.codex)
+        for path, depth in ((self.claude / "projects", 1), (sessions, 3), (archive, 0)):
+            try:
+                path.stat()
+            except FileNotFoundError:
+                entries[path] = ()
+                continue
+            except OSError:
+                return None
+            try:
+                _record_tree(path, depth, entries)
+            except OSError, ValueError:
+                return None
+        return entries
+
+    def _could_have_codex(self, session_id: str) -> bool:
+        if self._codex_ids is None:
+            self._codex_ids = {
+                session_record_paths.codex_session_id(path) for path in session_record_paths.codex_rollouts(self.codex)
+            }
+        return session_id in self._codex_ids
+
+    def find(self, session_id: str) -> session_record_paths.SessionRecord | None:
+        if self._index is not None and not session_id.startswith("agent-"):
+            try:
+                found = self._index.find(session_id)
+                if found is None:
+                    return None
+                if _can_use_indexed_record(found, session_id) and (
+                    found.engine in {"claude", "codex"} or not self._could_have_codex(session_id)
+                ):
+                    return found
+            except OSError:
+                self._index = None
+        # 曖昧な候補や移動した記録は、実行系と保存先の従来の優先順で確定する。  # pyfltr: allow-comment
+        return session_record_paths.find_session_record(
+            session_id, codex_home=self.codex, claude_home=self.claude, state_root=self._state
+        )
+
+
+def _can_use_indexed_record(found: session_record_paths.SessionRecord, session_id: str) -> bool:
+    if found.engine == "codex":
+        if len(found.paths) != 1:
+            return False
+        name = found.paths[0].name.removeprefix(session_record_paths.CODEX_ROLLOUT_PREFIX)
+        if not name.endswith(f"-{session_id}{session_record_paths.RECORD_SUFFIX}"):
+            return False
+    return all(path.is_file() for path in found.paths)
 
 
 @dataclasses.dataclass
@@ -281,12 +373,8 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
     return events, markers
 
 
-def _record_files(
-    session_id: str, homes: dict[str, pathlib.Path | None]
-) -> tuple[str | None, list[pathlib.Path], list[pathlib.Path]]:
-    found = session_record_paths.find_session_record(
-        session_id, codex_home=homes["codex"], claude_home=homes["claude"], state_root=homes["state"]
-    )
+def _record_files(session_id: str, homes: _RecordSources) -> tuple[str | None, list[pathlib.Path], list[pathlib.Path]]:
+    found = homes.find(session_id)
     if found is None:
         return None, [], []
     paths = list(found.paths)
@@ -410,7 +498,7 @@ def _responses(
     return [(price, nested, uses) for price, uses in zip(prices, response_uses(runtime, records, prices), strict=True)]
 
 
-def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:
+def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
     """セッション記録をturnごとに分け、集計に使う値だけを残す。
 
     Codexは`task_started`、Claude Codeは`promptId`の変わり目をturnの開始とし、turnの`user`の発言を残して指示と対応付ける。
@@ -528,7 +616,7 @@ def table_names(text: str) -> set[str]:
     return names
 
 
-def _cached(cache: dict[str, _Usage], session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:
+def _cached(cache: dict[str, _Usage], session_id: str, homes: _RecordSources) -> _Usage:
     if session_id not in cache:
         cache[session_id] = read_usage(session_id, homes)
     return cache[session_id]

@@ -196,11 +196,11 @@ def register(
     @app.get("/api/process-loop/reports")
     async def process_loop_reports() -> quart.Response:
         root = directory()
-        host = loop_observations.active(store)
+        host = loop_observations.active(store, quart.request.args.get("place"))
         op = process_loop_remote.REPORTS
         try:
             result = (
-                store.get("loop-reports").value or {}
+                store.get("loop-reports", host).value or {}
                 if host is not None
                 else await asyncio.to_thread(process_loop_remote.payload, op, {}, root)
             )
@@ -218,11 +218,11 @@ def register(
     @app.get("/api/process-loop/directives")
     async def process_loop_directives() -> quart.Response:
         root = directory()
-        host = loop_observations.active(store)
+        host = loop_observations.active(store, quart.request.args.get("place"))
         op = process_loop_remote.DIRECTIVES
         try:
             result = (
-                store.get("loop-directives").value or {}
+                store.get("loop-directives", host).value or {}
                 if host is not None
                 else await asyncio.to_thread(process_loop_remote.payload, op, {}, root)
             )
@@ -237,8 +237,8 @@ def register(
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:
         arguments = quart.request.args
-        if set(arguments) - {"before", "limit", "host"}:
-            raise WebApiInputError("指定できるqueryはbefore・limit・hostだけです")
+        if set(arguments) - {"before", "limit", "host", "place"}:
+            raise WebApiInputError("指定できるqueryはbefore・limit・host・placeだけです")
         try:
             before = Cursor.parse(arguments["before"]) if "before" in arguments else None
             limit = int(arguments.get("limit", PAGE_LIMIT))
@@ -248,12 +248,12 @@ def register(
             raise WebApiInputError(f"limitは1から{MAX_PAGE_LIMIT}までで指定してください")
         root = directory()
         running = await asyncio.to_thread(state_file.is_running, root)
-        host = loop_observations.active(store)
+        host = loop_observations.active(store, quart.request.args.get("place"))
         if before is not None and "host" in arguments and arguments["host"] != (host or ""):
             # pyfltr: allow-comment 古い側の位置は読んだホストの記録の中の位置なので、表示するホストが替わったら空で返す。
             return json_no_store({"events": [], "before": None, "running": running, "host": host})
         if host is not None:
-            events, older = loop_observations.page_for(store, before, limit)
+            events, older = loop_observations.page_for(store, host, before, limit)
             running = True
         else:
             try:

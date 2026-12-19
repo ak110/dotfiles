@@ -1,6 +1,6 @@
 """`atk wi process-loop`のスーパーバイザーの操作。  pyfltr: allow-comment
 
-`run`・`status`・`snapshot`・`candidates`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
+`run`・`status`・`snapshot`・`candidates`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
 """
 
 from __future__ import annotations
@@ -8,26 +8,21 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
-import math
-import os
 import pathlib
 import re
 import subprocess
 import time
 from typing import Any
 
-import filelock
-
-from agent_toolkit._atk import outcome
-from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk import outcome, place
 from agent_toolkit._atk.loop import (
     children,
     intake_status,
     judgment,
-    message_box,
     orchestrator_identity,
     orchestrator_status,
     periodic,
+    place_status,
     report_history,
     runner,
     selection,
@@ -37,10 +32,9 @@ from agent_toolkit._atk.loop import (
     state_file,
     supervisor_records,
 )
-from agent_toolkit._atk.wi import formatters, lease, listing_candidates
+from agent_toolkit._atk.wi import formatters, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import delegated_session, display_time, storage_locations
-from agent_toolkit._common import private_notes as notes_location
+from agent_toolkit._common import display_time, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 
 USAGE_ERROR = 2
@@ -89,9 +83,14 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
         "--json",
         action="store_true",
         help=(
-            "別のホストのatk serveが読む、このホストのスーパーバイザーの状況"
-            "（稼働、レーン本数、直近30分の採用件数、停止）をJSONで出力する"
+            "このホストのスーパーバイザーの状況（稼働、レーン本数、直近30分の採用件数、停止）と、"
+            "remote_hostsを含む場所ごとの稼働（places）をJSONで出力する"
         ),
+    )
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="remote_hostsへ接続せず、このホストのスーパーバイザーの記録だけを示す",
     )
     parser.add_argument("--at", type=float, help="--jsonの集計時刻（UNIX秒）。省略時は現在")
     parser.add_argument("--previous", type=int, help="旧版のatk serveとの互換のために受け取り、使わない")
@@ -102,6 +101,22 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
 
     now = time.time() if args.at is None else args.at
     data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
+    running = state_file.is_running(runner.root())
+    data["places"] = [
+        {"place": str(place.current()), "local": True, "state": place_status.RUNNING if running else place_status.STOPPED}
+    ]
+    if not args.local:
+        try:
+            remotes = place_status.remote_states()
+        except (OSError, ValueError) as error:
+            outcome.report_warning(
+                f"remote_hostsの設定を読めず、別の場所の稼働を確かめていない（{error}）",
+                next_action="atk config get remote_hostsで値を確かめる",
+            )
+        else:
+            data["places"] += [
+                {"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes
+            ]
     print(json.dumps(data, ensure_ascii=False))
 
 
@@ -149,13 +164,16 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
     return 0 if status_ok and journal.returncode == 0 else 1
 
 
-def print_status(private_notes: pathlib.Path | None = None) -> None:
+def print_status(private_notes: pathlib.Path | None = None, *, local: bool = False) -> None:
     directory = runner.root()
-    if state_file.is_running(directory):
+    running = state_file.is_running(directory)
+    if running:
         pid = (state_file.read_heartbeat(directory) or {}).get("pid", "不明")
-        print(f"スーパーバイザー: 稼働中（このホスト {lease.host_name()}、PID {pid}）")
+        print(f"スーパーバイザー: 稼働中（このホスト {place.current()}、PID {pid}）")
     else:
-        print(f"スーパーバイザー: {_stopped_text()}")
+        print(f"スーパーバイザー: このホスト（{place.current()}）では停止")
+    if not local:
+        print(f"別の場所のスーパーバイザー: {place_status.remote_text(local_running=running)}")
     if (line := service.status_line()) is not None:
         print(line)
     state = state_file.read(directory) or {}
@@ -250,365 +268,6 @@ def orchestrator_line(state: dict[str, Any], status: str | None) -> str:
             f"スーパーバイザーが次の起こしで再開を試み、再開できなければ交代する）。直前の会話: {name}"
         )
     return f"オーケストレーター: 動いていない（会話の状態: {status}。後任の起動の見込みは記録から示せない）。直前の会話: {name}"
-
-
-def _stopped_text() -> str:
-    """手元で止まっているときの稼働の行。  pyfltr: allow-comment
-
-    remote_hostsのホストをatk serveの画面と同じ判定で照会し、確かめた範囲を示す。
-    起動の案内は、すべてのremote_hostsが応答して動いていなかったときだけ出す。
-    """
-    from agent_toolkit._atk import config  # noqa: PLC0415
-    from agent_toolkit._atk.serve import process_loop_remote  # noqa: PLC0415
-
-    local = f"このホスト（{lease.host_name()}）では停止"
-    try:
-        hosts = config.parse_remote_hosts(config.resolve_mutable_setting("remote_hosts"))
-    except (OSError, ValueError) as error:
-        return f"{local}。remote_hostsの設定を読めず、他のホストの稼働は確かめていない（{error}）"
-    if not hosts:
-        return f"{local}。remote_hostsが空のため、他のホストの稼働は確かめていない"
-    results = process_loop_remote.query_running(hosts)
-    if running := [host for host, value in results.items() if value is True]:
-        return f"{local}。{'・'.join(running)}で稼働中"
-    if unknown := [host for host, value in results.items() if value is None]:
-        return f"{local}。{'・'.join(unknown)}は応答せず、稼働を確かめていない"
-    return f"{local}。remote_hosts（{'・'.join(hosts)}）でも停止（atk wi process-loop runで起動する）"
-
-
-def build_tell_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "text",
-        nargs="?",
-        metavar="TEXT",
-        help="ユーザーの指示の欄。ユーザーの発話の逐語だけを渡す。送り手の依頼は--noteへ入れる。注記だけの伝言では省く",
-    )
-    parser.add_argument(
-        "--note",
-        metavar="TEXT",
-        help="送り手の注記・依頼（条文の引用・記録の所在などの事実と、送り手自身の依頼・判断）。"
-        "ユーザーの指示として扱われず、採否をオーケストレーターが決める提案として1回だけ届く。"
-        "TEXTを省くと注記だけの伝言になり、ユーザーに尋ねずに送れる",
-    )
-    parser.add_argument(
-        "--said-at",
-        metavar="TIME",
-        help="ユーザーの発話か合意の時刻（ISO 8601。例: 2026-12-07T11:19。時差の無い値は手元の時刻）",
-    )
-    parser.add_argument("--keep", action="store_true", help="解除まで続けて守る指示にする。交代の後の全ての後任へ渡る")
-    parser.add_argument(
-        "--until",
-        metavar="TEXT",
-        help="--keepの指示を外す条件（反映を待つAWI、期限など）。24時間ごとの棚卸しが読む。エージェントは--keepに必ず付ける",
-    )
-    target = parser.add_mutually_exclusive_group()
-    target.add_argument(
-        "--release", metavar="ID", help="送った伝言をIDで取り消す（TEXTは渡さず、エージェントは理由を--noteに書く）"
-    )
-    target.add_argument("--replace", metavar="ID", help="送った伝言をIDで指し、TEXTの新しい伝言で置き換える")
-    target.add_argument(
-        "--status", metavar="ID", help="伝言の配達の印を、private-notesを取得して示す（併せて渡せるのは--waitだけ）"
-    )
-    parser.add_argument(
-        "--wait",
-        type=_wait_seconds,
-        metavar="SECONDS",
-        help="--statusと一緒に渡し、入口からSECONDS秒以内に終えた照会で配達の印か取り下げを確かめる。"
-        "1行目の語と終了コードで結果を分ける: 結果: 配達の印あり（0）、結果: 上限まで未配達（3）、"
-        "結果: 取り下げ（4）、"
-        "結果: 確認不能（5。同期に失敗したか、共有側の履歴を確かめられないか、上限までに照会を終えられなかった）",
-    )
-
-
-def _wait_seconds(value: str) -> float:
-    try:
-        seconds = float(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(f"秒数を読めない: {value}") from error
-    if not math.isfinite(seconds) or seconds <= 0:
-        raise argparse.ArgumentTypeError(f"正の秒数を渡す: {value}")
-    return seconds
-
-
-def _said_at(value: str) -> float:
-    stamp = datetime.datetime.fromisoformat(value)
-    return (stamp if stamp.tzinfo is not None else stamp.astimezone()).timestamp()
-
-
-def tell_record(
-    text: str | None,
-    *,
-    note: str | None = None,
-    said_at: str | None = None,
-    keep: bool = False,
-    until: str | None = None,
-    release: str | None = None,
-    replace: str | None = None,
-) -> dict[str, object] | str:
-    """`tell`の伝言の記録。指定の誤りは理由の文字列を返す。CLIとatk serveの画面が同じ形で作る。  pyfltr: allow-comment"""
-    record: dict[str, object] = {"at": time.time()}
-    text = (text or "").strip()
-    note = (note or "").strip()
-    until = (until or "").strip()
-    if release is not None:
-        if text or said_at or keep or until:
-            return "取り消しには--note以外の指定を渡さない"
-        record["release"] = release
-        if note:
-            record["note"] = note
-        return record
-    if not text and not note:
-        return "伝える本文が空"
-    if not text and (keep or said_at or replace):
-        return "注記だけの伝言には--keep・--said-at・--replaceを渡さない"
-    if until and not keep:
-        return "--untilは--keepと一緒に渡す"
-    if text:
-        record["text"] = text
-    if note:
-        record["note"] = note
-    if said_at:
-        try:
-            record["said_at"] = _said_at(said_at)
-        except ValueError:
-            return f"時刻を読めない: {said_at}（--said-atにISO 8601の時刻、例: 2026-12-07T11:19を渡す）"
-    if keep:
-        record["keep"] = True
-    if until:
-        record["until"] = until
-    if replace is not None:
-        record["replaces"] = replace
-    return record
-
-
-_STATUS_HINT = "atk wi process-loop tell --status {ident}で配達の印を確かめられる"
-
-
-def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
-    """伝言をprivate-notesの共有の受付へ書いてpushし、伝言のIDと配達の確かめ方を示す。  pyfltr: allow-comment
-
-    どのホストのスーパーバイザーも受付を取得し、配達の印を最初にpushした1つだけがオーケストレーターのturnの区切りで届ける。
-    取り消しと置き換えも受付を通し、未配達の対象は取り下げの印で配達させず、配達済みなら定型の知らせを送る。
-    """
-    inventory = args.release is not None and state_file.current(runner.root(), _own_session()) is not None
-    if delegated_session.is_delegated(os.environ) and not inventory:
-        outcome.report_failure(
-            "オーケストレーターへ伝えられるのはユーザーが起動した会話だけ",
-            next_action="ユーザーに/interveneの会話から伝えてもらう",
-        )
-        return USAGE_ERROR
-    if args.wait is not None and args.status is None:
-        outcome.report_failure("--waitは--statusと一緒に渡す", next_action="--status <ID> --wait <秒数>で渡す")
-        return USAGE_ERROR
-    if args.status is not None:
-        if args.text or args.note or args.said_at or args.keep:
-            outcome.report_failure(
-                "配達の照会には--wait以外の指定を渡さない", next_action="--status <ID>だけか、--status <ID> --wait <秒数>で渡す"
-            )
-            return USAGE_ERROR
-        if args.wait is not None:
-            deadline = time.monotonic() + args.wait
-            notes = notes_location.default_private_notes(home)
-            if not notes.is_dir():
-                return _report_unconfirmed(args.status, *_missing_storage(notes))
-            return _tell_wait(notes, args.status, deadline)
-        return _tell_status(wi_sync.ensure_environment(home), args.status)
-    if args.release is not None and not (args.note or "").strip() and is_agent_environment():
-        outcome.report_failure(
-            "エージェントによる取り消しに理由が無い",
-            next_action="ユーザーが指示を撤回したのか、規範へ反映したなど別の理由かを--noteに書いて実行し直す",
-        )
-        return USAGE_ERROR
-    if args.keep and not (args.until or "").strip() and is_agent_environment():
-        outcome.report_failure(
-            "続けて守る指示に外す条件が無い",
-            next_action="--untilに、規範への反映を待つAWIや期限など、外してよくなる条件を書いて実行し直す",
-        )
-        return USAGE_ERROR
-    record = tell_record(
-        args.text,
-        note=args.note,
-        said_at=args.said_at,
-        keep=args.keep,
-        until=args.until,
-        release=args.release,
-        replace=args.replace,
-    )
-    if isinstance(record, str):
-        outcome.report_failure(
-            record,
-            next_action="伝えるユーザーの指示を本文に、送り手が決めた事実を--noteに渡す（取り消しは--releaseと--noteだけ）",
-        )
-        return USAGE_ERROR
-    private_notes = wi_sync.ensure_environment(home)
-    target = args.release or args.replace
-    directory = runner.root()
-    kept = (state_file.read(directory) or {}).get("kept")
-    known = [str(row.get("id")) for row in kept if isinstance(row, dict)] if isinstance(kept, list) else []
-    try:
-        posted = message_box.post(private_notes, record, target=target, known=known)
-    except ValueError as error:
-        outcome.report_failure(str(error), next_action="tellが示したIDと、契約の「有効なユーザーの指示」の節のIDを確かめる")
-        return USAGE_ERROR
-    ident = message_box.ident_of(posted.stem, record)
-    accepted = f"伝言{target}の取り消し{ident}を受け付けた" if args.release else f"伝言{ident}を受け付けた"
-    local = (
-        "このホストのスーパーバイザーが稼働中"
-        if state_file.is_running(directory)
-        else "このホストのスーパーバイザーは止まっている"
-    )
-    hint = _STATUS_HINT.format(ident=ident)
-    if not posted.has_remote:
-        outcome.report_warning(
-            f"{accepted}。private-notesにremoteが無いので、このホストのスーパーバイザーにしか届かない（{local}）",
-            next_action=f"他のホストのprocess-loopへ届けるにはprivate-notesのremoteを設定する。{hint}",
-        )
-    elif not posted.pushed:
-        outcome.report_warning(
-            f"{accepted}。private-notesへpushできていないので、他のホストのスーパーバイザーへはまだ届かない（{local}）",
-            next_action=f"remoteとの通信を回復した後の同期（atk wi commitなど）でpushされる。{hint}",
-        )
-    else:
-        outcome.report_success(
-            f"{accepted}。private-notesへpushした。稼働中のスーパーバイザーのどれか1つが、"
-            f"オーケストレーターのturnの区切りで届ける（{local}。どこでも止まっていれば次に起動したスーパーバイザーが届ける）。{hint}"
-        )
-    return 0
-
-
-def _tell_status(private_notes: pathlib.Path, ident: str) -> int:
-    try:
-        record, mark, followers = message_box.status(private_notes, ident)
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-        outcome.report_failure(f"private-notesを取得できない: {error}", next_action="remoteとの通信を確かめて再実行する")
-        return 1
-    if record is None:
-        outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる")
-        return USAGE_ERROR
-    print("\n".join(_status_lines(ident, mark, followers)))
-    return 0
-
-
-def _status_lines(ident: str, mark: message_box.Mark | None, followers: list[str]) -> list[str]:
-    lines = [f"伝言: {ident}"]
-    if mark is None:
-        lines.append("状態: 未配達（どのスーパーバイザーも配達の印をpushしていない）")
-    else:
-        at = display_time.format_display_time(mark.at) if mark.at is not None else "時刻不明"
-        who = f"{mark.host or 'ホスト不明'}のスーパーバイザー{mark.owner}"
-        if mark.kind == message_box.DELIVERED:
-            lines.append(f"状態: 配達の印あり（{who}、{at}）。その会話のオーケストレーターのturnの区切りで届く")
-        else:
-            lines.append(f"状態: 取り下げ（{who}、{at}）。配達されない")
-    if followers:
-        lines.append(f"取り消し・置き換え: {'、'.join(followers)}")
-    return lines
-
-
-WAIT_DELIVERED = 0
-WAIT_UNDELIVERED = 3
-WAIT_WITHDRAWN = 4
-WAIT_UNCONFIRMED = 5
-_WAIT_INTERVAL_SECONDS = 10.0
-"""`--wait`の照会の間隔。照会の間は受付の排他を持たず、スーパーバイザーが印を書くのを妨げない。  pyfltr: allow-comment"""
-
-
-def _report_unconfirmed(ident: str, reason: str, recovery: str) -> int:
-    print("\n".join(["結果: 確認不能", f"伝言: {ident}", f"理由: {reason}"]))
-    outcome.report_failure(f"伝言{ident}の配達の印の有無を確かめられない", next_action=recovery)
-    return WAIT_UNCONFIRMED
-
-
-def _missing_storage(root: pathlib.Path) -> tuple[str, str]:
-    """保存先を読めず共有側を照会できない時の理由と次の操作。保存先は作らない。  pyfltr: allow-comment"""
-    if notes_location.private_notes_override() is not None:
-        return (
-            f"環境変数AGENT_TOOLKIT_PRIVATE_NOTESが指すprivate-notesを読めない: {root}",
-            "環境変数AGENT_TOOLKIT_PRIVATE_NOTESの値を実在するprivate-notesへ直すか未設定にしてから"
-            "同じ--status --waitを再実行する。未配達とは報告しない",
-        )
-    return (
-        f"このホストにprivate-notesが無い: {root}",
-        "伝言を送ったホストで同じ--status --waitを実行するか、このホストでprivate-notesを用意してから再実行する。"
-        "未配達とは報告しない",
-    )
-
-
-def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
-    """配達の印か取り下げが付くまで、取得だけの照会を間隔を置いて繰り返す。  pyfltr: allow-comment
-
-    照会は印の確認に要らない書き込み（未送信のcommitのpush、旧形式の移行）をしない。
-    照会の間は前回の照会の所要を残して眠り、上限までに残りがあれば次の照会を試す。
-    上限を過ぎてから終えた照会は数えない。
-    上限に達した時は最後に終えた照会の結果で、確かめたうえで印が無い（未配達）か、確かめられなかった（確認不能）かを分ける。
-    照会を1回も終えられなければ確認不能とする。
-    """
-    no_query = ("上限までに照会を終えられなかった", "上限を延ばして同じ--status --waitを再実行する。未配達とは報告しない")
-    unconfirmed: tuple[str, str] | None = no_query
-    followers: list[str] = []
-    checked_at: float | None = None
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            break
-        began = time.monotonic()
-        try:
-            seen = message_box.observe(private_notes, ident)
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
-            if time.monotonic() >= deadline:
-                break
-            unconfirmed = (
-                f"private-notesを取得できない: {error}",
-                "理由の同期の失敗を解消してから同じ--status --waitを再実行する。未配達とは報告しない",
-            )
-        else:
-            if time.monotonic() > deadline:
-                break
-            if seen.record is None and seen.confirmed:
-                outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる")
-                return USAGE_ERROR
-            if seen.mark is not None:
-                kind = "配達の印あり" if seen.mark.kind == message_box.DELIVERED else "取り下げ"
-                print("\n".join([f"結果: {kind}", *_status_lines(ident, seen.mark, seen.followers)]))
-                if seen.mark.kind == message_box.DELIVERED:
-                    return WAIT_DELIVERED
-                outcome.report_failure(
-                    f"伝言{ident}は取り下げられ、配達されない", next_action="伝える内容が残っていれば新しい伝言を送る"
-                )
-                return WAIT_WITHDRAWN
-            followers = seen.followers
-            checked_at = time.time()
-            unconfirmed = (
-                None
-                if seen.confirmed
-                else (
-                    "共有側の履歴を確かめられず、印の有無を判定できない",
-                    "private-notesのupstreamと未送信のcommitを確かめてから同じ--status --waitを再実行する。"
-                    "未配達とは報告しない",
-                )
-            )
-        rest = deadline - time.monotonic()
-        if rest <= 0:
-            break
-        time.sleep(min(_WAIT_INTERVAL_SECONDS, max(0.0, rest - (time.monotonic() - began))))
-    if unconfirmed is not None:
-        return _report_unconfirmed(ident, *unconfirmed)
-    at = display_time.format_display_time(checked_at) if checked_at is not None else "時刻不明"
-    print(
-        "\n".join(
-            [
-                "結果: 上限まで未配達",
-                *_status_lines(ident, None, followers),
-                f"確認時刻: {at}（共有側の履歴で印が無かった最後の照会）",
-            ]
-        )
-    )
-    outcome.report_failure(
-        f"伝言{ident}は上限までに配達の印が付かなかった",
-        next_action="未配達と報告する。待ち続けるなら同じ--status --waitを再実行する"
-        "（伝言は受付に残り、次に取得したスーパーバイザーが届ける）",
-    )
-    return WAIT_UNDELIVERED
 
 
 def build_handoff_parser(parser: argparse.ArgumentParser) -> None:

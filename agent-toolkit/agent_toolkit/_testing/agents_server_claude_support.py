@@ -72,6 +72,7 @@ def _capture_options(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 def _lightweight_environment(launch_kind: str) -> dict[str, str]:
     return {
         "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+        "AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT": claude.plugin_roots.SERVER_PLUGIN_ROOT.as_posix(),
         "AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND": launch_kind,
         "PATH": str(claude.plugin_roots.SERVER_PLUGIN_ROOT / "scripts") + os.pathsep + os.environ["PATH"],
         plugin_environment.RUNTIME_DATA_ENV: str(plugin_environment.runtime_data(os.environ)),
