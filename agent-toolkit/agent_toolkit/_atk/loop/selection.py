@@ -16,6 +16,7 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import judgment, selection_idle, state_file
 from agent_toolkit._atk.wi import filters, lease, sections, sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
@@ -329,7 +330,7 @@ def table(
             holder = lease.holder_of(parsed[0]) if state == "processing" and parsed is not None else None
             if path.name in assigned:
                 in_lanes += 1
-            elif holder is not None and (holder.host != lease.host_name() or holder.session != supervisor_id):
+            elif holder is not None and (not holder.place.same(place.current()) or holder.session != supervisor_id):
                 others.append(path.name)
             else:
                 waits = None if path.name in ready else prerequisites.get(path.name, ())

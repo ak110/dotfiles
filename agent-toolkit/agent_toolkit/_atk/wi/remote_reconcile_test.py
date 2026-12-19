@@ -8,6 +8,7 @@ import subprocess
 import pytest
 
 from agent_toolkit._atk import config
+from agent_toolkit._atk.place import Place
 from agent_toolkit._atk.wi import lease, remote_reconcile
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 
@@ -39,7 +40,6 @@ class _Runner:
 
 @pytest.fixture(name="notes")
 def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    monkeypatch.setattr(lease, "host_name", lambda: "euryale")
     monkeypatch.setattr(lease, "observer", lambda: dataclasses.replace(_observer(), host="euryale"))
     monkeypatch.setattr(
         config, "resolve_mutable_setting", lambda key: json.dumps(["stheno", "eco@circe"]) if key == "remote_hosts" else ""
@@ -104,7 +104,14 @@ def test_nothing_to_ask_without_other_host_items(notes: pathlib.Path, capsys: py
 
 @pytest.mark.parametrize(
     ("owner", "expected"),
-    [("circe", "eco@circe"), ("STHENO", "stheno"), ("circe.local", "eco@circe"), ("helios", None)],
+    [
+        (Place("circe"), "eco@circe"),
+        (Place("STHENO", "ms"), "stheno"),
+        (Place("circe.local", "eco"), "eco@circe"),
+        (Place("circe", "aki"), None),
+        (Place("helios"), None),
+    ],
+    ids=str,
 )
-def test_match_hosts_compares_the_host_part(owner: str, expected: str | None) -> None:
+def test_match_hosts_compares_the_host_and_the_named_user(owner: Place, expected: str | None) -> None:
     assert remote_reconcile.match_hosts([owner], ["stheno", "eco@circe"]) == {owner: expected}

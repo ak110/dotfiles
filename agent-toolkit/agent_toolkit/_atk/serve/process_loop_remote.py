@@ -1,8 +1,8 @@
 """process-loop画面が、スーパーバイザーの動くホストの集計と発話を読む。  pyfltr: allow-comment
 
 スーパーバイザーは起動したホストの状態ディレクトリへ記録を書く。serveが別のホストで動くときにserveのホストの記録を読むと、
-動いているスーパーバイザーを「止まっています」と表示する。そこで、serveのホストで動いていなければ、remote_hostsの
-常駐接続でスーパーバイザーが動くホストを探し、そのホストのセッション画面のヘルパーで集計と発話を読む。
+動いているスーパーバイザーを「止まっています」と表示する。そこで、remote_hostsの常駐接続でスーパーバイザーが動く場所を
+すべて探し、選ばれた場所が別のホストなら、そのホストのセッション画面のヘルパーで集計と発話を読む。
 ヘルパー側（`payload`）は接続元が用意する依存だけで動く。集計はpyfltrなどを読むため、ヘルパーのホストのatk
 （`atk wi process-loop status --json`）に任せる。
 """
@@ -10,13 +10,16 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import pathlib
 import shutil
+import subprocess
 import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import orchestrator_identity, report_history, state_file
 lazy from agent_toolkit._atk.serve import process_loop_transcript, sessions_remote
@@ -31,57 +34,88 @@ REPORTS = "process-loop-reports"
 DIRECTIVES = "process-loop-directives"
 OPS = frozenset({RUNNING, STATUS, TRANSCRIPT, REPORTS, DIRECTIVES})
 _NONE = "-"
+_USAGE_ERROR = 2
 logger = logging.getLogger(__name__)
 STATUS_SECONDS = 50.0
 """ヘルパーのホストのatkが集計を返すまでの上限。接続元の操作の上限（60秒）より短くする。  pyfltr: allow-comment"""
 
 
-async def supervisor_host(context: SessionsContext, local_running: bool, previous: str | None = None) -> str | None:
-    """スーパーバイザーが動くホストを返す。serveのホストで動いているか、どのホストでも見つからなければNone。
+@dataclasses.dataclass(frozen=True)
+class RunningPlace:
+    """スーパーバイザーが動く場所。  pyfltr: allow-comment"""
 
-    探すのは接続済みの常駐接続だけとし、接続できないホストの単発SSHで画面の更新を待たせない。  pyfltr: allow-comment
+    host: str
+    """接続に使う`remote_hosts`の値。serveの動く場所は空文字列。  pyfltr: allow-comment"""
+    place: str | None
+    """伝言の宛先に使う`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
+    answered: bool = True
+    """偽なら、前回は動いていて、今回の照会に応答しない。  pyfltr: allow-comment"""
+
+
+async def running_places(
+    context: SessionsContext, local_running: bool, previous: Sequence[RunningPlace] = ()
+) -> tuple[RunningPlace, ...]:
+    """スーパーバイザーが動く場所を、serveの動く場所、`remote_hosts`の順に返す。
+
+    探すのは接続済みの常駐接続だけとし、接続できないホストの単発SSHで画面の更新を待たせない。
+    前回は動いていて今回応答しない場所は、止まったと確かめるまで残す（一時的な切断で画面の内容を失わないため）。
+    pyfltr: allow-comment
     """
-    if local_running:
-        return None
-    unconfirmed = previous in context.remote_hosts
-    for host in context.remote_hosts:
+    known = {item.host: item for item in previous}
+
+    async def ask(host: str) -> RunningPlace | None:
+        lost = dataclasses.replace(known[host], answered=False) if host in known else None
         client = context.state.clients.get(host)
         if client is None or not client.is_connected():
-            continue
+            return lost
         try:
             response = await client.request(RUNNING)
         except Exception as error:  # noqa: BLE001
             logger.debug("process-loopのスーパーバイザーの照会に失敗 host=%s: %s", host, error)
-            continue
-        if response.get("ok") and response.get("running") is True:
-            return host
-        if host == previous and response.get("ok") and response.get("running") is False:
-            unconfirmed = False
-    if unconfirmed:
-        raise ConnectionError("前回のスーパーバイザーの稼働を確認できません")
-    return None
+            return lost
+        if not response.get("ok") or not isinstance(response.get("running"), bool):
+            return lost
+        address = response.get("place")
+        return RunningPlace(host, address if isinstance(address, str) else host) if response["running"] else None
+
+    found = await asyncio.gather(*(ask(host) for host in context.remote_hosts))
+    local = (RunningPlace("", str(place.current())),) if local_running else ()
+    return (*local, *(item for item in found if item is not None))
+
+
+def select(places: Sequence[RunningPlace], requested: str | None) -> str | None:
+    """表示する場所を返す。serveの動く場所か、どこでも動いていなければNone。  pyfltr: allow-comment
+
+    選ばれた場所がもう動いていなければ、応答した先頭の場所を選ぶ。
+    """
+    hosts = [item.host for item in places]
+    if requested is not None and requested in hosts:
+        return requested or None
+    return next((item.host for item in places if item.answered), hosts[0] if hosts else "") or None
 
 
 def query_running(
     hosts: Sequence[str], runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None
-) -> dict[str, bool | None]:
-    """`hosts`の各ホストでスーパーバイザーが動くかを、serveの常駐接続を持たないCLIから単発SSHで照会する。
+) -> dict[str, tuple[bool | None, str | None]]:
+    """`hosts`の各ホストでスーパーバイザーが動くかと、相手が名乗った`<ユーザー>@<ホスト>`を、serveの常駐接続を持たないCLIから単発SSHで照会する。
 
-    判定は`supervisor_host`と同じヘルパーの`RUNNING`の応答に任せ、上限は画面の照会と同じ数秒とする。
-    応答しない・読めないホストはNone（確かめていない）とし、稼働していないことと区別する。  pyfltr: allow-comment
+    判定は`running_places`と同じヘルパーの`RUNNING`の応答に任せ、上限は画面の照会と同じ数秒とする。
+    応答しない・読めないホストはどちらもNone（確かめていない）とし、稼働していないことと区別する。  pyfltr: allow-comment
     """
     call = sessions_remote.default_ssh_runner if runner is None else runner
 
-    async def one(host: str) -> bool | None:
+    async def one(host: str) -> tuple[bool | None, str | None]:
         try:
             data = json.loads(await call(host, RUNNING, cli_argv(RUNNING, {})))
         except Exception as error:  # noqa: BLE001
             logger.debug("process-loopのスーパーバイザーの単発照会に失敗 host=%s: %s", host, error)
-            return None
-        running = data.get("running") if isinstance(data, dict) and "read_failure" not in data else None
-        return running if isinstance(running, bool) else None
+            return None, None
+        if not isinstance(data, dict) or not isinstance(running := data.get("running"), bool) or "read_failure" in data:
+            return None, None
+        name = data.get("place")
+        return running, name if isinstance(name, str) else None
 
-    async def gather() -> list[bool | None]:
+    async def gather() -> list[tuple[bool | None, str | None]]:
         return list(await asyncio.gather(*(one(host) for host in hosts)))
 
     return dict(zip(hosts, asyncio.run(gather()), strict=True))
@@ -122,7 +156,7 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
         directives = loop_judgment.directives(root)
         return {"kept": kept, "directives": directives}
     if op == RUNNING:
-        return {"running": state_file.is_running(root)}
+        return {"running": state_file.is_running(root), "place": str(place.current())}
     if op == STATUS:
         return {"status": _collect(float(args["at"]), args.get("previous"))}
     if op == TRANSCRIPT:
@@ -152,7 +186,14 @@ def _collect(at: float, previous: object) -> dict[str, typing.Any]:
     command = [atk, "wi", "process-loop", "status", "--json", "--at", str(at)]
     if previous is not None:
         command += ["--previous", str(int(typing.cast(int, previous)))]
-    result = run_with_timeout(command, capture_output=True, timeout=STATUS_SECONDS, text=True, encoding="utf-8")
+
+    def run(*extra: str) -> subprocess.CompletedProcess[str]:
+        return run_with_timeout([*command, *extra], capture_output=True, timeout=STATUS_SECONDS, text=True, encoding="utf-8")
+
+    result = run("--local")
+    if result.returncode == _USAGE_ERROR:
+        # ホストごとに更新の時期が違い、`--local`の無い版のatkが残る。その版は手元だけを集計する。  # pyfltr: allow-comment
+        result = run()
     if result.returncode != 0:
         raise OSError(f"atk wi process-loop status --jsonが終了コード{result.returncode}で失敗: {result.stderr.strip()[-500:]}")
     data = json.loads(result.stdout)

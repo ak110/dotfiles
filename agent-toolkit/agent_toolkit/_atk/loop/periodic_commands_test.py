@@ -23,6 +23,7 @@ from agent_toolkit._atk.git_sync_lock import repo_lock
 from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, periodic, periodic_commands, report_history, snapshot
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
 from agent_toolkit._common import state_paths, storage_locations
 from agent_toolkit._testing import git_repository
@@ -512,6 +513,8 @@ def test_followup_files_the_unchecked_items_once_without_a_handoff(
     _followup_record(ledger, {"one": {"result": "適用済み"}})
     assert not periodic_commands.execute("followup", context).handoff
     (text,) = _filed(context.notes)
+    shared = context.notes / periodic_commands.FOLLOWUP_RECORDS / "github.com_example_app.json"
+    assert json.loads(shared.read_text(encoding="utf-8"))["items"] == {"one": {"result": "適用済み"}}
     assert f"target_repo: {REPO}" in text and "- two\n" in text and "- one\n" not in text
     assert not periodic_commands.execute("followup", context).handoff
     assert _filed(context.notes) == [text], "同じ表題のAWIが終わるまで重ねて起票しない"
@@ -539,6 +542,28 @@ def test_followup_reopens_a_held_item_when_its_condition_is_met(
     _followup_record(ledger, {"one": {"result": "適用済み"}, "two": {"result": "保留", **held}})
     assert not periodic_commands.execute("followup", context).handoff
     assert bool(_filed(context.notes)) is filed
+
+
+def test_followup_uses_the_records_shared_by_another_place(
+    context: periodic_commands.Context, ledger: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """別の場所が確かめた項目は起票せず、手元の旧い記録は新しい確認だけを共有へ移して残す。  pyfltr: allow-comment"""
+    shared = context.notes / periodic_commands.FOLLOWUP_RECORDS / "github.com_example_app.json"
+    shared.parent.mkdir(parents=True)
+    newer, older = {"result": "適用済み", "checked_on": "2026-12-02"}, {"result": "保留", "checked_on": "2026-12-01"}
+    shared.write_text(json.dumps({"project": REPO, "items": {"one": older, "two": newer}}), encoding="utf-8")
+    committed: list[str] = []
+    monkeypatch.setattr(wi_sync.Mutation, "commit", lambda _self, _message, paths: committed.extend(paths))
+    _followup_record(ledger, {"one": newer, "two": older, "three": older})
+    legacy = ledger / ".local/state/dotfiles/followup-records/github.com_example_app.json"
+    before = legacy.read_bytes()
+    assert not periodic_commands.execute("followup", context).handoff
+    record = json.loads(shared.read_text(encoding="utf-8"))
+    assert record == {"project": REPO, "items": {"one": newer, "two": newer, "three": older}}
+    assert legacy.read_bytes() == before and not _filed(context.notes)
+    assert committed == [f"{periodic_commands.FOLLOWUP_RECORDS}/github.com_example_app.json"]
+    periodic_commands.execute("followup", context)
+    assert len(committed) == 1, "移し終えた記録は再び書かない"
 
 
 def test_followup_hands_over_only_unreadable_sources(context: periodic_commands.Context, ledger: pathlib.Path) -> None:

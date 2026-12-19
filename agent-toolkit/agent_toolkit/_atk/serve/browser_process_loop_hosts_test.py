@@ -8,10 +8,13 @@ import typing
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.loop import message_box
 from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, retained, wi_operations
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
+from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._testing.message_box_support import FakeBox
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
@@ -20,6 +23,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
 )
 
 pytestmark = [pytest.mark.browser]
+
+
+def _places(*hosts: str | None) -> tuple[RunningPlace, ...]:
+    return tuple(RunningPlace(host, f"user@{host or 'serve'}") for host in hosts if host is not None)
 
 
 async def _open_log(page: playwright.async_api.Page, port: int) -> None:
@@ -45,9 +52,9 @@ async def test_remote_supervisor_shows_status_without_host_name(
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     operations = wi_operations.Operations(tmp_path / "notes")
 
-    async def supervisor_host(_context: object, local_running: bool, _previous: str | None = None) -> str | None:
+    async def running_places(_context: object, local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
         assert local_running is False
-        return "scorpionfish04"
+        return _places("scorpionfish04")
 
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         assert host == "scorpionfish04"
@@ -55,7 +62,7 @@ async def test_remote_supervisor_shows_status_without_host_name(
             return {"status": process_loop_status.collect(operations, remote, args["at"], args["previous"])}
         return process_loop_remote.payload(op, args, directory=remote)
 
-    monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
@@ -141,15 +148,15 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     current: dict[str, str | None] = {"host": "host-a"}
 
-    async def supervisor_host(_context: object, _local_running: bool, _previous: str | None = None) -> str | None:
-        return current["host"]
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return _places(current["host"])
 
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
             return {"status": {"at": args["at"]}}
         return process_loop_remote.payload(op, args, directory=hosts[host][0])
 
-    monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
@@ -212,8 +219,8 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
     accepted = asyncio.Event()
     release = asyncio.Event()
 
-    async def supervisor_host(_context: object, _local_running: bool, _previous: str | None = None) -> str | None:
-        return current["host"]
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return _places(current["host"])
 
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         directory = hosts[host][0]
@@ -223,7 +230,7 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
             return {"status": row}
         return process_loop_remote.payload(op, args, directory=directory)
 
-    monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
@@ -291,8 +298,8 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
     b_accepted = asyncio.Event()
     release_b = asyncio.Event()
 
-    async def supervisor_host(_context: object, _local_running: bool, _previous: str | None = None) -> str | None:
-        return current["status"]
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return _places(current["status"])
 
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         directory = hosts[host][0]
@@ -305,7 +312,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
             await release_b.wait()
         return process_loop_remote.payload(op, args, directory=directory)
 
-    monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
@@ -357,3 +364,177 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
         await expect(orchestrator).to_have_text("動作中")
         await expect(transcript).not_to_contain_text("host-b")
+
+
+@pytest.mark.cpu_limit(1.0, reason="2か所の発話・報告・指示を描画し、場所を切り替えながら読み直す")
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    """2か所で動いていれば両方を並べ、押した場所の状況・報告・指示・発話へ替わり、1回限りの伝言はその場所へ送る。
+
+    続けて守る指示は宛先を付けず、1か所に減れば一覧を隠して残る場所を見せる。  pyfltr: allow-comment
+    """
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    hosts = {"aki@euryale": _host_records(tmp_path, "host-a", 7, 2), "stheno": _host_records(tmp_path, "host-b", 1, 3)}
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    for name, (directory, _) in hosts.items():
+        report = {"session": name, "at": 123, "text": f"{name}の報告"}
+        (directory / "report-history.json").write_text(json.dumps([report]), encoding="utf-8")
+        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+        state["kept"] = [{"id": "msg-1-x-1", "text": f"{name}の指示", "at": 1}]
+        (directory / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    box = FakeBox()
+    box.install(monkeypatch)
+    running = [RunningPlace("aki@euryale", "aki@euryale"), RunningPlace("stheno", "ms@STHENO")]
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return tuple(running)
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            display = {"aki@euryale": "動作中", "stheno": "待機中"}[host]
+            return {"status": {"at": args["at"], "orchestrator_status": display, "actions": {"スーパーバイザーの停止": False}}}
+        return process_loop_remote.payload(op, args, directory=hosts[host][0])
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
+        await page.set_viewport_size({"width": width, "height": 800})
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        places = page.get_by_role("group", name="表示する場所")
+        await expect(places.get_by_role("button")).to_have_text(["aki@euryale", "stheno"])
+
+        async def shows(name: str, orchestrator: str) -> None:
+            await expect(places.get_by_role("button", name=name)).to_have_attribute("aria-pressed", "true")
+            await expect(_summary_value(page.locator("#process-loop-status"), "オーケストレーター")).to_have_text(orchestrator)
+            await page.locator("#process-loop-overview-button").click()
+            await expect(page.locator("#process-loop-report")).to_have_text(f"{name}の報告")
+            await page.locator("#process-loop-directives-button").click()
+            await expect(page.locator("#process-loop-kept-list")).to_contain_text(f"{name}の指示")
+            await page.locator("#process-loop-log-button").click()
+            await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts[name][1]))
+            await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts[name][1][-1])
+
+        await shows("aki@euryale", "動作中")
+        # pyfltr: allow-comment 表示中の場所は、色だけでなく下線の有無でも見分けられる。
+        marks = await places.get_by_role("button").evaluate_all("nodes => nodes.map(n => getComputedStyle(n).boxShadow)")
+        assert marks[0] != "none" and marks[1] == "none"
+        await places.get_by_role("button", name="stheno").press("Enter")
+        await expect(places.get_by_role("button", name="stheno")).to_be_focused()
+        await shows("stheno", "待機中")
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-{width}.png")
+
+        await page.locator("#process-loop-intervene > summary").click()
+        destination = page.locator("#process-loop-tell-destination")
+        await expect(destination).to_have_text("伝言の送り先: stheno")
+        await page.locator("#process-loop-intervene-text").fill("この場所の依頼")
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-tell-{width}.png")
+        await page.locator("#process-loop-tell-submit").click()
+        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("未配達（宛先: stheno）")
+        await page.locator("#process-loop-tell-keep").check()
+        await expect(destination).to_have_text("伝言の送り先: 動いている全部の場所と、後から動かし始めた場所")
+        await page.locator("#process-loop-intervene-text").fill("全部の場所の指示")
+        await page.locator("#process-loop-tell-submit").click()
+        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("msg-2-browser-1")
+        assert [record.get("to") for record in box.posted] == ["ms@STHENO", None]
+
+        running.pop()
+        store.request("loop-host")
+        await expect(places).to_be_hidden(timeout=30_000)
+        await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_reading_notice_names_the_place_as_its_button_does(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """serveの動く場所を選んだ直後の読み込みの文と送り先は、一覧のボタンと同じ名前を出す。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    directory, texts = _host_records(tmp_path, "host-a", 7, 2)
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return RunningPlace("", "eco@circe"), RunningPlace("ms@stheno", "ms@STHENO")
+
+    async def read(_context: object, _host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        return process_loop_remote.payload(op, args, directory=directory)
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    release = asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
+        transcript = page.locator("#process-loop-transcript")
+        await page.get_by_role("button", name="ms@stheno").click()
+        await expect(transcript.locator(".event").last).to_contain_text(texts[-1])
+        await page.route("**/api/process-loop/transcript?*", hold)
+        try:
+            await page.get_by_role("button", name="eco@circe").click()
+            await expect(transcript).to_have_text("eco@circeの発話を読み込んでいます。")
+            await page.locator("#process-loop-intervene > summary").click()
+            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: eco@circe")
+        finally:
+            release.set()
+
+
+@pytest.mark.parametrize("hosts", [(), ("",), ("euryale",)], ids=["none", "serve", "remote"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_fewer_than_two_places_keep_the_message_form_without_places(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hosts: tuple[str, ...]
+) -> None:
+    """0か所と1か所では場所の一覧も送り先も出さず、宛先の無い伝言を送り、配達はホスト名だけで示す。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=hosts == ("",))
+    directory, _texts = _host_records(tmp_path, "host-a", 7, 2)
+    box = FakeBox()
+    box.install(monkeypatch)
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return _places(*hosts)
+
+    async def read(_context: object, _host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"], "actions": {"スーパーバイザーの停止": False}}}
+        return process_loop_remote.payload(op, args, directory=directory)
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
+        await store.samples["loop-host", ""].ready.wait()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        state = "稼働中" if hosts else "停止"
+        await expect(_summary_value(page.locator("#process-loop-status"), "スーパーバイザー")).to_have_text(state)
+        await expect(page.get_by_role("group", name="表示する場所")).to_have_count(0)
+        await page.locator("#process-loop-intervene > summary").click()
+        destination = page.locator("#process-loop-tell-destination")
+        result = page.locator("#process-loop-intervene-result")
+        for number, keep in enumerate((False, True), start=1):
+            await page.locator("#process-loop-tell-keep").set_checked(keep)
+            await expect(destination).to_be_hidden()
+            await expect(destination).to_have_text("")
+            await page.locator("#process-loop-intervene-text").fill("依頼")
+            await page.locator("#process-loop-tell-submit").click()
+            release = f"解除: atk wi process-loop tell --release msg-{number}-browser-1" if keep else ""
+            await expect(result).to_have_text(f"伝言msg-{number}-browser-1を送りました。状態: 未配達。{release} 配達を確認")
+        assert all("to" not in record for record in box.posted)
+        box.mark = message_box.Mark(message_box.DELIVERED, "supervisor-1", host="euryale", user="aki", at=1_796_562_000)
+        await result.get_by_role("button", name="配達を確認").click()
+        await expect(result).to_contain_text("配達の印あり（euryaleのスーパーバイザー、")

@@ -441,7 +441,7 @@ async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenH
         response = await route.fetch()
         await route.fulfill(response=response, json={**await response.json(), "stale": True})
 
-    await page.route("**/api/process-loop/status", stale_status)
+    await page.route("**/api/process-loop/status*", stale_status)
     for path, ready, minimum in _IDENTIFIER_SCREENS:
         await page.goto(screen_harness.base_url + path)
         await page.locator(ready).first.wait_for(state="visible")

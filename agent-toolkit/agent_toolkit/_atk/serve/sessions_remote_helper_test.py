@@ -13,6 +13,7 @@ import typing
 import pytest
 import quart
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import sessions, sessions_local, sessions_models, shell_routes
 from agent_toolkit._common import session_record_paths
@@ -106,7 +107,7 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
     elif operation[0].startswith("agents-list"):
         assert payload["roots"] == []
     elif operation[0] == "process-loop-running":
-        assert payload == {"running": False}
+        assert payload == {"running": False, "place": str(place.current())}
     elif operation[0] == "process-loop-reports":
         assert payload == {"reports": []}
     elif operation[0] == "process-loop-directives":

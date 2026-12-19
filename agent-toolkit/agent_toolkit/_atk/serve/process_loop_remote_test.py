@@ -14,6 +14,7 @@ import pytest
 import quart
 
 from agent_toolkit import atk
+from agent_toolkit._atk import config, place
 from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, process_loop_transcript, retained, shell_routes
 from agent_toolkit._common import host_homes
@@ -111,7 +112,7 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
 
     async with serving(client.app):
         store = retained.for_app(client.app)
-        await _until(lambda: store.get("loop-log").value)
+        await _until(lambda: store.get("loop-log", "busy").value)
         calls = list(peers["busy"].ops), list(single)
         first = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
         second = await (await client.get(f"/api/process-loop/transcript?limit=2&before={first['before']}")).get_json()
@@ -189,7 +190,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
 
     await app.startup()
     try:
-        await _until(lambda: retained.for_app(app).get("loop-status").value)
+        await _until(lambda: retained.for_app(app).get("loop-status", "busy").value)
         status = await (await app.test_client().get("/api/process-loop/status")).get_json()
     finally:
         await app.shutdown()
@@ -212,16 +213,20 @@ def test_remote_helper_answers_the_process_loop_operations(
     assert helper.main() == 0
     single = json.loads(typing.cast(io.StringIO, sys.stdout).getvalue())
 
-    assert response == {"type": "response", "id": 7, "ok": True, "running": True}
-    assert single == {"running": True}
+    assert response == {"type": "response", "id": 7, "ok": True, "running": True, "place": str(place.current())}
+    assert single == {"running": True, "place": str(place.current())}
     assert not capsys.readouterr().err
 
 
+@pytest.mark.parametrize("old", [False, True])
 @pytest.mark.parametrize("previous", [None, 12])
 def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous: int | None
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous: int | None, old: bool
 ) -> None:
-    """集計はヘルパーのホストのatkが、接続元の境界の時刻と1時間前の件数で行う。  pyfltr: allow-comment"""
+    """集計はヘルパーのホストのatkが、接続元の境界の時刻と1時間前の件数で行う。
+
+    接続先の先の`remote_hosts`は照会せず、`--local`の無い版のatkにも集計させる。  pyfltr: allow-comment
+    """
     collected: list[tuple[pathlib.Path, float, int | None]] = []
 
     def collect(_operations: object, directory: pathlib.Path, now: float, before: int | None) -> dict[str, typing.Any]:
@@ -230,17 +235,21 @@ def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
 
     def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         assert command[0] == "atk"
+        if old and "--local" in command:
+            return subprocess.CompletedProcess(command, 2, "", "unrecognized arguments: --local")
         with pytest.raises(SystemExit) as exit_info:
             atk.main(command[1:])
         return subprocess.CompletedProcess(command, typing.cast(int, exit_info.value.code), capsys.readouterr().out, "")
 
     monkeypatch.setattr(process_loop_status, "collect", collect)
+    monkeypatch.setattr(config, "resolve_mutable_setting", lambda _key: "[]")
     monkeypatch.setattr(process_loop_remote.shutil, "which", lambda name: name)
     monkeypatch.setattr(process_loop_remote, "run_with_timeout", run)
 
     status = process_loop_remote.payload(process_loop_remote.STATUS, {"at": 1800.0, "previous": previous})
 
-    assert status == {"status": {"at": 1800.0, "ready": 3}}
+    places = [{"place": str(place.current()), "local": True, "state": "stopped"}]
+    assert status == {"status": {"at": 1800.0, "ready": 3, "places": places}}
     assert collected == [(orchestrator_identity.supervisor_directory(), 1800.0, previous)]
 
 
@@ -280,7 +289,8 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
 
     result = process_loop_remote.query_running(["busy", "idle", "down", "failed"], runner)
 
-    assert result == {"busy": True, "idle": False, "down": None, "failed": None}
+    here = str(place.current())
+    assert result == {"busy": (True, here), "idle": (False, here), "down": (None, None), "failed": (None, None)}
     assert {(op, tuple(argv)) for _, op, argv in asked} == {(process_loop_remote.RUNNING, ())}
 
 
@@ -310,19 +320,19 @@ async def test_remote_reports_are_separate_from_the_log(
     url = "/api/process-loop/reports"
     async with serving(client.app):
         store = retained.for_app(client.app)
-        await _until(lambda: store.get("loop-reports").value and store.get("loop-log").value)
+        await _until(lambda: store.get("loop-reports", "busy").value and store.get("loop-log", "busy").value)
         assert (await (await client.get(url)).get_json())["state"] == "none"
         row = {"session": _SESSION, "at": 123, "text": "## 公開\n\n<script>bad()</script>"}
         (remote / "report-history.json").write_text(json.dumps([row]), encoding="utf-8")
         store.request("loop-reports")
-        await _until(lambda: (store.get("loop-reports").value or {}).get("reports"))
+        await _until(lambda: (store.get("loop-reports", "busy").value or {}).get("reports"))
         data = await (await client.get(url)).get_json()
         assert data["host"] == "busy" and data["state"] == "ok"
         html = data["reports"][0]["html"]
         assert "<h2>公開</h2>" in html and "<script>" not in html
         unsupported = True
         store.request("loop-reports")
-        await _until(lambda: store.get("loop-reports").error)
+        await _until(lambda: store.get("loop-reports", "busy").error)
         assert (await (await client.get(url)).get_json())["reports"] == data["reports"]
         assert len((await (await client.get("/api/process-loop/transcript")).get_json())["events"]) == 2
 
@@ -346,22 +356,24 @@ async def test_running_timeout_preserves_history_until_confirmed_stop(tmp_path: 
     client = _transcript_app(context, local)
     async with serving(client.app):
         store = retained.for_app(client.app)
-        await _until(lambda: store.get("loop-log").value and store.get("loop-reports").value)
-        sample = store.get("loop-host")
+        await _until(lambda: store.get("loop-log", "busy").value and store.get("loop-reports", "busy").value)
+        status = store.get("loop-host")
+
+        def places() -> list[tuple[str, bool]]:
+            return [(item.host, item.answered) for item in (status.value or {})["places"]]
+
         running = None
         store.request("loop-host")
-        await _until(lambda: sample.error)
-        assert sample.value == {"host": "busy", "running": True}
-        assert (store.get("loop-log").value or {})["events"][0]["text"] == "発話"
-        assert (store.get("loop-reports").value or {})["reports"] == ["前回の報告"]
+        await _until(lambda: places() == [("busy", False)])
+        assert (store.get("loop-log", "busy").value or {})["events"][0]["text"] == "発話"
+        assert (store.get("loop-reports", "busy").value or {})["reports"] == ["前回の報告"]
         running = True
         store.request("loop-host")
-        await _until(lambda: sample.error is None)
-        assert sample.value == {"host": "busy", "running": True}
+        await _until(lambda: places() == [("busy", True)])
         running = False
         store.request("loop-host")
-        await _until(lambda: sample.value == {"host": None, "running": False})
-        assert not store.get("loop-log").value and not store.get("loop-reports").value
+        await _until(lambda: not places())
+        assert not store.get("loop-log", "busy").value and not store.get("loop-reports", "busy").value
 
 
 @pytest.mark.asyncio
@@ -384,3 +396,62 @@ async def test_directives_endpoint_returns_local_kept_and_judgment_directives(tm
         assert body["host"] is None
         assert body["kept"] == [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}]
         assert body["directives"] == [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}]
+
+
+@pytest.mark.asyncio
+async def test_every_running_place_is_listed_and_read_by_choice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2か所で動いていれば両方を一覧に出し、選んだ場所の状況・報告・指示・発話を返す。
+
+    選ばなければserveの動く場所を、選んだ場所が止まれば残る場所を返す。  pyfltr: allow-comment
+    """
+    local = _supervisor(tmp_path / "local", running=True, utterances=1)
+    remote = _supervisor(tmp_path / "remote", running=True, utterances=2)
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "remote" / "claude")
+    monkeypatch.setattr(host_homes, "codex_home", lambda *_a, **_k: tmp_path / "remote" / "codex")
+    monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
+    monkeypatch.setattr(process_loop_status, "throughput", lambda *_args: {"windows": [{"adopted_regular": 0}]})
+    for directory, name in ((local, "手元"), (remote, "遠隔")):
+        report = {"session": _SESSION, "at": 123, "text": f"{name}の報告"}
+        (directory / "report-history.json").write_text(json.dumps([report]), encoding="utf-8")
+        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+        state["kept"] = [{"id": f"msg-{name}", "text": f"{name}の指示", "at": 1}]
+        (directory / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"], "lanes": 7}}
+        return process_loop_remote.payload(op, args, directory=remote)
+
+    context = _context(tmp_path / "local", remote_hosts=["idle", "busy"])
+    peer = _Peer(running=True, answer=answer)
+    context.state.clients.update(typing.cast(typing.Any, {"idle": _Peer(), "busy": peer}))
+    client = _transcript_app(context, local)
+    process_loop_status.register(client.app, typing.cast(typing.Any, None), context)
+
+    async def shown(query: str) -> tuple[typing.Any, ...]:
+        status, reports, directives, log = [
+            await (await client.get(f"/api/process-loop/{name}{query}")).get_json()
+            for name in ("status", "reports", "directives", "transcript")
+        ]
+        assert status["host"] == reports["host"] == directives["host"] == log["host"]
+        kept = [row["text"] for row in directives["kept"]]
+        return status["host"], status["lanes"] == 7, reports["reports"][0]["html"], kept, len(log["events"])
+
+    async with serving(client.app):
+        store = retained.for_app(client.app)
+        kinds = ("loop-status", "loop-reports", "loop-directives", "loop-log")
+        await _until(lambda: all(store.get(kind, host).value is not None for kind in kinds for host in ("", "busy")))
+        status = await (await client.get("/api/process-loop/status")).get_json()
+        assert [(row["host"], row["answered"]) for row in status["places"]] == [("", True), ("busy", True)]
+        assert status["places"][0]["place"] == str(place.current())
+        here = (None, False, "<p>手元の報告</p>\n", ["手元の指示"], 1)
+        there = ("busy", True, "<p>遠隔の報告</p>\n", ["遠隔の指示"], 2)
+        assert await shown("") == await shown("?place=") == here
+        assert await shown("?place=busy") == there
+
+        peer.running = False
+        store.request("loop-host")
+        await _until(lambda: store.loop_hosts == ("",))
+        assert await shown("?place=busy") == here
