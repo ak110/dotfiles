@@ -467,10 +467,16 @@ class ManagerResponses(manager_base.ManagerBase):
             pending.prompt.cancel(ticket)
             ABANDONED_RESUME.set((pending, ticket))
             raise
+        except Exception:
+            if not pending.prompt.before_send_error:
+                raise
+            return {"delivery": "reply_failed", "label": pending.state.label, "error": pending.prompt.before_send_error}
         delivery = pending.delivery
         response: dict[str, Any] = {"delivery": delivery, "label": session.label}
         if delivery == "reply_failed" and isinstance(session.error, dict) and session.error.get("requestNotSent") is True:
             response["error"] = {"requestNotSent": True}
+        if delivery == "reply_failed" and pending.prompt.before_send_error:
+            response["error"] = pending.prompt.before_send_error
         if (
             delivery == "reply_failed"
             and isinstance(session.error, dict)

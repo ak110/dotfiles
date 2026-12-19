@@ -182,6 +182,13 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "wake-timeout-ignored",
+        "性質14: 起こしの失敗が期限で交代に至らない",
+        ("test_wake_deadline",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "command-result-dropped",
         "性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
     ),

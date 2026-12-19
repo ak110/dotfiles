@@ -36,6 +36,7 @@ class ResumePrompt:
         self._changed = asyncio.Event()
         self._closed = False
         self._delivery: ResumeDelivery | None = None
+        self.before_send_error: dict[str, Any] | None = None
         self._sending: int | None = None
         self._outcomes: dict[int, TicketOutcome] = {}
         self._watchers: dict[int, list[Callable[[TicketOutcome], None]]] = {}

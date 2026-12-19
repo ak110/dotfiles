@@ -499,6 +499,10 @@ def _response(request_id: str, record: dict | None) -> CallToolResult:
             value["handoff_candidate"] = record["candidate"]
         if state == "failed":
             value["diagnostics"] = record["diagnostics"]
+            if not request_id.startswith(_HANDOFF_PREFIX):
+                value["next_action"] = (
+                    "この要求では担当を作成していない。診断にある段階の失敗原因を確認し、解消したら新しい要求IDで再試行できる"
+                )
             if isinstance(record.get(START_FAILURE_KEY), dict):
                 value[START_FAILURE_KEY] = record[START_FAILURE_KEY]
         elif state == "unknown":

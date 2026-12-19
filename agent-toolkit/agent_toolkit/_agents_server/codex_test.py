@@ -505,7 +505,7 @@ async def test_managed_start_and_order_change_keep_verified_subscription(tmp_pat
         resumed.codex_model_provider = "paid"
         resumed.codex_subscription_provider = None
         resumed.codex_attempted_provider_ids.clear()
-        assert await manager._switch_provider(resumed, client)
+        assert await manager._switch_provider(resumed, client) is None
         assert client.requests[-1][0] == "thread/resume"
         assert client.requests[-1][1]["serviceTier"] == "priority"
         entries = (("payg", "paid"), ("subscription", "openai"))
