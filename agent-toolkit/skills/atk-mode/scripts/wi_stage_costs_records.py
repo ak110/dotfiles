@@ -547,7 +547,11 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
         return _load_records(str(path)) or []
 
     for path in paths:
-        records = load(path, lane=session_id in homes.lanes)
+        # 子や別の記録の費用も、親のturnを始めた契機へ割り当てる。  pyfltr: allow-comment
+        if session_id in homes.orchestrators and (subagent_paths or len(paths) > 1):
+            records = _load_records(str(path)) or []
+        else:
+            records = load(path, lane=session_id in homes.lanes)
         usage.responses.extend(_responses(runtime, records, nested=False, since=homes.table_since))
         if runtime not in {"codex", "claude"}:
             continue
@@ -602,10 +606,10 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
             if _TABLE_SUFFIX in record.text:
                 usage.tables.update(table_names(record.text))
             for call_id, read_input in _read_calls(record, runtime):
-                paths = _read_paths(read_input)
-                if paths & read_inputs:
+                inputs = _read_paths(read_input)
+                if inputs & read_inputs:
                     repeated_calls.add(call_id)
-                read_inputs.update(paths)
+                read_inputs.update(inputs)
             if repeated_calls:
                 for call_id, output in _tool_output(record.entry, runtime):
                     if call_id in repeated_calls:
