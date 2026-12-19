@@ -648,12 +648,18 @@ def test_published_head_guides_fetch_of_missing_commit(
     _git(seed, "push")
     _git(local, "config", "remote.origin.promisor", "true")
     object_count = _git(local, "count-objects", "-v")
+    trace = tmp_path / "published-head.trace"
+    monkeypatch.setenv("GIT_TRACE", str(trace))
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
 
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 1
     guidance = capsys.readouterr().err
     assert f"対象checkoutで公開OID（{published}）が未解決" in guidance
     assert "git fetch" in guidance
+    trace_text = trace.read_text(encoding="utf-8")
+    assert "rev-list" in trace_text
+    assert " fetch " not in trace_text
+    assert "upload-pack" not in trace_text
     assert _git(local, "count-objects", "-v") == object_count
     assert _git(local, "rev-parse", "HEAD") == previous
     assert _git(local, "rev-parse", "@{upstream}") == previous

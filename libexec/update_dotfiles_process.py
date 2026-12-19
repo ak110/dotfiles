@@ -443,6 +443,8 @@ def _git_capture(
     env = update_dotfiles_runtime.git_env() if plugin is None else update_dotfiles_runtime.child_env()
     if local_only:
         env["GIT_NO_LAZY_FETCH"] = "1"
+        # 最低対応のGitではGIT_NO_LAZY_FETCHがない配布版もあるため、照会の子だけ転送を止める。  pyfltr: allow-comment
+        env["GIT_ALLOW_PROTOCOL"] = ""
     known: list[psutil.Process] = []
     with (
         process_tree.ProcessIdentityPins() as pins,
