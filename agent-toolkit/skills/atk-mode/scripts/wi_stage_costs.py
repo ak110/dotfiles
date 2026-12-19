@@ -45,6 +45,7 @@ from wi_stage_costs_records import (
     _Usage,
     lane_chain,
     load_registry,
+    load_table_records,
 )
 
 _ORCHESTRATOR_STAGE = "オーケストレーター"
@@ -418,6 +419,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         homes.table_since = args.since
         homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
         homes.orchestrators = {sid for sid, _ in orchestrator_rows}
+        load_table_records(homes, cache, homes.lanes)
     instances = lane_instances(sessions, homes, cache)
     population = [
         instance
