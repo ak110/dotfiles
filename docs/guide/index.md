@@ -7,7 +7,7 @@ dotfilesとagent-toolkitの導入・設定・日常操作の手順を目的別�
 - [agent-toolkitのREADME](../../agent-toolkit/README.md): 概要、前提条件、初回導入、確認と最初の操作
 - [agent-basicsのREADME](../../agent-basics/README.md): 品質スキルの単独導入と併用
 - [agent-toolkit導入ガイド](claude-code-guide.md): dotfiles環境での導入、モデル別ランチャー、詳細ガイド一覧、更新と移行
-- [作業パターン（推奨ワークフロー）](claude-code-workflows.md): 対話型・自律型・まとめ処理型・定期実行型の選び方
+- [作業パターン（推奨ワークフロー）](claude-code-workflows.md): 対話型・自律型・一時巡回型・まとめ処理型・定期実行型の選び方
 - [WIの登録と回答](claude-code-wi.md): AWI登録、UWI回答、検証OS・ブランチ系統、`process-loop`の運用、GLATasksからの取り込み
 - [atk serveの画面と選定設定](claude-code-serve.md): ローカルWeb UIでのWI確認、利用枠、設定、GLATasks連携、Web Push通知、添付
 - [設定確認と工程別モデル](claude-code-models.md): 工程別モデル、エンジン順、effort調整、利用枠、費用集計

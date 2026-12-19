@@ -1,10 +1,15 @@
 ---
 name: process-loop
+argument-hint: "[all-repos] [追加指示]"
 description: >
   `atk wi process-loop run`のスーパーバイザーが起動したオーケストレーターが、WIの処理を選定から公開まで常駐して進める時に使う。
+  ユーザーが会話で名指しし、常駐させずに今あるWIをその会話で処理する時にも使う。
 ---
 
 # process-loopのオーケストレーター
+
+ユーザーが会話でこのスキルを名指しした時は、`agent-toolkit:process-wi-run-scope/SKILL.md`「会話の中で一時的に回すprocess-loop」だけに従う。
+以下は、スーパーバイザーの起動依頼で始まった会話の手順である。
 
 ## 目的
 
