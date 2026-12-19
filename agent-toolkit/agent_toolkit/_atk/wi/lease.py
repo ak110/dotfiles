@@ -1,9 +1,9 @@
-"""processingのWIの所有を、期限を持たない所有者の記録として扱う。
+"""processingのWIの所有を、着手した所有者の記録として扱う。
 
 `atk wi start-processing`はfrontmatterの`owner`へ着手したホスト・所有者の種類・会話・会話のプロセスを書く。
 所有者が終わったと所有者のホストで確かめた項目は、`reconcile`が経緯を本文へ残してinboxへ戻す。
-時刻では戻さない。止まっていただけの作業を別の担当が重ねて始めないためである。
-長く処理中の項目と判定できない項目は、`atk status`の要対応でユーザーへ示す（`progress_status`）。
+プロセスを記録できない会話だけは、本文と添付が24時間更新されず、生死を判定できない時に戻す。
+その会話以外で長く処理中の項目と判定できない項目は、`atk status`の要対応でユーザーへ示す（`progress_status`）。
 
 所有者の種類と判定（判定は所有者のホストでだけ行い、別のホストの項目は`other_host`とする）:
 
@@ -81,7 +81,7 @@ class Status(enum.StrEnum):
 
 @dataclasses.dataclass(frozen=True)
 class Owner:
-    """期限を持たない所有。`process`は対話の会話のプロセス（他の種類と記録できなかったときはNone）。  pyfltr: allow-comment"""
+    """着手時の所有。`process`は対話の会話のプロセス（他の種類と記録できなかったときはNone）。  pyfltr: allow-comment"""
 
     id: str
     host: str
@@ -338,7 +338,7 @@ def _not_held(reason: str) -> WebInputError:
         next_action=(
             "(1) この項目の操作を止める。結果を残す場合は`atk wi edit --append`で本文へ追記する。"
             "(2) `atk wi list`で現在の状態と所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を照会する。"
-            "所有者の終了で解放されてinboxへ戻っていれば、"
+            "所有者の終了か24時間更新のない会話の解放でinboxへ戻っていれば、"
             "担当が正規の着手（`atk wi start-processing`）からやり直す。"
             "processingのままなら所有者に、別の担当が着手し直していればその担当に任せる。"
             "(3) ユーザーが自分で引き取ると決めた時は、ユーザーが端末か`atk serve`から操作できる"
@@ -365,7 +365,11 @@ def owns(holder: Holder, environ: Mapping[str, str], private_notes: pathlib.Path
 
 
 def guard(
-    private_notes: pathlib.Path, paths: Iterable[pathlib.Path], environ: Mapping[str, str] | None = None
+    private_notes: pathlib.Path,
+    paths: Iterable[pathlib.Path],
+    environ: Mapping[str, str] | None = None,
+    *,
+    claiming: bool = False,
 ) -> Callable[[], None] | None:
     """エージェントがprocessingの項目を変える前に、現在の所有を自分が持つかを確かめる。
 
@@ -376,8 +380,17 @@ def guard(
     environment = os.environ if environ is None else environ
     expected: dict[str, str] = {}
     for path in paths:
-        current = _current(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        current = _current(text)
         if current is None:
+            parsed = parse_frontmatter(text)
+            if not claiming and parsed and parsed[0].get("state") == WI_STATE_INBOX:
+                for session in holder_sessions(environment):
+                    previous = held(session, private_notes).get(path.name)
+                    if previous and any(item.name == "history.md" for item in attachments.paths(private_notes, path.name)):
+                        history, _ = attachments.read_attachment(private_notes, path.name, "history.md")
+                        if f"解放した所有ID: {previous}。".encode() in history:
+                            raise _not_held(f"{path.name}の所有は24時間更新がなく解放された")
             continue
         if not owns(current, environment, private_notes, path.name):
             raise _not_held(f"{path.name}は別の着手（{_describe(current)}）が処理中で、この会話はその所有を持たない")
@@ -595,13 +608,25 @@ def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) 
     return Verdict(Action.KEEP, Status.ALIVE if state == "running" else Status.UNKNOWN)
 
 
-def judge(holder: Holder, *, now: datetime.datetime, observer: Observer) -> Verdict:
+def processless_conversation(holder: Holder | None) -> bool:
+    return isinstance(holder, Owner) and holder.kind is Kind.CONVERSATION and holder.process is None
+
+
+def judge(holder: Holder, *, now: datetime.datetime, observer: Observer, updated: datetime.datetime | None = None) -> Verdict:
     """所有を持つ1件のprocessingの項目を保つか、書き直すか、戻すかと、一覧に出す判定を決める。  pyfltr: allow-comment"""
     if isinstance(holder, Lease):
         return _legacy_status(holder, now=now, observer=observer)
     if holder.host != observer.host:
         return Verdict(Action.KEEP, Status.OTHER_HOST)
-    return _owner_status(holder, observer)
+    verdict = _owner_status(holder, observer)
+    if (
+        verdict.status is Status.UNKNOWN
+        and processless_conversation(holder)
+        and updated is not None
+        and now - updated >= datetime.timedelta(hours=24)
+    ):
+        return Verdict(Action.RELEASE, Status.ENDED, reason="最後の更新から24時間たち、会話の生死を判定できない")
+    return verdict
 
 
 @dataclasses.dataclass(frozen=True)
@@ -610,6 +635,7 @@ class Change:
     verdict: Verdict
     holder: Holder
     raw: object
+    updated: datetime.datetime | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -707,6 +733,24 @@ def _uncommitted(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> set[
     return {pathlib.PurePosixPath(record[3:]).name for record in status.split("\0") if len(record) > 3}
 
 
+def _last_update(notes: pathlib.Path, path: pathlib.Path, ref: str = "HEAD") -> datetime.datetime | None:
+    times = []
+    for relative in (path.relative_to(notes).as_posix(), f"attachments/{path.stem}/"):
+        result = _git_command.run(
+            ["log", "-1", "--format=%ct", ref, "--", relative],
+            cwd=notes,
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            recover_stale_lock=False,
+        )
+        if result.returncode or (not times and not result.stdout.strip()):
+            return None
+        if result.stdout.strip():
+            times.append(datetime.datetime.fromtimestamp(int(result.stdout), datetime.UTC))
+    return max(times)
+
+
 def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer) -> list[Change]:
     """未commitの編集がある項目は書き換えず、次の照会へ回す。  pyfltr: allow-comment"""
     entries = list(_processing(private_notes))
@@ -718,10 +762,13 @@ def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Obser
         holder = holder_of(data)
         if holder is None:
             continue
-        verdict = judge(holder, now=now, observer=observer)
+        updated = None
+        if processless_conversation(holder) and holder.host == observer.host and holder.session not in observer.sessions:
+            updated = _last_update(private_notes, path)
+        verdict = judge(holder, now=now, observer=observer, updated=updated)
         if verdict.action is not Action.KEEP:
             raw = data.get(LEGACY_KEY if isinstance(holder, Lease) else KEY)
-            changes.append(Change(path, verdict, holder, raw))
+            changes.append(Change(path, verdict, holder, raw, updated))
     return changes
 
 
@@ -743,6 +790,8 @@ def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -
         area = managed_temp.find_session_temp(holder.session)
         if area is not None:
             parts.append(f"再開記録の候補: {area}。")
+    if change.updated is not None:
+        parts.append(f"解放した所有ID: {holder.id}。")
     branch = data.get("merge_branch")
     if isinstance(branch, str) and branch:
         parts.append(f"作業ブランチ: {branch}。")
@@ -769,6 +818,8 @@ class _UpstreamChanged(RuntimeError):
 
 def _verify_upstream(private_notes: pathlib.Path, changes: list[Change]) -> None:
     for change in changes:
+        if change.updated is not None and _last_update(private_notes, change.path, "@{u}") != change.updated:
+            raise _UpstreamChanged(f"{change.path.name}の本文か添付が更新された")
         relative = change.path.relative_to(private_notes).as_posix()
         shown = _git_command.run(["show", f"@{{u}}:{relative}"], cwd=private_notes, capture_output=True, text=True, timeout=5.0)
         parsed = parse_frontmatter(shown.stdout) if shown.returncode == 0 else None
@@ -830,7 +881,7 @@ def reconcile(
     if result.released:
         details = "、".join(f"{name}（{reason}）" for name, reason in result.released)
         _outcome.report_warning(
-            f"所有者が終わった{len(result.released)}件をprocessingからinboxへ戻した: {details}",
+            f"所有を解放した{len(result.released)}件をprocessingからinboxへ戻した: {details}",
             next_action="`atk wi show <WI> --history`で確認し、続けるなら`atk wi start-processing <WI>`で再着手してください",
         )
     return result

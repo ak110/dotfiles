@@ -510,14 +510,17 @@ def _owned(owner: lease.Owner) -> dict[str, object]:
 def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_to_decide(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """所有は時刻で戻さないため、長い処理中・判定できない処理中・待ち直しの続く再確認を要対応へ出す。  pyfltr: allow-comment"""
+    """会話を除き、長い処理中・判定できない処理中・待ち直しの続く再確認を要対応へ出す。  pyfltr: allow-comment"""
     now = datetime.datetime(2026, 12, 8, 12, tzinfo=datetime.UTC)
     hours = datetime.timedelta(hours=1)
 
     def owner(kind: lease.Kind, host: str, session: str, age: datetime.timedelta) -> lease.Owner:
-        return lease.Owner(session * 4, host, kind, session, None, now - age)
+        process = session_registry.ProcessIdentity(4242, 1.0) if kind is lease.Kind.CONVERSATION else None
+        return lease.Owner(session * 4, host, kind, session, process, now - age)
 
     metadata = {
+        "local.md": _owned(lease.Owner("a" * 16, "here", lease.Kind.CONVERSATION, "local", None, now - 26 * hours)),
+        "remote.md": _owned(lease.Owner("b" * 16, "far", lease.Kind.CONVERSATION, "remote", None, now - 26 * hours)),
         "long-alive.md": _owned(owner(lease.Kind.CONVERSATION, "here", "live", 25 * hours)),
         "long-other-host.md": _owned(owner(lease.Kind.CONVERSATION, "elsewhere", "far", 30 * hours)),
         "recent-alive.md": _owned(owner(lease.Kind.CONVERSATION, "here", "live", 23 * hours)),
@@ -615,7 +618,14 @@ def test_processing_observation_waits_until_its_deadline_regardless_of_assignmen
     now = datetime.datetime(2026, 12, 11, 12, tzinfo=datetime.UTC)
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     wi = "20261211-000001-001.md"
-    owner = lease.Owner("abcd" * 4, "here", lease.Kind.CONVERSATION, "live", None, now - datetime.timedelta(days=2))
+    owner = lease.Owner(
+        "abcd" * 4,
+        "here",
+        lease.Kind.CONVERSATION,
+        "live",
+        session_registry.ProcessIdentity(4242, 1.0),
+        now - datetime.timedelta(days=2),
+    )
     observation = "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
     body = "# WI\n\n"
     if record != "empty":

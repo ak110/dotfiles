@@ -146,7 +146,7 @@ _ALIVE, _OTHER, _UNKNOWN, _ENDED = lease.Status.ALIVE, lease.Status.OTHER_HOST, 
     ],
 )
 def test_judge(held: lease.Holder, observer: lease.Observer, action: lease.Action, status: lease.Status) -> None:
-    verdict = lease.judge(held, now=_NOW, observer=observer)
+    verdict = lease.judge(held, now=_NOW, observer=observer, updated=_NOW - datetime.timedelta(hours=23))
     assert (verdict.action, verdict.status) == (action, status)
 
 
@@ -176,7 +176,7 @@ def test_registry_state_separates_stopped_from_resumable_release(
 
 @pytest.mark.parametrize("held", [_owner(), _owner(kind=lease.Kind.DELEGATE, process=None)], ids=["conversation", "delegate"])
 def test_live_owner_is_kept_regardless_of_elapsed_time(held: lease.Owner) -> None:
-    """所有に期限は無く、生きている担当の項目は時間がたっても戻らない。  pyfltr: allow-comment"""
+    """生きている担当の項目は時間がたっても戻らない。  pyfltr: allow-comment"""
     verdict = lease.judge(held, now=_LATER, observer=_observer(registry="running", alive=True))
     assert verdict.action is _KEEP and verdict.status is _ALIVE
 
@@ -304,7 +304,7 @@ def test_retention_expired_delegate_returns_only_when_its_delegator_ended(
         return delegator
 
     observer = dataclasses.replace(_observer(registry="released"), delegator=continues)
-    verdict = lease.judge(held, now=_NOW, observer=observer)
+    verdict = lease.judge(held, now=_NOW, observer=observer, updated=_NOW - datetime.timedelta(hours=23))
     expected_status = _UNKNOWN if isinstance(held, lease.Lease) and action is _KEEP else status
     assert (verdict.action, verdict.status) == (action, expected_status)
     assert asked == ["session-a"]
@@ -880,3 +880,31 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
     observer = dataclasses.replace(_observer(registry="stopped", supervisor=("sup-live", True)), host=lease.host_name())
     verdict = lease.judge(after_holder, now=_LATER, observer=observer)
     assert (verdict.action, verdict.status) == (_KEEP, _ALIVE)
+
+
+@pytest.mark.parametrize("attachment", [True, False])
+def test_processless_conversation_timeout(tmp_path, monkeypatch, capsys, attachment):
+    monkeypatch.setenv("GIT_COMMITTER_DATE", _NOW.isoformat())
+    remote, host_a, _ = _clones(tmp_path, _owner(host=lease.host_name(), process=None))
+    lease.remember(host_a, [_NAME], "a" * 32, {"CLAUDE_CODE_SESSION_ID": "session-a"})
+    updated = _NOW + datetime.timedelta(hours=1)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", updated.isoformat())
+    if attachment:
+        path = host_a / "attachments" / pathlib.Path(_NAME).stem / "note.md"
+        path.parent.mkdir(parents=True)
+    else:
+        path = host_a / "2026" / "12" / _NAME
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("進捗\n")
+    git_repository.commit_all(host_a, "chore: update")
+    git_repository.run_git(host_a, "push", "--quiet")
+    cutoff = updated + datetime.timedelta(hours=24)
+    assert not lease.plan(host_a, now=cutoff - datetime.timedelta(seconds=1), observer=_local_observer())
+    assert not lease.plan(host_a, now=cutoff, observer=dataclasses.replace(_observer(), host="remote"))
+    result = lease.reconcile(host_a, now=cutoff, observer=_local_observer())
+    assert result and result.released and _remote_state(remote)[0]["state"] == "inbox"
+    assert "最後の更新から24時間" in _remote_history(remote)
+    capsys.readouterr()
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "reject", "--note", "古い担当の結果") != 0
+    _assert_guidance_order(capsys.readouterr().err)
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
