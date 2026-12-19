@@ -231,7 +231,9 @@ def test_wait_for_end_turn_detects_changed_tail_with_equal_metadata(
         path.write_text(after, encoding="utf-8")
         os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
 
-    monkeypatch.setattr(_transcript_scan, "os", types.SimpleNamespace(stat=lambda _path: metadata, fstat=lambda _fd: metadata))
+    monkeypatch.setattr(
+        _transcript, "os", types.SimpleNamespace(stat=lambda _path: metadata, fstat=lambda _fd: metadata, SEEK_END=os.SEEK_END)
+    )
     counter = _ClockAndReads(monkeypatch, [rewrite])
     found = _transcript_scan.wait_for_end_turn(str(path), timeout=5)
     assert found is not None
@@ -318,7 +320,7 @@ def test_initial_missing_path_uses_the_single_immediate_fallback(
             report_missing()
         return file_open(target, *args, **kwargs)
 
-    monkeypatch.setattr(_transcript_scan, "os", types.SimpleNamespace(stat=stat, fstat=os.fstat))
+    monkeypatch.setattr(_transcript, "os", types.SimpleNamespace(stat=stat, fstat=os.fstat, SEEK_END=os.SEEK_END))
     monkeypatch.setattr(pathlib.Path, "open", opening)
 
     def deliver() -> None:

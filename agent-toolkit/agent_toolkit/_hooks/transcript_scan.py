@@ -1,6 +1,6 @@
 """Stop系の判定とPreToolUse・PostToolUseが共有する、transcriptのエントリの取得と走査。
 
-判定用の記録全体は`agent_toolkit._common.transcript`が読み、本モジュールは同じhookプロセスでの解析結果の再利用、
+判定用の記録と待機の末尾署名は`agent_toolkit._common.transcript`が読み、本モジュールは同じhookプロセスでの解析結果の再利用、
 Stop時の書き込み完了の待機、走査範囲（sidechainの扱い）とtool_use・tool_resultの取り出しを担う。
 
 pyfltr: allow-comment
@@ -11,9 +11,7 @@ import contextvars
 import dataclasses
 import functools
 import json
-import pathlib
 lazy import collections.abc
-lazy import os
 lazy import time
 
 lazy from agent_toolkit._common import transcript as _transcript
@@ -98,30 +96,6 @@ def _waited_snapshot(path: str) -> _transcript.TranscriptSnapshot | None:
     return snapshot if snapshot is not None else _transcript.read_transcript_snapshot(path)
 
 
-def _signature_metadata(metadata: os.stat_result) -> tuple[int, int, int, int, int]:
-    return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns
-
-
-def _transcript_signature(path: str) -> tuple[tuple[int, int, int, int, int], bytes] | None:
-    expected = _signature_metadata(os.stat(path))
-    try:
-        with pathlib.Path(path).open("rb") as stream:
-            metadata = os.fstat(stream.fileno())
-            before = _signature_metadata(metadata)
-            if expected != before:
-                return None
-            size = min(metadata.st_size, _TAIL_BYTES)
-            stream.seek(metadata.st_size - size)
-            tail = stream.read(size)
-            if len(tail) == size and before == _signature_metadata(os.fstat(stream.fileno())) == _signature_metadata(
-                os.stat(path)
-            ):
-                return before, tail
-    except OSError, ValueError:
-        return None
-    return None
-
-
 def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcript.TranscriptSnapshot | None:
     """Stop hook起動とClaude Code側transcriptフラッシュとのレース状態に対処する。
 
@@ -141,7 +115,7 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
     snapshot: _transcript.TranscriptSnapshot | None = None
     while True:
         try:
-            signature = _transcript_signature(transcript_path)
+            signature = _transcript.read_transcript_tail_signature(transcript_path, max_bytes=_TAIL_BYTES)
         except OSError, ValueError:
             return None
         if signature is None or signature != observed:
@@ -155,7 +129,7 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
             break
         time.sleep(poll)
     with contextlib.suppress(OSError, ValueError):
-        final_signature = _transcript_signature(transcript_path)
+        final_signature = _transcript.read_transcript_tail_signature(transcript_path, max_bytes=_TAIL_BYTES)
         if final_signature is not None and final_signature == observed:
             return snapshot
     return None
