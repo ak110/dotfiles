@@ -181,17 +181,50 @@ CI失敗の登録か、取得の失敗で届く。
 
 ### GLATasksのタスク取り込み（`glatasks`、12時間ごと）
 
-未着手タスクか、再連携の必要で届く。
+未完了のタスク（未着手か処理中）があるか、照会の失敗か再連携の必要で届く。
+詳しいAWIを書いた後に方針が変わると手戻りになるため、方針をUWIで確かめ、回答の後にAWIを作る。
 
 1. `status`が`auth_required`のときは、同じ未回答の再連携依頼UWIがなければ`atk serve`の設定画面からGLATasksとのOAuth再連携を求めるUWIを1件登録する。
-2. 未着手タスクは、1件ごとにセッションを起動せず、1回の委譲（`chores`担当など）へ取得したタスク一覧をまとめて渡す。
-   process-loopは複数の場所で動くことがあり、同じタスクを別の場所も取り込みうる。
-   委譲先は、最初に`atk wi list --count --pull`で別の場所の登録を取り込み、各タスクについて次の順に処理する。
-   - 処理開始時に`atk wi glatasks update --list-id <list_id> --task-id <task_id> --status running`でタスクを処理中へ更新する。
-   - タスク本文（URLや要望メモ）を確認して対象リポジトリを判定し、`atk wi add --confirm-plan --target-repo <repo> --source glatasks --body-file <原稿>`で「方針を確認してから進めるAWI」として登録する。
-     原稿のfrontmatterには`proposal_id: glatasks/<task_id>`を付ける。
-     同じ`proposal_id`のAWIが登録済みと示されたら（内容が違うとして拒否された場合を含む）、別の`proposal_id`で作り直さず、示されたAWIのファイル名で次へ進む。
-   - AWIの登録が完了したら`atk wi glatasks update --list-id <list_id> --task-id <task_id> --status completed --append-note "AWI: <ファイル名>"`で完了へ更新する。
+   `error`のときは、出力の理由を読み、URLやリスト名の設定の不備なら権限内で直し、`atk wi glatasks check`で確かめる。
+2. 前回の取り込みの担当が動いていれば起動しない。
+   動いていなければ、届いたタスクの全件を、自由本文の`delegate`（`model_type`は`execute`）で起動した担当1人へまとめて渡し、本節の手順3に従わせる。
+3. 担当は最初に`atk wi list --count --pull`で別の場所の登録を取り込み、次の順に進める。
+   1. `running`（処理中）のタスクを先に扱い、未着手のタスクも含めて別の場所で登録済みのUWIがないかを確かめる。
+      タスクごとに`atk wi grep "^GLATasks: <リストID>/<タスクID>$" --type uwi --state all --target-repo all`でUWIを探す。
+      別の場所で担当が取り込み中と分かれば、添付や完了への更新もその担当に任せる。
+      UWIがあれば新たに登録せず、手順6の完了への更新だけを行う。
+      調査の記録がまだ添付されていなければ、手順6が求めるタスクの原文だけの記録を作り、先に添付する。
+      UWIがなく前の担当が止まったタスクは、未着手のタスクと同じに扱う。
+   2. これから調べるタスクを`atk wi glatasks update --list-id <リストID> --task-id <タスクID> --status running`で処理中にする。
+      この更新だけでは、別の場所で同時に始めた担当を止められない。
+   3. タスクを読む。
+      多くは1行目がツイートの抜粋、3行目がURL、5行目以降がユーザーのコメントである。
+      抜粋は投稿者の文章なので、ユーザーの発言として引用・解釈しない。
+      全文がユーザーの文章のタスクもある。
+      コメントのない投稿は、今の基準や仕組みを良くできないかの検討依頼として読む。
+   4. 投稿の全文を`agent-basics:fetch-sources`で取得し、`agent-toolkit:intake-request`の手順1〜6で調べて方針を決める。
+      採否と手段はユーザーに選ばせず、担当が決める。
+      投稿をもとにした採否は、UWIを保存する前に、全件をまとめて1回、同スキル「依頼の種類と確認」の独立した確認に合格させる。
+   5. 各UWIの保存直前にもう一度`atk wi list --count --pull`で同期し、載せるタスクごとに手順1の検索を繰り返す。
+      登録済みのタスクは原稿から外して手順1で再開し、別の場所で取り込み中と分かった分も外して担当に任せる。
+      残ったタスクだけで方針をまとめ、`atk wi add --type=uwi --source=glatasks --target-repo <対象リポジトリ> --question-file <原稿>`で保存する。
+      残りがなければ新規に保存しない。
+      - 対象リポジトリとテーマごとに1件とし、変えないと決めたタスクはテーマによらずリポジトリごとに1件へまとめる。
+      - 1つのタスクは1件のUWIだけに載せる。
+        方針が複数のリポジトリに及ぶタスクは、主に変えるリポジトリのUWIに全部書く。
+        2つのテーマを含むタスクは、主なテーマのUWIに全部書く。
+      - 本文は`agent-toolkit:write-plan/SKILL.md`「方針確認の関門」の方針案の書き方に従い、載せたタスクごとに、採るか採らないかとその理由が分かるようにする。
+        末尾に、載せたタスクごとに`GLATasks: <リストID>/<タスクID>`だけの行を置く。
+      - 問いと選択肢も同じ節、`question_review`は`agent-toolkit:draft-uwi/SKILL.md`「起動と検収」に従う。
+        ユーザーが求めた確認なので、`confirm-with-user`の確認要否の判定にかけない。
+   6. 調査の記録を`atk wi attach <UWIのファイル名> <記録>`で添付する。
+      記録には、載せたタスクごとに原文の全文を写し、そのうちユーザーの発言に当たる部分（コメント、または全文）を示す。
+      完了にしたタスクは`atk wi glatasks check`に出ず、AWIを作る担当が原文を読めるのはこの記録だけになるためである。
+      その後、載せたタスクごとに`atk wi glatasks update --list-id <リストID> --task-id <タスクID> --status completed --append-note "UWI: <ファイル名>"`で完了にする。
+      調べきれなかったタスクは`--status active`で未着手へ戻す。
+   7. 保存したUWIと載せたタスク、未着手へ戻したタスクと理由を返す。
+
+回答の後のAWIの作成と実装は、選定でそのUWIを割り当てたレーン担当が`agent-toolkit:write-plan/SKILL.md`「詳細化」の「回答済みUWIの扱い」で行う。
 
 ### 追従一覧の適用（`followup`、24時間ごと）
 

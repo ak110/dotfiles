@@ -5,6 +5,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY, AGENT_AWI_SECTIONS
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes
@@ -49,10 +50,11 @@ def test_detail_saves_and_marks_processing_awi(agent_env: pathlib.Path, tmp_path
 @pytest.mark.parametrize(
     ("heading", "quotation", "expected"),
     [
-        ("## 追記: 要求の訂正", "### ユーザー指摘の逐語引用（追加）", 0),
-        ("## 調査結果と判断根拠", "### ユーザー指摘の逐語引用（追加）", 1),
-        ("## 追記: 要求の訂正", "#### ユーザー指摘の逐語引用（追加）", 1),
-        ("## 追記: 要求の訂正", "### ユーザー指摘の逐語引用", 1),
+        ("## 追記: 要求の訂正", "### ユーザー発言の逐語引用（追加）", 0),
+        ("## 追記: 要求の訂正", f"### {FORMER_QUOTATION_HEADING}（追加）", 0),
+        ("## 調査結果と判断根拠", "### ユーザー発言の逐語引用（追加）", 1),
+        ("## 追記: 要求の訂正", "#### ユーザー発言の逐語引用（追加）", 1),
+        ("## 追記: 要求の訂正", "### ユーザー発言の逐語引用", 1),
     ],
 )
 def test_detail_preserves_only_supported_appendix_quotes(
@@ -72,14 +74,17 @@ def test_detail_preserves_only_supported_appendix_quotes(
         assert parsed[1].strip() == body.strip()
 
 
-def test_detail_quoted_user_awi_without_review_record(agent_env: pathlib.Path, tmp_path: pathlib.Path, capsys) -> None:
+@pytest.mark.parametrize("saved_heading", [QUOTATION_HEADING, FORMER_QUOTATION_HEADING])
+def test_detail_quoted_user_awi_without_review_record(
+    agent_env: pathlib.Path, tmp_path: pathlib.Path, capsys, saved_heading: str
+) -> None:
     path = _processing_entry(agent_env, source="user")
     quote = "請求書の取引日を表示する"
-    old = path.read_text(encoding="utf-8") + f"\n## ユーザー指摘の逐語引用\n\n{quote}\n"
+    old = path.read_text(encoding="utf-8") + f"\n## {saved_heading}\n\n{quote}\n"
     path.write_text(old, encoding="utf-8")
     draft = (
         f"# 詳細化した要求\n\n取引日のない行は未登録と表示する。\n\n{AGENT_AWI_SECTIONS}\n\n"
-        f"## ユーザー指摘の逐語引用\n\n{quote}\n"
+        f"## ユーザー発言の逐語引用\n\n{quote}\n"
     )
 
     assert _detail(tmp_path, draft) == 0

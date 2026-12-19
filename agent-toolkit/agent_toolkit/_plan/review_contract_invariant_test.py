@@ -11,7 +11,7 @@ def test_documented_bullet_condition_table_is_accepted() -> None:
     original = (
         "---\ntype: awi\nsource: fix\n---\n\n"
         "## 反映内容と反映先\n\n- 入力を検査する。\n\n"
-        "## ユーザー指摘の逐語引用\n\n> 入力を検査して。\n\n" + conditions.removeprefix("markdown\n")
+        "## ユーザー発言の逐語引用\n\n> 入力を検査して。\n\n" + conditions.removeprefix("markdown\n")
     )
     originals = {name: original}
     review_contract.validate(table, review_contract.condition_requirements(originals), originals=originals)

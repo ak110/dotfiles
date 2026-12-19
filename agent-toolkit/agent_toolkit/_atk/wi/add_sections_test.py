@@ -9,6 +9,7 @@ from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES, WI_TYPE_UWI
+from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import (
     _cmd_add_args,
@@ -197,7 +198,7 @@ def test_add_dry_run_rejects_batch(
     assert "--dry-runは--batchと併用できません" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("section", ["原因分析", "調査結果と判断根拠", "完成条件", "ユーザー指摘の逐語引用"])
+@pytest.mark.parametrize("section", ["原因分析", "調査結果と判断根拠", "完成条件", "ユーザー発言の逐語引用"])
 def test_add_rejects_empty_optional_section_if_present(
     section: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -228,28 +229,28 @@ def test_add_rejects_quotation_heading_below_h2(
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    middle = "\n\n##### ユーザー指摘の逐語引用（追加）\n\n追記の原文" if nested else "\n\n- 引用の語を含む箇条"
-    message = f"{_AGENT_AWI_BODY}\n\n## 調査結果と判断根拠\n根拠{middle}\n\n## ユーザー指摘の逐語引用\n原文"
+    middle = "\n\n##### ユーザー発言の逐語引用（追加）\n\n追記の原文" if nested else "\n\n- 引用の語を含む箇条"
+    message = f"{_AGENT_AWI_BODY}\n\n## 調査結果と判断根拠\n根拠{middle}\n\n## ユーザー発言の逐語引用\n原文"
     args = _cmd_add_args(tmp_path, message, source="test", dry_run=True)
     if nested:
         with pytest.raises(SystemExit) as exc_info:
             _run_public_add(args, notes, _FIXED_DT, tmp_path)
         assert exc_info.value.code == 1
         err = capsys.readouterr().err
-        assert "ユーザー指摘の逐語引用をH3以下の見出しに置いています（ユーザー指摘の逐語引用（追加））" in err
+        assert "ユーザー発言の逐語引用をH3以下の見出しに置いています（ユーザー発言の逐語引用（追加））" in err
     else:
         _run_public_add(args, notes, _FIXED_DT, tmp_path)
         assert capsys.readouterr().err == ""
 
 
+@pytest.mark.parametrize("quotation", [QUOTATION_HEADING, FORMER_QUOTATION_HEADING])
 def test_add_accepts_optional_sections_in_order(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    quotation: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     message = (
-        f"{_AGENT_AWI_BODY}\n\n## 原因分析\n原因\n\n## 調査結果と判断根拠\n根拠"
-        "\n\n## 完成条件\n結果\n\n## ユーザー指摘の逐語引用\n原文"
+        f"{_AGENT_AWI_BODY}\n\n## 原因分析\n原因\n\n## 調査結果と判断根拠\n根拠\n\n## 完成条件\n結果\n\n## {quotation}\n原文"
     )
     args = _cmd_add_args(tmp_path, message, source="test", dry_run=True)
     _run_public_add(args, notes, _FIXED_DT, tmp_path)

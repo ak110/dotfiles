@@ -670,6 +670,17 @@ _RETIRED_TERMS = (
         replacement="ユーザーへの報告、またはユーザーからの報告",
         allowed=(_AllowedLocation("retired_terms_invariant_test.py"),),
     ),
+    # 引用の節には指摘以外の発言も入るため、見出しを改めた。保存済みのWIは旧名のまま読む。  # pyfltr: allow-comment
+    _RetiredTerm(
+        term="ユーザー指摘の逐語引用",
+        replacement="ユーザー発言の逐語引用",
+        allowed=(
+            _AllowedLocation("retired_terms_invariant_test.py", 'term="ユーザー指摘の逐語引用"'),
+            _AllowedLocation("agent-toolkit/agent_toolkit/_common/quotation_heading.py"),
+            _AllowedLocation("scripts/review_eval_materials/*/*"),
+            _AllowedLocation("scripts/review_eval_materials/*/*/*"),
+        ),
+    ),
 )
 
 

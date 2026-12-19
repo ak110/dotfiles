@@ -351,8 +351,9 @@ def _glatasks(context: Context) -> CommandResult:
     report = _Report(outputs=[_output(result)])
     if result.returncode:
         report.reasons.append("照会に失敗したか、再連携が必要")
-    elif count := children.json_output(result)["count"]:
-        report.reasons.append(f"未着手タスクが{count}件ある")
+    elif tasks := children.json_output(result)["tasks"]:
+        running = sum(task["status"] == "running" for task in tasks)
+        report.reasons.append(f"未完了タスクが{len(tasks)}件ある（未着手{len(tasks) - running}件、処理中{running}件）")
     return report.result()
 
 

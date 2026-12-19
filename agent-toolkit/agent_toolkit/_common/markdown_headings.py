@@ -6,6 +6,8 @@ from markdown_it.rules_inline import backtick, escape, image, link
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 
+from agent_toolkit._common.quotation_heading import current_heading
+
 _MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
 _LITERAL_BLOCK_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": True, "linkify": False, "inline_definitions": True})
 
@@ -148,7 +150,7 @@ def parse_headings(text: str, level: int) -> list[tuple[Token, str]]:
             continue
         inline = tokens[index + 1]
         if inline.type == "inline":
-            headings.append((token, inline.content))
+            headings.append((token, current_heading(inline.content)))
     return headings
 
 
