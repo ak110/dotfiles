@@ -5,11 +5,11 @@ from agent_toolkit._hooks.pretooluse.content_checks import _warn_mojibake
 from agent_toolkit._hooks.pretooluse.decision import Decision
 from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
+lazy from agent_toolkit._common.decision_signals import confirmation_lines
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
 lazy from agent_toolkit._hooks.notice_render import confirmation_without_subject, user_facing_language
 
 USER_FACING_TEXT_TOOL_NAMES: frozenset[str] = frozenset({"AskUserQuestion", "ExitPlanMode"})
-_CONFIRMATION_CATEGORIES = frozenset({"目的", "要件", "選好", "認可", "ユーザー固有の値"})
 
 
 def _user_facing_text_fields(tool_name: str, tool_input: dict) -> list[tuple[str, str]]:
@@ -40,16 +40,6 @@ def _user_facing_text_fields(tool_name: str, tool_input: dict) -> list[tuple[str
     return fields
 
 
-def _has_confirmation_subject(text: str) -> bool:
-    for line in text.splitlines():
-        line = line.strip()
-        if line.startswith("確認区分:"):
-            category, _, subject = line.removeprefix("確認区分:").partition(":")
-            if category.strip() in _CONFIRMATION_CATEGORIES and subject.strip():
-                return True
-    return False
-
-
 def _confirmation_block(questions: object) -> str | None:
     if not isinstance(questions, list):
         return None
@@ -57,7 +47,7 @@ def _confirmation_block(questions: object) -> str | None:
         index
         for index, question in enumerate(questions, 1)
         if isinstance(question, dict)
-        and (not isinstance(text := question.get("question"), str) or not _has_confirmation_subject(text))
+        and (not isinstance(text := question.get("question"), str) or not confirmation_lines(text))
     ]
     if not missing:
         return None
@@ -73,7 +63,7 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
         if tool_name == "AskUserQuestion" and name.endswith(".label"):
             text = text.removesuffix("(Recommended)").rstrip()
         if tool_name == "AskUserQuestion" and name.endswith(".question"):
-            text = "\n".join(line for line in text.splitlines() if not _has_confirmation_subject(line))
+            text = "\n".join(line for line in text.splitlines() if not confirmation_lines(line))
         outcome, _ = _response_language_check.check_text(text)
         if outcome is _response_language_check.CheckOutcome.WARN:
             warnings.append(

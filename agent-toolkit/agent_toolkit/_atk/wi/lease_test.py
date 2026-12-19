@@ -7,6 +7,7 @@ import typing
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import place
 from agent_toolkit._atk.wi import lease, user_comment
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._common import session_activity, session_registry
@@ -265,7 +266,7 @@ def test_ended_conversation_is_released_with_trace_and_pushed(tmp_path: pathlib.
     assert f"## {lease.RELEASE_HEADING}" not in body
     trace = _remote_history(remote)
     assert f"## {lease.RELEASE_HEADING}" in trace
-    assert f"ホスト{lease.host_name()}" in trace and "作業ブランチ: feature/x" in trace
+    assert f"場所{place.current().host}" in trace and "作業ブランチ: feature/x" in trace
     assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: release 1 processing owner(s)"
 
 
@@ -919,3 +920,38 @@ def test_processless_conversation_timeout(tmp_path, monkeypatch, capsys, attachm
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "edit", "--append", "--body-file", str(body)) == 0
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, *edit) == 0
+
+
+@pytest.mark.parametrize("kind", [lease.Kind.DELEGATE, lease.Kind.PROCESS_LOOP, lease.Kind.CONVERSATION])
+@pytest.mark.parametrize(
+    ("owner_place", "released"),
+    [
+        ({"user": "eco", "system": "Linux"}, False),
+        ({"user": "aki", "system": "Windows"}, False),
+        ({"user": "aki", "system": "Linux"}, True),
+        ({}, True),
+    ],
+    ids=["other-user", "other-system", "same-place", "previous-version"],
+)
+def test_the_same_host_name_with_another_user_or_system_is_another_place(
+    kind: lease.Kind, owner_place: dict[str, str], released: bool
+) -> None:
+    """登録簿を共有しない別のOSユーザー・OSの所有は、手元の登録に無くても戻さない。  pyfltr: allow-comment"""
+    observer = dataclasses.replace(
+        _observer(registry="missing", supervisor=("sup-2", True), alive=False), user="aki", system="Linux"
+    )
+    verdict = lease.judge(_owner(kind=kind, session="gone", **owner_place), now=_NOW, observer=observer)
+    expected = (_RELEASE, _ENDED) if released else (_KEEP, _OTHER)
+    assert (verdict.action, verdict.status) == expected
+    if kind is lease.Kind.CONVERSATION:
+        expired = lease.judge(
+            _owner(process=None, **owner_place), now=_NOW + datetime.timedelta(hours=24), observer=observer, updated=_NOW
+        )
+        assert (expired.action, expired.status) == expected
+
+
+def test_the_acquired_place_survives_the_frontmatter() -> None:
+    owner = lease.acquire(_NOW, {})
+    here = place.current()
+    assert owner.place == here and here.user and here.system
+    assert lease.Owner.parse(owner.to_frontmatter()) == owner

@@ -184,6 +184,7 @@ def _waiting_long(
             facts = {
                 "owner_kind": owner["kind"],
                 "host": owner["host"],
+                "place": owner["place"],
                 "owner_status": owner["status"],
                 "elapsed_seconds": owner["elapsed_seconds"],
             }
@@ -712,7 +713,7 @@ def format_text(report: Report) -> str:
             detail += f"（通常のレーンのWI {sizes}件、待ち{item['waiting']}件。既存レーンへの合流かまとめ直しを判断する）"
         elif item["kind"] in {"processing_long", "processing_unknown"}:
             elapsed = listing.format_elapsed(int(item["elapsed_seconds"]))
-            detail += f"（所有者 {item['owner_kind']}@{item['host']}、判定{item['owner_status']}、経過{elapsed}）"
+            detail += f"（所有者 {item['owner_kind']}@{item['place']}、判定{item['owner_status']}、経過{elapsed}）"
         elif item["kind"] == "recheck_repeated":
             detail += f"（待ち直し{item['rechecks']}回）"
         lines.append(f"- {_LABELS[item['kind']]} {detail}".rstrip())

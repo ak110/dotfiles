@@ -12,7 +12,7 @@ from typing import Any
 
 from agent_toolkit._common import display_time, model_pricing
 from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
-from wi_stage_costs_records import _LANE_ROLE, _LANE_RUN_ROLE, _cached, _children, _parse_time, _Session, _Usage
+from wi_stage_costs_records import _LANE_ROLE, _LANE_RUN_ROLE, _cached, _children, _parse_time, _RecordSources, _Session, _Usage
 from wi_stage_costs_use import USES
 
 WEEKLY_TARGET = 900
@@ -52,7 +52,7 @@ def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def period_price(
     sessions: dict[str, _Session],
-    homes: dict[str, pathlib.Path | None],
+    homes: _RecordSources,
     cache: dict[str, _Usage],
     period: tuple[datetime.datetime, datetime.datetime],
     orchestrators: set[str],

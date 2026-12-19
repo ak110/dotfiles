@@ -560,6 +560,7 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
         "wi": "long-alive.md",
         "owner_kind": "conversation",
         "host": "here",
+        "place": "here",
         "owner_status": "alive",
         "elapsed_seconds": 25 * 3600,
     }

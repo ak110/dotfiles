@@ -117,7 +117,9 @@ def _make_path(tmp_path: pathlib.Path, *, with_uv: bool) -> pathlib.Path:
 
 
 @pytest.fixture(name="real_uv")
-def _real_uv(host_environ: Callable[[], dict[str, str]]) -> str:
+def _real_uv(host_environ: Callable[[], dict[str, str]], monkeypatch: pytest.MonkeyPatch) -> str:
+    # pyfltr: allow-comment CIのプロジェクト用の凍結指定を、試験が作る単独スクリプトへ渡さない。
+    monkeypatch.delenv("UV_FROZEN", raising=False)
     environment = host_environ()
     native_path = os.pathsep.join(part for part in environment["PATH"].split(os.pathsep) if pathlib.Path(part).name != "shims")
     uv = shutil.which("uv", path=native_path)

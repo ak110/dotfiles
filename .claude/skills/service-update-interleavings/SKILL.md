@@ -1,5 +1,5 @@
 ---
-verified-digest: 595837b4bc33f837f42955875511be6f004101f31fc495a6f5f4709506e44236
+verified-digest: 99d14ef685a23e657bec1c3de4e4142b984935e447f3e9d809b5d77cd2997390
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -94,6 +94,9 @@ WI 20261129-171031-001の完成条件も根拠にした。
 実際の期限は準備ごとの時計で必ず到来する。
 
 ## シナリオと結果
+
+2026年12月19日、旧世代の退役と会話の解放を変更した後にLinuxで21件を実行した。
+更新順序と同世代の公開境界が合格し、`freeze-without-waiting`と`observe-ignores-preparing`の変異を検出した。
 
 2026年12月1日の検証（コミット `ef9ac7688`）の7シナリオでは、全1,044通りに違反はない。
 

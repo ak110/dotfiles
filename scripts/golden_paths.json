@@ -38,6 +38,7 @@
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_commands.py",
         "agent-toolkit/agent_toolkit/_atk/loop/periodic_commands.py",
         "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/tell_cli.py",
         "agent-toolkit/agent_toolkit/_atk/loop/orchestrator_identity.py",
         "agent-toolkit/agent_toolkit/_atk/loop/message_box.py",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py",

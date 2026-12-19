@@ -357,6 +357,8 @@ async def _rpc(
             result = await coordinator.parent_sessions(arguments["parent"], bool(arguments["include_terminated"]))
         elif operation == "ping":
             result = {"generation": coordinator.generation}
+        elif operation == "release_unheld" and isinstance(arguments, dict):
+            result = await coordinator.release_unheld(arguments["session_id"], arguments["turn_seq"])
         elif operation == "release_terminal" and isinstance(arguments, dict):
             result = await coordinator.release_terminal(arguments["session_id"])
         elif operation == "owns" and isinstance(arguments, dict):
@@ -553,6 +555,7 @@ async def run(
                                         and coordinator.can_retire()
                                     ):
                                         coordinator.registry.confirm_handover(generation, target["process"])
+                                        shutdown_exit = True
                                         stop.set()
                                         break
                                 if shutdown_requested is not None and shutdown_requested.is_set():

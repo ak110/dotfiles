@@ -668,3 +668,22 @@ def test_payg_turn_failure_before_output_is_judged_per_turn(
     session.status = "failed"
     session.record_turn_completed()
     assert ended == [expected]
+
+
+@pytest.mark.asyncio
+async def test_last_claude_turn_is_reserved_for_orchestrator_on_start_and_follow_up(tmp_path, monkeypatch, charged):
+    _budget(monkeypatch, 10)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        with pytest.raises(payg_spending.Refused, match="オーケストレーターの取り置き"):
+            await _launch_claude(backend, tmp_path, None)
+        session = _claude_session(tmp_path)
+        session.claude_role = "delegate"
+        backend._channels[session.session_id] = claude._CommandChannel()
+        with pytest.raises(payg_spending.Refused, match="オーケストレーターの取り置き"):
+            await backend.send_message(session, "続行")
+        session.model_type = "orchestrate"
+        assert await _follow_up(backend, FakeClaudeClient([[]]), session) == "reply_started"
+        assert _reserved(charged) == 10
+        with pytest.raises(payg_spending.Refused):
+            status = config_resolution.payg_budget_status("claude")
+            charged.open(status, launch="over", turn="1", model="opus", role="orchestrate")

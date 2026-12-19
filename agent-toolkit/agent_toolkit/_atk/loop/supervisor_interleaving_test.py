@@ -743,6 +743,7 @@ def _mock_stage_candidates(explorer: _Explorer, monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
     monkeypatch.setattr(supervisor_audit, "_execution_exhausted", lambda _now: False)
+    monkeypatch.setattr(sv.supervisor_budget, "proposal", lambda: None)
 
 
 def test_sequences_from_caller_only_wait_check_candidate_recovery(

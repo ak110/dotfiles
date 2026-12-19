@@ -161,8 +161,8 @@ CI失敗の登録か、取得の失敗で届く。
 
 `atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`）はオーケストレーターが項目ごとに処置する。
 自分の担当の長い処理中は担当の進み具合を確かめて続けるか止めるかを決め、`recheck_repeated`は待ちを続けるか取り下げるかを決める。
-プロセスの記録がない他の会話は、本文と添付に24時間更新がなければ所有ホストの照会で自動で戻るため、手動で処置しない。
-同じホストの他の`unknown`は戻さず選定の対象にもせず、自分のレーンや委譲先の記録で所有者を確かめられたときだけ、その担当として続けるか止めるかを決める。
+プロセスの記録がない他の会話は、本文と添付に24時間更新がなければ所有者の場所での照合で自動で戻るため、手動で処置しない。
+同じ場所の他の`unknown`は戻さず選定の対象にもせず、自分のレーンや委譲先の記録で所有者を確かめられたときだけ、その担当として続けるか止めるかを決める。
 他のホストが所有する処理中は、届く前に`atk wi reconcile-remote`で所有者のホストが確かめ、終わっていればinboxへ戻している。
 確認に失敗したホストの項目と、`processing`のままの項目は戻さず、選定の対象にしない。
 ユーザーにしか決められない事項（ユーザー自身が着手した`user`の項目を戻すかなど）だけを、`agent-toolkit:confirm-with-user`で確認の要否を決めてUWIで尋ねる。
@@ -190,9 +190,12 @@ CI失敗の登録か、取得の失敗で届く。
 
 1. `status`が`auth_required`のときは、同じ未回答の再連携依頼UWIがなければ`atk serve`の設定画面からGLATasksとのOAuth再連携を求めるUWIを1件登録する。
 2. 未着手タスクは、1件ごとにセッションを起動せず、1回の委譲（`chores`担当など）へ取得したタスク一覧をまとめて渡す。
-   委譲先は各タスクについて次の順に処理する。
+   process-loopは複数の場所で動くことがあり、同じタスクを別の場所も取り込みうる。
+   委譲先は、最初に`atk wi list --count --pull`で別の場所の登録を取り込み、各タスクについて次の順に処理する。
    - 処理開始時に`atk wi glatasks update --list-id <list_id> --task-id <task_id> --status running`でタスクを処理中へ更新する。
    - タスク本文（URLや要望メモ）を確認して対象リポジトリを判定し、`atk wi add --confirm-plan --target-repo <repo> --source glatasks --body-file <原稿>`で「方針を確認してから進めるAWI」として登録する。
+     原稿のfrontmatterには`proposal_id: glatasks/<task_id>`を付ける。
+     同じ`proposal_id`のAWIが登録済みと示されたら（内容が違うとして拒否された場合を含む）、別の`proposal_id`で作り直さず、示されたAWIのファイル名で次へ進む。
    - AWIの登録が完了したら`atk wi glatasks update --list-id <list_id> --task-id <task_id> --status completed --append-note "AWI: <ファイル名>"`で完了へ更新する。
 
 ### 追従一覧の適用（`followup`、24時間ごと）

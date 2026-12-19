@@ -1,4 +1,4 @@
-import {BASE_PATH, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, textWithIdentifiers} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
@@ -31,6 +31,11 @@ let mismatchRetried = false;
 // pyfltr: allow-comment 同じURLの読み取りは進行中の応答を共有するため、ホストが替わったら旧ホストへの読み取りを中止して新しい要求を出す。
 let pageReads = new AbortController();
 let refreshing = false;
+// pyfltr: allow-comment ユーザーが選んだ場所（serveの動く場所は空文字列）。未選択のnullと、選んだ場所が止まった後は、サーバーが選ぶ場所を見せる。
+let selectedPlace = null;
+let placesKey = null;
+// pyfltr: allow-comment 一覧に出している場所の名前。一覧が無い時（2か所未満）は空で、文は一覧の無い時の呼び方のままにする。
+let placeNames = new Map();
 // 最新の発話へ追従しているか。状況欄や通知の表示で発話の欄の高さが変わっても、ユーザーが上へ戻すまで追従を保つ。  // pyfltr: allow-comment
 let followingTail = true;
 let lastScrollTop = 0;
@@ -74,6 +79,48 @@ function statusPairs(rows) {
     pair.append(term, description);
     return pair;
   });
+}
+
+function placeUrl(path, host) {
+  return `${BASE_PATH}/api/process-loop/${path}${host === null ? "" : `?${new URLSearchParams({place: host})}`}`;
+}
+
+function placeName(place) {
+  return place.host || place.place || SERVE_HOST;
+}
+
+// pyfltr: allow-comment 動いている場所が2つ以上の時だけ一覧を出し、押した場所の内容へ切り替える。
+// pyfltr: allow-comment 「介入」の欄は、表示中の場所を起動先と1回限りの伝言の宛先に使う。
+function showPlaces(places, host) {
+  const key = JSON.stringify([places, host]);
+  if (key === placesKey) return;
+  placesKey = key;
+  const group = document.getElementById("process-loop-places");
+  const focused = group.contains(document.activeElement) ? document.activeElement.dataset.host : null;
+  const listed = places.length < 2 ? [] : places;
+  placeNames = new Map(listed.map(place => [place.host, placeName(place)]));
+  group.hidden = !listed.length;
+  group.replaceChildren(...listed.map(place => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button-secondary";
+    button.dataset.host = place.host;
+    button.textContent = `${placeName(place)}${place.answered ? "" : "（応答なし）"}`;
+    button.setAttribute("aria-pressed", String(place.host === host));
+    button.addEventListener("click", () => selectPlace(place.host));
+    return button;
+  }));
+  if (focused !== null) [...group.children].find(button => button.dataset.host === focused)?.focus();
+  const shown = places.find(place => place.host === host) ?? null;
+  document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: shown && {host, address: shown.place, name: placeNames.get(host) ?? null}}));
+}
+
+function selectPlace(host) {
+  if (host === (selectedPlace ?? wantedHost) && (statusPending || host === wantedHost)) return;
+  // pyfltr: allow-comment 押下表示は状況の応答を受けた時に、発話と介入の宛先と一緒に切り替える。
+  selectedPlace = host;
+  if (statusPending) statusChanged = true;
+  else void refreshStatus();
 }
 
 function displayStatus(data) {
@@ -200,7 +247,7 @@ async function refreshReports(host) {
   const request = new AbortController();
   reportRequest = request;
   try {
-    const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/reports`, {signal: request.signal});
+    const response = await recoverRead(SCREEN, placeUrl("reports", host), {signal: request.signal});
     const data = await response.json();
     if (request.signal.aborted) return;
     if (!response.ok || (data.host ?? "") !== host || !Array.isArray(data.reports)) {
@@ -321,7 +368,7 @@ async function refreshDirectives(host) {
   const request = new AbortController();
   directivesRequest = request;
   try {
-    const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/directives`, {signal: request.signal});
+    const response = await recoverRead(SCREEN, placeUrl("directives", host), {signal: request.signal});
     const data = await response.json();
     if (request.signal.aborted) return;
     if (!response.ok || (data.host ?? "") !== host || data.state !== "ok" || !Array.isArray(data.kept)) {
@@ -344,10 +391,18 @@ async function refreshDirectives(host) {
 async function refreshStatus() {
   if (statusPending || document.hidden) return;
   statusPending = true;
+  const requested = selectedPlace;
   try {
-    const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/status`);
+    const response = await recoverRead(SCREEN, placeUrl("status", requested));
     if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
     const data = await response.json();
+    // pyfltr: allow-comment 応答を待つ間に別の場所が選ばれたら、前の場所の応答は使わない。
+    if (requested !== selectedPlace) {
+      statusChanged = true;
+      return;
+    }
+    if (selectedPlace !== null && selectedPlace !== (data.host ?? "")) selectedPlace = null;
+    showPlaces(data.places ?? [], data.host ?? "");
     const key = JSON.stringify(data);
     if (key !== statusAt) {
       displayStatus(data);
@@ -364,9 +419,10 @@ async function refreshStatus() {
     void refreshDirectives(host);
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
-    // pyfltr: allow-comment 状況欄のホストが分からない間は、古いホストに合わせず、サーバーが選んだホストの発話を採る。
+    if (requested !== selectedPlace) return;
     showSampleTime(true);
-    wantedHost = null;
+    // pyfltr: allow-comment 場所の一覧が残る間は、選択表示と違う場所の発話を採らない。
+    if (!placeNames.size) wantedHost = null;
     reportRequest?.abort();
     reportUnavailable();
     directivesRequest?.abort();
@@ -386,6 +442,8 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
   const query = new URLSearchParams({limit: String(limit)});
   if (cursor) query.set("before", cursor);
   if (cursor) query.set("host", shownHost);
+  const place = wantedHost ?? selectedPlace;
+  if (place !== null) query.set("place", place);
   const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`, {signal: pageReads.signal});
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -447,7 +505,10 @@ function showSwitching(host) {
   newest = null;
   const notice = document.createElement("p");
   notice.className = "empty-state";
-  notice.textContent = `スーパーバイザーのホストが${host || "serveのホスト"}へ替わったため、発話を読み直しています。`;
+  const name = placeNames.get(host) ?? (host || "serveのホスト");
+  notice.textContent = host === selectedPlace
+    ? `${name}の発話を読み込んでいます。`
+    : `スーパーバイザーのホストが${name}へ替わったため、発話を読み直しています。`;
   transcript.replaceChildren(notice);
 }
 

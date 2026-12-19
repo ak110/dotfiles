@@ -131,12 +131,12 @@ class ServiceManagers:
         self.observe_load: Callable[[int], Awaitable[None]] | None = None
 
         self.foreign_sessions: Callable[[str, bool], Awaitable[dict[str, list]]] | None = None
-        self.owner_release: Callable[[str], Awaitable[bool]] | None = None
+        self.owner_release: Callable[[str, session_registry.SessionResolution | None], Awaitable[bool]] | None = None
         self.terminal_release: Callable[[str], Awaitable[bool]] | None = None
 
-    async def release_by_owner(self, session_id: str) -> bool:
+    async def release_by_owner(self, session_id: str, expected: session_registry.SessionResolution | None) -> bool:
         release = self.owner_release
-        return release is not None and await release(session_id)
+        return release is not None and await release(session_id, expected)
 
     def holder(self, identifier: str) -> Conversation | None:
         return next(
@@ -481,13 +481,18 @@ class ServiceManagers:
             owner.idle_since = time.monotonic()
 
     @staticmethod
-    def _unfinished(manager: AgentsServerManager) -> bool:
+    def _unfinished(manager: AgentsServerManager, *, shutting_down: bool = False) -> bool:
         """実行中のturn、自動再開待ち、預かり追送、再開・復旧の途中のどれかを持つか。  pyfltr: allow-comment"""
         return bool(
             manager._pending_resumes
             or manager._recovery_attempts
             or manager.has_held_replies()
-            or any(not session.terminal or session.awaiting_auto_resume for session in manager.sessions.values())
+            or any(
+                (not session.result_available and not manager.abandoned_turn(session))
+                if shutting_down
+                else (not session.terminal or session.awaiting_auto_resume)
+                for session in manager.sessions.values()
+            )
         )
 
     def holds_work(self, conversation: Conversation) -> bool:
@@ -496,7 +501,7 @@ class ServiceManagers:
         turnが終わった担当（完了・失敗・中断）だけの会話は、終了時の回収で担当のCLIを止めても登録簿から再開できる。
         2026-12-15、呼出元のCLIが動き続ける隔離の管理サービスが、完了した担当だけの会話を保持してSIGTERMの後も終了しなかった。
         """
-        return bool(conversation.moving or conversation.active or self._unfinished(conversation.manager))
+        return bool(conversation.moving or conversation.active or self._unfinished(conversation.manager, shutting_down=True))
 
     def _retirable(self, conversation: Conversation) -> bool:
         if conversation.moving or conversation.active or conversation.connections:

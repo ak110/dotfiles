@@ -14,7 +14,11 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
     if isinstance(until := state.get("failure_pause_until"), (int, float)):
         cause = f"原因: {cause}、" if (cause := state.get("failure_pause_cause")) else ""
         waits.append(f"停止が続いたため起動を休止（{cause}{display_time.format_display_time(until)}に再び試す）")
-    if isinstance(until := state.get("launch_wait_until"), (int, float)):
+    budget = state.get("budget_wait")
+    if isinstance(budget, dict):
+        question = f"（承認依頼: {budget['uwi']}）" if budget.get("uwi") else ""
+        waits.append("Claudeの週予算不足。設定変更で解除可能" + question)
+    elif isinstance(until := state.get("launch_wait_until"), (int, float)):
         engines = "・".join(state.get("launch_wait_engines") or []) or "全engine"
         interval = supervisor_payg.CHECK_SECONDS // 60
         check = f"従量課金を{interval}分ごとに再確認"
@@ -24,7 +28,7 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
             f"利用上限・ペース保護で使える候補が無い（外した候補: {engines}、"
             f"{display_time.format_display_time(until)}に起動を試す、{check}）"
         )
-    if isinstance(until := state.get("usage_limit_until"), (int, float)):
+    elif isinstance(until := state.get("usage_limit_until"), (int, float)):
         waits.append(f"利用上限の解除待ち（{display_time.format_display_time(until)}に起動を試す）")
     if isinstance(handoff := state.get("pending_handoff"), dict):
         waits.append(f"交代の途中（理由: {handoff.get('reason') or '不明'}）")

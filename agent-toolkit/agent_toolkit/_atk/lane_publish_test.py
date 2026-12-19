@@ -49,10 +49,10 @@ class _Site:
     queries: int = 0
     pushes: list[list[str]] = dataclasses.field(default_factory=list)
 
-    def publish(self, *args: str) -> tuple[int, dict[str, Any], str]:
+    def publish(self, *args: str, branch: str = "main") -> tuple[int, dict[str, Any], str]:
         code, out, err = self.flow.atk(
             *("run-script", "publish-candidate", "--", "--work-dir", str(self.flow.repo)),
-            *("--repository", _REPOSITORY, "--branch", "main", "--base", self.base, "--candidate", self.candidate),
+            *("--repository", _REPOSITORY, "--branch", branch, "--base", self.base, "--candidate", self.candidate),
             *("--record", str(self.flow.tmp / "publication.json"), "--lane-record", str(self.lane), *args),
         )
         # 経過を標準出力へ混ぜず、結果を1行だけ返す。  pyfltr: allow-comment
@@ -114,7 +114,7 @@ def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
 def test_publication_returns_once_and_resumes_without_repeating(site: _Site) -> None:
     # 残りのrunが続いていても、失敗を見つけた時点で1回返す。  pyfltr: allow-comment
     site.ci = [("completed", "failure"), ("in_progress", None)]
-    code, result, err = site.publish()
+    code, result, err = site.publish(branch="refs/heads/main")
     assert (code, result["stopped_at"], result["ci_exit"], result["pushed"]) == (1, "ci", wait_ci.EXIT_NEW_FAILURE, True), err
     assert site.published() == site.candidate and len(site.pushes) == 1
     assert [row["settlement"] for row in result["wis"]] == ["adopted"]
@@ -213,6 +213,17 @@ def test_publication_judges_busy_lane_again_after_ci(site: _Site, monkeypatch: p
     assert result["lanes"][str(site.lane)]["removed"] is released and site.lane.exists() is not released
     assert ("使用中" in json.dumps(result["lanes"], ensure_ascii=False)) is not released
     assert ("回収していないレーンがある" in err) is not released
+
+
+@pytest.mark.cpu_limit(4.0, reason="別の送信先への公開と短縮名での再開を実Gitで確かめる。")
+def test_publish_full_destination_and_resume_with_short_name(site: _Site) -> None:
+    ref = "refs/heads/topic/release"
+    code, result, err = site.publish("--skip-ci", "--destination", ref, "--destination-absent")
+    assert code == 0 and result["ref"] == ref, err
+    assert git_repository.git_output(site.bare, "rev-parse", ref) == site.candidate
+    assert site.published() == site.base
+    code, _, err = site.publish("--skip-ci", "--destination", "topic/release", "--destination-absent")
+    assert code == 0 and len(site.pushes) == 1, err
 
 
 @pytest.mark.cpu_limit(4.0, reason="実Gitで統合した候補を、CIを待たずに公開し、別の候補の記録の流用を拒む。")

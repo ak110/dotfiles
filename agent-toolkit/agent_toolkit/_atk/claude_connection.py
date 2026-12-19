@@ -95,6 +95,11 @@ def _api_env_file(kind: str) -> tuple[str | None, str | None]:
     )
 
 
+def payg_configured() -> bool:
+    """週予算とは別に、従量課金の接続が設定済みかを返す。  pyfltr: allow-comment"""
+    return managed() and _api_env_file("payg")[0] is not None
+
+
 def isolation_env_files() -> tuple[str, ...]:
     return tuple(
         config_env.reference(key)

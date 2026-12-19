@@ -15,7 +15,7 @@ import re
 
 import pytest
 
-from agent_toolkit._atk.loop import cli, message_box, periodic, runner, supervisor_lines, supervisor_records
+from agent_toolkit._atk.loop import cli, message_box, periodic, runner, supervisor_lines, supervisor_records, tell_cli
 from agent_toolkit._atk.loop import judgment as judgment_module
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401
@@ -33,14 +33,14 @@ def _tell(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytes
     for name in (
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_OWNER_SESSION",
-        *cli.delegated_session.CURRENT_CONVERSATION_ENVS,
+        *tell_cli.delegated_session.CURRENT_CONVERSATION_ENVS,
     ):
         monkeypatch.delenv(name, raising=False)
     parser = argparse.ArgumentParser(exit_on_error=False)
-    cli.build_tell_parser(parser)
+    tell_cli.build_tell_parser(parser)
 
     def tell(*argv: str) -> tuple[int, str]:
-        code = cli.cmd_tell(parser.parse_args(list(argv)), tmp_path)
+        code = tell_cli.cmd_tell(parser.parse_args(list(argv)), tmp_path)
         captured = capsys.readouterr()
         return code, captured.out + captured.err
 
@@ -129,7 +129,7 @@ def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathl
     text = _deliver(supervisor, ops, base + 720)
     assert f"[{kept}]を取り消した" in text
     assert kept not in _contract(tmp_path)
-    assert tell("--release", kept)[0] == cli.USAGE_ERROR, "取り消し済みのIDは拒否する"
+    assert tell("--release", kept)[0] == tell_cli.USAGE_ERROR, "取り消し済みのIDは拒否する"
 
 
 def test_note_is_a_separate_heading_and_is_not_kept(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
@@ -179,7 +179,7 @@ def test_a_note_only_message_rejects_options_for_user_instructions(
     tmp_path: pathlib.Path, tell, extra: tuple[str, ...]
 ) -> None:
     code, out = tell("--note", "記録の所在", *extra)
-    assert code == cli.USAGE_ERROR and "注記だけの伝言には--keep・--said-at・--replaceを渡さない" in out
+    assert code == tell_cli.USAGE_ERROR and "注記だけの伝言には--keep・--said-at・--replaceを渡さない" in out
     assert _messages(tmp_path) == 0, "拒否した時は何も書かない"
 
 
@@ -203,9 +203,9 @@ def test_release_withdraws_undelivered_and_announces_delivered_messages(
 
     before = json.dumps(supervisor.state.pending)
     code, out = tell("--release", "msg-0-x-0")
-    assert code == cli.USAGE_ERROR and "伝言msg-0-x-0は存在しないIDのため、何も変えなかった" in out
+    assert code == tell_cli.USAGE_ERROR and "伝言msg-0-x-0は存在しないIDのため、何も変えなかった" in out
     code, out = tell("--replace", once, "別の文面")
-    assert code == cli.USAGE_ERROR and f"{once}は取り消し済みのIDのため、何も変えなかった" in out
+    assert code == tell_cli.USAGE_ERROR and f"{once}は取り消し済みのIDのため、何も変えなかった" in out
     supervisor.step(NOW + 40, "gen-1")
     assert json.dumps(supervisor.state.pending) == before
     assert _messages(tmp_path) == 4, "拒否した時は何も書かない"
@@ -217,9 +217,9 @@ def test_agent_release_needs_reason_and_is_not_announced_as_user_withdrawal(
     supervisor, _ = started()
     kept = _id(tell("更新は3時間に1回にする", "--keep")[1])
     _deliver(supervisor, ops, NOW + 10)
-    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
+    monkeypatch.setattr(tell_cli, "is_agent_environment", lambda: True)
     code, out = tell("--release", kept)
-    assert code == cli.USAGE_ERROR and "取り消しに理由が無い" in out
+    assert code == tell_cli.USAGE_ERROR and "取り消しに理由が無い" in out
     assert _messages(tmp_path) == 1, "拒否した時は何も書かない"
 
     assert tell("--release", kept, "--note", "手順へ反映したので残す指定だけを外す")[0] == 0
@@ -233,10 +233,10 @@ def test_removal_condition_is_required_from_agents_and_kept_until_release(
     tmp_path: pathlib.Path, ops: FakeOps, tell, started, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     supervisor, _ = started()
-    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
+    monkeypatch.setattr(tell_cli, "is_agent_environment", lambda: True)
     code, out = tell("更新は3時間に1回にする", "--keep")
-    assert code == cli.USAGE_ERROR and "外す条件が無い" in out
-    assert tell("更新は3時間に1回にする", "--until", "手順の反映")[0] == cli.USAGE_ERROR
+    assert code == tell_cli.USAGE_ERROR and "外す条件が無い" in out
+    assert tell("更新は3時間に1回にする", "--until", "手順の反映")[0] == tell_cli.USAGE_ERROR
     assert _messages(tmp_path) == 0, "拒否した時は何も書かない"
 
     kept = _id(tell("更新は3時間に1回にする", "--keep", "--until", "手順の反映")[1])
@@ -260,13 +260,13 @@ def test_only_the_current_orchestrator_may_release_from_a_delegated_conversation
     kept = _id(tell("指示A", "--keep")[1])
     _deliver(supervisor, ops, NOW + 10)
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    monkeypatch.setattr(cli, "is_agent_environment", lambda: True)
-    monkeypatch.setattr(cli, "_own_session", lambda: "worker-a")
-    assert tell("--release", kept, "--note", "規範へ反映済み")[0] == cli.USAGE_ERROR
+    monkeypatch.setattr(tell_cli, "is_agent_environment", lambda: True)
+    monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: "worker-a")
+    assert tell("--release", kept, "--note", "規範へ反映済み")[0] == tell_cli.USAGE_ERROR
 
-    monkeypatch.setattr(cli, "_own_session", lambda: orchestrator)
-    assert tell("指示B", "--keep", "--until", "期限")[0] == cli.USAGE_ERROR, "オーケストレーターはユーザーの指示を足せない"
-    assert tell("--release", kept)[0] == cli.USAGE_ERROR, "理由は省けない"
+    monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: orchestrator)
+    assert tell("指示B", "--keep", "--until", "期限")[0] == tell_cli.USAGE_ERROR, "オーケストレーターはユーザーの指示を足せない"
+    assert tell("--release", kept)[0] == tell_cli.USAGE_ERROR, "理由は省けない"
     assert tell("--release", kept, "--note", "規範へ反映済み")[0] == 0
     assert "規範へ反映済み" in _deliver(supervisor, ops, NOW + 20)
     assert kept not in _contract(tmp_path)
@@ -300,7 +300,7 @@ def test_delegated_conversations_cannot_tell_release_or_replace(
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     for argv in (("指示B", "--keep"), ("--release", sent), ("指示C", "--replace", sent)):
         code, out = tell(*argv)
-        assert code == cli.USAGE_ERROR and "ユーザーが起動した会話だけ" in out
+        assert code == tell_cli.USAGE_ERROR and "ユーザーが起動した会話だけ" in out
     assert _messages(tmp_path) == 1
 
 
@@ -322,7 +322,7 @@ def test_releasing_an_undelivered_replacement_releases_the_replaced_kept_item(
     assert f"[{original}]を取り消した" in text
     assert "指示A2" not in text
     assert original not in _contract(tmp_path) and "指示A" not in _contract(tmp_path)
-    assert tell("--release", original)[0] == cli.USAGE_ERROR
+    assert tell("--release", original)[0] == tell_cli.USAGE_ERROR
 
 
 def test_orchestrator_directive_reaches_every_successor_until_cleared(
@@ -336,7 +336,7 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
     cli.build_judgment_parser(parser)
 
     def judgment(session: str, *argv: str) -> str:
-        monkeypatch.setattr(cli, "_own_session", lambda: session)
+        monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: session)
         assert cli.cmd_judgment(parser.parse_args(list(argv))) == 0
         return capsys.readouterr().out
 
@@ -380,7 +380,7 @@ def test_a_full_directive_record_is_updated_by_replacing_one_directive(
     cli.build_judgment_parser(parser)
 
     def judgment(session: str, *argv: str) -> str:
-        monkeypatch.setattr(cli, "_own_session", lambda: session)
+        monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: session)
         assert cli.cmd_judgment(parser.parse_args(list(argv))) == 0
         return capsys.readouterr().out
 

@@ -1,10 +1,10 @@
 ---
-verified-digest: 3a0a2d9d80f74ebc17a475f9c6fddb150a53c07b497ba0553b2b24635eec732a
+verified-digest: 198b9b3b204ac796b43b75458044cafc3b36025a9f0e18e58b27444799865061
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
-  `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・
+  `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
   監査役の扱いと、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
@@ -13,6 +13,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_budget.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_commands.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
@@ -139,6 +140,11 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 Linuxで`short`の点検回数の一致（7246回・7092回）と、変異`launch-query-uncaught`・`stop-ignored`・`command-result-dropped`・`stage-candidate-return-ignored`の検出を確かめた。
 `wide`と`deep`は直前の全範囲の結果を使い、枯渇と配送の条件は`supervisor_audit_test.py`と`supervisor_notices_test.py`で直接確かめる。
 
+2026年12月19日、週予算による停止の照合を加えた（WI 20261218-101648-001）。
+網羅モデルは予算変更の提案を常に返さず、停止中の依頼の保存・再開は`supervisor_budget_test.py`で直接確かめる。
+Linuxで`short`の点検回数は7246回・7092回で変わらず、`wide`と`deep`は直前の全範囲の結果を使った。
+変異`launch-query-uncaught`・`stop-ignored`・`stage-candidate-return-ignored`・`command-result-dropped`を検出した。
+
 2026年12月18日、WI 20261217-210259-001（未割当のマージ用AWIの滞留の前倒し）とWI 20261218-100423-001（engine別の交代の上限）を同じ統合候補へ合成した。
 後者はモデルが列挙しない分岐に閉じる。
 このため合成後にLinuxで`short`の点検回数の一致（7246回・7092回）と変異`launch-query-uncaught`・`stop-ignored`・`command-result-dropped`・`stage-candidate-return-ignored`の検出を確かめた。
@@ -250,6 +256,19 @@ engineごとの値は`context_policy_test.py`が直接確かめる。
 - `short`: 3,738回・3,612回
 - `wide`: 298,791回・287,729回
 - `deep`: 956,447回・931,517回
+
+2026年12月19日、伝言の受付（`supervisor_inbox.py`の`_claim_messages`・`_ingest_message`）で、続けて守る指示を動いている全部の場所へ届ける変更をした（WI 20261219-111647-001）。
+モデルのスーパーバイザーは共有の受付を持たず（`box`がNone）、この変更の前後で状態遷移は変わらない。
+Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行）、性質に違反はなかった。
+変異`launch-query-uncaught`と`stop-ignored`も検出された。
+点検回数を、従量課金なし・ありの順に示す。
+前の記録より増えたのは、取り込み待ちの知らせを稼働中に届ける変更（commit `f55571e20`ほか）による。
+
+- `short`: 7246回・7092回（3秒ずつ）
+- `wide`: 1078494回・1043733回（690秒・603秒）
+- `deep`: 3630417回・3517953回（2228秒・2454秒）
+
+受付の順序は`git-sync-interleavings`の「tellの共有の受付」が調べる。
 
 2026年12月15日、従量課金だけで試した会話の停止の記録と、3回続いた時に従量課金を外す切替を加えた後、Linuxで全範囲を実行した（6件、1,309秒）。
 性質1〜11に違反はなかった。

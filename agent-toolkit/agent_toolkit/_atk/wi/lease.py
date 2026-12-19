@@ -1,11 +1,11 @@
 """processingのWIの所有を、着手した所有者の記録として扱う。
 
 `atk wi start-processing`はfrontmatterの`owner`へ着手したホスト・所有者の種類・会話・会話のプロセスを書く。
-所有者が終わったと所有者のホストで確かめた項目は、`reconcile`が経緯を本文へ残してinboxへ戻す。
+所有者が終わったと所有者の場所で確かめた項目は、`reconcile`が経緯を本文へ残してinboxへ戻す。
 プロセスを記録できない会話だけは、本文と添付が24時間更新されず、生死を判定できない時に戻す。
 その会話以外で長く処理中の項目と判定できない項目は、`atk status`の要対応でユーザーへ示す（`progress_status`）。
 
-所有者の種類と判定（判定は所有者のホストでだけ行い、別のホストの項目は`other_host`とする）:
+所有者の種類と判定（判定は所有者の場所でだけ行い、別の場所の項目は`other_host`とする。場所は`_atk/place.py`が定める）:
 
 - `delegate`: agents_serverの委譲先（レーンを含む）。登録から消えたら戻す。ただし保持期限の失効で解放された
   委譲先の起動元が交代で停止したオーケストレーターで、その起動元が稼働中のスーパーバイザーなら継続とする。
@@ -33,6 +33,7 @@ import subprocess
 from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
@@ -86,6 +87,12 @@ class Observer:
     process: ProcessIdentity | None = None
     delegator: Callable[[str], bool | None] = lambda session: None
     """委譲先の会話を`send_message`で続けられる委譲元が、このホストで続いているか。不明ならNone。  pyfltr: allow-comment"""
+    user: str | None = None
+    system: str | None = None
+
+    @property
+    def place(self) -> _place.Place:
+        return _place.Place(self.host, self.user, self.system)
 
 
 _STOPPED = "stopped"
@@ -183,14 +190,17 @@ def observer(environ: Mapping[str, str] | None = None) -> Observer:
     if own and is_agent_environment(environment) and not delegated_session.is_delegated(environment):
         host = session_activity.host_process()
         process = host.identity if host is not None else None
+    here = _place.current()
     return Observer(
-        host_name(),
+        here.host,
         frozenset({own} if own else ()),
         _registry_state,
         supervisor=_supervisor_state,
         alive=_process_alive,
         process=process,
         delegator=_delegator_continues,
+        user=here.user,
+        system=here.system,
     )
 
 
@@ -245,7 +255,7 @@ def _owner_status(owner: Owner, observer: Observer) -> Verdict:
 
 
 def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) -> Verdict:
-    local = lease.host == observer.host
+    local = lease.place.same(observer.place)
     tracked = local and lease.delegated and lease.session is not None
     state = observer.resolve(lease.session) if tracked and lease.session is not None else None
     if state in _ENDED_DELEGATE:
@@ -279,7 +289,7 @@ def judge(holder: Holder, *, now: datetime.datetime, observer: Observer, updated
     """所有を持つ1件のprocessingの項目を保つか、書き直すか、戻すかと、一覧に出す判定を決める。  pyfltr: allow-comment"""
     if isinstance(holder, Lease):
         return _legacy_status(holder, now=now, observer=observer)
-    if holder.host != observer.host:
+    if not holder.place.same(observer.place):
         return Verdict(Action.KEEP, Status.OTHER_HOST)
     verdict = _owner_status(holder, observer)
     if (
@@ -426,7 +436,7 @@ def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Obser
         if holder is None:
             continue
         updated = None
-        if processless_conversation(holder) and holder.host == observer.host and holder.session not in observer.sessions:
+        if processless_conversation(holder) and holder.place.same(observer.place) and holder.session not in observer.sessions:
             updated = _last_update(private_notes, path)
         verdict = judge(holder, now=now, observer=observer, updated=updated)
         if verdict.action is not Action.KEEP:
@@ -449,7 +459,7 @@ def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -
     holder = change.holder
     parts = [f"{format_display_time(now)}: {change.verdict.reason}ため、processingからinboxへ戻した。"]
     parts.append(f"着手: {_describe(holder)}。")
-    if holder.session is not None and holder.host == host_name():
+    if holder.session is not None and holder.place.same(_place.current()):
         area = managed_temp.find_session_temp(holder.session)
         if area is not None:
             parts.append(f"再開記録の候補: {area}。")
