@@ -122,6 +122,7 @@ class TestGrepBasic:
         assert code == 0
         assert "2件のWIで3行" in out
         assert "--summary-only" in out and "--state=active" in out
+        assert "具体的な検索語" in out and "--state=inbox" in out
         assert len(out.encode("utf-8")) < 1024 and "needle" not in out
         assert _run_wi(["grep", "needle", "--state=active"], tmp_path, capsys)[:2] == (
             0,

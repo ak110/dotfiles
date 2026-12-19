@@ -39,7 +39,7 @@ class _DefaultLines:
                 print(row)
             return
         print(f"検索結果: {files}件のWIで{matches}行が一致。表示上限を超えたため件数を表示します。")
-        print("候補を選ぶには --summary-only、絞り込みには --since または --target-repo を指定してください。")
+        print("候補一覧: --summary-only。具体的な検索語や状態（例: --state=inbox）で対象を限定できます。")
         print("同じ対象の該当行を全件取得するには --state=active を指定してください。")
 
 
