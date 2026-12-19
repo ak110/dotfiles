@@ -217,6 +217,11 @@ process-loopは、別のPC、同じPCの別のOSユーザー、同じPCのWindow
 2. 処理するリポジトリをcloneし、`atk config repos set <リポジトリ> --process-loop --path <作業ツリー>`で対象にする。
 3. 各場所で、互いのSSHの接続先を`atk config add remote_hosts <ユーザー>@<ホスト>`で登録する。
    稼働の表示と画面に使うため、登録しなくても処理は進む。
+   同じPCのWindowsとWSLでユーザー名も同じなら、先にWSLのホスト名を変える。
+   WSLは既定でWindowsと同じホスト名を使うので、そのままでは`status`で見分けられず、`--to`を付けた伝言が両方に当たる。
+   変える前の名前で処理中のWIは、変えた後は自動で戻らない。
+   WSLでprocess-loopを動かしていたなら、止めてから`atk wi list`で、WSLが処理中のWIが無いことを確かめる。
+   WSLの`/etc/wsl.conf`の`[network]`に`hostname = <別の名前>`を書き、Windows側で`wsl --shutdown`（動いているWSLがすべて止まる）を実行してから起動し直す（[WSLの設定](https://learn.microsoft.com/windows/wsl/wsl-config)）。
 4. `atk wi process-loop run`を実行するか、Linuxでは[サービスとして常駐](#linuxでサービスとして常駐させる)させる。
 5. `atk wi process-loop status`で、どの場所も稼働中と出ることを確かめる。
    接続できない場所は「応答なし」と出て、停止と区別できる。
