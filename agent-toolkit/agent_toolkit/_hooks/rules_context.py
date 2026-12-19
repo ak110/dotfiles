@@ -221,7 +221,7 @@ def _resolve_transcript(session_id: object, transcript_path: object) -> str | No
 
 def _conversation_identity_notice(session_id: object, transcript_path: object) -> NoticeText:
     """Claudeメイン自身の原文を取得する操作へ、入力から解決した所在を束縛する。"""
-    arguments = [str(PLUGIN_ROOT / "scripts/atk"), "run-script", "session-review-evidence", "--"]
+    arguments = ["atk", "run-script", "session-review-evidence", "--"]
     resolved = _resolve_transcript(session_id, transcript_path)
     if resolved is not None:
         arguments.extend(["--transcript", resolved])
