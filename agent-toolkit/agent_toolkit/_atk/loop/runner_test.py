@@ -183,7 +183,9 @@ def test_wake_correlates_the_exact_request_and_does_not_interpret_unreliable_res
 
     monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(runner.children, "atk", send)
-    assert runner.AgentsOperations(tmp_path).send_wake("orch", "[end-1] 担当が終了", "delivery-1") == expected
+    ops = runner.AgentsOperations(tmp_path)
+    monkeypatch.setattr(ops, "_wake_mark", lambda *_: None)
+    assert ops.send_wake("orch", "[end-1] 担当が終了", "delivery-1") == expected
 
 
 @pytest.mark.parametrize(
@@ -219,6 +221,11 @@ def test_resendable_wake_only_retries_when_no_acceptance_or_unsettled_reservatio
         ops = runner.AgentsOperations(tmp_path)
         assert ops.send_wake("orch", "起こす", "d-1") == expected
         assert ops.send("orch", "追送") == "send_failed"
+        result = subprocess.CompletedProcess([], 0, '{"delivery":"reply_failed"}', "")
+        retry = supervisor_records.WakeResult.RETRY
+        assert ops.send_wake("orch", "起こす", "d-1") == (
+            retry if mark == "not_delivered" else supervisor_records.WakeResult.UNCONFIRMED
+        )
 
 
 def test_release_requires_formal_end_and_successful_stop_or_a_durable_stop(

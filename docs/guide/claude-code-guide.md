@@ -1,24 +1,7 @@
 # agent-toolkit導入ガイド（Agent Plugins・Claude Code・Codex）
 
-dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガイドへの案内・更新と移行をまとめる。
-概要・前提CLI・初回導入と動作確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)を参照。
-
-## 詳細設定と操作
-
-用途や品質基準との責務分担、対応ホスト別の機能範囲は[README](../../agent-toolkit/README.md#対応ホストと機能)を参照。
-日常の操作や個別設定は、目的に応じて次のガイドへ進む。
-
-| 目的 | ガイド |
-| --- | --- |
-| 日常の作業の進め方（対話・自律・まとめ・定期） | [推奨ワークフロー](claude-code-workflows.md) |
-| AWI・UWIの登録・回答と`process-loop`運用 | [WIの登録と回答](claude-code-wi.md) |
-| ローカルWeb UIでのWI確認・設定・利用枠 | [atk serveの画面と選定設定](claude-code-serve.md) |
-| 工程別モデル・エンジン順・利用枠・費用集計 | [設定確認と工程別モデル](claude-code-models.md) |
-| サブスク・クレジット・従量課金APIの切替と認証 | [接続の使い分け](claude-code-connections.md) / [接続の設定例](claude-code-connection-examples.md) |
-| Claude Code・VSCodeの推奨設定と`atk config` | [Claude Codeの推奨設定](claude-code-settings.md) |
-| Mods・常時フック・手動スキル・週次調査 | [Claude Codeの機能と週次調査](claude-code-features.md) |
-| クラウド環境・ZIPなど環境別の導入 | [環境別の導入](claude-code-installation.md) |
-| Codex固有の操作（更新・フック・API接続・本体） | [Codex利用ガイド](codex-guide.md) |
+このページでは端末への導入、ランチャー、更新を扱う。
+各機能の手順は[ガイドの目次](index.md)から探す。
 
 ## 前提条件と導入
 
@@ -62,6 +45,11 @@ dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガ�
 ### 委譲先の名前を付ける
 
 `atk agents list`などで委譲先を見分けるため、委譲を依頼するときに名前（例: `lane-01-exec`、`設計-review`）を伝えると起動時に付与される（形式はエージェントが整える。起動後の名前は変わらない）。
+
+## 詳細設定と操作
+
+[ガイドの目次](index.md)から作業や設定を探す。
+導入先によって手順が異なる場合は[環境別導入](claude-code-installation.md)、対応機能の一覧は[README](../../agent-toolkit/README.md#対応ホストと機能)を参照する。
 
 ## 更新と削除
 

@@ -518,6 +518,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         """
         last_timeout: SessionInitializationTimeoutError | None = None
         timeout_diagnostics: list[str] = []
+        all_uncreated = True
         for attempt in range(1, state.SESSION_INITIALIZATION_ATTEMPTS + 1):
             _LOG.info(
                 "session初期化を開始します: engine=%s attempt=%d/%d model_type=%s launch_kind=%s",
@@ -559,6 +560,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
                 raise backends.StartCandidateUnavailable(reason) from exc
             except SessionInitializationTimeoutError as exc:
                 last_timeout = exc
+                all_uncreated = all_uncreated and exc.uncreated
                 timeout_diagnostics.append(f"attempt={attempt}: {exc}")
                 _LOG.warning(
                     "session初期化timeout: engine=%s attempt=%d/%d exception_type=%s exception=%s",
@@ -571,12 +573,14 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
                 if attempt < state.SESSION_INITIALIZATION_ATTEMPTS:
                     _LOG.warning("session初期化が上限へ達したため同じ候補で再試行します: engine=%s, 試行=%d", engine, attempt)
         assert last_timeout is not None
-        raise SessionInitializationTimeoutError(
+        failure = SessionInitializationTimeoutError(
             f"{engine} session initialization timed out on every attempt: "
             f"attempts={state.SESSION_INITIALIZATION_ATTEMPTS}, cwd={cwd}, "
             f"model_type={model_type}, launch_kind={launch_kind}, "
             f"diagnostics=[{'; '.join(timeout_diagnostics)}]"
-        ) from last_timeout
+        )
+        failure.uncreated = all_uncreated
+        raise failure from last_timeout
 
     async def _abandon_unavailable_session(self, session: SessionState) -> None:
         """次候補へ進む前に、可用性の失敗で終了したsessionの全資源を解放する。"""

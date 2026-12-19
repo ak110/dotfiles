@@ -1,7 +1,7 @@
 # 設定確認と工程別モデル
 
-委譲先や費用の確認方法、工程ごとのモデルの決まり方と確認方法、利用枠とアカウント別設定の操作をまとめる。
-各設定キーの既定値と書式は`atk serve`の「設定」画面で、現在の実効値は`atk config show`で確認できる。
+[工程別の候補を調べる](#工程別モデル)、[残りの利用枠とリセットを確かめる](#利用枠とリセット設定)、[期間の費用を集計する](#費用とレビュー指標の集計)ためのガイド。
+通常は設定を変えず、現在値だけを `atk config show`、既定値と書式を設定画面で確認する。
 
 ## 設定確認
 
@@ -119,6 +119,12 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 従量課金は別のキーを`gemini_payg_api_key`に登録し、`gemini_payg_weekly_budget_usd`で週予算を指定する（既定は0、無制限は`unlimited`）。
 同じ請求先の複数端末では`gemini_payg_account`に同じ名前を設定して使用額を合算する。
 特典と前払い分は週予算に含めない。
+旧 `gemini_api_key` は次にatkが設定を読むときに特典用の `gemini_credits_api_key` へ移る。
+すでに特典用の値があればそれを保ち、旧キーだけを削除する。
+画面を使わない場合は `atk config set gemini_credits_api_key <値>` で登録し、`atk config set gemini_credits_api_key --clear` で解除する。
+コマンド履歴に値を残さない場合は設定画面を使う。
+設定画面と `atk config get` は値を `[REDACTED]` と表示する。
+保存値は設定ファイルに平文では書かず、他のホストとは共有しない。
 特典用も従量課金用も、利用をやめるには該当するキーの欄を空にして保存する。
 モデルの単価や`agy`の使用量を確認できないときは、従量課金を使わず、利用枠画面の週予算欄に理由を表示する。
 今週の`agy`の記録に該当する応答がないだけのときは、使用額0と同じため理由を表示しない。
@@ -147,22 +153,18 @@ atk agents effort down <子のsession_id>
 対象IDを省くと自身、指定すると自身または直接の子が対象になる。
 自身を変更した後は現在turn終了後に1回再開し、モデルと保存設定は変えない。
 
-モデルとeffortの費用は1回のトークン量ではなく、再試行・修正を含めて作業が完成するまでの総量で比べる。
-推論量の不足を示す根拠があるときは、次の順に試す（出典: [Which Claude model should you build with?](https://claude.dev/blog/which-claude-model-should-you-build-with)）。
-早期返却・停滞・入力不足の場合はeffortを上げず原因を直して続ける。
-
-1. 委譲先が自分で成果を確かめられる手段（テスト・ビルドなど）が用意されているか確認する
-2. `atk agents effort up <子のsession_id>`で同じ会話のeffortを1段上げる
-3. `high`を超える前に1つ上のモデルへ移り、下のモデルより低いeffortから試す
-
-なお、Claude Codeの[advisor](https://code.claude.com/docs/en/advisor)（全会話を読む別モデル相談）や[Ultracode](https://code.claude.com/docs/en/model-config#adjust-effort-level)（動的ワークフロー設定）とは別に、agent-toolkitには委譲先が会話の抜粋だけで委譲元へ助言を求める仕組みがある（設定不要で対象組み合わせで自動有効。詳細は[助言の経路の設計](../development/design-delegation.md)を参照）。
+費用は1回のトークン量ではなく、再試行・修正も含む総量で比べる。
+成果を確かめる手段を先に用意し、推論不足なら同じ会話で1段上げる。
+`high` を超える前にモデルを上げ、低いeffortから試す（[判断の背景](https://claude.dev/blog/which-claude-model-should-you-build-with)）。
+入力不足・早期返却・停滞では先に原因を直す。
+別モデルへの[助言の経路](../development/design-delegation.md)はClaude CodeのadvisorやUltracodeとは別である。
 
 ### 利用枠とリセット設定
 
 `atk config usage`で、Claude・Codex・agyの残量・回復時刻・最終観測、Codexのreset在庫、製品ごとの上限の方針（上限での待機と手動利用の取り置き）を確認できる。
 agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、残量0%の系統のモデルは解除まで起動の候補から外す。
 `--refresh`で最新を取り直し、`--json`で詳細を表示する（取得できない枠は不明とし、取得済みの観測は時刻とともに表示する。追加課金使用額、サブスクリプション使用率、トークン推定API料金は別の値である）。
-`atk serve`の利用枠画面では裏で自動再取得され、前回取得できた値は表示に残り、取得できない状態が続いたら「再取得」で取り直せる。
+ブラウザーで確認する手順は[利用枠の画面](claude-code-serve.md#利用枠と従量課金)を参照する。
 
 上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠（取り置き）は、通常はエージェントが期間配分の見直しで製品ごとに決める。
 通常の方針と出所（期間配分の判断か初回方針か）は、`atk config usage --json`の`allocation.limits`で確認できる。
@@ -209,11 +211,8 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   温存はホストごとに保存され、同じアカウントを使う別のホストでは、そのホストの見直しが判断する。
   別のホストは、そのホストの見直しが温存を保存するまでは、上限に届くと権利を使う。
   週の期間ごとの最初の判断と、温存するかどうかを変えた判断は、判断とは別の会話の確認担当が確かめる
-- 廃止した設定: 保護・余裕幅・待機を決めていた以前のアカウント別設定は廃止した。
-  Claudeは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`が対象である。
-  Codexは`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`が対象である。
-  保存済みの値・一時指定・環境変数は読まず、`atk config set`・`atk config temporary set`は終了コード2で拒否する。
-  ユーザーがこれらを調整する必要はない
+- 旧設定: `claude_worker_quota_guard`、`claude_worker_quota_margin_percent`、`claude_usage_limit_wait` と、対応する `codex_` の各キーは廃止した。
+  保存値・一時指定・環境変数を読み込まず、`atk config set` と `atk config temporary set` は終了コード2を返す
 
 ### アカウント別の設定と主な設定キー
 
@@ -243,20 +242,7 @@ atk config set --account current codex_auto_reset --clear
 
 ### Codexの起動速度
 
-Codexのfast mode（高速の処理）を使うかは設定で決めず、エージェントが期間配分の見直しで工程・モデルごとに決める。
-ふだんは上乗せの費用ほど速くならないため通常の速度を使い、費用に見合う納期の短縮がある場合だけ有料のfast modeを選ぶ。
-配分がその工程・モデルの速度を決めていない間は、次の初回判断を使う。
-
-- ChatGPT Business・Teamのサブスクリプション接続で、fast modeが通常と同じ料金になる提供期間（日本時間の2027年1月1日0時まで）の間はfast modeを使う。
-- 提供期間の終了後、対象外の契約・接続（API接続、他のプラン）、契約を確認できない場合は通常の速度を使う。
-
-`atk config show`では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
-期間配分が選んだfast modeは「高速（期間配分の判断）」と表示し、同額とは示さない。
-
-旧設定キー`codex_fast_mode`は廃止した。
-保存済みの値（`auto`・`true`・`false`のどれでも）と環境変数`AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE`は読み込み時に無視し、速度にも編集欄にも反映しない。
-`atk config set`・`get`・`temporary set`で指定すると、変更できないキーとして拒否する。
-共有設定やアカウント行に残った値は消さなくても動作に影響しない。
+[Codex利用ガイドの起動速度](codex-guide.md#委譲の起動速度)を参照する。
 
 ### 補足・設定共有と旧設定の移行
 

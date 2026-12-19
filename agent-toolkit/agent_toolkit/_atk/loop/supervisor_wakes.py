@@ -114,6 +114,12 @@ class Wakes(Inbox):
         if changed:
             self._save()
 
+    def _wake_receipt_expired(self, now: float) -> bool:
+        return any(
+            attempt["session"] == self.state.orchestrator and now - attempt["at"] >= SEND_FAILURE_LIMIT_SECONDS
+            for attempt in self.state.wake_attempts.values()
+        )
+
     def _reconcile_wakes(self, now: float) -> None:
         st = self.state
         for ident, attempt in list(st.wake_attempts.items()):

@@ -502,3 +502,61 @@ def test_initialization_failure_resolves_before_host_moves_call_to_background() 
     """
     failure_path = state.SESSION_INITIALIZATION_TIMEOUT * state.SESSION_INITIALIZATION_ATTEMPTS
     assert failure_path + server_manager.START_AVAILABILITY_TIMEOUT < state.HOST_BACKGROUND_THRESHOLD_SECONDS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("second", [True, False])
+@pytest.mark.parametrize("prior", [True, False])
+async def test_async_initialization_requires_evidence_for_every_attempt(tmp_path, monkeypatch, first, second, prior):
+    import uuid
+
+    from mcp.types import CallToolRequestParams
+
+    from agent_toolkit._agents_server import service_start_requests
+
+    failed = first and second and not prior
+    candidates = [("claude", "sonnet", "high")]
+    if prior:
+        candidates.insert(0, ("agy", "gemini-3.8-flash", "medium"))
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *a, **kw: candidates)
+    monkeypatch.setattr(state, "SESSION_INITIALIZATION_ATTEMPTS", 2)
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda process: True)
+    requests = service_start_requests.StartRequests(tmp_path, "process")
+    request_id = str(uuid.uuid4())
+    arguments = {"cwd": str(tmp_path), "mode": "explore", "prompt": "調査"}
+    submit = CallToolRequestParams(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
+    query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+    evidence = [first, second]
+    async with _manager_with_fake("claude") as (manager, backend):
+        if prior:
+            agy = FakeBackend(manager.sessions, "agy")
+            _install_backend(manager, "agy", agy)
+
+            async def lost_response(*args, **kwargs):
+                raise RuntimeError("応答喪失")
+
+            monkeypatch.setattr(agy, "start", lost_response)
+
+        async def timeout(*args, **kwargs):
+            error = session_errors.SessionInitializationTimeoutError("初期化待ち")
+            error.uncreated = evidence.pop(0)
+            raise error
+
+        async def start(_params):
+            return await manager.start("plan", "調査", str(tmp_path))
+
+        monkeypatch.setattr(backend, "start", timeout)
+        try:
+            await requests.call("owner", submit, start)
+            await asyncio.gather(*requests.tasks)
+            result = (await requests.call("owner", query, start)).structured_content
+            assert result == (await requests.call("owner", query, start)).structured_content
+            assert not evidence
+            assert result["request_status"] == ("failed" if failed else "unknown")
+            assert ("担当を作成していない" in result["next_action"]) == failed
+            assert ("新しい要求ID" in result["next_action"]) == failed
+            assert ("backend_initialization" in result["diagnostics"][0]) == failed
+            assert all(f"attempt={i}" in result["diagnostics"][0] for i in (1, 2))
+        finally:
+            await requests.close()
