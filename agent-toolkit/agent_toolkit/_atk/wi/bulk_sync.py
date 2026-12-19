@@ -4,9 +4,10 @@ import pathlib
 import typing
 from collections.abc import Callable
 
-from agent_toolkit._atk.wi import attachments
+from agent_toolkit._atk.wi import attachments, restore
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._common import wi_archive
 
 
 class CandidateKey(typing.NamedTuple):
@@ -67,15 +68,18 @@ def remove_candidates(
     note: str | None,
 ) -> list[str]:
     removed = [path for path, *_ in candidates]
+    items = wi_archive.records(private_notes, (path.name for path in removed))
+    restoration = restore.Restoration(private_notes, items)
     removed.extend(attachments.paths_for_removal(private_notes, removed))
     for path in removed:
-        path.unlink()
+        if path not in restoration.paths:
+            path.unlink()
     count = len(candidates)
     item_word = "entry" if count == 1 else "entries"
     note_suffix = f" (理由: {note})" if note else ""
     _wi_sync.commit_and_push(
         private_notes,
         f"chore: remove {count} {item_word}{note_suffix}",
-        [str(path.relative_to(private_notes)) for path in removed],
+        restoration.changes(removed),
     )
     return [path.name for path, _repo, _text, _state, _type in candidates]

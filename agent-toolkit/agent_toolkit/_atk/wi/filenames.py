@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.wi.formatters import parse_type
 
@@ -51,7 +52,7 @@ def validate_filenames_only(filenames: list[str], base_dir: pathlib.Path) -> Non
 
 
 def existing_entry_filenames(private_notes: pathlib.Path) -> set[str]:
-    return {path.name for path in iter_entry_paths(private_notes)}
+    return {path.name for path in iter_entry_paths(private_notes)} | set(wi_archive.records(private_notes))
 
 
 def is_case_sensitive(directory: pathlib.Path) -> bool:
@@ -139,11 +140,11 @@ def max_existing_seq(private_notes: pathlib.Path, timestamp_prefix: str) -> int:
     年月配置全体を走査対象にする。
     """
     max_seq = 0
-    for p in iter_entry_paths(private_notes):
-        if not p.name.startswith(f"{timestamp_prefix}-"):
+    for name in existing_entry_filenames(private_notes):
+        if not name.startswith(f"{timestamp_prefix}-"):
             continue
         try:
-            seq = int(p.stem.rsplit("-", 1)[-1])
+            seq = int(pathlib.Path(name).stem.rsplit("-", 1)[-1])
         except ValueError:
             continue
         max_seq = max(max_seq, seq)

@@ -234,3 +234,20 @@ async def test_shutdown_interrupts_before_decryption() -> None:
     start, body = sent
     assert start["status"] == 503
     assert body["more_body"] is False
+
+
+def test_archive_only_after_success_until_daily_pass_completes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    operations = wi_operations.Operations(tmp_path)
+    current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), state.ServeState(tmp_path))
+    outcomes = iter([None, False, True, True, True])
+    calls: list[pathlib.Path] = []
+
+    def archive(notes: pathlib.Path, _now: object) -> bool:
+        calls.append(notes)
+        return len(calls) == 2
+
+    monkeypatch.setattr(operations, "background_sync", lambda _begin: next(outcomes))
+    monkeypatch.setattr(runtime.archive_writer, "run", archive)
+    for count in (0, 0, 1, 2, 2):
+        current._periodic_sync(lambda: True)
+        assert calls == [tmp_path] * count

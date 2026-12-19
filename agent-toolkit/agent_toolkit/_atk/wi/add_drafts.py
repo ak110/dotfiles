@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import WI_COOLDOWN_RECHECK_KEY, WI_OWNER_KEY, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 
@@ -78,18 +79,26 @@ def _draft(position: int, data: dict[str, object], body: str, namespace: str | N
     return Draft(position, metadata, body, key if isinstance(key, str) else None, tuple(needs), references, digest)
 
 
+def _saved_metadata(private_notes: pathlib.Path) -> collections.abc.Iterator[tuple[str, dict[str, object]]]:
+    for path in layout.iter_entry_paths(private_notes):
+        parsed = frontmatter.parse_frontmatter(frontmatter.decode_entry_text(path.read_bytes()))
+        if parsed is not None:
+            yield path.name, parsed[0]
+    for name, record in wi_archive.records(private_notes).items():
+        yield name, record.metadata
+
+
 def _registered(private_notes: pathlib.Path, proposals: set[str], *, reject_duplicates: bool) -> dict[str, tuple[str, object]]:
     result: dict[str, tuple[str, object]] = {}
     if proposals:
-        for path in layout.iter_entry_paths(private_notes):
-            parsed = frontmatter.parse_frontmatter(frontmatter.decode_entry_text(path.read_bytes()))
-            if parsed is not None and isinstance(value := parsed[0].get(PROPOSAL_ID_KEY), str) and value in proposals:
+        for name, metadata in _saved_metadata(private_notes):
+            if isinstance(value := metadata.get(PROPOSAL_ID_KEY), str) and value in proposals:
                 if reject_duplicates and value in result:
                     raise WebInputError(
-                        Check.MISTAKE.explain(f"提案ID {value} が複数の保存済みWIにある: {result[value][0]}、{path.name}"),
+                        Check.MISTAKE.explain(f"提案ID {value} が複数の保存済みWIにある: {result[value][0]}、{name}"),
                         next_action="登録済みWIを確かめ、別のproposal_idを付ける",
                     )
-                result.setdefault(value, (path.name, parsed[0].get(FINGERPRINT)))
+                result.setdefault(value, (name, metadata.get(FINGERPRINT)))
     return result
 
 
@@ -112,12 +121,11 @@ def retry_fingerprint(namespace: str, data: dict[str, object], body: str) -> str
 
 def registered_retries(private_notes: pathlib.Path) -> dict[str, str]:
     result: dict[str, str] = {}
-    for path in layout.iter_entry_paths(private_notes):
-        parsed = frontmatter.parse_frontmatter(frontmatter.decode_entry_text(path.read_bytes()))
-        if parsed is not None and parsed[0].get("type") == WI_TYPE_AWI:
-            fingerprint = parsed[0].get(RETRY_FINGERPRINT)
+    for name, metadata in _saved_metadata(private_notes):
+        if metadata.get("type") == WI_TYPE_AWI:
+            fingerprint = metadata.get(RETRY_FINGERPRINT)
             if isinstance(fingerprint, str):
-                result.setdefault(fingerprint, path.name)
+                result.setdefault(fingerprint, name)
     return result
 
 

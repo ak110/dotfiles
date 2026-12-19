@@ -11,6 +11,7 @@ from typing import Any
 import ci_owner
 import pytest
 import yaml
+from agent_toolkit._atk.wi import merge_verification
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 from ci_result import main as check_ci_result
 
@@ -112,6 +113,20 @@ def _workflow_job_names() -> set[str]:
         else:
             names.add(name)
     return names
+
+
+def _result_job_names() -> dict[str, str]:
+    """結果をまとめるjobの、動いた時の表示名と、飛ばされた時にGitHubが返す評価前の表示名の対応。  pyfltr: allow-comment"""
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    names = [job["name"] for job_id, job in workflow["jobs"].items() if job_id.endswith("-result")]
+    return {name.rsplit("'", 2)[1]: name.removeprefix("${{ ").removesuffix(" }}") for name in names}
+
+
+def test_merge_verification_recognizes_the_jobs_that_only_summarize() -> None:
+    skipped = set(_result_job_names().values())
+    assert len(skipped) == 6
+    assert all(merge_verification._SKIPPED_RESULT_JOB.fullmatch(name) for name in skipped)
 
 
 def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
@@ -351,6 +366,7 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
         "conflicting-marker",
         "wrong-attempt",
         "unexecuted-marker",
+        "recovered-linux-job",
     ],
 )
 def test_develop_reuses_the_candidate_run_of_the_same_commit(
@@ -368,8 +384,15 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         "event": "push",
         "head_repository": {"full_name": "fork/dotfiles" if candidate == "other-repository" else project},
         "html_url": "https://example.org/actions/runs/31",
+        "run_started_at": "2026-12-20T01:00:00Z",
     }
     jobs = _complete_owner_jobs()
+    result_names = _result_job_names()
+    assert len(result_names) == 6
+    for job in jobs:
+        job["started_at"] = "2026-12-20T01:01:00Z"
+        if skipped := result_names.get(job["name"]):
+            job.update(name=skipped, conclusion="skipped")
     statusline = next(job for job in jobs if job["name"] == "statusline-version")
     statusline["conclusion"] = "failure" if candidate == "failed-statusline-job" else "skipped"
     linux = next(job for job in jobs if job["name"] == "test-linux (install)")
@@ -379,6 +402,8 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         jobs.remove(linux)
     elif candidate == "unexecuted-common-step":
         linux["steps"][0]["conclusion"] = "skipped"
+    elif candidate == "recovered-linux-job":
+        linux["started_at"] = "2026-12-20T00:30:00Z"
     elif candidate == "unexecuted-toolkit-step":
         next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/8)")["steps"][0]["conclusion"] = "skipped"
     lint = next(job for job in jobs if job["name"] == "python-lint-other (3.15)")

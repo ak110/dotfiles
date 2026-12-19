@@ -1,4 +1,6 @@
+import json
 import pathlib
+import re
 
 import ci_candidate
 import pytest
@@ -14,8 +16,12 @@ def _candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     run_git(repository, "remote", "add", "origin", str(origin))
     monkeypatch.chdir(repository)
     monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
-    monkeypatch.setattr(ci_candidate, "_succeeded", lambda _repository, _branch, _sha: None)
+    monkeypatch.setattr(ci_candidate, "_succeeded", lambda _repository, _prefix, _sha: None)
     return repository, origin, sha
+
+
+def _own_branch() -> str:
+    return ci_candidate._own_branch("ci-candidate/")
 
 
 def _branches(origin: pathlib.Path) -> str:
@@ -44,14 +50,117 @@ def test_success_pushes_candidate_waits_for_ci_and_removes_branch(
     calls = _fake_ci(monkeypatch, origin, [0])
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
-    assert "refs/heads/ci-candidate/" + sha[:12] in calls[0]
+    assert f"refs/heads/{_own_branch()}" in calls[0]
     assert _branches(origin) == ""
+
+
+def test_new_candidate_replaces_the_previous_one_of_the_same_worktree(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, origin, first = _candidate(tmp_path, monkeypatch)
+    seen: list[str] = []
+
+    def wait(argv: list[str]) -> int:
+        if argv[0] != "--write-baseline":
+            seen.append(_branches(origin))
+            return ci_candidate.wait_ci.EXIT_TIMEOUT if len(seen) == 1 else 0
+        return 0
+
+    monkeypatch.setattr(ci_candidate.wait_ci, "main", wait)
+    assert ci_candidate.main([first]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    # 修正で履歴を書き換えた候補も、前の候補の子孫でなくても置き換える。  pyfltr: allow-comment
+    (repository / "file").write_text("修正\n", encoding="utf-8")
+    run_git(repository, "commit", "--all", "--amend", "--message", "修正した候補")
+    second = run_git(repository, "rev-parse", "HEAD").stdout.strip()
+    assert ci_candidate.main([]) == 0
+    assert seen == [f"refs/heads/{_own_branch()} {sha}" for sha in (first, second)]
+    assert _branches(origin) == ""
+
+
+def test_waiter_of_a_replaced_candidate_is_told_to_rerun(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    (repository / "file").write_text("新しい候補\n", encoding="utf-8")
+    newer = commit_all(repository, "新しい候補")
+    run_git(repository, "checkout", "--quiet", sha)
+
+    def wait(argv: list[str]) -> int:
+        if argv[0] == "--write-baseline":
+            return 0
+        run_git(repository, "push", "--force", "origin", f"{newer}:refs/heads/{_own_branch()}")
+        print("次の操作: `--follow-cancelled`を付けて再実行する")
+        return ci_candidate.wait_ci.EXIT_CI_FAILED
+
+    monkeypatch.setattr(ci_candidate.wait_ci, "main", wait)
+    assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    assert _branches(origin) == f"refs/heads/{_own_branch()} {newer}"
+    output = capsys.readouterr().out
+    last = output.splitlines()[-1]
+    assert newer in last and "置き換わった" in last and "次の操作: 同じ引数で再実行し" in last
+    assert "成功しなかった" not in output
+
+
+@pytest.mark.parametrize(
+    "code", [0, ci_candidate.wait_ci.EXIT_CI_FAILED, ci_candidate.wait_ci.EXIT_TIMEOUT, ci_candidate.wait_ci.EXIT_GH_ERROR]
+)
+def test_same_commit_running_for_another_worktree_is_shared(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_TIMEOUT])
+    assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    branches = _branches(origin)
+    worktree = tmp_path / "other"
+    run_git(repository, "worktree", "add", "--detach", str(worktree), sha)
+    first = _own_branch()
+    monkeypatch.chdir(worktree)
+    assert _own_branch() != first
+    calls = _fake_ci(monkeypatch, origin, [code])
+    assert ci_candidate.main([sha]) == code
+    assert [call[0] for call in calls] == ["--baseline"]
+    assert _branches(origin) == branches
+
+
+def test_unregistered_run_of_another_worktree_is_replaced_by_an_own_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_TIMEOUT])
+    assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    branches = _branches(origin)
+    worktree = tmp_path / "other"
+    run_git(repository, "worktree", "add", "--detach", str(worktree), sha)
+    monkeypatch.chdir(worktree)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_NO_RUNS, 0])
+    assert ci_candidate.main([sha]) == 0
+    assert [call[0] for call in calls] == ["--baseline", "--write-baseline", "--baseline"]
+    assert f"refs/heads/{_own_branch()}" in calls[1]
+    assert _branches(origin) == branches
+
+
+def test_branch_name_does_not_expose_the_host_or_the_path(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _candidate(tmp_path, monkeypatch)
+    assert re.fullmatch(r"ci-candidate/[0-9a-f]{12}", _own_branch())
+
+
+@pytest.mark.parametrize(
+    ("branch", "conclusion", "reused"),
+    [("ci-candidate/other", "success", True), ("ci-candidate/other", "failure", False), ("fix/topic", "success", False)],
+)
+def test_only_successful_candidate_runs_are_reused(
+    monkeypatch: pytest.MonkeyPatch, branch: str, conclusion: str, *, reused: bool
+) -> None:
+    url = "https://example.org/runs/1"
+    runs = [{"status": "completed", "conclusion": conclusion, "url": url, "headBranch": branch}]
+    monkeypatch.setattr(ci_candidate, "_run", lambda *_argv: json.dumps(runs))
+    assert ci_candidate._succeeded("example/dotfiles", "ci-candidate/", "a" * 40) == (url if reused else None)
 
 
 @pytest.mark.parametrize("change", ["before", "after", "absent"])
 def test_cleanup_preserves_a_replaced_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
     repository, origin, sha = _candidate(tmp_path, monkeypatch)
-    ref = f"refs/heads/ci-candidate/{sha[:12]}"
+    ref = f"refs/heads/{_own_branch()}"
     _fake_ci(monkeypatch, origin, [0])
     read_head = ci_candidate._remote_head
     replacement: str | None = None
@@ -87,7 +196,7 @@ def test_failed_deletion_of_the_candidate_is_reported(tmp_path: pathlib.Path, mo
     run_git(origin, "config", "receive.denyDeletes", "true")
     _fake_ci(monkeypatch, origin, [0])
     assert ci_candidate.main([sha]) == 3
-    assert _branches(origin) == f"refs/heads/ci-candidate/{sha[:12]} {sha}"
+    assert _branches(origin) == f"refs/heads/{_own_branch()} {sha}"
 
 
 def test_timeout_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
@@ -96,10 +205,39 @@ def test_timeout_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
     _repository, origin, sha = _candidate(tmp_path, monkeypatch)
     calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_TIMEOUT, 0])
     assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_TIMEOUT
-    assert _branches(origin) == f"refs/heads/ci-candidate/{sha[:12]} {sha}"
+    assert _branches(origin) == f"refs/heads/{_own_branch()} {sha}"
     assert ci_candidate.main([sha]) == 0
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--baseline"]
     assert _branches(origin) == ""
+
+
+def test_failed_query_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_GH_ERROR, 0])
+    assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_GH_ERROR
+    assert _branches(origin) == f"refs/heads/{_own_branch()} {sha}"
+    output = capsys.readouterr().out
+    assert "照会できなかった" in output and "同じ引数で再実行すると、同じrunの待機を再開する" in output
+    assert "失敗を直したcommit" not in output
+    assert ci_candidate.main([sha]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--baseline"]
+    assert _branches(origin) == ""
+
+
+def test_unregistered_run_is_started_again_by_the_same_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [ci_candidate.wait_ci.EXIT_NO_RUNS, 0])
+    assert ci_candidate.main([sha]) == ci_candidate.wait_ci.EXIT_NO_RUNS
+    assert _branches(origin) == ""
+    output = capsys.readouterr().out
+    assert "登録されなかった" in output and "同じ引数で再実行し" in output
+    assert "失敗を直したcommit" not in output
+    assert ci_candidate.main([sha]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline", "--write-baseline", "--baseline"]
 
 
 def test_failure_removes_branch_so_a_rerun_starts_a_new_run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,7 +277,7 @@ def test_early_failure_points_to_existing_run_only_for_candidate(tmp_path, monke
 def test_commit_that_already_passed_ci_is_not_run_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _repository, origin, sha = _candidate(tmp_path, monkeypatch)
     calls = _fake_ci(monkeypatch, origin, [])
-    monkeypatch.setattr(ci_candidate, "_succeeded", lambda _repository, _branch, _sha: "https://example.org/runs/1")
+    monkeypatch.setattr(ci_candidate, "_succeeded", lambda _repository, _prefix, _sha: "https://example.org/runs/1")
     assert ci_candidate.main([sha]) == 0
     assert calls == []
     assert _branches(origin) == ""

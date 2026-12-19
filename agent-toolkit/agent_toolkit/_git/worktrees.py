@@ -1,5 +1,6 @@
 import dataclasses
 import itertools
+import os
 import pathlib
 import stat
 import subprocess
@@ -9,6 +10,7 @@ from agent_toolkit._git import command as git_command
 
 _SYMBOLIC_REF_PREFIX = "ref: "
 _BRANCH_PREFIX = "refs/heads/"
+_REFTABLE_HEAD_PLACEHOLDER = "refs/heads/.invalid"
 
 
 class WorktreeListError(ValueError):
@@ -55,6 +57,17 @@ def _git(repo: pathlib.Path, args: list[str], timeout: float | None) -> str:
     return result.stdout
 
 
+def _git_bytes(repo: pathlib.Path, args: list[str], timeout: float | None) -> bytes:
+    try:
+        result = git_command.run(args, repo, capture_output=True, text=False, check=False, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise WorktreeListError(f"git {args[0]} could not run: {error}") from error
+    if result.returncode:
+        stderr = result.stderr.decode("utf-8", errors="replace").strip()
+        raise WorktreeListError(f"git {args[0]} exited {result.returncode}: {stderr}")
+    return result.stdout
+
+
 def _read_text(path: pathlib.Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8", errors="surrogateescape")
@@ -95,13 +108,60 @@ def _entry(path: pathlib.Path, gitdir: pathlib.Path, *, bare: bool, locked: bool
     return Worktree(path=path, branch=branch, head_ref=head_ref, detached=detached, bare=bare, locked=locked, prunable=prunable)
 
 
+def _resolve_reftable_heads(entries: list[Worktree], repo: pathlib.Path, timeout: float | None) -> list[Worktree]:
+    unresolved_paths = [entry.path.resolve() for entry in entries if entry.head_ref == _REFTABLE_HEAD_PLACEHOLDER]
+    if not unresolved_paths:
+        return entries
+    unresolved = set(unresolved_paths)
+    if len(unresolved) != len(unresolved_paths):
+        raise WorktreeListError("Duplicate registered reftable worktree location")
+
+    storage = _git(repo, ["config", "--local", "--default", "files", "extensions.refStorage"], timeout).strip()
+    if storage != "reftable":
+        raise WorktreeListError("Unexpected reftable HEAD placeholder")
+    listing = _git_bytes(repo, ["worktree", "list", "--porcelain", "-z"], timeout)
+    heads: dict[pathlib.Path, tuple[str | None, bool]] = {}
+    for record in listing.rstrip(b"\0").split(b"\0\0"):
+        location, *fields = record.split(b"\0")
+        prefix, separator, filename = location.partition(b" ")
+        if prefix != b"worktree" or not separator or not pathlib.Path(os.fsdecode(filename)).is_absolute():
+            raise WorktreeListError("Invalid Git worktree location")
+        path = pathlib.Path(os.fsdecode(filename)).resolve()
+        if path not in unresolved:
+            continue
+        refs = [os.fsdecode(field.removeprefix(b"branch ")) for field in fields if field.startswith(b"branch ")]
+        detached = fields.count(b"detached")
+        if (
+            path in heads
+            or len(refs) + detached != 1
+            or (refs and (not refs[0].startswith(_BRANCH_PREFIX) or refs[0] == _REFTABLE_HEAD_PLACEHOLDER))
+        ):
+            raise WorktreeListError(f"Invalid Git worktree HEAD: {path}")
+        heads[path] = (refs[0] if refs else None, bool(detached))
+    if heads.keys() != unresolved:
+        raise WorktreeListError("Git worktree listing did not identify all registered reftable HEADs")
+
+    result = []
+    for entry in entries:
+        if entry.head_ref == _REFTABLE_HEAD_PLACEHOLDER:
+            ref, detached = heads[entry.path.resolve()]
+            branch = ref.removeprefix(_BRANCH_PREFIX) if ref else None
+            entry = dataclasses.replace(entry, branch=branch, head_ref=ref, detached=detached)
+        result.append(entry)
+    return result
+
+
 def list_worktrees(repo: pathlib.Path, *, timeout: float | None = None, strict_locations: bool = False) -> list[Worktree]:
-    common_value = _git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], timeout).rstrip("\n")
+    common_value = os.fsdecode(
+        _git_bytes(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], timeout).removesuffix(b"\n")
+    )
     common = pathlib.Path(common_value)
     bare = _git(repo, ["config", "--bool", "--default", "false", "core.bare"], timeout).strip() == "true"
     main_path = main_worktree_path(common_value)
     if not bare:
-        configured = _git(repo, ["config", "--local", "--default", "", "core.worktree"], timeout).removesuffix("\n")
+        configured = os.fsdecode(
+            _git_bytes(repo, ["config", "--local", "--default", "", "core.worktree"], timeout).removesuffix(b"\n")
+        )
         if configured:
             main_path = (common / configured).resolve()
     entries = [_entry(main_path, common, bare=bare, locked=False, prunable=False)]
@@ -120,12 +180,13 @@ def list_worktrees(repo: pathlib.Path, *, timeout: float | None = None, strict_l
         raise WorktreeListError(f"worktree登録を読めない: {registry}: {error}") from error
     for gitdir in identifiers:
         try:
-            if strict_locations:
-                location = (gitdir / "gitdir").read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
-            else:
-                location = (_read_text(gitdir / "gitdir") or "").rstrip()
+            pointer = (gitdir / "gitdir").read_bytes()
+            terminator = b"\r\n" if pointer.endswith((b"/.git\r\n", b"\\.git\r\n", b"/.\r\n")) else b"\n"
+            location = os.fsdecode(pointer.removesuffix(terminator))
         except OSError as error:
-            raise WorktreeListError(f"worktreeの場所を読めない: {gitdir}: {error}") from error
+            if strict_locations:
+                raise WorktreeListError(f"worktreeの場所を読めない: {gitdir}: {error}") from error
+            location = ""
         if not location:
             if strict_locations:
                 raise WorktreeListError(f"worktreeの場所が空: {gitdir}")
@@ -136,4 +197,4 @@ def list_worktrees(repo: pathlib.Path, *, timeout: float | None = None, strict_l
 
         prunable = not locked and not pathlib.Path(location).exists()
         entries.append(_entry(pathlib.Path(_strip_git_suffix(location)), gitdir, bare=False, locked=locked, prunable=prunable))
-    return entries
+    return _resolve_reftable_heads(entries, repo, timeout)

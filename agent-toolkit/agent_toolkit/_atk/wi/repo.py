@@ -12,7 +12,7 @@ from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
-lazy from agent_toolkit._atk.wi import attachments, lease
+lazy from agent_toolkit._atk.wi import attachments, lease, restore
 lazy from agent_toolkit._atk.wi import entries as _wi_entries
 lazy from agent_toolkit._atk.wi import filenames as _wi_filenames
 lazy from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -335,7 +335,10 @@ def edit_entry(
     `finalized_content`を渡した場合は、変換後の確定本文を`content`キーへ格納する。
     呼び出し元が保存本文との一致判定へ用いる。
     """
-    with storage.mutation(private_notes, push_pending=True) as mutation:
+    with (
+        storage.mutation(private_notes, push_pending=True) as mutation,
+        restore.restored(private_notes, [filename]) as restoration,
+    ):
         path = _entry_in_directory(private_notes, directory, filename)
         if not path.is_file():
             raise FileNotFoundError(filename)
@@ -368,7 +371,7 @@ def edit_entry(
         if path.parent.name not in WI_STATES:
             entry_state_of(path, content)
         _frontmatter.write_entry_text(path, content)
-        mutation.commit(commit_message, [str(path.relative_to(private_notes))])
+        mutation.commit(commit_message, restoration.changes([path]))
     return True
 
 

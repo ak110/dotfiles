@@ -21,6 +21,7 @@ from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.serve.remote import read_failure_payload, read_failure_status
 from agent_toolkit._atk.wi import web_input as wi_web_input
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.session_record_paths import codex_record_roots
 
@@ -71,6 +72,10 @@ def register_error_handlers(app: quart.Quart) -> None:
     @app.errorhandler(_wi_operations.WebApiInputError)
     async def web_api_input_error(error: _wi_operations.WebApiInputError) -> tuple[quart.Response, int]:
         return quart.jsonify(error=str(error)), 400
+
+    @app.errorhandler(ActionableError)
+    async def actionable_error(error: ActionableError) -> tuple[quart.Response, int]:
+        return quart.jsonify(error=error.reason, next_action=error.next_action), 500
 
     @app.errorhandler(FileNotFoundError)
     async def not_found(error: FileNotFoundError) -> tuple[quart.Response, int]:

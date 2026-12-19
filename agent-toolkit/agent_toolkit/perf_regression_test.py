@@ -221,3 +221,27 @@ def test_scale_judges_ignore_environment_dependent_import_opens() -> None:
     assert not work_probe.judge_against_base({10: {"open_import": 600}}, {10: {"open_import": 1900}}).ok
     assert work_probe.judge_against_base({10: {"list_import": 76}}, {10: {"list_import": 200}}).ok
     assert not work_probe.judge_against_base({10: {"list_import": 76}}, {10: {"list_import": 300}}).ok
+
+
+def test_archived_dependency_needs_no_history(tmp_path: pathlib.Path) -> None:
+    from agent_toolkit._atk.serve.entry_index import EntryIndex
+    from agent_toolkit._atk.wi import add_drafts, entries, readiness
+    from agent_toolkit._atk.wi.constants import WI_STATES
+    from agent_toolkit._common.wi_archive import Record, encode, ledger_path
+
+    name = "20260101-000000-001.md"
+    repo = "github.com/example/repo"
+    metadata = {"state": "adopted", "type": "awi", "target_repo": repo, "proposal_id": "old"}
+    record = Record(f"2026/01/{name}", "a" * 40, "b" * 40, metadata, False, None, "履歴")
+    ledger = ledger_path(tmp_path, "202601")
+    ledger.parent.mkdir()
+    ledger.write_bytes(encode({name: record}))
+    active = tmp_path / "2026/02/20260201-000000-001.md"
+    active.parent.mkdir(parents=True)
+    active.write_text(
+        f"---\nstate: inbox\ntype: awi\ntarget_repo: {repo}\ndepends_on: [{name}]\n---\n# 依頼\n", encoding="utf-8"
+    )
+    snapshot = tuple(entries.iter_entries(tmp_path, WI_STATES, None, indexed=True, archive_states=("inbox",)))
+    assert readiness.calculate_readiness(tmp_path, None, snapshot=snapshot).ready == (active.name,)
+    assert [entry.path for entry in EntryIndex(tmp_path).scan(WI_STATES)[0]] == [active]
+    assert add_drafts.registered_filename(tmp_path, "old") == name

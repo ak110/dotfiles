@@ -8,14 +8,15 @@ from pathlib import Path
 import pytest
 
 from _test_helpers import (
-    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
-)
-from _test_helpers import (
+    _RESULT_RUNS,
     expanded_workflow_steps,
     workflow_jobs,
     workflow_mapping,
     workflow_step_source,
     workflow_steps,
+)
+from _test_helpers import (
+    _workflow_fixture as _workflow_data_fixture,  # noqa: F401  # pytestがfixtureとして収集する。
 )
 
 
@@ -144,7 +145,7 @@ def test_windows_codex_installer_requires_pinned_executable(
 def test_windows_required_check_waits_for_tests_codex_and_install(workflow_data: dict[str, object]) -> None:
     result = workflow_mapping(workflow_jobs(workflow_data)["test-windows-result"])
     assert result["needs"] == ["common-ci-owner", "test-windows-tests", "test-windows-codex", "test-windows-install"]
-    assert result["if"] == "${{ !cancelled() }}"
+    assert result["if"] == f"${{{{ !cancelled() && {_RESULT_RUNS} }}}}"
     step = workflow_steps(result)[-1]
     assert workflow_mapping(step["env"])["NEEDS"] == "${{ toJSON(needs) }}"
     assert step["run"] == "python3 scripts/ci_result.py"

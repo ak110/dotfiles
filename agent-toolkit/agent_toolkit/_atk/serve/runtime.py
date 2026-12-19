@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import datetime
 import json
 import logging
 import threading
@@ -17,7 +18,7 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk.wi import archive_writer, background_sync
 from agent_toolkit._common.async_operations import finish_task
 
 logger = logging.getLogger(__name__)
@@ -292,6 +293,18 @@ class ServeRuntime:
         self.background_task: asyncio.Task[None] | None = None
         self.remote_stop_task: asyncio.Task[None] | None = None
         self.sync_requested = asyncio.Event()
+        self._archive_day: datetime.date | None = None
+
+    def _periodic_sync(self, begin: typing.Callable[[], bool]) -> bool | None:
+        result = self.operations.background_sync(begin)
+        today = datetime.datetime.now(datetime.UTC)
+        if result and not self.state.stop_requested.is_set() and today.date() != self._archive_day:
+            try:
+                if archive_writer.run(self.operations.private_notes, today):
+                    self._archive_day = today.date()
+            except Exception as error:  # noqa: BLE001  # 退避の失敗は同期の成否と分ける
+                _log_worker_failure("完了WIの退避", error)
+        return result
 
     async def warm_index(self) -> None:
         """一覧の索引を先に読み込む。失敗しても最初の一覧要求が同じ走査をやり直すため、警告だけを残す。"""
@@ -356,7 +369,7 @@ class ServeRuntime:
             lock_token = _git_sync.LOCK_OBSERVER.set(timing)
             try:
                 with _git_sync.LOCK_OPERATION.set("serve-periodic-sync"), background_sync.PERIODIC_STOP.set(stop):
-                    pulled = await self.workers.run_periodic(self.operations.background_sync, stop)
+                    pulled = await self.workers.run_periodic(self._periodic_sync, stop)
                 _timings.record_event(
                     self.timing_log,
                     "background-sync",

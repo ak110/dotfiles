@@ -291,6 +291,8 @@ def test_common_ci_release_boundary(
         ("docs/development/note.md", "push", "master", "normal", (True, True)),
         ("docs/development/note.md", "push", "release/2026-12-05-08", "normal", (True, True)),
         ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "normal", (True, True)),
+        ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "branch-history", (True, True)),
+        ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "diverged", (True, True)),
         ("docs/development/note.md", "pull_request", "feature", "pr-base", (False, False)),
         ("docs/development/note.md", "pull_request", "feature", "missing-pr-base", (True, True)),
         ("docs/development/note.md", "push", "feature", "branch-history", (True, False)),
@@ -386,9 +388,9 @@ def test_ci_scope_runs_real_workflow_selection(
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     assert set(values) == {"rust", "browser", "pytest_impact", "pytest_record", "scope_reason", "compare_base"}
     # 強制pushで直前のOIDが無くても、比較元はorigin/developとのmerge-baseへ戻る。  pyfltr: allow-comment
-    expected_base = (
-        environment["PR_BASE_SHA"] if event == "pull_request" else before if mode in {"branch-history", "diverged"} else base
-    )
+    # 統合候補は、使い回す一時ブランチの前の候補でなく、developのpushと同じ分岐点で比べる。  pyfltr: allow-comment
+    uses_before = mode in {"branch-history", "diverged"} and not branch.startswith("ci-candidate/")
+    expected_base = environment["PR_BASE_SHA"] if event == "pull_request" else before if uses_before else base
     assert values["compare_base"] == expected_base
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected

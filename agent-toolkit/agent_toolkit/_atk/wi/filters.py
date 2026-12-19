@@ -91,14 +91,17 @@ def closed_matches(
     since: datetime.datetime | None,
     until: datetime.datetime | None,
 ) -> bool:
+    timestamp = closed_timestamp(text, state, entry_type)
+    return timestamp is not None and (since is None or timestamp >= since) and (until is None or timestamp < until)
+
+
+def closed_timestamp(text: str, state: str, entry_type: str | None) -> datetime.datetime | None:
     if state not in (WI_STATE_ADOPTED, WI_STATE_REJECTED) or (parsed := parse_frontmatter(text)) is None:
-        return False
+        return None
     metadata, body = parsed
     if state == WI_STATE_ADOPTED and entry_type == WI_TYPE_AWI and "adopted_at" in metadata:
-        timestamp = _closed_timestamp(metadata["adopted_at"])
-    else:
-        timestamp = _result_timestamp(body, state)
-    return timestamp is not None and (since is None or timestamp >= since) and (until is None or timestamp < until)
+        return _closed_timestamp(metadata["adopted_at"])
+    return _result_timestamp(body, state)
 
 
 def _result_timestamp(body: str, state: str) -> datetime.datetime | None:
