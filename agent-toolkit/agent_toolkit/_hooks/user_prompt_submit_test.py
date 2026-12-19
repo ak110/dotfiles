@@ -227,15 +227,23 @@ class TestSlashCommandDetection:
         [
             ("/atk-mode process-wi", True),
             ("/agent-toolkit:atk-mode process-wi all-repos", True),
+            (f"/{skill_modes.PROCESS_WI}", True),
+            ("/atk-mode process-loop", True),
+            ("/agent-toolkit:process-loop", True),
+            ("/agent-toolkit:process-loop all-repos 急ぎから", True),
+            ("$atk-mode process-loop", True),
+            ("$agent-toolkit:process-loop", True),
+            (f"${skill_modes.PROCESS_WI}", True),
             ("/atk-mode process-wi-extra", False),
-            ("/process-wi", False),
-            (f"/{skill_modes.PROCESS_WI}", False),
+            ("/atk-mode process-loop-extra", False),
+            ("/atk-mode implement process-loopを直して", False),
         ],
     )
-    def test_entry_command_names_process_wi(self, tmp_path: pathlib.Path, prompt: str, autonomous: bool):
-        sid = "entry-process-wi"
+    def test_user_naming_autonomous_work_starts_it(self, tmp_path: pathlib.Path, prompt: str, autonomous: bool):
+        sid = "entry-autonomous"
+        host_fields = {"model": "gpt-5"} if prompt.startswith("$") else {}
         result = _run(
-            {"session_id": sid, "prompt": prompt},
+            {"session_id": sid, "prompt": prompt, **host_fields},
             state_dir=tmp_path,
         )
         assert result.returncode == 0
