@@ -20,8 +20,8 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import cli, intake_status, orchestrator_identity, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._common import delegated_session, service_load
 from agent_toolkit._common import private_notes as _private_notes
-from agent_toolkit._common import service_load
 from agent_toolkit._testing.message_box_support import clone
 
 
@@ -156,7 +156,7 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
     for name in (
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_OWNER_SESSION",
-        *cli.delegated_session.CURRENT_CONVERSATION_ENVS,
+        *delegated_session.CURRENT_CONVERSATION_ENVS,
     ):
         monkeypatch.delenv(name, raising=False)
     return agents

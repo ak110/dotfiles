@@ -1,10 +1,12 @@
 import logging
 import os
 import pathlib
+import shutil
 import sys
 
 import pytest
 from agent_toolkit._testing.git_repository import init_repository, run_git
+from agent_toolkit._testing.prek_tool import require_project_prek
 
 from pytools._internal import setup_commit_hook
 
@@ -23,7 +25,15 @@ def _repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     return repo
 
 
-def test_installs_missing_hooks_despite_session_hooks_path(repo: pathlib.Path) -> None:
+def test_installs_missing_hooks_despite_session_hooks_path(
+    repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prek = require_project_prek()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    shutil.copy2(prek, bin_dir / prek.name)
+    monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
+
     outcome = setup_commit_hook.run(repo)
 
     assert outcome.changed and not outcome.notices

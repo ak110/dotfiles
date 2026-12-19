@@ -17,6 +17,7 @@ from agent_toolkit._atk import (
     lane_activity,
     lane_publication,
     lane_records,
+    place,
 )
 from agent_toolkit._atk.loop import snapshot as loop_snapshot
 from agent_toolkit._atk.wi import lease as wi_lease
@@ -369,3 +370,19 @@ def test_manual_integration_report_force_passes_check_lane_publication(
         )
     )
     assert checked["wis"] == [{"name": _WI_A, "settlement": "adopted"}]
+
+
+def test_another_user_on_the_same_host_is_a_foreign_place(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """同じホスト名でも別のOSユーザーの所有は、手元の会話でなく別の場所の所有として数える。  pyfltr: allow-comment"""
+    here = place.current()
+    now = datetime.datetime.now(datetime.UTC)
+    owners = {
+        name: wi_lease.Owner(name, here.host, wi_lease.Kind.DELEGATE, "other", None, now, user, here.system)
+        for name, user in ((_WI_A, here.user), (_WI_B, "another-user"))
+    }
+    monkeypatch.setattr(wi_lease, "current_leases", lambda _notes, _names: owners)
+    monkeypatch.setattr(lane_records.private_notes, "default_private_notes", lambda: tmp_path)
+    (local,) = lane_records.foreign_leases_for_wis([_WI_A, _WI_B], frozenset({"caller"}))
+    assert local.startswith(_WI_A)
+    everyone = lane_records.foreign_leases_for_wis([_WI_A, _WI_B], frozenset({"caller"}), local_only=False)
+    assert len(everyone) == 2 and f"another-user@{here.host}" in everyone[1]

@@ -1,5 +1,5 @@
 ---
-verified-digest: c95e2ad294bd01530535cabd1fc46ac4cd9f22b64d87986f25885498b1e6ec9a
+verified-digest: f581f812f35290884ed49c3e33a98f3f2ad8ecb6839a68af8ee732f3fe576bb6
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -171,7 +171,8 @@ Gitリポジトリと送り先は試験の一時領域に限った。
 `agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py`は、`message_box.post`・`message_box.claim`の順序を本書の網羅検査と同じ枠組み（`scheduled_git`、`_Run`）で列挙する。
 2つの関数は、`atk wi process-loop tell`の伝言をprivate-notesの共有の受付で届ける。
 送り手Tと2つのスーパーバイザーS1・S2は別々の複製を使い、各主体は1回ずつ操作する（Tは伝言か取り消しを1件書いてpush、S1・S2は受付を1回取得して印をpush）。
-後続の取得は他の主体が動かない状態でS1・S2の順に2回ずつ行い、スーパーバイザーの取り込みと同じ規則（push済みと確かめた履歴で自分の配達の印が最初）で届けた伝言を数える。
+後続の取得は他の主体が動かない状態でS1・S2の順に2回ずつ行う。
+各スーパーバイザーは別の場所とし、製品の取り込み（`Inbox._claim_messages`）で項目にした伝言と、契約に残る指示（`kept`）を数える。
 3回以上の取得、3つ以上のスーパーバイザー、印のpushの通信失敗、スーパーバイザーの状態保存の前の停止は列挙しない（停止は`supervisor_delivery_test.py`の単体試験で確かめる）。
 
 ```bash
@@ -181,17 +182,18 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | 性質 | 破れたときの害 |
 | --- | --- |
 | 伝言を失わない（後続の取得の後にremoteにある） | `/intervene`の依頼がどのオーケストレーターにも届かない |
-| 最初の印はすべての複製で同じ | ホストごとに配達者の判定が分かれ、二重配達か未配達になる |
-| 取り下げの印が最初でない伝言は1つのスーパーバイザーからだけ届く | 同じ依頼が2つのオーケストレーターへ届くか、どこにも届かない |
-| 取り下げの印が最初の伝言はどこからも届かない | 取り消した依頼が担当へ伝わる |
+| 印の順序はすべての複製で同じ | ホストごとに配達者の判定が分かれ、二重配達か未配達になる |
+| 1回限りの伝言は1つのスーパーバイザーからだけ届き、宛先があればその場所に限る | 同じ依頼が2つのオーケストレーターへ届くか、どこにも届かない |
+| 1回限りの伝言の取り消しの知らせは、伝言を受け取ったスーパーバイザーへ1回だけ届く。届く前に取り下げた伝言には出さない | 依頼を進めている場所へ取り消しが伝わらない |
+| 続けて守る指示は、取り消しと置き換えの後の有効な指示だけが、全部の場所の契約に残る。同じ伝言は同じ場所へ2回届かない | 指示が片方の場所にしか効かないか、取り消した指示に従い続ける |
 
 2026年12月8日（Linux、Git 2.47.3、負荷平均約20の共有ホスト）に、`tell-two-supervisors`（伝言1件、9通り、10秒）と`release-two-supervisors`（先に置いた未配達の伝言の取り消し、98通り、196秒）を実行し、どちらも違反はなかった。
-`first_marks`の`git log`から`--reverse`を外し、最後に現れた印を有効とする変異では、`tell-two-supervisors`の9通りのうち2通りで同じ伝言が2回届いた（worktreeには適用せず、戻した後に元の結果へ戻ることを確かめた）。
+`first_marks`（現在の`read_marks`）の`git log`から`--reverse`を外し、最後に現れた印を有効とする変異では、`tell-two-supervisors`の9通りのうち2通りで同じ伝言が2回届いた（worktreeには適用せず、戻した後に元の結果へ戻ることを確かめた）。
 この網羅検査は`post`と`claim`を列挙し、送り手の照会（`--status`）は列挙しない。
 待つ照会（`tell --status <ID> --wait <秒数>`）では、`message_box.observe`が1回の照会で受付を取得して印を読む（未送信のcommitのpushと旧形式の移行をしない）。
-CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印あり・上限まで未配達・取り下げ・確認不能）に分ける。
+CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印あり・上限まで未配達・取り下げ・取り消し済み・確認不能）に分ける。
 上限まで未配達は、最後に終えた照会で確認できる履歴に印が無かったという意味で、上限の時刻まで印が無いことは確かめない（上限で打ち切った照会と上限後に終えた照会は数えない）。
-使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で次の2つがそろった時だけで、4つの結果に含めない。
+使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で次の2つがそろった時だけで、5つの結果に含めない。
 1つは手元の履歴を確かめられたこと（`message_box.observe`の`confirmed`。remoteがあれば手元がupstreamと一致し、remoteが無ければ手元が唯一の履歴）、もう1つはその照会が作業ツリーから読んだ受付に伝言が無いことである。
 履歴の上の不在そのものは検査しない（未commitの削除などは区別しない）。
 同じIDでも、同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は確認不能とする。
@@ -201,6 +203,20 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
 同じ日に、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも、同期の網羅検査の7項目と伝言の2シナリオを再実行し、どれも違反は無かった。
 7項目は`test_every_interleaving_keeps_sync_contract`の6シナリオと`test_separate_clones_publish_every_update_by_operation_end`である。
 網羅検査は配達側の回帰の確認であり、待つ照会の契約は上の直接試験で確かめる。
+2026年12月19日（Linux）に、続けて守る指示を全部の場所へ届け、宛先を加える変更（WI 20261219-111647-001）で、性質を上の表へ分けて次の6シナリオを実行し、どれも違反は無かった。
+
+| シナリオ | 順序 | 所要時間 |
+| --- | ---: | ---: |
+| `tell-two-supervisors` | 9 | 8秒 |
+| `release-two-supervisors` | 98 | 106秒 |
+| `addressed-two-supervisors`（S2だけを宛先にした伝言） | 7 | 5秒 |
+| `keep-two-supervisors`（続けて守る指示） | 9 | 8秒 |
+| `release-kept-two-supervisors`（先に置いた続けて守る指示の取り消し） | 108 | 124秒 |
+| `replace-kept-two-supervisors`（同じく置き換え） | 108 | 124秒 |
+
+同日、`--status`の表示に使う照会（`_read`）へ、全部の場所へ届く伝言かの区別と配達の結果（`Outcome`）を足した後と、取り消しの知らせの結果を対象の印から決めるように変えた後にも、それぞれ6シナリオを実行し、順序の数は同じで違反は無かった。
+
+旧版の印と混在する順序、後から動かし始める場所は列挙せず、`message_box_test.py`の直接試験で確かめる。
 
 ## pushの送り直しの有界検査
 
@@ -214,17 +230,22 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
 検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
 
-通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲で反例を早く出す`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で1シナリオだけを実行する（各約7秒、2026年12月13日、Linux）。
+通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲で反例を早く出す`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で1シナリオだけを実行する。
+所要は各約7秒で、`follower-by-own-mark`だけは約83秒である（2026年12月19日、Linux）。
 
 `rebase-prefers-local`と`unlocked-periodic-tracking`は変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
-`last-mark-wins`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
+`last-mark-wins`・`kept-to-one-place`・`follower-by-own-mark`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
 
 - `rebase-prefers-local`: `git_sync._rebase_onto_upstream`を、rebaseのコマンドへ`-Xtheirs`を加えるGitの実行関数を元の関数へ渡す版へ差し替える。
   期待する失敗は、`conflict`の10通り目で本書「性質と害」の性質2（内容の衝突で止まる）が破れることである。
 - `unlocked-periodic-tracking`: 定期同期の受信時に排他の外で追跡refを読み直す。
   `periodic-external`で性質「共有cloneの操作はロックの内側」が破れる。
-- `last-mark-wins`: `message_box.git_command`を、印の`git log`から`--reverse`を除く版へ差し替え、`message_box.first_marks`が最後に現れた印を有効とするようにする。
-  期待する失敗は、`tell-two-supervisors`の9通りのうち2通りで、本書「tellの共有の受付」の性質「取り下げの印が最初でない伝言は1つのスーパーバイザーからだけ届く」が破れる（同じ伝言が2回届く）ことである。
+- `last-mark-wins`: `message_box.git_command`を、印の`git log`から`--reverse`を除く版へ差し替え、`message_box.read_marks`が印を逆の順に並べ、最後に現れた印を有効とするようにする。
+  期待する失敗は、`tell-two-supervisors`の9通りのうち2通りで、本書「tellの共有の受付」の性質「1回限りの伝言は1つのスーパーバイザーからだけ届く」が破れる（同じ伝言が2回届く）ことである。
+- `kept-to-one-place`: `message_box.View.broadcast`を常に偽にし、続けて守る指示も最初の印の1か所だけへ届ける。
+  期待する失敗は、`keep-two-supervisors`で片方の場所の契約に指示が残らないことである。
+- `follower-by-own-mark`: `message_box.View.settled`が、取り消しの対象を受け取った場所を見ずに、取り消し自身の最初の印で届ける場所を決める。
+  期待する失敗は、`release-two-supervisors`で、伝言を受け取った場所と取り消しの知らせが届く場所が食い違うことである。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。

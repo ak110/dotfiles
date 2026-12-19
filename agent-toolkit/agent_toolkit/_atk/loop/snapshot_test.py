@@ -74,8 +74,9 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert "load1 12.50 / 6コア" in text
 
 
-def test_snapshot_cli_shows_latest_capacity_handoff(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("kind", ["context_handoff", "external_wait", "other"])
+def test_snapshot_cli_distinguishes_the_latest_blocker(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     now = 1_796_640_000
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
@@ -85,7 +86,7 @@ def test_snapshot_cli_shows_latest_capacity_handoff(
         "phase": "blocked",
         "head": "a" * 40,
         "summary": "次の担当へ引き継ぐ",
-        "blocker": {"kind": "context_handoff", "detail": "表示しない詳細"},
+        "blocker": {"kind": kind, "detail": "表示しない詳細"},
     }
     (reports / f"lane-01-{(now - 10) * 1_000_000_000}-blocked.json").write_text(json.dumps(handoff), encoding="utf-8")
     future = {**handoff, "blocker": {"kind": "other", "detail": "未来の報告"}}
@@ -101,13 +102,14 @@ def test_snapshot_cli_shows_latest_capacity_handoff(
     data = json.loads(capsys.readouterr().out)
     lane = data["lanes"][0]
     assert lane["latest_report_phase"] == "blocked"
-    assert lane["timeline"]["stages"][-1]["blocker_kind"] == "context_handoff"
+    assert lane["timeline"]["stages"][-1].get("blocker_kind") == (None if kind == "other" else kind)
 
     with pytest.raises(SystemExit) as text_exit:
         atk_cli.main(["wi", "process-loop", "snapshot"])
     assert text_exit.value.code == 0
     output = capsys.readouterr().out
-    assert "blocked (context_handoff)" in output
+    for displayed in ("context_handoff", "external_wait"):
+        assert (f"blocked ({displayed})" in output) is (kind == displayed)
     assert "表示しない詳細" not in output
 
 

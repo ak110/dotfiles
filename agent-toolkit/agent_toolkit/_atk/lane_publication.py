@@ -193,6 +193,13 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def _branch_name(value: str) -> str:
+    name = value.removeprefix("refs/heads/")
+    if not name:
+        raise argparse.ArgumentTypeError("ブランチ名を指定してください")
+    return name
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """`check`が読む引数を加える。  pyfltr: allow-comment"""
     parser.add_argument(
@@ -203,10 +210,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="公開先branchの作業ツリー。サブモジュールでは作業ツリーとGitディレクトリのどちらも指定できる。",
     )
     parser.add_argument("--repository", required=True, help="認可を確認した公開先リポジトリの正規化済み識別子")
-    parser.add_argument("--branch", required=True, help="今回の公開先branch")
+    parser.add_argument("--branch", required=True, type=_branch_name, help="統合先の短縮名またはrefs/heads/から始まる完全名")
     parser.add_argument(
         "--destination",
-        help="統合先（--branch）と異なる同じリポジトリのbranchへ送る時の送信先branch。"
+        type=_branch_name,
+        help="同じリポジトリで統合先と異なる送信先の短縮名またはrefs/heads/から始まる完全名。"
         "省くと--branchへ送る。指定時は--destination-headか--destination-absentで送信直前に観測した状態を渡す",
     )
     observed = parser.add_mutually_exclusive_group()

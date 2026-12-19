@@ -15,7 +15,7 @@ description: >
   不具合修正も1件と数える。
   品質（完了不備・ユーザー発見の不具合・不要な確認）は`agent-toolkit:review-session-batch/references/process-loop-quality.md`、採用の構成は`efficiency`の指標3で見て、件数と合算しない。
   `agent-toolkit:process-wi/SKILL.md`「進行の観測」の目標は使わない。
-- 「キューの再判定」の各turnで`atk wi process-loop status`の実績・積み残し・判定を出力する。
+- 「キューの再判定」の各turnで`atk wi process-loop status --local`の実績・積み残し・判定を出力する。
   目標は仕事をためる基準ではない。
   達成時も未割当や進まない工程が残れば「選定」で配分を見直す。
 - `status`が未達か、レーンに遅れ（統合やdevelopの停滞、`atk status`の「見込み超過」など）があれば、同じturnで処置まで行う。

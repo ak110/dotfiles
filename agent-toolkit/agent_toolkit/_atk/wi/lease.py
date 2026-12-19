@@ -5,7 +5,7 @@
 時刻では戻さない。止まっていただけの作業を別の担当が重ねて始めないためである。
 長く処理中の項目と判定できない項目は、`atk status`の要対応でユーザーへ示す（`progress_status`）。
 
-所有者の種類と判定（判定は所有者のホストでだけ行い、別のホストの項目は`other_host`とする）:
+所有者の種類と判定（判定は所有者の場所でだけ行い、別の場所の項目は`other_host`とする。場所は`_atk/place.py`が定める）:
 
 - `delegate`: agents_serverの委譲先（レーンを含む）。登録から消えたら戻す。ただし保持期限の失効で解放された
   委譲先の起動元が交代で停止したオーケストレーターで、その起動元が稼働中のスーパーバイザーなら継続とする。
@@ -29,12 +29,12 @@ import datetime
 import enum
 import os
 import pathlib
-import platform
 import subprocess
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_OWNER_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
@@ -89,12 +89,21 @@ class Owner:
     session: str | None
     process: ProcessIdentity | None
     acquired: datetime.datetime
+    user: str | None = None
+    system: str | None = None
+    """着手した場所のOSユーザーとOSの種類。旧版の記録には無い。  pyfltr: allow-comment"""
+
+    @property
+    def place(self) -> _place.Place:
+        return _place.Place(self.host, self.user, self.system)
 
     def to_frontmatter(self) -> dict[str, object]:
         # frontmatterの読取は値をすべて文字列で返すため、書く時点で文字列にそろえる。  # pyfltr: allow-comment
         return {
             "id": self.id,
             "host": self.host,
+            **({"user": self.user} if self.user is not None else {}),
+            **({"system": self.system} if self.system is not None else {}),
             "kind": str(self.kind),
             **({"session": self.session} if self.session is not None else {}),
             **({"process": {key: str(value) for key, value in self.process.payload().items()}} if self.process else {}),
@@ -120,6 +129,7 @@ class Owner:
             session if isinstance(session, str) and session else None,
             _process(value.get("process")),
             acquired,
+            *(item if isinstance(item := value.get(key), str) and item else None for key in ("user", "system")),
         )
 
 
@@ -134,6 +144,10 @@ class Lease:
     process_loop: bool
     acquired: datetime.datetime
     expires: datetime.datetime
+
+    @property
+    def place(self) -> _place.Place:
+        return _place.Place(self.host)
 
     def to_frontmatter(self) -> dict[str, str]:
         return {
@@ -209,7 +223,13 @@ def lease_id(text: str) -> str | None:
 
 
 def host_name() -> str:
-    return platform.node() or "unknown"
+    return _place.current().host
+
+
+def _own(kind: Kind, session: str | None, process: ProcessIdentity | None, acquired: datetime.datetime) -> Owner:
+    """この場所で着手した所有。  pyfltr: allow-comment"""
+    here = _place.current()
+    return Owner(uuid.uuid4().hex, here.host, kind, session, process, acquired, here.user, here.system)
 
 
 def _supervisor_id() -> str | None:
@@ -252,7 +272,7 @@ def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None, co
     else:
         kind = Kind.CONVERSATION
         process = observed.conversation_process(session)
-    return Owner(uuid.uuid4().hex, host_name(), kind, session, process, stamp)
+    return _own(kind, session, process, stamp)
 
 
 def holder_sessions(environ: Mapping[str, str]) -> tuple[str, ...]:
@@ -349,7 +369,7 @@ def _not_held(reason: str) -> WebInputError:
 
 def _describe(holder: Holder) -> str:
     kind = holder.kind if isinstance(holder, Owner) else "旧版の着手"
-    return f"{format_display_time(holder.acquired)}、ホスト{holder.host}、{kind}、会話{holder.session or '不明'}"
+    return f"{format_display_time(holder.acquired)}、場所{holder.place}、{kind}、会話{holder.session or '不明'}"
 
 
 def owns(holder: Holder, environ: Mapping[str, str], private_notes: pathlib.Path, name: str) -> bool:
@@ -357,7 +377,7 @@ def owns(holder: Holder, environ: Mapping[str, str], private_notes: pathlib.Path
     sessions = holder_sessions(environ)
     if (
         holder.session is not None
-        and holder.host == host_name()
+        and holder.place.same(_place.current())
         and holder.session == delegated_session.current_conversation_session_id(environ)
     ):
         return True
@@ -409,6 +429,12 @@ class Observer:
     process: ProcessIdentity | None = None
     delegator: Callable[[str], bool | None] = lambda session: None
     """委譲先の会話を`send_message`で続けられる委譲元が、このホストで続いているか。不明ならNone。  pyfltr: allow-comment"""
+    user: str | None = None
+    system: str | None = None
+
+    @property
+    def place(self) -> _place.Place:
+        return _place.Place(self.host, self.user, self.system)
 
 
 _STOPPED = "stopped"
@@ -507,14 +533,17 @@ def observer(environ: Mapping[str, str] | None = None) -> Observer:
     if own and is_agent_environment(environment) and not delegated_session.is_delegated(environment):
         host = session_activity.host_process()
         process = host.identity if host is not None else None
+    here = _place.current()
     return Observer(
-        host_name(),
+        here.host,
         frozenset({own} if own else ()),
         _registry_state,
         supervisor=_supervisor_state,
         alive=_process_alive,
         process=process,
         delegator=_delegator_continues,
+        user=here.user,
+        system=here.system,
     )
 
 
@@ -569,7 +598,7 @@ def _owner_status(owner: Owner, observer: Observer) -> Verdict:
 
 
 def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) -> Verdict:
-    local = lease.host == observer.host
+    local = lease.place.same(observer.place)
     tracked = local and lease.delegated and lease.session is not None
     state = observer.resolve(lease.session) if tracked and lease.session is not None else None
     if state in _ENDED_DELEGATE:
@@ -599,7 +628,7 @@ def judge(holder: Holder, *, now: datetime.datetime, observer: Observer) -> Verd
     """所有を持つ1件のprocessingの項目を保つか、書き直すか、戻すかと、一覧に出す判定を決める。  pyfltr: allow-comment"""
     if isinstance(holder, Lease):
         return _legacy_status(holder, now=now, observer=observer)
-    if holder.host != observer.host:
+    if not holder.place.same(observer.place):
         return Verdict(Action.KEEP, Status.OTHER_HOST)
     return _owner_status(holder, observer)
 
@@ -739,7 +768,7 @@ def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -
     holder = change.holder
     parts = [f"{format_display_time(now)}: {change.verdict.reason}ため、processingからinboxへ戻した。"]
     parts.append(f"着手: {_describe(holder)}。")
-    if holder.session is not None and holder.host == host_name():
+    if holder.session is not None and holder.place.same(_place.current()):
         area = managed_temp.find_session_temp(holder.session)
         if area is not None:
             parts.append(f"再開記録の候補: {area}。")
@@ -882,11 +911,9 @@ def transfer_deferred_owners(
     stamp = now.astimezone(datetime.UTC).replace(microsecond=0)
     supervisor = context.supervisor_id() if context is not None else _supervisor_id()
     if supervisor is not None and _reaches_supervisor(environment, supervisor):
-        new_owner: Owner | None = Owner(uuid.uuid4().hex, host_name(), Kind.PROCESS_LOOP, supervisor, None, stamp)
+        new_owner: Owner | None = _own(Kind.PROCESS_LOOP, supervisor, None, stamp)
     elif (parent := delegated_session.owner_session_id(environment)) is not None:
-        new_owner = Owner(
-            uuid.uuid4().hex, host_name(), Kind.CONVERSATION, parent, observed.conversation_process(parent), stamp
-        )
+        new_owner = _own(Kind.CONVERSATION, parent, observed.conversation_process(parent), stamp)
     else:
         acquired = acquire(now, environment, observed)
         new_owner = acquired if acquired.session is not None else None
@@ -906,7 +933,7 @@ def transfer_deferred_owners(
             current = holder_of(data)
             if not isinstance(current, Owner) or current.kind is not Kind.DELEGATE:
                 continue
-            if current.kind is new_owner.kind and current.session == new_owner.session and current.host == new_owner.host:
+            if current.kind is new_owner.kind and current.session == new_owner.session and current.place.same(new_owner.place):
                 continue
             data.pop(LEGACY_KEY, None)
             data[KEY] = new_owner.to_frontmatter()

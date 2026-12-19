@@ -206,6 +206,7 @@ class TestListSingle:
         assert described == {
             "kind": "conversation",
             "host": "elsewhere",
+            "place": "elsewhere",
             "status": "other_host",
             "session": "s-1",
             "acquired": acquired.astimezone().isoformat(timespec="seconds"),

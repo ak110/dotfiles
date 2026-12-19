@@ -20,7 +20,7 @@ export function ownerText(owner) {
   if (!owner) return '';
   const hours = Math.floor(owner.elapsed_seconds / 3600);
   const elapsed = hours >= 24 ? `${Math.floor(hours / 24)}d${hours % 24}h` : hours ? `${hours}h` : `${Math.floor(owner.elapsed_seconds / 60)}m`;
-  return `${owner.kind}@${owner.host} owner_status=${owner.status} elapsed=${elapsed}`;
+  return `${owner.kind}@${owner.place} owner_status=${owner.status} elapsed=${elapsed}`;
 }
 // owner・旧形式のleaseは判定と経過を添えた要約を別に表示するため、生の値を重ねない。 pyfltr: allow-comment
 export const FRONTMATTER_EXCLUDED_KEYS = new Set(['type', 'origin_session', 'origin_locator', 'owner', 'lease']);
