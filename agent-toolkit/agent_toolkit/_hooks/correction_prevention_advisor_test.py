@@ -162,6 +162,55 @@ def test_line_in_delivered_report_is_accepted(tmp_path: pathlib.Path) -> None:
     assert not _warns(path, "以上です。")
 
 
+@pytest.mark.parametrize(
+    "notification",
+    [
+        {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "task-notification"}},
+        {"type": "user", "isMeta": True, "message": {"content": "<task-notification>完了</task-notification>"}},
+        {
+            "type": "user",
+            "origin": {"kind": "task-notification"},
+            "message": {"content": "<task-notification>完了</task-notification>"},
+        },
+    ],
+)
+def test_prevention_report_before_notification(tmp_path: pathlib.Path, notification: dict) -> None:
+    path = tmp_path / "transcript.jsonl"
+    report = _assistant_text("再発防止: 自動検出: 書き漏れをStopで警告する")
+    report["message"]["stop_reason"] = "end_turn"
+    hook = {"type": "attachment", "attachment": {"type": "hook_success"}}
+    _write(
+        path,
+        extra=[
+            report,
+            hook,
+            {"type": "system", "subtype": "stop_hook_summary"},
+            notification,
+            _assistant_text("続けます。"),
+            notification,
+        ],
+    )
+    assert not _warns(path, "完了しました。")
+    _write(path, extra=[report, *_edit_call("e2"), notification])
+    assert _warns(path, "変更しました。")
+
+
+def test_new_correction_after_report_needs_its_own_line(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "transcript.jsonl"
+    save = _edit_call("e2")
+    save[0]["message"]["content"][0].update(name="Bash", input={"command": "atk wi edit sample.md --body-file note.md"})
+    _write(
+        path,
+        extra=[
+            _assistant_text("再発防止: 自動検出: 書き漏れをStopで警告する"),
+            {"type": "user", "origin": {"kind": "human"}, "uuid": "h2", "message": {"content": "別の是正です。"}},
+            _assistant_text("分類: 是正"),
+            *save,
+        ],
+    )
+    assert _warns(path, "保存しました。")
+
+
 @pytest.mark.parametrize("classification", ["分類: 要望", "分類: 非是正", ""])
 def test_turn_without_correction_is_not_checked(tmp_path: pathlib.Path, classification: str) -> None:
     path = tmp_path / "transcript.jsonl"
