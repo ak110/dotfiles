@@ -121,8 +121,9 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     refs[_MAIN] = base
 
     # pyfltr: allow-comment 統合先と同じbranchの指定。
-    code, _, error = check(base, "--destination", "main", "--destination-absent")
-    assert code == 1 and "統合先と異なるbranch" in error
+    for name in ("main", _MAIN):
+        code, _, error = check(base, "--destination", name, "--destination-absent")
+        assert code == 1 and "統合先と異なるbranch" in error
 
     # pyfltr: allow-comment 照合中に送信先が作られる。
     answers = iter([None, base])
