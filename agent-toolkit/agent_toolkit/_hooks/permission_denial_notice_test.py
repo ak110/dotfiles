@@ -153,3 +153,26 @@ def test_permission_denied_records_raw_reason_in_pending_state(tmp_path: pathlib
     assert len(recorded) == 1
     assert recorded[0]["tool"] == "Bash"
     assert recorded[0]["reason"] == raw_reason
+
+
+@pytest.mark.parametrize(
+    ("identifier", "error", "cancelled"), [("denied", True, True), ("other", True, False), ("denied", False, False)]
+)
+def test_classifier_unavailable_requires_matching_cancellation_result(tmp_path, identifier, error, cancelled):
+    transcript = tmp_path / "transcript.jsonl"
+    _denial(tmp_path, tool_use_id="denied", reason="Classifier unavailable")
+    block = {
+        "type": "tool_result",
+        "tool_use_id": identifier,
+        "is_error": error,
+        "content": "The server-side auto mode classifier gave no verdict for REPL: "
+        "another call in this response was changed after auto mode reviewed it",
+    }
+    transcript.write_text(json.dumps({"type": "user", "message": {"content": [block]}}) + "\n", encoding="utf-8")
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {}, "transcript_path": str(transcript)}
+    warning = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]["additionalContext"]
+    assert "前の`REPL`" in warning
+    assert ("判定を取り消した" in warning) is cancelled
+    assert ("単独の応答で1回だけ" in warning) is cancelled
+    assert ("既に出し直した場合は追加の操作は不要" in warning) is cancelled
+    assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
