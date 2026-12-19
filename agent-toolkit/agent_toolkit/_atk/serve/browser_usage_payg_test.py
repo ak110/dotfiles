@@ -278,14 +278,14 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
     refresh = page.locator("#usage-refresh")
     healthy = True
     await refresh.click()
-    await expect(section).to_contain_text(re.compile(r"使用率\s*15%\s*USD\s+0\s*/\s*0"))
+    await expect(section).to_contain_text(re.compile(r"使用率\s*15%\s*USD\s+1未満\s*/\s*1未満"))
     await expect(section.get_by_text("次回リセット", exact=True)).to_have_count(2)
     await expect(section.locator('[data-payg-engine="gemini"] .payg-host-row')).to_contain_text("不明")
     healthy = False
     await refresh.click()
     await expect(message).to_contain_text("browser-testの従量課金の額を取得できません")
     await expect(section).not_to_contain_text("前回")
-    await expect(section).to_contain_text(re.compile(r"USD\s+0"))
+    await expect(section).to_contain_text("USD 1未満")
     assert calls == [False, True, False]
     healthy = True
     await refresh.click()

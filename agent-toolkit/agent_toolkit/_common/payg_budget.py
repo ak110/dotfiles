@@ -165,7 +165,8 @@ def _is_payg_record(info: session_registry.ResumeInfo, *, engine: str, codex_pay
     return bool(codex_payg_provider) and info.codex_model_provider == codex_payg_provider
 
 
-def _session_record_entries(path: pathlib.Path, *, strict: bool = False) -> list[dict[str, Any]]:
+def _read_record(path: pathlib.Path) -> tuple[list[dict[str, Any]], bool]:
+    complete = True
     entries: list[dict[str, Any]] = []
     try:
         with path.open(encoding="utf-8") as handle:
@@ -173,16 +174,20 @@ def _session_record_entries(path: pathlib.Path, *, strict: bool = False) -> list
                 try:
                     item = json.loads(line)
                 except json.JSONDecodeError:
-                    if strict:
-                        return []
+                    complete = False
                     continue
                 if isinstance(item, dict):
                     entries.append(item)
-                elif strict:
-                    return []
+                else:
+                    complete = False
     except OSError, UnicodeError:
-        return []
-    return entries
+        return [], False
+    return entries, complete
+
+
+def _session_record_entries(path: pathlib.Path, *, strict: bool) -> list[dict[str, Any]]:
+    entries, complete = _read_record(path)
+    return entries if complete or not strict else []
 
 
 def _payg_sessions(
@@ -197,12 +202,12 @@ def _payg_sessions(
     sessions = {}
     for path in directory.glob("*.json"):
         session_id = path.stem
-        if session_id not in recorded_ids:
-            continue
         try:
             previously_selected = path.stat().st_mtime >= start_ts
         except OSError:
             previously_selected = False
+        if not previously_selected and session_id not in recorded_ids:
+            continue
         try:
             resolution = session_registry.resolve(session_id, state_root=state_root)
         except OSError, ValueError:
@@ -283,6 +288,7 @@ class _RecordLedgers(NamedTuple):
     weekly: session_cost.ChargeLedger
     legacy: session_cost.ChargeLedger | None
     """週次の明細を分けられない記録（`weekly.unseparated`）だけが持つ、旧方式の推定の明細。  pyfltr: allow-comment"""
+    complete: bool
 
 
 def _record_ledgers(
@@ -311,11 +317,16 @@ def _record_ledgers(
             continue
 
     def derive(_key: str, path: pathlib.Path) -> _RecordLedgers | None:
-        if not (entries := _session_record_entries(path)):
+        entries, complete = _read_record(path)
+        if not entries:
             return None
         weekly = session_cost.weekly_record_ledger(session_cost.CostRecord(str(path), engine, entries), start, end)
         legacy = session_cost_records.legacy_payg_ledger(engine, path, entries) if weekly.unseparated else None
-        return _RecordLedgers(weekly, legacy)
+        current = [entry for entry in entries if _possibly_current(entry, start, end)]
+        valid = all(_valid_usage(engine, entry) for entry in current)
+        if engine == "gemini":
+            valid = _gemini_usage_models(current) is not None
+        return _RecordLedgers(weekly, legacy, complete and valid and not weekly.unseparated)
 
     values = derived_index.refreshed(
         index, derived_index.code_version(__name__), listed, derive, _encode_ledgers, _decode_ledgers
@@ -381,12 +392,16 @@ def _decode_ledger(fields: list[Any]) -> session_cost.ChargeLedger:
 
 
 def _encode_ledgers(ledgers: _RecordLedgers) -> list[Any]:
-    return [_encode_ledger(ledgers.weekly), None if ledgers.legacy is None else _encode_ledger(ledgers.legacy)]
+    return [
+        _encode_ledger(ledgers.weekly),
+        None if ledgers.legacy is None else _encode_ledger(ledgers.legacy),
+        ledgers.complete,
+    ]
 
 
 def _decode_ledgers(fields: list[Any]) -> _RecordLedgers:
-    weekly, legacy = fields
-    return _RecordLedgers(_decode_ledger(weekly), None if legacy is None else _decode_ledger(legacy))
+    weekly, legacy, complete = fields
+    return _RecordLedgers(_decode_ledger(weekly), None if legacy is None else _decode_ledger(legacy), complete)
 
 
 def _weekly_group_amount(weekly: list[session_cost.ChargeLedger], legacy: list[session_cost.ChargeLedger]) -> float:
@@ -474,17 +489,15 @@ def weekly_payg_spend_usd(
     locator = session_record_paths.RecordLocator(claude_home=claude_home, codex_home=codex_home, state_root=state_root)
     files = _PaygFiles()
     for session_id in session_ids:
-        for path in locations[session_id]:
+        for path in locations.get(session_id, ()):
             files.add(session_id, path)
     recorded = _record_ledgers(engine, files.paths, start, end, state_root)
     if measurement is not None:
         measurement.complete = (
-            bool(recorded)
+            session_ids.keys() == files.by_session.keys()
             and len(recorded) == len(files.paths)
-            and all(
-                not item.weekly.unseparated and (item.weekly.charges or item.weekly.snapshot is not None)
-                for item in recorded.values()
-            )
+            and all(item.complete for item in recorded.values())
+            and any(item.weekly.charges or item.weekly.snapshot is not None for item in recorded.values())
         )
     amounts: list[float] = []
     for sessions, keys in files.groups():
@@ -501,6 +514,14 @@ def weekly_payg_spend_usd(
             )
         )
     return math.fsum(amounts)
+
+
+def _possibly_current(entry: dict[str, Any], start: datetime.datetime, end: datetime.datetime) -> bool:
+    try:
+        moment = datetime.datetime.fromisoformat(entry.get("timestamp", ""))
+    except TypeError, ValueError:
+        return True
+    return moment.tzinfo is None or start <= moment < end
 
 
 def _valid_usage(engine: str, entry: dict[str, Any]) -> bool:

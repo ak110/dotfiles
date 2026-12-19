@@ -410,13 +410,13 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     for number, path in paths.items():
         write(path, response(f"first-{number}"), stamp)
     read: list[pathlib.Path] = []
-    original = payg_budget._session_record_entries
+    original = payg_budget._read_record
 
-    def counting(path: pathlib.Path) -> list[dict]:
+    def counting(path: pathlib.Path) -> tuple[list[dict], bool]:
         read.append(path)
         return original(path)
 
-    monkeypatch.setattr(payg_budget, "_session_record_entries", counting)
+    monkeypatch.setattr(payg_budget, "_read_record", counting)
 
     def total() -> float:
         return payg_budget.weekly_payg_spend_usd("claude", now=now, state_root=state)
@@ -519,27 +519,38 @@ def test_omission_needs_measurement(engine: str) -> None:
     }
 
 
-@pytest.mark.parametrize("model", ["claude-opus-5-5", "unknown", ""])
-def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, model: str) -> None:
+@pytest.mark.parametrize("case", ["zero", "unknown", "empty", "broken", "invalid", "missing", "past", "absent"])
+def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     state = tmp_path / "state"
     home = tmp_path / "claude"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    session_registry.publish(
-        "measured",
-        state=session_registry.PublicationState.PENDING_RUNNING,
-        engine="claude",
-        cwd=str(tmp_path),
-        state_root=state,
-        claude_connection="payg",
-    )
+    for name in ("measured", "peer") if case in ("past", "absent") else ("measured",):
+        session_registry.publish(
+            name,
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            cwd=str(tmp_path),
+            state_root=state,
+            claude_connection="payg",
+        )
     path = home / "projects" / "work" / "measured.jsonl"
     path.parent.mkdir(parents=True)
-    message = {"model": model, "usage": {"output_tokens": 0}}
-    entry = {"type": "assistant", "timestamp": datetime.datetime.now(datetime.UTC).isoformat(), "message": message}
-    path.write_text(json.dumps(entry if model else {}) + "\n", encoding="utf-8")
+    now = datetime.datetime.now(datetime.UTC)
+    message = {"model": "unknown" if case == "unknown" else "claude-opus-5-5", "usage": {"output_tokens": 0}}
+    entry = {"type": "assistant", "timestamp": now.isoformat(), "message": message}
+    text = json.dumps(entry if case != "empty" else {}) + "\n"
+    if case == "broken":
+        text += "{bad}\n"
+    if case in ("invalid", "missing"):
+        message["usage"] = {"output_tokens": "invalid"} if case == "invalid" else {}
+        text += json.dumps(entry) + "\n"
+    path.write_text(text, encoding="utf-8")
+    if case == "past":
+        entry["timestamp"] = (now - datetime.timedelta(days=10)).isoformat()
+        path.with_name("peer.jsonl").write_text(json.dumps(entry), encoding="utf-8")
     for _ in range(2):
         status = payg_budget.check_payg_budget("claude", "0", include_usage_when_disabled=True)
         assert status.used_usd == 0 and not status.allowed
-        assert status.usage_measured == (model == "claude-opus-5-5")
+        assert status.usage_measured == (case in ("zero", "past"))

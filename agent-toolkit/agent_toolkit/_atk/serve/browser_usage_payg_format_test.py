@@ -257,7 +257,12 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
         remote["circe"] = {"gemini": {**unused, "usage_state": "positive"}}
     if case == "unknown":
         remote["circe"] = {
-            "gemini": {**unused, "usage_state": "unknown", "reason": "agyの記録に、使用量か単価を読めない応答があります。"}
+            "gemini": {
+                **unused,
+                "usage_state": "unknown",
+                "budget_usd": 20,
+                "reason": "agyの記録に、使用量か単価を読めない応答があります。",
+            }
         }
     if case == "positive-budget":
         remote["circe"] = {"gemini": {**unused, "budget_usd": 2}}
@@ -286,9 +291,14 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
         await expect(rows).to_contain_text("agyの使用量を取得できません。")
     elif case == "old":
         await expect(rows).to_have_count(3)
+        await expect(rows).to_contain_text(["最終取得時 USD 0"] * 3)
     else:
         await expect(rows).to_have_count(1)
         await expect(rows).to_contain_text("circe")
+        if case == "tiny":
+            await expect(rows).to_contain_text("USD 1未満")
+        if case == "unknown":
+            await expect(rows).to_contain_text("不明 / USD 20")
         if case in ("legacy-peer", "unknown", "mixed"):
             await expect(rows).to_contain_text("不明")
             await expect(rows).not_to_contain_text("使用量か単価を読めない")

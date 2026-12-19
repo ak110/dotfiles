@@ -80,9 +80,12 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   const unknown = unknownSpend(budget);
   const limited = !unknown && budget.unlimited !== true && limit > 0;
   const ratio = limited ? budget.used_usd / limit : NaN;
-  const ceiling = Number.isFinite(limit) && limit > 0 ? Math.round(limit) : budget.unlimited === true ? "無制限" : "無効";
+  const ceiling = Number.isFinite(limit) && limit > 0 ?
+    (unknown ? "USD " : "") + (limit < 0.5 ? "1未満" : Math.round(limit)) : budget.unlimited === true ? "無制限" : "無効";
   row.append(rowHead(heading, limited ? `使用率 ${percent.format(ratio)}` : ""));
-  const spend = unknown ? "不明" : formatUsd(budget.used_usd, {whole: true});
+  const tiny = budget.used_usd < 0.5 && (budget.used_usd > 0 || budget.usage_state === "positive");
+  const oldZero = budget.used_usd === 0 && (timing.old || !recentlyObserved(timing.observed * 1000));
+  const spend = unknown ? "不明" : tiny ? "USD 1未満" : oldZero ? "最終取得時 USD 0" : formatUsd(budget.used_usd, {whole: true});
   reading.textContent = `${spend} / ${ceiling}`;
   row.append(reading);
   if (budget.reason) row.append(note(budget.reason));
@@ -95,7 +98,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   if (Number.isFinite(end)) values(row, [["次回リセット", resetTime(end, now)]]);
   appendForecast(row, id, prediction, limited);
   const yen = budget.used_usd * currentRate()?.jpy_per_usd;
-  if (!unknown && Number.isFinite(yen)) {
+  if (!unknown && !tiny && Number.isFinite(yen)) {
     reading.tabIndex = 0;
     reading.dataset.tooltip = `使用額の目安 約${currencies.jpy.format(yen)}`;
     reading.setAttribute("aria-description", reading.dataset.tooltip);
@@ -124,7 +127,8 @@ function sharedBudget(members) {
 function sharedTiming(members) {
   const end = members.map(member => member.end).find(Number.isFinite);
   const observed = Math.max(...members.map(member => member.observed).filter(Number.isFinite));
-  return {end, observed: Number.isFinite(observed) ? observed : undefined};
+  const old = members.some(member => !recentlyObserved(member.observed * 1000));
+  return {end, old, observed: Number.isFinite(observed) ? observed : undefined};
 }
 
 function weekEnd(budget) {
