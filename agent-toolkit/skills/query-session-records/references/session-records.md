@@ -10,6 +10,9 @@
 
 ## 本文の検索
 
+Codexの記録は`atk run-script session-review-evidence`の`--codex-thread-id`で照会する。
+ファイルを探す時は`sessions`の日付階層と`archived_sessions`の直下の両方を見る。
+
 ```text
 atk run-script session-review-evidence -- --transcript <記録の絶対パス> --grep '(?i)last-modified' --summary-only
 ```

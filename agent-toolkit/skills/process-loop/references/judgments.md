@@ -4,6 +4,7 @@
 
 ## 選定
 
+- 回答済みのUWI、取り込むだけのマージ用AWI、処理の妨げになる不具合、枠の消費を減らすWI、最古の着手できるWIの順に選ぶ。
 - 候補一覧は`atk wi process-loop candidates --pull`で取得し、通信失敗を候補0件と誤認しない。
   個別確認は`atk wi list --jsonl --state=processable --selection-candidates --target-repo=<絶対パス> --target-branch=auto --pull`を使う。
   語句検索は`atk wi grep --state=processable <語>`を使う。

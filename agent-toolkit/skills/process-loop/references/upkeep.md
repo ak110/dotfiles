@@ -15,7 +15,9 @@
 
 ## 画面への点検報告
 
-- `atk wi process-loop snapshot`と公開計画から公開見込み時期と待ち条件だけを簡潔にまとめる（WI一覧は自動表示されるため書かない）。
+- `atk wi process-loop snapshot`と公開計画から`## 次のリリース`、`## 前回の報告から使えるようになったもの`、`## 進行中の変更`の順に書き、該当がなければ「なし」と書く。
+  WIは`.md`までのファイル名と表題で呼び、回答待ちを含めてUWIは報告に並べ直さない。
+  ユーザーの結果や運用を変える独自の判断は、報告だけで済ませず報告用のUWIに保存する。
   まとめた本文は`atk wi process-loop judgment report --checked-at <点検時刻> --file <本文の絶対パス>`で記録する。
 - アラートの有無は`atk wi check-alerts --target-repo <作業ツリー>`で確認する。
 
