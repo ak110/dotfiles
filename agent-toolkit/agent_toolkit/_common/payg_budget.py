@@ -11,7 +11,8 @@ from collections.abc import Callable, Iterator, Mapping
 from time import monotonic
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import (
+from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._common import (
     derived_index,
     model_pricing,
     session_cost,
@@ -20,7 +21,6 @@ from agent_toolkit._common import (
     session_registry,
     state_paths,
 )
-from agent_toolkit._common.rejection import Check
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"

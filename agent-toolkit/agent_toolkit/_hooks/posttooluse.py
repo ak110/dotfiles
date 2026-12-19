@@ -55,7 +55,7 @@ from agent_toolkit._hooks.notice import (
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import secret_values
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import function_hook_requests, output_policy, sent_warnings
+lazy from agent_toolkit._common import env_values, function_hook_requests, output_policy, sent_warnings
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import update_state
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_segments
@@ -536,6 +536,8 @@ def _redacted_result(payload: dict) -> str | None:
     if payload.get("hook_event_name") != "PostToolUse" or not is_codex_payload(payload):
         return None
     response = payload.get("tool_response")
+    if not any(len(text) >= env_values.PROTECTED_MINIMUM_LENGTH for text in _response_texts(response)):
+        return None
     redacted = secret_values.redact_tree(response, secret_values.collect())
     if redacted == response:
         return None

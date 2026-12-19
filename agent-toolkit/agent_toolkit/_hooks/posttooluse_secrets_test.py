@@ -35,6 +35,12 @@ def test_codex_shell_result_is_replaced_and_marked_as_executed(exit_code):
     assert output["reason"] == f"{SECRET_VALUES_REDACTED}\nExit code: {exit_code}\nMYCORP_API_KEY={_MARKER}\n"
 
 
+def test_codex_checks_nested_values_at_the_minimum_length(monkeypatch):
+    monkeypatch.setenv("MYCORP_EDGE_KEY", "fx-12345")
+    output = _run("mcp__docs__search", {"content": [{"text": "fx-12345"}]})
+    assert secret_values.marker("MYCORP_EDGE_KEY") in output["reason"]
+
+
 def test_codex_mcp_result_keeps_its_structure():
     output = _run("mcp__docs__search", {"content": [{"type": "text", "text": f"key {_VALUE}"}], "isError": False})
     body = output["reason"].removeprefix(f"{SECRET_VALUES_REDACTED}\n")
