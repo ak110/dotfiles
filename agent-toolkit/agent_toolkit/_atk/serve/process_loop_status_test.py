@@ -111,7 +111,7 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     git("commit", "-m", "chore: add wi item")
     item.write_text(f"# WI\n\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n", encoding="utf-8")
     git("commit", "-am", "chore: append wi item")
-    item.write_text("# 採用\n", encoding="utf-8")
+    item.write_text("---\ntype: awi\nstate: adopted\n---\n# 採用\n", encoding="utf-8")
     git("commit", "-am", f"chore: process {name} (adopted)")
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
     assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at})  # noqa: SLF001

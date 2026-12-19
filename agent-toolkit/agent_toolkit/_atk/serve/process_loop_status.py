@@ -57,14 +57,14 @@ def _git_read(notes: pathlib.Path, args: list[str], *, request: bytes | None = N
     return result.stdout if not result.returncode else None
 
 
-def _observation_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, bool] | None:
+def _history_blobs(notes: pathlib.Path, oids: set[bytes], *, observations: bool) -> dict[bytes, bool] | None:
     if not oids:
         return {}
     raw = _git_read(notes, ["cat-file", "--batch"], request=b"\n".join(sorted(oids)) + b"\n")
     if raw is None or len(raw) > 4 * 1024 * 1024:
         return None
     stream = io.BytesIO(raw)
-    observed = {}
+    matched = {}
     for _ in oids:
         header = stream.readline().split()
         if len(header) != 3 or header[0] not in oids or header[1] != b"blob" or not header[2].isdigit():
@@ -73,11 +73,18 @@ def _observation_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, boo
         if stream.read(1) != b"\n":
             return None
         try:
-            lines = observation_record.latest_lines(blob.decode("utf-8")) or ()
+            text = blob.decode("utf-8")
         except UnicodeError:
             return None
-        observed[header[0]] = next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE
-    return observed if observed.keys() == oids else None
+        if observations:
+            lines = observation_record.latest_lines(text) or ()
+            matched[header[0]] = next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE
+        else:
+            parsed = wi_frontmatter.parse_frontmatter(text)
+            if parsed is None:
+                return None
+            matched[header[0]] = parsed[0].get("type") == "awi" and parsed[0].get("state") == "adopted"
+    return matched if matched.keys() == oids else None
 
 
 def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dict[str, int] | None:
@@ -98,7 +105,8 @@ def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dic
                 return None
             events.append((name, int(stamp), parts[2] if parts[4] == b"M" else None, parts[3]))
 
-    blobs = _observation_blobs(notes, {oid for _, _, before, after in events for oid in (before, after) if oid is not None})
+    oids = {oid for _, _, before, after in events for oid in (before, after) if oid is not None}
+    blobs = _history_blobs(notes, oids, observations=True)
     if blobs is None:
         return None
     result: dict[str, int] = {}
@@ -119,7 +127,7 @@ def _history(
     if observations:
         args += ["-G", OBSERVATION_ONLY_RESUME_LINE, "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
     else:
-        args += ["--format=%x1e%ct%x00%s", "--name-status", "-z"]
+        args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
     raw = _git_read(notes, [*args, "HEAD", "--"])
     if raw is None or len(raw) > 512 * 1024 or raw.count(b"\x1e") > 256:
         return None
@@ -128,6 +136,7 @@ def _history(
         return None if waiting is None else ({}, waiting)
     added: dict[str, int] = {}
     changed: dict[str, int] = {}
+    candidates: dict[str, bytes] = {}
     for block in raw.split(b"\x1e")[1:]:
         raw_stamp, _, rest = block.partition(b"\0")
         title, _, paths = rest.partition(b"\0")
@@ -141,10 +150,21 @@ def _history(
             path = pathlib.PurePosixPath(raw.decode("utf-8", errors="surrogateescape"))
             if not DATED_NAME.fullmatch(path.name):
                 continue
-            if change == b"A":
+            parts = change.split()
+            if len(parts) != 5 or parts[4] not in {b"A", b"M"}:
+                return None
+            if parts[4] == b"A":
                 added[path.name] = min(stamp, added.get(path.name, stamp))
-            if touched or (title.startswith(b"chore: process ") and title.endswith(b" (adopted)")):
+            if touched:
                 changed[path.name] = max(stamp, changed.get(path.name, stamp))
+            elif title.startswith(b"chore: process ") and title.endswith(b" (adopted)") and stamp > changed.get(path.name, -1):
+                changed[path.name] = stamp
+                candidates[path.name] = parts[3]
+    if candidates:
+        adopted = _history_blobs(notes, set(candidates.values()), observations=False)
+        if adopted is None:
+            return None
+        changed = {name: at for name, at in changed.items() if adopted[candidates[name]]}
     return added, changed
 
 
