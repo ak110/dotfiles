@@ -509,3 +509,59 @@ async def test_force_kill_finalizes_dead_executor_record_with_live_shared_server
         assert (await manager.send_message(_ORPHANED_SESSION_ID, "続行"))["delivery"] == "reply_started"
         assert backend.resume_calls == [_ORPHANED_SESSION_ID]
         assert owner.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", [False, True])
+async def test_stop_after_kill_of_exited_generation(tmp_path: pathlib.Path, terminal: bool) -> None:
+    ended = exited_process_identity()
+    prior = registry_forwarding.PublicationIdentity(ended, "old-server", None)
+    with registry_forwarding.bind(None, owner=prior):
+        session_registry.publish(
+            _ORPHANED_SESSION_ID,
+            state=(
+                session_registry.PublicationState.RESULT_COMPLETED
+                if terminal
+                else session_registry.PublicationState.PENDING_RUNNING
+            ),
+            engine="claude",
+            cwd=str(tmp_path),
+            turn_seq=2,
+            processes=(ended, ended),
+        )
+    identity = registry_forwarding.PublicationIdentity(session_registry.owner_process(), "new-server", None)
+    with registry_forwarding.bind(None, owner=identity):
+        async with server_manager.AgentsServerManager(None) as manager:
+            response = await manager.kill(_ORPHANED_SESSION_ID)
+            assert response["status"] == ("completed" if terminal else "interrupted")
+            assert await manager.stop(_ORPHANED_SESSION_ID) == {}
+    result = session_registry.resolve(_ORPHANED_SESSION_ID)
+    assert result.state is session_registry.Resolution.RELEASED
+    assert result.resume_info is not None and result.resume_info.status == response["status"]
+
+
+@pytest.mark.asyncio
+async def test_stop_idle_claude_after_owner_task_and_cli_exit(tmp_path: pathlib.Path) -> None:
+    from agent_toolkit._agents_server.claude import ClaudeServerManager
+
+    async with server_manager.AgentsServerManager(None) as manager:
+        backend = ClaudeServerManager(manager.sessions)
+        _install_backend(manager, "claude", backend)
+        session = state.SessionState(_ORPHANED_SESSION_ID, str(tmp_path), engine="claude", turn_seq=2, publish_registry=True)
+        manager.sessions[session.session_id] = session
+        session.status = "running"
+        session.executor_process = exited_process_identity()
+        session.touch()
+        await session.drain_registration()
+        session.updated_at = "2026-01-01T00:00:00+00:00"
+        session.live_child_session_ids.add("child")
+        with pytest.raises(ActionableError, match="session is running"):
+            await manager.stop(session.session_id)
+        session.live_child_session_ids.clear()
+        session.executor_process = session_registry.owner_process()
+        with pytest.raises(ActionableError, match="session is running"):
+            await manager.stop(session.session_id)
+        session.executor_process = exited_process_identity()
+        assert await manager.stop(session.session_id) == {}
+        assert session_registry.resolve(session.session_id).state is session_registry.Resolution.RELEASED
+        assert session.status == "interrupted"

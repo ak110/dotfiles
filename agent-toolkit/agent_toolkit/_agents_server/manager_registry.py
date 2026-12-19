@@ -55,14 +55,31 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             await self._status_writer.drain()
         previous = self.stopped_sessions.get(session_id)
         stopped_state = await self._resolve_stopped_session(session_id)
-        orphaned = None
+        resolution = None
         if not retain_result and previous is not None:
             # 現在の稼働状態を確認しても、再試行する破棄の対象は元の所有者・turnのままとする。
             stopped_state = previous
         if stopped_state is None:
             resolution = None if current is not None else await run_file_operation(session_registry.resolve, session_id)
-            if resolution is not None and resolution.inferred_terminal:
-                orphaned = resolution
+            if (
+                resolution is not None
+                and resolution.state is session_registry.Resolution.RUNNING
+                and not resolution.resume_pending
+                and not resolution.live_executors
+                and self.release_by_owner is not None
+                and await self.release_by_owner(session_id, resolution)
+            ):
+                released_record = await run_file_operation(session_registry.resolve, session_id)
+                if (
+                    released_record.state is not session_registry.Resolution.RELEASED
+                    or released_record.server_instance != resolution.server_instance
+                    or released_record.recorded_turn_seq != resolution.recorded_turn_seq
+                ):
+                    raise ActionableError(
+                        f"旧世代での解放後に登録が変わったため、結果を保持した: {session_id}",
+                        next_action="showで現在の所有者とturnを確かめ、未回収の結果をatk agents waitで受け取る",
+                    )
+                resolution = released_record
             stopped_state = await self._restore_registry_session(session_id, resolution=resolution)
         session = self.sessions.get(session_id)
         # 登録簿から停止状態を復元した後でも、移譲で受け取った本体の資源は未解放。  pyfltr: allow-comment
@@ -74,7 +91,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
                 bool(live)
                 and stopped_state.status in TERMINAL_STATUSES
                 and self.release_by_owner is not None
-                and await self.release_by_owner(session_id)
+                and await self.release_by_owner(session_id, None)
             )
             if live and not owner_released:
                 next_action = (
@@ -108,6 +125,10 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             self._expire_session(session_id)
             session = None
         if session is not None:
+            if self.abandoned_turn(session):
+                session.status = "interrupted"
+                session.record_turn_completed()
+                session.touch()
             if session.reply_start_pending or not session.terminal:
                 raise ActionableError(f"session is running: {session_id}", next_action=RUNNING_STOP_NEXT_ACTION)
             resume_state = SessionResumeState.from_session(session)
@@ -140,7 +161,13 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             resume_state = dataclasses.replace(
                 resume_state, result_root_session_id=source.root_session_id, result_owner_status_file=source.file_name
             )
-        expected = orphaned or registration
+        expected = resolution or registration
+        orphaned = (
+            isinstance(resume_state, RegistryResumeState)
+            and expected.state is session_registry.Resolution.TERMINAL
+            and (expected.inferred_terminal or expected.owner_process is not None and not _owned_by_this_server(expected))
+            and not owner_released
+        )
         expected_owner = (expected.server_instance, None if expected.recorded_turn_seq is None else resume_state.turn_seq)
         keep_result = (
             retain_result
@@ -170,7 +197,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
                 session_id,
                 reason="stopped",
                 expected_owner=expected_owner,
-                orphaned=orphaned is not None,
+                orphaned=orphaned,
             )
             if released and self._status_writer is not None:
                 if retain_result and not keep_result:
@@ -199,7 +226,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             self.stopped_sessions.pop(session_id, None)
             if self._status_writer is not None:
                 self._status_writer.schedule()
-            refusal = await run_file_operation(_stop_refusal, session_id, expected_owner, orphaned=orphaned is not None)
+            refusal = await run_file_operation(_stop_refusal, session_id, expected_owner, orphaned=orphaned)
             cause = f"原因={refusal or 'unknown'}: {_STOP_REFUSALS[refusal]}"
             raise ActionableError(
                 f"停止を拒否し、現在の記録と結果を保持した: {session_id}: {cause}",

@@ -406,8 +406,11 @@ def release(
     state_root: pathlib.Path | None = None,
     expected_owner: tuple[str | None, int | None] | None = None,
     orphaned: bool = False,
+    unheld_since: str | None = None,
 ) -> bool:
     arguments = locals()
+    if unheld_since is None:
+        arguments.pop("unheld_since")
     if not orphaned:
         arguments.pop("orphaned")
     forwarded, result = registry_forwarding.forward("release", arguments)
@@ -433,7 +436,16 @@ def release(
         }
         launcher = _recorded_launcher(path)
         resolution = resolve(session_id, state_root=state_root)
-        if orphaned:
+        if unheld_since is not None:
+            if (
+                prior_payload.get("updated_at") != unheld_since
+                or resolution.state is not Resolution.RUNNING
+                or resolution.live_executors
+                or resolution.owner_process != owner_process()
+            ):
+                return False
+            prior_payload = dict(prior_payload, status="interrupted", terminal=True)
+        if orphaned and resolution.inferred_terminal:
             prior_payload = dict(prior_payload, status="interrupted", terminal=True, interruption=OWNER_PROCESSES_EXITED)
         info = resolution.resume_info or resolution.handoff_info
         if info is not None and info.launch_info.prompt:
@@ -447,7 +459,7 @@ def release(
         if (identity := released_identity(prior_payload)) is not None:
             payload[RELEASED_IDENTITY_KEY] = identity
         turns = recorded_interrupted_turns(prior_payload)
-        if orphaned and resolution.recorded_turn_seq is not None:
+        if orphaned and resolution.inferred_terminal and resolution.recorded_turn_seq is not None:
             turns = with_interrupted_turn(
                 turns, InterruptedTurn(resolution.recorded_turn_seq, OWNER_PROCESSES_EXITED, instance, payload["updated_at"])
             )
@@ -489,7 +501,7 @@ def release_refusal(
     if orphaned:
         from agent_toolkit._common import status_reader
 
-        if expected_owner is None or not status_reader.owner_processes_exited(session_id, resolution, state_root):
+        if expected_owner is None or not status_reader.no_live_writer(session_id, resolution, state_root):
             return "owner_moved"
     return None
 

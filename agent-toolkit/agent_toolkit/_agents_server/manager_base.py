@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import (
     launch_models,
     record_paths,
     resource_snapshot,
+    result_projection,
     session_identity,
     shared_layout,
     shared_roots,
@@ -85,7 +86,7 @@ class ManagerBase:
         self._pending_resumes: dict[str, PendingResume] = {}
         self._service_paused: set[str] = set()
         self._outgoing_moves: set[str] = set()
-        self.release_by_owner: Callable[[str], Awaitable[bool]] | None = None
+        self.release_by_owner: Callable[[str, session_registry.SessionResolution | None], Awaitable[bool]] | None = None
         self._recovery_initialized = False
         self._recovery_targets: set[str] = set()
         self._recovery_attempts: dict[str, asyncio.Task[SessionState]] = {}
@@ -247,6 +248,38 @@ class ManagerBase:
             if callable(check) and check(session_id) is True:
                 return True
         return False
+
+    def abandoned_turn(self, session: SessionState) -> bool:
+        identifier = session.session_id
+        if (
+            session.engine != "claude"
+            or session.status != "running"
+            or session.hold is not None
+            or session.live_tasks
+            or session.live_child_session_ids
+            or session.pending_tool_uses
+            or session.registration_pending
+            or session.turn_start_ambiguous
+            or session.reply_start_pending
+            or session.turn_control_lock.locked()
+            or session.effort_resuming
+            or session.effort_resume_turn is not None
+            or identifier in self._service_paused
+            or identifier in self._outgoing_moves
+            or identifier in self._active_sends
+            or identifier in self._pending_resumes
+            or identifier in self._recovery_attempts
+            or identifier in self._auto_resume_in_flight
+            or self.has_held_replies(identifier)
+        ):
+            return False
+        backend = self._backends.get(session.engine)
+        tasks = getattr(backend, "_task_sessions", None)
+        if tasks is None or identifier in tasks.values() or identifier in getattr(backend, "_channels", {}):
+            return False
+        return (result_projection.elapsed_seconds(session.updated_at) or 0) >= 1 and (
+            session.executor_process is None or not session.executor_process.exists()
+        )
 
     def _backend(self, engine: str) -> backends.Backend:
         backend = self._backends.get(engine)

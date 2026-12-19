@@ -43,9 +43,11 @@ def _terminal_turn_status(
 
 
 OWNER_ELSEWHERE_NEXT_ACTION = (
-    "終了を観測できないまま待機を繰り返さない。owner_server_instanceがqueried_server_instanceと異なり所有プロセスが生存している場合は、"
-    "所有する世代の退出・移譲を待ち、それでも状態が変わらなければ所有プロセスを止める前に、"
-    "止める対象が自身のMCP接続先（queried_server_instance）ではないことを確かめる"
+    "待機を繰り返さず、agents_serverのlistのserver_generationsで所有元を確認する。"
+    "Linuxでは、owner_pidの起動時刻がowner_create_time（UNIX秒）と一致し、コマンドが旧版の管理サービス（--agents-service）で、"
+    "現行受付でも自身のMCP接続先（queried_server_instance）でもなく、ほかの会話を含めて実行中の作業・"
+    "再開待ち・移譲・子プロセスがないと確認できた場合だけ、`kill -TERM <owner_pid>`で終了を求める。"
+    "確認できなければ止めず、強制終了もしない。退出後にshowで終了と未回収の結果を確認する"
 )
 
 
@@ -55,6 +57,7 @@ def ownership_detail(resolution: session_registry.SessionResolution) -> str:
     return (
         f"owner_server_instance={resolution.server_instance}; "
         f"owner_pid={None if owner is None else owner.pid}; owner_alive={alive}; "
+        f"owner_create_time={None if owner is None else owner.create_time}; "
         f"queried_server_instance={session_registry.owner_server_instance()}"
     )
 

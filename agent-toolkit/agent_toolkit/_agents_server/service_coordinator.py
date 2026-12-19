@@ -356,7 +356,7 @@ class ServiceCoordinator(ServiceSessionControl):
     def holdings(self, *, working_only: bool = False) -> list[str]:
         """終了を妨げる保持の理由を返す。空なら終了できる。  pyfltr: allow-comment
 
-        `working_only`は終了要求（SIGTERM）の判定に使い、作業を持たない会話を保持に数えない。
+        `working_only`は世代交代後の退役と終了要求（SIGTERM）の判定に使い、作業を持たない会話を保持に数えない。
         """
         held = self._handover_holdings(working_only=working_only)
         if self._updates:
@@ -413,7 +413,26 @@ class ServiceCoordinator(ServiceSessionControl):
         )
 
     def can_retire(self) -> bool:
-        return self._superseded() and self.can_shutdown()
+        current = self._current()
+        if current["epoch"] <= self.target["epoch"]:
+            return False
+        if self._pending_restores or self._uncertain:
+            return False
+        if not self.managers.conversations:
+            return self.can_shutdown()
+        if self._runtime is None or self._runtime.broker._resources or not service_transport.process_alive(current["process"]):
+            return False
+        if any(item.manager.expired_sessions or item.manager.stopped_sessions for item in self.managers.conversations.values()):
+            return False
+        return not self.holdings(working_only=True) and not any(
+            session.live_child_session_ids
+            or session.terminal
+            and not session.result_delivered
+            or session.executor_process is not None
+            and session.executor_process.exists()
+            for conversation in self.managers.conversations.values()
+            for session in conversation.manager.sessions.values()
+        )
 
     def _conversation(self, identifier: str) -> tuple[str, Conversation] | None:
         return next(
