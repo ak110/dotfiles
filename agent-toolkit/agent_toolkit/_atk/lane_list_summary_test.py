@@ -240,6 +240,7 @@ def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
     def publication() -> tuple[bool, bool]:
         code, lanes, _err = _run_lane(capsys, "delete", "--list", "--summary")
         (row,) = [json.loads(line) for line in lanes.splitlines() if line.strip()]
+        assert row["delegate_sessions"] == ["summary-test-session"]
         assert row["delete_action"] == "retained" and _WI_1 in row["reason"]
 
         def reply(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
