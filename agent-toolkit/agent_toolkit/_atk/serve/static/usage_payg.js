@@ -147,7 +147,7 @@ function accountRows(engine, members) {
         budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000, end: weekEnd(budgets[engine]), observed: peer.fetched_at,
       };
       if (!member) byHost.set(peer.host, {host: peer.host, ...stored});
-      else if (!member.budget || (member.stale && member.at < stored.staleAt)) Object.assign(member, stored);
+      else if (!member.weekMismatch && (!member.budget || (member.stale && member.at < stored.staleAt))) Object.assign(member, stored);
     }
   }
   const accounts = new Set([...byHost.values()].map(accountOf).filter(Boolean));
@@ -168,7 +168,8 @@ function accountRows(engine, members) {
   for (const {account, members: group} of groups.values()) {
     if (group.every(({budget, stale}) => !stale && omittable(budget))) continue;
     if (group.length === 1) {
-      shown.push(hostRow(rowId(), [group[0].host], group[0].budget, "取得中", "", group[0]));
+      const message = group[0].weekMismatch ? "週の起点が異なります。" : "取得中";
+      shown.push(hostRow(rowId(), [group[0].host], group[0].budget, message, "", group[0]));
       continue;
     }
     for (const member of group) {
@@ -176,11 +177,13 @@ function accountRows(engine, members) {
       member.state = remoteState(member.host, engine);
     }
     const valued = group.filter(member => member.budget);
-    const waiting = group.filter(member => !member.budget && member.state !== "failed");
-    const failed = group.filter(member => !member.budget && member.state === "failed");
+    const different = group.filter(member => member.weekMismatch);
+    const waiting = group.filter(member => !member.weekMismatch && !member.budget && member.state !== "failed");
+    const failed = group.filter(member => !member.weekMismatch && !member.budget && member.state === "failed");
+    const missing = waiting.length ? "取得中" : failed.length ? "取得できません" : "週の起点が異なります。";
     const row = valued.length ?
       hostRow(rowId(), group.map(member => member.host), sharedBudget(valued), "", account, sharedTiming(valued)) :
-      hostRow(rowId(), group.map(member => member.host), undefined, waiting.length ? "取得中" : "取得できません", account);
+      hostRow(rowId(), group.map(member => member.host), undefined, missing, account);
     for (const member of valued) {
       if (member.budget.reason) row.append(note(hostLabel(member.host) + ": " + member.budget.reason));
     }
@@ -198,6 +201,7 @@ function accountRows(engine, members) {
     }
     if (valued.length && waiting.length) row.append(note(`${names(waiting)}の使用額は取得中のため、合計に含めていません。`));
     if (valued.length && failed.length) row.append(note(`${names(failed)}の使用額を取得できないため、合計に含めていません。`));
+    if (valued.length && different.length) row.append(note(`${names(different)}は週の起点が異なるため、合計に含めていません。`));
     shown.push(row);
   }
   return shown;
@@ -244,7 +248,7 @@ function renderRemoteStatus(entry, now = Date.now()) {
       text = !current && Object.keys(entry.values).length ? `${entry.host}の従量課金を取得中` : "";
     } else if (entry.failed.has(engine)) {
       text = `${entry.host}の従量課金の額を取得できません。${reason}${action}`;
-    } else if (entry.generation && !failed && !current) {
+    } else if (entry.generation && !failed && !current && !entry.values[engine]?.weekMismatch) {
       text = `${entry.host}の今週の値がありません。`;
     }
     status.textContent = text;
@@ -260,7 +264,8 @@ function acceptRemote(entry, data, products) {
     if (Number.isFinite(at) && Number.isFinite(weekStart) && Number.isFinite(budget.used_usd) &&
         (budget.unlimited === true || Number.isFinite(budget.budget_usd))) {
       const sameWeek = !data.week_start || data.week_start === budget.week_start;
-      entry.values[engine] = {budget, at, end: sameWeek ? weekStart + 7 * 86400_000 : 0};
+      const end = weekStart + 7 * DAY * 1000;
+      entry.values[engine] = {budget, at, end: sameWeek ? end : 0, weekMismatch: !sameWeek && end > Date.now()};
       entry.failed.delete(engine);
     } else {
       entry.failed.add(engine);
@@ -329,6 +334,9 @@ export function renderPayg() {
         members.push({
           host: entry.host, budget: value.budget, stale: entry.failed.has(engine), at: value.at, end: value.end / 1000, observed: value.at / 1000,
         });
+      }
+      else if (value?.weekMismatch && !entry.failed.has(engine) && !omittable(value.budget)) {
+        members.push({host: entry.host, weekMismatch: true});
       }
       else if (entry.pending && !Object.keys(entry.values).length) members.push({host: entry.host});
     }

@@ -171,17 +171,24 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
     await screen_harness.prepare_values()
     try:
         await page.goto(screen_harness.base_url + "/usage")
-        status = _status(page, host)
-        await expect(status).to_have_text(f"{host}の今週の値がありません。")
-        await expect(_status(page, host, "codex")).to_have_text(f"{host}の今週の値がありません。")
+
+        async def check_period() -> None:
+            for engine in ("claude", "codex"):
+                if expired:
+                    await expect(_status(page, host, engine)).to_have_text(f"{host}の今週の値がありません。")
+                    await expect(_row(page, engine, host)).to_have_count(0)
+                else:
+                    await expect(_row(page, engine, host)).to_contain_text("週の起点が異なります。")
+                    await expect(_status(page, host, engine)).to_be_empty()
+
+        await check_period()
         assert fetches == 1
         await page.locator("#usage-refresh").click()
         while fetches < 2:
             await asyncio.sleep(0.01)
-        await expect(status).to_have_text(f"{host}の今週の値がありません。")
-        await expect(_rows(page, host)).to_have_count(0)
+        await check_period()
         release.set()
-        await expect(status).to_have_text(f"{host}の今週の値がありません。")
+        await check_period()
         assert fetches == 2
     finally:
         release.set()
@@ -352,6 +359,18 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     await page.locator("#usage-refresh").click()
     await expect(team.get_by_text(re.compile("確認不能"))).to_have_count(0)
     await expect(team).to_contain_text(re.compile(r"USD\s+12\s*/\s*10"))
+
+    current = period
+    period = (payg_budget.week_start_jst() + datetime.timedelta(days=1)).isoformat()
+    await page.locator("#usage-refresh").click()
+    await expect(team.locator(".payg-share-note")).to_have_text(["peer-aは週の起点が異なるため、合計に含めていません。"])
+    await expect(team).to_contain_text(re.compile(r"USD\s+6\s*/\s*10"))
+    await expect(_status(page, "peer-a")).to_be_empty()
+    await expect(_row(page, "claude", "peer-b")).to_contain_text("週の起点が異なります。")
+    period = current
+    await page.locator("#usage-refresh").click()
+    await expect(team).to_contain_text(re.compile(r"USD\s+12\s*/\s*10"))
+    await expect(claude.get_by_text(re.compile("週の起点"))).to_have_count(0)
 
 
 _MISMATCH_NOTE = (
