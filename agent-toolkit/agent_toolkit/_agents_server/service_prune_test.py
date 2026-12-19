@@ -53,10 +53,9 @@ def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
 
                 assert not report.stopped
                 assert len(report.kept) == 1
-                assert "MCP接続1件" in report.kept[0][1]
+                assert report.kept[0][1] == "保持: MCP接続1件。保持が終わると自分で終了する"
                 assert processes[0].poll() is None
-            report = service_prune.prune(directory, wait_seconds=15.0)
-            assert len(report.stopped) == 1, report
+            # 最初の要求で予約された退役が、接続の終了後に完了する。  pyfltr: allow-comment
             assert processes[0].wait() == 0
     finally:
         overwriter.kill()
@@ -84,6 +83,27 @@ def test_current_generation_refuses_retire_request(tmp_path: pathlib.Path, monke
         assert service_prune.prune(directory, wait_seconds=0.5).summary() is None
         with pytest.raises(subprocess.TimeoutExpired):
             processes[0].wait(timeout=1.0)
+
+
+def test_prune_reports_a_generation_after_accepted_retirement(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with agents_generation_index.locked_index(tmp_path):
+        pass
+    target = {"generation": "G1", "version": "1.0.0", "process": _DEAD}
+    monkeypatch.setattr(service_prune, "_targets", lambda *_args: [target])
+    requests = []
+
+    def request_shutdown(received: dict[str, Any]) -> list[str]:
+        requests.append(received)
+        return []
+
+    monkeypatch.setattr(service_prune, "_request_shutdown", request_shutdown)
+    monkeypatch.setattr(service_transport, "process_alive", lambda _process: False)
+
+    report = service_prune.prune(tmp_path)
+
+    assert requests == [target]
+    assert report.stopped == ["1.0.0（pid 999999999）"]
+    assert not report.kept
 
 
 def test_forget_exited_removes_only_discovery_files_of_exited_processes(tmp_path: pathlib.Path) -> None:
