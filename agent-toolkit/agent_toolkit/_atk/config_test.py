@@ -311,6 +311,10 @@ class TestConfigSet:
             ("set", "claude_payg_env", "invalid"),
             ("set", "claude_payg_env", 'FOO="open'),
             ("set", "codex_payg_account", "1" * 200),
+            ("set", "ops_sources", "invalid"),
+            ("set", "progress_report_argv", "invalid"),
+            ("set", "agents_concurrency", "badx"),
+            ("set", "agents_concurrency", "9" * 400),
         ],
     )
     def test_setting_error_explains_once(

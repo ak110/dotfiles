@@ -410,12 +410,20 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
     if text == "off":
         return None
     if text.endswith("x"):
-        factor = float(text[:-1])
+        try:
+            factor = float(text[:-1])
+        except ValueError as error:
+            raise ValueError(Check.MISTAKE.explain("係数は正の数で指定する")) from error
         if not math.isfinite(factor) or factor <= 0:
             raise ValueError(Check.MISTAKE.explain("係数は正の数で指定する"))
         return "factor", factor
-    if text.isdecimal() and int(text) >= 1:
-        return "absolute", float(int(text))
+    if text.isdecimal():
+        try:
+            absolute = float(int(text))
+        except (ValueError, OverflowError) as error:
+            raise ValueError(Check.MISTAKE.explain("並行数を表せる範囲の整数で指定する")) from error
+        if absolute >= 1:
+            return "absolute", absolute
     raise ValueError(Check.MISTAKE.explain("受理可能書式: 論理CPU数への係数（例: 1.5x）、1以上の整数（絶対値）、off（無効化）"))
 
 
@@ -534,7 +542,10 @@ def setting_description(key: str) -> str:
 
 
 def parse_ops_sources(value: str) -> list[dict[str, Any]]:
-    sources = json.loads(value)
+    try:
+        sources = json.loads(value)
+    except ValueError as error:
+        raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources"))) from error
     if not isinstance(sources, list):
         raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
     names = {"process-loop", "serve", "agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json"}
@@ -551,7 +562,10 @@ def parse_ops_sources(value: str) -> list[dict[str, Any]]:
 
 
 def parse_progress_report_argv(value: str) -> tuple[str, ...]:
-    args = json.loads(value)
+    try:
+        args = json.loads(value)
+    except ValueError as error:
+        raise ValueError(Check.MISTAKE.explain(setting_format("progress_report_argv"))) from error
     if not isinstance(args, list) or any(not isinstance(arg, str) or not arg.strip() or "\0" in arg for arg in args):
         raise ValueError(Check.MISTAKE.explain(setting_format("progress_report_argv")))
     return tuple(args)
@@ -573,7 +587,7 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
     """
     try:
         table = json.loads(value)
-    except json.JSONDecodeError as error:
+    except ValueError as error:
         raise ValueError(Check.MISTAKE.explain(f"JSONとして読めない: {error}")) from error
     if not isinstance(table, dict):
         raise ValueError(Check.MISTAKE.explain(setting_format("account_settings")))
@@ -632,9 +646,16 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
     elif key == "serve_host":
         if not value.strip():
             raise ValueError(Check.MISTAKE.explain("待受ホストを空でない文字列で指定する"))
-    elif key == "serve_port":
-        if not value.isdecimal() or not 1 <= int(value) <= 65535:
-            raise ValueError(Check.MISTAKE.explain("1から65535までの整数で指定する"))
+    elif key in {"serve_port", "progress_report_minutes"}:
+        diagnostic = "1から65535までの整数で指定する" if key == "serve_port" else setting_format(key)
+        if not value.isdecimal() or (key == "progress_report_minutes" and not value.isascii()):
+            raise ValueError(Check.MISTAKE.explain(diagnostic))
+        try:
+            number = int(value)
+        except ValueError as error:
+            raise ValueError(Check.MISTAKE.explain(diagnostic)) from error
+        if key == "serve_port" and not 1 <= number <= 65535:
+            raise ValueError(Check.MISTAKE.explain(diagnostic))
     elif key in SERVE_HOSTS_KEYS:
         parse_remote_hosts(value)
     elif key == "repositories":
@@ -647,10 +668,6 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
     elif key == "glatasks_list_name":
         if "\n" in value or "\r" in value:
             raise ValueError(Check.MISTAKE.explain("改行を含まないリスト名、または空欄を指定する"))
-    elif key == "progress_report_minutes":
-        if not value.isascii() or not value.isdecimal():
-            raise ValueError(Check.MISTAKE.explain(setting_format(key)))
-        int(value)
     elif key == "ops_sources":
         parse_ops_sources(value)
     elif key == "progress_report_argv":
@@ -803,7 +820,7 @@ def repository_branch_settings(
 def parse_remote_hosts(value: str) -> tuple[str, ...]:
     try:
         hosts = json.loads(value)
-    except json.JSONDecodeError as error:
+    except ValueError as error:
         raise ValueError(
             Check.MISTAKE.explain('SSH接続先名のJSON文字列配列で指定する（例: ["remote-host"]、空配列も可）')
         ) from error

@@ -233,7 +233,7 @@ def read_short_name(path: pathlib.Path) -> dict[str, str]:
 def _load_object(value: str) -> dict[str, Any]:
     try:
         data = json.loads(value)
-    except json.JSONDecodeError as error:
+    except ValueError as error:
         raise ValueError(Check.MISTAKE.explain("repositoriesはrepository識別子をキーとするJSON objectで指定する")) from error
     if not isinstance(data, dict):
         raise ValueError(Check.MISTAKE.explain("repositoriesはJSON objectで指定する"))
