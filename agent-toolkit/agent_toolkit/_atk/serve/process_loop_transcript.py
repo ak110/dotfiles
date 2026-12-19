@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import json
 import os
@@ -19,6 +18,7 @@ from collections.abc import Callable, Iterator
 
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
 from agent_toolkit._common.session_record_paths import find_session_record
 
@@ -202,7 +202,7 @@ def register(
             result = (
                 store.get("loop-reports", host).value or {}
                 if host is not None
-                else await asyncio.to_thread(process_loop_remote.payload, op, {}, root)
+                else await read_thread.run(process_loop_remote.payload, op, {}, root)
             )
             reports = []
             for row in result["reports"]:
@@ -224,7 +224,7 @@ def register(
             result = (
                 store.get("loop-directives", host).value or {}
                 if host is not None
-                else await asyncio.to_thread(process_loop_remote.payload, op, {}, root)
+                else await read_thread.run(process_loop_remote.payload, op, {}, root)
             )
             kept = result["kept"]
             directives = result["directives"]
@@ -247,7 +247,7 @@ def register(
         if not 1 <= limit <= MAX_PAGE_LIMIT:
             raise WebApiInputError(f"limitは1から{MAX_PAGE_LIMIT}までで指定してください")
         root = directory()
-        running = await asyncio.to_thread(state_file.is_running, root)
+        running = await read_thread.run(state_file.is_running, root)
         host = loop_observations.active(store, quart.request.args.get("place"))
         if before is not None and "host" in arguments and arguments["host"] != (host or ""):
             # pyfltr: allow-comment 古い側の位置は読んだホストの記録の中の位置なので、表示するホストが替わったら空で返す。
@@ -257,7 +257,7 @@ def register(
             running = True
         else:
             try:
-                page = await asyncio.to_thread(
+                page = await read_thread.run(
                     read_page, root, before=before, limit=limit, claude_home=context.claude_home, codex_home=context.codex_home
                 )
             except ValueError as error:

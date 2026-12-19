@@ -534,11 +534,21 @@ async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *
 
 async def _shared_ssh_options(host: str, options: tuple[str, ...], timeout: float) -> tuple[tuple[str, ...], float, str | None]:
     from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415
+    from agent_toolkit._common import process_tree  # noqa: PLC0415
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
+    cancelled = threading.Event()
+
+    def connect() -> str | None:
+        with process_tree.cancel_scope(cancelled):
+            return ssh_transport.control_path(host, timeout)
+
     try:
-        socket = await asyncio.to_thread(ssh_transport.control_path, host, timeout)
+        socket = await asyncio.to_thread(connect)
+    except asyncio.CancelledError:
+        cancelled.set()
+        raise
     except subprocess.CalledProcessError as error:
         raise RemoteHelperError(error.returncode, error.stderr or b"") from error
     shared_options = (*ssh_transport.client_options(socket), *options)
