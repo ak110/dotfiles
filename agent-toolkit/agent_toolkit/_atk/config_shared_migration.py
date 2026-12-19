@@ -121,6 +121,8 @@ def update_shared_settings(
                     f"{path}はローカルにcommitしたが、共有先への送信を保留した",
                     next_action="private-notesへ接続できる状態で`atk wi commit`を実行し、残ったcommitを送る。",
                 )
+    except git_sync.RebaseInProgressError as error:
+        raise _next_action.ActionableError(str(error), next_action=error.next_action) from error
     except subprocess.SubprocessError as error:
         raise _next_action.ActionableError(f"{path}の保存・同期に失敗した: {error}", next_action=next_action) from error
     except filelock.Timeout as error:
