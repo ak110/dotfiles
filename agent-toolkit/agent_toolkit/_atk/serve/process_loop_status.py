@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import io
 import logging
@@ -20,7 +19,7 @@ lazy import quart
 from agent_toolkit._atk import config
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import orchestrator_status, runner, state_file
-from agent_toolkit._atk.serve import process_loop_remote, wi_operations
+from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
@@ -469,16 +468,16 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
                 "orchestrator_status": row.get("orchestrator_status"),
                 "actions": {"スーパーバイザーの停止": actions.get("スーパーバイザーの停止")},
             }
-        counts = await asyncio.to_thread(local.get, now)
-        state = await asyncio.to_thread(state_file.read, runner.root())
-        running = await asyncio.to_thread(state_file.is_running, runner.root())
-        lanes = await asyncio.to_thread(loop_judgment.lanes)
+        counts = await read_thread.run(local.get, now)
+        state = await read_thread.run(state_file.read, runner.root())
+        running = await read_thread.run(state_file.is_running, runner.root())
+        lanes = await read_thread.run(loop_judgment.lanes)
         return {
             "host": None,
             "at": int(now) // INTERVAL * INTERVAL,
             "lanes": len(lanes) if lanes is not None else None,
             "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
-            "orchestrator_status": await asyncio.to_thread(orchestrator_display, state, running),
+            "orchestrator_status": await read_thread.run(orchestrator_display, state, running),
             "actions": {"スーパーバイザーの停止": not running},
         }
 

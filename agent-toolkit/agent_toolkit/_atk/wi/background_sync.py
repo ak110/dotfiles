@@ -28,6 +28,7 @@ from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
 from agent_toolkit._git import command as git
 
 PERIODIC_STOP: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("periodic_stop", default=None)
+REF_STOP: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("ref_stop", default=None)
 _INITIAL_RETRY_SECONDS = 5.0
 _MAX_RETRY_SECONDS = 300.0
 _RETRY_WARNING_AFTER_SECONDS = 1800.0
@@ -185,6 +186,16 @@ def _receive(notes: pathlib.Path, remote: str, ref: str, before: str, env: dict[
     return tip()
 
 
+@contextlib.contextmanager
+def _periodic_transfer(stop: threading.Event | None) -> Generator[None]:
+    # GitがSIGTERMでロックを解放できる環境だけで通信を取り消す。  # pyfltr: allow-comment
+    if stop is None or os.name != "posix":
+        yield
+    else:
+        with process_tree.cancel_scope(stop):
+            yield
+
+
 def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
     if not sync.has_remote(notes):
         return False
@@ -204,14 +215,14 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
                 with process_tree.cancel_scope(stop):
                     received = _receive(notes, remote, ref, before, env), env, objects
             else:
-                # CLIと履歴制限のあるcloneでは、同期専用refへの受信も途中で止めない。  # pyfltr: allow-comment
                 received = None
-                git.run(
-                    ["fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "--", remote, f"+{ref}:{fetched_ref}"],
-                    cwd=notes,
-                    check=True,
-                    capture_output=True,
-                )
+                with _periodic_transfer(stop):
+                    git.run(
+                        ["fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "--", remote, f"+{ref}:{fetched_ref}"],
+                        cwd=notes,
+                        check=True,
+                        capture_output=True,
+                    )
             stack.enter_context(_worker_lock(notes, stop))
             sync.ensure_mutation_allowed(notes)
             if _upstream_refs(notes) != (remote, ref, tracking) or git.output(["rev-parse", tracking], notes) != before:
@@ -235,10 +246,18 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
                         capture_output=True,
                         check=True,
                     )
-            git.run(["update-ref", tracking, upstream, before], cwd=notes, check=True, capture_output=True)
-            ahead = git.run(["merge-base", "--is-ancestor", upstream, "HEAD"], cwd=notes, check=False)
+            if stop is not None and stop.is_set():
+                raise process_tree.ProcessCancelled
+            # 単一refの更新だけに猶予後の合図を渡す。作業ツリーを変えるmergeやrebaseは途中で止めない。  # pyfltr: allow-comment
+            with _periodic_transfer(REF_STOP.get()):
+                git.run(["update-ref", tracking, upstream, before], cwd=notes, check=True, capture_output=True)
+            with _periodic_transfer(stop):
+                ahead = git.run(["merge-base", "--is-ancestor", upstream, "HEAD"], cwd=notes, check=False)
             if ahead.returncode == 1:
-                behind = git.run(["merge-base", "--is-ancestor", "HEAD", upstream], cwd=notes, check=False)
+                with _periodic_transfer(stop):
+                    behind = git.run(["merge-base", "--is-ancestor", "HEAD", upstream], cwd=notes, check=False)
+                if stop is not None and stop.is_set():
+                    raise process_tree.ProcessCancelled
                 if behind.returncode == 0:
                     git.run(["merge", "--ff-only", upstream], cwd=notes, check=True, capture_output=True)
                 elif behind.returncode == 1:
@@ -248,6 +267,8 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
                     raise RuntimeError("private-notesの先行commitを判定できない")
             elif ahead.returncode != 0:
                 raise RuntimeError("private-notesのupstreamを解決できない")
+            if stop is not None and stop.is_set():
+                raise process_tree.ProcessCancelled
             last_fetch = time.time()
             with sync.local_save(True):
                 sync.migrate_legacy_reservations(notes)
@@ -255,7 +276,8 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
         if head != upstream:
             # 送信中にHEADが進んでも、排他区間で取得したcommitだけを送る。  # pyfltr: allow-comment
             try:
-                git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True)
+                with _periodic_transfer(stop):
+                    git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True)
             except subprocess.CalledProcessError as error:
                 return _record_git_failure(status, error, last_fetch)
         with _worker_lock(notes, stop):
