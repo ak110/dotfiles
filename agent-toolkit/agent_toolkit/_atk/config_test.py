@@ -296,7 +296,16 @@ class TestConfigSet:
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str
     ) -> None:
         assert _main(tmp_path, "config", "set", key, "codex:gpt-5.6-sol/medium") == 2
-        assert f"失敗: 変更できない設定キーを指定した: {key}" in capsys.readouterr().err
+        diagnostic = capsys.readouterr().err
+        assert f"失敗: 変更できない設定キーを指定した: {key}" in diagnostic
+        assert diagnostic.count("うっかり防止") == 1
+
+    @pytest.mark.parametrize("args", [("get", "invalid_key", "--account", "foo"), ("set", "serve_port", "invalid")])
+    def test_setting_error_explains_once(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+    ) -> None:
+        assert _main(tmp_path, "config", *args) == 2
+        assert capsys.readouterr().err.count("うっかり防止") == 1
 
 
 @pytest.mark.parametrize(

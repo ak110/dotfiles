@@ -324,9 +324,7 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         try:
             _cmd_config_get_account(args)
         except ValueError as error:
-            _outcome.report_failure(
-                str(error), next_action="対象のキーとアカウントの指定を直して再実行する", check=Check.MISTAKE
-            )
+            _outcome.report_failure(str(error), next_action="対象のキーとアカウントの指定を直して再実行する")
             sys.exit(2)
         return
     requested_keys = cast(list[str], args.key)
@@ -398,6 +396,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
         _outcome.report_failure(
             f"変更できない設定キーを指定した: {args.key}",
             next_action=f"変更可能なキーから選び直す: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}",
+            check=Check.MISTAKE,
         )
         sys.exit(2)
     if args.key in _config_settings.ACCOUNT_SETTING_ENGINE:
@@ -413,7 +412,6 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
         _outcome.report_failure(
             f"設定値の書式が不正である。{error}",
             next_action=f"受理可能書式の値で`atk config set {args.key} <VALUE>`を再実行する",
-            check=Check.MISTAKE,
         )
         sys.exit(2)
     value = _config_settings.normalize_setting(args.key, args.value)

@@ -49,7 +49,7 @@ def test_code_lines_and_markdown_outside_skills(
 
     assert check_file_lines.check_repository(repository) == expected
     output = capsys.readouterr()
-    assert not output.err
+    assert output.err == (f"{check_file_lines.Check.MISTAKE}\n" if expected else "")
     assert output.out.startswith(f"{name}:1: error: ") == bool(expected)
 
 
@@ -174,7 +174,7 @@ def test_cli_from_subdirectory(tmp_path: pathlib.Path) -> None:
     )
     assert result.returncode == 1
     assert result.stdout.startswith("root.py:1: error: 1001行が上限1000行")
-    assert not result.stderr
+    assert result.stderr == f"{check_file_lines.Check.MISTAKE}\n"
 
 
 def test_main_outside_git(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

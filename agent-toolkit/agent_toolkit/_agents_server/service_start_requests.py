@@ -28,6 +28,7 @@ from agent_toolkit._common import agents_server_tools, file_lock, session_regist
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
@@ -90,7 +91,7 @@ def note_start_result(
 
 def handoff_completed_error(predecessor: str, successor: str) -> ActionableError:
     return ActionableError(
-        f"前任 {predecessor} は後任 {successor} へ引き継ぎ済みです",
+        Check.OWNER.explain(f"前任 {predecessor} は後任 {successor} へ引き継ぎ済みです"),
         next_action=f"同じ前任から後任を起動し直さない。`show` に後任 {successor} を指定し、同じ後任の作業を確認する",
     )
 
@@ -107,7 +108,9 @@ class StartRequests:
     @staticmethod
     def handoff_id(predecessor: str, attempt: int = 1) -> str:
         if not valid_session_id(predecessor):
-            raise ActionableError("引き継ぎ元のsession IDが不正です", next_action="前任のIDをshowで確認する")
+            raise ActionableError(
+                Check.MISTAKE.explain("引き継ぎ元のsession IDが不正です"), next_action="前任のIDをshowで確認する"
+            )
         return _HANDOFF_PREFIX + predecessor + (f".{attempt}" if attempt > 1 else "")
 
     async def reserve_handoff(self, owner: str, predecessor: str, cwd: str, *, retry_failed: str | None = None) -> dict:
@@ -122,7 +125,7 @@ class StartRequests:
                 raise handoff_completed_error(predecessor, successor)
             request_id = self.handoff_id(predecessor, record.get("attempt", 1))
             raise ActionableError(
-                f"前任 {predecessor} の引き継ぎは受付済みです。start_statusのrequest_id: {request_id}",
+                Check.OWNER.explain(f"前任 {predecessor} の引き継ぎは受付済みです。start_statusのrequest_id: {request_id}"),
                 next_action="start_statusで照会する。failedを確認し再起動する場合は、同じIDをhandoff_retry_failedへ渡す",
             )
         return record
@@ -223,11 +226,11 @@ class StartRequests:
         request_id = inputs.get("request_id")
         handoff = _handoff_status_id(request_id)
         if not isinstance(request_id, str) or not (handoff is not None or _valid_request_id(request_id)):
-            raise ActionableError("request_idには標準形式のUUID v4が必要です", next_action=_USE_SAME_ID)
+            raise ActionableError(Check.MISTAKE.explain("request_idには標準形式のUUID v4が必要です"), next_action=_USE_SAME_ID)
         path = self.directory / request_id
         if params.name == "start_status":
             if set(inputs) != {"request_id"}:
-                raise ActionableError("start_statusの引数はrequest_idだけです", next_action=_USE_SAME_ID)
+                raise ActionableError(Check.MISTAKE.explain("start_statusの引数はrequest_idだけです"), next_action=_USE_SAME_ID)
             if handoff is not None:
                 key, attempt = handoff
                 predecessor = key.removeprefix(_HANDOFF_PREFIX)
@@ -250,8 +253,10 @@ class StartRequests:
                 1,
             ):
                 raise ActionableError(
-                    "引き継ぎのstart_submitには、request_idに`handoff-<前任ID>`、argumentsに`handoff_from`と"
-                    "任意の追加の指示`prompt`だけを渡す",
+                    Check.MISTAKE.explain(
+                        "引き継ぎのstart_submitには、request_idに`handoff-<前任ID>`、argumentsに`handoff_from`と"
+                        "任意の追加の指示`prompt`だけを渡す"
+                    ),
                     next_action="失敗した引き継ぎを再試行する場合は、同期のstartへhandoff_retry_failedを渡す",
                 )
             request = params.model_copy(update={"name": "start", "arguments": arguments})
@@ -263,7 +268,7 @@ class StartRequests:
             or {"handoff_from", "handoff_retry_failed"}.intersection(arguments)
         ):
             raise ActionableError(
-                "start_submitにはrequest_idと新規startのargumentsが必要です",
+                Check.MISTAKE.explain("start_submitにはrequest_idと新規startのargumentsが必要です"),
                 next_action=(
                     "新規起動はstartのスキーマに従ってargumentsを指定する。"
                     "引き継ぎはrequest_idを`handoff-<前任ID>`、argumentsを`handoff_from`と任意の`prompt`だけにする"
@@ -359,9 +364,13 @@ class StartRequests:
                 attempt = 1
                 if existing is not None:
                     if existing["owner"] != owner:
-                        raise ActionableError("この要求IDは利用できません", next_action="自身で生成した要求IDを指定する")
+                        raise ActionableError(
+                            Check.OWNER.explain("この要求IDは利用できません"), next_action="自身で生成した要求IDを指定する"
+                        )
                     if existing["digest"] != digest:
-                        raise ActionableError("同じ要求IDが異なる入力で受付済みです", next_action=_USE_SAME_ID)
+                        raise ActionableError(
+                            Check.MISTAKE.explain("同じ要求IDが異なる入力で受付済みです"), next_action=_USE_SAME_ID
+                        )
                     if digest != "handoff" or existing["state"] != "failed" or retry_failed is None:
                         return existing, False
                     previous = existing.get("attempt", 1)
@@ -369,7 +378,9 @@ class StartRequests:
                         return existing, False
                     attempt = previous + 1
                 elif retry_failed is not None:
-                    raise ActionableError("失敗を確認した起動要求がありません", next_action="前任のshowで要求IDを照会する")
+                    raise ActionableError(
+                        Check.MISTAKE.explain("失敗を確認した起動要求がありません"), next_action="前任のshowで要求IDを照会する"
+                    )
                 if admit is not None:
                     admit()
                 record: dict[str, Any] = {

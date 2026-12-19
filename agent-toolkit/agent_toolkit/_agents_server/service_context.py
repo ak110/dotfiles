@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# Managerの起動・監視・終了を所有する協調役として、その内部操作を呼ぶ。
 import asyncio
 import contextlib
 import copy
@@ -44,6 +43,9 @@ from agent_toolkit._common import (
     session_release,
 )
 from agent_toolkit._common.next_action import ActionableError
+
+# Managerの起動・監視・終了を所有する協調役として、その内部操作を呼ぶ。
+from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _EXPIRED_ONLY_RECONNECT_GRACE_SECONDS = 300.0
@@ -397,7 +399,7 @@ class ServiceManagers:
             ):
                 return child
         raise ActionableError(
-            f"引き継いだ子 {identifier} の未回収状態を確認できず、操作は未実行です",
+            Check.OWNER.explain(f"引き継いだ子 {identifier} の未回収状態を確認できず、操作は未実行です"),
             next_action="未回収の子は `collect_handoff` で回収する。応答欠落時は同じ collection_seq で取り直す",
         )
 
@@ -442,7 +444,7 @@ class ServiceManagers:
                 collection_seq > grant.sequence and grant.sequence > 0 and grant.expires_at is None
             ):
                 raise ActionableError(
-                    "回収番号が順番に続いていません",
+                    Check.MISTAKE.explain("回収番号が順番に続いていません"),
                     next_action=f"初回は1、未受領なら同じ番号を使う。この会話の回収番号は{grant.sequence}です",
                 )
             grant.sequence = collection_seq
@@ -720,7 +722,7 @@ class ServiceManagers:
                     return await conversation.manager.stop(identifier, retain_result=retain_result)
             except service_turns.MoveRequired:
                 raise ActionableError(
-                    "対象会話の所有を移譲中のため解放は未実行",
+                    Check.OWNER.explain("対象会話の所有を移譲中のため解放は未実行"),
                     next_action="所有の移譲完了後に登録簿と終了状態を確認して解放を再要求する",
                 ) from None
 
@@ -754,7 +756,9 @@ class ServiceManagers:
         if not identifier:
             identifier = caller.connection_id or "mcp-" + uuid.uuid4().hex
         if not shared_roots.valid_session_id(identifier):
-            raise ActionableError("MCP接続の会話IDが不正", next_action="接続元の会話識別子を確認して再接続する")
+            raise ActionableError(
+                Check.MISTAKE.explain("MCP接続の会話IDが不正"), next_action="接続元の会話識別子を確認して再接続する"
+            )
         async with self._locks.setdefault(identifier, asyncio.Lock()):
             env = await run_file_operation(connection_limit.bind_session, identifier, env, self._state_root)
             conversation = self.conversations.get(identifier)
@@ -801,7 +805,8 @@ class ServiceManagers:
         identifier = metadata.get("threadId") if metadata else None
         if identifier is not None and (not isinstance(identifier, str) or not shared_roots.valid_session_id(identifier)):
             raise ActionableError(
-                "MCPリクエストのthreadIdが不正", next_action="ホストのMCPリクエストの会話IDを確認して再接続する"
+                Check.MISTAKE.explain("MCPリクエストのthreadIdが不正"),
+                next_action="ホストのMCPリクエストの会話IDを確認して再接続する",
             )
         if identifier is not None:
             env["CODEX_THREAD_ID"] = identifier
@@ -816,7 +821,9 @@ class ServiceManagers:
             if not identifier or (writer and not native_codex and not env.get("CLAUDE_CODE_SESSION_ID")):
                 identifier = writer
         if identifier and not shared_roots.valid_session_id(identifier):
-            raise ActionableError("MCP接続の会話IDが不正", next_action="接続元の会話識別子を確認して再接続する")
+            raise ActionableError(
+                Check.MISTAKE.explain("MCP接続の会話IDが不正"), next_action="接続元の会話識別子を確認して再接続する"
+            )
         return identifier, env, native_codex
 
     async def _create_conversation(
@@ -850,7 +857,7 @@ class ServiceManagers:
                 host = delegated_session.current_conversation_session_id(identity_env) or writer
                 if root is None or host != identifier:
                     raise ActionableError(
-                        "呼出元の会話と状態を所有するrootの組を特定できません",
+                        Check.OWNER.explain("呼出元の会話と状態を所有するrootの組を特定できません"),
                         next_action="接続元の会話IDと所有会話を確認してから再接続する",
                     )
                 identity = shared_roots.StatusFileIdentity(root, f"{identifier}.json", identifier)

@@ -984,7 +984,7 @@ def main(argv: list[str] | None = None) -> int:
             print(_NEXT_ACTION, file=sys.stderr)
     if any(item["kind"] in {"input-error", "invalid-exception"} for item in diagnostics):
         return 2
-    if diagnostics:
+    if diagnostics and not args.json:
         print(Check.MISTAKE, file=sys.stderr)
     return 1 if diagnostics else 0
 

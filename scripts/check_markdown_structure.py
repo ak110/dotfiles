@@ -221,9 +221,9 @@ def main(argv: list[str] | None = None) -> int:
             line = bisect.bisect_right(starts, issue.offset)
             column = issue.offset - starts[line - 1] + 1
             severity = "warning" if issue.warning else "error"
-            if result == 1:
-                print(Check.MISTAKE, file=sys.stderr)
             print(f"{path}:{line}:{column}: {severity}: {issue.message}", file=sys.stderr)
+    if result == 1:
+        print(Check.MISTAKE, file=sys.stderr)
     return result
 
 

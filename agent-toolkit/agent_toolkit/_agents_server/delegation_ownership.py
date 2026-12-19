@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator, Generator, Iterable
 from agent_toolkit._common import file_lock, session_layout, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import wait_journal
 lazy from agent_toolkit._agents_server.file_operations import run_file_operation
 
@@ -30,7 +31,7 @@ class Transfer:
 
 def transferred_error(identifier: str, recipient: str) -> ActionableError:
     return ActionableError(
-        f"session {identifier}は会話 {recipient} へ移譲済みです",
+        Check.OWNER.explain(f"session {identifier}は会話 {recipient} へ移譲済みです"),
         next_action="移譲先の会話からshow・追送・停止などを行う",
     )
 
@@ -178,9 +179,9 @@ def move(
     """
     source_root, source_writer = source
     if not all(session_layout.valid_session_id(value) for value in (session_id, previous, successor, source_root)):
-        raise ValueError("所有を移す会話・sessionまたは配信ルートの識別子が不正")
+        raise ValueError(Check.MISTAKE.explain("所有を移す会話・sessionまたは配信ルートの識別子が不正"))
     if not source_writer.endswith(".json") or not session_layout.valid_session_id(source_writer[:-5]):
-        raise ValueError("配信元の書込主体の識別子が不正")
+        raise ValueError(Check.MISTAKE.explain("配信元の書込主体の識別子が不正"))
     existing = lookup(session_id, root)
     with wait_journal.locked(existing.source_root if existing is not None else source_root, root):
         return _move(
@@ -230,7 +231,7 @@ async def operation_lock(
     root: pathlib.Path, session_id: str, *, force: bool = False, blocking: bool = True
 ) -> AsyncGenerator[None]:
     if not session_layout.valid_session_id(session_id):
-        raise ValueError("対象のsession_idが不正")
+        raise ValueError(Check.MISTAKE.explain("対象のsession_idが不正"))
     suffix = ".force.lock" if force else ".lock"
     path = _database(root).parent / ".logical-owner-locks" / f"{session_id}{suffix}"
     async with _locked_file(path, blocking=blocking):

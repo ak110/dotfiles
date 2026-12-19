@@ -377,7 +377,7 @@ def _check_changed_screens(params: Mapping[str, str]) -> None:
         changed_screens(params.get("変更画面", ""))
     except ValueError as error:
         raise LaunchInputError(
-            Check.MISTAKE.explain(f"ui-ux-reviewの起動入力が不成立です: `変更画面`: {error}。委譲先は起動していない。"),
+            f"ui-ux-reviewの起動入力が不成立です。委譲先は起動していない。`変更画面`: {error}",
             next_action=(
                 '`変更画面`は1画面か1種類の通知を1要素とするJSON配列で渡す（1画面でも`["/settings（設定を開く）"]`）。'
                 "各要素は画面のパスかURLとその表示状態を出す操作手順、または通知の種類と文面の所在と発火させる条件の文字列とし、"

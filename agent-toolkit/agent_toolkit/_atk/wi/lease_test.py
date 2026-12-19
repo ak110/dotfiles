@@ -518,13 +518,14 @@ def _assert_guidance_order(err: str) -> None:
         "`atk wi start-processing`",
         "other_hostなら所有者のホストで判定する",
         "aliveは動かせない制約",
-        "強制せず`atk wi edit --append`",
+        "強制せず、AWIは`atk wi edit --append`",
         "終了・停止を確かめても処理中なら、うっかり防止",
         "`--force-lease <理由>`",
         "所有者のホストでもunknown",
         "ユーザーがそのWIを閉じると決めている時だけ",
         "理由に決定の所在",
         "それ以外の判定不能時は稼働中",
+        "UWIの内部連絡は追記でユーザーに返信せず",
         "ユーザーが自分で引き取ると決めた時",
     ]
     positions = [guidance.index(step) for step in steps]

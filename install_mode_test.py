@@ -20,6 +20,7 @@ _BOOTSTRAP_MODULES = tuple(
         "_common/dotfiles_mode.py",
         "_common/storage_locations.py",
         "_common/next_action.py",
+        "_common/rejection.py",
         "_common/runtime_environment.py",
     )
 )
