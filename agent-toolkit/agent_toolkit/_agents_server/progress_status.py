@@ -64,8 +64,7 @@ def _repository(
     repo = scope.repository
     key = repo.key
     states = collections.Counter(entry[3] for entry in scope.entries if entry[4] == constants.WI_TYPE_AWI)
-    confirmed = assigned.complete and key not in assigned.uncertain
-    sizes = _regular_lane_sizes(scope, assigned, observed.live_lanes) if confirmed else None
+    sizes = _regular_lane_sizes(scope, observed.registered_wis)
     blocked = scope.readiness.blocked_reasons
     blockers = collections.Counter(blocked.values())
     report.repositories.append(
@@ -77,10 +76,10 @@ def _repository(
             "processable": len(observed.ready),
             "cooldown": blockers["cooldown-until"],
             "waiting_dependency": sum(count for reason, count in blockers.items() if reason.startswith("dependency-")),
-            "live_lanes": len(observed.live_lanes) if confirmed else None,
+            "live_lanes": len(observed.registered_wis),
             "lane_limit": scope.lane_limit,
-            "lane_wis": list(sizes) if sizes is not None else None,
-            "waiting": len(observed.unassigned) if confirmed else None,
+            "lane_wis": list(sizes),
+            "waiting": len(observed.unassigned),
         }
     )
     if report.freshness.get("wi_queue") == status_resources.WI_QUEUE_LOCAL_LOCK_DEFERRED:
@@ -93,7 +92,7 @@ def _repository(
     if (
         sizes
         and observed.unassigned
-        and len(observed.live_lanes) >= scope.lane_limit
+        and len(observed.registered_wis) >= scope.lane_limit
         and sum(sizes) < _UNDERFILLED_MEAN * len(sizes)
     ):
         report.issue("lane_underfilled", key, lane_wis=list(sizes), waiting=len(observed.unassigned))
@@ -103,10 +102,8 @@ def _repository(
         report.unknown("assignment", "対象の稼働担当を確認できない", key)
     if observed.available_wis:
         report.issue(
-            "lane_capacity_idle", key, available=scope.lane_limit - len(observed.live_lanes), wis=observed.available_wis
+            "lane_capacity_idle", key, available=scope.lane_limit - len(observed.registered_wis), wis=observed.available_wis
         )
-    elif observed.available_wis is None:
-        report.unknown("lane_capacity", "追加配分を判定するための割当の記録が未確認", key)
     for wi, (reflected, waiting, available_since) in sorted(observed.reflections.items()):
         result = progress_findings.observation_status(
             reflected=reflected,
@@ -205,25 +202,10 @@ _UNDERFILLED_MEAN = 5
 """
 
 
-def _regular_lane_sizes(
-    scope: listing.RepositorySnapshot, assigned: progress_evidence.Assignments, live_lanes: set[str]
-) -> tuple[int, ...] | None:
-    """稼働中の通常のAWIのレーンごとのWI件数を返す。WIの記録がないレーンがあればNone。
-
-    統合レーン（`filters.is_integration_lane`）は数えない。
-    pyfltr: allow-comment
-    """
+def _regular_lane_sizes(scope: listing.RepositorySnapshot, registered: tuple[frozenset[str], ...]) -> tuple[int, ...]:
+    """回収前の登録のうち、統合レーン以外のWI件数を返す。  pyfltr: allow-comment"""
     merges = {path.name for path, _, text, _, kind in scope.entries if filters.merge_branch_of_text(kind, text) is not None}
-    sizes = []
-    for session in sorted(live_lanes):
-        record = assigned.lane_records.get((scope.repository.key, session))
-        if record is None:
-            return None
-        names = record.pending | record.processed
-        if filters.is_integration_lane(names, merges):
-            continue
-        sizes.append(len(names))
-    return tuple(sizes)
+    return tuple(len(names) for names in registered if not filters.is_integration_lane(names, merges))
 
 
 def _sessions(

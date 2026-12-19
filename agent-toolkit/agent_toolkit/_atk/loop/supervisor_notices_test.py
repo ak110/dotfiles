@@ -398,7 +398,8 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
     body = tmp_path / "body.md"
     counts = {"処理量": 4, "未達": 1, "積み残し": 20, "要対応": 2, "観測期限": 1, "未割当通常": 5, "未割当マージ用": 2}
     previous = dict.fromkeys(counts, 3)
-    item = {"id": "test", "body": str(body), "queue_counts": counts, "previous": previous}
+    capacity = {"登録": 4, "上限": 6, "未割当": 40}
+    item = {"id": "test", "body": str(body), "queue_counts": counts | capacity, "previous": previous}
     item.update({"merge_wait": True} if key == "merge_wait" else {"periodic": key})
     text = "x" * supervisor_lines.INLINE_LIMIT_BYTES
     body.write_text(text, encoding="utf-8")
@@ -406,6 +407,8 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
     assert text in small and "要約" not in small
     body.write_text(text + "x", encoding="utf-8")
     large = supervisor_lines.item_line(item)
+    if key == "queue":
+        assert "登録4、上限6、未割当40" in small and large.count("登録4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
     if key in {"queue", "merge_wait"}:
         for label, value in counts.items():
