@@ -57,7 +57,7 @@ atk config set execute_models --clear
 
 設定キーは`orchestrate_models`、`execute_models`、`review_models`、`review_fast_models`、`chores_models`、`chores_fast_models`、`write_models`。
 使えない候補は別のモデルに置き換えずに飛ばし、系列名はその系列の最新版に解決する。
-すべて使えなければ、下書きを用意したエージェントが自分で執筆を仕上げる。
+すべて使えなければ、執筆を依頼したエージェントが自分で執筆を仕上げる。
 ほかの工程は期間配分の判断に戻り、設定画面のその欄に理由が出る。
 
 ### 候補の決まり方と確認
@@ -102,8 +102,10 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 | `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium` |
 
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)を参照）
-- 執筆モデル（`write_model`）: PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドで日本語の節を追加・改稿するときに下書きの書き直しに使う（タイトルのみ・誤字訂正・表やコード例のみ・コメントは自動利用の対象外）。
-  執筆モデルが使えないときは元のエージェントが下書きを仕上げてから文章チェックとレビューへ進む
+- 執筆モデル（`write_model`）: 規範・開発文書・作業依頼（AWI）・質問や報告（UWI）・PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドの日本語の節の起草・改稿に使う（タイトルのみ・誤字や数語の訂正・表やコード例のみ・コメントは自動利用の対象外）。
+  メールなど対象外の文章では、執筆モデルを使うようユーザーが指定したときだけ使う。
+  執筆候補がすべて使えないときは依頼元が仕上げる。
+  依頼元が意図や根拠と照合してから必要な文章チェックとレビューへ進む
 - `agy`（Antigravity CLI）を使う前提: `agy`を導入して認証（GoogleアカウントまたはGemini APIキー）を済ませ、PATHから呼べるようにする。
   見つからなければ次の候補へ進む（改変しない`agy`のsubagent・headless利用は[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めていることを2026年12月1日に確認）
 - OpenCodeを使う前提: 導入とprovider定義は[OpenCodeの委譲先](dotfiles-settings.md#opencodeの委譲先)を参照
