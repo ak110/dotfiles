@@ -22,6 +22,7 @@
 #screen-wi .entry-pane {
   --wi-row-gutter: var(--space-3);
   --wi-row-rail: 2px;
+  --wi-terminal-row-background: color-mix(in srgb, var(--color-surface) 84%, var(--color-secondary-text));
   position: relative;
 }
 .visually-hidden {
@@ -232,6 +233,7 @@
   box-shadow: inset var(--wi-row-rail) 0 var(--color-warning);
 }
 #screen-wi .entry-select { color: var(--color-text); font-size: var(--font-size-body); text-decoration: none; }
+#screen-wi .entry-row[data-terminal="true"] { background: var(--wi-terminal-row-background); }
 #screen-wi .entry-row[data-terminal="true"],
 #screen-wi .entry-row[data-terminal="true"] .entry-select { color: var(--color-secondary-text); }
 #screen-wi .entry-row[data-terminal="true"] .state-badge {
