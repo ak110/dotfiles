@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _held_port,
     _isolate_screen_server,
     _observe_screen_requests,
+    _shown_notifications,
     _wait_async_condition,
     _wait_for_server,
     _wait_screen_requests_consumed,
@@ -278,17 +279,22 @@ async def _subscribe_and_receive(
     await cdp.send("ServiceWorker.enable")
     registration_id = await registered
     url = "./?filename=" + title
-    await cdp.send(
-        "ServiceWorker.deliverPushMessage",
-        {"origin": base, "registrationId": registration_id, "data": json.dumps({"title": title, "body": "", "url": url})},
-    )
-    await _wait_async_condition(
-        page,
+    [active] = [item for item in context.service_workers if item.url == base + worker]
+    async with _shown_notifications(active):
+        await cdp.send(
+            "ServiceWorker.deliverPushMessage",
+            {
+                "origin": base,
+                "registrationId": registration_id,
+                "data": json.dumps({"title": title, "body": "", "url": url}),
+            },
+        )
+    assert await page.evaluate(
         """async title => {
           const registration = await navigator.serviceWorker.getRegistration();
           return (await registration.getNotifications()).some(notice => notice.title === title);
         }""",
-        arg=title,
+        title,
     )
     await cdp.detach()
 

@@ -211,6 +211,41 @@ async def _wait_async_condition(page: playwright.async_api.Page, predicate: str,
             await asyncio.sleep(0.05)
 
 
+@contextlib.asynccontextmanager
+async def _shown_notifications(
+    source: playwright.async_api.Page | playwright.async_api.Worker, count: int = 1
+) -> AsyncGenerator[None]:
+    """区間の終わりに、`source`（画面かService Worker）が通知を`count`件出し終えるまで待つ。  pyfltr: allow-comment
+
+    表示の途中に`getNotifications()`を繰り返し呼ぶと、Chromiumがその通知を失うことがある（2026-12-21に40件中25件）。
+    そのため通知の一覧では待たず、`showNotification`の完了を待つ。
+    """
+    await source.evaluate(
+        """count => {
+          const prototype = ServiceWorkerRegistration.prototype;
+          const show = prototype.showNotification;
+          self.shownNotifications = new Promise((resolve, reject) => {
+            prototype.showNotification = async function (...args) {
+              try {
+                await show.apply(this, args);
+              } catch (error) {
+                reject(error);
+                throw error;
+              }
+              if (--count === 0) {
+                prototype.showNotification = show;
+                resolve();
+              }
+            };
+          });
+        }""",
+        count,
+    )
+    yield
+    async with asyncio.timeout(_ASYNC_CONDITION_TIMEOUT_SEC):
+        await source.evaluate("() => self.shownNotifications")
+
+
 async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
     """WIの画面の初期読み込みを、購読の合図が遅れたときの取り直しと新規UWIの通知の基準の取得まで待つ。  pyfltr: allow-comment
 
