@@ -284,6 +284,16 @@ def workflow_mapping(value: object) -> dict[str, object]:
     return typing.cast(dict[str, object], value)
 
 
+_OWNER_CONTAINER = re.compile(r"\$\{\{ needs\.common-ci-owner\.outputs\.owns != 'false' && '([^']+)' \|\| '' \}\}")
+
+
+def owner_container_value(job: dict[str, object], key: str) -> str:
+    value = workflow_mapping(job["container"])[key]
+    match = _OWNER_CONTAINER.fullmatch(str(value))
+    assert match is not None, value
+    return match.group(1)
+
+
 def workflow_steps(job: dict[str, object]) -> list[dict[str, object]]:
     value = job["steps"]
     assert isinstance(value, list)
