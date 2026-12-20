@@ -131,8 +131,7 @@ def weekly_auto_start_due(work: str, *, now: float) -> bool:
         return False
     record = weekly_schedule.read_record(work)
     if weekly_work.DEFINITIONS[work].failure_policy == "count-failures":
-        # 失敗した回は次の判定で再実行する。連続失敗の報告の有無は再実行の判定に使わない。  # pyfltr: allow-comment
-        return True
+        return not weekly_schedule.retry_waiting(record, weekly_schedule.slot_id(work, slot), now=now)
     key = record.get("failure_key")
     if not isinstance(key, str) or record.get("report_synced") is False:
         return True
@@ -554,8 +553,8 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: _WeeklyRun | dict
                     "---\nrun_skill_report: true\n---\n\n"
                     f"# 報告: {definition.title}（{record['slot']}）が{failures}回続けて失敗した\n\n"
                     f"{datetime.date.today().strftime('%Y-%m-%d')}の週次の予定で`atk run-skill`が起動した{definition.title}"
-                    f"（{_plugin_repository().rsplit('/', 1)[-1]}）が失敗し、提案はまだ届いていません。"
-                    "次の判定で同じ回を再実行します。手動での確認は任意です。"
+                    f"（{_plugin_repository().rsplit('/', 1)[-1]}）が失敗し、この回は完了していません。"
+                    "以後は1日1回だけ同じ回を再実行します。手動での確認は任意です。"
                     "この対応に問題があれば、「問題がある」を選んで是正内容を書いてください。\n\n"
                     f"最後の失敗は段階 `{stage}`、終了コードは{code}です。同じ回の失敗は1回だけ報告します。"
                     "起票元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。"

@@ -489,16 +489,19 @@ def consultation_open() -> bool:
 
 def is_review_run() -> bool:
     """非同期振り返り自身は重ねて自動起動せず、通常の分析対象とも区別する。"""
-    if os.environ.get(BATCH_ENV):
-        return True
+    return bool(os.environ.get(BATCH_ENV)) or launched_scope() in WEEKLY_SCOPES
+
+
+def launched_scope() -> str | None:
+    """`atk run-skill`が渡した起動入力から、この実行の起動単位（報告用UWIの`scope`）を返す。  pyfltr: allow-comment"""
     try:
         data = json.loads(os.environ.get(mcp_environment.SESSION_START_INPUT_ENV, ""))
     except ValueError:
-        return False
-    if not isinstance(data, dict) or not isinstance(skill := data.get("skill"), str):
-        return False
+        return None
+    if not isinstance(data, dict) or not isinstance(skill := data.get("skill"), str) or not skill:
+        return None
     arguments = data.get("arguments")
-    return skill_modes.invocation_scope(skill, arguments if isinstance(arguments, str) else None) in WEEKLY_SCOPES
+    return skill_modes.invocation_scope(skill, arguments if isinstance(arguments, str) else None)
 
 
 def _launch_path() -> pathlib.Path | None:

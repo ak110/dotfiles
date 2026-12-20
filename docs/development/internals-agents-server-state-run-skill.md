@@ -12,7 +12,7 @@ CLI出力readerによる会話ID更新は、同じPID世代の実行中に限定
 
 `running`はCLI実行中、`interrupted`は未完了、`completed`は同期済み報告までの完了を表す。
 batchでは`_atk/run_skill_batch.py`が保存済みの準備範囲を確定した後に`completed`へ移す。
-設計の点検と画面の巡回では、`_atk/run_skill_weekly_result.py`が元の週枠の結果UWIを確認した後に`completed`へ移す。
+設計の点検では、`_atk/run_skill_weekly_result.py`が元の週枠の結果UWIを確認した後に`completed`へ移す。
 週をまたいで再開しても、別の週枠の失敗回数や完了状態は更新しない。
 通常の実行終了で残時間を確定し、利用上限の待機とprobeの間は予算を消費しない。
 実行中に所有者が消失して終了時刻を確定できない場合は、保存済みdeadlineを上限として残時間を算出し、予算を増やさない。

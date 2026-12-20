@@ -34,7 +34,6 @@ DEFINITIONS = MappingProxyType(
             WeeklyWork("meta", "メタ分析", True, "sync-before-start"),
             WeeklyWork("research", "外部情報の調査", False, "count-failures"),
             WeeklyWork("architecture", "設計の点検", False, "count-failures", require_saved_result=True),
-            WeeklyWork("ui-sweep", "画面の巡回", False, "count-failures", require_saved_result=True),
         )
     }
 )

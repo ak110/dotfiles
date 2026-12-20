@@ -163,7 +163,6 @@ HOST_SETTING_REASONS = {
     "remote_hosts": "接続元ごとにSSHの別名の対応先と許す接続が異なるため",
     "weekly_meta_auto_start": "同じキューに対して定時起動する1台を選ぶため",
     "weekly_architecture_auto_start": "設計点検を実行する端末とその費用を選ぶため",
-    "weekly_ui_sweep_auto_start": "画面の起動・検証環境を持つ端末を選ぶため",
     "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
     "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
     **dict.fromkeys(env_values.GEMINI_KEYS, "環境の請求先を混ぜず、資格情報を共有しないため"),
