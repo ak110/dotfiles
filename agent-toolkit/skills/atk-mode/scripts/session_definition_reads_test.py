@@ -296,6 +296,9 @@ def test_powershell_non_definition_operations_are_not_candidates(script: str) ->
         ("$out=Get-Content $f", "definition-read-unresolved"),
         ('Get-Content -Raw "$dir\\role.subagent.md"', "definition-read-unresolved"),
         ("Get-Content (Join-Path $dir $file)", "definition-read-unresolved"),
+        ('Write-Output "$(Get-Content $f)"', "definition-read-unresolved"),
+        (r'Write-Output "$(Get-Content C:\plugin\roles\reader-fit-review.subagent.md)"', "definition-body-read"),
+        ("Select-String -Pattern test -Path (Join-Path $dir $file)", "definition-read-unresolved"),
         (r"$out = Get-Content 'C:\plugin\roles\reader-fit-review.subagent.md'", "definition-body-read"),
     ],
 )

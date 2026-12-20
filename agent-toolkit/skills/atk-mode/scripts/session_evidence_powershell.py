@@ -19,17 +19,24 @@ def definition_reads(script: str, original: dict[str, Any]) -> tuple[list[dict[s
     script = re.sub(r"`\r?\n", "", script.strip())
     if len(script) >= 2 and script[0] in {"'", '"'} and script[-1] == script[0]:
         script = script[1:-1]
+    reads: list[dict[str, Any]] = []
+    unresolved: list[dict[str, Any]] = []
     commands: list[list[str]] = [[]]
     for token in _POWERSHELL_TOKEN.findall(script):
         if token.startswith("#") or token == ",":
             continue
+        if token.startswith('"'):
+            for expression in re.finditer(r"(?<!`)\$\(([^)]*)\)", token):
+                nested, unknown = definition_reads(expression[1], original)
+                reads.extend(nested)
+                unresolved.extend(unknown)
+        if token == "(" and commands[-1] and commands[-1][-1].casefold() in {"-path", "-literalpath"}:
+            commands[-1].append("$(")
         if token in ";|&(){}\r\n" or (token.startswith("$") and token.endswith("=")):
             if commands[-1]:
                 commands.append([])
         else:
             commands[-1].append(token)
-    reads: list[dict[str, Any]] = []
-    unresolved: list[dict[str, Any]] = []
     for position, words in enumerate(commands, 1):
         if not words:
             continue
