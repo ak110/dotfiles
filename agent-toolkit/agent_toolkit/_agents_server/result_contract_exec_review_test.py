@@ -35,6 +35,16 @@ def test_rejects_mismatched_review_head_when_target_head_is_given(tmp_path) -> N
     assert "レビューHEAD" in reason and "対象HEAD" in reason
 
 
+def test_review_uses_last_delivered_target_even_if_next_round_omits_it(tmp_path) -> None:
+    inputs = {"対象HEAD": _HEAD}
+    followups = (f"再レビューせよ\nround: 2\n対象HEAD: {_OTHER_HEAD}", "再レビューせよ\nround: 3")
+    old = f"状態: completed\nレビューHEAD: {_HEAD}\n未解決の指摘数: 0\n"
+    new = old.replace(_HEAD, _OTHER_HEAD)
+    assert _reason(tmp_path, new, inputs=inputs, followups=followups) is None
+    assert _reason(tmp_path, old, inputs=inputs, followups=followups) is not None
+    assert _reason(tmp_path, old, inputs=inputs, followups=followups[1:]) is None
+
+
 def test_original_document_head_is_checked_when_present(tmp_path) -> None:
     original = tmp_path / "result.md"
     original.write_text(f"状態: completed\nレビューHEAD: {_OTHER_HEAD}\n未解決の指摘数: 0\n", encoding="utf-8")
