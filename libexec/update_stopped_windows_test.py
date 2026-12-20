@@ -341,15 +341,13 @@ def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, ou
             check=False,
         )
         assert result.returncode == 0, result.stderr
-        assert _calls(tmp_path) == ["stop", "start"]
+        assert _calls(tmp_path) == []
     else:
         args = ["job", "00000000-0000-0000-0000-000000000000"] if outcome == "retrieval" else []
         result = subprocess.run(
             ["cmd.exe", "/d", "/c", str(launcher), *args], env=environment, capture_output=True, check=False, timeout=60
         )
         assert result.returncode == {"failure": 17, "job-dispatch": 1}.get(outcome, 0), result.stderr
-        expected = {"no-role": ["body"], "retrieval": ["job"], "job-dispatch": ["stop", "start"]}.get(
-            outcome, ["stop", "body", "start"]
-        )
+        expected = {"retrieval": ["job"], "job-dispatch": []}.get(outcome, ["body"])
         assert _calls(tmp_path) == expected, result.stderr
     assert marker.exists() == (outcome == "no-role")

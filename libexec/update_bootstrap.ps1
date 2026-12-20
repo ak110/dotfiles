@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory = $true)][string]$UvPath, [switch]$PrepareOnly, [switch]$PrintPython, [switch]$ReportOnly, [switch]$SkipServiceStop)
+﻿param([Parameter(Mandatory = $true)][string]$UvPath, [switch]$PrepareOnly, [switch]$PrintPython, [switch]$ReportOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:bootstrapFailures = @()
@@ -44,9 +44,6 @@ function Get-ManagedPythonEntry([string] $Source) {
 }
 
 try {
-    # MCPの常駐はPython、pytools、miseの実行ファイルを掴み更新を失敗させるため最初に止める。再開はpost-applyか、更新を終える各層の共通の再開（update_stopped.ps1）が行う。  pyfltr: allow-comment
-    # jobの結果の再取得（-SkipServiceStop）は更新しないため止めない。止めると再開する層がない。  pyfltr: allow-comment
-    if (-not $SkipServiceStop) { Invoke-UpdateMcpStop }
     if (-not (Test-Path -LiteralPath $UvPath)) {
         Write-UpdateError 'uvの導入: Ctrl+Cで中断できます。'
         $env:UV_INSTALL_DIR = Split-Path -Parent $UvPath

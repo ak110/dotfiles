@@ -124,7 +124,9 @@ update-dotfiles logs
 
 ### 更新の間に止める常駐
 
-Windowsの`update-dotfiles`は、更新するファイルを掴む常駐（メディアリモコンと、[DesktopCommanderBridge・McpAuthProxy](docs/guide/desktop-commander-mcp.md)）を更新の間だけ止める。
+Windowsの`update-dotfiles`は[Desktop Commander MCP](docs/guide/desktop-commander-mcp.md)を止めずに更新する。
+旧版からの移行時は、先に[ソースの更新手順](docs/guide/desktop-commander-mcp.md#update-dotfiles中も使い続ける)を確認する。
+メディアリモコンが更新対象を使用中の場合だけ、一時的に止める。
 止めたものは、更新が成功・失敗・Ctrl+Cでの中断のどれで終わっても、その回の`update-dotfiles`が終わるまでに再開する。
 ただし、`update-dotfiles`のプロセスごと強制終了された場合や、停電などでPCが止まった場合は再開されない。
 その場合は、次に`update-dotfiles`を実行するか、Windowsへログオンし直すと戻る。

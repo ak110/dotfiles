@@ -63,15 +63,23 @@ Disable-ScheduledTask -TaskName McpAuthProxy
 - 設定と秘密情報は`~/.config/mcp-auth-proxy`に置き、リポジトリには入れない。
   ログ（`bridge.log`、`proxy.log`）も同じ場所にあり、起動時に10MBを超えていたら`.1`へ移す。
 
-## update-dotfilesの間の停止と再開
+## update-dotfiles中も使い続ける
 
-`update-dotfiles`は最初の更新の前に2つのタスクとその子のプロセスを止め、更新の後に再開する。
-これらのプロセスが管理Python、pytools、miseの実行ファイルを掴むと、更新がアクセス拒否で失敗するためである。
-更新の途中で失敗した場合やCtrl+Cで中断した場合も、その回の`update-dotfiles`が終わるまでに再開する。
-再起動でDesktop Commanderのセッションは失われるが、AIクライアントの次のツール呼び出しで`McpAuthProxy`が作り直すため、同じ会話を続けられる。
-30分使わずに時間切れになったセッションも同じように作り直す。
-再起動の時に実行中だったコマンドと、Desktop Commanderで開いていたプロセスは失われる。
-更新の間に止まるもの全般の扱いと、再開されない場合は[README](../../README.md)の「更新の間に止める常駐」を参照する。
+通常の更新では、実行中のコマンドや開いたプロセスを保つため、両方のタスクを止めない。
+更新中も同じ会話からツールを使える。
+新しい版は次のログオンやタスクの再起動で使い始める。
+30分使わずに時間切れになったセッションは、次の呼び出しでMcpAuthProxyが作り直す。
+
+旧版からの移行時は、先にdotfilesの作業ツリーで追跡先を確認し、`git pull --ff-only`で新版に更新する。
+更新に失敗した場合や、次のコマンドで停止処理が見つかった場合は、旧版のままなので`update-dotfiles`を実行しない。
+
+```powershell
+Select-String -Path libexec/update_bootstrap.ps1 -Pattern Invoke-UpdateMcpStop
+```
+
+停止処理がなくなったことを確認してから`update-dotfiles`を実行する。
+旧版のコマンドはソースの更新前にタスクを止めるためである。
+従来の環境が使用中でPythonなどの更新が延期されたら、ログオンし直した後の通常更新でやり直せる。
 
 ## 別のホストへ移す
 

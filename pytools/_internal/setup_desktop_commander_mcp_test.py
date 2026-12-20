@@ -55,6 +55,10 @@ def _stheno(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.
     (conf / "store.json").write_text('{"access": {}}', encoding="utf-8")
     monkeypatch.setenv("MCP_PROXY_CONF", str(conf))
     monkeypatch.setattr(setup, "_prerequisites", lambda: _LAUNCH)
+    monkeypatch.setattr(
+        setup.desktop_commander_runtime, "prepare", lambda *args: (pathlib.Path("pytools/Scripts/pythonw.exe"), *args)
+    )
+    monkeypatch.setattr(setup.desktop_commander_runtime, "collect", lambda _path: None)
     return conf
 
 
@@ -65,7 +69,7 @@ def _mark(name: str) -> None:
 
 
 def _desired() -> dict[str, dict[str, object]]:
-    return setup._desired_tasks(*_LAUNCH)
+    return setup._desired_tasks(*_LAUNCH, pathlib.Path("pytools/Scripts/pythonw.exe"))
 
 
 def test_new_host_registers_both_tasks_and_leaves_start_to_common_resume(
@@ -83,10 +87,9 @@ def test_new_host_registers_both_tasks_and_leaves_start_to_common_resume(
 
 
 @pytest.mark.usefixtures("stheno")
-def test_registration_points_to_pytools_venv_and_fixed_versions(monkeypatch: pytest.MonkeyPatch) -> None:
-    scripts = pathlib.Path("/uv/tools/pytools/Scripts")
-    monkeypatch.setattr(setup.sys, "executable", str(scripts / "python.exe"))
-    desired = _desired()
+def test_registration_points_to_private_runtime_and_fixed_versions() -> None:
+    scripts = pathlib.Path("/private/runtime")
+    desired = setup._desired_tasks(*_LAUNCH, scripts / "pythonw.exe")
     for definition in desired.values():
         assert definition["Execute"] == str(scripts / "pythonw.exe")
         assert definition["RestartCount"] == 3
@@ -124,8 +127,9 @@ def test_changed_version_reregisters_only_the_changed_task(monkeypatch: pytest.M
     current["DesktopCommanderBridge"]["Arguments"] = "-m pytools.desktop_commander_mcp bridge --node old-node.exe"
     host = _Host(monkeypatch, current)
     setup.run()
-    assert host.operations == ["stop DesktopCommanderBridge", "register DesktopCommanderBridge"]
-    assert setup.marker_path(setup.BRIDGE_TASK).exists()
+    assert host.operations == ["register DesktopCommanderBridge"]
+    assert host.running == set(setup.TASK_NAMES)
+    assert not setup.marker_path(setup.BRIDGE_TASK).exists()
     assert not setup.marker_path(setup.PROXY_TASK).exists()
 
 
@@ -163,6 +167,8 @@ def test_registration_failure_keeps_stop_marker_and_installs_other_task(monkeypa
     current[setup.BRIDGE_TASK]["RestartCount"] = 1
     host = _Host(monkeypatch, current)
 
+    _mark(setup.BRIDGE_TASK)
+
     def register(name: str, definition: dict[str, object]) -> None:
         if name == setup.BRIDGE_TASK:
             raise OSError("Access is denied")
@@ -194,7 +200,8 @@ def test_legacy_definitions_are_replaced_but_files_are_kept_for_common_resume(
     (legacy / "server.py").write_text("", encoding="utf-8")
     outcome = setup.run()
     assert outcome.changed is True
-    assert host.operations[0] == "stop DesktopCommanderBridge"
+    assert host.operations == ["register DesktopCommanderBridge", "register McpAuthProxy"]
+    assert host.running == set(setup.TASK_NAMES)
     assert host.tasks == _desired()
     assert (legacy / "server.py").is_file()
 
@@ -369,6 +376,20 @@ def test_powershell_helper_shares_task_names_and_marker() -> None:
 
 
 def test_arguments_are_quoted_for_windows_paths_with_spaces() -> None:
-    definition = setup._definition(pathlib.Path("pythonw.exe"), ["--node", r"C:\Program Files\nodejs\node.exe"])
+    definition = setup._definition(pathlib.Path("pytools/Scripts/pythonw.exe"), ["--node", r"C:\Program Files\nodejs\node.exe"])
     assert definition["Arguments"] == subprocess.list2cmdline(["--node", r"C:\Program Files\nodejs\node.exe"])
     assert '"C:\\Program Files\\nodejs\\node.exe"' in str(definition["Arguments"])
+
+
+@pytest.mark.usefixtures("stheno")
+def test_stopped_shared_bridge_keeps_mise_until_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    host = _Host(monkeypatch, _desired())
+    host.running.clear()
+    monkeypatch.setattr(setup.desktop_commander_runtime, "uses_shared_tools", lambda: False)
+    assert setup.needs_shared_tools()
+    python = setup.desktop_commander_runtime.runtime_root() / ("a" * 20) / "pythonw.exe"
+    host.tasks = setup._desired_tasks(*_LAUNCH, python)
+    assert not setup.needs_shared_tools()
+    assert all(setup._managed(name, item) for name, item in host.tasks.items())
+    host.tasks[setup.PROXY_TASK]["Execute"] = str(python.parent.parent / "other/pythonw.exe")
+    assert not setup._managed(setup.PROXY_TASK, host.tasks[setup.PROXY_TASK])

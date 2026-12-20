@@ -36,7 +36,9 @@ function Get-DesktopCommanderMcpDefinitionKind {
         'McpAuthProxy' { 'proxy' }
         default { return }
     }
-    if ($action.Path -match '\\pytools\\Scripts\\pythonw\.exe$') {
+    $privateRoot = [regex]::Escape($env:LOCALAPPDATA.TrimEnd('\', '/'))
+    if ($action.Path -match '\\pytools\\Scripts\\pythonw\.exe$' -or
+        $action.Path -match ("^" + $privateRoot + '[\\/]dotfiles[\\/]mcp[\\/][0-9a-f]{20}[\\/]pythonw\.exe$')) {
         $prefix = "-m pytools.desktop_commander_mcp $role"
         if ($role -eq 'proxy' -and $action.Arguments -ceq $prefix) { return 'managed' }
         $path = '(?:"[^"]+"|[^\s"]+)'

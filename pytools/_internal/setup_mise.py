@@ -14,6 +14,7 @@ from pytools._internal import (
     log_format,
     post_apply_cache,
     post_apply_outcome,
+    setup_desktop_commander_mcp,
     setup_mise_binary,
     setup_mise_common,
     setup_mise_gcloud,
@@ -72,8 +73,11 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     repaired = setup_mise_tools.ensure_tool_bin_paths_present(mise_bin, keep_gcloud=skipped is not None)
     changed |= repaired
     if not unchanged or repaired:
-        pruned = dotfiles_mode.is_minimal() or setup_mise_tools.ensure_orphan_shims_removed(
-            mise_bin, prune_tools=skipped.prune_tools if skipped else None
+        keep_mcp = setup_mise_common.is_windows() and setup_desktop_commander_mcp.needs_shared_tools()
+        pruned = (
+            dotfiles_mode.is_minimal()
+            or not keep_mcp
+            and setup_mise_tools.ensure_orphan_shims_removed(mise_bin, prune_tools=skipped.prune_tools if skipped else None)
         )
         changed |= pruned and not dotfiles_mode.is_minimal()
         if skipped is None and installed and pruned and (key := _maintenance_key(mise_bin)) is not None:

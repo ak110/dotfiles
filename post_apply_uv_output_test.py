@@ -186,11 +186,8 @@ function Invoke-DesktopCommanderMcpStart {
     assert (state / "dotfiles/pytools.hash").exists() is (not code)
     if powershell:
         calls = tmp_path / "calls"
-        if save:
-            assert calls.read_text(encoding="utf-8-sig").splitlines() == ["stop", "resume"]
-            assert not (state / "dotfiles/update-stopped/DesktopCommanderBridge").exists()
-        else:
-            assert not calls.exists()
+        assert not calls.exists()
+        assert not (state / "dotfiles/update-stopped/DesktopCommanderBridge").exists()
     if powershell and sys.platform == "linux":
         for edition in ("WindowsPowerShell", "PowerShell"):
             profile = home / "redirected" / edition / "Microsoft.PowerShell_profile.ps1"
