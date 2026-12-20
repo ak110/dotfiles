@@ -28,6 +28,8 @@ class Summary(TypedDict):
     incomplete_in_adopted: int | None
     incomplete_rate: float | None
     incomplete_rate_partial: bool
+    incomplete_rate_unknown: int
+    incomplete_rate_gaps: list[str]
     checkpoints: dict[Channel, list[str]]
     observed: dict[str, int | None]
     occurred: dict[str, int | None]
@@ -172,7 +174,7 @@ def summarize(
     incomplete_observed: set[str] = set()
     incomplete_occurred: set[str] = set()
     uncertain = 0
-    unresolved_in_cohort = False
+    unresolved_in_cohort = 0
     unattributed = 0
     for row in decisions.values():
         by_observed_at = since <= row.observed_at < until
@@ -180,8 +182,8 @@ def summarize(
         if row.status == "unknown":
             if by_observed_at:
                 uncertain += 1
-            if adopted is not None and (row.wi in adopted or (row.wi is None and (by_observed_at or by_occurred_at))):
-                unresolved_in_cohort = True
+            if adopted is not None and (row.wi in adopted or (row.wi is None and row.observed_at >= since)):
+                unresolved_in_cohort += 1
         if row.status != "confirmed":
             continue
         if adopted is not None and row.wi in adopted and "incomplete-wi" in row.axes:
@@ -199,9 +201,12 @@ def summarize(
                 incomplete.add(row.wi)
     observed["incomplete-wi"] = len(incomplete_observed)
     occurred["incomplete-wi"] = len(incomplete_occurred)
-    partial = (
-        unresolved_in_cohort or not channels["awi-comment"] or not channels["uwi-answer"] or any(row.gaps for row in in_range)
-    )
+    follow_up = [row for row in observations.values() if row.until > since]
+    rate_gaps = {gap for row in follow_up for gap in row.gaps}
+    through = max([until, *(row.until for row in follow_up)])
+    for channel in ("awi-comment", "uwi-answer"):
+        if not _covered([(row.since, row.until) for row in follow_up if row.channels[channel]], since, through):
+            rate_gaps.add(f"{channel}: {since.isoformat()}〜{through.isoformat()}に未観測の区間あり")
     return {
         "since": since.astimezone().isoformat(),
         "until": until.astimezone().isoformat(),
@@ -212,7 +217,9 @@ def summarize(
         "incomplete_rate": len(matched) / len(adopted)
         if adopted and (cohort is not None or not unresolved_in_cohort)
         else None,
-        "incomplete_rate_partial": partial,
+        "incomplete_rate_partial": bool(unresolved_in_cohort or rate_gaps),
+        "incomplete_rate_unknown": unresolved_in_cohort,
+        "incomplete_rate_gaps": sorted(rate_gaps),
         "checkpoints": {
             channel: sorted({item for row in in_range for item in row.checkpoints.get(channel, ())}) for channel in CHANNELS
         },

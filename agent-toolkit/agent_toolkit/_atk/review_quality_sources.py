@@ -221,13 +221,12 @@ def _thread(text: str) -> uwi_thread.Thread | None:
 
 
 def _changes(
-    text: str, before: str, wi: str, source: str, answers: dict[tuple[str, str], _WICandidate]
+    text: str, parents: list[str], wi: str, source: str, answers: dict[tuple[str, str], _WICandidate]
 ) -> Iterable[_WICandidate]:
     parsed = frontmatter.parse_frontmatter(text)
     metadata, body = parsed or ({}, text)
     if metadata.get("type") != "awi" and (thread := _thread(text)) is not None:
-        prior = _thread(before)
-        existing = {post.id for post in prior.posts} if prior else set()
+        existing = {post.id for text_before in parents if (prior := _thread(text_before)) for post in prior.posts}
         # 同じ期間に訂正した回答は、差し替え前の投稿を候補に残さない。  pyfltr: allow-comment
         for removed in existing.difference(post.id for post in thread.posts):
             answers.pop((wi, removed), None)
@@ -241,6 +240,7 @@ def _changes(
                     "text": post.body,
                 }
         return
+    before = parents[0] if parents else ""
     if metadata.get("type") == "awi" and metadata.get("kind") == "bug":
         old = frontmatter.parse_frontmatter(before)
         if not old or old[0].get("kind") != "bug":
@@ -273,14 +273,15 @@ def _changes(
 def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str, gaps: list[str]) -> Iterable[_WICandidate]:
     # マージ前に別ブランチで追加・移動された記入欄も、当時のcommitの本文から取得する。  pyfltr: allow-comment
     if previous:
-        revisions = git.output(["rev-list", "--reverse", "--topo-order", head, f"^{previous}"], notes).splitlines()
+        revisions = git.output(["rev-list", "--parents", "--reverse", "--topo-order", head, f"^{previous}"], notes).splitlines()
     else:
         # `--since-as-filter`はGit 2.37以降のため、対応下限のGit 2.34でも使えるcommit日時で限定する。  pyfltr: allow-comment
         start = int(datetime.datetime.fromisoformat(since).timestamp())
-        listed = git.output(["rev-list", "--reverse", "--topo-order", "--timestamp", head], notes).splitlines()
+        listed = git.output(["rev-list", "--parents", "--reverse", "--topo-order", "--timestamp", head], notes).splitlines()
         revisions = [revision for stamp, revision in (line.split(" ", 1) for line in listed) if int(stamp) >= start]
     answers: dict[tuple[str, str], _WICandidate] = {}
-    for revision in revisions:
+    for line in revisions:
+        revision, *parents = line.split()
         paths = git.output(
             ["diff-tree", "--root", "-m", "--no-commit-id", "--diff-filter=AMR", "--name-only", "-r", "-z", revision],
             notes,
@@ -292,11 +293,12 @@ def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str
             result = git.run(["show", f"{revision}:{path}"], notes, capture_output=True, text=True, check=False)
             if result.returncode != 0:
                 raise subprocess.CalledProcessError(result.returncode, result.args, stderr=result.stderr)
-            parent = git.run(["show", f"{revision}^:{path}"], notes, capture_output=True, text=True, check=False)
+            previous_texts = []
+            for parent in parents:
+                prior = git.run(["show", f"{parent}:{path}"], notes, capture_output=True, text=True, check=False)
+                previous_texts.append(prior.stdout if prior.returncode == 0 else "")
             try:
-                yield from _changes(
-                    result.stdout, parent.stdout if parent.returncode == 0 else "", wi, f"{revision}:{path}", answers
-                )
+                yield from _changes(result.stdout, previous_texts, wi, f"{revision}:{path}", answers)
             except uwi_thread.ThreadFormatError:
                 gaps.append(f"UWIの投稿を解析できなかった: {revision}:{path}")
     yield from answers.values()

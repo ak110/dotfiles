@@ -209,3 +209,24 @@ def test_malformed_thread_does_not_hide_other_candidates(tmp_path: pathlib.Path)
     output = sources.candidates(notes, [], [], "2000-01-01T00:00:00+00:00")
     assert _ANSWER in output["gaps"][0]
     assert [row["kind"] for row in output["candidates"]] == ["awi-comment"]
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_merge_compares_replies_with_all_parents(tmp_path: pathlib.Path) -> None:
+    thread = uwi_thread.new_report_thread("# 報告: 試験")
+    path = f"2026/12/{_ANSWER}"
+    notes = git.init_repository(tmp_path / "notes", files={path: thread.render()}, commit_message="thread")
+    base = git.git_output(notes, "rev-parse", "HEAD")
+    posts = [uwi_thread.user_post("同じ") for _ in range(3)]
+    trees = []
+    for group in (posts[:1], posts[1:2], posts):
+        (notes / path).write_text(thread.with_posts((*thread.posts, *group)).render(), encoding="utf-8")
+        git.commit_all(notes, "replies")
+        trees.append(git.git_output(notes, "rev-parse", "HEAD^{tree}"))
+    parents = [git.git_output(notes, "commit-tree", tree, "-p", base, "-m", "branch") for tree in trees[:2]]
+    head = git.git_output(notes, "commit-tree", trees[2], "-p", parents[0], "-p", parents[1], "-m", "merge")
+    for parent, post in zip(parents, posts[:2], strict=True):
+        gaps: list[str] = []
+        items = list(sources._wi_entries(notes, head, parent, "", gaps))
+        assert not gaps
+        assert sorted(item["evidence"].split("#")[-1] for item in items) == sorted(p.id for p in posts if p.id != post.id)

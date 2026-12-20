@@ -28,6 +28,8 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    新しい要求は除き、確かめられなければ未確定とする。
 2. `atk run-script process-loop-quality -- record --prepared <候補JSON> --judgments <判定JSON> --output <保存先>/process-loop-quality.json`で保存する。
    判定JSONには観測区間と資料ごとの確認範囲・欠測（`observations`）、各候補のIDを根拠にした判定（`decisions`）を記す。
+   候補IDは`evidence`に入れる。
+   前回の未確定分（`pending`）を再判定するときは、判定の`id`を変えずに`at`を新しい判定時刻にする。
    書式は`agent_toolkit/_common/review_quality.py`の`Observation`と`Decision`を参照する。
    採用件数は自動で数えるので`adopted`は入力しない。
 3. 当期と前期それぞれに次を実行し、通常の採用AWI数、不備を確認したAWI数とその割合を並べて報告する。
@@ -38,10 +40,12 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    ```
 
    採用0件なら率は対象外とする。
-   `incomplete_rate_partial`が真なら確認済みの下限と明記し、未確定や欠測の範囲を添える。
+   `incomplete_rate_partial`が真なら確認済みの下限と明記する。
+   後日の観測も含めた未確定数（`incomplete_rate_unknown`）と欠測（`incomplete_rate_gaps`）を添える。
    算出できなければ、読めなかった記録と試した操作を示す。
-4. 報告用UWIへ`atk wi attach`で`process-loop-quality.json`を添付する。
 
 ## 報告と終了
 
-- 分析結果と起票候補を報告用UWI（`--source run-skill --scope "agent-toolkit:review-session batch"`）へ保存し、`atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。
+1. 分析結果と起票候補を報告用UWI（`--source run-skill --scope "agent-toolkit:review-session batch"`）へ保存する。
+2. そのUWIへ`atk wi attach`で`process-loop-quality.json`を添付する。
+3. `atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。
