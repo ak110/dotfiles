@@ -36,7 +36,7 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 
 時刻はホストのローカル時刻とする。
 定時便は締切後にスーパーバイザーが公開担当を起動する。
-記録方法は`scheduled.md`に従う。
+記録方法は`.claude/skills/release-dotfiles/scheduled.md`に従う。
 進行に支障が出る不具合を直すWIが`master`へ未反映のときは、便を待たず緊急便を始める。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめたときだけ進める。
 進行中の緊急便があれば重ねない。
