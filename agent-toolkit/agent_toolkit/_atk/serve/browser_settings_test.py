@@ -119,6 +119,13 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
         await expect(field).to_be_in_viewport(ratio=1)
         await expect(alert).to_be_in_viewport(ratio=1)
         await expect(field).to_have_accessible_description(f"{description} {await alert.inner_text()}")
+        if missing == "codex":
+            await execute.get_by_label("候補を追加").select_option(index=1)
+            await expect(execute.get_by_role("alert")).to_have_count(0)
+            await expect(execute.locator(".settings-draft-state")).to_be_visible()
+            assert not config_screen.saved_setting_value("execute_models")
+            await field.fill(candidate)
+            await expect(alert).to_contain_text(missing)
     value = "claude:haiku,codex:luna"
     await page.keyboard.press("Control+a")
     await page.keyboard.type(value)

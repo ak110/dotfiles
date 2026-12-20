@@ -92,8 +92,14 @@ def test_temporary_expiry_uses_current_normal_setting(tmp_path: pathlib.Path, mo
     assert config.resolve_mutable_setting(key) == temporary
     assert _main(tmp_path, "config", "set", key, latest) != 0
     assert config.resolve_mutable_setting(key) == temporary
-    monkeypatch.setattr(config_usage.time, "time", lambda: 201.0)
-    assert config.resolve_mutable_setting(key) == latest
+    state = usage_settings.read_settings()
+    assert config_usage._temporary_view(state, active_only=True)["values"] == {key: temporary}
+    for now in (200.0, 201.0):
+        monkeypatch.setattr(config_usage.time, "time", lambda now=now: now)
+        assert config.resolve_mutable_setting(key) == latest
+        shown = config_usage._temporary_view(state, active_only=True)
+        assert shown["values"] is None and shown["until"] is None
+        assert config_usage._temporary_view(state)["values"] == {key: temporary}
 
 
 def test_environment_wins_and_clear_does_not_restore_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

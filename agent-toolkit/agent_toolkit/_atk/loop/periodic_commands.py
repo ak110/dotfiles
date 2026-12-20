@@ -30,6 +30,7 @@ from agent_toolkit._atk.loop import (
     snapshot,
     state_file,
 )
+from agent_toolkit._atk.loop.followup_records import FOLLOWUP_RECORDS, read_record, record_path
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
@@ -46,8 +47,6 @@ _ALERTS_SECONDS = 1200.0
 _PUBLICATION_ISSUES = frozenset({"integrated_not_published", "publication_pending"})
 """`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
-FOLLOWUP_RECORDS = "process-loop/followup-records"
-"""追従一覧の確認記録を、process-loopの動く場所の間で共有するprivate-notesの置き場所。  pyfltr: allow-comment"""
 _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
 _WI_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
@@ -487,15 +486,14 @@ def _followup(context: Context) -> CommandResult:
     for repo, item in publication_scope.repositories().items():
         if item.get("edit") == "deny" or repo in filed or pathlib.Path(item["path"]).resolve() in siblings:
             continue
-        name = re.sub(r"[/:]", "_", repo) + ".json"
-        if name in unreadable:
-            continue
-        path = context.notes / FOLLOWUP_RECORDS / name
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))["items"] if path.exists() else {}
+            path = record_path(context.notes, repo)
+            if path.name in unreadable:
+                continue
+            record = read_record(path, repo)["items"]
             unchecked = _unchecked(ids, record, today, answers.__contains__)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            report.reasons.append(f"{repo}の確認記録を読めない（{path}）: {type(error).__name__}: {error}")
+            report.reasons.append(f"{repo}の確認記録を読めない: {type(error).__name__}: {error}")
             continue
         if unchecked:
             settings = config_repositories.branch_settings(item)

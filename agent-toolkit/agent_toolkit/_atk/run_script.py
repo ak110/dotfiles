@@ -14,6 +14,7 @@ from agent_toolkit._common.rejection import Check
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATHS = {
+    "followup-record": pathlib.Path("agent_toolkit/_atk/loop/followup_records.py"),
     "wait-ci": pathlib.Path("agent_toolkit/wait_ci.py"),
     "cost-metrics": pathlib.Path("skills/atk-mode/scripts/cost_metrics.py"),
     "work-dir": pathlib.Path("agent_toolkit/_atk/managed_temp/work_dir.py"),
