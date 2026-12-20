@@ -358,6 +358,17 @@ def path_absent(path: pathlib.Path) -> bool:
     return False
 
 
+def repository_gone(record: dict[str, typing.Any]) -> bool:
+    """リポジトリごと消え、未処置のWIも無い登録か。真なら、失う成果が無いため登録だけを外せる。  pyfltr: allow-comment
+
+    権限やI/Oのエラーで不在を確かめられない時は、`path_absent`の例外をそのまま送出する。
+    """
+    if not all(path_absent(pathlib.Path(record[key])) for key in ("repo", "common_dir", "worktree")):
+        return False
+    current = allocation(dict(record))
+    return set(current["lane_wis"]) <= set(current["processed_wis"])
+
+
 def cleanup_repository(record: dict[str, typing.Any]) -> pathlib.Path:
     repo = pathlib.Path(record["repo"])
     if path_absent(repo):

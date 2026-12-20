@@ -20,7 +20,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _isolate_screen_server,
     _observe_screen_requests,
     _serve,
-    _wait_async_condition,
+    _shown_notifications,
     _wait_wi_initial_load,
 )
 
@@ -141,21 +141,18 @@ async def test_worker_displays_notification_without_work_item_page(
         data = decrypt(packet.body, private_key=receiver_key, auth_secret=auth_secret, version="aes128gcm").decode()
         url = "./?filename=" + item
         assert json.loads(data) == {"title": "新規未回答UWI", "body": "", "url": url}
-        await cdp.send(
-            "ServiceWorker.deliverPushMessage",
-            {
-                "origin": base,
-                "registrationId": registration_id,
-                "data": data,
-            },
-        )
-        await _wait_async_condition(
-            holder,
+        [worker] = context.service_workers
+        async with _shown_notifications(worker):
+            await cdp.send(
+                "ServiceWorker.deliverPushMessage",
+                {"origin": base, "registrationId": registration_id, "data": data},
+            )
+        assert await holder.evaluate(
             """async url => {
               const registration = await navigator.serviceWorker.getRegistration();
               const notices = await registration.getNotifications();
               return notices.some(notice => notice.title === '新規未回答UWI' &&
                 notice.data.url === url);
             }""",
-            arg=url,
+            url,
         )

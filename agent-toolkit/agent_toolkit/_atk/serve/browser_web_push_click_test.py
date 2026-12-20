@@ -16,7 +16,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _isolate_screen_server,
     _observe_screen_requests,
     _serve,
-    _wait_async_condition,
+    _shown_notifications,
     _wait_wi_initial_load,
 )
 
@@ -167,16 +167,10 @@ async def test_page_notification_opens_target_after_its_page_is_gone(
         worker = await _open_with_worker(page, base + "/")
         await _wait_wi_initial_load(page)
         items = {"20261220-170000-001.md", "20261220-170000-002.md"}
-        for item in items:
-            wi_entry_files.write_uwi(tmp_path, item, state="inbox")
-        publish()
-        await _wait_async_condition(
-            page,
-            """async () => {
-              const registration = await navigator.serviceWorker.getRegistration();
-              return (await registration.getNotifications()).length === 2;
-            }""",
-        )
+        async with _shown_notifications(page, len(items)):
+            for item in items:
+                wi_entry_files.write_uwi(tmp_path, item, state="inbox")
+            publish()
         targets = {f"{base}/?filename={item}" for item in items}
 
         if gone == "close":

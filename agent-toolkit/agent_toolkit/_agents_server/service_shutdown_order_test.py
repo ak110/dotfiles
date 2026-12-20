@@ -308,6 +308,8 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
     with service_lifetime.guard(state_root):
         first = service_forward.ensure_service(caller, source)
         assert pathlib.Path(first["root"]) == retained
+        if not isolated:
+            service_distribution.publish(directory, service_distribution.identity(source))
         with service_transport.connect(first["endpoint"], first["process"]) as peer:
             service_transport.send(
                 peer, {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
@@ -318,17 +320,8 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
                 processes[0].wait(timeout=1.5)
             service_transport.send(peer, {"jsonrpc": "2.0", "id": 2, "method": "ping"})
             assert peer.poll(None) and service_transport.receive(peer) == {"jsonrpc": "2.0", "id": 2, "result": {}}
-        if isolated:
-            with pytest.raises(subprocess.TimeoutExpired):
-                processes[0].wait(timeout=0.5)
-        else:
-            with pytest.raises(subprocess.TimeoutExpired):
-                processes[0].wait(timeout=2)
-            with (directory / "startup.lock").open("a+", encoding="utf-8") as startup:
-                file_lock.acquire_lock(startup)
-                service_distribution.publish(directory, service_distribution.identity(source))
-                current = GenerationRegistry(directory).current()
-                assert current is not None and pathlib.Path(current["root"]) == retained
+        with pytest.raises(subprocess.TimeoutExpired):
+            processes[0].wait(timeout=0.5)
         assert processes[0].wait() == 0
         assert not (directory / "G1.json").exists()
         current = GenerationRegistry(directory).current()
@@ -383,15 +376,16 @@ with service_transport.connect(spec["endpoint"], spec["process"]) as peer:
 @pytest.mark.timeout(30)
 @pytest.mark.parametrize(
     ("isolated", "published", "exits"),
-    [(False, True, True), (True, False, True), (False, False, False)],
-    ids=["shared-published", "isolated", "shared-unpublished"],
+    [(False, ("old", "new"), True), (True, (), True), (False, ("old",), False), (False, (), True)],
+    ids=["shared-published", "isolated", "shared-unpublished", "shared-without-publication"],
 )
 def test_idle_service_exits_after_source_distribution_changes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool, published: bool, exits: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool, published: tuple[str, ...], exits: bool
 ) -> None:
     """複製元の配布物が更新されて複製と一致しなくても、接続が無ければアイドル終了する。  pyfltr: allow-comment
 
-    標準名前空間では、公開承認前の複製元を次回の起動先にしない保護が一致の判定と別に残る。
+    公開版が動く標準名前空間では、公開承認前の複製元を次回の起動先にしない保護が一致の判定と別に残る。
+    公開の記録がない保存先（標準名前空間の名前を引き継いだ試行）には守る公開版がなく、終了する。
     """
     state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=isolated)
     source, retained, processes = _launchable_source(tmp_path, monkeypatch)
@@ -399,11 +393,13 @@ def test_idle_service_exits_after_source_distribution_changes(
         first = service_forward.ensure_service(caller, source)
         assert pathlib.Path(first["root"]) == retained
         (source / "agent_toolkit" / "updated.py").write_text("VALUE = 2\n", encoding="utf-8")
-        assert service_distribution.identity(retained) != service_distribution.identity(source)
+        contents = {"old": service_distribution.identity(retained), "new": service_distribution.identity(source)}
+        assert contents["old"] != contents["new"]
         if published:
             with (directory / "startup.lock").open("a+", encoding="utf-8") as startup:
                 file_lock.acquire_lock(startup)
-                service_distribution.publish(directory, service_distribution.identity(source))
+                for version in published:
+                    service_distribution.publish(directory, contents[version])
         if exits:
             assert processes[0].wait() == 0
             assert not (directory / "G1.json").exists()

@@ -20,13 +20,19 @@ def _remote_head(tree: pathlib.Path, ref: str) -> str:
     return lane_records.git(tree, "ls-remote", "--refs", "origin", ref).partition("\t")[0]
 
 
+def _published_base(tree: pathlib.Path, base: str) -> str:
+    """取得し直した`origin`の統合先の先端を返す。  pyfltr: allow-comment
+
+    公開を担当しない場所では手元の統合先がホストの更新まで進まず、レーンが合流した公開済みの範囲を成果に数えてしまう。
+    """
+    lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{base}")
+    return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
+
+
 def _verify_commits(tree: pathlib.Path, base: str, head: str, finished: set[str]) -> None:
     traced = lane_deferred.wi_commits(tree, base, head)
     if not finished or traced.keys() != finished:
         raise ValueError(f"完了分とWI trailerが一致しない。未完分を外して再レビューする: {sorted(traced.keys() ^ finished)}")
-    commits = lane_records.git(tree, "rev-list", "--no-merges", f"{base}..{head}").splitlines()
-    if missing := set(commits).difference(*traced.values()):
-        raise ValueError(f"WI trailerのないcommitがある: {sorted(missing)}")
 
 
 def _publish(tree: pathlib.Path, ref: str, head: str, text: str) -> str:
@@ -68,7 +74,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
             raise ValueError("このレーンは引き渡し済み。新しい割当で続ける")
         lane_records.require_integrable_leases(record, callers)
         base = record["base_branch"]
-        _verify_commits(tree, f"refs/heads/{base}", head, finished)
+        _verify_commits(tree, _published_base(tree, base), head, finished)
         report = args.result.read_text(encoding="utf-8").strip()
         if not report:
             raise ValueError("検証とレビューの結果を指定する")

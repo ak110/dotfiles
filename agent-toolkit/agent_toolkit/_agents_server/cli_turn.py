@@ -711,7 +711,12 @@ async def _read_stderr(process: asyncio.subprocess.Process) -> str:
 
 
 async def _terminate(process: asyncio.subprocess.Process) -> None:
-    await finish_task(asyncio.create_task(_terminate_process(process)))
+    async def release() -> None:
+        await _terminate_process(process)
+        if process.returncode is not None:
+            await process_tree.close_pipes(process)
+
+    await finish_task(asyncio.create_task(release()))
 
 
 async def _terminate_process(process: asyncio.subprocess.Process) -> None:
