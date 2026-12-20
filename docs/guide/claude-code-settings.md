@@ -159,7 +159,8 @@ dotfilesのpre-pushで `scripts/check_plugin_version.py --pre-push "$@"` のよ�
 prekがある開発端末では、`update-dotfiles`がpyfltr、pytilpack、GLATasks、lc、gv、.githubにも語を照合するpre-pushを入れる。
 対象はこの端末で登録した`path`とリポジトリが一致し、既存のpre-pushがない作業ツリーである。
 未登録なら`atk config repos set <リポジトリ> --path <パス>`で登録し、再度更新する。
-既存のpre-pushは残し、そのリポジトリの担当へ照合の追加をAWIで依頼する。
+ただし、`core.hooksPath`がGit共通ディレクトリの外を指す場合は、既存のpre-pushがなくても自動では導入しない。
+フックの場所を確認する案内が出た場合も、既存のpre-pushがある場合も、そのリポジトリの担当へ照合の追加をAWIで依頼する。
 担当は送信元の作業ツリーで次のコマンドを実行し、失敗したら送信を止める。
 既存の検査も標準入力を読む場合は、更新する参照の一覧を一度保存し、両方の検査へ同じ入力を渡す。
 
