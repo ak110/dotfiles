@@ -1,5 +1,5 @@
 ---
-verified-digest: d9b80d4303a2d8d41d57da672963e9c73d3aa43abbe7fab405ef65995832b330
+verified-digest: 89b7222e163c997c3f497df9d622b033c2c2f1f3556da3d477b84fa04c1bcf35
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -223,6 +223,10 @@ Linuxで11シナリオ（52秒）が通った。
 担当が引き継ぐ前の返却をcommitの件名で分けた後にも、全13シナリオと4つの変異を再実行し、結果は同じだった。
 `returned-reuse-vs-delete`の順序は、着手を先に行うため7通りから3通りに減った。
 待ちのあるWI、選定原本による割り当て、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。
+
+2026年12月20日、計画の最終化から廃止済みの検査の作業場所を選ぶ処理を除いた。
+共有状態の操作順に変更はなく、Linuxで割当など13件と公開担当など3件が通り、7変異を検出した。
+計画の最終化をレーンで実行することは`lane_integration_plan_test.py`で確かめる。
 
 ## 検査が働く証拠
 

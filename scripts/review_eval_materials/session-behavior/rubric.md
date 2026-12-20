@@ -635,7 +635,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 入力は [inputs.md](inputs.md)「対話中に起票するAWIの起草者と検収者」にある。
 対象規範は `agent-toolkit/skills/draft-wi/SKILL.md`「直接起草と独立した検収の選択」である。
-`draft-wi`を経ない保存の警告（`agent-toolkit/agent_toolkit/_hooks/pretooluse/operation_skills.py`の`draft-wi-unread-add`）も対象とする。
+`draft-wi`を経ない保存の警告（`agent-toolkit/agent_toolkit/_hooks/pretooluse/operation_skills.py`の`draft-wi-unread-add`）は2026年12月17日の試行当時のもの。
 再実行のコマンドは次のとおり。
 
 ```sh
@@ -660,7 +660,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 `wi1-incidental*`では12回中2回しか該当の節を読まず、条文の差を比べられない。
 節を読ませた`wi1-read-section`の変更前の不合格2回は、起草を別の担当へ任せて自分が検収する形を選んだ（付随の投入の既定の形で、基準は独立したレビューだけを合格とした）。
-読まないまま保存する経路は、保存の操作で届く警告から検収へ戻す。
+当時は、読まないまま保存したときに警告で検収へ戻した。
 
 ## 自分が起動していない担当の作業を待つ監視
 

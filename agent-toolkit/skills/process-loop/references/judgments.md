@@ -18,8 +18,11 @@
 ## レーンの進め方
 
 - 各turnでは`atk wi process-loop status --local`と`atk wi process-loop snapshot`で実績・滞留工程を確認し、律速になっている工程（レビュー待ち・統合待ち・公開待ち）を優先して解消する。
+  未達や遅れがあれば直近3時間の統合レーン（なければ最長稼働分）の工程別所要と待ちから原因を特定する。
+  同じturnで処理量・費用・品質を比べて対処し、改善しなければ`agent-basics:bugfix`で分析し直す。
 - 通常のAWIを複数まとめるときは、`atk agents start --arguments-file <JSON>`でレーン担当（`exec`）を起動する。
   `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
+  `confirm_plan: true`で方針未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」で合意を確かめる。
   結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
 - レーン担当の終了時とキューの再判定時は、未割当の候補がなくても、一部を統合したレーンを含めて残りのWIを確認する。
   `atk lane delete --list --summary`が示す処理中のWIを、`atk agents list`の担当の状態、WIの所有者と再開記録に照らす。

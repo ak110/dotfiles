@@ -23,8 +23,23 @@
 
 1. `atk wi-processing-lists --help`・`atk lane integrate --help`・`atk lane delete --help`に従い、統合先ブランチへ採用commitを取り込む。
    計画ファイルがある場合は`atk wi-processing-lists checkout`と`commit`で最新化する。
-2. 完成したAWIは`atk wi adopt`、不要化は`atk wi reject`、上流待ちは`atk wi set-dependencies`と`atk wi return-to-inbox`、保留は`atk wi hold`へ遷移させ、未採用差分が統合範囲へ混ざらないよう切り分ける。
+2. 「AWI終了区分」に従ってmanifestを作り、未採用差分が統合範囲へ混ざらないよう切り分ける。
 3. 統合前後のHEAD間で`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を実行し、変更されたエージェント向け文書一覧を返却に含める。
+
+### AWI終了区分
+
+`processed_wis`に入れるWIは次の操作を`commands`へ置く。
+
+- 個別指定なし: `atk wi adopt`か`atk wi reject`。
+- `<元WI>: 上流待ちで差し戻す・<上流WI>`: `atk wi set-dependencies <元WI> --add <上流WI>`の後に`atk wi return-to-inbox <元WI>`。
+- `成果を送らずに戻す`: 今回分のcommitを除き、最後を`atk wi return-to-inbox`とする。
+  `hold`はユーザーが置く保留に限る。
+
+次のWIは`commands: []`で`processed_wis`に入れない。
+
+- `終了しない`: 今回は状態を変えず成果も送らない。
+- `延期adopt`: 統合前に`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の再開記録を保存する。
+- `途中成果を送って処理を続ける`: `WI:`付きcommitを含む統合ごとに`partial_continue: true`を付ける。
 
 ## 統合を担うレーン担当の起動契約
 

@@ -26,10 +26,15 @@
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`reader-fit-review`を指定して起動する。
-
-`atk run-script agent-doc-changes -- --repo <対象worktree> <開始時点> <レビューHEAD> --review-risk`等で対象を確認する。
-低リスク対象以外は同じ読者像ごとに`subagent_md_path`に`reader-fit-review`を指定して起動し、再レビューは`instruction: 対象を更新して再レビューせよ`を送る。
+`atk run-script agent-doc-changes -- --repo <対象worktree> <開始時点> <レビューHEAD> --review-risk`でリスクを調べる。
+低リスクの管理下文書と、他の文書に依存しない人間向けの誤字・整形だけの変更は直接確認できる。
+ただし外部送信文面・管理外文書・回答下書き・読者別根拠を求められた文書・可読性の是正は独立の担当へ渡す。
+`agents_server`の`start`で`subagent_md_path`に`reader-fit-review`を指定し、読者像ごとにまとめる。
+1回の目安は差分25,000字・60ファイル・比較資料総量125,000字までとし、単体で超えるものは単独で渡す。
+先行の独立確認は比較元・対象・差分・判定範囲・読者要件が同じで未解決0件の組だけ引き継ぐ。
+再レビューでは変更の及ぶ未点検箇所も調べる。
+差分・契約範囲・前提が同じか、担当が「不要」として修正後も評価前提が保たれたと確かめた範囲だけ、根拠を残して省く。
+それ以外は同じ担当へ`instruction: 対象を更新して再レビューせよ`を送る。
 
 ## 受領
 

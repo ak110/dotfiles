@@ -337,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
         type=pathlib.Path,
         metavar="DIR",
         default=pathlib.Path.cwd(),
-        help="計画構造の自動チェックで`対象リポジトリ`と一致するかを確かめるGit作業ツリーのパス（省略すると現在のディレクトリを使う）",
+        help="互換用の作業ツリーのパス。計画に記載したリポジトリとの照合は行わない",
     )
     args = parser.parse_args(argv)
     try:

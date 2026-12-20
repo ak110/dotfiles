@@ -29,30 +29,21 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `pretooluse/content_checks.py` | 回復可能な支援、warn | 文字化け、ツール境界タグ、PowerShellの改行、lockfile・manifestを対象とし、再編集・再生成を案内する |
 | `pretooluse/dispatch.py` 背景出力 | 関連操作の支援 | 途中出力の取り扱いを案内する |
 | `work_contract.py` 委譲先の全体作業契約 | 関連操作の支援、warn | 原本の変更を「[作業契約の読込](read-triggers-contract.md)」の対象と照合し、各主体に案内する |
-| `posttooluse.py` | 観測・配送・出力の変換 | 所有と成果作業の対象を記録し、計画構造、回答UWI、Codexが省略した出力の回収（`codex_truncation.py`）の案内を共通noticeへ集約する。退避出力の置換は結果取得先を保つ。`send_to_user`で送達した報告への警告は、MCPが呼び出しごとに預けた分を同じ呼び出しの添付として届ける（`_common/sent_warnings.py`） |
+| `posttooluse.py` | 観測・配送・出力の変換 | 回答UWIとCodexが省略した出力の回収を案内する |
 | `bugfix_gate.py` | 実失敗の観測支援、warn | 検証・CIの実失敗を主体ごとに一度案内する。起動・分類・報告書式を送達とStopの資格にしない |
-| `pretooluse/operation_skills.py` 原因分析の記述 | 起動支援、warn | `## 原因分析`だけの行を書く操作で、主体と文脈ごとに`agent-basics:bugfix`の起動を観測していなければ1回案内する（`bugfix-root-cause`）。2026年11月27日（`fd87ad420`）に撤去したが、撤去後にbugfixを起動しないまま原因分析を書く誤りが再発したため2026年12月6日に戻した（AWI 20261205-231226-001） |
-| `pretooluse/operation_skills.py` `draft-wi`を経ないAWIの保存 | 起動支援、warn | `agent-toolkit:draft-wi`の起動を観測していない主体がAWIを保存する`atk wi add`（UWI・`--dry-run`・ヘルプを除く）で、主体と文脈ごとに1回、起草者と検収者の決め方と保存後の検収への戻し方を案内する（`draft-wi-unread-add`）。原因分析の記述と同じ起動の観測を使う。保存は止めない |
-| `skill_launch_advisor.py` | 起動支援、warn | Claude Codeの最上位のメインで、直近の発話への送達済み応答（Stopでは最後の回答も含む）のいずれにも有効な`分類:`の行が無いとき、書式を発話ごとに1回案内する（`correction-classification-missing`）。`分類:`に是正を含む応答の後に`agent-basics:bugfix`を起動しないまま次のツールを呼ぶかターンを終える時（`bugfix-correction`、Claude Codeのメインだけ）。是正の案内は同じ操作で`correction_record.py`か原因分析の記述の案内が出たときは重ねない。最上位のメインが、ユーザーによる作業`add-awi-by-user`の明示起動後に`agent-toolkit:intake-request`を起動せず`atk wi add`（`--dry-run`を含む）を呼ぶときは、作業の起動ごとに1回案内する（`intake-request-launch`）。Claude Codeの`WebFetch`（REPLの中を含む）がX投稿のURLを取得するとき、同じ呼出主体が`agent-basics:fetch-sources`を起動していなければ投稿ごとに1回案内する（`fetch-sources-x-post`）。いずれも遮断しない |
 | `user_prompt_submit.py` | 状態観測・関連規範の配送 | 実ユーザー入力と機械生成を区別する。意味の判定は受領側が文書に従って行う |
 | `queued_utterances.py` | 状態観測・関連規範の配送 | Claude Codeでターンの途中に届いた人の発話（`queued_command`）へ、UserPromptSubmitの通常の発話と同じ注記と発話の冒頭を含む「発話の理解」の通知を、次のPostToolUseで発話ごとに1回届ける |
 | `rules_context.py`・`rules_context_codex.py` | 起動時の案内の配送 | メインへ入口の起動、委譲先へ入口文書の所在を案内し、一時領域・原記録の所在を届ける。規範の本文は載せない。開始・圧縮という受領境界に対応する |
 | `response_language_advisor.py` | 記述言語、warn | メインの最終応答の判定結果を知らせ、再出力は求めない |
 | `agents_server_session_advisor.py` | 観測支援、notify | 呼出主体の未観測対象のうち、正常な待機を除いて通知する。応答待ちは同じ返却に1回だけ通知する |
 | `user_response_advisor.py` | 可視本文の欠落支援、notify | 人間入力ごとに本文の有無を調べる。回答の内容は判定せず、同じ不足の反復を共通noticeで抑止する |
-| `completion_report_gate.py` | 送達前の警告とStopのblock | [終了工程の証拠](design-hooks-termination-evidence.md)から確かめた残件を先に処置し、未送達の報告だけを届ける。通常応答の[判断依頼](design-hooks-stop-handler.md)は終了時に一度見直す |
 | `queued_notification_advisor.py` | warn | 未配送対象の受領を一度案内し、通常の終了は止めない |
 | 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:confirm-with-user/SKILL.md`、手段は`agent-toolkit:confirm-with-user/references/presentation.md`が定める |
 | `subagent_stop_advisor.py` | warn | 空の返却を知らせる。内部返却の言語は判定しない |
 | `repository_protection.py` | 実害保護、block | 別の環境へ渡すべき変更をその場で直接編集・commitする事故を防ぐ。`atk config repos`の明示登録の編集可否だけで判定し、解除の手段を同じ通知で示す |
-| `completion_exit_gate.py`・`run_skill_report_gate.py`・`delivered_repost_gate.py` | 終了工程、Stopの判定 | 完了報告の後の自動終了、`atk run-skill`の報告保存、途中の本文の送り方を確かめ、ユーザーが終了を尋ね直す手戻りを防ぐ。判断の経緯は[Stopの判定](design-hooks-stop-handler.md)と[終了工程の証拠](design-hooks-termination-evidence.md)にある |
-| `norm_excuse_gate.py` | warn | 既存の規範を理由に再発防止を見送る報告を知らせ、起きた誤りへの対処が見送られるのを防ぐ（[確認と承認](concepts-confirmation-decisions.md#確認と承認)の決定）。言い回しは遮断しない |
-| `correction_prevention_advisor.py` | warn | 是正を受けてから`再発防止:`の行を報告するまでの間（間の承認ターンをまたぐ場合を含む）、ファイル変更・WI保存などを行ったターンか完了報告で、最終応答と`send_to_user`の送達本文に種類の語と要旨で始まる`再発防止:`の行がなければ知らせる。案を示して返事を待つ段階と、担当やバックグラウンド処理を待って終えるターンでは出さない。`被覆`・`引き継ぎ`の要旨にはWI名・commitのOID・原稿キーの参照のどれかの所在を求め（AWIの保存時の検査と同じ判定）、所在の実在と他の中身は判定せず、記録を読めない時とClaude Codeのメイン以外では判定しない |
-| `improvement_status_advisor.py` | warn | 原因を調べないままの`不要`と区分のない後回しを送達・終了の前に知らせ、報告すべき改善点が登録されずに失われるのを防ぐ |
+| `run_skill_report_gate.py` | Stopの判定 | [自動起動セッションの報告保存](design-hooks-termination-evidence.md)を確かめる |
 | `permission_denial_notice.py` | 回復可能な支援、warn | 権限拒否の後に質問・報告・終了へ進む前に既存の確認手順を一度示し、拒否の迂回や確認漏れを防ぐ。新しい許可や再試行はしない |
-| `clock_claims.py` | 事実の支援、warn | 報告や引数に書いた現在時刻を同じ主体の時刻観測と比べ、推測した時刻を事実として残すのを防ぐ |
 | `review_receipt.py` | 受領の支援、warn | レビュー結果の受領で案内した規範を読んだ証拠を、指摘の採否や報告の前に確かめる |
-| `completion_guidance.py` | 関連操作の支援 | `implement`で保留を解いた直後と、`add-awi-by-user`・`process-user-comments`でWIを保存・更新した直後に完了報告の残りの工程を案内し、未保存の原稿、未処理の是正、書式と自動終了の抜けを防ぐ |
 | `uwi_completion.py`（`posttooluse.py`から呼ぶ） | 観測・配送 | この会話が投入したUWIへのユーザーの回答を知らせ、回答を待つ工程が見落とさずに再開できるようにする |
 | `process_wi_notifications.py` | 観測・配送 | 巡回の開始時集合と取り込んだWIを比べ、未通知の新着と回答をオーケストレーターへ届けて見落としを防ぐ |
 | `precompact.py` | 費用の支援 | 原本記録から復元できる会話では、圧縮の要約を復元の案内中心に短くするよう求める |

@@ -39,7 +39,7 @@ def test_denied_repl_provides_approval_guidance_before_next_user_facing_call(tmp
     assert "前の`REPL`の呼び出しをホストが拒否した" in guidance
     assert "handle-permission-denial/SKILL.md" in guidance and "共通判断" in guidance and "具体的な承認" in guidance
     assert "同じ操作を再試行せず" in guidance and "拒否の事実と偽陽性の根拠" in guidance
-    assert "承認を得て実行した後は、回答の種類によらず同節の手順6" in guidance, "実行後の再発防止まで案内する"
+    assert "承認を得て実行した後は、回答の種類によらず同種の誤拒否を減らす対策" in guidance, "実行後の再発防止まで案内する"
     for choice in ("偽陽性として実行を承認する", "該当の操作を撤回する", "サブエージェント側でレビューを終えてから判断する"):
         assert choice not in guidance, "選択肢はスキルの1か所だけに置き、通知へ写さない"
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
@@ -99,7 +99,7 @@ def test_stop_handles_denial_once_and_ignores_ordinary_output(
     if delegated:
         assert "委譲元へ報告してください" in stopped["systemMessage"] and "AskUserQuestion" not in stopped["systemMessage"]
     else:
-        assert "同節の手順6" in stopped["systemMessage"]
+        assert "同種の誤拒否を減らす対策" in stopped["systemMessage"]
     assert _SOURCE not in str(_hook("stop", tmp_path, hook_event_name="Stop", stop_hook_active=True))
 
 

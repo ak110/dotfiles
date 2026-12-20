@@ -31,7 +31,7 @@ private-notes内で計画作成ロックとレビュー指摘管理表のロッ�
 
 この保存契約の目的は、可変な作業ファイルをprivate-notesから分離し、複数環境で同じ永続参照を利用しながら、必要なレビューが収束した計画だけをGit履歴へ残すことである。
 新旧の保存先と可搬表記の解決は`agent-toolkit/agent_toolkit/_plan/locations.py`が担う。
-ロック除外の内容生成と更新は`agent-toolkit/agent_toolkit/_common/file_lock.py`、計画作成と計画構造の自動チェックの接続はwrite-planが担う。
+ロック除外の内容生成と更新は`agent-toolkit/agent_toolkit/_common/file_lock.py`、計画作成の手順は`agent-toolkit:write-plan`が担う。
 操作許可と早期警告は各フック、エンドユーザー向けの操作説明は本リポジトリのガイドへ分ける。
 作成時からprivate-notesへ置く案は、並行レーンの未コミット差分を共有Git状態へ混在させるため採用しない。
 任意の保存先をshell展開する公開作成CLIを設ける案は、コマンド置換と作成責務の境界を増やすため採用しない。
