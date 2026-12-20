@@ -31,6 +31,8 @@ class CleanupTimes:
     def __init__(self, state_root: pathlib.Path, cutoff_ns: int) -> None:
         self._state_root = state_root
         self._records: dict[int, dict[str, dict[str, int]]] = {}
+        self.services: set[pathlib.Path] = set()
+        """走査で見つけた、管理サービスの領域（`agent-toolkit/services`）。  pyfltr: allow-comment"""
 
         with contextlib.suppress(OSError):
             for record in (state_root / ".sweep/cache-parents").iterdir():
@@ -96,3 +98,10 @@ class CleanupTimes:
             self._add(mtime, identity, signature, latest)
 
         return finish
+
+    def observe_services(self, path: pathlib.Path) -> bool:
+        """管理サービスの領域（`agent-toolkit/services`）なら控えて真を返す。  pyfltr: allow-comment"""
+        if path.name != "services" or path.parent.name != "agent-toolkit":
+            return False
+        self.services.add(path)
+        return True

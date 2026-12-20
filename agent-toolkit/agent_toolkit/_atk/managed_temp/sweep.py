@@ -22,6 +22,8 @@ import stat
 import subprocess
 import typing
 
+lazy import psutil
+
 from agent_toolkit._atk.managed_temp import (
     creation,
     git_cleanup,
@@ -49,6 +51,7 @@ from agent_toolkit._common import (
     session_activity,
     session_review_storage,
 )
+lazy from agent_toolkit._common import service_processes
 
 _RECORD_NAME = ".sweep/last-sweep"
 _PRESSURE_RECORD_NAME = ".sweep/last-pressure"
@@ -182,6 +185,8 @@ def _inspect_tree(path: pathlib.Path, now_ns: int, times: CleanupTimes) -> tuple
     """領域自身と配下の最終更新時刻（ナノ秒）と、登録済みworktreeの有無、実使用量を返す。リンクは辿らない。
 
     配下を含む最終更新を使うのは、中断後に再開した領域を古いと誤判定しないためである。
+    管理サービスの領域の更新は数えない。接続も作業もないサービスも負荷の記録を書き続け、領域が期限に達しなくなる。
+    pyfltr: allow-comment
     記述子で辿れる環境では親の記述子からの相対名で走査し、連結長がPATH_MAXを超える木も調べる。
     """
     metadata = path.lstat()
@@ -191,9 +196,9 @@ def _inspect_tree(path: pathlib.Path, now_ns: int, times: CleanupTimes) -> tuple
     latest = times.activity(path, metadata, now_ns)
     size = _allocated_bytes(metadata)
     registered = False
-    pending = [path]
+    pending = [(path, True)]
     while pending:
-        directory = pending.pop()
+        directory, counted = pending.pop()
         try:
             scanned = os.scandir(directory)
         except FileNotFoundError:
@@ -209,12 +214,14 @@ def _inspect_tree(path: pathlib.Path, now_ns: int, times: CleanupTimes) -> tuple
                     stamp = times.activity(child_path, metadata, now_ns) if is_directory else update_time(metadata, now_ns)
                 except FileNotFoundError:
                     continue
-                latest = max(latest, stamp)
+                service = is_directory and times.observe_services(child_path)
+                if counted and not service:
+                    latest = max(latest, stamp)
                 size += _allocated_bytes(metadata)
                 if child.name == ".git" and stat.S_ISREG(metadata.st_mode):
                     registered |= _registered_worktree(child_path, path)
                 if is_directory:
-                    pending.append(child_path)
+                    pending.append((child_path, counted and not service))
     return latest, registered, size
 
 
@@ -245,7 +252,8 @@ def _inspect_under(
                 child_size = _allocated_bytes(child_metadata)
         except FileNotFoundError:
             continue
-        latest = max(latest, child_latest)
+        if not times.observe_services(child_path):
+            latest = max(latest, child_latest)
         registered |= child_registered
         size += child_size
     return latest, registered, size
@@ -312,14 +320,28 @@ def _examine(
                     deleted_children.append(nested)
         return False
     try:
-        return _remove(state_root, child, metadata)
+        return _remove(state_root, child, metadata, times)
     except (OSError, ManagedTempError) as error:
         if permission_candidates is not None and _permission_denied(error):
             permission_candidates.append(child)
         raise
 
 
-def _remove(state_root: pathlib.Path, child: pathlib.Path, metadata: os.stat_result) -> bool:
+def _stop_services(child: pathlib.Path, times: CleanupTimes) -> None:
+    """消す領域を保存先にする管理サービスと転送側を止める。止められなければ領域を残す。  pyfltr: allow-comment"""
+    for services in sorted(times.services):
+        if not services.is_relative_to(child):
+            continue
+        try:
+            service_processes.stop(services.parent.parent)
+        except (RuntimeError, psutil.Error) as error:
+            raise ManagedTempError(
+                f"{child}を保存先にする管理サービスを止められないため回収しない: {error}",
+                next_action="示したプロセスを終了する。次の掃引でも再試行する",
+            ) from error
+
+
+def _remove(state_root: pathlib.Path, child: pathlib.Path, metadata: os.stat_result, times: CleanupTimes) -> bool:
     if stat.S_ISDIR(metadata.st_mode):
         with permissions.directory(child, expected=metadata) if _DESCRIPTOR_WALK else contextlib.nullcontext() as opened:
             if resources.is_tagged_cache(child if opened is None else pathlib.Path(), dir_fd=opened):
@@ -327,6 +349,7 @@ def _remove(state_root: pathlib.Path, child: pathlib.Path, metadata: os.stat_res
                 if observed is None or any(reference.is_relative_to(child) for reference in observed):
                     return False
             marker = legacy_state.legacy_marker(child)
+        _stop_services(child, times)
         if marker is not None:
             return legacy_state.remove_legacy_area(state_root, child, marker)
     remove_tree(child)
@@ -681,7 +704,7 @@ def _reclaim_space(
                 deleted.extend(removed)
                 size = max(0, size - left)
             else:
-                if not _remove(state_root, child, current.metadata):
+                if not _remove(state_root, child, current.metadata, times):
                     continue
                 deleted.append(child)
         except (OSError, ManagedTempError) as error:

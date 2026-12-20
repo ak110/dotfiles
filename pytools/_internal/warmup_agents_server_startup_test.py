@@ -24,6 +24,7 @@ from agent_toolkit._agents_server.service_publication_test import (
 from agent_toolkit._common import (
     plugin_environment,
     service_distribution,
+    service_processes,
     windows_job,
 )
 from agent_toolkit._common.runtime_environment import CallerContext
@@ -93,9 +94,9 @@ def test_guard_recovers_service_when_test_body_fails(tmp_path: pathlib.Path, ser
     with pytest.raises(RuntimeError, match="試験本体の失敗"), service_lifetime.guard(state_base):
         started.append(service_forward.ensure_service(CallerContext(service_environment, tmp_path), _PLUGIN_ROOT)["process"])
         assert service_transport.process_alive(started[0])
-        assert service_lifetime._targets(state_base)
+        assert service_processes.targets(state_base)
         raise RuntimeError("試験本体の失敗")
-    assert not service_lifetime._targets(state_base)
+    assert not service_processes.targets(state_base)
     assert not service_transport.process_alive(started[0])
 
 
