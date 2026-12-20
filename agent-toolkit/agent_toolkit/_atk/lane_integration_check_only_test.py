@@ -6,6 +6,7 @@ import sys
 from typing import Any
 
 import pytest
+import yaml
 
 from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._testing import git_repository, wi_entry_files
@@ -398,3 +399,69 @@ def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkey
     assert saved.with_suffix(".exec-review.tsv").read_bytes() == contents[2]
     assert not plan.exists()
     assert wi_entry_files.entry_path(notes, _WI, state="adopted").is_file()
+
+
+_DEFERRED = "20261023-000000-002.md"
+_OUTSIDE = "20261023-000000-003.md"
+
+
+def _merge_group_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, outside: bool
+) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, str]:
+    """通常adoptと延期adoptの組を1レーンに置き、outsideでは組の1件をレーン外に残す。  pyfltr: allow-comment"""
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    selected = tmp_path / "selection.yaml"
+    notes = tmp_path / "notes"
+    document = yaml.safe_load(selected.read_text(encoding="utf-8"))
+    document["追加WI"] = [_DEFERRED]
+    document["選定"].append(dict(document["選定"][0], WI=_DEFERRED))
+    selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    original = wi_entry_files.entry_path(notes, _WI, state="processing").read_text(encoding="utf-8")
+    grouped = original.replace("target_repo:", "merge_branch: handoff/group\ntarget_repo:", 1)
+    for name in (_WI, _DEFERRED, *([_OUTSIDE] if outside else [])):
+        wi_entry_files.entry_path(notes, name, state="processing").write_text(grouped, encoding="utf-8")
+    _write_wis(manifest, [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI]]}, {"name": _DEFERRED, "commands": []}])
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(json.dumps({**data, "processed_wis": [_WI, _DEFERRED]}), encoding="utf-8")
+    head = _commit(worktree, f"実装\n\nWI: {_WI}")
+    return repo, record, manifest, head
+
+
+def test_mixed_deferred_and_adopted_merge_group_integrates_without_workaround(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, manifest, head = _merge_group_lane(tmp_path, monkeypatch, capsys, outside=False)
+    before = (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(record.get("integration")))
+
+    rc, result, stderr = _check(capsys, record, repo, manifest, head)
+
+    assert rc == 0, stderr
+    assert result["adoptions"] == [_WI]
+    _unchanged(repo, record, before)
+    run = lane_integration_steps.integration_command
+
+    def finalization(*args: Any, **kwargs: Any) -> None:
+        if args[2].startswith("wis:"):
+            return
+        run(*args, **kwargs)
+
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_steps, "project_verification", lambda *_: [])
+    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert rc == 0 and result["phase"] == "finalized", stderr
+
+
+def test_merge_group_member_outside_lane_is_rejected_by_check_only_and_integrate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, manifest, head = _merge_group_lane(tmp_path, monkeypatch, capsys, outside=True)
+    before = (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(record.get("integration")))
+    expected = f"同じmerge_branchの未終了のWIが不足（handoff/group: {_OUTSIDE}）"
+
+    rc, _, stderr = _check(capsys, record, repo, manifest, head)
+
+    assert rc == 2 and expected in stderr
+    _unchanged(repo, record, before)
+    rc, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert rc == 2 and expected in stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == before[0]
