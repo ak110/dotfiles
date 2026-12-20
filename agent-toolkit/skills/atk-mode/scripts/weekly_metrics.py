@@ -13,7 +13,7 @@ from typing import Any
 from agent_toolkit._atk import session_record_format as records
 from agent_toolkit._atk.wi import filters, frontmatter, layout, uwi_thread
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY
-from agent_toolkit._common import host_homes, markdown_headings, private_notes, runtime_inserted, wi_layout
+from agent_toolkit._common import background_priority, host_homes, markdown_headings, private_notes, runtime_inserted, wi_layout
 from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
 
 DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホストで比較する。
@@ -286,4 +286,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     main()
