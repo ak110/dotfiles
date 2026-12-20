@@ -140,6 +140,16 @@ def item_scope(data: dict[str, object], scope: str | None) -> str | None:
     return scope if scope is not None else body_scope if isinstance(body_scope, str) else None
 
 
+def _runs_for_one_report() -> bool:
+    """結果のUWIを保存するためだけの実行（振り返りのbatchと週次の作業）の中かを返す。  pyfltr: allow-comment
+
+    この実行が保存するUWIは必ず実行の結果なので、担当が書いた`source`によらず`run-skill`とする。
+    """
+    return bool(os.environ.get(session_review.BATCH_ENV)) or bool(
+        os.environ.get(run_skill_state.RUN_ID_ENV) and os.environ.get(session_review.WEEKLY_SLOT_ENV)
+    )
+
+
 def _result_scope(data: dict[str, object], scope: str | None, *, source: str | None) -> str | None:
     """UWIの起動単位を返す。指定がないrun-skillの結果は、起動入力から補う。  pyfltr: allow-comment
 
@@ -544,6 +554,9 @@ def add_entries(
             next_action="--confirm-planと--detailedのどちらか一方だけを指定して再実行する",
         )
     auto_marked: set[str] = set()
+    dedicated = entry_type == WI_TYPE_UWI and _runs_for_one_report()
+    if dedicated or (entry_type == WI_TYPE_UWI and source is None and os.environ.get(run_skill_state.RUN_ID_ENV)):
+        source = "run-skill"
     choices = normalize_choices(choices)
     parsed_messages, normalized_target_repo, normalized_cooldown = _validate_add_entries(
         messages=messages,
@@ -561,6 +574,9 @@ def add_entries(
         draft_sources=draft_sources,
         now=now,
     )
+    if dedicated:
+        for data, _body in parsed_messages:
+            data.pop("source", None)
     if entry_type == WI_TYPE_UWI:
         validate_report_destination(
             private_notes,

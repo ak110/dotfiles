@@ -116,9 +116,10 @@ def test_different_drafts_with_same_proposal_id_are_rejected_before_saving(notes
 
 
 @pytest.mark.parametrize("scope", ["agent-toolkit:review-session architecture", None])
+@pytest.mark.parametrize("source", ["run-skill", "agent", None])
 @pytest.mark.parametrize("question_type", ["post-approval", "report"])
-def test_weekly_report_completes_slot_without_naming_its_scope(notes, monkeypatch, scope, question_type):
-    """起動単位を書き忘れた報告も、起動入力から補って回を完了する。  pyfltr: allow-comment"""
+def test_weekly_report_completes_slot_however_its_origin_is_written(notes, monkeypatch, scope, source, question_type):
+    """起動単位や`source`の書き方によらず、週次の実行が保存した報告で回を完了する。  pyfltr: allow-comment"""
     slot = "architecture@2026-11-22"
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, slot)
@@ -129,13 +130,17 @@ def test_weekly_report_completes_slot_without_naming_its_scope(notes, monkeypatc
     names = _add(
         notes,
         ["# 報告: 設計の点検の結果\n\n点検した範囲。"],
-        source="run-skill",
+        source=source,
         entry_type="uwi",
         scope=scope,
         question_type=question_type,
     )
     data, _body = _saved(notes)[names[0]]
-    assert (data["scope"], data["weekly_slot"]) == ("agent-toolkit:review-session architecture", slot)
+    assert (data["source"], data["scope"], data["weekly_slot"]) == (
+        "run-skill",
+        "agent-toolkit:review-session architecture",
+        slot,
+    )
     assert weekly_schedule.completed_slot("architecture", datetime.date(2026, 11, 22))
 
 
