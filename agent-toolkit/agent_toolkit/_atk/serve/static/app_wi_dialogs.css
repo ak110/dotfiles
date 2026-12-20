@@ -404,6 +404,10 @@
     position: static;
     overflow-wrap: anywhere;
   }
+  #screen-wi .detail-dialog .dialog-message > span {
+    max-height: none;
+    overflow-y: visible;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   html {
