@@ -1,5 +1,6 @@
 import contextlib
 import pathlib
+import re
 from collections.abc import AsyncGenerator, Callable
 
 import playwright.async_api
@@ -186,10 +187,13 @@ async def test_page_notification_opens_target_after_its_page_is_gone(
             return
         await page.reload()
         await expect(page.locator("#entry-list .entry-row").first).to_be_visible()
-        shown = set()
-        for _ in items:
+        detail = page.locator("#detail-filename")
+        remaining = set(items)
+        while remaining:
             result = await worker.evaluate(_CLICK, None)
             assert (result["opened"], len(result["focused"])) == ([], 1)
-            shown.add(page.url)
-            await expect(page.locator("#detail-filename")).to_have_text(page.url.partition("filename=")[2])
-        assert shown == targets
+            # `page.url`は履歴APIの変更に遅れて追いつくため、詳細の切り替わりを先に待つ。 pyfltr: allow-comment
+            await expect(detail).to_have_text(re.compile("|".join(map(re.escape, remaining))))
+            shown = await detail.inner_text()
+            await expect(page).to_have_url(f"{base}/?filename={shown}")
+            remaining.remove(shown)
