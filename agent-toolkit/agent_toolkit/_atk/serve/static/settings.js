@@ -141,7 +141,11 @@ function showSaving(record) {
   record.outcome.replaceChildren(progress);
 }
 
+const missingCandidates = /に(?:claudeとcodex|claude|codex)の候補がありません/;
+
 function showResult(row, message, failed, warning, single) {
+  row.candidateError = failed && row.stageControls && missingCandidates.test(message)
+    ? message : null;
   if (failed) {
     row.result.setAttribute("role", "alert");
     row.result.textContent = message;
@@ -259,6 +263,18 @@ function filterSettings() {
   document.getElementById("settings-no-matches").hidden = !needle || !entries.get("")?.data || count > 0;
 }
 
+function refreshCandidateError(row) {
+  const value = row.inputs[0].value.trim();
+  const candidates = value.split(",").map(token => token.trim());
+  const missing = ["claude", "codex"].filter(engine => !candidates.some(token => token.startsWith(engine + ":")));
+  const message = value && missing.length && rowDirty(row)
+    ? row.candidateError.replace(missingCandidates, `に${missing.join("と")}の候補がありません`)
+    : "";
+  if (row.result.textContent === message) return;
+  row.result.setAttribute("role", message ? "alert" : "status");
+  row.result.textContent = message;
+}
+
 function updateUnsaved() {
   const dirty = view.records().filter(record => {
     const rows = record.collect();
@@ -269,7 +285,8 @@ function updateUnsaved() {
     showSaving(record);
     // pyfltr: allow-comment 入力を保存済みの値へ戻した行の古い失敗は、もう当てはまらないため消す。
     for (const row of rows) {
-      if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+      if (row.candidateError) refreshCandidateError(row);
+      else if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
     }
     if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") record.outcome.textContent = "";
     record.unsaved.hidden = !unsaved;
