@@ -152,7 +152,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config": {
         "summary": "XDG関連パス・モデル設定・公開担当を確認・変更する",
-        "description": "XDG関連パスと設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果と変更できる設定を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。実装はexecute、統括はorchestrate、レビューはreview、執筆はwrite。実装の候補順は`atk config set execute_models`で共有する。このホストだけで候補列を一時的に置き換えるには`atk config temporary set execute_models`を使う。現在の候補は`atk config usage`で確認する。\n利用場面: 接続・予算・許可などの設定を切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: サブコマンドを省略した場合はshowと同じく、設定ファイルと環境変数から解決した値を標準出力へ書く。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesをすべてその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`で変更した値は`set`で元の値へ戻す。",
+        "description": "XDG関連パスと設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果と変更できる設定を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。実装はexecute、オーケストレーターはorchestrate、レビューはreview、執筆はwrite。実装の候補順は`atk config set execute_models`で共有する。このホストだけで候補列を一時的に置き換えるには`atk config temporary set execute_models`を使う。現在の候補は`atk config usage`で確認する。\n利用場面: 接続・予算・許可などの設定を切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: サブコマンドを省略した場合はshowと同じく、設定ファイルと環境変数から解決した値を標準出力へ書く。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesをすべてその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`で変更した値は`set`で元の値へ戻す。",
         "epilog": "実行例:\n\n  atk config show\n  atk config get private_notes\n\n" + CONNECTION_GUIDE_NOTICE,
     },
     "atk config show": {

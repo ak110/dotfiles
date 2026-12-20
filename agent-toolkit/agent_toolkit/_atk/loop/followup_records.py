@@ -58,8 +58,10 @@ def _updates(source: pathlib.Path, project: str) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="追従一覧の確認結果を対象プロジェクトごとにprivate-notesで共有する。")
-    parser.add_argument("--project-dir", type=pathlib.Path, required=True, help="確認したプロジェクトのルート")
-    parser.add_argument("--save", type=pathlib.Path, help="今回の確認結果のJSONを指定して保存・同期する。省略時は照会だけ行う")
+    parser.add_argument("--project-dir", type=pathlib.Path, metavar="DIR", required=True, help="確認したプロジェクトのルート")
+    parser.add_argument(
+        "--save", type=pathlib.Path, metavar="PATH", help="今回の確認結果のJSONを指定して保存・同期する。省略時は照会だけ行う"
+    )
     args = parser.parse_args(argv)
     saved = False
     try:
