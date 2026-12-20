@@ -1,6 +1,6 @@
 import contextlib
 import pathlib
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 
 import playwright.async_api
 import pytest
@@ -8,11 +8,15 @@ import pytest
 from agent_toolkit._atk.serve.browser_web_push_test import (  # noqa: F401
     _notification_browser,
 )
+from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _isolate_screen_server,
+    _observe_screen_requests,
     _serve,
+    _wait_async_condition,
+    _wait_wi_initial_load,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -21,13 +25,16 @@ expect = playwright.async_api.expect
 
 # 通知のクリックはCDPでも起こせないため、実際の通知を持つクリックのイベントを登録済みの処理へ渡す。 pyfltr: allow-comment
 # ユーザー操作を要する`focus`と`openWindow`だけを記録に差し替える。 pyfltr: allow-comment
+# URLを渡すとその通知を出してから押し、渡さなければ既に出ている通知を押す。 pyfltr: allow-comment
 _CLICK = """async url => {
   const opened = [];
   const focused = [];
   self.clients.openWindow = async href => { opened.push(href); return null; };
   WindowClient.prototype.focus = async function () { focused.push(this.url); return this; };
-  for (const notice of await self.registration.getNotifications()) notice.close();
-  await self.registration.showNotification('新規未回答UWI', {data: {url}});
+  if (url !== null) {
+    for (const notice of await self.registration.getNotifications()) notice.close();
+    await self.registration.showNotification('新規未回答UWI', {data: {url}});
+  }
   const [notification] = await self.registration.getNotifications();
   const event = new NotificationEvent('notificationclick', {notification});
   let handled;
@@ -41,7 +48,7 @@ _CLICK = """async url => {
 @contextlib.asynccontextmanager
 async def _worker_app(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, str]]:
+) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, str, Callable[[], None]]]:
     _isolate_screen_server(tmp_path, monkeypatch)
     plans = tmp_path / "plans"
     plans.mkdir()
@@ -50,7 +57,7 @@ async def _worker_app(
     async with _serve(app, browser) as (context, page, port):
         base = f"http://127.0.0.1:{port}"
         await context.grant_permissions(["notifications"], origin=base)
-        yield context, page, base
+        yield context, page, base, app.config["SERVE_STATE"].publish
 
 
 async def _open_with_worker(page: playwright.async_api.Page, url: str) -> playwright.async_api.Worker:
@@ -64,7 +71,7 @@ async def _open_with_worker(page: playwright.async_api.Page, url: str) -> playwr
 async def test_click_opens_target_in_existing_window_keeping_input(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base):
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base, _publish):
         worker = await _open_with_worker(page, base + "/")
         await page.locator("#search-input").fill("入力中の検索語")
         await page.get_by_role("link", name="エージェント").first.click()
@@ -101,7 +108,7 @@ async def test_click_opens_target_in_existing_window_keeping_input(
 async def test_click_keeps_open_dialog_and_opens_new_window(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base):
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base, _publish):
         worker = await _open_with_worker(page, base + "/")
         await page.locator("#create-button").click()
         await page.locator("#create-content").fill("書きかけの本文")
@@ -130,7 +137,7 @@ async def test_click_keeps_open_dialog_and_opens_new_window(
 async def test_click_without_window_opens_new_window_within_scope(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base):
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base, _publish):
         worker = await _open_with_worker(page, base + "/")
         await page.close()
 
@@ -146,3 +153,43 @@ async def test_click_without_window_opens_new_window_within_scope(
         await opened.goto(base + "/?filename=question.md")
         await expect(opened.locator("#detail-dialog")).to_be_visible()
         await expect(opened.locator("#detail-filename")).to_have_text("question.md")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(0.8, reason="実ブラウザーで画面の通知を出し、出した画面が消えた後に押して対象が開くことを確かめる。")
+@pytest.mark.parametrize("gone", ["reload", "close"])
+async def test_page_notification_opens_target_after_its_page_is_gone(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (_context, page, base, publish):
+        await _observe_screen_requests(page)
+        worker = await _open_with_worker(page, base + "/")
+        await _wait_wi_initial_load(page)
+        items = {"20261220-170000-001.md", "20261220-170000-002.md"}
+        for item in items:
+            wi_entry_files.write_uwi(tmp_path, item, state="inbox")
+        publish()
+        await _wait_async_condition(
+            page,
+            """async () => {
+              const registration = await navigator.serviceWorker.getRegistration();
+              return (await registration.getNotifications()).length === 2;
+            }""",
+        )
+        targets = {f"{base}/?filename={item}" for item in items}
+
+        if gone == "close":
+            await page.close()
+            results = [await worker.evaluate(_CLICK, None) for _ in items]
+            assert [result["focused"] for result in results] == [[], []]
+            assert {url for result in results for url in result["opened"]} == targets
+            return
+        await page.reload()
+        await expect(page.locator("#entry-list .entry-row").first).to_be_visible()
+        shown = set()
+        for _ in items:
+            result = await worker.evaluate(_CLICK, None)
+            assert (result["opened"], len(result["focused"])) == ([], 1)
+            shown.add(page.url)
+            await expect(page.locator("#detail-filename")).to_have_text(page.url.partition("filename=")[2])
+        assert shown == targets

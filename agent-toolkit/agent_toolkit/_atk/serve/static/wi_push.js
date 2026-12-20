@@ -35,8 +35,7 @@ async function setup() {
   const subscribe = byId('push-subscribe-button');
   const unsubscribe = byId('push-unsubscribe-button');
   if (!subscribe || !unsubscribe || !window.isSecureContext ||
-      !('PushManager' in window) || !('Notification' in window) || !('serviceWorker' in navigator)) return;
-  const settings = await api(route);
+      !('Notification' in window) || !('serviceWorker' in navigator)) return;
 
   if (ENCRYPTED_TRANSPORT) {
     // 暗号化した通信のService WorkerがPushの処理を取り込んでいる。自前の登録はそれを置き換えるため行わない。 pyfltr: allow-comment
@@ -55,7 +54,8 @@ async function setup() {
     if (ready.scope !== installed.scope) return;
     registration = ready;
   }
-  publicKey = settings.public_key;
+  if (!('PushManager' in window)) return;
+  publicKey = (await api(route)).public_key;
   subscribe.addEventListener('click', () => { void changeSubscription(false); });
   unsubscribe.addEventListener('click', () => { void changeSubscription(true); });
   await syncButtons();
@@ -99,12 +99,21 @@ async function changeSubscription(remove) {
   }
 }
 
-export async function pushHandlesNotifications() {
-  if (!registration) return false;
+async function pushHandlesNotifications() {
   try {
     const subscription = await registration.pushManager.getSubscription();
     return Boolean(subscription && await isServerSubscribed(subscription));
   } catch {
     return false;
   }
+}
+
+// 画面が自分で出す通知は、再読み込みや終了で画面が消えるとクリックを受け取れず、ブラウザーがサイトの最上位を開く。 pyfltr: allow-comment
+// Service Workerの登録から出し、画面が消えた後のクリックもWeb Pushと同じ処理で対象を開く。 pyfltr: allow-comment
+export async function showPageNotifications(notices) {
+  await pushInitialization;
+  if (!registration || await pushHandlesNotifications()) return;
+  await Promise.all(notices.map(({title, filename}) => registration.showNotification(title, {
+    body: filename, data: {url: './?' + new URLSearchParams({filename})}
+  })));
 }
