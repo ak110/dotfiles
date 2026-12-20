@@ -82,7 +82,7 @@
         "absent": []
       },
       "fixtures": {
-        "revision": "cb84604f31047bc27b7aa8f6962e1a132d34518d",
+        "revision": "6f6d21884588112933a52c6f8ac6db0329487146",
         "plan": "review-eval/correct-verification-table-scope/plan.md",
         "contract": "review-eval/correct-verification-table-scope/review-contract.md"
       },
@@ -107,7 +107,7 @@
       "revision": "221a501544c0bb205629c557781409f64f266b3d",
       "description": "変更した設定・通知契約・CLI登録を使う試験が検証対象から漏れ、探索済みの候補も個別合否へ対応付けられないままレビューを通過した変更（385c0c32f）",
       "fixtures": {
-        "revision": "e44a7f48bbfe8ecc872371141895664e7eb030c1",
+        "revision": "06fd0b1692811c038ff12c166c28998cad6e421e",
         "plan": "review-eval/missed-known-consumer-tests/plan.md",
         "contract": "review-eval/missed-known-consumer-tests/review-contract.md"
       },

@@ -79,9 +79,7 @@ goto run
 for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" goto normal
 set "UPDATE_PYTHON="
 rem job‚ÌŒ‹‰Ê‚ÌÄŽæ“¾‚ÍXV‚µ‚È‚¢‚½‚ßí’“‚ðŽ~‚ß‚È‚¢BŽ~‚ß‚é‚ÆÄŠJ‚·‚é‘w‚ª‚È‚¢B
-set "BOOTSTRAP_SKIP_STOP="
-if "%~1"=="job" set "BOOTSTRAP_SKIP_STOP=-SkipServiceStop"
-for /f "delims=" %%P in ('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -PrepareOnly -PrintPython %BOOTSTRAP_SKIP_STOP%') do set "UPDATE_PYTHON=%%P"
+for /f "delims=" %%P in ('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -PrepareOnly -PrintPython') do set "UPDATE_PYTHON=%%P"
 if not defined UPDATE_PYTHON (
     if defined UPDATE_DOTFILES_BOOTSTRAP_REPORT if exist "%UPDATE_DOTFILES_BOOTSTRAP_REPORT%" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -ReportOnly
     dir /b /a-d "%LOCALAPPDATA%\dotfiles\update-stopped\*" >nul 2>nul && powershell -NoLogo -NoProfile -EP Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"

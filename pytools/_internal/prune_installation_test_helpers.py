@@ -46,6 +46,7 @@ def prepare(tmp_path, monkeypatch, mode, installed=None):
     monkeypatch.setenv(dotfiles_mode.MODE_ENV, mode)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
     monkeypatch.setattr(prune_installation, "_stop_daemon", lambda: None)
+    monkeypatch.setattr(prune_installation.setup_desktop_commander_mcp, "needs_shared_tools", lambda: False)
     monkeypatch.setattr(prune_installation, "_active_users", lambda paths: [])
     monkeypatch.setattr(prune_installation, "_remove", lambda _path: False)
     monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: Path("/fixture/mise"))

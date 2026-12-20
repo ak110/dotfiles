@@ -87,7 +87,10 @@ Linuxはcoreutilsの`timeout --kill-after`で段と子孫の待機を制限し�
 bashだけでは孫まで安全に回収できないため、この標準コマンドを追加の前提にした。
 再起動できるメディアリモコンだけなら停止・更新し、それ以外のプロセスがあれば何も停止せず見送る。
 止めたメディアリモコンは、次に述べる共通の再開が起動し直す。
-update-dotfilesが更新の間に止める常駐（メディアリモコン、DesktopCommanderBridge・McpAuthProxy）は、止める側が止める前に`%LOCALAPPDATA%\dotfiles\update-stopped\<名前>`へ目印を書く。
+DesktopCommanderBridge・McpAuthProxyは停止せず、次回起動用にPythonとMCP、Nodeとnpmパッケージを専用ディレクトリに用意する。
+登録を更新した後、登録先でも使用中でもない版を回収する。
+初回移行で共有環境が使用中の間はmiseの整理を延期する。
+メディアリモコンは停止前に`%LOCALAPPDATA%\dotfiles\update-stopped\<名前>`へ目印を書く。
 再開は`libexec/update_stopped.ps1`の1か所に集め、目印を読んで止めたものを全部起動し直し、目印を消す。
 この再開を`update-dotfiles.cmd`の全ての終了経路、bootstrapの`finally`、更新本体の`main`の`finally`、jobのworkerの終了時から呼ぶ。
 cmd.exeはCtrl+Cの後に「バッチ ジョブを終了しますか」でYを選ぶと以降の行を実行しないため、子のプロセスの`finally`でも再開する。

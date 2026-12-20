@@ -493,6 +493,9 @@ def _desktop_commander_mcp_register_fails(monkeypatch: pytest.MonkeyPatch, tmp_p
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     launch = (tmp_path / "node.exe", tmp_path / "supergateway.js", tmp_path / "desktop-commander.js")
     monkeypatch.setattr(setup_desktop_commander_mcp, "_prerequisites", lambda: launch)
+    monkeypatch.setattr(
+        setup_desktop_commander_mcp.desktop_commander_runtime, "prepare", lambda *_args: (tmp_path / "pythonw.exe", *launch)
+    )
     monkeypatch.setattr(setup_desktop_commander_mcp, "_read_tasks", dict)
     monkeypatch.setattr(setup_desktop_commander_mcp, "_run_powershell", _raise(OSError("Access is denied")))
 
@@ -638,6 +641,8 @@ def test_failure_classification_per_step(
     assert exc_info.value.code == exit_code
     report = json.loads((tmp_path / "state" / "sync-report.json").read_text(encoding="utf-8"))
     failed_steps = report["post_apply"]["failed_steps"]
+    if simulation is _desktop_commander_mcp_register_fails:
+        assert "Access is denied" in failed_steps[0]["reason"]
     assert [failed["name"] for failed in failed_steps] == ([name] if exit_code else [])
     # 模した失敗とは別の不具合（属性の誤りなど）で失敗していないことを確かめる。
     assert not [failed for failed in failed_steps if (failed["reason"] or "").startswith(_PROGRAMMING_ERRORS)]

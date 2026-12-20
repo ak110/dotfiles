@@ -53,23 +53,6 @@ function Test-DesktopCommanderMcpRole {
     return $answer -eq 'true'
 }
 
-function Invoke-UpdateMcpStop {
-    $failures = [System.Collections.Generic.List[string]]::new()
-    $stage = '役割の確認'
-    try {
-        if (-not (Test-DesktopCommanderMcpRole)) { return }
-        . (Join-Path $PSScriptRoot 'desktop_commander_mcp.ps1')
-        $stage = '停止'
-        $stoppedTasks = @(Invoke-DesktopCommanderMcpStop -Errors $failures)
-        if ($stoppedTasks.Count) { Write-UpdateError ("更新の間、$($stoppedTasks -join '・')を止めます。更新の後に再開します。") }
-    } catch {
-        $failures.Add("DesktopCommanderBridge・McpAuthProxy: $stage $_（$($_.InvocationInfo.ScriptLineNumber)行目）")
-    }
-    foreach ($failure in $failures) {
-        Write-UpdateError ("常駐を止められないまま更新を続けます: $failure。chezmoiの役割設定とタスク スケジューラの該当タスクを確認し、原因を解消してからupdate-dotfilesを再実行してください。")
-    }
-}
-
 function Invoke-UpdateMcpMigrationCleanup {
     $legacy = Join-Path $env:USERPROFILE 'services\mcp-auth-proxy'
     if (-not (Test-Path -LiteralPath $legacy -PathType Container)) { return }
