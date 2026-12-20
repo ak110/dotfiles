@@ -101,7 +101,6 @@ export function createSettingsView({content, navigation, actions}) {
     if (!section) return;
     const card = element("details", "", "settings-row");
     card.id = "settings-glatasks-oauth";
-    card.open = true;
     card.dataset.search = "glatasks oauth 連携 認証 トークン glatasks_url glatasks_list_name";
     const summary = element("summary");
     const label = element("span", "GLATasks OAuth連携", "settings-row-label");

@@ -204,10 +204,6 @@ process.stdout.write(JSON.stringify({
 def test_assets_search_modes_share_effective_conditions_and_preserve_missing_repo() -> None:
     result = _run_node_ui(
         """
-const copied = [];
-Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {
-  clipboard: {writeText: async text => copied.push(text)}
-}});
 fetchHandler = async url => ({ok: true, status: 200, json: async () => url.includes('/api/repos?')
   ? {repos: ['other/repo']}
   : {entries: [{kind: 'uwi', state: 'adopted', filename: 'found.md', summary: '検索結果'}],
@@ -222,12 +218,10 @@ for (const [id, value] of Object.entries({
   'cooldown-filter': 'no', 'when-idle-filter': 'all'
 })) elements[id].value = value;
 await loadEntries();
-await copyAllEntries();
 const normalUrls = fetchCalls.map(call => call.url);
 fetchCalls.length = 0;
 await handleFilterChange();
 await movePage(1);
-await copyAllEntries();
 const searchUrls = fetchCalls.map(call => call.url);
 await loadTargetRepos();
 const retainedTarget = elements['target-filter'].value;
@@ -238,7 +232,7 @@ await clearFilters();
 process.stdout.write(JSON.stringify({normalUrls, searchUrls, retainedTarget, candidates, retained,
   mode: displayMode, reset: [elements['state-filter'].value, elements['period-filter'].value, elements['target-filter'].value,
     elements['merge-pending-filter'].value, elements['cooldown-filter'].value],
-  copied}));
+  }));
 """
     )
     normal = "/atk/api/entries?view=normal&type=all&status=active&answered=all"
@@ -247,14 +241,13 @@ process.stdout.write(JSON.stringify({normalUrls, searchUrls, retainedTarget, can
         "&merge_pending=yes&cooldown=no&target_repo=missing%2Frepo&source=human&q=keyword"
     )
     assert result == {
-        "normalUrls": [normal + "&page=1", normal],
-        "searchUrls": [search + "&page=1", search + "&page=2", search],
+        "normalUrls": [normal + "&page=1"],
+        "searchUrls": [search + "&page=1", search + "&page=2"],
         "retainedTarget": "missing/repo",
         "candidates": ["", "other/repo", "missing/repo"],
         "retained": ["keyword", "adopted", "8w"],
         "mode": "normal",
         "reset": ["all", "all", "", "all", "all"],
-        "copied": ["found.md 検索結果", "found.md 検索結果"],
     }
 
 

@@ -42,6 +42,7 @@ class _BudgetSetting(TypedDict):
 
 
 class BudgetSnapshot(TypedDict):
+    key_configured: NotRequired[bool]
     usage_state: NotRequired[Literal["positive", "zero", "unknown"]]
     engine: str
     reason: NotRequired[str]
@@ -61,6 +62,7 @@ class BudgetSnapshot(TypedDict):
 
 
 class DisplayFields(TypedDict, total=False):
+    key_configured: bool
     usage_state: Literal["positive", "zero", "unknown"]
     reason: str
 
@@ -848,6 +850,8 @@ def display_fields(status: PaygBudgetStatus, *, key_configured: bool) -> Display
     gemini = status.engine == "gemini"
     known = status.usage_measured and not status.reason and (not gemini or key_configured)
     fields: DisplayFields = {}
+    if gemini and not key_configured:
+        fields["key_configured"] = False
     if round(status.used_usd, 4) == 0:
         fields["usage_state"] = "positive" if status.used_usd > 0 else "zero" if known else "unknown"
     if status.reason and not (gemini and status.reason in (NO_GEMINI_RECORD, UNREADABLE_GEMINI_RESPONSE)):

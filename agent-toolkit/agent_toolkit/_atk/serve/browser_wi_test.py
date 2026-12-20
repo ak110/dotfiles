@@ -614,7 +614,7 @@ async def test_wi_reference_stops_offset_at_readable_boundary(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_copy_all_observation_awi_requires_condition_search(browser_harness: _BrowserHarness) -> None:
+async def test_observation_awi_requires_condition_search(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     for state in ("inbox", "processing"):
         name = f"observation-{state}.md"
@@ -623,29 +623,15 @@ async def test_copy_all_observation_awi_requires_condition_search(browser_harnes
             "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: 計画なし\n",
             encoding="utf-8",
         )
-    await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
     await page.goto(browser_harness.base_url + "/")
     expect = playwright.async_api.expect
     await expect(page.locator('.entry-select[data-key="awi.md"]')).to_be_visible()
-    copy = page.locator("#copy-all-button")
-    await copy.click()
-    await expect(copy.locator("use")).to_have_attribute("href", "#icon-check")
-    await expect(page.locator("#copy-all-announcement")).to_contain_text("件をコピーしました")
-    normal = await page.evaluate("navigator.clipboard.readText()")
-    assert "awi.md" in normal
     for state in ("inbox", "processing"):
         await expect(page.locator(f'.entry-select[data-key="observation-{state}.md"]')).to_have_count(0)
-        assert f"observation-{state}.md" not in normal
 
     await _open_filters(page)
     await page.locator("#state-filter").select_option("processing")
     await expect(page.locator('.entry-select[data-key="observation-processing.md"]')).to_be_visible()
-    await copy.click()
-    await expect(copy.locator("use")).to_have_attribute("href", "#icon-check")
-    await expect(page.locator("#copy-all-announcement")).to_contain_text("件をコピーしました")
-    searched = await page.evaluate("navigator.clipboard.readText()")
-    assert "observation-processing.md" in searched
-    assert "observation-inbox.md" not in searched
 
 
 @pytest.mark.asyncio(loop_scope="session")

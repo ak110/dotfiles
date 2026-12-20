@@ -13,7 +13,7 @@ import {
   byId, wiState
 } from "./wi_state.js";
 import {
-  copyAllEntries, refreshCooldownDisplays, setDisplayMode
+  refreshCooldownDisplays, setDisplayMode
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
@@ -183,7 +183,16 @@ function bindEvents() {
   byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
   observeOperationNoticeClearance();
   byId('previous-page-button').addEventListener('click', () => { void movePage(-1); });
-  byId('copy-all-button').addEventListener('click', () => { void copyAllEntries(); });
+  byId("detail-copy").addEventListener("click", async () => {
+    const filename = byId("detail-filename").textContent;
+    try {
+      await navigator.clipboard.writeText(filename);
+      byId("detail-status").textContent = filename + "をコピーしました。";
+      byId("detail-status").hidden = false;
+    } catch (error) {
+      setGlobalError("ファイル名のコピーに失敗しました。 " + error.message);
+    }
+  });
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });
   byId('refresh-button').addEventListener('click', synchronizeAndLoad);
   byId('notification-button').addEventListener('click', () => { void enableNotifications(); });

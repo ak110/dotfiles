@@ -42,17 +42,6 @@ function budgetText(value) {
   return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value));
 }
 
-function disabledAndUnused(budget) {
-  return budget?.budget_usd === 0 && !budget.unlimited && budget.used_usd === 0;
-}
-
-// pyfltr: allow-comment 旧版の省略判定には鍵なしや未計測も含まれるため、丸め前の実績を確認できた応答だけを使う。
-function omittable(engine, {host, budget, stale, staleAt, observed, end}) {
-  return disabledAndUnused(budget) && budget.usage_state === "zero" && !budget.reason &&
-    !stale && staleAt === undefined && recentlyObserved(observed * 1000) && end > Date.now() / 1000 &&
-    (host ? remoteState(host, engine) === "ready" : !budgetLoading && !budgetFailures.has(engine));
-}
-
 function unknownSpend(budget) {
   return budget.usage_state === "unknown" || (budget.used_usd === 0 && !["zero", "positive"].includes(budget.usage_state));
 }
@@ -75,7 +64,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
     return row;
   }
   const now = Date.now() / 1000;
-  const end = !disabledAndUnused(budget) && Number.isFinite(timing.end) && timing.end > now ? timing.end : NaN;
+  const end = Number.isFinite(timing.end) && timing.end > now ? timing.end : NaN;
   const limit = budget.budget_usd;
   const unknown = unknownSpend(budget);
   const limited = !unknown && budget.unlimited !== true && limit > 0;
@@ -179,9 +168,8 @@ function accountRows(engine, members) {
   const shown = [];
   const rowId = () => `usage-payg-${engine}-${shown.length}`;
   for (const {account, members: group} of groups.values()) {
-    if ((!account || (!hostListFailed && !budgetFailures.has(engine) &&
-        [...remoteEntries.values()].every(entry => typeof entry.accounts[engine] === "string" || remoteState(entry.host, engine) === "ready"))) &&
-        group.every(member => omittable(engine, member))) continue;
+    if (group.every(({budget}) => budget?.key_configured === false ||
+        (budget?.budget_usd === 0 && !budget.unlimited))) continue;
     if (group.length === 1) {
       const message = group[0].weekMismatch ? "週の起点が異なります。" : "取得中";
       shown.push(hostRow(rowId(), [group[0].host], group[0].budget, message, "", group[0]));

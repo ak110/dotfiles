@@ -108,12 +108,10 @@ async def test_waiting_view_has_no_repository_select_and_shows_short_names(
     await expect(page.locator("#screen-wi select:visible")).to_have_count(0)
     await expect(page.locator("#wi-effective-conditions")).not_to_contain_text("target_repo")
     await expect(page.locator("#wi-state-counts")).to_be_hidden()
-    copy = page.get_by_role("button", name="フィルターに一致する全ページをコピー")
-    await expect(copy).to_have_text("全ページをコピー")
+    copy = page.locator(f'.entry-copy[data-key="{filename}"]')
     await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
     await copy.click()
-    await expect(page.locator("#copy-all-announcement")).to_have_text("1件をコピーしました。")
-    assert (await page.evaluate("navigator.clipboard.readText()")).split()[0] == filename
+    assert (await page.evaluate("navigator.clipboard.readText()")) == filename
 
 
 @pytest.mark.cpu_limit(
