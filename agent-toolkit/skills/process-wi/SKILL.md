@@ -83,6 +83,7 @@ dotfilesでは`docs/development/design-release-branches.md`「定時便の開始
 #### 3. 実装
 
 `agent-toolkit:implement/SKILL.md`と`agent-toolkit:verify-changes/SKILL.md`に従い変更と検証（非対応OSでは静的確認のみ、テスト合否はCI判定）を実施する。
+計画を作らない場合も、実装前に`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」を当てる。
 変更は`agent-toolkit:commit-changes/SKILL.md`に従い論理単位ごとにcommitする。
 検証結果は引き継ぎ記録またはWIの検証結果節の1か所へ現行結論だけを記録し、独立した`exec-review`（UIや規範変更では該当レビューも）が未解決指摘0件に収束するまで修正を繰り返す。
 
