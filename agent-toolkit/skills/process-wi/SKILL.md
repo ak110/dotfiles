@@ -30,7 +30,7 @@ description: >
 マージ用AWIの選定・統合・公開は、常駐なら公開担当の場所、会話なら担当未設定か担当の常駐の停止を確認した時に限る。
 それ以外は通常レーンを`agent-toolkit:process-wi/references/integration.md`に従い渡す。
 回答済みUWI、公開できるマージ用AWI、残りの順に割り当てる。
-残りは8〜12件ずつ、書込先が重なるものを優先して束ねるが、重なりで割当・統合を待たせない（前掲のselection.md「レーン分けと配分」）。
+残りは8〜12件ずつ、書込先が重なるものを優先して束ねるが、重なりで割当・統合を待たせない（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 複数件か複雑な変更だけ処理対象WI一覧を作る。
 
 #### 進行の観測
@@ -44,7 +44,7 @@ description: >
 
 #### 統合の許可（オーケストレーター）
 
-`integration_ready`を受け、統合できない場所では許可を送らず、前掲のintegration.md「公開担当へ渡す場合」で`atk lane handoff`する。
+`integration_ready`を受け取ったら、統合できない場所では許可を送らず、`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」で`atk lane handoff`する。
 統合できる場所ではレビュー収束と`atk lane integrate --check-only`通過、他レーンの順と公開待ちとの競合を確認し、待つほど競合が増す変更から`統合許可`を送る。
 `atk wi adopt`は統合するレーン担当かその手順に委ねる。
 
