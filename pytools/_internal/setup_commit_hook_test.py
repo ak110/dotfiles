@@ -134,3 +134,8 @@ def test_registered_public_repository_uses_dotfiles_checker(repo: pathlib.Path, 
     hook.write_text("custom", encoding="utf-8")
     assert setup_commit_hook.run(repo).notices
     assert hook.read_text(encoding="utf-8") == "custom"
+    if sys.platform != "win32":
+        hook.unlink()
+        hook.symlink_to("pre-commit")
+        assert setup_commit_hook.run(repo).notices
+        assert hook.is_symlink() and not (hook.parent / "pre-commit").exists()

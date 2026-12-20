@@ -159,7 +159,16 @@ dotfilesのpre-pushで `scripts/check_plugin_version.py --pre-push "$@"` のよ�
 prekがある開発端末では、`update-dotfiles`がpyfltr、pytilpack、GLATasks、lc、gv、.githubにも語を照合するpre-pushを入れる。
 対象はこの端末で登録した`path`とリポジトリが一致し、既存のpre-pushがない作業ツリーである。
 未登録なら`atk config repos set <リポジトリ> --path <パス>`で登録し、再度更新する。
-既存のpre-pushがある場合は案内に従い、そのフックに照合を追加する。
+既存のpre-pushは残し、そのリポジトリの担当へ照合の追加をAWIで依頼する。
+担当は送信元の作業ツリーで次のコマンドを実行し、失敗したら送信を止める。
+既存の検査も標準入力を読む場合は、更新する参照の一覧を一度保存し、両方の検査へ同じ入力を渡す。
+
+```sh
+uv run --frozen --project "$HOME/dotfiles" python "$HOME/dotfiles/scripts/check_push_terms.py" "$2" || exit 1
+```
+
+`$2`はGitがpre-pushへ渡す送信先URLである。
+dotfilesを別の場所に置いた場合は両方のパスを読み替える。
 
 dotfilesを登録した環境でprocess-loopが定期照合するのは、dotfiles、pyfltr、pytilpack、GLATasks、lc、gv、.githubの公開投稿である。
 Issue・PR・Releaseの題名と本文、IssueとPRのコメント、PRのレビュー本文とレビューコメントを調べる。

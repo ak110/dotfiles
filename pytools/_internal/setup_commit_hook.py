@@ -104,7 +104,7 @@ def _notice(root: Path, hook: Path, detail: str, command: str) -> post_apply_out
 
 def _hook_path(root: Path, name: str) -> Path | None:
     result = common.run_subprocess(
-        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", f"hooks/{name}"],
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "hooks"],
         cwd=root,
         timeout=_TIMEOUT,
         tag=_TAG,
@@ -113,7 +113,8 @@ def _hook_path(root: Path, name: str) -> Path | None:
     lines = [] if result is None or result.returncode != 0 else result.stdout.splitlines()
     if len(lines) != 2:
         return None
-    common_dir, hook = (Path(line).resolve() for line in lines)
+    common_dir = Path(lines[0]).resolve()
+    hook = Path(lines[1]).resolve() / name
     return hook if hook.is_relative_to(common_dir) else None
 
 
