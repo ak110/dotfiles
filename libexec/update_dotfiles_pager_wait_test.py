@@ -44,6 +44,11 @@ def _unambiguous_git(monkeypatch: pytest.MonkeyPatch) -> None:
     """別名の試験は実行環境の相対PATHやGIT_EXEC_PATHを継承せず、曖昧な条件は個別に加える。  pyfltr: allow-comment"""
     if sys.platform.startswith("linux"):
         paths = [item for item in os.get_exec_path() if os.path.isabs(item)]
+        # CIのminimum-gitはGIT_EXEC_PATHを設定するシェルなので、同じ配布物のgitを直接起動する。  pyfltr: allow-comment
+        if os.environ.get("AGENT_TOOLKIT_TEST_GIT"):
+            directory = _git(pathlib.Path.cwd(), "--exec-path")
+            if (pathlib.Path(directory) / "git").is_file():
+                paths.insert(0, directory)
         monkeypatch.setenv("PATH", os.pathsep.join(paths))
         monkeypatch.delenv("GIT_EXEC_PATH", raising=False)
 
