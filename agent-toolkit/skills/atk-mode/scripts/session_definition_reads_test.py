@@ -280,6 +280,10 @@ def test_dynamic_properties_keep_acquisition_unresolved_through_prepare(
         "$v = npm view example version",
         r'$lines = Get-Content ".\Makefile" | Select-String -Pattern "test"',
         "Select-String -Pattern 'test.*' -Path Makefile",
+        "'mode: explore' | sls '^mode:'",
+        "Select-String ('^' + $field) Makefile",
+        "sls ($pattern) -Path Makefile",
+        "Select-String -Pattern test -InputObject ($env:MODE)",
         "$n = rg -n test Makefile",
     ],
 )
@@ -299,6 +303,10 @@ def test_powershell_non_definition_operations_are_not_candidates(script: str) ->
         ('Write-Output "$(Get-Content $f)"', "definition-read-unresolved"),
         (r'Write-Output "$(Get-Content C:\plugin\roles\reader-fit-review.subagent.md)"', "definition-body-read"),
         ("Select-String -Pattern test -Path (Join-Path $dir $file)", "definition-read-unresolved"),
+        ('Select-String "^mode:" (Join-Path $dir $file)', "definition-read-unresolved"),
+        ("sls -Pattern test (Join-Path $dir $file)", "definition-read-unresolved"),
+        ("sls -LiteralPath (Join-Path $dir $file) -Pattern test", "definition-read-unresolved"),
+        ("sls ('^' + $field) (Join-Path $dir $file)", "definition-read-unresolved"),
         (r"$out = Get-Content 'C:\plugin\roles\reader-fit-review.subagent.md'", "definition-body-read"),
     ],
 )

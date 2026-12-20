@@ -22,6 +22,7 @@ def definition_reads(script: str, original: dict[str, Any]) -> tuple[list[dict[s
     reads: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
     commands: list[list[str]] = [[]]
+    outer: list[list[str]] = []
     for token in _POWERSHELL_TOKEN.findall(script):
         if token.startswith("#") or token == ",":
             continue
@@ -30,8 +31,16 @@ def definition_reads(script: str, original: dict[str, Any]) -> tuple[list[dict[s
                 nested, unknown = definition_reads(expression[1], original)
                 reads.extend(nested)
                 unresolved.extend(unknown)
-        if token == "(" and commands[-1] and commands[-1][-1].casefold() in {"-path", "-literalpath"}:
-            commands[-1].append("$(")
+        if token == "(":
+            parent = commands.pop()
+            if parent:
+                parent.append("$(")
+            outer.append(parent)
+            commands.append([])
+            continue
+        if token == ")" and outer:
+            commands.append(outer.pop())
+            continue
         if token in ";|&(){}\r\n" or (token.startswith("$") and token.endswith("=")):
             if commands[-1]:
                 commands.append([])
@@ -49,10 +58,19 @@ def definition_reads(script: str, original: dict[str, Any]) -> tuple[list[dict[s
                 unresolved.append({**segment, "reason": reason or "Get-Contentの対象を静的に確定できない"})
                 continue
         elif name in {"select-string", "sls"}:
-            pattern = next((i for i, arg in enumerate(args) if arg.casefold() == "-pattern"), None)
-            targets = [arg for i, arg in enumerate(args) if not arg.startswith("-") and i - 1 != pattern]
-            if pattern is None and not any(arg.casefold() in {"-path", "-literalpath"} for arg in args):
-                targets = targets[1:]
+            options = [arg.casefold() for arg in args]
+            if "-inputobject" in options:
+                continue
+            targets = []
+            needs_pattern = "-pattern" not in options
+            for i, arg in enumerate(args):
+                previous = options[i - 1] if i else ""
+                if arg.startswith("-") or previous in {"-pattern", "-context", "-encoding", "-culture"}:
+                    continue
+                if needs_pattern and previous not in {"-path", "-literalpath"}:
+                    needs_pattern = False
+                else:
+                    targets.append(arg)
         elif name in {"rg", "grep", "head", "tail", "more", "less", "sed", "awk", "gawk"}:
             if not session_evidence_execution.prints_file_body(name, args):
                 continue
