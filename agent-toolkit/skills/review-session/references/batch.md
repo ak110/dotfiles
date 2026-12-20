@@ -17,7 +17,7 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    日時は時差付きで渡す。
    終了コードと保存先の出力を確かめ、欠測と0件を分けて比べる。
    合わせて2回目合格率（`atk run-script review-second-round -- --since <開始日時> --until <終了日時> --release-date 2026-11-26 --draft-review --other-reviews`）を集計する。
-3. 統括の会話が対象になくても、毎回次の手順で巡回品質を集計する。
+3. オーケストレーターの会話が対象になくても、毎回次の手順で巡回品質を集計する。
 
 ### 採用したAWIの不備の率
 
@@ -27,7 +27,7 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    `atk wi show`で元の要求と採用結果を比べ、採用時の不備と確かめたものだけを`incomplete-wi`とし、判定の`wi`に元のAWIのファイル名を書く。
    新しい要求は除き、確かめられなければ未確定とする。
 2. `atk run-script process-loop-quality -- record --prepared <候補JSON> --judgments <判定JSON> --output <保存先>/process-loop-quality.json`で保存する。
-   判定JSONには観測区間と経路別の到達位置・欠測（`observations`）、各候補のIDを根拠にした判定（`decisions`）を記す。
+   判定JSONには観測区間と資料ごとの確認範囲・欠測（`observations`）、各候補のIDを根拠にした判定（`decisions`）を記す。
    書式は`agent_toolkit/_common/review_quality.py`の`Observation`と`Decision`を参照する。
    採用件数は自動で数えるので`adopted`は入力しない。
 3. 当期と前期それぞれに次を実行し、通常の採用AWI数、不備を確認したAWI数とその割合を並べて報告する。
