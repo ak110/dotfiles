@@ -30,7 +30,7 @@ from agent_toolkit._review.review_table_format import (
     _decode_cell,
     _normalize_track,
     _parse_text,
-    _require_issue_labels,
+    _require_issue_text,
     _row_position,
     mark_issue,
 )
@@ -123,7 +123,7 @@ def _read_add_items(raw_path: str, round_value: str, track: str) -> list[list[st
                 Check.MISTAKE.explain(f"--items-fileの項目{index}のlevelが正規値ではない"),
                 next_action=f"levelを{', '.join(LEVEL_VALUES)}のいずれかにして再実行する",
             )
-        _require_issue_labels(item["location"], item["issue"], round_value, f"--items-fileの項目{index}のissue", track=track)
+        _require_issue_text(item["issue"], f"--items-fileの項目{index}のissue")
         issue = mark_issue(item["issue"], track, item["location"])
         rows.append([round_value, _normalize_track(track), item["location"], issue, item.get("level", ""), "", ""])
     return rows
@@ -275,7 +275,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     validate_mode.add_argument(
         "--for-repair",
         action="store_true",
-        help="修正着手前に、未応答の指摘に記録した採否と方式の比較、応答のある指摘の採否の有無をラウンドによらず検証する。",
+        help="修正着手前に、未応答の行を含む表の構造を検証する。",
     )
     validate_parser.add_argument("path", help=path_help)
 
@@ -304,7 +304,7 @@ def dispatch(args: argparse.Namespace) -> int:
             return _add_rows(_path(args.path), _read_add_items(items_file, args.round, args.track))
         location = _required_value(args, "location")
         issue = _required_value(args, "issue")
-        _require_issue_labels(location, issue, args.round, "--issue-file", track=args.track)
+        _require_issue_text(issue, "--issue-file")
         return add(args.path, args.round, args.track, location, mark_issue(issue, args.track, location), args.level or "")
     if command == "recheck":
         _require_writable_exec_review(args.path)

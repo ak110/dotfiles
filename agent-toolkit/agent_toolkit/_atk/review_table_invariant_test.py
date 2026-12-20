@@ -14,8 +14,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def test_required_labels_match_reviewee_definition_and_respond_help(capsys: pytest.CaptureFixture[str]) -> None:
-    """CLIが検査する必須ラベルと、CLIの案内が名指しする定義文書のラベル一覧を一致させる。"""
+def test_response_labels_match_reviewee_definition_and_respond_help(capsys: pytest.CaptureFixture[str]) -> None:
     ((reference, title),) = re.findall(r"`agent-toolkit:([^`]+)`「([^」]+)」", review_table_format._LABEL_DEFINITION)
     definition = pathlib.Path(__file__).parents[2] / "skills" / reference
     text = "\n" + definition.read_text(encoding="utf-8")
@@ -39,7 +38,6 @@ def test_required_labels_match_reviewee_definition_and_respond_help(capsys: pyte
 
 
 def test_decision_labels_match_reviewee_definition_and_respond_help(capsys: pytest.CaptureFixture[str]) -> None:
-    """採否の検査が求めるラベルを、定義文書の「採否のラベル」と`respond --help`が全て示す。  pyfltr: allow-comment"""
     ((reference, _title),) = re.findall(r"`agent-toolkit:([^`]+)`「([^」]+)」", review_table_format._LABEL_DEFINITION)
     text = (pathlib.Path(__file__).parents[2] / "skills" / reference).read_text(encoding="utf-8")
     section = text.split("\n## 採否のラベル\n", 1)[1].split("\n## ", 1)[0]
