@@ -733,7 +733,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
     assert "定時便" in launch_requests.builtin_task_prompt(args["subagent_md_path"], args["extra_params"], cwd=args["cwd"])
     base = tmp_path / third.args[0]
     (base / "progress.json").write_text(
-        json.dumps({"reason": "CI修正待ち", "step": "工程8", "wait_for": "fix"}), encoding="utf-8"
+        json.dumps({"reason": "CI修正待ち", "step": "工程8", "wait_for": "a" * 40}), encoding="utf-8"
     )
     tick(845)
     monkeypatch.setattr(schedule, "_ancestor", lambda *a: False)
@@ -743,3 +743,58 @@ def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
     tick(967)
     follow = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
     assert "工程8" in follow and str(base) in follow
+
+
+@pytest.mark.parametrize("outcome", ["released", "regression"])
+@pytest.mark.parametrize("broken", ["{", "{}", '{"outcome":"released","candidate":"abababababababababababababababababababab"}'])
+def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, broken):
+    from unittest.mock import Mock
+
+    from agent_toolkit._atk.loop import scheduled_release as schedule
+    from agent_toolkit._atk.loop import supervisor_audit, supervisor_records
+    from agent_toolkit._atk.serve import process_loop_remote as remote
+
+    marker = tmp_path / ".claude/skills/release-dotfiles/scheduled.md"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
+    monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
+    monkeypatch.setattr(schedule.children, "atk", lambda *a, **kw: subprocess.CompletedProcess([], 0, '{"sessions":[]}', ""))
+    monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
+    ops = Mock()
+    ops.start.side_effect = [supervisor_records.Launch("started", "first"), supervisor_records.Launch("started", "second")]
+    ops.info.return_value = supervisor_records.SessionInfo("completed")
+    now = 1797779137
+
+    def tick(offset):
+        schedule.advance(tmp_path, ops, "supervisor", now + offset)
+
+    tick(0)
+    base = tmp_path / ops.start.call_args.args[0]
+    cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(now)[0])  # noqa: SLF001
+    receipt = base / "candidate.json"
+    receipt.write_text(
+        json.dumps({"cutoff": cutoff, "candidate": "abababababababababababababababababababab", "ci_run": "ci-link", "exit": 0}),
+        encoding="utf-8",
+    )
+    (base / "progress.json").write_text(json.dumps({"step": "工程8", "reason": "CI修正待ち"}), encoding="utf-8")
+    (base / "result.json").write_text(broken, encoding="utf-8")
+    tick(61)
+    assert "未処理" in schedule.history(tmp_path)[0] and "工程8" in schedule.history(tmp_path)[0]
+    tick(122)
+    task = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
+    assert str(receipt) in task and "工程8" in task
+    second = tmp_path / ops.start.call_args.args[0]
+    result = {"outcome": outcome, "candidate": "abababababababababababababababababababab"}
+    if outcome == "released":
+        result["head"] = "published"
+    else:
+        result.update(wi="issue", cause="cause", unfixed="未修正")
+    (second / "result.json").write_text(json.dumps(result), encoding="utf-8")
+    tick(183)
+    tick(244)
+    assert ops.start.call_count == 2 and not (second / "candidate.json").exists()
+    text = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
+    assert "abababababababababababababababababababab" in text and "ci-link" in text and "未処理" not in text
+    supervisor_audit.Audits._audit_arguments(Mock(directory=tmp_path))  # noqa: SLF001
+    assert (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8") == text

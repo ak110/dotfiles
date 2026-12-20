@@ -140,19 +140,7 @@ def _advance_one(
             if status not in {"pending", "starting", "running"}:
                 row["status"] = "未処理（担当の稼働を照会できない）"
             return
-        evidence = _read(base / "candidate.json")
-        decision = verdict(repo, row["cutoff"], evidence, _read(base / "result.json"))
-        row.pop("session")
-        row["attempt"] += 1
-        row["done"] = bool(decision)
-        if decision:
-            row["status"] = decision
-        else:
-            row["previous"] = str(base)
-            progress = _read(base / "progress.json")
-            row["resume"] = f"{progress.get('reason', status)}、再開: {progress.get('step', '工程1と公開状況の照合')}"
-            row["status"] = f"未処理（{row['resume']}、候補 {evidence.get('candidate')}、CI {evidence.get('ci_run')}）"
-            row["wait_for"] = progress.get("wait_for")
+        _finish(repo, base, row, status)
         return
     if wait_for := row.get("wait_for"):
         if not _ancestor(repo, wait_for, "origin/develop"):
@@ -164,6 +152,8 @@ def _advance_one(
     base.mkdir(exist_ok=True)
     guide = repo / ".claude/skills/release-dotfiles/scheduled.md"
     task = f"定時便。開始時に{guide}に従う。締切 {row['cutoff']}。記録先 {base}"
+    if source := row.get("source"):
+        task += f"。工程1の確定済みの根拠 {source} を引き継ぐ。候補を取り直さず、この試行に結果を記録する"
     if previous := row.get("previous"):
         task += f"。前回の記録先 {previous}。{row['resume']}。前回の引き継ぎと公開状態を照合し、済んだ工程を繰り返さない"
     row.setdefault("since", now)
@@ -191,3 +181,45 @@ def _advance_one(
             row["attempt"] += 1
             row.pop("since")
         row["status"] = f"未処理（起動 {launch.state}）"
+
+
+def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status: str | None) -> None:
+    row.pop("session")
+    row["attempt"] += 1
+    row["previous"] = str(base)
+    row["done"] = False
+    row.setdefault("resume", f"{status}、再開: 工程1と公開状況の照合")
+    try:
+        progress = _read(base / "progress.json")
+        if progress.get("step"):
+            row["resume"] = f"{progress.get('reason', status)}、再開: {progress['step']}"
+            if wait_for := progress.get("wait_for"):
+                if isinstance(wait_for, str) and re.fullmatch("[0-9a-f]{40}", wait_for):
+                    row["wait_for"] = wait_for
+                else:
+                    row["resume"] += "（修正のOIDを再確認）"
+    except ValueError, OSError:
+        row["resume"] = "中断理由の記録不備、再開: 前回の公開状況の照合"
+    try:
+        if "evidence" not in row:
+            receipt = base / "candidate.json"
+            evidence = _read(receipt)
+            if (
+                evidence.get("cutoff") == row["cutoff"]
+                and evidence.get("exit") == 0
+                and re.fullmatch("[0-9a-f]{40}", evidence.get("candidate") or "")
+                and evidence.get("ci_run")
+            ):
+                row["evidence"] = evidence
+                row["source"] = str(receipt)
+        else:
+            evidence = row["evidence"]
+        if decision := verdict(repo, row["cutoff"], evidence, _read(base / "result.json")):
+            row["done"] = True
+            row["status"] = decision
+            return
+    except KeyError, TypeError, ValueError, OSError, RuntimeError:
+        if not row["resume"].startswith("候補または結果の記録不備"):
+            row["resume"] = f"候補または結果の記録不備を確認。{row['resume']}"
+    saved = row.get("evidence", {})
+    row["status"] = f"未処理（{row['resume']}、候補 {saved.get('candidate')}、CI {saved.get('ci_run')}）"
