@@ -18,7 +18,7 @@ description: >
    不具合ごとに`類似見直し:`と`再発防止:`の整合、`agent-toolkit:exec-review/SKILL.md`「再発防止観点の確認」を調べる。
    制限や仕組みの追加は自分の提案も含め、逐語引用・観測した欠陥・`判断の印`に基づくか確かめる。
 3. 変更した`.md`・`.md.tmpl`は`agent-toolkit:delegate/roles/reader-fit-review.parent.md`で読者別探索か低リスク時の直接確認を選んで実施する。
-4. **レビュー指摘管理表への登録**: 表がなければ`atk review-table init`で作り、`atk review-table add`を使う。
+4. **レビュー指摘管理表への登録**: 指摘があれば`atk review-table add`で登録する（表の新設は`atk review-table init`）。
    本文に`類似見直し完了件数:`・`検収:`を、2回目からは`区分:`も書き、前回分を`recheck`で判定する。
    `agent-toolkit:delegate/roles/exec-review.subagent.md`「出力」に沿って結果を返す。
 
