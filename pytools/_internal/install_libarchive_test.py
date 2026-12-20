@@ -457,3 +457,25 @@ def test_valid_archive_with_wrong_checksum_is_not_installed(windows_env, monkeyp
     assert not list(install_dir.iterdir())
     assert not path_writes
     assert "SHA256" in log
+
+
+@pytest.mark.parametrize("change", ["unchanged", "truncated", "new-version"])
+def test_resume_only_verified_packages(windows_env: tuple[pathlib.Path, _Repository, list[str]], change: str) -> None:
+    directory, repository, _ = windows_env
+    repository.statuses["pkg-zlib-1.0-1-any.pkg.tar.zst"] = [404]
+    with pytest.raises(httpx.HTTPStatusError):
+        install_libarchive._download_dlls()
+    (cached,) = directory.glob(".download-*")
+    if change == "truncated":
+        cached.write_bytes(cached.read_bytes()[:8])
+    if change == "new-version":
+        repository.catalog = {
+            "pkg-archive": ("next.pkg.tar.zst", _package({"mingw64/bin/libarchive-13.dll": b"next"}), ("pkg-zlib",)),
+            "pkg-zlib": ("dep.pkg.tar.zst", _package({"mingw64/bin/zlib1.dll": b"dependency"}), ()),
+        }
+    repository.requests.clear()
+    assert install_libarchive._download_dlls()
+    assert len(repository.requests) == (2 if change == "unchanged" else 3)
+    expected = b"next" if change == "new-version" else b"libarchive-13.dll"
+    assert (directory / "libarchive-13.dll").read_bytes() == expected
+    assert not list(directory.glob(".download-*"))
