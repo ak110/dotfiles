@@ -722,7 +722,9 @@ export function createSettingsView({content, navigation, actions}) {
     banner.replaceChildren(...failures.map(host => {
       const line = element("p", `${hostLabel(host)}: ${state.entries.get(host).reason} `);
       line.dataset.failedHost = host;
-      line.append(button("再取得", () => actions.retryHost(host), "button-text"));
+      const retry = button("再取得", () => actions.retryHost(host), "button-text");
+      retry.setAttribute("aria-label", `${hostLabel(host)}の設定を再取得`);
+      line.append(retry);
       return line;
     }));
   }

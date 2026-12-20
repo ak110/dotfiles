@@ -162,7 +162,14 @@
   #settings-app #settings-nav { position: static; }
 }
 #settings-content .settings-host-failures { margin-block: var(--space-2); }
-#settings-content .settings-host-failures p { margin: 0; }
+#settings-content .settings-host-failures p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+}
+#settings-content .settings-host-failures button { margin-inline-start: auto; }
 @media (width <= 48rem) {
   #settings-content details.settings-row > summary {
     flex-wrap: wrap;

@@ -183,6 +183,9 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     await expect(page.get_by_role("button", name="再取得")).to_have_count(2)
     await expect(item.locator('[data-host="offline"] input')).to_have_count(0)
     await failures.scroll_into_view_if_needed()
+    assert await failures.locator("button").evaluate_all(
+        "buttons => new Set(buttons.map(button => button.getBoundingClientRect().right)).size === 1"
+    )
     await _screenshot(page, "settings-unreachable-host")
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
@@ -199,7 +202,7 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
         await page.evaluate("""document.dispatchEvent(new CustomEvent("atk-observation",
             {detail: {kind: "settings", host: "offline"}}))""")
     await (await refreshed.value).finished()
-    await failures.locator('[data-failed-host="offline"]').get_by_role("button", name="再取得").click()
+    await failures.get_by_role("button", name="offlineの設定を再取得", exact=True).click()
     await expect(item.get_by_label("offline")).to_have_value("offline-host")
 
 
