@@ -2,10 +2,18 @@ import base64
 import pathlib
 
 import pytest
+import quart
 
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, state
+from agent_toolkit._atk.wi import attachments
+from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.serve_support import _write_detail_entry
+from agent_toolkit._testing.wi_entry_files import write_awi
+
+_NAME = "20261220-010203-001.md"
+_STEM = _NAME.removesuffix(".md")
+_MIB = 1024 * 1024
 
 
 @pytest.mark.asyncio
@@ -20,8 +28,8 @@ async def test_serve_attachment_dispositions(tmp_path: pathlib.Path) -> None:
 
     detail = await client.get("/api/entries/entry.md")
     assert (await detail.get_json())["entry"]["attachments"] == [
-        {"name": "log.svg", "image": False},
-        {"name": "pixel.png", "image": True},
+        {"name": "log.svg", "image": False, "size": 41},
+        {"name": "pixel.png", "image": True, "size": 69},
     ]
     image = await client.get("/api/wi-attachments/entry.md/pixel.png")
     assert image.headers["Content-Disposition"] == 'inline; filename="pixel.png"'
@@ -31,3 +39,175 @@ async def test_serve_attachment_dispositions(tmp_path: pathlib.Path) -> None:
     assert log.headers["X-Content-Type-Options"] == "nosniff"
     assert log.headers["Content-Disposition"] == 'attachment; filename="log.svg"'
     assert (await client.get("/api/wi-attachments/missing.md/pixel.png")).status_code == 404
+
+
+def _item(name: str, data: bytes) -> dict[str, str]:
+    return {"name": name, "data": base64.b64encode(data).decode()}
+
+
+def _repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, quart.Quart, str]:
+    """WIと添付を1件ずつcommitしたprivate-notesと、その画面のアプリ、WIの本文を返す。  pyfltr: allow-comment"""
+    notes = git.init_repository(tmp_path / "notes", initial_branch="main")
+    entry = write_awi(notes, _NAME)
+    folder = notes / "attachments" / _STEM
+    folder.mkdir(parents=True)
+    (folder / "old.txt").write_bytes(b"old")
+    (folder.parent / "cumulative-bytes").write_text(f"3 {'0' * 32}\n", encoding="ascii")
+    git.commit_all(notes, "初期状態")
+    app = serve_app.create_app(notes, config.ServeConfig("127.0.0.1", 28766), state.ServeState(notes))
+    return notes, app, entry.read_text(encoding="utf-8")
+
+
+def _snapshot(notes: pathlib.Path) -> tuple[str, str, dict[str, bytes]]:
+    files = {
+        str(path.relative_to(notes)): path.read_bytes()
+        for path in notes.rglob("*")
+        if path.is_file() and ".git" not in path.parts
+    }
+    return git.git_output(notes, "rev-parse", "HEAD"), git.git_output(notes, "status", "--porcelain"), files
+
+
+@pytest.mark.asyncio
+async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_path: pathlib.Path) -> None:
+    notes, app, content = _repository(tmp_path)
+    client = app.test_client()
+    created = await client.post(
+        "/api/entries",
+        json={
+            "type": "awi",
+            "messages": ["画面の不具合 attachment:shot.bin"],
+            "target_repo": "github.com/example/repo",
+            "attachments": [_item("shot.bin", b"shot")],
+        },
+    )
+    assert created.status_code == 201, await created.get_json()
+    name = (await created.get_json())["filenames"][0]
+    assert git.git_output(notes, "rev-list", "--count", "HEAD") == "2"
+    assert sorted(git.git_output(notes, "show", "--name-only", "--format=", "HEAD").splitlines()) == [
+        f"{name[:4]}/{name[4:6]}/{name}",
+        f"attachments/{name.removesuffix('.md')}/shot.bin",
+        "attachments/cumulative-bytes",
+    ]
+
+    edited = await client.put(
+        f"/api/entries/{_NAME}",
+        json={
+            "content": content + "\n追記 attachment:new.txt\n",
+            "expected_content": content,
+            "attachments": [_item("new.txt", b"new!")],
+            "removed_attachments": ["old.txt"],
+        },
+    )
+    assert edited.status_code == 200, await edited.get_json()
+    assert git.git_output(notes, "rev-list", "--count", "HEAD") == "3"
+    assert git.git_output(notes, "status", "--porcelain") == ""
+    assert [path.name for path in attachments.paths(notes, _NAME)] == ["new.txt"]
+    assert (notes / "attachments/cumulative-bytes").read_text(encoding="ascii").split()[0] == "11"
+
+    latest = (await (await client.get(f"/api/entries/{_NAME}")).get_json())["entry"]["content"]
+    detached = await client.put(
+        f"/api/entries/{_NAME}",
+        json={"content": latest, "expected_content": latest, "removed_attachments": ["new.txt"]},
+    )
+    assert await detached.get_json() == {"changed": True}
+    assert attachments.paths(notes, _NAME) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("items", "removed", "expected", "status", "reason"),
+    [
+        ([("ok.txt", b"ok"), ("big.bin", b"x" * (5 * _MIB + 1))], [], True, 400, "big.binを添付できない"),
+        ([("log.txt", b"password=fake-password")], ["old.txt"], True, 400, "添付に秘匿値が含まれる: log.txt"),
+        ([("old.txt", b"same")], [], True, 400, "同名の添付がある: old.txt"),
+        ([("../x", b"x")], [], True, 400, "添付名に使用できない名前"),
+        ([("ok.txt", b"ok")], ["missing.txt"], True, 400, "添付が見つからない: missing.txt"),
+        ([("ok.txt", b"ok")], ["old.txt"], False, 409, "編集中に他プロセスが対象を変更しました"),
+    ],
+    ids=["file-limit", "secret", "duplicate", "name", "missing", "conflict"],
+)
+async def test_rejected_edit_keeps_body_and_attachments(
+    tmp_path: pathlib.Path, items: list[tuple[str, bytes]], removed: list[str], expected: bool, status: int, reason: str
+) -> None:
+    notes, app, content = _repository(tmp_path)
+    before = _snapshot(notes)
+    response = await app.test_client().put(
+        f"/api/entries/{_NAME}",
+        json={
+            "content": content + "\n追記\n",
+            "expected_content": content if expected else content + "別の内容",
+            "attachments": [_item(*item) for item in items],
+            **({"removed_attachments": removed} if removed else {}),
+        },
+    )
+    payload = await response.get_json()
+    assert response.status_code == status, payload
+    assert reason in payload["error"]
+    assert "動かせない制約" not in payload["error"] and "うっかり防止" not in payload["error"]
+    assert status == 409 or payload["next_action"]
+    assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+async def test_edit_over_the_item_limit_counts_saved_attachments(tmp_path: pathlib.Path) -> None:
+    notes, app, content = _repository(tmp_path)
+    with (notes / "attachments" / _STEM / "old.txt").open("r+b") as file:
+        file.truncate(20 * _MIB - 1)
+    before = _snapshot(notes)
+    body = {"content": content + "追記\n", "expected_content": content, "attachments": [_item("new.bin", b"xx")]}
+    response = await app.test_client().put(f"/api/entries/{_NAME}", json=body)
+    assert response.status_code == 400
+    assert "1件のWIの合計" in (await response.get_json())["error"]
+    assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+async def test_failed_writes_leave_neither_body_nor_attachments(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes, app, content = _repository(tmp_path)
+    before = _snapshot(notes)
+    client = app.test_client()
+    create = {"type": "awi", "messages": ["本文"], "target_repo": "github.com/example/repo"}
+    rejected = await client.post("/api/entries", json={**create, "attachments": [_item("log.txt", b"password=fake-password")]})
+    assert rejected.status_code == 400
+    assert _snapshot(notes) == before
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise OSError("書き込みの失敗")
+
+    for module in ("add", "repo"):
+        monkeypatch.setattr(f"agent_toolkit._atk.wi.{module}.atomic_write", fail)
+    item = {"attachments": [_item("ok.txt", b"ok")]}
+    assert (await client.post("/api/entries", json={**create, **item})).status_code == 500
+    edit = {"content": content + "追記\n", "expected_content": content, "removed_attachments": ["old.txt"], **item}
+    assert (await client.put(f"/api/entries/{_NAME}", json=edit)).status_code == 500
+    assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+async def test_batch_rejects_attachments(tmp_path: pathlib.Path) -> None:
+    notes, app, content = _repository(tmp_path)
+    before = _snapshot(notes)
+    show = f"### 20261220-010203-009.md [inbox]\n{content}"
+    response = await app.test_client().post(
+        "/api/entries",
+        json={"type": "awi", "messages": [show], "raw_text": show, "attachments": [_item("a.txt", b"a")]},
+    )
+    assert response.status_code == 400
+    assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+async def test_only_attachment_routes_accept_an_item_sized_body(tmp_path: pathlib.Path) -> None:
+    _notes, app, content = _repository(tmp_path)
+    client = app.test_client()
+    item = {"name": "../x", "data": "A" * (20 * _MIB * 4 // 3 // 4 * 4)}
+    create = {"type": "awi", "messages": ["本文"], "target_repo": "github.com/example/repo", "attachments": [item]}
+    for response in (
+        await client.post("/api/entries", json=create),
+        await client.put(f"/api/entries/{_NAME}", json={"content": content, "attachments": [item]}),
+    ):
+        assert response.status_code == 400
+        assert "添付名に使用できない名前" in (await response.get_json())["error"]
+    assert (await client.post("/api/entries/batch", json={"text": "x" * (17 * _MIB)})).status_code == 413

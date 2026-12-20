@@ -15,6 +15,7 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import add_validation as _add_validation
+from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -287,6 +288,7 @@ def edit_entry_content(
     check_request_body: bool = True,
     check_layout: bool = True,
     content_transformer: Callable[[str, str], str] = invalidate_repo_bound_metadata,
+    attachment_changes: _attachments.Changes | None = None,
 ) -> bool:
     editable_states = (
         (*WI_EDITABLE_STATES, _constants.WI_STATE_ADOPTED, _constants.WI_STATE_REJECTED)
@@ -323,6 +325,7 @@ def edit_entry_content(
         content_validator=validate,
         content_transformer=transform,
         finalized_content=finalized_content,
+        attachment_changes=attachment_changes,
     )
 
 

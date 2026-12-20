@@ -31,9 +31,18 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
         return git(repo, *(str(bare) if value == "origin" else value for value in argv))
 
     monkeypatch.setattr(lane_records, "git", local)
+    # 手元の統合先は古いまま、公開済みの他のWIの成果をレーンへ合流する。  pyfltr: allow-comment
+    git(tree, "checkout", "--quiet", "--detach")
+    (tree / "published").write_text("published", encoding="utf-8")
+    published = git_repository.commit_all(tree, "feat: published\n\nWI: 20261221-000000-999.md")
+    git(tree, "push", "--quiet", str(bare), f"{published}:refs/heads/main")
+    git(tree, "checkout", "--quiet", record["branch"])
     for wi in wis[:2] if incomplete else wis:
         (tree / flow.titles[wi]).write_text(wi, encoding="utf-8")
         git_repository.commit_all(tree, f"feat: example\n\nWI: {wi}")
+    git(tree, "merge", "--quiet", "--no-edit", published)
+    (tree / "without-wi").write_text("fix", encoding="utf-8")
+    git_repository.commit_all(tree, "fix: WIのない修正")
     head = git(tree, "rev-parse", "HEAD")
     report = flow.tmp / "result"
     report.write_text("検証と実行レビューに合格した。", encoding="utf-8")

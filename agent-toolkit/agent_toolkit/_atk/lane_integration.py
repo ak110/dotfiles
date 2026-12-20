@@ -46,10 +46,8 @@ def _update_target(
             publisher_gate.require_publisher(repo)
         except RuntimeError as error:
             raise ValueError(str(error)) from error
-        adoptees = _lane_integration_input.implementation_adoptions(manifest)
-        lane_merge_groups.require_complete(
-            _plan_locations.private_notes_root(), {wi: _lane_integration_steps.local_wi_text(wi) for wi in adoptees}
-        )
+    if not args.no_merge:
+        _require_merge_groups(manifest)
     # --no-mergeも統合先を書かないが同じ排他を取る。他レーンのfast-forwardが一時的に作るロックファイルを
     # 中断状態と誤判定せず、その更新の終了を待ってから統合先の作業ツリーと中断状態を確かめるためである。
     with _lane_records.target_locked(record, args.target_branch):
@@ -67,6 +65,14 @@ def _update_target(
         state.update(phase="git-integrated", integrated_head=_lane_records.git(target, "rev-parse", "HEAD"))
         _lane_records.save(pathlib.Path(record["record_path"]), record)
     return None
+
+
+def _require_merge_groups(manifest: dict[str, typing.Any]) -> None:
+    """同じmerge_branchの組を、延期adoptを含めて今回最終化するWIで数える。  pyfltr: allow-comment"""
+    finalized = _lane_integration_input.finalization_wis(manifest)
+    lane_merge_groups.require_complete(
+        _plan_locations.private_notes_root(), {wi: _lane_integration_steps.local_wi_text(wi) for wi in finalized}
+    )
 
 
 def _wi_trailers(tree: pathlib.Path, include: str, exclude: str) -> set[str]:
@@ -297,6 +303,7 @@ def _check_input(
     project: list[list[str]] = []
     publication = {"status": "not_applicable", "reason": "マージなし"}
     if not args.no_merge:
+        _require_merge_groups(manifest)
         try:
             _missing_trailers(record, manifest, worktree, reviewed, target_head, adoptions)
         except ValueError as error:

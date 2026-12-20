@@ -83,6 +83,10 @@ def sweep(
     supervisor = loop / "supervisor"
     for name in SUPERVISOR_EXPIRING:
         removed += _expire_files(supervisor / name, cutoff, kept, report)
+    for directory in supervisor.glob("release-*"):
+        # 定時便の試行は、再開と検収で続けて読むため、中の最新の更新で期限を数える。  # pyfltr: allow-comment
+        if _key(directory) not in kept and _latest_mtime(directory) < cutoff and _remove(directory, report):
+            removed.append(directory)
     publications = loop / "publications"
     for directory in _children(publications):
         if directory.is_dir():

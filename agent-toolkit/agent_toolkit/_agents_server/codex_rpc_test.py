@@ -8,16 +8,17 @@ import json
 import os
 import pathlib
 import shutil
+import sys
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
 
+from agent_toolkit._agents_server import cli_turn, codex_rpc, mcp_tools, session_errors, state
 from agent_toolkit._agents_server import codex as subject
-from agent_toolkit._agents_server import codex_rpc, mcp_tools, session_errors, state
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._common import plugin_environment
-from agent_toolkit._testing import codex_protocol_contract
+from agent_toolkit._testing import codex_app_server_support, codex_protocol_contract
 from agent_toolkit._testing.codex_backend_support import _ChunkProcess, _DisconnectedStdin, _ignore_message, _SilentProcess
 from agent_toolkit._testing.isolation import restore_host_environment
 
@@ -322,3 +323,30 @@ async def test_initialize_request_matches_installed_codex_cli_schema(
     assert live_schema.get("title") == "InitializeParams"
     params, _ = await _capture_initialize_exchange(monkeypatch)
     assert codex_protocol_contract.validate_initialize_params(params, schema=live_schema) == []
+
+
+@pytest.mark.parametrize("owner", ["app-server", "cli-turn"])
+@pytest.mark.usefixtures("own_process_tree")
+@pytest.mark.asyncio
+async def test_close_releases_pipes_of_an_exited_child_held_by_its_descendant(
+    monkeypatch: pytest.MonkeyPatch, owner: str
+) -> None:
+    """子の終了後も孫が書き込み側を持ち、終端が届かない通信路を残さない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", codex_app_server_support.REAL_CREATE_SUBPROCESS_EXEC)
+    # 孫は標準入力の終端で終わる。  pyfltr: allow-comment
+    script = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'])"
+    pipe = asyncio.subprocess.PIPE
+    process = await asyncio.create_subprocess_exec(sys.executable, "-c", script, stdin=pipe, stdout=pipe, stderr=pipe)
+    transport = cast(Any, process)._transport
+    try:
+        await process.wait()
+        assert not transport.is_closing()
+        if owner == "app-server":
+            client = subject.JsonRpcProcess(_ignore_message, _ignore_message)
+            client.process = process
+            assert await client.close() == []
+        else:
+            await cli_turn._terminate(process)
+        assert transport.is_closing()
+    finally:
+        transport.close()

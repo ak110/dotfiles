@@ -102,9 +102,9 @@ def test_append_archives_only_old_observation_and_charges_growth(
             )
         assert result.value.code == 0
 
-    append("## 追記: 試行\n失敗\n", "--dry-run")
+    append("## 経緯: 試行\n失敗\n", "--dry-run")
     assert not attachments.paths(notes, item.name)
-    append("## 経緯\n前提\n\n## 追記: 試行\n失敗\n")
+    append("## 経緯\n前提\n\n## 経緯: 試行\n失敗\n")
     capsys.readouterr()
     for options in ([], ["--history"]):
         with pytest.raises(SystemExit) as result:
@@ -112,7 +112,7 @@ def test_append_archives_only_old_observation_and_charges_growth(
         assert result.value.code == 0
         shown = capsys.readouterr().out
         assert "## 経緯\n前提" in shown
-        assert ("## 追記: 試行" in shown) == bool(options)
+        assert ("## 経緯: 試行" in shown) == bool(options)
         assert "経緯: 1件" in shown
     append(f"{_RESUME}旧版\n{_END}\n")
     append(f"{_RESUME}最新版\n{_END}\n")
@@ -120,14 +120,50 @@ def test_append_archives_only_old_observation_and_charges_growth(
     assert text.count(_RESUME) == 1 and "旧版" not in text and "失敗" not in text and "判断" in text
     assert observation_record.latest_lines(text) == ["最新版"]
     saved = attachments.read_attachment(notes, item.name, "history.md")[0]
-    assert "## 経緯" not in saved.decode()
+    assert "## 経緯\n前提" not in saved.decode() and "## 経緯: 試行" in saved.decode()
     assert saved.count(b"<!-- atk:history:") == 2 and "旧版" in saved.decode() and "失敗" in saved.decode()
     assert int((notes / "attachments/cumulative-bytes").read_text().split()[0]) == len(saved)
 
 
 @pytest.mark.parametrize("heading", ["完成条件", "反映内容と反映先", "ユーザー発言の逐語引用"])
 def test_requirements_remain_in_body_with_mixed_history(heading: str) -> None:
-    current = f"## 追記: 仕様\n\n### {heading}（追加）\n\n追加分\n"
-    past = "## 追記: 実測\n\n旧測定\n"
+    current = f"## 経緯: 仕様\n\n### {heading}（追加）\n\n追加分\n"
+    past = "## 経緯: 実測\n\n旧測定\n"
     assert history.split(current + past) == (current, [past])
     assert history.split(current, reviewed=frozenset({0})) == (current, [])
+
+
+@pytest.mark.parametrize(
+    "appended",
+    [
+        "## 追記: 本件で求めること\n\n一覧は更新日の降順に並べる。\n",
+        "## 追記: 仕様\n\n### 完成条件（追加）\n\n3. 並ぶ。\n",
+        "## 追記: 実測と要求\n\n旧測定は30秒。\n\n10秒以内にする。\n",
+    ],
+)
+def test_appended_requirements_stay_in_shown_body(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], appended: str
+) -> None:
+    notes, item = _prepare(tmp_path, "# 要求\n\n## 処理結果\n\n判断\n")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AI_AGENT", "1")
+    archived = [
+        "## 見送り\n\n理由A\n",
+        "## 延期\n\n理由B\n",
+        f"## {history.RELEASE_HEADING}\n\n理由C\n",
+        "## 経緯: 試行\n\n理由D\n",
+    ]
+    draft = tmp_path / "append.md"
+    draft.write_text(appended + "\n" + "\n".join(archived), encoding="utf-8")
+    edit = ["wi", "edit", item.name, "--target-repo", "github.com/example/foo", "--body-file", str(draft), "--append"]
+    with pytest.raises(SystemExit) as result:
+        atk.main(edit, home=tmp_path)
+    assert result.value.code == 0
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "show", item.name, "--skip-pull"], home=tmp_path)
+    assert result.value.code == 0
+    shown = capsys.readouterr().out
+    assert appended.strip() in shown
+    assert "経緯: 4件" in shown
+    assert not any(reason in shown for reason in ("理由A", "理由B", "理由C", "理由D"))

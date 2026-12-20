@@ -11,7 +11,7 @@ from unittest import mock
 import psutil
 import pytest
 
-from agent_toolkit._common import process_identity, process_scan, process_tree
+from agent_toolkit._common import process_identity, process_scan, process_tree, service_processes
 from agent_toolkit._testing import late_descendant, service_lifetime
 
 _WORKER = """
@@ -181,13 +181,13 @@ def test_recover_holds_one_generation_before_any_stop(
     monkeypatch.setattr(process_tree, "ProcessIdentityPins", lambda: entered)
     stop_tree = mock.Mock(side_effect=stop)
     monkeypatch.setattr(process_tree, "stop_tree", stop_tree)
-    monkeypatch.setattr(service_lifetime, "_targets", lambda _state: targets)
+    monkeypatch.setattr(service_processes, "targets", lambda _state: targets)
     if not retained:
         with pytest.raises(RuntimeError, match="世代を保持できない"):
-            service_lifetime._recover(tmp_path)
+            service_processes.stop(tmp_path)
         stop_tree.assert_not_called()
     else:
-        service_lifetime._recover(tmp_path)
+        service_processes.stop(tmp_path)
         expected = [child] if changed else [wrapper, child]
         assert stops == [(None, expected, entered, expected)]
 
@@ -202,6 +202,6 @@ def test_recover_exits_after_single_scan_when_no_targets_remain(
         calls += 1
         return []
 
-    monkeypatch.setattr(service_lifetime, "_targets", scan)
-    service_lifetime._recover(tmp_path)
+    monkeypatch.setattr(service_processes, "targets", scan)
+    service_processes.stop(tmp_path)
     assert calls == 1

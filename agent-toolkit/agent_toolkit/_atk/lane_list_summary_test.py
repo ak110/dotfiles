@@ -265,3 +265,53 @@ def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
         with lane_run._exclusive(directory):  # noqa: SLF001
             assert publication() == (True, False)
     assert publication() == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("wis", "processed", "denied", "collected"),
+    [
+        ([], [], False, True),
+        ([_WI_1], [_WI_1], False, True),
+        ([_WI_1, _WI_2], [_WI_1], False, False),
+        ([], [], True, False),
+    ],
+)
+def test_registration_of_a_vanished_repository_is_collected_only_without_open_wis(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    wis: list[str],
+    processed: list[str],
+    denied: bool,
+    collected: bool,
+) -> None:
+    """リポジトリごと消えた登録は外し、未処置のWIか不在を確かめられない場所があれば保持する。  pyfltr: allow-comment"""
+    repo, _other = _setup(tmp_path, monkeypatch)
+    monkeypatch.chdir(repo)
+    gone = tmp_path / "gone"
+    record_path = lane_records.lanes_root() / "vanished" / "lane-01.json"
+    record_path.parent.mkdir(parents=True)
+    record = {
+        **{"lane": "lane-01", "display_lane": "lane-01", "base_branch": "main", "branch": "process-wi-main-lane-01"},
+        **{"repo": str(gone), "common_dir": str(gone / ".git"), "worktree": str(gone / "lane-01")},
+        **{"managed_temp": None, "selection_file": None, "wis": wis, "processed_wis": processed, "commands": {}},
+        **{"procedure_timeout": 600, "initial_head": "0" * 40, "record_path": str(record_path), "ready": True},
+        **{"teardown_done": False, "project_hook": False, "hook_name": "process-wi-lane-01"},
+    }
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    if denied:
+        original = lane_records.path_absent
+
+        def path_absent(path: pathlib.Path) -> bool:
+            if path == gone / ".git":
+                raise PermissionError(13, "Permission denied", str(path))
+            return original(path)
+
+        monkeypatch.setattr(lane_records, "path_absent", path_absent)
+
+    code, out, _err = _run_lane(capsys, "delete", "--list", "--summary")
+    (row,) = [json.loads(line) for line in out.splitlines() if line.strip()]
+    assert (row["delete_action"] == "removable") is collected
+    assert (code == 0) is collected
+    _run_lane(capsys, "delete", "--record", str(record_path))
+    assert record_path.exists() is not collected

@@ -33,6 +33,10 @@
 ### 7日掃引
 
 `atk`の共通起動は、一時root直下の各子（通常ファイルを含む）について配下を含む最終更新が7日を超え、登録済みworktreeを含まず、使用中の保持配布物でないものを回収する。
+最終更新には、管理サービスの領域（`agent-toolkit/services`）の配下を数えない。
+使い終えた管理サービスも負荷の記録を5分ごとに書き、領域がいつまでも期限に達しないためである。
+領域を消す直前に、そこを保存先にする管理サービスと転送側を子孫ごと止める（`_common/service_processes.py`）。
+止めたことを確かめられなければ領域を残し、失敗として示す。
 保持配布物の複製（`agents-server-plugin-root-*`）だけは、更新のたびに配布元ごとに作られて溜まるため、最終使用から1日（`PLUGIN_ROOT_MAX_AGE_SECONDS`）で回収する（[保持配布物の扱い](internals-agents-server-state-retention.md)）。
 会話の領域（`session-*`）のうち終了を確かめた領域も、日次掃引が配下の最終更新から1日（`FINISHED_SESSION_MAX_AGE_SECONDS`）で領域ごと回収する。
 登録簿がある会話は`resolve`の`TERMINAL`か`RELEASED`で終了を確かめ、ない会話は`.owner-process`か`session_activity`が記録したプロセスの終了で確かめる。

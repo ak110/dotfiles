@@ -33,6 +33,7 @@ from agent_toolkit._common import (
     process_tree,
     runtime_environment,
     service_distribution,
+    service_processes,
 )
 from agent_toolkit._testing import late_descendant, service_lifetime
 from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_NAMES
@@ -355,12 +356,12 @@ def test_recovery_checks_status_only_for_processes_owned_by_the_test(
             status=lambda: status(6),
         ),
     }
-    monkeypatch.setattr(service_lifetime.psutil, "process_iter", lambda: iter(processes.values()))
-    monkeypatch.setattr(service_lifetime.psutil, "Process", processes.__getitem__)
+    monkeypatch.setattr(service_processes.psutil, "process_iter", lambda: iter(processes.values()))
+    monkeypatch.setattr(service_processes.psutil, "Process", processes.__getitem__)
     identity = object()
-    monkeypatch.setattr(service_lifetime.process_identity.ProcessIdentity, "capture", lambda _: identity)
+    monkeypatch.setattr(service_processes.process_identity.ProcessIdentity, "capture", lambda _: identity)
 
-    assert service_lifetime._targets(tmp_path) == [(2, processes[pid], identity) for pid in (2, 3, 4)]
+    assert service_processes.targets(tmp_path) == [(2, processes[pid], identity) for pid in (2, 3, 4)]
     assert checked == [2, 3, 4]
 
 
@@ -372,7 +373,7 @@ def test_launcher_reclaims_service_after_test_failure(tmp_path: pathlib.Path, la
     with pytest.raises(RuntimeError, match="試験本体の失敗"), _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize(capture_services=False)
         # pyfltr: allow-comment 回収の検査側が起動引数を観測し、通信試験の世代情報には触れない。
-        targets = service_lifetime._targets(tmp_path)
+        targets = service_processes.targets(tmp_path)
         for priority, process, identity in targets:
             assert identity.matches(process)
             observed.append(process)
@@ -384,7 +385,7 @@ def test_launcher_reclaims_service_after_test_failure(tmp_path: pathlib.Path, la
     for role in roles.values():
         assert len([parent for parent in role.values() if parent not in role]) == 1
     assert not process_tree.wait_until_released(observed, timeout=1)
-    assert not service_lifetime._targets(tmp_path)
+    assert not service_processes.targets(tmp_path)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのシグナル転送と終了状態を検証する")

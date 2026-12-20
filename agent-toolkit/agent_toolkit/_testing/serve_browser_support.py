@@ -25,6 +25,7 @@ from agent_toolkit._atk.serve import config, process_loop_intervene, timings, us
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths, windows_job
 from agent_toolkit._plan import creation_times as plan_creation_times
@@ -211,6 +212,41 @@ async def _wait_async_condition(page: playwright.async_api.Page, predicate: str,
             await asyncio.sleep(0.05)
 
 
+@contextlib.asynccontextmanager
+async def _shown_notifications(
+    source: playwright.async_api.Page | playwright.async_api.Worker, count: int = 1
+) -> AsyncGenerator[None]:
+    """区間の終わりに、`source`（画面かService Worker）が通知を`count`件出し終えるまで待つ。  pyfltr: allow-comment
+
+    表示の途中に`getNotifications()`を繰り返し呼ぶと、Chromiumがその通知を失うことがある（2026-12-21に40件中25件）。
+    そのため通知の一覧では待たず、`showNotification`の完了を待つ。
+    """
+    await source.evaluate(
+        """count => {
+          const prototype = ServiceWorkerRegistration.prototype;
+          const show = prototype.showNotification;
+          self.shownNotifications = new Promise((resolve, reject) => {
+            prototype.showNotification = async function (...args) {
+              try {
+                await show.apply(this, args);
+              } catch (error) {
+                reject(error);
+                throw error;
+              }
+              if (--count === 0) {
+                prototype.showNotification = show;
+                resolve();
+              }
+            };
+          });
+        }""",
+        count,
+    )
+    yield
+    async with asyncio.timeout(_ASYNC_CONDITION_TIMEOUT_SEC):
+        await source.evaluate("() => self.shownNotifications")
+
+
 async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
     """WIの画面の初期読み込みを、購読の合図が遅れたときの取り直しと新規UWIの通知の基準の取得まで待つ。  pyfltr: allow-comment
 
@@ -296,9 +332,16 @@ class _BrowserOperations(wi_operations.Operations):
             self.delay_user_comment = False
         return super().user_comment(state, filename, comment, expected_content)
 
-    def edit(self, state: str, filename: str, content: str, expected_content: str | None = None) -> bool:
+    def edit(
+        self,
+        state: str,
+        filename: str,
+        content: str,
+        expected_content: str | None = None,
+        attachment_changes: attachments.Changes | None = None,
+    ) -> bool:
         self.edit_calls += 1
-        result = super().edit(state, filename, content, expected_content)
+        result = super().edit(state, filename, content, expected_content, attachment_changes)
         if self.delay_edit:
             self.edit_started.set()
             if not self.edit_release.wait():
@@ -329,6 +372,7 @@ class _BrowserOperations(wi_operations.Operations):
         choices: list[str] | None = None,
         target_branch: str | None = None,
         confirm_plan: bool = False,
+        attachment_changes: attachments.Changes | None = None,
     ) -> list[str]:
         self.add_calls.append({"messages": messages, "target_repo": target_repo})
         return super().add(
@@ -340,6 +384,7 @@ class _BrowserOperations(wi_operations.Operations):
             choices=choices,
             target_branch=target_branch,
             confirm_plan=confirm_plan,
+            attachment_changes=attachment_changes,
         )
 
     def add_batch(self, text: str) -> wi_operations.BatchResult:

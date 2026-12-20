@@ -17,6 +17,7 @@ from _test_helpers import (
     _run_git,
     _statusline_job,
     expanded_workflow_steps,
+    owner_container_value,
     workflow_jobs,
     workflow_mapping,
     workflow_steps,
@@ -202,8 +203,7 @@ def _makefile_variable(name: str) -> str:
 
 def test_ci_deps_check_matches_ci_container(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["python-lint"])
-    container = workflow_mapping(job["container"])
-    assert _makefile_variable("CI_CONTAINER_IMAGE") == container["image"]
+    assert _makefile_variable("CI_CONTAINER_IMAGE") == owner_container_value(job, "image")
 
     install = next(step for step in expanded_workflow_steps(job) if step.get("name") == "ネイティブ依存インストール")
     install_lines = [line.strip() for line in str(install["run"]).splitlines() if "apt-get install" in line]
@@ -295,8 +295,7 @@ def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object]
 
 def test_root_pytest_uses_job_local_memory_for_dependencies(workflow_data: dict[str, object]) -> None:
     root = workflow_mapping(workflow_jobs(workflow_data)["pytest-root"])
-    mount = workflow_mapping(root["container"])["options"]
-    assert isinstance(mount, str)
+    mount = owner_container_value(root, "options")
     assert "--tmpfs /opt/pytest-env:exec,size=3g" in mount
     steps = workflow_steps(root)
     link = next(i for i, step in enumerate(steps) if step.get("run") == "ln -s /opt/pytest-env .venv")

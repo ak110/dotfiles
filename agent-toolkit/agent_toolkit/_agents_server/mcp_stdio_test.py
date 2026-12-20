@@ -61,7 +61,7 @@ from agent_toolkit._common import (
     state_paths,
 )
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
-from agent_toolkit._testing import service_lifetime
+from agent_toolkit._testing import service_lifetime, service_ready
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete, _install_backend
 from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_NAMES
 from agent_toolkit._testing.codex_plugin_support import _stop_mcp_services
@@ -465,11 +465,8 @@ async def test_stdio_resumes_claude_conversation_after_collection(tmp_path, laun
     diagnostics = tmp_path / "mcp-forwarder.stderr.log"
     try:
         with anyio.fail_after(40), diagnostics.open("w", encoding="utf-8") as errlog:
-            while not (directory / f"{generation}.json").exists():
-                if server.done():
-                    await server
-                await asyncio.sleep(0.025)
-            await service_rpc.request(service_rpc.discovery(directory, generation), "publish", {})
+            target = await service_ready.wait(directory, generation, service_ready.task_ended(server))
+            await service_rpc.request(target, "publish", {})
             async with _mcp_at(_PLUGIN_ROOT, tmp_path, environment) as client:
                 launched = await client.call_tool(
                     "start",

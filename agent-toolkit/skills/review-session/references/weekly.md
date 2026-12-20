@@ -73,13 +73,19 @@
 
 1. `atk run-script research-sources`と無料調査（`agent-basics:fetch-sources/SKILL.md`）で未読変更履歴・X投稿・`model_sources`を取得する。
    `github.com/ak110/dotfiles`が未登録か`edit=deny`なら`web:model-reputation`読取と指針更新を省く。
-   それ以外は`agent-toolkit:delegate/references/model-reputation.md`を読んで評価し、週次X有料送信は承認残額登録ホストだけに限定する。
+   それ以外は`agent-toolkit:delegate/references/model-reputation.md`を読んで評価する。
+   取得できた情報源は、この回ですべて読む。
 2. 固定変更履歴（`changelog:*`・`web:antigravity`）の全未読版を原本・詳細リンクまで読む。
-3. `comparison_required: false`の版番号更新だけを除き、残りを登録済みの全リポジトリの現状と全状態のWIに照合して対応表を作り（方針は`agent-toolkit:intake-request/SKILL.md`「方針の組み立て」）、独立担当に検収させる。
+3. `comparison_required: false`の版番号更新だけを除き、残りを登録済みの全リポジトリ（`atk config repos list`）の現状と全状態のWIに照合して対応表を作る。
+   方針は`agent-toolkit:intake-request/SKILL.md`「方針の組み立て」に従い、対応表は独立担当に検収させる。
+   起動入力の`target_repo`は報告の保存先であり、採否をそのリポジトリだけで決めない。
    維持案と削除・統合・置換案の比較を含む。
    検収不能時は誤既読化を防ぐため報告保存も`--mark-read`も実施せず検収済み範囲と再開条件を返す。
 4. 指針更新可能環境で新モデル評判・適性変化・廃止等の実質差分があれば、URL・短抜粋・変更案（Xは投稿ID・日時付き）だけを独立投入前レビューに通して`source: session-review`でdotfilesへ1件投入・検収する（失敗時は保存も既読化もしない）。
-   完了後に評価済みソースだけを`atk run-script research-sources -- --mark-read <source>...`へ渡し、報告先へ提案ありは`choice`、なしは`post-approval`のUWIを1件保存する。
+   完了後に評価済みソースだけを`atk run-script research-sources -- --mark-read <source>...`へ渡す。
+   試しても読めなかった情報源は`--mark-unreadable <source> <試した操作と結果>`で記録し、報告にも書く。
+   出力の`unread`が空になるまで、報告用UWIは保存できない。
+   報告先へ提案ありは`choice`、なしは`post-approval`のUWIを1件保存する。
    指針更新投入回は`指針の更新: <AWI名>`を添える。
 
 ## 週次の設計の点検
@@ -117,6 +123,7 @@ AWIはユーザーが回答で選んだ提案だけを後から登録するた�
 - 提案があれば選択肢付きの質問にし、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従う。
   `<weekly_slot>`には環境変数`AGENT_TOOLKIT_WEEKLY_SLOT`の値をそのまま使う。
   提案IDは`proposal_id: <weekly_slot>/<提案ID>`、選択肢は「推奨の提案を全て採用」「自由記入に書いた提案IDだけ採用」「全て見送る」とする。
+  同じ提案IDのAWIは1件しか登録されないため、複数のリポジトリへ入れる提案はリポジトリごとに別の提案IDへ分ける。
   回答を受け取る担当は報告だけを読むため、選ばれた提案を、frontmatterに`proposal_id`を付けたAWIとして登録する手順も報告に書く。
   提案がなければ、表題を`# 報告:`で始める事後承認型で保存する。
 - 全登録先について、完全OIDと、次の区別を書く。

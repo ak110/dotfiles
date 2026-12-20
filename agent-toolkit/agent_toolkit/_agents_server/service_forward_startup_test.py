@@ -16,6 +16,7 @@ import pytest
 from agent_toolkit._agents_server import service_forward, service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import plugin_environment, runtime_environment, windows_job
+from agent_toolkit._testing import service_ready
 from agent_toolkit._testing.service_stand_in import write_service_stand_in
 
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
@@ -341,7 +342,7 @@ def test_restart_does_not_mistake_exited_generation_record_for_new_service(
     caller = runtime_environment.CallerContext(dict(os.environ), tmp_path)
     published = service_forward.ensure_service(caller, root, python=pathlib.Path(sys.executable))
     assert published["process"] != exited
-    assert published == json.loads((directory / "G1.json").read_text(encoding="utf-8"))
+    assert published == service_ready.read(directory, "G1")
 
 
 @pytest.mark.windows
@@ -401,7 +402,7 @@ def test_restart_waits_while_previous_record_is_held_without_sharing(
     assert len(denials) >= 3
     assert set(denials) == {errno.EACCES}
     assert published["process"] != exited
-    assert published == json.loads((directory / "G1.json").read_text(encoding="utf-8"))
+    assert published == service_ready.read(directory, "G1")
 
 
 @pytest.mark.windows

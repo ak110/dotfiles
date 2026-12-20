@@ -13,7 +13,6 @@ import io
 import json
 import os
 import pathlib
-import socket
 import time
 import typing
 import urllib.parse
@@ -38,6 +37,7 @@ from agent_toolkit._atk.run_skill_execution import _SessionOutput
 if typing.TYPE_CHECKING:
     import subprocess
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes, session_review, skill_modes
 from agent_toolkit._testing import git_repository, wi_bodies
 
@@ -137,8 +137,6 @@ def _flow(monkeypatch, tmp_path):
         output = io.StringIO()
         with redirect_stdout(output):
             assert run_script.dispatch(argparse.Namespace(script_name="research-sources", script_args=[])) == 0
-            mark = ["--mark-read", "changelog:claude-code", "web:hacker-news"]
-            assert run_script.dispatch(argparse.Namespace(script_name="research-sources", script_args=mark)) == 0
         collected = json.loads(output.getvalue().partition("\n}\n")[0] + "\n}")
         sources = {source["source"]: source for source in collected["sources"]}
         lines = [f"- {name}: {value['status']} {value['count']}件 {value['reason']}" for name, value in sources.items()]
@@ -159,17 +157,31 @@ def _flow(monkeypatch, tmp_path):
         else:
             message = f"---\nrun_skill_report: true\n---\n\n# 報告: 外部情報の調査\n\n{body}\n提案は0件。\n"
             question_type = "post-approval"
-        add.add_entries(
-            private_notes.default_private_notes(),
-            messages=[message],
-            target_repo=args.target_repo,
-            source="run-skill",
-            entry_type="uwi",
-            scope=session_review.RESEARCH_SCOPE,
-            question_type=question_type,
-            now=datetime.datetime.now(datetime.UTC),
-            storage=sync.Storage(local_only=True),
-        )
+
+        def save() -> None:
+            add.add_entries(
+                private_notes.default_private_notes(),
+                messages=[message],
+                target_repo=args.target_repo,
+                source="run-skill",
+                entry_type="uwi",
+                scope=session_review.RESEARCH_SCOPE,
+                question_type=question_type,
+                now=datetime.datetime.now(datetime.UTC),
+                storage=sync.Storage(local_only=True),
+            )
+
+        # 未読の情報源を残したままでは結果を保存できず、回も完了しない。  # pyfltr: allow-comment
+        mark = ["--mark-read", "changelog:claude-code", "web:hacker-news"]
+        assert run_script.dispatch(argparse.Namespace(script_name="research-sources", script_args=mark)) == 0
+        with pytest.raises(WebInputError, match="web:topics"):
+            save()
+        assert not _entries()
+        rest = research_sources.unread_sources(args.weekly_slot)
+        mark = ["--mark-read", *(source for source in rest if source != "web:topics")]
+        mark += ["--mark-unreadable", "web:topics", "WebSearchが3回続けて失敗した"]
+        assert run_script.dispatch(argparse.Namespace(script_name="research-sources", script_args=mark)) == 0
+        save()
         return run_skill._wait_session(  # noqa: SLF001
             typing.cast("subprocess.Popen[bytes]", _FinishedProcess(*_child_streams(output.getvalue()))),
             orchestrator="claude",
@@ -212,54 +224,6 @@ def _entries() -> list[tuple[dict[str, object], str]]:
 def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkeypatch, x_key, proposals, question_type):
     if x_key:
         config.save_mutable_settings({"weekly_research_x_env": f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}"})
-        now = datetime.datetime.now(datetime.UTC)
-        expires = (now + datetime.timedelta(days=1)).isoformat()
-        approval = flow.work_dir / "approval.json"
-        approval.write_text(
-            json.dumps(
-                {
-                    "approval_id": "approval-flow",
-                    "host": socket.gethostname(),
-                    "billing_start": (now - datetime.timedelta(days=1)).isoformat(),
-                    "billing_end": expires,
-                    "expires_at": expires,
-                    "weekly_cap": 500,
-                    "weekly_spent": 10,
-                    "billing_cap": 500,
-                    "billing_spent": 20,
-                    "unconfirmed": 5,
-                    "post_price": 1,
-                    "user_price": 5,
-                    "uncertain_slot": None,
-                }
-            ),
-            encoding="utf-8",
-        )
-        preview = argparse.Namespace(script_name="research-sources", script_args=["--preview-x-approval", str(approval)])
-        assert run_script.dispatch(preview) == 1
-        assert "weekly_research_x_api" in capsys.readouterr().err
-        with monkeypatch.context() as stopped:
-            stopped.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "false")
-            collect = argparse.Namespace(script_name="research-sources", script_args=[])
-            assert run_script.dispatch(collect) == 0
-            assert not json.loads(capsys.readouterr().out)["x_api"]["enabled"]
-            assert run_script.dispatch(preview) == 0
-            precheck = json.loads(capsys.readouterr().out)["x_approval"]
-            assert precheck == {"remaining_microusd": 475, "has_previous_approval": False}
-            assert not research_sources.x_approval_path().exists()
-            install = argparse.Namespace(
-                script_name="research-sources",
-                script_args=["--install-x-approval", str(approval), "--expected-x-remaining", "475"],
-            )
-            assert run_script.dispatch(install) == 0
-            assert json.loads(capsys.readouterr().out)["x_approval"]["remaining_microusd"] == 475
-            assert run_script.dispatch(collect) == 0
-            stopped_result = json.loads(capsys.readouterr().out)
-            assert not stopped_result["x_api"]["enabled"]
-            assert any(
-                source["status"] == "read" for source in stopped_result["sources"] if source["source"].startswith("changelog:")
-            )
-            assert flow.x_calls == 0
     flow.proposals = proposals
     assert _manual(flow.work_dir) == 0
     assert flow.runs == ["research@2026-11-22"]
@@ -282,6 +246,7 @@ def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkey
     state = research_sources.load_state()
     assert state["positions"]["changelog:claude-code"] == "2.3.0"
     assert "web:hacker-news" in state["positions"]
+    assert "web:topics" not in state["positions"]
     assert state["positions"].get("x:account:poteto") == ("1001" if x_key else None)
     assert weekly_schedule.read_record("research")["completed_slot"] == "research@2026-11-22"
     assert flow.log is not None

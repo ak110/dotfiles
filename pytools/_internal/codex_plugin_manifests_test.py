@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 import sys
+import time
+import types
 from pathlib import Path
 from typing import Any
 
@@ -138,10 +140,12 @@ def test_denied_release_rename_records_users_and_keeps_previous_release(
     (manifest_root / "agent-toolkit/marker.txt").write_text("新しい配布物", encoding="utf-8")
     rename = Path.rename
     diagnosed: list[Path] = []
+    denied: list[Path] = []
 
     def deny_staging(path: Path, target: Path) -> Path:
         if path.parent == published.parent and path.name.startswith(".staging-"):
-            raise PermissionError(13, "アクセスが拒否されました")
+            denied.append(path)
+            raise PermissionError(13, f"{len(denied)}回目の拒否")
         return rename(path, target)
 
     def describe(root: Path) -> str:
@@ -152,14 +156,55 @@ def test_denied_release_rename_records_users_and_keeps_previous_release(
     monkeypatch.setattr(local_plugin_release.winutils, "describe_tree_users", describe)
     with monkeypatch.context() as context:
         context.setattr(Path, "rename", deny_staging)
-        with caplog.at_level("WARNING"), pytest.raises(PermissionError):
+        with caplog.at_level("WARNING"), pytest.raises(PermissionError, match="1回目の拒否"):
             subject.sync(manifest_root, for_install=True)
     assert "改名が拒否された" in caplog.text
     assert "使用者の診断" in caplog.text
+    assert "拒否の時点の改名先: なし" in caplog.text
+    assert "2回目の改名: 失敗: PermissionError(13, '2回目の拒否')" in caplog.text
+    assert len(denied) == 2
     assert len(diagnosed) == 1
     assert not diagnosed[0].exists()
     assert _release(manifest_root) == published
     assert [path.name for path in published.parent.iterdir()] == [published.name]
+
+
+def test_release_rename_denied_once_is_published_after_diagnosis(
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert subject.sync(manifest_root, for_install=True)
+    published = _release(manifest_root)
+    (manifest_root / "agent-toolkit/marker.txt").write_text("新しい配布物", encoding="utf-8")
+    rename = Path.rename
+    clock = [100.0]
+    denied: list[Path] = []
+
+    def deny_first(path: Path, target: Path) -> Path:
+        if path.parent == published.parent and path.name.startswith(".staging-") and not denied:
+            target.mkdir()
+            denied.append(target)
+            raise PermissionError(13, "アクセスが拒否されました")
+        return rename(path, target)
+
+    def describe(_root: Path) -> str:
+        denied[0].rmdir()
+        clock[0] += 8.25
+        return "使用者の診断"
+
+    monkeypatch.setattr(local_plugin_release, "_WINDOWS", True)
+    monkeypatch.setattr(local_plugin_release.winutils, "describe_tree_users", describe)
+    fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], monotonic_ns=time.monotonic_ns, time=time.time)
+    monkeypatch.setattr(local_plugin_release, "time", fake_time)
+    monkeypatch.setattr(Path, "rename", deny_first)
+    with caplog.at_level("WARNING"):
+        assert subject.sync(manifest_root, for_install=True)
+    release = _release(manifest_root)
+    assert release == denied[0]
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい配布物"
+    assert not list(release.parent.glob(".staging-*"))
+    assert "使用者の診断。拒否の時点の改名先: あり。" in caplog.text
+    assert "診断の開始0.000秒、診断の終了8.250秒、2回目の改名8.250秒" in caplog.text
+    assert "2回目の改名: 成功" in caplog.text
 
 
 @pytest.mark.windows

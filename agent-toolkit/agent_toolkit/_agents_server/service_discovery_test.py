@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import mcp_tools, service, service_forward, se
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import plugin_environment, runtime_environment, service_distribution
-from agent_toolkit._testing import service_lifetime
+from agent_toolkit._testing import service_lifetime, service_ready
 
 _INITIALIZE = {
     "protocolVersion": "2025-11-25",
@@ -155,10 +155,8 @@ async def test_stdio_discovery_while_preparing(
         serving = asyncio.create_task(service.run(directory, generation, stop=stop))
         next_process = None
         try:
-            ready = directory / f"{generation}.json"
-            await _wait_for_file(ready)
+            record = await service_ready.wait(directory, generation, service_ready.task_ended(serving))
             if changed:
-                record = json.loads(ready.read_bytes())
                 registry.publish(generation, endpoint=record["endpoint"], process=record["process"])
             command = ("-c", _STALL_LOCAL_LIST) if failing else (str(plugin / "agent_toolkit" / "agents_server_mcp.py"),)
             process = await asyncio.create_subprocess_exec(
@@ -254,14 +252,11 @@ async def test_stdio_discovery_while_preparing(
                         cwd=tmp_path,
                         env={**environment, "PYTHONPATH": str(next_plugin)},
                     )
-                    next_ready = directory / f"{next_generation}.json"
                     # pyfltr: allow-comment 新しいプロセスの起動はコンパイルを含み、CIでは10秒を超えた。
                     async with asyncio.timeout(40):
-                        while not next_ready.is_file():
-                            code = next_process.returncode
-                            assert code is None, f"次世代の管理サービスが公開記録の前に終了した（終了コード {code}）"
-                            await asyncio.sleep(0.01)
-                    record = json.loads(next_ready.read_bytes())
+                        record = await service_ready.wait(
+                            directory, next_generation, lambda: next_process.returncode is not None
+                        )
                     assert pathlib.Path(record["root"]) == next_plugin
                     registry.publish(next_generation, endpoint=record["endpoint"], process=record["process"])
                     await acknowledged.wait()

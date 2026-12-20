@@ -6,6 +6,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import attachments, bulk_sync, sync
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.wi_entry_files import entry_path
@@ -158,3 +159,12 @@ def test_rejects_symlink_attachment_parent(tmp_path: pathlib.Path) -> None:
         pytest.skip(f"この環境ではシンボリックリンクを作成できない: {error}")
     with pytest.raises(ValueError, match="通常のファイルまたはディレクトリ以外"):
         attachments.paths(tmp_path, _NAME)
+
+
+def test_total_limit_guides_to_the_remaining_capacity(tmp_path: pathlib.Path) -> None:
+    counter = _prepare(tmp_path, existing=0, accumulated=500 * _MIB - 1)
+    with pytest.raises(WebInputError, match="全WIの累計") as raised:
+        attachments._add(tmp_path, _NAME, _sources(tmp_path, [2]))  # noqa: SLF001
+    assert "残りの容量に収まる" in raised.value.next_action
+    attachments._add(tmp_path, _NAME, _sources(tmp_path, [1]))  # noqa: SLF001
+    assert counter.read_text(encoding="ascii").split()[0] == str(500 * _MIB)

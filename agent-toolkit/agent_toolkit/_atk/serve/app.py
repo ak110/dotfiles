@@ -79,6 +79,7 @@ def create_app(
     agent_listing: agent_routes.AgentListing | None = None,
 ) -> quart.Quart:
     app = quart.Quart(__name__)
+    app.request_class = _wi_routes.UploadRequest  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
     # 暗号化の鍵を導く値。無効な時も作り、解除モードが有効だった時の要求を同じ鍵で処理する。  pyfltr: allow-comment
     app.secret_key = pytilpack.secrets.generate_secret_key(secret_key_path())
     app.config["SERVE_CONFIG"] = config
@@ -125,12 +126,16 @@ def create_app(
     # `ProxyFix`はその外側に置き、前置きの下で受付パスとService Workerのスコープを動かす。  pyfltr: allow-comment
     if config.encrypted_transport:
         app.asgi_app = _runtime.respond_before_encryption(app.asgi_app, state.shutdown_requested)  # type: ignore[method-assign]
-    app.asgi_app = pytilpack.quart.EncryptedTransport(  # type: ignore[method-assign,assignment]
+    transport = pytilpack.quart.EncryptedTransport(
         app,
         exclude_paths=[versions.IDENTITY_PATH, glatasks_routes.CALLBACK_PATH],
         service_worker_script_file=web_push.WORKER_SCRIPT if config.encrypted_transport else None,
         uninstall=not config.encrypted_transport,
     )
+    # 復号するまで送り先が分からないため、添付を送れる上限で受け取り、復号の後に経路ごとに調べる。  pyfltr: allow-comment
+    body_limit = transport.get_max_body_size
+    transport.get_max_body_size = lambda: _wi_routes.upload_body_limit(body_limit() if body_limit is not None else None)
+    app.asgi_app = transport  # type: ignore[method-assign,assignment]
     app.asgi_app = _runtime.ShutdownAwareAsgi(  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
         pytilpack.quart.ProxyFix(app, x_host=1), state.shutdown_requested
     )

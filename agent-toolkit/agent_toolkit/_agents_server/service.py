@@ -711,6 +711,8 @@ def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitSta
                     source != root
                     and "-isolated-" not in coordinator.directory.name
                     and service_distribution.isolated_scope(coordinator.directory, source)
+                    # pyfltr: allow-comment 公開の記録がない保存先（試行など）では動作中の版も未公開で、守る公開版がない。
+                    and not service_distribution.isolated_scope(coordinator.directory, root)
                 ):
                     return False
                 coordinator.registry.withdraw_idle(current, source)

@@ -22,6 +22,7 @@ from _test_helpers import (
     _run_git,
     _statusline_job,
     expanded_workflow_steps,
+    owner_container_value,
     workflow_jobs,
     workflow_mapping,
     workflow_step_source,
@@ -140,6 +141,17 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
 
 class _WorkflowRunsResponse(io.BytesIO):
     headers: typing.ClassVar[dict[str, str]] = {}
+
+
+def test_container_jobs_start_containers_only_when_owning(workflow_data: dict[str, object]) -> None:
+    jobs = workflow_jobs(workflow_data)
+    container_jobs = [name for name, job in jobs.items() if "container" in workflow_mapping(job)]
+    assert container_jobs
+    assert set(container_jobs) <= set(_common_job_names(workflow_data))
+    for name in container_jobs:
+        job = workflow_mapping(jobs[name])
+        assert owner_container_value(job, "image") == "ghcr.io/ak110/pyfltr:latest", name
+        assert owner_container_value(job, "options").startswith("--user root --init"), name
 
 
 def _run_owner_judgment(

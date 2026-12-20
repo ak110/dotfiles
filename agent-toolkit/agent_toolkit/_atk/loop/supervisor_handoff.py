@@ -11,6 +11,7 @@ from agent_toolkit._atk import candidate_exclusions, config_resolution, config_s
 from agent_toolkit._atk.loop import (
     judgment,
     retention,
+    scheduled_release,
     supervisor_limits,
     supervisor_payg,
     supervisor_records,
@@ -508,6 +509,7 @@ class Handoffs(Wakes):
         for notice in (st.rotation_notice, st.pending_handoff):
             if notice and notice.get("note"):
                 kept.append(pathlib.Path(notice["note"]))
+        kept += scheduled_release.open_records(self.directory)
         handoffs = self.directory / "handoffs"
         if st.orchestrator:
             kept.append(handoffs / f"{st.orchestrator}.md")

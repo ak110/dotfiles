@@ -306,3 +306,36 @@ async def test_failed_target_prefetch_shows_only_inside_the_intervene(
 
 def _unreachable() -> list[dict[str, str]]:
     raise OSError("ssh: connect to host stheno: Connection timed out")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_intervene_stays_open_while_its_label_text_or_padding_is_pressed(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """欄の中のラベル・説明文・余白を押しても閉じず、外の操作部品を押すかTabで外へ出ると閉じる。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    repos, _first, _second = _repos(tmp_path)
+    _Launches(repos).install(monkeypatch)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        intervene = page.locator("#process-loop-intervene")
+        text = page.locator("#process-loop-intervene-text")
+        await intervene.locator("summary").click()
+        await expect(page.locator("#process-loop-intervene-modes")).to_be_visible()
+        await text.fill("レーン2を止めて")
+        await page.locator("label[for='process-loop-intervene-text']").click()
+        await expect(intervene).to_have_attribute("open", "")
+        await expect(text).to_be_focused()
+        await page.locator("#process-loop-intervene-modes").click()
+        await expect(intervene).to_have_attribute("open", "")
+        await page.locator("#process-loop-intervene-form").click(position={"x": 2, "y": 2})
+        await expect(intervene).to_have_attribute("open", "")
+        await expect(text).to_have_value("レーン2を止めて")
+        await page.locator("#process-loop-log-button").click()
+        await expect(intervene).not_to_have_attribute("open", "")
+        await intervene.locator("summary").click()
+        await page.locator("#process-loop-intervene-submit").focus()
+        await page.keyboard.press("Tab")
+        await expect(intervene).not_to_have_attribute("open", "")

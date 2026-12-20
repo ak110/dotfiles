@@ -5,8 +5,10 @@
 読んだ位置は回の結果のUWIを保存した後に確定し（`commit_positions`）、実際に読めた情報源だけを進める。
 件数の上限で読み残した区間は、X APIでは情報源ごとの未読区間として残し、次回は新しい分より先に読む。
 変更履歴とモデルが調べる情報源は、モデルが`mark_read`で読めたと記録した分だけ進める。
+取得できたのに、読了も読めなかった理由も記録していない情報源（`unread_sources`）が残る間は、
+`atk wi add`が回の結果のUWIを保存しない。
 
-X APIは従量課金であり、利用開始の設定に加え、週次専用の承認枠から送信前に最大費用を確保する。
+X APIは従量課金であり、利用開始の設定と認証がそろうまで呼ばない。1回の件数には上限を置く。
 資格情報は読み取り専用のBearer Token（app-only認証）だけを使い、値は出力・状態・ログへ出さない。
 """
 
@@ -14,7 +16,6 @@ from __future__ import annotations
 
 import datetime
 import itertools
-import json
 import pathlib
 import re
 import time
@@ -30,7 +31,6 @@ from agent_toolkit._atk import (
     config_repositories,
     config_settings,
     research_subscriptions,
-    research_x_budget,
     weekly_schedule,
 )
 from agent_toolkit._atk.research_feed import _X_EPOCH_MS as _X_EPOCH_MS
@@ -99,33 +99,6 @@ def pending_path() -> pathlib.Path:
     return _directory() / "research-positions-pending.json"
 
 
-def x_approval_path() -> pathlib.Path:
-    return _directory() / "research-x-approval.sqlite3"
-
-
-def _approval_registration_token() -> str:
-    if config.resolve_mutable_setting("weekly_research_x_api") != "false":
-        raise SourceError("週次Xの承認を照合・登録する前に、実行ホストのweekly_research_x_apiをfalseに設定する")
-    token = x_token()
-    if token is None:
-        raise SourceError(f"週次Xの承認を照合・登録する前に{X_TOKEN_VARIABLE}を設定する")
-    return token
-
-
-def preview_x_approval(path: pathlib.Path) -> research_x_budget.Balance:
-    token = _approval_registration_token()
-    return research_x_budget.preview(
-        x_approval_path(), session_review.read(path), token, now=datetime.datetime.now(datetime.UTC)
-    )
-
-
-def install_x_approval(path: pathlib.Path, expected: int) -> int:
-    token = _approval_registration_token()
-    return research_x_budget.install(
-        x_approval_path(), session_review.read(path), token, now=datetime.datetime.now(datetime.UTC), expected=expected
-    )
-
-
 def _read(path: pathlib.Path) -> dict[str, Any]:
     try:
         return session_review.read(path)
@@ -142,22 +115,52 @@ def load_state() -> ResearchState:
     }
 
 
-def mark_read(slot: str, sources: tuple[str, ...]) -> list[str]:
+def _pending(slot: str) -> dict[str, Any]:
     pending = _read(pending_path())
     if pending.get("slot") != slot:
         raise ValueError(
             Check.MISTAKE.explain(f"回 {slot} の取得結果が無い。先に `atk run-script research-sources` を実行する")
         )
+    return pending
+
+
+def mark_read(slot: str, sources: tuple[str, ...]) -> list[str]:
+    pending = _pending(slot)
     review_positions = {
         **dict.fromkeys(pending.get("model_sources", []), pending["collected_at"]),
         **pending.get("release_positions", {}),
     }
-    unknown = [source for source in sources if source not in review_positions]
-    if unknown:
-        raise ValueError(Check.MISTAKE.explain(f"読取を記録できない情報源: {', '.join(unknown)}"))
-    pending["positions"] = {**pending.get("positions", {}), **{source: review_positions[source] for source in sources}}
+    _require_recordable(sources, {*review_positions, *pending.get("review_sources", [])})
+    marked = {source: review_positions[source] for source in sources if source in review_positions}
+    pending["read"] = {**pending.get("read", {}), **marked, **{source: None for source in sources if source not in marked}}
+    pending["unreadable"] = {key: value for key, value in pending.get("unreadable", {}).items() if key not in sources}
     session_review.write(pending_path(), pending)
     return list(sources)
+
+
+def _require_recordable(sources: Iterable[str], recordable: set[str]) -> None:
+    if unknown := [source for source in sources if source not in recordable]:
+        raise ValueError(Check.MISTAKE.explain(f"読取を記録できない情報源: {', '.join(unknown)}"))
+
+
+def mark_unreadable(slot: str, reasons: dict[str, str]) -> list[str]:
+    pending = _pending(slot)
+    _require_recordable(reasons, set(pending.get("review_sources", [])))
+    if empty := [source for source, reason in reasons.items() if not reason.strip()]:
+        raise ValueError(Check.MISTAKE.explain(f"読めなかった操作と結果が空の情報源: {', '.join(empty)}"))
+    pending["unreadable"] = {**pending.get("unreadable", {}), **reasons}
+    pending["read"] = {key: value for key, value in pending.get("read", {}).items() if key not in reasons}
+    session_review.write(pending_path(), pending)
+    return list(reasons)
+
+
+def unread_sources(slot: str) -> list[str]:
+    """取得できたのに、読了も読めなかった理由も記録していない情報源を返す。  pyfltr: allow-comment"""
+    pending = _read(pending_path())
+    if pending.get("slot") != slot:
+        return []
+    recorded = {*pending.get("read", {}), *pending.get("unreadable", {})}
+    return [source for source in pending.get("review_sources", []) if source not in recorded]
 
 
 def commit_positions(slot: str) -> bool:
@@ -165,9 +168,14 @@ def commit_positions(slot: str) -> bool:
     if pending.get("slot") != slot:
         return False
     state = load_state()
-    state["positions"].update(pending.get("positions", {}))
+    # 読めなかったXの投稿は、位置も未読区間も進めず次回に読み直す。  # pyfltr: allow-comment
+    skipped = {source for source in pending.get("unreadable", {}) if source.startswith("x:")}
+    state["positions"].update({key: value for key, value in pending.get("positions", {}).items() if key not in skipped})
+    state["positions"].update({key: value for key, value in pending.get("read", {}).items() if value is not None})
     state["user_ids"].update(pending.get("user_ids", {}))
     for source, gap in pending.get("gaps", {}).items():
+        if source in skipped:
+            continue
         if gap:
             state["gaps"][source] = gap
         else:
@@ -208,25 +216,6 @@ def _paid_x_fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
-
-
-def _approved_x_fetch(fetch: Fetch, approval: research_x_budget.Approval) -> Fetch:
-    def authorized(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
-        try:
-            source = approval.reserve(url)
-        except research_x_budget.BudgetError as error:
-            raise SourceError(str(error)) from error
-        status, body = fetch(url, headers)
-        if status == 200:
-            try:
-                value = json.loads(body)
-            except ValueError:
-                return status, body
-            if isinstance(value, dict) and ("data" in value or "meta" in value) and not value.get("errors"):
-                approval.received(source)
-        return status, body
-
-    return authorized
 
 
 def _release_item(version: str, text: str, url: str) -> _ReleaseItem:
@@ -450,7 +439,6 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
     subscriptions, candidates = subscription_evidence(registered)
     x_fetch = fetch or _paid_x_fetch
     fetch = fetch or default_fetch
-    fixed_time = now
     now = now or datetime.datetime.now(datetime.UTC)
     state = load_state()
     positions = state["positions"]
@@ -475,13 +463,7 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
     if enabled and (accounts or queries):
         try:
             token = x_token()
-            if token is not None:
-                approval = research_x_budget.Approval(
-                    x_approval_path(), slot, token, lambda: fixed_time or datetime.datetime.now(datetime.UTC)
-                )
-                approval.require_current()
-                x_fetch = _approved_x_fetch(x_fetch, approval)
-        except (SourceError, research_x_budget.BudgetError) as error:
+        except SourceError as error:
             x_failure = str(error)
     if x_failure is not None:
         sources = [f"x:account:{account}" for account in accounts] + [f"x:search:{query}" for query in queries]
@@ -513,6 +495,8 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
         **MODEL_SOURCES,
         **{f"web:tools:{repository}": f"{repository}が使う主要なツールと言語処理系の変更履歴" for repository in registered},
     }
+    # 指針を更新できない環境では評判を読まないため、読了も求めない。  # pyfltr: allow-comment
+    reputation_updatable = registered.get("github.com/ak110/dotfiles", {"edit": "deny"}).get("edit") != "deny"
     initial = (now - datetime.timedelta(days=INITIAL_DAYS)).astimezone().isoformat()
     baselines = {
         **dict.fromkeys((f"changelog:{name}" for name in GITHUB_RELEASES), initial),
@@ -532,6 +516,10 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
         "gaps": {result.source: result.gap for result in read if result.source.startswith("x:")},
         "user_ids": user_ids,
         "model_sources": list(model_sources),
+        "review_sources": [
+            *(result.source for result in read if result.items),
+            *(source for source in model_sources if source != "web:model-reputation" or reputation_updatable),
+        ],
     }
     _directory().mkdir(parents=True, exist_ok=True)
     session_review.write(pending_path(), pending)

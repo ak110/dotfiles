@@ -243,8 +243,10 @@ jobs:
           - 2/3
           - 3/3
     container:
-      image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
+      # 非所有の経路は理由の表示だけなので、コンテナを作らずランナー上で動かし、枠を占める時間を縮める。
+      # 式は所有判定が空や失敗の時もコンテナを使う向きにする（`'' || ...`は常に右辺になるため、空を右に置く）。
+      image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
+      options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init' || '' }}
     defaults:
       run:
         shell: bash
@@ -500,8 +502,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 14
     container:
-      image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
+      image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
+      options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init' || '' }}
     defaults:
       run:
         shell: bash
@@ -589,8 +591,8 @@ jobs:
           - 1/2
           - 2/2
     container:
-      image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
+      image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
+      options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init --tmpfs /opt/pytest-env:exec,size=3g' || '' }}
     defaults:
       run:
         shell: bash
@@ -711,8 +713,8 @@ jobs:
       actions: read
       contents: read
     container:
-      image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
+      image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
+      options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init' || '' }}
     defaults:
       run:
         shell: bash

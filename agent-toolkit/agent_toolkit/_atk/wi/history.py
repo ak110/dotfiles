@@ -7,10 +7,11 @@ from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._plan.review_contract import APPENDIX_SUBSECTIONS
 
 RELEASE_HEADING = "着手の解放"
+HISTORY_HEADING_PREFIX = "経緯:"
 
 
 def is_history(heading: str) -> bool:
-    return heading == RELEASE_HEADING or heading.startswith(("追記:", "見送り", "実測と見送り", "延期"))
+    return heading == RELEASE_HEADING or heading.startswith((HISTORY_HEADING_PREFIX, "見送り", "実測と見送り", "延期"))
 
 
 def split(text: str, *, reviewed: frozenset[int] | None = None, superseded: bool = False) -> tuple[str, list[str]]:

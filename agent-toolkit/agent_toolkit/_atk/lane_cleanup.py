@@ -150,6 +150,9 @@ def cleanup(
                         )
                         continue
                     raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
+                if not early and _lane_records.repository_gone(record):
+                    records.append((path, record, lock))
+                    continue
                 repo = _lane_records.cleanup_repository(record)
                 state = _lane_records.resource_state(record, lookup=repo)
                 data = judge(record, repo, state, record_path=path)
@@ -236,6 +239,10 @@ def _remove(
     discard: bool,
     force: bool = False,
 ) -> None:
+    if _lane_records.repository_gone(record):
+        result.setdefault("repository_gone", []).append({"lane": record["lane"], "repo": record["repo"]})
+        _finish(path, record, lock, result, metrics)
+        return
     repo = _lane_records.cleanup_repository(record)
     state = _lane_records.resource_state(record, lookup=repo)
     if (
@@ -316,6 +323,17 @@ def _remove(
         if "early_removed_head" in record:
             record["early_removed_head"] = None
             _lane_records.save(path, record)
+    _finish(path, record, lock, result, metrics)
+
+
+def _finish(
+    path: pathlib.Path,
+    record: dict[str, typing.Any],
+    lock: _lane_records.LaneLock,
+    result: dict[str, typing.Any],
+    metrics: retired_lane_metrics.Capture | None,
+) -> None:
+    """Gitの資源を片付けた後の、専用の一時領域・統合の証拠・登録の後始末。  pyfltr: allow-comment"""
     if record["managed_temp"]:
         managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
     integration = record.get("integration")
@@ -689,6 +707,9 @@ def summarize_resources(
                     raise ValueError(Check.OWNER.explain("所有登録に有効なlaneが無い"))
                 if path.stem != record["lane"]:
                     raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
+                if _lane_records.repository_gone(record):
+                    entries.append({**base_entry, "delete_action": "removable"})
+                    continue
                 lookup = _lane_records.cleanup_repository(record)
                 state = _lane_records.resource_state(record, lookup=lookup)
                 data = lane_worktree_cleanup.eligibility(

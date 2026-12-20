@@ -31,7 +31,7 @@ dotfilesとagent-toolkitの導入・設定・日常操作を、目的から探�
 | 接続・資格情報 | [接続の使い分け](claude-code-connections.md#接続の使い分け)・[設定例](claude-code-connection-examples.md) |
 | 利用枠 | [画面の読み方](claude-code-serve.md#利用枠と従量課金)・[配分とリセット](claude-code-models.md#利用枠とリセット設定) |
 | 工程別モデル | [候補の確認と上書き](claude-code-models.md#工程別モデル) |
-| 週次・自動実行 | [GLATasksの連携](claude-code-serve.md#glatasksのoauth連携)・[週次Xの承認残額](claude-code-features.md#週次xの承認残額を登録する) |
+| 週次・自動実行 | [GLATasksの連携](claude-code-serve.md#glatasksのoauth連携)・[週次調査とX API](claude-code-features.md#週次分析と外部情報の調査) |
 | リポジトリ | [処理対象と検証OS](claude-code-wi.md#処理対象と検証os) |
 | atk serve | [起動と画面一覧](claude-code-serve.md#起動と画面一覧) |
 | 環境 | [設定の適用と確認](claude-code-settings.md#atk-config) |

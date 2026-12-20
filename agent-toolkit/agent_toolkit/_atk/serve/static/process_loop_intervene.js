@@ -284,8 +284,15 @@ details.addEventListener("toggle", () => {
 document.addEventListener("atk-screen-change", event => {
   if (event.detail === "process-loop") void loadTargets();
 });
+// pyfltr: allow-comment 欄の中のラベル・説明文・余白を押すと、フォーカスは欄の外の状況欄（tabindex="0"）へ移る。
+// pyfltr: allow-comment 押した場所で内外を決め、欄の中を押している間のフォーカスの移動では閉じない。
+let pressedInside = false;
+document.addEventListener("pointerdown", event => { pressedInside = details.contains(event.target); }, true);
+for (const type of ["pointerup", "pointercancel", "click"]) {
+  document.addEventListener(type, () => { pressedInside = false; }, true);
+}
 document.addEventListener("focusin", event => {
-  if (details.open && !details.contains(event.target)) details.open = false;
+  if (details.open && !pressedInside && !details.contains(event.target)) details.open = false;
 });
 form.addEventListener("submit", send);
 keep.addEventListener("change", showDestination);

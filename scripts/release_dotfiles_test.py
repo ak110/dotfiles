@@ -703,6 +703,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
     marker.touch()
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
     monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
+    monkeypatch.setattr(schedule, "_published", lambda *a: None)
 
     def listing(rows):
         return CompletedProcess([], 0, json.dumps({"sessions": rows}), "")
@@ -725,22 +726,26 @@ def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
     tick(0)
     tick(61)
     ops.start.assert_not_called()
-    for offset in (122, 723, 784):
+    for offset in (122, 723, 844):
         tick(offset)
     first, second, third = ops.start.call_args_list
     assert first.args[0] == second.args[0] != third.args[0]
     args = third.args[1]
+    # 担当名が起動入力の検査で拒まれると、便は一度も始まらない。  # pyfltr: allow-comment
+    label = launch_requests.normalize_start_label(args["label"])
+    launch_requests.validate_start_label(label)
+    assert label is not None and re.fullmatch(r"定時公開-\d{4}-\d{2}-\d{2}-\d{2}", label)
     assert "定時便" in launch_requests.builtin_task_prompt(args["subagent_md_path"], args["extra_params"], cwd=args["cwd"])
     base = tmp_path / third.args[0]
     (base / "progress.json").write_text(
         json.dumps({"reason": "CI修正待ち", "step": "工程8", "wait_for": "a" * 40}), encoding="utf-8"
     )
-    tick(845)
+    tick(905)
     monkeypatch.setattr(schedule, "_ancestor", lambda *a: False)
-    tick(906)
+    tick(966)
     assert ops.start.call_count == 3 and "CI修正待ち" in schedule.history(tmp_path)[0]
     monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
-    tick(967)
+    tick(1027)
     follow = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
     assert "工程8" in follow and str(base) in follow
 
@@ -759,6 +764,7 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     marker.touch()
     monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
     monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
+    monkeypatch.setattr(schedule, "_published", lambda *a: None)
     monkeypatch.setattr(schedule.children, "atk", lambda *a, **kw: subprocess.CompletedProcess([], 0, '{"sessions":[]}', ""))
     monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
     ops = Mock()
@@ -790,7 +796,7 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     tick(122)
     stale = tmp_path / ops.start.call_args.args[0]
     tick(723)
-    tick(784)
+    tick(844)
     task = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
     assert str(receipt) in task and "工程8" in task
     second = tmp_path / ops.start.call_args.args[0]
