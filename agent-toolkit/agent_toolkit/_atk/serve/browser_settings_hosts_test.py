@@ -284,7 +284,7 @@ async def test_one_retry_per_failed_host(
         await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
         broken.update(failed)
         await page.evaluate("""() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}))""")
-    retry = page.get_by_role("button", name="再取得", exact=True)
+    retry = page.get_by_role("button", name=re.compile(r"^(?:.+の設定を)?再取得$"))
     reasons = page.get_by_text("Failed to fetch", exact=False).filter(visible=True)
     await expect(retry).to_have_count(len(failed))
     await expect(reasons).to_have_count(len(failed))
