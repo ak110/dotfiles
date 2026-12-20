@@ -332,16 +332,16 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
     await playwright.async_api.expect(message).to_contain_text(error)
     assert await control_positions() == before
     await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
-    copy_all = rows.first.locator(".entry-copy")
+    copy_button = page.locator("#entry-list .entry-copy").first
     assert await rows.first.evaluate(_NOTICE_REACH_SCRIPT), "先頭行が通知に覆われる"
-    assert await copy_all.evaluate(_NOTICE_REACH_SCRIPT), "コピーが通知に覆われる"
+    assert await copy_button.evaluate(_NOTICE_REACH_SCRIPT), "コピーが通知に覆われる"
     await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
-    box = await copy_all.bounding_box()
+    box = await copy_button.bounding_box()
     assert box is not None
     await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
 
-    assert (await page.evaluate("navigator.clipboard.readText()")) == "awi.md"
+    assert (await page.evaluate("navigator.clipboard.readText()")) == await copy_button.get_attribute("data-key")
     if long_error:
         await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
         assert await message.evaluate("e => e.scrollTop === 0")
