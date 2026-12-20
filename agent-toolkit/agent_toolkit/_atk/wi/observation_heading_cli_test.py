@@ -82,7 +82,7 @@ def test_append_rejects_new_suffixed_heading_before_writing_any_history(
     path = _write_awi_file(notes, "append.md", body=f"# 観測の例\n\n{_LEGACY}", source="human")
     _commit_seed(notes)
     before = _snapshot(notes)
-    assert _append(tmp_path, path.name, f"## 追記: 保存しない経緯\n\n説明。\n\n{_BAD}\n\n保存しない記録。") == 1
+    assert _append(tmp_path, path.name, f"## 経緯: 保存しない経緯\n\n説明。\n\n{_BAD}\n\n保存しない記録。") == 1
     error = capsys.readouterr().err
     assert _BAD in error and f"\x60{_TITLE}\x60" in error
     assert _snapshot(notes) == before

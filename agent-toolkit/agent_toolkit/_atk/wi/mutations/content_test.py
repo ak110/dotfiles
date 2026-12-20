@@ -547,7 +547,8 @@ def test_append_rejects_leading_heading_of_existing_section(
     accepted: bool,
 ) -> None:
     notes = _setup_notes(tmp_path)
-    path = _write_awi_file(notes, "fb.md", body="# 題名\n\n## 完成条件\n\n1. 元の条件")
+    body = "# 題名\n\n## 完成条件\n\n1. 元の条件\n\n## 追記: 完成条件の訂正\n\n1. 前の追記"
+    path = _write_awi_file(notes, "fb.md", body=body)
     original = path.read_bytes()
     if agent:
         monkeypatch.setenv("AI_AGENT", "1")

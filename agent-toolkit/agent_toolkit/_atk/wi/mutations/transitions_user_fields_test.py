@@ -397,7 +397,7 @@ class TestAppendEdit:
 
         monkeypatch.setattr(mutation_content, "append_entry_content", conflict)
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        message = "追記本文" if is_uwi else "追記本文\n\n## 追記: 試行\n失敗\n"
+        message = "追記本文" if is_uwi else "追記本文\n\n## 経緯: 試行\n失敗\n"
         body_file = _write_body_file(tmp_path, message)
 
         with pytest.raises(SystemExit) as exc_info:

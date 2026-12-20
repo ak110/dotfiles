@@ -509,7 +509,7 @@ def _duplicate_leading_h2(body: str, message: str) -> str | None:
         return None
     name = current_heading(first.removeprefix("## ").strip())
     text = (_frontmatter.parse_frontmatter(body) or ({}, body))[1]
-    if _history.is_history(name):
+    if _history.is_history(name) or name.startswith("追記:"):
         return None
     existing = {heading.strip() for _token, heading in _headings.parse_h2_headings(text)}
     return name if name in existing else None
@@ -588,7 +588,7 @@ def cmd_append(
         _outcome.report_failure(
             f"追記を拒否した: 追記の見出し「## {duplicate}」は本文の既存の節と同じです: {path.name}",
             next_action=(
-                "経緯は`## 追記: <主題>`で追記し、仕様は"
+                "要件を足すなら`## 追記: <主題>`、経緯だけを残すなら`## 経緯: <主題>`で追記し、既存の節を直すなら"
                 "該当の節を直した本文全体を`atk wi edit <ファイル名> --body-file <原稿>`で置き換える"
             ),
             check=Check.MISTAKE,
