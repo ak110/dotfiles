@@ -27,7 +27,7 @@ def result_saved(definition: weekly_work.WeeklyWork, slot: str, args: argparse.N
         return True
     outcome.report_failure(
         f"{definition.title}の結果UWIが保存されていない",
-        next_action="診断ログを確認して同じ回を再実行する。自動起動が有効なら次の判定で再試行する",
+        next_action="診断ログを確認して同じ回を再実行する。自動起動が有効なら次の判定で再試行するが、同じ回で2回以上続けて失敗すると最後の失敗から1日待つ",
         check=Check.MISTAKE,
     )
     return False

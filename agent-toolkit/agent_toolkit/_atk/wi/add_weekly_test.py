@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import pathlib
 
@@ -8,7 +9,7 @@ from agent_toolkit._atk import weekly_schedule
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
 from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import session_review
+from agent_toolkit._common import mcp_environment, session_review
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS, question_message
 
@@ -115,19 +116,34 @@ def test_different_drafts_with_same_proposal_id_are_rejected_before_saving(notes
     assert not _saved(notes)
 
 
-@pytest.mark.parametrize("mode", ["architecture", "ui-sweep"])
-@pytest.mark.parametrize("result", ["対象なし", "指摘なし"])
-def test_new_weekly_report_without_proposals_completes_slot(notes, monkeypatch, mode, result):
-    slot = f"{mode}@2026-11-22"
+@pytest.mark.parametrize("scope", ["agent-toolkit:review-session architecture", None])
+@pytest.mark.parametrize("question_type", ["post-approval", "report"])
+def test_weekly_report_completes_slot_without_naming_its_scope(notes, monkeypatch, scope, question_type):
+    """起動単位を書き忘れた報告も、起動入力から補って回を完了する。  pyfltr: allow-comment"""
+    slot = "architecture@2026-11-22"
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, slot)
+    monkeypatch.setenv(
+        mcp_environment.SESSION_START_INPUT_ENV,
+        json.dumps({"source": "run-skill", "skill": "agent-toolkit:review-session", "arguments": "architecture"}),
+    )
     names = _add(
         notes,
-        [f"---\nrun_skill_report: true\n---\n# 報告: {result}\n\n点検した範囲。"],
+        ["# 報告: 設計の点検の結果\n\n点検した範囲。"],
         source="run-skill",
         entry_type="uwi",
-        scope=f"agent-toolkit:review-session {mode}",
-        question_type="post-approval",
+        scope=scope,
+        question_type=question_type,
     )
-    assert _saved(notes)[names[0]][0]["weekly_slot"] == slot
-    assert weekly_schedule.completed_slot(mode, datetime.date(2026, 11, 22))
+    data, _body = _saved(notes)[names[0]]
+    assert (data["scope"], data["weekly_slot"]) == ("agent-toolkit:review-session architecture", slot)
+    assert weekly_schedule.completed_slot("architecture", datetime.date(2026, 11, 22))
+
+
+def test_scope_is_not_filled_outside_run_skill_results(notes, monkeypatch):
+    monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
+    monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"source": "run-skill", "skill": "my-skill"}))
+    names = _add(
+        notes, ["# 報告: 別の工程の結果\n\n本文。"], source="process-wi", entry_type="uwi", question_type="post-approval"
+    )
+    assert "scope" not in _saved(notes)[names[0]][0]

@@ -4,7 +4,7 @@
 回の完了の根拠は、その回の結果のUWIがキューに保存されていることとする。
 結果のUWIは`weekly_slot`を持ち、全状態のどこかに同じ週枠があればその回を実行しない。
 UWIの保存の直後、ローカルの記録の前に止まっても、同じ回の再実行・再課金・二重の通知は起きない。
-保存の前に止まった回は未完了のまま残り、次の判定で再実行する。
+保存の前に止まった回は未完了のまま残り、次の判定で再実行する。続けて失敗した回は1日1回だけ再実行する。
 
 判定は最新の到来済みの週枠だけを対象にする。リセットを観測できない間、自動起動は見送る。
 2回以上逃した場合も、過去の枠は対象にせず最新の枠だけを実行する。
@@ -43,6 +43,7 @@ LEGACY_META_RECORD = "meta-start.json"
 
 _WEEK = datetime.timedelta(days=7)
 _RESET_DELAY = datetime.timedelta(hours=12)
+_REPEATED_FAILURE_WAIT = datetime.timedelta(days=1)
 
 
 def _reset_times(now: datetime.datetime) -> tuple[datetime.datetime, ...]:
@@ -144,6 +145,21 @@ def read_record(work: str) -> dict[str, Any]:
         return session_review.read(path)
     except FileNotFoundError:
         return {}
+
+
+def retry_waiting(record: dict[str, Any], identifier: str, *, now: float) -> bool:
+    """続けて失敗した回が、次の自動の再実行を待つ間かを返す。  pyfltr: allow-comment
+
+    判定は15分ごとに動き、再実行のたびに会話1回分の費用が掛かるため、原因が残る失敗では間隔を空ける。
+    """
+    failed_at = record.get("failed_at")
+    if (
+        record.get("slot") != identifier
+        or int(record.get("failures", 0)) < RESEARCH_FAILURE_REPORT_THRESHOLD
+        or not isinstance(failed_at, str)
+    ):
+        return False
+    return now < (datetime.datetime.fromisoformat(failed_at) + _REPEATED_FAILURE_WAIT).timestamp()
 
 
 def write_record(work: str, value: dict[str, Any]) -> None:

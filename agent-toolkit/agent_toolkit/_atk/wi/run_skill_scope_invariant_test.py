@@ -1,13 +1,13 @@
 import json
-import pathlib
 import subprocess
 
 import pytest
 
+from agent_toolkit._atk import run_skill_state
 from agent_toolkit._atk.run_skill_test import _engine_env, _records, _run, _startup_input
 from agent_toolkit._atk.wi import entries, frontmatter
 from agent_toolkit._atk.wi.uwi_test import _invoke_question_add, _make_uwi_add_fake, _setup_notes
-from agent_toolkit._common import session_activity, session_review, skill_modes
+from agent_toolkit._common import mcp_environment, session_activity, session_review, skill_modes
 from agent_toolkit._testing.run_skill_support import without_resume_guide
 from agent_toolkit._testing.wi_bodies import question_json
 
@@ -15,9 +15,10 @@ from agent_toolkit._testing.wi_bodies import question_json
 __all__ = ["_engine_env"]
 
 
-def _save_question(tmp_path, repository, scope):
+def _save_question(tmp_path, repository, scope=None):
     question = question_json("この操作を事前に承認しますか？", choices=("承認する", "承認しない"))
-    response = _invoke_question_add(tmp_path, str(repository), "--source", "run-skill", "--scope", scope, question=question)
+    options = [] if scope is None else ["--scope", scope]
+    response = _invoke_question_add(tmp_path, str(repository), "--source", "run-skill", *options, question=question)
     assert response.code == 0
 
 
@@ -81,27 +82,21 @@ def _skill_invocation(engine_env, tmp_path, monkeypatch, capsys):
         (skill_modes.PROCESS_WI, "all-repos", "single-lane 追加", "all-repos"),
     ],
 )
-def test_general_run_skill_uwi_uses_documented_scope_for_the_same_mode(
+def test_general_run_skill_uwi_is_saved_with_the_scope_of_the_same_mode(
     tmp_path, monkeypatch, skill_invocation, skill, arguments, other_arguments, mode
 ):
     expected_scope = skill + (" " + mode if mode else "")
     data = skill_invocation(skill, arguments, expected_scope)
     assert data["skill"] == skill and data["mode"] == mode
-    document = pathlib.Path(__file__).resolve().parents[3] / "skills/draft-wi/references/wi-provenance.md"
-    text = document.read_text(encoding="utf-8")
-    rows = [
-        [cell.strip().strip("`") for cell in line.strip("|").split("|")]
-        for line in text.splitlines()
-        if line.startswith("| `agent-toolkit:")
-    ]
-    scope = next(row[2] for row in rows if row[:2] == [data["skill"], data["mode"] or "なし"])
-    assert scope == expected_scope and scope in data["accepted_scopes"]
+    assert expected_scope in data["accepted_scopes"]
+    monkeypatch.setenv(run_skill_state.RUN_ID_ENV, data["run_id"])
+    monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps(data))
     notes = _setup_notes(tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     repository = tmp_path / "myrepo"
     repository.mkdir()
     monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(repository))
-    _save_question(tmp_path, repository, scope)
+    _save_question(tmp_path, repository)
     selected = entries.select_entries(
         notes, status="active", target_repo="github.com/example/myrepo", entry_type="uwi", answered="all", source="run-skill"
     )

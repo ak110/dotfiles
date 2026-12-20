@@ -3,7 +3,7 @@ name: review-session
 argument-hint: "[入力]"
 description: >
   セッションの振り返り（介入・反復・手戻り・無駄の原因と対策）を実行する時と、振り返りのbatchか
-  週次のmeta・research・architecture・ui-sweepを名指しされた時に使う。
+  週次のmeta・research・architectureを名指しされた時に使う。
 ---
 
 # セッションの振り返りと改善
@@ -46,20 +46,10 @@ description: >
 atk run-script session-review-state -- complete --prepared <準備結果JSONの絶対パス>
 ```
 
-### 週次点検（meta・research・architecture・ui-sweep）
+### 週次点検（meta・research・architecture）
 
-- **`meta`**: 2期間の警告件数（`warning-count`）・継続件数（`continuation-count`）・手戻り（`fix-rework`）・効率（`cost-metrics --batch-observation`）を比較し、効果が薄い規範や悪化傾向の課題を整理する。
-  損失の有無とは別に、週次の振り返りで集めた直近7日間の回答や訂正から、同じ条件でユーザーが繰り返した判断を拾う。
-  同じ判断を写した記録は一度だけ数え、独立した複数の判断が一致し、反例がない場合だけ、次回に使うルール案を適用条件と根拠付きで週次報告に載せる。
-  提案だけで規範を変えず、判断が割れた場合の確認や、必要な承認・権限の確認は続ける。
-
-  私用ホストで `atk run-script weekly-metrics -- --previous <前週開始> --start <対象週開始> --end <終了>` を使う（時差付きISO 8601）。
-  接続規範で読める他の私用ホストでは同じ期間に `--sessions-only` を付け、ローカルの集計に各結果を `--remote '<JSON>'` で渡す。
-  接続できないホストは `--exclude <ホスト名> <理由>` で示す。
-  報告用UWIには採用1件あたりの発話数と採用までの時間の中央値を、母数・内訳・除外理由とともに両週で並べる。
-  仕事の環境は対象外と明記し、目標値は置かない。
-- **`research`**: `atk run-script research-sources`と一次情報取得で未読の更新履歴やモデル情報を調査し、取り込むべき提案をUWI（既読化は`--mark-read`）へまとめる。
-- **`architecture` / `ui-sweep`**: 登録リポジトリの既定ブランチHEADを対象に構造上の負債や画面・E2Eの不整合を点検し、作業ツリーは変更せず報告UWI 1件へ結果をまとめる。
+モードで起動した担当は、着手前に`agent-toolkit:review-session/references/weekly.md`を全文読み、「どのモードでも守ること」と該当する節に従う。
+個別のセッションを対象にする「一次選別」は行わない。
 
 ## 注意点
 
