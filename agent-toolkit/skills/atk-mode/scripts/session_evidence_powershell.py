@@ -11,8 +11,30 @@ COMMAND = re.compile(
     re.IGNORECASE,
 )
 _POWERSHELL_TOKEN = re.compile(
-    r"""#[^\r\n]*|\$[\w:]+\s*=|'(?:''|[^'])*'|"(?:`.|""|[^"`])*"|[;|&(){}\r\n,]|[^\s;|&(){}'",]+|['"]"""
+    r"""#[^\r\n]*|\$[\w:]+\s*=|'(?:''|[^'])*'|"(?:`.|""|[^"`])*"|[$@]\(|[;|&(){}\r\n,]|[^\s;|&(){}'",]+|['"]"""
 )
+
+
+def _select_string_targets(args: list[str]) -> list[str]:
+    options = {arg.casefold() for arg in args}
+    if "-inputobject" in options:
+        return []
+    needs_pattern = "-pattern" not in options
+    non_paths = {"-pattern", "-context", "-encoding", "-culture"}
+    targets = []
+    option = ""
+    for i, arg in enumerate(args):
+        if arg.startswith("-"):
+            option = arg.casefold()
+        elif arg != ",":
+            if needs_pattern and option not in non_paths and option not in {"-path", "-literalpath"}:
+                option = "-pattern"
+                needs_pattern = False
+            if option not in non_paths:
+                targets.append(arg)
+            if i + 1 == len(args) or args[i + 1] != ",":
+                option = ""
+    return targets
 
 
 def definition_reads(script: str, original: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -24,14 +46,14 @@ def definition_reads(script: str, original: dict[str, Any]) -> tuple[list[dict[s
     commands: list[list[str]] = [[]]
     outer: list[list[str]] = []
     for token in _POWERSHELL_TOKEN.findall(script):
-        if token.startswith("#") or token == ",":
+        if token.startswith("#"):
             continue
         if token.startswith('"'):
             for expression in re.finditer(r"(?<!`)\$\(([^)]*)\)", token):
                 nested, unknown = definition_reads(expression[1], original)
                 reads.extend(nested)
                 unresolved.extend(unknown)
-        if token == "(":
+        if token in {"(", "$(", "@("}:
             parent = commands.pop()
             if parent:
                 parent.append("$(")
@@ -51,26 +73,14 @@ def definition_reads(script: str, original: dict[str, Any]) -> tuple[list[dict[s
             continue
         segment = {**original, "segment": position}
         name = words[0].strip("\"'").split("\\")[-1].casefold()
-        args = tuple(words[1:])
+        args = tuple(word for word in words[1:] if word != ",")
         if name in {"get-content", "gc", "cat", "type"}:
             targets, reason = session_evidence_execution.get_content_targets(args)
             if reason or not targets:
                 unresolved.append({**segment, "reason": reason or "Get-Contentの対象を静的に確定できない"})
                 continue
         elif name in {"select-string", "sls"}:
-            options = [arg.casefold() for arg in args]
-            if "-inputobject" in options:
-                continue
-            targets = []
-            needs_pattern = "-pattern" not in options
-            for i, arg in enumerate(args):
-                previous = options[i - 1] if i else ""
-                if arg.startswith("-") or previous in {"-pattern", "-context", "-encoding", "-culture"}:
-                    continue
-                if needs_pattern and previous not in {"-path", "-literalpath"}:
-                    needs_pattern = False
-                else:
-                    targets.append(arg)
+            targets = _select_string_targets(words[1:])
         elif name in {"rg", "grep", "head", "tail", "more", "less", "sed", "awk", "gawk"}:
             if not session_evidence_execution.prints_file_body(name, args):
                 continue
