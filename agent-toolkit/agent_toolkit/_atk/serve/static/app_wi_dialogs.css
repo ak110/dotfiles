@@ -280,6 +280,45 @@
 :is(#screen-wi, .wi-reference-layer) [aria-invalid="true"] {
   border-color: var(--color-danger);
 }
+#screen-wi .attachment-field:not([hidden]) {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+}
+#screen-wi :is(.attachment-field > button, #reload-edit-button) { justify-self: end; }
+#screen-wi .attachment-list:not([hidden]) {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#screen-wi .attachment-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+}
+#screen-wi .attachment-preview {
+  flex: none;
+  inline-size: 5rem;
+  block-size: 4rem;
+  object-fit: contain;
+}
+#screen-wi .attachment-label {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+#screen-wi .attachment-error { white-space: pre-wrap; }
+#screen-wi dialog[data-dropping] .dialog-body {
+  outline: 3px dashed var(--color-primary);
+  outline-offset: -6px;
+  background: var(--color-primary-quiet);
+}
 :is(#screen-wi, .wi-reference-layer) .force-confirmation {
   display: flex;
   align-items: center;

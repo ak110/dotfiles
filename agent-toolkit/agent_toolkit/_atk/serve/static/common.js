@@ -14,12 +14,18 @@ export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 // アプリケーション層の暗号化（`atk config`の`serve_encrypted_transport`）が有効か。 pyfltr: allow-comment
 export const ENCRYPTED_TRANSPORT = bootstrap.encrypted_transport === true;
 
+export const ATTACHMENT_LIMITS = bootstrap.attachment_limits;
+
 // 開いたままの画面より新しい資産をサーバーが配る時は、入力中の値が無い時点で画面を読み直す。 pyfltr: allow-comment
 let assetsChanged = false;
 const editedControls = new Set();
 document.addEventListener("input", event => {
   if (event.isTrusted) editedControls.add(event.target);
 }, true);
+// 画面の処理が欄へ書いた値も、保存するまで読み直しで失わせない。 pyfltr: allow-comment
+export function markEdited(control) {
+  editedControls.add(control);
+}
 function reloadForNewAssets() {
   const editing = [...editedControls].some(control => control.isConnected && control.checkVisibility());
   if (assetsChanged && !editing) location.reload();

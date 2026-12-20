@@ -3,7 +3,7 @@ import {
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, closeDialog, deliverOperationFailure, deliverOperationMessage, firstInvalid,
-  openDialog, runPending, setFieldError
+  focusBelowAlert, openDialog, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
   SERVE_HOST, WI_ROOT, beginOperation, diagnostic
@@ -11,10 +11,40 @@ import {
 import {
   clearFilters
 } from "./wi_list.js";
+import {
+  createAttachmentInput
+} from "./wi_attachments.js";
+
+const createAttachments = createAttachmentInput({
+  prefix: 'create', dropZone: byId('create-dialog'),
+  refusal: () => acceptsAttachments() ? '' : '一括登録では添付できません。'
+});
+
+function acceptsAttachments() {
+  return byId('create-kind').value !== 'batch' && !isShowFormatCandidate(byId('create-content').value);
+}
+
+export function closeCreateDialog() {
+  const typed = ['create-content', 'create-scope', 'create-choices'].some(id => byId(id).value !== '');
+  const unsaved = typed || byId('create-confirm-plan').checked || createAttachments.hasPending();
+  if (unsaved && !wiState.pendingOperations.has('create') && !window.confirm('変更した入力を破棄しますか？')) return;
+  closeDialog(byId('create-dialog'));
+}
+
+export function changeCreateKind() {
+  clearCreateErrors();
+  updateCreateFields();
+}
+
+function clearCreateErrors() {
+  clearDialogMessages('create');
+  createAttachments.showError('');
+}
 
 function resetCreateForm() {
   byId('create-kind').value = 'awi';
   byId('create-content').value = '';
+  createAttachments.reset();
   byId('create-target').value = '';
   byId('create-scope').value = '';
   byId('create-question-type').value = 'yes-no';
@@ -43,6 +73,7 @@ export function updateCreateFields() {
   if (!isChoice || choiceValues().length >= 2) {
     setFieldError(byId('create-choices'), byId('create-choices-error'), '');
   }
+  createAttachments.setAccepting(acceptsAttachments());
   updateCreateBranchChoices();
 }
 
@@ -125,6 +156,8 @@ function createResultMessage(isBatch, result) {
 
 export async function createEntry(event) {
   event.preventDefault();
+  if (wiState.pendingOperations.has('create')) return;
+  clearCreateErrors();
   const type = byId('create-kind').value;
   const isBatch = type === 'batch';
   // 一括登録は原文保持のため、送信値へtrimを適用せず入力の生テキストをそのまま送る。
@@ -142,6 +175,10 @@ export async function createEntry(event) {
   const choiceInvalid = !showFormatHint && type === 'uwi' && byId('create-question-type').value === 'choice' && choices.length < 2;
   setFieldError(byId('create-choices'), byId('create-choices-error'), choiceInvalid ? '選択肢を2件以上入力してください。' : '');
   if (firstInvalid([byId('create-content'), byId('create-choices')])) return;
+  if (!acceptsAttachments() && createAttachments.hasPending()) {
+    createAttachments.showError('一括登録では添付を保存できません。添付を外してから追加してください。');
+    return;
+  }
   // 単件でも未trimの入力を添え、show形式の本文ならサーバーが原文のまま一括登録へ切り替える。
   const payload = isBatch ? {text: rawContent} : {type, messages: [message], raw_text: rawContent};
   if (!isBatch) {
@@ -159,15 +196,14 @@ export async function createEntry(event) {
       if (payload.question_type === 'choice') payload.choices = choices;
     }
   }
-  clearDialogMessages('create');
   // 所要は追加ボタンから、ダイアログを閉じた後の一覧の再描画と結果の表示までを1件の操作として残す。
   const operation = beginOperation('wi', 'mutation:create', {trigger: 'click'});
   let outcome = 'ok';
   try {
     const result = await (runPending('create', {
       container: byId('create-form'), button: byId('create-submit-button')
-    }, () => api(isBatch ? '/api/entries/batch' : '/api/entries', {
-      method: 'POST', body: JSON.stringify(payload), timing: operation.timing
+    }, async () => api(isBatch ? '/api/entries/batch' : '/api/entries', {
+      method: 'POST', body: JSON.stringify({...payload, ...await createAttachments.payload()}), timing: operation.timing
     })));
     closeDialog(byId('create-dialog'));
     await (clearFilters({timing: operation.timing}));
@@ -193,7 +229,7 @@ export async function createEntry(event) {
       return;
     }
     deliverOperationFailure(error, {prefix: '項目を追加できませんでした。 '});
-    if (byId('create-dialog').open) byId('create-content').focus();
+    if (byId('create-dialog').open) focusBelowAlert(byId('create-content'), byId('create-alert'));
   } finally {
     operation.end(outcome);
   }

@@ -232,6 +232,14 @@ export function closeDialog(dialog, {restoreFocus = true} = {}) {
   if (wasOpen && restoreFocus && origin && typeof origin.focus === 'function') origin.focus();
 }
 
+// 入力欄へ戻す時に、ダイアログの上端に留まる警告が欄を覆わない位置まで戻す。 pyfltr: allow-comment
+export function focusBelowAlert(input, alert) {
+  input.focus();
+  const covered = alert.getBoundingClientRect().bottom - input.getBoundingClientRect().top;
+  const body = input.closest('.dialog-body');
+  if (body && covered > 0) body.scrollTop -= covered;
+}
+
 export function setFieldError(input, errorElement, message) {
   input.setAttribute('aria-invalid', message ? 'true' : 'false');
   errorElement.textContent = message;

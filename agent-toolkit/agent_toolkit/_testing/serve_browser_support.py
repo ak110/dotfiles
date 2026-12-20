@@ -25,6 +25,7 @@ from agent_toolkit._atk.serve import config, process_loop_intervene, timings, us
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths, windows_job
 from agent_toolkit._plan import creation_times as plan_creation_times
@@ -296,9 +297,16 @@ class _BrowserOperations(wi_operations.Operations):
             self.delay_user_comment = False
         return super().user_comment(state, filename, comment, expected_content)
 
-    def edit(self, state: str, filename: str, content: str, expected_content: str | None = None) -> bool:
+    def edit(
+        self,
+        state: str,
+        filename: str,
+        content: str,
+        expected_content: str | None = None,
+        attachment_changes: attachments.Changes | None = None,
+    ) -> bool:
         self.edit_calls += 1
-        result = super().edit(state, filename, content, expected_content)
+        result = super().edit(state, filename, content, expected_content, attachment_changes)
         if self.delay_edit:
             self.edit_started.set()
             if not self.edit_release.wait():
@@ -329,6 +337,7 @@ class _BrowserOperations(wi_operations.Operations):
         choices: list[str] | None = None,
         target_branch: str | None = None,
         confirm_plan: bool = False,
+        attachment_changes: attachments.Changes | None = None,
     ) -> list[str]:
         self.add_calls.append({"messages": messages, "target_repo": target_repo})
         return super().add(
@@ -340,6 +349,7 @@ class _BrowserOperations(wi_operations.Operations):
             choices=choices,
             target_branch=target_branch,
             confirm_plan=confirm_plan,
+            attachment_changes=attachment_changes,
         )
 
     def add_batch(self, text: str) -> wi_operations.BatchResult:
