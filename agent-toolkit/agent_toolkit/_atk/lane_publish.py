@@ -16,12 +16,15 @@ from collections.abc import Sequence
 from typing import Any
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_cleanup, lane_publication, lane_records
+from agent_toolkit._atk import lane_cleanup, lane_publication, lane_records, lane_run_merge
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.outcome import report_failure, report_warning
+from agent_toolkit._atk.wi import entries, frontmatter
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATES
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
+from agent_toolkit._plan import locations
 
 _ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 _RERUN = "同じコマンドを再実行する（済んだ工程は繰り返さない）"
@@ -178,6 +181,48 @@ class _Publication:
             raise _Stopped("ci")
 
 
+def _remove_published_branches(publication: _Publication) -> None:
+    """送信済みの候補が含む一時branchだけを、先端の照合付きで削除する。  pyfltr: allow-comment"""
+    args, work = publication.args, publication.work
+    if args.destination and args.destination != args.branch:
+        return
+    lane_publication._check_origin(work, args.repository, args.branch)
+    shared = lane_run_merge._shared_branches(work, args.branch, args.repository)
+    listed = lane_records.git(work, "ls-remote", "--heads", "origin")
+    heads = {ref.removeprefix("refs/heads/"): oid for oid, ref in (line.split("\t") for line in listed.splitlines())}
+    if heads.get(args.branch) != args.candidate:
+        return
+    groups: dict[str, list[tuple[str, str]]] = {}
+    for _, _, text, state, _ in entries.iter_entries(
+        locations.private_notes_root(),
+        WI_STATES,
+        args.repository,
+        "awi",
+        archive_states=WI_STATES,
+        archive_filter=lambda _, row: str(row.metadata.get("merge_branch", "")).strip() in heads,
+    ):
+        data, body = frontmatter.parse_frontmatter(text) or ({}, "")
+        branch = str(data.get("merge_branch", "")).strip()
+        if branch in heads:
+            groups.setdefault(branch, []).append((state, body))
+    for branch, group in groups.items():
+        head = heads[branch]
+        if branch in shared or branch.startswith("release/"):
+            continue
+        if not all(state == WI_STATE_ADOPTED and head in body for state, body in group):
+            report_warning(f"一時branchを残した: {branch}", next_action="組の全件の採用と記録した先端を確認してください")
+            continue
+        ref = f"refs/heads/{branch}"
+        try:
+            lane_records.git(work, "merge-base", "--is-ancestor", head, args.candidate)
+            lane_records.git(work, "push", "--no-follow-tags", f"--force-with-lease={ref}:{head}", "origin", f":{ref}")
+        except _ERRORS as error:
+            report_warning(
+                f"一時branchを残した: {branch}: {error}",
+                next_action="公開先への取り込みを確認してください。次の公開で再試行します",
+            )
+
+
 def _run(publication: _Publication) -> str | None:
     try:
         publication.push()
@@ -185,6 +230,10 @@ def _run(publication: _Publication) -> str | None:
         publication.wait()
         # 送信の直後に担当が残っていたレーンを、CIの後にもう一度判定する。  pyfltr: allow-comment
         publication.reclaim()
+        try:
+            _remove_published_branches(publication)
+        except _ERRORS as error:
+            report_warning(f"一時branchを照合できない: {error}", next_action="原因を解消してください。次の公開で再試行します")
     except _Stopped as stopped:
         return stopped.stage
     return None
@@ -195,7 +244,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="atk run-script publish-candidate",
         description="公開すると決めた候補を、公開前の照合（check-lane-publicationと同じ）、push、"
         "レーンの早期回収、CIの待機の順に進め、終わった時か止まった時に結果のJSONを標準出力へ1行だけ返す。"
-        "済んだ工程は--recordへ残し、同じ引数で再実行すると続きから進む。"
+        "全件採用され候補に入った一時branchは公開後に先端を照合して削除する。済んだ工程は--recordへ残し、同じ引数で再実行すると続きから進む。"
         "終了0は全工程の完了、1は途中の停止で、止まった工程は`stopped_at`（check・baseline・push・ci）、"
         "wait-ciの終了コードは`ci_exit`、回収できなかったレーンの理由は`lanes`に示す。",
     )

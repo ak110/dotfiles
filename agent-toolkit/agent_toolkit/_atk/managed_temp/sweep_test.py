@@ -216,7 +216,7 @@ def test_daily_sweep_skips_protected_area_but_still_checks_other_areas(monkeypat
 
 def test_sweep_runs_once_per_day(monkeypatch: pytest.MonkeyPatch) -> None:
     fresh = _area("fresh-abc", days=1)
-    managed_temp.sweep_managed_temp(now=_NOW)
+    managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW)
     expired = _area("expired-abc", days=8)
     walks = _count_walks(monkeypatch)
     listed: list[object] = []
@@ -228,11 +228,11 @@ def test_sweep_runs_once_per_day(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with monkeypatch.context() as listing:
         listing.setattr(os, "scandir", recording)
-        within = managed_temp.sweep_managed_temp(now=_NOW + datetime.timedelta(hours=23, minutes=59))
+        within = managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW + datetime.timedelta(hours=23, minutes=59))
 
     assert within == sweep.SweepResult([], ())
     assert not listed and not walks and expired.exists()
-    after = managed_temp.sweep_managed_temp(now=_NOW + datetime.timedelta(days=1))
+    after = managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW + datetime.timedelta(days=1))
     assert after.deleted == [expired]
     assert sorted(walks) == sorted([expired, fresh])
 
@@ -247,7 +247,7 @@ def test_sweep_runs_when_record_is_missing_broken_or_future(record: str) -> None
     elif record == "future":
         path.write_text(f"{int((_NOW + datetime.timedelta(minutes=1)).timestamp() * 1_000_000_000)}\n", encoding="ascii")
 
-    assert area in managed_temp.sweep_managed_temp(now=_NOW).deleted
+    assert area in managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW).deleted
     assert int(path.read_text(encoding="ascii")) == int(_NOW.timestamp() * 1_000_000_000)
 
 
@@ -259,13 +259,13 @@ def test_sweep_record_write_failure_does_not_stop_atk(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(sweep.os, "replace", fail)
 
-    result = managed_temp.sweep_managed_temp(now=_NOW)
+    result = managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW)
 
     assert result == sweep.SweepResult([area], ())
     record_directory = paths.state_root() / ".sweep"
     assert {entry.name for entry in record_directory.iterdir()} == {"pressure.lock"}
     later = _area("later-abc", days=8)
-    assert later in managed_temp.sweep_managed_temp(now=_NOW + datetime.timedelta(minutes=1)).deleted
+    assert later in managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW + datetime.timedelta(minutes=1)).deleted
 
 
 def test_sweep_reports_removal_failure_and_retries_on_next_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -276,10 +276,12 @@ def test_sweep_reports_removal_failure_and_retries_on_next_sweep(monkeypatch: py
         raise PermissionError("denied")
 
     monkeypatch.setattr(sweep, "remove_tree", fail)
-    first = managed_temp.sweep_managed_temp(now=_NOW)
+    first = managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW)
     assert first.failed == ((area, "denied"),)
-    assert not managed_temp.sweep_managed_temp(now=_NOW + datetime.timedelta(hours=2)).failed
-    assert managed_temp.sweep_managed_temp(now=_NOW + datetime.timedelta(days=1)).failed == ((area, "denied"),)
+    assert not managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW + datetime.timedelta(hours=2)).failed
+    assert managed_temp.sweep_managed_temp(retry_trials=lambda _: [], now=_NOW + datetime.timedelta(days=1)).failed == (
+        (area, "denied"),
+    )
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの所有UIDを検証する")

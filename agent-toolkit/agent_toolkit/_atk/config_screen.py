@@ -28,7 +28,7 @@ from agent_toolkit._common import (
     usage_settings,
 )
 from agent_toolkit._common import next_action as _next_action
-lazy from agent_toolkit._atk import codex_provider_check, config_accounts, config_local_migration
+lazy from agent_toolkit._atk import codex_provider_check, config_accounts, config_local_migration, publisher
 lazy from agent_toolkit._atk import config as _config
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import remote as git_remote
@@ -111,6 +111,8 @@ class SettingsSnapshot(TypedDict):
     temporary: _Temporary
     repositories: object
     repository_scopes: dict[str, str]
+    publishers: NotRequired[dict[str, str]]
+    publisher_here: NotRequired[str]
     protected: secret_values.Screen
     migration_notices: list[dict[str, str]]
     payg_protocol: Literal[1]
@@ -176,7 +178,17 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
         settings[f"{row['stage']}_models"]["stage"] = row
     usage = usage_observation.snapshot(include_history=True)
     windows = config_usage.profile_windows(usage)
-    repositories = settings["repositories"]["effective"]
+    raw_repositories = settings["repositories"]["effective"]
+    repositories = json.loads(raw_repositories) if isinstance(raw_repositories, str) else {}
+    publishers = {}
+    for repo in repositories:
+        try:
+            owner = publisher.get_publisher(repo)
+        except OSError, ValueError:
+            publishers[repo] = "取得できません"
+        else:
+            if owner:
+                publishers[repo] = str(owner)
     return {
         "settings": settings,
         "model_catalogs": {engine: model_catalog.cached(engine) for engine in config_stage_models.MODEL_CATALOGS},
@@ -188,7 +200,9 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             "claude_weekly_reserve_until": reserve_until,
             "individual": True,
         },
-        "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
+        "repositories": repositories,
+        "publishers": publishers,
+        "publisher_here": str(publisher.here()),
         "repository_scopes": _repository_scopes(),
         "protected": secret_values.screen(secret_values.collect()),
         "migration_notices": config_local_migration.notices(),
@@ -252,6 +266,12 @@ def update_settings(payload: dict[str, Any]) -> None:
     if action == "repo":
         operation = operation_text(payload, "operation")
         repo = operation_text(payload, "repo")
+        if operation == "publisher" and repo:
+            value = operation_text(payload, "publisher")
+            if not value:
+                raise ValueError("publisherにはhereかユーザー@ホストを指定してください")
+            publisher.set_publisher(repo, value, user_instruction=payload.get("user_instruction") is True)
+            return
         if operation not in ("add", "set", "remove") or not repo:
             raise ValueError("登録操作とリポジトリを指定してください")
         fields = ("edit", "path", "platforms", "branches", "default_branch", "merge_from", "short_name")

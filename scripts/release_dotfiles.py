@@ -3,7 +3,7 @@
 
 `candidate`は便の締切までにpush CIが成功したdevelopの最新のcommitを選び、採番が要るプラグインを示す。
 `prepare`は候補をcheckoutした別のworktreeで、公開済みmasterの取り込み・採番・生成物の同期・commitを行い、
-originにないrelease branchを作ってpushする。同名のbranchがoriginにあればpushせずに失敗する。
+originにないrelease branchを作ってpushする。名前にかかわらずrelease branchがoriginにあればpushせずに失敗する。
 `release-assets`はrelease branchの先端に対応するatk-launcherと（statuslineに差分がある便では）statusLineの
 GitHub Releaseが公開済みかを確かめる。masterを追跡するホストは取り込んだソースのReleaseを名指しで取得するため、
 マージ前にこの確認を通す。
@@ -25,8 +25,9 @@ import tomllib
 
 import check_plugin_version
 import release_verification
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._git import release_content
+from agent_toolkit._git import release_content, remote
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 _BUMP_KINDS = ("patch", "minor", "major")
@@ -48,6 +49,36 @@ def _oid(repo: pathlib.Path, revision: str) -> str:
 
 def _is_ancestor(repo: pathlib.Path, ancestor: str, descendant: str) -> bool:
     return _git(repo, "merge-base", "--is-ancestor", ancestor, descendant, check=False).returncode == 0
+
+
+def _require_publisher(repo: pathlib.Path) -> None:
+    from agent_toolkit._atk.publisher_gate import require_publisher
+
+    require_publisher(remote.normalize_remote_url(_git(repo, "remote", "get-url", "origin").stdout.strip()))
+
+
+def _open_pr(repo: pathlib.Path, branch: str) -> str:
+    argv = ["gh", "pr", "list", "--state", "open", "--head", branch, "--json", "url", "--jq", ".[].url"]
+    try:
+        result = process_tree.run_with_timeout(
+            argv, cwd=repo, capture_output=True, text=True, encoding="utf-8", check=True, timeout=30
+        )
+    except OSError, subprocess.SubprocessError:
+        return "照会不能"
+    return result.stdout.strip() or "なし"
+
+
+def _require_free_release(repo: pathlib.Path) -> None:
+    listed = _git(repo, "ls-remote", "--heads", "origin", "refs/heads/release/*")
+    found = [line.split("\t", 1)[1].removeprefix("refs/heads/") for line in listed.stdout.splitlines()]
+    if found:
+        details = "、".join(f"{name}（open PR: {_open_pr(repo, name)}）" for name in found)
+        raise ValueError(
+            Check.DATA.explain(
+                f"originに{details}が既にある。既存の便を再開する。作り直す場合はrelease-dotfilesの手順で"
+                "open PRがなく、origin/developにない変更が採番とmasterの取り込みだけと確認してから片付ける"
+            )
+        )
 
 
 def successful_develop_runs() -> list[dict[str, str]]:
@@ -124,11 +155,7 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
     if _git(repo, "status", "--porcelain").stdout.strip():
         raise ValueError(Check.DATA.explain("作業ツリーに未commitの変更がある"))
     ref = f"refs/heads/{branch}"
-    listed = _git(repo, "ls-remote", "--exit-code", "origin", ref, check=False)
-    if listed.returncode == 0:
-        raise ValueError(Check.DATA.explain(f"originに{branch}が既にある。release branchは新しく作る"))
-    if listed.returncode != 2:
-        raise ValueError(f"originの{branch}の有無を確かめられない: {listed.stderr.strip()}")
+    _require_free_release(repo)
     master = _oid(repo, "origin/master")
     if not _is_ancestor(repo, master, "HEAD"):
         merged = _git(repo, "merge", "--no-ff", "--no-edit", "-m", f"Merge {master[:12]} into release", master, check=False)
@@ -149,6 +176,7 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
     head = _oid(repo, "HEAD")
     release_verification.verify(repo, head)
     # 確認からpushまでの間に作られたbranchへも積まないよう、宛先がないことをpushの条件にする。  pyfltr: allow-comment
+    _require_free_release(repo)
     pushed = _git(repo, "push", "--porcelain", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}", check=False)
     # 同じOIDのbranchが先に作られるとpushは「up to date」で成功するため、新規作成だけを成功とする。  pyfltr: allow-comment
     if not any(line.split("\t")[:2] == ["*", f"{head}:{ref}"] for line in pushed.stdout.splitlines()):
@@ -210,7 +238,8 @@ def release_assets(repo: pathlib.Path, head: str) -> dict[str, object]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    select = commands.add_parser("candidate", help="締切までにCIが成功したdevelopの最新のcommitを選ぶ。")
+    select_help = "締切までにCIが成功したdevelopの最新のcommitを選ぶ。originにrelease/*があれば停止する。"
+    select = commands.add_parser("candidate", help=select_help, description=select_help)
     select.add_argument("--cutoff", type=datetime.datetime.fromisoformat, required=True, help="締切（時差付きISO 8601）。")
     select.add_argument(
         "--require-wi", action="append", default=[], help="緊急便で候補に含める修正のWI名（commitのWI:行）。複数指定可能。"
@@ -220,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         "prepare",
         help=prepare_help,
         description=prepare_help
-        + "同名のbranchがoriginに既にあれば、pushせずに失敗する。"
+        + "originにrelease/*が1本でもあれば、pushせずに失敗する。"
         + "pushは作ったcommitの完全OIDからrefs/heads/<--branch>への新規作成に限る。",
     )
     build.add_argument("--worktree", type=pathlib.Path, required=True, help="候補のOIDをcheckoutしたworktreeの絶対パス。")
@@ -242,10 +271,13 @@ def main(argv: list[str] | None = None) -> int:
         if not repo.is_absolute():
             raise ValueError(Check.MISTAKE.explain("--worktreeは絶対パスで指定する"))
         repo = pathlib.Path(_git(repo, "rev-parse", "--show-toplevel").stdout.strip())
+        if args.command in ("candidate", "prepare"):
+            _require_publisher(repo)
         _git(repo, "fetch", "--quiet", "origin", "develop", "master")
         if args.command == "candidate":
             if args.cutoff.tzinfo is None:
                 raise ValueError(Check.MISTAKE.explain("--cutoffは時差付きで指定する"))
+            _require_free_release(repo)
             result = select_candidate(repo, args.cutoff, successful_develop_runs(), tuple(args.require_wi))
         elif args.command == "release-assets":
             if _git(repo, "cat-file", "-e", f"{args.head}^{{commit}}", check=False).returncode != 0:
@@ -253,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
             result = release_assets(repo, args.head)
         else:
             result = prepare(repo, args.candidate, args.branch, args.bump)
-    except (OSError, ValueError, subprocess.CalledProcessError, check_plugin_version.CheckError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError, check_plugin_version.CheckError) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else ""
         print(f"{error} {detail}".strip(), file=sys.stderr)
         return 2

@@ -17,7 +17,7 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk import place
+from agent_toolkit._atk import place, publisher_gate
 from agent_toolkit._atk.loop import judgment, selection_idle, state_file
 from agent_toolkit._atk.wi import filters, lease, sections, sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
@@ -337,6 +337,7 @@ def table(
     if pending:
         lines.append("前回の後回し設定はprivate-notesへの保存を確認中。同期後に表を取り直す。")
     for snapshot in snapshots:
+        allowed: bool | None = None
         ready = set(snapshot.readiness.ready)
         prerequisites = dict(snapshot.readiness.internal_prerequisites)
         rows: list[_Row] = []
@@ -345,6 +346,11 @@ def table(
         for entry in snapshot.candidates:
             path, _repo, text, state, _kind = entry
             parsed = parse_frontmatter(text)
+            if parsed is not None and filters.merge_branch(_kind, parsed[0]) is not None:
+                if allowed is None:
+                    allowed = publisher_gate.can_publish(snapshot.repository.repo_id)
+                if not allowed:
+                    continue
             holder = lease.holder_of(parsed[0]) if state == "processing" and parsed is not None else None
             if path.name in assigned:
                 in_lanes += 1

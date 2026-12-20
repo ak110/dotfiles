@@ -23,6 +23,7 @@ from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_ST
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations as _plan_locations
+lazy from agent_toolkit._atk import lane_merge_groups, publisher_gate
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -40,6 +41,15 @@ def _update_target(
     検証と人の判断は区間の外で終えておき、統合先単位の排他は統合先HEADの確認と更新の間だけ保持する。
     前進を検出した場合は工程を変えずに返し、既存の`--restart-review`による追加merge・検証へ戻す。
     """
+    if not args.no_merge and (repo := git_remote.resolve_repo_identifier(str(target))) is not None:
+        try:
+            publisher_gate.require_publisher(repo)
+        except RuntimeError as error:
+            raise ValueError(str(error)) from error
+        adoptees = _lane_integration_input.implementation_adoptions(manifest)
+        lane_merge_groups.require_complete(
+            _plan_locations.private_notes_root(), {wi: _lane_integration_steps.local_wi_text(wi) for wi in adoptees}
+        )
     # --no-mergeも統合先を書かないが同じ排他を取る。他レーンのfast-forwardが一時的に作るロックファイルを
     # 中断状態と誤判定せず、その更新の終了を待ってから統合先の作業ツリーと中断状態を確かめるためである。
     with _lane_records.target_locked(record, args.target_branch):

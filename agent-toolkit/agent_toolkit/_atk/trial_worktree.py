@@ -13,6 +13,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import time
 import uuid
 
 import psutil
@@ -76,7 +77,9 @@ def _only_hooks_path(parameters: str | None) -> bool:
     return all(setting.partition("=")[0].lower() == "core.hookspath" and "=" in setting for setting in settings)
 
 
-def _git(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
+def _git(
+    repo: pathlib.Path, *args: str, index: pathlib.Path | None = None, allowed: tuple[int, ...] = (0,)
+) -> subprocess.CompletedProcess[bytes]:
     count = os.environ.get("GIT_CONFIG_COUNT", "0")
     if (
         _CONTEXT_ENV.intersection(os.environ)
@@ -88,10 +91,11 @@ def _git(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> sub
     ):
         raise ValueError(Check.DATA.explain("Gitのリポジトリ選択を上書きする環境変数を解除してから再実行する"))
     result = command.run(
-        ["--no-optional-locks", *args],
+        ["--no-optional-locks", "-c", "core.longpaths=true", *args],
         repo,
         capture_output=True,
         recover_stale_lock=False,
+        env={**os.environ, "GIT_INDEX_FILE": str(index)} if index else None,
     )
     if result.returncode not in allowed:
         raise ValueError(f"git {args[0]}が終了{result.returncode}: {os.fsdecode(result.stderr).strip()}")
@@ -159,7 +163,7 @@ def _verify_entry(record: registry.Record, repo: pathlib.Path) -> worktrees.Work
                 raise ValueError(Check.DATA.explain("主・bare・所在不明のworktreeは回収しない"))
             matching.append(entry)
         elif path.is_relative_to(target) or (ref is not None and entry.head_ref == ref):
-            raise ValueError(Check.DATA.explain("別のworktreeを内包しているか専用refが別のworktreeで使用されている"))
+            raise _Retained(Check.DATA.explain("別のworktreeを内包しているか専用refが別のworktreeで使用されている"))
     if len(matching) > 1:
         raise ValueError(Check.DATA.explain("試行のGit登録が複数ある"))
     if not matching:
@@ -236,104 +240,16 @@ class _InvocationReferences:
         return reason in self._ancestors
 
 
-def _uncertain_reference(
-    unresolved: list[tuple[int, lane_activity.Uncertainty]],
-    own: _InvocationReferences,
-    owner: process_identity.ProcessIdentity | None,
-) -> str | None:
-    hosts = _HostScope()
-    for pid, kind in unresolved:
-        if f"外部プロセスが資源を参照中: pid={pid}" in own:
-            continue
-        scope = ""
-        if kind is lane_activity.Uncertainty.SHELL:
-            # 試行のパスを受け取るのは所有者の系統だけで、他の会話が使えば確定した参照として現れる。  # pyfltr: allow-comment
-            if owner is not None:
-                if _descends_from(pid, owner) is False:
-                    continue
-                scope = f"シェル本文の判定不能は回収を始めた所有者（pid={owner.pid}）の子孫に限って保留の理由にした。"
-            else:
-                scope = hosts.hold_scope(pid)
-                if scope is None:
-                    continue
-        return (
-            f"外部プロセスの引数が試行worktreeを参照しているか確認できないため、回収を保留した（pid={pid}、{kind.value}）。"
-            f"{scope}対象を参照していないこと、またはそのプロセスの終了を確認してから、同じ回収操作を再実行してください。"
-        )
-    return None
-
-
-class _HostScope:
-    """所有者が終了した後のシェル本文の判定不能を、どの会話の子孫かで保留するか決める。  pyfltr: allow-comment"""
-
-    def __init__(self) -> None:
-        self._caller: process_identity.ProcessIdentity | None = None
-        self._caller_loaded = False
-        self._others: list[process_identity.ProcessIdentity] | None = None
-
-    def _caller_identity(self) -> process_identity.ProcessIdentity | None:
-        if not self._caller_loaded:
-            caller = session_activity.host_process()
-            self._caller = caller.identity if caller is not None else None
-            self._caller_loaded = True
-        return self._caller
-
-    def _other_identities(self) -> list[process_identity.ProcessIdentity]:
-        if self._others is None:
-            caller = self._caller_identity()
-            self._others = [host.identity for host in session_activity.host_processes() if host.identity != caller]
-        return self._others
-
-    def hold_scope(self, pid: int) -> str | None:
-        prefix = "回収を始めた所有者が記録に無いか終了しているため、"
-        own = self._caller_identity()
-        if own is not None and (descends := _descends_from(pid, own)) is not False:
-            if descends:
-                return prefix + "回収を呼んだ会話の対話CLIの子孫のシェル本文の判定不能を保留の理由にした。"
-            return prefix + "親を辿れないシェル本文の判定不能を保留の理由にした。"
-        if any(_descends_from(pid, other) for other in self._other_identities()):
-            return None
-        return prefix + "どの対話CLIの子孫とも確かめられないシェル本文の判定不能を保留の理由にした。"
-
-
-def _descends_from(pid: int, owner: process_identity.ProcessIdentity) -> bool | None:
-    """所有者に届けば子孫とする。届く前に親を辿りきれないときは、子孫でないと言い切れないためNoneを返す。  pyfltr: allow-comment
-
-    Windowsでは所有者より上の親で権限の拒否やPIDの再利用が起きるため、所有者に届いた後の親は辿らない。
-    """
-    seen: set[int] = set()
-    try:
-        process = psutil.Process(pid)
-        while process.pid not in seen:
-            if owner.matches(process):
-                return True
-            seen.add(process.pid)
-            ancestor = process_identity.parent(process)
-            if ancestor is None:
-                parent = process.ppid()
-                return None if parent > 0 and parent != process.pid and psutil.pid_exists(parent) else False
-            process = ancestor
-    except psutil.Error, OSError, ValueError:
-        return None
-    return None
-
-
-def _recovering_owner(record: registry.Record) -> process_identity.ProcessIdentity | None:
-    owner = record.recovering_owner
-    return owner if owner is not None and owner.exists() else None
-
-
-def _external_references(path: pathlib.Path, owner: process_identity.ProcessIdentity | None) -> str | None:
+def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
     own = _InvocationReferences()
-    unresolved: list[tuple[int, lane_activity.Uncertainty]] = []
-    for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):
+    for observed, reason in lane_activity._external_process_paths(trial=True):
         if observed.is_relative_to(resolved) and reason not in own:
             return reason
-    return _uncertain_reference(unresolved, own, owner)
+    return None
 
 
-def _ensure_unused(record: registry.Record, owner: process_identity.ProcessIdentity | None) -> None:
+def _ensure_unused(record: registry.Record) -> None:
     path = record.trial.path
     if pathlib.Path.cwd().resolve().is_relative_to(path.resolve()):
         raise ValueError(Check.DATA.explain("呼出元が試行worktree内にいる"))
@@ -346,19 +262,15 @@ def _ensure_unused(record: registry.Record, owner: process_identity.ProcessIdent
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
         raise ValueError(Check.DATA.explain("レーン・統合先のworktreeは回収しない"))
-    unresolved: list[tuple[int, lane_activity.Uncertainty]] = []
-    inspection = lane_activity.observe_read_only_activity(listed, unresolved=unresolved)
+    inspection = lane_activity.observe_read_only_activity(listed, trial=True)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
     reference = inspection.processes.get(target) if target is not None else None
     own = _InvocationReferences()
     if target is not None and reference in own:
         inspection.processes.pop(target)
-        unresolved.clear()
-        if reason := _external_references(path, owner):
+        if reason := _external_references(path):
             inspection.processes[target] = reason
     if reason := lane_activity.worktree_activity(path, wait_release=False, read_only=True, inspection=inspection):
-        raise ValueError(Check.DATA.explain(reason))
-    if reason := _uncertain_reference(unresolved, own, owner):
         raise ValueError(Check.DATA.explain(reason))
 
 
@@ -445,12 +357,15 @@ class _Snapshot:
     state: tuple[str, str]
     dirty: bool
     has_submodules: bool = False
+    submodule_dirty: bool = False
 
 
 def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty: bool) -> tuple[bytes, bool]:
     if not registry.exists(sub_path):
         if not allow_dirty:
-            raise _Retained(Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない"))
+            raise _Retained(
+                Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分の明示または終了確認から7日後の退避を待つ")
+            )
         return b"missing\0", True
     metadata = sub_path.lstat()
     if paths.is_link(metadata) or sub_path.is_junction():
@@ -462,7 +377,9 @@ def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty
         if not entries:
             return b"uninit\0", False
         if not allow_dirty:
-            raise _Retained(Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない"))
+            raise _Retained(
+                Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分の明示または終了確認から7日後の退避を待つ")
+            )
         digest = hashlib.sha256()
         for name in entries:
             digest.update(os.fsencode(name) + b"\0")
@@ -481,7 +398,9 @@ def _inspect_submodule(sub_path: pathlib.Path, expected_oid: str, *, allow_dirty
     ).stdout
     sub_dirty = sub_head != expected_oid or bool(sub_status)
     if sub_dirty and not allow_dirty:
-        raise _Retained(Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない"))
+        raise _Retained(
+            Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分の明示または終了確認から7日後の退避を待つ")
+        )
     digest = hashlib.sha256()
     digest.update(sub_head.encode("ascii") + b"\0")
     digest.update(sub_status + b"\0")
@@ -555,7 +474,9 @@ def _snapshot(
             changed = True
     head = registry.oid(_line(path, "rev-parse", "--verify", "HEAD"))
     if not allow_dirty and (changed or untracked or (head != record.initial and not allow_integrated_head)):
-        raise _Retained(Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない"))
+        raise _Retained(
+            Check.DATA.explain("初期OIDからの変更か未追跡のファイルがある。処分の明示または終了確認から7日後の退避を待つ")
+        )
     submodule_digests: list[bytes] = []
     submodule_dirty = False
     for sub_path, expected_oid in submodules:
@@ -572,7 +493,7 @@ def _snapshot(
         parent = pathlib.Path(directory)
         names = {entry.casefold() for entry in (*subdirs, *files)}
         if parent != path and (".git" in names or {"head", "objects", "refs"} <= names):
-            raise ValueError(Check.DATA.explain("試行に入れ子のGitリポジトリがある"))
+            raise _Retained(Check.DATA.explain("試行に入れ子のGitリポジトリがある"))
         subdir_set = set(subdirs)
         kept_subdirs: list[str] = []
         for name in (*subdirs, *files):
@@ -614,7 +535,7 @@ def _snapshot(
             continue
         digest.update(f"{metadata.st_mode:06o}".encode("ascii"))
         digest.update(_content_digest(item, metadata))
-    return _Snapshot((head, digest.hexdigest()), bool(status) or submodule_dirty, bool(submodules))
+    return _Snapshot((head, digest.hexdigest()), bool(status) or submodule_dirty, bool(submodules), submodule_dirty)
 
 
 def _proof_matches(admin: pathlib.Path, trial: registry.Trial) -> bool:
@@ -679,16 +600,76 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
     _git(repo, "update-ref", "--no-deref", "-d", ref, expected)
 
 
+def _archive(file: pathlib.Path, record: registry.Record, head: str) -> None:
+    trial = record.trial
+    path = trial.path
+    ref = "refs/atk-trial-archive/" + trial.id
+    manifest = file.parent.parent / "trial-archives" / file.name
+    index = _admin(record) / ("atk-index-" + uuid.uuid4().hex)
+    try:
+        staged = registry.oid(_line(path, "write-tree"))
+        _git(path, "read-tree", staged, index=index)
+        _git(path, "add", "-A", index=index)
+        tree = registry.oid(_git(path, "write-tree", index=index).stdout.decode().strip())
+    finally:
+        index.unlink(missing_ok=True)
+    existing = _ref_oid(path, ref)
+    if existing:
+        saved = json.loads(manifest.read_text(encoding="utf-8")) if registry.regular(manifest) else {}
+        if (
+            saved.get("oid") != existing
+            or saved.get("staged") != staged
+            or _line(path, "rev-parse", existing + "^{tree}") != tree
+            or _line(path, "rev-parse", existing + "^") != head
+        ):
+            raise _Retained(Check.DATA.explain("既存の控えが試行と一致しない"))
+        saved["expires"] = int(time.time()) + 30 * 86400
+        atomic_file.atomic_write(manifest, json.dumps(saved), fsync=True)
+        return
+    parents = ["-p", head]
+    if staged not in (tree, _line(path, "rev-parse", head + "^{tree}")):
+        # 作業中の内容と異なるステージ済みの変更も第2親から復元できるようにする。  # pyfltr: allow-comment
+        parents.extend(["-p", registry.oid(_line(path, "commit-tree", staged, "-p", head, "-m", "Trial index"))])
+    oid = registry.oid(_line(path, "commit-tree", tree, *parents, "-m", "Trial " + trial.id))
+    data = {"common": str(record.common), "oid": oid, "staged": staged, "expires": int(time.time()) + 30 * 86400}
+    atomic_file.atomic_write(manifest, json.dumps(data), fsync=True)
+    _git(path, "update-ref", "--no-deref", ref, oid, "0" * len(oid))
+
+
+def _expire_archives(state: pathlib.Path) -> None:
+    for file in (state / ".sweep" / "trial-archives").glob("*.json"):
+        try:
+            if not registry.ID.fullmatch(file.stem) or not registry.regular(file):
+                continue
+            if registry.exists(registry.record_file(state, file.stem)):
+                continue
+            data = json.loads(file.read_text(encoding="utf-8"))
+            if time.time() < data["expires"]:
+                continue
+            common = pathlib.Path(data["common"])
+            if not common.is_absolute() or _common(common) != common:
+                continue
+            ref = "refs/atk-trial-archive/" + file.stem
+            if _ref_oid(common, ref) is not None:
+                _git(common, "update-ref", "--no-deref", "-d", ref, registry.oid(data["oid"]))
+            file.unlink()
+        except _RECOVERY_ERRORS:
+            continue
+
+
 def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = False) -> Result:
     trial = record.trial
     _ensure_owners_gone(record)
-    owner = _recovering_owner(record)
+    if record.inactive_since is None and record.phase == "ready":
+        record = dataclasses.replace(record, inactive_since=int(time.time()))
+        registry.save(file, record)
+    expired = record.inactive_since is not None and time.time() - record.inactive_since >= paths.MAX_AGE_DAYS * 86400
     repo = _repo(record)
     entry = _verify_entry(record, repo)
     if entry is None:
         _ensure_available(record)
     if entry is not None:
-        _ensure_unused(record, owner)
+        _ensure_unused(record)
         admin = _admin(record)
         if record.phase == "creating":
             # createはready保存前には試行を返さないため、未配送の保留は外せる。  # pyfltr: allow-comment
@@ -705,7 +686,11 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise ValueError(Check.OWNER.explain("試行の作成完了を確認できない"))
         head_oid = registry.oid(_line(trial.path, "rev-parse", "--verify", "HEAD"))
         integrated = _is_integrated_into_tracked_branch(repo, head_oid)
-        if record.hold and record.phase != "creating":
+        if expired and not (discard or record.discard):
+            snap = _snapshot(record, admin, allow_dirty=True)
+            if snap.submodule_dirty:
+                raise _Retained(Check.DATA.explain("サブモジュールに変更がある"))
+        elif record.hold and record.phase != "creating":
             if not integrated:
                 raise _Retained(Check.MISTAKE.explain("試行の消費完了が明示されていない"))
             try:
@@ -725,6 +710,11 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             if record.snapshot is None and (discard or record.discard):
                 registry.save(file, dataclasses.replace(record, snapshot=snapshot))
             raise _Retained(Check.DATA.explain("Gitでロック中"))
+        if expired and not (discard or record.discard):
+            try:
+                _archive(file, record, snapshot[0])
+            except _RECOVERY_ERRORS as error:
+                raise _Retained(Check.DATA.explain("試行の控えを保存できない")) from error
         if record.phase != "removing":
             record = dataclasses.replace(record, phase="removing", owner=None, hold=False, snapshot=snapshot)
             registry.save(file, record)
@@ -732,14 +722,14 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         current = _verify_entry(record, repo)
         if current != entry or _admin(record) != admin or not _proof_matches(admin, trial):
             raise ValueError(Check.DATA.explain("処分前に試行のGit登録が変化した"))
-        _ensure_unused(record, owner)
+        _ensure_unused(record)
         if _snapshot(record, admin, allow_dirty=True).state != record.snapshot:
             raise ValueError(Check.DATA.explain("処分直前に試行の状態が変化した"))
         if trial.ref is not None and _ref_oid(repo, trial.ref) != snapshot[0]:
             raise ValueError(Check.DATA.explain("処分直前に専用refが変化した"))
         force = ("--force", "--force") if snap.has_submodules else (("--force",) if dirty else ())
         _git(repo, "worktree", "remove", *force, "--", str(trial.path))
-    elif reason := _external_references(trial.path, owner):
+    elif reason := _external_references(trial.path):
         # 所有者が終了しても、Gitが登録を書き出す前の子プロセスは残り得る。  # pyfltr: allow-comment
         raise ValueError(Check.DATA.explain(reason))
     if registry.exists(trial.path) or _verify_entry(record, repo) is not None:
@@ -756,6 +746,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
 def retry_locked(state_root: pathlib.Path, *, retained: dict[str, str] | None = None) -> list[Result]:
     """呼出元がsweep_accessのロックを保持する。 pyfltr: allow-comment"""
     results = []
+    _expire_archives(state_root)
     for file in registry.files(state_root):
         path = file
         try:
@@ -832,9 +823,7 @@ def finish(
             if record.hold and not consumed:
                 raise ValueError(Check.MISTAKE.explain("試行の消費完了を明示する"))
             if record.phase != "creating":
-                record = dataclasses.replace(
-                    record, owner=None, hold=False, recovering_owner=record.owner or record.recovering_owner
-                )
+                record = dataclasses.replace(record, owner=None, hold=False)
                 registry.save(file, record)
             return _recover(file, record, discard=discard)
         except _RECOVERY_ERRORS as error:
@@ -848,7 +837,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     start.add_argument("--repo", type=pathlib.Path, default=None, help="元のworktree。省略するとカレントディレクトリ。")
     start.add_argument("--base", default="HEAD", help="作成するコミット。省略するとHEAD。")
     start.add_argument("--branch", action="store_true", help="専用ローカルブランチrefs/heads/atk-trial/<ID>を作る。")
-    start.add_argument("--hold", action="store_true", help="所有者の終了後もfinish --consumedまで保持する。")
+    start.add_argument(
+        "--hold", action="store_true", help="消費完了はfinish --consumedで示す。変更は終了確認から7日後に30日間の控えへ移す。"
+    )
     start.add_argument(
         "--discard", action="store_true", help="試行内の変更・未追跡ファイル・合成コミットを、finishが無くても捨ててよい。"
     )

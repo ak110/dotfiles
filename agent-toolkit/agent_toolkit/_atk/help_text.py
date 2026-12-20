@@ -52,6 +52,7 @@ ROOT_EPILOG += """
   レーンを作る: atk lane create --help で入力を調べる。process-loopのオーケストレーターは
     atk lane create … で作る。process-wiのレーン準備は
     agent-toolkit:process-wi を参照。レーン担当や通常の委譲元というだけでは作成役にならない。
+  レーンを公開担当へ渡す: atk lane handoff --help
   レーンを統合する: atk lane integrate --help。process-loopではオーケストレーターの統合許可と
     承認HEADを受けたレーン担当が実行する。オーケストレーター・通常の委譲元は担当に代わって統合しない。
 
@@ -150,7 +151,7 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk serve --port=28766\n  atk serve logs --follow",
     },
     "atk config": {
-        "summary": "XDG関連パスとモデル設定を確認・変更する",
+        "summary": "XDG関連パス・モデル設定・公開担当を確認・変更する",
         "description": "XDG関連パスと設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果と変更できる設定を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。実装の候補順は`atk config set execute_models`で共有する。このホストだけで候補列を一時的に置き換えるには`atk config temporary set execute_models`を使う。現在の候補は`atk config usage`で確認する。\n利用場面: 接続・予算・許可などの設定を切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: サブコマンドを省略した場合はshowと同じく、設定ファイルと環境変数から解決した値を標準出力へ書く。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesをすべてその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`で変更した値は`set`で元の値へ戻す。",
         "epilog": "実行例:\n\n  atk config show\n  atk config get private_notes\n\n" + CONNECTION_GUIDE_NOTICE,
     },
@@ -202,8 +203,8 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk config remove remote_hosts remote-host",
     },
     "atk config repos": {
-        "summary": "repositoryの編集可否とprocess-loop対象・検証OS・系統を管理する",
-        "description": "repositoryの扱いを管理する。\n\n目的: repositoriesのJSON mapを操作する。\n利用場面: 編集可否、process-loop対象、検証OS、継続して作業が入るブランチ（系統）を登録するとき。\n対象と出力: private-notesがある場合、pathとprocess_loop以外の属性は全端末で共通の共有設定（private-notesのatk-config.json）へ、pathとprocess_loopはこの端末のconfig.jsonへ保存する。この端末のconfig.jsonに残る共通の属性は、次のatkの実行で共有設定へ自動で移す。共有設定に同じ登録があって値が違うときは、他の端末が使っている共有の値を残し、この端末の値は使わない。使わなかった値の記録は14日間、repos listと設定画面の該当する登録に表示する。\n前提: 識別子はoriginの正規化URL、originなしは元repositoryの絶対パス。worktreeも同じ扱いとなる。未登録は編集不可。\n復元・後始末: setで以前の属性へ戻し、removeで登録を削除できる。",
+        "summary": "repositoryの編集可否とprocess-loop対象・検証OS・系統・公開担当を管理する",
+        "description": "repositoryの扱いを管理する。\n\n目的: repositoriesのJSON mapと公開担当を管理する。公開担当はprivate-notesのatk-repository-publishersに別途保存する。\n利用場面: 公開担当（set --publisher）を変更するとき。編集可否、process-loop対象、検証OS、継続して作業が入るブランチ（系統）を登録するとき。\n対象と出力: private-notesがある場合、pathとprocess_loop以外の属性は全端末で共通の共有設定（private-notesのatk-config.json）へ、pathとprocess_loopはこの端末のconfig.jsonへ保存する。この端末のconfig.jsonに残る共通の属性は、次のatkの実行で共有設定へ自動で移す。共有設定に同じ登録があって値が違うときは、他の端末が使っている共有の値を残し、この端末の値は使わない。使わなかった値の記録は14日間、repos listと設定画面の該当する登録に表示する。\n前提: 識別子はoriginの正規化URL、originなしは元repositoryの絶対パス。worktreeも同じ扱いとなる。未登録は編集不可。\n復元・後始末: setで以前の属性へ戻し、removeで登録を削除できる。",
         "epilog": "実行例:\n\n  atk config repos list\n  atk config repos add example.org/team/repo --edit awi",
     },
     "atk config repos add": {
@@ -381,7 +382,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk trial-worktree": {
         "summary": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する",
-        "description": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する。\n\n目的: レビュー・検証・測定・評価のために一時的に作るworktreeと専用ブランチを、作成時に所有者と処分条件へ対応付け、使い終えたら回収する。\n利用場面: 対象worktreeを変えずに別のHEADで検証・測定するとき、レーン内の群に分けて実装するとき。レーン本体（atk lane create）、レーン外の隔離実装、ユーザーが任意に作るworktreeには使わない。\n対象と出力: createはmanaged-temp内に作成し、id・path・refをJSONで返す。finishは処分の可否を照合してGitで除去し、path・removed・reasonをJSONで返す。登録は状態rootの.sweep/trial-worktrees/へ置く。\n前提: 所有者は祖先の対話CLI本体（取得できなければ--owner-pid）。無視対象のファイルは試行の生成物として捨て、追跡ファイルの変更・未追跡ファイル・合成コミットは--discardを指定したときだけ捨てる。\n復元・後始末: 所有者の終了や中断で残った試行は、managed-tempの日次掃引とatk lane deleteが同じ判定で再試行する。--holdの試行は所有者の終了後もfinish --consumedまで保持する。Gitのロック、稼働中の利用、記録後の変更、別のworktreeやrefからの参照がある試行は保持する。",
+        "description": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する。\n\n目的: レビュー・検証・測定・評価のために一時的に作るworktreeと専用ブランチを、作成時に所有者と処分条件へ対応付け、使い終えたら回収する。\n利用場面: 対象worktreeを変えずに別のHEADで検証・測定するとき、レーン内の群に分けて実装するとき。レーン本体（atk lane create）、レーン外の隔離実装、ユーザーが任意に作るworktreeには使わない。\n対象と出力: createはmanaged-temp内に作成し、id・path・refをJSONで返す。finishは処分の可否を照合してGitで除去し、path・removed・reasonをJSONで返す。登録は状態rootの.sweep/trial-worktrees/へ置く。\n前提: 所有者は祖先の対話CLI本体（取得できなければ--owner-pid）。無視対象のファイルは試行の生成物として捨て、追跡ファイルの変更・未追跡ファイル・合成コミットは--discardを指定したときだけ捨てる。\n復元・後始末: 所有者の終了や中断で残った試行は、managed-tempの日次掃引とatk lane deleteが同じ判定で再試行する。統合済みで変更のない試行は所有者と消費者の終了後に回収する。残る変更は--holdでも終了確認から7日後にrefs/atk-trial-archive/<id>に控えて回収する。控えは30日間、git show refs/atk-trial-archive/<id>:<ファイル>で読める。Gitのロック、稼働中の利用、記録後の変更、別のworktreeやrefからの参照がある試行は保持する。",
         "epilog": "実行例:\n\n  atk trial-worktree create <managed-temp内の絶対パス> --repo <元のworktree> --base <完全OID>\n  atk trial-worktree finish <id> --expected-path <作成先の絶対パス>\n  atk trial-worktree finish <id> --discard --expected-path <作成先の絶対パス>",
     },
     "atk trial-worktree create": {

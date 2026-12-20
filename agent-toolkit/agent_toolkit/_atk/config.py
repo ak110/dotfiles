@@ -595,6 +595,11 @@ def dispatch(
             if isinstance(error, _next_action.ActionableError)
             else "`atk config show`で現在値を確認し、`atk config set <KEY> <VALUE>`で不正な値を直して再実行する"
         )
+        if sub == "repos" and getattr(args, "publisher", None) is not None:
+            next_action = (
+                "atk config repos listで登録を確認し、未登録ならatk config repos addで登録する。"
+                "エージェントは移転の指示がある時だけ--user-instructionを付ける"
+            )
         _outcome.report_failure(str(error), next_action=next_action)
         return 2
     return 0

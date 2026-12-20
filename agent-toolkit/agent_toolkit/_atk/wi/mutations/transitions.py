@@ -107,6 +107,7 @@ def _apply_transition(
     lease: _lease.Owner | None,
     actor_is_agent: bool,
     closing_reply: str | None = None,
+    handoff: dict[str, tuple[str, str]] | None = None,
 ) -> None:
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
@@ -139,6 +140,9 @@ def _apply_transition(
         data, body = parsed
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
+        if handoff and path.name in handoff:
+            data["merge_branch"], result = handoff[path.name]
+            body = body.rstrip() + "\n\n" + result
         data["state"] = destination_name
         if action == "adopt" and data.get("type") == "awi":
             data["adopted_at"] = now.astimezone().isoformat(timespec="seconds")
@@ -250,6 +254,7 @@ def transition_entries(
     force_lease_reason: str | None = None,
     closing_reply: str | None = None,
     unassigned: bool = False,
+    handoff: dict[str, tuple[str, str]] | None = None,
     validate_start: collections.abc.Callable[[], bool] | None = None,
 ) -> list[str]:
     """項目の状態を移す。
@@ -351,6 +356,7 @@ def transition_entries(
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
             actor_is_agent=actor_is_agent,
             closing_reply=closing_reply,
+            handoff=handoff,
         )
         for path in attachment_paths:
             path.unlink()
@@ -362,7 +368,7 @@ def transition_entries(
             mutation.commit_guarded(message, changed, lease_check)
         else:
             mutation.commit(message, changed)
-    if not unassigned:
+    if not unassigned and not handoff:
         _record_lane_returns(returned)
     return [path.name for path in paths]
 

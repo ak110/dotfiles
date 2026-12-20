@@ -27,7 +27,9 @@ description: >
 
 #### レーン分けと配分
 
-回答済みのUWIに続いてマージ用AWIを先に割り当て、ほかのAWIは1レーンに8〜12件ずつまとめる。
+常駐は公開担当の場所だけが、会話からの起動では担当が未設定か担当の常駐の停止を確認できた時だけが、マージ用AWIの選定・統合・公開へ進む。
+それ以外は通常のレーンを`agent-toolkit:process-wi/references/integration.md`の手順で担当へ渡す。
+公開できる時は回答済みのUWIに続いてマージ用AWIを先に割り当て、ほかのAWIは1レーンに8〜12件ずつまとめる。
 書き込み範囲が重なるAWIは同じレーンへ束ねると競合が減るが、重なりを理由に割り当てや統合を待たせない（基準と理由は`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 単一AWIの軽微な変更は計画なしで進め、複数AWIを束ねるレーンや複雑な変更でのみ処理対象WI一覧を作成する。
 
@@ -42,12 +44,15 @@ description: >
 
 #### 統合の許可（オーケストレーター）
 
+統合できない場所では`integration_ready`の引き渡し報告を受け取り、`統合許可`を送らずに`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」に従って`atk lane handoff`を実行する。
+統合できる場所では次の手順を使う。
 レーン担当から`integration_ready`（実行レビュー収束と`atk lane integrate --check-only`通過済み）の報告を受けたら、他レーンの統合順序や公開待ちとの競合を確認した上で`統合許可`を送る。
 待つほど競合が増える変更を、重なるほかの変更より先に統合する。
 オーケストレーター自身はレーン内の`atk wi adopt`を直接実行せず、統合を担うレーン担当またはレーン担当の手順に委ねる。
 
 #### 公開の時機と単位（オーケストレーターの判断基準）
 
+すでに統合した変更は元の場所で公開まで済ませてから担当を移す。
 統合済み変更がまとまった時点等で、`atk run-script check-lane-publication`により未処置WIや未統合差分の不在を確認する。
 確認後に公開担当（`publication`）または`atk run-script publish-candidate`で公開を進める。
 
@@ -66,6 +71,8 @@ description: >
 
 #### レーンの統合
 
+統合できない場所では`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」の手順1で`integration_ready`を報告して終える。
+次の統合手順は行わない。
 実行レビュー収束後に`atk lane integrate --check-only`を通し、`integration_ready`を報告して`統合許可`を受ける。
 その後`atk lane integrate --reviewed-head <承認HEAD>`（または`lane-integration`委譲）で統合し、対象AWIの状態を確定させる。
 

@@ -161,16 +161,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     entry.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8")
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 820})
-    await page.goto(screen_harness.base_url + "/settings")
-    categories = page.get_by_role("navigation", name="設定の分類")
-    picker = categories.get_by_label("分類", exact=True)
-    await playwright.async_api.expect(categories).to_be_visible()
-    if await picker.is_visible():
-        await picker.select_option("repos")
-    else:
-        await categories.get_by_role("button", name="リポジトリ", exact=True).click()
-    item = page.locator(f'[data-repository="{repo}"]')
-    await _open_setting(item)
+    item = await _open_repository(page, screen_harness.base_url, repo)
     name = item.get_by_label("short_name", exact=True)
     permission = item.get_by_label("edit", exact=True)
     save = item.get_by_role("button", name="保存", exact=True)
@@ -220,6 +211,20 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     await page.goto(screen_harness.base_url + "/")
     await expect(page.locator(".entry-row:has(a[data-key='repo-boundary.md']) .target-repo-cell")).to_have_text("業務")
     assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
+
+
+async def _open_repository(page: playwright.async_api.Page, base_url: str, repo: str) -> playwright.async_api.Locator:
+    await page.goto(base_url + "/settings")
+    categories = page.get_by_role("navigation", name="設定の分類")
+    picker = categories.get_by_label("分類", exact=True)
+    await playwright.async_api.expect(categories).to_be_visible()
+    if await picker.is_visible():
+        await picker.select_option("repos")
+    else:
+        await categories.get_by_role("button", name="リポジトリ", exact=True).click()
+    item = page.locator(f'[data-repository="{repo}"]')
+    await _open_setting(item)
+    return item
 
 
 def _seed_shared_repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: str) -> tuple[pathlib.Path, str]:
@@ -430,3 +435,35 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
     await expect(rows.last).to_have_attribute("data-repository", "github.com/example/a")
     await expect(page.locator("#create-target option").last).to_have_attribute("value", "github.com/example/a")
     await expect(page.locator("#create-target")).to_have_value(repos[0])
+
+
+@pytest.mark.parametrize("width", (1280, 390, 320))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_change_publisher(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    from agent_toolkit._atk import publisher  # noqa: PLC0415
+
+    repo = "github.com/example/long-name"
+    _seed_shared_repository(tmp_path, monkeypatch, repo)
+    monkeypatch.setattr(publisher, "here", lambda: publisher.Publisher("browser-test", "dev", "Linux"))
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    item = await _open_repository(page, screen_harness.base_url, repo)
+    await item.get_by_label("publisher", exact=True).fill("here")
+    hint = item.get_by_text("ユーザー@ホスト")
+    await playwright.async_api.expect(hint).to_be_visible()
+    assert await hint.evaluate("node => node.getBoundingClientRect().right <= window.innerWidth")
+    await _screenshot(page, f"publisher-typing-{width}")
+    messages = []
+
+    async def confirm(dialog: playwright.async_api.Dialog) -> None:
+        messages.append(dialog.message)
+        await dialog.accept()
+
+    page.once("dialog", confirm)
+    await item.get_by_role("button", name="担当を変更").press("Enter")
+    await playwright.async_api.expect(item).to_contain_text(f"現在の担当: {publisher.here()}")
+    assert str(publisher.here()) in messages[0]
+    assert publisher.get_publisher(repo) == publisher.here()
+    await _screenshot(page, f"publisher-{width}")

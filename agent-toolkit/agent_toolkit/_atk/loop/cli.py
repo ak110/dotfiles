@@ -116,7 +116,12 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             )
         else:
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
-    print(json.dumps({**data, "places": places}, ensure_ascii=False))
+    result = {**data, "places": places}
+    if not args.local:
+        from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
+
+        result["publisher_notices"] = publisher_status.notices(lambda: snapshot.scan_entries(private_notes))
+    print(json.dumps(result, ensure_ascii=False))
 
 
 _FOREGROUND_LOGS = "前景で起動した場合は起動元の端末でログを確かめる"
@@ -195,7 +200,13 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     if private_notes is not None:
         now = time.time()
         print_throughput(private_notes, now)
-        queue = snapshot.scan_queue(private_notes, now, snapshot.scan_entries(private_notes), include_backlog=False)
+        entries = snapshot.scan_entries(private_notes)
+        if not local:
+            from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
+
+            for notice in publisher_status.notices(lambda: entries):
+                print(notice)
+        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False)
         print(snapshot.merge_wait_line(queue, state, now))
     print(intake_status.display_line())
     print(f"記録: {directory}")

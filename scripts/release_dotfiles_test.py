@@ -256,7 +256,8 @@ def test_archive_records_preserve_unicode_separators_within_json_strings():
     assert list(release_verification._records(output)) == [record]
 
 
-def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tmp_path, local_checks, capsys):
+def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tmp_path, local_checks, capsys, monkeypatch):
+    monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
     origin, candidate = _prepare_origin(repo, tmp_path)
 
     argv = [
@@ -417,6 +418,23 @@ def test_prepare_does_not_create_remote_release_ref_if_required_check_fails(
     assert _git(origin, "rev-parse", f"refs/heads/{branch}") == _git(repo, "rev-parse", "HEAD")
 
 
+@pytest.mark.parametrize("command", ["candidate", "prepare"])
+def test_other_release_blocks_new_train(repo, tmp_path, monkeypatch, command, capsys):
+    origin, candidate = _prepare_origin(repo, tmp_path)
+    _git(repo, "push", "origin", "HEAD:refs/heads/release/other")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(release_dotfiles, "_open_pr", lambda repo, branch: "PR-123")
+    monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
+    args = (
+        ["candidate", "--cutoff", "2026-12-05T08:00:00+09:00"]
+        if command == "candidate"
+        else ["prepare", "--worktree", str(repo), "--candidate", candidate, "--branch", "release/new"]
+    )
+    assert release_dotfiles.main(args) == 2
+    assert "release/other（open PR: PR-123）" in capsys.readouterr().err
+    assert _git(origin, "branch", "--list", "release/new") == ""
+
+
 def test_prepare_refuses_worktree_other_than_candidate(repo):
     head = _git(repo, "rev-parse", "HEAD~1")
     with pytest.raises(ValueError, match="HEADが候補"):
@@ -425,7 +443,8 @@ def test_prepare_refuses_worktree_other_than_candidate(repo):
         release_dotfiles.prepare(repo, _git(repo, "rev-parse", "HEAD"), "develop", [])
 
 
-def test_prepare_refuses_release_branch_already_on_origin(repo, tmp_path):
+def test_prepare_refuses_release_branch_already_on_origin(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(release_dotfiles, "_open_pr", lambda repo, branch: "なし")
     origin, candidate = _prepare_origin(repo, tmp_path)
     _git(repo, "push", "--quiet", "origin", "origin/develop:refs/heads/release/2026-12-05-08")
     existing = _git(origin, "rev-parse", "refs/heads/release/2026-12-05-08")

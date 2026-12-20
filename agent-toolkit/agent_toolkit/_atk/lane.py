@@ -238,6 +238,19 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "HEADがこのOIDと一致し上流がその祖先なら、fast-forwardせずにその上へ取り込む。一致しなければ終了2。"
         ),
     )
+    handoff = help_text.add_command(children, "handoff", **help_text.HELP["atk lane handoff"])
+    handoff.add_argument(
+        "--record",
+        type=pathlib.Path,
+        required=True,
+        help="atk lane createまたはatk lane delete --listのrecord_path（絶対パス）。",
+    )
+    handoff.add_argument("--reviewed-head", required=True, help="検証と実行レビューを通したレーンの完全OID。")
+    handoff.add_argument(
+        "--result", required=True, type=pathlib.Path, help="全件に追記する実装・検証・レビュー結果の本文ファイル。"
+    )
+    handoff.add_argument("--unfinished", action="append", default=[], help="変更を外した未完のWI名。複数回指定可。")
+    handoff.set_defaults(session_id=None)
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="atk lane createが返した登録の絶対パス。")
     integrate_parser.add_argument(
@@ -386,6 +399,10 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
     try:
         if args.lane_subcommand == "create":
             result = _lane_create.create(args, callers)
+        elif args.lane_subcommand == "handoff":
+            from agent_toolkit._atk import lane_handoff
+
+            result = lane_handoff.handoff(args, callers)
         elif args.lane_subcommand == "integrate":
             if not getattr(args, "force", False) and getattr(args, "reason", None) is not None:
                 raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))

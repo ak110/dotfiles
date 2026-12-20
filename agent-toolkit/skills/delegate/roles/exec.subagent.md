@@ -86,7 +86,10 @@ startup_documents:
 
 `所有登録`を持つレーン担当は`atk lane report --record <所有登録> --file <報告JSON>`（`--schema`準拠）で区切りを報告する。
 
-- 計画完了は`plan_ready`、実行レビュー収束と`atk lane integrate --check-only`通過後は`integration_ready`で報告し、それぞれ`実装開始`（または`実装なし`）・`統合許可`を受けるまで次工程へ進まない。
+- 計画完了は`plan_ready`で報告し、`実装開始`（または`実装なし`）を待つ。
+- 公開担当へ引き渡すレーンでは、`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」の手順1で`integration_ready`を報告して終える。
+  統合の事前検査も許可待ちも行わない。
+- この場所で統合する場合は実行レビュー収束と`atk lane integrate --check-only`通過後に`integration_ready`で報告し、`統合許可`を待つ。
 - `統合許可`受領後は`atk lane integrate --reviewed-head <承認HEAD>`で統合する（対象リポジトリのpushは行わない）。
 - 続行不能時は`blocked`（Claude Codeの容量区切りは`context_handoff`）で報告し、ターン終了時は相の見出し（`計画作成完了`・`計画なし準備完了`・`計画検査完了`・`統合準備完了`・`統合完了`）1行と`報告: <絶対パス>`の2行（`blocked`は続行不能2行）だけを返す。
   ユーザーの操作待ちは`external_wait`とし、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」の`ユーザー操作依頼:`欄を理由と`blocker.detail`に入れる。

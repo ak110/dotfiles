@@ -27,7 +27,9 @@ POSIX環境で時間のかかるhook付きcommitを実行する時は`atk run-sc
 
 ### 作業用ブランチと退避物の扱い
 
-- 全worktreeで共有される`git stash`は混線防止のため新設せず、一時commit・隔離worktree・`atk worktree-stash`（`git merge`進行中は別パス複製または一時ブランチ）を使う。
+- 全worktreeで共有される`git stash`は混線防止のため新設せず、一時commit・隔離worktree・`atk worktree-stash`（`git merge`進行中は別パス複製）を使う。
+  退避用に独自の名前のローカルブランチは作らず、一時領域に退避して同じ作業で消す。
+  後任へ残す場合は`atk trial-worktree create <managed-temp内の未存在の絶対パス> --branch --hold`を使い、所有者と消費者の終了確認から7日後の掃引で変更を30日間の控えに移す。
 - 一時ブランチや退避物を消す前は統合先への反映を`git cherry -v`や`diff`で確かめ、リモート一時ブランチの削除は必ず期待OID付きの`--force-with-lease`で行う。
 
 ### 操作前後の確認
