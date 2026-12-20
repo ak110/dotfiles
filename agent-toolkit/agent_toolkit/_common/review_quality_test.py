@@ -154,3 +154,58 @@ def test_known_adopted_wi_counts_in_adoption_rate_even_if_change_time_is_unknown
     summary = review_quality.summarize([data], _SINCE, _UNTIL)
     assert summary["unattributed"] == 1
     assert summary["incomplete_rate"] == 1
+
+
+def test_wi_only_rate_uses_automatic_cohort_and_later_findings() -> None:
+    observation = review_quality.Observation(
+        id="week",
+        since=_SINCE,
+        until=_UNTIL,
+        channels={channel: channel in {"awi-comment", "uwi-answer"} for channel in review_quality.CHANNELS},
+        checkpoints={"awi-comment": ("notes",), "uwi-answer": ("notes",)},
+    )
+    decisions = tuple(
+        review_quality.Decision(
+            id=source,
+            at=_UNTIL,
+            observed_at=_UNTIL,
+            wi="original.md",
+            status="confirmed",
+            axes=("incomplete-wi",),
+            evidence=(source,),
+            references=(source,),
+        )
+        for source in ("reply", "follow-up")
+    )
+    batch = review_quality.QualityBatch(id="batch", observations=(observation,), decisions=decisions)
+    result = review_quality.summarize([batch], _SINCE, _UNTIL, cohort={"original.md", "other.md"})
+    assert result["adopted"] == 2
+    assert result["incomplete_in_adopted"] == 1
+    assert result["incomplete_rate"] == 0.5
+    assert not result["incomplete_rate_partial"]
+    assert review_quality.summarize([batch], _SINCE, _UNTIL, cohort=set())["incomplete_rate"] is None
+    assert review_quality.summarize([], _SINCE, _UNTIL, cohort={"other.md"})["incomplete_rate_partial"]
+
+
+def test_late_unknown_or_missing_observation_limits_earlier_rate() -> None:
+    later = _UNTIL + datetime.timedelta(days=1)
+    week = review_quality.Observation(
+        id="week",
+        since=_SINCE,
+        until=_UNTIL,
+        channels=_ALL_CHANNELS,
+        checkpoints={channel: ("notes",) for channel in review_quality.CHANNELS},
+    )
+    pending = review_quality.Decision(
+        id="reply", at=_UNTIL, observed_at=_UNTIL, status="unknown", evidence=("reply",), references=("notes",)
+    )
+    first = review_quality.QualityBatch(id="first", observations=(week,), decisions=(pending,))
+    assert review_quality.summarize([first], _SINCE, _UNTIL, cohort={"wi"})["incomplete_rate_partial"]
+    resolved = pending.model_copy(update={"at": later, "status": "confirmed", "axes": ("incomplete-wi",), "wi": "wi"})
+    second = review_quality.QualityBatch(id="second", observations=(), decisions=(resolved,))
+    result = review_quality.summarize([first, second], _SINCE, _UNTIL, cohort={"wi"})
+    assert not result["incomplete_rate_partial"]
+    assert result["incomplete_rate"] == 1
+    gap = week.model_copy(update={"id": "later", "since": _UNTIL, "until": later, "gaps": ("missing",)})
+    missing = review_quality.QualityBatch(id="missing", observations=(gap,), decisions=())
+    assert review_quality.summarize([first, second, missing], _SINCE, _UNTIL, cohort={"wi"})["incomplete_rate_partial"]

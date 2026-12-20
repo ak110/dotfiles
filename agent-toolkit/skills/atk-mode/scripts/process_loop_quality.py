@@ -75,9 +75,12 @@ def main(argv: list[str] | None = None) -> int:
             saved = review_quality_sources.reports(args.notes)
             if args.include:
                 saved.append(review_quality.QualityBatch.model_validate_json(args.include.read_text(encoding="utf-8")))
-            summary = review_quality.summarize(
-                saved, datetime.datetime.fromisoformat(args.since), datetime.datetime.fromisoformat(args.until)
-            )
+            since = datetime.datetime.fromisoformat(args.since)
+            until = datetime.datetime.fromisoformat(args.until)
+            if since.tzinfo is None or until.tzinfo is None or since >= until:
+                raise ValueError("タイムゾーン付きの開始時刻と、それより後の終了時刻を指定する")
+            cohort = review_quality_sources.adoptions(args.notes, since, until)
+            summary = review_quality.summarize(saved, since, until, cohort=cohort)
             print(json.dumps(summary, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"失敗: {error}", file=sys.stderr)
