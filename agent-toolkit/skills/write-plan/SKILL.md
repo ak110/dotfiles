@@ -16,13 +16,16 @@ description: >
 
 ### 処理対象WI一覧を作る条件
 
-- **作成する場面**: `process-wi`のレーン作業や複数WIをまとめて追跡する場面では`atk run-script wi-processing-list-create`で処理対象WI一覧を作る。
+- **作成する場面**: 複数WIをまとめて追跡する場面や設計の整理が要る場面では`atk run-script wi-processing-list-create`で処理対象WI一覧を作る。
   書式は`agent-toolkit:write-plan/references/plan-format.md`を参照する。
 - **省略できる場面**: 単一AWIの`implement`や協調モードの小変更では、計画ファイルや計画メタ情報を作らずAWI本文（または原文要求）だけで実装・`exec-review`・公開まで進めてよい。
 
 ### 詳細化と方針確認
 
-- `confirm_plan: true`を持つAWIは、詳細化・実装の前に方針確認UWIを出してユーザー合意を得る。
+- `confirm_plan: true`を持つAWIは、詳細化・実装の前に既存の合意を確かめる。
+  未合意なら方針確認UWIで変更・対象外・補った前提を示し、AWIの`depends_on`へ加える。
+  選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
+  異論や方針変更があれば同じスレッドで改訂案を確かめ直す。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
   ユーザー原文AWI（`source`未設定または`user`）の詳細化では保存前に`wi-draft-review`の独立検収を通す。
 - 元AWIがあれば回答をそこへ反映し、重複起票しない。
@@ -42,7 +45,7 @@ description: >
 
 ## 注意点
 
-### 計画構造の自動チェック
+### 計画の互換と復元
 
 `atk serve`等で既存の保存済み計画や付属記録を閲覧できるよう、`wi-processing-lists`のfrontmatter＋H1形式（および自由形式の計画文書）の互換を保つ。
 

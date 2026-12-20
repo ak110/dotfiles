@@ -89,7 +89,9 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         )
     return (
         f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
-        "agent-toolkit:atk-mode/SKILL.md「会話の容量と作業の区切り」に従って処置してください。"
+        "agent-toolkit:atk-mode/SKILL.md「会話の容量と作業の区切り」に従い、"
+        "`compact_conversation`で圧縮を予約してください。対話で自動再開するなら`resume: true`を指定し、"
+        "受理後はターンを終えてください。"
     )
 
 

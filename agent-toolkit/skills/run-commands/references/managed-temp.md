@@ -4,5 +4,14 @@
 
 ## 使い分け
 
-- 既定の一時保存先は環境変数または`atk`が案内するmanaged-temp配下とし、作成した一時作業ディレクトリを自動回収対象へ登録する時は`atk run-script work-dir -- <作成した絶対パス>`（別プロセス継続時は`--owner-pid`）を使う。
-- 作業ツリー内に一時ファイルを置いたままcommitやpushを行わない。
+- 既定の一時保存先は環境変数または`atk`が案内するmanaged-temp配下とし、再生成できる作業用には直下に自分専用の空ディレクトリを作り、使用前に`atk run-script work-dir -- <作成した絶対パス>`（別プロセス継続時は`--owner-pid`）を使う。
+- 使用中の担当とプロセスがすべて終了したら自作の一時複製と作業領域を回収し、セッションの領域自体は自動掃引に任せる。
+
+## 試行用worktree
+
+1. managed-temp内の未作成パスを選ぶ。
+   `atk trial-worktree create <作成先絶対パス> --repo <元worktree> --base <完全OID>`で登録し、IDを控える。
+   専用ブランチは`--branch`、消費まで保持する場合は`--hold`を付ける。
+2. 全利用後に`atk trial-worktree finish <ID> --expected-path <作成先>`で回収する。
+   `--hold`には`--consumed`、未統合の変更も捨ててよいと確認した時だけ`--discard`を付ける。
+   保持理由があれば解消してやり直し、worktreeと専用ブランチの不在を確かめる。

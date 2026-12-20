@@ -18,7 +18,6 @@ from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import atomic_file, delegated_session, wi_layout
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._plan import structure as _plan_structure
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 
 PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
@@ -524,56 +523,3 @@ def atk_script(*arguments: str) -> list[str]:
         "raise SystemExit(atk.main(sys.argv[1:]))"
     )
     return [sys.executable, "-c", source, *arguments]
-
-
-def plan_check_location(argv: list[str], cwd: pathlib.Path, common_dir: str) -> tuple[list[str], pathlib.Path]:
-    """計画の検査（`wi-processing-list-check`）を計画の`target_repo`の作業ツリーで実行する。  pyfltr: allow-comment
-
-    検査は`--work-dir`のGitルートと`target_repo`の一致を求め、計画を作った作業ツリー（内部の作業用worktreeなど）と
-    統合する作業ツリーが異なると、manifestの書き手が統合側を渡したときに最終化が止まるため。
-    `target_repo`が同じリポジトリの実在する作業ツリーを1つだけ指す場合に限って置き換え、
-    それ以外（回収済み、別リポジトリ、計画ごとに異なる）は渡されたargvのまま検査に判定させる。
-    """
-    if "wi-processing-list-check" not in argv:
-        return argv, cwd
-    declared: set[str] = set()
-    after_prior_option = False
-    for value in argv[argv.index("wi-processing-list-check") + 1 :]:
-        if after_prior_option:
-            after_prior_option = False
-            continue
-        if value == "--prior-plan":
-            after_prior_option = True
-            continue
-        path = pathlib.Path(value)
-        if path.suffix != ".md" or not path.is_absolute() or not path.is_file():
-            continue
-        metadata, _ = _plan_structure.parse_plan_metadata(path.read_text(encoding="utf-8"))
-        repo = metadata.values.get("対象リポジトリ") if metadata is not None else None
-        if repo:
-            declared.add(repo.strip("`"))
-    if len(declared) != 1:
-        return argv, cwd
-    repo = pathlib.Path(next(iter(declared))).expanduser()
-    if not repo.is_absolute() or not repo.is_dir():
-        return argv, cwd
-    try:
-        if _lane_records.common(repo) != common_dir:
-            return argv, cwd
-        root = pathlib.Path(_lane_records.git(repo, "rev-parse", "--show-toplevel")).resolve()
-    except ValueError:
-        return argv, cwd
-    located: list[str] = []
-    replace_next = False
-    for value in argv:
-        if replace_next:
-            located.append(str(root))
-            replace_next = False
-        elif value == "--work-dir":
-            located.append(value)
-            replace_next = True
-        elif value.startswith("--work-dir="):
-            located.append(f"--work-dir={root}")
-        else:
-            located.append(value)
-    return located, root

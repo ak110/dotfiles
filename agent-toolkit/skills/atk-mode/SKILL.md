@@ -190,6 +190,7 @@ process-loopに任せると他の作業と統合・CI・リリースをまとめ
 - WI・計画・実装: `agent-toolkit:draft-wi`、`agent-toolkit:review-wi-draft`、`agent-toolkit:manage-wi`、`agent-toolkit:write-plan`
 - 規範・開発文書・AWI・UWI・利用ガイドなどを日本語で起草・改稿する: `agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」
 - 委譲・検証・レビュー: `agent-toolkit:delegate`、`agent-toolkit:verify-changes`、`agent-toolkit:exec-review`、`agent-toolkit:exec-review-reviewer`
+- 表記を一括置換した後は`agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で独立した担当に差分全体の検収を依頼する
 - Git・公開: `agent-toolkit:commit-changes`、`agent-toolkit:publish-changes`、`agent-toolkit:review-external-writes`
 - 実行環境・ホスト: `agent-toolkit:run-commands`、`agent-toolkit:handle-permission-denial`、`agent-toolkit:host-claude-code`、`agent-toolkit:host-codex`
 - 記録照会・プロンプト検証: `agent-toolkit:query-session-records`、`agent-toolkit:refine-prompt`

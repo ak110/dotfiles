@@ -18,7 +18,7 @@
 ## dotfilesの`bin/atk`によるworktreeの選択
 
 dotfilesの`bin/atk`と`bin/atk.cmd`は同一リポジトリ内からの通常起動でcwdのworktreeを使う。
-専用worktreeの`plan-check`などを改修しても、PATHのコマンドが複製元のworktreeにある実装を起動すると、改修後の実装の欠陥が検証を通過する。
+専用worktreeの`atk lane integrate`などを改修しても、PATHのコマンドが複製元のworktreeにある実装を起動すると、改修後の実装の欠陥が検証を通過する。
 
 配布物の`agent-toolkit/scripts/atk`は自身の配置から依存と実装を選び、常駐時の再起動を担う。
 dotfilesの`bin/atk`はworktreeの選択だけを担い、配布物の実装、PATH登録、hookとMCPの起動先を保つ。

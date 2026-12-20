@@ -23,7 +23,11 @@ description: >
 
 ### 検証とCI
 
-CI定義がない公開先やCIが覆わない範囲はpush前にローカル検証し、CIがある公開先では検証記録再利用とCI時間を比べて事前確認範囲を選ぶ。
+1. `agent-basics:check-execution`で公開候補と取り込み前の基点から検証対象を選ぶ。
+2. CIが覆わない範囲はプロジェクト規範、明文がなければCIの実行設定・有効なチェック・参照設定・実行環境の比較で特定し、push前に手元で検証する。
+   範囲不明・CI定義なし・実行対象外なら影響範囲と利用側を、列挙できないか規範で求める場合は全体を検証する。
+3. CIと重なる検証は欠陥の流出・待ち時間・再pushとCPUの費用・同じtreeと条件での成功記録の再利用を比べ、省略や待ちの根拠を残す。
+
 詳細は`agent-toolkit:publish-changes/references/ci-checks.md`および`agent-toolkit:publish-changes/references/ci.md`を参照する。
 
 #### 公開先に対応するCI定義の判定
@@ -37,7 +41,16 @@ CI定義がない公開先やCIが覆わない範囲はpush前にローカル検
 
 ### CIの待機
 
-push前にbaselineを作り、`atk run-script wait-ci`をバックグラウンドで実行して同一ref・完全SHAのCI完了と全ジョブ成功を確認し、作業ツリーの公開状態（ベース一致・未push残存なし・rebase等進行なし）を確かめる。
+push前にbaselineを作り、`atk run-script wait-ci`をバックグラウンドで実行して同一ref・完全SHAのCI完了と全ジョブ成功を確かめる。
+baselineのない送信済み候補は`--wait-sha <完全SHA>`で待つ。
+GitLabで別プロジェクトの下流パイプラインが必須なら監視対象外なので別に成功を確かめる。
+先行runを取り消す同時実行グループでは、必要な先行CIを次のpush前に検収する。
+
+#### 公開状態の4項目
+
+`git ls-remote`の公開先refと送信した完全OIDの一致を確かめる。
+常駐はこれに宛先の認可・検証済みtree・統合の証拠を加える。
+単回はベース一致・公開すべき未push分なし・rebaseやmergeなどの進行なしを加える。
 
 ### プロジェクト固有の公開後の操作とリリース
 
