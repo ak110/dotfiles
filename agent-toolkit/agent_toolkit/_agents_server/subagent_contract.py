@@ -35,7 +35,7 @@ _UNCONFIRMED_HEADING = (
 )
 _UNCONFIRMED = f"\n{_UNCONFIRMED_HEADING}\n\n"
 _SOURCE = f"[`{_STARTUP_REQUEST}`]({_STARTUP_REQUEST})"
-_INITIALIZE = f"{_SOURCE}を読む。短い単発は転記不要。長期作業や依頼変更時は3区分に整理する。"
+_INITIALIZE = f"{_SOURCE}を読む。短い単発は転記不要。長期化・依頼変更時はこの案内を目的に置き換え、残り2欄も記入する。"
 _LEGACY_INITIALIZE = f"{_SOURCE}から着手時に一度だけ、この契約の3区分を記入する。"
 
 
@@ -120,7 +120,7 @@ async def prepare_launch(prompt: str, request: str | pathlib.Path, warnings: lis
     notice = auto_message(
         f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{path}\n"
         "依頼文が読取範囲を限っていても、着手前にこの記録と、記録が参照する起動依頼（`startup-request.md`）を読んでください。\n"
-        "短い単発なら転記不要です。長期作業や依頼変更時は現行の3区分を整理し、反映済みの差分は重ねて書きません。"
+        "短い単発なら転記不要です。長期化・依頼変更時は案内文を目的に置き換え、3区分を整えます。反映済みの差分は転記しません。"
         "成果物の編集先が限定されていても、この通知が示す1ファイルに限り更新できます。実行環境が書き込みを拒否した場合は書き込まないでください。",
         source="agents-server",
         kind=delegated_session.OWN_CONTRACT_KIND,
