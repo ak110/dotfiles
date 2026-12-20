@@ -43,6 +43,8 @@ function pastedImageName(type, now = new Date()) {
   return `image-${timestampText(now)}.${extension}`;
 }
 
+export const REFERENCE = /(?<![A-Za-z0-9_.-])attachment:([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)/g;
+
 function referencePattern(name) {
   return new RegExp(`(?<![A-Za-z0-9_.-])attachment:${name.replaceAll('.', '\\.')}(?!\\.*[A-Za-z0-9_-])`);
 }
@@ -142,21 +144,25 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
     replaceText('', start, end, 'preserve');
   }
 
-  // 保存済みの添付を最新へ置き換え、残っている添付を外す指定は保ち、追加した添付は重ならない名前にする。 pyfltr: allow-comment
-  function mergeSaved(entry, onRename = () => {}) {
+  // 保存済みの添付を最新へ置き換え、残っている添付を外す指定は保つ。 pyfltr: allow-comment
+  // 追加した添付は重なった名前だけを、ほかの追加した添付とも重ならない名前へ変え、元の名前からの対応を返す。 pyfltr: allow-comment
+  function mergeSaved(entry) {
     const latest = (entry?.attachments ?? []).map(item => ({
       ...item, url: item.image ? attachmentUrl(entry.filename, item.name) : ''
     }));
     const wasRemoved = item => removed.some(other => other.name === item.name && other.size === item.size);
     saved = latest.filter(item => !wasRemoved(item));
     removed = latest.filter(wasRemoved);
-    const used = latest.map(item => item.name);
-    for (const item of pending) {
+    const taken = new Set(latest.map(item => item.name.toLowerCase()));
+    const used = [...latest, ...pending].map(item => item.name);
+    const renames = new Map();
+    for (const item of pending.filter(other => taken.has(other.name.toLowerCase()))) {
       const name = safeAttachmentName(item.name, used);
-      if (name !== item.name) onRename(item.name, name);
+      renames.set(item.name, name);
       item.name = name;
       used.push(name);
     }
+    return renames;
   }
 
   function removeItem(item) {
@@ -285,12 +291,11 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
     refresh(entry) {
       const key = items => JSON.stringify(items.map(item => [item.name, item.size]).sort());
       if (key([...saved, ...removed]) === key(entry.attachments ?? [])) return false;
-      mergeSaved(entry, (before, after) => {
-        const pattern = referencePattern(before);
-        for (let match = pattern.exec(content.value); match; match = pattern.exec(content.value)) {
-          replaceText(`attachment:${after}`, match.index, match.index + match[0].length, 'preserve');
-        }
-      });
+      const renames = mergeSaved(entry);
+      const references = [...content.value.matchAll(REFERENCE)].filter(match => renames.has(match[1]));
+      for (const {0: text, 1: name, index} of references.reverse()) {
+        replaceText(`attachment:${renames.get(name)}`, index, index + text.length, 'preserve');
+      }
       showError('');
       render();
       return true;

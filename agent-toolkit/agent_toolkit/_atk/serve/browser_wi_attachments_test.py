@@ -548,3 +548,39 @@ async def test_rejected_creation_does_not_cover_the_body_on_a_narrow_screen(brow
     alert_box, input_box = await alert.bounding_box(), await dialog.locator("#create-content").bounding_box()
     assert alert_box is not None and input_box is not None
     assert alert_box["y"] + alert_box["height"] <= input_box["y"] + 1
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(
+    ("chosen", "others", "expected"),
+    [
+        (["log.txt", "log.txt"], ["log.txt"], ["log-3.txt", "log-2.txt"]),
+        (["log.txt", "log.txt"], ["log.txt", "log-2.txt"], ["log-3.txt", "log-2-2.txt"]),
+        (["log-2.txt", "log.txt"], ["log.txt"], ["log-2.txt", "log-3.txt"]),
+        (["log.txt", "log.txt", "log.txt"], ["LOG.txt", "log-3.txt"], ["log-4.txt", "log-2.txt", "log-3-2.txt"]),
+    ],
+    ids=["new-name-is-taken-by-another", "numbered-branch", "reversed", "three"],
+)
+async def test_renamed_attachments_keep_their_own_references(
+    browser_harness: _BrowserHarness, chosen: list[str], others: list[str], expected: list[str]
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write_target(harness.root)
+    folder = harness.root / "attachments" / _NAME.removesuffix(".md")
+    dialog = await _open_edit(page, harness.base_url)
+    content = dialog.locator("#edit-content")
+    for index, name in enumerate(chosen):
+        await content.press("Control+End")
+        await content.press_sequentially(f" 説明{index}:")
+        await dialog.evaluate(_DROP, [[name, f"data{index}"]])
+    for name in others:
+        (folder / name).write_bytes(b"other")
+    save = dialog.get_by_role("button", name="保存", exact=True)
+    await save.click()
+    await _expect(dialog.locator("#detail-alert")).to_contain_text("もう一度「保存」を押して")
+    await save.click()
+    await _expect(dialog).to_be_hidden()
+    references = re.findall(r"説明(\d): attachment:(\S+)", path.read_text(encoding="utf-8"))
+    assert references == [(str(index), name) for index, name in enumerate(expected)]
+    assert [(folder / name).read_text(encoding="utf-8") for name in expected] == [f"data{n}" for n in range(len(chosen))]
+    assert all((folder / name).read_bytes() == b"other" for name in others)

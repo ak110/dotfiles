@@ -22,7 +22,7 @@ import {
   loadEntries, renderListLoading
 } from "./wi_list.js";
 import {
-  attachmentUrl, createAttachmentInput
+  REFERENCE, attachmentUrl, createAttachmentInput
 } from "./wi_attachments.js";
 import {
   BASE_PATH, setUpdateError, setDisplayedReadError
@@ -156,7 +156,7 @@ function renderAttachmentReferences(content, entry) {
     if (node.parentElement.closest('a, pre')) continue;
     const fragment = document.createDocumentFragment();
     let offset = 0;
-    for (const match of node.data.matchAll(/(?<![A-Za-z0-9_.-])attachment:([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)/g)) {
+    for (const match of node.data.matchAll(REFERENCE)) {
       const item = attachments.get(match[1]);
       if (!item) continue;
       fragment.append(node.data.slice(offset, match.index));
