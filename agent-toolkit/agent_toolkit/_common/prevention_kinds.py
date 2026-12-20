@@ -84,13 +84,23 @@ def kinds_missing_location(text: str) -> list[str]:
     return [kind for kind, summary in _segments(text) or () if kind in LOCATED_KINDS and _LOCATION.search(summary) is None]
 
 
+def temporary_only(text: str) -> bool:
+    return any(
+        kind in ADOPTED_KINDS
+        and re.search(r"dir-\d+|directive|判断記録|一時メモ|作業メモ|会話内の約束|暫定指示", summary, re.IGNORECASE)
+        and re.search(r"記録|登録|保存|申し送|引き継|残す|残した", summary)
+        and not re.search(r"配布する検査|回帰試験|自動検出|自動で検出", summary)
+        for kind, summary in _segments(text) or ()
+    )
+
+
 def states_summary(text: str) -> bool:
     """`再発防止:`の行の本文が種類の語で始まり、各語の後に要旨が続き、所在を要する語に所在があるかを返す。
 
     pyfltr: allow-comment
     """
     segments = _segments(text)
-    if segments is None:
+    if segments is None or temporary_only(text):
         return False
     return all(summary.strip(_SUMMARY_SEPARATORS) for _, summary in segments) and not kinds_missing_location(text)
 
