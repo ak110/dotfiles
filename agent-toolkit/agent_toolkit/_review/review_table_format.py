@@ -64,15 +64,8 @@ NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
 DECISION_MAKER_VALUES = ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当")
 _TRANSFER_TARGET_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 _LABEL_DEFINITION = "`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」"
-
-
-ACCEPTANCE_LABEL = "検収:"
-ISSUE_LABELS = (SIMILAR_REVIEW_LABEL, ACCEPTANCE_LABEL)
-_COUNT_RE = re.compile(r"[0-9]+")
 CLASSIFICATION_LABEL = "区分:"
 CLASSIFICATION_VALUES = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加")
-_ISSUE_LABEL_DEFINITION = "`agent-toolkit:exec-review-reviewer/SKILL.md`"
-# レビュー担当の指摘ではない担当の記録の書き出し（必須ラベルと再確認の対象外）。  pyfltr: allow-comment
 _OWN_RECORD_PREFIX = "担当の記録:"
 # 再レビューでレビュー担当が前回の指摘行の応答を確かめた判定。応答のある列の末尾へ1行ずつ追記する。
 # 対応不十分・未対応の詳細は`recheck`が現在のroundへ登録する行に書くため、判定の行には根拠の文章を書かせず、
@@ -212,12 +205,7 @@ def _key(row: list[str]) -> tuple[str, str, str, str]:
     )
 
 
-def _validate_rows(rows: list[list[str]], *, require_responses: bool = False, require_decisions: bool = False) -> None:
-    """表の行の形式を検査する。  pyfltr: allow-comment
-
-    `require_decisions`は、応答があり採否がない実行レビューの指摘を拒否する。
-    更新の前後の検査には使わない。採否がない応答を持つ既存の表でも、採否の記録で直せるようにするため。
-    """
+def _validate_rows(rows: list[list[str]], *, require_responses: bool = False) -> None:
     keys: set[tuple[str, str, str, str]] = set()
     for index, row in enumerate(rows, start=1):
         if len(row) != _COLUMN_COUNT:
@@ -251,51 +239,9 @@ def _validate_rows(rows: list[list[str]], *, require_responses: bool = False, re
                     "--no-response-reason-fileを指定して応答する"
                 ),
             )
-    del require_decisions
 
 
-def undecided_next_action(row_ids: list[int]) -> str:
-    return (
-        f"各行へ`atk review-table respond <PATH> --row-id <ROW_ID> --decision-file <採否本文>`で、"
-        f"記録済みの応答に合う採否（対応内容なら採用、対応不要理由なら不採用か移管）を記録する（対象: "
-        f"{'、'.join(_row_position(row_id) for row_id in row_ids)}）。記録済みの応答と判定は変わらない"
-    )
-
-
-_LABEL_PURPOSES = {
-    SIMILAR_REVIEW_LABEL: "類似見直しの件数は、同じ原因を持つ別の箇所の修正漏れを減らすために求める",
-    ACCEPTANCE_LABEL: "検収は、修正前に決めた条件で直ったことを確かめられるようにするために求める",
-    ACCEPTANCE_RESULT_LABEL: "検収結果は、修正前に決めた検収の条件で直ったことを示すために求める",
-    CAUSE_AXES_LABEL: (
-        "前回から残存の指摘は反例ごとに直すと別の入力・状態で再び残るため、欠陥が依存する軸"
-        "（入力・状態・組合せ・所在）と各軸で確かめた値を求める"
-    ),
-}
-
-
-def _require_labels(body: str, labels: tuple[str, ...], option: str, definition: str = _LABEL_DEFINITION) -> None:
-    del labels, definition
-    if not body.strip():
-        raise _ActionableError(f"{option}の本文が空である", next_action="本文を記入して再実行する")
-
-
-def _issue_labels(track: str) -> tuple[str, ...]:
-    return ISSUE_LABELS if track == "exec-review" else (SIMILAR_REVIEW_LABEL,)
-
-
-def _require_issue_description(issue: str, option: str, *, track: str) -> None:
-    labels = (*_issue_labels(track), CLASSIFICATION_LABEL, ORIGIN_LABEL)
-    if track == "exec-review":
-        issue = issue.removesuffix(_ISSUE_MARKER)
-    if not any(line.strip() and not line.strip().startswith(labels) for line in issue.splitlines()):
-        raise _ActionableError(
-            f"{option}の本文にラベルの行のほかの記述が無い",
-            next_action="違反した規約・契約、観測した事象、本来の結果を書いた行を加えて同じコマンドを再実行する",
-        )
-
-
-def _require_issue_labels(location: str, issue: str, round_value: str, option: str, *, track: str) -> None:
-    del location, round_value, track
+def _require_issue_text(issue: str, option: str) -> None:
     if not issue.strip():
         raise _ActionableError(f"{option}の本文が空である", next_action="指摘内容を記入して再実行する")
 
@@ -378,17 +324,6 @@ DECISION_LABELS = (
 )
 METHOD_REVIEW_LABELS = ("維持:", "縮小:", "置換:", "保つ要求:", "方式の結論:")
 DISPOSITION_VALUES = ("採用", "不採用", "移管")
-SCOPE_VALUES = ("元の要件・完成条件の未達", "通常利用での実害", "追加改善", "追加要求")
-_RELATED_ROW_RE = re.compile(r"行[1-9][0-9]*")
-
-
-def _label_defects(body: str, labels: tuple[str, ...]) -> dict[str, str]:
-    defects = {}
-    for label in labels:
-        matches = _label_values(body, label)
-        if not (len(matches) == 1 and matches[0]):
-            defects[label] = "欠落" if not matches else "重複" if len(matches) > 1 else "空欄"
-    return defects
 
 
 def _single_value(body: str, label: str) -> str | None:
@@ -396,49 +331,7 @@ def _single_value(body: str, label: str) -> str | None:
     return matches[0] if len(matches) == 1 and matches[0] else None
 
 
-def _preceding_origin(rows: list[list[str]], row: list[str]) -> int | None:
-    if classification(issue_content(row)) != REREGISTERED_CLASSIFICATION:
-        return None
-    origin = carried_origin(issue_content(row))
-    if (
-        origin is not None
-        and origin <= len(rows)
-        and int(_normalized(rows[origin - 1][0])) == int(_normalized(row[0])) - 1
-        and rows[origin - 1][1] == row[1]
-    ):
-        return origin
-    return None
-
-
-def _related_row_matches(rows: list[list[str]], row: list[str], related: str, origin: int | None) -> bool:
-    if related == "なし":
-        return origin is None
-    if _RELATED_ROW_RE.fullmatch(related) is None:
-        return False
-    preceding_id = int(related.removeprefix("行"))
-    if preceding_id > len(rows) or (origin is not None and preceding_id != origin):
-        return False
-    preceding = rows[preceding_id - 1]
-    return (
-        int(_normalized(preceding[0])) == int(_normalized(row[0])) - 1
-        and preceding[1] == row[1]
-        and not preceding[2].strip().startswith(_OWN_RECORD_PREFIX)
-    )
-
-
-def _requires_method_review(related: str | None, disposition: str | None, origin: int | None) -> bool:
-    """方式の見直しの5項目が要るか、本文と行から独立に判定できる範囲で返す。  pyfltr: allow-comment
-
-    採否が読めないときは採用の場合に備えて求める。前回から残存の行は前回行が直前ラウンドの元の指摘に決まるため、
-    同一論点の前回行の記述によらず求める。
-    """
-    if disposition not in (None, "採用"):
-        return False
-    return origin is not None or (related is not None and _RELATED_ROW_RE.fullmatch(related) is not None)
-
-
-def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_argument: str = "") -> str:
-    del rows, response_argument
+def require_decision(row_id: int, body: str) -> str:
     disposition = _single_value(body, "採否:")
     if disposition not in DISPOSITION_VALUES:
         raise _ActionableError(
@@ -448,36 +341,9 @@ def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_
     return disposition
 
 
-def response_labels(row: list[str], disposition: str) -> tuple[str, ...]:
-    if disposition != "採用":
-        return NO_RESPONSE_REASON_LABELS
-    labels = RESPONSE_LABELS if requires_acceptance_result(row) else LEGACY_RESPONSE_LABELS
-    if requires_acceptance_result(row) and classification(issue_content(row)) == REREGISTERED_CLASSIFICATION:
-        labels = (*labels, CAUSE_AXES_LABEL)
-    return labels
-
-
 def response_disposition(row: list[str]) -> str | None:
     state = response_state(row)
     return {"adopted": "採用", "transferred": "移管", "rejected": "不採用"}.get(state)
-
-
-def undecided_response_rows(rows: list[list[str]]) -> list[int]:
-    """応答があり採否がない実行レビューの指摘の行IDを返す。  pyfltr: allow-comment
-
-    recheckが完了へ記録し直して取り下げた前回から残存の行（対応不要理由をCLIが書く）は除く。
-    """
-    found = []
-    for row_id, row in enumerate(rows, start=1):
-        if row[1] != "exec-review" or row[2].strip().startswith(_OWN_RECORD_PREFIX) or decision_content(row):
-            continue
-        if not (row[5].strip() or row[6].strip()):
-            continue
-        origin = carried_origin(issue_content(row))
-        if origin is not None and row[6] == withdrawn_reason(origin, int(_normalized(row[0]))):
-            continue
-        found.append(row_id)
-    return found
 
 
 _RESPONSE_MARKER = re.compile(r"<!-- review-response-v2:([0-9a-f]{32}) -->")
@@ -579,12 +445,6 @@ def uses_versioned_response(row: list[str]) -> bool:
         _response_version(cell.splitlines()) is not None or any(_RECHECK_SUFFIX.search(line) for line in cell.splitlines())
         for cell in row[5:7]
     )
-
-
-def require_carried_issue(issue: str, option: str, *, track: str) -> None:
-    del track
-    if not issue.strip():
-        raise _ActionableError(f"{option}の本文が空である", next_action="残る問題を記入して再実行する")
 
 
 def carried_issue(issue: str, origin_row_id: int) -> str:

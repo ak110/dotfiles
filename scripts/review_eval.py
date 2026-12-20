@@ -14,8 +14,8 @@ from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import draft_review_responses, launch_requests_materials
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
+from agent_toolkit._atk.managed_temp import cleanup_managed_temp, resources
 from agent_toolkit._atk.managed_temp import paths as trial_paths
-from agent_toolkit._atk.managed_temp import resources
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.wi import add_reports, headings, sync
 from agent_toolkit._common.json_lines import split_lines
@@ -216,12 +216,12 @@ def load_cases(path: pathlib.Path | None = None) -> list[_Case]:
     except (OSError, ValueError, KeyError, TypeError, re.error) as error:
         raise ActionableError(
             f"評価セットを読み込めない: {path}: {error!r}",
-            next_action=f"{path}を`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`「事例の追加」に沿ってレビュー評価セットの事例の形式へ直す",
+            next_action="評価セットの該当項目を確認する（.claude/skills/agent-toolkit-edit/references/review-eval-set.md）",
         ) from error
     ids = [case.id for case in cases]
     duplicated = sorted({value for value in ids if ids.count(value) > 1})
     if duplicated:
-        raise _invalid_input(f"事例IDが重複している: {', '.join(duplicated)}（{path}）。重複したIDの片方を別のIDへ変える")
+        raise _invalid_input(f"{path}の事例IDの重複を解消する: {', '.join(duplicated)}")
     return cases
 
 
@@ -281,19 +281,14 @@ def _commit_range(commits_path: pathlib.Path) -> tuple[str, str]:
         except ValueError as error:
             raise ActionableError(
                 f"commitの対応記録を読み込めない: {commits_path}: {error}",
-                next_action=(
-                    f"`atk wi-processing-lists checkout`で{commits_path.name}の保存版を取り直すか、"
-                    "評価セットの`plan`の値を確かめる"
-                ),
+                next_action=f"{commits_path.name}の該当行を確認する",
             ) from error
         if "commits" in record:
             order.extend(record["commits"])
         for old, new in record.get("rewrite", {}).items():
             order = [new if value == old else value for value in order]
     if not order:
-        raise _invalid_input(
-            f"commitの記録が無い: {commits_path}。計画の実装commitが記録された事例か、評価セットの`plan`の値を確かめる"
-        )
+        raise _invalid_input(f"commitの記録が無い: {commits_path}。評価セットの`plan`を確認する")
     return f"{order[0]}^", order[-1]
 
 
@@ -307,8 +302,7 @@ def _git(repo: pathlib.Path, *args: str) -> str:
     result = _run_git(repo, *args)
     if result.returncode != 0:
         raise RuntimeError(
-            f"git {' '.join(args)}が失敗した（終了コード{result.returncode}）: {result.stderr.strip()}。"
-            f"リポジトリ{str(repo)!r}が指定commitを含むかを確かめ、必要ならそのリポジトリでfetchして再実行する"
+            f"git -C {repo} {' '.join(args)}が失敗した（終了コード{result.returncode}）: {result.stderr.strip()}"
         )
     return result.stdout.strip()
 
@@ -454,7 +448,7 @@ def _new_case_dir(case_dir: pathlib.Path) -> None:
 
 def _saved_inputs(case: _Case, case_dir: pathlib.Path, repos: dict[str, pathlib.Path], private_notes: pathlib.Path) -> _Inputs:
     if case.repo not in repos:
-        raise _invalid_input(f"対象リポジトリの所在が無い: {case.repo}。--repo {case.repo}=<絶対パス>を指定して再実行する")
+        raise _invalid_input(f"対象リポジトリの指定が必要: --repo {case.repo}=<絶対パス>")
     repo = repos[case.repo]
     plan_text = _saved_text(private_notes, case.revision, f"{case.plan}.md")
     if "plan" in case.fixtures:
@@ -581,7 +575,7 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
             and not isinstance(error, _RetainedTrialError)
             and not (case_dir / "worktree").exists()
         ):
-            shutil.rmtree(case_dir)
+            cleanup_managed_temp(case_dir)
         raise
 
 
@@ -665,7 +659,7 @@ def _prepare_case(
             raise ActionableError(Check.MISTAKE.explain(f"条件表が不完全: {case.id}: {error}"), next_action=repair) from error
         if deliver:
             contract = case_dir / "review-contract.md"
-            contract.write_text(contract_text, encoding="utf-8")
+            contract.write_bytes(contract_text.encode("utf-8"))
             extra_params["review_contract"] = str(contract)
             delivered.append(contract_text)
     continuation = _prepare_recheck(case, case_dir, extra_params)
@@ -776,15 +770,9 @@ def score(case: _Case, table: pathlib.Path) -> _ScoreResult:
                 Check.MISTAKE.explain(f"投入前レビューの返却が不正: {table}: {error}"),
                 next_action="wi-draft-reviewの返却契約に従う単一原稿の返却原文を--resultへ指定する",
             ) from error
-        # 管理表の不存在（ActionableError）と形式不正（ValueError）のどちらも、atk側の案内ではなく
-        # 本CLIの引数と管理表の検証手段を示す。
-        reason = error.reason if isinstance(error, ActionableError) else f"レビュー指摘管理表の形式が不正: {table}: {error}"
         raise ActionableError(
-            Check.MISTAKE.explain(reason),
-            next_action=(
-                f"--result {case.id}=<管理表の絶対パス>で当該事例のレビューが返した`.exec-review.tsv`を指定する。"
-                "形式不正は`atk review-table validate <管理表の絶対パス>`で該当行を確かめ、表を直すか取り直す"
-            ),
+            Check.MISTAKE.explain(str(error)),
+            next_action=f"事例{case.id}の管理表を確認する: {table}",
         ) from error
     # 照合を指定した欄の欠落・空欄を誤指摘なしと数えず、欄を返さない後退を検出する。  pyfltr: allow-comment
     if missing := sorted({item.field for item in (*case.detect, *case.absent) if item.field and not fields.get(item.field)}):
@@ -829,9 +817,7 @@ def _parse_repos(values: list[str]) -> dict[str, pathlib.Path]:
     for value in values:
         name, separator, path = value.partition("=")
         if not separator or not name or not path:
-            raise _invalid_input(
-                f"--repoの形式が違う: {value}。--repo <名前>=<絶対パス>（例: --repo glatasks=/home/u/glatasks）で指定する"
-            )
+            raise _invalid_input(f"--repoは<名前>=<絶対パス>で指定する: {value}")
         repos[name] = pathlib.Path(path)
     return repos
 
@@ -840,19 +826,11 @@ def _cleanup_retained_environment(worktree: pathlib.Path) -> str:
     try:
         registered = _git(worktree, "worktree", "list", "--porcelain")
         if f"worktree {worktree}" not in registered.splitlines():
-            return (
-                "登録worktreeを確認できないため環境を保持。"
-                "次の操作: git worktree list --porcelainで対象の登録を確認し、同じscoreコマンドを再実行する"
-            )
+            return f"登録を確認できないため環境を保持: {worktree}"
         result = resources.cleanup_regenerable(worktree, references=functools.cache(resources.process_references))
-        if any(item["retryable"] for item in result["retained"]):
-            result["next_action"] = (
-                "保持対象の再生成入力・使用参照・アクセス権を確認し、"
-                "消費工程と使用プロセスの終了後に同じscoreコマンドを再実行する"
-            )
         return json.dumps(result, ensure_ascii=False)
     except (OSError, RuntimeError) as error:
-        return f"再生成環境の回収を保留: {error}。次の操作: 対象のGit登録とアクセス権を確認し、同じscoreコマンドを再実行する"
+        return f"再生成環境の回収を保留: {error}"
 
 
 def _cleanup_scored(case: _Case, table: pathlib.Path, *, retain: bool) -> dict[str, str]:
@@ -889,9 +867,7 @@ def _select(cases: list[_Case], ids: list[str]) -> list[_Case]:
     known = {case.id: case for case in cases}
     unknown = [value for value in ids if value not in known]
     if unknown:
-        raise _invalid_input(
-            f"評価セットに無い事例ID: {', '.join(unknown)}。有効なIDは{', '.join(known)}（{CASES_PATH}の`id`）から選ぶ"
-        )
+        raise _invalid_input(f"評価セットに無い事例ID: {', '.join(unknown)}。{CASES_PATH}と参照先の`id`から選ぶ")
     return [known[value] for value in ids]
 
 
@@ -940,7 +916,7 @@ def main(argv: list[str] | None = None) -> int:
         for value in args.result:
             case_id, separator, path = value.partition("=")
             if not separator:
-                raise _invalid_input(f"--resultの形式が違う: {value}。--result <事例ID>=<管理表の絶対パス>で指定する")
+                raise _invalid_input(f"--resultは<事例ID>=<絶対パス>で指定する: {value}")
             case = _select(cases, [case_id])[0]
             result = score(case, pathlib.Path(path))
             pathlib.Path(path).with_suffix(".score.json").write_text(
@@ -956,19 +932,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=False))
         print(json.dumps({"total": totals}, ensure_ascii=False))
         return 0
-    except FileExistsError as error:
-        print(f"失敗: {error}", file=sys.stderr)
-        return 1
-    except OSError as error:
-        # 計画・commit記録・管理表の読取失敗。読めなかったパスを示し、指定の確認へ導く。
-        print(
-            f"失敗: {error}。--private-notes・--result・評価セットの`plan`が実在するファイルを指すか確かめる", file=sys.stderr
-        )
-        return 1
     except ActionableError as error:
         print(f"失敗: {error.message}", file=sys.stderr)
         return 1
-    except (ValueError, RuntimeError, ManagedTempError) as error:
+    except (OSError, ValueError, RuntimeError, ManagedTempError) as error:
         print(f"失敗: {error}", file=sys.stderr)
         return 1
 

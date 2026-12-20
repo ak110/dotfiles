@@ -37,7 +37,6 @@ class Retained(TypedDict):
 
 
 class CleanupResult(TypedDict):
-    next_action: NotRequired[str]
     removed: list[str]
     retained: list[Retained]
 
