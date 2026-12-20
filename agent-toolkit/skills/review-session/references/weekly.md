@@ -30,7 +30,9 @@
 4. `atk wi grep --state=all --target-repo=all`と`atk wi show`で過去対策を読み、`agent-toolkit:review-session/SKILL.md`「原因と対策」で判定する。
    必要な適用証拠箇所だけを`session-review-evidence`で照会する。
 5. 害の束ごとに`agent-basics:bugfix/references/prevention-and-ci.md`「案を比べる」で対策を選び直し、未着手の対策AWI（`source`設定済み）の統合を検討する。
-   無断縮小を防ぐため人間由来・出所不明要求は確認なしに縮めず、統合できない分は、手順4で反映漏れか効果不足と分かったものだけを`source: session-review`で検収・投入し、原文形式と処理中項目は参照にとどめる。
+   `source`のない項目と処理中の項目は参照にとどめる。
+   逐語引用があっても統合は検討できるが、人間由来・出所不明の要求は確認なしに縮めない。
+   統合できない分は、手順4で反映漏れか効果不足と分かったものだけを`source: session-review`で検収・投入する。
 6. 下表から必要な指標を選んで2期間比較し（対策の量産・偏りがあれば振り返り自体も見直し）、初回・前回から90日・モデルやホストの世代交代や制約起因の手戻り発生時は根拠が古くなった規範や回避策を棚卸しする。
 7. 起動入力の報告先へ`agent-toolkit:report-to-user/SKILL.md`に従い、`source: run-skill`と`accepted_scopes`先頭を付けた報告用UWI 1件を保存する。
    束ごとの害・両期間発生数・対策件数と効果不足区分・是正AWI、棚卸し実施回のみの`棚卸し実施日: YYYY-MM-DD`と削除・緩和提案、比較件数・効果判定数・実行時間・「規範の適用と停止の観測」結果、持ち越し束の「未達・持ち越し:」を記載する。
@@ -120,6 +122,7 @@ AWIはユーザーが回答で選んだ提案だけを後から登録するた�
 - `atk wi add --type=uwi --source run-skill --target-repo <起動入力のtarget_repo>`で保存する。
   起動単位（`scope`）と週枠はCLIが補うため、指定しない。
 - 提案があれば選択肢付きの質問にし、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従う。
+  `<weekly_slot>`には環境変数`AGENT_TOOLKIT_WEEKLY_SLOT`の値をそのまま使う。
   提案IDは`proposal_id: <weekly_slot>/<提案ID>`、選択肢は「推奨の提案を全て採用」「自由記入に書いた提案IDだけ採用」「全て見送る」とする。
   回答を受け取る担当は報告だけを読むため、選ばれた提案を、frontmatterに`proposal_id`を付けたAWIとして登録する手順も報告に書く。
   提案がなければ、表題を`# 報告:`で始める事後承認型で保存する。
