@@ -25,7 +25,14 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`と`agent-toolk
   - 事前承認型UWIは`atk wi set-dependencies <元項目> --add <UWI>`と再開条件の追記を両方保存してから元項目を`return-to-inbox`する。
 - **回答後の状態遷移**: UWI回答の取り込み・方針保存判定（`--answer-dispositions`）・元項目再開は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
   `atk run-skill`の再実行時の引き取りも同資料「`atk run-skill`の過去の実行のUWI」に従う。
-- **終了と統合引き継ぎ**: 採用要求をすべて満たしたAWIは`atk wi adopt`（実装commitは`--commit`）、全要求不採用が承認済みで確定した場合だけ`atk wi reject`で閉じる。
+- **終了と統合引き継ぎ**: 起草・更新・終了のどの時点でも、ユーザーが決めた要求を縮小・不採用にする前に、原文との差、技術的理由、代替案を示して対話かUWIで明示承認を得る。
+  別のWIに分けるときは、元のWIから外す前に引き継ぎ先の実在を確かめる。
+  - 残りはエージェントが進められるなら後続AWIに、ユーザーの判断や操作が要るなら質問か操作依頼のUWIにする。
+    既定で無効の機能を加えたときも、有効にするかユーザーがまだ決めていなければUWIで尋ねる。
+  - 要求を満たしたAWIは`atk wi adopt`（実装commitは`--commit`）で閉じる。
+    部分採用では採用範囲、実施しない範囲と理由を記し、残る要求ごとに引き継ぎ先か取りやめへの明示承認を確かめてから閉じる。
+    処理結果のメモや報告用UWIへの記載だけでは引き継げない。
+  - 全要求不採用が承認済みで確定した場合だけ`atk wi reject`で閉じる。
   別AWIへ統合した元項目は統合先を`depends_on`に置いて完了後に`rm`（未参照時）または`adopt`する。
 
 ## 注意点
