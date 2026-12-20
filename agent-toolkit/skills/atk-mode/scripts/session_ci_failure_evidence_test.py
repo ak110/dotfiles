@@ -72,7 +72,7 @@ def test_supported_job_without_matching_artifact_reports_missing(monkeypatch: py
         if "/jobs?" in endpoint:
             return [{"total_count": 1, "jobs": [job]}]
         assert "/artifacts?" in endpoint
-        return [{"artifacts": []}]
+        return [{"total_count": 0, "artifacts": []}]
 
     monkeypatch.setattr(evidence, "_github", github)
     monkeypatch.setattr(evidence, "_hook_configuration", lambda *_: {})
@@ -97,6 +97,9 @@ def test_later_failure_is_not_counted_as_a_first_failure(monkeypatch: pytest.Mon
         ("pytest-toolkit (3.15, 1/8)", "pytest-toolkit-junit-1-of-8"),
         ("pytest (3.15, 2/2)", "pytest-root-junit-2-of-2"),
         ("pytest (3.15)", "pytest-root-junit"),
+        ("browser-e2e (1/2)", "browser-e2e-junit-1-of-2"),
+        ("browser-e2e (1/3)", "browser-e2e-junit-1-of-3"),
+        ("browser-e2e", "browser-e2e-junit"),
     ],
 )
 def test_junit_reports_only_failed_nodes_with_explicit_identity(
@@ -140,6 +143,7 @@ def test_junit_reports_only_failed_nodes_with_explicit_identity(
         assert "/artifacts?" in endpoint
         return [
             {
+                "total_count": 2,
                 "artifacts": [
                     {
                         "id": 41,
@@ -155,7 +159,7 @@ def test_junit_reports_only_failed_nodes_with_explicit_identity(
                         "expired": False,
                         "created_at": "2026-11-29T03:02:00Z",
                     },
-                ]
+                ],
             }
         ]
 
@@ -229,7 +233,7 @@ def test_junit_disallows_declarations_across_chunks(declaration: str) -> None:
 @pytest.mark.parametrize(("expired", "created", "reason"), [(True, "02", "期限切れ"), (False, "04", "時刻")])
 def test_windows_missing_reason(monkeypatch: pytest.MonkeyPatch, expired: bool, created: str, reason: str) -> None:
     artifact = {"id": 42, "name": "pytest-windows-junit-1", "expired": expired, "created_at": created, "size_in_bytes": 1}
-    monkeypatch.setattr(evidence, "_github", lambda *_args, **_kwargs: [{"artifacts": [artifact]}])
+    monkeypatch.setattr(evidence, "_github", lambda *_args, **_kwargs: [{"total_count": 1, "artifacts": [artifact]}])
     job: dict[str, Any] = {"job": "test-windows (tests)", "started_at": "01", "completed_at": "03"}
     evidence._add_junit("ak110/dotfiles", "21", [job])
     assert reason in job["junit"]["missing"]

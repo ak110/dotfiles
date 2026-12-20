@@ -6,6 +6,7 @@ import subprocess
 import tomllib
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from collections.abc import Iterator
 from typing import Any, cast
 
@@ -91,16 +92,21 @@ def _positive_integer(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-def _failure_jobs(repo: str, pages: Any, commit: str) -> tuple[list[dict[str, Any]], list[str]]:
+def _paged(pages: Any, field: str) -> list[Any]:
     if (
         not isinstance(pages, list)
         or not pages
-        or not all(isinstance(page, dict) and isinstance(page.get("jobs"), list) for page in pages)
+        or not all(isinstance(page, dict) and isinstance(page.get(field), list) for page in pages)
     ):
-        raise ValueError("初回試行のジョブ一覧を取得できない")
-    jobs = [job for page in pages for job in page["jobs"]]
-    if len(jobs) != pages[0].get("total_count"):
-        raise ValueError("初回試行のジョブ一覧の一部を取得できない")
+        raise ValueError(f"{field}の一覧を取得できない")
+    items = [item for page in pages for item in page[field]]
+    if len(items) != pages[0].get("total_count"):
+        raise ValueError(f"{field}の一覧の一部を取得できない")
+    return items
+
+
+def _failure_jobs(repo: str, pages: Any, commit: str) -> tuple[list[dict[str, Any]], list[str]]:
+    jobs = _paged(pages, "jobs")
     failures = []
     aggregated = []
     for job in jobs:
@@ -205,6 +211,8 @@ def _artifact_prefix(repo: str, job: str) -> str | None:
         shard = re.fullmatch(r"pytest-toolkit \(\d+\.\d+, (\d+)/(\d+)\)", job)
         if shard:
             return f"pytest-toolkit-junit-{shard[1]}-of-{shard[2]}"
+        if browser_shard := re.fullmatch(r"browser-e2e \((\d+)/(\d+)\)", job):
+            return f"browser-e2e-junit-{browser_shard[1]}-of-{browser_shard[2]}"
         if job in {"test-windows", "test-windows (tests)"}:
             return "pytest-windows-junit-1"
         if re.fullmatch(r"pytest \(\d+\.\d+\)", job):
@@ -216,7 +224,7 @@ def _artifact_prefix(repo: str, job: str) -> str | None:
     return None
 
 
-def _add_junit(repo: str, run_id: str, jobs: list[dict[str, Any]]) -> None:
+def _add_junit(repo: str, run_id: str, jobs: list[dict[str, Any]]) -> bool:
     pending = []
     for job in jobs:
         if prefix := _artifact_prefix(repo, job["job"]):
@@ -224,14 +232,14 @@ def _add_junit(repo: str, run_id: str, jobs: list[dict[str, Any]]) -> None:
         elif any("pytest" in name.casefold() and "pytest以外" not in name.casefold() for name in (job["job"], *job["steps"])):
             job["junit"] = {"missing": "このpytestジョブに対応するJUnitの名前が不明"}
     if not pending:
-        return
+        return True
     try:
-        pages = _github(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100", paginate=True)
-        artifacts = [item for page in pages for item in page["artifacts"]]
-    except OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError:
+        artifacts = _paged(_github(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100", paginate=True), "artifacts")
+    except OSError, ValueError, subprocess.SubprocessError:
         for job, _ in pending:
             job["junit"] = {"missing": "JUnitの成果物一覧を取得できない"}
-        return
+        return False
+    complete = True
     for job, name in pending:
         start, end = job["started_at"], job["completed_at"]
         named = [item for item in artifacts if isinstance(item, dict) and item.get("name") == name]
@@ -273,8 +281,19 @@ def _add_junit(repo: str, run_id: str, jobs: list[dict[str, Any]]) -> None:
             job["junit"] = {"artifact_id": identifier, "node_ids": nodes, "unresolved_node_count": unresolved}
             if not nodes:
                 job["junit"]["missing"] = "失敗した試験のnode IDを特定できない" if unresolved else "JUnitに失敗した試験がない"
-        except OSError, ValueError, RuntimeError, ET.ParseError, zipfile.BadZipFile, subprocess.SubprocessError:
+        except (
+            OSError,
+            ValueError,
+            EOFError,
+            RuntimeError,
+            ET.ParseError,
+            zipfile.BadZipFile,
+            zlib.error,
+            subprocess.SubprocessError,
+        ):
             job["junit"] = {"missing": "JUnitを読み取れない"}
+            complete = False
+    return complete
 
 
 def collect(run_url: str, *, metadata_only: bool = False, job_cache: JobCache | None = None) -> dict[str, Any]:
@@ -313,13 +332,14 @@ def collect(run_url: str, *, metadata_only: bool = False, job_cache: JobCache | 
             return evidence
         if attempt.get("conclusion") not in _FAILURE:
             return {**evidence, "excluded": "初回試行は失敗していない"}
-        if attempt.get("status") != "completed" or repo != "ak110/dotfiles":
+        if attempt.get("status") != "completed":
             job_cache = None
         saved = job_cache.read(run_url, commit) if job_cache else None
         if saved is None:
             jobs, aggregated = _failure_jobs(repo, _github(f"{endpoint}/jobs?per_page=100", paginate=True), commit)
-            _add_junit(repo, run_id, jobs)
             saved = {"jobs": jobs, "aggregation_jobs": aggregated}
+            if _add_junit(repo, run_id, jobs) and job_cache:
+                job_cache.save(run_url, commit, saved)
         else:
             jobs = saved["jobs"]
             aggregated = saved["aggregation_jobs"]
@@ -330,10 +350,7 @@ def collect(run_url: str, *, metadata_only: bool = False, job_cache: JobCache | 
                 if isinstance(job.get(field), str):
                     job[field] = display_time.local_iso(job[field])
         try:
-            config = _hook_configuration(repo, commit)
-            evidence["pre_commit"] = config
-            if job_cache and not job_cache.hit and "missing" not in config.get("pyfltr", {}):
-                job_cache.save(run_url, commit, saved)
+            evidence["pre_commit"] = _hook_configuration(repo, commit)
         except OSError, ValueError, subprocess.SubprocessError, yaml.YAMLError:
             evidence["pre_commit"] = {"missing": "失敗commitの.pre-commit-config.yamlを取得できない"}
     except OSError, TypeError, ValueError, subprocess.SubprocessError:
