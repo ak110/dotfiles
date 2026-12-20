@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_shell_support import (
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _hold_route,
+    _wait_async_condition,
     _wait_read_retry,
 )
 
@@ -34,7 +35,8 @@ async def test_browser_tabs_share_event_streams_and_transfer_ownership(screen_ha
     context = first.context
     await _open_screen(screen_harness, "wi")
     lock_names = [f"atk serve SSE: {path}" for path, _ in _SCREEN_STREAMS.values()]
-    await first.wait_for_function(
+    await _wait_async_condition(
+        first,
         "async names => { const {held} = await navigator.locks.query(); "
         "return names.every(name => held.some(lock => lock.name === name)); }",
         arg=lock_names,

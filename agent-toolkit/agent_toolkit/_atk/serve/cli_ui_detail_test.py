@@ -97,7 +97,10 @@ const notifications = [];
 globalThis.Notification = class {
   static permission = 'default';
   static async requestPermission() { this.permission = 'granted'; return this.permission; }
-  constructor(title, options) { notifications.push({title, body: options.body}); }
+};
+registration = {
+  pushManager: {getSubscription: async () => null},
+  showNotification: async (title, options) => { notifications.push({title, body: options.body, url: options.data.url}); }
 };
 const snapshots = [
   [
@@ -149,7 +152,7 @@ process.stdout.write(JSON.stringify({
         "buttonHiddenAfter": True,
         "afterBaseline": 0,
         "notifications": [
-            {"title": "新規未回答UWI", "body": "new.md"},
+            {"title": "新規未回答UWI", "body": "new.md", "url": "./?filename=new.md"},
         ],
         "known": [
             "answered.md",
@@ -171,7 +174,10 @@ def test_assets_notify_current_agent_question_once() -> None:
 const notifications = [];
 globalThis.Notification = class {
   static permission = 'granted';
-  constructor(title, options) { notifications.push([title, options.body]); }
+};
+registration = {
+  pushManager: {getSubscription: async () => null},
+  showNotification: async (title, options) => { notifications.push([title, options.body, options.data.url]); }
 };
 const thread = (filename, asked, current, state = 'inbox') => ({
   kind: 'uwi', state, filename, answered: current === null,
@@ -207,9 +213,9 @@ process.stdout.write(JSON.stringify({baseline, restored, suppressed, fresh, reas
         "suppressed": [],
         "repeat": [],
         "recovered": [],
-        "later": [["UWIに新しい投稿", "2件: uncertain.md、dec.md"]],
-        "fresh": [["新規未回答UWI", "fresh.md"]],
-        "reask": [["UWIに新しい投稿", "base.md"]],
+        "later": [["UWIに新しい投稿", "2件: uncertain.md、dec.md", "./"]],
+        "fresh": [["新規未回答UWI", "fresh.md", "./?filename=fresh.md"]],
+        "reask": [["UWIに新しい投稿", "base.md", "./?filename=base.md"]],
     }
 
 

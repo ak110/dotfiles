@@ -32,6 +32,7 @@ from agent_toolkit._testing.browser_evidence import _BROWSER_CONTEXTS, _BROWSER_
 
 _SERVER_START_TIMEOUT_SEC = 10.0
 _READ_RETRY_TIMEOUT_SEC = 10.0
+_ASYNC_CONDITION_TIMEOUT_SEC = 15.0
 # pyfltr: allow-comment 画面試験で今週の始まりから経過した時間。
 # pyfltr: allow-comment 使用率と週の経過率の比較（見込み・帯）が実行の曜日で変わらないよう固定する。
 # pyfltr: allow-comment 30時間（経過率約17.9%）は使用率10%と20%の間で見込みの有無が分かれる位置で、
@@ -192,6 +193,22 @@ async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
           };
         })();"""
     )
+
+
+async def _wait_async_condition(page: playwright.async_api.Page, predicate: str, arg: Any = None) -> None:
+    """Promiseを返す判定関数が真になるまで待つ。画面の読み直しをまたいで待てる。  pyfltr: allow-comment
+
+    `wait_for_function`は返されたPromiseそのものを真とみなし、中の結果を確かめずに直ちに成功する。
+    """
+    async with asyncio.timeout(_ASYNC_CONDITION_TIMEOUT_SEC):
+        while True:
+            try:
+                if await page.evaluate(predicate, arg):
+                    return
+            except playwright.async_api.Error as error:
+                if "Execution context was destroyed" not in str(error):
+                    raise
+            await asyncio.sleep(0.05)
 
 
 async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:

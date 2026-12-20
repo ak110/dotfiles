@@ -1,6 +1,6 @@
 import {orderedRepositories, readFailure} from "./common.js";
 import {recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
-import {pushHandlesNotifications} from "./wi_push.js";
+import {showPageNotification} from "./wi_push.js";
 import {
   ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
 } from "./wi_state.js";
@@ -272,16 +272,13 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
   wiState.unknownBaselineDirectories = remaining;
   wiState.knownEntryBaselineReady = true;
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-  if (!added.length || await pushHandlesNotifications()) return;
+  if (!added.length) return;
   const filenames = added.map(entry => entry.filename);
-  const notice = new Notification(newPosts ? 'UWIに新しい投稿' : '新規未回答UWI', {
-    body: filenames.length === 1 ? filenames[0] : `${filenames.length}件: ${filenames.join('、')}`
+  const single = filenames.length === 1;
+  await showPageNotification(newPosts ? 'UWIに新しい投稿' : '新規未回答UWI', {
+    body: single ? filenames[0] : `${filenames.length}件: ${filenames.join('、')}`,
+    url: single ? './?' + new URLSearchParams({filename: filenames[0]}) : './'
   });
-  notice.onclick = event => {
-    event.preventDefault();
-    window.focus();
-    notice.close();
-  };
 }
 
 export async function enableNotifications() {

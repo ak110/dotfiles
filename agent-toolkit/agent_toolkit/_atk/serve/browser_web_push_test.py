@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _isolate_screen_server,
     _observe_screen_requests,
     _serve,
+    _wait_async_condition,
     _wait_wi_initial_load,
 )
 
@@ -148,7 +149,8 @@ async def test_worker_displays_notification_without_work_item_page(
                 "data": data,
             },
         )
-        await holder.wait_for_function(
+        await _wait_async_condition(
+            holder,
             """async url => {
               const registration = await navigator.serviceWorker.getRegistration();
               const notices = await registration.getNotifications();
