@@ -38,6 +38,16 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 
 _LINUX_ONLY = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/procで表示待ちを判別するLinuxで検証する")
 
+
+@pytest.fixture(autouse=True)
+def _unambiguous_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    """別名の試験は実行環境の相対PATHやGIT_EXEC_PATHを継承せず、曖昧な条件は個別に加える。  pyfltr: allow-comment"""
+    if sys.platform.startswith("linux"):
+        paths = [item for item in os.get_exec_path() if os.path.isabs(item)]
+        monkeypatch.setenv("PATH", os.pathsep.join(paths))
+        monkeypatch.delenv("GIT_EXEC_PATH", raising=False)
+
+
 _HOLD = (
     "import pathlib, sys, time\n"
     "ready, release, mode = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]\n"
