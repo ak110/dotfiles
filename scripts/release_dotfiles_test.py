@@ -630,3 +630,23 @@ def test_release_assets_cli_exit_code_and_output(release_repo, monkeypatch, caps
     )
     assert release_dotfiles.main(["release-assets", "--head", head]) == 0
     assert json.loads(capsys.readouterr().out)["tags"] == [launcher, "statusline-v0.1.1"]
+
+
+@pytest.mark.parametrize("available", [False, True])
+def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, available):
+    _prepare_origin(repo, tmp_path)
+    monkeypatch.chdir(repo)
+    runs = [_run(repo, "HEAD", "2026-12-04T21:40:00Z")] if available else []
+    monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
+    monkeypatch.setattr(release_dotfiles, "successful_develop_runs", lambda: runs)
+    receipt = tmp_path / "candidate.json"
+    cutoff = "2026-12-05T07:00:00+09:00"
+    code = release_dotfiles.main(["candidate", "--cutoff", cutoff, "--receipt", str(receipt)])
+    evidence = json.loads(receipt.read_text(encoding="utf-8"))
+    assert evidence["cutoff"] == cutoff
+    assert code == evidence["exit"] == (0 if available else 1)
+    if available:
+        assert evidence["candidate"] == _git(repo, "rev-parse", "HEAD")
+        assert evidence["ci_run"] == runs[0]["url"]
+    else:
+        assert evidence["candidate"] is None and evidence["reason"]

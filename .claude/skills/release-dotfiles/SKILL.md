@@ -16,7 +16,7 @@ CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採
 公開範囲はユーザーの明示の指示に従う。
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
 オーケストレーターはprocess-wiを進めるメインを指し、公開を委譲するときは公開担当に本書の工程1から8を割り当てる。
-process-loop（`atk wi process-loop run`）では、オーケストレーターが公開担当を起動する。
+process-loop（`atk wi process-loop run`）では、緊急便はオーケストレーターが公開担当を起動する。
 公開担当に統合先へのリリースの取り込みとそのpushを途中の許可制にせず、許可の条件を起動時の入力で渡す。
 条件は、取り込んでよい上流（`merge-pr`工程5で照合する`origin/develop`）と、同じpushへ含めてよい未pushの統合があればそれを載せた統合先HEADの完全OID（`atk lane merge-release`の`--accepted-head`）である。
 公開担当はこの条件の範囲なら往復せずに取り込んでpushし、外れたら（統合先が指定外のcommitを持つ、上流が進んだなど）止めて返す。
@@ -35,7 +35,8 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 | 緊急便 | 判定した時刻 | 進行に支障が出る不具合の修正を含み、push CIが成功した`develop`の最新のcommit |
 
 時刻はホストのローカル時刻とする。
-process-loopのオーケストレーターは、スーパーバイザーが締切を過ぎたと知らせた後、未反映の変更があるときに便の公開を始める。
+定時便は締切後にスーパーバイザーが公開担当を起動する。
+記録方法は`scheduled.md`に従う。
 進行に支障が出る不具合を直すWIが`master`へ未反映のときは、便を待たず緊急便を始める。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめたときだけ進める。
 進行中の緊急便があれば重ねない。

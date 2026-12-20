@@ -74,6 +74,11 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _Launches(_repos(tmp_path)[0]).install(monkeypatch)
     history = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "report-history.json"
+    history.parent.mkdir(parents=True, exist_ok=True)
+    history.with_name("scheduled-releases.json").write_text(
+        json.dumps({"cut": {"slot": "03:00", "cutoff": "02:00", "status": "未処理（公開担当の終了待ち）"}}),
+        encoding="utf-8",
+    )
     filename = "20261212-192036-001.md"
     wi_entry_files.entry_path(tmp_path, filename).write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n# 報告から読むWI\n", encoding="utf-8"
@@ -99,6 +104,21 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         latest = page.locator("#report-latest")
         await expect(page.locator("#process-loop-transcript")).to_be_hidden()
         await expect(notice).to_contain_text("まだ報告はありません")
+        summary = page.locator("#scheduled-releases summary")
+        await summary.press("Enter")
+        await expect(page.locator("#scheduled-releases p")).to_contain_text("03:00便（締切 02:00）: 未処理")
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / "release.png")
+        await page.clock.fast_forward(11_000)
+        await expect(summary).to_be_focused()
+        history.with_name("scheduled-releases.json").write_text(
+            json.dumps({"cut": {"slot": "03:00", "cutoff": "02:00", "status": "公開済み"}}), encoding="utf-8"
+        )
+        await page.clock.fast_forward(11_000)
+        await expect(page.locator("#scheduled-releases p")).to_contain_text("公開済み")
+        await expect(summary).to_be_focused()
+        await page.keyboard.press("Enter")
+        await expect(page.locator("#scheduled-releases p")).to_be_hidden()
         overview = page.get_by_role("tab", name="概要")
         directives = page.get_by_role("tab", name="指示")
         log = page.get_by_role("tab", name="ログ")

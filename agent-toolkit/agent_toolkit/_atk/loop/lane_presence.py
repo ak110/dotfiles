@@ -5,7 +5,6 @@ import re
 import time
 from typing import Any
 
-from agent_toolkit._atk import lane_cleanup
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._atk.wi import deferred_merge
 from agent_toolkit._common import private_notes, session_registry
@@ -28,6 +27,8 @@ def classify(rows: list[dict[str, Any]], ready: set[str]) -> tuple[list[str], li
 
 
 def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
+    from agent_toolkit._atk import lane_cleanup  # noqa: PLC0415
+
     notes = notes or private_notes.default_private_notes()
     rows, unknown = lane_cleanup.summarize_resources(frozenset())
     ready: set[str] = set()

@@ -16,6 +16,7 @@ writes_worktree: false
 
 <!-- caller-input:start -->
 - `スーパーバイザーの記録`: `<atkの状態ディレクトリ>/process-loop/supervisor/`の絶対パス。
+  `audit/releases.txt` があれば、未処理の定時便と見送りの根拠を点検する。
 - `前回の監査結果`: 前回監査返却ファイルの絶対パスか`なし`。
 <!-- caller-input:end -->
 

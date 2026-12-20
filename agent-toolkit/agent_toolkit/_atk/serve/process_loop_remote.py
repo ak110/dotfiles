@@ -158,7 +158,10 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
     """ヘルパーのホストのスーパーバイザーについて、`op`の応答を返す。  pyfltr: allow-comment"""
     root = orchestrator_identity.supervisor_directory() if directory is None else directory
     if op == REPORTS:
-        return {"reports": report_history.read(root)}
+        result = {"reports": report_history.read(root)}
+        if releases := report_history.scheduled(root):
+            return {**result, "scheduled": releases}
+        return result
     if op == DIRECTIVES:
         state = state_file.read(root)
         kept = list(state.get("kept", [])) if isinstance(state, dict) and isinstance(state.get("kept"), list) else []

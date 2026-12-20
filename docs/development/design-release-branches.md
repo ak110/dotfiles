@@ -71,3 +71,16 @@ PRの`pull_request` runは非所有の別名（`test-linux (non-owner)`など）
 `Dependency Review`は`master`向けの`pull_request`ごとに経路の限定なしで実行される。
 2026年12月5日にPR #309のhead（ccc0e6687）のcheckを照会し、必須名のcheckが`push` runのsuiteだけに付き、`pull_request` runのsuiteには`(non-owner)`名と`Dependency Review`が付くことを確かめた。
 rulesetの必須checkやこの名前の分け方を変えるときは、release PRの非所有判定（`scripts/ci_owner.py`）の前提が崩れないかを同時に確かめる。
+
+## 定時便の開始と記録
+
+公開担当の場所では、定時便の手順を置いた巡回先について、スーパーバイザーが締切を過ぎた便を確認する。
+起動の鍵は締切と試行番号から作る。
+担当が作業中なら待ち、交代後も同じ便の処理を続ける。
+候補の選定と退行の判断は公開担当が行う。
+締切の伝言だけでは処理済みにしない。
+
+スーパーバイザーは記録先の `scheduled-releases.json` に未処理の便と直近の結果を保存する。
+公開担当は試行別のディレクトリに候補選定の出力と結果を残す。
+候補なし、または未修正の退行だけを見送りとする。
+画面の概要は同じ記録を読み、監査役は起動時の写しを読む。

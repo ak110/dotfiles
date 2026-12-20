@@ -240,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     select_help = "締切までにCIが成功したdevelopの最新のcommitを選ぶ。originにrelease/*があれば停止する。"
     select = commands.add_parser("candidate", help=select_help, description=select_help)
+    select.add_argument("--receipt", type=pathlib.Path, help="定時便の判定結果を保存する新規ファイル。")
     select.add_argument("--cutoff", type=datetime.datetime.fromisoformat, required=True, help="締切（時差付きISO 8601）。")
     select.add_argument(
         "--require-wi", action="append", default=[], help="緊急便で候補に含める修正のWI名（commitのWI:行）。複数指定可能。"
@@ -279,6 +280,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(Check.MISTAKE.explain("--cutoffは時差付きで指定する"))
             _require_free_release(repo)
             result = select_candidate(repo, args.cutoff, successful_develop_runs(), tuple(args.require_wi))
+            if args.receipt:
+                if args.require_wi:
+                    raise ValueError("定時便では緊急便の条件を指定できない")
+                with args.receipt.open("x", encoding="utf-8") as stream:
+                    json.dump({**result, "exit": 0 if result["candidate"] else 1}, stream, ensure_ascii=False)
         elif args.command == "release-assets":
             if _git(repo, "cat-file", "-e", f"{args.head}^{{commit}}", check=False).returncode != 0:
                 _git(repo, "fetch", "--quiet", "origin", args.head)
