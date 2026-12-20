@@ -213,7 +213,10 @@ process.stdout.write(JSON.stringify({baseline, restored, suppressed, fresh, reas
         "suppressed": [],
         "repeat": [],
         "recovered": [],
-        "later": [["UWIに新しい投稿", "2件: uncertain.md、dec.md", "./"]],
+        "later": [
+            ["UWIに新しい投稿", "uncertain.md", "./?filename=uncertain.md"],
+            ["UWIに新しい投稿", "dec.md", "./?filename=dec.md"],
+        ],
         "fresh": [["新規未回答UWI", "fresh.md", "./?filename=fresh.md"]],
         "reask": [["UWIに新しい投稿", "base.md", "./?filename=base.md"]],
     }

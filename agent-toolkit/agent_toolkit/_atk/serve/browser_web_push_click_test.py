@@ -165,25 +165,31 @@ async def test_page_notification_opens_target_after_its_page_is_gone(
         await _observe_screen_requests(page)
         worker = await _open_with_worker(page, base + "/")
         await _wait_wi_initial_load(page)
-        item = "20261220-170000-001.md"
-        wi_entry_files.write_uwi(tmp_path, item, state="inbox")
+        items = {"20261220-170000-001.md", "20261220-170000-002.md"}
+        for item in items:
+            wi_entry_files.write_uwi(tmp_path, item, state="inbox")
         publish()
         await _wait_async_condition(
             page,
             """async () => {
               const registration = await navigator.serviceWorker.getRegistration();
-              return (await registration.getNotifications()).length === 1;
+              return (await registration.getNotifications()).length === 2;
             }""",
         )
-        target = f"{base}/?filename={item}"
+        targets = {f"{base}/?filename={item}" for item in items}
 
         if gone == "close":
             await page.close()
-            assert await worker.evaluate(_CLICK, None) == {"opened": [target], "focused": []}
+            results = [await worker.evaluate(_CLICK, None) for _ in items]
+            assert [result["focused"] for result in results] == [[], []]
+            assert {url for result in results for url in result["opened"]} == targets
             return
         await page.reload()
         await expect(page.locator("#entry-list .entry-row").first).to_be_visible()
-        result = await worker.evaluate(_CLICK, None)
-        assert (result["opened"], len(result["focused"])) == ([], 1)
-        await expect(page.locator("#detail-filename")).to_have_text(item)
-        assert page.url == target
+        shown = set()
+        for _ in items:
+            result = await worker.evaluate(_CLICK, None)
+            assert (result["opened"], len(result["focused"])) == ([], 1)
+            shown.add(page.url)
+            await expect(page.locator("#detail-filename")).to_have_text(page.url.partition("filename=")[2])
+        assert shown == targets

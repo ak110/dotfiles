@@ -110,8 +110,10 @@ async function pushHandlesNotifications() {
 
 // 画面が自分で出す通知は、再読み込みや終了で画面が消えるとクリックを受け取れず、ブラウザーがサイトの最上位を開く。 pyfltr: allow-comment
 // Service Workerの登録から出し、画面が消えた後のクリックもWeb Pushと同じ処理で対象を開く。 pyfltr: allow-comment
-export async function showPageNotification(title, {body, url}) {
+export async function showPageNotifications(notices) {
   await pushInitialization;
   if (!registration || await pushHandlesNotifications()) return;
-  await registration.showNotification(title, {body, data: {url}});
+  await Promise.all(notices.map(({title, filename}) => registration.showNotification(title, {
+    body: filename, data: {url: './?' + new URLSearchParams({filename})}
+  })));
 }

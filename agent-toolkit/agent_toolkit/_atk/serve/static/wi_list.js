@@ -1,6 +1,6 @@
 import {orderedRepositories, readFailure} from "./common.js";
 import {recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
-import {showPageNotification} from "./wi_push.js";
+import {showPageNotifications} from "./wi_push.js";
 import {
   ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
 } from "./wi_state.js";
@@ -253,9 +253,13 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
     ? allEntries.filter(entry => !firstReading(entry) && entry.kind === 'uwi' && PROCESSABLE_STATES.has(entry.state) &&
         notifyKeys(entry).some(key => !wiState.knownEntryFilenames.has(key)))
     : [];
-  // Web Pushと同じく、1件目の問いだけを「新規未回答UWI」、それ以外の投稿を「UWIに新しい投稿」とする。 pyfltr: allow-comment
-  const newPosts = added.some(entry => Array.isArray(entry.notify_posts) && notifyKeys(entry)
-    .some(key => !wiState.knownEntryFilenames.has(key) && key !== `${entry.filename}#${entry.first_post}`));
+  // Web Pushと同じく1件ずつ通知し、1件目の問いだけを「新規未回答UWI」、それ以外の投稿を「UWIに新しい投稿」とする。 pyfltr: allow-comment
+  const notices = added.map(entry => ({
+    filename: entry.filename,
+    title: Array.isArray(entry.notify_posts) && notifyKeys(entry)
+      .some(key => !wiState.knownEntryFilenames.has(key) && key !== `${entry.filename}#${entry.first_post}`)
+      ? 'UWIに新しい投稿' : '新規未回答UWI'
+  }));
   allEntries.forEach(entry => {
     wiState.knownEntryFilenames.add(entry.filename);
     notifyKeys(entry).forEach(key => wiState.knownEntryFilenames.add(key));
@@ -272,13 +276,7 @@ export async function refreshKnownEntries({notify = false, timing = {}} = {}) {
   wiState.unknownBaselineDirectories = remaining;
   wiState.knownEntryBaselineReady = true;
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-  if (!added.length) return;
-  const filenames = added.map(entry => entry.filename);
-  const single = filenames.length === 1;
-  await showPageNotification(newPosts ? 'UWIに新しい投稿' : '新規未回答UWI', {
-    body: single ? filenames[0] : `${filenames.length}件: ${filenames.join('、')}`,
-    url: single ? './?' + new URLSearchParams({filename: filenames[0]}) : './'
-  });
+  if (notices.length) await showPageNotifications(notices);
 }
 
 export async function enableNotifications() {
