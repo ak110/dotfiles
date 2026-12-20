@@ -314,6 +314,15 @@
   overflow-wrap: anywhere;
 }
 #screen-wi .attachment-error { white-space: pre-wrap; }
+@media (width <= 27rem) {
+  #screen-wi .attachment-row:has(.attachment-preview) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  #screen-wi .attachment-preview + .attachment-label {
+    grid-area: 2 / 1 / auto / -1;
+  }
+}
 #screen-wi dialog[data-dropping] .dialog-body {
   outline: 3px dashed var(--color-primary);
   outline-offset: -6px;
