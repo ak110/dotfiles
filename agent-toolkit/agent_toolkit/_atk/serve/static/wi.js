@@ -17,7 +17,7 @@ import {
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
-  reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability
+  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability
 } from "./wi_detail.js";
 import {
   clearCreateTargetError, createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
@@ -251,6 +251,7 @@ function bindEvents() {
   byId('edit-button').addEventListener('click', enterEdit);
   byId('user-comment-button').addEventListener('click', enterUserComment);
   byId('save-entry-button').addEventListener('click', saveEntry);
+  byId('reload-edit-button').addEventListener('click', () => { void reloadEditFromLatest(); });
   byId('save-answer-button').addEventListener('click', saveAnswer);
   byId('save-next-answer-button').addEventListener('click', () => { void saveAnswer({next: true}); });
   byId('answer-input').addEventListener('input', syncDetailMutationAvailability);

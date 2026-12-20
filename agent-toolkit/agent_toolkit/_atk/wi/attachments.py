@@ -1,4 +1,6 @@
 import argparse
+import contextlib
+import dataclasses
 import datetime
 import os
 import pathlib
@@ -6,10 +8,11 @@ import re
 import stat
 import uuid
 import zlib
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable, Iterator
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import entries, sync
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import contains_secret
 from agent_toolkit._common.rejection import Check
@@ -31,10 +34,9 @@ def _valid_name(name: str) -> bool:
 
 def validate_name(name: str) -> None:
     if not _valid_name(name):
-        raise ValueError(
-            Check.MISTAKE.explain(
-                f"添付名に使用できない名前: {name!r}。半角英数字で始め、半角英数字・ピリオド・下線・ハイフンで指定する"
-            )
+        raise _rejected(
+            f"添付名に使用できない名前: {name!r}",
+            next_action="半角英数字で始め、半角英数字・ピリオド・下線・ハイフンだけの128文字以内の名前にする",
         )
 
 
@@ -98,13 +100,26 @@ def _limit(kind: str) -> int:
     return _LIMIT_MIB[kind] * 1024 * 1024
 
 
+SCREEN_LIMITS = {kind: _limit(kind) for kind in ("file", "item")}
+"""画面が選んだ時点で確かめる上限（バイト）。累計の上限は保存時にだけ確かめる。  pyfltr: allow-comment"""
+
+
 _LIMIT_LABELS = {"file": "1ファイル", "item": "1件のWIの合計", "total": "全WIの累計"}
 
 
+_LIMIT_ACTIONS = {
+    "file": "{name}を小さくするか分割して添付し直す",
+    "item": "{name}を小さくするか、ほかの添付を外す",
+    "total": "{name}を外して保存する。累計は添付を外しても減らないため、以後は添付を使わない",
+}
+
+
+def _limit_reason(kind: str, current: int, limit: int) -> str:
+    return f"添付の上限超過（{_LIMIT_LABELS[kind]}、追加後: {current}バイト、上限: {limit}バイト）"
+
+
 def _limit_error(kind: str, current: int, limit: int) -> ValueError:
-    return ValueError(
-        Check.MISTAKE.explain(f"添付の上限超過（{_LIMIT_LABELS[kind]}、追加後: {current}バイト、上限: {limit}バイト）")
-    )
+    return ValueError(Check.MISTAKE.explain(_limit_reason(kind, current, limit)))
 
 
 def _is_png(data: bytes) -> bool:
@@ -162,14 +177,15 @@ def previewable(private_notes: pathlib.Path, filename: str, name: str) -> bool:
         return False
 
 
-def _check_secrets(data: bytes, name: str) -> None:
+def _contains_secret(data: bytes) -> bool:
     for encoding in ("latin-1", "utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
         try:
             text = data.decode(encoding)
         except UnicodeError:
             continue
         if contains_secret(text):
-            raise ValueError(Check.SECRET.explain(f"添付に秘匿値が含まれる: {name}"))
+            return True
+    return False
 
 
 def _accumulated(counter: pathlib.Path) -> int:
@@ -179,50 +195,114 @@ def _accumulated(counter: pathlib.Path) -> int:
     return int(previous.split()[0]) if previous else 0
 
 
-def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]) -> list[pathlib.Path]:
-    folder = _directory(private_notes, filename)
+def _rejected(reason: str, *, next_action: str, check: Check = Check.MISTAKE) -> WebInputError:
+    return WebInputError(check.explain(reason), next_action=next_action)
+
+
+@dataclasses.dataclass
+class Changes:
+    """1件のWIへ同時に加える添付と外す添付。CLIと画面が同じ検査と保存を使う。  pyfltr: allow-comment
+
+    `applied`は呼出元の編集ロックの中で使う。検査で拒否する時は何も書かず、ブロックの中の失敗では添付を元へ戻す。
+    """
+
+    added: Iterable[tuple[str, bytes]] = ()
+    removed: Iterable[str] = ()
+    paths: list[pathlib.Path] = dataclasses.field(default_factory=list, init=False)
+    """書いたか消したパス。本文と同じcommitへ渡す。  pyfltr: allow-comment"""
+
+    @contextlib.contextmanager
+    def applied(self, private_notes: pathlib.Path, filename: str) -> Generator[None]:
+        folder = _directory(private_notes, filename)
+        existing = {item.name: item for item in paths(private_notes, filename)}
+        removed = [_removable(existing, name) for name in self.removed]
+        kept = [item for item in existing.values() if item not in removed]
+        pending = _checked_additions(folder, kept, self.added)
+        self.paths = [*pending, *removed]
+        originals = {path: path.read_bytes() for path in (*removed, folder.parent / _COUNTER) if path.exists()}
+        try:
+            for path in removed:
+                path.unlink()
+            for path, data in pending.items():
+                atomic_write(path, data)
+            yield
+        except BaseException:
+            for path in pending:
+                if path not in originals:
+                    path.unlink(missing_ok=True)
+            for path, data in originals.items():
+                atomic_write(path, data)
+            raise
+
+    def relative_paths(self, private_notes: pathlib.Path) -> list[str]:
+        return [path.relative_to(private_notes).as_posix() for path in self.paths]
+
+
+def _removable(existing: dict[str, pathlib.Path], name: str) -> pathlib.Path:
+    validate_name(name)
+    if name not in existing:
+        raise _rejected(
+            f"添付が見つからない: {name}", next_action="WIを開き直すか`atk wi attachments <WI>`で今の添付を確かめる"
+        )
+    path = existing[name]
+    if name.casefold() == HISTORY_NAME and HISTORY_MARKER.match(_read(path, 128).decode("ascii", errors="replace")):
+        raise _rejected(
+            "経緯は添付の削除では消せない",
+            next_action="内容は`atk wi show <WI> --history`で確認する",
+            check=Check.DATA,
+        )
+    return path
+
+
+def _checked_additions(
+    folder: pathlib.Path, existing: list[pathlib.Path], added: Iterable[tuple[str, bytes]]
+) -> dict[pathlib.Path, bytes]:
+    """名前・上限・秘匿値を確かめ、書き込む添付と累計記録の内容を返す。  pyfltr: allow-comment"""
     counter = folder.parent / _COUNTER
-    accumulated = _accumulated(counter)
-    existing = paths(private_notes, filename)
+    accumulated = total = _accumulated(counter)
     current = sum(item.stat().st_size for item in existing)
     names = {item.name.casefold() for item in existing}
-    pending = {}
-    file_limit = _limit("file")
-    added = 0
-    item_limit, total_limit = _limit("item"), _limit("total")
-    for source in sources:
-        name = source.name
+    pending: dict[pathlib.Path, bytes] = {}
+    rename = "別の名前にして添付し直す"
+    for name, data in added:
         validate_name(name)
         if name.casefold() == HISTORY_NAME:
-            raise ValueError(Check.DATA.explain("history.mdは経緯の記録に使うため、別の添付名を指定する"))
+            raise _rejected("history.mdは経緯の記録に使うため、別の添付名を指定する", next_action=rename, check=Check.DATA)
         if name.casefold() in names:
-            raise ValueError(Check.DATA.explain(f"同名の添付がある: {name}"))
+            raise _rejected(f"同名の添付がある: {name}", next_action=rename, check=Check.DATA)
         names.add(name.casefold())
-        data = _read(source, file_limit)
-        if len(data) > file_limit:
-            raise ValueError(
-                Check.MISTAKE.explain(f"現在の累計: {accumulated}バイト。{_limit_error('file', len(data), file_limit)}")
+        current += len(data)
+        total += len(data)
+        for kind, size in (("file", len(data)), ("item", current), ("total", total)):
+            if size > _limit(kind):
+                raise _rejected(
+                    f"{name}を添付できない。現在の累計: {accumulated}バイト。{_limit_reason(kind, size, _limit(kind))}",
+                    next_action=_LIMIT_ACTIONS[kind].format(name=name),
+                )
+        if _contains_secret(data):
+            raise _rejected(
+                f"添付に秘匿値が含まれる: {name}",
+                next_action=f"{name}を外すか、秘匿値を除いたファイルを添付し直す",
+                check=Check.SECRET,
             )
-        added += len(data)
-        for kind, size, limit in (("item", current + added, item_limit), ("total", accumulated + added, total_limit)):
-            if size > limit:
-                raise ValueError(Check.MISTAKE.explain(f"現在の累計: {accumulated}バイト。{_limit_error(kind, size, limit)}"))
-        _check_secrets(data, name)
         pending[folder / name] = data
-    folder.mkdir(parents=True, exist_ok=True)
-    written: list[pathlib.Path] = []
-    try:
-        for path, data in pending.items():
-            with path.open("xb") as file:
-                written.append(path)
-                file.write(data)
+    if pending:
         # 同じ増分の別ホストの更新も、同一変更としてrebaseで省かず、競合として扱う。 pyfltr: allow-comment
-        atomic_write(counter, f"{accumulated + added} {uuid.uuid4().hex}\n")
-    except OSError:
-        for path in written:
-            path.unlink(missing_ok=True)
-        raise
-    return [*pending, counter]
+        pending[counter] = f"{total} {uuid.uuid4().hex}\n".encode()
+    return pending
+
+
+def _read_sources(sources: list[pathlib.Path]) -> Iterator[tuple[str, bytes]]:
+    for source in sources:
+        validate_name(source.name)
+        yield source.name, _read(source, _limit("file"))
+
+
+def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]) -> list[pathlib.Path]:
+    changes = Changes(added=_read_sources(sources))
+    with changes.applied(private_notes, filename):
+        pass
+    return changes.paths
 
 
 def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
@@ -241,16 +321,9 @@ def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> No
         if args.wi_subcommand == "attach":
             changed = _add(private_notes, filename, args.paths)
         else:
-            validate_name(args.name)
-            path = _directory(private_notes, filename) / args.name
-            if _safe_stat(path) is None:
-                raise ValueError(Check.MISTAKE.explain(f"添付が見つからない: {args.name}"))
-            if args.name.casefold() == HISTORY_NAME and HISTORY_MARKER.match(
-                _read(path, 128).decode("ascii", errors="replace")
-            ):
-                raise ValueError(Check.DATA.explain("経緯は添付の削除では消せない。内容はatk wi show <WI> --historyで確認する"))
-            path.unlink()
-            changed = [path]
+            changes = Changes(removed=[args.name])
+            with changes.applied(private_notes, filename):
+                changed = changes.paths
         sync.commit_and_push(
             private_notes,
             f"chore: {args.wi_subcommand} WI files",
@@ -288,7 +361,8 @@ def write_histories(
         if any(HISTORY_MARKER.search(section) for section in sections):
             raise ValueError(Check.MISTAKE.explain("経緯の区切り行が本文にあるため、行頭に空白を入れて再実行する"))
         growth += len(added)
-        _check_secrets(added, path.name)
+        if _contains_secret(added):
+            raise ValueError(Check.SECRET.explain(f"添付に秘匿値が含まれる: {path.name}"))
         pending[path] = previous + added
         for kind, size in (("file", len(pending[path])), ("item", sum(p.stat().st_size for p in existing) + len(added))):
             if size > _limit(kind):

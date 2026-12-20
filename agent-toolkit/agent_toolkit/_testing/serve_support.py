@@ -106,6 +106,7 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
         + "\n".join(
             _module_body(assets.SCRIPTS[name])
             for name in (
+                "wi_attachments.js",
                 "wi_detail.js",
                 "wi_waiting.js",
                 "wi_mutations.js",

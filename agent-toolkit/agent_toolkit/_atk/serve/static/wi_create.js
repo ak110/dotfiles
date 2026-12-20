@@ -11,10 +11,23 @@ import {
 import {
   clearFilters
 } from "./wi_list.js";
+import {
+  createAttachmentInput
+} from "./wi_attachments.js";
+
+const createAttachments = createAttachmentInput({
+  prefix: 'create', dropZone: byId('create-dialog'),
+  refusal: () => acceptsAttachments() ? '' : '一括登録では添付できません。'
+});
+
+function acceptsAttachments() {
+  return byId('create-kind').value !== 'batch' && !isShowFormatCandidate(byId('create-content').value);
+}
 
 function resetCreateForm() {
   byId('create-kind').value = 'awi';
   byId('create-content').value = '';
+  createAttachments.reset();
   byId('create-target').value = '';
   byId('create-scope').value = '';
   byId('create-question-type').value = 'yes-no';
@@ -43,6 +56,7 @@ export function updateCreateFields() {
   if (!isChoice || choiceValues().length >= 2) {
     setFieldError(byId('create-choices'), byId('create-choices-error'), '');
   }
+  createAttachments.setAccepting(acceptsAttachments());
   updateCreateBranchChoices();
 }
 
@@ -142,6 +156,10 @@ export async function createEntry(event) {
   const choiceInvalid = !showFormatHint && type === 'uwi' && byId('create-question-type').value === 'choice' && choices.length < 2;
   setFieldError(byId('create-choices'), byId('create-choices-error'), choiceInvalid ? '選択肢を2件以上入力してください。' : '');
   if (firstInvalid([byId('create-content'), byId('create-choices')])) return;
+  if (!acceptsAttachments() && createAttachments.hasPending()) {
+    createAttachments.showError('一括登録では添付を保存できません。添付を外してから追加してください。');
+    return;
+  }
   // 単件でも未trimの入力を添え、show形式の本文ならサーバーが原文のまま一括登録へ切り替える。
   const payload = isBatch ? {text: rawContent} : {type, messages: [message], raw_text: rawContent};
   if (!isBatch) {
@@ -166,8 +184,8 @@ export async function createEntry(event) {
   try {
     const result = await (runPending('create', {
       container: byId('create-form'), button: byId('create-submit-button')
-    }, () => api(isBatch ? '/api/entries/batch' : '/api/entries', {
-      method: 'POST', body: JSON.stringify(payload), timing: operation.timing
+    }, async () => api(isBatch ? '/api/entries/batch' : '/api/entries', {
+      method: 'POST', body: JSON.stringify({...payload, ...await createAttachments.payload()}), timing: operation.timing
     })));
     closeDialog(byId('create-dialog'));
     await (clearFilters({timing: operation.timing}));

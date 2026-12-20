@@ -71,6 +71,7 @@ SCRIPTS = {
         "wi_list_render.js",
         "wi_list.js",
         "wi_push.js",
+        "wi_attachments.js",
         "wi_detail.js",
         "wi_reference.js",
         "wi_waiting.js",
